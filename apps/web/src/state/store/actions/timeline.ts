@@ -4,6 +4,7 @@ import type { SpeedKey } from "@uncut/core/speedRamp";
 import { playback, getPlayback } from "../../../preview/playback.ts";
 import {
   planSplit,
+  planSplitAll,
   findItem,
   planSetTransition,
   planDelete,
@@ -13,6 +14,7 @@ import {
   planGrouping,
   planLayer,
   planRippleDelete,
+  isLinkSelection,
 } from "../../../timeline/edit.ts";
 import { planResetPosition } from "../../../timeline/clip.ts";
 import { planDeleteElement } from "../../../timeline/graphicElements.ts";
@@ -62,12 +64,18 @@ export const timelineActions = {
   /** Elements tab → a full-frame background (see planAddBackground): over the whole edit, or behind the selected item (D220). */
   addBackground: (props: BackgroundProps, behindSelected = false) =>
     addPlanned((project) => planAddBackground(project, props, getPlayback().frame, behindSelected ? getPlayback().selected : undefined)),
-  /** S: split at the playhead (see planSplit); the part after the playhead is selected. */
+  /** S: split at the playhead (see planSplit); the parts after it are selected, so S again splits them all. */
   async split() {
     if (!state.snapshot) return;
-    const { selected, frame } = getPlayback();
-    const plan = planSplit(projectOf(state.snapshot), selected, frame);
-    if (await timelineEdit(plan)) playback.select("newId" in plan ? plan.newId : undefined);
+    const { selected, also, frame } = getPlayback();
+    const plan = planSplit(projectOf(state.snapshot), selected, frame, also);
+    if (await timelineEdit(plan)) playback.selectMany("newIds" in plan ? plan.newIds : []);
+  },
+  /** ⇧⌘K: split all tracks at the playhead (see planSplitAll); the parts after it are selected. */
+  async splitAll() {
+    if (!state.snapshot) return;
+    const plan = planSplitAll(projectOf(state.snapshot), getPlayback().frame);
+    if (await timelineEdit(plan)) playback.selectMany("newIds" in plan ? plan.newIds : []);
   },
   /** ⌫: delete the selected item; on main the rest closes up. A selected cut: remove its transition (D73). */
   async deleteSelected() {
@@ -145,7 +153,8 @@ export const timelineActions = {
   applyFx: (what: string, itemId?: string) =>
     itemEdit((project) => {
       const { selected, also } = getPlayback();
-      const selection = selected === undefined ? [] : [selected, ...also];
+      const picked = selected === undefined ? [] : [selected, ...also];
+      const selection = isLinkSelection(project, picked) ? [selected!] : picked;
       const targets = itemId === undefined ? selection : selection.length > 1 && selection.includes(itemId) ? selection : [itemId];
       const [kind, id = ""] = what.split(/:(.*)/s);
       const custom = kind === "look" ? state.contributions?.filters?.find((f) => f.id === id) : undefined;

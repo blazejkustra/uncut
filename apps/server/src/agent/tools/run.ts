@@ -13,6 +13,7 @@ import {
   withGraphicRetime,
 } from "@uncut/core";
 import { friendlyText } from "@uncut/core/mentions";
+import { linkLines, withLinks } from "@uncut/core/arrange";
 import { projectDiff, refusalFixes } from "@uncut/core/agentPlace";
 import * as Effect from "effect/Effect";
 import { directionsBlock, planOnly } from "../agentPlan.ts";
@@ -92,6 +93,8 @@ export const makeRunTool = (ctx: LibraryCtx) => {
     graphicWrite,
     keysSet,
     generateMedia,
+    voiceList,
+    voiceClone,
     screenRecord,
     argentBoot,
     mediaSearch,
@@ -449,6 +452,10 @@ export const makeRunTool = (ctx: LibraryCtx) => {
         }
         case "generate_media":
           return yield* generateMedia(r, v, args);
+        case "voice_list":
+          return yield* voiceList;
+        case "voice_clone":
+          return yield* voiceClone(r, v, args);
         case "screen_record":
           return yield* screenRecord(r, v, args);
         case "argent_boot":
@@ -513,6 +520,9 @@ export const makeRunTool = (ctx: LibraryCtx) => {
           const placements = placed.notes.length ? { placed: placed.notes } : {};
           const tracked = seen.notes.length ? { tracked: seen.notes } : {};
           const retimed = retime.retimed.length ? { graphicsRetimed: retimeNotes(retime.retimed, v.session.project.canvas.fps) } : {};
+          const linked = withLinks(v.session.project as Project, ops as ReadonlyArray<Op>);
+          const followLines = "problem" in linked ? [] : linkLines(v.session.project as Project, ops as ReadonlyArray<Op>, linked.ops);
+          const followed = followLines.length ? { linkedFollowed: followLines } : {};
           if (!r.owner.seen.has(baseRevision)) {
             return textResult(
               {
@@ -579,6 +589,7 @@ export const makeRunTool = (ctx: LibraryCtx) => {
               ...placements,
               ...tracked,
               ...retimed,
+              ...followed,
               duration: end,
               seconds: Number((end / planned.canvas.fps).toFixed(2)),
               note: "Nothing changed. Send the same edit without dryRun to make it.",
@@ -592,7 +603,7 @@ export const makeRunTool = (ctx: LibraryCtx) => {
               return String((op as { op?: unknown }).op ?? "edit");
             }
           });
-          pushEdit(r, { revision: snapshot.revision, summary: line, lines });
+          pushEdit(r, { revision: snapshot.revision, summary: line, lines: [...lines, ...followLines] });
           // D206: tracks it made, for the turn-end clean-up.
           for (const op of ops as ReadonlyArray<Op>)
             if (op.op === "add_track" && typeof (op.track as { id?: unknown }).id === "string") r.addedTracks.add((op.track as { id: string }).id);
@@ -616,6 +627,7 @@ export const makeRunTool = (ctx: LibraryCtx) => {
             ...placements,
             ...tracked,
             ...retimed,
+            ...followed,
             duration: end,
             seconds: Number((end / project.canvas.fps).toFixed(2)),
             ...(ducking ? { ducking } : {}),
