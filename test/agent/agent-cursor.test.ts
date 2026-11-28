@@ -27,6 +27,32 @@ test("a trim goes to the edge it trims", () => {
   assert.deepEqual(edit({ op: "roll_edit", item: "c1", frames: 4 }), { kind: "item", item: "c1", at: "end", frame: 90, track: "main" });
 });
 
+test("a trim of a linked clip goes to the clip's edge, its sound on A1 left for the flash", () => {
+  const paired = {
+    ...project,
+    tracks: [
+      {
+        id: "main",
+        kind: "video",
+        role: "main",
+        name: "Main",
+        items: [
+          { ...clip("c1", 90), link: "l1" },
+          { ...clip("c2", 60), link: "l2" },
+        ],
+      },
+      { id: "a1", kind: "audio", name: "Audio 1", items: [{ id: "s2", type: "audio", media: "m1", in: 0, start: 90, duration: 60, link: "l2" }] },
+    ],
+  } as unknown as Project;
+  assert.deepEqual(cursorTarget("timeline_edit", { ops: [{ op: "trim_item", item: "c2", edge: "end", frames: -5 }] }, paired), {
+    kind: "item",
+    item: "c2",
+    at: "end",
+    frame: 150,
+    track: "main",
+  });
+});
+
 test("a split goes to its frame, moves, updates and deletes to the item's centre", () => {
   assert.deepEqual(edit({ op: "split_item", item: "c3", at: 40, newId: "c3b" }), { kind: "item", item: "c3", offset: 40, frame: 190, track: "main" });
   for (const op of [
