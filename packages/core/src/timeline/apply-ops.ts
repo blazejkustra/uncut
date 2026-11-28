@@ -188,7 +188,7 @@ export function adjacentAfter<T extends Pick<Item, "start" | "duration" | "gap">
 }
 
 /** A roll's other side: the item after the cut, which the op changes too. */
-function rolledItem(project: Project, op: Op): Array<string> {
+export function rolledItem(project: Project, op: Op): Array<string> {
   if (op.op !== "roll_edit") return [];
   for (const track of project.tracks) {
     const index = track.items.findIndex((i) => i.id === op.item);
@@ -247,7 +247,8 @@ function nestItems(project: Draft, op: Extract<Op, { op: "nest_items" }>) {
   guard(main);
   const items = main.items.slice(first, first + op.items.length);
   for (const item of items) guard(main, item);
-  const follower = allItems(project).find((i) => i.linkedTo && op.items.includes(i.linkedTo));
+  const links = new Set(items.flatMap((i) => (i.link ? [i.link] : [])));
+  const follower = allItems(project).find((i) => !op.items.includes(i.id) && ((i.linkedTo && op.items.includes(i.linkedTo)) || (i.link && links.has(i.link))));
   if (follower) throw new EditError(`"${follower.id}" is linked to a clip going into the sequence: unlink it first`);
   const gap = gapOf(items[0]!);
   delete items[0]!.gap;
