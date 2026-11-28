@@ -153,7 +153,7 @@ export const makeGenerateTools = (ctx: AskCtx) => {
     textResult({
       generator: OFFLINE_VOICEOVER,
       voices: voices.map((v) => ({ id: v.id, name: v.name, language: v.language, ...(v.preset ? { preset: true } : { transcript: v.transcript }) })),
-      next: `generate_media ${OFFLINE_VOICEOVER} with the script as prompt and options {voice: id}; it's free and runs on this Mac.`,
+      next: `generate_media ${OFFLINE_VOICEOVER} with the script as prompt and options {voice: id}; it runs on this Mac with no key.`,
     }),
   );
 

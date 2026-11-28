@@ -199,6 +199,7 @@ export function VoiceClone({
         <select
           className="field input gen-select"
           data-testid="voice-clone-language"
+          aria-label="The clip's language"
           value={spoken}
           disabled={running}
           onChange={(e) => setLanguage(e.target.value)}

@@ -598,7 +598,7 @@
     },
     {
       "name": "voice_list",
-      "description": "The voices of generate.reverb.voiceover, the free offline voiceover (on this Mac, 7 languages): Reverb's presets and the user's cloned voices.",
+      "description": "The voices of generate.reverb.voiceover, the offline voiceover (on this Mac, 7 languages): Reverb's presets and the user's cloned voices.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,

@@ -5,7 +5,7 @@
 // Claude Code for the SVG generator, your key for the keyed ones. A plugin's models (#107, #108: the
 // ElevenLabs plugin's Voiceover and Music) bring their own options (a voice from the user's account,
 // a model, a speed, Instrumental only) and price; the Reverb plugin's offline Voiceover runs on
-// this Mac for free, in a preset voice or one cloned here (VoiceClone). Progress and Cancel stay
+// this Mac with no key, in a preset voice or one cloned here (VoiceClone). Progress and Cancel stay
 // here; results go to Media, marked Generated (GeneratedSection), with Add, Again and Edit prompt.
 import type { GenerateJob, GenerateOptions, GeneratorChoice, GeneratorInfo, GeneratorOption, KeyProvider, VoiceInfo } from "@uncut/contracts";
 import { AudioLines, Check, Film, FolderOpen, Image as ImageIcon, ImagePlus, LoaderCircle, Plus, RefreshCw, Sparkles, X } from "lucide-react";
