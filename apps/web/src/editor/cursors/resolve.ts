@@ -78,13 +78,26 @@ function previewSpot(): Spot | undefined {
 /** The main-track clip a media's words are heard in, when the Transcript panel isn't open. */
 const clipOfMedia = (project: ProjectModel, media: string) => project.tracks.find((t) => t.role === "main")?.items.find((i) => i.media === media)?.id;
 
+const mediaOfItem = (project: ProjectModel, id: string) => project.tracks.flatMap((t) => t.items).find((i) => i.id === id)?.media;
+
+/** The word a transcript call names: in the item's block, else in any block of its media (one per clip of it), else the first word there. */
+function transcriptWord(panel: Element, target: AgentCursorTarget, project: ProjectModel) {
+  const media = target.media ?? (target.item ? mediaOfItem(project, target.item) : undefined);
+  const scopes = [
+    ...(target.item ? [`[data-testid=tx-block][data-clip="${CSS.escape(target.item)}"]`] : []),
+    media ? `[data-testid=tx-block][data-media="${CSS.escape(media)}"]` : "[data-testid=tx-block]",
+  ];
+  const indexed = target.from !== undefined ? scopes.map((s) => `${s} [data-testid=tx-word][data-index="${target.from}"]`) : [];
+  for (const selector of [...indexed, ...scopes.map((s) => `${s} [data-testid=tx-word]`)]) {
+    const word = panel.querySelector(selector);
+    if (word) return word;
+  }
+  return undefined;
+}
+
 function wordsSpot(target: AgentCursorTarget, project: ProjectModel, box: TimelineBox | undefined): Spot | undefined {
   const panel = document.querySelector("[data-testid=transcript-panel]");
-  const scope = target.item ? `[data-clip="${CSS.escape(target.item)}"]` : target.media ? `[data-media="${CSS.escape(target.media)}"]` : "";
-  const block = panel?.querySelector(`[data-testid=tx-block]${scope}`);
-  const word =
-    (target.from !== undefined ? block?.querySelector(`[data-testid=tx-word][data-index="${target.from}"]`) : undefined) ??
-    block?.querySelector("[data-testid=tx-word]");
+  const word = panel ? transcriptWord(panel, target, project) : undefined;
   if (panel && word) {
     const r = word.getBoundingClientRect();
     return { ...pinTo({ x: r.left + 2, y: r.bottom - 2 }, boundsOf(panel.getBoundingClientRect())), panel };

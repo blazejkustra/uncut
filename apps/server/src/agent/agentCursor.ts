@@ -46,6 +46,18 @@ function newItem(id: string | undefined, track: string | undefined, start: numbe
   return start !== undefined ? { kind: "time", frame: start } : undefined;
 }
 
+/** Where an insert_item lands: its start, or on the main track where the item at its index starts now. */
+function insertStart(op: Args, track: string | undefined, project: Project | undefined): number | undefined {
+  const start = num(obj(op.item)?.start);
+  const items = project?.tracks.find((t) => t.id === track && t.role === "main")?.items;
+  if (start !== undefined || !project || !items) return start;
+  const starts = layout(project).starts;
+  const at = items[num(op.index) ?? items.length];
+  const last = items.at(-1);
+  if (at) return starts.get(at.id) ?? 0;
+  return last ? (starts.get(last.id) ?? 0) + last.duration : 0;
+}
+
 const time = (frame: number, end?: number, preview = false): AgentCursorTarget => ({
   kind: "time",
   frame,
@@ -80,7 +92,7 @@ function opTarget(op: Args, project: Project | undefined): AgentCursorTarget | u
       return into(start !== undefined && from !== undefined ? Math.max(0, from - start) : undefined);
     }
     case "insert_item":
-      return newItem(str(obj(op.item)?.id), track, num(obj(op.item)?.start));
+      return newItem(str(obj(op.item)?.id), track, insertStart(op, track, project));
     case "place_item":
       return item ? edge("centre") : newItem(str(obj(op.item)?.id), track, num(op.start));
     case "insert_text":
