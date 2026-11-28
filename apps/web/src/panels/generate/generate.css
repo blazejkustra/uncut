@@ -63,7 +63,7 @@
 .gen-panel .gen-go { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
 .gen-run { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; border-radius: var(--radius); font-size: 13px; font-weight: 600; color: var(--on-fg); background: var(--fg); transition: background-color 120ms, transform 80ms; }
 .gen-run:not(:disabled):hover { background: var(--fg-hover); }
-.gen-run:not(:disabled):active { transform: translateY(1px); }
+.gen-run:not(:disabled):active { transform: scale(0.97); }
 .gen-run:disabled { background: var(--raised); color: var(--dim); box-shadow: inset 0 0 0 1px var(--border-strong); cursor: not-allowed; }
 .gen-run svg.lucide { width: 14px; height: 14px; }
 .gen-run kbd { position: absolute; right: 10px; font-size: 11px; padding: 1px 4px; background: transparent; border-color: color-mix(in srgb, var(--on-fg) 25%, transparent); color: inherit; opacity: 0.85; }

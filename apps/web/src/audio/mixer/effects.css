@@ -37,7 +37,7 @@
 .fxp-foot { display: flex; gap: 4px; padding-top: 2px; border-top: 1px solid var(--border); }
 .fxp-foot .btn { height: 24px; padding: 0 8px; font-size: 11px; }
 .fxp-foot .btn.danger { margin-left: auto; color: var(--error); background: transparent; }
-.fxp-foot .btn.danger:not(:disabled):hover { background: var(--error-soft); color: var(--error); }
+.fxp-foot .btn.danger:not(:disabled):hover, .fxp-foot .btn.danger:not(:disabled):active { background: var(--error-soft); color: var(--error); }
 .fxp-sep { height: 1px; background: var(--border); margin: 2px 0; }
 
 .fxp-seg { display: flex; align-items: center; gap: 4px; }
@@ -46,7 +46,7 @@
 .fxp-seg button.on { color: var(--fg); border-color: var(--select); background: var(--select-soft); }
 
 /* Graphs */
-.fxg { display: block; width: 100%; height: auto; border-radius: 6px; background: var(--bg); border: 1px solid var(--border); user-select: none; }
+.fxg { display: block; width: 100%; height: auto; border-radius: var(--radius-sm); background: var(--bg); border: 1px solid var(--border); user-select: none; }
 .fxg.bypassed { opacity: 0.4; }
 .fxg-grid { stroke: rgb(var(--ink) / 6%); stroke-width: 1; }
 .fxg-zero { stroke: rgb(var(--ink) / 16%); stroke-width: 1; fill: none; }

@@ -420,7 +420,7 @@ input[type="range"], input[type="checkbox"], input[type="color"], input[type="ra
 /* Add to timeline: a button on the tile's thumbnail, shown on hover. */
 .tile { position: relative; }
 .tile[draggable="true"] { cursor: grab; }
-.tile-add { position: absolute; right: 4px; top: 4px; width: 24px; height: 24px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--on-media); color: #0a0a0a; opacity: 0; transition: opacity 0.1s; }
+.tile-add { position: absolute; right: 4px; top: 4px; width: 24px; height: 24px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--on-media); color: var(--on-fg); opacity: 0; transition: opacity 0.1s; }
 .tile-add svg.lucide { width: 14px; height: 14px; stroke-width: 1.75; }
 .tile:hover .tile-add, .tile-add:focus-visible { opacity: 1; }
 /* Analysis (D66): an Analyze button beside +, then a bar with a stop button while it runs */
