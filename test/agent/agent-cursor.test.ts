@@ -81,11 +81,15 @@ test("a new item points where it will land; track ops at the track; the first op
   assert.deepEqual(edit({ op: "update_item", item: "gone", set: {} }), { kind: "item", item: "gone", at: "centre" });
 });
 
-test("a main-track insert points where the item at its index starts, or at the track's end", () => {
+test("a main-track insert or place points where the item at its index starts, or at the track's end", () => {
   const insert = (index?: number) =>
     edit({ op: "insert_item", track: "main", ...(index !== undefined ? { index } : {}), item: { id: "c4", type: "clip", media: "m1", in: 0, duration: 30 } });
   assert.deepEqual(insert(1), { kind: "item", item: "c4", at: "centre", track: "main", frame: 90 });
   assert.deepEqual(insert(), { kind: "item", item: "c4", at: "centre", track: "main", frame: 270 });
+  assert.deepEqual(
+    edit({ op: "place_item", track: "main", index: 2, place: "ripple", item: { id: "c5", type: "clip", media: "m1", in: 0, duration: 30 } }).frame,
+    150,
+  );
 });
 
 test("range reads and frame checks go to the ruler, frames over the preview too", () => {

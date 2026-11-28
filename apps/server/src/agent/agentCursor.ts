@@ -46,9 +46,9 @@ function newItem(id: string | undefined, track: string | undefined, start: numbe
   return start !== undefined ? { kind: "time", frame: start } : undefined;
 }
 
-/** Where an insert_item lands: its start, or on the main track where the item at its index starts now. */
+/** Where an insert_item or place_item lands: its start, or on the main track where the item at its index starts now. */
 function insertStart(op: Args, track: string | undefined, project: Project | undefined): number | undefined {
-  const start = num(obj(op.item)?.start);
+  const start = num(op.start) ?? num(obj(op.item)?.start);
   const items = project?.tracks.find((t) => t.id === track && t.role === "main")?.items;
   if (start !== undefined || !project || !items) return start;
   const starts = layout(project).starts;
@@ -94,7 +94,7 @@ function opTarget(op: Args, project: Project | undefined): AgentCursorTarget | u
     case "insert_item":
       return newItem(str(obj(op.item)?.id), track, insertStart(op, track, project));
     case "place_item":
-      return item ? edge("centre") : newItem(str(obj(op.item)?.id), track, num(op.start));
+      return item ? edge("centre") : newItem(str(obj(op.item)?.id), track, insertStart(op, track, project));
     case "insert_text":
       return newItem(str(op.id), undefined, num(op.start));
     case "insert_device_frame":
