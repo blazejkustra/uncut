@@ -40,6 +40,7 @@ import {
 } from "lucide-react";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cutsOf } from "@uncut/core/transitions";
+import { gapBefore } from "@uncut/core/arrange";
 import { captionCards, captionExtent } from "@uncut/core/captions";
 
 import { useBeats } from "../audio/beats.ts";
@@ -123,6 +124,22 @@ function ElementsBar({ item }: { item: Item }) {
   );
 }
 
+/** D350: the selected gap's highlight on its lane (nothing once the gap is gone). */
+function GapMark({ project, track, next, ppf }: { project: ProjectModel; track: string; next: string; ppf: number }) {
+  const gap = gapBefore(project, track, next);
+  if (!gap) return null;
+  return (
+    <div
+      className="tl-gap"
+      data-testid="timeline-gap"
+      data-from={gap.from}
+      data-to={gap.to}
+      data-next={gap.next}
+      style={{ left: gap.from * ppf, width: (gap.to - gap.from) * ppf }}
+    />
+  );
+}
+
 function TimelineView({ project }: { project: ProjectModel }) {
   const thumbIds = useAppSelect((s) => s.thumbIds);
   const online = useAppSelect((s) => s.connection === "connected");
@@ -134,6 +151,7 @@ function TimelineView({ project }: { project: ProjectModel }) {
   const markIn = usePlayback((s) => s.markIn);
   const markOut = usePlayback((s) => s.markOut);
   const selectedCut = usePlayback((s) => s.cut);
+  const selectedGap = usePlayback((s) => s.gap);
   const transitionDragged = useDraggedTransition();
   // The cut a dragged transition tile is over (the id of the clip after it).
   const [dropCut, setDropCut] = useState<string | undefined>();
@@ -270,7 +288,7 @@ function TimelineView({ project }: { project: ProjectModel }) {
 
   const toolPress = makeToolPress({ project, ppf, online, lanesRef, bodyRef, frameAt, setBlade, setPanning });
 
-  const { onRulerDown, onEmptyDown } = makeScrubMarquee({ project, ppf, lanesRef, frameAt, setScrubSnap, setMarquee });
+  const { onRulerDown, onEmptyDown, selectGapAt } = makeScrubMarquee({ project, ppf, lanesRef, frameAt, setScrubSnap, setMarquee });
 
   /** Issue #118: skim the frame under the pointer (no button held, not panning); past the project's end, stop. */
   const skim = (e: React.PointerEvent) => {
@@ -319,7 +337,8 @@ function TimelineView({ project }: { project: ProjectModel }) {
   const onEmptyMenu = (e: React.MouseEvent, track?: Track) => {
     if (e.target !== e.currentTarget) return;
     e.preventDefault();
-    openMenu(e.clientX, e.clientY, emptyMenu(project, Math.max(0, Math.round(frameAt(e.clientX))), track, online, { markIn, markOut, end }), "Timeline");
+    const gap = track ? selectGapAt(e.currentTarget as HTMLElement, frameAt(e.clientX)) : undefined;
+    openMenu(e.clientX, e.clientY, emptyMenu(project, Math.max(0, Math.round(frameAt(e.clientX))), track, online, { markIn, markOut, end }, gap), "Timeline");
   };
 
   // Issue #118: items are memoised (ItemBox) and don't compare their handlers, so these read the
@@ -361,11 +380,11 @@ function TimelineView({ project }: { project: ProjectModel }) {
             <Scissors />
           </button>
         </Tooltip>
-        <Tooltip label={selectedCut ? "Remove the selected transition" : "Delete the selected item"} shortcut="delete">
+        <Tooltip label={selectedCut ? "Remove the selected transition" : selectedGap ? "Close the selected gap" : "Delete the selected item"} shortcut="delete">
           <button
             className="icon-btn"
             data-testid="delete-item"
-            disabled={!online || !(selected || (selectedCut && findItem(project, selectedCut)?.item.transitionIn))}
+            disabled={!online || !(selected || selectedGap || (selectedCut && findItem(project, selectedCut)?.item.transitionIn))}
             onClick={() => void actions.deleteSelected()}
           >
             <Trash2 />
@@ -624,6 +643,7 @@ function TimelineView({ project }: { project: ProjectModel }) {
                       onTransitionDown={onTransitionDown}
                     />
                   )}
+                  {selectedGap?.track === track.id && <GapMark project={view} track={track.id} next={selectedGap.next} ppf={ppf} />}
                   {drag?.float?.track === track.id &&
                     (() => {
                       const item = findItem(project, drag.itemId)?.item;
