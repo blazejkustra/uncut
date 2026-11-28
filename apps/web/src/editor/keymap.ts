@@ -31,6 +31,7 @@ export const ACTION_IDS = [
   "markIn",
   "markOut",
   "split",
+  "splitAll",
   "delete",
   "rippleDelete",
   "duplicate",
@@ -66,7 +67,8 @@ export type FixedId =
   | "exitFull"
   | "zoomPointer"
   | "scrollSideways"
-  | "clickSelect";
+  | "clickSelect"
+  | "rulerRange";
 export type ShortcutId = ActionId | FixedId;
 
 export interface ActionDef {
@@ -103,7 +105,8 @@ export const ACTIONS: ReadonlyArray<ActionDef> = [
   { id: "markIn", group: "Playback", keys: ["I"], does: "Mark in at the playhead" },
   { id: "markOut", group: "Playback", keys: ["O"], does: "Mark out at the playhead" },
   { id: "exitFull", group: "Playback", keys: ["Esc"], does: "Leave the full-screen preview", fixed: "context" },
-  { id: "split", group: "Edit", keys: ["S", "⌘B"], does: "Split at the playhead" },
+  { id: "split", group: "Edit", keys: ["S", "⌘B"], does: "Split at the playhead (the selection, else every track)" },
+  { id: "splitAll", group: "Edit", keys: ["⇧⌘K"], does: "Split all tracks at the playhead" },
   { id: "delete", group: "Edit", keys: ["⌫", "Delete"], does: "Delete the selection (leaves a gap)" },
   { id: "rippleDelete", group: "Edit", keys: ["⇧⌫", "⇧Delete"], does: "Ripple delete: delete and close the gap" },
   { id: "duplicate", group: "Edit", keys: ["⌘D"], does: "Duplicate the selection" },
@@ -125,6 +128,7 @@ export const ACTIONS: ReadonlyArray<ActionDef> = [
   { id: "zoomPointer", group: "Timeline", keys: ["⌘ scroll", "Pinch"], does: "Zoom the timeline around the pointer", fixed: "pointer" },
   { id: "scrollSideways", group: "Timeline", keys: ["⇧ scroll"], does: "Scroll the timeline sideways", fixed: "pointer" },
   { id: "clickSelect", group: "Timeline", keys: ["⇧ click", "⌘ click"], does: "Select a range, add or remove one item", fixed: "pointer" },
+  { id: "rulerRange", group: "Timeline", keys: ["⇧ drag on the ruler"], does: "Mark In to Out over the frames you drag across", fixed: "pointer" },
   // D256 (#76): the View menu's layout keys, handled with the menu's others (store/keys.ts).
   { id: "toggleLeft", group: "View", keys: ["⇧⌘L"], does: "Hide or show the left panel", fixed: "menu" },
   { id: "toggleRight", group: "View", keys: ["⇧⌘I"], does: "Hide or show the right panel", fixed: "menu" },

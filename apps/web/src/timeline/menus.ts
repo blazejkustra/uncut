@@ -2,7 +2,7 @@
 // in it), on track heads and on empty timeline. Every entry is an existing action (one edit, one
 // ⌘Z) or a UI step (rename in place, the Inspector's custom speed).
 import { soundMedia } from "@uncut/core/audio";
-import { SPEED_PRESETS, speedLabel } from "@uncut/core/arrange";
+import { driftLabel, isLinked, linkDrift, linkMates, planLink, planMoveIntoSync, planUnlink, SPEED_PRESETS, speedLabel } from "@uncut/core/arrange";
 import { planResolveReviewNote } from "@uncut/core/review";
 import { planLockRest, planMarkSection, planRemoveSection } from "@uncut/core/sections";
 
@@ -12,7 +12,7 @@ import { itemLabel, type ProjectModel, type Track } from "../state/project.ts";
 import { actions, getState, isRemote } from "../state/store.ts";
 import type { ReviewNote } from "@uncut/core/types";
 import type { MenuItems } from "./ContextMenu.tsx";
-import { findItem, planNest, planUnnest, trackFlag } from "./edit.ts";
+import { findItem, isLinkSelection, planNest, planUnnest, trackFlag, withLinkMates } from "./edit.ts";
 import { keysOf } from "../editor/keymap.ts";
 
 /** A menu row's key hint: the keymap's first key for the action (#78), so a rebinding shows. */
@@ -29,19 +29,22 @@ export interface MenuUi {
   readonly customSpeed: (id: string) => void;
 }
 
-/** The ids a menu on `itemId` acts on: the selection when the item is in it, else just the item (which gets selected). */
-export function menuSelection(itemId: string): ReadonlyArray<string> {
+/**
+ * The ids a menu on `itemId` acts on: the selection when the item is in it, else just the item
+ * (which gets selected with its linked items, D349). An item and its linked items act as the item.
+ */
+export function menuSelection(project: ProjectModel, itemId: string): ReadonlyArray<string> {
   const { selected, also } = getPlayback();
   const current = selected === undefined ? [] : [selected, ...also];
-  if (current.includes(itemId)) return current;
-  playback.select(itemId);
+  if (current.includes(itemId)) return isLinkSelection(project, current) ? [itemId] : current;
+  playback.selectMany(withLinkMates(project, itemId));
   return [itemId];
 }
 
 export function itemMenu(project: ProjectModel, itemId: string, ui: MenuUi, online: boolean): MenuItems {
   const placed = findItem(project, itemId);
   if (!placed) return [];
-  const ids = menuSelection(itemId);
+  const ids = menuSelection(project, itemId);
   const many = ids.length > 1;
   const { item, track, start } = placed;
   const locked = !!(track.locked || item.locked);
@@ -87,11 +90,11 @@ export function itemMenu(project: ProjectModel, itemId: string, ui: MenuUi, onli
     { id: "ripple-delete", label: "Ripple delete", shortcut: "⇧⌫", danger: true, disabled: off || locked, run: () => void actions.rippleDelete(ids) },
     "-",
     // D215: a picture off Main goes on it (a take from any of its parts: its picture, sounds linked under it).
-    ...(track.role !== "main" && item.type !== "captions" && !item.linkedTo && (item.type !== "audio" || !!item.group)
+    ...(track.role !== "main" && item.type !== "captions" && !onMainLink(project, item.id) && (item.type !== "audio" || !!item.group)
       ? [
           {
             id: "put-on-main",
-            label: "Put on Main",
+            label: "Put on V1",
             disabled: off || locked || (item.type === "audio" && !takeHasPicture(project, item)),
             run: () => void actions.putOnMain(item.id),
           },
@@ -196,6 +199,7 @@ export function itemMenu(project: ProjectModel, itemId: string, ui: MenuUi, onli
               },
         ]
       : []),
+    ...linkRows(project, item.id, ids, off || locked),
     // D157: a kicker and its title (or any items grouped here) move, trim and delete together.
     ...(item.group
       ? ["-" as const, { id: "ungroup", label: "Ungroup", disabled: off || locked, run: () => void actions.grouping(ids, false) }]
@@ -203,6 +207,32 @@ export function itemMenu(project: ProjectModel, itemId: string, ui: MenuUi, onli
         ? ["-" as const, { id: "group", label: `Group ${ids.length} items`, disabled: off || locked, run: () => void actions.grouping(ids, true) }]
         : []),
   ];
+}
+
+const onMainLink = (project: ProjectModel, id: string) => linkMates(project, id).some((m) => m.track.role === "main");
+
+/** D347: Unlink, Link (two or more selected) and Move into sync (a linked pair that drifted). */
+function linkRows(project: ProjectModel, itemId: string, ids: ReadonlyArray<string>, disabled: boolean): MenuItems {
+  const drift = linkDrift(project, itemId);
+  const rows: MenuItems = [
+    ...(ids.some((id) => isLinked(project, id))
+      ? [{ id: "unlink", label: "Unlink", disabled, run: () => void actions.timelineEdit(planUnlink(project, ids)) }]
+      : []),
+    ...(ids.length > 1 && !("problem" in planLink(project, ids))
+      ? [{ id: "link", label: `Link ${ids.length} items`, disabled, run: () => void actions.timelineEdit(planLink(project, ids)) }]
+      : []),
+    ...(drift
+      ? [
+          {
+            id: "move-into-sync",
+            label: `Move into sync (${driftLabel(drift)})`,
+            disabled,
+            run: () => void actions.timelineEdit(planMoveIntoSync(project, itemId)),
+          },
+        ]
+      : []),
+  ];
+  return rows.length ? ["-", ...rows] : [];
 }
 
 /** A sound's group has a picture to put on Main (D215). */
@@ -408,6 +438,7 @@ export function emptyMenu(project: ProjectModel, frame: number, track: Track | u
     "-",
     { id: "paste-here", label: "Paste here", shortcut: "⌘V", disabled: off || !clipboardItems().length, run: () => void paste(frame) },
     { id: "split-playhead", label: "Split at the playhead", shortcut: "S", disabled: off, run: () => void actions.split() },
+    { id: "split-all", label: "Split all tracks at the playhead", ...keyHint("splitAll"), disabled: off, run: () => void actions.splitAll() },
     "-",
     {
       id: "select-all",

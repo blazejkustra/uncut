@@ -1,7 +1,7 @@
 // A user or agent edit to the open project: checked (schema, D6, names), then committed (the projects layer).
 import type { ProjectSnapshot } from "@uncut/contracts";
 import { applyEdit, describeOp, EditConflict, EditError, type Op, type Project, type Session } from "@uncut/core";
-import { withLinkedAudio } from "@uncut/core/arrange";
+import { linkLines, withLinks } from "@uncut/core/arrange";
 import * as Effect from "effect/Effect";
 
 import type { ProjectFormatShape } from "../format.ts";
@@ -56,15 +56,20 @@ export const makeEditUnlocked = <E>(ctx: EditCtx<E>) => {
           { code: "conflict", path: "/", message: what },
         ]);
       }
+      const typed = ops as ReadonlyArray<Op>;
+      const before = p.session.project as Project;
+      // D347: linked items get what the edit does to their mates.
+      const linked = withLinks(before, typed);
+      if ("problem" in linked) return yield* refused(linked.problem, [{ code: "linked", path: "/ops", message: linked.problem }]);
+      const synced = linked.ops;
       const applied = yield* Effect.try({
         // validateOps above checked every op against the edit-ops schema.
         try: () =>
           applyEdit(
             p.session,
-            // D123: detached sounds still linked to their clip follow what the edit does to it.
             {
               actor: agent ? "agent" : "user",
-              ops: withLinkedAudio(p.session.project as Project, ops as ReadonlyArray<Op>),
+              ops: synced,
               baseRevision,
               summary,
               ...(agent ? { turnId: agent.turnId, agentId } : {}),
@@ -102,8 +107,7 @@ export const makeEditUnlocked = <E>(ctx: EditCtx<E>) => {
           canRedo: p.future.length > 0,
         } satisfies ProjectSnapshot;
       const entry = applied.log.at(-1)!;
-      const typed = ops as ReadonlyArray<Op>;
-      const lines = typed.map((op) => describeOp(op, written, summary));
+      const lines = [...typed.map((op) => describeOp(op, written, summary)), ...linkLines(before, typed, synced)];
       const author = agent ? "agent" : typed.every((op) => op.op === "add_media") ? "import" : "user";
       return yield* commit(
         p,
