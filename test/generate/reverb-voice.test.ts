@@ -149,6 +149,17 @@ test("the files download once with progress; nobody waiting pauses the download 
   }
 });
 
+test("two first uses at once share one download", { timeout: 30000 }, async () => {
+  const files = new ReverbFiles(join(root, "models-twice"), `http://127.0.0.1:${stubPort}`);
+  const before = served.length;
+  const both = await Promise.allSettled([files.ensure({ signal: new AbortController().signal }), files.ensure({ signal: new AbortController().signal })]);
+  assert.deepEqual(
+    both.map((r) => r.status),
+    ["fulfilled", "fulfilled"],
+  );
+  assert.equal(served.length, before + fileNames.length, "each file is fetched once");
+});
+
 /** The plugin over stdio, as Uncut's host talks to it. */
 function startPlugin(env: NodeJS.ProcessEnv) {
   const child = spawn(process.execPath, ["server.ts"], { cwd: PLUGIN_DIR, env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "pipe"] });

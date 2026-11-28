@@ -82,7 +82,6 @@ async function voiceMaker(codec: string) {
   return maker.voices;
 }
 
-/** The voice speaking `language`: Reverb's prompt names the text's language, the transcript stays in the voice's own. */
 /** The text as Reverb was trained to read it: verbalized, no brackets, single spaces. */
 const prepared = (text: string, language: ReverbLanguage) => verbalize(text, language).replace(BRACKETS, "").split(/\s+/).filter(Boolean).join(" ");
 

@@ -24,7 +24,6 @@ interface Entry {
 }
 
 export const reverbDir = (dataDir: string) => join(modelsDir(dataDir), "reverb");
-export const TOTAL_BYTES = [...MODEL_FILES, ...PRESET_VOICES].reduce((n, f) => n + f.bytes, 0);
 
 const sizeOf = (path: string) =>
   stat(path).then(
@@ -102,17 +101,23 @@ export class ReverbFiles {
     return this.running;
   }
 
+  /** The running download, else one started for what's missing; none when everything is here. */
+  private async download(signal: AbortSignal) {
+    if (this.running) return this.running;
+    const missing = await this.missing();
+    if (this.running || !missing.length) return this.running;
+    if (signal.aborted) throw new Cancelled();
+    return this.start(missing);
+  }
+
   /**
    * The files' paths, downloading what's missing first (joining a running download). `signal`
    * detaches this caller; with nobody left waiting the download pauses, keeping its .part.
    */
   async ensure(options: { readonly signal: AbortSignal; readonly onProgress?: (received: number, total: number) => void }): Promise<ReverbPaths> {
-    if (!this.running) {
-      const missing = await this.missing();
-      if (!missing.length) return this.paths();
-    }
+    const r = await this.download(options.signal);
+    if (!r) return this.paths();
     if (options.signal.aborted) throw new Cancelled();
-    const r = this.running ?? this.start(await this.missing());
     r.waiters++;
     const timer = setInterval(() => options.onProgress?.(r.progress.received, r.progress.total), 250);
     const detached = new Promise<never>((_, reject) => options.signal.addEventListener("abort", () => reject(new Cancelled()), { once: true }));

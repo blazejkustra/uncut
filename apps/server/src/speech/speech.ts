@@ -27,7 +27,7 @@ import { Whisper } from "../analysis/whisper.ts";
 import { speechRunnerCommand } from "../export/rasterizer.ts";
 import { Plugins } from "../plugins/plugins.ts";
 import { Projects } from "../project/projects.ts";
-import { ReverbFiles, reverbDir, TOTAL_BYTES } from "./reverbFiles.ts";
+import { ReverbFiles, reverbDir } from "./reverbFiles.ts";
 import { CONSENT_LINE, savedInfo, VoiceStore, voicesDir, type SavedVoice } from "./voices.ts";
 
 export const REVERB_PLUGIN = "reverb.tts";
@@ -61,9 +61,9 @@ const bad = (message: string) => new VoiceError({ reason: "bad-request", message
 const failed = (message: string) => new VoiceError({ reason: "failed", message });
 const mb = (bytes: number) => Math.round(bytes / 1e6);
 
-/** "Downloading the voice model, 40% of 384 MB" while the files come down. */
+/** "Downloading the voice model, 40% of 386 MB" while the files come down. */
 const downloadStatus = (status: Status) => (received: number, total: number) =>
-  status(`Downloading the voice model, ${Math.floor((received / Math.max(1, total)) * 100)}% of ${mb(TOTAL_BYTES)} MB`);
+  status(`Downloading the voice model, ${Math.floor((received / Math.max(1, total)) * 100)}% of ${mb(total)} MB`);
 
 const runFfmpeg = (bin: string, args: ReadonlyArray<string>, signal: AbortSignal) =>
   new Promise<void>((done, fail) =>

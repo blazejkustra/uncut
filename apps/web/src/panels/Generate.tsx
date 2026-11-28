@@ -298,6 +298,7 @@ export function GenerateLibrary({ project: _project }: { project: Project }) {
           ))}
           {g?.id === OFFLINE_VOICEOVER && (
             <VoiceClone
+              languages={g.options?.find((o) => o.id === "language")?.choices?.filter((c) => c.value !== "auto") ?? []}
               selected={typeof options.voice === "string" ? options.voice : undefined}
               onPick={(voice) => setDraft((d) => ({ ...d, options: { ...d.options, voice } }))}
             />

@@ -3,6 +3,7 @@
 // Whisper writes what the clip says unless it's typed here. Progress and Cancel stay in the form;
 // the new voice is picked once it's ready. A cloned voice that's picked can be removed here.
 import { Check, FileAudio, LoaderCircle, Mic, Trash2, X } from "lucide-react";
+import type { GeneratorChoice } from "@uncut/contracts";
 import React, { useEffect, useState } from "react";
 
 import { bridge } from "../../state/bridge.ts";
@@ -21,7 +22,15 @@ const numberOf = (text: string, min: number, max: number, fallback: number) => {
 
 const DEFAULT_VOICE = "en_male_narrator_1";
 
-export function VoiceClone({ selected, onPick }: { selected: string | undefined; onPick: (voiceId: string) => void }) {
+export function VoiceClone({
+  languages,
+  selected,
+  onPick,
+}: {
+  languages: ReadonlyArray<GeneratorChoice>;
+  selected: string | undefined;
+  onPick: (voiceId: string) => void;
+}) {
   const app = useApp();
   const online = app.connection === "connected";
   const clips = clipsOf(app.snapshot?.project as Project | undefined);
@@ -34,10 +43,13 @@ export function VoiceClone({ selected, onPick }: { selected: string | undefined;
   const [seconds, setSeconds] = useState("10");
   const [name, setName] = useState("");
   const [transcript, setTranscript] = useState("");
+  const [language, setLanguage] = useState("");
   const [consent, setConsent] = useState(false);
   const [startedId, setStartedId] = useState<string | undefined>();
 
   const picked = source || clips[0]?.id || "";
+  const typed = transcript.trim().length > 0;
+  const spoken = language || (typed ? "en" : "");
   const fromFile = picked === FILE;
   const ready = online && !running && consent && name.trim().length > 0 && (fromFile ? !!file : !!picked);
 
@@ -47,6 +59,7 @@ export function VoiceClone({ selected, onPick }: { selected: string | undefined;
     setOpen(false);
     setName("");
     setTranscript("");
+    setLanguage("");
     setConsent(false);
   }, [job?.id, job?.phase, startedId]);
 
@@ -61,7 +74,8 @@ export function VoiceClone({ selected, onPick }: { selected: string | undefined;
       start: numberOf(start, 0, 1e6, 0),
       seconds: numberOf(seconds, 3, 15, 10),
       name: name.trim(),
-      ...(transcript.trim() ? { transcript: transcript.trim() } : {}),
+      ...(typed ? { transcript: transcript.trim() } : {}),
+      ...(spoken ? { language: spoken } : {}),
       consent,
     });
     if (jobId) setStartedId(jobId);
@@ -179,6 +193,23 @@ export function VoiceClone({ selected, onPick }: { selected: string | undefined;
           disabled={running}
           onChange={(e) => setTranscript(e.target.value)}
         />
+      </div>
+      <div className="gen-opt">
+        <span className="k">Language</span>
+        <select
+          className="field input gen-select"
+          data-testid="voice-clone-language"
+          value={spoken}
+          disabled={running}
+          onChange={(e) => setLanguage(e.target.value)}
+        >
+          {!typed && <option value="">Whisper hears it</option>}
+          {languages.map((l) => (
+            <option key={String(l.value)} value={String(l.value)}>
+              {l.label}
+            </option>
+          ))}
+        </select>
       </div>
       <label className="gen-toggle gen-clone-consent" data-testid="voice-clone-consent">
         <input type="checkbox" checked={consent} disabled={running} onChange={(e) => setConsent(e.target.checked)} />

@@ -147,12 +147,14 @@ export class SpeechRunner {
 
   /** Sends one request and waits for its answer; `signal` stops the runner (Stopped). */
   async request(body: Record<string, unknown>, options: { readonly signal: AbortSignal; readonly onLoading?: (fraction: number) => void }) {
-    await this.ready;
-    const id = ++this.nextId;
-    const answer = new Promise<Record<string, unknown>>((resolve, reject) => this.waiting.set(id, { resolve, reject, onLoading: options.onLoading }));
+    if (options.signal.aborted) throw new Stopped("Cancelled.");
     const stop = () => this.stop();
     options.signal.addEventListener("abort", stop, { once: true });
     try {
+      await this.ready;
+      if (this.gone) throw options.signal.aborted ? new Stopped("Cancelled.") : new Error(`The voice runner stopped${this.lastError()}`);
+      const id = ++this.nextId;
+      const answer = new Promise<Record<string, unknown>>((resolve, reject) => this.waiting.set(id, { resolve, reject, onLoading: options.onLoading }));
       this.child.stdin!.write(`${JSON.stringify({ id, ...body })}\n`);
       return await answer;
     } finally {
