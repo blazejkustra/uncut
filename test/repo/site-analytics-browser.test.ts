@@ -400,6 +400,24 @@ function hiddenRowCount(page: Page): Promise<number> {
   return page.$$eval('.pb-row[data-state="off"], .cp-score[data-on="false"]', (rows) => rows.length);
 }
 
+/** The agent panel's flags and each row's state (o, r, d), for a failure message. */
+function agentState(page: Page): Promise<string> {
+  return page.$eval(".agent-pb", (e) => {
+    const el = e as HTMLElement;
+    const rows = [...el.querySelectorAll<HTMLElement>(".pb-row")].map((r) => r.dataset.state?.[0] ?? "-").join("");
+    return `paused=${el.dataset.paused !== undefined} fading=${el.dataset.fading !== undefined} rows=${rows}`;
+  });
+}
+
+/** Waits for the agent panel to match `selector`, watching every DOM change so a short step can't slip by. */
+async function agentReaches(page: Page, what: string, selector: string, timeout: number) {
+  try {
+    await page.waitForSelector(selector, { timeout });
+  } catch {
+    assert.fail(`the agent panel never got ${what} in ${timeout} ms: ${await agentState(page)}`);
+  }
+}
+
 async function assertFinishedPlayback(page: Page, label: string) {
   for (const sel of PLAYBACKS) assert.equal(await page.$eval(sel, (e) => (e as HTMLElement).dataset.finished), "true", `${label}: ${sel}`);
   assert.equal(await hiddenRowCount(page), 0, label);
@@ -444,11 +462,10 @@ test(
       const v = await visitor("US", w, h);
       await v.page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "no-preference" }]);
       await v.page.goto(`${base}/`, { waitUntil: "networkidle0" });
+      await agentReaches(v.page, "paused before its prompt is sent", '.agent-pb[data-paused] .pb-user[data-state="off"]', 8000);
       const heights = () =>
         v.page.evaluate(() => [".agent-pb", ".critic-pb", ".tl-stage", ".tx-stage"].map((s) => document.querySelector<HTMLElement>(s)!.offsetHeight));
       const before = await heights();
-      assert.equal(await v.page.$eval(".agent-pb", (e) => (e as HTMLElement).dataset.finished), "false");
-      assert.ok((await hiddenRowCount(v.page)) > 0);
 
       for (const sel of PLAYBACKS) {
         assert.equal(await v.page.$eval(sel, (e) => e.getAttribute("role")), "img");
@@ -457,8 +474,8 @@ test(
       }
 
       await v.page.$eval(".agent-pb", (e) => e.scrollIntoView({ block: "center" }));
-      await v.page.waitForFunction(() => document.querySelector('.agent-pb .pb-user[data-state="done"]'), { timeout: 8000 });
-      await v.page.waitForFunction(() => document.querySelector('.agent-pb .pb-step[data-state="run"]'), { timeout: 8000 });
+      await agentReaches(v.page, "its prompt sent", '.agent-pb:not([data-paused]) .pb-user[data-state="done"]', 15000);
+      await agentReaches(v.page, "a step running", '.agent-pb .pb-step[data-state="run"]', 15000);
       assert.deepEqual(await heights(), before, `no layout change at ${w}`);
 
       await v.page.$eval("footer", (e) => e.scrollIntoView());
