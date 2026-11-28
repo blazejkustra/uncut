@@ -151,7 +151,7 @@ function TimelineView({ project }: { project: ProjectModel }) {
   const markIn = usePlayback((s) => s.markIn);
   const markOut = usePlayback((s) => s.markOut);
   const selectedCut = usePlayback((s) => s.cut);
-  const selectedGap = usePlayback((s) => s.gap);
+  const pickedGap = usePlayback((s) => s.gap);
   const transitionDragged = useDraggedTransition();
   // The cut a dragged transition tile is over (the id of the clip after it).
   const [dropCut, setDropCut] = useState<string | undefined>();
@@ -224,6 +224,8 @@ function TimelineView({ project }: { project: ProjectModel }) {
   // The main track's cuts as drawn (a drag's planned result included).
   const cuts = cutsOf(view.tracks.find((t) => t.role === "main"));
   const selection = new Set(selected === undefined ? [] : [selected, ...also]);
+  const selectedGap = pickedGap && gapBefore(project, pickedGap.track, pickedGap.next) ? pickedGap : undefined;
+  const gapEditable = !!selectedGap && !project.tracks.find((t) => t.id === selectedGap.track)?.locked;
   const sole = !also.length || isLinkSelection(project, [...selection]);
   useElementsVersion();
   /** D316: what a track's lane adds for its graphics' element rows. */
@@ -384,7 +386,7 @@ function TimelineView({ project }: { project: ProjectModel }) {
           <button
             className="icon-btn"
             data-testid="delete-item"
-            disabled={!online || !(selected || selectedGap || (selectedCut && findItem(project, selectedCut)?.item.transitionIn))}
+            disabled={!online || !(selected || gapEditable || (selectedCut && findItem(project, selectedCut)?.item.transitionIn))}
             onClick={() => void actions.deleteSelected()}
           >
             <Trash2 />

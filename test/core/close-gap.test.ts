@@ -54,6 +54,14 @@ const withItem = (p: Project, id: string, set: Record<string, unknown>): Project
   );
   return q;
 };
+const withTrack = (p: Project, id: string, set: Record<string, unknown>): Project => {
+  const q = structuredClone(p);
+  Object.assign(
+    q.tracks.find((t) => t.id === id)!,
+    set,
+  );
+  return q;
+};
 const close = (p: Project, track: string, next: string) => {
   const plan = planCloseGap(p, track, next);
   assert.ok(!("problem" in plan), JSON.stringify(plan));
@@ -104,7 +112,7 @@ test("a gap on A1: the sounds after it move left and take their V1 clips along",
 });
 
 test("a mate that can't go along refuses the close with why", () => {
-  // An effect sits in A1's gap: b's sound can't move left with b.
+  // Another sound sits in A1's gap: b's sound can't move left with b.
   const p = withTrack(project(), "a1", {
     items: [...project().tracks.find((t) => t.id === "a1")!.items, { id: "fx", type: "audio", media: "music", in: 0, start: 130, duration: 40 }],
   });
@@ -133,12 +141,3 @@ test("no gap there: nothing to close, and a captions track has no gaps", () => {
   } as Project;
   assert.deepEqual(trackGaps(caps, "caps"), []);
 });
-
-function withTrack(p: Project, id: string, set: Record<string, unknown>): Project {
-  const q = structuredClone(p);
-  Object.assign(
-    q.tracks.find((t) => t.id === id)!,
-    set,
-  );
-  return q;
-}
