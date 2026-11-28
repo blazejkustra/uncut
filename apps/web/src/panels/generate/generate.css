@@ -17,6 +17,7 @@
 .gen-model { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 38px; padding: 4px 8px 4px 8px; border-radius: var(--radius-sm); text-align: left; border: 1px solid transparent; }
 .gen-model:hover { background: var(--raised); }
 .gen-model.active { background: var(--raised); border-color: var(--border-strong); }
+.gen-model.soon { cursor: pointer; }
 .gen-model.soon .gen-model-name, .gen-model.soon .gen-mark { opacity: 0.6; }
 .gen-model.soon.active .gen-model-name, .gen-model.soon.active .gen-mark { opacity: 0.85; }
 .gen-model-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
@@ -56,7 +57,7 @@
 .gen-frames { display: flex; gap: 8px; flex-wrap: wrap; }
 .gen-frame { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 74px; height: 50px; border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); font-size: 10px; color: var(--muted); }
 .gen-frame svg.lucide { width: 14px; height: 14px; }
-.gen-toggle { font-size: 12px; color: var(--muted); gap: 8px; padding-left: 69px; }
+.gen-toggle { font-size: 12px; color: var(--muted); gap: 8px; padding-left: 68px; }
 .gen-text { flex: 1; height: 26px; font-size: 12px; }
 
 /* Generate: the one big button, and what it costs under it. */

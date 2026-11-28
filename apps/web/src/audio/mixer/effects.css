@@ -50,7 +50,7 @@
 .fxg.bypassed { opacity: 0.4; }
 .fxg-grid { stroke: rgb(var(--ink) / 6%); stroke-width: 1; }
 .fxg-zero { stroke: rgb(var(--ink) / 16%); stroke-width: 1; fill: none; }
-.fxg-tick { fill: var(--dim); font-size: 10px; font-family: var(--mono); }
+.fxg-tick { fill: var(--dim); font-size: 10px; font-family: var(--mono); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
 .fxg-value { fill: var(--fg); font-size: 10px; font-family: var(--mono); }
 .fxg-curve { fill: none; stroke: var(--select); stroke-width: 1.8; stroke-linejoin: round; }
 .fxg-curve.duck { stroke: #5ec8e5; }
