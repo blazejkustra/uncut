@@ -380,7 +380,7 @@ input[type="range"], input[type="checkbox"], input[type="color"], input[type="ra
 .leave { width: 400px; }
 .leave-list { margin: 8px 0 16px; padding-left: 16px; display: flex; flex-direction: column; gap: 4px; }
 .btn.danger { background: var(--error); color: var(--on-fg); border-color: transparent; font-weight: 600; }
-.btn.danger:not(:disabled):hover { background: color-mix(in srgb, var(--error) 85%, var(--fg)); }
+.btn.danger:not(:disabled):hover, .btn.danger:not(:disabled):active { background: color-mix(in srgb, var(--error) 85%, var(--fg)); }
 .import-report { margin: 0 12px 8px; padding: 8px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); display: flex; flex-direction: column; gap: 8px; font-size: 11px; color: var(--muted); }
 .import-line { display: flex; flex-direction: column; gap: 1px; }
 .import-line .ellipsis { color: var(--fg); }
@@ -530,7 +530,7 @@ input[type="range"], input[type="checkbox"], input[type="color"], input[type="ra
 .msg-folder { display: flex; align-items: flex-start; gap: 8px; justify-content: flex-end; min-width: 0; text-align: right; }
 .msg-folder-text { overflow-wrap: anywhere; }
 .msg-folder svg { width: 14px; height: 14px; flex: none; margin-top: 2px; }
-.msg-folder[data-problem] { color: var(--warn, var(--warn)); }
+.msg-folder[data-problem] { color: var(--warn); }
 .composer-at { color: var(--dim); }
 .composer-at svg.lucide { width: 14px; height: 14px; }
 .send.stop { background: var(--fg); color: var(--on-fg); }
@@ -989,7 +989,7 @@ input[type="range"], input[type="checkbox"], input[type="color"], input[type="ra
 .fx-slots { display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .fx-slots:empty { display: none; }
 .fx-slot { display: flex; align-items: center; gap: 4px; height: 18px; padding: 0 4px; border-radius: var(--radius-sm); font-size: 10px; color: var(--fg); background: var(--raised); text-align: left; min-width: 0; }
-.fx-slot:not(:disabled):hover { background: var(--raised); }
+.fx-slot:not(:disabled):hover { background: rgb(var(--ink) / 10%); }
 .fx-slot.open { outline: 1px solid var(--select); }
 .fx-slot .fx-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--ok); }
 .fx-slot.bypassed { color: var(--dim); }
@@ -1095,7 +1095,7 @@ input[type="range"], input[type="checkbox"], input[type="color"], input[type="ra
 .gen-progress .bar { grid-column: 1 / -1; }
 .bar.indeterminate span { width: 30%; animation: gen-slide 1.2s ease-in-out infinite; }
 @keyframes gen-slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
-@media (prefers-reduced-motion: reduce) { .bar.indeterminate span { animation: none; width: 100%; opacity: 0.5; } }
+@media (prefers-reduced-motion: reduce) { .bar.indeterminate span { animation: none; width: 100%; opacity: 0.5; } .export-bar > div.indeterminate { animation: none; width: 100% !important; opacity: 0.5; } }
 .gen-results { display: flex; flex-direction: column; gap: 8px; }
 .gen-result { display: flex; gap: 8px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel-2); }
 .gen-result[draggable="true"] { cursor: grab; }
@@ -1283,7 +1283,6 @@ kbd { font: 11px var(--mono); padding: 1px 8px; border-radius: var(--radius-sm);
 /* A new track appears where a drag goes past the top or bottom lane (T1). */
 .tl-newtrack { position: absolute; left: 0; right: 0; height: 3px; background: var(--select); z-index: 6; pointer-events: none; }
 .tl-lane.drop-target { background: var(--select-soft); }
-.snap-line { }
 /* A clip whose sound went to its own audio item (T3) or was muted. */
 .clip .clip-badge { position: absolute; right: 4px; top: 3px; z-index: 2; display: inline-flex; gap: 3px; align-items: center; padding: 0 4px; height: 14px; border-radius: 3px; background: rgb(0 0 0 / 55%); font: 10px var(--mono); color: rgb(255 255 255 / 85%); }
 .clip .clip-badge svg.lucide { width: 10px; height: 10px; }
@@ -1402,7 +1401,7 @@ kbd { font: 11px var(--mono); padding: 1px 8px; border-radius: var(--radius-sm);
 /* F9 (D153): a transition tile that doesn't fit the selected cut. */
 .tr-tile.unfit { opacity: 0.55; }
 .tr-tile.unfit .tr-thumb { filter: grayscale(1); }
-.tr-tile .tr-unfit { color: var(--warn, var(--warn)); }
+.tr-tile .tr-unfit { color: var(--warn); }
 
 /* F16 (D154): a transition tile dragged with the pointer, and its ghost on the target cut. */
 .drag-chip.tile-drag { pointer-events: none; z-index: 1000; opacity: 0.95; }

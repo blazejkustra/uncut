@@ -189,7 +189,7 @@ export function CompressorGraph({ stage, trackId, bypassed }: { stage: Extract<S
   const gr = useLive(() => Math.round((bypassed ? 0 : (currentMix()?.levels().reduction[trackId] ?? 0)) * 10) / 10);
   const pts: Array<string> = [];
   for (let d = C_LO; d <= 0; d += 1) pts.push(`${cx(d).toFixed(1)},${cy(compressorCurveDb(stage, d)).toFixed(1)}`);
-  const meterX = W * 0.62 + 46;
+  const meterX = W * 0.62 + 40;
   const meterH = H - 22;
   const grH = (Math.min(24, -gr) / 24) * meterH;
   return (

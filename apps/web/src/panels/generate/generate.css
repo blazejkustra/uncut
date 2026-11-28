@@ -61,7 +61,7 @@
 
 /* Generate: the one big button, and what it costs under it. */
 .gen-panel .gen-go { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
-.gen-run { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; border-radius: var(--radius); font-size: 13px; font-weight: 600; color: var(--on-fg); background: var(--fg); transition: filter 120ms, transform 80ms, box-shadow 120ms; }
+.gen-run { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 38px; border-radius: var(--radius); font-size: 13px; font-weight: 600; color: var(--on-fg); background: var(--fg); transition: background-color 120ms, transform 80ms; }
 .gen-run:not(:disabled):hover { background: var(--fg-hover); }
 .gen-run:not(:disabled):active { transform: translateY(1px); }
 .gen-run:disabled { background: var(--raised); color: var(--dim); box-shadow: inset 0 0 0 1px var(--border-strong); cursor: not-allowed; }
