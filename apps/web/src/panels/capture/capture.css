@@ -37,6 +37,7 @@
 
 /* A search field (the picker modal and the device list). */
 .capture-search { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); flex: none; }
+.capture-search:focus-within { border-color: var(--select); }
 .capture-search svg.lucide { width: 14px; height: 14px; color: var(--muted); flex: none; }
 .capture-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--fg); font: 12px var(--font); outline: 0; }
 
@@ -78,7 +79,7 @@
 .capture-opt select, .capture-opt input { height: 26px; min-width: 0; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--fg); font: 12px var(--font); outline: 0; }
 .capture-opt select:disabled { color: var(--dim); }
 .capture-opt input::placeholder { color: var(--dim); }
-.capture-opt select:focus, .capture-opt input:focus { border-color: var(--border-strong); }
+.capture-opt select:focus, .capture-opt input:focus { border-color: var(--select); }
 
 /* D267 (issue #96): Record sits alone at the top of the tab: a plain full-width button (not a pill,
    no box around it); mid-take the timer and controls take its place, also without a box. */

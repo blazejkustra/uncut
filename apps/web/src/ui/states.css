@@ -15,7 +15,6 @@ input[type="checkbox"], input[type="radio"], input[type="range"], input[type="co
 .tool-picker .icon-btn.on { background: var(--raised); }
 summary, [role="button"], [role="tab"], [role="radio"], [role="option"], [role="menuitem"] { cursor: pointer; }
 input:disabled, textarea:disabled, [aria-disabled="true"], label:has(> input:disabled) { cursor: not-allowed; }
-.capture-search:focus-within, .pm-search:focus-within { border-color: var(--select); }
 @media (prefers-reduced-motion: reduce) {
   *:not(.spin, .toast-timer), *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }

@@ -64,7 +64,7 @@
 .fxg-handle text { fill: var(--fg); font-size: 10px; font-weight: 600; text-anchor: middle; pointer-events: none; }
 .fxg-handle.live { cursor: grab; }
 .fxg-handle.live:hover circle { fill: var(--select); }
-.fxg-handle.live:hover text { fill: var(--fg); }
+.fxg-handle.live:hover text { fill: var(--on-select); }
 
 /* A track's strip: its effects, duck and pan beside the fader, so the list has the panel's full height. */
 .strip-main { flex: 1; min-height: 0; display: flex; gap: 8px; }

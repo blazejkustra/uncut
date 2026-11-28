@@ -1640,7 +1640,7 @@ body[data-window="welcome"] .modal.wiz { width: 100%; max-width: 720px; }
 .wiz-mini { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--muted); }
 .wiz-mini input, .wiz-mini select { height: 30px; width: 84px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--fg); font: 13px var(--font); outline: 0; }
 .wiz-mini select { width: 104px; appearance: none; cursor: pointer; }
-.wiz-mini input:focus, .wiz-mini select:focus { border-color: var(--border-strong); }
+.wiz-mini input:focus, .wiz-mini select:focus { border-color: var(--select); }
 .wiz-mini.colour input { width: 44px; padding: 2px; cursor: pointer; }
 .aspect-lock { margin-bottom: 1px; }
 .aspect-lock.on { color: var(--fg); }

@@ -171,7 +171,7 @@ export function EqGraph({
           transform={`translate(${fx(h.freq).toFixed(1)},${gy(h.vertical ? h.gainDb : stagesResponseDb(stages, 48000, h.freq)).toFixed(1)})`}
           onPointerDown={down(h)}
         >
-          <circle r={7} />
+          <circle r={9} />
           <text y={3}>{h.label}</text>
           <title>{`${h.id}: ${hzText(h.freq)}${h.vertical ? `, ${dbText(h.gainDb)}` : ""} (drag)`}</title>
         </g>
