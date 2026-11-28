@@ -39,7 +39,7 @@ export const gapAt = (project: Project, trackId: Id, frame: number): Gap | undef
 export const gapBefore = (project: Project, trackId: Id, next: Id): Gap | undefined => trackGaps(project, trackId).find((g) => g.next === next);
 
 /** The ops that move the items after `gap` on `track` left by its length (V1: the next item's gap goes, the rest follows). */
-function shiftOps(project: Project, track: Track, gap: Gap): Array<Op> | { readonly problem: string } {
+function shiftOps(track: Track, gap: Gap): Array<Op> | { readonly problem: string } {
   if (track.role === "main") return [{ op: "update_item", item: gap.next, set: { gap: null } }];
   const later = track.items.filter((item) => (item.start ?? 0) >= gap.to);
   if (later.some((item) => item.locked)) return { problem: "A locked item after the gap can't move to close it." };
@@ -79,7 +79,7 @@ export function planCloseGap(
   const gap = gapBefore(project, trackId, next);
   if (!track || !gap) return { problem: "There's no gap there to close." };
   if (track.locked) return { problem: `The ${track.name} track is locked. Unlock it to close the gap.` };
-  const ops = shiftOps(project, track, gap);
+  const ops = shiftOps(track, gap);
   if ("problem" in ops) return ops;
   const linked = withLinks(project, ops);
   if ("problem" in linked) return linked;
