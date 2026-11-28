@@ -6,7 +6,7 @@
   "name": "Reverb (on this Mac)",
   "icon": "icon.svg",
   "version": "0.1.0",
-  "description": "Voiceovers made offline on this Mac's GPU with Reverb, in English, German, French, Spanish, Italian, Polish and Portuguese, in a preset voice or one cloned from a few seconds of speech. No key: Uncut downloads the voice model (386 MB) the first time. Reverb's weights are for non-commercial use only (CC BY-NC 4.0).",
+  "description": "Non-commercial use only (CC BY-NC 4.0). Voiceovers made offline on this Mac's GPU with Reverb, in a preset voice or one cloned from a few seconds of speech, in English, German, French, Spanish, Italian, Polish and Portuguese. No key: Uncut downloads the voice model (386 MB) the first time.",
   "author": "Uncut",
   "license": "MIT",
   "runtime": { "type": "process", "command": "node", "args": ["server.ts"], "timeoutSeconds": 900 },
