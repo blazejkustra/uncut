@@ -3,6 +3,7 @@ import type React from "react";
 import { getBeats } from "../../audio/beats.ts";
 import { SNAP_PX, snapPlayhead } from "../edit.ts";
 import { getPlayback, playback } from "../../preview/playback.ts";
+import { gapAt } from "@uncut/core/arrange";
 import { layoutOf, type ProjectModel } from "../../state/project.ts";
 import { DRAG_PX } from "../ItemBox.tsx";
 import { type Marquee, selectionIds } from "./dragView.ts";
@@ -93,8 +94,9 @@ export function makeScrubMarquee(ctx: ScrubMarqueeCtx) {
   };
 
   /**
-   * Press on empty timeline (T8): a click moves the playhead there and clears the selection; a drag
-   * draws a marquee and selects every item it touches (with ⇧ or ⌘, added to the selection).
+   * Press on empty timeline (T8): a click moves the playhead there and clears the selection (in a
+   * gap between items or before the first, D350: selects that gap); a drag draws a marquee and
+   * selects every item it touches (with ⇧ or ⌘, added to the selection).
    */
   const onEmptyDown = (e: React.PointerEvent, fromHeads = false) => {
     if (e.button !== 0) return;
@@ -114,6 +116,7 @@ export function makeScrubMarquee(ctx: ScrubMarqueeCtx) {
       const frame = frameAt(e.clientX);
       const snapped = getPlayback().snapping && !e.metaKey ? snapPlayhead(project, frame, { beats: getBeats().map, ppf }, SNAP_PX / ppf) : { frame };
       playback.seek(snapped.frame);
+      selectGapAt(e.currentTarget as HTMLElement, frame);
     }
     const hit = (m: Marquee) => {
       const r = lanes.getBoundingClientRect();
@@ -151,5 +154,12 @@ export function makeScrubMarquee(ctx: ScrubMarqueeCtx) {
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
   };
-  return { scrub, onRulerDown, onEmptyDown };
+  /** D350: selects the gap under a press on a lane, if there is one, and returns it. */
+  const selectGapAt = (lane: HTMLElement, frame: number) => {
+    const track = lane.dataset.track;
+    const gap = track === undefined ? undefined : gapAt(project, track, Math.floor(frame));
+    if (gap) playback.selectGap({ track: gap.track, next: gap.next });
+    return gap;
+  };
+  return { scrub, onRulerDown, onEmptyDown, selectGapAt };
 }
