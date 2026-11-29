@@ -409,7 +409,7 @@ function agentState(page: Page): Promise<string> {
   });
 }
 
-/** Waits for the agent panel to match `selector`, watching every DOM change so a short step can't slip by. */
+/** Waits for the agent panel to match `selector`; on a timeout, fails with the panel's state. */
 async function agentReaches(page: Page, what: string, selector: string, timeout: number) {
   try {
     await page.waitForSelector(selector, { timeout });
