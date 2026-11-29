@@ -26,6 +26,11 @@ export interface TrackPick {
   readonly scale: boolean;
 }
 
+export interface GapPick {
+  readonly track: string;
+  readonly next: string;
+}
+
 export interface PlaybackState {
   /** Fractional while playing; whole frames when paused. */
   readonly frame: number;
@@ -52,6 +57,8 @@ export interface PlaybackState {
    * transition is. Exclusive with `selected`; the Inspector shows the cut's transition.
    */
   readonly cut: string | undefined;
+  /** D350: a selected gap on a track, by the item after it; exclusive with `selected` and `cut`. ⌫ closes it. */
+  readonly gap: GapPick | undefined;
   /** Timeline zoom as a multiple of "fit the whole project". */
   readonly zoom: number;
   /** Moves and trims snap to the playhead, item edges and 0 (hold ⌘ while dragging to skip). */
@@ -121,6 +128,7 @@ let state: PlaybackState = {
   selected: undefined,
   element: undefined,
   cut: undefined,
+  gap: undefined,
   zoom: 1,
   snapping: savedSnapping(),
   linkOverlays: savedLink(),
@@ -138,7 +146,8 @@ let state: PlaybackState = {
 const listeners = new Set<() => void>();
 const set = (patch: Partial<PlaybackState>) => {
   const element = "selected" in patch && !("element" in patch) ? { element: undefined } : {};
-  state = { ...state, ...patch, ...element };
+  const gap = ("selected" in patch || "cut" in patch) && !("gap" in patch) ? { gap: undefined } : {};
+  state = { ...state, ...patch, ...element, ...gap };
   for (const l of listeners) l();
 };
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
@@ -340,12 +349,19 @@ export const playback = {
       ? undefined
       : set({ selected: id, element: key, cut: undefined, gainKey: undefined, also: [] }),
   select: (id: string | undefined) =>
-    id === state.selected && state.element === undefined && state.cut === undefined && state.gainKey === undefined && !state.also.length
+    id === state.selected &&
+    state.element === undefined &&
+    state.cut === undefined &&
+    state.gap === undefined &&
+    state.gainKey === undefined &&
+    !state.also.length
       ? undefined
       : set({ selected: id, cut: undefined, gainKey: undefined, also: [] }),
   /** Select the cut before main item `id` (its transition, if it has one); undefined clears it. */
   selectCut: (id: string | undefined) =>
     id === state.cut && state.selected === undefined ? undefined : set({ cut: id, selected: undefined, gainKey: undefined, also: [] }),
+  /** D350: select the gap before item `next` on track `track`; undefined clears it. */
+  selectGap: (gap: GapPick | undefined) => set({ gap, selected: undefined, cut: undefined, gainKey: undefined, also: [] }),
   /** Select item `id` and its volume key `index` (in frame order), D83; undefined selects just the item. */
   selectGainKey: (id: string, index: number | undefined) =>
     id === state.selected && index === state.gainKey && state.cut === undefined ? undefined : set({ selected: id, cut: undefined, gainKey: index, also: [] }),
