@@ -2,7 +2,7 @@
 // in it), on track heads and on empty timeline. Every entry is an existing action (one edit, one
 // ⌘Z) or a UI step (rename in place, the Inspector's custom speed).
 import { soundMedia } from "@uncut/core/audio";
-import { driftLabel, isLinked, linkDrift, linkMates, planLink, planMoveIntoSync, planUnlink, SPEED_PRESETS, speedLabel } from "@uncut/core/arrange";
+import { driftLabel, type Gap, isLinked, linkDrift, linkMates, planLink, planMoveIntoSync, planUnlink, SPEED_PRESETS, speedLabel } from "@uncut/core/arrange";
 import { planResolveReviewNote } from "@uncut/core/review";
 import { planLockRest, planMarkSection, planRemoveSection } from "@uncut/core/sections";
 
@@ -428,12 +428,13 @@ export function reviewNoteMenu(note: ReviewNote, online: boolean): MenuItems {
 }
 
 /** Right-click on empty timeline (a lane's background or below the tracks) at `frame`; inside the marked range, its entries first. */
-export function emptyMenu(project: ProjectModel, frame: number, track: Track | undefined, online: boolean, marks?: Marks): MenuItems {
+export function emptyMenu(project: ProjectModel, frame: number, track: Track | undefined, online: boolean, marks?: Marks, gap?: Gap): MenuItems {
   const off = !online;
   const label = track ? itemsLabel(project, track) : undefined;
   const span = marks && insideMarks(marks, frame) ? markedSpan(marks) : undefined;
   return [
     ...(span ? [...rangeEntries(span), "-" as const] : []),
+    ...(gap ? [closeGapEntry(gap, off || !!track?.locked), "-" as const] : []),
     { id: "play-from-here", label: "Play from here", run: () => playback.playFrom(frame) },
     "-",
     { id: "paste-here", label: "Paste here", shortcut: "⌘V", disabled: off || !clipboardItems().length, run: () => void paste(frame) },
@@ -459,5 +460,13 @@ export function emptyMenu(project: ProjectModel, frame: number, track: Track | u
     ...addTrackEntries(project, off, track),
   ];
 }
+
+const closeGapEntry = (gap: Gap, disabled: boolean) => ({
+  id: "close-gap",
+  label: "Close gap",
+  ...keyHint("delete"),
+  disabled,
+  run: () => void actions.closeGap({ track: gap.track, next: gap.next }),
+});
 
 const itemsLabel = (project: ProjectModel, track: Track) => (track.items.length ? itemLabel(project, track.items[0]!) : undefined);
