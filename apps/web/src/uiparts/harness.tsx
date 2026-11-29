@@ -26,6 +26,7 @@ import {
   FIXTURE_SNAPSHOT,
   FIXTURE_SNAPSHOT_FX,
 } from "./fixture.ts";
+import "../theme.css";
 import "../styles.css";
 import "../ui/states.css";
 

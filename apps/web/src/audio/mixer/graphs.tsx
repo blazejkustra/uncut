@@ -171,7 +171,7 @@ export function EqGraph({
           transform={`translate(${fx(h.freq).toFixed(1)},${gy(h.vertical ? h.gainDb : stagesResponseDb(stages, 48000, h.freq)).toFixed(1)})`}
           onPointerDown={down(h)}
         >
-          <circle r={7} />
+          <circle r={9} />
           <text y={3}>{h.label}</text>
           <title>{`${h.id}: ${hzText(h.freq)}${h.vertical ? `, ${dbText(h.gainDb)}` : ""} (drag)`}</title>
         </g>
@@ -189,7 +189,7 @@ export function CompressorGraph({ stage, trackId, bypassed }: { stage: Extract<S
   const gr = useLive(() => Math.round((bypassed ? 0 : (currentMix()?.levels().reduction[trackId] ?? 0)) * 10) / 10);
   const pts: Array<string> = [];
   for (let d = C_LO; d <= 0; d += 1) pts.push(`${cx(d).toFixed(1)},${cy(compressorCurveDb(stage, d)).toFixed(1)}`);
-  const meterX = W * 0.62 + 46;
+  const meterX = W * 0.62 + 40;
   const meterH = H - 22;
   const grH = (Math.min(24, -gr) / 24) * meterH;
   return (
