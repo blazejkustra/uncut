@@ -141,9 +141,10 @@ export function TranscriptPanel({ project, dir }: { project: ProjectModel; dir: 
   useEffect(() => {
     if (anchor !== undefined) playback.select(undefined);
   }, [anchor]);
+  const timelineGap = usePlayback((s) => s.gap);
   useEffect(() => {
-    if (timelineSelected !== undefined) transcriptStore.clear();
-  }, [timelineSelected]);
+    if (timelineSelected !== undefined || timelineGap) transcriptStore.clear();
+  }, [timelineSelected, timelineGap]);
   const transcripts = useMemo(() => doneTranscripts(entries), [entries]);
   // D215: the main track, or an item off it (the picker, or the item selected on the timeline).
   const source = useTranscripts((s) => s.source);

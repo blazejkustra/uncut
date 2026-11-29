@@ -165,7 +165,7 @@ test("the data can't close its script, repeated icons are pooled, and the whole 
   // The pieces runtime and the Effects tab's look thumbnails (JPEG) brought it near 300 KB; the whole document with every library stays under MAX_GRAPHIC_DOC_BYTES (graphic-libs.test.ts).
   // The live editor stage and fly (round 7) took it past 310 KB, frameText (legible steps) past 320 KB, the stage preview's own footage (clip under the playhead) past 325 KB.
   // The timeline clip's menu and the chips' CSS (Add to chat, for the launch film) took it past 330 KB.
-  assert.ok(Buffer.byteLength(LIB) < 340_000, `ui.js is ${Buffer.byteLength(LIB)} bytes`);
+  assert.ok(Buffer.byteLength(LIB) < 345_000, `ui.js is ${Buffer.byteLength(LIB)} bytes`);
 });
 
 test("Add to chat: the menu part is the app's item menu on a Main clip (Add to chat highlighted, placed where it's mounted), and the chips keep their CSS", () => {

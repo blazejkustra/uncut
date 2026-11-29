@@ -337,7 +337,7 @@ export function withLinks(project: Project, ops: ReadonlyArray<Op>): { readonly 
   return "problem" in tryOps(project, ops) ? { ops } : { problem: followProblem(check.problem.replace(/^Can't do that: /, "")) };
 }
 
-const followProblem = (why: string) =>
+export const followProblem = (why: string) =>
   `A linked item can't go along with that (${why.replace(/\.$/, "")}). Edit one side alone (hold ⌥ on the timeline) or unlink them first.`;
 
 function followLine(project: Project, op: Op): string | undefined {

@@ -18,7 +18,7 @@ import {
 } from "../../../timeline/edit.ts";
 import { planResetPosition } from "../../../timeline/clip.ts";
 import { planDeleteElement } from "../../../timeline/graphicElements.ts";
-import { planPutOnMain, planDetachAudio, takenIds } from "@uncut/core/arrange";
+import { gapBefore, planCloseGap, planPutOnMain, planDetachAudio, takenIds } from "@uncut/core/arrange";
 import { planSetLook, type LookDef, planEffect, lookInfo, effectInfo } from "@uncut/core/fx";
 import { planShader, planShaderValues } from "@uncut/core/shaders";
 import { planForAll } from "../../../timeline/multi.ts";
@@ -31,6 +31,12 @@ import { set, state, online, projectOf } from "../core.ts";
 import { addPlanned, adding, timelineEdit, itemEdit, shaderDefOf, speedPlan, rampPlan, reversePlan } from "../edits.ts";
 import { call, plainError } from "../server.ts";
 import { nextPanelSeq } from "../agentUi.ts";
+
+/** D350: the selected gap, while it's still there (an undo or another edit can close it). */
+const liveGap = () => {
+  const gap = getPlayback().gap;
+  return gap && state.snapshot && gapBefore(projectOf(state.snapshot), gap.track, gap.next) ? gap : undefined;
+};
 
 export const timelineActions = {
   /** Open a panel as the agent's ui_show does. */
@@ -77,9 +83,10 @@ export const timelineActions = {
     const plan = planSplitAll(projectOf(state.snapshot), getPlayback().frame);
     if (await timelineEdit(plan)) playback.selectMany("newIds" in plan ? plan.newIds : []);
   },
-  /** ⌫: delete the selected item; on main the rest closes up. A selected cut: remove its transition (D73). */
+  /** ⌫: delete the selected item; on main the rest closes up. A selected cut: remove its transition (D73); a selected gap: close it (D350). */
   async deleteSelected() {
     if (!state.snapshot) return;
+    if (liveGap()) return void (await timelineActions.closeGap());
     const cut = getPlayback().cut;
     if (cut !== undefined) {
       const placed = findItem(projectOf(state.snapshot), cut);
@@ -99,6 +106,11 @@ export const timelineActions = {
       return;
     }
     if (await timelineEdit(planDelete(projectOf(state.snapshot), selected))) playback.select(undefined);
+  },
+  /** D350: close the selected gap, or the gap before item `next` on track `track`: the items after it move left, their linked items too. */
+  async closeGap(gap = getPlayback().gap) {
+    if (!state.snapshot || !gap) return;
+    if (await timelineEdit(planCloseGap(projectOf(state.snapshot), gap.track, gap.next))) playback.selectGap(undefined);
   },
   /**
    * Put a transition on a cut (D73): `cut` (the id of the clip after it), else the selected cut;
@@ -216,6 +228,7 @@ export const timelineActions = {
   /** Ripple delete (T7): delete and close the gaps on their tracks. */
   async rippleDelete(ids: ReadonlyArray<string>) {
     if (!state.snapshot) return;
+    if (!ids.length && liveGap()) return void (await timelineActions.closeGap());
     if (await timelineEdit(planRippleDelete(projectOf(state.snapshot), ids))) playback.select(undefined);
   },
   /** Mute or lock one item (T7): mute silences a clip or audio item (D123), lock keeps hands and the agent off it. */
