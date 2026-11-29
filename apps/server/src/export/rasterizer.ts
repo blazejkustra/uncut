@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import * as readline from "node:readline";
 import { besideServer } from "../paths.ts";
-import { lowerPriority } from "./exporter/ffmpeg.ts";
+import { lowerPriority } from "./exporter/priority.ts";
 
 export interface RasterizerCommand {
   readonly bin: string;
