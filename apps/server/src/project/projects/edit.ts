@@ -1,6 +1,6 @@
 // A user or agent edit to the open project: checked (schema, D6, names), then committed (the projects layer).
 import type { ProjectSnapshot } from "@uncut/contracts";
-import { applyEdit, describeOp, EditConflict, EditError, type Op, type Project, type Session } from "@uncut/core";
+import { applyEdit, describeOp, EditConflict, EditError, inertFieldProblem, type Op, type Project, type Session } from "@uncut/core";
 import { linkLines, withLinks } from "@uncut/core/arrange";
 import * as Effect from "effect/Effect";
 
@@ -58,6 +58,8 @@ export const makeEditUnlocked = <E>(ctx: EditCtx<E>) => {
       }
       const typed = ops as ReadonlyArray<Op>;
       const before = p.session.project as Project;
+      const inert = agent ? inertFieldProblem(before, typed) : undefined;
+      if (inert) return yield* refused(inert.message, [inert]);
       // D347: linked items get what the edit does to their mates.
       const linked = withLinks(before, typed);
       if ("problem" in linked) return yield* refused(linked.problem, [{ code: "linked", path: "/ops", message: linked.problem }]);
