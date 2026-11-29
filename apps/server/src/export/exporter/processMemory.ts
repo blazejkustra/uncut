@@ -3,6 +3,8 @@ import { existsSync } from "node:fs";
 import { totalmem } from "node:os";
 import { promisify } from "node:util";
 
+import { lowerPriority } from "./priority.ts";
+
 const exec = promisify(execFile);
 const FOOTPRINT = "/usr/bin/footprint";
 const UNITS: Record<string, number> = { B: 1, KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3 };
@@ -16,8 +18,14 @@ export const parseFootprint = (out: string) => {
   return m ? Number(m[1]) * UNITS[m[2]!]! : undefined;
 };
 
-const footprintOf = (pid: number) => exec(FOOTPRINT, ["-p", String(pid)], { timeout: 5000 }).then((r) => parseFootprint(r.stdout));
-const rssOf = (pid: number) => exec("ps", ["-o", "rss=", "-p", String(pid)], { timeout: 5000 }).then((r) => Number(r.stdout.trim()) * 1024 || undefined);
+const execLowered = (bin: string, args: Array<string>) => {
+  const pending = exec(bin, args, { timeout: 5000 });
+  lowerPriority(pending.child);
+  return pending;
+};
+
+const footprintOf = (pid: number) => execLowered(FOOTPRINT, ["-p", String(pid)]).then((r) => parseFootprint(r.stdout));
+const rssOf = (pid: number) => execLowered("ps", ["-o", "rss=", "-p", String(pid)]).then((r) => Number(r.stdout.trim()) * 1024 || undefined);
 
 /** A process's memory in bytes: its footprint on macOS, else its resident size; undefined once it's gone. */
 export const memoryOf = (pid: number): Promise<number | undefined> =>

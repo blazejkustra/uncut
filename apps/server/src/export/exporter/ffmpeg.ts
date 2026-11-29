@@ -1,5 +1,5 @@
-import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { availableParallelism, setPriority } from "node:os";
+import { execFile, spawn } from "node:child_process";
+import { availableParallelism } from "node:os";
 import { promisify } from "node:util";
 import { join, dirname } from "node:path";
 import type { Project, Media } from "@uncut/core";
@@ -10,6 +10,7 @@ import { which } from "../../app/setup.ts";
 import { withoutApiKey } from "../../app/shellEnv.ts";
 import { localInputs } from "../../media/localInputs.ts";
 import { MemoryLimitExceeded, ffmpegMemoryLimit, watchMemory } from "./processMemory.ts";
+import { lowerPriority } from "./priority.ts";
 import { makeSlots, type Slots } from "./slots.ts";
 
 export class Cancelled extends Error {
@@ -97,31 +98,6 @@ export async function ffmpegWith(bin: string, encoder: string) {
   const system = await which("ffmpeg", systemPath(process.env.PATH ?? ""));
   return system && (await capsOf(system)).encoders.has(encoder) ? system : undefined;
 }
-
-/**
- * How much less CPU an export's helpers (ffmpeg, the rasteriser) get than the app (a nice value):
- * the window and the server stay smooth while they use what's left, and an idle Mac is as fast.
- */
-export const EXPORT_NICE = 10;
-
-/** How long after its start a helper's priority is set again (ms): see lowerPriority. */
-const PRIORITY_AGAIN_MS = 50;
-
-/**
- * Lowers a started helper's priority (EXPORT_NICE); a process already gone is left alone. Set again
- * a moment later: on macOS about 1 child in 200 still ended up at the app's priority when it was set
- * only as spawn returned.
- */
-export const lowerPriority = (child: ChildProcess) => {
-  const lower = () => {
-    if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
-    try {
-      setPriority(child.pid, EXPORT_NICE);
-    } catch {}
-  };
-  lower();
-  setTimeout(lower, PRIORITY_AGAIN_MS).unref();
-};
 
 /** Threads for the export's encoder: all but two of this Mac's cores, so the app always has some. */
 export const encoderThreads = (cores = availableParallelism()) => Math.max(1, cores - 2);

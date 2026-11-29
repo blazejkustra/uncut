@@ -7,14 +7,18 @@ import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { EXPORT_NICE, boundedDecoders, encodeArgs, encoderThreads, run } from "../../apps/server/src/export/exporter/ffmpeg.ts";
+import { boundedDecoders, encodeArgs, encoderThreads, run } from "../../apps/server/src/export/exporter/ffmpeg.ts";
+import { EXPORT_NICE } from "../../apps/server/src/export/exporter/priority.ts";
 import { exportProject, makeExportFixture, writeProject } from "../helpers/export-fixture.ts";
 import { BUNDLE, MEDIA, connect, killAll, startServer } from "../helpers/server.ts";
 
 const hasFfmpeg = !spawnSync("ffmpeg", ["-version"], { stdio: "ignore" }).error;
 const skipServer = !existsSync(BUNDLE) || !existsSync(MEDIA) ? "server or media core not built (run pnpm build)" : !hasFfmpeg ? "needs ffmpeg" : false;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const niceOf = (pid: string) => Number(spawnSync("ps", ["-o", "nice=", "-p", pid], { encoding: "utf8" }).stdout.trim());
+const niceOf = (pid: string) => {
+  const nice = spawnSync("ps", ["-o", "nice=", "-p", pid], { encoding: "utf8" }).stdout.trim();
+  return nice ? Number(nice) : undefined;
+};
 
 test("a High (software) export runs below the app's priority and the server keeps answering", { skip: skipServer, timeout: 180000 }, async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "uncut-export-priority-")));
@@ -66,7 +70,10 @@ test("a High (software) export runs below the app's priority and the server keep
       .split("\n")
       .filter(Boolean);
     assert.ok(kids.length >= 1, "ffmpeg runs as the server's child");
-    for (const pid of kids) assert.equal(niceOf(pid), EXPORT_NICE, `pid ${pid} runs at the export's priority`);
+    for (const pid of kids) {
+      const nice = niceOf(pid);
+      if (nice !== undefined) assert.equal(nice, EXPORT_NICE, `pid ${pid} runs at the export's priority`);
+    }
     const waits: Array<number> = [];
     for (let i = 0; i < 10; i++) {
       const asked = Date.now();

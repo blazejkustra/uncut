@@ -12,7 +12,7 @@ import { shaderFrameBytes, shaderModuleCode, shaderParamBytes, shaderTime, type 
 import { shaderSourceArgs, type CommandOptions, type ExportPlan, type VisualLayer } from "./exportPlan.ts";
 import type { Rasterizer } from "./rasterizer.ts";
 import { localInputs } from "../media/localInputs.ts";
-import { lowerPriority } from "./exporter/ffmpeg.ts";
+import { lowerPriority } from "./exporter/priority.ts";
 
 /** The layers with a shader effect, in plan order. */
 export const shadedLayers = (plan: Pick<ExportPlan, "visuals">) => plan.visuals.filter((l) => (l.kind === "video" || l.kind === "image") && !!l.fx?.shader);
