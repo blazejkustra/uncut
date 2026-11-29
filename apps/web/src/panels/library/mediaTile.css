@@ -4,3 +4,4 @@
 .media-bar { container-type: inline-size; }
 .media-bar-tools { margin-left: auto; }
 @container (max-width: 250px) { .media-bar > span:first-child:not(.media-bar-tools) { display: none; } }
+.tile-hdr { margin-left: 5px; padding: 0 3px; border: 1px solid var(--border-strong); border-radius: 3px; font: 9px var(--mono); color: var(--fg); cursor: default; }
