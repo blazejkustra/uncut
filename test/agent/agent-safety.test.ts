@@ -231,15 +231,15 @@ test("D7: a multi-edit turn is one ⌘Z step; a turn whose undo wouldn't validat
     assert.ok(item(redone.project, "a-1") && item(redone.project, "b-1"));
 
     // The agent shortens b-1; the user puts a card in the freed space. Undoing the turn would
-    // stretch b-1 over it again: structurally fine, invalid (overlap), so it shows as blocked.
+    // stretch b-1 over it again: structurally fine, invalid (overlap), so it's refused and shows as blocked.
     const t2 = await s.ask("shorten B", [
       { tool: "project_read" },
       { tool: "timeline_edit", args: { baseRevision: "$rev", summary: "Shorten B", ops: [{ op: "trim_item", item: "b-1", edge: "end", frames: 30 }] } },
     ]);
     await s.client.ok("project.edit", { ops: [{ op: "insert_item", track: "text", item: text("u-1", 95, 20, "U") }] });
-    await s.agent.until(() => s.turn(t2.id)?.undo.state === "blocked");
     const refused = await s.client.fail("agent.undoTurn", { turnId: t2.id });
     assert.equal(refused._tag, "EditRefused");
+    await s.agent.until(() => s.turn(t2.id)?.undo.state === "blocked");
   } finally {
     await s.stop();
   }

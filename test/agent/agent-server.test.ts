@@ -240,13 +240,15 @@ test("D7: Undo turn reverts exactly that turn, as one undoable step; a turn late
   assert.equal(item((await client.ok("project.redo")).project, "end-1"), undefined);
 
   // The first turn added the title the user then reworded: undoing it would orphan that edit.
+  // #215: it shows as available until Undo turn is refused, then blocked with the reason.
   const first = latest().turns[0];
-  await agent.until(() => turnById(first.id)?.undo.state === "blocked");
-  assert.match(turnById(first.id).undo.reason, /later edit builds on it/i);
+  assert.equal(turnById(first.id).undo.state, "available");
   const refused = await client.fail("agent.undoTurn", { turnId: first.id });
   assert.equal(refused._tag, "EditRefused");
   assert.equal(refused.details[0].code, "depends");
   assert.ok(item(onDisk(), "title-1"), "nothing changed");
+  await agent.until(() => turnById(first.id)?.undo.state === "blocked");
+  assert.match(turnById(first.id).undo.reason, /later edit builds on it/i);
 });
 
 test(
@@ -307,12 +309,14 @@ test("the history survives closing and reopening the project; old turns keep the
   await agent.until((s, i) => i >= mark && s?.dir === dir && s.turns.length === 3);
   const [first, second, third] = latest().turns;
   assert.deepEqual([first.status, second.status, third.status], ["done", "done", "cancelled"]);
-  // D71: the edit log is in history.db, so the first turn is still blocked by the user's later
-  // reword (not "unavailable"), and the second stays undone.
-  assert.equal(first.undo.state, "blocked");
+  // D71: the edit log is in history.db, so the first turn can still be tried (not "unavailable")
+  // and is still blocked by the user's later reword, and the second stays undone.
+  assert.equal(first.undo.state, "available");
   assert.equal(second.undo.state, "undone");
   assert.equal(first.edits[0].summary, "Add a 5 s title card");
   assert.match(second.note, /by hand/);
+  assert.equal((await client.fail("agent.undoTurn", { turnId: first.id })).details[0].code, "depends");
+  await agent.until(() => turnById(first.id)?.undo.state === "blocked");
 });
 
 test("without Claude Code a turn is refused with how to install it, and setup shows the fix", { skip, timeout: 30000 }, async () => {

@@ -68,9 +68,9 @@ import { withHistory } from "../project/history.ts";
 import { AGENT_COLOURS, type StoredAgent, storedAgents } from "../project/history/agents.ts";
 import { FOCUS_NAMES } from "./agentTeam.ts";
 import { agentEnv } from "../app/shellEnv.ts";
-import { type ClaudeSession, type Running } from "./session/types.ts";
+import { type ClaudeSession, type Loaded, type Running, type StoredTurn } from "./session/types.ts";
 import { APPROVAL_MS, canonical } from "./session/config.ts";
-import { undoState } from "./turns/notes.ts";
+import { checkUndo, undoState } from "./turns/notes.ts";
 import { cleanStaleTurns } from "./session/stale.ts";
 import type { AgentVars } from "./session/state.ts";
 import type { AgentServices } from "./session/context.ts";
@@ -331,6 +331,12 @@ export const layer = Layer.effect(
         return yield* new AgentError({ reason: "unknown-turn", message: "That turn isn't in this project's history." });
       });
 
+    /** A refused Undo turn: its dry run, so the card shows it as blocked with the reason. */
+    const showBlocked = (owner: Loaded, turn: StoredTurn) => {
+      checkUndo(turn, view(), owner.openId, format.validate);
+      publish();
+    };
+
     const create: AgentShape["create"] = ({ name, focus }) =>
       Effect.gen(function* () {
         const agents = yield* ensureLoaded;
@@ -413,7 +419,7 @@ export const layer = Layer.effect(
           const state = undoState(turn, view(), owner.openId, format.validate);
           if (state.state === "unavailable") return yield* new AgentError({ reason: "failed", message: `This turn can't be undone. ${state.reason}` });
           const label = `Undid your turn ${turnName(turn.prompt)}`;
-          const snapshot = yield* projects.undoTurn(owner.openId, turnId, label);
+          const snapshot = yield* projects.undoTurn(owner.openId, turnId, label).pipe(Effect.tapError(() => Effect.sync(() => showBlocked(owner, turn))));
           turn.undoneAt = new Date().toISOString();
           // D206: the graphics its clean-up put in the trash come back too.
           if (turn.cleanup?.graphics.length && !turn.cleanup.restored) {
