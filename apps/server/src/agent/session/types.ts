@@ -4,6 +4,7 @@ import type { Approval } from "./state.ts";
 import type { Access } from "../agentPermissions.ts";
 import { turnLimits, type TurnLimits } from "../agentLimits.ts";
 import type { ClaudeSkill } from "../claudeSkills.ts";
+import { cursorTrail, type CursorTrail } from "../agentCursor.ts";
 
 // The agent's in-memory records: stored turns, a project's Loaded agent, a claude session, a running turn.
 
@@ -179,6 +180,9 @@ export function pushEdit(r: Running, edit: AgentEdit) {
   r.turn.edits.push(at === undefined ? edit : { ...edit, at });
 }
 
+/** The prompt of a turn an outside agent works in over MCP (no user wrote it). */
+export const EXTERNAL_PROMPT = "An outside agent is working over MCP";
+
 /** A new turn's record-keeping, empty. */
 export const freshTurnState = () => ({
   delivered: false,
@@ -195,6 +199,7 @@ export const freshTurnState = () => ({
   looked: { sheet: false, phone: false },
   limits: turnLimits(),
   reviewRounds: 0,
+  rangeRounds: new Map<string, number>(),
   planned: false,
   rendered: [],
   graphicWrites: 0,
@@ -206,6 +211,7 @@ export const freshTurnState = () => ({
   turnRefusals: new Map<string, string>(),
   toolNames: new Map<string, string>(),
   downloads: { bytes: 0, count: 0 },
+  cursor: cursorTrail(),
 });
 
 export interface Running {
@@ -266,6 +272,8 @@ export interface Running {
   readonly limits: TurnLimits;
   // D189: review rounds in this turn.
   reviewRounds: number;
+  // Review rounds in this turn by the part of the timeline they reviewed (timelineRange.ts rangeKey).
+  readonly rangeRounds: Map<string, number>;
   // Round 2's A2: the turn was reminded once to run the critic before it ends (agentPlan reviewNudge).
   nudged?: boolean;
   // D196: frames of the edit the agent rendered in this turn, by revision (render_frames, contact_sheet): a fix claim needs its moment rendered at the current revision.
@@ -290,6 +298,8 @@ export interface Running {
   priorSpend?: number;
   // D194: media_download's spending in this turn.
   downloads: { bytes: number; count: number };
+  // D348: where the agent's cursor went in this turn and its subagents still running. Not saved.
+  readonly cursor: CursorTrail;
   // Uncut tools the model called by their bare name (graphic_write, not mcp__uncut__graphic_write):
   // Claude Code answered "No such tool available" and nothing ran; the next Uncut result says so.
   bareCalls?: Array<string>;

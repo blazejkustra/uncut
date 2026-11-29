@@ -43,5 +43,7 @@ export type { DetachAudioPlan, RetimePlan } from "./arrange/retime.ts";
 export { planPutOnMain } from "./arrange/putOnMain.ts";
 export { planReplaceRange } from "./arrange/replace.ts";
 export type { ReplaceRange } from "./arrange/replace.ts";
+export { gapAt, gapBefore, planCloseGap, trackGaps } from "./arrange/closeGap.ts";
+export type { Gap } from "./arrange/closeGap.ts";
 export { gapOpsFor, keepMainTimes, mainStartsById, rippleMainGaps, shiftMainItems } from "./arrange/gaps.ts";
 export type { PutOnMainPlan } from "./arrange/putOnMain.ts";
