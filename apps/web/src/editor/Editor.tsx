@@ -76,7 +76,7 @@ export function Editor({ snapshot }: { snapshot: ProjectSnapshot }) {
   useBeatsLoading(project, snapshot.dir);
   useDuckLoading(project, snapshot.dir);
   const root = useRef<HTMLDivElement>(null);
-  useLayoutVars(root);
+  const sizes = useLayoutVars(root);
   const shown = usePanels();
   const { staged, dismiss: dismissStage } = useAgentStage(project, snapshot.dir, shown.focus);
   return (
@@ -86,7 +86,7 @@ export function Editor({ snapshot }: { snapshot: ProjectSnapshot }) {
       data-testid="editor"
       data-focus={shown.focus || undefined}
       data-hidden={(["lib", "side", "bottom"] as const).filter((p) => !panelShown(shown, p)).join(" ") || undefined}
-      style={panelsStyle(shown)}
+      style={{ ...sizes, ...panelsStyle(shown) }}
     >
       <TopBar snapshot={snapshot} project={project} online={online} unsaved={changedOnDisk} shown={shown} />
       <ContextMenuHost />

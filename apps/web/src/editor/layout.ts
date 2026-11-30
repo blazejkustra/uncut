@@ -2,7 +2,7 @@
 // timeline's height, dragged by thin handles on their edges, remembered on this Mac (localStorage
 // in the app's profile), double-click puts one back to its default. The grid's defaults live in
 // styles.css; a remembered size is clamped there too, so a smaller window can't starve the preview.
-import { type RefObject, useLayoutEffect, useSyncExternalStore } from "react";
+import { type RefObject, useLayoutEffect, useState, useSyncExternalStore } from "react";
 
 export type PanelSize = "lib" | "side" | "bottom";
 type Sizes = Partial<Record<PanelSize, number>>;
@@ -61,8 +61,13 @@ export function layoutStyle(s: Sizes): Record<string, string> {
 const TRACKS = { "--lib-col": "--lib-track", "--side-col": "--side-track", "--bottom-row": "--bottom-track" } as const;
 const track = (name: keyof typeof TRACKS) => `var(${TRACKS[name]}, var(${name}))`;
 
-/** Keeps the sizes' custom properties on `ref`'s element, written directly so a drag doesn't render the editor (issue #215). */
-export function useLayoutVars(ref: RefObject<HTMLElement | null>) {
+/**
+ * Keeps the sizes' custom properties on `ref`'s element, written directly so a drag doesn't render the
+ * editor (issue #215). Returns the sizes as they were at mount, for the element's first style (so the
+ * grid's transition doesn't play on launch).
+ */
+export function useLayoutVars(ref: RefObject<HTMLElement | null>): Record<string, string> {
+  const [first] = useState(() => layoutStyle(sizes));
   useLayoutEffect(() => {
     const apply = (live: boolean) => {
       const el = ref.current;
@@ -83,6 +88,7 @@ export function useLayoutVars(ref: RefObject<HTMLElement | null>) {
     listeners.add(apply);
     return () => void listeners.delete(apply);
   }, [ref]);
+  return first;
 }
 
 // ---- the left rail's tab order (S2, D117) ----
