@@ -480,8 +480,8 @@ input[type="range"], input[type="checkbox"], input[type="color"], input[type="ra
 .manual-note-files { max-height: 160px; overflow: auto; }
 /* D203: a turn is a stream of messages (no card around them), then a compact footer. */
 .turn { display: flex; flex-direction: column; gap: 4px; padding: 2px 0 0; }
-/* Issue #215: turns scrolled out of view skip style, layout and paint (a panel resize, a long session). */
-.agent-thread .turn { content-visibility: auto; contain-intrinsic-size: auto 160px; }
+/* Issue #215: finished turns scrolled out of view skip style, layout and paint (a panel resize, a long session). */
+.agent-thread .turn:not(.running) { content-visibility: auto; contain-intrinsic-size: auto 160px; }
 .turn.undone, .turn-foot.undone { opacity: 0.55; }
 .turn > .reply { align-self: flex-start; max-width: 100%; padding: 2px 8px 4px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }
 .turn > .worklog, .turn > .thinking, .turn > .edit-row, .turn > .media-row, .turn > .now-line { padding: 0 4px; }
