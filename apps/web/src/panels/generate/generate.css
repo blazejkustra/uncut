@@ -102,3 +102,15 @@
 .gen-panel .gen-clone .gen-clone-consent { padding-left: 0; color: var(--fg); }
 .gen-clone-run { align-self: flex-start; height: 28px; font-size: 12px; }
 .gen-clone-run:disabled { opacity: 0.45; cursor: not-allowed; }
+.gen-record { display: flex; flex-direction: column; gap: 8px; }
+.gen-record-script { margin: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--fg); font-size: 13px; line-height: 1.5; user-select: text; }
+.gen-record-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 38px; }
+.gen-record .capture-timer { font-weight: 600; gap: 8px; white-space: nowrap; }
+.gen-record .capture-timer svg.lucide { width: 14px; height: 14px; }
+.gen-record .record-button { align-self: flex-start; }
+.gen-record .record-button:disabled { cursor: not-allowed; }
+.gen-record-take { display: flex; flex-direction: column; gap: 4px; }
+.gen-record-take .gen-record-row { min-height: 0; }
+.gen-record-playback { width: 100%; height: 36px; cursor: pointer; }
+.gen-clone-consent input, .gen-clone-consent { cursor: pointer; }
+.gen-clone-consent:has(input:disabled), .gen-clone-consent input:disabled { cursor: not-allowed; }

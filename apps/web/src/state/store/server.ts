@@ -54,9 +54,9 @@ const apiUrl = (route: string, params: Record<string, string> = {}) => {
   return url.href;
 };
 
-/** One file up to the open remote project's media/uploads/ (D108): its path there, or why not. */
-export async function uploadOne(file: File): Promise<{ readonly path: string } | { readonly message: string }> {
-  const url = apiUrl(UPLOAD_PATH, { name: file.name });
+/** One file up to the open remote project's media/uploads/ (D108), or to another upload route: its path there, or why not. */
+export async function uploadOne(file: File, route = UPLOAD_PATH): Promise<{ readonly path: string } | { readonly message: string }> {
+  const url = apiUrl(route, { name: file.name });
   if (!url) return { message: "Not connected to the server." };
   try {
     const res = await fetch(url, { method: "POST", body: file, headers: { "content-type": "application/octet-stream" } });
