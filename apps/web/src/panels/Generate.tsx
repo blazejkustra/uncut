@@ -11,7 +11,7 @@ import type { GenerateJob, GenerateOptions, GeneratorChoice, GeneratorInfo, Gene
 import { AudioLines, Check, Film, FolderOpen, Image as ImageIcon, ImagePlus, LoaderCircle, Plus, RefreshCw, Sparkles, X } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
 
-import { actions, useApp, type GenerateDraft, type Project } from "../state/store.ts";
+import { actions, type GenerateDraft, type Project, useAppPick } from "../state/store.ts";
 import { MediaTile } from "./library/MediaTile.tsx";
 import { firstModel, modelsFor, type GenType, type Model, type ModelOption } from "./generate/catalog.ts";
 import { LabMark } from "./generate/marks.tsx";
@@ -98,7 +98,7 @@ export const generatedMedia = (project: Project) =>
   project.media.filter((m) => typeof m.source?.module === "string" && m.source.module.startsWith("generate."));
 
 export function GenerateLibrary({ project: _project }: { project: Project }) {
-  const app = useApp();
+  const app = useAppPick("connection", "generators", "generateDraft", "generateJobs", "snapshot", "voices", "generateError");
   const online = app.connection === "connected";
   useEffect(() => {
     if (online) void actions.listGenerators();
@@ -521,7 +521,7 @@ function SoonOption({ option: o }: { option: ModelOption }) {
 
 /** A missing key, pasted right here (it goes to the server once and never comes back, D99). */
 function InlineKey({ provider, needs }: { provider: KeyProvider; needs: string }) {
-  const app = useApp();
+  const app = useAppPick("connection", "keysError");
   const [key, setKey] = useState("");
   const [saving, setSaving] = useState(false);
   const save = async () => {
@@ -627,7 +627,7 @@ export function GeneratedSection({
   onSelect: (id: string) => void;
   onRemove: (m: Project["media"][number]) => void;
 }) {
-  const app = useApp();
+  const app = useAppPick("connection", "generators");
   const online = app.connection === "connected";
   const items = generatedMedia(project);
   if (items.length === 0) return null;

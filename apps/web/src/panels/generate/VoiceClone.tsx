@@ -7,7 +7,7 @@ import type { GeneratorChoice } from "@uncut/contracts";
 import React, { useEffect, useState } from "react";
 
 import { bridge } from "../../state/bridge.ts";
-import { actions, useApp, type Project } from "../../state/store.ts";
+import { actions, type Project, useAppPick } from "../../state/store.ts";
 
 const CONSENT = "I have the right to use this voice";
 const FILE = "file";
@@ -31,7 +31,7 @@ export function VoiceClone({
   selected: string | undefined;
   onPick: (voiceId: string) => void;
 }) {
-  const app = useApp();
+  const app = useAppPick("connection", "snapshot", "voices", "voiceError");
   const online = app.connection === "connected";
   const clips = clipsOf(app.snapshot?.project as Project | undefined);
   const job = app.voices?.clone;

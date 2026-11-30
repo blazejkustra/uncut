@@ -1,5 +1,5 @@
 // App state and the actions that change it. This module owns the server connection; the
-// components only read state (useApp) and call actions.
+// components only read state (useAppSelect, useAppPick) and call actions.
 //
 // The open project comes from the server's project.subscribe stream, which is ordered and
 // re-sent in full on every reconnect, so the screen always ends up showing what the server
@@ -14,6 +14,7 @@ import { actions } from "./store/actions.ts";
 import { onJobs, onExportJobs, onAnalysisJobs, applyFromServer } from "./store/sync.ts";
 import { applyAgentUi } from "./store/agentUi.ts";
 import { agentsOf, noteAgentsSeen } from "./agents.ts";
+import { agentStates } from "./agentStates.ts";
 import type { AgentState } from "@uncut/contracts";
 export { MAX_NAME_LENGTH } from "./store/types.ts";
 export type { ConnectionState, Project, Notice, AppStateShape, PickerPurpose, RemotePickerRequest, GenerateDraft, SettingsSection } from "./store/types.ts";
@@ -23,8 +24,8 @@ export {
   pluginLooks,
   textPresets,
   subscribeApp,
-  useApp,
   useAppSelect,
+  useAppPick,
   getState,
   projectOf,
   online,
@@ -184,9 +185,11 @@ export async function start() {
         (voices) => set({ voices }),
       );
       unsubscribeAgent?.();
+      const toState = agentStates();
       unsubscribeAgent = conn.subscribe(
-        (c) => c["agent.subscribe"]({}),
-        (agent) => {
+        (c) => c["agent.watch"]({}),
+        (change) => {
+          const agent = toState(change);
           const ended = endedAgents(state.agent, agent);
           set({ agent });
           noteAgentsSeen();

@@ -1,10 +1,10 @@
 // What an import couldn't bring in (failed files with why, skipped ones with the reason) and a
 // Dismiss. Media shows it; so does the agent centre stage (D266), where a drop on the card would
 // otherwise fail out of sight under its backdrop.
-import { actions, useApp } from "../../state/store.ts";
+import { actions, useAppPick } from "../../state/store.ts";
 
 export function ImportReport({ testId = "import-report", className = "" }: { testId?: string; className?: string }) {
-  const { importReport } = useApp();
+  const { importReport } = useAppPick("importReport");
   if (!importReport) return null;
   return (
     <div className={`import-report ${className}`.trim()} data-testid={testId} role="status">

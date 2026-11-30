@@ -3,7 +3,7 @@ import { planInsertText } from "@uncut/core/textPlan";
 import type { Item } from "@uncut/core/types";
 import { useRef, useState, useLayoutEffect } from "react";
 import { type TextPreset, TEXT_PRESETS } from "../../state/project.ts";
-import { type Project, useApp, textPresets, actions } from "../../state/store.ts";
+import { type Project, textPresets, actions, useAppPick } from "../../state/store.ts";
 import { TEXT_DRAG_TYPE, setDraggedText } from "../../preview/components.ts";
 import { setDragChip } from "../dragChip.ts";
 
@@ -96,7 +96,7 @@ const THUMB_CSS = RENDER_CSS.split("\n")
  */
 export function TextLibrary({ project }: { project: Project }) {
   // Subscribed to contributions: an allowed plugin's looks follow the built-ins (D103).
-  const { connection, contributions } = useApp();
+  const { connection, contributions } = useAppPick("connection", "contributions");
   const presets: ReadonlyArray<TextPreset> = contributions ? textPresets() : TEXT_PRESETS;
   const online = connection === "connected";
   return (

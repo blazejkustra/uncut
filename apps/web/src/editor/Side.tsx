@@ -27,7 +27,7 @@ import { playback, usePlayback } from "../preview/playback.ts";
 import { ProjectSettings } from "../settings/ProjectSettings.tsx";
 import { frameTimecode } from "../state/format.ts";
 import { itemLabel, layoutOf } from "../state/project.ts";
-import { actions, useApp, type Project } from "../state/store.ts";
+import { actions, type Project, useAppPick } from "../state/store.ts";
 import { isBoxed } from "../timeline/clip.ts";
 import { findItem, isLinkSelection } from "../timeline/edit.ts";
 import { rememberedSideTab, rememberSideTab, type SideTab } from "./layout.ts";
@@ -84,7 +84,7 @@ export function Side({
     if (cutId !== undefined && !cutPlaced) playback.selectCut(undefined);
   }, [cutId, cutPlaced]);
   // ...or a side tab.
-  const { panelRequest } = useApp();
+  const { panelRequest } = useAppPick("panelRequest");
   const docking = useDocking();
   useEffect(() => {
     const panel = panelRequest?.panel;

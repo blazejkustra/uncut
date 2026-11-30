@@ -6,7 +6,7 @@ import { Check, Copy, Plus, RefreshCw } from "lucide-react";
 import { useState } from "react";
 
 import { bridge } from "../state/bridge.ts";
-import { actions, activeJobs, useApp, type Project } from "../state/store.ts";
+import { actions, activeJobs, type Project, useAppPick, useAppSelect } from "../state/store.ts";
 import { SoundBrowser } from "./audio/SoundBrowser.tsx";
 
 /**
@@ -15,7 +15,7 @@ import { SoundBrowser } from "./audio/SoundBrowser.tsx";
  * sounds live in Media; + imports a file there.
  */
 export function AudioLibrary({ project }: { project: Project }) {
-  const app = useApp();
+  const app = useAppPick("connection", "jobs", "snapshot");
   const online = app.connection === "connected";
   const importing = activeJobs(app).length > 0;
   return (
@@ -42,7 +42,7 @@ export function AudioLibrary({ project }: { project: Project }) {
 
 /** The Sound effects tab (D134): the online library's sound effects by category, and the bundled pack. */
 export function SfxLibrary({ project }: { project: Project }) {
-  const online = useApp().connection === "connected";
+  const online = useAppSelect((s) => s.connection) === "connected";
   return (
     <aside className="library" data-testid="sfx-library">
       <div className="lib-head">

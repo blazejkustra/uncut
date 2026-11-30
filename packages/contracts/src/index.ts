@@ -140,6 +140,7 @@ export {
   AgentCursorStop,
   AgentCursorTarget,
   AgentState,
+  AgentStateChange,
   AgentError,
 } from "./agent.ts";
 export { ExportQuality, ExportLoudness, ExportRange, ExportCodec, ExportEncoder, ExportVideo, ExportJob, ExportSubtitles, ExportError } from "./export.ts";

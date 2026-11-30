@@ -5,6 +5,7 @@ import { LibrarySearchResult, LibraryError, LibraryState, SoundFolderSchema } fr
 import { ImportJob, ProxyState, SetupCheck, MediaRecentEntry } from "../media.ts";
 import {
   AgentState,
+  AgentStateChange,
   AgentFocus,
   AgentInfo,
   AgentMention,
@@ -157,6 +158,8 @@ export const SetupCompleteRpc = Rpc.make(RPC_METHODS.setupComplete, { payload: E
 // The open project's agent now and on every change (null: nothing open). Like project.subscribe,
 // whole states, so a reconnect needs nothing else.
 export const AgentSubscribeRpc = Rpc.make(RPC_METHODS.agentSubscribe, { payload: Empty, success: Schema.NullOr(AgentState), stream: true });
+// The same states with only the turns that changed (issue #215): the window's stream.
+export const AgentWatchRpc = Rpc.make(RPC_METHODS.agentWatch, { payload: Empty, success: Schema.NullOr(AgentStateChange), stream: true });
 
 // Starts a turn and returns its id; what happens arrives on agent.subscribe. One at a time.
 export const AgentSendRpc = Rpc.make(RPC_METHODS.agentSend, {

@@ -7,7 +7,7 @@ import { TEXT_STYLES } from "@uncut/core/looks";
 import { analysisText } from "../../state/analysisText.ts";
 import { usePlayback, getPlayback } from "../../preview/playback.ts";
 import type { ProjectModel } from "../../state/project.ts";
-import { useApp, activeAnalyses, actions } from "../../state/store.ts";
+import { activeAnalyses, actions, useAppPick } from "../../state/store.ts";
 import { wordKey } from "../transcript.ts";
 import { captionChoice, makeCaptions } from "./cuts.ts";
 import { Tooltip } from "../../ui/Tooltip.tsx";
@@ -113,8 +113,8 @@ export function Untranscribed({
   modelMissing: boolean;
   modelLabel: string;
 }) {
-  const app = useApp();
-  const job = activeAnalyses(app, mediaId).find((j) => j.analyzer === "transcript");
+  const jobs = useAppPick("analysisJobs", "snapshot");
+  const job = activeAnalyses(jobs, mediaId).find((j) => j.analyzer === "transcript");
   if (job) {
     const pct = Math.round((job.phase === "running" ? job.progress : 0) * 100);
     return (

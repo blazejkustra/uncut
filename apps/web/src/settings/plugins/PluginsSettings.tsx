@@ -10,7 +10,7 @@ import { useEffect, useMemo, useState } from "react";
 import { PluginIcon } from "../../onboarding/PluginIcon.tsx";
 import { AddPlugin, PluginApproval } from "../../onboarding/plugins.tsx";
 import "../../onboarding/rowMarks.css";
-import { actions, useApp } from "../../state/store.ts";
+import { actions, useAppPick } from "../../state/store.ts";
 import { MakePlugin } from "./MakePlugin.tsx";
 import "./plugins.css";
 
@@ -80,7 +80,15 @@ const contributionNames = (c: PluginInfo["contributes"] | CatalogEntry["contribu
   c ? [...c.looks, ...c.components, ...c.rules, ...(c.filters ?? []), ...(c.shaders ?? []), ...(c.skills ?? [])] : [];
 
 function Marketplace({ query, setQuery, highlight }: { query: string; setQuery: (q: string) => void; highlight: string | undefined }) {
-  const { plugins, pluginCatalog, pluginError, pluginInstallNote, pluginInstalling, pluginDialog, connection } = useApp();
+  const { plugins, pluginCatalog, pluginError, pluginInstallNote, pluginInstalling, pluginDialog, connection } = useAppPick(
+    "plugins",
+    "pluginCatalog",
+    "pluginError",
+    "pluginInstallNote",
+    "pluginInstalling",
+    "pluginDialog",
+    "connection",
+  );
   const [adding, setAdding] = useState(false);
   const offline = connection !== "connected";
   const busy = offline || !!pluginInstalling;

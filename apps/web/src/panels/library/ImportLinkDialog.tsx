@@ -9,7 +9,7 @@ import { DEFAULT_LINK_QUALITY, type LinkKind, type LinkQuality, type LinkTool } 
 import { Check, Copy, Link2, RefreshCw } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
 
-import { plainError, useApp } from "../../state/store.ts";
+import { plainError, useAppPick, useAppSelect } from "../../state/store.ts";
 import { call, connection } from "../../state/store/server.ts";
 import { closeLinkImport, setLinkJobs, useLinkDialog, useLinkJobs, type LinkDialogRequest } from "./linkImport.ts";
 import "./importLink.css";
@@ -26,7 +26,7 @@ const QUALITIES: ReadonlyArray<{ readonly id: LinkQuality; readonly label: strin
 
 /** Mounted once (in the editor): keeps link.jobs while connected, and draws the dialog when open. */
 export function LinkImportHost() {
-  const connected = useApp().connection === "connected";
+  const connected = useAppSelect((s) => s.connection) === "connected";
   useEffect(() => {
     if (!connected || !connection) return;
     return connection.subscribe((c) => c["link.jobs"]({}), setLinkJobs);
@@ -44,7 +44,7 @@ type Step =
   | { readonly kind: "job"; readonly jobId: string };
 
 function ImportLinkDialog({ request }: { request: LinkDialogRequest }) {
-  const app = useApp();
+  const app = useAppPick("connection", "environment");
   const online = app.connection === "connected";
   const where = app.environment.kind === "remote" ? app.environment.name : "this Mac";
   const [tool, setTool] = useState<LinkTool | undefined>();

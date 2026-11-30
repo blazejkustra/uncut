@@ -6,7 +6,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import "./telemetry.css";
 
 import { call } from "../state/store/server.ts";
-import { useApp } from "../state/store.ts";
+import { useAppPick } from "../state/store.ts";
 
 type TelemetryState = { readonly enabled: boolean; readonly source: "do-not-track" | "env" | "settings" | "default"; readonly configured: boolean };
 
@@ -44,7 +44,7 @@ export const answerTelemetry = (enabled: boolean) =>
 
 /** The server's answer, and a way to change it (undefined until the server has said). */
 export function useTelemetry() {
-  const { connection } = useApp();
+  const { connection } = useAppPick("connection");
   const online = connection === "connected";
   const state = useSyncExternalStore(subscribe, () => current);
   useEffect(() => {

@@ -1,6 +1,6 @@
 import type { KeyProvider } from "@uncut/contracts";
 import { useState } from "react";
-import { actions, useApp } from "../../state/store.ts";
+import { actions, useAppPick } from "../../state/store.ts";
 
 /**
  * A missing key or client ID, pasted right here (D99: it goes to the server once, is kept in the
@@ -17,7 +17,7 @@ export function KeyRow({
   placeholder: string;
   link?: { readonly href: string; readonly label: string } | undefined;
 }) {
-  const app = useApp();
+  const app = useAppPick("connection", "keysError");
   const [key, setKey] = useState("");
   const [saving, setSaving] = useState(false);
   const save = async () => {

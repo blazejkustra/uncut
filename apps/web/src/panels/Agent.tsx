@@ -1,13 +1,14 @@
 // The Agent tab (D28, D48, D139-D142): turn cards with the agent's thinking, steps (a work log),
 // reply and edit list, "Undo turn", the note about edits made by hand, and the composer. Live: text
 // and thinking stream in, a line says what it's doing now. Names, never ids (AG5). Everything shown
-// comes from the server's agent.subscribe stream; this component only sends, stops and undoes.
+// comes from the server's agent.watch stream; this component only sends, stops and undoes.
+import type { AgentTurn } from "@uncut/contracts";
 import { ChevronDown, ChevronRight, FoldVertical, Maximize2, SquarePen, TriangleAlert, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Composer } from "./Composer.tsx";
 import { PlanChip, type CardLive } from "./AgentCards.tsx";
-import { actions, getState, useApp, type Project } from "../state/store.ts";
+import { actions, getState, type Project, useAppPick } from "../state/store.ts";
 import { ProjectContext } from "./agent/context.ts";
 import { ClaudeStatus, AgentEmpty, AgentTakeLine } from "./agent/status.tsx";
 import { TurnCard } from "./agent/TurnCard.tsx";
@@ -20,7 +21,7 @@ import { panels } from "../editor/layout.ts";
 import { Tooltip } from "../ui/Tooltip.tsx";
 
 export function AgentPanel({ project, online }: { project: Project; online: boolean }) {
-  const app = useApp();
+  const app = useAppPick("agent", "setupChecks", "setupChecking", "agentError", "snapshot", "agentSelected");
   const { setupChecks, setupChecking, agentError, snapshot } = app;
   const agent = selectedAgent(app);
   const agentId = selectedAgentId(app);
@@ -77,13 +78,9 @@ export function AgentPanel({ project, online }: { project: Project; online: bool
   );
   // D9: the session's estimated spend on the user's API keys (generators), when there is any.
   const sessionSpend = projectTurns.reduce((n, t) => n + (t.spend ?? 0), 0);
-  // D197: the latest brief and storyboard cards (edit, approve there), as "turn:item".
-  const latest = new Set<string>();
-  for (const type of ["brief", "storyboard"] as const) {
-    let at: string | undefined;
-    for (const t of projectTurns) t.items.forEach((item, i) => item.kind === "card" && item.card?.type === type && (at = `${t.id}:${i}`));
-    if (at) latest.add(at);
-  }
+  const latestKey = latestCards(projectTurns);
+  const latest = useMemo(() => new Set(latestKey ? latestKey.split(" ") : []), [latestKey]);
+  const liveTurns = useMemo(() => new Set([...latest].map((key) => key.slice(0, key.lastIndexOf(":")))), [latest]);
   const strip = allTurns.length > 0 || (agent?.plan && (agent.plan.brief || agent.plan.storyboard || agent.plan.reviews.length > 0));
   const live: CardLive | undefined = agent?.plan ? { plan: agent.plan, online, busy: running !== null } : undefined;
 
@@ -153,7 +150,15 @@ export function AgentPanel({ project, online }: { project: Project; online: bool
           {showEarlier && earlier.length > 0 && (
             <>
               {earlier.map((t) => (
-                <TurnCard key={t.id} turn={t} busy={running !== null} online={online} approval={undefined} latest={latest} live={live} />
+                <TurnCard
+                  key={t.id}
+                  turn={t}
+                  busy={running !== null}
+                  online={online}
+                  approval={undefined}
+                  latest={latest}
+                  live={liveTurns.has(t.id) ? live : undefined}
+                />
               ))}
               <div className="agent-thread-divider" data-testid="agent-thread-divider">
                 <span>New chat</span>
@@ -187,7 +192,7 @@ export function AgentPanel({ project, online }: { project: Project; online: bool
                 online={online}
                 approval={agent?.approval?.turnId === t.id ? agent.approval : undefined}
                 latest={latest}
-                live={live}
+                live={liveTurns.has(t.id) ? live : undefined}
               />
             ))
           )}
@@ -226,4 +231,15 @@ export function AgentPanel({ project, online }: { project: Project; online: bool
       </div>
     </ProjectContext.Provider>
   );
+}
+
+/** D197: the latest brief and storyboard cards (edit, approve there), as "turn:item" keys joined by spaces. */
+function latestCards(turns: ReadonlyArray<AgentTurn>): string {
+  const keys: Array<string> = [];
+  for (const type of ["brief", "storyboard"] as const) {
+    let at: string | undefined;
+    for (const t of turns) t.items.forEach((item, i) => item.kind === "card" && item.card?.type === type && (at = `${t.id}:${i}`));
+    if (at) keys.push(at);
+  }
+  return keys.join(" ");
 }

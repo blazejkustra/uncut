@@ -1,6 +1,6 @@
 import { type AgentTurn, type AgentApproval, AGENT_MODELS, type AgentEdit } from "@uncut/contracts";
 import { ChevronDown, ChevronRight, FoldVertical, FolderOpen, Redo2, Square, Undo2, PencilLine, Pencil } from "lucide-react";
-import { useState, useRef, useEffect, type ReactNode, Fragment } from "react";
+import { useState, useRef, useEffect, type ReactNode, Fragment, memo } from "react";
 import { withChips } from "../Composer.tsx";
 import { type CardLive, CardItem, QuestionCard, StoryboardApproval } from "../AgentCards.tsx";
 import { agentImageUrl, actions } from "../../state/store.ts";
@@ -13,7 +13,7 @@ import { tokens } from "../TokenMeter.tsx";
 import { ScreenApprovalCard, BootCard, PermissionCard, BrandDiffCard, ApprovalCard, CleanupLine } from "./approvals.tsx";
 import "./turnCompact.css";
 
-export function TurnCard({
+export const TurnCard = memo(function TurnCard({
   turn: t,
   busy,
   online,
@@ -175,7 +175,7 @@ export function TurnCard({
       )}
     </div>
   );
-}
+});
 
 const compactedWords = (c: NonNullable<AgentTurn["compacted"]>) =>
   c.before !== undefined && c.after !== undefined ? `: ${tokens(c.before)} → ${tokens(c.after)} tokens` : "";

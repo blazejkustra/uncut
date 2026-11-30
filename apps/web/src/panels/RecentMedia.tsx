@@ -6,7 +6,7 @@ import type { MediaRecentEntry } from "@uncut/contracts";
 import { AudioLines, Film, Image as ImageIcon, Plus, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { actions, recentThumbUrl, useApp, type Project } from "../state/store.ts";
+import { actions, recentThumbUrl, type Project, useAppPick } from "../state/store.ts";
 
 const ORIGIN: Record<MediaRecentEntry["origin"], string> = { capture: "Recording", import: "Import", generated: "Generated" };
 
@@ -18,7 +18,7 @@ export const recentMeta = (e: MediaRecentEntry) =>
   [`${ORIGIN[e.origin]} from ${e.project.name}`, length(e.seconds), e.device ?? "", e.app ?? ""].filter(Boolean).join(", ");
 
 export function RecentSection({ project }: { project: Project }) {
-  const app = useApp();
+  const app = useAppPick("connection");
   const online = app.connection === "connected";
   const [entries, setEntries] = useState<ReadonlyArray<MediaRecentEntry> | undefined>();
   const [query, setQuery] = useState("");

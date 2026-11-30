@@ -7,10 +7,12 @@ import type { Project } from "@uncut/core";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 
 import { Agent } from "../agent/agent.ts";
+import { stateChanges } from "../agent/stateChanges.ts";
 import { brandRpc } from "../brand/brandRpc.ts";
 import { claudeSkillsFor } from "../agent/claudeSkills.ts";
 import { answerProjectSkills, realProject } from "../agent/skillTrust.ts";
@@ -183,6 +185,7 @@ const handlersLayer = ({
       }),
     [RPC_METHODS.telemetryCrash]: ({ name, stack }) => Effect.sync(() => trackRendererCrash(name, stack)),
     [RPC_METHODS.agentSubscribe]: () => agent.changes,
+    [RPC_METHODS.agentWatch]: () => Stream.map(agent.changes, stateChanges()),
     [RPC_METHODS.agentSend]: (input) => agent.send(input),
     [RPC_METHODS.agentCancel]: ({ agentId }) => agent.cancel(agentId),
     [RPC_METHODS.agentUndoTurn]: ({ turnId }) => agent.undoTurn(turnId),
