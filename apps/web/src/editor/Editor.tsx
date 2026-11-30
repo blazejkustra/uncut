@@ -39,7 +39,7 @@ import { keysOf, type ShortcutId } from "./keymap.ts";
 import { AgentStage } from "./AgentStage.tsx";
 import { AgentCursors } from "./cursors/AgentCursors.tsx";
 import { markDocked, stage, stageWanted, useStageDismissed, type StageDismissal } from "./agentStage.ts";
-import { layoutStyle, panels, panelShown, panelsStyle, rememberSideTab, useLayout, usePanels, type Hideable, type Panels } from "./layout.ts";
+import { panels, panelShown, panelsStyle, rememberSideTab, useLayoutVars, usePanels, type Hideable, type Panels } from "./layout.ts";
 import "./layout.css";
 import { Rail } from "./Rail.tsx";
 import { Resizer } from "./Resizer.tsx";
@@ -75,16 +75,18 @@ export function Editor({ snapshot }: { snapshot: ProjectSnapshot }) {
   useEditorKeys(project.canvas.fps);
   useBeatsLoading(project, snapshot.dir);
   useDuckLoading(project, snapshot.dir);
-  const sizes = useLayout();
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutVars(root);
   const shown = usePanels();
   const { staged, dismiss: dismissStage } = useAgentStage(project, snapshot.dir, shown.focus);
   return (
     <div
+      ref={root}
       className="app"
       data-testid="editor"
       data-focus={shown.focus || undefined}
       data-hidden={(["lib", "side", "bottom"] as const).filter((p) => !panelShown(shown, p)).join(" ") || undefined}
-      style={{ ...layoutStyle(sizes), ...panelsStyle(shown) }}
+      style={panelsStyle(shown)}
     >
       <TopBar snapshot={snapshot} project={project} online={online} unsaved={changedOnDisk} shown={shown} />
       <ContextMenuHost />

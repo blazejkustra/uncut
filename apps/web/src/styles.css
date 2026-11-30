@@ -75,15 +75,19 @@ svg.lucide { width: 16px; height: 16px; stroke-width: 1.75; flex: none; }
 .welcome-empty { margin: 0; font-size: 13px; }
 .welcome-foot { padding: 12px 24px; border-top: 1px solid rgb(var(--ink) / 5%); }
 
+/* A dragged panel's live size (editor/layout.ts): on the grid alone, so a move doesn't restyle the panels' contents. */
+@property --lib-track { syntax: "*"; inherits: false; }
+@property --side-track { syntax: "*"; inherits: false; }
+@property --bottom-track { syntax: "*"; inherits: false; }
 /* Editor grid (wireframe) */
 .app {
   display: grid; height: 100vh; position: relative; overflow: clip;
   /* Side panels and the timeline shrink with the window down to the minimum (1024×640). */
   /* The panels' sizes: these defaults, or what the user dragged them to (editor/layout.ts, G5). */
   --lib-col: clamp(200px, 20vw, 272px); --side-col: clamp(260px, 24vw, 320px); --bottom-row: clamp(170px, 30vh, 280px);
-  grid-template-columns: 56px var(--lib-col) minmax(0, 1fr) var(--side-col);
+  grid-template-columns: 56px var(--lib-track, var(--lib-col)) minmax(0, 1fr) var(--side-track, var(--side-col));
   /* The bottom row gives way too (U13): the grid never grows past the window. */
-  grid-template-rows: 40px minmax(0, 1fr) minmax(0, var(--bottom-row));
+  grid-template-rows: 40px minmax(0, 1fr) minmax(0, var(--bottom-track, var(--bottom-row)));
   /* The timeline spans the whole window; the rail and the left panel sit above it (S1, T4). */
   grid-template-areas: "top top top top" "rail lib stage side" "bottom bottom bottom bottom";
 }
@@ -476,6 +480,8 @@ input[type="range"], input[type="checkbox"], input[type="color"], input[type="ra
 .manual-note-files { max-height: 160px; overflow: auto; }
 /* D203: a turn is a stream of messages (no card around them), then a compact footer. */
 .turn { display: flex; flex-direction: column; gap: 4px; padding: 2px 0 0; }
+/* Issue #215: turns scrolled out of view skip style, layout and paint (a panel resize, a long session). */
+.agent-thread .turn { content-visibility: auto; contain-intrinsic-size: auto 160px; }
 .turn.undone, .turn-foot.undone { opacity: 0.55; }
 .turn > .reply { align-self: flex-start; max-width: 100%; padding: 2px 8px 4px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }
 .turn > .worklog, .turn > .thinking, .turn > .edit-row, .turn > .media-row, .turn > .now-line { padding: 0 4px; }

@@ -2,7 +2,7 @@
 // timeline's height, dragged by thin handles on their edges, remembered on this Mac (localStorage
 // in the app's profile), double-click puts one back to its default. The grid's defaults live in
 // styles.css; a remembered size is clamped there too, so a smaller window can't starve the preview.
-import { useSyncExternalStore } from "react";
+import { type RefObject, useLayoutEffect, useSyncExternalStore } from "react";
 
 export type PanelSize = "lib" | "side" | "bottom";
 type Sizes = Partial<Record<PanelSize, number>>;
@@ -24,8 +24,8 @@ const read = (): Sizes => {
 };
 
 let sizes: Sizes = read();
-const listeners = new Set<() => void>();
-const emit = () => listeners.forEach((l) => l());
+const listeners = new Set<(live: boolean) => void>();
+const emit = (live: boolean) => listeners.forEach((l) => l(live));
 
 export const clampSize = (panel: PanelSize, px: number) => Math.round(Math.min(LIMITS[panel][1], Math.max(LIMITS[panel][0], px)));
 
@@ -34,21 +34,15 @@ export const layout = {
   set(panel: PanelSize, px: number, save: boolean) {
     sizes = { ...sizes, [panel]: clampSize(panel, px) };
     if (save) localStorage.setItem(KEY, JSON.stringify(sizes));
-    emit();
+    emit(!save);
   },
   reset(panel: PanelSize) {
     const { [panel]: _gone, ...rest } = sizes;
     sizes = rest;
     localStorage.setItem(KEY, JSON.stringify(sizes));
-    emit();
+    emit(false);
   },
 };
-
-export const useLayout = () =>
-  useSyncExternalStore(
-    (l) => (listeners.add(l), () => void listeners.delete(l)),
-    () => sizes,
-  );
 
 /** The grid's custom properties for the remembered sizes (absent: the CSS default). */
 export function layoutStyle(s: Sizes): Record<string, string> {
@@ -57,6 +51,38 @@ export function layoutStyle(s: Sizes): Record<string, string> {
   if (s.side !== undefined) style["--side-col"] = `clamp(240px, ${s.side}px, 40vw)`;
   if (s.bottom !== undefined) style["--bottom-row"] = `clamp(120px, ${s.bottom}px, 70vh)`;
   return style;
+}
+
+/**
+ * A grid track's size: while a drag runs, its live size (--*-track, registered as not inherited in
+ * styles.css, so a move restyles the grid alone); else the remembered one, which the panels' contents
+ * read too.
+ */
+const TRACKS = { "--lib-col": "--lib-track", "--side-col": "--side-track", "--bottom-row": "--bottom-track" } as const;
+const track = (name: keyof typeof TRACKS) => `var(${TRACKS[name]}, var(${name}))`;
+
+/** Keeps the sizes' custom properties on `ref`'s element, written directly so a drag doesn't render the editor (issue #215). */
+export function useLayoutVars(ref: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const apply = (live: boolean) => {
+      const el = ref.current;
+      if (!el) return;
+      const style = layoutStyle(sizes);
+      for (const [name, liveName] of Object.entries(TRACKS)) {
+        const value = style[name];
+        if (live) {
+          if (value !== undefined) el.style.setProperty(liveName, value);
+          continue;
+        }
+        el.style.removeProperty(liveName);
+        if (value === undefined) el.style.removeProperty(name);
+        else el.style.setProperty(name, value);
+      }
+    };
+    apply(false);
+    listeners.add(apply);
+    return () => void listeners.delete(apply);
+  }, [ref]);
 }
 
 // ---- the left rail's tab order (S2, D117) ----
@@ -197,10 +223,10 @@ export const usePanels = () => useSyncExternalStore(subscribePanels, () => hidde
 export function panelsStyle(p: Panels): Record<string, string> {
   if (!p.focus && !p.lib && !p.side && !p.bottom) return {};
   const lib = panelShown(p, "lib");
-  const side = p.focus ? "var(--focus-col)" : panelShown(p, "side") ? "var(--side-col)" : "0px";
-  const bottom = panelShown(p, "bottom") ? "minmax(0, var(--bottom-row))" : "minmax(0, 0px)";
+  const side = p.focus ? "var(--focus-col)" : panelShown(p, "side") ? track("--side-col") : "0px";
+  const bottom = panelShown(p, "bottom") ? `minmax(0, ${track("--bottom-row")})` : "minmax(0, 0px)";
   return {
-    gridTemplateColumns: `${lib ? "56px" : "0px"} ${lib ? "var(--lib-col)" : "0px"} minmax(0, 1fr) ${side}`,
+    gridTemplateColumns: `${lib ? "56px" : "0px"} ${lib ? track("--lib-col") : "0px"} minmax(0, 1fr) ${side}`,
     gridTemplateRows: `40px minmax(0, 1fr) ${bottom}`,
   };
 }
