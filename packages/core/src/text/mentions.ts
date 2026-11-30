@@ -60,29 +60,44 @@ export function namesOf(project: Project): Map<string, string> {
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const MEDIA_ID = /(?<![\w-])m-[a-z0-9][a-z0-9-]*(?![\w-])/g;
 
+interface Lookup {
+  readonly names: ReadonlyMap<string, string>;
+  readonly itemIds: RegExp | undefined;
+}
+const lookups = new WeakMap<Project, Lookup>();
+const NO_LOOKUP: Lookup = { names: new Map(), itemIds: undefined };
+
+function itemIdPattern(project: Project): RegExp | undefined {
+  const ids = project.tracks.flatMap((t) => t.items.map((i) => i.id)).filter((id) => /[-\d]/.test(id) && !id.startsWith("m-"));
+  if (!ids.length) return undefined;
+  const alternatives = ids
+    .sort((a, b) => b.length - a.length)
+    .map(escape)
+    .join("|");
+  return new RegExp(`(?<![\\w-])(${alternatives})(?![\\w-])`, "g");
+}
+
+function lookupOf(project: Project): Lookup {
+  let lookup = lookups.get(project);
+  if (!lookup) {
+    lookup = { names: namesOf(project), itemIds: itemIdPattern(project) };
+    lookups.set(project, lookup);
+  }
+  return lookup;
+}
+
 /**
  * Text for people (AG5): " (id)" after a name goes, media ids become their names (an id no longer
  * in the project loses its "m-"), and item ids that read as ids (with a digit or a hyphen) become
  * the item's name. Track ids alone ("text", "main") are left: they read as words.
+ * Names are cached per project object, so a project must not be mutated in place after use here.
  */
 export function friendlyText(project: Project | undefined, text: string): string {
   if (!text) return text;
-  const names = project ? namesOf(project) : new Map<string, string>();
+  const { names, itemIds } = project ? lookupOf(project) : NO_LOOKUP;
   let out = text.replace(/ \(([A-Za-z0-9_.:-]+)\)/g, (whole, id: string) => (names.has(id) || id.startsWith("m-") ? "" : whole));
   out = out.replace(MEDIA_ID, (id) => names.get(id) ?? id.slice(2));
-  if (project) {
-    const items = project.tracks.flatMap((t) => t.items.map((i) => i.id)).filter((id) => /[-\d]/.test(id) && !id.startsWith("m-"));
-    if (items.length) {
-      const re = new RegExp(
-        `(?<![\\w-])(${items
-          .sort((a, b) => b.length - a.length)
-          .map(escape)
-          .join("|")})(?![\\w-])`,
-        "g",
-      );
-      out = out.replace(re, (id) => names.get(id) ?? id);
-    }
-  }
+  if (itemIds) out = out.replace(itemIds, (id) => names.get(id) ?? id);
   return out;
 }
 

@@ -29,6 +29,51 @@ test("friendlyText: media ids become names, ' (id)' after a name goes, item ids 
   assert.equal(friendlyText(undefined, "of m-x (m-x)"), "of x");
 });
 
+test("friendlyText: the longer of two ids that share a prefix wins, and ids with regex characters match only themselves", () => {
+  const odd = {
+    ...project,
+    tracks: [
+      { id: "main", kind: "video", items: [1, 10, 100].map((n) => ({ id: `clip-${n}`, type: "clip", name: `Clip ${n}`, in: 0, duration: 30 })) },
+      {
+        id: "text",
+        kind: "text",
+        items: [
+          { id: "s.1", type: "text", text: "Dot" },
+          { id: "a+b-2", type: "text", text: "Plus" },
+        ],
+      },
+    ],
+  } as unknown as Project;
+  assert.equal(friendlyText(odd, "clip-100 then clip-10 then clip-1"), "Clip 100 then Clip 10 then Clip 1");
+  assert.equal(friendlyText(odd, "s.1 and a+b-2, not sx1 or aab-2"), "Dot and Plus, not sx1 or aab-2");
+  assert.equal(friendlyText(odd, "clip-1000 and clip-1x stay"), "clip-1000 and clip-1x stay");
+  assert.equal(friendlyText(odd, "Dot (s.1) and Gone (gone-1)"), "Dot and Gone (gone-1)");
+});
+
+test("friendlyText: names are worked out once per project, and a new project object gets its own", () => {
+  let reads = 0;
+  const counted = new Proxy(project, {
+    get: (target, key, receiver) => {
+      if (key === "tracks") reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  assert.equal(friendlyText(counted, "Moved title-1 after clip-1"), "Moved Kraków from above after DJI_0005.MP4");
+  const first = reads;
+  assert.ok(first > 0);
+  assert.equal(friendlyText(counted, "Moved title-1 after clip-1"), "Moved Kraków from above after DJI_0005.MP4", "a reused regex starts from the beginning");
+  assert.equal(friendlyText(counted, "Trimmed clip-1"), "Trimmed DJI_0005.MP4");
+  assert.equal(reads, first);
+
+  const renamed = structuredClone(project) as unknown as { tracks: Array<{ items: Array<{ id: string; name?: string }> }>; media: Array<{ name: string }> };
+  renamed.tracks[0]!.items[0]!.name = "Opening";
+  renamed.tracks[1]!.items.push({ id: "title-2", name: "Credits" });
+  renamed.media[0]!.name = "Drone.MP4";
+  const next = renamed as unknown as Project;
+  assert.equal(friendlyText(next, "Moved title-2 after clip-1 from m-dji-0005"), "Moved Credits after Opening from Drone.MP4");
+  assert.equal(friendlyText(project, "Moved title-2 after clip-1 from m-dji-0005"), "Moved title-2 after DJI_0005.MP4 from DJI_0005.MP4");
+});
+
 test("contextBlock: labels with real ids and facts; ranges in frames and seconds; gone ids say so", () => {
   const block = contextBlock(project, [
     { kind: "media", id: "m-dji-0005", label: "DJI_0005.MP4" },
