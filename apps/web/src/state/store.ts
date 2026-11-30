@@ -14,7 +14,7 @@ import { actions } from "./store/actions.ts";
 import { onJobs, onExportJobs, onAnalysisJobs, applyFromServer } from "./store/sync.ts";
 import { applyAgentUi } from "./store/agentUi.ts";
 import { agentsOf, noteAgentsSeen } from "./agents.ts";
-import { agentStates } from "./agentStates.ts";
+import { watchAgent } from "./agentStates.ts";
 import type { AgentState } from "@uncut/contracts";
 export { MAX_NAME_LENGTH } from "./store/types.ts";
 export type { ConnectionState, Project, Notice, AppStateShape, PickerPurpose, RemotePickerRequest, GenerateDraft, SettingsSection } from "./store/types.ts";
@@ -92,6 +92,17 @@ function endedAgents(before: AgentState | null, after: AgentState | null): Reado
   return agentsOf(before)
     .filter((a) => a.running !== null && now.find((n) => n.id === a.id)?.running === null)
     .map((a) => a.id);
+}
+
+/** A new agent state from the server: the screen, the seen marks, the agent's ui_show, a queued message. */
+function onAgent(agent: AgentState | null) {
+  const ended = endedAgents(state.agent, agent);
+  set({ agent });
+  noteAgentsSeen();
+  applyAgentUi(agent);
+  // A turn ended: it may have written a kit's style guide (D186).
+  if (ended.length) void actions.brandGet();
+  for (const id of ended) sendQueued(id);
 }
 
 /** The message queued for an agent goes once its turn ends (D140). */
@@ -185,20 +196,7 @@ export async function start() {
         (voices) => set({ voices }),
       );
       unsubscribeAgent?.();
-      const toState = agentStates();
-      unsubscribeAgent = conn.subscribe(
-        (c) => c["agent.watch"]({}),
-        (change) => {
-          const agent = toState(change);
-          const ended = endedAgents(state.agent, agent);
-          set({ agent });
-          noteAgentsSeen();
-          applyAgentUi(agent);
-          // A turn ended: it may have written a kit's style guide (D186).
-          if (ended.length) void actions.brandGet();
-          for (const id of ended) sendQueued(id);
-        },
-      );
+      unsubscribeAgent = watchAgent(conn, onAgent);
       unsubscribeHistory?.();
       unsubscribeHistory = conn.subscribe(
         (c) => c["history.subscribe"]({}),

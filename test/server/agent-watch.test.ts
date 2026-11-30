@@ -1,6 +1,6 @@
 // Issue #215: agent.watch sends only the turns that changed, and the window puts whole states back
 // together from it, keeping the objects of the turns that didn't change (so their cards don't render
-// again). Unit tests of both ends, then the bundled server with the scripted claude: the states
+// again), falling back to agent.subscribe on a server without agent.watch. Unit tests of both ends, then the bundled server with the scripted claude: the states
 // rebuilt from agent.watch are agent.subscribe's.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { AgentState, AgentTurn } from "../../packages/contracts/src/index.ts";
 import { stateChanges } from "../../apps/server/src/agent/stateChanges.ts";
-import { agentStates } from "../../apps/web/src/state/agentStates.ts";
+import { agentStates, watchAgent } from "../../apps/web/src/state/agentStates.ts";
 import { pickFields } from "../../apps/web/src/state/store/pick.ts";
 import { BUNDLE, MEDIA, connect, killAll, startServer } from "../helpers/server.ts";
 
@@ -79,6 +79,51 @@ test("the window rebuilds whole states and keeps the objects of unchanged turns"
   assert.notEqual(rebuilt[1]!.turns[1], rebuilt[0]!.turns[1], "turn b streamed: a new object");
   assert.equal(rebuilt[3]!.turns[0], rebuilt[2]!.turns[1], "turn b finished in step 2 and kept its object after");
   assert.equal(states(null), null);
+});
+
+/** A connection whose streams the test drives: each subscribe is recorded with the RPC it asked for. */
+function fakeConnection() {
+  const streams: Array<{ tag: string; onValue: (v: any) => void; onFail?: () => void; cancelled: boolean }> = [];
+  const client = new Proxy({}, { get: (_, tag) => () => tag });
+  const subscribe = (f: (c: any) => unknown, onValue: (v: any) => void, onFail?: () => void) => {
+    const stream = { tag: f(client) as string, onValue, onFail, cancelled: false };
+    streams.push(stream);
+    return () => void (stream.cancelled = true);
+  };
+  return { streams, subscribe: subscribe as never };
+}
+
+test("the window falls back to agent.subscribe when agent.watch fails before its first value", () => {
+  const conn = fakeConnection();
+  const seen: Array<AgentState | null> = [];
+  const stop = watchAgent(conn, (a) => seen.push(a));
+  assert.deepEqual(
+    conn.streams.map((s) => s.tag),
+    ["agent.watch"],
+  );
+  conn.streams[0]!.onFail?.();
+  assert.deepEqual(
+    conn.streams.map((s) => s.tag),
+    ["agent.watch", "agent.subscribe"],
+    "an older server: whole states",
+  );
+  const whole = stateOf([turn("a", "one")]);
+  conn.streams[1]!.onValue(whole);
+  assert.equal(seen.at(-1), whole);
+  stop();
+  assert.equal(conn.streams[1]!.cancelled, true, "the cancel stops the stream in use");
+});
+
+test("a watch that failed after values (the socket dropped) doesn't fall back", () => {
+  const conn = fakeConnection();
+  const seen: Array<AgentState | null> = [];
+  const stop = watchAgent(conn, (a) => seen.push(a));
+  conn.streams[0]!.onValue(stateChanges()(stateOf([turn("a", "one")])));
+  assert.deepEqual(seen.at(-1), stateOf([turn("a", "one")]));
+  conn.streams[0]!.onFail?.();
+  assert.equal(conn.streams.length, 1);
+  stop();
+  assert.equal(conn.streams[0]!.cancelled, true);
 });
 
 test("pickFields: the same object while the picked fields don't change", () => {
