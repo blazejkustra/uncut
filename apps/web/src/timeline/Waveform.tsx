@@ -111,12 +111,25 @@ export function ItemWaveform({ item, media, fps, width, compact }: { item: Item;
     ro.observe(canvas);
     return () => ro.disconnect();
   }, []);
+  // Issue #215: drawn only near the timeline's view, so a zoom step redraws the few waveforms on screen.
+  const [near, setNear] = useState(false);
   useEffect(() => {
     const canvas = ref.current;
-    if (!canvas || !peaks || cssHeight <= 0) return;
+    if (!canvas) return;
+    const io = new IntersectionObserver(([entry]) => entry && setNear(entry.isIntersecting), { root: canvas.closest(".bottom-body"), rootMargin: "0px 50%" });
+    io.observe(canvas);
+    return () => io.disconnect();
+  }, []);
+  const last = useRef<{ readonly key: string; readonly peaks: Peaks } | undefined>(undefined);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas || !peaks || cssHeight <= 0 || !near) return;
     const dpr = window.devicePixelRatio || 1;
     const w = Math.max(1, Math.min(MAX_CANVAS_PX, Math.round(width * dpr)));
     const h = Math.max(1, Math.round(cssHeight * dpr));
+    const key = [w, h, from, length, scale, compact, item.loop].join(" ");
+    if (last.current?.key === key && last.current.peaks === peaks) return;
+    last.current = { key, peaks };
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
     const ctx = canvas.getContext("2d");
@@ -151,6 +164,6 @@ export function ItemWaveform({ item, media, fps, width, compact }: { item: Item;
     ctx.fill();
     canvas.dataset.ready = "true";
     canvas.dataset.drawn = String(drawn);
-  }, [peaks, width, from, length, scale, compact, item.loop, cssHeight]);
+  }, [peaks, width, from, length, scale, compact, item.loop, cssHeight, near]);
   return <canvas ref={ref} className={`wave ${compact ? "compact" : ""}`} data-testid="waveform" data-media={media.id} />;
 }
