@@ -77,7 +77,6 @@ export const joinNotes = (carried: string | undefined, current: string) =>
     .join("\n\n");
 
 type UndoState = AgentTurn["undo"];
-// Sessions are immutable, so a dry run per (session, turn) is computed once.
 /** D215: the media with speech heard through the main track (a main clip's own sound, or its linked microphone), in edit order. */
 export function mediaHeardOnMain(project: Project): Array<string> {
   const out: Array<string> = [];
@@ -117,8 +116,14 @@ export function speechOfItem(
   return { media: scope?.media ?? speech.media, itemId, request: { items: scope?.items ?? [speech.id] } };
 }
 
+// Sessions are immutable, so a dry run per (session, turn) is computed once.
 const dryRuns = new WeakMap<Session, Map<string, UndoState>>();
 
+/**
+ * Undo turn's state on the card. No dry run here (issue #215: one per turn on every publish made
+ * each edit cost more as the session grew): a turn whose edits are all in the log is "available"
+ * until checkUndo, run when Undo turn is refused, finds it blocked in this session.
+ */
 export function undoState(
   turn: StoredTurn,
   view: ProjectView | undefined,
@@ -139,13 +144,20 @@ export function undoState(
   if (!turn.edits.every((e) => logged.has(e.revision))) {
     return { state: "unavailable", reason: "Part of it is older than the history keeps, so it can't be undone as a whole any more." };
   }
-  let cache = dryRuns.get(view.session);
-  if (!cache) dryRuns.set(view.session, (cache = new Map()));
-  const known = cache.get(turn.id);
-  if (known) return known;
+  return dryRuns.get(view.session)?.get(turn.id) ?? { state: "available" };
+}
+
+/** Undo turn's dry run, with validation as the real undo does: "blocked" and why, kept for the session so the card shows it. */
+export function checkUndo(
+  turn: StoredTurn,
+  view: ProjectView | undefined,
+  openId: number,
+  validate: (project: Project) => ReadonlyArray<{ readonly message: string }>,
+): UndoState {
+  const known = undoState(turn, view, openId, validate);
+  if (!view || known.state !== "available" || dryRuns.get(view.session)?.has(turn.id)) return known;
   let state: UndoState;
   try {
-    // With validation, as the real undo does, so "available" means it will work.
     undoTurn(view.initial, view.session, turn.id, validate as Parameters<typeof undoTurn>[3]);
     state = { state: "available" };
   } catch (error) {
@@ -153,6 +165,8 @@ export function undoState(
     const what = entry ? (entry.summary ?? (entry.ops[0] ? describeOp(entry.ops[0], view.session.project) : "a later edit")) : undefined;
     state = { state: "blocked", reason: what ? `A later edit builds on it: ${what}. Undo that first.` : String((error as Error).message) };
   }
+  let cache = dryRuns.get(view.session);
+  if (!cache) dryRuns.set(view.session, (cache = new Map()));
   cache.set(turn.id, state);
   return state;
 }
