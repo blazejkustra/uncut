@@ -7,7 +7,7 @@ import { Download, Eye, FileText, FileWarning, History as HistoryIcon, RotateCcw
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { getPlayback, playback, type PreviewDraft } from "../preview/playback.ts";
-import { actions, projectOf, useApp } from "../state/store.ts";
+import { actions, projectOf, useAppPick } from "../state/store.ts";
 
 type Group = { readonly key: string; readonly entries: ReadonlyArray<HistoryEntry>; readonly turnId?: string };
 
@@ -44,7 +44,7 @@ function AuthorIcon({ entry }: { entry: HistoryEntry }) {
 }
 
 export function HistoryPanel({ snapshot, online }: { snapshot: ProjectSnapshot; online: boolean }) {
-  const { history, agent } = useApp();
+  const { history, agent } = useAppPick("history", "agent");
   const [selected, setSelected] = useState<number | undefined>();
   const [preview, setPreview] = useState<{ readonly revision: number; readonly draft: PreviewDraft } | undefined>();
   const [problem, setProblem] = useState<string | undefined>();

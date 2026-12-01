@@ -2,6 +2,7 @@
 // token (checked by the gate, auth.ts, and again here):
 //   GET  /api/ping              → { ok, version, hostname }: Settings' Test connection (D106)
 //   POST /api/upload?name=<n>   → a dropped file into the open project's media/uploads/ (D108)
+//   POST /api/voice-take        → a recording from Clone a voice, into the data folder (speech/voiceTake.ts)
 //   GET  /api/export/<job id>   → a finished export's video, for Download (D109)
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage } from "node:http";
@@ -11,7 +12,7 @@ import { basename, extname, join, sep } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-import { EXPORT_FILE_PATH, PING_PATH, UPLOAD_PATH } from "@uncut/contracts";
+import { EXPORT_FILE_PATH, PING_PATH, UPLOAD_PATH, VOICE_TAKE_PATH } from "@uncut/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -22,6 +23,7 @@ import { ServerConfig } from "./config.ts";
 import { Exporter } from "../export/exporter.ts";
 import { serveFile } from "../media/mediaFiles.ts";
 import { Projects } from "../project/projects.ts";
+import { receiveVoiceTake } from "../speech/voiceTake.ts";
 
 /** The largest upload (D108): UNCUT_UPLOAD_MAX_BYTES, else 16 GiB (a long 4K take fits). */
 export const uploadLimit = (env: NodeJS.ProcessEnv = process.env) => {
@@ -169,6 +171,19 @@ export const layer = Layer.unwrap(
               status: 500,
               message: `Couldn't save the upload: ${error.message}`,
             })),
+          );
+          return "path" in result ? json({ path: result.path }) : text(result.status, result.message);
+        }),
+      ),
+      HttpRouter.add(
+        "POST",
+        VOICE_TAKE_PATH,
+        Effect.gen(function* () {
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          if (!authorised(request)) return text(401, "Unauthorized");
+          const source = (request as unknown as { readonly source: IncomingMessage }).source;
+          const result = yield* Effect.promise(() =>
+            receiveVoiceTake(source, config.dataDir).catch((error: Error) => ({ status: 500, message: `Couldn't save the recording: ${error.message}` })),
           );
           return "path" in result ? json({ path: result.path }) : text(result.status, result.message);
         }),

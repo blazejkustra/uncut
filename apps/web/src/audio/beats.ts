@@ -7,7 +7,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { BeatMap } from "../timeline/edit.ts";
 import type { ProjectModel } from "../state/project.ts";
 import { hasSound } from "./sound.ts";
-import { actions, useApp } from "../state/store.ts";
+import { actions, useAppPick } from "../state/store.ts";
 
 /** A media file's beats analysis as the editor keeps it. */
 export interface MediaBeats {
@@ -73,7 +73,7 @@ const soundMediaIds = (project: ProjectModel) =>
 
 /** Keeps the beats of the timeline's media loaded for the open project. */
 export function useBeatsLoading(project: ProjectModel, dir: string) {
-  const { analysisJobs, connection } = useApp();
+  const { analysisJobs, connection } = useAppPick("analysisJobs", "connection");
   const online = connection === "connected";
   const media = soundMediaIds(project);
   const key = media.join(",");

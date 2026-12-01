@@ -39,8 +39,8 @@ const CALL_TIMEOUT = Duration.seconds(15);
 export interface Connection {
   /** `timeoutMs`: how long to wait for the answer (15 s unless a call needs longer, e.g. a take's conversion, D114). */
   readonly call: <A>(f: (client: Client) => Effect.Effect<A, unknown>, timeoutMs?: number) => Promise<Result<A>>;
-  /** Run a streaming call, handing each value to `onValue`. Ends when the socket drops; returns a cancel. */
-  readonly subscribe: <A>(f: (client: Client) => Stream.Stream<A, unknown>, onValue: (value: A) => void) => () => void;
+  /** Run a streaming call, handing each value to `onValue`. Ends when the socket drops or the call fails (`onFail`); returns a cancel. */
+  readonly subscribe: <A>(f: (client: Client) => Stream.Stream<A, unknown>, onValue: (value: A) => void, onFail?: () => void) => () => void;
 }
 
 /**
@@ -125,8 +125,9 @@ export function connect({ url, token }: ServerConnection, hooks: { readonly onCo
       const message = tag === "RpcClientError" ? "Not connected to the server" : String(error?.message ?? error);
       return { ok: false, error: { ...error, _tag: tag, message } };
     },
-    subscribe: (f, onValue) => {
-      const fiber = runtime.runFork(WsClient.use((client) => Stream.runForEach(f(client), (value) => Effect.sync(() => onValue(value)))).pipe(Effect.ignore));
+    subscribe: (f, onValue, onFail) => {
+      const values = WsClient.use((client) => Stream.runForEach(f(client), (value) => Effect.sync(() => onValue(value))));
+      const fiber = runtime.runFork(values.pipe(Effect.catchCause(() => Effect.sync(() => onFail?.()))));
       return () => void runtime.runFork(Fiber.interrupt(fiber));
     },
   };

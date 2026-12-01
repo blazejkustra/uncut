@@ -1,7 +1,7 @@
 import { ArrowRight, Check, RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
-import { actions, useApp } from "../state/store.ts";
+import { actions, useAppPick } from "../state/store.ts";
 import { EnvironmentChip, LabsTip, useEnvironmentsUsable } from "./Environments.tsx";
 import { CheckRow, PendingRow, KeyRows, SpeechModelRow } from "./rows.tsx";
 import { PluginRows } from "./plugins.tsx";
@@ -14,7 +14,7 @@ const STEPS = ["Agents", "Capture", "First video"] as const;
 
 /** The t3code-style wizard from the wireframe: Agents → Capture → First video, with real checks. */
 export function Onboarding({ standalone }: { standalone: boolean }) {
-  const { setupChecks, setupChecking, setupError, setupFocus } = useApp();
+  const { setupChecks, setupChecking, setupError, setupFocus } = useAppPick("setupChecks", "setupChecking", "setupError", "setupFocus");
   const [step, setStep] = useState(0);
   // Settings › Keys (the Generate tab's link): the Agents step, scrolled to the keys.
   useEffect(() => {
@@ -170,7 +170,7 @@ export function Onboarding({ standalone }: { standalone: boolean }) {
 
 /** Settings, Environments (D106): which server this window uses, and the way to the others. */
 function EnvironmentSettings() {
-  const { environment } = useApp();
+  const { environment } = useAppPick("environment");
   const usable = useEnvironmentsUsable();
   return (
     <div className="wiz-plugins" data-testid="settings-environments">

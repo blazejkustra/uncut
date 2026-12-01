@@ -8,7 +8,7 @@ import { type PreviewDraft } from "../preview/playback.ts";
 import { type ProjectModel } from "../state/project.ts";
 import { useBeats } from "../audio/beats.ts";
 import { analysisText } from "../state/analysisText.ts";
-import { actions, activeAnalyses, useApp } from "../state/store.ts";
+import { actions, activeAnalyses, useAppPick } from "../state/store.ts";
 import { dbLabel, planFade, planGain } from "../audio/sound.ts";
 import { showDraft, send, NumberField, Slider, Group } from "./fields.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
@@ -106,7 +106,7 @@ export function AudioEditor({ project, item, locked }: { project: ProjectModel; 
  * beats as ticks and snaps to them.
  */
 function BeatsGroup({ project, item }: { project: ProjectModel; item: Item }) {
-  const app = useApp();
+  const app = useAppPick("connection", "analysisJobs", "snapshot");
   const media = soundMedia(project, item);
   const entry = useBeats((s) => (media ? s.entries.get(media.id) : undefined));
   if (!media) return null;

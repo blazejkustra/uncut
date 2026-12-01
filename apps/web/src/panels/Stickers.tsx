@@ -6,7 +6,7 @@
 import { searchStickers, STICKER_ART, STICKER_GROUPS, STICKERS, stickerArt, stickerProps, type StickerEntry } from "@uncut/core/stickers";
 import { useState } from "react";
 
-import { actions, useApp } from "../state/store.ts";
+import { actions, useAppPick } from "../state/store.ts";
 import { clearDraggedComponentProps, COMPONENT_DRAG_TYPE, setDraggedComponent } from "../preview/components.ts";
 import { setDragChip } from "./dragChip.ts";
 
@@ -76,7 +76,7 @@ function StickerGrid({ list, online, testId = "sticker-grid", more }: { list: Re
 
 /** The stickers for the Elements tab's search (empty: every section). */
 export function StickerPicker({ query }: { query: string }) {
-  const { connection } = useApp();
+  const { connection } = useAppPick("connection");
   const online = connection === "connected";
   if (query.trim()) {
     const found = searchStickers(query);

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { bridge } from "../state/bridge.ts";
 import { Editor } from "./Editor.tsx";
 import { Onboarding } from "../onboarding/Onboarding.tsx";
-import { useApp } from "../state/store.ts";
+import { useAppPick } from "../state/store.ts";
 import { Welcome } from "../onboarding/Welcome.tsx";
 import { Environments } from "../onboarding/Environments.tsx";
 import { RemoteBrowser } from "../panels/RemoteBrowser.tsx";
@@ -43,7 +43,7 @@ function useWindowMode(want: WindowMode): WindowMode | undefined {
 }
 
 export function App() {
-  const app = useApp();
+  const app = useAppPick("snapshot", "ready", "setupOpen", "settingsOpen", "shortcutsOpen", "environmentsOpen", "remotePicker");
   const mode = useWindowMode(app.snapshot ? "editor" : "welcome");
   if (!app.ready || !mode) return <div className="splash" />;
   return (

@@ -4,7 +4,7 @@
 import type { AgentCard } from "@uncut/contracts";
 import { ChevronDown, ChevronRight, Gauge, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useApp } from "../../state/store.ts";
+import { useAppPick } from "../../state/store.ts";
 import { criticLabel, elapsedText, rangeName, sameRange, statusOf } from "./criticWords.ts";
 import { ReviewBody } from "./review.tsx";
 import "./critic.css";
@@ -22,7 +22,7 @@ function useNow(on: boolean): number {
 
 export function CriticItem({ card }: { card: AgentCard }) {
   const [toggled, setToggled] = useState<boolean>();
-  const app = useApp();
+  const app = useAppPick("agent", "connection");
   const review = card.review;
   const reviews = app.agent?.plan?.reviews ?? [];
   // A review saved before the live row (the uncutUI fixture's too) opens as review cards did.

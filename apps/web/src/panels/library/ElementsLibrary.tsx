@@ -12,7 +12,7 @@ import {
 } from "@uncut/core/components";
 import { Eye, EyeOff, Plus, Blocks, ChevronDown, ChevronRight, Search, X } from "lucide-react";
 import React, { useRef, useState, useLayoutEffect } from "react";
-import { type Project, useApp, actions } from "../../state/store.ts";
+import { type Project, actions, useAppPick } from "../../state/store.ts";
 import { COMPONENT_DRAG_TYPE, setDraggedComponent } from "../../preview/components.ts";
 import { setDragChip } from "../dragChip.ts";
 import { showElement, hideElement, useHiddenElements } from "../elementsGrid.ts";
@@ -138,7 +138,7 @@ const matches = (query: string, words: ReadonlyArray<string>) =>
  * be shown again. Remembered on this Mac.
  */
 export function ElementsLibrary({ project }: { project: Project }) {
-  const { connection, contributions } = useApp();
+  const { connection, contributions } = useAppPick("connection", "contributions");
   const online = connection === "connected";
   const hidden = useHiddenElements();
   const [showHidden, setShowHidden] = useState(false);

@@ -2,7 +2,7 @@ import { type AgentAccess, type AgentEffort, type AgentProvider, AGENT_MODELS, A
 import { Eye, ShieldCheck, Sparkles, ChevronDown, Gauge, Check, Search, Star } from "lucide-react";
 import { useState, useRef, useEffect, useMemo } from "react";
 import { useAgentPrefs, setAgentPrefs, toggleFavourite } from "../../state/agentPrefs.ts";
-import { actions, useApp } from "../../state/store.ts";
+import { actions, useAppPick } from "../../state/store.ts";
 import { ClaudeMark, OpenAIMark } from "./providerMarks.tsx";
 import { Tooltip } from "../../ui/Tooltip.tsx";
 
@@ -52,7 +52,7 @@ const MODEL_KEYS = AGENT_MODELS.slice(0, 4).map((m, i) => ({ id: m.id, key: Stri
  */
 export function ComposerChoices({ dir, provider: claudeCli }: { dir: string; provider: string }) {
   const { prefs, favourites } = useAgentPrefs(dir);
-  const { setupChecks, setupChecking } = useApp();
+  const { setupChecks, setupChecking } = useAppPick("setupChecks", "setupChecking");
   const [open, setOpen] = useState<Menu>(undefined);
   const [search, setSearch] = useState("");
   const chosen = prefs.provider;

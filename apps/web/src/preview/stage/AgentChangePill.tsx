@@ -1,11 +1,11 @@
 import { Sparkles, X } from "lucide-react";
-import { useApp, actions } from "../../state/store.ts";
+import { actions, useAppPick } from "../../state/store.ts";
 import { changeLabel } from "../../state/agentChange.ts";
 import { Tooltip } from "../../ui/Tooltip.tsx";
 
 /** D202, D235: where the agent changed things; a click jumps there. */
 export function AgentChangePill({ fps }: { fps: number }) {
-  const { agentChange } = useApp();
+  const { agentChange } = useAppPick("agentChange");
   if (!agentChange) return null;
   return (
     <div className="agent-change" data-testid="agent-change" data-from={agentChange.from} data-to={agentChange.to}>
