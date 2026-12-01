@@ -79,11 +79,22 @@ export const wanted = new WeakMap<HTMLVideoElement, number>();
 export const reachable = (el: HTMLVideoElement, t: number) =>
   Number.isFinite(el.duration) && el.duration > 0 ? Math.min(Math.max(0, t), Math.max(0, el.duration - 0.001)) : Math.max(0, t);
 
+/** How long a seek may stay pending before it is issued again: Chromium sometimes drops a hidden video's seek. */
+export const STUCK_SEEK_MS = 1000;
+const seekStarted = new WeakMap<HTMLVideoElement, number>();
+
+export function startSeek(el: HTMLVideoElement, t: number) {
+  seekStarted.set(el, performance.now());
+  el.currentTime = t;
+}
+
 /** Seek without piling up seeks (from the spike): the "seeked" handler chases the latest target. */
 export function seek(el: HTMLVideoElement, t: number) {
   const target = reachable(el, t);
   wanted.set(el, target);
-  if (!el.seeking && Math.abs(el.currentTime - target) > 0.004) el.currentTime = target;
+  if (el.seeking) {
+    if (performance.now() - (seekStarted.get(el) ?? -Infinity) > STUCK_SEEK_MS) startSeek(el, target);
+  } else if (Math.abs(el.currentTime - target) > 0.004) startSeek(el, target);
 }
 
 /**

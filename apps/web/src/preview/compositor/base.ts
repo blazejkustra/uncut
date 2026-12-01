@@ -33,6 +33,7 @@ import {
   renderTimes,
   previewStats,
   playSeek,
+  startSeek,
 } from "./media.ts";
 import { prepareStill, releaseStill } from "../stillBitmap.ts";
 
@@ -552,7 +553,7 @@ export abstract class CompositorBase {
         const want = wanted.has(video) ? reachable(video, wanted.get(video)!) : undefined;
         if (want !== undefined && Math.abs(video.currentTime - want) > 0.004) {
           wanted.set(video, want);
-          video.currentTime = want;
+          startSeek(video, want);
         } else wanted.delete(video);
         // A paused clip with effects (D136) or a shader (D213) draws the frame the seek landed on;
         // under a scrub canvas waiting for its frame (D221), the <video> may have it first.
