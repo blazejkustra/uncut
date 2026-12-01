@@ -8,7 +8,8 @@
 // - Whisper (the fake whisper-cli) writes what a clip says when the user leaves it empty.
 // - On the bundled server: the Generate tab's offline Voiceover downloads the files, reads a script
 //   into Media › Generated, a voice is cloned from a project clip (consent required) and used, then
-//   removed; the agent lists the voices, clones one once the user confirms on a card, and speaks in it.
+//   removed; a recording from Clone a voice goes to the data folder (not the project) and is cloned
+//   by its path with the script as its transcript; the agent lists the voices, clones one once the user confirms on a card, and speaks in it.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
@@ -22,6 +23,9 @@ import { MODEL_FILES, PRESET_VOICES } from "../../plugins/reverb-tts/reverb.ts";
 import { pluginGeneratorsOf } from "../../apps/server/src/generate/pluginGenerators.ts";
 import { ReverbFiles } from "../../apps/server/src/speech/reverbFiles.ts";
 import { CONSENT_LINE, VoiceStore } from "../../apps/server/src/speech/voices.ts";
+import { VOICE_TAKE_PATH } from "../../packages/contracts/src/server.ts";
+import { voiceTakeFile } from "../../apps/server/src/speech/voiceTake.ts";
+import { DEFAULT_NAME, recordingRequest, SCRIPT, SCRIPT_LANGUAGE } from "../../apps/web/src/panels/generate/voiceTake.ts";
 import { BUNDLE, connect, killAll, startServer } from "../helpers/server.ts";
 import { SAY_TOKENS, whisperJson } from "../helpers/whisper-json.ts";
 
@@ -357,6 +361,39 @@ test(
       assert.equal(written.phase, "done", `${written.error}\n${output}`);
       assert.match(written.voice.transcript, /^Hello world, this is/, "Whisper wrote what the clip says");
       assert.equal(written.voice.language, "en");
+
+      const recording = join(base, "recording.webm");
+      execFileSync("ffmpeg", [
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=180:sample_rate=48000",
+        "-t",
+        "6",
+        "-ac",
+        "1",
+        "-c:a",
+        "libopus",
+        recording,
+      ]);
+      const posted = await fetch(`http://127.0.0.1:${server.ready.port}${VOICE_TAKE_PATH}`, {
+        method: "POST",
+        body: readFileSync(recording),
+        headers: { authorization: `Bearer ${server.ready.token}`, "content-type": "application/octet-stream" },
+      });
+      assert.equal(posted.status, 200, await posted.clone().text());
+      const { path: takePath } = (await posted.json()) as { path: string };
+      assert.equal(takePath, voiceTakeFile(join(base, "data")));
+      const recorded = await client.ok("voices.clone", recordingRequest(takePath, { blob: new Blob(), seconds: 6.2 }, DEFAULT_NAME, true));
+      await voices.until((s) => s.clone?.id === recorded.jobId && s.clone.phase !== "running", 30000);
+      const mine = voices.values.at(-1).clone;
+      assert.equal(mine.phase, "done", `${mine.error}\n${output}`);
+      assert.deepEqual([mine.voice.name, mine.voice.language, mine.voice.transcript], [DEFAULT_NAME, SCRIPT_LANGUAGE, SCRIPT]);
+      assert.equal((await fetch(`http://127.0.0.1:${server.ready.port}${VOICE_TAKE_PATH}`, { method: "POST", body: "x" })).status, 401);
+      await client.ok("voices.remove", { id: mine.voice.id });
 
       const again = await client.ok("generate.start", {
         generator: "generate.reverb.voiceover",
