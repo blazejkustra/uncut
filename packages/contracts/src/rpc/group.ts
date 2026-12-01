@@ -59,6 +59,7 @@ import {
 } from "./jobs.ts";
 import {
   AgentSubscribeRpc,
+  AgentWatchRpc,
   AgentSendRpc,
   AgentCancelRpc,
   AgentUndoTurnRpc,
@@ -167,6 +168,7 @@ export const WsRpcGroup = RpcGroup.make(
   ExportTimelineRpc,
   ExportLoudnessRpc,
   AgentSubscribeRpc,
+  AgentWatchRpc,
   AgentSendRpc,
   AgentCancelRpc,
   AgentUndoTurnRpc,

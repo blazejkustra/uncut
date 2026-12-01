@@ -7,7 +7,7 @@ import { useState } from "react";
 
 import { FPS_CHOICES, canvasSide } from "../settings/canvas.ts";
 import { CANVAS_PRESETS, canvasLabel, fpsLabel, shortPath, type Canvas } from "../state/format.ts";
-import { actions, MAX_NAME_LENGTH, useApp } from "../state/store.ts";
+import { actions, MAX_NAME_LENGTH, useAppPick } from "../state/store.ts";
 import { Tooltip } from "../ui/Tooltip.tsx";
 
 const CUSTOM = "custom";
@@ -20,7 +20,7 @@ const sideOf = (text: string) => {
 };
 
 export function NewProject() {
-  const { appInfo } = useApp();
+  const { appInfo } = useAppPick("appInfo");
   const [name, setName] = useState("Untitled");
   const [preset, setPreset] = useState(CANVAS_PRESETS[0]!.id);
   const [chosenDir, setChosenDir] = useState<string | undefined>();

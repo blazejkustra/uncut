@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { isTransportError } from "../state/connection.ts";
 import { shortPath } from "../state/format.ts";
 import { anyAgentRunning } from "../state/agents.ts";
-import { actions, getState, MAX_NAME_LENGTH, plainError, useApp, type Project } from "../state/store.ts";
+import { actions, getState, MAX_NAME_LENGTH, plainError, type Project, useAppPick } from "../state/store.ts";
 import { ASPECTS, aspectOf, canvasSide, FPS_CHOICES, planCanvas, type Aspect, type Canvas } from "./canvas.ts";
 
 const canvasEdit = (patch: Partial<Canvas>, keepPositions = false) => actions.itemEdit((p) => planCanvas(p, patch, { keepPositions }));
@@ -18,8 +18,7 @@ async function copyForFormat({ id, width, height }: Aspect, keepPositions: boole
 }
 
 export function ProjectSettings({ snapshot, project, online }: { snapshot: ProjectSnapshot; project: Project; online: boolean }) {
-  const app = useApp();
-  const { appInfo, environment, agent } = app;
+  const { appInfo, environment, agent } = useAppPick("appInfo", "environment", "agent");
   const { width, height, fps } = project.canvas;
   const hasItems = project.tracks.some((t) => t.items.length);
   const aspect = aspectOf(project.canvas);

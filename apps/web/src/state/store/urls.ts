@@ -55,7 +55,7 @@ export const proxyUrl = (id: string, key: string) => {
   return url ? `${url}&v=${encodeURIComponent(key)}` : undefined;
 };
 /** D212: a media item's proxy state in the open project. */
-export const proxyOf = (s: AppStateShape, mediaId: string) => s.proxies.find((p) => p.mediaId === mediaId && !p.reverse && !p.vision);
+export const proxyOf = (s: Pick<AppStateShape, "proxies">, mediaId: string) => s.proxies.find((p) => p.mediaId === mediaId && !p.reverse && !p.vision);
 /** D327: the state of the reversed copy of media frames [from, to) of a media item. */
 export const reversedOf = (s: AppStateShape, mediaId: string, range: { readonly from: number; readonly to: number }) =>
   s.proxies.find((p) => p.mediaId === mediaId && p.reverse?.from === range.from && p.reverse.to === range.to);

@@ -1,6 +1,6 @@
 import { type LibraryHit, type LibraryKind, hitKey, libraryMediaOf, lengthLabel, LICENSE_NAMES, filterSfx, type SfxSound } from "@uncut/core/library";
 import { Square, Play, RefreshCw, Plus } from "lucide-react";
-import { type Project, libraryPreviewUrl, actions, useApp, sfxUrl } from "../../state/store.ts";
+import { type Project, libraryPreviewUrl, actions, sfxUrl, useAppPick } from "../../state/store.ts";
 import { type Preview, Wave, TogetherButton } from "./preview.tsx";
 import { Tooltip } from "../../ui/Tooltip.tsx";
 
@@ -101,7 +101,7 @@ export function IncludedSfx({
 }
 
 function SfxRow({ sound: s, project, online, preview }: { sound: SfxSound; project: Project; online: boolean; preview: Preview }) {
-  const app = useApp();
+  const app = useAppPick("libraryAdding");
   const key = `sfx:${s.id}`;
   const playing = preview.playing === key && preview.mode === "alone";
   const inProject = !!libraryMediaOf(project, key);

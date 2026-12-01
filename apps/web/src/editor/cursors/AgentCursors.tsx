@@ -2,7 +2,7 @@
 // its current step on a pill. The cursors take no pointer events (only the pill, which opens the
 // agent's chat), hide while the user drags in the same panel, and never touch the playhead or
 // the selection. Positions are written to the DOM each animation frame; React only draws the parts.
-import type { AgentCursor, AgentCursorChild, AgentInfo, AgentTurn } from "@uncut/contracts";
+import type { AgentCursor, AgentCursorChild, AgentCursorTarget, AgentInfo, AgentTurn } from "@uncut/contracts";
 import { friendlyText } from "@uncut/core/mentions";
 import { useEffect, useRef, useState } from "react";
 
@@ -15,6 +15,7 @@ import { followAgent } from "./follow.ts";
 import { advance, emptyGlide, progress, receive, type Glide, type Leg } from "./glide.ts";
 import { lerp, pillColour, type Point } from "./place.ts";
 import { followScroll, parkSpot, resolveTarget, type Spot } from "./resolve.ts";
+import { REREAD_MS, watchLayout } from "./layoutWatch.ts";
 import "./cursors.css";
 
 /** At most this many children show; the rest are "+N" on the agent's pill. */
@@ -25,6 +26,12 @@ const CHILD_GLIDE_MS = 300;
 const motionQuery = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : undefined;
 const reducedMotion = () => motionQuery?.matches ?? false;
 const px = (p: Point) => `translate3d(${Math.round(p.x)}px, ${Math.round(p.y)}px, 0)`;
+const PARK: AgentCursorTarget = { kind: "park" };
+
+/** Sets a data attribute only when it changes. */
+function put(data: DOMStringMap, key: string, value: string) {
+  if (data[key] !== value) data[key] = value;
+}
 
 let pressedPanel: Element | undefined;
 
@@ -115,10 +122,9 @@ function useChildren(children: ReadonlyArray<AgentCursorChild>): ReadonlyArray<C
   return [...running, ...leaving.filter((l) => !children.some((c) => c.id === l.child.id))];
 }
 
-/** Where a child sits: its own target, else stacked under its agent's pill. */
-function childGoal(drawn: ChildDrawn, index: number, main: Point, project: ProjectModel, row: number): Point {
+/** Where a child sits: its own target's spot, else stacked under its agent's pill. */
+function childGoal(drawn: ChildDrawn, index: number, main: Point, spot: Spot | undefined): Point {
   if (drawn.leftAt !== undefined) return main;
-  const spot = drawn.child.target ? resolveTarget(drawn.child.target, project, row) : undefined;
   return spot ?? { x: main.x + 14, y: main.y + 40 + index * 26 };
 }
 
@@ -174,10 +180,39 @@ function AgentCursorView({
   const frame = useRef({ project, row, leaving, children: drawnChildren });
   frame.current = { project, row, leaving, children: drawnChildren };
   const visible = shown !== undefined;
+  const moved = useRef(true);
 
   useEffect(() => {
     if (!visible) return;
     let raf = 0;
+    let readAt = -Infinity;
+    let readFor: { readonly target: AgentCursorTarget; readonly project: ProjectModel; readonly row: number } | undefined;
+    let pillWidth = 0;
+    const childSpots = new Map<string, Spot | undefined>();
+    const stopWatching = watchLayout(() => (moved.current = true));
+    const pillSize = new ResizeObserver(([entry]) => (pillWidth = Math.round(entry?.borderBoxSize[0]?.inlineSize ?? pillWidth)));
+    const pill = root.current?.querySelector(".agent-cursor-pill");
+    if (pill) pillSize.observe(pill);
+    const childKey = (drawn: ChildDrawn) => `${drawn.child.id}|${JSON.stringify(drawn.child.target ?? null)}`;
+    const childSpot = (drawn: ChildDrawn) => {
+      const key = childKey(drawn);
+      if (!childSpots.has(key)) {
+        const { project, row } = frame.current;
+        childSpots.set(key, drawn.child.target ? resolveTarget(drawn.child.target, project, row) : undefined);
+      }
+      return childSpots.get(key);
+    };
+    const readTargets = (target: AgentCursorTarget, now: number) => {
+      const { project, row } = frame.current;
+      const same = readFor?.target === target && readFor.project === project && readFor.row === row;
+      if (same && !moved.current && now - readAt < REREAD_MS) return;
+      moved.current = false;
+      readAt = now;
+      readFor = { target, project, row };
+      const resolved = resolveTarget(target, project, row);
+      if (resolved) motion.current.to = resolved;
+      childSpots.clear();
+    };
     const startLeg = (next: Leg) => {
       const m = motion.current;
       m.from = m.at ?? parkSpot(frame.current.row);
@@ -187,7 +222,7 @@ function AgentCursorView({
     const drawChild = (drawn: ChildDrawn, index: number, main: Point, now: number) => {
       const el = childEls.current.get(drawn.child.id);
       if (!el) return;
-      const goal = childGoal(drawn, index, main, frame.current.project, frame.current.row);
+      const goal = childGoal(drawn, index, main, childSpot(drawn));
       const key = `${JSON.stringify(drawn.child.target ?? null)}|${drawn.leftAt ?? ""}`;
       const before = childMotion.current.get(drawn.child.id);
       const m = before && before.key === key ? before : { key, from: before?.at ?? main, startedAt: now, at: before?.at ?? main };
@@ -195,7 +230,7 @@ function AgentCursorView({
       m.at = lerp(m.from, goal, t);
       childMotion.current.set(drawn.child.id, m);
       el.style.transform = px(m.at);
-      el.dataset.state = drawn.leftAt !== undefined ? "leaving" : "on";
+      put(el.dataset, "state", drawn.leftAt !== undefined ? "leaving" : "on");
     };
     const drawBand = (spot: Spot | undefined) => {
       const b = band.current;
@@ -209,20 +244,18 @@ function AgentCursorView({
       const el = root.current;
       if (!el) return;
       el.style.transform = px(at);
-      el.dataset.pin = spot?.pin ?? "";
-      el.dataset.parked = spot?.parked ? "true" : "";
-      el.dataset.hidden = pressedPanel && spot?.panel === pressedPanel ? "true" : "";
-      el.dataset.state = frame.current.leaving ? "leaving" : "on";
-      const pill = el.querySelector<HTMLElement>(".agent-cursor-pill");
-      el.dataset.flip = pill && !spot?.parked && at.x + pill.offsetWidth + 40 > window.innerWidth ? "true" : "";
+      put(el.dataset, "pin", spot?.pin ?? "");
+      put(el.dataset, "parked", spot?.parked ? "true" : "");
+      put(el.dataset, "hidden", pressedPanel && spot?.panel === pressedPanel ? "true" : "");
+      put(el.dataset, "state", frame.current.leaving ? "leaving" : "on");
+      put(el.dataset, "flip", pillWidth && !spot?.parked && at.x + pillWidth + 40 > window.innerWidth ? "true" : "");
     };
     const tick = (now: number) => {
       const next = advance(glide.current, now, reducedMotion());
       if (next.leg && next.leg !== glide.current.leg) startLeg(next.leg);
       glide.current = next;
       const m = motion.current;
-      const resolved = resolveTarget(next.leg?.stop.target ?? { kind: "park" }, frame.current.project, frame.current.row);
-      if (resolved) m.to = resolved;
+      readTargets(next.leg?.stop.target ?? PARK, now);
       const to = m.to ?? m.at ?? parkSpot(frame.current.row);
       m.at = next.leg ? lerp(m.from ?? to, to, progress(next.leg, now)) : to;
       drawMain(m.at, m.to);
@@ -231,7 +264,11 @@ function AgentCursorView({
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      stopWatching();
+      pillSize.disconnect();
+    };
   }, [visible, info.id]);
 
   if (!shown) return null;

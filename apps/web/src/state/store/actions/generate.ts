@@ -1,7 +1,7 @@
-import { type GeneratorChoice, type KeyProvider, type VoiceCloneRequest } from "@uncut/contracts";
+import { VOICE_TAKE_PATH, type GeneratorChoice, type KeyProvider, type VoiceCloneRequest } from "@uncut/contracts";
 import { bridge } from "../../bridge.ts";
 import { set } from "../core.ts";
-import { call, plainError } from "../server.ts";
+import { call, plainError, uploadOne } from "../server.ts";
 import type { GenerateDraft } from "../types.ts";
 import { actions } from "../actions.ts";
 
@@ -43,6 +43,8 @@ export const generateActions = {
     if (!result.ok) return void set({ voiceError: plainError(result.error) });
     return result.value.jobId;
   },
+  /** A recording from Clone a voice, up to the server's data folder: its path there for cloneVoice, or why not. */
+  uploadVoiceTake: (blob: Blob) => uploadOne(new File([blob], "Recording.webm", { type: blob.type }), VOICE_TAKE_PATH),
   cancelClone: () => call((c) => c["voices.cancel"]({})),
   async removeVoice(id: string) {
     set({ voiceError: undefined });

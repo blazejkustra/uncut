@@ -7,6 +7,7 @@ export {
   ServerHello,
   PING_PATH,
   UPLOAD_PATH,
+  VOICE_TAKE_PATH,
   EXPORT_FILE_PATH,
   FileEntry,
   FileListing,
@@ -140,6 +141,7 @@ export {
   AgentCursorStop,
   AgentCursorTarget,
   AgentState,
+  AgentStateChange,
   AgentError,
 } from "./agent.ts";
 export { ExportQuality, ExportLoudness, ExportRange, ExportCodec, ExportEncoder, ExportVideo, ExportJob, ExportSubtitles, ExportError } from "./export.ts";

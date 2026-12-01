@@ -18,7 +18,7 @@ import { memo, useEffect, useMemo, useRef } from "react";
 import { frameTimecode, timecode } from "../state/format.ts";
 import { playback, usePlayback } from "../preview/playback.ts";
 import { layoutOf, type ProjectModel } from "../state/project.ts";
-import { actions, getState, useApp } from "../state/store.ts";
+import { actions, getState, useAppPick } from "../state/store.ts";
 import {
   doneTranscripts,
   getTranscripts,
@@ -127,7 +127,7 @@ const ClipWords = memo(function ClipWords({
 });
 
 export function TranscriptPanel({ project, dir }: { project: ProjectModel; dir: string }) {
-  const { connection, setupChecks, transcription, analysisError } = useApp();
+  const { connection, setupChecks, transcription, analysisError } = useAppPick("connection", "setupChecks", "transcription", "analysisError");
   const online = connection === "connected";
   useTranscriptLoading(project, dir);
   useEffect(() => {

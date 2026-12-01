@@ -4,7 +4,7 @@ import { type AgentFocus, type AgentInfo } from "@uncut/contracts";
 import { Check, LoaderCircle, Plus, X } from "lucide-react";
 import { useRef, useState } from "react";
 
-import { actions, useApp } from "../../state/store.ts";
+import { actions, useAppPick } from "../../state/store.ts";
 import { FOCUS_PRESETS, agentUnread, agentsOf, focusLabel, selectedAgentId } from "../../state/agents.ts";
 import { Popover } from "../../inspector/controls.tsx";
 import { Tooltip } from "../../ui/Tooltip.tsx";
@@ -139,7 +139,7 @@ export function AddAgent({ online, floating }: { online: boolean; floating?: boo
 
 /** The tab row, once the project has two agents or more. */
 export function AgentTabs({ online }: { online: boolean }) {
-  const app = useApp();
+  const app = useAppPick("agent", "agentSelected", "agentSeen");
   const agents = agentsOf(app.agent);
   if (agents.length < 2) return null;
   const selected = selectedAgentId(app);

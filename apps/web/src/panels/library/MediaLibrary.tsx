@@ -3,7 +3,7 @@ import { RefreshCw, Plus, Film, Upload, LayoutGrid, List } from "lucide-react";
 import { usedMediaIds, mediaUses } from "@uncut/core/mediaPlan";
 import React, { useState } from "react";
 import { bridge } from "../../state/bridge.ts";
-import { type Project, useApp, activeJobs, type MediaItem, actions, isRemote } from "../../state/store.ts";
+import { type Project, activeJobs, type MediaItem, actions, isRemote, useAppPick } from "../../state/store.ts";
 import { useMediaView, sortMedia, setMediaSort, type MediaSort, MEDIA_SORTS, setMediaMode } from "../mediaView.ts";
 import { generatedMedia, GeneratedSection } from "../Generate.tsx";
 import { RecentSection } from "../RecentMedia.tsx";
@@ -16,7 +16,7 @@ import { Tooltip } from "../../ui/Tooltip.tsx";
 import { ImportReport } from "./ImportReport.tsx";
 
 export function MediaLibrary({ project, onEdit }: { project: Project; onEdit?: () => void }) {
-  const app = useApp();
+  const app = useAppPick("plugins", "snapshot", "analysisError", "connection", "uploading", "jobs");
   const { connection, uploading } = app;
   const running = activeJobs(app);
   const importing = running.length > 0 || uploading !== undefined;

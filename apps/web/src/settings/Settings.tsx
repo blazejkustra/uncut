@@ -7,7 +7,7 @@ import { useEffect } from "react";
 
 import { layout, RAIL_KEY } from "../editor/layout.ts";
 import { playback, usePlayback } from "../preview/playback.ts";
-import { actions, projectOf, useApp, type SettingsSection } from "../state/store.ts";
+import { actions, projectOf, type SettingsSection, useAppPick } from "../state/store.ts";
 import { ProjectSettings } from "./ProjectSettings.tsx";
 import { ShortcutSettings } from "./Shortcuts.tsx";
 import { isRecordingKey } from "../editor/keymap.ts";
@@ -36,7 +36,7 @@ const SECTIONS: ReadonlyArray<{ readonly id: SettingsSection; readonly label: st
 const NOT_TYPED = new Set(["checkbox", "radio", "range", "color", "button", "submit", "reset", "file"]);
 
 export function Settings() {
-  const { snapshot, settingsSection, connection } = useApp();
+  const { snapshot, settingsSection, connection } = useAppPick("snapshot", "settingsSection", "connection");
   const online = connection === "connected";
   const section = settingsSection === "project" && !snapshot ? "app" : settingsSection;
   useEffect(() => {

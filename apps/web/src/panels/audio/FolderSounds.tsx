@@ -2,7 +2,7 @@ import type { SoundFolderInfo } from "@uncut/contracts";
 import { type LibraryKind, filterFolderSounds, libraryMediaOf } from "@uncut/core/library";
 import { Folder, FolderPlus, Library, RefreshCw, X, Square, Play, Plus } from "lucide-react";
 import { useState, useEffect } from "react";
-import { type Project, useApp, actions, folderSoundUrl } from "../../state/store.ts";
+import { type Project, actions, folderSoundUrl, useAppPick } from "../../state/store.ts";
 import { type Preview, Wave, TogetherButton } from "./preview.tsx";
 import { Tooltip } from "../../ui/Tooltip.tsx";
 
@@ -31,7 +31,7 @@ export function FolderSounds({
   query: string;
   preview: Preview;
 }) {
-  const app = useApp();
+  const app = useAppPick("libraryAdding");
   const [all, setAll] = useState<ReadonlyArray<SoundFolderInfo> | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);

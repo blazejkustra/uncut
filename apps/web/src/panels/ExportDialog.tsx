@@ -31,7 +31,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { shortPath } from "../state/format.ts";
 import { CheckRow } from "../onboarding/Onboarding.tsx";
-import { actions, getState, useApp, type Project } from "../state/store.ts";
+import { actions, getState, type Project, useAppPick } from "../state/store.ts";
 import { frameTimecode } from "../state/format.ts";
 import { layoutOf } from "../state/project.ts";
 import { usePlayback } from "../preview/playback.ts";
@@ -57,7 +57,16 @@ import { Tooltip } from "../ui/Tooltip.tsx";
 export { exportRunning, exportButtonText, folderName } from "./exportDialog/format.ts";
 
 export function ExportDialog({ project, dir }: { project: Project; dir: string }) {
-  const { appInfo, exportJobs, exportJobId, exportFolder, setupChecks, setupChecking, environment, downloads } = useApp();
+  const { appInfo, exportJobs, exportJobId, exportFolder, setupChecks, setupChecking, environment, downloads } = useAppPick(
+    "appInfo",
+    "exportJobs",
+    "exportJobId",
+    "exportFolder",
+    "setupChecks",
+    "setupChecking",
+    "environment",
+    "downloads",
+  );
   // On a remote environment the video is made and kept on the server; Download brings it here (D109).
   const remote = environment.kind === "remote";
   const [quality, setQuality] = useState<ExportQuality>("standard");
