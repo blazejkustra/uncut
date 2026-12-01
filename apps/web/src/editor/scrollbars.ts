@@ -188,6 +188,19 @@ let hoverFrame = 0;
 let lastPoint = { x: -1, y: -1 };
 let lastHover: Element | null = null;
 
+// Issue #215: areas scrolled since the last animation frame, measured once there (an area that
+// scrolls on every agent publish measured on every scroll event).
+const scrolled = new Set<HTMLElement>();
+let scrollFrame = 0;
+function showScrolled() {
+  scrollFrame = 0;
+  for (const el of scrolled) {
+    if (scrolls(el, "y")) show(el, "y");
+    if (scrolls(el, "x")) show(el, "x");
+  }
+  scrolled.clear();
+}
+
 /** Installs the overlay scrollbars for the whole page (once). */
 export function installScrollbars() {
   if (layer) return;
@@ -202,8 +215,8 @@ export function installScrollbars() {
       if (!(el instanceof HTMLElement)) return;
       // An area that opts out (the rail, D263) gets no bar while it scrolls either.
       if (el.closest("[data-scrollbars=off]")) return;
-      if (scrolls(el, "y")) show(el, "y");
-      if (scrolls(el, "x")) show(el, "x");
+      scrolled.add(el);
+      scrollFrame ||= requestAnimationFrame(showScrolled);
     },
     true,
   );
