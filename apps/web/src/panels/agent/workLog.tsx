@@ -1,7 +1,7 @@
 import type { AgentItem, AgentEdit, AgentTurn } from "@uncut/contracts";
 import { LoaderCircle, X, PencilLine, ChevronDown, ChevronRight, Images, Music, FileImage, Film, Check, Brain } from "lucide-react";
 import { useState, useContext, useEffect } from "react";
-import { useApp, thumbUrl, mediaUrl } from "../../state/store.ts";
+import { thumbUrl, mediaUrl, useAppPick } from "../../state/store.ts";
 import { useFriendly, ProjectContext } from "./context.ts";
 import { CopyButton, selecting } from "./copy.tsx";
 
@@ -66,7 +66,7 @@ export function EditRow({ step, edits }: { step: AgentItem; edits: ReadonlyArray
 /** D203: an import (or a generated or recorded file) as one row ("Imported 40 files"), opened to its files as thumbnails. */
 export function MediaRow({ step, edits }: { step: AgentItem; edits: ReadonlyArray<AgentEdit> }) {
   const project = useContext(ProjectContext);
-  const { thumbIds } = useApp();
+  const { thumbIds } = useAppPick("thumbIds");
   const [open, setOpen] = useState(false);
   const ids = edits.flatMap((e) => e.media ?? []);
   const summary = edits.length === 1 ? edits[0]!.summary : `Added ${ids.length} files`;

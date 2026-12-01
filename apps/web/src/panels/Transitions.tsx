@@ -19,7 +19,7 @@ import {
 import { Plus, X } from "lucide-react";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { actions, useApp, type Project } from "../state/store.ts";
+import { actions, type Project, useAppPick } from "../state/store.ts";
 import { dropTransition, setDraggedTransition, setTilePointer } from "../timeline/dnd.ts";
 import { usePlayback } from "../preview/playback.ts";
 import { cutFit, findItem, secondsLabel } from "../timeline/edit.ts";
@@ -213,7 +213,7 @@ function startTileDrag(e: React.PointerEvent<HTMLElement>, t: TransitionInfo) {
 }
 
 export function TransitionsLibrary({ project }: { project: Project }) {
-  const { connection } = useApp();
+  const { connection } = useAppPick("connection");
   const online = connection === "connected";
   const fps = project.canvas.fps;
   const [query, setQuery] = useState("");

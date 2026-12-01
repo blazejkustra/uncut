@@ -2,7 +2,7 @@ import type { PluginInfo } from "@uncut/contracts";
 import { Search, Plus, TriangleAlert, FolderOpen, GitBranch, Check, CircleAlert, ChevronDown } from "lucide-react";
 import { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
-import { useApp, actions } from "../state/store.ts";
+import { actions, useAppPick } from "../state/store.ts";
 import { Tooltip } from "../ui/Tooltip.tsx";
 import { PluginIcon } from "./PluginIcon.tsx";
 import "./rowMarks.css";
@@ -13,7 +13,13 @@ import "./plugins.css";
  * dialog) and, for one Uncut installed, Remove; plus Add plugin… from a folder or a git URL.
  */
 export function PluginRows() {
-  const { plugins, pluginError, pluginInstallNote, connection, pluginDialog } = useApp();
+  const { plugins, pluginError, pluginInstallNote, connection, pluginDialog } = useAppPick(
+    "plugins",
+    "pluginError",
+    "pluginInstallNote",
+    "connection",
+    "pluginDialog",
+  );
   const [adding, setAdding] = useState(false);
   const [browsing, setBrowsing] = useState(false);
   const offline = connection !== "connected";
@@ -65,7 +71,7 @@ export function PluginRows() {
  * by default), searchable. Enable copies one in and opens the approval dialog; Disable removes it.
  */
 function BrowsePlugins({ offline, onClose }: { offline: boolean; onClose: () => void }) {
-  const { pluginCatalog, pluginInstalling, plugins } = useApp();
+  const { pluginCatalog, pluginInstalling, plugins } = useAppPick("pluginCatalog", "pluginInstalling", "plugins");
   const [query, setQuery] = useState("");
   useEffect(() => {
     void actions.loadCatalog();
@@ -141,7 +147,7 @@ function BrowsePlugins({ offline, onClose }: { offline: boolean; onClose: () => 
 
 /** Add plugin…: choose a folder, or paste a git URL (with an optional branch or tag). */
 export function AddPlugin({ offline, onClose }: { offline: boolean; onClose: () => void }) {
-  const { pluginInstalling, pluginInstallError } = useApp();
+  const { pluginInstalling, pluginInstallError } = useAppPick("pluginInstalling", "pluginInstallError");
   const [url, setUrl] = useState("");
   const [ref, setRef] = useState("");
   const busy = offline || !!pluginInstalling;

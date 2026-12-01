@@ -8,7 +8,7 @@ import { useRef, useState } from "react";
 
 import { playback } from "../preview/playback.ts";
 import { frameTimecode } from "../state/format.ts";
-import { actions, useApp, type Project } from "../state/store.ts";
+import { actions, type Project, useAppSelect } from "../state/store.ts";
 import { Tooltip } from "../ui/Tooltip.tsx";
 import "./review.css";
 
@@ -66,7 +66,7 @@ function NoteRow({ note, fps, project, online }: { note: ReviewNote; fps: number
 }
 
 export function ReviewPanel({ project }: { project: Project }) {
-  const online = useApp().connection === "connected";
+  const online = useAppSelect((s) => s.connection) === "connected";
   const [block, setBlock] = useState("");
   const [outcome, setOutcome] = useState<Outcome | undefined>();
   const [over, setOver] = useState(false);

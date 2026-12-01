@@ -8,7 +8,7 @@
 // guessed 200k. Handoff 8: counted as Claude Code's own indicator counts it (the last call's fresh
 // input, cache read and cache write; cached tokens fill the window like fresh ones); amber and red
 // are measured against where Claude Code compacts on its own when it says so.
-import { useApp } from "../state/store.ts";
+import { useAppPick } from "../state/store.ts";
 import { useSelectedAgent } from "../state/agents.ts";
 import { Tooltip } from "../ui/Tooltip.tsx";
 import "./token-meter.css";
@@ -26,7 +26,7 @@ const R = 5.5;
 const RING = 2 * Math.PI * R;
 
 export function TokenMeter() {
-  const { agentDraft } = useApp();
+  const { agentDraft } = useAppPick("agentDraft");
   const agent = useSelectedAgent();
   const c = agent?.context;
   if (!c || !(c.used > 0)) return null;

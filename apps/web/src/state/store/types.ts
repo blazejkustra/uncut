@@ -113,7 +113,7 @@ export interface AppStateShape {
   readonly importReport?: { readonly failed: MediaImportResult["failed"]; readonly skipped: MediaImportResult["skipped"] };
   // Media ids that have a poster on the server; others show an icon (no request, no 404).
   readonly thumbIds: ReadonlySet<string>;
-  // The open project's agent (turns, the running one) from agent.subscribe.
+  // The open project's agent (turns, the running one) from agent.watch.
   readonly agent: AgentState | null;
   // The open project's history (D71) from history.subscribe, for the History tab.
   readonly history: HistoryState | null;

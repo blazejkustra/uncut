@@ -8,14 +8,14 @@ import { useEffect, useState, type ReactElement } from "react";
 import type { EnvironmentInfo, EnvironmentTest } from "../state/bridge.ts";
 import { NOT_ENCRYPTED, notEncrypted } from "../state/remoteUrl.ts";
 import { sshCommands, validSshTarget } from "../state/ssh.ts";
-import { actions, useApp } from "../state/store.ts";
+import { actions, useAppPick } from "../state/store.ts";
 import { environmentsUsable, LABS_HINT, useFlag } from "../settings/labs.ts";
 import { Tooltip } from "../ui/Tooltip.tsx";
 import "../settings/labs.css";
 
 /** D245: Environments can be opened (the Labs flag is on, or a remote is active: the way back). */
 export function useEnvironmentsUsable() {
-  const { environment } = useApp();
+  const { environment } = useAppPick("environment");
   return environmentsUsable(useFlag("environments"), environment.kind);
 }
 
@@ -23,7 +23,7 @@ export function useEnvironmentsUsable() {
 export const ENVIRONMENTS_LABS_HINT = `Environments is a Labs feature, off by default. ${LABS_HINT}.`;
 
 export function Environments() {
-  const { environments, environment, connection, environmentProblem } = useApp();
+  const { environments, environment, connection, environmentProblem } = useAppPick("environments", "environment", "connection", "environmentProblem");
   const [adding, setAdding] = useState(false);
   const [ssh, setSsh] = useState(false);
   const [prefill, setPrefill] = useState<string | undefined>();
@@ -366,7 +366,7 @@ function Command({ id, text }: { id: string; text: string }) {
 
 /** The environment's name and state, for the title bar and the welcome card; opens Environments. */
 export function EnvironmentChip() {
-  const { environment, connection, environmentProblem } = useApp();
+  const { environment, connection, environmentProblem } = useAppPick("environment", "connection", "environmentProblem");
   const state =
     connection === "connected" ? "connected" : connection === "failed" || connection === "server-exited" || environmentProblem ? "error" : "connecting";
   const usable = useEnvironmentsUsable();

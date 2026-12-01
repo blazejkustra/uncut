@@ -7,7 +7,7 @@ import { ArrowUp, Clapperboard, File as FileIcon, Folder, House, Upload, X } fro
 import { useEffect, useRef, useState } from "react";
 
 import { shortPath } from "../state/format.ts";
-import { actions, useApp, type RemotePickerRequest } from "../state/store.ts";
+import { actions, type RemotePickerRequest, useAppPick } from "../state/store.ts";
 import { Tooltip } from "../ui/Tooltip.tsx";
 
 const TITLES: Record<RemotePickerRequest["purpose"], string> = {
@@ -29,7 +29,7 @@ const sizeText = (n: number | undefined) =>
 const join = (dir: string, name: string) => `${dir.replace(/\/$/, "")}/${name}`;
 
 export function RemoteBrowser({ request }: { request: RemotePickerRequest }) {
-  const { environment, appInfo } = useApp();
+  const { environment, appInfo } = useAppPick("environment", "appInfo");
   const [listing, setListing] = useState<FileListing | undefined>();
   const [problem, setProblem] = useState<string | undefined>();
   const [loading, setLoading] = useState(false);

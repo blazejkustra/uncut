@@ -4,7 +4,7 @@
 // still under prefers-reduced-motion; the whole wordmark stays part of the window's drag region.
 import { useId } from "react";
 
-import { useApp } from "../state/store.ts";
+import { useAppSelect } from "../state/store.ts";
 import { anyAgentRunning } from "../state/agents.ts";
 import "./wordmark.css";
 
@@ -44,8 +44,7 @@ export function UncutMark({ className, tile = false }: { className?: string; til
 
 /** The title bar's brand and the project's name. */
 export function Wordmark({ dir, name }: { dir: string; name: string }) {
-  const { agent } = useApp();
-  const busy = agent !== null && agent.dir === dir && anyAgentRunning(agent);
+  const busy = useAppSelect((s) => s.agent !== null && s.agent.dir === dir && anyAgentRunning(s.agent));
   return (
     <div className="wordmark" data-testid="wordmark" data-busy={busy}>
       <span className="brand wordmark-name">

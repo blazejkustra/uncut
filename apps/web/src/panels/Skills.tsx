@@ -6,7 +6,7 @@ import type { BrandSkill, TemplateInfo } from "@uncut/contracts";
 import { Plus, Puzzle, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { actions, useApp } from "../state/store.ts";
+import { actions, useAppPick } from "../state/store.ts";
 import { type View, SCOPE_LABEL } from "./brand/kit.ts";
 import { SkillEditor, SkillView } from "./brand/SkillEditor.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
@@ -20,7 +20,7 @@ type TabView =
 import "./skills/skills.css";
 
 export function SkillsLibrary() {
-  const app = useApp();
+  const app = useAppPick("brand", "connection", "snapshot", "templates", "brandError");
   const brand = app.brand;
   const online = app.connection === "connected";
   const hasProject = app.snapshot !== null;

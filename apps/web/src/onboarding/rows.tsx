@@ -1,7 +1,7 @@
 import type { SetupCheck, KeyInfo } from "@uncut/contracts";
 import { Terminal, Check, CircleAlert, Copy, AudioLines, X, Download, TriangleAlert, KeyRound, RefreshCw } from "lucide-react";
 import { useEffect, useState, useRef, type ReactElement, type SVGProps } from "react";
-import { actions, useApp } from "../state/store.ts";
+import { actions, useAppPick } from "../state/store.ts";
 import { ClaudeMark, OpenAIMark } from "../panels/composer/providerMarks.tsx";
 import { ElevenLabsMark, GoogleMark } from "../panels/generate/marks.tsx";
 import { ArgentMark, FFmpegMark, WhisperCppMark } from "./toolMarks.tsx";
@@ -70,7 +70,7 @@ const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
 
 /** The speech model for transcripts (D68): which one, and its download (on demand, never at start). */
 export function SpeechModelRow() {
-  const { transcription, transcriptionError, connection } = useApp();
+  const { transcription, transcriptionError, connection } = useAppPick("transcription", "transcriptionError", "connection");
   if (!transcription) return null;
   const model = transcription.models.find((m) => m.id === transcription.selected);
   if (!model) return null;
@@ -156,7 +156,7 @@ export function SpeechModelRow() {
  * which keeps it encrypted (the Keychain); the screen only ever learns whether one is stored.
  */
 export function KeyRows() {
-  const { keys, keysError, connection } = useApp();
+  const { keys, keysError, connection } = useAppPick("keys", "keysError", "connection");
   useEffect(() => {
     if (connection === "connected" && !keys) void actions.listKeys();
   }, [connection, keys]);

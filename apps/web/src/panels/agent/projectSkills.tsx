@@ -1,10 +1,10 @@
 // The open project's own Claude Code skills load only after the user says yes (the security review
 // of 9d372be: a shared or downloaded project can carry skills). Asked again when they change.
 import { useState } from "react";
-import { actions, useApp } from "../../state/store.ts";
+import { actions, useAppPick } from "../../state/store.ts";
 
 export function ProjectSkillsCard() {
-  const { brand, connection } = useApp();
+  const { brand, connection } = useAppPick("brand", "connection");
   const [busy, setBusy] = useState(false);
   const ask = brand?.projectSkillsAsk;
   if (!ask) return null;

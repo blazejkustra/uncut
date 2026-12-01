@@ -1,8 +1,8 @@
-import { useApp } from "../state/store.ts";
+import { useAppPick } from "../state/store.ts";
 
 /** "Server connected, server v0.0.1, media core v0.0.1", or why it isn't. */
 export function StatusLine() {
-  const { connection, connectionMessage, hello } = useApp();
+  const { connection, connectionMessage, hello } = useAppPick("connection", "connectionMessage", "hello");
   const view =
     connection === "connected" && hello
       ? { state: "connected", text: `Server connected, server v${hello.version}, media core v${hello.mediaCore.version}` }

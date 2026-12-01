@@ -4,7 +4,7 @@ import { type CaptionMode, CAPTION_DEFAULTS } from "@uncut/core/captions";
 import type { Plan } from "../../timeline/edit.ts";
 import { playback } from "../../preview/playback.ts";
 import type { ProjectModel } from "../../state/project.ts";
-import { actions, getState, projectOf, useApp } from "../../state/store.ts";
+import { actions, getState, projectOf, useAppPick } from "../../state/store.ts";
 import { defaultCaptionStyle } from "../../inspector/captionStyle.ts";
 import {
   transcriptStore,
@@ -218,7 +218,7 @@ export async function load(dir: string, mediaId: string) {
 
 /** Loads the transcripts of the media the tab reads (the main track's, or its source's), and again when a transcript job for one finishes. */
 export function useTranscriptLoading(project: ProjectModel, dir: string) {
-  const { analysisJobs, connection } = useApp();
+  const { analysisJobs, connection } = useAppPick("analysisJobs", "connection");
   const entries = useTranscripts((s) => s.entries);
   const source = useTranscripts((s) => s.source);
   const online = connection === "connected";

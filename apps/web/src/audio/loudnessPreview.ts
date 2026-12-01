@@ -9,7 +9,7 @@ import { projectTargetLufs } from "@uncut/core/effects";
 
 import type { ProjectModel } from "../state/project.ts";
 import { call } from "../state/store/server.ts";
-import { useApp } from "../state/store.ts";
+import { useAppPick } from "../state/store.ts";
 
 export interface LoudnessPreview {
   readonly atTarget: boolean;
@@ -63,7 +63,7 @@ const DEBOUNCE_MS = 1500;
 
 /** Keeps the At target gain measured for the open project (mounted with the ducking loader). */
 export function useLoudnessMeasuring(project: ProjectModel, envelopesKey: string) {
-  const { connection } = useApp();
+  const { connection } = useAppPick("connection");
   const online = connection === "connected";
   const atTarget = useLoudnessPreview().atTarget;
   const target = projectTargetLufs(project);

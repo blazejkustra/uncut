@@ -10,7 +10,7 @@ import type { CaptureDevice, CaptureOptions, CaptureOrientation } from "@uncut/c
 import { Check, CircleDot, Copy, LoaderCircle, Power, RefreshCw, Square } from "lucide-react";
 import React, { useEffect, useState } from "react";
 
-import { actions, useApp } from "../state/store.ts";
+import { actions, useAppPick } from "../state/store.ts";
 import { DevicePicker, deviceIcon, deviceSub } from "./capture/DevicePicker.tsx";
 import { CaptureThisMac } from "./CaptureThisMac.tsx";
 import { Option } from "./thisMac/controls.tsx";
@@ -86,7 +86,7 @@ const takeOptions = (o: ArgentOptions): CaptureOptions => ({
 });
 
 export function CaptureLibrary() {
-  const app = useApp();
+  const app = useAppPick("connection", "capture", "captureBusy", "captureBooting", "captureChecking", "captureError", "snapshot", "captureSaved");
   const online = app.connection === "connected";
   const capture = app.capture;
   useEffect(() => {

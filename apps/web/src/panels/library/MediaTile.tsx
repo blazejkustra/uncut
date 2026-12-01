@@ -2,7 +2,19 @@ import { AtSign, AudioLines, AudioWaveform, Image as ImageIcon, Film, Plus, Refr
 import React, { useState, useRef, useEffect, type ReactNode } from "react";
 import { hdrLabel } from "@uncut/core/colour";
 import { timecode } from "../../state/format.ts";
-import { type MediaItem, useApp, isRemote, actions, getState, activeAnalyses, thumbUrl, mediaUrl, proxyOf, proxyUrl, projectOf } from "../../state/store.ts";
+import {
+  type MediaItem,
+  isRemote,
+  actions,
+  getState,
+  activeAnalyses,
+  thumbUrl,
+  mediaUrl,
+  proxyOf,
+  proxyUrl,
+  projectOf,
+  useAppPick,
+} from "../../state/store.ts";
 import { planReplaceMarks } from "../../timeline/replace.ts";
 import { useProxiesOn } from "../../settings/proxies.ts";
 import { MEDIA_DRAG_TYPE } from "../../timeline/dnd.ts";
@@ -61,7 +73,7 @@ export function MediaTile({
   onRemove: () => void;
   generated?: GeneratedTileInfo;
 }) {
-  const app = useApp();
+  const app = useAppPick("mediaFocus", "thumbIds", "analysisJobs", "snapshot", "proxies");
   const { thumbIds } = app;
   const hdr = item.kind === "video" ? hdrLabel(item.probe?.colour) : undefined;
   // G4: renamed in place (double-click the name, or Rename in its menu).

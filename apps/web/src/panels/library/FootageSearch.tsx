@@ -7,7 +7,7 @@ import { AudioLines, Image as ImageIcon, Plus, RefreshCw, Search } from "lucide-
 import { useEffect, useState } from "react";
 
 import { playback } from "../../preview/playback.ts";
-import { actions, footageThumbUrl, useApp, type Project } from "../../state/store.ts";
+import { actions, footageThumbUrl, type Project, useAppPick } from "../../state/store.ts";
 import { MEDIA_DRAG_TYPE, MEDIA_RANGE_DRAG_TYPE } from "../../timeline/dnd.ts";
 import "./footageSearch.css";
 
@@ -135,7 +135,7 @@ function HitRow({ hit, project, online }: { hit: FootageHit; project: Project; o
 }
 
 export function FootageSearch({ project }: { project: Project }) {
-  const app = useApp();
+  const app = useAppPick("connection", "footage");
   const online = app.connection === "connected";
   const status = app.footage;
   const [query, setQuery] = useState("");
