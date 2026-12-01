@@ -7,6 +7,7 @@ export {
   ServerHello,
   PING_PATH,
   UPLOAD_PATH,
+  VOICE_TAKE_PATH,
   EXPORT_FILE_PATH,
   FileEntry,
   FileListing,

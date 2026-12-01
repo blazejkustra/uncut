@@ -143,6 +143,8 @@ export type ServerHello = typeof ServerHello.Type;
 export const PING_PATH = "/api/ping";
 // POST ?name=<file name>: the body is a file, saved into the open project's media/uploads/ (D108); answers { path }.
 export const UPLOAD_PATH = "/api/upload";
+// POST: the body is a recording from Clone a voice, kept as the one file in the server's data/voice-takes/ (never the project); answers { path }.
+export const VOICE_TAKE_PATH = "/api/voice-take";
 // GET /api/export/<job id>: a finished export's video, with byte ranges (D109).
 export const EXPORT_FILE_PATH = "/api/export";
 

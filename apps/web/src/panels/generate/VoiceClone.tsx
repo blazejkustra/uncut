@@ -1,16 +1,22 @@
-// The offline voiceover's Clone a voice (Reverb): a clip from Media or a file on this Mac, where
-// the speech starts and how long, a name, and the user's confirmation that they may use the voice.
-// Whisper writes what the clip says unless it's typed here. Progress and Cancel stay in the form;
-// the new voice is picked once it's ready. A cloned voice that's picked can be removed here.
+// The offline voiceover's Clone a voice (Reverb). By default the user records themselves reading a
+// short script (VoiceRecord), so the transcript and language are known. A clip from Media or a file
+// on this Mac also works: where the speech starts and how long, and Whisper writes what it says
+// unless it's typed here. Either way a name and the user's confirmation that they may use the
+// voice. Progress and Cancel stay in the form; the new voice is picked once it's ready. A cloned
+// voice that's picked can be removed here.
 import { Check, FileAudio, LoaderCircle, Mic, Trash2, X } from "lucide-react";
 import type { GeneratorChoice } from "@uncut/contracts";
 import React, { useEffect, useState } from "react";
 
 import { bridge } from "../../state/bridge.ts";
 import { actions, useApp, type Project } from "../../state/store.ts";
+import { VoiceRecord } from "./VoiceRecord.tsx";
+import { DEFAULT_NAME, recordingRequest, type Take } from "./voiceTake.ts";
 
 const CONSENT = "I have the right to use this voice";
+const OWN_CONSENT = "This is my own voice and I agree to clone it";
 const FILE = "file";
+const RECORD = "record";
 
 const clipsOf = (project: Project | undefined) => (project?.media ?? []).filter((m) => m.kind === "audio" || m.kind === "video");
 
@@ -41,23 +47,29 @@ export function VoiceClone({
   const [file, setFile] = useState<string | undefined>();
   const [start, setStart] = useState("0");
   const [seconds, setSeconds] = useState("10");
-  const [name, setName] = useState("");
+  const [name, setName] = useState<string | undefined>();
+  const [take, setTake] = useState<Take | undefined>();
+  const [sending, setSending] = useState(false);
+  const [uploadError, setUploadError] = useState<string | undefined>();
   const [transcript, setTranscript] = useState("");
   const [language, setLanguage] = useState("");
   const [consent, setConsent] = useState(false);
   const [startedId, setStartedId] = useState<string | undefined>();
 
-  const picked = source || clips[0]?.id || "";
+  const picked = source || RECORD;
   const typed = transcript.trim().length > 0;
   const spoken = language || (typed ? "en" : "");
   const fromFile = picked === FILE;
-  const ready = online && !running && consent && name.trim().length > 0 && (fromFile ? !!file : !!picked);
+  const fromRecord = picked === RECORD;
+  const named = name ?? (fromRecord ? DEFAULT_NAME : "");
+  const hasSource = fromRecord ? !!take : fromFile ? !!file : !!picked;
+  const ready = online && !running && !sending && consent && named.trim().length > 0 && hasSource;
 
   useEffect(() => {
     if (!job || job.id !== startedId || job.phase !== "done" || !job.voice) return;
     onPick(job.voice.id);
     setOpen(false);
-    setName("");
+    setName(undefined);
     setTranscript("");
     setLanguage("");
     setConsent(false);
@@ -67,17 +79,27 @@ export function VoiceClone({
     const [path] = await bridge.chooseMedia();
     if (path) setFile(path);
   };
+  const clipRequest = () => ({
+    ...(fromFile ? { path: file! } : { media: picked }),
+    start: numberOf(start, 0, 1e6, 0),
+    seconds: numberOf(seconds, 3, 15, 10),
+    name: named.trim(),
+    ...(typed ? { transcript: transcript.trim() } : {}),
+    ...(spoken ? { language: spoken } : {}),
+    consent,
+  });
+  const recordedRequest = async (recorded: Take) => {
+    const uploaded = await actions.uploadVoiceTake(recorded.blob);
+    if ("message" in uploaded) return void setUploadError(`The recording couldn't be sent to the server: ${uploaded.message}`);
+    return recordingRequest(uploaded.path, recorded, named, consent);
+  };
   const clone = async () => {
     if (!ready) return;
-    const jobId = await actions.cloneVoice({
-      ...(fromFile ? { path: file! } : { media: picked }),
-      start: numberOf(start, 0, 1e6, 0),
-      seconds: numberOf(seconds, 3, 15, 10),
-      name: name.trim(),
-      ...(typed ? { transcript: transcript.trim() } : {}),
-      ...(spoken ? { language: spoken } : {}),
-      consent,
-    });
+    setUploadError(undefined);
+    setSending(true);
+    const request = fromRecord ? await recordedRequest(take!) : clipRequest();
+    const jobId = request && (await actions.cloneVoice(request));
+    setSending(false);
     if (jobId) setStartedId(jobId);
   };
 
@@ -120,15 +142,16 @@ export function VoiceClone({
         )}
       </div>
       <div className="gen-opt">
-        <span className="k">Clip</span>
+        <span className="k">Voice from</span>
         <select
           className="field input gen-select"
           data-testid="voice-clone-source"
-          aria-label="Clip"
+          aria-label="Voice from"
           value={picked}
-          disabled={running}
+          disabled={running || sending}
           onChange={(e) => setSource(e.target.value)}
         >
+          <option value={RECORD}>Record my voice</option>
           {clips.map((m) => (
             <option key={m.id} value={m.id}>
               {m.name}
@@ -137,6 +160,7 @@ export function VoiceClone({
           <option value={FILE}>A file on this Mac</option>
         </select>
       </div>
+      {fromRecord && <VoiceRecord disabled={running || sending} onTake={setTake} />}
       {fromFile && (
         <div className="gen-opt">
           <span className="k" />
@@ -146,75 +170,81 @@ export function VoiceClone({
           </button>
         </div>
       )}
-      <div className="gen-opt">
-        <span className="k">From</span>
-        <input
-          className="field input gen-num"
-          data-testid="voice-clone-start"
-          aria-label="Start, in seconds"
-          inputMode="decimal"
-          value={start}
-          disabled={running}
-          onChange={(e) => setStart(e.target.value)}
-        />
-        <span className="small muted">s, for</span>
-        <input
-          className="field input gen-num"
-          data-testid="voice-clone-seconds"
-          aria-label="Length, in seconds"
-          title="3 to 15 seconds of one person speaking"
-          inputMode="decimal"
-          value={seconds}
-          disabled={running}
-          onChange={(e) => setSeconds(e.target.value)}
-        />
-        <span className="small muted">s</span>
-      </div>
+      {!fromRecord && (
+        <div className="gen-opt">
+          <span className="k">From</span>
+          <input
+            className="field input gen-num"
+            data-testid="voice-clone-start"
+            aria-label="Start, in seconds"
+            inputMode="decimal"
+            value={start}
+            disabled={running}
+            onChange={(e) => setStart(e.target.value)}
+          />
+          <span className="small muted">s, for</span>
+          <input
+            className="field input gen-num"
+            data-testid="voice-clone-seconds"
+            aria-label="Length, in seconds"
+            title="3 to 15 seconds of one person speaking"
+            inputMode="decimal"
+            value={seconds}
+            disabled={running}
+            onChange={(e) => setSeconds(e.target.value)}
+          />
+          <span className="small muted">s</span>
+        </div>
+      )}
       <div className="gen-opt">
         <span className="k">Name</span>
         <input
           className="field input gen-text"
           data-testid="voice-clone-name"
-          placeholder="My voice"
+          placeholder={DEFAULT_NAME}
           maxLength={60}
-          value={name}
-          disabled={running}
+          value={named}
+          disabled={running || sending}
           onChange={(e) => setName(e.target.value)}
         />
       </div>
-      <div className="gen-opt">
-        <span className="k">It says</span>
-        <input
-          className="field input gen-text"
-          data-testid="voice-clone-transcript"
-          placeholder="Leave empty and Whisper writes it"
-          maxLength={1000}
-          value={transcript}
-          disabled={running}
-          onChange={(e) => setTranscript(e.target.value)}
-        />
-      </div>
-      <div className="gen-opt">
-        <span className="k">Language</span>
-        <select
-          className="field input gen-select"
-          data-testid="voice-clone-language"
-          aria-label="The clip's language"
-          value={spoken}
-          disabled={running}
-          onChange={(e) => setLanguage(e.target.value)}
-        >
-          {!typed && <option value="">Whisper hears it</option>}
-          {languages.map((l) => (
-            <option key={String(l.value)} value={String(l.value)}>
-              {l.label}
-            </option>
-          ))}
-        </select>
-      </div>
+      {!fromRecord && (
+        <>
+          <div className="gen-opt">
+            <span className="k">It says</span>
+            <input
+              className="field input gen-text"
+              data-testid="voice-clone-transcript"
+              placeholder="Leave empty and Whisper writes it"
+              maxLength={1000}
+              value={transcript}
+              disabled={running}
+              onChange={(e) => setTranscript(e.target.value)}
+            />
+          </div>
+          <div className="gen-opt">
+            <span className="k">Language</span>
+            <select
+              className="field input gen-select"
+              data-testid="voice-clone-language"
+              aria-label="The clip's language"
+              value={spoken}
+              disabled={running}
+              onChange={(e) => setLanguage(e.target.value)}
+            >
+              {!typed && <option value="">Whisper hears it</option>}
+              {languages.map((l) => (
+                <option key={String(l.value)} value={String(l.value)}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </>
+      )}
       <label className="gen-toggle gen-clone-consent" data-testid="voice-clone-consent">
-        <input type="checkbox" checked={consent} disabled={running} onChange={(e) => setConsent(e.target.checked)} />
-        <span>{CONSENT}</span>
+        <input type="checkbox" checked={consent} disabled={running || sending} onChange={(e) => setConsent(e.target.checked)} />
+        <span>{fromRecord ? OWN_CONSENT : CONSENT}</span>
       </label>
       {running ? (
         <div className="import-progress gen-progress" data-testid="voice-clone-progress">
@@ -230,12 +260,12 @@ export function VoiceClone({
         </div>
       ) : (
         <button className="btn gen-clone-run" data-testid="voice-clone-run" disabled={!ready} onClick={() => void clone()}>
-          Clone voice
+          {sending ? "Sending the recording…" : "Clone voice"}
         </button>
       )}
-      {(app.voiceError || (job?.phase === "failed" && job.id === startedId)) && (
+      {(uploadError || app.voiceError || (job?.phase === "failed" && job.id === startedId)) && (
         <div className="inline-error small" data-testid="voice-clone-error">
-          {app.voiceError ?? job?.error}
+          {uploadError ?? app.voiceError ?? job?.error}
         </div>
       )}
     </div>
