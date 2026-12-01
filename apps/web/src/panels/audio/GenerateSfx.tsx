@@ -1,6 +1,6 @@
 import { Check, Plus, RefreshCw, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { type Project, actions, useApp } from "../../state/store.ts";
+import { type Project, actions, useAppPick } from "../../state/store.ts";
 import { KeyRow } from "./KeyRow.tsx";
 import { Tooltip } from "../../ui/Tooltip.tsx";
 
@@ -13,7 +13,7 @@ const LENGTHS = [2, 5, 10] as const;
  * result lands in Media like any generated file; + puts it at the playhead.
  */
 export function GenerateSfx({ project, online, query }: { project: Project; online: boolean; query: string }) {
-  const app = useApp();
+  const app = useAppPick("generators", "generateJobs", "snapshot", "generateError");
   const [open, setOpen] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [seconds, setSeconds] = useState<number>(2);

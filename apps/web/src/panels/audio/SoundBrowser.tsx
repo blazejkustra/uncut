@@ -2,7 +2,7 @@ import type { LibrarySearchResult } from "@uncut/contracts";
 import { type LibraryKind, type LibrarySource, MUSIC_GENRES, SFX_CATEGORIES, limitSentence, hitKey } from "@uncut/core/library";
 import { Search, RefreshCw } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
-import { type Project, useApp, actions } from "../../state/store.ts";
+import { type Project, actions, useAppPick } from "../../state/store.ts";
 import { usePreview } from "./preview.tsx";
 import { HitRow, IncludedSfx } from "./rows.tsx";
 import { FolderSounds } from "./FolderSounds.tsx";
@@ -44,7 +44,7 @@ function savedSource(kind: LibraryKind): BrowserSource {
  * ones search on Enter. Nothing goes online until a search is asked for.
  */
 export function SoundBrowser({ kind, project, online }: { kind: LibraryKind; project: Project; online: boolean }) {
-  const app = useApp();
+  const app = useAppPick("keys", "libraryAdding");
   const [source, setSource] = useState<BrowserSource>(() => savedSource(kind));
   const [query, setQuery] = useState("");
   const [mood, setMood] = useState<string | undefined>();

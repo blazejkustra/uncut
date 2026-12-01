@@ -132,7 +132,7 @@ export function onExportJobs(jobs: ReadonlyArray<ExportJob>) {
 }
 
 /** The open project's analysis jobs for a media item (also joined ones, same content) that are waiting or running. */
-export const activeAnalyses = (s: AppStateShape, mediaId: string) =>
+export const activeAnalyses = (s: Pick<AppStateShape, "analysisJobs" | "snapshot">, mediaId: string) =>
   s.analysisJobs.filter(
     (j) => j.projectDir === s.snapshot?.dir && (j.mediaId === mediaId || j.mediaIds.includes(mediaId)) && (j.phase === "queued" || j.phase === "running"),
   );
@@ -153,4 +153,5 @@ export function onAnalysisJobs(analysisJobs: ReadonlyArray<AnalysisJob>) {
 }
 
 /** The open project's import jobs that are still running or waiting. */
-export const activeJobs = (s: AppStateShape) => s.jobs.filter((j) => j.projectDir === s.snapshot?.dir && j.phase !== "done" && j.phase !== "failed");
+export const activeJobs = (s: Pick<AppStateShape, "jobs" | "snapshot">) =>
+  s.jobs.filter((j) => j.projectDir === s.snapshot?.dir && j.phase !== "done" && j.phase !== "failed");

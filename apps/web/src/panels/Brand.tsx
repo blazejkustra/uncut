@@ -9,7 +9,7 @@ import type { BrandKit, BrandScope } from "@uncut/contracts";
 import { Plus, Sparkles, X } from "lucide-react";
 import { useState } from "react";
 
-import { actions, brandFileUrl, getState, useApp } from "../state/store.ts";
+import { actions, brandFileUrl, getState, useAppPick } from "../state/store.ts";
 import { BUILTIN_IDS } from "@uncut/core/skills";
 import { type View, draftOfKit, freeId, emptyKit, SCOPE_LABEL, LOGO_BACKDROP } from "./brand/kit.ts";
 import { KitEditor } from "./brand/KitEditor.tsx";
@@ -20,7 +20,7 @@ import "./skills/skills.css";
 export { freeId } from "./brand/kit.ts";
 
 export function BrandLibrary() {
-  const app = useApp();
+  const app = useAppPick("brand", "connection", "snapshot", "brandError");
   const brand = app.brand;
   const online = app.connection === "connected";
   const hasProject = app.snapshot !== null;

@@ -2,14 +2,14 @@ import type { Brief, AgentPlan } from "@uncut/contracts";
 import { soundProfileText } from "@uncut/core/checks";
 import { isVideoType, VIDEO_TYPE_NAMES, soundProfileFor, VIDEO_TYPES } from "@uncut/core/skills";
 import { useEffect, useState } from "react";
-import { useApp, actions } from "../../state/store.ts";
+import { actions, useAppPick, useAppSelect } from "../../state/store.ts";
 
 /**
  * D232 (issue #60): nobody picks skills. The latest Brief card lists the skills the project uses
  * (read by the agent or called with /name) and the ones the brief suggests, as plain names.
  */
 function BriefSkills({ brief }: { brief: Brief }) {
-  const brand = useApp().brand;
+  const brand = useAppSelect((s) => s.brand);
   if (!brand) return null;
   const used = brand.active.skills;
   const suggested = (brief.skills ?? []).filter((id) => !used.includes(id) && brand.skills.some((x) => x.id === id));
@@ -23,7 +23,7 @@ function BriefSkills({ brief }: { brief: Brief }) {
 }
 
 export function BriefBody({ brief, live }: { brief: Brief; live?: CardLive | undefined }) {
-  const { brand, agent } = useApp();
+  const { brand, agent } = useAppPick("brand", "agent");
   const active = brand?.active.skills ?? [];
   const type = isVideoType(brief.type) ? VIDEO_TYPE_NAMES[brief.type] : "";
   // The user's words set the sound profile as the critic reads them (the main request: the longest message).

@@ -29,7 +29,7 @@ import {
   type TakeOptions,
 } from "../capture/recorder.ts";
 import { usePlayback } from "../preview/playback.ts";
-import { useApp } from "../state/store.ts";
+import { useAppPick } from "../state/store.ts";
 import { Composite } from "./capture/Composite.tsx";
 import { SourcePicker } from "./capture/SourcePicker.tsx";
 import { useSystemSound, useMonitor, Access, MicSelect, LevelMeter, Option, RecordBar, Picker } from "./thisMac/controls.tsx";
@@ -85,7 +85,7 @@ function loadSettings(): Settings {
 const ok = (a: string | undefined) => a === "granted" || a === "unknown";
 
 export function CaptureThisMac() {
-  const app = useApp();
+  const app = useAppPick("connection", "snapshot");
   const phase = useRecorder((s) => s.phase);
   const message = useRecorder((s) => s.message);
   const recordedMs = useRecorder((s) => s.recordedMs);

@@ -27,7 +27,7 @@ import { AgentPanel } from "../panels/Agent.tsx";
 import { Library, type LibraryTab } from "../panels/Library.tsx";
 import { usePlayback } from "../preview/playback.ts";
 import { Stage } from "../preview/Preview.tsx";
-import { actions, projectOf, useApp, type Project } from "../state/store.ts";
+import { actions, projectOf, type Project, useAppPick, useAppSelect } from "../state/store.ts";
 import { Timeline } from "../timeline/Timeline.tsx";
 import { ErrorToast } from "../ui/Toast.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
@@ -50,7 +50,18 @@ export function Editor({ snapshot }: { snapshot: ProjectSnapshot }) {
   const project = projectOf(snapshot);
   const played = useMemo(() => flattenSequences(project), [project]);
   const { connection, changedOnDisk, reloadProblem, notice, newProjectOpen, exportOpen, panelRequest, generateDraft, environment, environmentProblem } =
-    useApp();
+    useAppPick(
+      "connection",
+      "changedOnDisk",
+      "reloadProblem",
+      "notice",
+      "newProjectOpen",
+      "exportOpen",
+      "panelRequest",
+      "generateDraft",
+      "environment",
+      "environmentProblem",
+    );
   const online = connection === "connected";
   const [tab, setTab] = useState<LibraryTab>("media");
   // history.db can't be used (D71): said once per project and problem, dismissable.
@@ -179,9 +190,8 @@ export function Editor({ snapshot }: { snapshot: ProjectSnapshot }) {
  * editor): the composer glides there in a view transition, and the side panel comes back if hidden.
  */
 function useAgentStage(project: Project, dir: string, focus: boolean): { staged: boolean; dismiss: (how: StageDismissal) => void } {
-  const { agent } = useApp();
   const dismissed = useStageDismissed();
-  const staged = !focus && stageWanted(project, dir, agent, dismissed);
+  const staged = useAppSelect((s) => !focus && stageWanted(project, dir, s.agent, dismissed));
   // The chat goes on in the Agent tab (the side panel back if hidden), sliding in from the middle.
   const dock = useCallback(() => {
     // D266: docked is remembered like a dismissal, so undoing the import that docked it doesn't
@@ -268,7 +278,7 @@ function TopBar({
   unsaved: boolean;
   shown: Panels;
 }) {
-  const { exportJobs, exportJobId, environment } = useApp();
+  const { exportJobs, exportJobId, environment } = useAppPick("exportJobs", "exportJobId", "environment");
   const remote = environment.kind === "remote";
   const job = exportJobs.find((j) => j.id === exportJobId && j.projectDir === snapshot.dir);
   const running = exportRunning(job);

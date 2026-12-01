@@ -33,6 +33,7 @@ export const RPC_METHODS = {
   setupState: "setup.state",
   setupComplete: "setup.complete",
   agentSubscribe: "agent.subscribe",
+  agentWatch: "agent.watch",
   agentSend: "agent.send",
   agentCancel: "agent.cancel",
   agentUndoTurn: "agent.undoTurn",

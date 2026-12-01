@@ -38,7 +38,7 @@ import { frameTimecode } from "../state/format.ts";
 import { itemLabel } from "../state/project.ts";
 import { bridge } from "../state/bridge.ts";
 import { isAttachable, quotePaths, sortPasted } from "./pasted.ts";
-import { actions, getState, useApp, type Project } from "../state/store.ts";
+import { actions, getState, type Project, useAppPick } from "../state/store.ts";
 import { ComposerChoices } from "./composer/Choices.tsx";
 import { slashItems, type SlashItem } from "./composer/slash.ts";
 import { ColdMessageLine } from "./ColdMessageLine.tsx";
@@ -119,7 +119,16 @@ export function Composer({
   running: string | null;
   provider: string;
 }) {
-  const { agentDraft: draft, agentMentions: mentions, agentQueued, agentFocus, agentImages: images, snapshot, brand, templates } = useApp();
+  const {
+    agentDraft: draft,
+    agentMentions: mentions,
+    agentQueued,
+    agentFocus,
+    agentImages: images,
+    snapshot,
+    brand,
+    templates,
+  } = useAppPick("agentDraft", "agentMentions", "agentQueued", "agentFocus", "agentImages", "snapshot", "brand", "templates");
   const queued = agentQueued?.[agentId];
   const [attachError, setAttachError] = useState<string | undefined>(undefined);
   const [dropping, setDropping] = useState(false);

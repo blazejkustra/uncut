@@ -1,5 +1,5 @@
 import type { PluginContributions, ProjectSnapshot } from "@uncut/contracts";
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import { bridge } from "../bridge.ts";
 import type { CheckRule } from "@uncut/core/checks";
 import { type PluginRule, pluginCheckRules, pluginRuleEntries, type PluginLook } from "@uncut/core/contributions";
@@ -9,6 +9,7 @@ import { actions } from "./actions.ts";
 import { environmentsUsable, flagOn, subscribeFlags } from "../../settings/labs.ts";
 import { panels, panelShown, subscribePanels } from "../../editor/layout.ts";
 import { linkImportReady } from "../../panels/library/linkImport.ts";
+import { pickFields } from "./pick.ts";
 
 export let state: AppStateShape = {
   ready: false,
@@ -92,22 +93,20 @@ export function textPresets(): ReadonlyArray<TextPreset> {
 /** Outside React: called after every state change (D144: the recorder watches an agent take). */
 export const subscribeApp = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
 
-export const useApp = () =>
-  useSyncExternalStore(
-    (listener) => (listeners.add(listener), () => listeners.delete(listener)),
-    () => state,
-  );
+const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
 
 /**
- * Issue #118: a slice of the app state; re-renders only when the selected value changes (useApp
- * re-renders on every change: a key typed in the chat, a job's progress). `select` must return the
+ * Issue #118: a slice of the app state; re-renders only when the selected value changes, never for
+ * the rest (a key typed in the chat, an agent publish, a job's progress). `select` must return the
  * same value for the same state (a field, a primitive), not a new object each time.
  */
-export const useAppSelect = <T>(select: (s: AppStateShape) => T): T =>
-  useSyncExternalStore(
-    (listener) => (listeners.add(listener), () => listeners.delete(listener)),
-    () => select(state),
-  );
+export const useAppSelect = <T>(select: (s: AppStateShape) => T): T => useSyncExternalStore(subscribe, () => select(state));
+
+/** Several fields of the app state; re-renders only when one of them changes. */
+export function useAppPick<K extends keyof AppStateShape>(...keys: ReadonlyArray<K>): Pick<AppStateShape, K> {
+  const last = useRef<Pick<AppStateShape, K>>(undefined);
+  return useSyncExternalStore(subscribe, () => (last.current = pickFields(state, keys, last.current)));
+}
 
 export const getState = () => state;
 export const projectOf = (snapshot: ProjectSnapshot) => snapshot.project as Project;

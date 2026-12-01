@@ -5,7 +5,7 @@ import { NewProject } from "./NewProject.tsx";
 import { StatusLine } from "../panels/StatusLine.tsx";
 import { EnvironmentChip } from "./Environments.tsx";
 import { UncutMark } from "../editor/Wordmark.tsx";
-import { actions, useApp } from "../state/store.ts";
+import { actions, useAppPick } from "../state/store.ts";
 import "./welcome.css";
 
 /**
@@ -14,7 +14,14 @@ import "./welcome.css";
  * lights, the logo and the start actions, Recent, and the server's status at the foot.
  */
 export function Welcome() {
-  const { recents, appInfo, welcomeError, newProjectOpen, connection, environment } = useApp();
+  const { recents, appInfo, welcomeError, newProjectOpen, connection, environment } = useAppPick(
+    "recents",
+    "appInfo",
+    "welcomeError",
+    "newProjectOpen",
+    "connection",
+    "environment",
+  );
   const remote = environment.kind === "remote";
   const offline = connection !== "connected";
   return (

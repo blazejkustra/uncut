@@ -24,13 +24,13 @@ import { currentMix } from "./audio.ts";
 import { getPlayback, playback } from "../preview/playback.ts";
 import { displayTracks, type ProjectModel } from "../state/project.ts";
 import { soundTrack } from "./sound.ts";
-import { useApp } from "../state/store.ts";
+import { useAppPick } from "../state/store.ts";
 import { BottomTabs } from "../timeline/BottomTabs.tsx";
 import { type MeterEl, drawMeter, drawReduction } from "./mixer/controls.tsx";
 import { Strip, MasterStrip } from "./mixer/Strip.tsx";
 
 export function MixerPanel({ project }: { project: ProjectModel }) {
-  const { connection } = useApp();
+  const { connection } = useAppPick("connection");
   const online = connection === "connected";
   const bodyRef = useRef<HTMLDivElement>(null);
   // Tracks with sound, and any soloed track (a solo on a track with nothing to play is ignored by

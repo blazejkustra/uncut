@@ -2,7 +2,7 @@
 // running turn, approval card, warning, context and thread start. The Agent tab shows one agent at a
 // time (the selected one); "is anything running" questions ask about all of them.
 import { DEFAULT_AGENT_ID, type AgentFocus, type AgentInfo, type AgentState, type AgentTurn } from "@uncut/contracts";
-import { state, set, useApp } from "./store/core.ts";
+import { state, set, useAppSelect } from "./store/core.ts";
 import type { AppStateShape } from "./store/types.ts";
 
 export const FOCUS_PRESETS: ReadonlyArray<{ readonly focus: AgentFocus; readonly label: string; readonly detail: string }> = [
@@ -58,7 +58,9 @@ export const agentScreenTakes = (agent: AgentState | null | undefined) => agents
 export const runningTurns = (agent: AgentState | null | undefined) =>
   agent ? agentsOf(agent).flatMap((a) => agent.turns.filter((t) => t.id === a.running)) : [];
 
-export function selectedAgentId(s: AppStateShape = state): string {
+type AgentFields = Pick<AppStateShape, "agent" | "agentSelected">;
+
+export function selectedAgentId(s: AgentFields = state): string {
   const agents = agentsOf(s.agent);
   const picked = s.agent ? s.agentSelected[s.agent.dir] : undefined;
   return agents.find((a) => a.id === picked)?.id ?? agents[0]?.id ?? DEFAULT_AGENT_ID;
@@ -88,11 +90,11 @@ export function agentView(agent: AgentState, id: string): AgentState {
   return view;
 }
 
-export const selectedAgent = (s: AppStateShape = state) => (s.agent ? agentView(s.agent, selectedAgentId(s)) : null);
+export const selectedAgent = (s: AgentFields = state) => (s.agent ? agentView(s.agent, selectedAgentId(s)) : null);
 
 /** The selected agent's view, for the Agent tab. */
 export function useSelectedAgent() {
-  return selectedAgent(useApp());
+  return useAppSelect(selectedAgent);
 }
 
 const seenKey = (dir: string, id: string) => `${dir}\n${id}`;
@@ -118,7 +120,7 @@ export function noteAgentsSeen() {
 }
 
 /** A turn of another agent ended or started since the user last looked at it. */
-export function agentUnread(s: AppStateShape, id: string): boolean {
+export function agentUnread(s: AgentFields & Pick<AppStateShape, "agentSeen">, id: string): boolean {
   if (!s.agent || id === selectedAgentId(s)) return false;
   const was = s.agentSeen[seenKey(s.agent.dir, id)];
   return was !== undefined && was !== seenMark(s.agent, id);

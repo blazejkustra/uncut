@@ -13,7 +13,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 
 import type { ProjectModel } from "../state/project.ts";
 import { useLoudnessMeasuring } from "./loudnessPreview.ts";
-import { actions, useApp } from "../state/store.ts";
+import { actions, useAppPick } from "../state/store.ts";
 
 export interface DuckState {
   readonly dir: string | undefined;
@@ -93,7 +93,7 @@ async function load(dir: string, mediaId: string, measure: boolean) {
 
 /** Keeps the envelopes ducking needs loaded for the open project (mounted by the Editor), and the preview's At target gain measured (D246). */
 export function useDuckLoading(project: ProjectModel, dir: string) {
-  const { analysisJobs, exportJobs, connection } = useApp();
+  const { analysisJobs, exportJobs, connection } = useAppPick("analysisJobs", "exportJobs", "connection");
   const envelopes = useDuckState((s) => s.envelopes);
   useLoudnessMeasuring(project, [...envelopes.keys()].join(","));
   const online = connection === "connected";

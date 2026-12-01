@@ -25,7 +25,7 @@ import { FxRenderer, type MaskFrame } from "../preview/fx.ts";
 import { previewRunner, whenRunner } from "../preview/shader.ts";
 import { shaderFrameBytes, shaderModuleCode, shaderParamBytes, shaderValues, SHADER, type ShaderDef } from "@uncut/core/shaders";
 import { usePlayback } from "../preview/playback.ts";
-import { actions, shaderDefs, useApp, type Project } from "../state/store.ts";
+import { actions, shaderDefs, type Project, useAppPick } from "../state/store.ts";
 import { findItem } from "../timeline/edit.ts";
 import { EFFECT_DRAG_TYPE, setDraggedEffect } from "../timeline/dnd.ts";
 import { Tooltip } from "../ui/Tooltip.tsx";
@@ -222,7 +222,7 @@ const matches = (query: string, ...texts: Array<string>) => {
 };
 
 export function EffectsLibrary({ project }: { project: Project }) {
-  const { connection, contributions } = useApp();
+  const { connection, contributions } = useAppPick("connection", "contributions");
   const online = connection === "connected";
   const selectedId = usePlayback((s) => s.selected);
   const playing = usePlayback((s) => s.playing);

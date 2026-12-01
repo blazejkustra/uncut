@@ -568,6 +568,11 @@ export const AgentState = Schema.Struct({
 });
 export type AgentState = typeof AgentState.Type;
 
+// Issue #215: agent.watch's values. An AgentState whose `turns` are only the ones that changed since
+// the stream's previous value; `turnIds` names every turn in order, the others as they were.
+export const AgentStateChange = Schema.Struct({ ...AgentState.fields, turnIds: Schema.Array(Schema.String) });
+export type AgentStateChange = typeof AgentStateChange.Type;
+
 export class AgentError extends Schema.TaggedError<AgentError>()("AgentError", {
   reason: Schema.Literals(["no-project", "busy", "not-installed", "unknown-turn", "failed"]),
   message: Schema.String,
