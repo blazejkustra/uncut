@@ -56,7 +56,7 @@ const shellReady =
     ? Promise.resolve(undefined)
     : (() => {
         const original = { ...process.env };
-        process.env.PATH = mergePath(process.env.PATH, fallbackPathDirs(process.env.HOME || undefined).join(":"));
+        process.env.PATH = mergePath(process.env.PATH, fallbackPathDirs(process.env.HOME || undefined, process.env.NVM_DIR || undefined).join(":"));
         // resolveShellEnvironment doesn't reject; the catch is a second line of defence so a
         // rejected promise can never be cached or go unhandled.
         return resolveShellEnvironment(original)
