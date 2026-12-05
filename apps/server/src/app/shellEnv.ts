@@ -3,7 +3,7 @@
 // argent) are invisible. Like t3code's DesktopShellEnvironment, ask the user's login shell
 // once at startup, with markers around the values and a timeout, and fall back to the usual
 // install locations if the shell hangs, fails or prints nonsense.
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -16,12 +16,57 @@ const END = "__UNCUT_PATH_END__";
 const AUTH_START = "__UNCUT_AUTH_START__";
 const AUTH_END = "__UNCUT_AUTH_END__";
 
+const newestFirst = (a: string, b: string) => {
+  const pa = a.slice(1).split(".").map(Number);
+  const pb = b.slice(1).split(".").map(Number);
+  for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return (pb[i] ?? 0) - (pa[i] ?? 0);
+  return 0;
+};
+
+const installedNodeVersions = (nvmDir: string) => {
+  try {
+    return readdirSync(join(nvmDir, "versions", "node"))
+      .filter((v) => /^v\d+\.\d+\.\d+$/.test(v))
+      .sort(newestFirst);
+  } catch {
+    return [];
+  }
+};
+
+const readNvmAlias = (nvmDir: string, name: string) => {
+  try {
+    return readFileSync(join(nvmDir, "alias", name), "utf8").trim();
+  } catch {
+    return undefined;
+  }
+};
+
+/** The installed version an nvm alias ("default", "lts/*", "node", "24", "v24.1.0") stands for. */
+const resolveNvmAlias = (nvmDir: string, versions: ReadonlyArray<string>, name: string | undefined, hops = 0): string | undefined => {
+  if (!name || hops > 8) return undefined;
+  if (name === "node" || name === "stable") return versions[0];
+  if (/^v?\d+(\.\d+){0,2}$/.test(name)) {
+    const wanted = name.startsWith("v") ? name : `v${name}`;
+    return versions.find((v) => v === wanted || v.startsWith(`${wanted}.`));
+  }
+  return resolveNvmAlias(nvmDir, versions, readNvmAlias(nvmDir, name), hops + 1);
+};
+
+/** nvm's Node bin folders (npm -g puts argent and claude there): its default alias first, then newest first. */
+export const nvmBinDirs = (nvmDir: string) => {
+  const versions = installedNodeVersions(nvmDir);
+  const preferred = resolveNvmAlias(nvmDir, versions, "default");
+  const ordered = preferred ? [preferred, ...versions.filter((v) => v !== preferred)] : versions;
+  return ordered.map((v) => join(nvmDir, "versions", "node", v, "bin"));
+};
+
 /** Where developer tools live on a Mac even when no shell told us. Appended last. */
-export const fallbackPathDirs = (home = homedir()) => [
+export const fallbackPathDirs = (home = homedir(), nvmDir = join(home, ".nvm")) => [
   "/opt/homebrew/bin",
   "/opt/homebrew/sbin",
   "/usr/local/bin",
   `${home}/.local/bin`,
+  ...nvmBinDirs(nvmDir),
   "/usr/bin",
   "/bin",
   "/usr/sbin",
@@ -214,7 +259,7 @@ export const resolveShellEnvironment = (env: NodeJS.ProcessEnv = process.env): P
   const shell = env.SHELL && env.SHELL.startsWith("/") ? env.SHELL : "/bin/zsh";
   const script = `printf '%s' '${START}'; printenv PATH; printf '%s\\n' '${END}'; printf '%s' '${AUTH_START}'; env -0; printf '%s\\n' '${AUTH_END}'; true`;
   const fallback = (): ShellEnvironment => ({
-    path: mergePath(env.PATH, fallbackPathDirs(env.HOME || homedir()).join(":")),
+    path: mergePath(env.PATH, fallbackPathDirs(env.HOME || homedir(), env.NVM_DIR || undefined).join(":")),
     source: "fallback",
     auth: {},
   });
@@ -224,7 +269,7 @@ export const resolveShellEnvironment = (env: NodeJS.ProcessEnv = process.env): P
       if (result.kind !== "done") return fallback();
       const parsed = parseShellOutput(result.stdout);
       return {
-        path: mergePath(parsed.path, env.PATH, fallbackPathDirs(env.HOME || homedir()).join(":")),
+        path: mergePath(parsed.path, env.PATH, fallbackPathDirs(env.HOME || homedir(), env.NVM_DIR || undefined).join(":")),
         source: parsed.path ? "login-shell" : "fallback",
         auth: parsed.auth,
       };

@@ -2,11 +2,11 @@
 // server takes its PATH from the login shell so a Finder-launched app finds them too.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { BUNDLE, MEDIA, connect, killAll, startServer } from "../helpers/server.ts";
-import { fallbackPathDirs, mergePath, parseShellOutput } from "../../apps/server/src/app/shellEnv.ts";
+import { fallbackPathDirs, mergePath, nvmBinDirs, parseShellOutput } from "../../apps/server/src/app/shellEnv.ts";
 
 const skip = existsSync(BUNDLE) && existsSync(MEDIA) ? false : "server bundle or media core not built (run pnpm build)";
 const T = { skip, timeout: 30000 };
@@ -227,6 +227,32 @@ test("parsing the shell's output: markers, junk around them, and nonsense PATHs"
   assert.ok(fallbackPathDirs("/Users/x").includes("/opt/homebrew/bin") && fallbackPathDirs("/Users/x").includes("/Users/x/.local/bin"));
 });
 
+const fakeNvm = (dir: string, versions: ReadonlyArray<string>, aliases: Record<string, string>) => {
+  for (const v of versions) mkdirSync(join(dir, "versions/node", v, "bin"), { recursive: true });
+  for (const [name, target] of Object.entries(aliases)) {
+    mkdirSync(join(dir, "alias", name, ".."), { recursive: true });
+    writeFileSync(join(dir, "alias", name), `${target}\n`);
+  }
+  return dir;
+};
+
+test("nvm's Node bin folders: the default alias first (through lts/* and partial versions), then newest first", () => {
+  const versions = ["v18.20.4", "v22.11.0", "v24.1.0", "v24.12.0"];
+  const bins = (dir: string) => nvmBinDirs(dir).map((d) => d.slice(dir.length + "/versions/node/".length, -"/bin".length));
+  const lts = fakeNvm(join(root, "nvm-lts"), versions, { default: "lts/*", "lts/*": "lts/jod", "lts/jod": "v22.11.0" });
+  assert.deepEqual(bins(lts), ["v22.11.0", "v24.12.0", "v24.1.0", "v18.20.4"]);
+  assert.deepEqual(bins(fakeNvm(join(root, "nvm-major"), versions, { default: "24" })), ["v24.12.0", "v24.1.0", "v22.11.0", "v18.20.4"]);
+  assert.deepEqual(bins(fakeNvm(join(root, "nvm-node"), versions, { default: "node" })), ["v24.12.0", "v24.1.0", "v22.11.0", "v18.20.4"]);
+  assert.deepEqual(bins(fakeNvm(join(root, "nvm-gone"), versions, { default: "v20.0.0" })), ["v24.12.0", "v24.1.0", "v22.11.0", "v18.20.4"]);
+  assert.deepEqual(bins(fakeNvm(join(root, "nvm-none"), versions, {})), ["v24.12.0", "v24.1.0", "v22.11.0", "v18.20.4"]);
+  assert.deepEqual(nvmBinDirs(join(root, "no-nvm")), []);
+  const home = join(root, "nvm-home");
+  fakeNvm(join(home, ".nvm"), ["v24.0.0"], {});
+  assert.ok(fallbackPathDirs(home).includes(join(home, ".nvm/versions/node/v24.0.0/bin")));
+  assert.ok(fallbackPathDirs(home, lts).includes(join(lts, "versions/node/v22.11.0/bin")));
+  assert.ok(!fallbackPathDirs(home, lts).includes(join(home, ".nvm/versions/node/v24.0.0/bin")));
+});
+
 // What launchd gives a Finder-launched app: no shell PATH.
 const launchdEnv = (extra: NodeJS.ProcessEnv) => ({
   HOME: homedir(),
@@ -252,7 +278,7 @@ test("the tools Uncut ships come first on PATH and say so", T, async () => {
 const HAS_FFMPEG = existsSync("/opt/homebrew/bin/ffmpeg");
 
 // startServer merges process.env; these runs need a clean slate, so spawn through `env -i`.
-async function checkClean(env: NodeJS.ProcessEnv) {
+async function checkClean(env: NodeJS.ProcessEnv, alsoCapture = false) {
   const vars = Object.entries(env)
     .filter(([, v]) => v !== undefined)
     .map(([k, v]) => `${k}=${v}`);
@@ -260,7 +286,8 @@ async function checkClean(env: NodeJS.ProcessEnv) {
   const client = await connect(server.ready.port, server.ready.token);
   try {
     const checks = await client.ok("setup.check");
-    return { byId: Object.fromEntries(checks.map((c: any) => [c.id, c])), raw: JSON.stringify(checks) };
+    const capture = alsoCapture ? await client.ok("capture.devices") : undefined;
+    return { byId: Object.fromEntries(checks.map((c: any) => [c.id, c])), raw: JSON.stringify(checks), capture };
   } finally {
     client.close();
     await server.stop();
@@ -311,6 +338,19 @@ test(
     }
   },
 );
+
+test("a login shell that doesn't answer still finds an argent installed with nvm's npm, and runs it on nvm's node", T, async () => {
+  const home = join(root, "nvm-user");
+  const bin = join(fakeNvm(join(home, ".nvm"), ["v22.11.0", "v24.5.0"], { default: "22" }), "versions/node/v22.11.0/bin");
+  symlinkSync(process.execPath, join(bin, "node"));
+  writeFileSync(join(bin, "argent"), `#!/usr/bin/env node\nconsole.log(process.argv[2] === "--version" ? "0.28.0" : "{}");\n`);
+  chmodSync(join(bin, "argent"), 0o755);
+  const shell = script(join(root, "shells"), "nvm-garbage", "echo 'welcome!'");
+  const plugins = { UNCUT_BUNDLED_PLUGINS_DIR: resolve("plugins"), UNCUT_PLUGINS_DIR: "" };
+  const { byId, capture } = await checkClean({ ...launchdEnv({ SHELL: shell, HOME: home }), ...baseEnv(), ...plugins }, true);
+  assert.deepEqual([byId.argent.status, byId.argent.path, byId.argent.version], ["ready", join(bin, "argent"), "0.28.0"]);
+  assert.deepEqual([capture.installed, capture.version], [true, "0.28.0"]);
+});
 
 test("D277: a key exported by the login shell reaches claude, and its value never appears", T, async () => {
   const shell = script(join(root, "shells"), "keyed", `export ANTHROPIC_API_KEY=${SECRET}\nexec /bin/sh -c "$2"`);
