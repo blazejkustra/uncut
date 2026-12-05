@@ -377,6 +377,8 @@ test("end to end: 1080×1350 at 60 fps, H.264 High with sound: every frame, 60/1
     "yuv420p",
     "-c:a",
     "aac",
+    "-aac_coder",
+    "fast",
     "-b:a",
     "192k",
     "-shortest",

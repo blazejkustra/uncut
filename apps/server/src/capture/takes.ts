@@ -45,10 +45,12 @@ export function takeFileName(kind: TakeKind, name: string | undefined, at = new 
   return `${stem} ${stamp(at)}.${audioOnly(kind) ? "m4a" : "mp4"}`;
 }
 
+// ffmpeg 9.1's default AAC coder (twoloop) never finishes some mono audio that starts in silence.
+const AAC = ["-c:a", "aac", "-aac_coder", "fast"];
+
 /** ffmpeg's arguments for a take (`-n`: never over an existing file). */
 export function ffmpegArgs(kind: TakeKind, input: string, output: string, fps: number, encoder: "libx264" | "h264_videotoolbox" = "libx264"): Array<string> {
-  if (audioOnly(kind))
-    return ["-v", "error", "-nostdin", "-n", "-i", input, "-vn", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", output];
+  if (audioOnly(kind)) return ["-v", "error", "-nostdin", "-n", "-i", input, "-vn", ...AAC, "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", output];
   const video = encoder === "libx264" ? ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"] : ["-c:v", "h264_videotoolbox", "-b:v", "12M"];
   return [
     "-v",
@@ -64,8 +66,7 @@ export function ffmpegArgs(kind: TakeKind, input: string, output: string, fps: n
     "scale=trunc(iw/2)*2:trunc(ih/2)*2",
     "-r",
     String(fps),
-    "-c:a",
-    "aac",
+    ...AAC,
     "-b:a",
     "160k",
     "-ar",
