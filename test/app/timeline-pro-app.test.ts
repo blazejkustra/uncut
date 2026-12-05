@@ -258,7 +258,10 @@ test(
     const addTrackRow = await rect("[data-testid=menu-add-track]");
     const submenu = await rect("[data-testid=context-submenu]");
     assert.ok(submenu.left >= addTrackRow.right, `the submenu opens right of Add track: ${submenu.left} vs ${addTrackRow.right}`);
-    assert.ok(submenu.top <= addTrackRow.top && submenu.bottom >= addTrackRow.bottom, `the submenu is level with Add track: ${submenu.top}-${submenu.bottom} vs ${addTrackRow.top}`);
+    assert.ok(
+      submenu.top <= addTrackRow.top && submenu.bottom >= addTrackRow.bottom,
+      `the submenu is level with Add track: ${submenu.top}-${submenu.bottom} vs ${addTrackRow.top}`,
+    );
     await page.mouse.move(submenu.left + 20, addTrackRow.top + addTrackRow.height / 2, { steps: 8 });
     await sleep(100);
     assert.ok(await page.$("[data-testid=context-submenu]"), "the submenu stays open on the way in");
