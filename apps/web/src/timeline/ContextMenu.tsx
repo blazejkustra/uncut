@@ -103,8 +103,7 @@ function MenuList({
     const entry = items[index];
     if (!entry || entry === "-" || entry.disabled) return;
     if (entry.submenu) {
-      const row = ref.current?.querySelectorAll<HTMLElement>("[role=menuitem]")[index];
-      const r = row?.getBoundingClientRect();
+      const r = ref.current?.children[index]?.getBoundingClientRect();
       setSub({ index, x: (r?.right ?? pos.x) + 2, y: (r?.top ?? pos.y) - 4 });
       return;
     }

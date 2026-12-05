@@ -250,6 +250,20 @@ test(
     await until(() => !itemOnDisk(dropped.id), "the overlay clip deleted");
 
     // ---- T7 + T3: the clip menu, Detach audio ----
+    const gapLane = await rect('[data-testid=lane][data-track="overlay"]');
+    await page.mouse.click(gapLane.left + gapLane.width * 0.3, gapLane.top + gapLane.height / 2, { button: "right" });
+    await waitFor("[data-testid=context-menu]");
+    await hoverMenu("[data-testid=menu-add-track]");
+    await waitFor("[data-testid=context-submenu]");
+    const addTrackRow = await rect("[data-testid=menu-add-track]");
+    const submenu = await rect("[data-testid=context-submenu]");
+    assert.ok(submenu.left >= addTrackRow.right, `the submenu opens right of Add track: ${submenu.left} vs ${addTrackRow.right}`);
+    assert.ok(submenu.top <= addTrackRow.top && submenu.bottom >= addTrackRow.bottom, `the submenu is level with Add track: ${submenu.top}-${submenu.bottom} vs ${addTrackRow.top}`);
+    await page.mouse.move(submenu.left + 20, addTrackRow.top + addTrackRow.height / 2, { steps: 8 });
+    await sleep(100);
+    assert.ok(await page.$("[data-testid=context-submenu]"), "the submenu stays open on the way in");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
     await rightClick(item("b"));
     const menuLabels = await page.$$eval("[data-testid=context-menu] [role^=menuitem]", (els) => els.map((e) => e.textContent!.replace(/\s+/g, " ").trim()));
     for (const want of [
