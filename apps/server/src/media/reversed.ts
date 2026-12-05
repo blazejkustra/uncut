@@ -205,7 +205,7 @@ async function makeReversed(target: ReverseTarget, options: ReverseOptions): Pro
         ...(hasAudio ? concat("a.txt") : []),
         "-map",
         "0:v:0",
-        ...(hasAudio ? ["-map", "1:a:0", "-c:a", "aac", "-b:a", "192k"] : []),
+        ...(hasAudio ? ["-map", "1:a:0", "-c:a", "aac", "-aac_coder", "fast", "-b:a", "192k"] : []),
         "-c:v",
         "copy",
         "-tag:v",
