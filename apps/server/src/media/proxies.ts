@@ -102,6 +102,8 @@ export function proxyArgs(input: string, output: string, encoder: "hardware" | "
     "passthrough",
     "-c:a",
     "aac",
+    "-aac_coder",
+    "fast",
     "-b:a",
     "160k",
     "-tag:v",
