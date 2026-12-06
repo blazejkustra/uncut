@@ -110,13 +110,13 @@ button.voice-row:not(:disabled):hover { background: var(--raised); }
 .voice-row-sub { font-size: 11px; color: var(--dim); }
 .voice-own { display: flex; align-items: center; gap: 2px; }
 .voice-own .voice-row { flex: 1; min-width: 0; }
-.voice-remove { flex: none; width: 26px; height: 26px; }
+.voice-remove { flex: none; width: 28px; height: 28px; }
 .voice-remove svg.lucide { width: 13px; height: 13px; }
 .voice-remove:not(:disabled):hover { color: var(--error); }
 .voice-row.confirm { flex-direction: column; align-items: stretch; gap: 8px; padding: 8px; background: color-mix(in srgb, var(--error) 8%, var(--raised)); }
 .voice-row.confirm .voice-row-sub { white-space: normal; }
 .voice-row-actions { display: flex; gap: 4px; margin-left: auto; }
-.voice-row-actions .btn { height: 24px; padding: 0 8px; font-size: 12px; }
+.voice-row-actions .btn { font-size: 12px; }
 .voice-row-actions .btn.danger { border-color: transparent; background: var(--error); color: #fff; font-weight: 600; }
 .voice-menu-clone { color: var(--muted); }
 .voice-menu-clone svg.lucide { width: 13px; height: 13px; color: var(--muted); }
@@ -131,7 +131,7 @@ button.voice-row:not(:disabled):hover { background: var(--raised); }
 .gen-clone-head .icon-btn { width: 24px; height: 24px; }
 .gen-clone .link-btn svg.lucide { width: 12px; height: 12px; }
 .gen-panel .gen-clone-sources { gap: 2px; }
-.gen-panel .gen-clone-sources button { flex: 1 1 0; height: 26px; padding: 0 4px; font-size: 12px; white-space: nowrap; }
+.gen-panel .gen-clone-sources button { flex: 1 1 0; height: 28px; padding: 0 4px; font-size: 12px; white-space: nowrap; }
 .gen-panel .gen-clone-sources button:not(.active):not(:disabled):hover { color: var(--fg); }
 .gen-panel .gen-clone .gen-num { width: 44px; height: 28px; font-size: 12px; }
 .gen-panel .gen-clone .gen-text { height: 28px; }
@@ -141,7 +141,7 @@ button.voice-row:not(:disabled):hover { background: var(--raised); }
 .gen-clone-consent span { color: var(--fg); }
 .gen-clone-consent:has(input:disabled), .gen-clone-consent input:disabled { cursor: not-allowed; }
 .gen-panel .gen-clone select:disabled, .gen-panel .gen-clone input:disabled { cursor: not-allowed; }
-.gen-clone-run { align-self: flex-start; height: 30px; font-size: 12px; font-weight: 600; background: var(--fg); color: var(--on-fg); border-color: transparent; }
+.gen-clone-run { align-self: flex-start; font-size: 12px; font-weight: 600; background: var(--fg); color: var(--on-fg); border-color: transparent; }
 .gen-clone-run:not(:disabled):hover { background: var(--fg-hover); }
 .gen-clone-run:disabled { background: var(--raised); color: var(--dim); border-color: var(--border-strong); opacity: 1; }
 .gen-warn { color: var(--warn); }
@@ -155,9 +155,10 @@ button.voice-row:not(:disabled):hover { background: var(--raised); }
 .gen-panel .gen-script-text:disabled { color: var(--muted); cursor: not-allowed; }
 .gen-script-foot { display: flex; align-items: center; gap: 8px; }
 .gen-script-foot > span { flex: 1; min-width: 0; }
-.gen-panel .gen-script-foot .gen-script-lang { flex: none; width: auto; max-width: 140px; height: 24px; font-size: 12px; cursor: pointer; }
+.gen-panel .gen-script-foot .gen-script-lang { flex: none; width: auto; max-width: 140px; height: 28px; font-size: 12px; cursor: pointer; }
 .gen-panel .gen-script-foot .gen-script-lang:disabled { cursor: not-allowed; }
 .gen-mic { display: flex; flex-direction: column; gap: 8px; }
+.gen-mic .picker { flex: none; height: 28px; }
 .gen-record-start { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .gen-record-start .record-button { flex: none; }
 .gen-record .record-button:disabled { cursor: not-allowed; }
@@ -169,9 +170,9 @@ button.voice-row:not(:disabled):hover { background: var(--raised); }
 .gen-record-progress-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--warn); transition: width 100ms linear; }
 .gen-record-progress[data-enough="true"] .gen-record-progress-fill { background: var(--ok); }
 .gen-record-progress-min { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--fg); opacity: 0.5; }
-.gen-player { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg); }
+.gen-player { display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 4px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--bg); }
 .gen-player audio { display: none; }
-.gen-player-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; background: var(--fg); color: var(--on-fg); }
+.gen-player-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--fg); color: var(--on-fg); }
 .gen-player-btn:not(:disabled):hover { background: var(--fg-hover); }
 .gen-player-btn svg.lucide { width: 14px; height: 14px; fill: currentColor; }
 .gen-player-track { position: relative; flex: 1; height: 4px; border-radius: 2px; background: var(--raised); overflow: hidden; }
@@ -181,3 +182,4 @@ button.voice-row:not(:disabled):hover { background: var(--raised); }
 .gen-record-live .record-ctl.stop { flex: none; }
 .voice-menu > * { flex: none; }
 .gen-mic .picker.disabled select { cursor: not-allowed; }
+.gen-record-live .record-ctl.stop { height: 28px; }
