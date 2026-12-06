@@ -5,9 +5,10 @@
 // Claude Code for the SVG generator, your key for the keyed ones. A plugin's models (#107, #108: the
 // ElevenLabs plugin's Voiceover and Music) bring their own options (a voice from the user's account,
 // a model, a speed, Instrumental only) and price; the Reverb plugin's offline Voiceover runs on
-// this Mac with no key, in a preset voice or one cloned here (VoiceClone). Progress and Cancel stay
+// this Mac with no key, in a preset voice or one cloned here (OfflineVoice). A voiceover goes on the timeline at the playhead
+// unless that's turned off. Progress and Cancel stay
 // here; results go to Media, marked Generated (GeneratedSection), with Add, Again and Edit prompt.
-import type { GenerateJob, GenerateOptions, GeneratorChoice, GeneratorInfo, GeneratorOption, KeyProvider, VoiceInfo } from "@uncut/contracts";
+import type { GenerateJob, GenerateOptions, GeneratorChoice, GeneratorInfo, GeneratorOption, KeyProvider } from "@uncut/contracts";
 import { AudioLines, Check, Film, FolderOpen, Image as ImageIcon, ImagePlus, LoaderCircle, Plus, RefreshCw, Sparkles, X } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
 
@@ -15,7 +16,9 @@ import { actions, type GenerateDraft, type Project, useAppPick } from "../state/
 import { MediaTile } from "./library/MediaTile.tsx";
 import { firstModel, modelsFor, type GenType, type Model, type ModelOption } from "./generate/catalog.ts";
 import { LabMark } from "./generate/marks.tsx";
-import { VoiceClone } from "./generate/VoiceClone.tsx";
+import { DEFAULT_VOICE, OfflineVoice } from "./generate/OfflineVoice.tsx";
+import { Option } from "./thisMac/controls.tsx";
+import { getPlayback } from "../preview/playback.ts";
 import { Tooltip } from "../ui/Tooltip.tsx";
 import "./generate/generate.css";
 
@@ -144,16 +147,21 @@ export function GenerateLibrary({ project: _project }: { project: Project }) {
       sameOptions(j.options, options),
   );
   const canRun = online && !!g && !m?.soon && g.ready && fullPrompt.length > 0 && !!app.snapshot && !same;
+  const [placeVoiceover, setPlaceVoiceover] = useState(true);
+  const placing = !!g && isVoiceover(g.id) && placeVoiceover;
   const run = () => {
     if (!canRun || !g) return;
-    void actions.startGenerate({
-      generator: g.id,
-      prompt: fullPrompt,
-      kind: type,
-      ...(size ? { size } : {}),
-      ...(seconds !== undefined ? { seconds } : {}),
-      ...(Object.keys(options).length ? { options } : {}),
-    });
+    void actions.startGenerate(
+      {
+        generator: g.id,
+        prompt: fullPrompt,
+        kind: type,
+        ...(size ? { size } : {}),
+        ...(seconds !== undefined ? { seconds } : {}),
+        ...(Object.keys(options).length ? { options } : {}),
+      },
+      placing ? getPlayback().frame : undefined,
+    );
   };
   const pickType = (t: GenType) => {
     setType(t);
@@ -285,23 +293,31 @@ export function GenerateLibrary({ project: _project }: { project: Project }) {
               </span>
             </div>
           )}
-          {g?.options?.map((o) => (
-            <PluginOption
-              key={`${g.id}:${o.id}`}
-              generator={g}
-              option={o}
-              value={options[o.id]}
-              online={online}
-              {...(g.id === OFFLINE_VOICEOVER && o.id === "voice" && app.voices ? { choices: voiceChoices(app.voices.voices) } : {})}
-              onChange={(v) => setDraft((d) => ({ ...d, options: { ...d.options, [o.id]: v } }))}
-            />
-          ))}
-          {g?.id === OFFLINE_VOICEOVER && (
-            <VoiceClone
-              languages={g.options?.find((o) => o.id === "language")?.choices?.filter((c) => c.value !== "auto") ?? []}
-              selected={typeof options.voice === "string" ? options.voice : undefined}
-              onPick={(voice) => setDraft((d) => ({ ...d, options: { ...d.options, voice } }))}
-            />
+          {g?.options?.map((o) =>
+            g.id === OFFLINE_VOICEOVER && o.id === "voice" ? (
+              <OfflineVoice
+                key={`${g.id}:${o.id}`}
+                languages={g.options?.find((x) => x.id === "language")?.choices?.filter((c) => c.value !== "auto") ?? []}
+                selected={typeof options.voice === "string" ? options.voice : DEFAULT_VOICE}
+                onPick={(voice) => setDraft((d) => ({ ...d, options: { ...d.options, voice } }))}
+              />
+            ) : (
+              <PluginOption
+                key={`${g.id}:${o.id}`}
+                generator={g}
+                option={o}
+                value={options[o.id]}
+                online={online}
+                onChange={(v) => setDraft((d) => ({ ...d, options: { ...d.options, [o.id]: v } }))}
+              />
+            ),
+          )}
+          {g && isVoiceover(g.id) && (
+            <div className="gen-place">
+              <Option testId="generate-place" checked={placeVoiceover} onChange={setPlaceVoiceover}>
+                Put it on the timeline at the playhead
+              </Option>
+            </div>
           )}
           {m?.soon && m.options?.map((o) => <SoonOption key={o.label} option={o} />)}
         </div>
@@ -337,14 +353,17 @@ export function GenerateLibrary({ project: _project }: { project: Project }) {
               data-testid="generate-retry"
               disabled={!online}
               onClick={() =>
-                void actions.startGenerate({
-                  generator: last.generator,
-                  prompt: last.prompt,
-                  kind: last.kind,
-                  ...(last.size ? { size: last.size } : {}),
-                  ...(last.seconds !== undefined ? { seconds: last.seconds } : {}),
-                  ...(last.options ? { options: last.options } : {}),
-                })
+                void actions.startGenerate(
+                  {
+                    generator: last.generator,
+                    prompt: last.prompt,
+                    kind: last.kind,
+                    ...(last.size ? { size: last.size } : {}),
+                    ...(last.seconds !== undefined ? { seconds: last.seconds } : {}),
+                    ...(last.options ? { options: last.options } : {}),
+                  },
+                  last.placeAt,
+                )
               }
             >
               <RefreshCw />
@@ -355,16 +374,18 @@ export function GenerateLibrary({ project: _project }: { project: Project }) {
         {last && running.length === 0 && last.phase === "done" && last.mediaId && (
           <div className="gen-done small" data-testid="generate-done">
             <Check />
-            <span>{last.name} is in Media.</span>
+            <span data-testid="generate-done-text">{last.placed ? `${last.name} is on the timeline and in Media.` : `${last.name} is in Media.`}</span>
             <span className="gen-done-actions">
               <button className="link-btn" data-testid="generate-show" onClick={() => actions.openPanel("media")}>
                 <FolderOpen />
                 Show in Media
               </button>
-              <button className="link-btn" data-testid="generate-add" disabled={!online} onClick={() => void actions.addAtPlayhead(last.mediaId!)}>
-                <Plus />
-                Add to timeline
-              </button>
+              {!last.placed && (
+                <button className="link-btn" data-testid="generate-add" disabled={!online} onClick={() => void actions.addAtPlayhead(last.mediaId!)}>
+                  <Plus />
+                  Add to timeline
+                </button>
+              )}
             </span>
           </div>
         )}
@@ -377,9 +398,7 @@ export function GenerateLibrary({ project: _project }: { project: Project }) {
 const lengthLabel = (n: number) => (n >= 60 ? `${Number((n / 60).toFixed(1))} min` : `${n} s`);
 
 const OFFLINE_VOICEOVER = "generate.reverb.voiceover";
-/** The offline voiceover's voices as the Voice select's choices: the presets, then the user's own. */
-const voiceChoices = (voices: ReadonlyArray<VoiceInfo>): ReadonlyArray<GeneratorChoice> =>
-  voices.map((v) => ({ value: v.id, label: v.preset ? v.name : `${v.name} (yours)` }));
+const isVoiceover = (generator: string) => generator.endsWith(".voiceover");
 
 /** A plugin generator's option values: the draft's, else each option's default (a toggle off). */
 function optionsOf(g: GeneratorInfo | undefined, picked: GenerateOptions | undefined): GenerateOptions {
@@ -409,23 +428,20 @@ function PluginOption({
   option: o,
   value,
   online,
-  choices: given,
   onChange,
 }: {
   generator: GeneratorInfo;
   option: GeneratorOption;
   value: string | boolean | undefined;
   online: boolean;
-  /** A dynamic choice's values when the tab has them already (the offline voiceover's voices). */
-  choices?: ReadonlyArray<GeneratorChoice>;
   onChange: (v: string | boolean) => void;
 }) {
   const cacheKey = `${g.id}:${o.id}`;
   const [fetched, setLoaded] = useState<ReadonlyArray<GeneratorChoice> | undefined>(() => choicesCache.get(cacheKey));
-  const loaded = given ?? fetched;
+  const loaded = fetched;
   const [problem, setProblem] = useState<string | undefined>();
   useEffect(() => {
-    if (given || o.type !== "choice" || !o.dynamic || !g.ready || !online || choicesCache.has(cacheKey)) return;
+    if (o.type !== "choice" || !o.dynamic || !g.ready || !online || choicesCache.has(cacheKey)) return;
     let live = true;
     void actions.generatorChoices(g.id, o.id).then((r) => {
       if (!live) return;

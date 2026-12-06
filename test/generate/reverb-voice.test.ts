@@ -25,7 +25,7 @@ import { ReverbFiles } from "../../apps/server/src/speech/reverbFiles.ts";
 import { CONSENT_LINE, VoiceStore } from "../../apps/server/src/speech/voices.ts";
 import { VOICE_TAKE_PATH } from "../../packages/contracts/src/server.ts";
 import { voiceTakeFile } from "../../apps/server/src/speech/voiceTake.ts";
-import { DEFAULT_NAME, recordingRequest, SCRIPT, SCRIPT_LANGUAGE } from "../../apps/web/src/panels/generate/voiceTake.ts";
+import { DEFAULT_NAME, recordingRequest } from "../../apps/web/src/panels/generate/voiceTake.ts";
 import { BUNDLE, connect, killAll, startServer } from "../helpers/server.ts";
 import { SAY_TOKENS, whisperJson } from "../helpers/whisper-json.ts";
 
@@ -387,12 +387,36 @@ test(
       assert.equal(posted.status, 200, await posted.clone().text());
       const { path: takePath } = (await posted.json()) as { path: string };
       assert.equal(takePath, voiceTakeFile(join(base, "data")));
-      const recorded = await client.ok("voices.clone", recordingRequest(takePath, { blob: new Blob(), seconds: 6.2 }, DEFAULT_NAME, true));
+      const edited = "  Dzień dobry,\n to mój własny tekst.  ";
+      const request = recordingRequest(takePath, { blob: new Blob(), seconds: 6.2, capped: false }, { name: DEFAULT_NAME, consent: true, script: edited, language: "pl" });
+      const recorded = await client.ok("voices.clone", request);
       await voices.until((s) => s.clone?.id === recorded.jobId && s.clone.phase !== "running", 30000);
       const mine = voices.values.at(-1).clone;
       assert.equal(mine.phase, "done", `${mine.error}\n${output}`);
-      assert.deepEqual([mine.voice.name, mine.voice.language, mine.voice.transcript], [DEFAULT_NAME, SCRIPT_LANGUAGE, SCRIPT]);
+      assert.deepEqual([mine.voice.name, mine.voice.language, mine.voice.transcript], [DEFAULT_NAME, "pl", "Dzień dobry, to mój własny tekst."], "the edited text is the transcript");
       assert.equal((await fetch(`http://127.0.0.1:${server.ready.port}${VOICE_TAKE_PATH}`, { method: "POST", body: "x" })).status, 401);
+
+      const placed = await client.ok("generate.start", {
+        generator: "generate.reverb.voiceover",
+        prompt: "In my recorded voice.",
+        options: { voice: mine.voice.id },
+        placeAt: 45,
+      });
+      await jobs.until((v) => v.some((j: any) => j.id === placed.jobId && (j.phase === "done" || j.phase === "failed")), 30000);
+      const onTimeline = jobs.values.at(-1).find((j: any) => j.id === placed.jobId);
+      assert.deepEqual([onTimeline.phase, onTimeline.placeAt, onTimeline.placed], ["done", 45, true], onTimeline.error);
+      await project.until((p) => p?.project.tracks.some((t: any) => t.items.some((i: any) => i.media === onTimeline.mediaId)));
+      const tracks = project.values.at(-1).project.tracks;
+      const track = tracks.find((t: any) => t.items.some((i: any) => i.media === onTimeline.mediaId));
+      const item = track.items.find((i: any) => i.media === onTimeline.mediaId);
+      assert.deepEqual([track.kind, track.name, item.type, item.start], ["audio", "Voiceover", "audio", 45], "the voiceover lands at the playhead on an audio track");
+      await client.ok("project.undo");
+      await project.until((p) => !p?.project.tracks.some((t: any) => t.items.some((i: any) => i.media === onTimeline.mediaId)));
+      assert.equal(
+        project.values.at(-1).project.media.some((m: any) => m.id === onTimeline.mediaId),
+        false,
+        "one undo takes back the import and the placement together",
+      );
       await client.ok("voices.remove", { id: mine.voice.id });
 
       const again = await client.ok("generate.start", {

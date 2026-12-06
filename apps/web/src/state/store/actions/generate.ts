@@ -13,7 +13,7 @@ export const generateActions = {
     const result = await call((c) => c["generate.list"]({}));
     if (result.ok) set({ generators: result.value });
   },
-  async startGenerate(draft: GenerateDraft) {
+  async startGenerate(draft: GenerateDraft, placeAt?: number) {
     set({ generateError: undefined });
     const result = await call((c) =>
       c["generate.start"]({
@@ -23,6 +23,7 @@ export const generateActions = {
         ...(draft.size ? { size: draft.size } : {}),
         ...(draft.seconds !== undefined ? { seconds: draft.seconds } : {}),
         ...(draft.options && Object.keys(draft.options).length ? { options: draft.options } : {}),
+        ...(placeAt !== undefined ? { placeAt } : {}),
       }),
     );
     if (!result.ok) {
@@ -50,6 +51,7 @@ export const generateActions = {
     set({ voiceError: undefined });
     const result = await call((c) => c["voices.remove"]({ id }));
     if (!result.ok) set({ voiceError: plainError(result.error) });
+    return result.ok;
   },
   /** "Edit prompt" on a generated result: the Generate tab with its generator, prompt and settings. */
   editPrompt(draft: GenerateDraft) {
