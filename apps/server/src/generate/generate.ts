@@ -27,6 +27,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import type { TakePlacement } from "@uncut/core/place";
 
 import { MediaLibrary, type AgentImport, type MediaEntry } from "../media/media.ts";
 import { Plugins } from "../plugins/plugins.ts";
@@ -101,6 +102,7 @@ export interface GeneratorShape {
       readonly status?: (text: string) => void;
       /** Called right before a keyed provider's first request (from then on it may bill). */
       readonly sent?: () => void;
+      readonly placeAt?: number | undefined;
     },
   ) => Effect.Effect<Produced, GenerateError>;
 }
@@ -108,6 +110,8 @@ export interface GeneratorShape {
 export class Generator extends Context.Service<Generator, GeneratorShape>()("uncut/Generator") {}
 
 const keyedOf = (id: string) => KEYED.find((g) => g.id === id);
+const frameOf = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : undefined);
+const placementOf = (kind: GenerateKind): TakePlacement => (kind === "audio" ? "voiceover" : "video");
 export const GENERATOR_IDS = [...KEYED.map((g) => g.id), SVG_GENERATOR];
 export const needsKeyLine = (provider: KeyProvider) => `Needs your ${providerName(provider)} key`;
 
@@ -482,7 +486,15 @@ export const layer = Layer.effect(
         const open = Effect.runSync(projects.view);
         const names = new Set(open && open.openId === target.openId ? open.session.project.media.map((m) => m.name) : []);
         const result = yield* media
-          .importCapture({ openId: target.openId, dir: target.dir, path: made.path, name: displayNameOf(spec, names), source, turnId: target.turnId })
+          .importCapture({
+            openId: target.openId,
+            dir: target.dir,
+            path: made.path,
+            name: displayNameOf(spec, names),
+            source,
+            turnId: target.turnId,
+            ...(target.placeAt !== undefined ? { place: { frame: target.placeAt, placement: placementOf(spec.kind) } } : {}),
+          })
           .pipe(Effect.mapError((e) => failed(`It was made but couldn't be added: ${e.message}`)));
         const entry = result.entries[0];
         if (!entry) {
@@ -502,6 +514,7 @@ export const layer = Layer.effect(
           return yield* new GenerateError({ reason: "needs-key", message: `${needsKeyLine(planned.provider)}. Add it in Settings › Keys.` });
         const id = randomUUID();
         const { spec } = planned;
+        const placeAt = frameOf(request.placeAt);
         const job: GenerateJob = {
           id,
           projectDir: open.dir,
@@ -515,6 +528,7 @@ export const layer = Layer.effect(
           status: "Starting…",
           startedAt: new Date().toISOString(),
           estimate: planned.estimate,
+          ...(placeAt !== undefined ? { placeAt } : {}),
         };
         yield* SubscriptionRef.update(jobsRef, (jobs) => [
           ...jobs.filter((j) => j.phase === "running" || j.phase === "importing"),
@@ -524,9 +538,17 @@ export const layer = Layer.effect(
         const controller = new AbortController();
         controllers.set(id, controller);
         yield* Effect.forkIn(
-          produce(spec, { openId: open.openId, dir: open.dir, signal: controller.signal, status: (text) => update(id, { status: text }) }).pipe(
+          produce(spec, { openId: open.openId, dir: open.dir, signal: controller.signal, status: (text) => update(id, { status: text }), placeAt }).pipe(
             Effect.match({
-              onSuccess: (p) => update(id, { phase: "done", status: undefined, mediaId: p.entry.id, name: p.entry.name, estimate: p.cost }),
+              onSuccess: (p) =>
+                update(id, {
+                  phase: "done",
+                  status: undefined,
+                  mediaId: p.entry.id,
+                  name: p.entry.name,
+                  estimate: p.cost,
+                  ...(p.result.placed ? { placed: true } : {}),
+                }),
               onFailure: (e) =>
                 update(id, controller.signal.aborted ? { phase: "cancelled", status: undefined } : { phase: "failed", status: undefined, error: e.message }),
             }),

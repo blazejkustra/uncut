@@ -101,6 +101,7 @@ export const GenerateRequest = Schema.Struct({
   seconds: Schema.optional(Schema.Number),
   name: Schema.optional(Schema.String),
   options: Schema.optional(GenerateOptions),
+  placeAt: Schema.optional(Schema.Number),
 });
 export type GenerateRequest = typeof GenerateRequest.Type;
 
@@ -123,6 +124,8 @@ export const GenerateJob = Schema.Struct({
   error: Schema.optional(Schema.String),
   mediaId: Schema.optional(Schema.String),
   name: Schema.optional(Schema.String),
+  placeAt: Schema.optional(Schema.Number),
+  placed: Schema.optional(Schema.Boolean),
 });
 export type GenerateJob = typeof GenerateJob.Type;
 
