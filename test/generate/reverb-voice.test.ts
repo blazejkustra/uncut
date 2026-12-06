@@ -388,12 +388,20 @@ test(
       const { path: takePath } = (await posted.json()) as { path: string };
       assert.equal(takePath, voiceTakeFile(join(base, "data")));
       const edited = "  Dzień dobry,\n to mój własny tekst.  ";
-      const request = recordingRequest(takePath, { blob: new Blob(), seconds: 6.2, capped: false }, { name: DEFAULT_NAME, consent: true, script: edited, language: "pl" });
+      const request = recordingRequest(
+        takePath,
+        { blob: new Blob(), seconds: 6.2, capped: false },
+        { name: DEFAULT_NAME, consent: true, script: edited, language: "pl" },
+      );
       const recorded = await client.ok("voices.clone", request);
       await voices.until((s) => s.clone?.id === recorded.jobId && s.clone.phase !== "running", 30000);
       const mine = voices.values.at(-1).clone;
       assert.equal(mine.phase, "done", `${mine.error}\n${output}`);
-      assert.deepEqual([mine.voice.name, mine.voice.language, mine.voice.transcript], [DEFAULT_NAME, "pl", "Dzień dobry, to mój własny tekst."], "the edited text is the transcript");
+      assert.deepEqual(
+        [mine.voice.name, mine.voice.language, mine.voice.transcript],
+        [DEFAULT_NAME, "pl", "Dzień dobry, to mój własny tekst."],
+        "the edited text is the transcript",
+      );
       assert.equal((await fetch(`http://127.0.0.1:${server.ready.port}${VOICE_TAKE_PATH}`, { method: "POST", body: "x" })).status, 401);
 
       const placed = await client.ok("generate.start", {
@@ -409,7 +417,11 @@ test(
       const tracks = project.values.at(-1).project.tracks;
       const track = tracks.find((t: any) => t.items.some((i: any) => i.media === onTimeline.mediaId));
       const item = track.items.find((i: any) => i.media === onTimeline.mediaId);
-      assert.deepEqual([track.kind, track.name, item.type, item.start], ["audio", "Voiceover", "audio", 45], "the voiceover lands at the playhead on an audio track");
+      assert.deepEqual(
+        [track.kind, track.name, item.type, item.start],
+        ["audio", "Voiceover", "audio", 45],
+        "the voiceover lands at the playhead on an audio track",
+      );
       await client.ok("project.undo");
       await project.until((p) => !p?.project.tracks.some((t: any) => t.items.some((i: any) => i.media === onTimeline.mediaId)));
       assert.equal(

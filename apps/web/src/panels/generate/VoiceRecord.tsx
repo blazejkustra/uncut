@@ -130,13 +130,7 @@ function TakePlayer({ take }: { take: Take }) {
   };
   return (
     <div className="gen-player" data-testid="voice-record-take">
-      <button
-        className="gen-player-btn"
-        data-testid="voice-record-play"
-        aria-label={playing ? "Pause" : "Play the recording"}
-        disabled={!url}
-        onClick={toggle}
-      >
+      <button className="gen-player-btn" data-testid="voice-record-play" aria-label={playing ? "Pause" : "Play the recording"} disabled={!url} onClick={toggle}>
         {playing ? <Pause /> : <Play />}
       </button>
       <div className="gen-player-track">
@@ -258,14 +252,7 @@ export function VoiceRecord({
 
   return (
     <div className="gen-record" data-testid="voice-record" data-phase={state.phase}>
-      <ScriptField
-        script={script}
-        onScript={editScript}
-        language={language}
-        onLanguage={onLanguage}
-        languages={languages}
-        disabled={disabled || busy}
-      />
+      <ScriptField script={script} onScript={editScript} language={language} onLanguage={onLanguage} languages={languages} disabled={disabled || busy} />
       <Access kind="microphone">
         {!take && (
           <div className="gen-mic">
@@ -280,11 +267,15 @@ export function VoiceRecord({
             <TakePlayer take={take} />
             {take.capped && (
               <div className="small gen-warn" data-testid="voice-record-capped">
-                Recording stops at {MAX_SECONDS} s, so the end of the text may be missing. Shorten the text or read a little faster, then record
-                again.
+                Recording stops at {MAX_SECONDS} s, so the end of the text may be missing. Shorten the text or read a little faster, then record again.
               </div>
             )}
-            <button className="link-btn gen-record-again" data-testid="voice-record-again" disabled={disabled || !scriptOk} onClick={() => void recorder.start()}>
+            <button
+              className="link-btn gen-record-again"
+              data-testid="voice-record-again"
+              disabled={disabled || !scriptOk}
+              onClick={() => void recorder.start()}
+            >
               <RotateCcw />
               Record again
             </button>

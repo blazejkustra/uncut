@@ -33,7 +33,14 @@ function useDismiss(open: boolean, close: () => void) {
 
 function VoiceRow({ voice, selected, onPick }: { voice: VoiceInfo; selected: boolean; onPick: () => void }) {
   return (
-    <button role="option" aria-selected={selected} className={`voice-row${selected ? " active" : ""}`} data-testid="voice-option" data-id={voice.id} onClick={onPick}>
+    <button
+      role="option"
+      aria-selected={selected}
+      className={`voice-row${selected ? " active" : ""}`}
+      data-testid="voice-option"
+      data-id={voice.id}
+      onClick={onPick}
+    >
       <span className="voice-row-check">{selected && <Check />}</span>
       <span className="voice-row-text">
         <span className="voice-row-name">{voice.name}</span>
@@ -77,7 +84,15 @@ function OwnVoiceRow({
   return (
     <div className="voice-own">
       <VoiceRow voice={voice} selected={selected} onPick={onPick} />
-      <button className="icon-btn voice-remove" data-testid="voice-remove" data-id={voice.id} aria-label={`Remove ${voice.name}`} title={`Remove ${voice.name}`} disabled={!online} onClick={() => setConfirming(true)}>
+      <button
+        className="icon-btn voice-remove"
+        data-testid="voice-remove"
+        data-id={voice.id}
+        aria-label={`Remove ${voice.name}`}
+        title={`Remove ${voice.name}`}
+        disabled={!online}
+        onClick={() => setConfirming(true)}
+      >
         <Trash2 />
       </button>
     </div>

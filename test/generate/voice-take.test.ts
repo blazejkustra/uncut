@@ -175,7 +175,16 @@ test("the microphone: the one picked while it's plugged in, else the device macO
   assert.equal(resolveMic(mics, "usb"), "usb", "and it's back when it's plugged in again");
   const defaultMoved = mics.map((m) => (m.id === "default" ? { ...m, label: "Default - MacBook Pro Microphone", group: "g-mac" } : m));
   assert.equal(resolveMic(defaultMoved, "airpods"), "airpods", "macOS switching its default doesn't move a pick");
-  assert.equal(resolveMic([{ id: "default", label: "Default" }, { id: "x", label: "X" }], undefined), "x");
+  assert.equal(
+    resolveMic(
+      [
+        { id: "default", label: "Default" },
+        { id: "x", label: "X" },
+      ],
+      undefined,
+    ),
+    "x",
+  );
   assert.equal(resolveMic([], "usb"), "");
 });
 

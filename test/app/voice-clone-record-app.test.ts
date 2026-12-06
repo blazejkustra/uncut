@@ -111,7 +111,11 @@ test("Clone a voice: edit the text, record it on the picked microphone, and the 
   const { page } = app;
   try {
     await openOfflineVoiceover(page);
-    assert.equal(await page.$eval("[data-testid=generate-place]", (el) => (el as HTMLInputElement).checked), true, "a voiceover goes on the timeline by default");
+    assert.equal(
+      await page.$eval("[data-testid=generate-place]", (el) => (el as HTMLInputElement).checked),
+      true,
+      "a voiceover goes on the timeline by default",
+    );
     await page.click("[data-testid=voice-clone-open]");
     await waitFor(page, "[data-testid=voice-clone]");
     assert.equal(await page.$eval("[data-testid=voice-clone-source-record]", (el) => el.getAttribute("aria-checked")), "true");
