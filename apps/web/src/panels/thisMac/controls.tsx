@@ -18,6 +18,7 @@ import {
   closeMonitor,
 } from "../../capture/recorder.ts";
 import type { MediaAccessKind, CaptureSource } from "../../state/bridge.ts";
+import type { Input } from "../../capture/recorder/state.ts";
 import { Tooltip } from "../../ui/Tooltip.tsx";
 
 const NAMES: Record<MediaAccessKind, string> = { microphone: "the microphone", camera: "the camera", screen: "screen recording" };
@@ -278,8 +279,21 @@ export function Option({
   );
 }
 
-export function MicSelect({ value, onChange, testId, disabled }: { value: string; onChange: (id: string) => void; testId: string; disabled?: boolean }) {
-  const mics = useRecorder((s) => s.mics);
+export function MicSelect({
+  value,
+  onChange,
+  testId,
+  disabled,
+  only,
+}: {
+  value: string;
+  onChange: (id: string) => void;
+  testId: string;
+  disabled?: boolean;
+  only?: (mics: ReadonlyArray<Input>) => ReadonlyArray<Input>;
+}) {
+  const all = useRecorder((s) => s.mics);
+  const mics = only ? only(all) : all;
   return (
     <Picker icon={Mic} value={value} onChange={onChange} testId={testId} title="Microphone" disabled={disabled}>
       {mics.map((m) => (

@@ -9,6 +9,7 @@ export type Resolution = "720p" | "1080p";
 export interface Input {
   readonly id: string;
   readonly label: string;
+  readonly group?: string;
 }
 
 export interface RecorderState {

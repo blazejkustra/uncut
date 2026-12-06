@@ -36,7 +36,7 @@ export async function loadInputs() {
     const list = (kind: MediaDeviceKind, fallback: string) =>
       devices
         .filter((d) => d.kind === kind && d.deviceId && d.deviceId !== "communications")
-        .map((d, i) => ({ id: d.deviceId, label: d.label || `${fallback} ${i + 1}` }));
+        .map((d, i) => ({ id: d.deviceId, label: d.label || `${fallback} ${i + 1}`, ...(d.groupId ? { group: d.groupId } : {}) }));
     set({ mics: list("audioinput", "Microphone"), cameras: list("videoinput", "Camera") });
   } catch {
     set({ mics: [], cameras: [] });
