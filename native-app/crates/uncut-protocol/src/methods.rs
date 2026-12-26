@@ -1,12 +1,13 @@
-//! The methods the editor's window needs first: projects, recent projects and imports.
+//! The methods the editor's window needs first: projects, recent projects, imports and exports.
 
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use uncut_model::{Frame, Id, Op, Project};
+use uncut_model::{Id, Op, Project};
 
 use crate::client::{Feed, Method};
+use crate::jobs::{Export, ExportAt, ExportJob, ExportStarted, Import, ImportJob, ImportStarted};
 
 macro_rules! methods {
     ($($name:ident = $wire:literal, $input:ty => $output:ty;)*) => {
@@ -25,20 +26,38 @@ methods! {
     ServerHello = "server.hello", Nothing => ServerInfo;
     ProjectCreate = "project.create", NewProject => ProjectSnapshot;
     ProjectOpen = "project.open", ProjectAt => ProjectSnapshot;
+    ProjectGet = "project.get", Nothing => ProjectSnapshot;
     ProjectClose = "project.close", Nothing => ();
     ProjectEdit = "project.edit", Edit => ProjectSnapshot;
     ProjectUndo = "project.undo", Nothing => ProjectSnapshot;
     ProjectRedo = "project.redo", Nothing => ProjectSnapshot;
     RecentsList = "recents.list", Nothing => Vec<RecentProject>;
     MediaImport = "media.import", Import => ImportStarted;
+    MediaThumbnails = "media.thumbnails", Nothing => Vec<Id>;
+    ExportStart = "export.start", Export => ExportStarted;
+    ExportCancel = "export.cancel", ExportAt => ();
 }
 
-pub struct ProjectSubscribe;
-impl Feed for ProjectSubscribe {
-    const NAME: &'static str = "project.subscribe";
-    type Input = Nothing;
+macro_rules! feeds {
+    ($($(#[$doc:meta])* $name:ident = $wire:literal, $input:ty => $event:ty;)*) => {
+        $(
+            $(#[$doc])*
+            pub struct $name;
+            impl Feed for $name {
+                const NAME: &'static str = $wire;
+                type Input = $input;
+                type Event = $event;
+            }
+        )*
+    };
+}
+
+feeds! {
     /// `None` while no project is open.
-    type Event = Option<ProjectSnapshot>;
+    ProjectSubscribe = "project.subscribe", Nothing => Option<ProjectSnapshot>;
+    /// The queued, the running and the last finished imports.
+    MediaJobs = "media.jobs", Nothing => Vec<ImportJob>;
+    ExportJobs = "export.jobs", Nothing => Vec<ExportJob>;
 }
 
 /// An empty JSON object.
@@ -49,11 +68,37 @@ pub struct Nothing {}
 #[serde(rename_all = "camelCase")]
 pub struct ServerInfo {
     pub version: String,
+    pub pid: u32,
+    pub media_core: MediaCore,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home: Option<String>,
     /// Where New project suggests saving.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_parent_dir: Option<String>,
+    /// The name of the server's machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hostname: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaCore {
+    pub version: String,
+}
+
+impl ServerInfo {
+    /// This process, without its folders and the name of its machine.
+    pub fn local(version: &str) -> Self {
+        Self {
+            version: version.to_string(),
+            pid: std::process::id(),
+            media_core: MediaCore {
+                version: version.to_string(),
+            },
+            home: None,
+            default_parent_dir: None,
+            hostname: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -106,6 +151,10 @@ pub struct ProjectSnapshot {
     pub undo_stop: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub history_problem: Option<String>,
+    /// Why `project.json`, as something outside Uncut left it, can't be loaded. The project here is
+    /// the last good one, and saving is refused until the file is a project again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_problem: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,26 +163,6 @@ pub struct RecentProject {
     pub dir: String,
     pub name: String,
     pub opened_at: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Import {
-    pub paths: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub drop: Option<DropPlace>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct DropPlace {
-    pub frame: Frame,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub track: Option<Id>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ImportStarted {
-    pub job_id: String,
 }
 
 mod model_value {

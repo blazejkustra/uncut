@@ -6,9 +6,9 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 
 pub trait Method: Send + Sync + 'static {
     /// As on the wire, `project.open`.
@@ -24,10 +24,21 @@ pub trait Feed: Send + Sync + 'static {
     type Event: Serialize + DeserializeOwned + Send + 'static;
 }
 
+/// One thing wrong with a project or an edit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Issue {
+    pub code: String,
+    pub path: String,
+    pub message: String,
+}
+
+/// The reason and the text are those of the TypeScript app. An error that has no reason there has
+/// its tag here (`EditRefused`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Refusal {
     pub reason: String,
     pub message: String,
+    /// The other fields of the error, as on the wire.
     pub details: Value,
 }
 
@@ -39,7 +50,62 @@ impl Refusal {
             details: Value::Null,
         }
     }
+
+    /// The error of a method this version doesn't have.
+    pub fn not_available(method: &str) -> Self {
+        let message = format!("{method} isn't available in this version of Uncut.");
+        Self {
+            details: json!({ "_tag": "NotAvailable" }),
+            ..Self::new("not-available", message)
+        }
+    }
+
+    /// What is wrong with the project or the edit, one by one.
+    pub fn issues(&self) -> Vec<Issue> {
+        let details = self.details.get("details").and_then(Value::as_array);
+        let details = details.into_iter().flatten();
+        details
+            .filter_map(|issue| Issue::deserialize(issue).ok())
+            .collect()
+    }
+
+    pub fn to_wire(&self) -> Value {
+        let empty = Map::new();
+        let details = self.details.as_object().unwrap_or(&empty);
+        let tag = details.get(TAG).and_then(Value::as_str);
+        let tag = tag.unwrap_or("Refusal");
+        let mut wire = Map::new();
+        wire.insert(TAG.to_string(), tag.into());
+        if self.reason != tag {
+            wire.insert("reason".to_string(), self.reason.clone().into());
+        }
+        wire.insert("message".to_string(), self.message.clone().into());
+        let others = details.iter().filter(|(name, _)| *name != TAG);
+        wire.extend(others.map(|(name, value)| (name.clone(), value.clone())));
+        Value::Object(wire)
+    }
+
+    pub fn from_wire(wire: Value) -> Self {
+        let Value::Object(mut fields) = wire else {
+            return Self::new("unknown", wire.to_string());
+        };
+        let mut take = |name: &str| match fields.shift_remove(name) {
+            Some(Value::String(text)) => Some(text),
+            _ => None,
+        };
+        let reason = take("reason");
+        let message = take("message").unwrap_or_default();
+        let tag = fields.get(TAG).and_then(Value::as_str);
+        let reason = reason.or(tag.map(str::to_string));
+        Self {
+            reason: reason.unwrap_or_else(|| "unknown".to_string()),
+            message,
+            details: Value::Object(fields),
+        }
+    }
 }
+
+const TAG: &str = "_tag";
 
 pub type Answer<T> = Pin<Box<dyn Future<Output = Result<T, Refusal>> + Send>>;
 pub type Payload = Box<dyn Any + Send>;
@@ -183,6 +249,26 @@ mod tests {
             std::task::Poll::Ready(result) => result,
             std::task::Poll::Pending => panic!("the test client answers at once"),
         }
+    }
+
+    #[test]
+    fn a_refusal_goes_over_the_wire_as_the_error_of_today() {
+        let wire = json!({
+            "_tag": "ProjectError", "reason": "invalid", "message": "Not a project",
+            "dir": "/a", "details": [{ "code": "schema", "path": "/tracks", "message": "must be array" }],
+        });
+        let refusal = Refusal::from_wire(wire.clone());
+        assert_eq!(refusal.reason, "invalid");
+        assert_eq!(refusal.issues()[0].path, "/tracks");
+        assert_eq!(refusal.to_wire(), wire);
+    }
+
+    #[test]
+    fn an_error_without_a_reason_keeps_that_on_the_wire() {
+        let wire = json!({ "_tag": "EditRefused", "message": "No", "details": [] });
+        let refusal = Refusal::from_wire(wire.clone());
+        assert_eq!(refusal.reason, "EditRefused");
+        assert_eq!(refusal.to_wire(), wire);
     }
 
     #[test]

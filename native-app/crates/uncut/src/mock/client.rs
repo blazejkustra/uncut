@@ -72,6 +72,7 @@ impl Open {
             can_redo: self.at + 1 < self.versions.len(),
             undo_stop: None,
             history_problem: None,
+            file_problem: None,
         }
     }
 }
@@ -119,9 +120,9 @@ impl Memory {
     fn answer(&self, name: &str, input: Payload) -> Result<Payload, Refusal> {
         match name {
             "server.hello" => Ok(Box::new(ServerInfo {
-                version: env!("CARGO_PKG_VERSION").to_string(),
                 home: Some(HOME.to_string()),
                 default_parent_dir: Some(format!("{HOME}/Movies")),
+                ..ServerInfo::local(env!("CARGO_PKG_VERSION"))
             })),
             "recents.list" => Ok(Box::new(sample::recents())),
             "project.create" => {

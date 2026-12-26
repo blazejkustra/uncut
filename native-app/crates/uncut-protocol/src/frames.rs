@@ -1,17 +1,52 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// Goes up when a frame changes its shape or its meaning.
+pub const PROTOCOL: u32 = 1;
+
+/// Events a stream may send before its receiver grants more with `ClientFrame::Credit`.
+pub const FIRST_CREDIT: u32 = 16;
+
+/// The first frame of a client.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
     pub protocol: u32,
     pub app: String,
 }
 
+/// The first frame of a server. With `error` the connection ends after it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Welcome {
+    pub protocol: u32,
+    pub app: String,
+    /// The methods this server has. Every other one is refused as not available.
+    pub methods: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<Value>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Request {
     pub id: u64,
     pub method: String,
+    #[serde(default)]
     pub payload: Value,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ClientFrame {
+    Request(Request),
+    /// The stream may send this many more events.
+    Credit {
+        id: u64,
+        credit: u32,
+    },
+    /// Ends a stream. A call isn't taken back.
+    Cancel {
+        id: u64,
+        cancel: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -81,6 +116,24 @@ mod tests {
             },
             json!({ "id": 7, "end": null }),
         );
+    }
+
+    #[test]
+    fn a_client_grants_credit_and_ends_streams() {
+        let credit = ClientFrame::Credit { id: 7, credit: 4 };
+        assert_wire(credit, json!({ "id": 7, "credit": 4 }));
+        let cancel = ClientFrame::Cancel {
+            id: 7,
+            cancel: true,
+        };
+        assert_wire(cancel, json!({ "id": 7, "cancel": true }));
+        let request = Request {
+            id: 7,
+            method: "project.get".to_string(),
+            payload: Value::Null,
+        };
+        let read = serde_json::from_value(json!({ "id": 7, "method": "project.get" }));
+        assert_eq!(read.ok(), Some(ClientFrame::Request(request)));
     }
 
     #[test]
