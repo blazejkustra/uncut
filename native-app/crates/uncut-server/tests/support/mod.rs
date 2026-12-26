@@ -26,8 +26,14 @@ pub struct Server {
 
 impl Server {
     pub fn start() -> Self {
+        Self::start_with(|_, options| options)
+    }
+
+    /// `change` gets the folder of the server too.
+    pub fn start_with(change: impl FnOnce(&Path, Options) -> Options) -> Self {
         let folder = tempfile::tempdir().unwrap();
-        let service = service(folder.path());
+        let options = change(folder.path(), options(folder.path()));
+        let service = Service::start(options).unwrap();
         let listening = service.listen(access()).unwrap();
         Self {
             folder,
@@ -66,12 +72,15 @@ pub fn access() -> Access {
 }
 
 pub fn service(folder: &Path) -> Service {
+    Service::start(options(folder)).unwrap()
+}
+
+fn options(folder: &Path) -> Options {
     let options = Options::new(folder.join("data"), Arc::new(modules(None).unwrap()));
-    let options = Options {
+    Options {
         export_worker: env!("CARGO_BIN_EXE_uncut-server").into(),
         ..options
-    };
-    Service::start(options).unwrap()
+    }
 }
 
 pub struct Connection {

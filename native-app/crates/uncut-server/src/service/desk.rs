@@ -72,6 +72,10 @@ impl Shown {
         Some(open.folder.join(&media.path))
     }
 
+    pub fn folder(&self) -> Option<PathBuf> {
+        self.open().as_ref().map(|open| open.folder.clone())
+    }
+
     fn open(&self) -> MutexGuard<'_, Option<ShownProject>> {
         self.open.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -200,7 +204,7 @@ impl Desk {
     pub fn edit_in(
         &mut self,
         opening: &OpeningId,
-        plan: impl FnOnce(&Project, &Path) -> (Vec<Value>, String),
+        plan: impl FnOnce(&Arc<Project>, &Path) -> (Vec<Value>, String),
     ) -> Result<(), Refusal> {
         let open = self.open.as_ref().filter(|open| open.id == opening.id);
         let open = open.ok_or_else(refusals::project_was_closed)?;

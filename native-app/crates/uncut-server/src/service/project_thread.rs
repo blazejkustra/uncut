@@ -1,9 +1,9 @@
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::thread::{self, JoinHandle};
 
-use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 use tokio::sync::oneshot;
 use uncut_protocol::{Answer, Refusal};
 use uncut_store::Projects;
@@ -14,9 +14,11 @@ use crate::refusals;
 /// Past this, new work is refused as busy.
 const MOST_WAITING: usize = 256;
 
-/// The one thread that changes the open project. Work is done in the order it was asked.
+/// The one thread that changes the open project. Work is done in the order it was asked. What still
+/// waits when it ends is dropped with this channel, and so refused; a bounded one of crossbeam
+/// would keep it.
 #[derive(Clone)]
-pub(crate) struct ProjectThread(Sender<Message>);
+pub(crate) struct ProjectThread(SyncSender<Message>);
 
 type Work = Box<dyn FnOnce(&mut Desk) + Send>;
 
@@ -27,7 +29,7 @@ enum Message {
 
 impl ProjectThread {
     pub fn start(projects: Projects, shown: Arc<Shown>) -> io::Result<(Self, JoinHandle<()>)> {
-        let (sender, waiting) = bounded(MOST_WAITING);
+        let (sender, waiting) = sync_channel(MOST_WAITING);
         let handle = Self(sender);
         let desk = Desk::new(projects, shown, handle.clone());
         let thread = thread::Builder::new()
@@ -63,7 +65,7 @@ impl ProjectThread {
         &self,
         work: impl FnOnce(&mut Desk) -> T + Send + 'static,
     ) -> Option<T> {
-        let (tell, answer) = bounded(1);
+        let (tell, answer) = sync_channel(1);
         let work = guarded(
             |desk| Ok(work(desk)),
             move |result: Result<T, Refusal>| {
@@ -103,4 +105,37 @@ fn run(mut desk: Desk, waiting: &Receiver<Message>) {
         }
     }
     desk.close();
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+
+    use uncut_model::Modules;
+    use uncut_store::Recents;
+
+    use super::*;
+    use crate::service::{Hub, Order};
+
+    #[test]
+    fn work_that_waits_when_it_stops_is_refused() {
+        let folder = tempfile::tempdir().unwrap();
+        let recents = Recents::in_folder(folder.path());
+        let projects = Projects::new(Arc::new(Modules::default()), recents);
+        let order = Arc::<Order>::default();
+        let shown = Shown::new(Hub::new(&order, None));
+        let (project, thread) = ProjectThread::start(projects, Arc::new(shown)).unwrap();
+
+        let (go, may_go) = channel::<()>();
+        drop(project.ask(move |_| Ok(may_go.recv().is_ok())));
+        project.stop();
+        let (tell, told) = channel();
+        let asking = project.clone();
+        thread::spawn(move || tell.send(asking.ask_and_wait(|_| ())));
+        thread::sleep(Duration::from_millis(50));
+        go.send(()).unwrap();
+        assert_eq!(told.recv_timeout(Duration::from_secs(10)), Ok(None));
+        thread.join().unwrap();
+    }
 }

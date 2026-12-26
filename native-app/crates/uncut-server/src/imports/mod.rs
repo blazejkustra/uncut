@@ -4,6 +4,7 @@
 mod canvas;
 mod job;
 mod names;
+mod subtitles;
 
 use std::io;
 use std::sync::Arc;

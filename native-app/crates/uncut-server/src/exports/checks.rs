@@ -1,13 +1,12 @@
 //! What is asked of an export before it starts, and everything that may be wrong with it.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rustix::fs::{Access, access};
-use serde_json::json;
 use uncut_core::edit::{FrameRange, slice_project};
 use uncut_core::source::media_of;
+use uncut_core::subtitles::{SubtitleFormat, language_tag, without_overlaps, write_subtitles};
 use uncut_core::{Timeline, flatten_sequences};
 use uncut_engine::{encoder_for, why_not_writable, would_replace_footage};
 use uncut_media::tools::Tools;
@@ -21,7 +20,10 @@ use uuid::Uuid;
 
 use super::order::{WorkOrder, codec_of, encoder_of};
 use crate::library::ProjectFiles;
+use crate::paths::{name_of, real};
+use crate::refusals::of_export as refusal;
 use crate::service::ShownProject;
+use crate::subtitles::{check_place, cues_to_save, format_of};
 
 const USUAL_LUFS: f64 = -14.0;
 const BLUR_SAMPLES: f64 = 4.0;
@@ -75,6 +77,7 @@ impl Checks<'_> {
                 format!("{name} already exists in that folder."),
             ));
         }
+        let subtitles = Subtitles::asked(asked, &project, &files, &output)?;
         self.check_video(&video, asked.quality, codec)?;
         let timeline = Timeline::new(&project);
         check_contents(&timeline, &files)?;
@@ -111,8 +114,14 @@ impl Checks<'_> {
             elapsed_seconds: None,
             error: None,
             warnings: None,
-            subtitles_file: None,
-            subtitle_track: None,
+            subtitles_file: subtitles
+                .file
+                .as_ref()
+                .map(|(path, _)| path.display().to_string()),
+            subtitle_track: subtitles
+                .track
+                .as_ref()
+                .map(|(_, language)| language.clone()),
             burn_captions: (!burn_captions).then_some(false),
             range: range
                 .and_then(|range| range.within(&whole))
@@ -139,6 +148,8 @@ impl Checks<'_> {
             target_lufs,
             motion_blur: motion_blur.then(|| blur_of(&project)),
             burn_captions,
+            subtitles_file: subtitles.file,
+            subtitle_track: subtitles.track,
         };
         Ok(Accepted { job, order })
     }
@@ -224,20 +235,53 @@ impl Checks<'_> {
     }
 }
 
+/// The subtitles that go along with a video.
+#[derive(Default)]
+struct Subtitles {
+    /// A file beside it, and what is in it.
+    file: Option<(PathBuf, String)>,
+    /// A track in it, and its language.
+    track: Option<(String, String)>,
+}
+
+impl Subtitles {
+    fn asked(
+        asked: &Export,
+        project: &Arc<Project>,
+        files: &ProjectFiles,
+        output: &Path,
+    ) -> Result<Self, Refusal> {
+        let wanted = asked.subtitles.clone().unwrap_or_default();
+        let wants_track = wanted.track.unwrap_or(false);
+        if wanted.file.is_none() && !wants_track {
+            return Ok(Self::default());
+        }
+        let cues = cues_to_save(project)?;
+        let fps = project.canvas.fps;
+        let file = match wanted.file.map(format_of) {
+            Some(format) => {
+                let path = output.with_extension(format.ending());
+                check_place(&path, project, files, asked.overwrite.unwrap_or(false))?;
+                Some((path, write_subtitles(&cues, fps, format)))
+            }
+            None => None,
+        };
+        let track = wants_track.then(|| {
+            let cues = without_overlaps(&cues);
+            let text = write_subtitles(&cues, fps, SubtitleFormat::Srt);
+            (text, language_tag(wanted.language.as_deref()))
+        });
+        Ok(Self { file, track })
+    }
+}
+
 /// What later parts of Uncut bring. Better no file than one that lacks what was asked for.
 fn refuse_what_is_missing(asked: &Export) -> Result<(), Refusal> {
-    let subtitles = asked.subtitles.as_ref();
-    let wants_subtitles =
-        subtitles.is_some_and(|it| it.file.is_some() || it.track.unwrap_or(false));
-    let missing = if asked.review == Some(true) {
-        "Review pages"
-    } else if wants_subtitles {
-        "Subtitles"
-    } else {
+    if asked.review != Some(true) {
         return Ok(());
-    };
+    }
     Err(Refusal {
-        message: format!("{missing} can't be exported in this version of Uncut."),
+        message: "Review pages can't be exported in this version of Uncut.".to_owned(),
         ..Refusal::not_available("export.start")
     })
 }
@@ -329,27 +373,6 @@ fn blur_of(project: &Project) -> (u16, f64) {
     let shutter = shutter.filter(|shutter| shutter.is_finite());
     let shutter = shutter.map_or(BLUR_SHUTTER, |shutter| shutter.clamp(1.0, 360.0));
     (samples as u16, shutter)
-}
-
-fn name_of(path: &Path) -> String {
-    let name = path.file_name().unwrap_or_default();
-    name.to_string_lossy().into_owned()
-}
-
-/// The path without links, also of a file that isn't there yet.
-fn real(path: &Path) -> PathBuf {
-    fs::canonicalize(path).unwrap_or_else(|_| {
-        let parent = path.parent().unwrap_or(path);
-        let parent = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
-        parent.join(path.file_name().unwrap_or_default())
-    })
-}
-
-fn refusal(reason: &str, message: impl Into<String>) -> Refusal {
-    Refusal {
-        details: json!({ "_tag": "ExportError" }),
-        ..Refusal::new(reason, message)
-    }
 }
 
 pub(super) fn no_project() -> Refusal {

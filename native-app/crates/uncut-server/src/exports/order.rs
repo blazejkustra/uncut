@@ -29,6 +29,10 @@ pub(super) struct WorkOrder {
     pub target_lufs: Option<f64>,
     pub motion_blur: Option<(u16, f64)>,
     pub burn_captions: bool,
+    /// A file beside the video, and what is in it.
+    pub subtitles_file: Option<(PathBuf, String)>,
+    /// A track in the video as SRT, and its language.
+    pub subtitle_track: Option<(String, String)>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -71,7 +75,7 @@ impl WorkOrder {
             target_lufs: self.target_lufs,
             motion_blur: self.motion_blur,
             burn_captions: self.burn_captions,
-            soft_subtitles: None,
+            soft_subtitles: self.subtitle_track,
         };
         Ok((self.folder, settings))
     }

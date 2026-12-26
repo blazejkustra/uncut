@@ -2,17 +2,21 @@
 //! `Service` runs it, `Service::client` asks it from the same process, and `Service::listen` lets
 //! others ask over the network.
 
+mod analyses;
 pub mod cli;
 mod exports;
 mod http;
 mod imports;
+mod levels;
 mod library;
 mod methods;
 mod modules;
 mod pairing;
+mod paths;
 mod posters;
 mod refusals;
 mod service;
+mod subtitles;
 
 pub use exports::run_as_export_worker;
 pub use http::{Access, Listening};

@@ -9,27 +9,50 @@ use uncut_core::clip_box::Rect;
 use uncut_core::effects::Cutout;
 use uncut_core::source::ReversedRange;
 use uncut_engine::MediaLibrary;
-use uncut_media::MediaAddress;
+use uncut_media::tools::Tools;
+use uncut_media::{Cancel, MediaAddress};
 use uncut_model::{Id, Project};
 
+use crate::levels::Levels;
+
 /// The originals of a project that doesn't change.
-pub struct ProjectFiles(HashMap<Id, PathBuf>);
+pub struct ProjectFiles {
+    folder: PathBuf,
+    originals: HashMap<Id, PathBuf>,
+    levels: Levels,
+}
 
 impl ProjectFiles {
     pub fn new(folder: &Path, project: &Project) -> Self {
         let media = project.media.iter();
         let files = media.map(|media| (media.id.clone(), folder.join(&media.path)));
-        Self(files.collect())
+        Self {
+            folder: folder.to_path_buf(),
+            originals: files.collect(),
+            levels: Levels::default(),
+        }
+    }
+
+    /// Measures the levels that a sound needs and no analysis has left behind.
+    pub(crate) fn measuring(self, tools: Tools, cancel: Cancel) -> Self {
+        Self {
+            levels: Levels::measuring(tools, cancel),
+            ..self
+        }
+    }
+
+    pub(crate) fn folder(&self) -> &Path {
+        &self.folder
     }
 
     pub fn path(&self, media: &Id) -> Option<&Path> {
-        self.0.get(media).map(PathBuf::as_path)
+        self.originals.get(media).map(PathBuf::as_path)
     }
 }
 
 impl MediaLibrary for ProjectFiles {
     fn original(&self, media: &Id) -> Option<MediaAddress> {
-        self.0.get(media).cloned().map(MediaAddress::File)
+        self.originals.get(media).cloned().map(MediaAddress::File)
     }
 
     fn proxy(&self, _: &Id) -> Option<MediaAddress> {
@@ -48,8 +71,8 @@ impl MediaLibrary for ProjectFiles {
         None
     }
 
-    fn envelope(&self, _: &Id) -> Option<Arc<Envelope>> {
-        None
+    fn envelope(&self, media: &Id) -> Option<Arc<Envelope>> {
+        self.levels.of(&self.folder, self.path(media)?)
     }
 
     fn file(&self, _: &str) -> Option<PathBuf> {

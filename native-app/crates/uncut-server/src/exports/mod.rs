@@ -71,15 +71,13 @@ struct Work {
 
 /// Asks for an export of the project as it is now.
 pub(crate) fn start(core: &Arc<Core>, asked: Export) -> Answer<ExportStarted> {
-    let shown = Arc::clone(&core.shown);
-    let open = core.project.ask(move |_| Ok(shown.project()));
     let exports = Arc::clone(&core.exports);
-    let runtime = core.runtime.clone();
-    Box::pin(async move {
-        let open = open.await?.ok_or_else(checks::no_project)?;
-        let started = runtime.spawn_blocking(move || exports.begin(&open, &asked));
-        started.await.map_err(|_| refusals::closing())?
-    })
+    core.with_project(checks::no_project, move |open| exports.begin(&open, &asked))
+}
+
+/// Whether an export runs or waits.
+pub(crate) fn is_busy(jobs: &[ExportJob]) -> bool {
+    !jobs.iter().all(is_over)
 }
 
 impl Exports {
@@ -328,17 +326,18 @@ impl<'a> News<'a> {
 
 /// Puts the finished jobs behind those that still run, and forgets the oldest of them.
 fn add(jobs: &mut Vec<ExportJob>, job: ExportJob) {
-    let is_finished = |job: &ExportJob| {
-        matches!(
-            job.phase,
-            ExportPhase::Done | ExportPhase::Failed | ExportPhase::Cancelled
-        )
-    };
-    let (finished, mut kept): (Vec<_>, Vec<_>) = jobs.drain(..).partition(is_finished);
+    let (finished, mut kept): (Vec<_>, Vec<_>) = jobs.drain(..).partition(is_over);
     let forgotten = finished.len().saturating_sub(FINISHED_KEPT);
     kept.extend(finished.into_iter().skip(forgotten));
     kept.push(job);
     *jobs = kept;
+}
+
+fn is_over(job: &ExportJob) -> bool {
+    matches!(
+        job.phase,
+        ExportPhase::Done | ExportPhase::Failed | ExportPhase::Cancelled
+    )
 }
 
 fn now() -> String {

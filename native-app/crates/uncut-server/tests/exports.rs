@@ -240,10 +240,6 @@ fn everything_wrong_is_told_before_the_job_begins() {
         (video(json!({ "shortSide": 9000 })), "invalid-settings"),
         (video(json!({ "alpha": true })), "invalid-settings"),
         (with(json!({ "review": true })), "not-available"),
-        (
-            with(json!({ "subtitles": { "file": "srt" } })),
-            "not-available",
-        ),
     ];
     for (asked, reason) in cases {
         let refused = stage.client.error("export.start", asked.clone());

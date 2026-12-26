@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uncut_model::{Id, Op, Project};
 
+use crate::analysis::{
+    AnalysisAt, AnalysisJob, AnalysisResult, AnalysisStarted, Analyze, AnyModel, CachedAnalysis,
+    SaveSubtitles, SavedSubtitles, TranscriptionState, WhichModel,
+};
 use crate::client::{Feed, Method};
 use crate::jobs::{Export, ExportAt, ExportJob, ExportStarted, Import, ImportJob, ImportStarted};
 
@@ -36,6 +40,13 @@ methods! {
     MediaThumbnails = "media.thumbnails", Nothing => Vec<Id>;
     ExportStart = "export.start", Export => ExportStarted;
     ExportCancel = "export.cancel", ExportAt => ();
+    ExportSubtitlesFile = "export.subtitles", SaveSubtitles => SavedSubtitles;
+    AnalysisStart = "analysis.start", Analyze => Vec<AnalysisStarted>;
+    AnalysisCancel = "analysis.cancel", AnalysisAt => ();
+    AnalysisCached = "analysis.cached", CachedAnalysis => AnalysisResult;
+    TranscriptionDownload = "transcription.download", AnyModel => ();
+    TranscriptionCancelDownload = "transcription.cancelDownload", AnyModel => ();
+    TranscriptionSelectModel = "transcription.selectModel", WhichModel => ();
 }
 
 macro_rules! feeds {
@@ -58,6 +69,9 @@ feeds! {
     /// The queued, the running and the last finished imports.
     MediaJobs = "media.jobs", Nothing => Vec<ImportJob>;
     ExportJobs = "export.jobs", Nothing => Vec<ExportJob>;
+    /// The queued, the running and the last finished analyses.
+    AnalysisJobs = "analysis.jobs", Nothing => Vec<AnalysisJob>;
+    TranscriptionStates = "transcription.state", Nothing => TranscriptionState;
 }
 
 /// An empty JSON object.

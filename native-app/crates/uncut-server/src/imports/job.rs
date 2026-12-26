@@ -7,17 +7,22 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use serde_json::{Value, json};
+use uncut_core::subtitles::SubtitleFormat;
 use uncut_media::probe::{Probe, check_path, describe_failure, probe_file, project_probe};
 use uncut_media::tools::Tools;
 use uncut_media::{MediaKind, Poster, make_poster};
-use uncut_model::{JsonField, Media, Project};
+use uncut_model::{Canvas, JsonField, Media, Project};
 use uncut_protocol::{
-    FailedFile, ImportJob, ImportPhase, ImportResult, ImportedFile, Refusal, SkippedFile,
+    FailedFile, ImportJob, ImportPhase, ImportResult, ImportedFile, ImportedSubtitles, Refusal,
+    SkippedFile,
 };
 
 use super::names::{all_ids, camera_name, media_id};
-use super::{Jobs, Request, canvas};
+use super::subtitles::{Subtitles, Tracks};
+use super::{Jobs, Request, canvas, subtitles};
+use crate::paths::name_of;
 use crate::service::ProjectThread;
+use crate::subtitles::remember_sources;
 
 const POSTERS_AT_ONCE: usize = 2;
 const ALREADY_THERE: &str = "Already in the project.";
@@ -30,9 +35,9 @@ pub(super) struct Importer {
 }
 
 /// A file of the import, at its place in the list the user gave.
-struct File {
-    at: usize,
-    path: String,
+pub(super) struct File {
+    pub at: usize,
+    pub path: String,
     real: PathBuf,
 }
 
@@ -46,9 +51,22 @@ struct Added {
     probe: Probe,
 }
 
+/// What the files turned out to be.
+struct Found {
+    media: Vec<Probed>,
+    subtitles: Vec<Subtitles>,
+}
+
+/// What the edit brought in.
+#[derive(Default)]
+struct Imported {
+    media: Vec<Added>,
+    subtitles: Vec<(usize, ImportedSubtitles)>,
+}
+
 /// What didn't come in, with the places in the list.
 #[derive(Default)]
-struct Left {
+pub(super) struct Left {
     skipped: Vec<(usize, SkippedFile)>,
     failed: Vec<(usize, FailedFile)>,
 }
@@ -60,7 +78,7 @@ impl Left {
         self.skipped.push((at, SkippedFile { path, reason }));
     }
 
-    fn fail(&mut self, at: usize, path: &str, message: impl Into<String>) {
+    pub fn fail(&mut self, at: usize, path: &str, message: impl Into<String>) {
         let path = path.to_string();
         let message = message.into();
         self.failed.push((at, FailedFile { path, message }));
@@ -98,19 +116,31 @@ impl Importer {
         let mut left = Left::default();
         let files = usable(&request.paths, &mut left);
         self.update(&request.job, |job| job.phase = ImportPhase::Probing);
-        let probed = self.probe(request, files, &mut left)?;
+        let (subtitles, files): (Vec<_>, Vec<_>) = files
+            .into_iter()
+            .partition(|file| SubtitleFormat::of_name(&file.path).is_some());
+        let subtitles = subtitles.into_iter();
+        let subtitles = subtitles.filter_map(|file| subtitles::read(file, &mut left));
+        let subtitles = subtitles.collect();
+        let media = self.probe(request, files, &mut left)?;
+        let found = Found { media, subtitles };
         self.update(&request.job, |job| {
             job.phase = ImportPhase::Adding;
             job.probed = request.paths.len();
         });
-        let (added, left) = self.add(request, probed, left)?;
-        self.make_posters(request, &added);
-        let imported = added.into_iter().map(imported_file).collect();
+        let (imported, left) = self.add(request, found, left)?;
+        self.make_posters(request, &imported.media);
+        let subtitles = in_order(imported.subtitles);
+        if !subtitles.is_empty() {
+            let paths = subtitles.iter().map(|it| Path::new(&it.path));
+            remember_sources(&request.opening.folder, paths);
+        }
+        let imported = imported.media.into_iter().map(imported_file).collect();
         self.update(&request.job, |job| {
             job.phase = ImportPhase::Done;
             job.result = Some(ImportResult {
                 imported,
-                subtitles: None,
+                subtitles: (!subtitles.is_empty()).then_some(subtitles),
                 skipped: in_order(left.skipped),
                 failed: in_order(left.failed),
             });
@@ -149,25 +179,26 @@ impl Importer {
     fn add(
         &self,
         request: &Request,
-        probed: Vec<Probed>,
+        found: Found,
         mut left: Left,
-    ) -> Result<(Vec<Added>, Left), Refusal> {
+    ) -> Result<(Imported, Left), Refusal> {
         let opening = request.opening.clone();
         let is_uploaded = are_uploads(&request.paths, &opening.folder);
         let result = self.project.ask_and_wait(move |desk| {
-            let mut added = Vec::new();
+            let mut imported = Imported::default();
             let mut has_matched = false;
             desk.edit_in(&opening, |project, folder| {
-                let plan = Plan::new(project, folder, is_uploaded, probed, &mut left);
+                let plan = Plan::new(project, folder, is_uploaded, found, &mut left);
                 let edit = (plan.ops(), plan.summary());
                 has_matched = plan.canvas.is_some();
-                added = plan.added;
+                imported.media = plan.added;
+                imported.subtitles = plan.subtitles.added;
                 edit
             })?;
             if has_matched {
                 let _ = fs::remove_file(canvas::marker(&opening.folder));
             }
-            Ok((added, left))
+            Ok((imported, left))
         });
         result.unwrap_or_else(|| Err(crate::refusals::stopped()))
     }
@@ -249,19 +280,20 @@ fn are_uploads(paths: &[String], folder: &Path) -> bool {
 
 struct Plan {
     added: Vec<Added>,
-    canvas: Option<uncut_model::Canvas>,
+    canvas: Option<Canvas>,
+    subtitles: Tracks,
 }
 
 impl Plan {
     fn new(
-        project: &Project,
+        project: &Arc<Project>,
         folder: &Path,
         is_uploaded: bool,
-        probed: Vec<Probed>,
+        found: Found,
         left: &mut Left,
     ) -> Self {
         let is_pending = canvas::marker(folder).exists();
-        let probes = probed.iter().map(|it| &it.probe);
+        let probes = found.media.iter().map(|it| &it.probe);
         let canvas = is_pending
             .then(|| canvas::matched(project, probes))
             .flatten();
@@ -270,7 +302,7 @@ impl Plan {
         let mut known: HashSet<_> = project.media.iter().map(stored).collect();
         let mut taken = all_ids(project);
         let mut added = Vec::new();
-        for Probed { file, probe } in probed {
+        for Probed { file, probe } in found.media {
             if !known.insert(file.real) {
                 left.skip(file.at, &file.path);
                 continue;
@@ -289,7 +321,12 @@ impl Plan {
             added.push(Added { media, probe });
         }
         let canvas = canvas.filter(|_| !added.is_empty());
-        Self { added, canvas }
+        let subtitles = subtitles::tracks(project, &found.subtitles, &mut taken, left);
+        Self {
+            added,
+            canvas,
+            subtitles,
+        }
     }
 
     fn ops(&self) -> Vec<Value> {
@@ -299,13 +336,17 @@ impl Plan {
         );
         let media = self.added.iter();
         let media = media.map(|it| json!({ "op": "add_media", "media": it.media.to_value() }));
-        canvas.into_iter().chain(media).collect()
+        let subtitles = self.subtitles.ops.iter().map(JsonField::to_value);
+        canvas.into_iter().chain(media).chain(subtitles).collect()
     }
 
     fn summary(&self) -> String {
-        match self.added.as_slice() {
-            [only] => format!("Import {}", only.media.name),
-            several => format!("Import {} files", several.len()),
+        match (self.added.as_slice(), self.subtitles.added.as_slice()) {
+            ([only], []) => format!("Import {}", only.media.name),
+            ([], [(_, only)]) => {
+                format!("Import subtitles {}", name_of(Path::new(&only.path)))
+            }
+            (media, subtitles) => format!("Import {} files", media.len() + subtitles.len()),
         }
     }
 }

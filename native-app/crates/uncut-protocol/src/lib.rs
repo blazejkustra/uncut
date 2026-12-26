@@ -1,9 +1,11 @@
+mod analysis;
 mod client;
 mod frames;
 mod jobs;
 mod methods;
 mod names;
 
+pub use analysis::*;
 pub use client::{
     Answer, Client, Feed, Issue, Method, Payload, Refusal, Subscription, Wire, call, subscribe,
 };

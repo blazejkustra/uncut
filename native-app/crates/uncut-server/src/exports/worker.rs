@@ -2,16 +2,18 @@
 //! it has begun with it.
 
 use std::io::{self, BufRead, Write};
+use std::path::Path;
 use std::process::{self, ExitCode};
 use std::thread;
 use std::time::{Duration, Instant};
 use std::{env, sync::Arc};
 
-use uncut_engine::{EngineError, ExportProgress, ExportStep as Step, export};
-use uncut_media::tools::stop_all_tools;
+use uncut_engine::{EngineError, ExportProgress, ExportStep as Step, export, why_not_writable};
+use uncut_media::tools::{Tools, stop_all_tools};
 use uncut_media::{Cancel, MediaError};
 use uncut_model::{Id, Project};
 use uncut_protocol::{ExportStep, ExportStepKind};
+use uncut_store::write_atomic;
 
 use super::order::{Told, WorkOrder, name_of};
 use super::system;
@@ -71,14 +73,16 @@ fn stop_at_end_of_input(cancel: Cancel) {
     });
 }
 
-fn work(order: WorkOrder, cancel: &Cancel) -> Told {
+fn work(mut order: WorkOrder, cancel: &Cancel) -> Told {
     #[cfg(target_os = "macos")]
     let _awake = uncut_mac::KeepAwake::new("Exporting a video");
+    let subtitles_file = order.subtitles_file.take();
     let (folder, settings) = match order.settings() {
         Ok(settings) => settings,
         Err(message) => return Told::Failed { message },
     };
-    let files = Arc::new(ProjectFiles::new(&folder, &settings.project));
+    let files = ProjectFiles::new(&folder, &settings.project);
+    let files = Arc::new(files.measuring(Tools::from_environment(), cancel.clone()));
     let mut progress = Progress::default();
     let made = system::platform().and_then(|platform| {
         let library = Arc::clone(&files) as _;
@@ -89,6 +93,12 @@ fn work(order: WorkOrder, cancel: &Cancel) -> Told {
             &mut |now| progress.tell(now),
             cancel,
         )
+    });
+    let made = made.and_then(|report| {
+        if let Some((path, text)) = subtitles_file {
+            write_beside(&path, &text, settings.overwrite)?;
+        }
+        Ok(report)
     });
     match made {
         Ok(report) => Told::Done {
@@ -101,6 +111,19 @@ fn work(order: WorkOrder, cancel: &Cancel) -> Told {
             message: sentence(&error, &settings.project, &files),
         },
     }
+}
+
+/// The video is in place already, and stays.
+fn write_beside(path: &Path, text: &str, overwrite: bool) -> Result<(), EngineError> {
+    if !overwrite && path.symlink_metadata().is_ok() {
+        let name = crate::paths::name_of(path);
+        return Err(EngineError::Refused(format!(
+            "{name} appeared in that folder while exporting; the subtitles weren't saved there. \
+             The video was."
+        )));
+    }
+    let folder = path.parent().unwrap_or(path);
+    write_atomic(path, text).map_err(|error| EngineError::Refused(why_not_writable(&error, folder)))
 }
 
 /// The first and the last, and in between no more than somebody wants to read.

@@ -49,6 +49,10 @@ pub(crate) fn of_session(error: SessionError) -> Refusal {
     }
 }
 
+pub(crate) fn of_export(reason: &str, message: impl Into<String>) -> Refusal {
+    tagged("ExportError", reason, message)
+}
+
 pub(crate) fn invalid_request(method: &str, problem: impl std::fmt::Display) -> Refusal {
     tagged(
         "InvalidRequest",

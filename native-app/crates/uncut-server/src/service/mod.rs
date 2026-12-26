@@ -16,15 +16,17 @@ use std::time::Duration;
 use tokio::runtime::{Builder, Handle, Runtime};
 use uncut_media::tools::Tools;
 use uncut_model::Modules;
-use uncut_protocol::Client;
+use uncut_protocol::{Answer, Client, Refusal};
 use uncut_store::{Projects, Recents};
 
 pub(crate) use desk::{Desk, OpeningId, Shown, ShownProject};
 pub(crate) use hub::{Events, Hub, Order};
 pub(crate) use project_thread::ProjectThread;
 
+use crate::analyses::{self, Analyses};
 use crate::exports::Exports;
 use crate::imports::Imports;
+use crate::refusals;
 
 const WORKERS: usize = 4;
 const BLOCKING_WORKERS: usize = 8;
@@ -41,6 +43,8 @@ pub struct Options {
     pub tools_path: OsString,
     /// The program that makes exports: one that calls `run_as_export_worker` first.
     pub export_worker: PathBuf,
+    /// Another server for the speech models, with the same file names.
+    pub speech_model_address: Option<String>,
 }
 
 /// The service layer of one running Uncut. Dropping it closes the open project.
@@ -58,6 +62,34 @@ pub(crate) struct Core {
     pub imports: Imports,
     pub exports: Arc<Exports>,
     pub runtime: Handle,
+    pub analyses: Arc<Analyses>,
+}
+
+impl Core {
+    /// Does what may take a while away from the threads that answer.
+    pub fn off_the_loop<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> Result<T, Refusal> + Send + 'static,
+    ) -> Answer<T> {
+        let working = self.runtime.spawn_blocking(work);
+        Box::pin(async move { working.await.map_err(|_| refusals::closing())? })
+    }
+
+    /// The same with the project as the edits asked before leave it.
+    pub fn with_project<T: Send + 'static>(
+        &self,
+        no_project: fn() -> Refusal,
+        work: impl FnOnce(ShownProject) -> Result<T, Refusal> + Send + 'static,
+    ) -> Answer<T> {
+        let shown = Arc::clone(&self.shown);
+        let open = self.project.ask(move |_| Ok(shown.project()));
+        let runtime = self.runtime.clone();
+        Box::pin(async move {
+            let open = open.await?.ok_or_else(no_project)?;
+            let working = runtime.spawn_blocking(move || work(open));
+            working.await.map_err(|_| refusals::closing())?
+        })
+    }
 }
 
 impl Options {
@@ -68,6 +100,9 @@ impl Options {
             version: env!("CARGO_PKG_VERSION").to_string(),
             tools_path: std::env::var_os("PATH").unwrap_or_default(),
             export_worker: std::env::current_exe().unwrap_or_default(),
+            speech_model_address: std::env::var("UNCUT_WHISPER_MODEL_URL")
+                .ok()
+                .filter(|address| !address.is_empty()),
         }
     }
 }
@@ -92,6 +127,16 @@ impl Service {
             options.export_worker,
             &order,
         )?;
+        let analyses = Analyses::start(analyses::Start {
+            data_folder: &options.data_folder,
+            tools: tools.clone(),
+            tools_path: options.tools_path,
+            model_address: options.speech_model_address,
+            exports: Arc::clone(exports.jobs()),
+            shown: Arc::clone(&shown),
+            order: &order,
+        });
+        analyses.follow(&shown, exports.jobs(), runtime.handle());
         let (imports, import_thread) = Imports::start(tools, &order, project.clone())?;
         let core = Core {
             version: options.version,
@@ -100,6 +145,7 @@ impl Service {
             imports,
             exports,
             runtime: runtime.handle().clone(),
+            analyses,
         };
         Ok(Self {
             core: Arc::new(core),
@@ -113,6 +159,11 @@ impl Service {
         Arc::new(local::LocalClient::new(Arc::clone(&self.core)))
     }
 
+    /// Makes the analyses that run stand still while playback needs the computer.
+    pub fn hold_analyses(&self, is_held: bool) {
+        self.core.analyses.hold_for_playback(is_held);
+    }
+
     pub(crate) fn block_on<T>(&self, work: impl Future<Output = T>) -> T {
         self.core.runtime.block_on(work)
     }
@@ -124,6 +175,7 @@ impl Service {
 
 impl Drop for Service {
     fn drop(&mut self) {
+        self.core.analyses.stop();
         self.core.exports.stop();
         self.core.imports.stop();
         self.core.project.stop();

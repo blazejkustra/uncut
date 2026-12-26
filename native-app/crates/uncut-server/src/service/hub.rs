@@ -78,6 +78,10 @@ impl<T: Clone> Hub<T> {
         }
     }
 
+    pub fn now(&self) -> T {
+        self.state().now.clone()
+    }
+
     /// `wake` is notified whenever an event waits.
     pub fn listen(self: &Arc<Self>, wake: Arc<Notify>) -> Listener<T> {
         let mut state = self.state();
@@ -98,6 +102,24 @@ impl<T: Clone> Hub<T> {
     }
 }
 
+impl<T: Clone> Listener<T> {
+    /// Takes everything that waits, and gives the last of it.
+    pub fn newest(&self) -> Option<T> {
+        let mut state = self.hub.state();
+        let waiting = state.listeners.iter_mut().find(|it| it.id == self.id)?;
+        let newest = waiting.changes.pop_back();
+        waiting.changes.clear();
+        newest.map(|(_, value)| value)
+    }
+
+    /// The oldest that waits.
+    pub fn next(&self) -> Option<T> {
+        let mut state = self.hub.state();
+        let waiting = state.listeners.iter_mut().find(|it| it.id == self.id)?;
+        waiting.changes.pop_front().map(|(_, value)| value)
+    }
+}
+
 impl<T: Clone + Send + 'static> Events for Listener<T> {
     fn oldest(&self) -> Option<u64> {
         let state = self.hub.state();
@@ -106,10 +128,7 @@ impl<T: Clone + Send + 'static> Events for Listener<T> {
     }
 
     fn take(&self) -> Option<Payload> {
-        let mut state = self.hub.state();
-        let waiting = state.listeners.iter_mut().find(|it| it.id == self.id)?;
-        let (_, value) = waiting.changes.pop_front()?;
-        Some(Box::new(value))
+        self.next().map(|value| Box::new(value) as Payload)
     }
 }
 
@@ -148,6 +167,10 @@ mod tests {
         assert_eq!(seen.len(), MOST_WAITING);
         assert_eq!(seen.last(), Some(&200));
         assert!(seen.is_sorted());
+        hub.set(201);
+        hub.set(202);
+        assert_eq!((hub.now(), listener.newest()), (202, Some(202)));
+        assert_eq!(listener.newest(), None);
     }
 
     #[test]

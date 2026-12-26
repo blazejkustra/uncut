@@ -9,13 +9,15 @@ use serde_json::Value;
 use tokio::sync::Notify;
 use uncut_model::{Canvas, JsonField};
 use uncut_protocol::{
-    Answer, Export, ExportAt, ExportJob, ExportStarted, Import, ImportJob, ImportStarted,
-    NewProject, Nothing, Payload, ProjectAt, ProjectSnapshot, RecentProject, Refusal, ServerInfo,
+    AnalysisAt, AnalysisJob, AnalysisResult, AnalysisStarted, Analyze, Answer, AnyModel,
+    CachedAnalysis, Export, ExportAt, ExportJob, ExportStarted, Import, ImportJob, ImportStarted,
+    NewProject, Nothing, Payload, ProjectAt, ProjectSnapshot, RecentProject, Refusal,
+    SaveSubtitles, SavedSubtitles, ServerInfo, TranscriptionState, WhichModel,
 };
 
-use crate::exports;
 use crate::refusals;
 use crate::service::{Core, Desk, Events};
+use crate::{analyses, exports, subtitles};
 
 pub(crate) struct Method {
     pub name: &'static str,
@@ -73,7 +75,7 @@ macro_rules! feed {
     };
 }
 
-static METHODS: [Method; 16] = [
+static METHODS: [Method; 25] = [
     call!("server.hello", Nothing => ServerInfo, |core, _| ready(server_info(core))),
     call!("project.create", NewProject => ProjectSnapshot, |core, new| {
         core.project.ask(move |desk| desk.create(&new_project(new)))
@@ -110,6 +112,34 @@ static METHODS: [Method; 16] = [
     call!("export.cancel", ExportAt => (), |core, at| {
         core.exports.cancel(&at.job_id);
         ready(())
+    }),
+    call!("export.subtitles", SaveSubtitles => SavedSubtitles, |core, asked| {
+        subtitles::save(core, asked)
+    }),
+    call!("analysis.start", Analyze => Vec<AnalysisStarted>, |core, asked| {
+        analyses::start(core, asked)
+    }),
+    feed!("analysis.jobs", Vec<AnalysisJob>, |core| &core
+        .analyses
+        .jobs),
+    call!("analysis.cancel", AnalysisAt => (), |core, at| {
+        core.analyses.queue.cancel(&at.job_id);
+        ready(())
+    }),
+    call!("analysis.cached", CachedAnalysis => AnalysisResult, |core, asked| {
+        analyses::cached(core, asked)
+    }),
+    feed!("transcription.state", TranscriptionState, |core| {
+        core.analyses.models.refresh();
+        &core.analyses.speech
+    }),
+    call!("transcription.download", AnyModel => (), |core, which| analyses::download(core, which)),
+    call!("transcription.cancelDownload", AnyModel => (), |core, which| {
+        core.analyses.models.cancel(which.model.as_deref());
+        ready(())
+    }),
+    call!("transcription.selectModel", WhichModel => (), |core, which| {
+        analyses::select_model(core, which)
     }),
     feed!("export.jobs", Vec<ExportJob>, |core| core.exports.jobs()),
 ];
