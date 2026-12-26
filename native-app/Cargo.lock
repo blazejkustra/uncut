@@ -7698,10 +7698,13 @@ dependencies = [
 name = "uncut-engine"
 version = "0.0.1"
 dependencies = [
+ "serde_json",
+ "smallvec",
  "uncut-audio",
  "uncut-components",
  "uncut-core",
  "uncut-media",
+ "uncut-model",
  "uncut-render",
  "uncut-scene",
  "uncut-script",

@@ -1,0 +1,254 @@
+//! From a moment of the edit to what the compositor draws, and the pictures it needs for that.
+
+use std::sync::Arc;
+
+use smallvec::smallvec;
+use uncut_components::{ThemeStyle, nodes, text_opacity, text_rotation};
+use uncut_core::clip_box::Rect;
+use uncut_core::moves::Motion;
+use uncut_core::source::media_of;
+use uncut_core::{Timeline, Visual};
+use uncut_model::{Frame, Id, ItemType, Media, MediaKind, Project};
+use uncut_render::{Content, FramePlan, Layer, LayerId, Slot};
+use uncut_scene::{Fonts, Node, NodeContent, Resolver, SceneError};
+
+/// Turns moments into plans. One per thread, since it remembers the lines of texts.
+pub struct Planner {
+    resolver: Resolver,
+}
+
+/// What shows at a moment.
+pub struct Planned {
+    pub plan: FramePlan,
+    pub pictures: Vec<Wanted>,
+    /// Items that can't be drawn, and why.
+    pub problems: Vec<(Id, SceneError)>,
+}
+
+/// A picture of a media that a layer shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wanted {
+    pub layer: LayerId,
+    pub media: Id,
+    /// In the media, or in the reversed copy of the item's part of it.
+    pub seconds: f64,
+}
+
+impl Planner {
+    pub fn new(fonts: Arc<Fonts>) -> Self {
+        Self {
+            resolver: Resolver::new(fonts),
+        }
+    }
+
+    /// `markup` answers with the text of an SVG file, `None` when it can't be read.
+    pub fn plan(
+        &mut self,
+        timeline: &Timeline,
+        frame: Frame,
+        markup: &dyn Fn(&Media) -> Option<Arc<str>>,
+    ) -> Planned {
+        let project = timeline.project();
+        let canvas = (project.canvas.width as u32, project.canvas.height as u32);
+        let mut planned = Planned {
+            plan: FramePlan {
+                canvas,
+                background: background_of(project),
+                layers: Vec::new(),
+            },
+            pictures: Vec::new(),
+            problems: Vec::new(),
+        };
+        for visual in timeline.visuals_at(frame) {
+            let content = match drawn(&visual, project, markup) {
+                Drawn::Nothing => continue,
+                Drawn::Footage(media) => {
+                    planned.pictures.push(Wanted {
+                        layer: LayerId {
+                            item: visual.item.id.clone(),
+                            slot: Slot::Picture,
+                        },
+                        media,
+                        seconds: visual.source,
+                    });
+                    Content::Footage
+                }
+                Drawn::Nodes(nodes) => match self.resolver.resolve(&nodes, canvas) {
+                    Ok(list) => Content::Nodes(smallvec![list]),
+                    Err(error) => {
+                        planned.problems.push((visual.item.id.clone(), error));
+                        continue;
+                    }
+                },
+            };
+            let layer = layer_of(visual, content, project.canvas.fps);
+            planned.plan.layers.push(layer);
+        }
+        planned
+    }
+}
+
+enum Drawn {
+    Nothing,
+    Footage(Id),
+    Nodes(Vec<Node>),
+}
+
+fn drawn(visual: &Visual, project: &Project, markup: &dyn Fn(&Media) -> Option<Arc<str>>) -> Drawn {
+    let item = &visual.item;
+    if item.item_type != ItemType::Clip {
+        let nodes = nodes(visual, project);
+        return if nodes.is_empty() {
+            Drawn::Nothing
+        } else {
+            Drawn::Nodes(nodes)
+        };
+    }
+    let Some(media) = media_of(project, item).filter(|media| media.kind != MediaKind::Audio) else {
+        return Drawn::Nothing;
+    };
+    if !is_drawing(media) {
+        return Drawn::Footage(media.id.clone());
+    }
+    let place = visual.clip_box.map(|clip_box| clip_box.content);
+    match (markup(media), place) {
+        (Some(markup), Some(place)) => Drawn::Nodes(vec![drawing(markup, place)]),
+        _ => Drawn::Nothing,
+    }
+}
+
+/// An SVG file, drawn again at every size.
+fn is_drawing(media: &Media) -> bool {
+    media.kind == MediaKind::Image && media.path.to_ascii_lowercase().ends_with(".svg")
+}
+
+fn drawing(markup: Arc<str>, place: Rect) -> Node {
+    Node::new(NodeContent::Svg { markup }).at(place.x, place.y, place.w, place.h)
+}
+
+fn layer_of(visual: Visual, content: Content, fps: f64) -> Layer {
+    let is_text = visual.item.item_type == ItemType::Text;
+    let (opacity, motion) = if is_text {
+        let turned = text_rotation(&visual.item) + visual.motion.rotate.unwrap_or(0.0);
+        let motion = Motion {
+            rotate: Some(turned),
+            ..visual.motion
+        };
+        (visual.opacity * text_opacity(&visual.item), motion)
+    } else {
+        (visual.opacity, Motion::default())
+    };
+    Layer {
+        item: visual.item.id.clone(),
+        content,
+        clip_box: visual.clip_box,
+        opacity,
+        motion,
+        cut: visual.cut,
+        effects: None,
+        faces: Vec::new(),
+        shaders: Vec::new(),
+        local: visual.local,
+        seconds: visual.local / fps,
+    }
+}
+
+fn background_of(project: &Project) -> [f32; 4] {
+    let own = project.canvas.background.as_deref();
+    ThemeStyle::of(project).color(own, "#000").premultiplied()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+    use uncut_model::JsonField;
+
+    use super::*;
+
+    const DRAWING: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 3"/>"#;
+
+    fn planned(over: Value, main: Value, frame: Frame) -> Planned {
+        let project = json!({
+            "format": "uncut/0",
+            "name": "Plans",
+            "canvas": { "width": 1920, "height": 1080, "fps": 30, "background": "#ff0000" },
+            "media": [
+                {
+                    "id": "film", "kind": "video", "name": "Film", "path": "film.mp4",
+                    "probe": { "frames": 900, "width": 1920, "height": 1080 },
+                },
+                {
+                    "id": "logo", "kind": "image", "name": "Logo", "path": "Logo.SVG",
+                    "probe": { "width": 400, "height": 300 },
+                },
+            ],
+            "tracks": [
+                { "id": "over", "kind": "video", "name": "Over", "items": over },
+                { "id": "main", "kind": "video", "role": "main", "name": "Main", "items": main },
+            ],
+        });
+        let project = Project::from_value(project).expect("a project");
+        let timeline = Timeline::new(&Arc::new(project));
+        let markup = |_: &Media| Some(Arc::from(DRAWING));
+        Planner::new(Fonts::load(&[])).plan(&timeline, frame, &markup)
+    }
+
+    fn film(more: Value) -> Value {
+        let mut clip =
+            json!({ "id": "clip", "type": "clip", "media": "film", "in": 30, "duration": 60 });
+        let fields = clip.as_object_mut().expect("an object");
+        fields.extend(more.as_object().cloned().unwrap_or_default());
+        clip
+    }
+
+    #[test]
+    fn footage_asks_for_its_picture() {
+        let planned = planned(json!([]), json!([film(json!({}))]), 15.0);
+        assert_eq!(planned.plan.background, [1.0, 0.0, 0.0, 1.0]);
+        assert!(matches!(planned.plan.layers[0].content, Content::Footage));
+        let [wanted] = &planned.pictures[..] else {
+            panic!("{:?}", planned.pictures);
+        };
+        assert_eq!(
+            (wanted.layer.item.as_str(), wanted.media.as_str()),
+            ("clip", "film")
+        );
+        assert_eq!(wanted.seconds, 1.5);
+    }
+
+    #[test]
+    fn footage_only_fades() {
+        let pop = json!({ "module": "move.pop", "duration": 20 });
+        let clip = film(json!({ "animation": { "in": pop } }));
+        let planned = planned(json!([]), json!([clip]), 5.0);
+        assert_eq!(planned.plan.layers[0].motion, Motion::default());
+    }
+
+    #[test]
+    fn a_text_brings_its_own_turn_and_opacity() {
+        let text = json!([{
+            "id": "title", "type": "text", "text": "Hi", "start": 0, "duration": 60,
+            "transform": { "opacity": 0.5, "rotate": 370 },
+        }]);
+        let planned = planned(text, json!([film(json!({}))]), 15.0);
+        assert!(planned.problems.is_empty());
+        let title = &planned.plan.layers[1];
+        assert_eq!((title.opacity, title.motion.rotate), (0.5, Some(10.0)));
+        assert!(title.clip_box.is_none() && matches!(title.content, Content::Nodes(_)));
+    }
+
+    #[test]
+    fn an_svg_is_drawn_and_not_decoded() {
+        let logo = json!([{
+            "id": "logo", "type": "clip", "media": "logo", "start": 0, "in": 0, "duration": 60,
+            "transform": { "x": 100, "y": 100, "w": 400, "h": 600, "fit": "contain" },
+        }]);
+        let planned = planned(logo, json!([film(json!({}))]), 15.0);
+        assert_eq!(planned.pictures.len(), 1);
+        let Content::Nodes(lists) = &planned.plan.layers[1].content else {
+            panic!("not drawn");
+        };
+        assert_eq!(lists[0].frame.size, [400.0, 300.0]);
+        assert_eq!(lists[0].frame.place.translation().to_point().y, 250.0);
+    }
+}
