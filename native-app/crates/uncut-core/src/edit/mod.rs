@@ -69,6 +69,12 @@ impl EditError {
             problems,
         }
     }
+
+    /// The first thing wrong.
+    pub(crate) fn into_first_message(self) -> String {
+        let first = self.problems.into_iter().next();
+        first.map_or(self.message, |problem| problem.message)
+    }
 }
 
 /// The project with every op applied, in order. The ops must have passed `validate_ops`.

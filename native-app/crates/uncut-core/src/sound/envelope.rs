@@ -1,5 +1,12 @@
 use std::sync::OnceLock;
 
+use base64::Engine;
+use base64::alphabet::STANDARD;
+use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
+use serde_json::{Value, json};
+use uncut_compat::json::number;
+use uncut_compat::number::round;
+
 /// Speech lies within this many dB of the loud parts of a recording.
 const SPEECH_RANGE_DB: f64 = 25.0;
 /// And at least this far over its quiet parts.
@@ -47,5 +54,74 @@ impl Envelope {
         let window = (seconds * self.rate + 1e-9).floor();
         let db = (window >= 0.0).then(|| self.db.get(window as usize))??;
         Some(f64::from(*db))
+    }
+}
+
+/// The level of byte 0 of a stored envelope, and how much each step of a byte adds.
+const STORED_FLOOR_DB: f64 = -100.0;
+const STORED_STEP_DB: f64 = 0.5;
+
+/// What `atob` takes: padding may be missing.
+const BASE64: GeneralPurpose = GeneralPurpose::new(
+    &STANDARD,
+    GeneralPurposeConfig::new()
+        .with_decode_padding_mode(DecodePaddingMode::Indifferent)
+        .with_decode_allow_trailing_bits(true),
+);
+
+impl Envelope {
+    /// As the analysis keeps it: one byte per window, in base64.
+    pub fn to_stored(&self) -> Value {
+        let byte = |db: &f32| {
+            let steps = (f64::from(*db) - STORED_FLOOR_DB) / STORED_STEP_DB;
+            if steps.is_finite() {
+                round(steps).clamp(0.0, 255.0) as u8
+            } else {
+                0
+            }
+        };
+        let bytes: Vec<u8> = self.db.iter().map(byte).collect();
+        json!({
+            "rate": number(self.rate),
+            "db0": number(STORED_FLOOR_DB),
+            "step": STORED_STEP_DB,
+            "data": BASE64.encode(bytes),
+        })
+    }
+
+    /// None for anything but a stored envelope.
+    pub fn from_stored(stored: &Value) -> Option<Self> {
+        let rate = stored["rate"].as_f64().filter(|rate| *rate > 0.0)?;
+        let (floor, step) = (stored["db0"].as_f64()?, stored["step"].as_f64()?);
+        let data = stored["data"].as_str()?;
+        let data: Vec<u8> = data
+            .bytes()
+            .filter(|byte| !byte.is_ascii_whitespace())
+            .collect();
+        let level = |byte: u8| (floor + f64::from(byte) * step) as f32;
+        let bytes = BASE64.decode(data).ok()?;
+        Some(Self::new(rate, bytes.into_iter().map(level).collect()))
+    }
+
+    /// Whether it tells speech from quiet. A steady tone or a bed of music doesn't.
+    pub fn tells_speech(&self) -> bool {
+        let threshold = self.speech_threshold();
+        let is_loud = |db: &f32| f64::from(*db) > threshold;
+        self.db.iter().any(is_loud) && !self.db.iter().all(is_loud)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stored_envelope_reads_back_to_half_a_decibel() {
+        let levels = vec![-100.0, -60.3, -12.5, 0.0, 40.0, f32::NEG_INFINITY];
+        let stored = Envelope::new(100.0, levels).to_stored();
+        let read = Envelope::from_stored(&stored).unwrap();
+        assert_eq!(read.rate, 100.0);
+        assert_eq!(read.db, [-100.0, -60.5, -12.5, 0.0, 27.5, -100.0]);
+        assert!(Envelope::from_stored(&json!({ "rate": 100, "data": "AA" })).is_none());
     }
 }

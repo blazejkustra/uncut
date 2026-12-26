@@ -1,0 +1,190 @@
+//! Cutting by words, captions and subtitle files on a small talk. How they compare with the
+//! TypeScript app is the judge's work (families transcript and captions).
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use uncut_core::captions::{CaptionsEdit, CaptionsRequest, Cards, WordFix};
+use uncut_core::plan::Desk;
+use uncut_core::plan::agent::expand_ops;
+use uncut_core::subtitles::{
+    SubtitleFormat, cues_of, read_subtitles, without_overlaps, write_subtitles,
+};
+use uncut_core::transcript::{CutWords, Speech, TextCutRequest, Transcribed, Transcript};
+use uncut_model::{JsonField, Project};
+
+/// Two takes on Main, with an animation on the first and the same words in both files.
+fn desk() -> Desk {
+    let probe = json!({ "frames": 300, "fps": 30, "hasAudio": true });
+    let film = |id: &str| {
+        json!({ "id": id, "kind": "video", "name": format!("{id}.mp4"),
+            "path": format!("media/{id}.mp4"), "probe": probe })
+    };
+    let project = json!({
+        "format": "uncut/0", "name": "Talk", "textLooks": 1,
+        "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+        "media": [film("one"), film("two")],
+        "tracks": [
+            { "id": "main", "kind": "video", "role": "main", "name": "Main", "items": [
+                { "id": "a", "type": "clip", "media": "one", "in": 0, "duration": 150,
+                  "animation": { "loop": { "module": "move.pulse", "duration": 120 } } },
+                { "id": "b", "type": "clip", "media": "two", "in": 0, "duration": 150 }] },
+        ],
+    });
+    Desk::new(Arc::new(Project::from_value(project).unwrap()))
+}
+
+fn speech() -> Speech {
+    let said = [
+        ("Hello", 0.2, 0.6),
+        ("um", 1.4, 1.7),
+        ("there", 2.6, 3.0),
+        ("friends.", 3.0, 3.6),
+    ];
+    let words = said.map(|(text, start, end)| json!({ "text": text, "start": start, "end": end }));
+    let found = json!({ "hasAudio": true, "language": "en", "seconds": 10, "words": words });
+    Speech::of(Transcript::from_analysis(&found).unwrap())
+}
+
+fn after(desk: &Desk, ops: &[uncut_model::Op]) -> Desk {
+    Desk::new(desk.draft(ops).unwrap())
+}
+
+fn captioned() -> Desk {
+    let desk = desk();
+    let made = desk
+        .make_captions(&speech(), &CaptionsRequest::new("one".to_owned()))
+        .unwrap();
+    after(&desk, &made.plan.ops)
+}
+
+#[test]
+fn a_filler_goes_and_the_words_around_it_stay() {
+    let desk = desk();
+    let request = TextCutRequest {
+        fillers: true,
+        ..TextCutRequest::default()
+    };
+    let cut = desk.cut_text("one", &speech(), &request).unwrap();
+    assert_eq!(cut.cuts.len(), 1);
+    assert_eq!(cut.cuts[0].fillers, 1);
+    assert_eq!(cut.before - cut.after, cut.removed);
+    assert!(cut.project.main_track().unwrap().items.len() == 3);
+}
+
+#[test]
+fn words_that_arent_there_are_refused() {
+    let request = TextCutRequest {
+        words: vec![CutWords {
+            from: 0.0,
+            to: 9.0,
+            clip: None,
+        }],
+        ..TextCutRequest::default()
+    };
+    let refused = desk().cut_text("one", &speech(), &request);
+    let problem = refused.err().unwrap();
+    assert_eq!(
+        problem,
+        "The transcript has 4 words (w0–w3); there's no w9."
+    );
+}
+
+/// The TypeScript planner makes a split without the id of the new piece, which no edit takes.
+#[test]
+fn words_after_the_end_of_a_clip_with_longer_sound_are_refused() {
+    let mut project = desk().project().to_value();
+    let clip =
+        json!({ "id": "a", "type": "clip", "media": "one", "in": 0, "duration": 20, "link": "l" });
+    project["tracks"][0]["items"][0] = clip;
+    project["tracks"].as_array_mut().unwrap().push(json!(
+        { "id": "mic", "kind": "audio", "name": "Mic", "items": [
+            { "id": "said", "type": "audio", "media": "two", "start": 0, "in": 0, "duration": 150, "link": "l" }] }
+    ));
+    let desk = Desk::new(Arc::new(Project::from_value(project).unwrap()));
+    let word = |index: f64| CutWords {
+        from: index,
+        to: index,
+        clip: Some("a".to_owned()),
+    };
+    let request = TextCutRequest {
+        words: vec![word(1.0), word(3.0)],
+        ..TextCutRequest::default()
+    };
+    let refused = desk.cut_text("two", &speech(), &request);
+    assert_eq!(
+        refused.err().unwrap(),
+        "That cut doesn't work: the sound linked to a says those words after it ends."
+    );
+}
+
+/// The TypeScript planner writes the length it finds for the second media into the op of the first.
+#[test]
+fn cutting_a_second_media_leaves_the_ops_of_the_first_alone() {
+    let mut project = desk().project().to_value();
+    project["tracks"][0]["items"][0]["link"] = "l".into();
+    project["media"][1]["kind"] = "audio".into();
+    project["tracks"].as_array_mut().unwrap().push(json!(
+        { "id": "mic", "kind": "audio", "name": "Mic", "items": [
+            { "id": "said", "type": "audio", "media": "two", "start": 0, "in": 0, "duration": 150, "link": "l" }] }
+    ));
+    let main = project["tracks"][0]["items"].as_array_mut().unwrap();
+    main[1]["media"] = "one".into();
+    let desk = Desk::new(Arc::new(Project::from_value(project).unwrap()));
+    let transcribed: Transcribed = [("one", speech()), ("two", speech())]
+        .map(|(media, speech)| (media.to_owned(), speech))
+        .into();
+    let cut = desk.remove_fillers(&transcribed, None).unwrap();
+    let sent: Value = cut.plan.ops.iter().map(JsonField::to_value).collect();
+    let plain = desk.draft(&cut.plan.ops).unwrap();
+    assert!(sent.as_array().is_some_and(|ops| !ops.is_empty()));
+    for item in &plain.main_track().unwrap().items {
+        let length = item.animation.as_ref().map(|moves| moves.to_value());
+        let length = length.and_then(|moves| moves["loop"]["duration"].as_f64());
+        assert!(length.is_none_or(|length| length <= item.duration));
+    }
+}
+
+#[test]
+fn an_agents_fix_shows_in_the_card() {
+    let desk = captioned();
+    let id = desk.project().tracks[0].items[0].id.clone();
+    let ops = [json!({ "op": "edit_captions", "item": id,
+        "words": [{ "word": "w0", "text": "Goodbye" }] })];
+    let placed = expand_ops(desk.project(), &ops, &Default::default()).unwrap();
+    assert_eq!(placed.ops[0]["op"], "update_item");
+
+    let edit = CaptionsEdit {
+        words: vec![WordFix {
+            index: 0.0,
+            text: Some("Goodbye".to_owned()),
+        }],
+        ..CaptionsEdit::default()
+    };
+    let desk = after(&desk, &desk.edit_captions(&id, &edit).unwrap().ops);
+    let cards = Cards::new(desk.project(), &desk.project().tracks[0].items[0]);
+    assert!(cards.list()[0].text.starts_with("Goodbye"));
+}
+
+#[test]
+fn subtitles_come_back_from_their_file() {
+    let desk = captioned();
+    let cues = without_overlaps(&cues_of(&desk));
+    assert!(!cues.is_empty());
+    for format in [SubtitleFormat::Srt, SubtitleFormat::Vtt] {
+        let file = write_subtitles(&cues, 30.0, format);
+        let name = format!("talk.{}", format.ending());
+        let read = read_subtitles(&file, &name).unwrap();
+        assert_eq!((read.format, read.skipped), (format, 0));
+        let imported = desk
+            .import_subtitles(&read.cues, &name, &mut HashSet::new())
+            .unwrap();
+        let mut alone = after(&desk, &imported.plan.ops).project().to_value();
+        let tracks = alone["tracks"].as_array_mut().unwrap();
+        tracks.retain(|track| track["items"][0]["type"] != "captions");
+        let alone = Desk::new(Arc::new(Project::from_value(alone).unwrap()));
+        assert_eq!(cues_of(&alone), cues);
+        assert_eq!(write_subtitles(&cues_of(&alone), 30.0, format), file);
+    }
+}

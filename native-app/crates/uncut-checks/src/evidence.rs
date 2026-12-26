@@ -10,6 +10,10 @@ use uncut_model::Id;
 pub trait Evidence {
     /// The media with a transcript that has words.
     fn speech_media(&self) -> Option<&HashSet<Id>>;
+    /// The media with sound that have no transcript, when only some of them have one.
+    fn unheard_media(&self) -> Option<&HashSet<Id>> {
+        None
+    }
     /// `Some(None)` for a project without a brand kit.
     fn brand(&self) -> Option<Option<&BrandPalette>>;
     /// Whether a font family is bundled, in the brand kit or installed.

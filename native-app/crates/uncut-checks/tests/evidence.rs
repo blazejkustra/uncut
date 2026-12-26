@@ -10,12 +10,17 @@ use uncut_model::{Id, JsonField, Project};
 
 struct Known {
     speech: HashSet<Id>,
+    unheard: HashSet<Id>,
     brand: BrandPalette,
 }
 
 impl Evidence for Known {
     fn speech_media(&self) -> Option<&HashSet<Id>> {
         Some(&self.speech)
+    }
+
+    fn unheard_media(&self) -> Option<&HashSet<Id>> {
+        Some(&self.unheard)
     }
 
     fn brand(&self) -> Option<Option<&BrandPalette>> {
@@ -108,6 +113,7 @@ fn nothing_known_is_no_pass() {
 fn everything_known_leaves_no_gap() {
     let known = Known {
         speech: HashSet::from(["cam".to_owned()]),
+        unheard: HashSet::new(),
         brand: BrandPalette {
             kit: "Acme".to_owned(),
             colours: vec!["#fff".to_owned(), "#e00000".to_owned()],
@@ -133,6 +139,37 @@ fn the_editor_asks_only_about_speech() {
     let report = run(&film(), &NoEvidence, Request::default());
     let missing: Vec<_> = report.gaps.iter().map(|gap| &gap.missing).collect();
     assert_eq!(missing, [&Missing::SpeechMedia]);
+}
+
+#[test]
+fn a_sound_nobody_has_heard_is_a_gap_of_the_sound_rule() {
+    let mut film = film();
+    let plain = json!({ "id": "audio-2", "kind": "audio", "name": "Audio 2", "items": [
+        { "id": "take", "type": "audio", "media": "rec", "start": 0, "duration": 250 },
+    ] });
+    let rec =
+        json!({ "id": "rec", "kind": "audio", "name": "REC_0012.wav", "path": "media/rec.wav" });
+    let mut value = film.to_value();
+    value["tracks"].as_array_mut().unwrap().push(plain);
+    value["media"].as_array_mut().unwrap().push(rec);
+    film = Project::from_value(value).unwrap();
+    let rules = |evidence: &dyn Evidence| {
+        let report = run(&film, evidence, Request::default());
+        let gaps = report
+            .gaps
+            .into_iter()
+            .filter(|gap| gap.missing == Missing::SpeechMedia);
+        gaps.map(|gap| gap.rule).collect::<Vec<_>>()
+    };
+    assert_eq!(rules(&NoEvidence), ["music-ducking", "sound"]);
+    let mut half = Known {
+        speech: HashSet::from(["cam".to_owned()]),
+        unheard: HashSet::from(["rec".to_owned()]),
+        brand: BrandPalette::default(),
+    };
+    assert_eq!(rules(&half), ["music-ducking", "sound"]);
+    half.unheard.clear();
+    assert!(rules(&half).is_empty());
 }
 
 #[test]

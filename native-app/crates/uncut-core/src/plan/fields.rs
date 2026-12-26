@@ -4,7 +4,7 @@ use uncut_model::{AddTrack, InsertItem, MoveItem, Object, Op, TrackKind, UpdateI
 
 /// The fields of an item, a track or a media, in the order they are written.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Fields(Object);
+pub(crate) struct Fields(Object);
 
 impl Fields {
     pub fn new() -> Self {
@@ -81,7 +81,7 @@ impl Fields {
 
 /// A track that an edit adds.
 #[derive(Clone, Debug)]
-pub(super) struct NewTrack {
+pub(crate) struct NewTrack {
     pub id: String,
     pub kind: TrackKind,
     pub name: String,
@@ -109,7 +109,7 @@ impl NewTrack {
 }
 
 /// Moves an item in time, and to `track` when that is another one.
-pub(super) fn move_to(item: &str, track: Option<&str>, start: f64) -> Op {
+pub(crate) fn move_to(item: &str, track: Option<&str>, start: f64) -> Op {
     let op = MoveItem {
         track: track.map(str::to_owned),
         start: Some(start),
@@ -118,7 +118,7 @@ pub(super) fn move_to(item: &str, track: Option<&str>, start: f64) -> Op {
     op.into()
 }
 
-pub(super) fn move_to_slot(item: &str, track: Option<&str>, index: usize) -> Op {
+pub(crate) fn move_to_slot(item: &str, track: Option<&str>, index: usize) -> Op {
     let op = MoveItem {
         track: track.map(str::to_owned),
         index: Some(index as f64),

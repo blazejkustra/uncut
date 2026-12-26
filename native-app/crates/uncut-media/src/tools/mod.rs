@@ -1,6 +1,7 @@
 //! ffmpeg and ffprobe, as separate programs.
 
 mod environment;
+mod follow;
 mod run;
 mod stream;
 
@@ -9,8 +10,10 @@ use std::ffi::{OsStr, OsString};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 pub use environment::tool_environment;
+pub use follow::{Ended, FollowError, Hold, Reins, follow};
 pub(crate) use run::{Group, stop_tool};
 pub use run::{Limits, Outcome, run, stop_all_tools};
 pub use stream::{Piece, ToolStream};
@@ -20,6 +23,10 @@ use crate::MediaError;
 /// Files name other files, and ffmpeg follows them: a playlist or a concat list could make it fetch
 /// from the network. Every input is limited to files and pipes (D219).
 const LOCAL_ONLY: [&str; 2] = ["-protocol_whitelist", "file,pipe"];
+
+/// How long a tool may take to say what it can do, and how much it may say.
+const LIST_TIME: Duration = Duration::from_secs(10);
+const LIST_BYTES: usize = 1 << 20;
 
 /// Where people install tools, for an app whose `PATH` is the system's.
 const USUAL_FOLDERS: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
@@ -65,6 +72,25 @@ impl Tools {
         command.args(input.options).args(LOCAL_ONLY);
         command.arg("-i").arg(input.path);
         Ok(command)
+    }
+
+    /// `ffmpeg` that measures a file and says on its messages how far it is. The options go before
+    /// the file.
+    pub fn ffmpeg_measuring(&self, path: &Path, options: &[&str]) -> Result<Command, MediaError> {
+        let input = Input::new(path)
+            .with(["-progress", "pipe:2"])
+            .with(options.iter().copied());
+        self.ffmpeg_reading(input)
+    }
+
+    /// Whether `ffmpeg` names something in one of its lists, such as `-hwaccels`.
+    pub fn ffmpeg_lists(&self, what: &str, name: &str) -> bool {
+        let Ok(command) = self.ffmpeg_list(what) else {
+            return false;
+        };
+        let listed = run(command, &Limits::new(LIST_TIME, LIST_BYTES)).success();
+        let listed = String::from_utf8_lossy(&listed.unwrap_or_default()).into_owned();
+        listed.lines().any(|line| line.trim() == name)
     }
 
     /// `ffmpeg` that is told its inputs one by one and writes a file, with bounded filter threads.

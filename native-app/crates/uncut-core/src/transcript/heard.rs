@@ -1,5 +1,3 @@
-//! Which words of a transcript a timeline plays, and when.
-
 use std::collections::{HashMap, HashSet};
 
 use uncut_model::timeline::{gap_of, resolve_starts};

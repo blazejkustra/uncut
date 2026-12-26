@@ -22,19 +22,21 @@ pub use texts::expand_texts;
 use super::insert_text::PluginLooks;
 use super::pairs::with_sound_pairs;
 use crate::Actor;
+use crate::captions::expand_captions;
 use crate::edit::apply_unchecked_by;
 
-/// Plain ops for `insert_text`, `put_on_main`, `detach_audio`, `set_speed`, `replace_range`,
-/// `place_item` and a transition with `allowTrim`. New clips get their sound on an audio track.
+/// Plain ops for `insert_text`, `edit_captions`, `put_on_main`, `detach_audio`, `set_speed`,
+/// `replace_range`, `place_item` and a transition with `allowTrim`. New clips get their sound on an audio track.
 /// Others are left as they are: what an edit makes of them is checked when it's applied. The ops
-/// for device frames come before this, those for captions between `expand_texts` and the rest.
+/// for device frames come before this.
 pub fn expand_ops(
     project: &Arc<Project>,
     ops: &[Value],
     plugins: &PluginLooks,
 ) -> Result<Placed, String> {
     let texts = expand_texts(project, ops, plugins)?;
-    let arranged = expand_arrange(project, &texts)?;
+    let captioned = expand_captions(project, &texts)?;
+    let arranged = expand_arrange(project, &captioned)?;
     let mut placed = expand_placement(project, &arranged)?;
     placed.ops = with_pairs(project, placed.ops, &new_clips(ops));
     Ok(placed)

@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use uncut_model::Project;
 
 use crate::check::{Check, Severity};
@@ -56,7 +58,8 @@ pub fn disabled_rules(project: &Project) -> &[String] {
 
 /// Every rule asked for, but those turned off, over a project.
 pub fn run(project: &Project, evidence: &dyn Evidence, request: Request) -> Report {
-    let context = Context::new(project, evidence.speech_media(), request.sound);
+    let mut context = Context::new(project, evidence.speech_media(), request.sound);
+    context.knows_speech &= evidence.unheard_media().is_none_or(HashSet::is_empty);
     let off = [disabled_rules(project), request.without];
     let is_off = |id: &str| off.iter().any(|ids| ids.iter().any(|other| other == id));
     let plugins = request.plugins.iter().filter(|rule| rule.is_ours_to_run());

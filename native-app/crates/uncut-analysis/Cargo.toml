@@ -11,5 +11,20 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+uncut-compat.workspace = true
 uncut-core.workspace = true
 uncut-media.workspace = true
+uncut-model.workspace = true
+uncut-store.workspace = true
+
+jiff.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+rustix = { workspace = true, features = ["process"] }
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tracing.workspace = true
+uuid = { workspace = true, features = ["v4"] }

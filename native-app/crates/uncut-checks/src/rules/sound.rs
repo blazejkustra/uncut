@@ -2,7 +2,7 @@ use indexmap::IndexMap;
 use serde_json::{Value, json};
 use uncut_compat::json::number;
 use uncut_compat::number::{round, to_fixed, to_text};
-use uncut_model::{Frame, Id, Item, ItemType, JsonField, Object, Track, UpdateTrack};
+use uncut_model::{Frame, Id, Item, ItemType, JsonField, Object, Track, TrackKind, UpdateTrack};
 
 use super::Findings;
 use super::motion::number_field;
@@ -179,6 +179,9 @@ pub(crate) fn sound_design(context: &Context, findings: &mut Findings) {
     let Some(limits) = context.profile.limits() else {
         return;
     };
+    if !context.knows_speech && context.lanes.iter().any(|lane| may_speak(context, lane)) {
+        findings.miss(Missing::SpeechMedia);
+    }
     let mut parts = SoundParts::new(context);
     if context.profile == SoundProfile::Music {
         findings.found.extend(unwanted(context, &parts.effects));
@@ -204,6 +207,19 @@ pub(crate) fn sound_design(context: &Context, findings: &mut Findings) {
         }
     }
     findings.found.extend(too_slow(context, &parts, &events));
+}
+
+/// Whether a track could hold a voice that would be taken for effects or music.
+fn may_speak(context: &Context, lane: &Lane) -> bool {
+    let is_unknown = |item: &Item| {
+        let sound = context.sound_of(item);
+        sound.is_some_and(|sound| sound.name.bundled.is_none() && !sound.name.is_effect)
+    };
+    lane.track.kind == TrackKind::Audio
+        && lane.is_on
+        && !lane.is_music
+        && !lane.is_speech
+        && lane.track.items.iter().any(|item| is_unknown(item))
 }
 
 fn name_at(context: &Context, effect: &Effect) -> String {

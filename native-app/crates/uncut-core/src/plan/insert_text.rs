@@ -73,10 +73,10 @@ struct Look<'a> {
 }
 
 /// What a look gives an item.
-struct LookItem {
-    transform: Object,
-    style: Object,
-    animation: Option<Object>,
+pub(crate) struct LookItem {
+    pub transform: Object,
+    pub style: Object,
+    pub animation: Option<Object>,
 }
 
 impl<'a> Look<'a> {
@@ -294,6 +294,12 @@ impl TextTracks {
 }
 
 impl Desk {
+    /// None for a look that doesn't come with the app.
+    pub(crate) fn look_item(&self, look: &str, duration: Frame) -> Option<LookItem> {
+        let plugins = PluginLooks::new();
+        Some(Look::find(look, &plugins)?.item(self, duration))
+    }
+
     /// Adds a text in a look, and the texts the look comes with, on the uppermost text tracks with
     /// room, else on new ones over everything.
     pub fn insert_text(

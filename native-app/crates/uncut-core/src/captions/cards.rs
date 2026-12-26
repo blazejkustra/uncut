@@ -1,10 +1,11 @@
 use std::collections::{HashMap, HashSet};
 
 use uncut_compat::number::round;
-use uncut_compat::text::{is_white_space, trim, utf16_len};
+use uncut_compat::text::utf16_len;
 use uncut_model::timeline::{gap_of, main_starts, resolve_starts};
 use uncut_model::{Frame, Item, ItemType, Project};
 
+use super::on_one_line;
 use super::settings::CaptionSettings;
 use crate::transcript::{HeardWord, Transcripts, words_in, words_on_main};
 
@@ -154,22 +155,17 @@ impl<'a> Texts<'a> {
         if hides_fillers && word.filler == Some(true) && correction.is_none() {
             return None;
         }
-        let text = without_marks(trim(correction.unwrap_or(&word.text)));
+        let text = on_one_line(&without_marks(correction.unwrap_or(&word.text)));
         (!text.is_empty()).then_some(text)
     }
 }
 
-/// The text without anything that would be read as markup, on one line.
-fn without_marks(text: &str) -> String {
+/// The text without anything that would be read as markup.
+pub(crate) fn without_marks(text: &str) -> String {
     let mut plain = String::with_capacity(text.len());
     let mut before = None;
     for character in text.chars() {
-        let character = if is_white_space(character) {
-            ' '
-        } else {
-            character
-        };
-        let is_repeated = before == Some(character) && matches!(character, ' ' | '*' | '[' | ']');
+        let is_repeated = before == Some(character) && matches!(character, '*' | '[' | ']');
         if !is_repeated {
             plain.push(if character == '`' { '\'' } else { character });
         }

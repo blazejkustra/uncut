@@ -1,19 +1,60 @@
 //! Captions: the words of a transcript in cards, over the clips that play them.
 
+mod agent;
 mod cards;
 mod drawn;
+mod edit;
+mod lines;
+mod make;
 mod settings;
+mod styles;
 
+pub use agent::expand_captions;
+pub(crate) use cards::without_marks;
 pub use cards::{Card, CardWord, Cards};
 pub use drawn::{CaptionBox, caption_at, caption_box};
+pub(crate) use edit::on_one_line;
+pub use edit::{CaptionsEdit, CardBreak, ListedCard, WordFix};
+pub use make::{CaptionsRequest, MadeCaptions};
 pub use settings::{CaptionSettings, automatic_line_length};
+pub use styles::{CAPTION_STYLES, CaptionStyle, Highlight};
 
 use serde_json::Value;
 use uncut_compat::json;
-use uncut_model::{Item, Object};
+use uncut_model::{CaptionMode, Item, ItemType, Object};
+
+use crate::plan::Desk;
 
 /// The look of captions whose style names none.
-const DEFAULT_LOOK: &str = "text.caption";
+pub const DEFAULT_LOOK: &str = "text.caption";
+
+/// The ways words show, in the order they are offered.
+pub const MODES: [CaptionMode; 3] = [CaptionMode::Line, CaptionMode::Word, CaptionMode::Single];
+
+pub fn mode_name(mode: CaptionMode) -> &'static str {
+    match mode {
+        CaptionMode::Line => "Line by line",
+        CaptionMode::Word => "Word by word",
+        CaptionMode::Single => "One word at a time",
+    }
+}
+
+fn check_mode(mode: &str) -> Result<CaptionMode, String> {
+    let mode = MODES.into_iter().find(|known| known.to_string() == mode);
+    mode.ok_or_else(|| {
+        let known = MODES.map(|mode| mode.to_string());
+        format!("mode must be one of {}.", known.join(", "))
+    })
+}
+
+fn on_captions<'a>(desk: &'a Desk, item: &str) -> Result<&'a Item, String> {
+    let spot = desk.find(item);
+    let spot = spot.filter(|spot| spot.item.item_type == ItemType::Captions);
+    match spot {
+        Some(spot) => Ok(spot.item),
+        None => Err(format!("\"{item}\" isn't a captions item.")),
+    }
+}
 
 /// The style of the cards.
 fn style_of(item: &Item) -> Object {

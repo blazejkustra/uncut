@@ -18,6 +18,7 @@ pub mod plan;
 pub mod sound;
 pub mod source;
 mod span;
+pub mod subtitles;
 pub mod text;
 mod timeline;
 pub mod transcript;
