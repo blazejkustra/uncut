@@ -182,6 +182,15 @@ mod tests {
     }
 
     #[test]
+    fn an_index_counts_on_the_main_track_only() {
+        let title =
+            json!({ "id": "new", "type": "text", "text": "New", "start": 90, "duration": 9 });
+        let op = json!({ "op": "insert_item", "track": "titles", "index": 0, "item": title });
+        let after = edited(&film(), op, Actor::User).unwrap();
+        assert_eq!(after.tracks[0].items.last().unwrap().id, "new");
+    }
+
+    #[test]
     fn a_refused_edit_says_what_holds_it() {
         let before = film();
         let trim = json!({ "op": "trim_item", "item": "first", "edge": "end", "frames": 5 });
