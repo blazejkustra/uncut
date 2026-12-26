@@ -1,67 +1,105 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use rustc_hash::FxHashMap;
 use uncut_compat::json;
-use uncut_model::timeline::resolve_starts;
+use uncut_model::timeline::{Starts, resolve_starts};
 use uncut_model::{Frame, Id, Item, JsonField, MediaKind, Op, Project};
 
-use super::taken_ids;
-use crate::edit::{EditError, apply_unchecked};
-use crate::links::Placed;
+use super::{taken_ids, unique_id};
+use crate::edit::EditError;
+use crate::links::{Links, Placed, link_names};
 
 /// The project before an edit, and after the ops so far.
 pub struct Round<'a> {
     pub before: &'a Project,
-    pub after: Arc<Project>,
-    before_starts: HashMap<Id, Frame>,
-    after_starts: HashMap<Id, Frame>,
-    /// What each item before is cut into now, itself included, in time order.
-    pieces: HashMap<Id, Vec<Arc<Item>>>,
+    pub after: &'a Arc<Project>,
+    before_starts: &'a Starts<'a>,
+    after_starts: Starts<'a>,
+    /// What each linked item before is cut into now, itself included, in time order.
+    pieces: FxHashMap<&'a str, Vec<&'a Arc<Item>>>,
 }
 
-/// The ids an edit can't give to a new item or link.
+/// The ids an edit can't give to a new item or link. Gathered when it needs the first one.
 pub struct Taken {
-    pub ids: HashSet<Id>,
-    pub links: HashSet<String>,
+    seen: Vec<Arc<Project>>,
+    ids: HashSet<Id>,
+    links: Option<HashSet<String>>,
+    before: Arc<Project>,
+}
+
+impl Taken {
+    pub fn new(before: &Arc<Project>) -> Self {
+        Self {
+            seen: vec![Arc::clone(before)],
+            ids: HashSet::new(),
+            links: None,
+            before: Arc::clone(before),
+        }
+    }
+
+    /// Takes the ids of the project after more ops too.
+    pub fn see(&mut self, after: &Arc<Project>) {
+        self.seen.push(Arc::clone(after));
+    }
+
+    pub fn new_item(&mut self, base: &str) -> Id {
+        for project in self.seen.drain(..) {
+            self.ids.extend(taken_ids(&project));
+        }
+        unique_id(base, &mut self.ids)
+    }
+
+    pub fn new_link(&mut self) -> String {
+        let links = self.links.get_or_insert_with(|| link_names(&self.before));
+        unique_id("link", links)
+    }
 }
 
 impl<'a> Round<'a> {
-    pub fn new(before: &'a Arc<Project>, ops: &[Op], taken: &mut Taken) -> Result<Self, EditError> {
-        let after = apply_unchecked(before, ops)?;
+    pub fn new(
+        before: &'a Project,
+        before_starts: &'a Starts<'a>,
+        after: &'a Arc<Project>,
+        ops: &[Op],
+        links: &Links<'a>,
+    ) -> Result<Self, EditError> {
         let splits = ops.iter().filter_map(|op| match op {
             Op::SplitItem(op) => Some((op.new_id.as_str(), op.item.as_str())),
             _ => None,
         });
         let cut_from: HashMap<_, _> = splits.collect();
-        let after_starts = starts(&after);
-        let mut pieces: HashMap<_, Vec<_>> = HashMap::new();
+        let after_starts = starts(after);
+        let mut pieces: FxHashMap<_, Vec<_>> = FxHashMap::default();
         for item in after.tracks.iter().flat_map(|track| &track.items) {
             let origin = origin_of(&item.id, &cut_from)?;
-            pieces.entry(origin).or_default().push(Arc::clone(item));
+            if let Some(origin) = links.member_id(origin) {
+                pieces.entry(origin).or_default().push(item);
+            }
         }
-        for pieces in pieces.values_mut() {
-            pieces.sort_by(|one, other| after_starts[&one.id].total_cmp(&after_starts[&other.id]));
+        for pieces in pieces.values_mut().filter(|pieces| pieces.len() > 1) {
+            let start = |item: &Arc<Item>| after_starts[item.id.as_str()];
+            pieces.sort_by(|one, other| start(one).total_cmp(&start(other)));
         }
-        taken.ids.extend(taken_ids(&after));
         Ok(Self {
             before,
             after,
-            before_starts: starts(before),
+            before_starts,
             after_starts,
             pieces,
         })
     }
 
     pub fn start_before(&self, item: &Item) -> Frame {
-        self.before_starts[&item.id]
+        self.before_starts[item.id.as_str()]
     }
 
     pub fn start_after(&self, id: &str) -> Option<Frame> {
         self.after_starts.get(id).copied()
     }
 
-    pub fn pieces_of(&self, item: &Item) -> &[Arc<Item>] {
-        self.pieces.get(&item.id).map_or(&[], Vec::as_slice)
+    pub fn pieces_of(&self, item: &Item) -> &[&'a Arc<Item>] {
+        self.pieces.get(item.id.as_str()).map_or(&[], Vec::as_slice)
     }
 
     pub fn is_unchanged(&self, placed: &Placed) -> bool {
@@ -92,21 +130,18 @@ impl<'a> Round<'a> {
             && speed_of(now) == speed_of(item)
             && now.media == item.media
             && shows_by_in_point(self.before, item)
-            && shows_by_in_point(&self.after, now)
+            && shows_by_in_point(self.after, now)
     }
 }
 
 /// Where the items start. An item that lost its place, on a track that is no longer the main one,
 /// starts nowhere: NaN, which mates that follow it get too, as in the TypeScript app.
-pub fn starts(project: &Project) -> HashMap<Id, Frame> {
-    let mut starts: HashMap<_, _> = resolve_starts(&project.tracks)
-        .into_iter()
-        .map(|(id, start)| (id.to_owned(), start))
-        .collect();
+pub fn starts(project: &Project) -> Starts<'_> {
+    let mut starts = resolve_starts(&project.tracks);
     let others = project.tracks.iter().filter(|track| !track.is_main());
     for item in others.flat_map(|track| &track.items) {
         if item.start.is_none() {
-            starts.insert(item.id.clone(), f64::NAN);
+            starts.insert(&item.id, f64::NAN);
         }
     }
     starts
@@ -114,12 +149,12 @@ pub fn starts(project: &Project) -> HashMap<Id, Frame> {
 
 /// The item that an item was cut from, through every split. Ops that name an item as its own piece
 /// have no answer.
-fn origin_of(id: &str, cut_from: &HashMap<&str, &str>) -> Result<Id, EditError> {
+fn origin_of<'a>(id: &'a str, cut_from: &HashMap<&str, &'a str>) -> Result<&'a str, EditError> {
     let mut origin = id;
     for _ in 0..=cut_from.len() {
         match cut_from.get(origin) {
             Some(parent) => origin = parent,
-            None => return Ok(origin.to_owned()),
+            None => return Ok(origin),
         }
     }
     Err(EditError::new(format!("\"{id}\" is split from itself")))

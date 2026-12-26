@@ -174,11 +174,18 @@ impl<'a> Look<'a> {
     fn snapshot(&self, size: f64) -> Fields {
         let look = &self.drawn;
         let align = self.fields["align"].as_str().unwrap_or_default();
-        let has_stroke = look
-            .stroke
-            .as_ref()
-            .is_some_and(|stroke| stroke.width * size > 0.0);
-        let stroke = self.fields["stroke"].as_object().filter(|_| has_stroke);
+        let stroke = look.stroke.as_ref();
+        let stroke = stroke.map(|stroke| (stroke, stroke.width * size));
+        let stroke = stroke.filter(|(_, width)| *width > 0.0);
+        let stroke = stroke.map_or(Value::Bool(false), |(stroke, width)| {
+            let color = stroke.color.as_deref().filter(|color| !color.is_empty());
+            let fields = Fields::new().number("width", to_hundredth(width));
+            let fields = match color {
+                Some(color) => fields.text("color", color),
+                None => fields,
+            };
+            fields.into_value()
+        });
         let shadow = self.fields["shadow"].as_object();
         let background = self.fields["background"].as_object();
         Fields::new()
@@ -190,7 +197,7 @@ impl<'a> Look<'a> {
             .text("color", &look.color)
             .when(!align.is_empty(), |fields| fields.text("align", align))
             .when(look.uppercase, |fields| fields.flag("uppercase", true))
-            .value("stroke", in_pixels(stroke, &["width"], size))
+            .value("stroke", stroke)
             .value("shadow", in_pixels(shadow, &["x", "y", "blur"], size))
             .value(
                 "background",
@@ -210,9 +217,13 @@ fn in_pixels(part: Option<&Object>, lengths: &[&str], size: f64) -> Value {
         };
         let is_length = lengths.contains(&key.as_str());
         let pixels = if is_length { number * size } else { number };
-        (key.clone(), json::number(round(pixels * 100.0) / 100.0))
+        (key.clone(), json::number(to_hundredth(pixels)))
     });
     Value::Object(fields.collect())
+}
+
+fn to_hundredth(pixels: f64) -> f64 {
+    round(pixels * 100.0) / 100.0
 }
 
 struct TextTrack {

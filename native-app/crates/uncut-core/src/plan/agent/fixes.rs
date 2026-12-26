@@ -4,7 +4,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use uncut_compat::json::stringify;
 use uncut_compat::number::to_text;
-use uncut_model::timeline::{fits_track, resolve_starts};
+use uncut_model::timeline::{Starts, fits_track, resolve_starts};
 use uncut_model::{Frame, Id, Item, ItemType, JsonField, Problem, Project, Track, TrackKind};
 
 use super::placement::{Handles, free_from, fresh_id, other_free_track};
@@ -64,8 +64,8 @@ pub fn refusal_fixes(
 struct Refused<'a> {
     before: &'a Desk,
     after: &'a Desk,
-    starts: HashMap<&'a str, Frame>,
-    starts_before: HashMap<&'a str, Frame>,
+    starts: Starts<'a>,
+    starts_before: Starts<'a>,
     taken: HashSet<Id>,
 }
 

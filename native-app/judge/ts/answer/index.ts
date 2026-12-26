@@ -4,6 +4,7 @@ import type { Answer, Case } from "../lib/cases.ts";
 import type { Projects } from "../lib/cases.ts";
 import { pluginFindings, ruleTexts, runChecks, soundRoles, soundSheet, switchRule } from "./checks.ts";
 import { audibleAt, duckCurves, flatten, layoutOf, outputGains, visualsAt } from "./frames.ts";
+import { PLAN_ANSWERERS } from "./plans.ts";
 import { EditingSession, Refused, type SessionStep } from "./session.ts";
 
 type LookStep = { readonly do: "look"; readonly frames: ReadonlyArray<number> };
@@ -58,6 +59,7 @@ const ANSWERERS: Readonly<Record<string, Answerer>> = {
   "checks.rules": (core, input) => ruleTexts(core, input),
   "checks.switch": (core, input, project) => switchRule(core, project, input),
   "checks.pluginFindings": (core, input) => pluginFindings(core, input),
+  ...PLAN_ANSWERERS,
 };
 
 export const FUNCTIONS = Object.keys(ANSWERERS);

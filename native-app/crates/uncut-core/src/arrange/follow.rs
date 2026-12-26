@@ -7,6 +7,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use uncut_compat::json;
 use uncut_compat::number;
+use uncut_model::timeline::Starts;
 use uncut_model::{
     DeleteItem, Edge, Frame, Id, Item, ItemType, MediaKind, MoveItem, Object, Op, Project,
     SlipItem, SplitItem, TrimItem,
@@ -17,9 +18,9 @@ use super::retime::retime_set;
 use super::round::starts;
 use super::round::{Round, Taken, in_frame, is_ramped, is_reversed, shows_by_in_point, speed_of};
 use super::spans::{Span, segments_of, spans_of};
-use super::{taken_ids, try_ops, unique_id};
+use super::{check_timeline, try_ops};
 use crate::edit::{EditError, apply_unchecked};
-use crate::links::{Links, Placed, link_names};
+use crate::links::{Links, Placed};
 use crate::words::{item_label, seconds};
 
 /// A main item that moves can move other linked ones, whose mates follow in the next round.
@@ -29,33 +30,82 @@ const ROUNDS: usize = 4;
 /// up, split, cut, slipped, sped up and deleted with its mate. An op marked `solo`, one that changes
 /// a link, and a locked mate stay out of it. Refused when a mate can't follow.
 pub fn with_links(project: &Arc<Project>, ops: &[Op]) -> Result<Vec<Op>, String> {
+    let linked = follow_links(project, ops)?;
+    if linked.ops.len() == ops.len() {
+        return Ok(linked.ops);
+    }
+    match linked.check(project) {
+        Ok(_) => Ok(linked.ops),
+        Err(_) if try_ops(project, ops).is_err() => Ok(ops.to_vec()),
+        Err(why) => Err(refusal(&why)),
+    }
+}
+
+/// The project after `with_links`, held to the rules of the timeline. The inner error is about the
+/// ops as they are, the outer one about a linked item.
+pub(crate) fn try_with_links(
+    project: &Arc<Project>,
+    ops: &[Op],
+) -> Result<Result<Arc<Project>, String>, String> {
+    let linked = follow_links(project, ops)?;
+    let after = linked.check(project);
+    let is_own = linked.ops.len() == ops.len();
+    match after {
+        Err(why) if !is_own => match try_ops(project, ops) {
+            Ok(_) => Err(refusal(&why)),
+            Err(own) => Ok(Err(own)),
+        },
+        after => Ok(after),
+    }
+}
+
+/// Ops with those that follow from them.
+struct Linked {
+    ops: Vec<Op>,
+    /// The project after them, when finding them out took applying them.
+    after: Option<Arc<Project>>,
+}
+
+impl Linked {
+    fn check(&self, project: &Arc<Project>) -> Result<Arc<Project>, String> {
+        match &self.after {
+            Some(after) => check_timeline(Arc::clone(after)),
+            None => try_ops(project, &self.ops),
+        }
+    }
+}
+
+fn follow_links(project: &Arc<Project>, ops: &[Op]) -> Result<Linked, String> {
     let links = Links::new(&project.tracks);
     if ops.is_empty() || links.is_empty() {
-        return Ok(ops.to_vec());
+        return Ok(Linked {
+            ops: ops.to_vec(),
+            after: None,
+        });
     }
     let mut follow = Follow {
         project,
+        links: &links,
         ops,
         solo: solo_items(ops),
-        taken: Taken {
-            ids: taken_ids(project),
-            links: link_names(project),
-        },
+        taken: Taken::new(project),
         all: ops.to_vec(),
     };
-    let done = follow.run(&links);
-    let all = follow.all;
-    if all.len() == ops.len() {
-        return Ok(all);
-    }
-    if let Err(error) = done {
-        let why = &error.message;
-        return Err(refusal(why.strip_suffix('.').unwrap_or(why)));
-    }
-    match try_ops(project, &all) {
-        Ok(_) => Ok(all),
-        Err(_) if try_ops(project, ops).is_err() => Ok(ops.to_vec()),
-        Err(why) => Err(refusal(&why)),
+    let done = follow.run();
+    let ops_after = follow.all;
+    match done {
+        Ok(after) => Ok(Linked {
+            ops: ops_after,
+            after,
+        }),
+        Err(_) if ops_after.len() == ops.len() => Ok(Linked {
+            ops: ops_after,
+            after: None,
+        }),
+        Err(error) => {
+            let why = &error.message;
+            Err(refusal(why.strip_suffix('.').unwrap_or(why)))
+        }
     }
 }
 
@@ -87,6 +137,7 @@ fn solo_items(ops: &[Op]) -> HashSet<&str> {
 
 struct Follow<'a> {
     project: &'a Arc<Project>,
+    links: &'a Links<'a>,
     /// As sent.
     ops: &'a [Op],
     solo: HashSet<&'a str>,
@@ -95,30 +146,56 @@ struct Follow<'a> {
     all: Vec<Op>,
 }
 
-impl Follow<'_> {
-    fn run(&mut self, links: &Links) -> Result<(), EditError> {
-        let mut waiting: Vec<_> = links.groups().collect();
+type Members<'a> = &'a [Placed<'a>];
+
+impl<'a> Follow<'a> {
+    /// Answers with the project after all ops, when it's at hand.
+    fn run(&mut self) -> Result<Option<Arc<Project>>, EditError> {
+        let starts = starts(self.project);
+        let mut waiting: Vec<_> = self.links.groups().collect();
         for _ in 0..ROUNDS {
-            let mut round = Round::new(self.project, &self.all, &mut self.taken)?;
+            let after = self.apply_all()?;
             let before = self.all.len();
-            let mut still_waiting = Vec::new();
-            for members in waiting {
-                let Some(mates) = self.mates_to_move(&round, members) else {
-                    still_waiting.push(members);
-                    continue;
-                };
-                let added = self.follow_link(&round, members, &mates)?;
-                self.all.extend(added);
-                if mates.iter().any(|mate| mate.track.is_main()) {
-                    round = Round::new(self.project, &self.all, &mut self.taken)?;
-                }
+            let mut queue = std::mem::take(&mut waiting).into_iter();
+            let mut now = Arc::clone(&after);
+            while self.follow_until_main(&starts, &now, &mut queue, &mut waiting)? {
+                now = self.apply_all()?;
             }
-            waiting = still_waiting;
             if self.all.len() == before {
-                break;
+                return Ok(Some(after));
             }
         }
-        Ok(())
+        Ok(None)
+    }
+
+    fn apply_all(&mut self) -> Result<Arc<Project>, EditError> {
+        let after = apply_unchecked(self.project, &self.all)?;
+        self.taken.see(&after);
+        Ok(after)
+    }
+
+    /// Adds the ops for the links with a changed member, and puts the others in `unchanged`. True when
+    /// it stopped after a mate on the main track: every later item may have moved with it.
+    fn follow_until_main(
+        &mut self,
+        starts: &Starts,
+        after: &Arc<Project>,
+        queue: &mut impl Iterator<Item = Members<'a>>,
+        unchanged: &mut Vec<Members<'a>>,
+    ) -> Result<bool, EditError> {
+        let round = Round::new(self.project, starts, after, &self.all, self.links)?;
+        for members in queue {
+            let Some(mates) = self.mates_to_move(&round, members) else {
+                unchanged.push(members);
+                continue;
+            };
+            let added = self.follow_link(&round, members, &mates)?;
+            self.all.extend(added);
+            if mates.iter().any(|mate| mate.track.is_main()) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn free<'b>(&self, members: &'b [Placed<'b>]) -> impl Iterator<Item = &'b Placed<'b>> {
@@ -195,13 +272,13 @@ pub(crate) fn named_item(op: &Op) -> Option<&str> {
 struct Change<'a> {
     round: &'a Round<'a>,
     driver: &'a Item,
-    kind: ChangeKind,
+    kind: ChangeKind<'a>,
 }
 
-enum ChangeKind {
+enum ChangeKind<'a> {
     Deleted,
-    Sped(Arc<Item>),
-    Slipped(Arc<Item>),
+    Sped(&'a Item),
+    Slipped(&'a Item),
     /// Moved, trimmed or cut.
     Cut(Vec<Span>),
 }
@@ -210,8 +287,8 @@ impl<'a> Change<'a> {
     fn of(round: &'a Round<'a>, driver: &'a Item, taken: &mut Taken) -> Self {
         let kind = match round.pieces_of(driver) {
             [] => ChangeKind::Deleted,
-            [now] if round.is_speed_changed(driver, now) => ChangeKind::Sped(Arc::clone(now)),
-            [now] if round.is_slipped(driver, now) => ChangeKind::Slipped(Arc::clone(now)),
+            [now] if round.is_speed_changed(driver, now) => ChangeKind::Sped(now),
+            [now] if round.is_slipped(driver, now) => ChangeKind::Slipped(now),
             _ => ChangeKind::Cut(spans_of(round, driver, taken)),
         };
         Self {
@@ -315,7 +392,7 @@ impl<'a> Change<'a> {
         let base = without_number(&item.id);
         let mut ids = vec![item.id.clone()];
         for pair in segments.windows(2) {
-            let id = unique_id(base, &mut taken.ids);
+            let id = taken.new_item(base);
             let before = ids[ids.len() - 1].clone();
             let at = pair[1].from - pair[0].from;
             ops.push(SplitItem::new(before, at, id.clone()).into());
@@ -381,7 +458,7 @@ impl<'a> Change<'a> {
     /// The gaps that put the parts of a main mate where they should be after `ops`, and every other
     /// main item where the edit put it. A transition over a new gap or a changed cut goes.
     fn place_on_main(&self, ops: &[Op], wanted: &HashMap<Id, Frame>) -> Result<Vec<Op>, EditError> {
-        let after = apply_unchecked(&self.round.after, ops)?;
+        let after = apply_unchecked(self.round.after, ops)?;
         let Some(main) = after.main_track() else {
             return Ok(Vec::new());
         };
@@ -389,7 +466,7 @@ impl<'a> Change<'a> {
         let start_of = |item: &Item| {
             let wanted = wanted.get(&item.id).copied();
             let start = wanted.or_else(|| self.round.start_after(&item.id));
-            start.unwrap_or_else(|| now[&item.id])
+            start.unwrap_or_else(|| now[item.id.as_str()])
         };
         let gaps = gap_ops(&main.items, start_of, &HashSet::new());
         let mut placed = Vec::new();

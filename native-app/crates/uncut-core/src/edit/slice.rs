@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use uncut_model::timeline::{resolve_starts, timeline_problems};
+use uncut_model::timeline::{Starts, resolve_starts, timeline_problems};
 use uncut_model::{Edge, Frame, Item, ItemType, Marker, Project, Scene, TimedModule, Track};
 
 use super::EditError;
@@ -113,7 +113,7 @@ struct CutOff {
 struct Slicer<'a> {
     project: &'a Project,
     range: FrameRange,
-    starts: HashMap<&'a str, Frame>,
+    starts: Starts<'a>,
     has_repeated_ids: bool,
     /// By track and item. None for those outside the range.
     items: Vec<Vec<Option<Item>>>,

@@ -4,7 +4,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use indexmap::IndexMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use uncut_compat::number::round;
+use uncut_model::timeline::Starts;
 use uncut_model::{Frame, Item, ItemType, Op, Project, Track, UpdateItem};
 
 use crate::arrange::{link_set, unique_id};
@@ -25,7 +27,7 @@ impl Placed<'_> {
 /// The links between the items of a timeline.
 #[derive(Debug, Default)]
 pub struct Links<'a> {
-    link_of: HashMap<&'a str, Link<'a>>,
+    link_of: FxHashMap<&'a str, Link<'a>>,
     /// In track order.
     members: IndexMap<Link<'a>, Vec<Placed<'a>>>,
 }
@@ -39,10 +41,10 @@ enum Link<'a> {
 
 impl<'a> Links<'a> {
     pub fn new(tracks: &'a [Arc<Track>]) -> Self {
-        let named: HashMap<_, _> = placed(tracks)
+        let named: FxHashMap<_, _> = placed(tracks)
             .filter_map(|placed| Some((placed.item.id.as_str(), name_of(placed.item)?)))
             .collect();
-        let followed: HashSet<_> = placed(tracks)
+        let followed: FxHashSet<_> = placed(tracks)
             .filter(|placed| name_of(placed.item).is_none())
             .filter_map(|placed| followed_by(placed.item))
             .collect();
@@ -83,7 +85,7 @@ impl<'a> Links<'a> {
 
     /// How many frames later an item plays the same media than its mate. None without a mate that
     /// plays it at the same speed. `starts`: where the items of the timeline start.
-    pub fn drift(&self, id: &str, starts: &HashMap<&str, Frame>) -> Option<Frame> {
+    pub fn drift(&self, id: &str, starts: &Starts) -> Option<Frame> {
         let members = self.members.get(self.link_of.get(id)?)?;
         let item = members.iter().find(|placed| placed.item.id == id)?.item;
         let speed = |item: &Item| item.speed.unwrap_or(1.0);
@@ -99,6 +101,11 @@ impl<'a> Links<'a> {
             start - item.in_frame.unwrap_or(0.0) / speed(item)
         };
         can_drift(item).then(|| round(offset(item) - offset(mate)))
+    }
+
+    /// The id of an item that is linked.
+    pub(crate) fn member_id(&self, id: &str) -> Option<&'a str> {
+        self.link_of.get_key_value(id).map(|(id, _)| *id)
     }
 
     pub(crate) fn is_empty(&self) -> bool {

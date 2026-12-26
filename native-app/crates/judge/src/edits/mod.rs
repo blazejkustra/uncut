@@ -129,13 +129,17 @@ fn state(before: &Value, now: &Snapshot) -> Value {
     } })
 }
 
-fn refused(refusal: &EditRefusal) -> Value {
+fn refused(refused: &EditRefusal) -> Value {
+    json!({ "refused": refusal(refused) })
+}
+
+pub fn refusal(refusal: &EditRefusal) -> Value {
     let details: Value = refusal.problems.iter().map(Problem::to_value).collect();
-    json!({ "refused": {
+    json!({
         "kind": refusal.kind.as_str(),
         "message": refusal.message,
         "details": details,
-    } })
+    })
 }
 
 fn look(project: &Value, at: &Value) -> Result<Value> {

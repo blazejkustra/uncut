@@ -1,8 +1,9 @@
 //! Where items are, and the rules of the timeline that need no installed modules.
 
-use std::collections::HashMap;
+use std::fmt::{self, Display};
 use std::sync::Arc;
 
+use rustc_hash::FxHashMap;
 use uncut_compat::number;
 
 use crate::problem::Problem;
@@ -56,9 +57,13 @@ pub fn main_end(project: &Project) -> Frame {
         .map_or(0.0, |(start, item)| start + item.duration)
 }
 
-/// Where every item starts, by id.
-pub fn resolve_starts(tracks: &[Arc<Track>]) -> HashMap<&str, Frame> {
-    let mut starts = HashMap::new();
+/// Where items start, by id.
+pub type Starts<'a> = FxHashMap<&'a str, Frame>;
+
+/// Where every item starts.
+pub fn resolve_starts(tracks: &[Arc<Track>]) -> Starts<'_> {
+    let count = tracks.iter().map(|track| track.items.len()).sum();
+    let mut starts = Starts::with_capacity_and_hasher(count, Default::default());
     for track in tracks {
         if track.is_main() {
             let ids = track.items.iter().map(|item| item.id.as_str());
@@ -96,32 +101,46 @@ pub fn timeline_problems(project: &Project) -> Vec<Problem> {
     };
     let starts = resolve_starts(&project.tracks);
     for track in &project.tracks {
-        let track_path = format!("/tracks/{}", track.id);
         for (index, item) in track.items.iter().enumerate() {
-            let path = format!("{track_path}/items/{}", item.id);
-            rules.check_place(track, item, &path);
-            rules.check_media(item, &path);
-            rules.check_lengths(item, &path);
-            rules.check_transition(track, index, &path);
+            let path = ItemPath { track, item };
+            rules.check_place(track, item, path);
+            rules.check_media(item, path);
+            rules.check_lengths(item, path);
+            rules.check_transition(track, index, path);
         }
         if !track.is_main() {
-            rules.check_overlaps(track, &starts, &track_path);
+            rules.check_overlaps(track, &starts);
         }
     }
     rules.problems
 }
 
+/// Where an item is in the project. Written out only for a problem: a drag checks every item on every
+/// move of the pointer.
+#[derive(Clone, Copy)]
+struct ItemPath<'a> {
+    track: &'a Track,
+    item: &'a Item,
+}
+
+impl Display for ItemPath<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "/tracks/{}/items/{}", self.track.id, self.item.id)
+    }
+}
+
 struct Rules<'a> {
-    media: HashMap<&'a str, &'a Media>,
+    media: FxHashMap<&'a str, &'a Media>,
     problems: Vec<Problem>,
 }
 
 impl Rules<'_> {
-    fn add(&mut self, code: &'static str, path: &str, message: impl Into<String>) {
-        self.problems.push(Problem::new(code, path, message));
+    fn add(&mut self, code: &'static str, path: impl Display, message: impl Into<String>) {
+        self.problems
+            .push(Problem::new(code, path.to_string(), message));
     }
 
-    fn check_place(&mut self, track: &Track, item: &Item, path: &str) {
+    fn check_place(&mut self, track: &Track, item: &Item, path: ItemPath) {
         if !fits_track(item.item_type, track) {
             let item_type = item.item_type;
             let place = if track.is_main() {
@@ -161,7 +180,7 @@ impl Rules<'_> {
         }
     }
 
-    fn check_media(&mut self, item: &Item, path: &str) {
+    fn check_media(&mut self, item: &Item, path: ItemPath) {
         let id = match item.item_type {
             ItemType::Captions => &item.source,
             _ => &item.media,
@@ -186,7 +205,7 @@ impl Rules<'_> {
         self.check_speed(item, media, path);
     }
 
-    fn check_media_range(&mut self, item: &Item, media: &Media, path: &str) {
+    fn check_media_range(&mut self, item: &Item, media: &Media, path: ItemPath) {
         let is_held = item.item_type == ItemType::Clip && item.hold == Some(true);
         if media.kind == MediaKind::Image
             || item.item_type == ItemType::Captions
@@ -220,7 +239,7 @@ impl Rules<'_> {
         );
     }
 
-    fn check_speed(&mut self, item: &Item, media: &Media, path: &str) {
+    fn check_speed(&mut self, item: &Item, media: &Media, path: ItemPath) {
         let is_reversed = item.reverse == Some(true);
         let plays_through = item.item_type == ItemType::Clip
             && media.kind == MediaKind::Video
@@ -248,30 +267,36 @@ impl Rules<'_> {
         }
     }
 
-    fn check_lengths(&mut self, item: &Item, path: &str) {
+    fn check_lengths(&mut self, item: &Item, path: ItemPath) {
         for (slot, animation) in item.animation.iter().flatten() {
             if animation.duration > item.duration {
                 self.add(
                     "animation-too-long",
-                    &format!("{path}/animation/{slot}"),
+                    format_args!("{path}/animation/{slot}"),
                     format!("{slot} animation is longer than the item"),
                 );
             }
         }
         let gain_keys = item.gain_keys.iter().flatten().map(|key| key.frame);
-        self.check_key_frames(item, gain_keys, &format!("{path}/gainKeys"));
+        self.check_key_frames(item, gain_keys, path, "gainKeys");
         let keys = item.keys.iter().flatten().map(|key| key.frame);
-        self.check_key_frames(item, keys, &format!("{path}/keys"));
+        self.check_key_frames(item, keys, path, "keys");
         if item.fade_in.unwrap_or(0.0) + item.fade_out.unwrap_or(0.0) > item.duration {
             self.add("fade-too-long", path, "fades are longer than the item");
         }
     }
 
-    fn check_key_frames(&mut self, item: &Item, frames: impl Iterator<Item = Frame>, path: &str) {
+    fn check_key_frames(
+        &mut self,
+        item: &Item,
+        frames: impl Iterator<Item = Frame>,
+        path: ItemPath,
+        list: &str,
+    ) {
         for frame in frames.filter(|frame| *frame > item.duration) {
             self.add(
                 "key-range",
-                path,
+                format_args!("{path}/{list}"),
                 format!(
                     "key at {} is past the item's end ({})",
                     number::to_text(frame),
@@ -281,7 +306,7 @@ impl Rules<'_> {
         }
     }
 
-    fn check_transition(&mut self, track: &Track, index: usize, path: &str) {
+    fn check_transition(&mut self, track: &Track, index: usize, path: ItemPath) {
         let item = &track.items[index];
         let Some(transition) = &item.transition_in else {
             return;
@@ -340,7 +365,7 @@ impl Rules<'_> {
         item: &Item,
         needed: Frame,
         module: &str,
-        path: &str,
+        path: ItemPath,
     ) {
         let frames = number::to_text(needed);
         if let Some(media) = self.video_of(item)
@@ -375,16 +400,23 @@ impl Rules<'_> {
         (media.kind == MediaKind::Video).then_some(media)
     }
 
-    fn check_overlaps(&mut self, track: &Track, starts: &HashMap<&str, Frame>, path: &str) {
-        let start_of = |item: &Item| starts[item.id.as_str()];
-        let mut sorted: Vec<_> = track.items.iter().collect();
-        sorted.sort_by(|a, b| start_of(a).total_cmp(&start_of(b)));
+    fn check_overlaps(&mut self, track: &Track, starts: &Starts) {
+        let placed = track
+            .items
+            .iter()
+            .map(|item| (starts[item.id.as_str()], item));
+        let mut sorted: Vec<_> = placed.collect();
+        sorted.sort_by(|(one, _), (other, _)| one.total_cmp(other));
         for pair in sorted.windows(2) {
-            let (first, second) = (pair[0], pair[1]);
-            if start_of(second) < start_of(first) + first.duration {
+            let ((first_start, first), (second_start, second)) = (pair[0], pair[1]);
+            if second_start < first_start + first.duration {
+                let path = ItemPath {
+                    track,
+                    item: second,
+                };
                 self.add(
                     "overlap",
-                    &format!("{path}/items/{}", second.id),
+                    path,
                     format!(
                         "\"{}\" overlaps \"{}\" on track \"{}\"",
                         second.id, first.id, track.id

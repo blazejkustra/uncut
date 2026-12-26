@@ -1,12 +1,13 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use rustc_hash::FxHashMap;
 use uncut_model::timeline::gap_of;
 use uncut_model::{Frame, Id, Item, ItemType, Media, Op, Project, Track, TrackKind};
 
 use super::{GONE, locked_track};
 use crate::Layout;
-use crate::arrange::{try_ops, with_links};
+use crate::arrange::{try_ops, try_with_links};
 use crate::links::Links;
 use crate::source::media_of;
 
@@ -17,8 +18,16 @@ pub struct Desk {
     project: Arc<Project>,
     layout: Layout,
     /// The track and the place on it of each item.
-    places: HashMap<Id, Place>,
+    places: FxHashMap<Id, Place>,
     mates: OnceLock<HashMap<Id, Vec<Place>>>,
+    /// What a plan was checked with last: the window asks for the same ops right after, to draw them.
+    last_draft: Mutex<Option<Draft>>,
+}
+
+#[derive(Debug)]
+struct Draft {
+    ops: Vec<Op>,
+    project: Arc<Project>,
 }
 
 type Place = (usize, usize);
@@ -37,7 +46,8 @@ pub struct Spot<'a> {
 
 impl Desk {
     pub fn new(project: Arc<Project>) -> Self {
-        let mut places = HashMap::new();
+        let count = project.tracks.iter().map(|track| track.items.len()).sum();
+        let mut places = FxHashMap::with_capacity_and_hasher(count, Default::default());
         for (lane, track) in project.tracks.iter().enumerate() {
             for (index, item) in track.items.iter().enumerate() {
                 places.entry(item.id.clone()).or_insert((lane, index));
@@ -47,6 +57,7 @@ impl Desk {
             layout: Layout::new(&project.tracks),
             places,
             mates: OnceLock::new(),
+            last_draft: Mutex::new(None),
             project,
         }
     }
@@ -156,14 +167,29 @@ impl Desk {
         if ops.is_empty() {
             return Ok(Arc::clone(&self.project));
         }
-        let linked = with_links(&self.project, ops)?;
-        try_sentence(&self.project, &linked)
+        let mut last = self
+            .last_draft
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(last) = last.as_ref().filter(|last| last.ops == ops) {
+            return Ok(Arc::clone(&last.project));
+        }
+        let project = try_with_links(&self.project, ops)?.map_err(cant)?;
+        *last = Some(Draft {
+            ops: ops.to_vec(),
+            project: Arc::clone(&project),
+        });
+        Ok(project)
     }
 }
 
 /// The project after ops, held to the rules of the timeline, or a sentence that says why not.
 pub(super) fn try_sentence(project: &Arc<Project>, ops: &[Op]) -> Result<Arc<Project>, String> {
-    try_ops(project, ops).map_err(|why| format!("Can't do that: {why}."))
+    try_ops(project, ops).map_err(cant)
+}
+
+fn cant(why: String) -> String {
+    format!("Can't do that: {why}.")
 }
 
 impl<'a> Spot<'a> {

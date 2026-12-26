@@ -13,7 +13,7 @@ use uncut_model::timeline::timeline_problems;
 use uncut_model::{Id, Op, Project, Track};
 
 pub use follow::{link_lines, with_links};
-pub(crate) use follow::{named_item, refusal, without_number};
+pub(crate) use follow::{named_item, refusal, try_with_links, without_number};
 pub use gaps::{Placement, gap_ops, shift_main_items};
 pub(crate) use gaps::{clear_transition, keep_places, pass_on_gaps, update_item};
 pub use retime::retime_set;
@@ -59,7 +59,11 @@ pub(crate) fn try_ops(project: &Arc<Project>, ops: &[Op]) -> Result<Arc<Project>
         let first = error.problems.into_iter().next();
         first.map_or(error.message, |problem| problem.message)
     };
-    let after = apply_unchecked(project, ops).map_err(first_message)?;
+    check_timeline(apply_unchecked(project, ops).map_err(first_message)?)
+}
+
+/// The project, or the first thing wrong with its timeline.
+fn check_timeline(after: Arc<Project>) -> Result<Arc<Project>, String> {
     match timeline_problems(&after).into_iter().next() {
         Some(problem) => Err(problem.message),
         None => Ok(after),

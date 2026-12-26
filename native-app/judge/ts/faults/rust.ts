@@ -1,5 +1,6 @@
 import { CHECK_FAULTS } from "./checks.ts";
 import { faults, type RustFault } from "./fault.ts";
+import { PLAN_FAULTS } from "./plans.ts";
 
 export const RUST_FAULTS: ReadonlyArray<RustFault> = [
   ...faults("validate", "uncut-compat/src/number.rs", [
@@ -273,4 +274,5 @@ export const RUST_FAULTS: ReadonlyArray<RustFault> = [
     ],
   ]),
   ...CHECK_FAULTS,
+  ...PLAN_FAULTS,
 ];

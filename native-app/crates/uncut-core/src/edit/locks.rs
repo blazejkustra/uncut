@@ -1,10 +1,9 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::Value;
 use uncut_compat::{json, number};
-use uncut_model::timeline::resolve_starts;
-use uncut_model::{Frame, Item, ItemType, JsonField, Problem, Project, Track};
+use uncut_model::timeline::{Starts, resolve_starts};
+use uncut_model::{Item, ItemType, JsonField, Problem, Project, Track};
 
 use super::EditError;
 use super::draft::{DraftTrack, Halt, Part};
@@ -126,8 +125,8 @@ fn content(item: &Item) -> String {
 struct Change<'a> {
     before: &'a Arc<Project>,
     after: &'a Arc<Project>,
-    starts_before: HashMap<&'a str, Frame>,
-    starts_after: HashMap<&'a str, Frame>,
+    starts_before: Starts<'a>,
+    starts_after: Starts<'a>,
 }
 
 impl Change<'_> {

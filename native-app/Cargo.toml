@@ -147,6 +147,7 @@ anyhow = "=1.0.105"
 clap = { version = "=4.6.10", features = ["derive"] }
 crossbeam-channel = "=0.5.17"
 rust-embed = "=8.14.0"
+rustc-hash = "=2.1.5"
 smallvec = "=1.16.7"
 thiserror = "=2.0.24"
 tracing = "=0.1.45"

@@ -10,7 +10,7 @@ only ever written by ts/generate.ts, ts/harvest.ts and ts/shrink.ts.
   FORMAT.txt              this file
   tolerances.toml         the only place a tolerance may be set
   cases/<family>/         committed cases, *.jsonl (families: edit, apply, validate, timeline, audio,
-                          checks)
+                          checks, plan, speed)
     random.jsonl            written by generate.ts from low seeds
     tests.jsonl             calls recorded from the TypeScript app's own tests (test/core)
   cases/regressions/      one line per bug found by random cases, made small by shrink.ts (may be absent)
@@ -176,6 +176,38 @@ fix?: {summary, ops}, hint?}, `id` being the rule's. Findings come in the order 
   Messages quote texts cut at a number of UTF-16 units. Where the cut splits a pair, JavaScript keeps
   half of it. No Rust text can hold that, so both answers have U+FFFD there.
 
+PLAN and SPEED. What a hand on the timeline, the Inspector or an agent asks of the planners. The
+project is one the window has open: valid, its old linkedTo links converted. ts/answer/plans.ts calls
+each planner of the TypeScript app the way its window does, and lists the input of every function.
+  A plan is one of
+    {"problem"}   a sentence for the user
+    null          nothing to do (the gesture has no meaning there)
+    {summary, ops, ...}   what the timeline shows besides comes along: start, track, snapAt, tip,
+                          newIds, itemId
+  A plan with ops also has
+    order   for each op, its nested fields with their keys in the order they are written, because the
+            file of a project keeps that order: ["item(id,type,transform(x,y))"]
+    done    {patch} or {refusal} from the editing session that gets the ops, as the user's edit with
+            linked items following (of plan.expand: an agent's), and {draft} when the window already
+            says why not
+  The Rust side then undoes the edit. Another text of project.json than before it is a crash, and so
+  is a preview (Desk::preview) that shows another project than the edit makes.
+  snap    {playhead, threshold, pixelsPerFrame, beats?: {mediaId: [seconds]}}: absent when snapping is
+          off. The targets are looked for in the answer.
+  plan.placeMedia names a track only for a single file: with more, the TypeScript planner looks at the
+  track as it was before the first of them, and breaks when they are dropped behind the last clip.
+  crates/uncut-core/tests/plans.rs has that case.
+  plan.expand leaves out what the TypeScript planner has no sound answer for:
+    set_speed with a speed or ramp and reverse in a project with something locked: the planner throws
+    when a lock is touched (Rust: a problem that names the op)
+    replace_range after set_speed on the same item: planning the second writes a loop's new length into
+    the op of the first (the edit comes out the same)
+    an op that lacks a field next to other ops: TypeScript plans on, Rust stops planning, and both
+    refuse the edit
+    two items with one id in an edit, which both refuse
+  plan.difference, and plan.expand with several ops, have no split that gives a piece the id of its
+  item and no insert of something that isn't an item or a track, which both sides refuse.
+
 
 5. COMPARING
 
@@ -242,8 +274,7 @@ If the judge has to rebuild a rule itself, that rule is in the wrong crate.
 
 8. COMMANDS OF THE TYPESCRIPT SIDE
 
-Run from anywhere with Node 24. Needs ajv: `pnpm install --frozen-lockfile --filter @uncut/core
---filter @uncut/server`.
+Run from anywhere with Node 24. Needs the packages of the app: `pnpm install --frozen-lockfile`.
 
   node ts/generate.ts --family edit --seed 1 --seeds 200 [--steps 50] [--out file]
   node ts/answer.ts [paths]            the answers of the TypeScript core
@@ -284,14 +315,16 @@ The committed random cases are made again with
   node ts/generate.ts --family apply --seeds 20 --out cases/apply/random.jsonl
   node ts/generate.ts --family <validate|timeline|audio> --seeds 20 --out cases/<family>/random.jsonl
   node ts/generate.ts --family checks --seeds 110 --out cases/checks/random.jsonl
+  node ts/generate.ts --family plan --seeds 100 --out cases/plan/random.jsonl
+  node ts/generate.ts --family speed --seeds 40 --out cases/speed/random.jsonl
 
 
 9. WHAT THESE CASES DON'T REACH
 
   - Texts of the History tab: ts/core.ts asks about describeOp, and ts/store-check.ts compares the rows
     of both apps. Nothing asks about the notes agents get (locksNote, sectionsNote, sequencesNote).
-  - Planners: link and unlink, move into sync, closing gaps, ramps. ts/core.ts asks about section marks
-    and slices.
+  - Planners of graphics' elements, of looks and effects, of section marks and slices (ts/core.ts asks
+    about the last two), and what a take of the recorder puts on the timeline.
   - Going back to a revision from History, a project.json changed outside, undoStop, and the history's
     compaction: ts/store-check.ts compares what they leave on disk and what opens from it.
   - The text of a "malformed-op" refusal.

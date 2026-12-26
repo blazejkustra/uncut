@@ -8190,6 +8190,7 @@ dependencies = [
  "base64 0.23.1",
  "indexmap",
  "libm",
+ "rustc-hash 2.1.5",
  "serde_json",
  "uncut-compat",
  "uncut-maths",
@@ -8283,6 +8284,7 @@ name = "uncut-model"
 version = "0.0.1"
 dependencies = [
  "indexmap",
+ "rustc-hash 2.1.5",
  "serde_json",
  "thiserror 2.0.24",
  "uncut-compat",

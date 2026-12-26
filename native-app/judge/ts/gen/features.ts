@@ -1,5 +1,6 @@
 import type { SessionStep } from "../answer/session.ts";
 import type { Step } from "../answer/index.ts";
+import { FEATURE_OF_PLAN } from "./planFeatures.ts";
 
 /** The row of FEATURES.tsv each function's cases belong to. */
 export const FEATURE_OF: Readonly<Record<string, string>> = {
@@ -21,6 +22,7 @@ export const FEATURE_OF: Readonly<Record<string, string>> = {
   "checks.rules": "checks.run",
   "checks.switch": "checks.run",
   "checks.pluginFindings": "checks.run",
+  ...FEATURE_OF_PLAN,
 };
 
 const FEATURE_OF_STEP: Partial<Record<SessionStep["do"], string>> = {

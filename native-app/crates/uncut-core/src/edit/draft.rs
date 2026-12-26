@@ -38,7 +38,7 @@ pub(super) fn refuse<T>(message: String) -> Result<T, Halt> {
 #[derive(Clone, Debug)]
 pub(super) enum Part<T> {
     Read(Arc<T>),
-    Unread(Object),
+    Unread(Box<Object>),
 }
 
 /// Keys that would reach an object's prototype in the TypeScript app.
@@ -67,7 +67,7 @@ impl<T: JsonField + Clone> Part<T> {
     pub fn new(object: Object) -> Self {
         match T::from_value(Value::Object(object.clone())) {
             Ok(value) => Self::Read(Arc::new(value)),
-            Err(_) => Self::Unread(object),
+            Err(_) => Self::Unread(Box::new(object)),
         }
     }
 
@@ -91,7 +91,7 @@ impl<T: JsonField + Clone> Part<T> {
                 Value::Object(object) => object,
                 _ => Object::new(),
             },
-            Self::Unread(object) => object.clone(),
+            Self::Unread(object) => Object::clone(object),
         }
     }
 

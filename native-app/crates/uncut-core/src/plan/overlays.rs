@@ -1,6 +1,6 @@
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::collections::HashSet;
 
+use rustc_hash::FxHashMap;
 use uncut_compat::number::round;
 use uncut_model::{Frame, Item, ItemType, Op};
 
@@ -8,11 +8,12 @@ use super::Plan;
 use super::desk::{Desk, Spot};
 use super::fields::move_to;
 use crate::arrange::{has_same_ramp, named_item};
+use crate::links::Links;
 
 /// The main track before and after an edit.
 struct Footage<'a> {
     before: Vec<Spot<'a>>,
-    after: HashMap<&'a str, Spot<'a>>,
+    after: FxHashMap<&'a str, Spot<'a>>,
     end_before: Frame,
     end_after: Frame,
 }
@@ -98,19 +99,19 @@ impl Desk {
         if plan.is_empty() {
             return None;
         }
-        let after = self.draft(&plan.ops).ok()?;
-        let after = Desk::new(Arc::clone(&after));
+        let after = Desk::new(self.draft(&plan.ops).ok()?);
         let footage = Footage::new(self, &after)?;
         if !footage.is_changed() {
             return None;
         }
+        let links = Links::new(&after.project().tracks);
         let touched: HashSet<_> = plan.ops.iter().filter_map(named_item).collect();
         let stays = |spot: &Spot| {
             spot.is_main()
                 || spot.is_locked()
                 || spot.item.item_type == ItemType::Captions
                 || touched.contains(spot.item.id.as_str())
-                || after.is_linked(&spot.item.id)
+                || links.member_id(&spot.item.id).is_some()
         };
         let moves = after
             .spots()

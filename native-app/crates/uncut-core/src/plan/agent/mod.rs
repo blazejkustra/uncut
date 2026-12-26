@@ -68,7 +68,7 @@ fn read_ops(ops: &[Value]) -> Option<Vec<Op>> {
 }
 
 /// The project after ops that nothing has checked. As it was when they can't be applied.
-fn project_after(project: &Arc<Project>, ops: &[Value]) -> Arc<Project> {
+pub fn project_after(project: &Arc<Project>, ops: &[Value]) -> Arc<Project> {
     let after = || {
         let ops = read_ops(ops).filter(|ops| !ops.is_empty())?;
         apply_unchecked_by(Actor::Agent, project, &ops).ok()

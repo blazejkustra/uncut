@@ -10,6 +10,7 @@ mod edits;
 mod files;
 mod frames;
 mod generate;
+mod plans;
 mod report;
 mod session;
 mod sounds;

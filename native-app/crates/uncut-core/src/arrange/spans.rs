@@ -8,7 +8,6 @@ use super::gaps::update_item;
 use super::round::{
     Round, Taken, has_same_ramp, in_frame, is_reversed, shows_by_in_point, speed_of,
 };
-use super::unique_id;
 
 /// Where a piece of the leading item was before the edit, and how far it moved.
 #[derive(Debug)]
@@ -75,7 +74,7 @@ pub fn spans_of(round: &Round, item: &Item, taken: &mut Taken) -> Vec<Span> {
         } else if Some(index) == kept {
             PieceLink::Kept
         } else {
-            PieceLink::New(unique_id("link", &mut taken.links))
+            PieceLink::New(taken.new_link())
         };
     }
     spans.sort_by(|one, other| one.from.total_cmp(&other.from));

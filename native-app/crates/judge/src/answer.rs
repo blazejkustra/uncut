@@ -12,6 +12,7 @@ use crate::checks;
 use crate::edits;
 use crate::files::Input;
 use crate::frames;
+use crate::plans;
 use crate::sounds;
 use crate::worker::Worker;
 
@@ -103,13 +104,20 @@ impl Answerer {
     }
 
     pub fn knows(&self, function: &str) -> bool {
-        FUNCTIONS.iter().any(|(known, _)| *known == function)
+        FUNCTIONS.iter().any(|(known, _)| *known == function) || plans::planner(function).is_some()
     }
 
     pub fn answer(&self, projects: &Projects, case: &Case) -> Value {
-        let answer = self
-            .function(&case.function)
-            .and_then(|function| self.call(function, projects, case));
+        let answer = match plans::planner(&case.function) {
+            Some(planner) => self.call(
+                move |modules, input, project| plans::answer(planner, modules, input, project),
+                projects,
+                case,
+            ),
+            None => self
+                .function(&case.function)
+                .and_then(|function| self.call(function, projects, case)),
+        };
         match answer {
             Ok(answer) => json!({ "ok": answer }),
             Err(error) => json!({ "crash": format!("{error:#}") }),
@@ -123,7 +131,12 @@ impl Answerer {
         }
     }
 
-    fn call(&self, function: Function, projects: &Projects, case: &Case) -> Result<Value> {
+    fn call(
+        &self,
+        function: impl FnOnce(&Arc<Modules>, &Value, &Value) -> Result<Value> + Send + 'static,
+        projects: &Projects,
+        case: &Case,
+    ) -> Result<Value> {
         let project = match case.input.get("project") {
             Some(reference) => projects.resolve(reference)?,
             None => Value::Null,

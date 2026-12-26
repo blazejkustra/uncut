@@ -1,10 +1,10 @@
-use std::collections::HashSet;
 use std::sync::Arc;
 
-use uncut_model::{Frame, Id, Item, Op, Project};
+use rustc_hash::FxHashSet;
+use uncut_model::{Frame, Id, Item, Op, Project, Track};
 
 use super::Planned;
-use super::desk::Desk;
+use super::desk::{Desk, Spot};
 use crate::Layout;
 
 /// What the timeline shows of ops that aren't applied yet.
@@ -40,25 +40,37 @@ impl Desk {
                 gone: Vec::new(),
             });
         }
+        let was_there = |track: &Arc<Track>| {
+            let mut before = self.project().tracks.iter();
+            before.any(|before| Arc::ptr_eq(before, track))
+        };
         let layout = Layout::new(&project.tracks);
         let mut places = Vec::new();
-        let mut kept = HashSet::new();
+        let mut kept = FxHashSet::default();
         for (lane, track) in project.tracks.iter().enumerate() {
+            if was_there(track) {
+                continue;
+            }
             for (item, start) in track.items.iter().zip(layout.starts(lane)) {
                 kept.insert(item.id.as_str());
-                let is_new = self.find(&item.id).is_none();
-                if is_new || !self.is_as_it_was(item, &track.id, *start) {
+                let was = self.find(&item.id);
+                if was.is_none_or(|was| !is_as_it_was(&was, item, &track.id, *start)) {
                     places.push(Place {
                         item: item.id.clone(),
                         track: track.id.clone(),
                         start: *start,
                         duration: item.duration,
-                        is_new,
+                        is_new: was.is_none(),
                     });
                 }
             }
         }
-        let ids = self.spots().map(|spot| &spot.item.id);
+        let before = self.project().tracks.iter();
+        let changed = before.filter(|before| {
+            let mut now = project.tracks.iter();
+            !now.any(|now| Arc::ptr_eq(now, before))
+        });
+        let ids = changed.flat_map(|track| &track.items).map(|item| &item.id);
         let gone = ids
             .filter(|id| !kept.contains(id.as_str()))
             .cloned()
@@ -70,12 +82,8 @@ impl Desk {
             gone,
         })
     }
+}
 
-    fn is_as_it_was(&self, item: &Arc<Item>, track: &str, start: Frame) -> bool {
-        self.find(&item.id).is_some_and(|was| {
-            was.start == start
-                && was.track.id == track
-                && (Arc::ptr_eq(was.item, item) || was.item == item)
-        })
-    }
+fn is_as_it_was(was: &Spot, item: &Arc<Item>, track: &str, start: Frame) -> bool {
+    was.start == start && was.track.id == track && (Arc::ptr_eq(was.item, item) || was.item == item)
 }
