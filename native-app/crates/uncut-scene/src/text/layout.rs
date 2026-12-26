@@ -1,0 +1,392 @@
+//! Lines of letters, placed as Chromium places them: from the metrics of the first font in the list,
+//! rounded to whole pixels, whatever font a letter then falls back to.
+
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ops::Range;
+use std::sync::Arc;
+
+use kurbo::Rect;
+use parley::layout::{
+    BreakReason, Cluster, GlyphRun, Line as ParleyLine, PositionedLayoutItem, Run as ParleyRun,
+    SpanMetrics,
+};
+use parley::{FontContext, Layout, LayoutContext};
+use peniko::FontData;
+
+use super::shape::{SpanBrush, shape};
+use super::{Fonts, Panel, STEM_GROWTH, TextAlign, TextNode, TextSpan, TextWidth, emoji, ink};
+use crate::digest::Digest;
+
+const MOST_KEPT: usize = 4096;
+/// Chromium keeps lengths in 64ths of a pixel, so a line that fits by less than that still fits.
+const LEEWAY: f64 = 1.0 / 64.0;
+
+#[derive(Clone, Copy, Debug)]
+pub struct PlacedGlyph {
+    pub id: u32,
+    pub x: f32,
+    pub y: f32,
+    pub advance: f32,
+    /// The byte of the text its cluster starts at.
+    pub byte: u32,
+}
+
+/// Letters of one font, size and span on one line.
+#[derive(Debug)]
+pub struct Run {
+    pub font: FontData,
+    pub size: f32,
+    pub coords: Vec<i16>,
+    /// How far a point leans to the right per pixel above the baseline, for a font without italics.
+    pub skew: f64,
+    /// The font has no such weight and asks for wider strokes.
+    pub is_emboldened: bool,
+    /// The font holds pictures instead of outlines.
+    pub has_pictures: bool,
+    pub span: Option<usize>,
+    pub line: usize,
+    pub glyphs: Vec<PlacedGlyph>,
+    /// The box around its outlines.
+    pub ink: Option<Rect>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Line {
+    pub text: Range<usize>,
+    pub x: f64,
+    pub top: f64,
+    pub baseline: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PanelRect {
+    pub rect: Rect,
+    pub radius: f64,
+}
+
+/// A text in lines. Everything counts from the top left corner of its box.
+#[derive(Debug)]
+pub struct Laid {
+    pub size: [f64; 2],
+    pub lines: Vec<Line>,
+    pub runs: Vec<Run>,
+    pub panels: Vec<PanelRect>,
+    /// The markers behind spans, with the index of their span.
+    pub markers: Vec<(usize, PanelRect)>,
+}
+
+pub(crate) struct TextEngine {
+    fonts: FontContext,
+    layouts: LayoutContext<SpanBrush>,
+    kept: HashMap<u64, Arc<Laid>>,
+}
+
+impl TextEngine {
+    pub(crate) fn new(fonts: &Fonts) -> Self {
+        Self {
+            fonts: fonts.context(),
+            layouts: LayoutContext::new(),
+            kept: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn lay_out(&mut self, node: &TextNode) -> Arc<Laid> {
+        let key = layout_key(node);
+        if let Some(laid) = self.kept.get(&key) {
+            return Arc::clone(laid);
+        }
+        let layout = shape(&mut self.fonts, &mut self.layouts, node);
+        let laid = Arc::new(Setter::new(node).set(layout));
+        if self.kept.len() >= MOST_KEPT {
+            self.kept.clear();
+        }
+        self.kept.insert(key, Arc::clone(&laid));
+        laid
+    }
+}
+
+/// Only what moves letters counts. Colours and parts on their way don't.
+fn layout_key(node: &TextNode) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    node.text.hash(&mut hasher);
+    node.style.digest(&mut hasher);
+    node.spans.digest(&mut hasher);
+    node.panel.digest(&mut hasher);
+    hasher.finish()
+}
+
+/// How far a font reaches above and below the baseline, in whole pixels.
+#[derive(Clone, Copy, Default)]
+struct Reach {
+    ascent: f64,
+    descent: f64,
+}
+
+impl Reach {
+    fn new(metrics: SpanMetrics) -> Self {
+        Self {
+            ascent: f64::from(metrics.ascent).round(),
+            descent: f64::from(metrics.descent).round(),
+        }
+    }
+
+    /// The same with the space of a line spread evenly above and below.
+    fn leaded(self, line_height: f64) -> Self {
+        let leading = (line_height - self.ascent - self.descent) / 2.0;
+        Self {
+            ascent: self.ascent + leading,
+            descent: self.descent + leading,
+        }
+    }
+
+    fn union(self, other: Self) -> Self {
+        Self {
+            ascent: self.ascent.max(other.ascent),
+            descent: self.descent.max(other.descent),
+        }
+    }
+}
+
+struct Setter<'a> {
+    node: &'a TextNode,
+    /// Around all lines, and around each of them.
+    block: [f64; 2],
+    inline: [f64; 2],
+}
+
+impl<'a> Setter<'a> {
+    fn new(node: &'a TextNode) -> Self {
+        let padding = |around_lines| {
+            let panel = node
+                .panel
+                .filter(|panel| panel.around_lines == around_lines);
+            panel.map_or([0.0; 2], |panel| panel.padding)
+        };
+        Self {
+            node,
+            block: padding(false),
+            inline: padding(true),
+        }
+    }
+
+    fn set(&self, mut layout: Layout<SpanBrush>) -> Laid {
+        let around = 2.0 * (self.block[0] + self.inline[0]);
+        let (TextWidth::Fixed(most) | TextWidth::UpTo(most)) = self.node.style.width;
+        layout.break_all_lines(Some((most - around + LEEWAY).max(0.0) as f32));
+
+        let widths: Vec<f64> = layout.lines().map(|line| inked_width(&line)).collect();
+        let widest = widths.iter().copied().fold(0.0, f64::max) + around;
+        let is_broken = layout.lines().any(|line| is_wrapped(&line));
+        let width = match self.node.style.width {
+            TextWidth::UpTo(most) if !is_broken => widest.min(most),
+            _ => most,
+        };
+
+        let reach = layout
+            .root_span_metrics()
+            .map_or(Reach::default(), Reach::new);
+        let mut laid = Laid {
+            size: [width, 0.0],
+            lines: Vec::with_capacity(widths.len()),
+            runs: Vec::new(),
+            panels: Vec::new(),
+            markers: Vec::new(),
+        };
+        let mut top = self.block[1];
+        for (line, line_width) in layout.lines().zip(widths) {
+            let extent = self.extent(&line, reach);
+            let share = self.free_share();
+            let free = width - around - line_width;
+            let placed = Line {
+                text: line.text_range(),
+                x: self.block[0] + self.inline[0] + free * share,
+                top,
+                baseline: top + extent.ascent,
+                width: line_width,
+                height: extent.ascent + extent.descent,
+            };
+            top += placed.height;
+            self.add_line(&line, &placed, reach, layout.is_rtl(), &mut laid);
+            laid.lines.push(placed);
+        }
+        laid.size[1] = top + self.block[1];
+        self.add_block_panel(&mut laid);
+        laid
+    }
+
+    /// The share of the free space that lies to the left of a line.
+    fn free_share(&self) -> f64 {
+        match self.node.style.align {
+            TextAlign::Left => 0.0,
+            TextAlign::Center => 0.5,
+            TextAlign::Right => 1.0,
+        }
+    }
+
+    fn extent(&self, line: &ParleyLine<SpanBrush>, root: Reach) -> Reach {
+        let style = &self.node.style;
+        let root = root.leaded(style.line_height * style.size);
+        line.items().fold(root, |extent, item| {
+            let PositionedLayoutItem::GlyphRun(run) = item else {
+                return extent;
+            };
+            let scale = self.span_of(&run).map_or(1.0, |(_, span)| span.scale);
+            let reach = Reach::new(run.span_metrics());
+            extent.union(reach.leaded(style.line_height * style.size * scale))
+        })
+    }
+
+    fn span_of(&self, run: &GlyphRun<SpanBrush>) -> Option<(usize, &'a TextSpan)> {
+        let index = usize::from(run.style().brush).checked_sub(1)?;
+        Some((index, &self.node.spans[index]))
+    }
+
+    fn add_line(
+        &self,
+        line: &ParleyLine<SpanBrush>,
+        placed: &Line,
+        root: Reach,
+        is_rtl: bool,
+        laid: &mut Laid,
+    ) {
+        // White space at the end of a line hangs out of it, on the left when text runs that way.
+        let hanging = if is_rtl {
+            f64::from(line.metrics().hanging_advance)
+        } else {
+            0.0
+        };
+        let start = placed.x - hanging;
+        if self.inline != [0.0; 2] && placed.width > 0.0 {
+            laid.panels.push(self.line_panel(placed, root));
+        }
+        let mut x = start;
+        for run in line.runs() {
+            let clusters: Vec<_> = run.visual_clusters().collect();
+            for piece in clusters.chunk_by(|a, b| a.style_index() == b.style_index()) {
+                let from = x;
+                let index = laid.lines.len();
+                let mut set = self.set_run(&run, piece, &mut x, placed.baseline);
+                set.line = index;
+                if let Some(marker) = self.marker_behind(&set, root, from, x, placed) {
+                    laid.markers.push(marker);
+                }
+                laid.runs.push(set);
+            }
+        }
+    }
+
+    fn set_run(
+        &self,
+        run: &ParleyRun<SpanBrush>,
+        clusters: &[Cluster<SpanBrush>],
+        x: &mut f64,
+        baseline: f64,
+    ) -> Run {
+        let mut glyphs = Vec::with_capacity(clusters.len());
+        for cluster in clusters {
+            let byte = cluster.text_range().start as u32;
+            let mut pen = *x;
+            for glyph in cluster.glyphs() {
+                glyphs.push(PlacedGlyph {
+                    id: glyph.id,
+                    x: (pen + f64::from(glyph.x)) as f32,
+                    y: (baseline - f64::from(glyph.y)) as f32,
+                    advance: glyph.advance,
+                    byte,
+                });
+                pen += f64::from(glyph.advance);
+            }
+            *x += f64::from(cluster.advance());
+        }
+        let synthesis = run.synthesis();
+        let coords: Vec<i16> = run
+            .normalized_coords()
+            .iter()
+            .map(|coord| coord.to_bits())
+            .collect();
+        let skew = synthesis
+            .skew()
+            .map_or(0.0, |degrees| libm::tan(f64::from(degrees).to_radians()));
+        let has_pictures = emoji::has_pictures(run.font());
+        let ink = if has_pictures {
+            None
+        } else {
+            ink::ink_of(run.font(), run.font_size(), &coords, skew, &glyphs)
+        };
+        let brush = clusters.first().map_or(0, |cluster| cluster.style().brush);
+        Run {
+            font: run.font().clone(),
+            size: run.font_size(),
+            coords,
+            skew,
+            is_emboldened: synthesis.embolden(),
+            has_pictures,
+            span: usize::from(brush).checked_sub(1),
+            line: 0,
+            glyphs,
+            ink: ink.map(|ink| ink.inflate(STEM_GROWTH, STEM_GROWTH)),
+        }
+    }
+
+    fn line_panel(&self, line: &Line, reach: Reach) -> PanelRect {
+        let [across, down] = self.inline;
+        PanelRect {
+            rect: Rect::new(
+                line.x - across,
+                line.baseline - reach.ascent - down,
+                line.x + line.width + across,
+                line.baseline + reach.descent + down,
+            ),
+            radius: self.node.panel.map_or(0.0, |panel| panel.radius),
+        }
+    }
+
+    fn marker_behind(
+        &self,
+        run: &Run,
+        reach: Reach,
+        from: f64,
+        to: f64,
+        line: &Line,
+    ) -> Option<(usize, PanelRect)> {
+        let index = run.span?;
+        let marker = self.node.spans[index].marker?;
+        let em = f64::from(run.size);
+        let to = to.min(line.x + line.width);
+        let rect = Rect::new(
+            from - marker.overhang * em,
+            line.baseline - reach.ascent,
+            to + marker.overhang * em,
+            line.baseline + reach.descent,
+        );
+        let radius = marker.radius * em;
+        (to > from).then_some((index, PanelRect { rect, radius }))
+    }
+
+    fn add_block_panel(&self, laid: &mut Laid) {
+        let around_all = |panel: &Panel| !panel.around_lines;
+        if let Some(panel) = self.node.panel.filter(around_all) {
+            let [width, height] = laid.size;
+            laid.panels.push(PanelRect {
+                rect: Rect::new(0.0, 0.0, width, height),
+                radius: panel.radius,
+            });
+        }
+    }
+}
+
+fn inked_width(line: &ParleyLine<SpanBrush>) -> f64 {
+    let metrics = line.metrics();
+    f64::from(metrics.advance - metrics.hanging_advance).max(0.0)
+}
+
+/// Whether the line ends where the text itself doesn't break.
+fn is_wrapped(line: &ParleyLine<SpanBrush>) -> bool {
+    matches!(
+        line.break_reason(),
+        BreakReason::Regular | BreakReason::Emergency
+    )
+}

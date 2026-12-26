@@ -13,3 +13,15 @@ workspace = true
 [dependencies]
 uncut-compat.workspace = true
 uncut-maths.workspace = true
+image = { workspace = true, features = ["png"] }
+kurbo.workspace = true
+libm.workspace = true
+parley.workspace = true
+peniko.workspace = true
+skrifa.workspace = true
+thiserror.workspace = true
+unicode-segmentation.workspace = true
+usvg.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
