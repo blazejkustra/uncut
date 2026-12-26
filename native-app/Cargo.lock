@@ -7672,8 +7672,12 @@ dependencies = [
 name = "uncut-audio"
 version = "0.0.1"
 dependencies = [
+ "libc",
+ "thiserror 2.0.24",
  "uncut-core",
  "uncut-maths",
+ "uncut-media",
+ "uncut-model",
 ]
 
 [[package]]
