@@ -7673,7 +7673,11 @@ dependencies = [
 name = "uncut-components"
 version = "0.0.1"
 dependencies = [
+ "libm",
+ "serde_json",
+ "uncut-compat",
  "uncut-core",
+ "uncut-model",
  "uncut-scene",
 ]
 

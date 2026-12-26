@@ -11,5 +11,11 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+uncut-compat.workspace = true
 uncut-core.workspace = true
+uncut-model.workspace = true
 uncut-scene.workspace = true
+libm.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
