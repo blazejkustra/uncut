@@ -16,6 +16,7 @@ mod paint;
 pub mod panel;
 mod patched;
 pub mod plan;
+mod related;
 mod ruler;
 pub mod snap;
 pub mod strip;

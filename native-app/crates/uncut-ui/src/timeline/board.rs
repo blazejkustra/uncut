@@ -2,11 +2,13 @@
 //! once per revision; a drag draws a changed copy of it.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use gpui::SharedString;
 use uncut_core::Timeline;
 use uncut_model::{Id, Item, ItemType, Media, MediaKind, Project, Track, TrackKind};
+
+use super::related::Related;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LaneKind {
@@ -168,7 +170,7 @@ pub struct Gap {
     pub to: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct At {
     pub lane: usize,
     pub clip: usize,
@@ -181,6 +183,7 @@ pub struct Board {
     pub end: f64,
     pub fps: f64,
     places: HashMap<Id, At>,
+    related: OnceLock<Related>,
 }
 
 impl Board {
@@ -216,6 +219,7 @@ impl Board {
             end,
             fps,
             places,
+            related: OnceLock::new(),
         }
     }
 
@@ -250,14 +254,30 @@ impl Board {
         let Some(clip) = self.clip(id) else {
             return Vec::new();
         };
-        let follows = |other: &Item| other.linked_to.as_deref() == Some(id);
-        let is_mate = |other: &Clip| {
-            let same_link = clip.item.link.is_some() && other.item.link == clip.item.link;
-            let leads = clip.item.linked_to.as_deref() == Some(other.id());
-            other.id() != id && (same_link || leads || follows(&other.item))
-        };
-        let mates = self.clips().map(|(_, other)| other);
-        mates.filter(|other| is_mate(other)).map(Clip::id).collect()
+        let related = self.related();
+        let link = clip.item.link.as_deref();
+        let leader = clip.item.linked_to.as_deref();
+        let mut mates: Vec<At> = link
+            .map_or(&[][..], |link| related.of_link(link))
+            .iter()
+            .chain(related.followers(id))
+            .copied()
+            .chain(leader.and_then(|leader| self.find(leader)))
+            .collect();
+        mates.sort();
+        mates.dedup();
+        let mates = mates.into_iter().map(|at| self.at(at).id());
+        mates.filter(|mate| *mate != id).collect()
+    }
+
+    fn related(&self) -> &Related {
+        self.related.get_or_init(|| Related::new(&self.lanes))
+    }
+
+    /// The clips that play a media.
+    pub fn clips_with<'a>(&'a self, media: &str) -> impl Iterator<Item = &'a Clip> + use<'a> {
+        let clips = self.related().of_media(media).iter();
+        clips.map(|at| self.at(*at))
     }
 
     pub fn with_mates(&self, id: &str) -> Vec<Id> {

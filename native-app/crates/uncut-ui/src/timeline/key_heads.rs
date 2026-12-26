@@ -199,7 +199,8 @@ impl Heads {
         let (item, frame) = state.item.clone()?;
         let session = self.models.session.clone();
         let name = ease_name(curve, now);
-        let short = name.strip_prefix("Spring, ").unwrap_or(name);
+        let short = ["Spring, ", "Ease "].iter();
+        let short = short.fold(name, |name, word| name.strip_prefix(word).unwrap_or(name));
         let button = Button::quiet(id, capitalised(short))
             .named(format!("Easing, {name}"))
             .size(theme::TINY)

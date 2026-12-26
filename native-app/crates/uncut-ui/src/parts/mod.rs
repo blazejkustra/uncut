@@ -28,7 +28,7 @@ use gpui::{
 
 pub use button::{Button, Press};
 pub use colour::{ColourField, Named, Paint, parse_hex};
-pub use diamond::{Diamond, Keyed, paint_diamond};
+pub use diamond::{Diamond, Keyed, paint_diamonds};
 pub use fader::{Fader, level_y};
 pub use hold::{give_up_hold, hold, release_hold};
 pub use menu::{Entry, Item};

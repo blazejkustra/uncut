@@ -2,9 +2,10 @@ use std::rc::Rc;
 
 use gpui::accesskit::Toggled;
 use gpui::{
-    App, Bounds, ClickEvent, ElementId, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, PathBuilder, Pixels, Point, RenderOnce, Rgba, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px,
+    App, Bounds, ClickEvent, ElementId, FillOptions, FillRule, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, PathBuilder, PathStyle, Pixels, Point,
+    RenderOnce, Rgba, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    canvas, div, point, px,
 };
 
 use super::{Run, Tip, ring};
@@ -59,6 +60,22 @@ pub fn paint_diamond(
     }
     if keyed != Keyed::Here {
         paint_shape(&all, PathBuilder::stroke(px(1.25)), colour, window);
+    }
+}
+
+/// Many full ones of a size, drawn as one shape.
+pub fn paint_diamonds(middles: &[Point<Pixels>], half: f32, colour: Rgba, window: &mut Window) {
+    if middles.is_empty() {
+        return;
+    }
+    let mut path = PathBuilder::fill().with_style(PathStyle::Fill(FillOptions {
+        fill_rule: FillRule::NonZero,
+    }));
+    for middle in middles {
+        path.add_polygon(&corners(*middle, px(half)), true);
+    }
+    if let Ok(path) = path.build() {
+        window.paint_path(path, colour);
     }
 }
 

@@ -1,12 +1,12 @@
 //! The lanes of keys, painted under their track, and the marks of keys on the clips.
 
-use gpui::{Bounds, ContentMask, PathBuilder, Pixels, Point, Rgba, Window, fill, point, px, size};
+use gpui::{Bounds, ContentMask, PathBuilder, Pixels, Point, Window, fill, point, px, size};
 use uncut_model::KeyEase;
 
 use super::board::{Board, Clip};
 use super::curves::{Axis, Curve, Knot, is_inside};
 use super::geometry::{BARE_BELOW, CURVE_LANE, MARKS_ABOVE, Rows, Scale, clip_box, marks_of};
-use crate::parts::{Keyed, paint_diamond};
+use crate::parts::paint_diamonds;
 use crate::stage::PickedKey;
 use crate::theme;
 
@@ -53,6 +53,7 @@ impl KeyLanes<'_> {
         window: &mut Window,
     ) {
         let origin = area.origin + point(px(0.0), px(top));
+        let clips = self.shown(lane, area);
         let ground = Bounds::new(origin, size(area.size.width, px(CURVE_LANE)));
         window.paint_layer(|window| {
             window.paint_quad(fill(ground, theme::PANEL));
@@ -61,59 +62,76 @@ impl KeyLanes<'_> {
                 size(area.size.width, px(1.0)),
             );
             window.paint_quad(fill(line, theme::HAIRLINE));
+            for clip in clips {
+                let ground = self.ground(clip, origin);
+                window.paint_quad(fill(ground, theme::LANE).corner_radii(theme::RADIUS_CLIP));
+            }
         });
-        for clip in self.shown(lane, area) {
-            self.paint_curve(curve, clip, origin, area, window);
+        let mut keyed = PathBuilder::stroke(px(1.5));
+        let mut plain = PathBuilder::stroke(px(1.5));
+        let mut marks = Knots::default();
+        for clip in clips {
+            let knots: Vec<Knot> = curve.knots(&clip.item).collect();
+            let line = match knots.is_empty() {
+                true => &mut plain,
+                false => &mut keyed,
+            };
+            self.trace(curve, clip, &knots, origin, line, &mut marks);
         }
+        let mask = ContentMask {
+            bounds: ground.intersect(&area),
+        };
+        window.with_content_mask(Some(mask), |window| {
+            for (line, colour) in [(plain, theme::CONTROL_OUTLINE), (keyed, theme::ACCENT)] {
+                if let Ok(line) = line.build() {
+                    window.paint_path(line, colour);
+                }
+            }
+        });
+        marks.paint(window);
     }
 
-    fn paint_curve(
+    fn ground(&self, clip: &Clip, origin: Point<Pixels>) -> Bounds<Pixels> {
+        let place = clip_box((0.0, CURVE_LANE), &self.scale, clip.start, clip.duration);
+        Bounds::new(
+            origin + point(px(place.x), px(3.0)),
+            size(px(place.w), px(CURVE_LANE - 7.0)),
+        )
+    }
+
+    fn trace(
         &self,
         curve: Curve,
         clip: &Clip,
+        knots: &[Knot],
         origin: Point<Pixels>,
-        area: Bounds<Pixels>,
-        window: &mut Window,
+        line: &mut PathBuilder,
+        marks: &mut Knots,
     ) {
-        let place = clip_box((0.0, CURVE_LANE), &self.scale, clip.start, clip.duration);
-        let ground = Bounds::new(
-            origin + point(px(place.x), px(3.0)),
-            size(px(place.w), px(CURVE_LANE - 7.0)),
-        );
-        window.paint_quad(fill(ground, theme::LANE).corner_radii(theme::RADIUS_CLIP));
         let as_kept = self.kept.clip(clip.id()).unwrap_or(clip);
         let axis = Axis::new(curve, self.kept, as_kept);
         let at = |local: f64, value: f64| {
             origin + point(px(self.scale.x(clip.start + local)), px(axis.y(value)))
         };
-        let knots: Vec<Knot> = curve.knots(&clip.item).collect();
-        let frames = self.samples(clip, &knots);
-        let mut line = PathBuilder::stroke(px(1.5));
-        for (index, frame) in frames.iter().enumerate() {
-            let place = at(*frame, curve.now(self.board, clip, *frame));
+        for (index, frame) in self.samples(clip, knots).into_iter().enumerate() {
+            let place = at(frame, curve.now(self.board, clip, frame));
             match index {
                 0 => line.move_to(place),
                 _ => line.line_to(place),
             }
         }
-        let colour = match knots.is_empty() {
-            true => theme::CONTROL_OUTLINE,
-            false => theme::ACCENT,
-        };
-        let mask = ContentMask {
-            bounds: ground.intersect(&area),
-        };
-        window.with_content_mask(Some(mask), |window| {
-            if let Ok(line) = line.build() {
-                window.paint_path(line, colour);
-            }
-        });
         for knot in knots.iter().filter(|knot| is_inside(clip, knot)) {
+            let place = at(knot.frame, knot.value);
             let is_picked = self.picked.is_some_and(|picked| {
                 picked.item == clip.id() && picked.curve == curve && picked.frame == knot.frame
             });
-            let is_here = self.lit == Some(clip.start + knot.frame);
-            paint_knot(at(knot.frame, knot.value), is_here, is_picked, window);
+            if is_picked {
+                marks.picked.push(place);
+            }
+            if self.lit != Some(clip.start + knot.frame) {
+                marks.hollow.push(place);
+            }
+            marks.all.push(place);
         }
     }
 
@@ -145,6 +163,7 @@ impl KeyLanes<'_> {
         if row.0 > f32::from(area.size.height) || row.0 + height < 0.0 {
             return;
         }
+        let (mut lit, mut others) = (Vec::new(), Vec::new());
         for clip in self.shown(lane, area) {
             let place = clip_box(row, &self.scale, clip.start, clip.duration);
             if place.w < BARE_BELOW {
@@ -154,31 +173,33 @@ impl KeyLanes<'_> {
                 let x = self.scale.x(clip.start + frame);
                 let x = x.clamp(place.x + 5.0, place.x + place.w - 5.0);
                 let middle = area.origin + point(px(x), px(place.y + place.h - MARKS_ABOVE));
-                let is_here = self.lit == Some(clip.start + frame);
-                let colour = if is_here { theme::ACCENT } else { theme::WHITE };
-                paint_diamond(
-                    middle,
-                    4.0,
-                    Keyed::Here,
-                    theme::faded(0x000000, 0.55),
-                    window,
-                );
-                paint_diamond(middle, 2.75, Keyed::Here, colour, window);
+                match self.lit == Some(clip.start + frame) {
+                    true => lit.push(middle),
+                    false => others.push(middle),
+                }
             }
+        }
+        for (middles, colour) in [(others, theme::WHITE), (lit, theme::ACCENT)] {
+            paint_diamonds(&middles, 4.0, theme::faded(0x000000, 0.55), window);
+            paint_diamonds(&middles, 2.75, colour, window);
         }
     }
 }
 
-fn paint_knot(middle: Point<Pixels>, is_here: bool, is_picked: bool, window: &mut Window) {
-    let filled = |half: f32, colour: Rgba, window: &mut Window| {
-        paint_diamond(middle, half, Keyed::Here, colour, window);
-    };
-    if is_picked {
-        filled(8.0, theme::WHITE, window);
-        filled(6.5, theme::LANE, window);
-    }
-    filled(5.0, theme::ACCENT, window);
-    if !is_here {
-        filled(3.25, theme::LANE, window);
+/// Where the keys of a lane are.
+#[derive(Default)]
+struct Knots {
+    all: Vec<Point<Pixels>>,
+    /// Those away from the playhead.
+    hollow: Vec<Point<Pixels>>,
+    picked: Vec<Point<Pixels>>,
+}
+
+impl Knots {
+    fn paint(&self, window: &mut Window) {
+        paint_diamonds(&self.picked, 8.0, theme::WHITE, window);
+        paint_diamonds(&self.picked, 6.5, theme::LANE, window);
+        paint_diamonds(&self.all, 5.0, theme::ACCENT, window);
+        paint_diamonds(&self.hollow, 3.25, theme::LANE, window);
     }
 }

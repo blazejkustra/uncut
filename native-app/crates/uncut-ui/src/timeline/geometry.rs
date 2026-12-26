@@ -155,6 +155,11 @@ impl Scale {
         f64::from(points) / self.per_frame
     }
 
+    /// The frames in view and a view further on both sides: what VoiceOver hears of.
+    pub fn around(&self, width: f32) -> (f64, f64) {
+        (self.frame(-width), self.frame(2.0 * width))
+    }
+
     /// Another zoom with the same frame under the same point.
     pub fn zoomed(&self, per_frame: f64, x: f32) -> Self {
         let frame = (f64::from(x) + self.scroll) / self.per_frame;

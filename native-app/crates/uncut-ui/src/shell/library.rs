@@ -395,8 +395,7 @@ fn used_line(board: &Board, media: &Media) -> impl IntoElement + use<> {
     let whole = frames_of(media);
     let mut parts: Vec<(f32, f32)> = Vec::new();
     if whole > 0.0 && media.kind != MediaKind::Image {
-        let clips = board.clips().map(|(_, clip)| clip);
-        for clip in clips.filter(|clip| clip.item.media.as_ref() == Some(&media.id)) {
+        for clip in board.clips_with(&media.id) {
             let from = (clip.source_in / whole) as f32;
             let length = (clip.duration * clip.speed() / whole) as f32;
             let part = (from.clamp(0.0, 1.0), length.min(1.0 - from).max(0.02));

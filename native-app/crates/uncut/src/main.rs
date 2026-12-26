@@ -11,7 +11,14 @@ mod keeper;
 #[cfg(target_os = "macos")]
 mod mock;
 
-fn main() {
+use std::process::ExitCode;
+
+/// An export runs in a process of its own, which is this program again.
+fn main() -> ExitCode {
+    if let Some(code) = uncut_server::run_as_export_worker() {
+        return code;
+    }
     #[cfg(target_os = "macos")]
     app::main();
+    ExitCode::SUCCESS
 }

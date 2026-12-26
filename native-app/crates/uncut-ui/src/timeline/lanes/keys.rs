@@ -199,6 +199,7 @@ impl Lanes {
         let stage = self.models.stage.read(cx);
         let (rows, scale, down) = (stage.rows(&board), stage.scale(), stage.scroll_y);
         let (width, picked) = (stage.width.max(1.0), stage.picked.clone());
+        let (from, to) = scale.around(width);
         let rows = &rows;
         let lanes = (0..board.lanes.len()).flat_map(|lane| {
             let curves = rows.curves(lane).iter().copied().enumerate();
@@ -215,7 +216,7 @@ impl Lanes {
                 .a11y_synthetic_children(move |builder| {
                     let area = builder.parent_node().bounds().unwrap_or_default();
                     let points = area.width() / f64::from(width);
-                    for clip in &board.lanes[lane].clips {
+                    for clip in board.lanes[lane].between(from, to) {
                         for knot in curve.knots(&clip.item).filter(|it| is_inside(clip, it)) {
                             let frame = clip.start + knot.frame;
                             let axis = Axis::new(curve, &board, clip);

@@ -706,6 +706,7 @@ impl Lanes {
         let stage = self.models.stage.read(cx);
         let (rows, scale, down) = (stage.rows(&board), stage.scale(), stage.scroll_y);
         let width = stage.width.max(1.0);
+        let (from, to) = scale.around(width);
         let count = board.lanes.len();
         let rows = (0..count).map(|index| {
             let (top, height) = rows.get(index);
@@ -720,7 +721,7 @@ impl Lanes {
                 .a11y_synthetic_children(move |builder| {
                     let area = builder.parent_node().bounds().unwrap_or_default();
                     let points = area.width() / f64::from(width);
-                    for clip in &board.lanes[index].clips {
+                    for clip in board.lanes[index].between(from, to) {
                         let mut node = accesskit::Node::new(Role::Cell);
                         node.set_label(spoken(&board, clip));
                         node.set_selected(selected.contains(&clip.item.id));
