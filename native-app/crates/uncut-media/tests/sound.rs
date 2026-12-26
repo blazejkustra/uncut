@@ -50,7 +50,7 @@ fn largest_difference(a: &[f32], b: &[f32]) -> f32 {
     pairs.map(|(a, b)| (a - b).abs()).fold(0.0, f32::max)
 }
 
-const SOUNDS: [(&str, u16); 10] = [
+const SOUNDS: [(&str, u16); 11] = [
     ("stereo.m4a", 2),
     ("mono.mp3", 1),
     ("stereo.wav", 2),
@@ -61,6 +61,7 @@ const SOUNDS: [(&str, u16); 10] = [
     ("h264-mono.mov", 1),
     ("h264-surround.mp4", 6),
     ("vp9.webm", 2),
+    ("late-picture.mp4", 2),
 ];
 
 #[test]

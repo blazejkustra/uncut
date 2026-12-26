@@ -1,6 +1,7 @@
 use std::io;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use rustix::process::{Pid, Signal, kill_process_group};
@@ -106,6 +107,21 @@ fn start_problem(error: &io::Error) -> String {
     }
 }
 
+/// The leaders of the groups that run, none of them reaped yet: their numbers are still theirs.
+static RUNNING: Mutex<Vec<Pid>> = Mutex::new(Vec::new());
+
+fn running() -> MutexGuard<'static, Vec<Pid>> {
+    RUNNING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Kills every tool of this process. Whoever waits for one gets an error. For a process that has to
+/// end now.
+pub fn stop_all_tools() {
+    for leader in running().iter() {
+        let _ = kill_process_group(*leader, Signal::KILL);
+    }
+}
+
 /// A child in its own process group, so that whatever it started ends with it.
 pub(crate) struct Group {
     pub child: Child,
@@ -113,23 +129,31 @@ pub(crate) struct Group {
 
 impl Group {
     pub fn spawn(command: &mut Command) -> io::Result<Self> {
+        let mut running = running();
         let child = command.process_group(0).spawn()?;
+        running.push(Pid::from_child(&child));
         Ok(Self { child })
     }
 
     pub fn exit_code(&mut self) -> io::Result<Option<i32>> {
+        let mut running = running();
         let status = self.child.try_wait()?;
+        if status.is_some() {
+            self.leave(&mut running);
+        }
         Ok(status.map(|status| status.code().unwrap_or(128)))
     }
-}
 
-impl Group {
     /// Returns when it has ended.
     pub fn kill(&mut self) {
-        if let Some(leader) = Pid::from_raw(self.child.id() as i32) {
-            let _ = kill_process_group(leader, Signal::KILL);
-        }
+        self.leave(&mut running());
+        let _ = kill_process_group(Pid::from_child(&self.child), Signal::KILL);
         let _ = self.child.wait();
+    }
+
+    fn leave(&self, running: &mut Vec<Pid>) {
+        let leader = Pid::from_child(&self.child);
+        running.retain(|other| *other != leader);
     }
 }
 

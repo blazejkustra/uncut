@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use std::{env, sync::Arc};
 
 use uncut_engine::{EngineError, ExportProgress, ExportStep as Step, export};
+use uncut_media::tools::stop_all_tools;
 use uncut_media::{Cancel, MediaError};
 use uncut_model::{Id, Project};
 use uncut_protocol::{ExportStep, ExportStepKind};
@@ -19,6 +20,8 @@ use crate::library::ProjectFiles;
 pub(super) const ARGUMENT: &str = "export-worker";
 /// Less than others get, and still every core that is free.
 const NICENESS: i32 = 10;
+/// An encoder that writes the end of its file doesn't hear of a cancel, so it is killed then.
+const TIME_FOR_TOOLS: Duration = Duration::from_millis(500);
 /// A stop that takes longer means that something hangs.
 const TIME_TO_STOP: Duration = Duration::from_secs(10);
 const TELL_EVERY: Duration = Duration::from_millis(100);
@@ -61,6 +64,8 @@ fn stop_at_end_of_input(cancel: Cancel) {
     thread::spawn(move || {
         let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
         cancel.cancel();
+        thread::sleep(TIME_FOR_TOOLS);
+        stop_all_tools();
         thread::sleep(TIME_TO_STOP);
         process::exit(1);
     });

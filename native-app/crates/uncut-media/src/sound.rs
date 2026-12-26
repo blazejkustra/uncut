@@ -205,11 +205,14 @@ impl PipeSound {
 
     fn command(&self, second: u64) -> Result<Command, MediaError> {
         let mut input = Input::new(&self.path);
-        if self.has_file_times {
-            input = input.with(["-seek_timestamp", "1"]);
-        }
-        if self.has_file_times || second > 0 {
+        if second > 0 {
+            if self.has_file_times {
+                input = input.with(["-seek_timestamp", "1"]);
+            }
             input = input.with(["-ss", &second.to_string()]);
+        } else if self.has_file_times {
+            // A jump to 0 would leave out the packet before it, and with it the first 1024 samples.
+            input = input.with(["-copyts"]);
         }
         let mut command = self.tools.ffmpeg_reading(input)?;
         command.args(["-v", "error", "-map", "0:a:0", "-vn", "-sn", "-dn"]);

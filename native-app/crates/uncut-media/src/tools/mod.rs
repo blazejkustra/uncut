@@ -12,7 +12,7 @@ use std::process::Command;
 
 pub use environment::tool_environment;
 pub(crate) use run::Group;
-pub use run::{Limits, Outcome, run};
+pub use run::{Limits, Outcome, run, stop_all_tools};
 pub use stream::{Piece, ToolStream};
 
 use crate::MediaError;
