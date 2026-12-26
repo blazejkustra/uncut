@@ -1,6 +1,6 @@
 //! Moves lines of letters and boxes from between canvas pixels onto them, the way browsers do.
 
-use kurbo::{Affine, Rect, Vec2};
+use kurbo::{Affine, Point, Rect, Vec2};
 
 use crate::node::Node;
 use crate::text::{Line, PanelRect};
@@ -109,6 +109,19 @@ impl Grid {
         if !self.is_kept {
             return None;
         }
+        self.level_offset(place)
+    }
+
+    /// How far a place in a node is from the whole pixel next to it.
+    pub(crate) fn onto_pixel(self, corner: Point, place: Affine) -> Vec2 {
+        let Some(offset) = self.level_offset(place) else {
+            return Vec2::ZERO;
+        };
+        let corner = corner.to_vec2() + offset;
+        Vec2::new(nearest(corner.x), nearest(corner.y)) - corner
+    }
+
+    fn level_offset(self, place: Affine) -> Option<Vec2> {
         let [across, b, c, down, x, y] = (self.pixels.inverse() * place).as_coeffs();
         let gaps = [across - 1.0, b, c, down - 1.0];
         let is_level = gaps.iter().all(|gap| gap.abs() <= EXACT);
@@ -122,8 +135,6 @@ fn nearest(place: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use kurbo::Point;
-
     use super::*;
 
     const KEPT: Grid = Grid {
@@ -232,5 +243,13 @@ mod tests {
         let (grid, place) = within(&shifted, [10.3, 20.4]);
         let area = grid.edges(Rect::new(0.0, 0.0, SIZE[0], SIZE[1]), place);
         assert_near(place.transform_rect_bbox(area), [10.0, 21.5, 14.0, 27.5]);
+    }
+
+    #[test]
+    fn the_corner_of_a_box_in_a_node_goes_to_the_nearest_pixel() {
+        let corner = Point::new(0.5, 0.5);
+        assert_eq!(Grid::NONE.onto_pixel(corner, PLACE), Vec2::new(0.25, -0.25));
+        let turned = PLACE * Affine::rotate(0.1);
+        assert_eq!(Grid::NONE.onto_pixel(corner, turned), Vec2::ZERO);
     }
 }

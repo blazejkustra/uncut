@@ -3,7 +3,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use kurbo::{Affine, Rect, Vec2};
+use kurbo::{Affine, Point, Rect, Vec2};
 
 use crate::draw::{Command, Geometry, Letters, Paint, PictureSource};
 use crate::looks::together;
@@ -81,7 +81,9 @@ impl Resolver {
             if opacity <= 0.0 || part.is_some_and(|part| part.scale == 0.0) {
                 continue;
             }
-            let place = part.map_or(place, |part| place * part_place(part, piece, laid));
+            let place = part.map_or(place, |part| {
+                place * part_place(part, piece, laid, &|corner| grid.onto_pixel(corner, place))
+            });
             let line = &laid.lines[piece[0].line(laid)];
             let size = f64::from(laid.runs[piece[0].run].size);
             let (place, is_on_quarters) = grid.line(line, size, place);
@@ -219,8 +221,14 @@ fn pieces_of(node: &TextNode, laid: &Laid) -> Vec<Piece> {
     pieces
 }
 
-/// A part grows about the middle of the box it takes in its line.
-fn part_place(part: &TextPart, pieces: &[Piece], laid: &Laid) -> Affine {
+/// A part grows about the middle of the box it takes in its line. Browsers lay the corner of a box
+/// that is scaled or turned on a whole canvas pixel.
+fn part_place(
+    part: &TextPart,
+    pieces: &[Piece],
+    laid: &Laid,
+    onto_pixel: &dyn Fn(Point) -> Vec2,
+) -> Affine {
     let glyphs = pieces
         .iter()
         .flat_map(|piece| &laid.runs[piece.run].glyphs[piece.glyphs.clone()]);
@@ -230,7 +238,12 @@ fn part_place(part: &TextPart, pieces: &[Piece], laid: &Laid) -> Affine {
     });
     let line = &laid.lines[pieces[0].line(laid)];
     let middle = Vec2::new(f64::from(left + right) / 2.0, line.top + line.height / 2.0);
-    Affine::translate(middle + Vec2::from((part.shift[0], part.shift[1])))
+    let onto_pixels = if part.scale != 1.0 || part.rotate != 0.0 {
+        onto_pixel(Point::new(f64::from(left), line.top))
+    } else {
+        Vec2::ZERO
+    };
+    Affine::translate(middle + onto_pixels + Vec2::from((part.shift[0], part.shift[1])))
         * turn(part.rotate)
         * Affine::scale(part.scale)
         * Affine::translate(-middle)
