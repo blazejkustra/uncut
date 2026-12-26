@@ -135,7 +135,8 @@ export const RUST_FAULTS: ReadonlyArray<RustFault> = [
     ["a linked sound plays past its media", "length.is_none_or(|length| end + needed <= length)", "length.is_none_or(|length| end <= length)"],
     ["a slipped sound plays from before its media", "item.in_frame.unwrap_or(0.0) >= needed", "needed >= 0.0"],
     ["clips fade apart at a crossfade", "before: half,\n                length: 2.0 * half,", "before: half,\n                length: half,"],
-    ["the track's volume is ignored", "self.keys.at(local) + self.track_db", "self.keys.at(local)"],
+    ["the track's volume is ignored", "+ keys_db + self.track_db", "+ keys_db"],
+    ["the last of two keys on the last frame counts past the end", "local.max(0.0).min(self.duration)", "local"],
     ["a fade out ends a frame early", "self.duration - local)", "self.duration - 1.0 - local)"],
   ]),
   ...faults("audio", "uncut-core/src/sound/timeline.rs", [
@@ -156,5 +157,86 @@ export const RUST_FAULTS: ReadonlyArray<RustFault> = [
     ["a bypassed ducking works", "entry.module == DUCK && entry.bypass != Some(true)", "entry.module == DUCK"],
     ["silent speech ducks", "&& sound.volume.at(local, 0.0) > 0.0", ""],
     ["an unmeasured media isn't reported", "missing.insert(media.clone());", ""],
+  ]),
+  ...faults("apply", "uncut-core/src/edit/cut.rs", [
+    ["a still image gets a moment of its media", "!media.is_some_and(Part::is_image)", "true || media.is_some_and(Part::is_image)"],
+    ["an item can be trimmed to nothing", "if item.duration - frames < 1.0 {", "if item.duration - frames < 0.0 {"],
+    ["a trimmed start keeps its place", "*start += frames;", "*start += 0.0;"],
+    ["a ramp's in point is rounded to the nearest frame", "(played + RAMP_SLACK).floor()", "round(played)"],
+    ["a graphic trimmed at its start keeps no skips", ".filter(|skip| skip.at <= local)", ".filter(|skip| skip.at < 0.0 * local)"],
+    ["a trimmed start drops the volume there", "if !has_first && kept.len() < keys.len() {", "if false {"],
+    ["a split puts no volume key on the cut", "keys.push(GainKey::new(at, level));", ""],
+    ["the second half of a split keeps the transition", "second.transition_in = None;", ""],
+    ["the second half of a split keeps the gap", "second.gap = None;", ""],
+    ["the second half of a split fades in again", "second.fade_in = None;", ""],
+    ["the second half of a split begins with the first", "item.start.map(|start| start + at)", "item.start"],
+    ["a split loops by its first half", 'slot("loop", first.duration.min(second.duration))', 'slot("loop", first.duration)'],
+    ["a cut ramp loses the key before the cut", "first.saturating_sub(1)", "first"],
+    ["a skip on the cut goes to both halves", "skips.iter().filter(|skip| skip.at > from)", "skips.iter().filter(|skip| skip.at >= from)"],
+    ["a slip has no limit before its media", "(-item.local_frame(-in_of(item))).floor()", "1e9"],
+  ]),
+  ...faults("apply", "uncut-core/src/edit/cut_keys.rs", [
+    ["springs are cut as if every canvas had 30 fps", "rounded(curve.at(frame, fps))", "rounded(curve.at(frame, DEFAULT_FPS))"],
+    ["an eased move is cut in one place only", "let mut frame = from.frame + 1.0;", "let mut frame = to.frame;"],
+    ["springs are cut without keys", "if at <= first || at >= end {", "if true || at <= first || at >= end {"],
+    ["keys on a spring keep their ease", "key.ease = Some(KeyEase::Linear);", ""],
+  ]),
+  ...faults("apply", "uncut-core/src/edit/loops.rs", [
+    ["the pieces of one item loop at their own pace", "pieces.duration = pieces.duration.min(duration);", ""],
+  ]),
+  ...faults("apply", "uncut-core/src/edit/stage.rs", [
+    ["an item moved to the main track goes to its end", "insert_at(&mut target.items, op.index, part);", "insert_at(&mut target.items, None, part);"],
+    ["a locked item can't take a gap", 'key == "locked" || key == "gap"', 'key == "locked"'],
+    ["a cut rolls over a gap", "next.filter(|next| gap_of(next) == 0.0)", "next.filter(|next| gap_of(next) >= 0.0)"],
+    ["a moved item keeps its gap", "        item.gap = None;\n", ""],
+    ["a moved item keeps its transition", "item.transition_in = None;", ""],
+    ["an item moves to a locked track", "guard_track(&self.tracks[target])?;", ""],
+    [
+      "a locked item goes with its track",
+      "            guard(track, item)?;\n        }\n        self.tracks.retain",
+      "        }\n        self.tracks.retain",
+    ],
+  ]),
+  ...faults("apply", "uncut-core/src/edit/ops.rs", [
+    ["a media in the props of an element isn't used", "|| props.any(|props| refers_to(props, id))", ""],
+    ["motion blur is replaced as a whole", "Some(Value::Object(blur)) => blur.clone(),", "Some(Value::Object(_)) => Object::new(),"],
+    ["a reopened note stays resolved", 'note.shift_remove("resolved");', ""],
+  ]),
+  ...faults("apply", "uncut-core/src/edit/nest.rs", [
+    ["a nested run keeps its first gap", "Arc::make_mut(&mut items[0]).gap = None;", ""],
+    ["a sequence that plays twice is unnested", "&& uses.count() == 1", "&& uses.count() > 0"],
+    [
+      "the sequence of a locked item can be edited",
+      "if item.sequence() == Some(&op.sequence) {",
+      "if false && item.sequence() == Some(&op.sequence) {",
+    ],
+  ]),
+  ...faults("apply", "uncut-core/src/edit/locks.rs", [
+    ["a locked item can be linked anew", ".or_else(|| self.relinked(item))", ""],
+  ]),
+  ...faults("apply", "uncut-core/src/edit/sections.rs", [
+    ["the agent can unlock a section", "if actor == Actor::Agent\n", "if false && actor == Actor::Agent\n"],
+  ]),
+  ...faults("apply", "uncut-core/src/edit/inert.rs", [
+    ["keys an item had already are refused", "|| self.has(keys)", ""],
+  ]),
+  ...faults("timeline", "uncut-core/src/nesting.rs", [
+    ["a sequence ends with its last item", "self.owed += item.duration - end;", ""],
+    ["the gap of a sequence item is lost", "self.owed += gap_of(item);", ""],
+    ["tracks above a sequence's main go below", "index < main)", "index > main)"],
+    ["items beside a sequence's main begin with the project", "item.start.unwrap_or(0.0) + start", "item.start.unwrap_or(0.0)"],
+    ["links inside a sequence point outside", "link: inner(&item.link),", ""],
+  ]),
+  ...faults("timeline", "uncut-core/src/edit/slice.rs", [
+    ["every transition goes", "if index == 0 || self.cuts_transition(&item, start) {", "if true {"],
+    ["a fade in starts over at the cut", "item.fade_in = shortened(item.fade_in, head);", ""],
+    ["the end of an item plays past the range", "tail = f64::max(0.0, end - self.range.to);", ""],
+  ]),
+  ...faults("audio", "uncut-core/src/nesting.rs", [
+    [
+      "sounds beside a sequence's main begin with the project",
+      "item.start.unwrap_or(0.0) + start",
+      "item.start.unwrap_or(0.0)",
+    ],
   ]),
 ];

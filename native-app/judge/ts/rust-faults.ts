@@ -9,7 +9,7 @@ import { REPOSITORY } from "./lib/core.ts";
 
 const USAGE = `node rust-faults.ts
 Breaks a scratch copy of the Rust crates, one fault at a time, and shows whether the judge catches it:
-first with the committed cases, then with random ones. Every fault is a build.
+first with the committed cases and the regressions, then with random ones. Every fault is a build.
   --seeds <n>   random seeds per family (default 1000)
   --family <f>  only the faults of one family
   --only <text> only the faults whose name contains the text`;
@@ -71,15 +71,9 @@ function writeRandomCases(family: Family): string {
   return file;
 }
 
-/** What the crates can't answer yet of a family: its other functions, and projects with sequences. */
-const CHOICES: Partial<Record<Family, ReadonlyArray<string>>> = {
-  timeline: ["--function", "timeline.layout", "--function", "timeline.visualsAt", "--without-sequences"],
-  audio: ["--without-sequences"],
-};
-
 function firstDifference(family: Family): string | undefined {
   for (const cases of casesOf.get(family)!) {
-    const { ok, output } = judge(["check", "--stop-after", "1", ...(CHOICES[family] ?? []), cases]);
+    const { ok, output } = judge(["check", "--stop-after", "1", cases]);
     const found = /^DIFFERS (.*)$/m.exec(output)?.[1];
     if (found) return found.slice(0, 170);
     if (!ok) throw new Error(output.slice(0, 500));
@@ -115,7 +109,7 @@ let missed = 0;
 try {
   copyCrates();
   build();
-  for (const family of families) casesOf.set(family, [join(JUDGE, "cases", family), writeRandomCases(family)]);
+  for (const family of families) casesOf.set(family, [join(JUDGE, "cases", family), join(JUDGE, "cases/regressions"), writeRandomCases(family)]);
   requireClean("before any fault");
   for (const fault of chosen) {
     const found = inject(fault);
