@@ -7,6 +7,7 @@
 mod bits;
 mod edits;
 mod entry;
+mod groups;
 mod parameters;
 mod tables;
 

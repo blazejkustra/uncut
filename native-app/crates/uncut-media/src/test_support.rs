@@ -53,7 +53,14 @@ pub struct Truth {
 impl Truth {
     pub fn of(name: &str) -> Self {
         let output = Command::new(tools().ffmpeg().expect("ffmpeg"))
-            .args(["-v", "info", "-nostdin", "-noautorotate", "-copyts"])
+            .args([
+                "-v",
+                "info",
+                "-nostdin",
+                "-nostats",
+                "-noautorotate",
+                "-copyts",
+            ])
             .args(["-threads", "2", "-filter_threads", "2", "-i"])
             .arg(media_set().join(name))
             .args(["-an", "-fps_mode", "passthrough", "-vf"])

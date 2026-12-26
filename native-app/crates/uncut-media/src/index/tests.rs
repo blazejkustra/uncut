@@ -116,6 +116,8 @@ fn a_frame_before_its_sync_sample_starts_one_group_earlier() {
     assert!(leading < index.rank_of(2));
     assert_eq!(index.decode_start(leading), 0);
     assert_eq!(index.decode_start(index.rank_of(5)), 2);
+    let handovers: Vec<_> = (0..6).map(|sample| index.handover(sample)).collect();
+    assert_eq!(handovers, [Some(0), None, None, None, None, Some(2)]);
 }
 
 #[test]
@@ -157,6 +159,8 @@ fn mutated_files_never_panic_or_take_long() {
             for rank in 0..index.len().min(50) {
                 index.decode_start(rank);
                 index.end(rank);
+                index.handover(rank);
+                index.forgets_the_past(&file, rank);
             }
             index.reorder_depth();
             index.nominal_fps();
