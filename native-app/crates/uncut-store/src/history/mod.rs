@@ -27,8 +27,9 @@ use uncut_model::{JsonField, Op};
 
 pub use agents::{AgentChange, AgentField, AgentRecord, DEFAULT_AGENT_ID, TurnRecord};
 pub use problem::HistoryError;
-pub use row::{Author, Cursor, Log, LoggedEdit, NewRow, Row, RowKind};
+pub use row::{Author, Cursor, Log, NewRow, Row, RowKind};
 pub use schema::SCHEMA_VERSION;
+pub use uncut_core::edit::LoggedEdit;
 
 use crate::clock::iso_now;
 use compact::Compaction;
@@ -100,18 +101,31 @@ impl History {
             Err(error) => (schema::open_in_memory(), Some(error.explain(When::Opening))),
         };
         let mut history = Self {
-            db,
-            file,
-            limits,
-            rows: BTreeMap::new(),
-            meta: IndexMap::new(),
-            states: RecentStates::default(),
             problem,
+            file,
+            ..Self::on(db, limits)
         };
         if let Err(error) = history.load() {
             history.start_in_memory(&error);
         }
         history
+    }
+
+    /// A history that nothing keeps, of a project without a folder.
+    pub fn in_memory() -> Self {
+        Self::on(schema::open_in_memory(), Limits::default())
+    }
+
+    fn on(db: Connection, limits: Limits) -> Self {
+        Self {
+            db,
+            file: PathBuf::new(),
+            limits,
+            rows: BTreeMap::new(),
+            meta: IndexMap::new(),
+            states: RecentStates::default(),
+            problem: None,
+        }
     }
 
     fn load(&mut self) -> Result<(), HistoryError> {
@@ -350,6 +364,21 @@ impl History {
         self.remember_cursor(revision, &recorded.cursor);
         self.states.remember(revision, Arc::clone(state));
         Ok(recorded.cursor)
+    }
+
+    /// `record` for a project that is saved already: trouble with the history costs only the steps
+    /// of undo.
+    pub(crate) fn record_or_forget(
+        &mut self,
+        row: &NewRow,
+        state: &Arc<Value>,
+        cursor: &Cursor,
+    ) -> Cursor {
+        self.record(row, state, cursor).unwrap_or_else(|error| {
+            let revision = row.revision;
+            tracing::error!("history: couldn't record revision {revision}: {error}");
+            Cursor::default()
+        })
     }
 
     fn insert(

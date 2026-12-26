@@ -210,7 +210,7 @@ fn insert_at<T>(list: &mut Vec<T>, index: Option<f64>, value: T) {
 }
 
 /// The item that plays right after another of its track, without a frame between them.
-fn item_after(track: &DraftTrack, index: usize) -> Result<Option<Id>, Halt> {
+pub(super) fn item_after(track: &DraftTrack, index: usize) -> Result<Option<Id>, Halt> {
     let item = track.items[index].read()?;
     if track.is_main() {
         let next = track.items.get(index + 1).map(Part::read).transpose()?;

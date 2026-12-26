@@ -69,3 +69,11 @@ fn read(manifests: &[&str]) -> Vec<Value> {
         .map(|text| json::parse(text).expect("the app's own manifests are JSON"))
         .collect()
 }
+
+/// The name of a drawn component, as it reads inside a sentence.
+pub fn component_name(id: &str) -> Option<String> {
+    let manifest = DRAWN_COMPONENTS
+        .iter()
+        .find(|manifest| manifest["id"] == id)?;
+    Some(manifest["name"].as_str()?.to_lowercase())
+}

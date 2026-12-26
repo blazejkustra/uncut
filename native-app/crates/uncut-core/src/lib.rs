@@ -1,6 +1,7 @@
 //! What a project looks and sounds like at a frame, in numbers: where items are, what shows, in which
 //! box and with which motion, what is heard and how loud. It reads no file and no clock.
 
+pub mod arrange;
 mod builtin;
 pub mod captions;
 pub mod clip_box;
@@ -20,6 +21,7 @@ pub mod text;
 mod timeline;
 pub mod transcript;
 pub mod transition;
+pub mod words;
 
 pub use edit::{Actor, Base, EditError, apply_edit};
 pub use layout::Layout;

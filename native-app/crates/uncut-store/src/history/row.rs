@@ -1,5 +1,6 @@
 use rusqlite::types::{Assign, FromSql, FromSqlError, FromSqlResult, ToSql, ValueRef};
 use serde_json::Value;
+use uncut_core::edit::LoggedEdit;
 use uncut_model::Op;
 
 /// An enum stored as one of the texts the TypeScript app writes.
@@ -157,18 +158,6 @@ impl NewRow {
 pub struct Cursor {
     pub past: Vec<i64>,
     pub future: Vec<i64>,
-}
-
-/// One edit that led to a revision.
-#[derive(Clone, Debug, PartialEq)]
-pub struct LoggedEdit {
-    pub revision: i64,
-    pub at: String,
-    /// None: the user's.
-    pub agent_id: Option<String>,
-    pub ops: Vec<Op>,
-    pub turn_id: Option<String>,
-    pub summary: Option<String>,
 }
 
 /// The edits that led to a revision, and the revision they start from.

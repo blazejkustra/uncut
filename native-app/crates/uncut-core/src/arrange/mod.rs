@@ -1,0 +1,64 @@
+//! Edits planned from the timeline: linked items that go along, and gaps that keep the rest in place.
+
+mod follow;
+mod gaps;
+mod retime;
+mod round;
+mod spans;
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use uncut_model::timeline::timeline_problems;
+use uncut_model::{Id, Op, Project, Track};
+
+pub use follow::{link_lines, with_links};
+pub use gaps::{Placement, gap_ops, shift_main_items};
+pub use retime::retime_set;
+pub(crate) use spans::link_set;
+
+use crate::edit::{EditError, apply_unchecked};
+
+/// Every id in use: of media, tracks, items, scenes and sequences.
+pub fn taken_ids(project: &Project) -> HashSet<Id> {
+    let sequences = project.sequences.iter().flatten();
+    let nested = sequences.clone().flat_map(|sequence| &sequence.tracks);
+    let ids_on = |track: &'_ Arc<Track>| -> Vec<Id> {
+        let items = track.items.iter().map(|item| item.id.clone());
+        items.chain([track.id.clone()]).collect()
+    };
+    let mut ids: HashSet<_> = project
+        .tracks
+        .iter()
+        .chain(nested)
+        .flat_map(ids_on)
+        .collect();
+    ids.extend(project.media.iter().map(|media| media.id.clone()));
+    let scenes = project.scenes.iter().flatten();
+    ids.extend(scenes.map(|scene| scene.id.clone()));
+    ids.extend(sequences.map(|sequence| sequence.id.clone()));
+    ids
+}
+
+/// The first free id of `base-1`, `base-2` and so on, which is taken from now on.
+pub fn unique_id(base: &str, taken: &mut HashSet<Id>) -> Id {
+    let mut numbered = (1_u64..).map(|number| format!("{base}-{number}"));
+    let id = numbered.find(|id| !taken.contains(id));
+    let id = id.expect("a set in memory leaves a number free");
+    taken.insert(id.clone());
+    id
+}
+
+/// The project after ops of the user, held to the rules of the timeline alone, or the first thing
+/// wrong with it.
+fn try_ops(project: &Arc<Project>, ops: &[Op]) -> Result<Arc<Project>, String> {
+    let first_message = |error: EditError| {
+        let first = error.problems.into_iter().next();
+        first.map_or(error.message, |problem| problem.message)
+    };
+    let after = apply_unchecked(project, ops).map_err(first_message)?;
+    match timeline_problems(&after).into_iter().next() {
+        Some(problem) => Err(problem.message),
+        None => Ok(after),
+    }
+}

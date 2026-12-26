@@ -1,0 +1,488 @@
+//! Linked items follow by the difference: what an edit does to one of them, the others get too.
+//! Nothing is worked out from the other item, so an edge that was trimmed alone stays where it is.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use serde_json::Value;
+use uncut_compat::json;
+use uncut_compat::number;
+use uncut_model::{
+    DeleteItem, Edge, Frame, Id, Item, ItemType, MediaKind, MoveItem, Object, Op, Project,
+    SlipItem, SplitItem, TrimItem,
+};
+
+use super::gaps::{clear_transition, gap_ops, shift_main_items, update_item};
+use super::retime::retime_set;
+use super::round::starts;
+use super::round::{Round, Taken, in_frame, is_ramped, is_reversed, shows_by_in_point, speed_of};
+use super::spans::{Span, segments_of, spans_of};
+use super::{taken_ids, try_ops, unique_id};
+use crate::edit::{EditError, apply_unchecked};
+use crate::links::{Links, Placed, link_names};
+use crate::words::{item_label, seconds};
+
+/// A main item that moves can move other linked ones, whose mates follow in the next round.
+const ROUNDS: usize = 4;
+
+/// The ops, and then those that make every linked item follow: moved, trimmed where the edges lined
+/// up, split, cut, slipped, sped up and deleted with its mate. An op marked `solo`, one that changes
+/// a link, and a locked mate stay out of it. Refused when a mate can't follow.
+pub fn with_links(project: &Arc<Project>, ops: &[Op]) -> Result<Vec<Op>, String> {
+    let links = Links::new(&project.tracks);
+    if ops.is_empty() || links.is_empty() {
+        return Ok(ops.to_vec());
+    }
+    let mut follow = Follow {
+        project,
+        ops,
+        solo: solo_items(ops),
+        taken: Taken {
+            ids: taken_ids(project),
+            links: link_names(project),
+        },
+        all: ops.to_vec(),
+    };
+    let done = follow.run(&links);
+    let all = follow.all;
+    if all.len() == ops.len() {
+        return Ok(all);
+    }
+    if let Err(error) = done {
+        let why = &error.message;
+        return Err(refusal(why.strip_suffix('.').unwrap_or(why)));
+    }
+    match try_ops(project, &all) {
+        Ok(_) => Ok(all),
+        Err(_) if try_ops(project, ops).is_err() => Ok(ops.to_vec()),
+        Err(why) => Err(refusal(&why)),
+    }
+}
+
+fn refusal(why: &str) -> String {
+    format!(
+        "A linked item can't go along with that ({why}). Edit one side alone (hold ⌥ on the timeline) or unlink them first."
+    )
+}
+
+/// The items that an edit sets apart from their mates.
+fn solo_items(ops: &[Op]) -> HashSet<&str> {
+    let solo = ops.iter().filter_map(|op| {
+        let (item, solo) = match op {
+            Op::MoveItem(op) => (&op.item, op.solo),
+            Op::TrimItem(op) => (&op.item, op.solo),
+            Op::SplitItem(op) => (&op.item, op.solo),
+            Op::SlipItem(op) => (&op.item, op.solo),
+            Op::UpdateItem(op) => {
+                let relinks = op.set.contains_key("link") || op.set.contains_key("linkedTo");
+                (&op.item, Some(relinks || op.solo == Some(true)))
+            }
+            _ => return None,
+        };
+        (solo == Some(true)).then_some(item.as_str())
+    });
+    solo.collect()
+}
+
+struct Follow<'a> {
+    project: &'a Arc<Project>,
+    /// As sent.
+    ops: &'a [Op],
+    solo: HashSet<&'a str>,
+    taken: Taken,
+    /// `ops`, and what follows from them so far.
+    all: Vec<Op>,
+}
+
+impl Follow<'_> {
+    fn run(&mut self, links: &Links) -> Result<(), EditError> {
+        let mut waiting: Vec<_> = links.groups().collect();
+        for _ in 0..ROUNDS {
+            let mut round = Round::new(self.project, &self.all, &mut self.taken)?;
+            let before = self.all.len();
+            let mut still_waiting = Vec::new();
+            for members in waiting {
+                let Some(mates) = self.mates_to_move(&round, members) else {
+                    still_waiting.push(members);
+                    continue;
+                };
+                let added = self.follow_link(&round, members, &mates)?;
+                self.all.extend(added);
+                if mates.iter().any(|mate| mate.track.is_main()) {
+                    round = Round::new(self.project, &self.all, &mut self.taken)?;
+                }
+            }
+            waiting = still_waiting;
+            if self.all.len() == before {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    fn free<'b>(&self, members: &'b [Placed<'b>]) -> impl Iterator<Item = &'b Placed<'b>> {
+        let is_free = |placed: &&Placed| !self.solo.contains(placed.item.id.as_str());
+        members.iter().filter(is_free)
+    }
+
+    /// The members of a link that didn't change while another one did.
+    fn mates_to_move<'b>(
+        &self,
+        round: &Round,
+        members: &'b [Placed<'b>],
+    ) -> Option<Vec<&'b Placed<'b>>> {
+        let is_waiting = |placed: &&Placed| round.is_unchanged(placed) && !placed.is_locked();
+        let mates: Vec<_> = self.free(members).filter(is_waiting).collect();
+        let is_changed = self.free(members).any(|placed| !round.is_unchanged(placed));
+        (is_changed && !mates.is_empty()).then_some(mates)
+    }
+
+    fn follow_link(
+        &mut self,
+        round: &Round,
+        members: &[Placed],
+        mates: &[&Placed],
+    ) -> Result<Vec<Op>, EditError> {
+        let changed = self
+            .free(members)
+            .filter(|placed| !round.is_unchanged(placed));
+        let changed: Vec<_> = changed.collect();
+        let driver = driver_of(&changed, self.ops);
+        let change = Change::of(round, driver, &mut self.taken);
+        let mut ops = Vec::new();
+        for mate in mates {
+            ops.extend(change.follow(mate, &mut self.taken)?);
+        }
+        ops.extend(change.piece_links());
+        Ok(ops)
+    }
+}
+
+/// The changed member that the others follow: one the ops name, else a clip, else the first.
+fn driver_of<'a>(changed: &[&Placed<'a>], ops: &[Op]) -> &'a Item {
+    let named: HashSet<_> = ops.iter().filter_map(named_item).collect();
+    let by_name = changed
+        .iter()
+        .find(|placed| named.contains(placed.item.id.as_str()));
+    let clip = || {
+        changed
+            .iter()
+            .find(|placed| placed.item.item_type == ItemType::Clip)
+    };
+    by_name.or_else(clip).unwrap_or(&changed[0]).item
+}
+
+fn named_item(op: &Op) -> Option<&str> {
+    let item = match op {
+        Op::UpdateItem(op) => &op.item,
+        Op::TrimItem(op) => &op.item,
+        Op::SlipItem(op) => &op.item,
+        Op::RollEdit(op) => &op.item,
+        Op::SplitItem(op) => &op.item,
+        Op::MoveItem(op) => &op.item,
+        Op::DeleteItem(op) => &op.item,
+        Op::SetTransition(op) => &op.item,
+        Op::NestItems(op) => &op.item,
+        Op::UnnestItem(op) => &op.item,
+        _ => return None,
+    };
+    Some(item)
+}
+
+/// What an edit did to the item that its mates follow.
+struct Change<'a> {
+    round: &'a Round<'a>,
+    driver: &'a Item,
+    kind: ChangeKind,
+}
+
+enum ChangeKind {
+    Deleted,
+    Sped(Arc<Item>),
+    Slipped(Arc<Item>),
+    /// Moved, trimmed or cut.
+    Cut(Vec<Span>),
+}
+
+impl<'a> Change<'a> {
+    fn of(round: &'a Round<'a>, driver: &'a Item, taken: &mut Taken) -> Self {
+        let kind = match round.pieces_of(driver) {
+            [] => ChangeKind::Deleted,
+            [now] if round.is_speed_changed(driver, now) => ChangeKind::Sped(Arc::clone(now)),
+            [now] if round.is_slipped(driver, now) => ChangeKind::Slipped(Arc::clone(now)),
+            _ => ChangeKind::Cut(spans_of(round, driver, taken)),
+        };
+        Self {
+            round,
+            driver,
+            kind,
+        }
+    }
+
+    fn follow(&self, mate: &Placed, taken: &mut Taken) -> Result<Vec<Op>, EditError> {
+        match &self.kind {
+            ChangeKind::Deleted => self.delete(mate),
+            ChangeKind::Sped(now) => self.change_speed(now, mate),
+            ChangeKind::Slipped(now) => Ok(self.slip(now, mate)),
+            ChangeKind::Cut(spans) if spans.len() == 1 && spans[0].is_foreign => Ok(Vec::new()),
+            ChangeKind::Cut(spans) => self.cut(spans, mate, taken),
+        }
+    }
+
+    /// A piece that was split off gets a link of its own, with what its mates have over it.
+    fn piece_links(&self) -> Vec<Op> {
+        let ChangeKind::Cut(spans) = &self.kind else {
+            return Vec::new();
+        };
+        let links = spans.iter();
+        let links = links.filter_map(|span| span.link.op_for(&span.piece.id, &span.piece));
+        links.collect()
+    }
+
+    fn delete(&self, mate: &Placed) -> Result<Vec<Op>, EditError> {
+        let mut ops = vec![DeleteItem::new(mate.item.id.clone()).into()];
+        if mate.track.is_main() {
+            ops.extend(self.place_on_main(&ops, &HashMap::new())?);
+        }
+        Ok(ops)
+    }
+
+    fn slip(&self, now: &Item, mate: &Placed) -> Vec<Op> {
+        if !shows_by_in_point(self.round.before, mate.item) {
+            return Vec::new();
+        }
+        let by = in_frame(now) - in_frame(self.driver);
+        let frames = number::round(by / speed_of(self.driver));
+        if frames == 0.0 {
+            return Vec::new();
+        }
+        vec![SlipItem::new(mate.item.id.clone(), frames).into()]
+    }
+
+    /// The mate's speed changes by the same factor, about the start of the driver.
+    fn change_speed(&self, now: &Item, mate: &Placed) -> Result<Vec<Op>, EditError> {
+        let item = mate.item;
+        let (old, new) = (speed_of(self.driver), speed_of(now));
+        let ratio = old / new;
+        let speed = number::round(speed_of(item) * new / old * 1000.0) / 1000.0;
+        let offset = self.round.start_before(item) - self.round.start_before(self.driver);
+        let start = self.round.start_after(&now.id).unwrap_or(0.0) + number::round(offset * ratio);
+        let duration = f64::max(1.0, number::round(item.duration * ratio));
+        let speed = if speed == 1.0 {
+            Value::Null
+        } else {
+            json::number(speed)
+        };
+        let keep_pitch = if now.keep_pitch == Some(false) {
+            Value::Bool(false)
+        } else {
+            Value::Null
+        };
+        let mut fields = Object::new();
+        fields.insert("speed".to_owned(), speed);
+        fields.insert("keepPitch".to_owned(), keep_pitch);
+        if !mate.track.is_main() {
+            fields.insert("start".to_owned(), json::number(start));
+        }
+        let set = retime_set(item, duration, fields, ratio);
+        let mut ops = vec![update_item(&item.id, set)];
+        if mate.track.is_main() {
+            let wanted = HashMap::from([(item.id.clone(), start)]);
+            ops.extend(self.place_on_main(&ops, &wanted)?);
+        }
+        Ok(ops)
+    }
+
+    fn cut(&self, spans: &[Span], mate: &Placed, taken: &mut Taken) -> Result<Vec<Op>, EditError> {
+        let item = mate.item;
+        let start = self.round.start_before(item);
+        let end = start + item.duration;
+        let (from, to) = self.stretch_of(spans, item);
+        if to - from < 1.0 {
+            return self.delete(mate);
+        }
+        let trim = |edge, frames| Op::from(TrimItem::new(item.id.clone(), edge, frames));
+        let mut ops = Vec::new();
+        if from != start {
+            ops.push(trim(Edge::Start, from - start));
+        }
+        if to != end {
+            ops.push(trim(Edge::End, end - to));
+        }
+        let segments = segments_of(spans, from, to);
+        let base = without_number(&item.id);
+        let mut ids = vec![item.id.clone()];
+        for pair in segments.windows(2) {
+            let id = unique_id(base, &mut taken.ids);
+            let before = ids[ids.len() - 1].clone();
+            let at = pair[1].from - pair[0].from;
+            ops.push(SplitItem::new(before, at, id.clone()).into());
+            ids.push(id);
+        }
+        let mut wanted = HashMap::new();
+        for (segment, id) in segments.iter().zip(ids) {
+            let Some(span) = segment.span else {
+                ops.push(DeleteItem::new(id).into());
+                continue;
+            };
+            let start = segment.from + span.shift;
+            if !mate.track.is_main() && span.shift != 0.0 {
+                ops.push(move_to(&id, start));
+            }
+            ops.extend(span.link.op_for(&id, item));
+            wanted.insert(id, start);
+        }
+        if !mate.track.is_main() {
+            return Ok(ops);
+        }
+        match segments[..] {
+            [ref only] if ops.is_empty() => {
+                Ok(self.shift_on_main(item, only.span.map_or(0.0, |span| span.shift)))
+            }
+            _ => {
+                ops.extend(self.place_on_main(&ops, &wanted)?);
+                Ok(ops)
+            }
+        }
+    }
+
+    /// What the mate covers before its parts move. An edge in line with the driver's goes with it,
+    /// as far as the mate's media reaches.
+    fn stretch_of(&self, spans: &[Span], item: &Item) -> (Frame, Frame) {
+        let start = self.round.start_before(item);
+        let end = start + item.duration;
+        let driver_start = self.round.start_before(self.driver);
+        let driver_end = driver_start + self.driver.duration;
+        let (before, after) = room_of(self.round.before, item);
+        let from = if start == driver_start {
+            spans[0].from
+        } else {
+            start
+        };
+        let to = if end == driver_end {
+            spans[spans.len() - 1].to
+        } else {
+            end
+        };
+        (f64::max(from, start - before), f64::min(to, end + after))
+    }
+
+    fn shift_on_main(&self, item: &Item, shift: Frame) -> Vec<Op> {
+        match self.round.after.main_track() {
+            Some(main) if shift != 0.0 => {
+                shift_main_items(main, &HashSet::from([item.id.clone()]), shift).ops
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The gaps that put the parts of a main mate where they should be after `ops`, and every other
+    /// main item where the edit put it. A transition over a new gap or a changed cut goes.
+    fn place_on_main(&self, ops: &[Op], wanted: &HashMap<Id, Frame>) -> Result<Vec<Op>, EditError> {
+        let after = apply_unchecked(&self.round.after, ops)?;
+        let Some(main) = after.main_track() else {
+            return Ok(Vec::new());
+        };
+        let now = starts(&after);
+        let start_of = |item: &Item| {
+            let wanted = wanted.get(&item.id).copied();
+            let start = wanted.or_else(|| self.round.start_after(&item.id));
+            start.unwrap_or_else(|| now[&item.id])
+        };
+        let gaps = gap_ops(&main.items, start_of, &HashSet::new());
+        let mut placed = Vec::new();
+        let mut before: Option<&Arc<Item>> = None;
+        for item in &main.items {
+            let end = before.map_or(0.0, |before| gaps.starts[&before.id] + before.duration);
+            let is_cut = wanted.contains_key(&item.id)
+                || before.is_some_and(|before| wanted.contains_key(&before.id));
+            if item.transition_in.is_some() && (gaps.starts[&item.id] > end || is_cut) {
+                placed.push(clear_transition(&item.id));
+            }
+            before = Some(item);
+        }
+        placed.extend(gaps.ops);
+        Ok(placed)
+    }
+}
+
+fn move_to(item: &str, start: Frame) -> Op {
+    let op = MoveItem {
+        start: Some(start),
+        ..MoveItem::new(item.to_owned())
+    };
+    op.into()
+}
+
+/// How far an item's edges may grow before its media ends. A still, a loop and a held clip go on.
+fn room_of(project: &Project, item: &Item) -> (Frame, Frame) {
+    const ENDLESS: (Frame, Frame) = (f64::INFINITY, f64::INFINITY);
+    let mut media = project.media.iter();
+    let Some(media) = media.find(|media| Some(&media.id) == item.media.as_ref()) else {
+        return ENDLESS;
+    };
+    if media.kind == MediaKind::Image || is_reversed(item) || is_ramped(item) {
+        return ENDLESS;
+    }
+    let speed = speed_of(item);
+    let goes_on = item.loops == Some(true) || item.hold == Some(true);
+    let frames = media.probe.as_ref().and_then(|probe| probe.frames);
+    let frames = frames.filter(|frames| *frames != 0.0 && !goes_on);
+    let after = frames.map_or(f64::INFINITY, |frames| {
+        ((frames - in_frame(item)) / speed).floor() - item.duration
+    });
+    ((in_frame(item) / speed).floor(), f64::max(0.0, after))
+}
+
+/// The name that the ids of an item's parts start with.
+fn without_number(id: &str) -> &str {
+    let base = match id.rsplit_once('-') {
+        Some((base, number))
+            if !number.is_empty() && number.bytes().all(|digit| digit.is_ascii_digit()) =>
+        {
+            base
+        }
+        _ => id,
+    };
+    if base.is_empty() { "item" } else { base }
+}
+
+/// What the history says about the ops that `with_links` added to an edit.
+pub fn link_lines(project: &Project, ops: &[Op], synced: &[Op]) -> Vec<String> {
+    let added = synced.iter().skip(ops.len());
+    added.filter_map(|op| link_line(project, op)).collect()
+}
+
+fn link_line(project: &Project, op: &Op) -> Option<String> {
+    let label = |id: &str| item_label(project, id);
+    let seconds = |frames| seconds(frames, project.canvas.fps);
+    let line = match op {
+        Op::DeleteItem(op) => {
+            format!("Deleted {} with the item it's linked to", label(&op.item))
+        }
+        Op::SplitItem(op) => format!(
+            "Split {} with the item it's linked to (new piece {})",
+            label(&op.item),
+            op.new_id
+        ),
+        Op::TrimItem(op) => format!(
+            "Trimmed {} with the item it's linked to: {} edge by {}",
+            label(&op.item),
+            op.edge,
+            seconds(op.frames)
+        ),
+        Op::MoveItem(op) => format!(
+            "Moved {} with the item it's linked to, to {}",
+            label(&op.item),
+            seconds(op.start?)
+        ),
+        Op::UpdateItem(op) if op.set.contains_key("speed") => {
+            format!(
+                "Changed {}'s speed with the item it's linked to",
+                label(&op.item)
+            )
+        }
+        _ => return None,
+    };
+    Some(line)
+}

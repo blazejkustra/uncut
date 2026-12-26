@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use uncut_compat::json;
-use uncut_model::{JsonField, Project, file_text};
+use uncut_model::{JsonField, Modules, Project, file_text};
 
 use crate::atomic::write_atomic;
 use crate::error::{ProjectError, Reason};
@@ -174,6 +174,10 @@ impl OpenProject {
         &self.contents.loaded
     }
 
+    pub fn modules(&self) -> &Arc<Modules> {
+        self.projects.modules()
+    }
+
     pub fn history(&self) -> &History {
         &self.history
     }
@@ -273,24 +277,12 @@ impl OpenProject {
 
     /// The project as it was at a revision, with the edits that led there.
     pub fn restore(&mut self, revision: i64) -> Result<Restored, ProjectError> {
-        restore(&mut self.history, revision).map_err(|error| {
-            let message = format!("The history can't bring back revision {revision}: {error}");
-            ProjectError::io(&self.folder, message)
-        })
+        restore(&mut self.history, revision).map_err(|error| error.at(&self.folder))
     }
 
     fn record(&mut self, row: &NewRow, state: &Arc<Value>, cursor: Cursor) {
         self.contents.revision = row.revision;
-        self.contents.cursor = self
-            .history
-            .record(row, state, &cursor)
-            .unwrap_or_else(|error| {
-                tracing::error!(
-                    "history: couldn't record revision {}: {error}",
-                    row.revision
-                );
-                Cursor::default()
-            });
+        self.contents.cursor = self.history.record_or_forget(row, state, &cursor);
     }
 
     fn after_change(&self, is_renamed: bool) {
@@ -308,7 +300,15 @@ impl OpenProject {
     }
 }
 
-fn restore(history: &mut History, revision: i64) -> Result<Restored, HistoryError> {
+/// The project as it was at a revision, with the edits that led there.
+pub(crate) fn restore(history: &mut History, revision: i64) -> Result<Restored, ProjectError> {
+    read_revision(history, revision).map_err(|error| {
+        let message = format!("The history can't bring back revision {revision}: {error}");
+        ProjectError::new(Reason::Io, message)
+    })
+}
+
+fn read_revision(history: &mut History, revision: i64) -> Result<Restored, HistoryError> {
     let project = project_at(history, revision)?;
     let log = history.log_at(revision)?;
     Ok(Restored {
@@ -344,7 +344,7 @@ impl Start<'_> {
             return self.first_revision(history, newest + 1);
         };
         if json::equal(&*history.state_at(head)?, &self.file.value) {
-            let restored = restore(history, head)?;
+            let restored = read_revision(history, head)?;
             return Ok(Contents {
                 cursor: history.cursor(),
                 initial: restored.initial,

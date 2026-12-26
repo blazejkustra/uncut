@@ -12,6 +12,7 @@ mod section_plans;
 mod sections;
 mod slice;
 mod stage;
+mod turns;
 
 use std::sync::Arc;
 
@@ -22,6 +23,7 @@ use uncut_model::{JsonField, Modules, Op, Problem, Project, validate_change, val
 pub use inert::inert_field_problem;
 pub use section_plans::{SectionPlan, lock_rest, mark_section, remove_section};
 pub use slice::{FrameRange, slice_project};
+pub use turns::{LoggedEdit, RedoneTurn, TurnError, USER, conflicts, redo_turn, undo_turn};
 
 use draft::{Draft, Halt};
 
@@ -51,7 +53,7 @@ pub struct EditError {
 }
 
 impl EditError {
-    fn new(message: impl Into<String>) -> Self {
+    pub(crate) fn new(message: impl Into<String>) -> Self {
         Self::with(message, Vec::new())
     }
 
@@ -100,6 +102,25 @@ pub fn apply_edit(
     } else {
         Err(invalid(problems))
     }
+}
+
+/// The project after ops of the user, which nothing has validated.
+pub(crate) fn apply_unchecked(
+    before: &Arc<Project>,
+    ops: &[Op],
+) -> Result<Arc<Project>, EditError> {
+    let mut draft = Draft::of(before);
+    draft.apply_all(ops).map_err(|halt| match halt {
+        Halt::Refused(error) => error,
+        Halt::Unread => unreadable(),
+    })?;
+    let after = Arc::new(draft.finish().map_err(|_| unreadable())?);
+    check_locks(before, &after, Actor::User)?;
+    Ok(after)
+}
+
+fn unreadable() -> EditError {
+    EditError::new("The edit would make the project invalid")
 }
 
 fn invalid(problems: Vec<Problem>) -> EditError {

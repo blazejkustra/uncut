@@ -58,6 +58,10 @@ pub(crate) struct ProjectFile {
 }
 
 impl Projects {
+    pub fn modules(&self) -> &Arc<Modules> {
+        &self.modules
+    }
+
     pub fn new(modules: Arc<Modules>, recents: Recents) -> Self {
         Self {
             modules,

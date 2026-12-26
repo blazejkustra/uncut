@@ -3,7 +3,10 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use uncut_model::{Item, ItemType, Track};
+use indexmap::IndexMap;
+use uncut_model::{Item, ItemType, Op, Project, Track, UpdateItem};
+
+use crate::arrange::{link_set, unique_id};
 
 /// An item and the track it's on.
 #[derive(Clone, Copy, Debug)]
@@ -12,11 +15,18 @@ pub struct Placed<'a> {
     pub track: &'a Track,
 }
 
+impl Placed<'_> {
+    pub(crate) fn is_locked(&self) -> bool {
+        self.item.locked == Some(true) || self.track.locked == Some(true)
+    }
+}
+
 /// The links between the items of a timeline.
 #[derive(Debug, Default)]
 pub struct Links<'a> {
     link_of: HashMap<&'a str, Link<'a>>,
-    members: HashMap<Link<'a>, Vec<Placed<'a>>>,
+    /// In track order.
+    members: IndexMap<Link<'a>, Vec<Placed<'a>>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -46,7 +56,7 @@ impl<'a> Links<'a> {
             let id = item.id.as_str();
             followed.contains(id).then_some(Link::To(id))
         };
-        let mut members: HashMap<_, Vec<_>> = HashMap::new();
+        let mut members: IndexMap<_, Vec<_>> = IndexMap::new();
         for placed in placed(tracks) {
             if let Some(link) = link(placed.item) {
                 members.entry(link).or_default().push(placed);
@@ -69,6 +79,43 @@ impl<'a> Links<'a> {
         let members = members.into_iter().flatten().copied();
         members.filter(move |placed| placed.item.id != id)
     }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.members.is_empty()
+    }
+
+    /// The items of each link.
+    pub(crate) fn groups(&self) -> impl Iterator<Item = &[Placed<'a>]> {
+        self.members.values().map(Vec::as_slice)
+    }
+}
+
+/// The names of the links in use.
+pub(crate) fn link_names(project: &Project) -> HashSet<String> {
+    let items = project.tracks.iter().flat_map(|track| &track.items);
+    items
+        .filter_map(|item| name_of(item).map(str::to_owned))
+        .collect()
+}
+
+/// The ops that turn the one-way links of an old project into links. Nothing that plays changes. A
+/// link with something locked in it stays as it is.
+pub fn legacy_link_ops(project: &Project) -> Vec<Op> {
+    let links = Links::new(&project.tracks);
+    let mut taken = link_names(project);
+    let mut ops = Vec::new();
+    for (link, members) in &links.members {
+        if matches!(link, Link::Named(_)) || members.iter().any(Placed::is_locked) {
+            continue;
+        }
+        let name = unique_id("link", &mut taken);
+        let set = |placed: &Placed| {
+            let set = link_set(Some(&name), placed.item);
+            Op::from(UpdateItem::new(placed.item.id.clone(), set))
+        };
+        ops.extend(members.iter().map(set));
+    }
+    ops
 }
 
 fn placed(tracks: &[Arc<Track>]) -> impl Iterator<Item = Placed<'_>> {
