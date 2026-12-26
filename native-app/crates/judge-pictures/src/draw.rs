@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 use uncut_core::Timeline;
 use uncut_engine::Planner;
 use uncut_media::tools::Tools;
-use uncut_media::{Decoders, MediaAddress, MediaFile, MediaTime, pipe_decoders};
+use uncut_media::{Decoders, Frame, MediaAddress, MediaError, MediaFile, MediaTime, pipe_decoders};
 use uncut_model::{ItemType, Media, Project};
 use uncut_render::{Compositor, FrameSet, Gpu, Picture, PlaneImporter, upload_importer};
 use uncut_scene::Fonts;
@@ -16,7 +16,8 @@ use crate::cases::Case;
 
 pub struct Artist {
     tools: Tools,
-    decoders: Arc<dyn Decoders>,
+    /// The first that can read a file does.
+    decoders: Vec<Arc<dyn Decoders>>,
     compositor: Compositor,
     planner: Planner,
 }
@@ -32,7 +33,7 @@ impl Artist {
         let tools = Tools::from_environment();
         let gpu = Gpu::new()?;
         let (decoders, importer) = if native {
-            native_parts(&gpu)?
+            native_parts(&gpu, &tools)?
         } else {
             portable_parts(&tools)
         };
@@ -78,30 +79,39 @@ impl Artist {
             let address = MediaAddress::File(folder.join(&media.path));
             let file = MediaFile::open(&address, &self.tools)?;
             let at = MediaTime::from_seconds(wanted.seconds);
-            frames
-                .0
-                .push((wanted.layer, self.decoders.picture(&file, at, None)?));
+            frames.0.push((wanted.layer, self.decode(&file, at)?));
         }
         Ok(self.compositor.read_back(&planned.plan, &frames, size)?)
     }
+
+    fn decode(&self, file: &Arc<MediaFile>, at: MediaTime) -> Result<Arc<Frame>, MediaError> {
+        let mut refused = MediaError::Unsupported("no decoder".to_owned());
+        for decoders in &self.decoders {
+            match decoders.picture(file, at, None) {
+                Err(error @ MediaError::Unsupported(_)) => refused = error,
+                decoded => return decoded,
+            }
+        }
+        Err(refused)
+    }
 }
 
-type Parts = (Arc<dyn Decoders>, Box<dyn PlaneImporter>);
+type Parts = (Vec<Arc<dyn Decoders>>, Box<dyn PlaneImporter>);
 
 fn portable_parts(tools: &Tools) -> Parts {
-    (pipe_decoders(tools), upload_importer())
+    (vec![pipe_decoders(tools)], upload_importer())
 }
 
 #[cfg(target_os = "macos")]
-fn native_parts(gpu: &Arc<Gpu>) -> Result<Parts> {
+fn native_parts(gpu: &Arc<Gpu>, tools: &Tools) -> Result<Parts> {
     Ok((
-        uncut_mac::decode::mac_decoders(),
+        vec![uncut_mac::decode::mac_decoders(), pipe_decoders(tools)],
         uncut_mac::import::native_importer(gpu)?,
     ))
 }
 
 #[cfg(not(target_os = "macos"))]
-fn native_parts(_gpu: &Arc<Gpu>) -> Result<Parts> {
+fn native_parts(_gpu: &Arc<Gpu>, _tools: &Tools) -> Result<Parts> {
     bail!("only a Mac has VideoToolbox")
 }
 
