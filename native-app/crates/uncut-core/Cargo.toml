@@ -11,6 +11,10 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+base64.workspace = true
+indexmap.workspace = true
+libm.workspace = true
+serde_json.workspace = true
 uncut-compat.workspace = true
 uncut-maths.workspace = true
 uncut-model.workspace = true

@@ -1,0 +1,154 @@
+//! Which clips and sounds belong together.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use uncut_model::{Item, ItemType, Track};
+
+/// An item and the track it's on.
+#[derive(Clone, Copy, Debug)]
+pub struct Placed<'a> {
+    pub item: &'a Item,
+    pub track: &'a Track,
+}
+
+/// The links between the items of a timeline.
+#[derive(Debug, Default)]
+pub struct Links<'a> {
+    link_of: HashMap<&'a str, Link<'a>>,
+    members: HashMap<Link<'a>, Vec<Placed<'a>>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Link<'a> {
+    Named(&'a str),
+    /// The one-way links of old projects, to the item with this id.
+    To(&'a str),
+}
+
+impl<'a> Links<'a> {
+    pub fn new(tracks: &'a [Arc<Track>]) -> Self {
+        let named: HashMap<_, _> = placed(tracks)
+            .filter_map(|placed| Some((placed.item.id.as_str(), name_of(placed.item)?)))
+            .collect();
+        let followed: HashSet<_> = placed(tracks)
+            .filter(|placed| name_of(placed.item).is_none())
+            .filter_map(|placed| followed_by(placed.item))
+            .collect();
+        let link = |item: &'a Item| {
+            if let Some(name) = name_of(item) {
+                return Some(Link::Named(name));
+            }
+            if let Some(leader) = followed_by(item) {
+                let name = named.get(leader).copied();
+                return Some(name.map_or(Link::To(leader), Link::Named));
+            }
+            let id = item.id.as_str();
+            followed.contains(id).then_some(Link::To(id))
+        };
+        let mut members: HashMap<_, Vec<_>> = HashMap::new();
+        for placed in placed(tracks) {
+            if let Some(link) = link(placed.item) {
+                members.entry(link).or_default().push(placed);
+            }
+        }
+        members.retain(|_, members| members.len() > 1);
+        let link_of = members
+            .iter()
+            .flat_map(|(link, members)| {
+                let ids = members.iter().map(|placed| placed.item.id.as_str());
+                ids.map(|id| (id, *link))
+            })
+            .collect();
+        Self { link_of, members }
+    }
+
+    /// The items linked to this one, in track order, without itself.
+    pub fn mates(&self, id: &str) -> impl Iterator<Item = Placed<'a>> {
+        let members = self.link_of.get(id).and_then(|link| self.members.get(link));
+        let members = members.into_iter().flatten().copied();
+        members.filter(move |placed| placed.item.id != id)
+    }
+}
+
+fn placed(tracks: &[Arc<Track>]) -> impl Iterator<Item = Placed<'_>> {
+    tracks
+        .iter()
+        .flat_map(|track| track.items.iter().map(move |item| Placed { item, track }))
+}
+
+fn name_of(item: &Item) -> Option<&str> {
+    item.link.as_deref().filter(|name| !name.is_empty())
+}
+
+fn followed_by(item: &Item) -> Option<&str> {
+    item.linked_to.as_deref().filter(|id| !id.is_empty())
+}
+
+/// Finds what else is heard where a clip plays: the microphone of a take, a detached sound.
+#[derive(Debug, Default)]
+pub struct SoundParts<'a> {
+    links: Links<'a>,
+    groups: HashMap<&'a str, Vec<Placed<'a>>>,
+}
+
+impl<'a> SoundParts<'a> {
+    pub fn new(tracks: &'a [Arc<Track>]) -> Self {
+        let mut groups: HashMap<_, Vec<_>> = HashMap::new();
+        for placed in placed(tracks).filter(may_sound) {
+            if let Some(group) = group_of(placed.item) {
+                groups.entry(group).or_default().push(placed);
+            }
+        }
+        Self {
+            links: Links::new(tracks),
+            groups,
+        }
+    }
+
+    /// The other clips and sounds off the main track that sound with an item, best first: linked
+    /// ones before those of its group, then microphones, sounds and pictures.
+    pub fn of(&self, item: &Item) -> Vec<&'a Item> {
+        let linked = self.links.mates(&item.id).filter(may_sound);
+        let linked: Vec<_> = linked
+            .filter(|_| item.item_type != ItemType::Audio)
+            .collect();
+        let group = group_of(item).and_then(|group| self.groups.get(group));
+        let grouped = group.into_iter().flatten().copied();
+        let grouped: Vec<_> = grouped
+            .filter(|placed| placed.item.id != item.id)
+            .filter(|placed| !linked.iter().any(|other| other.item.id == placed.item.id))
+            .collect();
+        let mut parts = linked;
+        parts.sort_by_key(kind_rank);
+        let linked = parts.len();
+        parts.extend(grouped);
+        parts[linked..].sort_by_key(kind_rank);
+        parts.into_iter().map(|placed| placed.item).collect()
+    }
+}
+
+fn may_sound(placed: &Placed) -> bool {
+    let is_media = matches!(placed.item.item_type, ItemType::Audio | ItemType::Clip);
+    is_media && !placed.track.is_main()
+}
+
+fn group_of(item: &Item) -> Option<&str> {
+    item.group.as_deref().filter(|group| !group.is_empty())
+}
+
+fn kind_rank(placed: &Placed) -> u8 {
+    let names = [Some(&placed.track.name), placed.item.name.as_ref()];
+    if names.into_iter().flatten().any(|name| names_a_voice(name)) {
+        0
+    } else if placed.item.item_type == ItemType::Audio {
+        1
+    } else {
+        2
+    }
+}
+
+fn names_a_voice(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.contains("voice") || name.contains("mic")
+}
