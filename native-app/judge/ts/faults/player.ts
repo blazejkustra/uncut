@@ -65,4 +65,18 @@ export const PLAYER_FAULTS: ReadonlyArray<PlayerFault> = [
     replace: "        if false && is_same && !self.is_dirty {\n",
     caughtBy: ["uncut-engine", "nothing_is_drawn_while_nothing_changes"],
   },
+  {
+    name: "a proxy is only opened when playback has begun",
+    file: "uncut-engine/src/player/lanes.rs",
+    find: "        if part.reversed.is_some() {\n            return None;\n        }\n        let address = self.library.proxy",
+    replace: "        if mode == Mode::Rest || part.reversed.is_some() {\n            return None;\n        }\n        let address = self.library.proxy",
+    caughtBy: ["uncut-mac", "large_layers_play_their_proxies_from_the_start_and_rest_on_their_originals"],
+  },
+  {
+    name: "after a drag the proxy's picture stays",
+    file: "uncut-engine/src/player/target.rs",
+    find: "if stays && feed.is_proxy && has_original =>",
+    replace: "if false && stays && feed.is_proxy && has_original =>",
+    caughtBy: ["uncut-engine", "a_drag_shows_the_proxy_and_its_end_the_original"],
+  },
 ];
