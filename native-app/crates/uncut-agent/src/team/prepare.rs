@@ -13,6 +13,7 @@ use uncut_protocol::{BrandGet, Nothing, Refusal, call};
 use super::Shared;
 use super::send::Accepted;
 use crate::claude_skills::{self, ClaudeSkill, InstalledPlugin, Places};
+use crate::hosts::InstalledSkill;
 use crate::js::head;
 use crate::message::brand::Brand;
 use crate::message::folders;
@@ -30,6 +31,7 @@ const NO_CODEX: &str = "Codex isn't installed. Install it (`npm install -g @open
 pub(super) struct Prepared {
     pub program: PathBuf,
     pub claude_skills: Vec<ClaudeSkill>,
+    pub installed_skills: Vec<InstalledSkill>,
     pub brand: Brand,
     pub plan: AgentPlan,
     pub named: Vec<NamedFolder>,
@@ -54,10 +56,12 @@ pub(super) async fn prepare(shared: Arc<Shared>, accepted: Accepted) -> Result<P
         return Ok(Prepared {
             program,
             claude_skills,
+            installed_skills: shared.installed_skills().await,
             brand: shared.brand().await,
             ..Prepared::default()
         });
     }
+    let installed_skills = shared.installed_skills().await;
     let brand = shared.brand().await;
     let home = environment.home().display().to_string();
     let read = tokio::task::spawn_blocking(move || {
@@ -68,6 +72,7 @@ pub(super) async fn prepare(shared: Arc<Shared>, accepted: Accepted) -> Result<P
         Prepared {
             program,
             claude_skills,
+            installed_skills,
             brand,
             plan: plan::load(&accepted.folder),
             named,
@@ -133,6 +138,16 @@ impl Shared {
         let plugins = claude_skills::enabled_plugins(program, &environment).await;
         *known = Some((Instant::now(), program.to_path_buf(), plugins.clone()));
         plugins
+    }
+
+    async fn installed_skills(&self) -> Vec<InstalledSkill> {
+        let Some(skills) = &self.hosts.skills else {
+            return Vec::new();
+        };
+        skills.installed().await.unwrap_or_else(|refusal| {
+            tracing::debug!("the plugins' skills can't be read: {}", refusal.message);
+            Vec::new()
+        })
     }
 
     async fn brand(&self) -> Brand {

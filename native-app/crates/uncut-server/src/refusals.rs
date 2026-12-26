@@ -2,6 +2,8 @@
 
 use serde_json::{Map, Value, json};
 use uncut_model::Problem;
+use uncut_plugins::PluginError;
+use uncut_plugins::generators::GenerateError;
 use uncut_protocol::Refusal;
 use uncut_store::ProjectError;
 use uncut_store::session::{EditRefusal, SessionError};
@@ -51,6 +53,14 @@ pub(crate) fn of_session(error: SessionError) -> Refusal {
 
 pub(crate) fn of_export(reason: &str, message: impl Into<String>) -> Refusal {
     tagged("ExportError", reason, message)
+}
+
+pub(crate) fn of_plugin(error: PluginError) -> Refusal {
+    tagged("PluginError", error.reason.as_str(), error.message)
+}
+
+pub(crate) fn of_generate(error: GenerateError) -> Refusal {
+    tagged("GenerateError", error.reason.as_str(), error.message)
 }
 
 pub(crate) fn invalid_request(method: &str, problem: impl std::fmt::Display) -> Refusal {

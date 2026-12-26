@@ -60,10 +60,11 @@ pub struct Hosts {
     pub graphics: Option<Arc<dyn GraphicChecker>>,
     pub analyzer: Option<Arc<dyn Analyzer>>,
     pub generators: Option<Arc<dyn Generators>>,
+    pub skills: Option<Arc<dyn InstalledSkills>>,
 }
 
 impl Hosts {
-    /// Without what draws, measures and generates.
+    /// Without what draws, measures and generates, and without skills.
     pub fn new(desk: Arc<dyn ProjectDesk>, client: Arc<dyn Client>) -> Self {
         Self {
             desk,
@@ -72,6 +73,7 @@ impl Hosts {
             graphics: None,
             analyzer: None,
             generators: None,
+            skills: None,
         }
     }
 }

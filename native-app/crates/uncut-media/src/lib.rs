@@ -20,6 +20,7 @@ mod pool;
 mod poster;
 pub mod probe;
 mod rate;
+pub mod remote;
 mod sound;
 mod source;
 #[cfg(feature = "test-support")]

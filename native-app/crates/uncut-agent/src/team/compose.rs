@@ -130,7 +130,7 @@ impl Team {
             .map(|rights| rights.folders.clone())
             .unwrap_or_default();
         folders.sort();
-        let skills = &prepared.brand.skills;
+        let skills = &prepared.installed_skills;
         Setup {
             provider,
             program: prepared.program.clone(),

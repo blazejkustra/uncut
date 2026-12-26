@@ -38,6 +38,7 @@ objc2-image-io.workspace = true
 objc2-metal.workspace = true
 objc2-quartz-core.workspace = true
 objc2-video-toolbox.workspace = true
+security-framework.workspace = true
 smallvec.workspace = true
 wgpu.workspace = true
 
@@ -47,3 +48,4 @@ tempfile.workspace = true
 uncut-engine = { workspace = true, features = ["test-support"] }
 uncut-model.workspace = true
 uncut-media = { workspace = true, features = ["test-support"] }
+uuid = { workspace = true, features = ["v4"] }

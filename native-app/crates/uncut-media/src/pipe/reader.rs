@@ -110,10 +110,10 @@ impl PipeReader {
 
     fn command(&self, from: MediaTime) -> Result<Command, MediaError> {
         let mut input = if self.is_still() {
-            image_input(self.file.path())
+            image_input(self.file.local_path()?)
         } else {
             let start = self.key_frame_before(from);
-            Input::new(self.file.path()).with([
+            Input::new(self.file.local_path()?).with([
                 "-copyts",
                 "-noaccurate_seek",
                 "-seek_timestamp",

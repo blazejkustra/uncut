@@ -18,6 +18,8 @@ use tokio::runtime::{Builder, Handle, Runtime};
 use uncut_agent::environment::Variables;
 use uncut_media::tools::Tools;
 use uncut_model::Modules;
+use uncut_plugins::generators::Addresses;
+use uncut_plugins::{Places, Plugins};
 use uncut_protocol::{Answer, Client, Refusal};
 use uncut_store::{Projects, Recents};
 
@@ -30,7 +32,9 @@ use crate::agents::{self, AgentDesk};
 use crate::analyses::{self, Analyses};
 use crate::exports::Exports;
 use crate::footage::Footage;
+use crate::generate::{self, KeyPlace, Making};
 use crate::imports::Imports;
+use crate::plugins::{self, Programs};
 use crate::refusals;
 
 const WORKERS: usize = 4;
@@ -54,6 +58,11 @@ pub struct Options {
     pub agent_bridge: PathBuf,
     /// The environment that the agents' programs are found and started with.
     pub agent_variables: Variables,
+    pub plugin_places: Places,
+    /// Where the services that generate are.
+    pub service_addresses: Addresses,
+    /// Where the user's keys for them are kept.
+    pub key_place: KeyPlace,
 }
 
 /// The service layer of one running Uncut. Dropping it closes the open project.
@@ -72,9 +81,11 @@ pub(crate) struct Core {
     pub shown: Arc<Shown>,
     pub imports: Imports,
     pub exports: Arc<Exports>,
-    pub runtime: Handle,
     pub analyses: Arc<Analyses>,
     pub agents: AgentDesk,
+    pub plugins: Arc<Plugins>,
+    pub making: Arc<Making>,
+    pub runtime: Handle,
 }
 
 impl Core {
@@ -117,7 +128,23 @@ impl Options {
                 .filter(|address| !address.is_empty()),
             agent_bridge: std::env::current_exe().unwrap_or_default(),
             agent_variables: Variables::of_this_process(),
+            plugin_places: plugin_places(),
+            service_addresses: Addresses::default(),
+            key_place: KeyPlace::of_this_process(),
         }
+    }
+}
+
+/// The folders that development and tests name in place of the usual ones.
+fn plugin_places() -> Places {
+    let folder = |name| {
+        let folder = std::env::var_os(name).filter(|folder| !folder.is_empty());
+        folder.map(PathBuf::from)
+    };
+    Places {
+        extra: folder("UNCUT_PLUGINS_DIR").into_iter().collect(),
+        bundled: folder("UNCUT_BUNDLED_PLUGINS_DIR"),
+        catalog: folder("UNCUT_PLUGIN_CATALOG_DIR"),
     }
 }
 
@@ -132,7 +159,17 @@ impl Service {
         let order = Arc::<Order>::default();
         let shown = Arc::new(Shown::new(Hub::new(&order, None), Hub::new(&order, None)));
         let recents = Recents::in_folder(&options.data_folder);
-        let projects = Projects::new(options.modules, recents);
+        let projects = Projects::new(Arc::clone(&options.modules), recents);
+        let programs = Arc::new(Programs::new(
+            options.agent_variables.clone(),
+            &options.version,
+        ));
+        let plugins = plugins::start(
+            &options.data_folder,
+            options.plugin_places,
+            &options.modules,
+            &programs,
+        );
         let (project, project_thread) = ProjectThread::start(projects, Arc::clone(&shown))?;
         let tools = Tools::find_in(&options.tools_path);
         let (exports, export_thread) = Exports::start(
@@ -152,6 +189,16 @@ impl Service {
         });
         analyses.follow(&shown, exports.jobs(), runtime.handle());
         let footage = Footage::new(Arc::clone(&shown), tools.clone());
+        let keys = options.key_place.store(&options.data_folder);
+        let making = Making::start(generate::Start {
+            plugins: Arc::clone(&plugins),
+            programs,
+            addresses: options.service_addresses,
+            keys,
+            tools: tools.clone(),
+            project: project.clone(),
+            order: &order,
+        });
         let (imports, import_thread) = Imports::start(tools, &order, project.clone())?;
         let (agents, agent_thread) = AgentDesk::start(agents::Start {
             data_folder: options.data_folder,
@@ -169,9 +216,11 @@ impl Service {
             shown,
             imports,
             exports,
-            runtime: runtime.handle().clone(),
             analyses,
             agents,
+            plugins,
+            making,
+            runtime: runtime.handle().clone(),
         });
         core.agents.connect(&core);
         Ok(Self {
@@ -218,6 +267,8 @@ impl Drop for Service {
         // The agents save their chats through the project's thread, so it has to outlive theirs.
         self.core.agents.agents.stop();
         self.agents.take().into_iter().for_each(join);
+        self.core.making.stop();
+        self.block_on(self.core.plugins.stop());
         self.core.analyses.stop();
         self.core.exports.stop();
         self.core.imports.stop();

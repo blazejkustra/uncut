@@ -5,6 +5,7 @@ mod awake;
 pub mod decode;
 pub mod encode;
 pub mod import;
+mod keychain;
 mod metal;
 pub mod output;
 mod platform;
@@ -14,5 +15,6 @@ pub mod viewer;
 pub mod window;
 
 pub use awake::KeepAwake;
+pub use keychain::Keychain;
 pub use platform::platform;
 pub use viewer::window_host;

@@ -15,11 +15,15 @@ uncut-compat.workspace = true
 uncut-model.workspace = true
 base64.workspace = true
 regex.workspace = true
+reqwest = { workspace = true, features = ["blocking"] }
 rustix = { workspace = true, features = ["event", "process"] }
 serde.workspace = true
 serde_json.workspace = true
 sha1.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, features = ["net"] }
+url.workspace = true
 
 [features]
 # The synthetic media set and its measures, for the tests of this crate and of the platforms.

@@ -3,12 +3,14 @@ use std::sync::{Arc, OnceLock};
 use std::{f64, fmt};
 
 use serde_json::Value;
+use tempfile::NamedTempFile;
 
 use crate::bytes::{ByteSource, FileBytes};
 use crate::colour::{Colour, Hdr};
 use crate::frame::{PixelLayout, Rotation};
 use crate::index::VideoIndex;
 use crate::probe::{self, Probe};
+use crate::remote::{Reach, RemoteBytes};
 use crate::sound::{PipeSound, SoundInfo, SoundSource};
 use crate::source::SourceInfo;
 use crate::tools::Tools;
@@ -22,13 +24,14 @@ const UNKNOWN_RATE: Rate = Rate { num: 30, den: 1 };
 pub enum MediaAddress {
     File(PathBuf),
     /// Read by byte ranges. Never handed to ffmpeg, which may open only files and pipes (D219).
+    /// With a token it is on the server the user connected to, else on the internet.
     Url {
         url: String,
         token: Option<Token>,
     },
 }
 
-/// Goes into a request header.
+/// Goes into a request header, to the host of the address alone.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Token(pub String);
 
@@ -41,14 +44,22 @@ impl fmt::Debug for Token {
 /// An opened file with its index.
 pub struct MediaFile {
     address: MediaAddress,
-    path: PathBuf,
+    place: Place,
     tools: Tools,
     probe: Probe,
-    bytes: FileBytes,
     index: Option<VideoIndex>,
     stream: PictureStream,
     info: Option<SourceInfo>,
     sound: OnceLock<Option<SoundInfo>>,
+}
+
+enum Place {
+    File(PathBuf, FileBytes),
+    Remote {
+        bytes: Box<RemoteBytes>,
+        /// Made when a tool that opens only files needs it.
+        copy: OnceLock<Result<NamedTempFile, MediaError>>,
+    },
 }
 
 /// What has to be known to read the pictures with ffmpeg.
@@ -64,17 +75,64 @@ pub(crate) struct PictureStream {
 impl MediaFile {
     /// Reads the tables once, no pixels and no sound. Blocks on the file.
     pub fn open(address: &MediaAddress, tools: &Tools) -> Result<Arc<Self>, MediaError> {
-        let MediaAddress::File(path) = address else {
-            return Err(MediaError::unsupported(
-                "Files on a server can't be played yet",
-            ));
+        let (place, probe) = match address {
+            MediaAddress::File(path) => {
+                let probe = probe::probe_file(tools, path)?;
+                (Place::File(path.clone(), FileBytes::open(path)?), probe)
+            }
+            MediaAddress::Url { url, token } => {
+                let reach = match token {
+                    Some(_) => Reach::OwnServer,
+                    None => Reach::Public,
+                };
+                Self::open_remote(url, token.clone(), reach, tools)?
+            }
         };
-        let probe = probe::probe_file(tools, path)?;
+        Self::with(address.clone(), place, probe, tools)
+    }
+
+    /// A file on a server that the usual rules wouldn't reach.
+    #[cfg(feature = "test-support")]
+    pub fn open_for_test(url: &str, tools: &Tools) -> Result<Arc<Self>, MediaError> {
+        let address = MediaAddress::Url {
+            url: url.into(),
+            token: None,
+        };
+        let (place, probe) = Self::open_remote(url, None, Reach::LoopbackAsPublic, tools)?;
+        Self::with(address, place, probe, tools)
+    }
+
+    /// Movies with an index stay where they are. Of anything else ffmpeg needs all of it.
+    fn open_remote(
+        url: &str,
+        token: Option<Token>,
+        reach: Reach,
+        tools: &Tools,
+    ) -> Result<(Place, Probe), MediaError> {
+        let bytes = Box::new(RemoteBytes::open(url, token, reach)?);
+        if let Ok(probe) = probe::probe_headers(&*bytes)
+            && probe.kind == MediaKind::Video
+            && VideoIndex::read(&*bytes).is_ok()
+        {
+            let copy = OnceLock::new();
+            return Ok((Place::Remote { bytes, copy }, probe));
+        }
+        let copy = bytes.copy()?;
+        let probe = probe::probe_file(tools, copy.path())?;
+        let copy = OnceLock::from(Ok(copy));
+        Ok((Place::Remote { bytes, copy }, probe))
+    }
+
+    fn with(
+        address: MediaAddress,
+        place: Place,
+        probe: Probe,
+        tools: &Tools,
+    ) -> Result<Arc<Self>, MediaError> {
         let mut file = Self {
-            address: address.clone(),
-            path: path.clone(),
+            address,
+            place,
             tools: tools.clone(),
-            bytes: FileBytes::open(path)?,
             index: None,
             stream: PictureStream {
                 layout: PixelLayout::Rgba8,
@@ -94,13 +152,14 @@ impl MediaFile {
     }
 
     fn read_video(&mut self) -> Result<(), MediaError> {
-        if let Ok(index) = VideoIndex::read(&self.bytes) {
+        if let Ok(index) = VideoIndex::read(self.bytes()) {
             self.stream.layout = pipe_layout(index.entry.bit_depth, index.entry.has_alpha);
             self.info = Some(index_info(&index, &self.probe));
             self.index = Some(index);
             return Ok(());
         }
-        let answer = probe::streams(&self.tools, &self.path)
+        let path = self.local_path()?.to_path_buf();
+        let answer = probe::streams(&self.tools, &path)
             .ok_or_else(|| MediaError::unreadable("ffprobe can't read its pictures"))?;
         let picture = probe::main_picture(&answer)
             .ok_or_else(|| MediaError::unsupported("it has no pictures"))?;
@@ -113,7 +172,7 @@ impl MediaFile {
         );
         let mut info = stream_info(&self.probe, picture);
         if info.colour.hdr() == Some(Hdr::Pq) {
-            info.mastering_peak = probe::mastering_peak(&self.tools, &self.path, picture);
+            info.mastering_peak = probe::mastering_peak(&self.tools, &path, picture);
         }
         self.info = Some(info);
         Ok(())
@@ -123,8 +182,15 @@ impl MediaFile {
         &self.address
     }
 
-    pub fn path(&self) -> &Path {
-        &self.path
+    /// Where tools that open only files find it. Fetches all of a file on a server, once.
+    pub fn local_path(&self) -> Result<&Path, MediaError> {
+        match &self.place {
+            Place::File(path, _) => Ok(path),
+            Place::Remote { bytes, copy } => match copy.get_or_init(|| bytes.copy()) {
+                Ok(copy) => Ok(copy.path()),
+                Err(error) => Err(error.clone()),
+            },
+        }
     }
 
     pub fn probe(&self) -> &Probe {
@@ -141,17 +207,18 @@ impl MediaFile {
         if !self.probe.has_audio || self.probe.kind == MediaKind::Image {
             return Ok(None);
         }
+        let path = self.local_path()?;
         let info = match self.sound.get() {
             Some(info) => *info,
             None => {
-                let info = PipeSound::describe(&self.tools, &self.path, self.sound_origin())?;
+                let info = PipeSound::describe(&self.tools, path, self.sound_origin())?;
                 *self.sound.get_or_init(|| info)
             }
         };
         let Some(info) = info else {
             return Ok(None);
         };
-        let sound = PipeSound::at_media_time(&self.tools, &self.path, info, self.sound_origin());
+        let sound = PipeSound::at_media_time(&self.tools, path, info, self.sound_origin());
         Ok(Some(Box::new(sound)))
     }
 
@@ -166,7 +233,10 @@ impl MediaFile {
     }
 
     pub fn bytes(&self) -> &dyn ByteSource {
-        &self.bytes
+        match &self.place {
+            Place::File(_, bytes) => bytes,
+            Place::Remote { bytes, .. } => &**bytes,
+        }
     }
 
     pub(crate) fn stream(&self) -> PictureStream {

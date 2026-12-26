@@ -428,6 +428,11 @@ everything it answered, recorded by load/record-rpc.ts through its real WebSocke
                   A connection numbers its requests. "first" and "second" are connections to two servers.
                   <work>, <reference>, <home>, <host> and <token> stand for folders and names of that
                   run. The home of the native server is a new folder with Movies in it.
+  plugins.jsonl   the same for plugins, keys and generating, recorded by load/record-plugins.ts from a
+                  server that finds the plugins of protocol/plugins and gets test/helpers/fake-claude.ts
+                  as Claude Code. <data> is the server's data folder, <judge> is protocol/, and
+                  <bundled> is where the shipped plugins are: a folder there, "builtin:" here.
+                  generate.list isn't in it: drawings are made as SVG only here, and never as videos.
   accepted.tsv    what the native server answers differently on purpose, with the reason: a key that is
                   absent, or a method that waits for the lane that builds it. The judge fails when a key
                   is there after all, and when a method of the list is built.

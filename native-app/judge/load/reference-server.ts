@@ -11,8 +11,8 @@ const helper = (await import(pathToFileURL(join(REFERENCE, "test/helpers/server.
 export const { connect, openSocket } = helper;
 
 /** The TypeScript server on its own, drawing text and graphics with the packaged app. */
-export function startReferenceServer(folder: string, name = "data") {
+export function startReferenceServer(folder: string, name = "data", env: NodeJS.ProcessEnv = {}) {
   const dataDir = join(folder, name);
   mkdirSync(dataDir, { recursive: true });
-  return helper.startServer({ env: { UNCUT_DATA_DIR: dataDir, UNCUT_RENDER_BIN: TYPESCRIPT_APP, UNCUT_RENDER_ENTRY: "" } });
+  return helper.startServer({ env: { UNCUT_DATA_DIR: dataDir, UNCUT_RENDER_BIN: TYPESCRIPT_APP, UNCUT_RENDER_ENTRY: "", ...env } });
 }

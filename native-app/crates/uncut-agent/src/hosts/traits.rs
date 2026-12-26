@@ -118,6 +118,18 @@ pub struct GenerationAsked {
     pub parameters: Value,
 }
 
+/// A skill that a plugin brings, as the agents are told of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstalledSkill {
+    pub name: String,
+    pub description: String,
+}
+
+pub trait InstalledSkills: Send + Sync {
+    /// Of the plugins that the user allowed, in the plugins' own order.
+    fn installed(&self) -> Answer<Vec<InstalledSkill>>;
+}
+
 /// The services that make media on the user's own keys.
 pub trait Generators: Send + Sync {
     fn list(&self) -> Answer<Vec<Value>>;

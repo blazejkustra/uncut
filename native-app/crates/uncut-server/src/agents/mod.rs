@@ -58,9 +58,13 @@ impl AgentDesk {
             environment: Environment::new(start.variables, start.version),
         };
         let told = Arc::clone(&states);
+        let hosts = Hosts {
+            skills: Some(client.clone()),
+            ..Hosts::new(Arc::new(desk), client.clone())
+        };
         let (agents, thread) = Agents::start(
             options,
-            Hosts::new(Arc::new(desk), client.clone()),
+            hosts,
             start.runtime.clone(),
             Box::new(move |state| told.set(state)),
         )?;

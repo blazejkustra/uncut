@@ -1,6 +1,7 @@
 //! Brings files into the open project, one job at a time: looks at each file, adds them in one
 //! edit and then makes their posters. Footage stays where it is.
 
+mod adopt;
 mod canvas;
 mod job;
 mod names;
@@ -16,6 +17,8 @@ use crossbeam_channel::{Sender, bounded};
 use uncut_media::tools::Tools;
 use uncut_protocol::{Answer, DropPlace, Import, ImportJob, ImportPhase, ImportStarted};
 use uuid::Uuid;
+
+pub(crate) use adopt::{Adopted, Adoption, NotAdopted};
 
 use crate::refusals;
 use crate::service::{Hub, OpeningId, Order, ProjectThread};

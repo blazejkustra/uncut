@@ -7,6 +7,11 @@ use anyhow::{Context, Result, anyhow};
 use serde_json::Value;
 
 const SERVES: &str = "UNCUT_JUDGE_SERVES";
+/// Plays Claude Code in the TypeScript app's tests.
+const FAKE_CLAUDE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../test/helpers/fake-claude.ts"
+);
 pub const TOKEN: &str = "the-token-of-the-protocol-judge";
 
 /// Whether this process was started by `Server::start` to be the server.
@@ -22,7 +27,8 @@ pub struct Server {
 }
 
 impl Server {
-    pub fn start(program: Option<&Path>, home: &Path, data: &str) -> Result<Self> {
+    /// With the plugins of the judge's folder and without the user's keys and Claude Code.
+    pub fn start(program: Option<&Path>, judge: &Path, home: &Path, data: &str) -> Result<Self> {
         let mut command = match program {
             Some(program) => Command::new(program),
             None => Command::new(env::current_exe()?),
@@ -31,6 +37,10 @@ impl Server {
             .env(SERVES, "1")
             .env("HOME", home)
             .env("UNCUT_TOKEN", TOKEN)
+            .env("UNCUT_KEYS", "memory")
+            .env("UNCUT_SHELL_ENV", "off")
+            .env("UNCUT_CLAUDE", FAKE_CLAUDE)
+            .env("UNCUT_PLUGINS_DIR", judge.join("plugins"))
             .env_remove("UNCUT_PORT")
             .env_remove("UNCUT_MODULES_DIR")
             .arg("--data-dir")

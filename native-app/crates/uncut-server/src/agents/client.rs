@@ -1,9 +1,10 @@
 use std::sync::{Arc, OnceLock, Weak};
 
+use uncut_agent::hosts::{InstalledSkill, InstalledSkills};
 use uncut_protocol::{Answer, Client, Payload, Refusal, Subscription, Wire};
 
-use crate::refusals;
 use crate::service::{Core, LocalClient};
+use crate::{plugins, refusals};
 
 /// Asks the service that the agents are a part of. It doesn't keep the service alive.
 #[derive(Default)]
@@ -16,6 +17,22 @@ impl LateClient {
 
     fn local(&self) -> Option<LocalClient> {
         self.0.get()?.upgrade().map(LocalClient::new)
+    }
+}
+
+impl InstalledSkills for LateClient {
+    fn installed(&self) -> Answer<Vec<InstalledSkill>> {
+        let Some(core) = self.0.get().and_then(Weak::upgrade) else {
+            return Box::pin(async { Err(refusals::closing()) });
+        };
+        plugins::ask(&core, async |plugins| {
+            let skills = plugins.skills().await.into_iter();
+            let told = skills.map(|skill| InstalledSkill {
+                name: skill.name,
+                description: skill.description,
+            });
+            Ok(told.collect())
+        })
     }
 }
 

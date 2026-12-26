@@ -1,6 +1,8 @@
 //! A service over the network and a client that speaks frames, as another program would.
 #![allow(dead_code)]
 
+pub mod web;
+
 use std::collections::VecDeque;
 use std::fs;
 use std::io::{Read, Write};
@@ -13,7 +15,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{Error, Message, WebSocket, client};
-use uncut_server::{Access, Listening, Options, Service, Variables, modules};
+use uncut_server::{Access, KeyPlace, Listening, Options, Service, Variables, modules};
 
 pub const TOKEN: &str = "a-token-for-the-tests-0123456789";
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -81,6 +83,7 @@ fn options(folder: &Path) -> Options {
         export_worker: env!("CARGO_BIN_EXE_uncut-server").into(),
         agent_bridge: env!("CARGO_BIN_EXE_uncut-server").into(),
         agent_variables: agent_variables(folder),
+        key_place: KeyPlace::Memory,
         ..options
     }
 }

@@ -24,6 +24,7 @@ mod nest;
 mod overlays;
 mod pairs;
 mod place;
+mod place_take;
 mod preview;
 mod put_on_main;
 mod replace;
@@ -64,6 +65,7 @@ pub use place::{
     IMAGE_SECONDS, MediaPart, MediaPlacement, PlaceAt, PlacedItem, item_type_for, place_media,
     placed_length,
 };
+pub use place_take::{Take, TakeKind, place_take};
 pub use preview::{Place, Preview};
 pub use put_on_main::PutOnMain;
 pub use replace::{Replaced, Replacement};

@@ -4,9 +4,11 @@
 
 mod agents;
 mod analyses;
+mod brand;
 pub mod cli;
 mod exports;
 mod footage;
+mod generate;
 mod http;
 mod imports;
 mod levels;
@@ -15,6 +17,7 @@ mod methods;
 mod modules;
 mod pairing;
 mod paths;
+mod plugins;
 mod posters;
 mod refusals;
 mod service;
@@ -22,9 +25,12 @@ mod subtitles;
 
 pub use exports::run_as_export_worker;
 pub use footage::Footage;
+pub use generate::KeyPlace;
 pub use http::{Access, Listening};
 pub use library::ProjectFiles;
 pub use modules::modules;
 pub use service::{Options, Service};
 pub use uncut_agent::environment::Variables;
 pub use uncut_agent::run_as_mcp_bridge;
+pub use uncut_plugins::Places as PluginPlaces;
+pub use uncut_plugins::generators::Addresses as ServiceAddresses;

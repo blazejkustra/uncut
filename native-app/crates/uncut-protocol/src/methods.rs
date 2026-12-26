@@ -16,8 +16,16 @@ use crate::analysis::{
     SaveSubtitles, SavedSubtitles, TranscriptionState, WhichModel,
 };
 use crate::client::{Feed, Method};
+use crate::generate::{
+    GenerateAt, GenerateJob, GenerateRequest, GenerateStarted, GeneratorChoice, GeneratorInfo,
+    KeyInfo, SetKey, WhichChoices, WhichKey,
+};
 use crate::history::{HistoryState, PastProject, RevisionAt};
 use crate::jobs::{Export, ExportAt, ExportJob, ExportStarted, Import, ImportJob, ImportStarted};
+use crate::plugins::{
+    AddedComponent, ApprovePlugin, Catalog, InstallPlugin, PluginChecks, PluginContributions,
+    PluginInfo, PluginInstalled, WhichPlugin,
+};
 
 macro_rules! methods {
     ($($name:ident = $wire:literal, $input:ty => $output:ty;)*) => {
@@ -72,6 +80,24 @@ methods! {
     TranscriptionDownload = "transcription.download", AnyModel => ();
     TranscriptionCancelDownload = "transcription.cancelDownload", AnyModel => ();
     TranscriptionSelectModel = "transcription.selectModel", WhichModel => ();
+    PluginsList = "plugins.list", Nothing => Vec<PluginInfo>;
+    PluginsApprove = "plugins.approve", ApprovePlugin => Vec<PluginInfo>;
+    PluginsRevoke = "plugins.revoke", WhichPlugin => Vec<PluginInfo>;
+    PluginsInstall = "plugins.install", InstallPlugin => PluginInstalled;
+    PluginsUninstall = "plugins.uninstall", WhichPlugin => Vec<PluginInfo>;
+    PluginsContributions = "plugins.contributions", Nothing => PluginContributions;
+    PluginsCheck = "plugins.check", Nothing => PluginChecks;
+    PluginsAddComponent = "plugins.addComponent", WhichPlugin => AddedComponent;
+    PluginsCatalog = "plugins.catalog", Nothing => Catalog;
+    PluginsEnable = "plugins.enable", WhichPlugin => PluginInstalled;
+    PluginsDisable = "plugins.disable", WhichPlugin => Vec<PluginInfo>;
+    GenerateList = "generate.list", Nothing => Vec<GeneratorInfo>;
+    GenerateStart = "generate.start", GenerateRequest => GenerateStarted;
+    GenerateCancel = "generate.cancel", GenerateAt => ();
+    GenerateChoices = "generate.choices", WhichChoices => Vec<GeneratorChoice>;
+    KeysList = "keys.list", Nothing => Vec<KeyInfo>;
+    KeysSet = "keys.set", SetKey => Vec<KeyInfo>;
+    KeysRemove = "keys.remove", WhichKey => Vec<KeyInfo>;
 }
 
 macro_rules! feeds {
@@ -103,6 +129,8 @@ feeds! {
     /// The queued, the running and the last finished analyses.
     AnalysisJobs = "analysis.jobs", Nothing => Vec<AnalysisJob>;
     TranscriptionStates = "transcription.state", Nothing => TranscriptionState;
+    /// The running and the last finished generations.
+    GenerateJobs = "generate.jobs", Nothing => Vec<GenerateJob>;
 }
 
 /// An empty JSON object.

@@ -18,12 +18,13 @@ use clap::Parser;
 use crate::accepted::Accepted;
 use crate::replay::Replay;
 
+const SESSIONS: [&str; 2] = ["session.jsonl", "plugins.jsonl"];
 const JUDGE_FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../judge");
 
 #[derive(Parser)]
 #[command(about = "Compares the native server with a recorded session of the TypeScript app")]
 struct Cli {
-    /// Recorded sessions (default: protocol/session.jsonl of the judge's folder)
+    /// Recorded sessions (default: those in the protocol folder of the judge's folder)
     recordings: Vec<PathBuf>,
     /// The judge's folder
     #[arg(long, default_value = JUDGE_FOLDER)]
@@ -55,14 +56,14 @@ fn run(cli: Cli) -> Result<bool> {
     let accepted = Accepted::read(&folder.join("accepted.tsv"))?;
     let media = media::make(&folder.join("media.json"))?;
     let recordings = if cli.recordings.is_empty() {
-        vec![folder.join("session.jsonl")]
+        SESSIONS.map(|name| folder.join(name)).to_vec()
     } else {
         cli.recordings
     };
     let mut do_all_agree = true;
     for path in recordings {
         let lines = recording::read(&path)?;
-        let replay = Replay::new(&accepted, media.path(), cli.server.as_deref())?;
+        let replay = Replay::new(&accepted, &folder, media.path(), cli.server.as_deref())?;
         let verdict = replay.run(&lines).with_context(|| shown(&path))?;
         for difference in &verdict.differences {
             println!("DIFFERS {difference}");

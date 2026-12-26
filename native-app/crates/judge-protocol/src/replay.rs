@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -16,7 +16,10 @@ const FIRST: &str = "first";
 const PROJECT_FEED: &str = "project.subscribe";
 const IMPORT_FEED: &str = "media.jobs";
 const EXPORT_FEED: &str = "export.jobs";
-const FEEDS: [&str; 3] = [PROJECT_FEED, IMPORT_FEED, EXPORT_FEED];
+const MAKING_FEED: &str = "generate.jobs";
+const FEEDS: [&str; 4] = [PROJECT_FEED, IMPORT_FEED, EXPORT_FEED, MAKING_FEED];
+/// Where the plugins inside the native app are shown to be.
+const BUNDLED: &str = "builtin:";
 
 type RequestId<'a> = (&'a str, u64);
 
@@ -24,6 +27,7 @@ type RequestId<'a> = (&'a str, u64);
 pub struct Replay<'a> {
     accepted: &'a Accepted,
     program: Option<&'a Path>,
+    judge: PathBuf,
     work: TempDir,
     /// The home of the servers, with their data in it.
     home: TempDir,
@@ -46,18 +50,29 @@ impl Verdict {
 }
 
 impl<'a> Replay<'a> {
-    pub fn new(accepted: &'a Accepted, media: &Path, program: Option<&'a Path>) -> Result<Self> {
+    pub fn new(
+        accepted: &'a Accepted,
+        judge: &Path,
+        media: &Path,
+        program: Option<&'a Path>,
+    ) -> Result<Self> {
         let (work, home) = (tempfile::tempdir()?, tempfile::tempdir()?);
         fs::create_dir(home.path().join("Movies"))?;
+        let judge = judge.canonicalize()?;
+        let data = home.path().canonicalize()?.join(FIRST);
         let places = vec![
             ("<work>", text_of(&work.path().canonicalize()?)),
             ("<reference>", text_of(&media.canonicalize()?)),
             ("<home>", text_of(home.path())),
+            ("<data>", text_of(&data)),
+            ("<judge>", text_of(&judge)),
+            ("<bundled>", BUNDLED.into()),
             ("<host>", host_name()),
         ];
         Ok(Self {
             accepted,
             program,
+            judge,
             work,
             home,
             places,
@@ -88,7 +103,7 @@ impl<'a> Replay<'a> {
     }
 
     fn start_server(&self, name: &str) -> Result<Server> {
-        Server::start(self.program, self.home.path(), name)
+        Server::start(self.program, &self.judge, self.home.path(), name)
     }
 
     /// Puts this run's folders in place of `<work>` and the like.

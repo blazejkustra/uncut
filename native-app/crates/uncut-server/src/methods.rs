@@ -14,6 +14,11 @@ use uncut_protocol::agent::{
     WhichAgent,
 };
 use uncut_protocol::{
+    AddedComponent, ApprovePlugin, Catalog, GenerateAt, GenerateJob, GenerateRequest,
+    GenerateStarted, GeneratorChoice, GeneratorInfo, InstallPlugin, KeyInfo, PluginChecks,
+    PluginContributions, PluginInfo, PluginInstalled, SetKey, WhichChoices, WhichKey, WhichPlugin,
+};
+use uncut_protocol::{
     AnalysisAt, AnalysisJob, AnalysisResult, AnalysisStarted, Analyze, Answer, AnyModel,
     CachedAnalysis, CopyFor, Export, ExportAt, ExportJob, ExportStarted, HistoryState, Import,
     ImportJob, ImportStarted, NewProject, Nothing, PastProject, Payload, ProjectAt,
@@ -24,7 +29,7 @@ use uncut_store::CopyFormat;
 
 use crate::refusals;
 use crate::service::{Core, Desk, Events};
-use crate::{agents, analyses, exports, subtitles};
+use crate::{agents, analyses, brand, exports, generate, plugins, subtitles};
 
 pub(crate) struct Method {
     pub name: &'static str,
@@ -82,7 +87,7 @@ macro_rules! feed {
     };
 }
 
-static METHODS: [Method; 46] = [
+static METHODS: [Method; 66] = [
     call!("server.hello", Nothing => ServerInfo, |core, _| ready(server_info(core))),
     call!("project.create", NewProject => ProjectSnapshot, |core, new| {
         core.project.ask(move |desk| desk.create(&new_project(new)))
@@ -122,6 +127,9 @@ static METHODS: [Method; 46] = [
     call!("project.rename", Rename => (), |core, new| {
         core.project.ask(move |desk| desk.rename(Path::new(&new.dir), &new.name))
     }),
+    feed!("project.subscribe", Option<ProjectSnapshot>, |core| &core
+        .shown
+        .snapshots),
     feed!("history.subscribe", Option<HistoryState>, |core| &core
         .shown
         .history),
@@ -137,9 +145,6 @@ static METHODS: [Method; 46] = [
             Ok(())
         })
     }),
-    feed!("project.subscribe", Option<ProjectSnapshot>, |core| &core
-        .shown
-        .snapshots),
     call!("recents.list", Nothing => Vec<RecentProject>, |core, _| core.project.ask(recents)),
     call!("media.import", Import => ImportStarted, |core, import| core.imports.begin(import)),
     call!("media.thumbnails", Nothing => Vec<String>, |core, _| crate::posters::list(core)),
@@ -149,6 +154,7 @@ static METHODS: [Method; 46] = [
         core.exports.cancel(&at.job_id);
         ready(())
     }),
+    feed!("export.jobs", Vec<ExportJob>, |core| core.exports.jobs()),
     call!("export.subtitles", SaveSubtitles => SavedSubtitles, |core, asked| {
         subtitles::save(core, asked)
     }),
@@ -177,7 +183,6 @@ static METHODS: [Method; 46] = [
     call!("transcription.selectModel", WhichModel => (), |core, which| {
         analyses::select_model(core, which)
     }),
-    feed!("export.jobs", Vec<ExportJob>, |core| core.exports.jobs()),
     feed!("agent.subscribe", Option<AgentState>, |core| core
         .agents
         .states()),
@@ -207,6 +212,63 @@ static METHODS: [Method; 46] = [
     call!("agent.archive", AgentAt => (), |core, at| core.agents.agents.archive(at.agent_id)),
     call!("agent.planSave", PlanChange => AgentPlan, |core, change| {
         core.agents.agents.save_plan(change)
+    }),
+    call!("brand.get", Nothing => serde_json::Value, |core, _| plugins::ask(core, brand::get)),
+    call!("plugins.list", Nothing => Vec<PluginInfo>, |core, _| {
+        plugins::ask(core, async |plugins| Ok(plugins.list().await))
+    }),
+    call!("plugins.approve", ApprovePlugin => Vec<PluginInfo>, |core, shown| {
+        plugins::ask(core, async move |plugins| plugins.approve(&shown).await)
+    }),
+    call!("plugins.revoke", WhichPlugin => Vec<PluginInfo>, |core, which| {
+        plugins::ask(core, async move |plugins| plugins.revoke(&which.id).await)
+    }),
+    call!("plugins.install", InstallPlugin => PluginInstalled, |core, asked| {
+        plugins::ask(core, async move |plugins| plugins.install(asked).await)
+    }),
+    call!("plugins.uninstall", WhichPlugin => Vec<PluginInfo>, |core, which| {
+        plugins::ask(core, async move |plugins| plugins.uninstall(&which.id).await)
+    }),
+    call!("plugins.contributions", Nothing => PluginContributions, |core, _| {
+        plugins::ask(core, plugins::contributions)
+    }),
+    call!("plugins.check", Nothing => PluginChecks, |core, _| plugins::check(core)),
+    call!("plugins.addComponent", WhichPlugin => AddedComponent, |core, which| {
+        plugins::add_component(core, which.id)
+    }),
+    call!("plugins.catalog", Nothing => Catalog, |core, _| {
+        plugins::ask(core, async |plugins| Ok(plugins.catalog().await))
+    }),
+    call!("plugins.enable", WhichPlugin => PluginInstalled, |core, which| {
+        plugins::ask(core, async move |plugins| plugins.enable(&which.id).await)
+    }),
+    call!("plugins.disable", WhichPlugin => Vec<PluginInfo>, |core, which| {
+        plugins::ask(core, async move |plugins| plugins.disable(&which.id).await)
+    }),
+    call!("generate.list", Nothing => Vec<GeneratorInfo>, |core, _| {
+        generate::ask(core, async |generators| Ok(generators.list().await))
+    }),
+    call!("generate.start", GenerateRequest => GenerateStarted, |core, request| {
+        generate::start(core, request)
+    }),
+    feed!("generate.jobs", Vec<GenerateJob>, |core| core.making.jobs()),
+    call!("generate.cancel", GenerateAt => (), |core, at| {
+        core.making.cancel(&at.job_id);
+        ready(())
+    }),
+    call!("generate.choices", WhichChoices => Vec<GeneratorChoice>, |core, which| {
+        generate::ask(core, async move |generators| generators.choices(&which).await)
+    }),
+    call!("keys.list", Nothing => Vec<KeyInfo>, |core, _| {
+        generate::ask(core, async |generators| Ok(generators.keys().list().await))
+    }),
+    call!("keys.set", SetKey => Vec<KeyInfo>, |core, new| {
+        generate::ask(core, async move |generators| {
+            generators.keys().set(new.provider, new.key).await
+        })
+    }),
+    call!("keys.remove", WhichKey => Vec<KeyInfo>, |core, which| {
+        generate::ask(core, async move |generators| generators.keys().remove(which.provider).await)
     }),
 ];
 

@@ -6891,7 +6891,9 @@ checksum = "16a1cfa75cc186dd73d5818e510e042e40927bccc9c236b061cea97e1eb08029"
 dependencies = [
  "base64 0.23.1",
  "bytes",
+ "futures-channel",
  "futures-core",
+ "futures-util",
  "http",
  "http-body",
  "http-body-util",
@@ -7084,6 +7086,7 @@ version = "8.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "915e33dccbe7deb2b8a342dc4c517503fe85e0230ddbae40a4fb0220493dad9b"
 dependencies = [
+ "globset",
  "sha2",
  "walkdir",
 ]
@@ -8649,11 +8652,11 @@ dependencies = [
 name = "uncut-compat"
 version = "0.0.1"
 dependencies = [
+ "icu_normalizer",
  "regex",
  "ryu-js",
  "serde_json",
  "thiserror 2.0.24",
- "icu_normalizer",
 ]
 
 [[package]]
@@ -8726,6 +8729,7 @@ dependencies = [
  "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",
  "objc2-video-toolbox",
+ "security-framework",
  "serde_json",
  "smallvec",
  "tempfile",
@@ -8738,6 +8742,7 @@ dependencies = [
  "uncut-render",
  "uncut-scene",
  "uncut-store",
+ "uuid",
  "wgpu 30.0.2",
 ]
 
@@ -8754,15 +8759,18 @@ version = "0.0.1"
 dependencies = [
  "base64 0.23.1",
  "regex",
+ "reqwest",
  "rustix",
  "serde",
  "serde_json",
  "sha1 0.11.0",
  "tempfile",
  "thiserror 2.0.24",
+ "tokio",
  "uncut-compat",
  "uncut-media",
  "uncut-model",
+ "url",
 ]
 
 [[package]]
@@ -8781,8 +8789,29 @@ dependencies = [
 name = "uncut-plugins"
 version = "0.0.1"
 dependencies = [
+ "axum",
+ "base64 0.23.1",
+ "indexmap",
+ "jiff 1.1.1",
+ "regex",
+ "reqwest",
+ "rust-embed",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.24",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uncut-compat",
+ "uncut-media",
  "uncut-model",
  "uncut-protocol",
+ "uncut-store",
+ "url",
+ "uuid",
 ]
 
 [[package]]
@@ -8878,6 +8907,8 @@ dependencies = [
  "tracing-subscriber",
  "uncut-agent",
  "uncut-analysis",
+ "uncut-checks",
+ "uncut-compat",
  "uncut-core",
  "uncut-engine",
  "uncut-mac",

@@ -1,0 +1,61 @@
+{
+  "manifest": "uncut.module/0",
+  "apiVersion": "uncut.module/1",
+  "version": "1.2.0",
+  "author": "The judge",
+  "license": "MIT",
+  "id": "judge.house",
+  "kind": "importer",
+  "name": "House rules",
+  "description": "Counts the tracks.",
+  "runtime": {
+    "type": "process",
+    "command": "node",
+    "args": [
+      "server.ts"
+    ],
+    "timeoutSeconds": 20
+  },
+  "capabilities": [
+    "project:read",
+    "network"
+  ],
+  "agentTools": [
+    {
+      "name": "house_count",
+      "description": "Says what it was asked.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ],
+  "contributes": {
+    "rules": [
+      {
+        "id": "judge.house.tracks",
+        "title": "Few tracks",
+        "description": "No more tracks than needed.",
+        "severity": "warn",
+        "hint": "Remove one.",
+        "rule": {
+          "type": "process"
+        }
+      },
+      {
+        "id": "judge.house.hype",
+        "title": "No hype",
+        "rule": {
+          "type": "banned-phrases",
+          "phrases": [
+            "amazing"
+          ]
+        }
+      }
+    ]
+  }
+}

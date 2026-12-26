@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PROTOCOL_FAULTS, type ProtocolFault } from "./faults/protocol.ts";
 import { REPOSITORY } from "./lib/core.ts";
 
 const APP = join(REPOSITORY, "native-app");
+const LINKED = ["apps", "assets", "packages", "plugins", "test"];
 const scratch = mkdtempSync(join(tmpdir(), "judge-protocol-faults-"));
 const copy = join(scratch, "repository");
 const target = join(scratch, "target");
@@ -15,6 +16,7 @@ function copyCrates() {
   for (const name of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates", "assets"])
     cpSync(join(APP, name), join(copy, "native-app", name), { recursive: true });
   cpSync(join(REPOSITORY, "spec"), join(copy, "spec"), { recursive: true });
+  for (const name of LINKED) symlinkSync(join(REPOSITORY, name), join(copy, name));
 }
 
 function build() {
