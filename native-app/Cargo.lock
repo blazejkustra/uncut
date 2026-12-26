@@ -8605,6 +8605,7 @@ dependencies = [
  "jiff 1.1.1",
  "regex",
  "reqwest",
+ "rusqlite",
  "rustix",
  "serde_json",
  "sha2",

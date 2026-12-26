@@ -8,6 +8,7 @@ mod beats;
 mod cache;
 mod fft;
 mod job;
+pub mod footage;
 mod levels;
 mod loudness;
 mod messages;
