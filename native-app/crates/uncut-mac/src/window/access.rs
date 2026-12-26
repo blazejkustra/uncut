@@ -13,6 +13,7 @@ pub struct AccessNode {
     pub role: String,
     pub name: String,
     pub value: String,
+    pub help: String,
     pub enabled: bool,
     pub focused: bool,
     /// In window points, y down.
@@ -25,8 +26,10 @@ pub struct AccessNode {
 impl GpuiView {
     pub fn access_tree(&self) -> Vec<AccessNode> {
         let mut nodes = Vec::new();
-        let screen = self.screen_rect();
-        walk(&self.0, 0, screen, &mut nodes);
+        let content = self.0.window().and_then(|window| window.contentView());
+        if let Some(content) = content {
+            walk(&content, 0, self.screen_rect(), &mut nodes);
+        }
         nodes
     }
 
@@ -50,6 +53,7 @@ fn walk(object: &AnyObject, depth: usize, view: NSRect, nodes: &mut Vec<AccessNo
             role: text(msg_send![object, accessibilityRole]),
             name: if label.is_empty() { title } else { label },
             value: text(msg_send![object, accessibilityValue]),
+            help: text(msg_send![object, accessibilityHelp]),
             enabled: msg_send![object, isAccessibilityEnabled],
             focused: msg_send![object, isAccessibilityFocused],
             x: frame.origin.x - view.origin.x,

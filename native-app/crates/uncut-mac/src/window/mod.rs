@@ -7,15 +7,17 @@ mod layers;
 
 use std::ffi::c_void;
 use std::ptr::NonNull;
+use std::time::Duration;
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, msg_send};
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEventType, NSScreen, NSView};
+use objc2_foundation::{NSSize, NSUserDefaults, ns_string};
 
 pub use access::AccessNode;
 pub use hands::{Hands, MouseKind};
-pub use layers::{Line, PictureView};
+pub use layers::{Line, PictureSurface, PictureView};
 
 /// GPUI's view in an open window. Main thread only.
 #[derive(Clone)]
@@ -54,6 +56,21 @@ impl GpuiView {
         }
     }
 
+    /// The window can't get smaller, and grows if it is.
+    pub fn set_least_size(&self, width: f64, height: f64) {
+        let Some(window) = self.0.window() else {
+            return;
+        };
+        window.setContentMinSize(NSSize::new(width, height));
+        let mut frame = window.frame();
+        let is_small = frame.size.width < width || frame.size.height < height;
+        if is_small {
+            frame.size.width = frame.size.width.max(width);
+            frame.size.height = frame.size.height.max(height);
+            window.setFrame_display(frame, true);
+        }
+    }
+
     /// The pixels per point of the window.
     pub fn scale(&self) -> f64 {
         self.0
@@ -70,12 +87,33 @@ pub fn current_key_code() -> Option<u16> {
     is_key.then(|| event.keyCode())
 }
 
+/// macOS thickens light text on a dark ground, which makes every weight look one step bolder.
+/// Before the first text is drawn.
+pub fn draw_text_as_designed() {
+    let key = ns_string!("AppleFontSmoothing");
+    NSUserDefaults::standardUserDefaults().setInteger_forKey(0, key);
+}
+
 /// Keeps the app out of the Dock and never takes the focus. For runs by agents.
 pub fn stay_in_background() {
     if let Some(main) = MainThreadMarker::new() {
         NSApplication::sharedApplication(main)
             .setActivationPolicy(NSApplicationActivationPolicy::Accessory);
     }
+}
+
+/// The processor time this process has used.
+pub fn processor_time() -> Duration {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: the call fills the value it is given.
+    unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &raw mut time) };
+    Duration::new(
+        time.tv_sec.unsigned_abs(),
+        time.tv_nsec.unsigned_abs() as u32,
+    )
 }
 
 /// Whether a display is attached and awake.

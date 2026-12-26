@@ -49,6 +49,8 @@ uncut-ui = { path = "crates/uncut-ui" }
 gpui = "=0.3.0"
 gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-pre", "component"] }
 gpui_platform = { version = "=0.3.0", features = ["font-kit"] }
+jiff = "=1.1.1"
+libc = "=0.2.192"
 raw-window-handle = "=0.6.2"
 
 # GPU and drawing
@@ -162,6 +164,46 @@ spdx = "=0.13.8"
 debug = "line-tables-only"
 
 [profile.dev.package."*"]
+debug = false
+
+[profile.dev.package.gpui]
+opt-level = 2
+debug = false
+
+[profile.dev.package.gpui_platform_macos]
+opt-level = 2
+debug = false
+
+[profile.dev.package.gpui-component]
+opt-level = 2
+debug = false
+
+[profile.dev.package.gpui-kit]
+opt-level = 2
+debug = false
+
+[profile.dev.package.taffy]
+opt-level = 2
+debug = false
+
+[profile.dev.package.tiny-skia]
+opt-level = 2
+debug = false
+
+[profile.dev.package.tiny-skia-path]
+opt-level = 2
+debug = false
+
+[profile.dev.package.image]
+opt-level = 2
+debug = false
+
+[profile.dev.package.png]
+opt-level = 2
+debug = false
+
+[profile.dev.package.fdeflate]
+opt-level = 2
 debug = false
 
 [profile.dev.build-override]

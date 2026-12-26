@@ -6,13 +6,13 @@ use std::ptr::NonNull;
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::NSView;
-use objc2_core_foundation::CFData;
+use objc2_core_foundation::{CFData, CFRetained};
 use objc2_core_graphics::{
     CGBitmapInfo, CGColor, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGImage,
-    CGImageAlphaInfo,
+    CGImageAlphaInfo, CGMutablePath, CGPath,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
-use objc2_quartz_core::{CALayer, CATransaction, kCAGravityResizeAspect};
+use objc2_quartz_core::{CALayer, CAShapeLayer, CATransaction, kCAGravityResizeAspect};
 
 use super::GpuiView;
 
@@ -39,6 +39,11 @@ impl Line {
         line.setHidden(true);
         line.setBackgroundColor(Some(&paint));
         line.setZPosition(1.0);
+        let cap = CAShapeLayer::new();
+        cap.setAnchorPoint(NSPoint::ZERO);
+        cap.setFillColor(Some(&paint));
+        cap.setPath(Some(&cap_shape()));
+        line.addSublayer(&cap);
         host.addSublayer(&line);
         Some(Self { line })
     }
@@ -58,8 +63,22 @@ impl Line {
         }
         CATransaction::commit();
     }
+}
 
-    pub const CAP: f64 = CAP;
+/// Its tip points down along the line, and its middle is the middle of a line of one point.
+fn cap_shape() -> CFRetained<CGPath> {
+    let (left, right) = (0.5 - CAP / 2.0, 0.5 + CAP / 2.0);
+    let corners = [(right, 0.0), (right, 6.0), (0.5, 12.0), (left, 6.0)];
+    let path = CGMutablePath::new();
+    // SAFETY: a null transform means none.
+    unsafe {
+        CGMutablePath::move_to_point(Some(&path), std::ptr::null(), left, 0.0);
+        for (x, y) in corners {
+            CGMutablePath::add_line_to_point(Some(&path), std::ptr::null(), x, y);
+        }
+    }
+    CGMutablePath::close_subpath(Some(&path));
+    CFRetained::<CGPath>::from(&path)
 }
 
 impl Drop for Line {
@@ -89,25 +108,34 @@ impl PictureView {
         NonNull::from(&*self.view).cast()
     }
 
+    pub fn surface(&self) -> Option<PictureSurface> {
+        self.view.layer().map(PictureSurface)
+    }
+}
+
+/// The layer of a `PictureView`.
+pub struct PictureSurface(Retained<CALayer>);
+
+// SAFETY: Core Animation layers may be changed from any thread inside a transaction, and `show`
+// makes one of its own.
+unsafe impl Send for PictureSurface {}
+
+impl PictureSurface {
     /// `pixels` are RGBA, row by row without padding.
     pub fn show(&self, width: usize, height: usize, pixels: &[u8]) {
-        let Some(layer) = self.view.layer() else {
-            return;
-        };
         let image = image_of(width, height, pixels);
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         // SAFETY: a CGImage is a valid content of a layer.
-        unsafe { layer.setContents(image.as_ref().map(|image| image.as_ref())) };
+        unsafe {
+            self.0
+                .setContents(image.as_ref().map(|image| image.as_ref()))
+        };
         CATransaction::commit();
     }
 }
 
-fn image_of(
-    width: usize,
-    height: usize,
-    pixels: &[u8],
-) -> Option<objc2_core_foundation::CFRetained<CGImage>> {
+fn image_of(width: usize, height: usize, pixels: &[u8]) -> Option<CFRetained<CGImage>> {
     let data = CFData::from_bytes(pixels);
     let provider = CGDataProvider::with_cf_data(Some(&data))?;
     let space = CGColorSpace::new_device_rgb()?;

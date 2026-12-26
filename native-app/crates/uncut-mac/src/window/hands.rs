@@ -3,7 +3,9 @@
 use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType, NSWindow};
-use objc2_core_graphics::{CGEvent, CGEventFlags, CGScrollEventUnit};
+use objc2_core_graphics::{
+    CGEvent, CGEventFlags, CGEventType, CGMouseButton, CGScrollEventUnit,
+};
 use objc2_foundation::{NSPoint, NSRange, NSString};
 
 use super::GpuiView;
@@ -50,6 +52,10 @@ impl Hands {
         let Some(window) = view.0.window() else {
             return;
         };
+        if let Some(kind) = right_button(kind) {
+            self.right_mouse(&window, kind, flipped(view, x, y));
+            return;
+        }
         let Some(event) = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
             event_type(kind),
             flipped(view, x, y),
@@ -67,6 +73,17 @@ impl Hands {
             // SAFETY: `mouseMoved:` takes an event. A window that isn't key drops this one kind.
             let _: () = unsafe { msg_send![&*view.0, mouseMoved: &*event] };
         } else {
+            window.sendEvent(&event);
+        }
+    }
+
+    /// AppKit makes every mouse event of the left button, so these start as CoreGraphics events.
+    fn right_mouse(self, window: &NSWindow, kind: CGEventType, at: NSPoint) {
+        let at = windowless_location(window, at);
+        let event = CGEvent::new_mouse_event(None, kind, at, CGMouseButton::Right);
+        CGEvent::set_flags(event.as_deref(), self.event_flags());
+        let event = event.and_then(|event| NSEvent::eventWithCGEvent(&event));
+        if let Some(event) = event {
             window.sendEvent(&event);
         }
     }
@@ -99,8 +116,11 @@ impl Hands {
             let Some(event) = CGEvent::new_keyboard_event(None, code, down) else {
                 return;
             };
-            CGEvent::set_flags(Some(&event), self.event_flags());
-            if let Some(event) = NSEvent::eventWithCGEvent(&event) {
+            // Arrows and the like come with a flag of their own, which GPUI looks at.
+            let own = CGEvent::flags(Some(&event));
+            CGEvent::set_flags(Some(&event), own | self.event_flags());
+            let event = NSEvent::eventWithCGEvent(&event);
+            if let Some(event) = event.and_then(|event| of_window(&window, &event)) {
                 self.send_key(&window, &event);
             }
         }
@@ -123,6 +143,31 @@ impl Hands {
         // current selection.
         let _: () = unsafe { msg_send![&*view.0, insertText: &*text, replacementRange: nowhere] };
     }
+}
+
+fn right_button(kind: MouseKind) -> Option<CGEventType> {
+    match kind {
+        MouseKind::RightDown => Some(CGEventType::RightMouseDown),
+        MouseKind::RightUp => Some(CGEventType::RightMouseUp),
+        _ => None,
+    }
+}
+
+/// The same key event, sent to this window. Input methods drop one that names no window.
+fn of_window(window: &NSWindow, event: &NSEvent) -> Option<Retained<NSEvent>> {
+    let (text, plain) = (event.characters()?, event.charactersIgnoringModifiers()?);
+    NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+        event.r#type(),
+        NSPoint::ZERO,
+        event.modifierFlags(),
+        event.timestamp(),
+        window.windowNumber(),
+        None,
+        &text,
+        &plain,
+        false,
+        event.keyCode(),
+    )
 }
 
 fn event_type(kind: MouseKind) -> NSEventType {
