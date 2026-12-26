@@ -1,0 +1,12 @@
+//! Scenarios in the built app: real events in, the project and what VoiceOver sees out.
+#![cfg(target_os = "macos")]
+
+mod access;
+mod app;
+mod keys;
+mod looks;
+mod menus;
+mod shell;
+mod speed;
+mod timeline;
+mod welcome;

@@ -1,0 +1,300 @@
+//! A player with a clock and drawn pictures, without sound.
+
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::{Duration, Instant};
+
+use uncut_core::Timeline;
+use uncut_ui::host::{Pixels, Player, PlayerEvent, PlayheadTrack, Position, Rect, View};
+
+use super::artwork::Drawings;
+use crate::host::Screen;
+
+const TICK: Duration = Duration::from_micros(16_667);
+/// The stage of the interface around the picture.
+const GROUND: [u8; 4] = [0x0a, 0x0a, 0x0a, 0xff];
+
+type Tell = Box<dyn Fn(PlayerEvent) + Send + Sync>;
+
+pub struct Clock(Arc<Shared>);
+
+struct Shared {
+    state: Mutex<State>,
+    wakes: Condvar,
+    drawings: Arc<Drawings>,
+    screen: Screen,
+    tell: Tell,
+}
+
+#[derive(Default)]
+struct State {
+    timeline: Option<Arc<Timeline>>,
+    end: f64,
+    frame: f64,
+    rate: f64,
+    since: Option<Instant>,
+    view: Option<View>,
+    playhead: Option<PlayheadTrack>,
+    shown: Option<Shown>,
+}
+
+#[derive(PartialEq)]
+struct Shown {
+    media: Option<String>,
+    view: View,
+    picture: Arc<Vec<u8>>,
+}
+
+impl State {
+    fn fps(&self) -> f64 {
+        self.timeline
+            .as_ref()
+            .map_or(30.0, |timeline| timeline.project().canvas.fps)
+    }
+
+    fn now(&self) -> f64 {
+        let ran = self
+            .since
+            .map_or(0.0, |since| since.elapsed().as_secs_f64());
+        (self.frame + ran * self.fps() * self.rate).clamp(0.0, self.end)
+    }
+
+    fn hold(&mut self) {
+        self.frame = self.now();
+        self.since = None;
+        self.rate = 0.0;
+    }
+
+    fn position(&self) -> Position {
+        Position {
+            frame: self.now(),
+            rate: self.rate,
+            waiting: false,
+        }
+    }
+
+    /// The media of the main track at the playhead.
+    fn media(&self) -> Option<String> {
+        let timeline = self.timeline.as_ref()?;
+        let tracks = &timeline.project().tracks;
+        let main = tracks.iter().position(|track| track.is_main())?;
+        let last = (self.end - 1.0).max(0.0);
+        let frame = self.now().floor().min(last);
+        let starts = timeline.layout().starts(main);
+        let mut items = tracks[main].items.iter().zip(starts);
+        let shown = items.find(|(item, start)| **start <= frame && frame < **start + item.duration);
+        shown.and_then(|(item, _)| item.media.clone())
+    }
+
+    fn place_playhead(&self) {
+        let Some(track) = &self.playhead else { return };
+        let x = track.origin + self.now().floor() * track.per_frame;
+        let shows = x >= track.clip.x && x <= track.clip.x + track.clip.w;
+        track.layer.place(shows.then_some(Rect {
+            x,
+            y: track.clip.y,
+            w: 1.0,
+            h: track.clip.h,
+        }));
+    }
+}
+
+impl Clock {
+    pub fn new(drawings: Arc<Drawings>, screen: Screen, tell: Tell) -> Self {
+        let shared = Arc::new(Shared {
+            state: Mutex::default(),
+            wakes: Condvar::new(),
+            drawings,
+            screen,
+            tell,
+        });
+        let runs = Arc::downgrade(&shared);
+        std::thread::spawn(move || run(&runs));
+        Self(shared)
+    }
+
+    fn change(&self, change: impl FnOnce(&mut State)) {
+        let position = {
+            let mut state = self.0.lock();
+            change(&mut state);
+            state.place_playhead();
+            self.0.draw(&mut state);
+            state.position()
+        };
+        self.0.wakes.notify_all();
+        (self.0.tell)(PlayerEvent::Moved(position));
+    }
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn draw(&self, state: &mut State) {
+        let Some(view) = state.view else { return };
+        let media = state.media();
+        let is_same = state
+            .shown
+            .as_ref()
+            .is_some_and(|shown| shown.media == media && shown.view == view);
+        if is_same {
+            return;
+        }
+        let height = view.picture.h.round() as u32;
+        let scene = media
+            .as_ref()
+            .and_then(|media| self.drawings.scene(media, height));
+        let picture = Arc::new(compose(view, scene.as_ref()));
+        let (width, height) = view.layer;
+        self.screen.show(width as usize, height as usize, &picture);
+        state.shown = Some(Shown {
+            media,
+            view,
+            picture,
+        });
+    }
+
+    fn step(&self) {
+        let mut state = self.lock();
+        state.place_playhead();
+        self.draw(&mut state);
+        let now = state.now();
+        let is_over = (state.rate > 0.0 && now >= state.end) || (state.rate < 0.0 && now <= 0.0);
+        if is_over {
+            state.hold();
+            let position = state.position();
+            drop(state);
+            (self.tell)(PlayerEvent::Moved(position));
+        }
+    }
+}
+
+fn run(shared: &Weak<Shared>) {
+    while let Some(shared) = shared.upgrade() {
+        let state = shared.lock();
+        if state.rate == 0.0 {
+            let rested = shared.wakes.wait_timeout(state, Duration::from_secs(5));
+            drop(rested);
+            continue;
+        }
+        drop(state);
+        shared.step();
+        drop(shared);
+        std::thread::sleep(TICK);
+    }
+}
+
+fn compose(view: View, scene: Option<&Pixels>) -> Vec<u8> {
+    let (width, height) = (view.layer.0 as usize, view.layer.1 as usize);
+    let mut layer = GROUND.repeat(width * height);
+    let Some(scene) = scene else { return layer };
+    let (left, top) = (view.picture.x as i64, view.picture.y as i64);
+    for row in 0..scene.height as i64 {
+        let y = top + row;
+        if y < 0 || y >= height as i64 {
+            continue;
+        }
+        let from = (-left).max(0);
+        let until = i64::from(scene.width).min(width as i64 - left);
+        if from >= until {
+            break;
+        }
+        let source = (row * i64::from(scene.width)) as usize;
+        let target = y as usize * width;
+        let source = (source + from as usize) * 4..(source + until as usize) * 4;
+        let start = (target + (left + from) as usize) * 4;
+        layer[start..start + source.len()].copy_from_slice(&scene.bytes[source]);
+    }
+    layer
+}
+
+impl Player for Clock {
+    fn show(&self, timeline: Option<Arc<Timeline>>) {
+        self.change(|state| {
+            state.end = timeline.as_ref().map_or(0.0, end_of);
+            if timeline.is_none() || state.timeline.is_none() {
+                state.hold();
+                state.frame = 0.0;
+            }
+            state.timeline = timeline;
+            state.frame = state.frame.min(state.end);
+        });
+    }
+
+    fn play(&self, rate: f64) {
+        self.change(|state| {
+            state.frame = state.now();
+            let is_at_end = state.frame >= state.end && rate > 0.0;
+            if is_at_end {
+                state.frame = 0.0;
+            }
+            state.rate = if state.end > 0.0 { rate } else { 0.0 };
+            state.since = Some(Instant::now());
+        });
+    }
+
+    fn pause(&self) {
+        self.change(|state| {
+            state.hold();
+            state.frame = state.frame.floor();
+        });
+    }
+
+    fn seek(&self, frame: f64) {
+        self.change(|state| {
+            let runs = state.since.is_some();
+            state.frame = frame.clamp(0.0, state.end);
+            state.since = runs.then(Instant::now);
+        });
+    }
+
+    fn scrub(&self, frame: f64) {
+        self.seek(frame);
+    }
+
+    fn position(&self) -> Position {
+        self.0.lock().position()
+    }
+
+    fn set_view(&self, view: View) {
+        let mut state = self.0.lock();
+        state.view = Some(view);
+        self.0.draw(&mut state);
+    }
+
+    fn set_playhead(&self, playhead: Option<PlayheadTrack>) {
+        let mut state = self.0.lock();
+        let before = std::mem::replace(&mut state.playhead, playhead);
+        match &state.playhead {
+            Some(_) => state.place_playhead(),
+            None => {
+                if let Some(track) = before {
+                    track.layer.place(None);
+                }
+            }
+        }
+    }
+
+    fn last_picture(&self) -> Option<Pixels> {
+        let state = self.0.lock();
+        let shown = state.shown.as_ref()?;
+        Some(Pixels {
+            width: shown.view.layer.0,
+            height: shown.view.layer.1,
+            bytes: shown.picture.clone(),
+        })
+    }
+}
+
+fn end_of(timeline: &Arc<Timeline>) -> f64 {
+    let tracks = timeline.project().tracks.iter().enumerate();
+    let ends = tracks.flat_map(|(index, track)| {
+        let starts = timeline.layout().starts(index);
+        track
+            .items
+            .iter()
+            .zip(starts)
+            .map(|(item, start)| start + item.duration)
+    });
+    ends.fold(0.0, f64::max)
+}

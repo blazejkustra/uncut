@@ -7636,7 +7636,15 @@ checksum = "eaea85b334db583fe3274d12b4cd1880032beab409c0d774be044d4480ab9a94"
 name = "uncut"
 version = "0.0.1"
 dependencies = [
+ "clap",
+ "jiff 1.1.1",
+ "resvg 0.51.0",
+ "serde_json",
+ "tempfile",
+ "uncut-core",
  "uncut-mac",
+ "uncut-model",
+ "uncut-protocol",
  "uncut-server",
  "uncut-ui",
 ]

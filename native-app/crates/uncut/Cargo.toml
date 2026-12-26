@@ -10,7 +10,27 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = ["driver"]
+# The test driver. The released build is made without it.
+driver = ["uncut-ui/driver"]
+
 [dependencies]
+clap.workspace = true
+jiff.workspace = true
+resvg.workspace = true
+serde_json.workspace = true
+uncut-core.workspace = true
 uncut-mac.workspace = true
+uncut-model.workspace = true
+uncut-protocol.workspace = true
 uncut-server.workspace = true
 uncut-ui.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[[test]]
+name = "ui"
+path = "tests/ui/main.rs"
+required-features = ["driver"]

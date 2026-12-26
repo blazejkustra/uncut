@@ -1,0 +1,297 @@
+//! The built app, driven over its socket.
+
+use std::io::{BufRead as _, BufReader, Write as _};
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+/// One window at a time, as they share the screen and the keyboard's focus.
+static ONE_APP: Mutex<()> = Mutex::new(());
+
+pub struct App {
+    child: Child,
+    orders: UnixStream,
+    answers: BufReader<UnixStream>,
+    _folder: tempfile::TempDir,
+    _turn: MutexGuard<'static, ()>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct At(pub f64, pub f64);
+
+/// "cmd+shift+z", with the names of a US keyboard for the physical keys.
+fn physical(stroke: &str) -> (u16, Value) {
+    let mut parts: Vec<&str> = stroke.split('+').collect();
+    let key = parts.pop().unwrap_or_default();
+    let code = match key {
+        "a" => 0,
+        "s" => 1,
+        "d" => 2,
+        "h" => 4,
+        "z" => 6,
+        "x" => 7,
+        "b" => 11,
+        "c" => 8,
+        "i" => 34,
+        "o" => 31,
+        "l" => 37,
+        "j" => 38,
+        "k" => 40,
+        "n" => 45,
+        "e" => 14,
+        "w" => 13,
+        "v" => 9,
+        "f" => 3,
+        "t" => 17,
+        "0" => 29,
+        "1" => 18,
+        "2" => 19,
+        "3" => 20,
+        "=" => 24,
+        "-" => 27,
+        "return" => 36,
+        "tab" => 48,
+        "space" => 49,
+        "delete" => 51,
+        "escape" => 53,
+        "home" => 115,
+        "end" => 119,
+        "left" => 123,
+        "right" => 124,
+        "down" => 125,
+        "up" => 126,
+        _ => panic!("no key {key}"),
+    };
+    let holds = |name: &str| parts.contains(&name);
+    let held = json!({
+        "command": holds("cmd"), "shift": holds("shift"),
+        "option": holds("alt"), "control": holds("ctrl"),
+    });
+    (code, held)
+}
+
+impl App {
+    pub fn film() -> Self {
+        Self::start(&["--sample", "film"])
+    }
+
+    pub fn start(arguments: &[&str]) -> Self {
+        let turn = ONE_APP.lock().unwrap_or_else(PoisonError::into_inner);
+        let folder = tempfile::tempdir().unwrap();
+        let socket = folder.path().join("driver");
+        let mut child = Command::new(env!("CARGO_BIN_EXE_uncut"))
+            .args(arguments)
+            .arg("--driver")
+            .arg(&socket)
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        let start = Instant::now();
+        let orders = loop {
+            match UnixStream::connect(&socket) {
+                Ok(stream) => break stream,
+                Err(error) => assert!(start.elapsed() < Duration::from_secs(20), "{error}"),
+            }
+            assert!(child.try_wait().unwrap().is_none(), "the app ended");
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        let answers = BufReader::new(orders.try_clone().unwrap());
+        let mut app = Self {
+            child,
+            orders,
+            answers,
+            _folder: folder,
+            _turn: turn,
+        };
+        app.wait();
+        app
+    }
+
+    pub fn ask(&mut self, order: Value) -> Result<Value, String> {
+        writeln!(self.orders, "{order}").unwrap();
+        let mut line = String::new();
+        self.answers.read_line(&mut line).unwrap();
+        let mut answer: Value = serde_json::from_str(&line).unwrap();
+        match answer.get("error") {
+            Some(error) => Err(error.to_string()),
+            None => Ok(answer["ok"].take()),
+        }
+    }
+
+    pub fn tell(&mut self, order: Value) -> Value {
+        let shown = order.to_string();
+        self.ask(order)
+            .unwrap_or_else(|error| panic!("{shown}: {error}"))
+    }
+
+    pub fn wait(&mut self) {
+        self.tell(json!({ "do": "waitIdle" }));
+    }
+
+    pub fn state(&mut self) -> Value {
+        self.wait();
+        self.tell(json!({ "do": "state" }))
+    }
+
+    pub fn number(&mut self, field: &str) -> f64 {
+        let state = self.state();
+        state[field]
+            .as_f64()
+            .unwrap_or_else(|| panic!("{field} is {}", state[field]))
+    }
+
+    pub fn key(&mut self, stroke: &str) {
+        let (code, held) = physical(stroke);
+        self.tell(json!({ "do": "key", "code": code, "held": held }));
+    }
+
+    pub fn write(&mut self, text: &str) {
+        self.tell(json!({ "do": "type", "text": text }));
+    }
+
+    pub fn pointer(&mut self, kind: &str, at: At, clicks: usize, keys: &str) {
+        let (_, held) = physical(&format!("{keys}+a"));
+        self.tell(json!({
+            "do": "pointer", "kind": kind, "x": at.0, "y": at.1, "clicks": clicks, "held": held,
+        }));
+    }
+
+    pub fn click(&mut self, at: At) {
+        self.click_with(at, "");
+    }
+
+    pub fn click_with(&mut self, at: At, keys: &str) {
+        self.pointer("move", at, 0, keys);
+        self.pointer("down", at, 1, keys);
+        self.pointer("up", at, 1, keys);
+    }
+
+    pub fn double_click(&mut self, at: At) {
+        self.click(at);
+        self.pointer("down", at, 2, "");
+        self.pointer("up", at, 2, "");
+    }
+
+    pub fn right_click(&mut self, at: At) {
+        self.pointer("move", at, 0, "");
+        self.pointer("rightDown", at, 1, "");
+        self.pointer("rightUp", at, 1, "");
+    }
+
+    /// Presses, moves in steps and stays down.
+    pub fn pull(&mut self, from: At, to: At, keys: &str) {
+        self.pointer("move", from, 0, keys);
+        self.pointer("down", from, 1, keys);
+        for step in 1..=5 {
+            let part = f64::from(step) / 5.0;
+            let at = At(
+                from.0 + (to.0 - from.0) * part,
+                from.1 + (to.1 - from.1) * part,
+            );
+            self.pointer("drag", at, 1, keys);
+        }
+    }
+
+    pub fn drag(&mut self, from: At, to: At, keys: &str) {
+        self.pull(from, to, keys);
+        self.pointer("up", to, 1, keys);
+    }
+
+    pub fn tree(&mut self) -> Vec<Value> {
+        self.wait();
+        let tree = self.tell(json!({ "do": "tree" }));
+        tree.as_array().cloned().unwrap_or_default()
+    }
+
+    pub fn find(&mut self, name: &str) -> Option<Value> {
+        self.tree().into_iter().find(|node| node["name"] == name)
+    }
+
+    /// The middle of the control with this name.
+    pub fn place(&mut self, name: &str) -> At {
+        let Some(node) = self.find(name) else {
+            let names = self.tree();
+            let names: Vec<&str> = names
+                .iter()
+                .filter_map(|node| node["name"].as_str())
+                .collect();
+            panic!("nothing is called {name:?} among {names:?}");
+        };
+        middle(&node)
+    }
+
+    pub fn press(&mut self, name: &str) {
+        let at = self.place(name);
+        self.click(at);
+    }
+
+    /// Where a frame of a lane is in the window. Lanes go by their number, as "V1".
+    pub fn on_lane(&mut self, number: &str, frame: f64) -> At {
+        let state = self.state();
+        let lanes = state["lanes"].as_array().unwrap();
+        let index = lanes
+            .iter()
+            .position(|lane| lane["number"] == number)
+            .unwrap_or_else(|| panic!("no lane {number}"));
+        let row = &state["lanesTop"][index];
+        let (top, height) = (row[0].as_f64().unwrap(), row[1].as_f64().unwrap());
+        let area = &state["lanesAt"];
+        let x = frame * state["perFrame"].as_f64().unwrap() - state["scroll"].as_f64().unwrap();
+        let down = state["scrollDown"].as_f64().unwrap();
+        At(
+            area[0].as_f64().unwrap() + x,
+            area[1].as_f64().unwrap() + top - down + height * 0.6,
+        )
+    }
+
+    /// Start and length of an item.
+    pub fn clip(&mut self, id: &str) -> Option<(f64, f64)> {
+        let state = self.state();
+        let lanes = state["lanes"].as_array()?.clone();
+        let mut clips = lanes
+            .iter()
+            .flat_map(|lane| lane["clips"].as_array().cloned().unwrap_or_default());
+        let clip = clips.find(|clip| clip["id"] == id)?;
+        Some((clip["start"].as_f64()?, clip["duration"].as_f64()?))
+    }
+
+    pub fn selected(&mut self) -> Vec<String> {
+        let state = self.state();
+        let ids = state["selected"].as_array().cloned().unwrap_or_default();
+        ids.iter()
+            .filter_map(|id| id.as_str().map(str::to_string))
+            .collect()
+    }
+
+    /// Saves a picture of the window when `UNCUT_PICTURES` names a folder.
+    pub fn picture(&mut self, name: &str) {
+        let Some(folder) = std::env::var_os("UNCUT_PICTURES").map(PathBuf::from) else {
+            return;
+        };
+        let path = folder.join(format!("{name}.png"));
+        self.tell(json!({ "do": "screenshot", "path": path }));
+    }
+
+    pub fn resize(&mut self, width: usize, height: usize) {
+        self.tell(json!({ "do": "resize", "width": width, "height": height }));
+    }
+}
+
+pub fn middle(node: &Value) -> At {
+    let part = |name: &str| node[name].as_f64().unwrap();
+    At(
+        part("x") + part("width") / 2.0,
+        part("y") + part("height") / 2.0,
+    )
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        self.child.kill().ok();
+        self.child.wait().ok();
+    }
+}

@@ -1,0 +1,108 @@
+//! Drawn scenes in place of footage, and made-up loudness.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use resvg::tiny_skia::{Pixmap, Transform};
+use resvg::usvg::{Options, Resolvers, Tree};
+use uncut_ui::host::{Artwork, Peaks, Pixels, ProjectCard};
+
+use super::sample;
+
+const SCENES: [(&str, &str); 8] = [
+    ("coast-road", include_str!("scenes/coast-road.svg")),
+    ("sun-bay", include_str!("scenes/sun-bay.svg")),
+    ("shoreline", include_str!("scenes/shoreline.svg")),
+    ("lighthouse", include_str!("scenes/lighthouse.svg")),
+    ("sunset", include_str!("scenes/sunset.svg")),
+    ("blue-hour", include_str!("scenes/blue-hour.svg")),
+    ("talk", include_str!("scenes/talk.svg")),
+    ("road-second", include_str!("scenes/road-second.svg")),
+];
+
+const PEAKS_PER_SECOND: f64 = 60.0;
+
+type Drawn = HashMap<(&'static str, u32), Pixels>;
+
+#[derive(Default)]
+pub struct Drawings {
+    drawn: Mutex<Drawn>,
+}
+
+impl Drawings {
+    pub fn scene(&self, media: &str, height: u32) -> Option<Pixels> {
+        let (name, source) = SCENES.iter().find(|(name, _)| *name == media)?;
+        let key = (*name, height);
+        if let Some(pixels) = self.drawn.lock().ok()?.get(&key) {
+            return Some(pixels.clone());
+        }
+        let pixels = draw(source, height)?;
+        self.drawn.lock().ok()?.insert(key, pixels.clone());
+        Some(pixels)
+    }
+}
+
+fn draw(source: &str, height: u32) -> Option<Pixels> {
+    let tree = Tree::from_str(source, &Options::default(), &Resolvers::default()).ok()?;
+    let scale = height as f32 / tree.size().height();
+    let width = (tree.size().width() * scale).round() as u32;
+    let mut picture = Pixmap::new(width, height)?;
+    let scale = Transform::from_scale(scale, scale);
+    resvg::render(&tree, scale, &mut picture.as_mut());
+    Some(Pixels {
+        width,
+        height,
+        bytes: Arc::new(picture.take()),
+    })
+}
+
+impl Artwork for Drawings {
+    fn frame(&self, media: &str, _: f64, height: u32) -> Option<Pixels> {
+        self.scene(media, height)
+    }
+
+    fn peaks(&self, media: &str) -> Option<Peaks> {
+        let seconds = sample::seconds_of(media)?;
+        let count = (seconds * PEAKS_PER_SECOND) as usize;
+        let level = if media == "evening-theme" {
+            music
+        } else {
+            speech
+        };
+        let seed = media.bytes().map(u64::from).sum::<u64>();
+        let values = (0..count).map(|index| {
+            let at = index as f64 / PEAKS_PER_SECOND + seed as f64;
+            let rough = 0.75 + 0.25 * noise(index as u64 + seed * 977);
+            (level(at) * rough * 255.0) as u8
+        });
+        Some(Peaks {
+            per_second: PEAKS_PER_SECOND,
+            values: Arc::new(values.collect()),
+        })
+    }
+
+    fn project(&self, dir: &str, height: u32) -> Option<ProjectCard> {
+        let (seconds, scene) = sample::card(dir)?;
+        Some(ProjectCard {
+            seconds,
+            picture: self.scene(scene, height),
+        })
+    }
+}
+
+/// Sentences with pauses between them.
+fn speech(at: f64) -> f64 {
+    let sentence = ((at * 1.9).sin() + (at * 0.77).sin() * 0.7).max(0.0) / 1.7;
+    let syllable = 0.6 + 0.4 * (at * 21.0).sin().abs();
+    0.05 + 0.95 * sentence.powf(0.6) * syllable
+}
+
+fn music(at: f64) -> f64 {
+    0.62 + 0.2 * (at * 0.9).sin() + 0.16 * (at * 6.3).sin().abs()
+}
+
+/// Between 0 and 1, the same for the same number.
+fn noise(of: u64) -> f64 {
+    let mixed = (of ^ (of >> 7)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    ((mixed >> 40) & 0xffff) as f64 / 65535.0
+}
