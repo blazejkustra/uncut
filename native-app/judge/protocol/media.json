@@ -1,0 +1,51 @@
+[
+ {
+  "file": "pattern.mp4",
+  "arguments": [
+   "-f",
+   "lavfi",
+   "-i",
+   "testsrc2=size=1920x1080:rate=30",
+   "-t",
+   "10",
+   "-vf",
+   "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p",
+   "-colorspace",
+   "bt709",
+   "-color_primaries",
+   "bt709",
+   "-color_trc",
+   "bt709",
+   "-c:v",
+   "libx264",
+   "-crf",
+   "10",
+   "-g",
+   "60",
+   "-threads",
+   "2"
+  ]
+ },
+ {
+  "file": "still.png",
+  "arguments": [
+   "-f",
+   "lavfi",
+   "-i",
+   "testsrc=size=800x600",
+   "-frames:v",
+   "1"
+  ]
+ },
+ {
+  "file": "music.wav",
+  "arguments": [
+   "-f",
+   "lavfi",
+   "-i",
+   "aevalsrc=exprs='0.22*sin(2*PI*220*t)+0.12*sin(2*PI*330*t)|0.22*sin(2*PI*220*t)+0.12*sin(2*PI*440*t)':s=48000:d=10",
+   "-c:a",
+   "pcm_s16le"
+  ]
+ }
+]
