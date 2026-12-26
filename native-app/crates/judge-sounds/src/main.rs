@@ -12,6 +12,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
+use serde_json::{Value, json};
 
 use crate::cases::{Case, Waiting};
 use crate::compare::{Likeness, compare};
@@ -36,6 +37,9 @@ struct Cli {
     /// Also spoils the mixes in known ways, each of which a case has to notice
     #[arg(long)]
     faults: bool,
+    /// Compares two sounds instead, raw 32-bit stereo at 48 kHz, and says how they differ as JSON
+    #[arg(long, num_args = 2, value_names = ["EXPECTED", "OWN"])]
+    pair: Option<Vec<PathBuf>>,
 }
 
 fn main() -> ExitCode {
@@ -51,6 +55,10 @@ fn main() -> ExitCode {
 
 fn run(cli: &Cli) -> Result<bool> {
     let tolerance = Tolerance::read(&cli.judge.join("tolerances.toml"))?;
+    if let Some([expected, own]) = cli.pair.as_deref() {
+        println!("{}", compare_files(expected, own, &tolerance)?);
+        return Ok(true);
+    }
     let folder = cli.judge.join("sounds");
     let mut cases = cases::read(&folder.join("cases.jsonl"))?;
     cases.retain(|case| case.name.contains(&cli.only));
@@ -69,6 +77,26 @@ fn run(cli: &Cli) -> Result<bool> {
         is_right &= judge.catches_all_faults(&cases, &waiting)?;
     }
     Ok(is_right)
+}
+
+fn compare_files(expected: &Path, own: &Path, tolerance: &Tolerance) -> Result<Value> {
+    let likeness = compare(&read_raw(expected)?, &read_raw(own)?);
+    Ok(json!({
+        "levelDb": likeness.level_db,
+        "offset": likeness.offset,
+        "longer": likeness.longer,
+        "faults": tolerance.faults(&likeness),
+    }))
+}
+
+fn read_raw(path: &Path) -> Result<Vec<[f32; 2]>> {
+    let bytes = std::fs::read(path).with_context(|| path.display().to_string())?;
+    let (samples, _) = bytes.as_chunks::<8>();
+    let side = |bytes: &[u8]| f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+    let pairs = samples
+        .iter()
+        .map(|pair| [side(&pair[..4]), side(&pair[4..])]);
+    Ok(pairs.collect())
 }
 
 struct Judge<'a> {
