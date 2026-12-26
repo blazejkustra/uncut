@@ -15,8 +15,7 @@ use super::sample::SoundFormat;
 use super::writer::{Track, Writer};
 use crate::decode::NativePicture;
 
-/// Finished pieces that wait for the writer. It takes both tracks in step, so neither gets far
-/// ahead.
+/// Finished pieces of each track that wait for the writer before the maker of them has to.
 const MOST_WAITING: usize = 32;
 const BUSY: Duration = Duration::from_micros(500);
 
@@ -103,14 +102,21 @@ impl MacSink {
         Ok(has_moved)
     }
 
-    /// Goes on until at most `most` pieces of a track are left. Without a writer there is nobody to
-    /// wait for: it comes with the first picture.
-    fn work_off(&mut self, most: usize) -> Result<(), MediaError> {
+    /// The writer takes neither track much further than the other. One it doesn't take waits for
+    /// more of the other, which only the caller can bring: so the writer is behind only when it has
+    /// plenty of both.
+    fn is_behind(&self) -> bool {
+        let is_sound_enough = self.sound_bitrate.is_none() || self.sound.len() > MOST_WAITING;
+        self.pictures.len() > MOST_WAITING && is_sound_enough
+    }
+
+    /// Hands over what there is, and waits while the writer is behind.
+    fn work_off(&mut self) -> Result<(), MediaError> {
         loop {
             self.collect()?;
             let has_moved = self.pass_on()?;
-            let is_done = self.pictures.len().max(self.sound.len()) <= most;
-            if is_done || self.writer.is_none() {
+            // Without a writer there is nobody to wait for: it comes with the first picture.
+            if self.writer.is_none() || !self.is_behind() {
                 return Ok(());
             }
             if !has_moved {
@@ -160,7 +166,7 @@ impl FrameSink for MacSink {
         let (shown, next) = (self.time_of(index), self.time_of(1));
         self.compressor.encode(native, shown, next)?;
         self.seen += 1;
-        self.work_off(MOST_WAITING)
+        self.work_off()
     }
 
     fn sound(&mut self, samples: &[[f32; 2]]) -> Result<(), MediaError> {
@@ -170,7 +176,7 @@ impl FrameSink for MacSink {
         let sample = self.sound_format.sample(samples, self.heard)?;
         self.heard += samples.len() as u64;
         self.sound.push_back(Piece(sample));
-        self.work_off(MOST_WAITING)
+        self.work_off()
     }
 
     fn finish(mut self: Box<Self>) -> Result<(), MediaError> {
