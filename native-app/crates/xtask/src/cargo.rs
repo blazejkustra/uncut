@@ -7,13 +7,15 @@ use cargo_metadata::{Metadata, MetadataCommand};
 pub const MAC_TARGET: &str = "aarch64-apple-darwin";
 pub const LINUX_TARGETS: [&str; 2] = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"];
 
+/// Found at run time: checkouts share a target folder, so the binary may come from another one.
+/// `cargo run` says where this one's crate is.
 pub fn workspace_root() -> PathBuf {
-    let crate_folder = Path::new(env!("CARGO_MANIFEST_DIR"));
-    crate_folder
-        .ancestors()
-        .nth(2)
-        .expect("xtask lives in crates/xtask")
-        .to_path_buf()
+    let crate_folder = std::env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from);
+    let start = crate_folder.or_else(|| std::env::current_dir().ok());
+    let start = start.unwrap_or_default();
+    let mut folders = start.ancestors();
+    let root = folders.find(|folder| folder.join("crates/xtask/Cargo.toml").is_file());
+    root.expect("run xtask inside the workspace").to_path_buf()
 }
 
 pub fn workspace_manifest() -> PathBuf {
