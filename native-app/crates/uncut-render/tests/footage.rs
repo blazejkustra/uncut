@@ -112,13 +112,11 @@ fn hdr_is_mapped_as_ffmpeg_maps_it() {
         assert!(frame.colour.hdr().is_some(), "{name} is tagged");
         let map =
             format!("scale=in_transfer={transfer}:in_primaries=bt2020:{TO_709}:intent=perceptual");
-        for size in [(640, 360), (480, 270)] {
+        for size in [frame.size, (480, 270), (320, 180)] {
             // Its tone mapping ignores where colour samples lie, so they are spread before it.
-            let spread = |size| format!("{},format=yuv444p10le", scaled(size));
-            let as_proxies = format!("{},{map},format=yuv444p10le", spread(size));
-            check(name, &frame, &as_proxies, size, (0.99, 1.5));
-            let as_exports = format!("{},{map},{}", spread(frame.size), scaled(size));
-            check(name, &frame, &as_exports, size, (0.985, 1.5));
+            let spread = format!("{},format=yuv444p10le", scaled(frame.size));
+            let as_exports = format!("{spread},{map},{}", scaled(size));
+            check(name, &frame, &as_exports, size, (0.99, 1.5));
         }
     }
 }
