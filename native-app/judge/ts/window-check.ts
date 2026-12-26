@@ -1,14 +1,14 @@
 import { cpSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { REPOSITORY } from "./lib/core.ts";
-import { startServer } from "./lib/server.ts";
+import { type Reply, referenceServer } from "./agent/streams/clients.ts";
 import { databaseContents, firstDifference, projectText } from "./store/folder.ts";
 
-const USAGE = `node window-check.ts --server <repository with every package installed> --before <project> <project>
-Takes what a window did to a project from its history.db, does the same in the TypeScript app to the
-project as it was before, and compares project.json byte for byte and every table of history.db.
+const USAGE = `node window-check.ts --server <checkout with a build> --before <project> <project>
+Takes what a window did to a project in one opening from its history.db, does the same on the
+TypeScript app's server, with its agents loaded, to the project as it was before, and compares
+project.json byte for byte and every table of history.db.
   --before <project>  a copy of the project from before the window opened it`;
 
 interface Row {
@@ -21,35 +21,50 @@ interface Row {
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { server: { type: "string", default: REPOSITORY }, before: { type: "string" } },
+  options: { server: { type: "string" }, before: { type: "string" } },
 });
 const [edited] = positionals;
-if (!values.before || !edited) {
+if (!values.server || !values.before || !edited) {
   console.error(USAGE);
   process.exit(2);
 }
 
-const server = await startServer(values.server);
-const { projects } = server;
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "judge-window-")));
+const server = await referenceServer(resolve(values.server))({
+  variables: { HOME: scratch, PATH: process.env.PATH ?? "" },
+  dataFolder: join(scratch, "data"),
+});
 
-/** The contents of a copy, as reading history.db leaves files beside it. */
+async function call(method: string, payload: unknown = {}) {
+  const reply: Reply = await server.call(method, payload);
+  if ("error" in reply) throw new Error(`${method}: ${JSON.stringify(reply.error)}`);
+  return reply.ok;
+}
+
+/** As the window does, which shows the agents of the project. */
+const agentsLoaded = () =>
+  new Promise<void>((loaded) => {
+    server.follow("agent.watch", (value) => value && loaded());
+  });
+
+/** The contents of a copy, as reading history.db leaves files beside it. Its own place is left out: the two can't share one. */
 function contentsOf(folder: string, name: string) {
   const copy = join(scratch, name);
   cpSync(folder, copy, { recursive: true, filter: (path) => !/\/(\.cache|media|footage)$/.test(path) });
-  return databaseContents(copy);
+  const contents = JSON.stringify(databaseContents(copy));
+  return JSON.parse(contents.replaceAll(JSON.stringify(realpathSync(folder)), JSON.stringify("the project")));
 }
 
 async function repeat(row: Row) {
   switch (row.kind) {
     case "edit":
-      return server.run(projects.edit({ ops: JSON.parse(row.ops!), ...(row.summary ? { summary: row.summary } : {}) }));
+      return call("project.edit", { ops: JSON.parse(row.ops!), ...(row.summary ? { summary: row.summary } : {}) });
     case "undo":
-      return server.run(projects.undo);
+      return call("project.undo");
     case "redo":
-      return server.run(projects.redo);
+      return call("project.redo");
     case "jump":
-      return server.run(projects.historyJump(row.parent));
+      return call("history.jump", { revision: row.parent });
     default:
       throw new Error(`revision ${row.revision} is of the kind ${row.kind}, which no window makes`);
   }
@@ -60,11 +75,12 @@ const withoutTimes = (contents: unknown) => JSON.parse(JSON.stringify(contents).
 const wanted = contentsOf(edited, "edited.uncut");
 const folder = join(scratch, "repeated.uncut");
 cpSync(values.before, folder, { recursive: true });
-await server.run(projects.open(folder));
-const { revision: first } = await server.run(projects.get);
+const { revision: first } = await call("project.open", { dir: folder });
+await agentsLoaded();
 const rows = (wanted.revisions as ReadonlyArray<Row>).filter((row) => row.revision > first);
 for (const row of rows) await repeat(row);
-await server.run(projects.close);
+await call("project.close");
+await server.stop();
 
 const found = [
   ["project.json", firstDifference(projectText(folder), projectText(edited))],
@@ -73,6 +89,5 @@ const found = [
 for (const [name, difference] of found) console.log(`DIFFERS ${name} ${difference}`);
 const kinds = Object.entries(Object.groupBy(rows, (row) => row.kind)).map(([kind, of]) => `${of!.length} ${kind}`);
 console.log(`${rows.length} revisions (${kinds.join(", ")}): ${found.length ? "not the same" : "the same project.json and history.db"}`);
-await server.stop();
 rmSync(scratch, { recursive: true });
 process.exitCode = found.length || !rows.length ? 1 : 0;
