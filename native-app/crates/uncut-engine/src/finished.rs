@@ -1,5 +1,6 @@
 //! What an exported file really holds, read back with ffmpeg and ffprobe.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -16,16 +17,10 @@ const CLICK_LENGTH: usize = 2400;
 /// How far a click may be from its place, in seconds: 24 samples.
 const CLOSE: f64 = 0.0005;
 const SOUND_RATE: f64 = 48_000.0;
+/// Primaries, transfer and matrix, as a `colr` box numbers them.
+const BT_709: [u8; 6] = [0, 1, 0, 1, 0, 1];
 
 pub struct Finished(PathBuf);
-
-/// What ffprobe says of the pictures of a delivery or a master.
-pub fn assert_names_its_colours(video: &Value) {
-    for tag in ["color_space", "color_primaries", "color_transfer"] {
-        assert_eq!(video[tag], "bt709", "{tag}");
-    }
-    assert_eq!(video["color_range"], "tv");
-}
 
 impl Finished {
     pub fn new(path: impl Into<PathBuf>) -> Self {
@@ -113,7 +108,8 @@ impl Finished {
         let tag = if codec == "h264" { "avc1" } else { "hvc1" };
         assert_eq!(video["codec_tag_string"], tag);
         assert_eq!(video["pix_fmt"], "yuv420p");
-        assert_names_its_colours(video);
+        self.assert_names_its_colours();
+        assert_is_bt_709(&self.facts_of_the_pictures(codec));
         assert_eq!(
             (&video["r_frame_rate"], &video["avg_frame_rate"]),
             (&fps.into(), &fps.into())
@@ -147,6 +143,16 @@ impl Finished {
         assert!(self.is_fast_to_start());
     }
 
+    /// Fails unless its pictures and, where it says so too, its container are BT.709 of video range.
+    pub fn assert_names_its_colours(&self) {
+        assert_is_bt_709(&self.facts()["streams"][0]);
+        let bytes = std::fs::read(&self.0).expect("the file");
+        let mut boxes = bytes
+            .windows(14)
+            .filter(|part| part.starts_with(b"colrncl"));
+        assert!(boxes.all(|part| part[8..] == BT_709), "the container's");
+    }
+
     /// Fails unless clicks sound at these seconds, to 24 samples.
     pub fn assert_clicks_at(&self, expected: &[f64]) {
         let clicks = self.clicks();
@@ -176,11 +182,39 @@ impl Finished {
         serde_json::from_slice(&bytes_of(&mut command)).expect("JSON")
     }
 
+    /// As ffprobe has them without the container, whose own words come before those of the pictures.
+    fn facts_of_the_pictures(&self, codec: &str) -> Value {
+        let first = self.decoded(&["-map", "0:v:0", "-c", "copy", "-frames:v", "1", "-f", codec]);
+        let tools = test_support::tools();
+        let mut command = Command::new(tools.ffprobe().expect("ffprobe"));
+        command.args(["-v", "error", "-show_streams", "-of", "json"]);
+        command.args(["-f", codec, "-i", "pipe:0"]);
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut probe = command.spawn().expect("ffprobe runs");
+        let mut input = probe.stdin.take().expect("its input");
+        // It may know enough before the end.
+        let _ = input.write_all(&first);
+        drop(input);
+        let said = probe.wait_with_output().expect("an answer").stdout;
+        let facts: Value = serde_json::from_slice(&said).expect("JSON");
+        facts["streams"][0].clone()
+    }
+
     /// Whether the table of contents comes before the pictures, so that a video plays while it loads.
     pub fn is_fast_to_start(&self) -> bool {
         let boxes = top_boxes(&self.0);
         let place = |name: &str| boxes.iter().position(|it| it == name);
         place("moov").is_some() && place("moov") < place("mdat")
+    }
+}
+
+/// A ProRes file doesn't say its range, only some versions of ffprobe do.
+fn assert_is_bt_709(video: &Value) {
+    for tag in ["color_space", "color_primaries", "color_transfer"] {
+        assert_eq!(video[tag], "bt709", "{tag}");
+    }
+    if video["codec_name"] != "prores" {
+        assert_eq!(video["color_range"], "tv");
     }
 }
 

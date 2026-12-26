@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use uncut_media::test_support::{Random, media_set, open, tools};
+use uncut_media::test_support::{Random, is_missing, media_set, open, tools};
 use uncut_media::{
     Cancel, MediaKind, Poster, SoundSource, Waveform, make_poster, make_waveform, peaks,
     waveform_json,
@@ -197,6 +197,9 @@ fn posters_are_made_for_pictures_only() {
         ("still.heic", MediaKind::Image),
         ("moving.gif", MediaKind::Image),
     ] {
+        if is_missing(name) {
+            continue;
+        }
         let made = make(name, kind, "m-a").expect(name).unwrap();
         assert!(is_jpeg(&made), "{name}");
     }

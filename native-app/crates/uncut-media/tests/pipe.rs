@@ -4,7 +4,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use uncut_media::test_support::{
-    ONLY_FFMPEG, Random, Truth, VIDEOS, channels, frame_number, open, ssim, tools,
+    ONLY_FFMPEG, Random, Truth, VIDEOS, channels, frame_number, is_missing, open, ssim, tools,
 };
 use uncut_media::{
     Alpha, FrameSource, LaneOptions, MediaAddress, MediaFile, MediaTime, PixelLayout, Rotation,
@@ -94,6 +94,9 @@ fn stills_last_for_ever_and_keep_their_turn() {
         ("turned.jpg", (800, 600)),
         ("still.heic", (800, 600)),
     ] {
+        if is_missing(name) {
+            continue;
+        }
         let file = open(name);
         let lane = decoders.open(&file, options(0.0, 6)).unwrap();
         let frame = lane.wait(MediaTime::from_seconds(5000.0), LIMIT).unwrap();

@@ -16,6 +16,8 @@ use crate::{EncodeSettings, Frame, FrameSink, MediaError, PixelLayout, Pixels};
 const WAITING: usize = 2;
 const EXIT_CHECK: Duration = Duration::from_millis(5);
 const MOST_MESSAGES: usize = 64 * 1024;
+/// Otherwise ffmpeg 7 first reads seconds of the sound, and there is none before it takes pictures.
+const NOTHING_TO_FIND_OUT: [&str; 4] = ["-probesize", "32", "-analyzeduration", "0"];
 /// What ffmpeg says when one of its parts has failed, with the reason.
 const GIVEN_UP: &[u8] = b"Task finished with error code";
 
@@ -47,6 +49,7 @@ impl PipeSink {
         let mut command = Tools::new(Some(ffmpeg.to_path_buf()), None).ffmpeg_writing()?;
         let (width, height) = settings.size;
         let rate = settings.rate;
+        command.args(NOTHING_TO_FIND_OUT);
         command.args(["-f", "rawvideo", "-pix_fmt", pixel_format(layout)?]);
         command.arg("-s").arg(format!("{width}x{height}"));
         command.arg("-r").arg(format!("{}/{}", rate.num, rate.den));
@@ -57,6 +60,7 @@ impl PipeSink {
         command.args(["-protocol_whitelist", "pipe", "-i", "pipe:0"]);
         let (sound_reader, sound_writer) = io::pipe()?;
         if settings.sound {
+            command.args(NOTHING_TO_FIND_OUT);
             command.args(["-f", "f32le", "-ar", "48000", "-ac", "2"]);
             // ffmpeg prints nothing there, so its output is free to be a second input.
             command.args(["-protocol_whitelist", "pipe", "-i", "pipe:1"]);

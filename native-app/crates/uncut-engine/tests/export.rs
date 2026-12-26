@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use uncut_engine::finished::{Finished, assert_names_its_colours};
+use uncut_engine::finished::Finished;
 use uncut_engine::test_support::{SIZE, Shelf, clip, film, make_click_film};
 use uncut_engine::{
     EngineError, ExportProgress, ExportReport, ExportSettings, ExportStep, Platform, export,
@@ -161,7 +161,7 @@ fn a_transparent_master_keeps_its_alpha() {
         (&"prores".into(), &"4444".into())
     );
     assert!(video["pix_fmt"].as_str().unwrap().starts_with("yuva444p"));
-    assert_names_its_colours(video);
+    Finished::new(&settings.output).assert_names_its_colours();
     assert_eq!(facts["streams"][1]["codec_name"], "pcm_s24le");
     let alpha = Finished::new(&settings.output).alpha();
     assert!(alpha.0 > 250 && alpha.1 < 5, "{alpha:?}");

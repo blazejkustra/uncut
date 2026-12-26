@@ -15,6 +15,11 @@ const MIDDLE_GREY: f64 = 125.5;
 const WINDOW: usize = 8;
 const STEP: usize = 4;
 
+/// Of the set, the file that only a tool of macOS can make.
+pub fn is_missing(name: &str) -> bool {
+    name == "still.heic" && !cfg!(target_os = "macos")
+}
+
 pub fn tools() -> Tools {
     Tools::from_environment()
 }
