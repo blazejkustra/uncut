@@ -253,6 +253,14 @@ pub fn takes_effects(media: &Media) -> bool {
     media.kind != MediaKind::Image || !is_drawing
 }
 
+/// The mask alone, without the work the other effects take.
+pub fn mask_of(item: &Item) -> Option<ClipMask> {
+    let mask = live_effects(item)
+        .filter(|entry| entry.module == MASK)
+        .last()?;
+    Some(ClipMask::new(Params::new(mask.params.as_ref())))
+}
+
 /// The pulse alone, without the work the other effects take.
 pub fn pulse_of(item: &Item) -> Option<Pulse> {
     let pulse = live_effects(item)

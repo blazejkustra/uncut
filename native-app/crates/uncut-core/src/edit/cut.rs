@@ -201,7 +201,7 @@ fn in_of(item: &Item) -> Frame {
 
 /// Whole frames of its media that an item plays in this many of its own. Rounded down on a ramp, so
 /// that a part never reads past the end of the whole.
-fn whole_source_frames(item: &Item, frames: Frame) -> Frame {
+pub(crate) fn whole_source_frames(item: &Item, frames: Frame) -> Frame {
     let played = item.source_frames(frames);
     if item.speed_curve().is_some() {
         (played + RAMP_SLACK).floor()
@@ -211,7 +211,7 @@ fn whole_source_frames(item: &Item, frames: Frame) -> Frame {
 }
 
 /// The frame of its own time a graphic shows at a frame of the item.
-fn graphic_frame(item: &Item, local: Frame) -> Frame {
+pub(crate) fn graphic_frame(item: &Item, local: Frame) -> Frame {
     let skips = item.skips.iter().flatten();
     let skipped: Frame = skips
         .filter(|skip| skip.at <= local)
@@ -285,7 +285,7 @@ fn keys_to<K: Keyed>(mut keys: Vec<K>, end: Frame) -> Vec<K> {
 }
 
 /// The keys that shape the speed over the item's own frames: those in it and one on each side.
-fn speed_keys_within(mut keys: Vec<SpeedKey>, duration: Frame) -> Vec<SpeedKey> {
+pub(crate) fn speed_keys_within(mut keys: Vec<SpeedKey>, duration: Frame) -> Vec<SpeedKey> {
     keys.sort_by(|a, b| a.frame.total_cmp(&b.frame));
     let first = keys.partition_point(|key| key.frame < 0.0);
     let end = keys.partition_point(|key| key.frame <= duration);

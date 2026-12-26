@@ -51,12 +51,42 @@ fn set_gap(item: &str, gap: Frame) -> Op {
     update_item(item, set)
 }
 
-pub(super) fn update_item(item: &str, set: Object) -> Op {
+pub(crate) fn update_item(item: &str, set: Object) -> Op {
     UpdateItem::new(item.to_owned(), set).into()
 }
 
-pub(super) fn clear_transition(item: &str) -> Op {
+pub(crate) fn clear_transition(item: &str) -> Op {
     SetTransition::new(item.to_owned(), Value::Null).into()
+}
+
+/// The gaps that keep the other main items where they are when those in `gone` are deleted.
+pub(crate) fn keep_places(track: &Track, gone: &HashSet<&str>) -> Vec<Op> {
+    let ids = track.items.iter().map(|item| item.id.as_str());
+    let before: HashMap<_, _> = ids.zip(main_starts(&track.items)).collect();
+    let kept = track.items.iter();
+    let kept: Vec<_> = kept
+        .filter(|item| !gone.contains(item.id.as_str()))
+        .cloned()
+        .collect();
+    gap_ops(&kept, |item| before[item.id.as_str()], &HashSet::new()).ops
+}
+
+/// The gaps that remain when the main items in `gone` are deleted and the rest closes up: the space
+/// before a deleted item goes to the next one that stays.
+pub(crate) fn pass_on_gaps(track: &Track, gone: &HashSet<&str>) -> Vec<Op> {
+    let mut ops = Vec::new();
+    let mut carried = 0.0;
+    for item in &track.items {
+        if gone.contains(item.id.as_str()) {
+            carried += gap_of(item);
+            continue;
+        }
+        if carried > 0.0 {
+            ops.push(set_gap(&item.id, gap_of(item) + carried));
+        }
+        carried = 0.0;
+    }
+    ops
 }
 
 /// Moves some main items together. They keep their order and the space between them, the others

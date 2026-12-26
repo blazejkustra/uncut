@@ -151,7 +151,7 @@ pub(crate) fn name_of(item: &Item) -> Option<&str> {
 }
 
 /// Whether a clip or a sound plays its media from a point that can be compared.
-fn can_drift(item: &Item) -> bool {
+pub(crate) fn can_drift(item: &Item) -> bool {
     matches!(item.item_type, ItemType::Clip | ItemType::Audio)
         && item.media.as_ref().is_some_and(|media| !media.is_empty())
         && item.reverse != Some(true)

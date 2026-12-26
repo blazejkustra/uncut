@@ -89,6 +89,13 @@ pub fn natural_size(component: &str, props: Option<&Object>, canvas: &Canvas) ->
     })
 }
 
+/// Whether an item is a component Uncut has a drawing for.
+pub fn is_drawn(item: &Item) -> bool {
+    let component = item.component.as_deref();
+    item.item_type == ItemType::Component
+        && component.is_some_and(|component| NATURAL_SIZES.contains_key(component))
+}
+
 /// The box of a drawn component at `local` frames from its start.
 pub fn component_box(item: &Item, canvas: &Canvas, local: Frame) -> Option<ClipBox> {
     if item.item_type != ItemType::Component {

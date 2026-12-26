@@ -13,8 +13,11 @@ use uncut_model::timeline::timeline_problems;
 use uncut_model::{Id, Op, Project, Track};
 
 pub use follow::{link_lines, with_links};
+pub(crate) use follow::{named_item, refusal, without_number};
 pub use gaps::{Placement, gap_ops, shift_main_items};
+pub(crate) use gaps::{clear_transition, keep_places, pass_on_gaps, update_item};
 pub use retime::retime_set;
+pub(crate) use round::has_same_ramp;
 pub(crate) use spans::link_set;
 
 use crate::edit::{EditError, apply_unchecked};
@@ -51,7 +54,7 @@ pub fn unique_id(base: &str, taken: &mut HashSet<Id>) -> Id {
 
 /// The project after ops of the user, held to the rules of the timeline alone, or the first thing
 /// wrong with it.
-fn try_ops(project: &Arc<Project>, ops: &[Op]) -> Result<Arc<Project>, String> {
+pub(crate) fn try_ops(project: &Arc<Project>, ops: &[Op]) -> Result<Arc<Project>, String> {
     let first_message = |error: EditError| {
         let first = error.problems.into_iter().next();
         first.map_or(error.message, |problem| problem.message)

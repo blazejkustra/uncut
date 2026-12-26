@@ -45,8 +45,8 @@ impl KeyProperty {
         }
     }
 
-    pub(crate) fn set(self, key: &mut Keyframe, value: f64) {
-        let field = match self {
+    fn field(self, key: &mut Keyframe) -> &mut Option<f64> {
+        match self {
             Self::X => &mut key.x,
             Self::Y => &mut key.y,
             Self::Scale => &mut key.scale,
@@ -55,8 +55,15 @@ impl KeyProperty {
             Self::MaskY => &mut key.mask_y,
             Self::MaskW => &mut key.mask_w,
             Self::MaskH => &mut key.mask_h,
-        };
-        *field = Some(value);
+        }
+    }
+
+    pub(crate) fn set(self, key: &mut Keyframe, value: f64) {
+        *self.field(key) = Some(value);
+    }
+
+    pub(crate) fn clear(self, key: &mut Keyframe) {
+        *self.field(key) = None;
     }
 }
 

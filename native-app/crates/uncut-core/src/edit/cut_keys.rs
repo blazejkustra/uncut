@@ -18,7 +18,7 @@ fn rounded(value: f64) -> f64 {
 /// Box keys ready to be parted at a frame: every keyed property has its value there on a key. A
 /// move that is cut through and isn't straight gets a key on each of its frames, because no ease
 /// describes a part of another. `limit` is the last frame of the item.
-pub(super) fn with_cut_key(keys: &[Keyframe], at: Frame, fps: f64, limit: Frame) -> Vec<Keyframe> {
+pub(crate) fn with_cut_key(keys: &[Keyframe], at: Frame, fps: f64, limit: Frame) -> Vec<Keyframe> {
     let mut keys = with_baked_springs(keys, at, fps, limit);
     let mut added: Vec<(Frame, KeyProperty, f64)> = Vec::new();
     for property in KeyProperty::ALL {
@@ -48,6 +48,28 @@ pub(super) fn with_cut_key(keys: &[Keyframe], at: Frame, fps: f64, limit: Frame)
         keys[place].put_new_keys_last(&before);
     }
     keys.sort_by(|a, b| a.frame.total_cmp(&b.frame));
+    keys
+}
+
+/// The keys of an item whose frames [from, to) are taken out. The frames beside the cut keep their
+/// values, and the keys after it move earlier. `duration` is the length before the cut.
+pub(crate) fn keys_without(
+    keys: &[Keyframe],
+    (from, to): (Frame, Frame),
+    fps: f64,
+    duration: Frame,
+) -> Vec<Keyframe> {
+    let mut keys = keys.to_vec();
+    if to < duration {
+        keys = with_cut_key(&keys, to, fps, duration);
+    }
+    if from > 0.0 {
+        keys = with_cut_key(&keys, from - 1.0, fps, duration);
+    }
+    keys.retain(|key| key.frame < from || key.frame >= to);
+    for key in keys.iter_mut().filter(|key| key.frame >= to) {
+        key.frame -= to - from;
+    }
     keys
 }
 

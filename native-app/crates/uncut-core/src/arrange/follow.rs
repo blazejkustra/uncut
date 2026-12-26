@@ -59,7 +59,8 @@ pub fn with_links(project: &Arc<Project>, ops: &[Op]) -> Result<Vec<Op>, String>
     }
 }
 
-fn refusal(why: &str) -> String {
+/// Why a linked item keeps an edit from being made.
+pub(crate) fn refusal(why: &str) -> String {
     format!(
         "A linked item can't go along with that ({why}). Edit one side alone (hold ⌥ on the timeline) or unlink them first."
     )
@@ -172,7 +173,8 @@ fn driver_of<'a>(changed: &[&Placed<'a>], ops: &[Op]) -> &'a Item {
     by_name.or_else(clip).unwrap_or(&changed[0]).item
 }
 
-fn named_item(op: &Op) -> Option<&str> {
+/// The item that an op changes. None for one it brings.
+pub(crate) fn named_item(op: &Op) -> Option<&str> {
     let item = match op {
         Op::UpdateItem(op) => &op.item,
         Op::TrimItem(op) => &op.item,
@@ -435,7 +437,7 @@ fn room_of(project: &Project, item: &Item) -> (Frame, Frame) {
 }
 
 /// The name that the ids of an item's parts start with.
-fn without_number(id: &str) -> &str {
+pub(crate) fn without_number(id: &str) -> &str {
     let base = match id.rsplit_once('-') {
         Some((base, number))
             if !number.is_empty() && number.bytes().all(|digit| digit.is_ascii_digit()) =>

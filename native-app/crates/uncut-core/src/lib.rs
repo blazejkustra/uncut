@@ -14,6 +14,7 @@ pub mod links;
 pub mod moves;
 pub mod nesting;
 mod params;
+pub mod plan;
 pub mod sound;
 pub mod source;
 mod span;

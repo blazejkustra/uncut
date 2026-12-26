@@ -1,18 +1,25 @@
 use uncut_model::{Item, ItemType, Media, MediaKind, Project, Track};
 
 use super::level::master_gain;
-use crate::source::MediaById;
+use crate::source::{MediaById, media_of};
+
+pub(super) fn sound_of<'a>(media: &MediaById<'a>, item: &Item) -> Option<&'a Media> {
+    sounding(media.of(item)?, item)
+}
 
 /// The media an item sounds with. None for a muted one and for one with a speed ramp, which plays
 /// without its sound.
-pub(super) fn sound_of<'a>(media: &MediaById<'a>, item: &Item) -> Option<&'a Media> {
+pub(crate) fn sound_media<'a>(project: &'a Project, item: &Item) -> Option<&'a Media> {
+    sounding(media_of(project, item)?, item)
+}
+
+fn sounding<'a>(media: &'a Media, item: &Item) -> Option<&'a Media> {
     let may_sound = matches!(item.item_type, ItemType::Clip | ItemType::Audio)
         && item.mute != Some(true)
         && item.speed_curve().is_none();
     if !may_sound {
         return None;
     }
-    let media = media.of(item)?;
     let probe = media.probe.as_ref();
     let has_sound = match media.kind {
         MediaKind::Audio => true,
@@ -64,6 +71,11 @@ fn is_soloed(track: &Track) -> bool {
 fn is_muted(track: &Track) -> bool {
     let mixer = track.mixer.as_ref();
     mixer.is_some_and(|mixer| mixer.mute == Some(true))
+}
+
+/// By track, whether mute and solo let it be heard.
+pub fn tracks_on(project: &Project) -> Vec<bool> {
+    Mixer::new(project, &MediaById::new(project)).is_on
 }
 
 /// What solo, mutes and the master volume leave to be heard, when that needs saying.

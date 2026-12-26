@@ -20,7 +20,10 @@ use serde_json::Value;
 use uncut_compat::text::{trim, utf16_len};
 use uncut_model::{JsonField, Modules, Op, Problem, Project, validate_change, validate_project};
 
+pub(crate) use cut::{graphic_frame, speed_keys_within, whole_source_frames};
+pub(crate) use cut_keys::keys_without;
 pub use inert::inert_field_problem;
+pub(crate) use ops::uses_media;
 pub use section_plans::{SectionPlan, lock_rest, mark_section, remove_section};
 pub(crate) use slice::try_slice;
 pub use slice::{FrameRange, slice_project};
@@ -125,13 +128,22 @@ pub(crate) fn apply_unchecked(
     before: &Arc<Project>,
     ops: &[Op],
 ) -> Result<Arc<Project>, EditError> {
+    apply_unchecked_by(Actor::User, before, ops)
+}
+
+/// The project after ops which nothing has validated. Locks hold for an agent.
+pub(crate) fn apply_unchecked_by(
+    actor: Actor,
+    before: &Arc<Project>,
+    ops: &[Op],
+) -> Result<Arc<Project>, EditError> {
     let mut draft = Draft::of(before);
     draft.apply_all(ops).map_err(|halt| match halt {
         Halt::Refused(error) => error,
         Halt::Unread => unreadable(),
     })?;
     let after = Arc::new(draft.finish().map_err(|_| unreadable())?);
-    check_locks(before, &after, Actor::User)?;
+    check_locks(before, &after, actor)?;
     Ok(after)
 }
 

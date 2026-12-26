@@ -121,7 +121,7 @@ impl Draft {
 }
 
 /// Whether an item plays a media, captions it, or shows it in an element.
-fn uses_media(item: &Item, id: &str) -> bool {
+pub(crate) fn uses_media(item: &Item, id: &str) -> bool {
     let is_captioned = item.item_type == ItemType::Captions && item.source.as_deref() == Some(id);
     let mut props = item.props.iter();
     is_captioned || item.media.as_deref() == Some(id) || props.any(|props| refers_to(props, id))
