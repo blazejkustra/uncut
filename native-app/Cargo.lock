@@ -328,6 +328,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "uncut-compat",
+ "uncut-core",
  "uncut-model",
 ]
 

@@ -9,12 +9,13 @@ use uncut_model::{Module, Modules, Problem, validate_module, validate_ops, valid
 
 use crate::cases::{self, Case, Line, Projects};
 use crate::files::Input;
+use crate::frames;
 use crate::worker::Worker;
 
 /// Answers a function from its input and the project the input names.
 type Function = fn(&Modules, &Value, &Value) -> Result<Value>;
 
-const FUNCTIONS: [(&str, Function); 3] = [
+const FUNCTIONS: [(&str, Function); 5] = [
     ("validate.project", |modules, input, project| {
         let modules = modules_for(modules, input)?;
         Ok(problems(validate_project(project, &modules)))
@@ -24,6 +25,10 @@ const FUNCTIONS: [(&str, Function); 3] = [
     }),
     ("validate.module", |_, input, _| {
         Ok(problems(validate_module(&input["manifest"])))
+    }),
+    ("timeline.layout", |_, _, project| frames::layout(project)),
+    ("timeline.visualsAt", |_, input, project| {
+        frames::visuals_at(project, &input["frames"])
     }),
 ];
 

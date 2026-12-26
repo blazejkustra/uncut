@@ -46,6 +46,16 @@ export function difference(expected: any, actual: any, rule: Rule, path = ""): s
   return undefined;
 }
 
+const RESTING_VALUES = { blur: 0, shift: 0, shiftY: 0, zoom: 1 };
+const RESTING_MOTION = { dx: 0, dy: 0, blur: 0, rotate: 0, reveal: 1, scale: 1, fade: 1 };
+
+/** An answer about visuals with every value that is left out at rest, see FORMAT.txt section 5. */
+function withRestingValues(answer: any) {
+  if (!answer.ok) return answer;
+  const filled = (visual: any) => ({ ...RESTING_VALUES, ...visual, motion: { ...RESTING_MOTION, ...visual.motion } });
+  return { ok: answer.ok.map(({ frame, visuals }: any) => ({ frame, visuals: visuals.map(filled) })) };
+}
+
 interface SessionStepAnswer {
   readonly ok?: { readonly patch: Patch } & Record<string, unknown>;
   readonly refused?: { readonly kind: string };
@@ -83,6 +93,7 @@ export function answerDifference(core: Core, projects: Projects, tolerances: Tol
   const rule = tolerances[task.tolerance];
   if (!rule) return `No tolerance named ${task.tolerance}`;
   if ("crash" in actual) return `crash: ${actual.crash}`;
+  if (task.fn === "timeline.visualsAt") return difference(withRestingValues(expected), withRestingValues(actual), rule);
   if (task.fn !== "edit.session" || !("ok" in expected) || !("ok" in actual)) return difference(expected, actual, rule);
   return sessionDifference(core, projects, task, expected.ok, actual.ok, rule);
 }

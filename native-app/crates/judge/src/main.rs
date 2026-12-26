@@ -6,6 +6,7 @@ mod cases;
 mod check;
 mod compare;
 mod files;
+mod frames;
 mod generate;
 mod report;
 mod session;
@@ -19,7 +20,7 @@ use anyhow::Result;
 use clap::{Args, Parser, Subcommand};
 
 use crate::answer::Answerer;
-use crate::check::{CheckOptions, Tally};
+use crate::check::{CheckOptions, Choice, Tally};
 use crate::generate::Seeds;
 use crate::tolerance::Tolerances;
 
@@ -59,6 +60,8 @@ enum Command {
         family: String,
         #[command(flatten)]
         seeds: Seeds,
+        #[command(flatten)]
+        choice: Choice,
         /// Stop after this many differences
         #[arg(long, default_value_t = 20)]
         stop_after: usize,
@@ -125,9 +128,10 @@ fn run(cli: Cli) -> Result<bool> {
         Command::Run {
             family,
             seeds,
+            choice,
             stop_after,
         } => {
-            let mut tally = Tally::new(CheckOptions::stopping_after(stop_after));
+            let mut tally = Tally::new(CheckOptions::of_run(choice, stop_after));
             let (answerer, tolerances) = (answerer()?, tolerances(None)?);
             let committed = files::family_cases(&cli.judge, &family)?;
             tally.check(&answerer, &tolerances, files::open(&committed)?)?;

@@ -151,6 +151,11 @@ Object keys: any order. Lists: same length, same order. An absent field and null
 Texts are equal unit for unit. Two whole numbers must be equal. Two numbers of which at least one has
 a fraction match when they are within the case's rule: gap <= absolute, or gap <= relative * larger.
 
+timeline.visualsAt leaves out what is at rest. Before comparing, both answers get these values back,
+because a spring ends exactly at 1 on one side and one rounding step beside it on the other:
+  of a visual     blur 0, shift 0, shiftY 0, zoom 1
+  of its motion   dx 0, dy 0, blur 0, rotate 0, reveal 1, scale 1, fade 1
+
 edit.session is compared step by step. Each side's patch is applied to that side's own project, and
 the two projects are compared with the case's rule, then revision, canUndo and canRedo. The patch of
 a dryRun step is compared the same way and then dropped. A step expected to be refused as
@@ -163,13 +168,15 @@ Reads cases from the files and folders given, or from standard input. Every comm
 can be larger than memory.
 
   judge answer [paths]                 the answers, for shrink.ts and for a look by hand
-  judge check [paths] [--family f] [--only id] [--stop-after n]
+  judge check [paths] [--family f] [--only id] [--function fn]... [--without-sequences] [--stop-after n]
                                        answers each case and compares it with its expect. Prints
                                        "DIFFERS <id> <path>: expected ..., got ..." per failure, then
                                        "<n> of <m> cases agree". Exit 1 on a difference and on 0 cases.
-  judge run --family <f> [--seeds n] [--seed s] [--stop-after n]
+  judge run --family <f> [--seeds n] [--seed s] [--function fn]... [--without-sequences] [--stop-after n]
                                        check of cases/<f> and of cases/regressions, then of the random
                                        cases ts/generate.ts writes for those seeds (none by default)
+  --function and --without-sequences are for crates that can't answer a whole family yet. The second
+  leaves out the cases that play a project with sequences; timeline.layout doesn't play one.
   judge generate --family <f> --seeds n [--seed s] [--out file]
                                        ts/generate.ts
   judge diff <expected.jsonl> <actual.jsonl> --cases <paths> --tolerances <file>

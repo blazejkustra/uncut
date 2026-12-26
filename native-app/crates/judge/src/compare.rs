@@ -7,6 +7,7 @@ use uncut_compat::json;
 
 use crate::cases::{self, Case, Line, Projects};
 use crate::files;
+use crate::frames::with_resting_values;
 use crate::session::session_difference;
 use crate::tolerance::{Rule, Tolerances};
 
@@ -30,6 +31,10 @@ pub fn answer_difference(
         && let (Some(expected), Some(actual)) = (expected.get("ok"), actual.get("ok"))
     {
         return session_difference(projects, case, expected, actual, rule);
+    }
+    if case.function == "timeline.visualsAt" {
+        let (expected, actual) = (with_resting_values(expected), with_resting_values(actual));
+        return Ok(difference(&expected, &actual, rule, ""));
     }
     Ok(difference(expected, actual, rule, ""))
 }

@@ -8,6 +8,35 @@ use crate::compare::answer_difference;
 use crate::files::Input;
 use crate::tolerance::Tolerances;
 
+/// Which cases to check while the crates can't answer all of a family.
+#[derive(Args, Clone, Default)]
+pub struct Choice {
+    /// Check the cases of these functions only
+    #[arg(long = "function")]
+    functions: Vec<String>,
+    /// Leave out the cases that play a project with sequences
+    #[arg(long)]
+    without_sequences: bool,
+}
+
+impl Choice {
+    fn includes(&self, projects: &Projects, case: &Case) -> Result<bool> {
+        let is_chosen = self.functions.is_empty() || self.functions.contains(&case.function);
+        Ok(is_chosen && !(self.without_sequences && plays_sequences(projects, case)?))
+    }
+}
+
+/// A layout has the project's own items only, whatever its sequences hold.
+fn plays_sequences(projects: &Projects, case: &Case) -> Result<bool> {
+    let Some(reference) = case.input.get("project") else {
+        return Ok(false);
+    };
+    if case.function == "timeline.layout" {
+        return Ok(false);
+    }
+    Ok(projects.resolve(reference)?.get("sequences").is_some())
+}
+
 #[derive(Args, Clone, Default)]
 pub struct CheckOptions {
     /// Check the cases of one family
@@ -16,24 +45,30 @@ pub struct CheckOptions {
     /// Check one case
     #[arg(long)]
     only: Option<String>,
+    #[command(flatten)]
+    choice: Choice,
     /// Stop after this many differences
     #[arg(long, default_value_t = 20)]
     stop_after: usize,
 }
 
 impl CheckOptions {
-    pub fn stopping_after(differences: usize) -> Self {
+    /// For a family that is already chosen.
+    pub fn of_run(choice: Choice, stop_after: usize) -> Self {
         Self {
-            stop_after: differences,
+            choice,
+            stop_after,
             ..Self::default()
         }
     }
 
-    fn includes(&self, case: &Case) -> bool {
-        self.family
+    fn includes(&self, projects: &Projects, case: &Case) -> Result<bool> {
+        let is_chosen = self
+            .family
             .as_ref()
             .is_none_or(|family| family == case.family())
-            && self.only.as_ref().is_none_or(|only| *only == case.id)
+            && self.only.as_ref().is_none_or(|only| *only == case.id);
+        Ok(is_chosen && self.choice.includes(projects, case)?)
     }
 }
 
@@ -67,7 +102,7 @@ impl Tally {
             }
             match line? {
                 Line::Definition { name, project } => projects.define(name, project),
-                Line::Case(case) if self.options.includes(&case) => {
+                Line::Case(case) if self.options.includes(&projects, &case)? => {
                     let actual = answerer.answer(&projects, &case);
                     let found = verdict(&projects, tolerances, &case, &actual)?;
                     self.count(&case, found);
