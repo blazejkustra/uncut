@@ -56,11 +56,15 @@ impl Cached<'_> {
         format!("{}--{}.{}", self.id, self.key, self.extension)
     }
 
-    /// The file, unless it is a link that leads out of the folder.
     pub fn read(&self) -> Option<Vec<u8>> {
+        fs::read(self.find()?).ok()
+    }
+
+    /// Where the file really is, unless it is a link that leads out of the folder.
+    pub fn find(&self) -> Option<PathBuf> {
         let real = fs::canonicalize(self.path()).ok()?;
         let folder = fs::canonicalize(&self.folder).ok()?;
-        real.starts_with(folder).then(|| fs::read(real).ok())?
+        real.starts_with(folder).then_some(real)
     }
 
     /// A name beside the file to write to before `publish`.

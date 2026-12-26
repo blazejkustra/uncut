@@ -1,0 +1,183 @@
+//! `uncut-server`: the service on its own, for a computer without a window.
+
+use std::io::{self, IsTerminal, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+use std::{env, process, thread};
+
+use clap::Parser;
+use serde_json::json;
+use tokio::signal::unix::{SignalKind, signal};
+
+use crate::http::is_loopback;
+use crate::pairing::{Pairing, TOKEN_FILE, load_or_make_token};
+use crate::{Access, Listening, Options, Service, modules};
+
+const SHORTEST_TOKEN: usize = 24;
+const TIME_TO_STOP: Duration = Duration::from_secs(1);
+
+/// Serves Uncut projects to an Uncut on another computer.
+#[derive(Debug, Parser)]
+#[command(name = "uncut-server", version, args_override_self = true)]
+struct Arguments {
+    /// The address to listen on; 0.0.0.0 lets other computers in
+    #[arg(long, default_value = "127.0.0.1")]
+    host: String,
+    /// The port to listen on; 0 takes a free one
+    #[arg(long, env = "UNCUT_PORT", default_value = "0")]
+    port: u16,
+    /// Where the recent projects and the pairing token are kept
+    #[arg(long, env = "UNCUT_DATA_DIR")]
+    data_dir: Option<PathBuf>,
+    /// The file with the pairing token, made when it isn't there
+    #[arg(long)]
+    token_file: Option<PathBuf>,
+}
+
+pub fn run() -> ExitCode {
+    log_to_stderr();
+    let given_token = take_token();
+    let arguments = Arguments::parse_from(env::args_os());
+    match serve(&arguments, given_token) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("[uncut] {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn log_to_stderr() {
+    tracing_subscriber::fmt()
+        .with_writer(io::stderr)
+        .with_ansi(io::stderr().is_terminal())
+        .with_max_level(tracing::Level::INFO)
+        .init();
+}
+
+/// Takes the token out of the environment, so that no program this one starts can read it.
+fn take_token() -> Option<String> {
+    let token = env::var("UNCUT_TOKEN").ok();
+    // SAFETY: this is the first thing the program does, before it has another thread.
+    unsafe { env::remove_var("UNCUT_TOKEN") };
+    token.filter(|token| !token.is_empty())
+}
+
+fn serve(arguments: &Arguments, given_token: Option<String>) -> Result<(), String> {
+    let data_folder = arguments.data_dir.clone();
+    let data_folder = data_folder.filter(|folder| !folder.as_os_str().is_empty());
+    let data_folder = data_folder
+        .or_else(default_data_folder)
+        .ok_or("there is no home folder: use --data-dir")?;
+    let data_folder = std::path::absolute(data_folder).map_err(|error| error.to_string())?;
+    let (token, token_file) = match given_token {
+        Some(token) => (token, None),
+        None => {
+            let file = arguments.token_file.clone();
+            let file = file.unwrap_or_else(|| data_folder.join(TOKEN_FILE));
+            let token = load_or_make_token(&file)
+                .map_err(|error| format!("can't keep a pairing token: {error}"))?;
+            (token, Some(file))
+        }
+    };
+    refuse_weak_token(&arguments.host, &token)?;
+    let service = start_service(&data_folder)?;
+    let access = Access {
+        host: arguments.host.clone(),
+        port: arguments.port,
+        token,
+        allowed_origins: allowed_origins(),
+    };
+    let listening = service
+        .listen(access.clone())
+        .map_err(|error| format!("can't listen on {}: {error}", arguments.host))?;
+    announce(&access, &listening, token_file.as_deref()).map_err(|error| error.to_string())?;
+    wait_for_signal(&service).map_err(|error| error.to_string())?;
+    stop(service, listening);
+    Ok(())
+}
+
+/// Never listens beyond this computer with a token that can be guessed.
+fn refuse_weak_token(host: &str, token: &str) -> Result<(), String> {
+    if is_loopback(host) || token.len() >= SHORTEST_TOKEN {
+        return Ok(());
+    }
+    Err(format!(
+        "refusing to listen on {host} without a pairing token (at least {SHORTEST_TOKEN} \
+         characters): use --data-dir, or set UNCUT_TOKEN"
+    ))
+}
+
+fn start_service(data_folder: &Path) -> Result<Service, String> {
+    let folder = env::var_os("UNCUT_MODULES_DIR").filter(|folder| !folder.is_empty());
+    let modules = modules(folder.as_deref().map(Path::new));
+    let modules = modules.map_err(|error| format!("can't read the modules: {error}"))?;
+    let options = Options::new(data_folder, Arc::new(modules));
+    Service::start(options).map_err(|error| format!("can't start: {error}"))
+}
+
+fn allowed_origins() -> Vec<String> {
+    let listed = env::var("UNCUT_ALLOWED_ORIGINS").unwrap_or_default();
+    let origins = listed.split(',').map(str::trim);
+    origins
+        .filter(|origin| !origin.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// One line on stdout for the program that started this one. The token goes to stderr only.
+fn announce(access: &Access, listening: &Listening, token_file: Option<&Path>) -> io::Result<()> {
+    let port = listening.address().port();
+    let ready = json!({ "ready": true, "port": port, "host": access.host });
+    writeln!(io::stdout(), "{ready}")?;
+    let public_url = env::var("UNCUT_PUBLIC_URL").ok();
+    let pairing = Pairing {
+        host: &access.host,
+        port,
+        token: &access.token,
+        token_file,
+        public_url: public_url.as_deref().filter(|url| !url.is_empty()),
+    };
+    write!(io::stderr(), "{}", pairing.text())
+}
+
+fn wait_for_signal(service: &Service) -> io::Result<()> {
+    service.block_on(async {
+        let mut terminated = signal(SignalKind::terminate())?;
+        let mut interrupted = signal(SignalKind::interrupt())?;
+        tokio::select! {
+            _ = terminated.recv() => {}
+            _ = interrupted.recv() => {}
+        }
+        Ok(())
+    })
+}
+
+/// Closes the project. Whatever still runs after a second is left behind.
+fn stop(service: Service, listening: Listening) {
+    thread::spawn(|| {
+        thread::sleep(TIME_TO_STOP);
+        process::exit(0);
+    });
+    drop(listening);
+    drop(service);
+}
+
+/// Development builds never meet the data of an installed Uncut.
+fn default_data_folder() -> Option<PathBuf> {
+    let home = env::home_dir()?;
+    if cfg!(target_os = "macos") {
+        let name = if option_env!("UNCUT_RELEASE").is_some() {
+            "Uncut"
+        } else {
+            "Uncut Native Dev"
+        };
+        return Some(home.join("Library/Application Support").join(name));
+    }
+    let shared = env::var_os("XDG_DATA_HOME").map(PathBuf::from);
+    let shared = shared.filter(|folder| folder.is_absolute());
+    let shared = shared.unwrap_or_else(|| home.join(".local/share"));
+    Some(shared.join("uncut"))
+}

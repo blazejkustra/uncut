@@ -28,6 +28,26 @@ pub struct Poster<'a> {
     pub colour: Option<&'a MediaColour>,
 }
 
+impl<'a> Poster<'a> {
+    fn cached(&self, key: &'a str) -> Cached<'a> {
+        Cached {
+            folder: self.project.join(".cache").join("thumbs"),
+            id: self.media_id,
+            key,
+            extension: "jpg",
+        }
+    }
+}
+
+/// The poster that was made of the file as it is now, if there is one. Starts no other program.
+pub fn find_poster(poster: &Poster) -> Option<PathBuf> {
+    let key = file_key(poster.path).ok()?;
+    let from_hdr = tone_mapped(&key);
+    let is_video = poster.kind == MediaKind::Video;
+    let found = is_video.then(|| poster.cached(&from_hdr).find()).flatten();
+    found.or_else(|| poster.cached(&key).find())
+}
+
 /// Makes the poster of a video or an image and returns its path. One of the same version of the
 /// file is kept. Nothing for a sound, and for an SVG, which ffmpeg can't read.
 pub fn make_poster(tools: &Tools, poster: &Poster) -> Result<Option<PathBuf>, MediaError> {
@@ -43,12 +63,7 @@ pub fn make_poster(tools: &Tools, poster: &Poster) -> Result<Option<PathBuf>, Me
     if transfer.is_some() {
         key = tone_mapped(&key);
     }
-    let cached = Cached {
-        folder: poster.project.join(".cache").join("thumbs"),
-        id: poster.media_id,
-        key: &key,
-        extension: "jpg",
-    };
+    let cached = poster.cached(&key);
     if cached.path().is_file() {
         return Ok(Some(cached.path()));
     }

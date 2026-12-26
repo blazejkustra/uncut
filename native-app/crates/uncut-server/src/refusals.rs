@@ -1,0 +1,96 @@
+//! The errors of the service layer in the shape of the TypeScript app.
+
+use serde_json::{Map, Value, json};
+use uncut_model::Problem;
+use uncut_protocol::Refusal;
+use uncut_store::ProjectError;
+use uncut_store::session::{EditRefusal, SessionError};
+
+pub(crate) fn no_project() -> Refusal {
+    project_refusal(
+        "no-project",
+        "No project is open",
+        json!({ "dir": null, "details": [] }),
+    )
+}
+
+/// The imports of the TypeScript app name no folder.
+pub(crate) fn no_project_to_import_into() -> Refusal {
+    project_refusal("no-project", "No project is open", json!({ "details": [] }))
+}
+
+pub(crate) fn project_was_closed() -> Refusal {
+    project_refusal(
+        "no-project",
+        "The project was closed before this finished.",
+        json!({ "dir": null, "details": [] }),
+    )
+}
+
+pub(crate) fn of_project(error: ProjectError) -> Refusal {
+    let folder = error.folder.map(|folder| folder.display().to_string());
+    let mut fields = json!({ "dir": folder, "details": problems(&error.details) });
+    if let Some(holder) = error.holder {
+        fields["holderPid"] = holder.into();
+    }
+    project_refusal(error.reason.as_str(), &error.message, fields)
+}
+
+pub(crate) fn of_session(error: SessionError) -> Refusal {
+    match error {
+        SessionError::Project(error) => of_project(error),
+        SessionError::Refused(EditRefusal {
+            message, problems, ..
+        }) => Refusal {
+            reason: "EditRefused".to_string(),
+            message,
+            details: json!({ "_tag": "EditRefused", "details": self::problems(&problems) }),
+        },
+    }
+}
+
+pub(crate) fn invalid_request(method: &str, problem: impl std::fmt::Display) -> Refusal {
+    tagged(
+        "InvalidRequest",
+        "invalid-request",
+        format!("{method} was called with something it doesn't take: {problem}"),
+    )
+}
+
+pub(crate) fn busy() -> Refusal {
+    let message = "Uncut is still working on what it was asked before. Try again in a moment.";
+    tagged("Unavailable", "busy", message)
+}
+
+pub(crate) fn closing() -> Refusal {
+    tagged("Unavailable", "closing", "Uncut is closing.")
+}
+
+pub(crate) fn stopped() -> Refusal {
+    let message = "Uncut had to stop working on the project after an error of its own. What was \
+                   saved is safe: open the project again.";
+    tagged("Unavailable", "internal", message)
+}
+
+fn tagged(tag: &str, reason: &str, message: impl Into<String>) -> Refusal {
+    Refusal {
+        details: json!({ "_tag": tag }),
+        ..Refusal::new(reason, message)
+    }
+}
+
+fn project_refusal(reason: &str, message: &str, fields: Value) -> Refusal {
+    let mut details = Map::from_iter([("_tag".to_string(), "ProjectError".into())]);
+    if let Value::Object(fields) = fields {
+        details.extend(fields);
+    }
+    Refusal {
+        details: Value::Object(details),
+        ..Refusal::new(reason, message)
+    }
+}
+
+fn problems(problems: &[Problem]) -> Value {
+    let one = |problem: &Problem| json!({ "code": problem.code, "path": problem.path, "message": problem.message });
+    problems.iter().map(one).collect()
+}

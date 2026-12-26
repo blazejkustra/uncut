@@ -1,0 +1,132 @@
+//! The service over the network: one WebSocket for the methods, and the files of the open project.
+
+mod files;
+mod gate;
+mod socket;
+
+use std::io;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Instant;
+
+use axum::Router;
+use axum::extract::ws::WebSocketUpgrade;
+use axum::extract::{ConnectInfo, Request, State};
+use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_TYPE};
+use axum::http::{HeaderMap, Uri};
+use axum::middleware::{Next, from_fn_with_state};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use serde_json::json;
+use tokio::net::TcpListener;
+use tokio::task::JoinHandle;
+
+pub(crate) use gate::is_loopback;
+
+use crate::Service;
+use crate::methods::host_name;
+use crate::service::Core;
+use gate::Gate;
+
+/// Where a server listens and who may come in.
+#[derive(Clone, Debug)]
+pub struct Access {
+    pub host: String,
+    /// 0 takes a free one.
+    pub port: u16,
+    pub token: String,
+    /// Origins of web pages that may connect, beyond those of this computer.
+    pub allowed_origins: Vec<String>,
+}
+
+/// A server that listens until it is dropped.
+#[derive(Debug)]
+pub struct Listening {
+    address: SocketAddr,
+    serving: JoinHandle<()>,
+}
+
+impl Listening {
+    pub fn address(&self) -> SocketAddr {
+        self.address
+    }
+}
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        self.serving.abort();
+    }
+}
+
+impl Service {
+    /// Lets clients in over the network.
+    pub fn listen(&self, access: Access) -> io::Result<Listening> {
+        let core = Arc::clone(self.core());
+        let runtime = core.runtime.clone();
+        let host = access.host.clone();
+        let listener = runtime.block_on(TcpListener::bind((host, access.port)))?;
+        let address = listener.local_addr()?;
+        let gate = Gate::new(access.token, &access.host, access.allowed_origins);
+        let routes = routes(core, Arc::new(gate));
+        let serving = runtime.spawn(async move {
+            let routes = routes.into_make_service_with_connect_info::<SocketAddr>();
+            if let Err(error) = axum::serve(listener, routes).await {
+                tracing::error!("the server stopped: {error}");
+            }
+        });
+        Ok(Listening { address, serving })
+    }
+}
+
+fn routes(core: Arc<Core>, gate: Arc<Gate>) -> Router {
+    Router::new()
+        .route("/ws", get(connect))
+        .route("/api/ping", get(ping))
+        .route("/media/file/{*id}", get(media))
+        .route("/media/thumb/{*id}", get(poster))
+        .fallback(async || files::not_found())
+        .with_state(core)
+        .layer(from_fn_with_state(gate, guard))
+}
+
+async fn guard(
+    State(gate): State<Arc<Gate>>,
+    ConnectInfo(address): ConnectInfo<SocketAddr>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let checked = gate.check(
+        request.headers(),
+        request.uri(),
+        address.ip(),
+        Instant::now(),
+    );
+    match checked {
+        Ok(()) => next.run(request).await,
+        Err(refused) => ([(ACCESS_CONTROL_ALLOW_ORIGIN, "*")], refused).into_response(),
+    }
+}
+
+async fn connect(State(core): State<Arc<Core>>, upgrade: WebSocketUpgrade) -> Response {
+    upgrade
+        .max_message_size(socket::LONGEST_FRAME)
+        .max_frame_size(socket::LONGEST_FRAME)
+        .on_upgrade(|socket| socket::talk(core, socket))
+}
+
+async fn ping(State(core): State<Arc<Core>>) -> Response {
+    let body = json!({ "ok": true, "version": core.version, "hostname": host_name() });
+    let headers = [
+        (CONTENT_TYPE, "application/json"),
+        (ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+    ];
+    (headers, body.to_string()).into_response()
+}
+
+async fn media(State(core): State<Arc<Core>>, uri: Uri, headers: HeaderMap) -> Response {
+    files::media(&core, uri.path(), &headers).await
+}
+
+async fn poster(State(core): State<Arc<Core>>, uri: Uri) -> Response {
+    files::poster(&core, uri.path()).await
+}

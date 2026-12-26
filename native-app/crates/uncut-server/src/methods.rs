@@ -1,0 +1,212 @@
+//! The methods this version has, for clients in this process and over a wire alike.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tokio::sync::Notify;
+use uncut_model::{Canvas, JsonField};
+use uncut_protocol::{
+    Answer, Import, ImportJob, ImportStarted, NewProject, Nothing, Payload, ProjectAt,
+    ProjectSnapshot, RecentProject, Refusal, ServerInfo,
+};
+
+use crate::refusals;
+use crate::service::{Core, Desk, Events};
+
+pub(crate) struct Method {
+    pub name: &'static str,
+    /// Reads what came over a wire.
+    pub read: fn(&str, Value) -> Result<Payload, Refusal>,
+    /// Writes an answer or an event for a wire.
+    pub write: fn(Payload) -> Value,
+    pub kind: Kind,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Kind {
+    /// Takes its place among the calls before it returns.
+    Call(fn(&Arc<Core>, Payload) -> Answer<Payload>),
+    Feed(fn(&Arc<Core>, Arc<Notify>) -> Box<dyn Events>),
+}
+
+pub(crate) fn find(name: &str) -> Option<&'static Method> {
+    METHODS.iter().find(|method| method.name == name)
+}
+
+pub(crate) fn names() -> Vec<String> {
+    let names = METHODS.iter().map(|method| method.name.to_string());
+    names.collect()
+}
+
+macro_rules! call {
+    ($name:literal, $input:ty => $output:ty, $run:expr) => {
+        Method {
+            name: $name,
+            read: read::<$input>,
+            write: write::<$output>,
+            kind: Kind::Call(|core, input| {
+                let run: fn(&Arc<Core>, $input) -> Answer<$output> = $run;
+                match typed::<$input>($name, input) {
+                    Ok(input) => boxed(run(core, input)),
+                    Err(refusal) => refused(refusal),
+                }
+            }),
+        }
+    };
+}
+
+macro_rules! feed {
+    ($name:literal, $event:ty, $hub:expr) => {
+        Method {
+            name: $name,
+            read: read::<Nothing>,
+            write: write::<$event>,
+            kind: Kind::Feed(|core, wake| {
+                let hub: fn(&Arc<Core>) -> &Arc<crate::service::Hub<$event>> = $hub;
+                Box::new(hub(core).listen(wake))
+            }),
+        }
+    };
+}
+
+static METHODS: [Method; 13] = [
+    call!("server.hello", Nothing => ServerInfo, |core, _| ready(server_info(core))),
+    call!("project.create", NewProject => ProjectSnapshot, |core, new| {
+        core.project.ask(move |desk| desk.create(&new_project(new)))
+    }),
+    call!("project.open", ProjectAt => ProjectSnapshot, |core, at| {
+        core.project.ask(move |desk| desk.open(Path::new(&at.dir)))
+    }),
+    call!("project.get", Nothing => ProjectSnapshot, |core, _| core.project.ask(Desk::snapshot)),
+    call!("project.close", Nothing => (), |core, _| {
+        core.project.ask(|desk| {
+            desk.close();
+            Ok(())
+        })
+    }),
+    Method {
+        name: "project.edit",
+        read: read::<WireEdit>,
+        write: write::<ProjectSnapshot>,
+        kind: Kind::Call(|core, input| match store_edit(input) {
+            Ok(edit) => boxed(core.project.ask(move |desk| desk.edit(&edit))),
+            Err(refusal) => refused(refusal),
+        }),
+    },
+    call!("project.undo", Nothing => ProjectSnapshot, |core, _| core.project.ask(Desk::undo)),
+    call!("project.redo", Nothing => ProjectSnapshot, |core, _| core.project.ask(Desk::redo)),
+    feed!("project.subscribe", Option<ProjectSnapshot>, |core| &core
+        .shown
+        .snapshots),
+    call!("recents.list", Nothing => Vec<RecentProject>, |core, _| core.project.ask(recents)),
+    call!("media.import", Import => ImportStarted, |core, import| core.imports.begin(import)),
+    call!("media.thumbnails", Nothing => Vec<String>, |core, _| crate::posters::list(core)),
+    feed!("media.jobs", Vec<ImportJob>, |core| core.imports.jobs()),
+];
+
+fn server_info(core: &Core) -> ServerInfo {
+    ServerInfo {
+        home: std::env::home_dir().map(|home| home.display().to_string()),
+        default_parent_dir: default_parent().map(|folder| folder.display().to_string()),
+        hostname: Some(host_name()),
+        ..ServerInfo::local(&core.version)
+    }
+}
+
+pub(crate) fn host_name() -> String {
+    let system = rustix::system::uname();
+    system.nodename().to_string_lossy().into_owned()
+}
+
+/// Where New project suggests saving: ~/Movies where there is one, else home.
+fn default_parent() -> Option<PathBuf> {
+    let home = std::env::home_dir()?;
+    let movies = home.join("Movies");
+    Some(if movies.exists() { movies } else { home })
+}
+
+fn new_project(new: NewProject) -> uncut_store::NewProject {
+    let made = uncut_store::NewProject::new(new.parent_dir, new.name);
+    let canvas = new.canvas;
+    let canvas = canvas.map(|canvas| Canvas::new(canvas.width, canvas.height, canvas.fps));
+    uncut_store::NewProject {
+        canvas: canvas.unwrap_or_else(|| made.canvas.clone()),
+        matches_first_clip: new.match_first_clip.unwrap_or_default(),
+        ..made
+    }
+}
+
+fn recents(desk: &mut Desk) -> Result<Vec<RecentProject>, Refusal> {
+    let recents = desk.projects().recents().list().into_iter();
+    let recents = recents.map(|recent| RecentProject {
+        dir: recent.folder.display().to_string(),
+        name: recent.name,
+        opened_at: recent.opened_at,
+    });
+    Ok(recents.collect())
+}
+
+/// An edit with its ops as they were sent, so that the project's own checks say what is wrong.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireEdit {
+    ops: Vec<Value>,
+    base_revision: Option<i64>,
+    summary: Option<String>,
+}
+
+fn store_edit(input: Payload) -> Result<uncut_store::session::Edit, Refusal> {
+    let edit = match input.downcast::<WireEdit>() {
+        Ok(edit) => *edit,
+        Err(input) => {
+            let edit = typed::<uncut_protocol::Edit>("project.edit", input)?;
+            WireEdit {
+                ops: edit.ops.iter().map(JsonField::to_value).collect(),
+                base_revision: edit.base_revision.and_then(|base| base.try_into().ok()),
+                summary: edit.summary,
+            }
+        }
+    };
+    Ok(uncut_store::session::Edit {
+        base_revision: edit.base_revision,
+        summary: edit.summary,
+        ..uncut_store::session::Edit::new(Value::Array(edit.ops))
+    })
+}
+
+fn read<T: DeserializeOwned + Send + 'static>(
+    method: &str,
+    wire: Value,
+) -> Result<Payload, Refusal> {
+    let read = serde_json::from_value::<T>(wire);
+    read.map(|input| Box::new(input) as Payload)
+        .map_err(|error| refusals::invalid_request(method, error))
+}
+
+fn write<T: Serialize + 'static>(value: Payload) -> Value {
+    let value = value.downcast::<T>().ok();
+    let written = value.and_then(|value| serde_json::to_value(*value).ok());
+    written.unwrap_or_default()
+}
+
+fn typed<T: 'static>(method: &str, input: Payload) -> Result<T, Refusal> {
+    let input = input.downcast::<T>();
+    input
+        .map(|input| *input)
+        .map_err(|_| refusals::invalid_request(method, "a value of another type"))
+}
+
+fn ready<T: Send + 'static>(value: T) -> Answer<T> {
+    Box::pin(async move { Ok(value) })
+}
+
+fn refused(refusal: Refusal) -> Answer<Payload> {
+    Box::pin(async move { Err(refusal) })
+}
+
+fn boxed<T: Send + 'static>(answer: Answer<T>) -> Answer<Payload> {
+    Box::pin(async move { answer.await.map(|value| Box::new(value) as Payload) })
+}

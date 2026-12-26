@@ -35,7 +35,7 @@ pub use frame::{Alpha, Frame, PixelLayout, Pixels, Plane, PlaneShape, Rotation};
 pub use lane::{Lane, OpenReader};
 pub use pipe::{one_picture, pipe_decoders};
 pub use pool::{LanePool, PoolUse};
-pub use poster::{Poster, make_poster};
+pub use poster::{Poster, find_poster, make_poster};
 pub use rate::Rate;
 pub use sound::{SoundInfo, SoundSource};
 pub use source::{
