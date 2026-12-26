@@ -275,8 +275,12 @@ impl State {
         })
     }
 
+    /// A reader whose next frame is the one at the start of the goal reads on.
     fn aim(&mut self, goal: Need) {
-        self.cursor = self.cursor.filter(|cursor| *cursor == goal.from);
+        let picture = self.info.rate.picture();
+        self.cursor = self
+            .cursor
+            .filter(|cursor| *cursor <= goal.from && goal.from < cursor.plus(picture));
         self.goal = Some(goal);
     }
 
@@ -476,6 +480,33 @@ mod tests {
         assert!(state.report(1).parked);
         state.take(MediaTime::new(1, 60));
         assert!(!state.report(1).parked);
+    }
+
+    #[test]
+    fn a_reader_that_is_asked_for_its_next_frame_reads_on() {
+        let mut state = State::new(info(300), 100, MediaTime::ZERO, 1, None);
+        state.opened();
+        assert!(matches!(state.next_order(), Order::Read(_)));
+        state.started(0, MediaTime::ZERO);
+        let (frame, place) = still(0);
+        state.accept(0, frame, place);
+        state.take(MediaTime::new(1, 30));
+        let Order::Read(errand) = state.next_order() else {
+            panic!("the next frame is missing");
+        };
+        assert_eq!(errand.start, None);
+        let (frame, place) = still(4);
+        state.accept(0, frame, place);
+        assert!(
+            state
+                .frame()
+                .is_some_and(|frame| frame.start == MediaTime::ZERO)
+        );
+        state.take(MediaTime::new(9, 30));
+        let Order::Read(errand) = state.next_order() else {
+            panic!("a frame further on is missing");
+        };
+        assert!(errand.start.is_some());
     }
 
     #[test]
