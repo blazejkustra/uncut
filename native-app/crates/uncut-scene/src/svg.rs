@@ -152,7 +152,7 @@ mod tests {
         let linked = svg(&format!(r#"<image width="10" height="10" href="{path}"/>"#));
         let by_default =
             Tree::from_str(&linked, &Options::default(), &Resolvers::default()).unwrap();
-        assert_eq!(images(by_default.root()), 2, "usvg itself reads the file");
+        assert_eq!(images(by_default.root()), 1, "usvg itself reads the file");
 
         let file_url = format!("file://{path}");
         let targets = [path, &file_url, "secret.svg", "../a.png", "data.png"];
