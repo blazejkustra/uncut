@@ -162,8 +162,10 @@ impl Volume {
         }
     }
 
+    /// Over a transition outside its own frames it keeps the keys' level at that end.
     pub fn at(&self, local: Frame, duck_db: f64) -> f64 {
-        let level = gain_of(self.item_db + self.keys.at(local) + self.track_db + duck_db);
+        let keys_db = self.keys.at(local.max(0.0).min(self.duration));
+        let level = gain_of(self.item_db + keys_db + self.track_db + duck_db);
         let ramp = |ramp: Option<Ramp>, inside| ramp.map_or(1.0, |ramp| ramp.gain(inside));
         level * ramp(self.rise, local) * ramp(self.fall, self.duration - local)
     }
