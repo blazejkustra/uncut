@@ -7722,15 +7722,20 @@ dependencies = [
  "objc2-core-video",
  "objc2-foundation 0.3.2",
  "objc2-image-io",
+ "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",
  "objc2-video-toolbox",
+ "smallvec",
  "tempfile",
  "uncut-analysis",
  "uncut-audio",
+ "uncut-core",
  "uncut-engine",
  "uncut-media",
+ "uncut-model",
  "uncut-render",
  "uncut-store",
+ "wgpu 30.0.2",
 ]
 
 [[package]]

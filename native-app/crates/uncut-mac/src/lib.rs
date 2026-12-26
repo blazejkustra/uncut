@@ -2,5 +2,8 @@
 #![cfg(target_os = "macos")]
 
 pub mod decode;
+pub mod import;
+mod metal;
+pub mod output;
 mod still;
 pub mod window;

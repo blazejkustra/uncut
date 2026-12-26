@@ -19,7 +19,7 @@ unsafe impl Send for NativePicture {}
 unsafe impl Sync for NativePicture {}
 
 impl NativePicture {
-    pub(super) fn new(buffer: CFRetained<CVPixelBuffer>) -> Self {
+    pub(crate) fn new(buffer: CFRetained<CVPixelBuffer>) -> Self {
         Self(buffer)
     }
 

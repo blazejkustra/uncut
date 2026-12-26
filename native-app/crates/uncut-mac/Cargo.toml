@@ -27,9 +27,14 @@ objc2-core-media.workspace = true
 objc2-core-video.workspace = true
 objc2-foundation.workspace = true
 objc2-image-io.workspace = true
+objc2-metal.workspace = true
 objc2-quartz-core.workspace = true
 objc2-video-toolbox.workspace = true
+smallvec.workspace = true
+wgpu.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+uncut-core.workspace = true
+uncut-model.workspace = true
 uncut-media = { workspace = true, features = ["test-support"] }
