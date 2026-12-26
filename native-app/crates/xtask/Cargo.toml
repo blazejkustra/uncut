@@ -17,6 +17,7 @@ clap.workspace = true
 png.workspace = true
 signal-hook.workspace = true
 spdx.workspace = true
+syn = { workspace = true, features = ["full", "visit"] }
 
 [dev-dependencies]
 tempfile.workspace = true

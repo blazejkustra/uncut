@@ -149,6 +149,7 @@ fn started_after(pid: u32, made: SystemTime) -> bool {
 fn running_time(pid: u32) -> Option<Duration> {
     let output = Command::new("ps")
         .args(["-o", "etime=", "-p", &pid.to_string()])
+        .env_clear()
         .output()
         .ok()?;
     parse_elapsed(std::str::from_utf8(&output.stdout).ok()?.trim())

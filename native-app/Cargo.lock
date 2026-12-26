@@ -10536,6 +10536,7 @@ dependencies = [
  "png",
  "signal-hook",
  "spdx",
+ "syn 2.0.119",
  "tempfile",
 ]
 
