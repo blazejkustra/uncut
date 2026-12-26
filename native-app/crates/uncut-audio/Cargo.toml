@@ -12,8 +12,11 @@ workspace = true
 
 [dependencies]
 crossbeam-channel.workspace = true
+ebur128.workspace = true
 libc.workspace = true
+realfft.workspace = true
 rtrb.workspace = true
+tempfile.workspace = true
 thiserror.workspace = true
 uncut-core.workspace = true
 uncut-media.workspace = true
@@ -21,4 +24,3 @@ uncut-model.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
-tempfile.workspace = true

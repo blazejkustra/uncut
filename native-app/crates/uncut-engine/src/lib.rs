@@ -20,7 +20,7 @@ pub mod test_support;
 pub use error::EngineError;
 pub use export::{
     ExportProgress, ExportReport, ExportSettings, ExportStep, clean_up_after, encoder_for, export,
-    why_not_writable, would_replace_footage,
+    find_loudness_gain, why_not_writable, would_replace_footage,
 };
 pub use grabber::Grabber;
 pub use host::{Playhead, PlayheadTrack, ViewerView, WindowHost, WindowView};

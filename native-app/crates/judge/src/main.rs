@@ -7,6 +7,7 @@ mod check;
 mod checks;
 mod compare;
 mod edits;
+mod effects;
 mod files;
 mod frames;
 mod generate;

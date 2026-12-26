@@ -11,11 +11,13 @@ import { planExport } from "../../../apps/server/src/export/plan/planExport.ts";
 import type { ExportPlan } from "../../../apps/server/src/export/plan/types.ts";
 import { decodeEnvelope } from "../../../packages/core/src/text/transcript.ts";
 import { duckMediaIds } from "../../../packages/core/src/audio/ducking.ts";
+import { denoiseMediaIds } from "../../../packages/core/src/audio/effects.ts";
 import { flattenSequences } from "../../../packages/core/src/timeline/nesting.ts";
 import { runsOf } from "./lib/runs.ts";
-import type { Project, SpeechEnvelope } from "./lib/core.ts";
-import { SOUND_CASES, type SoundCase } from "./sound/cases.ts";
-import { ffmpeg, makeMedia, recipesAsJson } from "./sound/media.ts";
+import type { Media, Project, SpeechEnvelope } from "./lib/core.ts";
+import { SOUND_CASES } from "./sound/cases.ts";
+import type { SoundCase } from "./sound/parts.ts";
+import { ffmpeg, makeBackwards, makeMedia, recipesAsJson } from "./sound/media.ts";
 
 const USAGE = `node sounds.ts [--out <judge/sounds>] [--only <text>]
 Mixes the cases of ts/sound/cases.ts with the filters the TypeScript app gives ffmpeg for an export.
@@ -36,14 +38,13 @@ if (values.help) {
   process.exit(0);
 }
 
-const NORMAL_LUFS = -14;
 const folder = realpathSync(mkdtempSync(join(tmpdir(), "uncut-sounds-")));
 const media = join(folder, "media");
 type Envelopes = ReadonlyMap<string, SpeechEnvelope | null>;
 
 async function envelopesOf(project: Project): Promise<Envelopes> {
   const measured = new Map<string, SpeechEnvelope | null>();
-  for (const id of duckMediaIds(project)) {
+  for (const id of new Set([...duckMediaIds(project), ...denoiseMediaIds(project)])) {
     const { path } = project.media.find((one) => one.id === id)!;
     const result = await analyzeLoudness("ffmpeg", join(media, path), { signal: AbortSignal.timeout(60_000) });
     measured.set(id, decodeEnvelope(result.envelope) ?? null);
@@ -52,19 +53,21 @@ async function envelopesOf(project: Project): Promise<Envelopes> {
 }
 
 function planOf(project: Project, envelopes: Envelopes): ExportPlan {
-  const plan = planExport(flattenSequences(project), { mediaPath: (one) => join(media, one.path), width: 1920, height: 1080, envelopes });
+  const reversedFile = (one: Media, range: { from: number; to: number }) => makeBackwards(join(media, one.path), range, project.canvas.fps);
+  const plan = planExport(flattenSequences(project), { mediaPath: (one) => join(media, one.path), width: 1920, height: 1080, envelopes, reversedFile });
   if ("problem" in plan) throw new Error(plan.problem);
   return plan;
 }
 
-async function loudnessGainOf(plan: ExportPlan, { loudness }: SoundCase): Promise<number | undefined> {
-  if (loudness === "off") return undefined;
+async function loudnessOf(plan: ExportPlan, { targetLufs }: SoundCase): Promise<AudioOptions> {
+  if (targetLufs === undefined) return {};
   const measure = async (pass: ReturnType<typeof loudnessCommand>) => {
     const run = spawnSync("ffmpeg", ["-hide_banner", "-nostats", ...pass.inputs, "-filter_complex", pass.graph, ...pass.outputArgs], { encoding: "utf8" });
     if (run.status !== 0) throw new Error(run.stderr);
     return run.stderr;
   };
-  return (await planLoudness(plan, NORMAL_LUFS, measure)).loudness?.gainDb;
+  const { loudness, loudnorm } = await planLoudness(plan, targetLufs, measure);
+  return { gainDb: loudness?.gainDb, loudnorm };
 }
 
 function exportMix(plan: ExportPlan, options: AudioOptions, out: string) {
@@ -86,14 +89,16 @@ function largestDifference(a: Int16Array, b: Int16Array): number {
 async function mixCase(entry: SoundCase, out: string) {
   const envelopes = await envelopesOf(entry.project);
   const plan = planOf(entry.project, envelopes);
-  const gainDb = await loudnessGainOf(plan, entry);
-  exportMix(plan, { gainDb }, out);
+  const loudness = await loudnessOf(plan, entry);
+  exportMix(plan, loudness, out);
   return {
     name: entry.name,
     feature: entry.feature,
     project: entry.project,
+    ...(entry.isStretched ? { isStretched: true } : {}),
     ...(envelopes.size ? { envelopes: Object.fromEntries([...envelopes].map(([id, one]) => [id, one && { rate: one.rate, runs: runsOf(Array.from(one.db)) }])) } : {}),
-    ...(gainDb === undefined ? {} : { loudnessGainDb: gainDb }),
+    ...(entry.targetLufs === undefined ? {} : { targetLufs: entry.targetLufs }),
+    ...(loudness.gainDb === undefined ? {} : { loudnessGainDb: loudness.gainDb }),
   };
 }
 

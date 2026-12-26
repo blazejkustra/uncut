@@ -10,6 +10,7 @@ use uncut_model::{Module, Modules, Problem, validate_module, validate_ops, valid
 use crate::cases::{self, Case, Line, Projects};
 use crate::checks;
 use crate::edits;
+use crate::effects;
 use crate::files::Input;
 use crate::frames;
 use crate::plans;
@@ -20,7 +21,7 @@ use crate::worker::Worker;
 /// Answers a function from its input and the project the input names.
 type Function = fn(&Arc<Modules>, &Value, &Value) -> Result<Value>;
 
-const FUNCTIONS: [(&str, Function); 18] = [
+const FUNCTIONS: [(&str, Function); 20] = [
     ("validate.project", |modules, input, project| {
         let modules = modules_for(modules, input)?;
         Ok(problems(validate_project(project, &modules)))
@@ -44,6 +45,12 @@ const FUNCTIONS: [(&str, Function); 18] = [
     }),
     ("audio.duckCurves", |_, input, project| {
         sounds::duck_curves(project, &input["envelopes"], &input["frames"])
+    }),
+    ("audio.stages", |_, input, project| {
+        effects::stages(project, input.get("envelopes"))
+    }),
+    ("audio.responseDb", |_, input, project| {
+        effects::responses(project, &input["hz"], &input["levels"])
     }),
     ("audio.mixNote", |_, _, project| sounds::mix_note(project)),
     ("checks.run", |_, input, project| {

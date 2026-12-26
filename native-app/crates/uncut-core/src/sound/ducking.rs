@@ -74,7 +74,7 @@ pub fn duck_media(timeline: &Timeline) -> Vec<Id> {
     sorted(media.collect())
 }
 
-fn sorted(ids: BTreeSet<Id>) -> Vec<Id> {
+pub(super) fn sorted(ids: BTreeSet<Id>) -> Vec<Id> {
     let mut ids: Vec<_> = ids.into_iter().collect();
     ids.sort_by(|a, b| text::compare(a, b));
     ids

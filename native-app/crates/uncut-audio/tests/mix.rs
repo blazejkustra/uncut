@@ -7,7 +7,7 @@ use serde_json::json;
 use uncut_audio::{BLOCK, Missing, MixEngine};
 use uncut_media::MediaError;
 
-use common::{engine, finished, no_ducking, noise, open, read, sound, timeline, track};
+use common::{engine, finished, noise, open, read, sound, timeline, track, unmeasured};
 
 const FRAME: usize = 1600;
 
@@ -84,11 +84,11 @@ fn an_edit_keeps_the_file_that_plays_open() {
         item["gainDb"] = json!(gain);
         timeline(&[track("a", &[item])])
     };
-    mix.set_timeline(quieter(0.0), no_ducking());
+    mix.set_timeline(quieter(0.0), unmeasured());
     read(30, |block| mix.read(block));
     for gain in [-1.0, -2.0, -3.0] {
-        mix.set_timeline(quieter(gain), no_ducking());
-        mix.seek(mix.position() - 4 * BLOCK as u64);
+        mix.set_timeline(quieter(gain), unmeasured());
+        mix.go_back(mix.position() - 4 * BLOCK as u64);
         read(8, |block| mix.read(block));
     }
     assert_eq!(count.load(Ordering::Relaxed), 1);
@@ -135,27 +135,14 @@ fn a_loop_goes_round_without_a_gap() {
 
 #[test]
 fn says_what_it_leaves_out() {
-    let mut fast = sound("fast", "noise", 0, 30);
-    fast["speed"] = json!(2);
-    let mut unheard = sound("unheard", "noise", 0, 30);
-    unheard["speed"] = json!(2);
-    let mut muted = track("muted", &[unheard]);
+    let mut backwards = sound("backwards", "unknown-length", 0, 30);
+    backwards["type"] = json!("clip");
+    backwards["reverse"] = json!(true);
+    let mut muted = track("muted", &[backwards.clone()]);
+    muted["items"][0]["id"] = json!("unheard");
     muted["mixer"] = json!({ "mute": true });
-    let mut voice = track("voice", &[sound("said", "noise", 0, 30)]);
-    voice["mixer"] = json!({ "effects": [
-        { "module": "audio.eq" },
-        { "module": "audio.denoise", "bypass": true },
-        { "module": "audio.duck", "params": { "under": ["music"] } },
-    ] });
-    let mix = engine(&[track("music", &[fast]), muted, voice]);
-    let expected = [
-        Missing::KeptPitch("fast".into()),
-        Missing::Effect {
-            track: "voice".into(),
-            module: "audio.eq".into(),
-        },
-    ];
-    assert_eq!(mix.missing(), expected);
+    let mix = engine(&[track("music", &[backwards]), muted]);
+    assert_eq!(mix.missing(), [Missing::Reversed("backwards".into())]);
 }
 
 #[test]
@@ -168,7 +155,7 @@ fn levels_are_those_of_each_track_after_its_fader() {
     ]);
     read(1, |block| mix.read(block));
     let level = |track: &str| mix.levels()[track];
-    assert!((level("a")[0] - 0.05).abs() < 1e-6 && (level("b")[1] - 0.25).abs() < 1e-6);
+    assert!((level("a").peak[0] - 0.05).abs() < 1e-6 && (level("b").rms[1] - 0.25).abs() < 1e-6);
 }
 
 #[test]

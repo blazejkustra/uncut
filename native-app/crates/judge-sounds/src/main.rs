@@ -5,6 +5,7 @@ mod cases;
 mod compare;
 mod faults;
 mod mix;
+mod stretched;
 mod tolerance;
 
 use std::path::{Path, PathBuf};
@@ -15,9 +16,9 @@ use clap::Parser;
 use serde_json::{Value, json};
 
 use crate::cases::{Case, Waiting};
-use crate::compare::{Likeness, compare};
+use crate::compare::compare;
 use crate::faults::Fault;
-use crate::mix::Mixer;
+use crate::mix::{Mixed, Mixer, Sound};
 use crate::tolerance::Tolerance;
 
 const JUDGE_FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../judge");
@@ -106,6 +107,13 @@ struct Judge<'a> {
     tolerance: Tolerance,
 }
 
+/// How a mix compares to the one it should be.
+struct Verdict {
+    likeness: String,
+    faults: Vec<String>,
+    mixed: Mixed,
+}
+
 impl Judge<'_> {
     fn check_all(&self, cases: &[Case], waiting: &Waiting) -> Result<bool> {
         println!(
@@ -113,8 +121,12 @@ impl Judge<'_> {
         );
         let (mut passed, mut waited) = (0, 0);
         for case in cases {
-            let (likeness, missing) = self.judge(case, None)?;
-            let faults = self.tolerance.faults(&likeness);
+            let Verdict {
+                likeness,
+                faults,
+                mixed,
+            } = self.judge(case, None)?;
+            let missing = &mixed.missing;
             let verdict = match (waiting.lane_of(&case.name), missing.as_slice()) {
                 (Some(lane), [_, ..]) => {
                     waited += 1;
@@ -126,7 +138,7 @@ impl Judge<'_> {
                 (None, [_, ..]) => format!("FAIL the mix leaves out {}", missing.join(", ")),
                 (None, []) if faults.is_empty() => {
                     passed += 1;
-                    format!("ok   {}", case.note())
+                    format!("ok   {}", case.note(mixed.gain))
                 }
                 (None, []) => format!("FAIL {}", faults.join(", ")),
             };
@@ -165,8 +177,7 @@ impl Judge<'_> {
         cases: &[&'c Case],
     ) -> Result<Option<(&'c str, String)>> {
         for case in cases {
-            let (likeness, _) = self.judge(case, Some(fault))?;
-            let reasons = self.tolerance.faults(&likeness);
+            let reasons = self.judge(case, Some(fault))?.faults;
             if !reasons.is_empty() {
                 return Ok(Some((&case.name, reasons.join(", "))));
             }
@@ -174,7 +185,7 @@ impl Judge<'_> {
         Ok(None)
     }
 
-    fn judge(&self, case: &Case, fault: Option<Fault>) -> Result<(Likeness, Vec<String>)> {
+    fn judge(&self, case: &Case, fault: Option<Fault>) -> Result<Verdict> {
         let expected = self
             .mixer
             .decode(&self.folder.join(format!("{}.flac", case.name)));
@@ -186,6 +197,21 @@ impl Judge<'_> {
             let bytes: Vec<u8> = samples.flat_map(|side| side.to_le_bytes()).collect();
             std::fs::write(folder.join(format!("{}.f32le", case.name)), bytes)?;
         }
-        Ok((compare(&expected, &mixed.sound), mixed.missing))
+        let (likeness, faults) = self.compare(case, &expected, &mixed.sound);
+        Ok(Verdict {
+            likeness,
+            faults,
+            mixed,
+        })
+    }
+
+    fn compare(&self, case: &Case, expected: &Sound, mixed: &Sound) -> (String, Vec<String>) {
+        if case.is_stretched {
+            let likeness = stretched::compare(expected, mixed);
+            let faults = self.tolerance.faults_of_stretched(&likeness);
+            return (likeness.to_string(), faults);
+        }
+        let likeness = compare(expected, mixed);
+        (likeness.to_string(), self.tolerance.faults(&likeness))
     }
 }

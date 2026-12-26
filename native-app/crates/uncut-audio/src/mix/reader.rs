@@ -66,6 +66,13 @@ impl Reader {
         reader
     }
 
+    /// Keeps as much behind the last read as lasts equally long at another speed.
+    pub fn keeping_for(mut self, speed: f64) -> Self {
+        let kept = KEPT * f64::from(self.info.rate) * speed.max(1.0);
+        self.kept = self.kept.map(|_| kept as usize);
+        self
+    }
+
     /// Never lets go of what it has read.
     pub fn keeping_everything(mut self) -> Self {
         self.kept = None;

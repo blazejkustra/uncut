@@ -1,11 +1,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use uncut_core::{DuckCurve, Timeline};
+use uncut_core::Timeline;
+use uncut_core::sound::Measured;
 use uncut_media::MediaError;
 use uncut_model::Id;
 
-use crate::{BLOCK, Block, MasterChain, Meters, Missing, MixEngine, OpenSound};
+use crate::{BLOCK, Block, Level, MasterChain, Meters, Missing, MixEngine, OpenSound};
 
 /// The sound of a project as it is played and written: the mix with its loudness gain, through the
 /// limiter, every sample at its own place. The preview and the export read it alike.
@@ -37,11 +38,11 @@ impl FinishedMix {
     }
 
     /// Goes on at the same place, with a limiter that knows nothing of what came before.
-    pub fn set_timeline(&mut self, timeline: Arc<Timeline>, ducking: Arc<HashMap<Id, DuckCurve>>) {
+    pub fn set_timeline(&mut self, timeline: Arc<Timeline>, measured: Arc<Measured>) {
         self.master = Some(MasterChain::new(timeline.project()));
-        self.engine.set_timeline(timeline, ducking);
+        self.engine.set_timeline(timeline, measured);
         self.set_loudness_gain(self.loudness_db);
-        self.seek(self.position);
+        self.go_back(self.position);
     }
 
     /// Heard from the next sample read on.
@@ -56,10 +57,20 @@ impl FinishedMix {
         self.end = sample;
     }
 
-    /// Samples from the project's start.
+    /// Samples from the project's start. Every effect begins anew.
     pub fn seek(&mut self, sample: u64) {
-        self.position = sample;
         self.engine.seek(sample);
+        self.begin_at(sample);
+    }
+
+    /// To a sample that was read a moment ago. The effects go on from what they had heard there.
+    pub fn go_back(&mut self, sample: u64) {
+        self.engine.go_back(sample);
+        self.begin_at(sample);
+    }
+
+    fn begin_at(&mut self, sample: u64) {
+        self.position = sample;
         self.rest.clear();
         if let Some(master) = &mut self.master {
             master.reset();
@@ -119,7 +130,7 @@ impl FinishedMix {
             .map_or_else(Meters::default, MasterChain::meters)
     }
 
-    pub fn levels(&self) -> &HashMap<Id, [f32; 2]> {
+    pub fn levels(&self) -> &HashMap<Id, Level> {
         self.engine.levels()
     }
 

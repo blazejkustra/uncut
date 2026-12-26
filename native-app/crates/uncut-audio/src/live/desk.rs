@@ -1,14 +1,15 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError};
-use uncut_core::{DuckCurve, Timeline};
-use uncut_model::Id;
+use uncut_core::Timeline;
+use uncut_core::sound::Measured;
 
 use super::output::Output;
-use super::{Levels, Recent, SoundEvent, locked};
-use crate::{BLOCK, Block, DeviceEvent, Feeder, FinishedMix, HostTime, OpenSound};
+use super::{Recent, SoundEvent, locked};
+use crate::loudness::MomentaryMeter;
+use crate::{BLOCK, Block, DeviceEvent, Feeder, FinishedMix, HostTime, Levels, OpenSound};
 
 /// Blocks mixed before what was cued may play, 100 ms, and at most, 200 ms.
 const READY: usize = 10;
@@ -27,7 +28,7 @@ pub enum Order {
     Show {
         epoch: u32,
         timeline: Arc<Timeline>,
-        ducking: Arc<HashMap<Id, DuckCurve>>,
+        measured: Arc<Measured>,
     },
     Cue {
         epoch: u32,
@@ -61,6 +62,7 @@ enum State {
 /// What the mix thread owns.
 pub struct Desk {
     mix: FinishedMix,
+    loudness: MomentaryMeter,
     feeder: Feeder,
     output: Output,
     state: State,
@@ -78,6 +80,7 @@ impl Desk {
     ) -> Self {
         Self {
             mix: FinishedMix::new(open),
+            loudness: MomentaryMeter::default(),
             feeder,
             output,
             state: State::Paused {
@@ -146,10 +149,10 @@ impl Desk {
             Order::Show {
                 epoch,
                 timeline,
-                ducking,
+                measured,
             } => {
                 self.go_back(epoch);
-                self.mix.set_timeline(timeline, ducking);
+                self.mix.set_timeline(timeline, measured);
                 if !matches!(self.state, State::Paused { .. }) {
                     self.run_output();
                 }
@@ -157,7 +160,7 @@ impl Desk {
             Order::Loudness { epoch, db } => {
                 self.go_back(epoch);
                 self.mix.set_loudness_gain(db);
-                self.mix.seek(self.mix.position());
+                self.mix.go_back(self.mix.position());
             }
             Order::Cue { epoch, sample } => self.cue(epoch, sample),
             Order::Roll => self.roll(),
@@ -174,11 +177,11 @@ impl Desk {
             State::Rolling { from } => {
                 let given_out = self.output.clock().given_out(HostTime::now());
                 let here = given_out.map_or(*from, |sample| sample.max(0.0) as u64);
-                self.mix.seek(here);
+                self.mix.go_back(here);
             }
             State::Cued { from, blocks, .. } => {
                 blocks.clear();
-                self.mix.seek(*from);
+                self.mix.go_back(*from);
             }
             State::Paused { .. } => {}
         }
@@ -187,6 +190,7 @@ impl Desk {
     fn cue(&mut self, epoch: u32, sample: u64) {
         self.feeder.go_on_in(epoch);
         self.mix.seek(sample);
+        self.loudness.reset();
         self.state = State::Cued {
             from: sample,
             blocks: VecDeque::with_capacity(CUED),
@@ -248,7 +252,7 @@ impl Desk {
         let sample = self.mix.position();
         let mut block = [[0.0; 2]; BLOCK];
         self.mix.read(&mut block);
-        self.note_levels(sample);
+        self.note_levels(sample, &block);
         for (media, error) in self.mix.take_errors() {
             (self.events)(SoundEvent::Failed(media, error));
         }
@@ -275,10 +279,12 @@ impl Desk {
         true
     }
 
-    fn note_levels(&self, sample: u64) {
+    fn note_levels(&mut self, sample: u64, block: &Block) {
+        let mut master = self.mix.meters();
+        master.momentary_lufs = self.loudness.add(block);
         let levels = Levels {
             sample,
-            master: self.mix.meters(),
+            master,
             tracks: self.mix.levels().clone(),
         };
         let mut recent = locked(&self.recent);

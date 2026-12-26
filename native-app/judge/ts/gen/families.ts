@@ -7,6 +7,7 @@ import { answerStep, type Step } from "../answer/index.ts";
 import { type AgentTurn, EditingSession, type NamedAgent } from "../answer/session.ts";
 import { checkDrafts } from "./checks.ts";
 import { EditWriter } from "./edits.ts";
+import { effectDrafts } from "./effects.ts";
 import { sessionCovers } from "./features.ts";
 import { tellingFrames } from "./frames.ts";
 import { planDrafts, speedDrafts } from "./plans.ts";
@@ -198,6 +199,9 @@ function duckFrames(core: Core, project: Project, envelopes: Envelopes, rng: Ran
   return keys.length ? Array.from({ length: FRAMES }, () => rng.pick(keys) + rng.pick([0, 0, 0, -0.5, 1])) : [];
 }
 
+/** Effects draw their own numbers, so that the other cases stay as they are. */
+const EFFECTS_SALT = 1_000_000;
+
 function* audioDrafts({ core, examples, seed }: Generation): Generator<Draft> {
   const rng = randomFor("audio", seed);
   const project = randomProject(core, rng, examples);
@@ -218,6 +222,7 @@ function* audioDrafts({ core, examples, seed }: Generation): Generator<Draft> {
     tolerance: "float",
   };
   yield { id: `audio.mixNote.${seed}`, fn: "audio.mixNote", input: { project: define }, tolerance: "exact" };
+  yield* effectDrafts(core, project, define, envelopes, seed, randomFor("audio", seed + EFFECTS_SALT));
   const items = core.nesting.flattenSequences(project).tracks.flatMap((t) => t.items);
   if (!items.length) return;
   const at = Array.from({ length: FRAMES }, () => {

@@ -3,6 +3,7 @@ import { asJson } from "../lib/core.ts";
 import type { Answer, Case } from "../lib/cases.ts";
 import type { Projects } from "../lib/cases.ts";
 import { pluginFindings, ruleTexts, runChecks, soundRoles, soundSheet, switchRule } from "./checks.ts";
+import { responsesOf, stagesOf } from "./effects.ts";
 import { audibleAt, duckCurves, flatten, layoutOf, outputGains, visualsAt } from "./frames.ts";
 import { PLAN_ANSWERERS } from "./plans.ts";
 import { SPOKEN_ANSWERERS } from "./spoken.ts";
@@ -53,6 +54,8 @@ const ANSWERERS: Readonly<Record<string, Answerer>> = {
   "audio.audibleAt": (core, input, project) => audibleAt(core, project, input.frames, input.envelopes),
   "audio.outputGains": (core, input, project) => outputGains(core, project, input.at),
   "audio.duckCurves": (core, input, project) => duckCurves(core, project, input.envelopes, input.frames),
+  "audio.stages": (core, input, project) => stagesOf(core, project, input.envelopes),
+  "audio.responseDb": (core, input, project) => responsesOf(core, project, input.hz, input.levels),
   "audio.mixNote": (core, _input, project) => core.audio.mixNote(project) ?? null,
   "checks.run": (core, input, project) => runChecks(core, project, input),
   "checks.soundSheet": (core, input, project) => soundSheet(core, project, input),

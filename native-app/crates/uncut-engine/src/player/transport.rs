@@ -1,13 +1,12 @@
 //! Where playback is. It owns the sound, whose clock is the master, and answers for any moment
 //! which frame is due.
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use uncut_audio::{AudioClock, HostTime, Levels, LiveMix, RATE};
-use uncut_core::{DuckCurve, Timeline};
-use uncut_model::Id;
+use uncut_core::Timeline;
+use uncut_core::sound::Measured;
 
 use super::Position;
 
@@ -200,9 +199,9 @@ impl Transport {
     }
 
     /// The mix of the program shown last.
-    pub fn set_mix(&self, timeline: Arc<Timeline>, ducking: Arc<HashMap<Id, DuckCurve>>) {
+    pub fn set_mix(&self, timeline: Arc<Timeline>, measured: Arc<Measured>) {
         self.change(|state| {
-            self.mix.show(timeline, ducking);
+            self.mix.show(timeline, measured);
             state.has_mix = true;
             if let Motion::Cued {
                 since, has_sound, ..

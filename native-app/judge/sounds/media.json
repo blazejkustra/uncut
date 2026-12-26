@@ -97,5 +97,42 @@
    "-c:a",
    "pcm_s16le"
   ]
+ },
+ {
+  "file": "noisy.wav",
+  "arguments": [
+   "-f",
+   "lavfi",
+   "-i",
+   "aevalsrc=exprs='0.25*sin(2*PI*220*t)*lt(mod(t\\,1)\\,0.6)+0.0077*(2*random(0)-1)|0.2*sin(2*PI*1800*t)*lt(mod(t\\,1)\\,0.6)+0.0077*(2*random(0)-1)':channel_layout=stereo:s=48000:d=10",
+   "-af",
+   "aresample=40000,aresample=48000",
+   "-c:a",
+   "pcm_s16le"
+  ]
+ },
+ {
+  "file": "hiss.wav",
+  "arguments": [
+   "-f",
+   "lavfi",
+   "-i",
+   "aevalsrc=exprs='(0.0388+0.116*between(t\\,2.5\\,3.5))*(2*random(0)-1)':channel_layout=mono:s=48000:d=10",
+   "-af",
+   "aresample=40000,aresample=48000",
+   "-c:a",
+   "pcm_s16le"
+  ]
+ },
+ {
+  "file": "voice.wav",
+  "arguments": [
+   "-f",
+   "lavfi",
+   "-i",
+   "aevalsrc=exprs='(0.25*sin(2*PI*1*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.125*sin(2*PI*2*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0833*sin(2*PI*3*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0625*sin(2*PI*4*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.05*sin(2*PI*5*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0417*sin(2*PI*6*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0357*sin(2*PI*7*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0313*sin(2*PI*8*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0278*sin(2*PI*9*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.025*sin(2*PI*10*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0227*sin(2*PI*11*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0208*sin(2*PI*12*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0192*sin(2*PI*13*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0179*sin(2*PI*14*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0167*sin(2*PI*15*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0156*sin(2*PI*16*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0147*sin(2*PI*17*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0139*sin(2*PI*18*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0132*sin(2*PI*19*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0125*sin(2*PI*20*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0119*sin(2*PI*21*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0114*sin(2*PI*22*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0109*sin(2*PI*23*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0104*sin(2*PI*24*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t))))*pow(max(0\\,sin(2*PI*1.7*t))\\,0.7)':channel_layout=mono:s=48000:d=10",
+   "-c:a",
+   "pcm_s16le"
+  ]
  }
 ]

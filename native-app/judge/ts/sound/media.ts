@@ -15,6 +15,8 @@ interface Recipe {
   readonly layout: string;
   readonly rate: number;
   readonly seconds: number;
+  /** An ffmpeg filter on top. */
+  readonly filter?: string;
 }
 
 const tone = (level: number, hertz: number) => `${level}*sin(2*PI*${hertz}*t)`;
@@ -26,6 +28,9 @@ const wav = (file: string, layout: string, channels: ReadonlyArray<string>, more
   seconds: 10,
   ...more,
 });
+
+/** Nothing above 20 kHz: the export's limiter takes that away as it changes the rate, which the native one doesn't do. */
+const AUDIBLE = { filter: "aresample=40000,aresample=48000" };
 
 /** The first four are those of judge/load/reference-media.ts, which the recorded exports use. */
 export const RECIPES = {
@@ -50,6 +55,17 @@ export const RECIPES = {
     "(0.2+1.1*lt(mod(t\\,0.7)\\,0.02)+0.8*between(mod(t\\,1.3)\\,0.6\\,0.9))*sin(2*PI*440*t)",
     "(0.2+0.9*between(mod(t\\,1.1)\\,0.3\\,0.35))*sin(2*PI*310*t)+0.5*lt(mod(t\\,0.9)\\,0.2)*sin(2*PI*5200*t)",
   ]),
+  /** Tones of 0.6 s with pauses, over white noise of -47 dBFS. */
+  noisy: wav("noisy.wav", "stereo", [
+    "0.25*sin(2*PI*220*t)*lt(mod(t\\,1)\\,0.6)+0.0077*(2*random(0)-1)",
+    "0.2*sin(2*PI*1800*t)*lt(mod(t\\,1)\\,0.6)+0.0077*(2*random(0)-1)",
+  ], AUDIBLE),
+  /** White noise of -33 dBFS that gets louder by 12 dB in the middle. */
+  hiss: wav("hiss.wav", "mono", ["(0.0388+0.116*between(t\\,2.5\\,3.5))*(2*random(0)-1)"], AUDIBLE),
+  /** Like a voice: 24 harmonics of a pitch that moves between 100 and 140 Hz, in syllables. */
+  voice: wav("voice.wav", "mono", [
+    `(${Array.from({ length: 24 }, (_, k) => tone(Number((0.25 / (k + 1)).toFixed(4)), k + 1).replace("*t)", "*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))")).join("+")})*pow(max(0\\,sin(2*PI*1.7*t))\\,0.7)`,
+  ]),
 } satisfies Record<string, Recipe>;
 export type MediaId = keyof typeof RECIPES;
 
@@ -63,8 +79,9 @@ export const mediaOf = (id: MediaId): Media => {
 /** What the Rust judge makes the same files with. */
 export const recipesAsJson = () => Object.values(RECIPES).map((recipe: Recipe) => ({ file: recipe.file, arguments: argumentsOf(recipe) }));
 
-const argumentsOf = ({ channels, layout, rate, seconds }: Recipe) => [
+const argumentsOf = ({ channels, layout, rate, seconds, filter }: Recipe) => [
   ...["-f", "lavfi", "-i", `aevalsrc=exprs='${channels.join("|")}':channel_layout=${layout}:s=${rate}:d=${seconds}`],
+  ...(filter ? ["-af", filter] : []),
   ...["-c:a", "pcm_s16le"],
 ];
 
@@ -77,4 +94,14 @@ export function makeMedia(folder: string) {
     ffmpeg([...made, unfinished]);
     renameSync(unfinished, path);
   }
+}
+
+/** A backwards copy as the TypeScript app makes one for a reversed clip, but not encoded. */
+export function makeBackwards(path: string, { from, to }: { readonly from: number; readonly to: number }, fps: number): string {
+  const copy = path.replace(/wav$/, `${from}-${to}.wav`);
+  if (existsSync(copy)) return copy;
+  const seconds = (to - from) / fps;
+  const filter = `aresample=48000,aformat=channel_layouts=stereo,apad=whole_dur=${seconds},atrim=duration=${seconds},areverse`;
+  ffmpeg(["-ss", String(from / fps), "-t", String(seconds), "-i", path, "-af", filter, "-c:a", "pcm_s16le", copy]);
+  return copy;
 }

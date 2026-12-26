@@ -4,12 +4,13 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use uncut_audio::{BLOCK, FinishedMix};
+use uncut_audio::{BLOCK, FinishedMix, loudness_gain};
 use uncut_media::{Cancel, EncodeSettings, FrameSink, MediaError};
 use uncut_render::{Compositor, OutputPool, Planes};
 use wgpu::SubmissionIndex;
 
 use super::edit::Edit;
+use super::loudness::of_file;
 use super::pictures::Pictures;
 use super::times::Times;
 use super::{ExportProgress, ExportSettings, ExportStep};
@@ -29,20 +30,34 @@ pub(super) struct Job<'a> {
     pub settings: &'a ExportSettings,
     pub edit: Edit,
     pub times: Times,
+    pub loudness_gain_db: Option<f64>,
     pub cancel: &'a Cancel,
 }
 
 impl Job<'_> {
-    pub fn has_sound(&self) -> bool {
-        self.mix().has_sound()
-    }
-
     fn mix(&self) -> FinishedMix {
         let files = Arc::clone(&self.files);
         let mut mix = FinishedMix::new(open_sounds(files, Arc::clone(&self.library)));
-        mix.set_timeline(Arc::clone(&self.edit.heard), Arc::clone(&self.edit.ducking));
-        mix.end_at(Some(self.times.samples_through(self.times.pictures - 1)));
+        mix.set_timeline(
+            Arc::clone(&self.edit.heard),
+            Arc::clone(&self.edit.measured),
+        );
+        mix.set_loudness_gain(self.loudness_gain_db.unwrap_or(0.0));
+        mix.end_at(Some(self.samples()));
         mix
+    }
+
+    fn samples(&self) -> u64 {
+        self.times.samples_through(self.times.pictures - 1)
+    }
+
+    /// The gain that brings the sound to a loudness. None for silence.
+    pub fn find_loudness_gain(&self, target_lufs: f64) -> Result<Option<f64>, EngineError> {
+        let sounds = open_sounds(Arc::clone(&self.files), Arc::clone(&self.library));
+        let measured = Arc::clone(&self.edit.measured);
+        let (heard, length) = (&self.edit.heard, self.samples());
+        let gain = loudness_gain(sounds, heard, measured, length, target_lufs, self.cancel);
+        Ok(gain.map_err(of_file)?.map(|gain| gain.gain_db))
     }
 
     /// Makes the whole file. Returns what isn't as it should be in it.

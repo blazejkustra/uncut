@@ -1,41 +1,19 @@
 import { MIX_CASES } from "../../load/reference-cases.ts";
-import type { Item, Project, Track } from "../lib/core.ts";
+import type { Project } from "../lib/core.ts";
+import { EFFECT_CASES } from "./effectCases.ts";
+import { LOUDNESS_CASES } from "./loudnessCases.ts";
 import { mediaOf, type MediaId } from "./media.ts";
-
-export interface SoundCase {
-  readonly name: string;
-  readonly feature: string;
-  readonly project: Project;
-  readonly loudness: "off" | "normal";
-}
-
-const FRAMES = 180;
-const CANVAS = { width: 1920, height: 1080, fps: 30 } as const;
-
-const sound = (media: MediaId, more: Partial<Item> = {}): Item => ({ id: `${media}-item`, type: "audio", media, in: 0, start: 0, duration: FRAMES, ...more });
-const clip = (id: string, media: MediaId, more: Partial<Item> = {}): Item => ({ id, type: "clip", media, in: 0, duration: FRAMES, ...more });
-const track = (name: string, items: ReadonlyArray<Item>, mixer?: Track["mixer"]): Track => ({
-  id: `${name}-track`,
-  kind: "audio",
-  name,
-  items,
-  ...(mixer ? { mixer } : {}),
-});
-const main = (items: ReadonlyArray<Item>): Track => ({ id: "main", kind: "video", role: "main", name: "Main", items });
-
-function mix(name: string, uses: ReadonlyArray<MediaId>, tracks: ReadonlyArray<Track>, more: Partial<Project> = {}, feature = "audio.preview-mix"): SoundCase {
-  const project = { format: "uncut/0", name, canvas: CANVAS, tracks, ...more, media: uses.map(mediaOf) } as Project;
-  return { name, feature, project, loudness: "off" };
-}
+import { CANVAS, clip, main, mix, NORMAL_LUFS, sound, type SoundCase, track } from "./parts.ts";
+import { SPEED_CASES } from "./speedCases.ts";
 
 const RECORDED: ReadonlyArray<SoundCase> = MIX_CASES.map(({ name, uses, project, loudness }) => ({
   name,
   feature: "audio.preview-mix",
   project: { ...project, media: uses.map((id) => mediaOf(id as MediaId)) } as Project,
-  loudness,
+  targetLufs: loudness === "normal" ? NORMAL_LUFS : undefined,
 }));
 
-/** The parts of recorded exports that need nothing but gains, for as long as the rest is missing. */
+/** The parts of recorded exports that need nothing but gains. */
 const PARTS: ReadonlyArray<SoundCase> = [
   mix(
     "gain-keys",
@@ -99,4 +77,4 @@ const FOUND: ReadonlyArray<SoundCase> = [
   }),
 ];
 
-export const SOUND_CASES: ReadonlyArray<SoundCase> = [...RECORDED, ...PARTS, ...FOUND];
+export const SOUND_CASES: ReadonlyArray<SoundCase> = [...RECORDED, ...PARTS, ...FOUND, ...EFFECT_CASES, ...SPEED_CASES, ...LOUDNESS_CASES];

@@ -3,7 +3,9 @@
 
 mod clock;
 mod device;
+mod effects;
 mod finished;
+mod levels;
 mod live;
 mod loudness;
 mod master;
@@ -11,13 +13,17 @@ mod mix;
 mod playout;
 mod silent;
 mod sinc;
+mod stretch;
 
 pub use clock::{AudioClock, Heard, HostTime};
 pub use device::{AudioDevice, AudioError, DeviceEvent};
 pub use finished::FinishedMix;
-pub use live::{Levels, LiveMix, MakeDevice, SoundEvent};
-pub use loudness::{LoudnessGain, MixBlocks};
-pub use master::{MasterChain, Meters};
+pub use levels::{Level, Levels, Meters};
+pub use live::{LiveMix, MakeDevice, SoundEvent};
+pub use loudness::{
+    KeptMix, Loudness, LoudnessGain, LoudnessMeter, MixBlocks, find_loudness_gain, loudness_gain,
+};
+pub use master::MasterChain;
 pub use mix::{Missing, MixEngine, OpenSound};
 pub use playout::{Cut, Feeder, Playout, playout};
 pub use silent::SilentDevice;

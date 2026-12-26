@@ -93,6 +93,10 @@ AUDIO, on the flattened project too.
                       curve: {settings, keys: [{frame, db}], keyTracks, missing, note, at: [db at each frame]}
                       note is duckNote()'s sentence or null.
   audio.mixNote       {project} -> the sentence or null
+  audio.stages        {project, envelopes?} -> {media: [id], ceilingDb, tracks: [{track, stages}]}:
+                      the steps of each track's effects, the media whose noise has to be measured
+                      and the limiter's ceiling, null when it is bypassed
+  audio.responseDb    {project, hz, levels} -> [{track, filters: [dB], compressors: [[dB]]}]
   envelopes           {mediaId: null | {rate, runs: [[count, db], ...]}}
                       Runs spell out a list of 32-bit floats, `count` times `db` each: round each db to
                       f32 before comparing it with a threshold. null: analysed, no sound. A media
@@ -379,14 +383,16 @@ The cases were made from the TypeScript core at commit 2836b840 with Node 24.22.
 sounds/ holds what `judge-sounds` compares: whole projects and the mix the TypeScript app exports of
 each. Written by ts/sounds.ts, except waiting.tsv.
 
-  cases.jsonl     {name, feature, project, envelopes?, loudnessGainDb?}, one project per line.
-                  envelopes: by media id, {rate, runs: [[count, db], ...]}, for ducking.
-                  loudnessGainDb: the gain the TypeScript app found for the project's loudness target.
+  cases.jsonl     {name, feature, project, envelopes?, targetLufs?, loudnessGainDb?, isStretched?}, one per
+                  line. envelopes: by media id, {rate, runs: [[count, db], ...]}, for ducking and for
+                  the noise that noise removal takes away. targetLufs: the mix is brought to this
+                  loudness, by a gain the native app finds itself. loudnessGainDb: the one the
+                  TypeScript app found, only to be shown.
   media.json      [{file, arguments}]: how ffmpeg makes the media. No sound file is kept for them.
   <name>.flac     the mix: 16 bits, stereo, 48 kHz.
-  waiting.tsv     cases with effects nobody has built yet, with the lane that builds them. The judge
-                  shows what the mix leaves out in each. It fails when a case leaves something out and
-                  isn't in this list, and when one of the list no longer leaves anything out.
+  waiting.tsv     cases with effects nobody has built yet, with the lane that builds them. Empty since
+                  lane 1c. The judge fails when a mix leaves something out and isn't in this list,
+                  and when one of the list no longer leaves anything out.
 
   judge-sounds [--only text] [--faults] [--out folder]
                                        mixes every case and compares it by [sounds.mix] of
@@ -395,6 +401,10 @@ each. Written by ts/sounds.ts, except waiting.tsv.
 
 First the place: how many samples later the mix is than the expected one, where the two differ least.
 Then, laid on each other there, the level of every 100 ms on each side. Then the length.
+
+A case with isStretched holds a sound at another speed that keeps its pitch. Two programs that do that
+well differ in every sample, so it is compared by [sounds.stretched], second by second: how loud it is,
+how much later it is heard, its pitch, and every third of an octave that can be heard. Then the length.
 
 
 11. PROTOCOL

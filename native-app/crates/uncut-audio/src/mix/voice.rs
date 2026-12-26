@@ -1,17 +1,11 @@
-use std::sync::Arc;
-
 use uncut_media::MediaError;
 
-use super::reader::Reader;
-use crate::RATE;
-use crate::sinc::Sinc;
+use super::line::{Line, Reel};
+use crate::stretch::Stretch;
+use crate::{BLOCK, RATE};
 
 /// Longer loops are decoded again for each pass, shorter ones stay in memory. In seconds.
 const LONGEST_KEPT_LOOP: f64 = 30.0;
-/// How long before the end of a pass the next one is opened, in samples.
-const NEXT_PASS_AHEAD: f64 = RATE as f64;
-/// In seconds.
-const SHORTEST_TURN: f64 = 5.0;
 
 /// Which moment of its media an item plays when. Moments of the media are in samples at 48 kHz.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -22,43 +16,40 @@ pub struct Passage {
     /// The moment heard at `start`.
     pub origin: f64,
     pub speed: f64,
+    /// Another speed doesn't change its pitch.
+    pub keeps_pitch: bool,
     /// The length of a pass of a looped item.
     pub pass: Option<f64>,
 }
 
 impl Passage {
-    pub fn moment(&self, sample: u64) -> f64 {
-        let moment = self.origin + (sample - self.start) as f64 * self.speed;
-        self.pass.map_or(moment, |pass| moment % pass)
-    }
-
-    /// How many samples in a row it plays on from a moment without going back.
-    fn run(&self, moment: f64, count: usize) -> usize {
-        let left = self
-            .pass
-            .map_or(f64::INFINITY, |pass| (pass - moment) / self.speed);
-        count.min(left.ceil().max(1.0) as usize)
-    }
-
-    /// Samples of a file it plays for each one of the project.
-    pub fn step(&self, rate: u32) -> f64 {
-        self.speed * f64::from(rate) / f64::from(RATE)
-    }
-
-    /// The first sample of a file that has a part in what is heard at a moment.
-    pub fn place(&self, moment: f64, rate: u32) -> i64 {
-        let step = self.step(rate);
-        let place = (moment * f64::from(rate) / f64::from(RATE)).floor() as i64;
-        if step == 1.0 {
-            place
-        } else {
-            place - Sinc::reach_of(step) as i64
-        }
+    pub fn is_stretched(&self) -> bool {
+        self.keeps_pitch && (self.speed - 1.0).abs() > 1e-9
     }
 
     pub fn keeps_its_loop(&self) -> bool {
         let longest = LONGEST_KEPT_LOOP * f64::from(RATE);
         self.pass.is_some_and(|pass| pass <= longest)
+    }
+
+    /// Its sound as it is read from the file: at its speed, or as recorded when a stretch makes
+    /// the speed.
+    pub fn reel(&self) -> Reel {
+        Reel {
+            origin: self.origin,
+            speed: if self.is_stretched() { 1.0 } else { self.speed },
+            pass: self.pass,
+        }
+    }
+
+    /// The first sample of its reel that is needed to play from a sample of the project on.
+    pub fn first_needed(&self, sample: u64) -> i64 {
+        let played = sample.saturating_sub(self.start) as i64;
+        if self.is_stretched() {
+            Stretch::first_place(self.speed, played)
+        } else {
+            played
+        }
     }
 }
 
@@ -66,24 +57,25 @@ impl Passage {
 #[derive(Debug)]
 pub struct Voice {
     passage: Passage,
-    reader: Reader,
-    next_pass: Option<Reader>,
-    /// None when the file's samples are played as they are.
-    sinc: Option<Arc<Sinc>>,
+    line: Line,
+    stretch: Option<Stretch>,
 }
 
 impl Voice {
-    pub fn new(passage: Passage, reader: Reader, sinc: Option<Arc<Sinc>>) -> Self {
+    pub fn new(passage: Passage, line: Line) -> Self {
         Self {
+            stretch: passage.is_stretched().then(|| Stretch::new(passage.speed)),
             passage,
-            reader,
-            next_pass: None,
-            sinc,
+            line,
         }
     }
 
-    pub fn into_reader(self) -> Reader {
-        self.reader
+    pub fn into_line(self) -> Line {
+        self.line
+    }
+
+    pub fn line(&mut self) -> &mut Line {
+        &mut self.line
     }
 
     pub fn passage(&self) -> &Passage {
@@ -92,20 +84,8 @@ impl Voice {
 
     /// Whether the next pass of its loop has to be opened now, to be there in time.
     pub fn wants_next_pass(&self, sample: u64) -> bool {
-        let Some(pass) = self
-            .passage
-            .pass
-            .filter(|_| !self.reader.keeps_everything())
-        else {
-            return false;
-        };
         let is_playing = (self.passage.start..self.passage.end).contains(&sample);
-        let left = || (pass - self.passage.moment(sample)) / self.passage.speed;
-        self.next_pass.is_none() && is_playing && left() < NEXT_PASS_AHEAD
-    }
-
-    pub fn set_next_pass(&mut self, reader: Reader) {
-        self.next_pass = Some(reader);
+        is_playing && self.line.wants_next_pass()
     }
 
     /// Adds what it plays from a sample of the project on.
@@ -115,67 +95,22 @@ impl Voice {
         gain: Ramp,
         into: &mut [[f32; 2]],
     ) -> Result<(), MediaError> {
-        let mut done = 0;
-        while done < into.len() {
-            let moment = self.passage.moment(sample + done as u64);
-            let count = self.passage.run(moment, into.len() - done);
-            self.turn_back(moment);
-            let part = &mut into[done..done + count];
-            let gain = gain.after(done);
-            match self.sinc.clone() {
-                None => self.add_as_is(moment as i64, gain, part)?,
-                Some(sinc) => self.add_between(&sinc, moment, gain, part)?,
+        let played = (sample - self.passage.start) as i64;
+        let mut sound = [[0.0; 2]; BLOCK];
+        let sound = &mut sound[..into.len()];
+        match &mut self.stretch {
+            Some(stretch) => {
+                let line = &mut self.line;
+                stretch.read(played, sound, &mut |from, into| line.read(from, into))?;
             }
-            done += count;
+            None => self.line.read(played, sound)?,
         }
-        Ok(())
-    }
-
-    fn add_as_is(
-        &mut self,
-        place: i64,
-        gain: Ramp,
-        into: &mut [[f32; 2]],
-    ) -> Result<(), MediaError> {
-        let sound = self.reader.read(place, into.len())?;
         for (k, (out, sample)) in into.iter_mut().zip(sound).enumerate() {
-            add_scaled(out, *sample, gain.at(k));
+            let gain = gain.at(k);
+            out[0] += sample[0] * gain;
+            out[1] += sample[1] * gain;
         }
         Ok(())
-    }
-
-    fn add_between(
-        &mut self,
-        sinc: &Sinc,
-        moment: f64,
-        gain: Ramp,
-        into: &mut [[f32; 2]],
-    ) -> Result<(), MediaError> {
-        let scale = f64::from(self.reader.rate()) / f64::from(RATE);
-        let place = |k: usize| (moment + k as f64 * self.passage.speed) * scale;
-        let (before, after) = (sinc.reach() as i64 - 1, sinc.reach() as i64 + 1);
-        let begin = place(0).floor() as i64 - before;
-        let end = place(into.len() - 1).floor() as i64 + after;
-        let sound = self.reader.read(begin, (end - begin) as usize)?;
-        for (k, out) in into.iter_mut().enumerate() {
-            let place = place(k);
-            let whole = place.floor();
-            let around = (whole as i64 - before - begin) as usize;
-            add_scaled(out, sinc.at(&sound[around..], place - whole), gain.at(k));
-        }
-        Ok(())
-    }
-
-    /// Goes over to the reader of the next pass once the loop is back at its beginning. An edit
-    /// also goes back, but never this far.
-    fn turn_back(&mut self, moment: f64) {
-        let rate = f64::from(self.reader.rate());
-        let place = (moment / f64::from(RATE) + SHORTEST_TURN) * rate;
-        if place < self.reader.last_read() as f64
-            && let Some(next) = self.next_pass.take()
-        {
-            self.reader = next;
-        }
     }
 }
 
@@ -195,16 +130,4 @@ impl Ramp {
     fn at(&self, k: usize) -> f32 {
         (self.first + self.slope * k as f64) as f32
     }
-
-    fn after(&self, count: usize) -> Self {
-        Self {
-            first: self.first + self.slope * count as f64,
-            slope: self.slope,
-        }
-    }
-}
-
-fn add_scaled(out: &mut [f32; 2], sample: [f32; 2], gain: f32) {
-    out[0] += sample[0] * gain;
-    out[1] += sample[1] * gain;
 }

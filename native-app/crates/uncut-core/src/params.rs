@@ -20,6 +20,12 @@ impl<'a> Params<'a> {
         clamped(self.get(key), limits, default)
     }
 
+    /// None when it is missing or no number.
+    pub fn optional_number(self, key: &str, limits: RangeInclusive<f64>) -> Option<f64> {
+        let number = self.get(key)?.as_f64()?;
+        Some(number.clamp(*limits.start(), *limits.end()))
+    }
+
     pub fn text(self, key: &str) -> Option<&'a str> {
         self.get(key)?.as_str()
     }

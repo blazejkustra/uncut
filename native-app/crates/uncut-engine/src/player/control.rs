@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use uncut_audio::{DeviceEvent, HostTime, SoundEvent};
-use uncut_core::{Timeline, duck_curves};
+use uncut_core::Timeline;
+use uncut_core::sound::Measured;
 use uncut_media::{MediaError, first_able};
 use uncut_model::{Id, Media};
 use uncut_scene::Fonts;
@@ -257,9 +258,9 @@ impl Control {
 
     fn install(&mut self, timeline: Arc<Timeline>) {
         let envelope = |media: &str| self.library.envelope(&media.to_owned());
-        let ducking = duck_curves(&timeline, &envelope);
+        let measured = Measured::of(&timeline, &envelope);
         self.transport
-            .set_mix(Arc::clone(&timeline), Arc::new(ducking));
+            .set_mix(Arc::clone(&timeline), Arc::new(measured));
         let media = &timeline.project().media;
         self.drawings.read(media, self.library.as_ref());
         self.close_files_of_others(media);

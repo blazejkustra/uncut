@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crossbeam_channel::{Sender, bounded, unbounded};
-use uncut_audio::{HostTime, LiveMix, Meters, OpenSound, SoundEvent};
+use uncut_audio::{HostTime, Level, LiveMix, Meters, OpenSound, SoundEvent};
 use uncut_core::Timeline;
 use uncut_core::clip_box::Rect;
 use uncut_media::{LanePool, MediaError};
@@ -217,7 +217,7 @@ impl Player {
     }
 
     /// Of what leaves the speaker now: the whole mix, and each track.
-    pub fn meters(&self) -> (Meters, HashMap<Id, [f32; 2]>) {
+    pub fn meters(&self) -> (Meters, HashMap<Id, Level>) {
         let levels = self.0.transport.levels();
         levels.map_or_else(Default::default, |levels| (levels.master, levels.tracks))
     }

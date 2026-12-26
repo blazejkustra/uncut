@@ -5,6 +5,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use serde::Deserialize;
 use serde_json::Value;
+use uncut_audio::LoudnessGain;
 use uncut_core::Envelope;
 
 /// A project and what is known about its media. Its sound is in `<name>.flac`.
@@ -15,7 +16,11 @@ pub struct Case {
     pub project: Value,
     #[serde(default)]
     envelopes: HashMap<String, Runs>,
-    /// The gain the TypeScript app found for its loudness target.
+    /// It plays at another speed at its own pitch, so it is compared by what is heard.
+    #[serde(default)]
+    pub is_stretched: bool,
+    pub target_lufs: Option<f64>,
+    /// The gain the TypeScript app found for this target.
     pub loudness_gain_db: Option<f64>,
 }
 
@@ -35,10 +40,14 @@ impl Case {
         Some(Arc::new(Envelope::new(*rate, windows.collect())))
     }
 
-    pub fn note(&self) -> String {
-        self.loudness_gain_db.map_or_else(String::new, |gain| {
-            format!("with the TypeScript app's loudness gain of {gain} dB (finding it: lane 1c)")
-        })
+    pub fn note(&self, own: Option<LoudnessGain>) -> String {
+        let (Some(own), Some(theirs)) = (own, self.loudness_gain_db) else {
+            return String::new();
+        };
+        format!(
+            "gain {} dB to {:.1} LUFS, the TypeScript app's {theirs} dB",
+            own.gain_db, own.lufs
+        )
     }
 }
 

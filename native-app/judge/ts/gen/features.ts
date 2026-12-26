@@ -17,6 +17,8 @@ export const FEATURE_OF: Readonly<Record<string, string>> = {
   "audio.outputGains": "audio.pan",
   "audio.duckCurves": "audio.duck",
   "audio.mixNote": "audio.mixer",
+  "audio.stages": "audio.fx-ui",
+  "audio.responseDb": "mod.audio.eq",
   "checks.run": "checks.run",
   "checks.soundSheet": "check.sound",
   "checks.soundRoles": "check.sound",

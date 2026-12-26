@@ -1,4 +1,5 @@
-//! What a mix of six tracks costs: once as fast as it goes, as in an export, and once playing.
+//! What a mix of six tracks costs, plain and with an EQ, a compressor and noise removal on each:
+//! once as fast as it goes, as in an export, and once playing.
 //! `cargo run --release -p uncut-audio --example mix_load`
 
 use std::path::Path;
@@ -27,10 +28,13 @@ fn main() -> Result<(), Failure> {
     for track in 0..TRACKS {
         make_media(&tools, folder.path(), track)?;
     }
-    let project = Project::from_file_text(&project().to_string())?;
-    let timeline = Arc::new(Timeline::new(&Arc::new(project)));
-    export(&timeline, open(&tools, folder.path()));
-    play(&timeline, open(&tools, folder.path()));
+    for (name, effects) in [("plain", json!([])), ("with effects", effects())] {
+        println!("{name}");
+        let project = Project::from_file_text(&project(&effects).to_string())?;
+        let timeline = Arc::new(Timeline::new(&Arc::new(project)));
+        export(&timeline, open(&tools, folder.path()));
+        play(&timeline, open(&tools, folder.path()));
+    }
     Ok(())
 }
 
@@ -113,11 +117,21 @@ fn make_media(tools: &Tools, folder: &Path, track: usize) -> Result<(), Failure>
     }
 }
 
-fn project() -> Value {
+fn effects() -> Value {
+    json!([
+        { "module": "audio.eq", "params": {
+            "lowCutHz": 80, "lowGainDb": 3, "midGainDb": -4, "highGainDb": 2, "highCutHz": 15000,
+        } },
+        { "module": "audio.compressor", "params": { "thresholdDb": -24 } },
+        { "module": "audio.denoise" },
+    ])
+}
+
+fn project(effects: &Value) -> Value {
     let tracks = (0..TRACKS).map(|track| {
         json!({
             "id": format!("track-{track}"), "kind": "audio", "name": "sound",
-            "mixer": { "gainDb": -3, "pan": track as f64 / 5.0 - 0.5 },
+            "mixer": { "gainDb": -3, "pan": track as f64 / 5.0 - 0.5, "effects": effects },
             "items": [{
                 "id": format!("item-{track}"), "type": "audio", "media": track.to_string(),
                 "in": 0, "start": 0, "duration": SECONDS * FPS, "fadeIn": 30, "fadeOut": 30,

@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use uncut_core::edit::{FrameRange, slice_project};
-use uncut_core::sound::mix_note;
-use uncut_core::{DuckCurve, Timeline, duck_curves};
+use uncut_core::sound::{Measured, mix_note};
+use uncut_core::{DuckCurve, Timeline};
 use uncut_model::{Id, ItemType, Project, Track, TrackKind};
 
 use super::ExportSettings;
@@ -18,7 +18,7 @@ pub(super) struct Edit {
     pub heard: Arc<Timeline>,
     /// Without the captions, when they stay out of the picture.
     pub seen: Arc<Timeline>,
-    pub ducking: Arc<HashMap<Id, DuckCurve>>,
+    pub measured: Arc<Measured>,
     pub frames: f64,
 }
 
@@ -36,15 +36,15 @@ impl Edit {
         }
         warnings.extend(mix_note(project));
         let envelope = |media: &str| library.envelope(&media.to_owned());
-        let ducking = duck_curves(&heard, &envelope);
-        warnings.extend(duck_notes(project, &ducking));
+        let measured = Measured::of(&heard, &envelope);
+        warnings.extend(duck_notes(project, &measured.ducking));
         let seen = if settings.burn_captions {
             Arc::clone(&heard)
         } else {
             Arc::new(Timeline::new(&Arc::new(without_captions(project))))
         };
         Ok(Self {
-            ducking: Arc::new(ducking),
+            measured: Arc::new(measured),
             heard,
             seen,
             frames,

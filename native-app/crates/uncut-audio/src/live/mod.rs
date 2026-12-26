@@ -1,9 +1,10 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
 use crossbeam_channel::{Sender, unbounded};
-use uncut_core::{DuckCurve, Timeline};
+use uncut_core::Timeline;
+use uncut_core::sound::Measured;
 use uncut_media::MediaError;
 use uncut_model::Id;
 
@@ -12,9 +13,12 @@ mod output;
 
 use crate::playout::Volume;
 use crate::{
-    AudioClock, AudioDevice, AudioError, Cut, DeviceEvent, HostTime, Meters, OpenSound, playout,
+    AudioClock, AudioDevice, AudioError, Cut, DeviceEvent, HostTime, Levels, OpenSound, playout,
 };
 use desk::{Desk, Order};
+
+/// How much of what was heard last the levels tell of, in samples: 43 ms, longer than a picture.
+const LEVELS_OVER: f64 = 2048.0;
 
 /// Makes the output. Called on the mix thread when something plays for the first time.
 pub type MakeDevice = Arc<dyn Fn() -> Result<Box<dyn AudioDevice>, AudioError> + Send + Sync>;
@@ -26,16 +30,6 @@ pub enum SoundEvent {
     Device(DeviceEvent),
     /// The sound of a media can't be read. It is left out.
     Failed(Id, MediaError),
-}
-
-/// How loud a block of the mix is.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Levels {
-    /// The block's first sample.
-    pub sample: u64,
-    pub master: Meters,
-    /// By track, after its fader.
-    pub tracks: HashMap<Id, [f32; 2]>,
 }
 
 /// The levels of the blocks that are on their way to the speaker.
@@ -76,12 +70,12 @@ impl LiveMix {
     }
 
     /// What plays. While it plays, the old mix goes over into the new one within a few milliseconds.
-    pub fn show(&self, timeline: Arc<Timeline>, ducking: Arc<HashMap<Id, DuckCurve>>) {
+    pub fn show(&self, timeline: Arc<Timeline>, measured: Arc<Measured>) {
         let epoch = self.clock.raise(Cut::Replace);
         self.order(Order::Show {
             epoch,
             timeline,
-            ducking,
+            measured,
         });
     }
 
@@ -118,14 +112,16 @@ impl LiveMix {
         &self.clock
     }
 
-    /// Of what leaves the speaker now. None in silence.
+    /// Of what leaves the speaker now and did in the last 43 ms. None in silence.
     pub fn levels(&self) -> Option<Levels> {
         let heard = self.clock.heard(HostTime::now())?;
         let recent = locked(&self.recent);
-        let mut newest_first = recent.iter().rev();
-        newest_first
-            .find(|levels| levels.sample as f64 <= heard.sample)
-            .cloned()
+        let is_heard = |levels: &&Levels| {
+            let ago = heard.sample - levels.sample as f64;
+            (0.0..LEVELS_OVER).contains(&ago)
+        };
+        let blocks: Vec<_> = recent.iter().filter(is_heard).collect();
+        Levels::together(&blocks)
     }
 
     fn order(&self, order: Order) {

@@ -60,3 +60,16 @@ level = 0.5
 offset = 24
 length = 1
 reason = "JUDGE.md section 5, mixer and fades: 0.5 dB in every 100 ms, per channel. It allows a video frame of offset, which would let a shift by one 480-sample block pass, so half a millisecond is asked for."
+
+# Sounds at another speed that keep their pitch, compared second by second by what is heard of them:
+# `level` and `band` (thirds of an octave within 15 dB of the loudest) in dB, `lag` (in the middle of
+# all seconds) and `worst-lag` in ms, `pitch` in cents, `length` in samples at 48 kHz.
+
+[sounds.stretched]
+level = 1.2
+lag = 7
+worst-lag = 30
+pitch = 15
+band = 3
+length = 1
+reason = "Kept pitch lays pieces of 43 ms over each other, each taken from up to 21 ms beside its place. Which place is best is a matter of small numbers, so two programs that sound the same differ in every sample. atempo is up to 1 dB louder where bursts follow digital silence."

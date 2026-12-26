@@ -25,6 +25,7 @@ export interface Core {
   readonly captions: typeof import("../../../../packages/core/src/text/captions/cards.ts");
   readonly audio: typeof import("../../../../packages/core/src/audio/audio.ts");
   readonly ducking: typeof import("../../../../packages/core/src/audio/ducking.ts");
+  readonly effects: typeof import("../../../../packages/core/src/audio/effects.ts");
   readonly checks: typeof import("../../../../packages/core/src/checks/checks.ts");
   readonly soundRoles: typeof import("../../../../packages/core/src/checks/soundRoles.ts");
   readonly layoutChecks: typeof import("../../../../packages/core/src/checks/layout.ts");
@@ -54,6 +55,7 @@ export async function loadCore(root: string = REPOSITORY): Promise<Core> {
     captions: await source("text/captions/cards.ts"),
     audio: await source("audio/audio.ts"),
     ducking: await source("audio/ducking.ts"),
+    effects: await source("audio/effects.ts"),
     checks: await source("checks/checks.ts"),
     soundRoles: await source("checks/soundRoles.ts"),
     layoutChecks: await source("checks/layout.ts"),

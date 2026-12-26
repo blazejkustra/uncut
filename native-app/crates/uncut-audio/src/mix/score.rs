@@ -2,40 +2,27 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
+use uncut_core::sound::Measured;
 use uncut_core::source::{ReversedRange, media_of, reversed_range};
-use uncut_core::{Audible, DuckCurve, Timeline};
-use uncut_model::{Frame, Id, Item, ItemType, ModuleId, Project, Track};
+use uncut_core::{Audible, Timeline};
+use uncut_model::{Frame, Id, Item, ItemType, Project, Track};
 
 use super::Tape;
 use super::voice::Passage;
 use crate::RATE;
 
-/// Effects that work on the samples of a track. Ducking is part of the gains.
-const SAMPLE_EFFECTS: [&str; 4] = [
-    "audio.eq",
-    "audio.compressor",
-    "audio.voice-enhance",
-    "audio.denoise",
-];
-
-/// Something a project asks for that the mix can't do yet. It plays without it.
+/// Something a project asks for that the mix can't do. It plays without it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Missing {
-    /// The item plays faster or slower like a tape, with another pitch.
-    KeptPitch(Id),
     /// The clip is silent for as long as there is no backwards copy of it.
     Reversed(Id),
-    Effect {
-        track: Id,
-        module: ModuleId,
-    },
 }
 
 /// A timeline with its places in samples.
 #[derive(Debug)]
 pub struct Score {
-    pub timeline: Arc<Timeline>,
-    pub ducking: Arc<HashMap<Id, DuckCurve>>,
+    timeline: Arc<Timeline>,
+    measured: Arc<Measured>,
     samples_per_frame: f64,
     /// The span of each item that is drawn or heard, by when it begins.
     items: Vec<(Id, Range<u64>)>,
@@ -46,7 +33,7 @@ pub struct Score {
 }
 
 impl Score {
-    pub fn new(timeline: Arc<Timeline>, ducking: Arc<HashMap<Id, DuckCurve>>) -> Self {
+    pub fn new(timeline: Arc<Timeline>, measured: Arc<Measured>) -> Self {
         let samples_per_frame = f64::from(RATE) / timeline.project().canvas.fps;
         let first_at = |frame: Frame| first_sample_at(frame, samples_per_frame);
         let playing = timeline.items_in(f64::NEG_INFINITY..f64::INFINITY);
@@ -65,7 +52,7 @@ impl Score {
         Self {
             reversed: reversed_clips(timeline.project()),
             timeline,
-            ducking,
+            measured,
             samples_per_frame,
             items,
             edges,
@@ -76,10 +63,15 @@ impl Score {
         self.timeline.project()
     }
 
+    pub fn place_of(&self, track: &Track) -> Option<usize> {
+        let mut tracks = self.project().tracks.iter();
+        tracks.position(|other| other.id == track.id)
+    }
+
     /// What is heard at a sample, without the muted.
     pub fn heard(&self, sample: u64) -> Vec<Audible> {
         let frame = sample as f64 / self.samples_per_frame;
-        let mut heard = self.timeline.audible_at(frame, &self.ducking);
+        let mut heard = self.timeline.audible_at(frame, &self.measured.ducking);
         heard.retain(|audible| {
             let has_copy = self.reversed.contains_key(&audible.item.id);
             !audible.muted && (has_copy || !is_reversed(&audible.item))
@@ -131,6 +123,7 @@ impl Score {
             end: span.end,
             origin: origin.round(),
             speed,
+            keeps_pitch: item.keep_pitch != Some(false),
             pass: pass.flatten(),
         })
     }
@@ -146,24 +139,20 @@ impl Score {
     }
 
     pub fn missing(&self) -> Vec<Missing> {
-        let mut missing = Vec::new();
-        for track in &self.project().tracks {
-            for item in &track.items {
-                missing.extend(missing_of_item(item).filter(|_| self.sounds(item)));
-            }
-            let mut effects = missing_effects(track).peekable();
-            if effects.peek().is_some() && track.items.iter().any(|item| self.sounds(item)) {
-                missing.extend(effects);
-            }
-        }
-        missing
+        let items = self.project().tracks.iter().flat_map(|track| &track.items);
+        let silent = items.filter(|item| {
+            is_reversed(item) && !self.reversed.contains_key(&item.id) && self.sounds(item)
+        });
+        silent
+            .map(|item| Missing::Reversed(item.id.clone()))
+            .collect()
     }
 
     fn sounds(&self, item: &Item) -> bool {
         let span = self.items.iter().find(|(id, _)| *id == item.id);
         span.is_some_and(|(_, span)| {
             let frame = span.start as f64 / self.samples_per_frame;
-            let heard = self.timeline.audible_at(frame, &self.ducking);
+            let heard = self.timeline.audible_at(frame, &self.measured.ducking);
             let mut unmuted = heard.iter().filter(|audible| !audible.muted);
             unmuted.any(|audible| audible.item.id == item.id)
         })
@@ -197,24 +186,4 @@ fn reversed_clips(project: &Project) -> HashMap<Id, ReversedRange> {
 
 fn is_reversed(item: &Item) -> bool {
     item.reverse == Some(true) && item.item_type == ItemType::Clip
-}
-
-fn missing_of_item(item: &Item) -> Option<Missing> {
-    if is_reversed(item) {
-        return Some(Missing::Reversed(item.id.clone()));
-    }
-    let keeps_pitch = item.keep_pitch != Some(false);
-    let is_changed = (item.speed.unwrap_or(1.0) - 1.0).abs() > 1e-9;
-    (is_changed && keeps_pitch).then(|| Missing::KeptPitch(item.id.clone()))
-}
-
-fn missing_effects(track: &Track) -> impl Iterator<Item = Missing> + '_ {
-    let effects = track.mixer.iter().flat_map(|mixer| mixer.effects.iter());
-    let working = effects.flatten().filter(|effect| {
-        effect.bypass != Some(true) && SAMPLE_EFFECTS.contains(&effect.module.as_str())
-    });
-    working.map(|effect| Missing::Effect {
-        track: track.id.clone(),
-        module: effect.module.clone(),
-    })
 }

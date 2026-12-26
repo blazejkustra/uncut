@@ -2,6 +2,7 @@
 //! it is heard. The file gets its name only when it is complete.
 
 mod edit;
+mod loudness;
 mod pictures;
 mod place;
 mod times;
@@ -25,14 +26,13 @@ use self::write::Job;
 use crate::files::Files;
 use crate::{EngineError, MediaLibrary, Platform};
 
+pub use loudness::find_loudness_gain;
 pub use place::{clean_up_after, why_not_writable};
 
 const HARDWARE_FAILED: &str =
     "The hardware encoder failed on this Mac, so the software one made the video.";
 const NO_SOFTWARE_ENCODER: &str = "The software encoder needs a system ffmpeg (brew install \
                                    ffmpeg), so the hardware encoder made the video.";
-const NO_LOUDNESS: &str = "The loudness target isn't applied: this version can't measure the mix \
-                           yet. The sound is exported as it is mixed.";
 
 /// Resolved by the service layer: presets, sizes and defaults are already applied.
 #[derive(Clone)]
@@ -104,25 +104,24 @@ pub fn export(
     }
     let folder = WorkFolder::beside(output)?;
     let times = Times::new(edit.frames, edit.heard.project().canvas.fps, settings.fps);
-    let job = Job {
+    let mut job = Job {
         platform,
         files: Files::new(platform.tools.clone()),
         library,
         settings,
         edit,
         times,
+        loudness_gain_db: None,
         cancel,
     };
-    if settings.target_lufs.is_some() {
+    if let Some(target_lufs) = settings.target_lufs {
         progress(ExportProgress {
             step: ExportStep::Loudness,
             done: 0,
             total: 0,
             eta: None,
         });
-        if job.has_sound() {
-            warnings.push(NO_LOUDNESS.into());
-        }
+        job.loudness_gain_db = job.find_loudness_gain(target_lufs)?;
     }
     let encoder = encoder_for(&platform.encoders, settings.codec, settings.encoder);
     let encoder = encoder.ok_or_else(|| {
@@ -141,7 +140,7 @@ pub fn export(
     Ok(ExportReport {
         encoder,
         frames: times.pictures,
-        loudness_gain_db: None,
+        loudness_gain_db: job.loudness_gain_db,
         warnings,
     })
 }

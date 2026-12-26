@@ -6,9 +6,18 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::thread;
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
-use uncut_audio::{AudioClock, BLOCK, Cut, Feeder, HostTime, Playout, playout};
+use serde_json::json;
+use uncut_audio::{
+    AudioClock, AudioDevice, AudioError, BLOCK, Cut, DeviceEvent, Feeder, HostTime, LiveMix,
+    Playout, SoundEvent, playout,
+};
+
+mod common;
+
+use common::{opened, sound, timeline, track, unmeasured, wait_until, with_effects};
 
 struct Counting;
 
@@ -82,6 +91,73 @@ fn make_trouble(feeder: &mut Feeder, clock: &AudioClock) {
     }
 }
 
+/// Calls back every 2 ms from a watched thread.
+#[derive(Default)]
+struct WatchedDevice {
+    is_over: Arc<AtomicBool>,
+    playing: Option<JoinHandle<Playout>>,
+}
+
+impl AudioDevice for WatchedDevice {
+    fn start(
+        &mut self,
+        mut playout: Playout,
+        clock: Arc<AudioClock>,
+        _: Arc<dyn Fn(DeviceEvent) + Send + Sync>,
+    ) -> Result<(), AudioError> {
+        clock.set_delay(0.0);
+        self.is_over = Arc::default();
+        let is_over = Arc::clone(&self.is_over);
+        self.playing = Some(thread::spawn(move || {
+            let mut out = [[0.0; 2]; 96];
+            while !is_over.load(Ordering::Relaxed) {
+                watched(|| playout.fill(&mut out, HostTime::now()));
+                thread::sleep(Duration::from_millis(2));
+            }
+            playout
+        }));
+        Ok(())
+    }
+
+    fn stop(&mut self) -> Option<Playout> {
+        self.is_over.store(true, Ordering::Relaxed);
+        self.playing.take()?.join().ok()
+    }
+}
+
+/// Every effect, another speed and the meters, while their settings change.
+fn play_effects() {
+    let dressed = |round: i32| {
+        let mut fast = sound("one", "tone", 0, 600);
+        fast["speed"] = json!(1.5);
+        let effects = json!([
+            { "module": "audio.denoise", "params": { "amount": f64::from(round) / 60.0 } },
+            { "module": "audio.eq", "params": { "midGainDb": round % 12 } },
+            { "module": "audio.compressor", "params": { "thresholdDb": -round } },
+        ]);
+        timeline(&[with_effects(track("a", &[fast]), effects)])
+    };
+    let is_ready = Arc::new(AtomicBool::new(false));
+    let told = Arc::clone(&is_ready);
+    let live = LiveMix::new(
+        opened(),
+        Some(Arc::new(|| Ok(Box::<WatchedDevice>::default()))),
+        Arc::new(move |event| {
+            told.fetch_or(matches!(event, SoundEvent::Ready(_)), Ordering::Relaxed);
+        }),
+    );
+    live.show(dressed(0), unmeasured());
+    live.cue(0);
+    wait_until("ready", || is_ready.load(Ordering::Relaxed));
+    live.roll();
+    wait_until("sound", || live.levels().is_some());
+    for round in 0..50 {
+        live.show(dressed(round), unmeasured());
+        thread::sleep(Duration::from_millis(10));
+        wait_until("sound after an edit", || live.levels().is_some());
+    }
+}
+
 #[test]
 fn the_callback_never_asks_for_memory() {
     watched(|| drop(Vec::<u8>::with_capacity(1)));
@@ -96,5 +172,6 @@ fn the_callback_never_asks_for_memory() {
         playing.join().unwrap()
     });
     assert!(fills > 1000, "only {fills} callbacks");
+    play_effects();
     assert_eq!(USES.load(Ordering::Relaxed), 0);
 }

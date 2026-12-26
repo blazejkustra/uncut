@@ -1,14 +1,16 @@
 #![allow(dead_code)]
 
-use std::collections::HashMap;
+pub mod stage;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use uncut_audio::{BLOCK, Block, FinishedMix, MixEngine, OpenSound};
+use uncut_core::Timeline;
+use uncut_core::sound::Measured;
 use uncut_core::source::ReversedRange;
-use uncut_core::{DuckCurve, Timeline};
 use uncut_media::{MediaError, SoundInfo, SoundSource};
 use uncut_model::Project;
 
@@ -40,7 +42,7 @@ impl SoundSource for Made {
     }
 }
 
-/// Media by name: `steady` is always 0.5, `noise` never repeats, `broken` can't be read after a
+/// Media by name: `steady` is always 0.5, `noise` never repeats, `tone` is one, `broken` can't be read after a
 /// second and `none` has no sound. Each lasts a minute.
 pub fn open(opened: Arc<AtomicUsize>) -> OpenSound {
     Arc::new(move |id, reversed| {
@@ -50,6 +52,7 @@ pub fn open(opened: Arc<AtomicUsize>) -> OpenSound {
             _ if reversed.is_some() => return Ok(None),
             "steady" | "broken" => |_| 0.5,
             "noise" | "slow-rate" => noise,
+            "tone" => tone,
             "none" => return Ok(None),
             _ => return Err(MediaError::NotFound(id.clone())),
         };
@@ -86,6 +89,26 @@ pub fn noise(at: u64) -> f32 {
     ((mixed >> 40) as f32 / (1_u64 << 24) as f32 - 0.5) * 0.8
 }
 
+/// 220 Hz, -10 dB.
+pub fn tone(at: u64) -> f32 {
+    let turn = std::f64::consts::TAU * 220.0 * at as f64 / 48_000.0;
+    (0.316 * turn.sin()) as f32
+}
+
+/// The most that two samples in a row of `tone` differ.
+pub const TONE_STEP: f32 = 0.316 * std::f32::consts::TAU * 220.0 / 48_000.0;
+
+/// The largest difference of two samples in a row.
+pub fn largest_step(sound: &[f32]) -> f32 {
+    let steps = sound.windows(2).map(|pair| (pair[1] - pair[0]).abs());
+    steps.fold(0.0, f32::max)
+}
+
+pub fn with_effects(mut track: Value, effects: Value) -> Value {
+    track["mixer"] = json!({ "effects": effects });
+    track
+}
+
 pub fn sound(id: &str, media: &str, start: u32, duration: u32) -> Value {
     json!({
         "id": id, "type": "audio", "media": media, "in": 0, "start": start, "duration": duration,
@@ -96,14 +119,24 @@ pub fn track(id: &str, items: &[Value]) -> Value {
     json!({ "id": id, "kind": "audio", "name": id, "items": items })
 }
 
+fn media(id: &str, probe: Value) -> Value {
+    json!({ "id": id, "name": id, "path": format!("{id}.wav"), "kind": "audio", "probe": probe })
+}
+
 /// At 30 frames a second, 1600 samples each.
 pub fn timeline(tracks: &[Value]) -> Arc<Timeline> {
-    let media = ["steady", "noise", "slow-rate", "broken", "none", "lost"].map(|id| {
-        json!({
-            "id": id, "name": id, "path": format!("{id}.wav"), "kind": "audio",
-            "probe": { "frames": 1800, "hasAudio": true },
-        })
-    });
+    let known = [
+        "steady",
+        "noise",
+        "tone",
+        "slow-rate",
+        "broken",
+        "none",
+        "lost",
+    ]
+    .map(|id| media(id, json!({ "frames": 1800, "hasAudio": true })));
+    let unknown_length = media("unknown-length", json!({ "hasAudio": true }));
+    let media = [&known[..], &[unknown_length]].concat();
     let project = json!({
         "format": "uncut/0",
         "name": "test",
@@ -115,19 +148,19 @@ pub fn timeline(tracks: &[Value]) -> Arc<Timeline> {
     Arc::new(Timeline::new(&Arc::new(project)))
 }
 
-pub fn no_ducking() -> Arc<HashMap<String, DuckCurve>> {
+pub fn unmeasured() -> Arc<Measured> {
     Arc::default()
 }
 
 pub fn engine(tracks: &[Value]) -> MixEngine {
     let mut engine = MixEngine::new(opened());
-    engine.set_timeline(timeline(tracks), no_ducking());
+    engine.set_timeline(timeline(tracks), unmeasured());
     engine
 }
 
 pub fn finished(tracks: &[Value]) -> FinishedMix {
     let mut mix = FinishedMix::new(opened());
-    mix.set_timeline(timeline(tracks), no_ducking());
+    mix.set_timeline(timeline(tracks), unmeasured());
     mix
 }
 
