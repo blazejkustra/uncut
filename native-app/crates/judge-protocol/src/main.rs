@@ -1,0 +1,75 @@
+//! Sends the requests of a recorded session to the native server over its WebSocket and compares
+//! what comes back with what the TypeScript app answered. The rules are in judge/FORMAT.txt.
+
+mod accepted;
+mod compare;
+mod connection;
+mod media;
+mod recording;
+mod replay;
+mod server;
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use anyhow::{Context, Result};
+use clap::Parser;
+
+use crate::accepted::Accepted;
+use crate::replay::Replay;
+
+const JUDGE_FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../judge");
+
+#[derive(Parser)]
+#[command(about = "Compares the native server with a recorded session of the TypeScript app")]
+struct Cli {
+    /// Recorded sessions (default: protocol/session.jsonl of the judge's folder)
+    recordings: Vec<PathBuf>,
+    /// The judge's folder
+    #[arg(long, default_value = JUDGE_FOLDER)]
+    judge: PathBuf,
+    /// The `uncut-server` to ask (default: the one built into this program)
+    #[arg(long)]
+    server: Option<PathBuf>,
+}
+
+fn main() -> ExitCode {
+    if server::is_asked_to_serve() {
+        return uncut_server::cli::run();
+    }
+    match run(Cli::parse()) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => {
+            eprintln!("judge-protocol: {error:#}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn run(cli: Cli) -> Result<bool> {
+    let folder = cli.judge.join("protocol");
+    let accepted = Accepted::read(&folder.join("accepted.tsv"))?;
+    let media = media::make(&folder.join("media.json"))?;
+    let recordings = if cli.recordings.is_empty() {
+        vec![folder.join("session.jsonl")]
+    } else {
+        cli.recordings
+    };
+    let mut do_all_agree = true;
+    for path in recordings {
+        let lines = recording::read(&path)?;
+        let replay = Replay::new(&accepted, media.path(), cli.server.as_deref())?;
+        let verdict = replay.run(&lines).with_context(|| shown(&path))?;
+        for difference in &verdict.differences {
+            println!("DIFFERS {difference}");
+        }
+        println!("{}: {}", shown(&path), verdict.summary());
+        do_all_agree &= verdict.differences.is_empty();
+    }
+    Ok(do_all_agree)
+}
+
+fn shown(path: &Path) -> String {
+    path.display().to_string()
+}

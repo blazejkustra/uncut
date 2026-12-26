@@ -1,0 +1,306 @@
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::{env, fs};
+
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+use crate::accepted::Accepted;
+use crate::compare::Comparer;
+use crate::connection::{Connection, Frame, Kind};
+use crate::recording::{Line, Said};
+use crate::server::Server;
+
+const FIRST: &str = "first";
+const PROJECT_FEED: &str = "project.subscribe";
+const IMPORT_FEED: &str = "media.jobs";
+const FEEDS: [&str; 3] = [PROJECT_FEED, IMPORT_FEED, "export.jobs"];
+
+type RequestId<'a> = (&'a str, u64);
+
+/// One session, sent again to servers of its own in a folder of its own.
+pub struct Replay<'a> {
+    accepted: &'a Accepted,
+    program: Option<&'a Path>,
+    work: TempDir,
+    data: TempDir,
+    places: Vec<(&'static str, String)>,
+}
+
+#[derive(Default)]
+pub struct Verdict {
+    pub differences: Vec<String>,
+    agreeing: usize,
+    waiting: usize,
+}
+
+impl Verdict {
+    pub fn summary(&self) -> String {
+        let (agreeing, waiting) = (self.agreeing, self.waiting);
+        let compared = agreeing + self.differences.len();
+        format!("{agreeing} of {compared} answers and events agree, {waiting} wait for a method")
+    }
+}
+
+impl<'a> Replay<'a> {
+    pub fn new(accepted: &'a Accepted, media: &Path, program: Option<&'a Path>) -> Result<Self> {
+        let work = tempfile::tempdir()?;
+        let places = vec![
+            ("<work>", text_of(&work.path().canonicalize()?)),
+            ("<reference>", text_of(&media.canonicalize()?)),
+            ("<home>", text_of(&env::home_dir().context("no home")?)),
+            ("<host>", host_name()),
+        ];
+        Ok(Self {
+            accepted,
+            program,
+            work,
+            data: tempfile::tempdir()?,
+            places,
+        })
+    }
+
+    pub fn run(&self, lines: &[Line]) -> Result<Verdict> {
+        let server = self.start_server(FIRST)?;
+        let mut session = Session {
+            replay: self,
+            comparer: Comparer::new(server.pid()),
+            first: Connection::to(server.port)?,
+            second: None,
+            methods: HashMap::new(),
+            refused: HashSet::new(),
+            last_place: 0,
+            last_count: 0,
+            verdict: Verdict::default(),
+        };
+        for line in lines {
+            session
+                .follow(line)
+                .with_context(|| format!("line {}", line.number))?;
+        }
+        session.require_silence()?;
+        Ok(session.verdict)
+    }
+
+    fn start_server(&self, name: &str) -> Result<Server> {
+        Server::start(self.program, &self.data.path().join(name))
+    }
+
+    /// Puts this run's folders in place of `<work>` and the like.
+    fn filled(&self, value: &Value) -> Value {
+        match value {
+            Value::String(text) => {
+                let fill = |text: String, (mark, place): &(&str, String)| text.replace(mark, place);
+                Value::String(self.places.iter().fold(text.clone(), fill))
+            }
+            Value::Array(items) => items.iter().map(|item| self.filled(item)).collect(),
+            Value::Object(fields) => {
+                let filled = fields
+                    .iter()
+                    .map(|(key, field)| (key.clone(), self.filled(field)));
+                Value::Object(filled.collect())
+            }
+            _ => value.clone(),
+        }
+    }
+
+    /// The projects the recorded session broke by hand before it opened them.
+    fn write_broken_projects(&self) -> Result<()> {
+        let film = self.work.path().join("Film.uncut/project.json");
+        let film: Value = serde_json::from_slice(&fs::read(film)?)?;
+        let broken = [
+            ("invalid", "tracks", "none"),
+            ("newer", "format", "uncut/99"),
+        ];
+        for (name, key, value) in broken {
+            let folder = self.work.path().join(format!("{name}.uncut"));
+            let mut project = film.clone();
+            project[key] = json!(value);
+            fs::create_dir(&folder)?;
+            fs::write(folder.join("project.json"), project.to_string())?;
+        }
+        Ok(())
+    }
+}
+
+struct Session<'a> {
+    replay: &'a Replay<'a>,
+    comparer: Comparer,
+    first: Connection,
+    second: Option<(Connection, Server)>,
+    methods: HashMap<RequestId<'a>, &'a str>,
+    /// Requests of methods that wait to be built, once they were answered.
+    refused: HashSet<RequestId<'a>>,
+    last_place: usize,
+    last_count: u64,
+    verdict: Verdict,
+}
+
+impl<'a> Session<'a> {
+    fn follow(&mut self, line: &'a Line) -> Result<()> {
+        let request = (line.connection.as_str(), line.id);
+        let (kind, expected) = match &line.said {
+            Said::Request { method, payload } => {
+                self.methods.insert(request, method);
+                return self.send(line, method, payload);
+            }
+            Said::Reply(value) => (Kind::Reply, value),
+            Said::Error(value) => (Kind::Error, value),
+            Said::Event(value) => (Kind::Event, value),
+        };
+        let method = *self.methods.get(&request).context("an answer to nothing")?;
+        if self.replay.accepted.waits(method) {
+            return self.expect_refusal(line, method);
+        }
+        if method == IMPORT_FEED && is_in_between(expected) {
+            return Ok(());
+        }
+        let frame = self.next_frame(line, method)?;
+        let found = self
+            .misplaced(line, method, &frame)
+            .or_else(|| self.difference(method, (kind, expected), &frame));
+        self.count(line, method, found);
+        Ok(())
+    }
+
+    fn send(&mut self, line: &Line, method: &str, payload: &Value) -> Result<()> {
+        if payload["dir"] == "<work>/invalid.uncut" {
+            self.replay.write_broken_projects()?;
+        }
+        let mut payload = self.replay.filled(payload);
+        if let Some(id) = payload["jobId"].as_str() {
+            payload["jobId"] = json!(self.comparer.own_id(id));
+        }
+        self.connection_of(line)?.request(line.id, method, &payload)
+    }
+
+    /// The second connection is to a server of its own, that runs until the first one goes on.
+    fn connection_of(&mut self, line: &Line) -> Result<&mut Connection> {
+        if line.connection == FIRST {
+            self.second = None;
+            return Ok(&mut self.first);
+        }
+        if self.second.is_none() {
+            let server = self.replay.start_server(&line.connection)?;
+            self.second = Some((Connection::to(server.port)?, server));
+        }
+        let (connection, _) = self.second.as_mut().context("no second server")?;
+        Ok(connection)
+    }
+
+    /// Progress of an import that the recording may not have is passed over, if it goes forward.
+    fn next_frame(&mut self, line: &Line, method: &str) -> Result<Frame> {
+        loop {
+            let frame = self.connection_of(line)?.next_for(line.id)?;
+            if method != IMPORT_FEED || !is_in_between(&frame.value) {
+                return Ok(frame);
+            }
+            let count = progress_of(&frame.value);
+            ensure!(count > self.last_count, "progress went back to {count}");
+            self.last_count = count;
+        }
+    }
+
+    /// Changes of the project come before the answer to the call that made them.
+    fn misplaced(&mut self, line: &Line, method: &str, frame: &Frame) -> Option<String> {
+        let is_ordered = method == PROJECT_FEED || !FEEDS.contains(&method);
+        if line.connection != FIRST || !is_ordered {
+            return None;
+        }
+        let is_early = frame.place < self.last_place;
+        self.last_place = self.last_place.max(frame.place);
+        is_early.then(|| "came before what it followed in the recording".to_string())
+    }
+
+    fn difference(
+        &mut self,
+        method: &str,
+        (kind, expected): (Kind, &Value),
+        frame: &Frame,
+    ) -> Option<String> {
+        if frame.kind != kind {
+            let (got, value) = (frame.kind, &frame.value);
+            return Some(format!("expected {kind:?} {expected}, got {got:?} {value}"));
+        }
+        let mut expected = self.replay.filled(expected);
+        for key in self.replay.accepted.absent_from(method) {
+            if frame.value.get(key).is_some() {
+                return Some(format!("/{key}: accepted.tsv says it is absent"));
+            }
+            expected.as_object_mut()?.remove(key);
+        }
+        self.comparer.difference(&expected, &frame.value)
+    }
+
+    fn expect_refusal(&mut self, line: &'a Line, method: &str) -> Result<()> {
+        if !self.refused.insert((&line.connection, line.id)) {
+            return Ok(());
+        }
+        let frame = self.connection_of(line)?.next_for(line.id)?;
+        if frame.kind == Kind::Error && frame.value["reason"] == "not-available" {
+            self.verdict.waiting += 1;
+        } else {
+            let found = format!("accepted.tsv says it isn't built: {}", frame.value);
+            self.count(line, method, Some(found));
+        }
+        Ok(())
+    }
+
+    fn count(&mut self, line: &Line, method: &str, difference: Option<String>) {
+        match difference {
+            None => self.verdict.agreeing += 1,
+            Some(found) => {
+                let shown = format!("line {} {method} {found}", line.number);
+                self.verdict.differences.push(shown);
+            }
+        }
+    }
+
+    fn require_silence(&mut self) -> Result<()> {
+        for frame in self.first.leftovers()? {
+            let method = self.methods.get(&(FIRST, frame.id)).copied();
+            let shown = format!(
+                "at the end {} said more than in the recording: {}",
+                method.unwrap_or("nothing asked for"),
+                frame.value
+            );
+            self.verdict.differences.push(shown);
+        }
+        Ok(())
+    }
+}
+
+/// How many files are looked at depends on which is ready first, so only the first and the last
+/// count of a phase are always told.
+fn is_in_between(jobs: &Value) -> bool {
+    let Some(job) = last_job(jobs) else {
+        return false;
+    };
+    let is_between = |count: &str, total: &str| {
+        job[count].as_u64() > Some(0) && job[count].as_u64() < job[total].as_u64()
+    };
+    match job["phase"].as_str() {
+        Some("probing") => is_between("probed", "total"),
+        Some("posters") => is_between("postersDone", "postersTotal"),
+        _ => false,
+    }
+}
+
+fn progress_of(jobs: &Value) -> u64 {
+    let count = |key: &str| last_job(jobs).and_then(|job| job[key].as_u64());
+    count("probed").unwrap_or(0) + count("postersDone").unwrap_or(0)
+}
+
+fn last_job(jobs: &Value) -> Option<&Value> {
+    jobs.as_array()?.last()
+}
+
+fn text_of(path: &Path) -> String {
+    path.display().to_string()
+}
+
+fn host_name() -> String {
+    let name = rustix::system::uname();
+    name.nodename().to_string_lossy().into_owned()
+}
