@@ -219,6 +219,11 @@ Run from anywhere with Node 24. Needs ajv: `pnpm install --frozen-lockfile --fil
   node ts/harvest.ts --out cases --tests <a checkout of the same commit with every package installed>
   node ts/server-check.ts --server <the same kind of checkout> [paths]
                                        run the edit sessions through the real project server
+  node ts/store-check.ts --server <the same> --probe <store_probe> [paths]
+                                       run them there with closing, outside changes and jumps in between,
+                                       repeat every write in uncut-store, and compare both folders byte
+                                       for byte and as each app opens them. Also damaged and locked files.
+                                       The probe: cargo build --release -p uncut-store --example store_probe
 
 Checkpoint, 100,000 seeds, nothing kept on disk, one line per process and as many as the Mac allows:
 
@@ -235,7 +240,7 @@ The committed random cases are made again with
     sequencesNote).
   - Planners: section marks, slice, link and unlink, move into sync, closing gaps, ramps.
   - Going back to a revision from History, a project.json changed outside, undoStop, and the history's
-    compaction after 2000 edits.
+    compaction: ts/store-check.ts compares what they leave on disk and what opens from it.
   - The text of a "malformed-op" refusal.
   - The export range of a reversed clip (reverseRange().from); only its source time is judged.
 
