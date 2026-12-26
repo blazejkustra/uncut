@@ -1,0 +1,505 @@
+//! The clips of the lanes, painted straight into the window.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use gpui::{
+    App, BorderStyle, Bounds, ContentMask, Corners, Entity, FontWeight, Hsla, PathBuilder, Pixels,
+    Point, Rgba, ShapedLine, SharedString, TextAlign, TextRun, Window, fill, font, outline,
+    pattern_slash, point, px, size,
+};
+use uncut_model::{Id, MediaKind};
+
+use super::board::{Board, Clip, ClipKind, Lane, LaneKind};
+use super::geometry::{BARE_BELOW, FLAT_BELOW, NAME_STRIP, Rows, Scale, clip_box};
+use super::loudness::{decibels_at, gain_at, level_of};
+use crate::host::Peaks;
+use crate::parts::figures;
+use crate::pictures::Pictures;
+use crate::theme;
+
+const RADIUS: Pixels = theme::RADIUS_CLIP;
+/// Lines of the volume show from this height.
+const LINE_FROM: f32 = 40.0;
+const PICTURE_HEIGHTS: [u32; 4] = [64, 96, 160, 320];
+
+/// Fill, name and wave of a kind.
+fn colours(kind: ClipKind) -> (u32, u32, u32) {
+    match kind {
+        ClipKind::Video => (0x252b33, 0xc9d1da, 0xc9d1da),
+        ClipKind::Speech => (0x10302f, 0xa9ddd8, 0x4fb3ab),
+        ClipKind::Music => (0x14301f, 0xaadfc0, 0x4fae78),
+        ClipKind::Effect => (0x2a2f14, 0xd3dca0, 0x94a347),
+        ClipKind::Text => (0x2d2845, 0xd3cbf2, 0xd3cbf2),
+        ClipKind::Graphic => (0x372c17, 0xead3a4, 0xead3a4),
+        ClipKind::Captions => (0x1d2a42, 0xb9cdf0, 0xb9cdf0),
+        ClipKind::Nested => (0x333333, 0xd5d5d5, 0xd5d5d5),
+    }
+}
+
+pub struct Scene<'a> {
+    pub board: &'a Board,
+    pub rows: &'a Rows,
+    pub scale: Scale,
+    pub scroll_y: f32,
+    pub selected: &'a HashSet<Id>,
+    pub pictures: &'a Entity<Pictures>,
+    /// Edges and lanes being dragged look lighter.
+    pub lifted: &'a [Id],
+}
+
+pub fn label(
+    text: &SharedString,
+    at: Point<Pixels>,
+    size: f32,
+    weight: FontWeight,
+    colour: Rgba,
+    window: &mut Window,
+    cx: &mut App,
+) -> Pixels {
+    let line = shaped(text, size, weight, colour, window);
+    let width = line.width();
+    paint_line(&line, at, window, cx);
+    width
+}
+
+pub fn paint_line(line: &ShapedLine, at: Point<Pixels>, window: &mut Window, cx: &mut App) {
+    line.paint(at, px(14.0), TextAlign::Left, None, window, cx)
+        .ok();
+}
+
+pub fn shaped(
+    text: &SharedString,
+    size: f32,
+    weight: FontWeight,
+    colour: Rgba,
+    window: &Window,
+) -> ShapedLine {
+    let mut face = font(theme::FONT);
+    face.weight = weight;
+    face.features = figures();
+    let run = TextRun {
+        len: text.len(),
+        font: face,
+        color: colour.into(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    window
+        .text_system()
+        .shape_line(text.clone(), px(size), &[run], None)
+}
+
+/// A name cut to a width.
+fn short_label(
+    text: &SharedString,
+    at: Point<Pixels>,
+    room: Pixels,
+    colour: Rgba,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let line = shaped(text, 11.0, theme::MEDIUM, colour, window);
+    if line.width() <= room {
+        line.paint(at, px(14.0), TextAlign::Left, None, window, cx)
+            .ok();
+        return;
+    }
+    let end = line.index_for_x(room - px(8.0)).unwrap_or(0);
+    if end > 0 {
+        let cut: SharedString = format!("{}…", text[..end].trim_end()).into();
+        label(&cut, at, 11.0, theme::MEDIUM, colour, window, cx);
+    }
+}
+
+fn dimmed(colour: impl Into<Hsla>, alpha: f32) -> Hsla {
+    let colour: Hsla = colour.into();
+    colour.opacity(alpha)
+}
+
+impl Scene<'_> {
+    /// Returns how many clips were painted.
+    pub fn paint(&self, area: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> usize {
+        let mut painted = 0;
+        for index in 0..self.board.lanes.len() {
+            let (top, height) = self.rows.get(index);
+            let top = top - self.scroll_y;
+            if top > f32::from(area.size.height) || top + height < 0.0 {
+                continue;
+            }
+            let line = area.origin + point(px(0.0), px(top + height - 1.0));
+            window.paint_quad(fill(
+                Bounds::new(line, size(area.size.width, px(1.0))),
+                theme::HAIRLINE,
+            ));
+            painted += self.paint_lane(index, area, window, cx);
+        }
+        painted
+    }
+
+    pub fn paint_lane(
+        &self,
+        index: usize,
+        area: Bounds<Pixels>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> usize {
+        let lane = &self.board.lanes[index];
+        let (top, height) = self.rows.get(index);
+        let row = (top - self.scroll_y, height);
+        let width = f32::from(area.size.width);
+        let clips = lane.between(self.scale.frame(0.0), self.scale.frame(width));
+        for clip in clips {
+            self.look(lane, clip, row, area).paint(self, window, cx);
+        }
+        self.paint_transitions(lane, row, area, window);
+        clips.len()
+    }
+
+    fn look<'a>(
+        &self,
+        lane: &'a Lane,
+        clip: &'a Clip,
+        row: (f32, f32),
+        area: Bounds<Pixels>,
+    ) -> Look<'a> {
+        let at = clip_box(row, &self.scale, clip.start, clip.duration);
+        let bounds = Bounds::new(
+            area.origin + point(px(at.x), px(at.y)),
+            size(px(at.w), px(at.h)),
+        );
+        let is_lifted = self.lifted.iter().any(|id| id == clip.id());
+        let alpha = match (lane.is_off(), is_lifted) {
+            (true, _) => 0.4,
+            (_, true) => 0.85,
+            _ => 1.0,
+        };
+        Look {
+            clip,
+            lane,
+            bounds,
+            visible: bounds.intersect(&area),
+            is_selected: self.selected.contains(clip.id()),
+            alpha,
+        }
+    }
+
+    /// A transition straddles the cut in front of its clip.
+    fn paint_transitions(
+        &self,
+        lane: &Lane,
+        row: (f32, f32),
+        area: Bounds<Pixels>,
+        window: &mut Window,
+    ) {
+        if !lane.is_main() || row.1 - 6.0 < FLAT_BELOW {
+            return;
+        }
+        for clip in &lane.clips {
+            let Some(transition) = &clip.item.transition_in else {
+                continue;
+            };
+            let from = clip.start - transition.duration / 2.0;
+            let at = clip_box(row, &self.scale, from, transition.duration);
+            let top = point(px(at.x), px(at.y + NAME_STRIP + 0.5));
+            let room = size(px(at.w), px(at.h - NAME_STRIP - 1.0));
+            let block = Bounds::new(area.origin + top, room);
+            if at.w < 6.0 || !block.intersects(&area) {
+                continue;
+            }
+            window.paint_quad(fill(block, theme::faded(0x000000, 0.4)).corner_radii(px(2.0)));
+            window.paint_quad(
+                outline(block, theme::faded(0xffffff, 0.55), BorderStyle::Solid)
+                    .corner_radii(px(2.0)),
+            );
+            let mut line = PathBuilder::stroke(px(1.0));
+            line.move_to(block.bottom_left());
+            line.line_to(block.top_right());
+            if let Ok(line) = line.build() {
+                window.paint_path(line, theme::faded(0xffffff, 0.7));
+            }
+        }
+    }
+}
+
+struct Look<'a> {
+    clip: &'a Clip,
+    lane: &'a Lane,
+    bounds: Bounds<Pixels>,
+    visible: Bounds<Pixels>,
+    is_selected: bool,
+    alpha: f32,
+}
+
+impl Look<'_> {
+    fn paint(&self, scene: &Scene, window: &mut Window, cx: &mut App) {
+        let (ground, name, wave) = colours(self.clip.kind);
+        let ground = dimmed(theme::faded(ground, 1.0), self.alpha);
+        window.paint_quad(fill(self.bounds, ground).corner_radii(RADIUS));
+        let width = f32::from(self.bounds.size.width);
+        if width >= BARE_BELOW {
+            let is_tall = f32::from(self.bounds.size.height) >= FLAT_BELOW;
+            if is_tall && self.lane.kind == LaneKind::Sound {
+                self.paint_wave(scene, theme::faded(wave, self.alpha), window, cx);
+            } else if is_tall {
+                self.paint_film(scene, window, cx);
+            }
+            let name = match self.is_selected {
+                true => theme::WHITE,
+                false => theme::faded(name, self.alpha),
+            };
+            self.paint_name(is_tall, name, window, cx);
+        }
+        if self.lane.is_locked() || self.clip.is_locked() {
+            let hatch = pattern_slash(theme::faded(0xffffff, 0.16), 1.0, 7.0);
+            window.paint_quad(fill(self.bounds, hatch).corner_radii(RADIUS));
+        }
+        if self.is_selected {
+            let ring = outline(self.bounds, theme::ACCENT, BorderStyle::Solid);
+            window.paint_quad(ring.border_widths(px(1.5)).corner_radii(RADIUS));
+        }
+    }
+
+    /// The name stays at the left edge that shows.
+    fn paint_name(&self, is_tall: bool, colour: Rgba, window: &mut Window, cx: &mut App) {
+        let left = self.visible.left() + px(7.0);
+        let mut right = self.bounds.right() - px(6.0);
+        let top = match is_tall {
+            true => self.bounds.top() + px(1.5),
+            false => self.bounds.center().y - px(7.0),
+        };
+        if let Some(badge) = self.badge() {
+            let line = shaped(&badge, 11.0, theme::MEDIUM, colour, window);
+            let at = point(right - line.width() - px(2.0), top);
+            if at.x > left + px(24.0) {
+                let pill = Bounds::new(
+                    point(at.x - px(4.0), top),
+                    size(line.width() + px(8.0), px(13.0)),
+                );
+                let dark = theme::faded(0x000000, 0.45 * self.alpha);
+                window.paint_quad(fill(pill, dark).corner_radii(px(3.0)));
+                line.paint(at, px(14.0), TextAlign::Left, None, window, cx)
+                    .ok();
+                right = at.x - px(10.0);
+            }
+        }
+        let room = right - left;
+        if room > px(12.0) {
+            short_label(&self.clip.name, point(left, top), room, colour, window, cx);
+        }
+    }
+
+    fn badge(&self) -> Option<SharedString> {
+        let speed = self.clip.speed();
+        if self.clip.item.speed_keys.is_some() {
+            return Some("ramp".into());
+        }
+        (speed != 1.0).then(|| crate::number::speed(speed).into())
+    }
+
+    fn body(&self) -> Bounds<Pixels> {
+        let strip = point(px(0.0), px(NAME_STRIP));
+        Bounds::from_corners(self.bounds.origin + strip, self.bounds.bottom_right())
+    }
+
+    /// Frames in the media's shape side by side. They are counted from the media's start, so they
+    /// stay where they are while the clip is trimmed.
+    fn paint_film(&self, scene: &Scene, window: &mut Window, cx: &mut App) {
+        let Some(media) = &self.clip.media else {
+            return;
+        };
+        let body = self.body();
+        let probe = media.probe.as_ref();
+        let sides = (
+            probe.and_then(|it| it.width),
+            probe.and_then(|it| it.height),
+        );
+        let shape = match sides {
+            (Some(width), Some(height)) if height > 0.0 => (width / height) as f32,
+            _ => 16.0 / 9.0,
+        };
+        let height = f32::from(body.size.height);
+        let step = height * shape;
+        let speed = self.clip.speed();
+        let is_still = media.kind == MediaKind::Image;
+        let source_per_point = speed / scene.scale.per_frame / scene.board.fps;
+        let first = match is_still {
+            true => 0.0,
+            false => (self.clip.source_in / scene.board.fps / source_per_point) as f32,
+        };
+        let shown = body.intersect(&self.visible);
+        let from = f32::from(shown.left() - body.left()) + first;
+        let to = f32::from(shown.right() - body.left()) + first;
+        let wanted = height * window.scale_factor();
+        let pixels = PICTURE_HEIGHTS
+            .into_iter()
+            .find(|it| *it as f32 >= wanted * 0.8);
+        let pixels = pixels.unwrap_or(PICTURE_HEIGHTS[3]);
+        let grid = time_grid(f64::from(step) * source_per_point);
+        for tile in (from / step).floor() as i32..=(to / step).floor() as i32 {
+            let start = f64::from(tile as f32 * step) * source_per_point;
+            let seconds = match is_still {
+                true => 0.0,
+                false => (start / grid).round() * grid,
+            };
+            let picture = scene.pictures.update(cx, |pictures, cx| {
+                pictures.frame(&media.id, seconds, pixels, cx)
+            });
+            let Some(picture) = picture else { continue };
+            let left = body.left() + px(tile as f32 * step - first);
+            let whole = Bounds::new(point(left, body.top()), size(px(step), body.size.height));
+            self.paint_tile(whole, body, picture, window);
+        }
+    }
+
+    fn paint_tile(
+        &self,
+        whole: Bounds<Pixels>,
+        body: Bounds<Pixels>,
+        picture: Arc<gpui::RenderImage>,
+        window: &mut Window,
+    ) {
+        let part = whole.intersect(&body);
+        let round = |is_end: bool| if is_end { RADIUS } else { px(0.0) };
+        let corners = Corners {
+            top_left: px(0.0),
+            top_right: px(0.0),
+            bottom_left: round(part.left() <= body.left()),
+            bottom_right: round(part.right() >= body.right()),
+        };
+        window
+            .paint_image(part, whole, corners, picture, 0, false)
+            .ok();
+        if self.alpha < 1.0 {
+            window.paint_quad(fill(part, dimmed(theme::LANE, 1.0 - self.alpha)));
+        }
+    }
+
+    fn paint_wave(&self, scene: &Scene, colour: Rgba, window: &mut Window, cx: &mut App) {
+        let Some(media) = &self.clip.media else {
+            return;
+        };
+        let peaks = scene
+            .pictures
+            .update(cx, |pictures, cx| pictures.peaks(&media.id, cx));
+        let body = self.body();
+        if let Some(peaks) = peaks {
+            let shape = self.wave_shape(&peaks, body, scene);
+            if let Some(shape) = shape {
+                let mask = ContentMask {
+                    bounds: self.visible,
+                };
+                window.with_content_mask(Some(mask), |window| window.paint_path(shape, colour));
+            }
+        }
+        if f32::from(self.bounds.size.height) >= LINE_FROM && self.has_volume() {
+            self.paint_volume(body, scene, window);
+        }
+    }
+
+    /// A sound at its own volume from start to end needs no line.
+    fn has_volume(&self) -> bool {
+        let item = &self.clip.item;
+        let has_keys = item.gain_keys.as_ref().is_some_and(|keys| !keys.is_empty());
+        let moves = [item.fade_in, item.fade_out, item.gain_db];
+        has_keys || moves.into_iter().flatten().any(|value| value != 0.0)
+    }
+
+    fn wave_shape(&self, peaks: &Peaks, body: Bounds<Pixels>, scene: &Scene) -> Option<gpui::Path> {
+        let shown = body.intersect(&self.visible);
+        let (from, to) = (shown.left(), shown.right());
+        let count = f32::from(to - from).ceil() as usize;
+        if count < 2 {
+            return None;
+        }
+        let per_point = 1.0 / scene.scale.per_frame;
+        let first = f64::from(f32::from(from - body.left())) * per_point;
+        let to_peak = peaks.per_second / scene.board.fps;
+        let speed = self.clip.speed();
+        let half = f32::from(body.size.height) / 2.0 - 1.5;
+        let middle = body.center().y;
+        let height_at = |x: usize| {
+            let local = first + x as f64 * per_point;
+            let source = |local: f64| (self.clip.source_in + local * speed) * to_peak;
+            let (start, end) = (source(local) as usize, source(local + per_point) as usize);
+            let end = end.max(start + 1).min(peaks.values.len());
+            let loudest = peaks.values.get(start.min(end)..end)?.iter().max()?;
+            let gain = gain_at(&self.clip.item, local) as f32;
+            Some((f32::from(*loudest) / 255.0 * gain).min(1.0) * half)
+        };
+        let heights: Vec<f32> = (0..=count)
+            .map(|x| height_at(x).unwrap_or(0.0).max(0.4))
+            .collect();
+        let place = |x: usize, height: f32| point(from + px(x as f32), middle + px(height));
+        let mut path = PathBuilder::fill();
+        path.move_to(place(0, -heights[0]));
+        for (x, height) in heights.iter().enumerate().skip(1) {
+            path.line_to(place(x, -height));
+        }
+        for (x, height) in heights.iter().enumerate().rev() {
+            path.line_to(place(x, *height));
+        }
+        path.close();
+        path.build().ok()
+    }
+
+    /// The line of the volume with a handle at each key and at the ends of the fades.
+    fn paint_volume(&self, body: Bounds<Pixels>, scene: &Scene, window: &mut Window) {
+        let item = &self.clip.item;
+        let x_at = |local: f64| body.left() + px((local * scene.scale.per_frame) as f32);
+        let y_at = |local: f64, is_silent: bool| match is_silent {
+            true => body.bottom() - px(1.0),
+            false => body.top() + body.size.height * level_of(decibels_at(item, local)) as f32,
+        };
+        let (rise, fall) = (item.fade_in.unwrap_or(0.0), item.fade_out.unwrap_or(0.0));
+        let end = item.duration;
+        let mut handles: Vec<f64> = item
+            .gain_keys
+            .iter()
+            .flatten()
+            .map(|key| key.frame)
+            .collect();
+        handles.extend((rise > 0.0).then_some(rise));
+        handles.extend((fall > 0.0).then_some(end - fall));
+        handles.sort_by(f64::total_cmp);
+        let mut line = PathBuilder::stroke(px(1.25));
+        line.move_to(point(body.left(), y_at(0.0, rise > 0.0)));
+        for local in &handles {
+            line.line_to(point(x_at(*local), y_at(*local, false)));
+        }
+        line.line_to(point(body.right(), y_at(end, fall > 0.0)));
+        let mask = ContentMask {
+            bounds: self.visible,
+        };
+        window.with_content_mask(Some(mask), |window| {
+            if let Ok(line) = line.build() {
+                window.paint_path(line, theme::faded(0xffffff, 0.75));
+            }
+            for local in &handles {
+                let at = point(x_at(*local), y_at(*local, false));
+                let dot = Bounds::centered_at(at, size(px(8.0), px(8.0)));
+                window.paint_quad(fill(dot, theme::WHITE).corner_radii(px(4.0)));
+            }
+        });
+    }
+}
+
+/// Pictures are asked for at these steps, so that a zoom finds most of them again.
+fn time_grid(seconds: f64) -> f64 {
+    let grid = 2_f64.powf(seconds.log2().floor() - 1.0);
+    grid.clamp(1.0 / 32.0, 64.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_are_asked_for_at_steps_well_under_a_tile() {
+        assert_eq!(time_grid(1.6), 0.5);
+        assert_eq!(time_grid(0.001), 1.0 / 32.0);
+        assert_eq!(time_grid(1.0), 0.5);
+        assert_eq!(time_grid(10_000.0), 64.0);
+    }
+}

@@ -1,0 +1,310 @@
+//! The bar over the timeline: tools, the selected item's main values, and how the lanes look.
+
+use gpui::{
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+};
+
+use super::board::{Board, Clip};
+use super::geometry::LaneSize;
+use super::values::{fitting, leader, value_field, values_of};
+use crate::assets::Icon;
+use crate::commands::{LATER, run, timeline_menu};
+use crate::desk::Models;
+use crate::keymap::{Command, Keymap};
+use crate::number;
+use crate::parts::{Button, Item, Look as _, Popups, Slider, words};
+use crate::stage::Tool;
+use crate::theme;
+
+const TOOLS_ROOM: f32 = 184.0;
+const LOOK_ROOM: f32 = 352.0;
+const NAME_ROOM: f32 = 130.0;
+
+pub struct EditBar {
+    models: Models,
+}
+
+impl EditBar {
+    pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
+        cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.stage, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.transport, |this, _, cx| {
+            if this.models.session.read(cx).selected.is_empty() {
+                return;
+            }
+            cx.notify();
+        })
+        .detach();
+        Self { models }
+    }
+
+    fn tools(&self, cx: &App) -> impl IntoElement + use<> {
+        let current = self.models.stage.read(cx).tool;
+        let keymap = Keymap::default();
+        let tool = |id: &'static str, icon, name: &'static str, tool, command| {
+            let models = self.models.clone();
+            Button::icon(id, icon, name)
+                .key(SharedString::from(keymap.key(command).to_string()))
+                .selected(current == tool)
+                .on_press(move |_, window, cx| run(command, &models, window, cx))
+        };
+        let later = |id: &'static str, icon, name: &'static str, key: &'static str| {
+            Button::icon(id, icon, name).key(key).disabled(Some(LATER))
+        };
+        div()
+            .id("tools")
+            .role(Role::Toolbar)
+            .aria_label("Tools")
+            .flex()
+            .flex_none()
+            .gap(px(2.0))
+            .child(tool(
+                "select",
+                Icon::Select,
+                "Select",
+                Tool::Select,
+                Command::ToolSelect,
+            ))
+            .child(tool(
+                "blade",
+                Icon::Blade,
+                "Blade",
+                Tool::Blade,
+                Command::ToolBlade,
+            ))
+            .child(later("slip", Icon::Slip, "Slip", "Y"))
+            .child(later("roll", Icon::Roll, "Roll", "N"))
+            .child(tool(
+                "hand",
+                Icon::Hand,
+                "Hand",
+                Tool::Hand,
+                Command::ToolHand,
+            ))
+    }
+
+    fn values(&self, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let session = self.models.session.read(cx);
+        let Some(board) = session.board() else {
+            return Vec::new();
+        };
+        if let Some(gap) = &session.gap {
+            let length = number::seconds((gap.to - gap.from) / board.fps);
+            return vec![name("Gap"), fact("Length", length), self.close_gap()];
+        }
+        let leader = leader(&board, &session.selected);
+        let Some(clip) = leader else {
+            return self.no_selection(&board, cx);
+        };
+        let mates = board.with_mates(clip.id());
+        let others = session.selected.iter().filter(|id| !mates.contains(id));
+        if others.count() > 0 {
+            return several(&board, &session.selected);
+        }
+        let room = f32::from(window.viewport_size().width) - TOOLS_ROOM - LOOK_ROOM - NAME_ROOM;
+        let values = fitting(values_of(&board, clip), room);
+        let mut shown = vec![name(clip.name.clone())];
+        for value in values {
+            shown.push(value_field(&self.models, &board, clip, value, cx).into_any_element());
+        }
+        shown.push(self.more());
+        shown
+    }
+
+    fn close_gap(&self) -> AnyElement {
+        let models = self.models.clone();
+        Button::quiet("close-gap", "Close gap")
+            .key("⌫")
+            .on_press(move |_, window, cx| run(Command::Delete, &models, window, cx))
+            .into_any_element()
+    }
+
+    fn more(&self) -> AnyElement {
+        let models = self.models.clone();
+        Button::icon("more", Icon::More, "More for this item")
+            .on_press(move |press, window, cx| {
+                let entries = timeline_menu(&models, cx);
+                Popups::menu_under(press, entries, window, cx);
+            })
+            .into_any_element()
+    }
+
+    fn no_selection(&self, board: &Board, cx: &App) -> Vec<AnyElement> {
+        let stage = self.models.stage.read(cx);
+        let time = |frame: f64| number::timecode_text(frame, board.fps);
+        if stage.mark_in.is_none() && stage.mark_out.is_none() {
+            let length = number::clock(board.end / board.fps);
+            return vec![
+                fact("Project length", length),
+                fact("Frame rate", format!("{} fps", board.fps)),
+            ];
+        }
+        let from = stage.mark_in.unwrap_or(0.0);
+        let to = stage.mark_out.unwrap_or(board.end);
+        let stage = self.models.stage.clone();
+        let clear = Button::quiet("clear-marks", "Clear").on_press(move |_, _, cx| {
+            stage.update(cx, |stage, cx| stage.set_marks(None, None, cx));
+        });
+        vec![
+            fact("In", time(from)),
+            fact("Out", time(to)),
+            fact("Length", number::seconds((to - from) / board.fps)),
+            clear.into_any_element(),
+        ]
+    }
+
+    fn look(&self, cx: &App) -> impl IntoElement + use<> {
+        let stage = self.models.stage.read(cx);
+        let (range, scale) = (stage.range(), stage.scale());
+        let (snapping, linking, size) = (stage.snapping, stage.linking, stage.lane_size);
+        let playhead = self.models.transport.read(cx).frame();
+        let toggles = |change: fn(&mut crate::stage::Stage)| {
+            let stage = self.models.stage.clone();
+            move |_: &crate::parts::Press, _: &mut Window, cx: &mut App| {
+                stage.update(cx, |stage, cx| {
+                    change(stage);
+                    cx.notify();
+                });
+            }
+        };
+        let (zoomed, fitted, sized) = (
+            self.models.stage.clone(),
+            self.models.clone(),
+            self.models.stage.clone(),
+        );
+        div()
+            .id("timeline-look")
+            .role(Role::Toolbar)
+            .aria_label("Timeline view")
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(2.0))
+            .child(
+                Button::icon("snapping", Icon::Snap, "Snapping")
+                    .on(snapping)
+                    .on_press(toggles(|stage| stage.snapping = !stage.snapping)),
+            )
+            .child(
+                Button::icon("linking", Icon::Link, "Linked selection")
+                    .on(linking)
+                    .on_press(toggles(|stage| stage.linking = !stage.linking)),
+            )
+            .child(
+                Button::icon("lanes-size", Icon::Lanes, "Lane size").on_press(
+                    move |press, window, cx| {
+                        let entries = LaneSize::ALL.map(|it| {
+                            let stage = sized.clone();
+                            Item::new(it.name(), move |_, cx| {
+                                stage.update(cx, |stage, cx| stage.set_lane_size(it, cx));
+                            })
+                            .checked(it == size)
+                            .into()
+                        });
+                        Popups::menu_under_right(press, entries.into(), window, cx);
+                    },
+                ),
+            )
+            .child(div().w(px(16.0)))
+            .child(Slider::new(
+                "zoom",
+                "Zoom",
+                range.slider(scale.per_frame),
+                104.0,
+                move |value, _, cx| {
+                    zoomed.update(cx, |stage, cx| {
+                        let x = stage.anchor(playhead);
+                        stage.zoom_to(range.at_slider(value), x, cx);
+                    });
+                },
+            ))
+            .child(div().w(px(4.0)))
+            .child(
+                Button::quiet("fit", "Fit")
+                    .named("Fit the project")
+                    .key("⌘0")
+                    .size(theme::SMALL)
+                    .colour(theme::TEXT_2)
+                    .on_press(move |_, window, cx| run(Command::Fit, &fitted, window, cx)),
+            )
+            .child(
+                Button::quiet("mixer", "Mixer")
+                    .with_icon(Icon::Mixer)
+                    .size(theme::SMALL)
+                    .disabled(Some(LATER)),
+            )
+    }
+}
+
+fn several(board: &Board, selected: &[String]) -> Vec<AnyElement> {
+    let clips: Vec<&Clip> = selected.iter().filter_map(|id| board.clip(id)).collect();
+    let from = clips.iter().map(|clip| clip.start).fold(f64::MAX, f64::min);
+    let to = clips.iter().map(|clip| clip.end()).fold(0.0, f64::max);
+    vec![
+        name(format!("{} items", clips.len())),
+        fact("Length", number::seconds((to - from) / board.fps)),
+    ]
+}
+
+fn name(text: impl Into<SharedString>) -> AnyElement {
+    words(text, theme::BODY, theme::TEXT)
+        .font_weight(theme::MEDIUM)
+        .max_w(px(160.0))
+        .truncate()
+        .into_any_element()
+}
+
+fn fact(name: &'static str, value: impl Into<SharedString>) -> AnyElement {
+    let value = value.into();
+    div()
+        .id(name)
+        .role(Role::Label)
+        .aria_label(format!("{name}, {value}"))
+        .flex()
+        .flex_none()
+        .gap(px(6.0))
+        .child(words(name, theme::SMALL, theme::TEXT_3))
+        .child(
+            words(value, theme::SMALL, theme::TEXT)
+                .font_weight(theme::MEDIUM)
+                .figures(),
+        )
+        .into_any_element()
+}
+
+impl Render for EditBar {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let values = self.values(window, cx);
+        div()
+            .id("edit-bar")
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_between()
+            .px(px(10.0))
+            .bg(theme::PANEL)
+            .border_t_1()
+            .border_color(theme::HAIRLINE)
+            .child(
+                div()
+                    .flex()
+                    .min_w_0()
+                    .items_center()
+                    .child(self.tools(cx))
+                    .child(
+                        div()
+                            .id("values")
+                            .role(Role::Group)
+                            .aria_label("Selection")
+                            .flex()
+                            .min_w_0()
+                            .items_center()
+                            .gap(px(14.0))
+                            .pl(px(26.0))
+                            .children(values),
+                    ),
+            )
+            .child(self.look(cx))
+    }
+}
