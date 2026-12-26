@@ -252,10 +252,15 @@ impl Desk {
         let sample = self.mix.position();
         let mut block = [[0.0; 2]; BLOCK];
         self.mix.read(&mut block);
+        self.hand_over(sample, block);
         self.note_levels(sample, &block);
         for (media, error) in self.mix.take_errors() {
             (self.events)(SoundEvent::Failed(media, error));
         }
+        true
+    }
+
+    fn hand_over(&mut self, sample: u64, block: Block) {
         match &mut self.state {
             State::Cued {
                 from,
@@ -276,7 +281,6 @@ impl Desk {
                 self.feeder.push(sample, &block);
             }
         }
-        true
     }
 
     fn note_levels(&mut self, sample: u64, block: &Block) {
