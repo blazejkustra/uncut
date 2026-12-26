@@ -23,6 +23,11 @@ impl Gpu {
         let no_adapter = |error: &dyn std::fmt::Display| RenderError::NoAdapter(error.to_string());
         let mut wanted = wgpu::InstanceDescriptor::new_without_display_handle();
         wanted.backends = wgpu::Backends::METAL | wgpu::Backends::VULKAN;
+        if cfg!(target_os = "linux") {
+            // It names things, for which Vulkan's loader looks up their device without a lock, and
+            // crashes when another thread opens or closes one at that moment.
+            wanted.flags.remove(wgpu::InstanceFlags::DEBUG);
+        }
         let instance = wgpu::Instance::new(wanted);
         let options = wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
