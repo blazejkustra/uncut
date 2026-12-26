@@ -4203,6 +4203,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "judge-agent"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "clap",
+ "serde",
+ "serde_json",
+ "uncut-agent",
+ "uncut-compat",
+]
+
+[[package]]
 name = "judge-pictures"
 version = "0.0.1"
 dependencies = [
@@ -8106,11 +8118,13 @@ dependencies = [
 name = "uncut-agent"
 version = "0.0.1"
 dependencies = [
- "uncut-checks",
- "uncut-core",
- "uncut-plugins",
- "uncut-protocol",
- "uncut-store",
+ "percent-encoding",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "uncut-compat",
+ "url",
 ]
 
 [[package]]

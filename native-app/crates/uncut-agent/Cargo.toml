@@ -11,8 +11,12 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-uncut-checks.workspace = true
-uncut-core.workspace = true
-uncut-plugins.workspace = true
-uncut-protocol.workspace = true
-uncut-store.workspace = true
+percent-encoding.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uncut-compat.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
