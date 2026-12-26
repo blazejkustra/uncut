@@ -237,6 +237,7 @@ impl<'js> Decoder<'_, 'js> {
                 .read(Field::Justify, place_along)?
                 .unwrap_or(Place::Start),
             wrap: own.read(Field::Wrap, flag)?.unwrap_or(false),
+            cut: 0.0,
             panel,
         })))
     }

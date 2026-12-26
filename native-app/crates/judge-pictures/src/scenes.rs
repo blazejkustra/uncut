@@ -23,14 +23,14 @@ const EXPORT: (u32, u32) = (1920, 1080);
 /// Of the committed pictures, about what the preview draws.
 const PREVIEW: (u32, u32) = (640, 360);
 const SHRINK: usize = 3;
-const FPS: f64 = 30.0;
+pub const FPS: f64 = 30.0;
 const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 const APPROVED: &str = "scene";
 const SHRUNK: &str = "scene-size";
 
 pub struct Scene {
     pub name: String,
-    duration: f64,
+    pub duration: f64,
     moments: Vec<f64>,
 }
 
@@ -62,7 +62,7 @@ fn scene(line: &str) -> Result<Scene> {
 pub struct Stage {
     folder: PathBuf,
     resolver: SharedResolver,
-    compositor: Compositor,
+    pub compositor: Compositor,
 }
 
 /// A moment that isn't as it should be.
@@ -104,6 +104,12 @@ impl Stage {
     }
 
     pub fn draw(&mut self, script: &mut Script, seconds: f64, size: (u32, u32)) -> Result<Picture> {
+        let plan = Self::plan(script, seconds)?;
+        let frames = FrameSet::default();
+        Ok(self.compositor.read_back(&plan, &frames, size)?)
+    }
+
+    pub fn plan(script: &mut Script, seconds: f64) -> Result<FramePlan> {
         let list = script.draw(seconds)?;
         let layer = Layer {
             item: "graphic".to_owned(),
@@ -119,13 +125,11 @@ impl Stage {
             local: seconds * FPS,
             seconds,
         };
-        let plan = FramePlan {
+        Ok(FramePlan {
             canvas: EXPORT,
             background: BLACK,
             layers: vec![layer],
-        };
-        let frames = FrameSet::default();
-        Ok(self.compositor.read_back(&plan, &frames, size)?)
+        })
     }
 
     /// Writes the pictures that later runs are compared with.

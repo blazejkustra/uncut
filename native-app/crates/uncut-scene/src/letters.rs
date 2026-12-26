@@ -8,22 +8,31 @@ use kurbo::{Affine, Rect, Vec2};
 use crate::draw::{Command, Geometry, Letters, Paint, PictureSource};
 use crate::looks::together;
 use crate::node::{Color, Fill};
+use crate::on_pixels::Grid;
 use crate::resolve::{Resolver, scale_of, turn};
 use crate::text::{Laid, PanelRect, PlacedGlyph, Run, TextNode, TextPart};
 
 impl Resolver {
-    pub(crate) fn add_text(&mut self, node: &TextNode, place: Affine, out: &mut Vec<Command>) {
+    pub(crate) fn add_text(
+        &mut self,
+        node: &TextNode,
+        place: Affine,
+        grid: Grid,
+        out: &mut Vec<Command>,
+    ) {
         let laid = self.text.lay_out(node);
         if let Some(panel) = &node.panel {
             out.extend(
                 laid.panels
                     .iter()
-                    .map(|rect| panel_command(rect, panel.fill.clone(), place)),
+                    .map(|rect| grid.panel(rect, place))
+                    .map(|rect| panel_command(&rect, panel.fill.clone(), place)),
             );
         }
         for (span, rect) in &laid.markers {
             if let Some(marker) = node.spans[*span].marker {
-                out.push(panel_command(rect, Fill::Solid(marker.color), place));
+                let rect = grid.panel(rect, place);
+                out.push(panel_command(&rect, Fill::Solid(marker.color), place));
             }
         }
         if let Some(shadow) = node.shadow.filter(|shadow| shadow.color.0[3] > 0.0) {
@@ -34,12 +43,23 @@ impl Resolver {
                 shadow.color.0[2],
                 1.0,
             ]));
-            let letters = self.all_letters(node, &laid, moved, shade);
+            let letters = self.all_letters(node, &laid, moved, grid, shade);
             let opacity = f64::from(shadow.color.0[3]);
             let sigma = shadow.blur / 2.0 * scale_of(place);
             out.extend(together(letters, opacity, sigma));
         }
-        out.extend(self.all_letters(node, &laid, place, Shade::Own));
+        out.extend(self.all_letters(node, &laid, place, grid, Shade::Own));
+        for (span, rect) in &laid.strikes {
+            let own = node.spans[*span].color.map(Fill::Solid);
+            out.push(Command::Fill {
+                geometry: Geometry::Rect(grid.edges(*rect, place)),
+                place,
+                paint: Paint {
+                    fill: own.unwrap_or_else(|| node.fill.clone()),
+                    area: Rect::new(0.0, 0.0, laid.size[0], laid.size[1]),
+                },
+            });
+        }
     }
 
     fn all_letters(
@@ -47,6 +67,7 @@ impl Resolver {
         node: &TextNode,
         laid: &Arc<Laid>,
         place: Affine,
+        grid: Grid,
         shade: Shade,
     ) -> Vec<Command> {
         let pieces = pieces_of(node, laid);
@@ -61,10 +82,27 @@ impl Resolver {
                 continue;
             }
             let place = part.map_or(place, |part| place * part_place(part, piece, laid));
+            let line = &laid.lines[piece[0].line(laid)];
+            let size = f64::from(laid.runs[piece[0].run].size);
+            let (place, is_on_quarters) = grid.line(line, size, place);
             let mut commands = Vec::new();
             for stroke in [true, false] {
                 for piece in piece {
-                    self.add_piece(node, laid, piece, place, shade, stroke, &mut commands);
+                    let letters = Letters {
+                        laid: Arc::clone(laid),
+                        run: piece.run,
+                        glyphs: piece.glyphs.clone(),
+                        is_on_quarters,
+                    };
+                    self.add_piece(
+                        node,
+                        letters,
+                        piece.part,
+                        place,
+                        shade,
+                        stroke,
+                        &mut commands,
+                    );
                 }
             }
             out.extend(together(commands, opacity, 0.0));
@@ -76,17 +114,18 @@ impl Resolver {
     fn add_piece(
         &mut self,
         node: &TextNode,
-        laid: &Arc<Laid>,
-        piece: &Piece,
+        letters: Letters,
+        part: Option<usize>,
         place: Affine,
         shade: Shade,
         is_stroke: bool,
         out: &mut Vec<Command>,
     ) {
-        let run = &laid.runs[piece.run];
+        let laid = &letters.laid;
+        let run = &laid.runs[letters.run];
         if run.has_pictures {
             if !is_stroke {
-                self.add_pictures(run, &run.glyphs[piece.glyphs.clone()], place, out);
+                self.add_pictures(run, &run.glyphs[letters.glyphs.clone()], place, out);
             }
             return;
         }
@@ -94,24 +133,21 @@ impl Resolver {
         if is_stroke && stroke.is_none() {
             return;
         }
-        let own = match (stroke, piece.part.and_then(|part| node.parts[part].color)) {
+        let own = match (stroke, part.and_then(|part| node.parts[part].color)) {
             (Some(stroke), _) => stroke.fill.clone(),
             (None, Some(color)) => Fill::Solid(color),
             (None, None) => fill_of(node, run),
         };
+        let area = Rect::new(0.0, 0.0, laid.size[0], laid.size[1]);
         out.push(Command::Letters {
-            letters: Letters {
-                laid: Arc::clone(laid),
-                run: piece.run,
-                glyphs: piece.glyphs.clone(),
-            },
+            letters,
             place,
             paint: Paint {
                 fill: match shade {
                     Shade::Own => own,
                     Shade::Flat(color) => Fill::Solid(color),
                 },
-                area: Rect::new(0.0, 0.0, laid.size[0], laid.size[1]),
+                area,
             },
             stroke: stroke.map(|stroke| stroke.width),
         });

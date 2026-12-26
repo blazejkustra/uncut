@@ -15,9 +15,11 @@ use parley::{FontContext, Layout, LayoutContext};
 use peniko::FontData;
 use unicode_segmentation::UnicodeSegmentation as _;
 
+use super::advances::Fractions;
 use super::shape::{SpanBrush, shape};
 use super::{
-    Fonts, LetterHeights, Panel, STEM_ROOM, TextAlign, TextNode, TextSpan, TextWidth, emoji, ink,
+    Fonts, LetterHeights, Panel, TextAlign, TextNode, TextSpan, TextWidth, emoji, ink, stem_lift,
+    stem_room,
 };
 use crate::digest::Digest;
 
@@ -43,6 +45,8 @@ pub struct Run {
     pub coords: Vec<i16>,
     /// How far a point leans to the right per pixel above the baseline, for a font without italics.
     pub skew: f64,
+    /// How much of what its letters grow by, to look as heavy as in a browser, goes up.
+    pub lift: f64,
     /// The font has no such weight and asks for wider strokes.
     pub is_emboldened: bool,
     /// The font holds pictures instead of outlines.
@@ -60,6 +64,8 @@ pub struct Line {
     pub x: f64,
     pub top: f64,
     pub baseline: f64,
+    /// Before it was rounded.
+    pub exact_baseline: f64,
     pub width: f64,
     pub height: f64,
 }
@@ -79,6 +85,8 @@ pub struct Laid {
     pub panels: Vec<PanelRect>,
     /// The markers behind spans, with the index of their span.
     pub markers: Vec<(usize, PanelRect)>,
+    /// The lines through spans, with the index of their span.
+    pub strikes: Vec<(usize, Rect)>,
 }
 
 pub(crate) struct TextEngine {
@@ -209,6 +217,11 @@ impl Reach {
     }
 }
 
+/// Browsers measure lines in 64ths of a pixel, rounded down.
+fn in_steps(height: f64) -> f64 {
+    (height * 64.0).floor() / 64.0
+}
+
 struct Setter<'a> {
     node: &'a TextNode,
     /// Around all lines, and around each of them.
@@ -232,15 +245,23 @@ impl<'a> Setter<'a> {
 
     fn set(&self, mut layout: Layout<SpanBrush>) -> Laid {
         let around = 2.0 * (self.block[0] + self.inline[0]);
-        let (TextWidth::Fixed(most) | TextWidth::UpTo(most)) = self.node.style.width;
-        layout.break_all_lines(Some((most - around + LEEWAY).max(0.0) as f32));
+        let most = match self.node.style.width {
+            TextWidth::Fixed(most) | TextWidth::UpTo(most) => Some(most),
+            TextWidth::Unbroken => None,
+        };
+        let wider = shaped_wider(&mut layout);
+        layout.break_all_lines(most.map(|most| {
+            let room = (most - around).max(0.0);
+            (room * wider + LEEWAY) as f32
+        }));
 
         let widths: Vec<f64> = layout.lines().map(|line| inked_width(&line)).collect();
         let widest = widths.iter().copied().fold(0.0, f64::max) + around;
         let is_broken = layout.lines().any(|line| is_wrapped(&line));
         let width = match self.node.style.width {
             TextWidth::UpTo(most) if !is_broken => widest.min(most),
-            _ => most,
+            TextWidth::Fixed(most) | TextWidth::UpTo(most) => most,
+            TextWidth::Unbroken => widest,
         };
 
         let reach = layout
@@ -252,17 +273,19 @@ impl<'a> Setter<'a> {
             runs: Vec::new(),
             panels: Vec::new(),
             markers: Vec::new(),
+            strikes: Vec::new(),
         };
         let mut top = self.block[1];
         for (line, line_width) in layout.lines().zip(widths) {
             let extent = self.extent(&line, reach);
             let share = self.free_share();
-            let free = width - around - line_width;
+            let free = (width - around - line_width).max(0.0);
             let placed = Line {
                 text: line.text_range(),
                 x: self.block[0] + self.inline[0] + free * share,
                 top,
                 baseline: (top + extent.ascent).round(),
+                exact_baseline: top + extent.ascent,
                 width: line_width,
                 height: extent.ascent + extent.descent,
             };
@@ -286,14 +309,14 @@ impl<'a> Setter<'a> {
 
     fn extent(&self, line: &ParleyLine<SpanBrush>, root: Reach) -> Reach {
         let style = &self.node.style;
-        let root = root.leaded(style.line_height * style.size);
+        let root = root.leaded(in_steps(style.line_height * style.size));
         line.items().fold(root, |extent, item| {
             let PositionedLayoutItem::GlyphRun(run) = item else {
                 return extent;
             };
             let scale = self.span_of(&run).map_or(1.0, |(_, span)| span.scale);
             let reach = Reach::new(run.span_metrics());
-            extent.union(reach.leaded(style.line_height * style.size * scale))
+            extent.union(reach.leaded(in_steps(style.line_height * style.size * scale)))
         })
     }
 
@@ -331,6 +354,8 @@ impl<'a> Setter<'a> {
                 if let Some(marker) = self.marker_behind(&set, root, from, x, placed) {
                     laid.markers.push(marker);
                 }
+                laid.strikes
+                    .extend(self.strike_through(&set, root, from, x, placed));
                 laid.runs.push(set);
             }
         }
@@ -344,9 +369,11 @@ impl<'a> Setter<'a> {
         baseline: f64,
     ) -> Run {
         let mut glyphs = Vec::with_capacity(clusters.len());
+        let fractions = Fractions::of(run);
         for cluster in clusters {
             let byte = cluster.text_range().start as u32;
             let mut pen = *x;
+            let mut lost = 0.0;
             for glyph in cluster.glyphs() {
                 glyphs.push(PlacedGlyph {
                     id: glyph.id,
@@ -355,9 +382,11 @@ impl<'a> Setter<'a> {
                     advance: glyph.advance,
                     byte,
                 });
-                pen += f64::from(glyph.advance);
+                let rest = fractions.lost(glyph.id);
+                pen += f64::from(glyph.advance) + rest;
+                lost += rest;
             }
-            *x += f64::from(cluster.advance());
+            *x += f64::from(cluster.advance()) + lost;
         }
         let synthesis = run.synthesis();
         let coords: Vec<i16> = run
@@ -374,18 +403,22 @@ impl<'a> Setter<'a> {
         } else {
             ink::ink_of(run.font(), run.font_size(), &coords, skew, &glyphs)
         };
+        let room = stem_room(f64::from(run.font_size()));
         let brush = clusters.first().map_or(0, |cluster| cluster.style().brush);
+        let span = usize::from(brush).checked_sub(1);
+        let own_weight = span.and_then(|span| self.node.spans[span].weight);
         Run {
+            lift: stem_lift(own_weight.unwrap_or(self.node.style.weight)),
             font: run.font().clone(),
             size: run.font_size(),
             coords,
             skew,
             is_emboldened: synthesis.embolden(),
             has_pictures,
-            span: usize::from(brush).checked_sub(1),
+            span,
             line: 0,
             glyphs,
-            ink: ink.map(|ink| ink.inflate(STEM_ROOM, STEM_ROOM)),
+            ink: ink.map(|ink| ink.inflate(room, room)),
         }
     }
 
@@ -414,14 +447,34 @@ impl<'a> Setter<'a> {
         let marker = self.node.spans[index].marker?;
         let em = f64::from(run.size);
         let to = to.min(line.x + line.width);
+        let [above, below] = marker.reach.map_or([reach.ascent, reach.descent], |reach| {
+            reach.map(|share| share * em)
+        });
         let rect = Rect::new(
             from - marker.overhang * em,
-            line.baseline - reach.ascent,
+            line.baseline - above,
             to + marker.overhang * em,
-            line.baseline + reach.descent,
+            line.baseline + below,
         );
         let radius = marker.radius * em;
         (to > from).then_some((index, PanelRect { rect, radius }))
+    }
+
+    /// At a third of the ascent, as Chromium draws it.
+    fn strike_through(
+        &self,
+        run: &Run,
+        reach: Reach,
+        from: f64,
+        to: f64,
+        line: &Line,
+    ) -> Option<(usize, Rect)> {
+        let index = run.span?;
+        let thickness = self.node.spans[index].strike?;
+        let to = to.min(line.x + line.width);
+        let middle = line.baseline - reach.ascent / 3.0;
+        let [top, bottom] = [middle - thickness / 2.0, middle + thickness / 2.0];
+        (to > from).then(|| (index, Rect::new(from, top, to, bottom)))
     }
 
     fn add_block_panel(&self, laid: &mut Laid) {
@@ -438,7 +491,36 @@ impl<'a> Setter<'a> {
 
 fn inked_width(line: &ParleyLine<SpanBrush>) -> f64 {
     let metrics = line.metrics();
-    f64::from(metrics.advance - metrics.hanging_advance).max(0.0)
+    let lost: f64 = line.runs().map(|run| lost_in(&run)).sum();
+    (f64::from(metrics.advance - metrics.hanging_advance) + lost).max(0.0)
+}
+
+/// How many times as wide the text was shaped as its letters are in the end: lines are broken by
+/// the widths of shaping.
+fn shaped_wider(layout: &mut Layout<SpanBrush>) -> f64 {
+    layout.break_all_lines(None);
+    let shaped: f64 = layout
+        .lines()
+        .map(|line| f64::from(line.metrics().advance))
+        .sum();
+    let lost: f64 = layout
+        .lines()
+        .flat_map(|line| line.runs().map(|run| lost_in(&run)).collect::<Vec<_>>())
+        .sum();
+    if shaped + lost > 0.0 {
+        shaped / (shaped + lost)
+    } else {
+        1.0
+    }
+}
+
+fn lost_in(run: &ParleyRun<SpanBrush>) -> f64 {
+    let fractions = Fractions::of(run);
+    let clusters = run.visual_clusters();
+    clusters
+        .flat_map(|cluster| cluster.glyphs())
+        .map(|glyph| fractions.lost(glyph.id))
+        .sum()
 }
 
 /// Whether the line ends where the text itself doesn't break.

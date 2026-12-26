@@ -157,6 +157,40 @@ fn every_letter_finds_a_font() {
     }
 }
 
+#[test]
+fn letters_are_as_wide_as_in_a_browser() {
+    let size = 33.0871;
+    for (letters, thousandths) in [("f", 342.574), ("fy", 930.225), ("me", 1491.740)] {
+        let style = style("DM Sans", size, 700.0, TextWidth::Unbroken);
+        let laid = resolver().lay_out(&text(&letters.repeat(200), style));
+        let width = laid.size[0] / 200.0 / size * 1000.0;
+        assert!((width - thousandths).abs() < 0.35, "{letters}: {width}");
+    }
+}
+
+#[test]
+fn a_text_fits_into_the_width_it_was_measured_with() {
+    let mut resolver = resolver();
+    for content in [
+        "1:04:18",
+        "Saturday run",
+        "me",
+        "Get it done, one shot at a time.",
+    ] {
+        for size in [13.0, 21.5, 33.087, 96.0] {
+            let set = |width| text(content, style("DM Sans", size, 700.0, width));
+            let measured = resolver.lay_out(&set(TextWidth::Unbroken)).size;
+            for width in [TextWidth::Fixed(measured[0]), TextWidth::UpTo(measured[0])] {
+                assert_eq!(
+                    resolver.lay_out(&set(width)).size,
+                    measured,
+                    "{content} {size}"
+                );
+            }
+        }
+    }
+}
+
 /// The numbers are a Mac's. A server gives the same ones.
 #[test]
 fn bundled_fonts_are_as_wide_on_every_system() {
@@ -173,7 +207,7 @@ fn bundled_fonts_are_as_wide_on_every_system() {
         let style = style(family, 48.0, 700.0, TextWidth::UpTo(4000.0));
         resolver.lay_out(&text(content, style)).lines[0].width
     });
-    let expected = [790.969, 1008.0, 761.047, 1002.726, 813.563];
+    let expected = [790.947, 1008.0, 760.940, 1002.726, 813.563];
     for (width, expected) in widths.iter().zip(expected) {
         assert!((width - expected).abs() < 0.01, "{widths:?}");
     }
@@ -338,6 +372,7 @@ fn a_span_changes_only_its_own_letters() {
         fonts: None,
         scale: 1.0,
         marker: None,
+        strike: None,
     };
     let node = TextNode {
         spans: Arc::new([span]),

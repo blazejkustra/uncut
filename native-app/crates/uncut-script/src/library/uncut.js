@@ -114,7 +114,8 @@ const valueOf = ({ at: _at, ease: _ease, value, ...fields }) => (value === undef
 
 export const keys = (t, stops, curve) => {
   number(t, "t");
-  if (!Array.isArray(stops) || stops.length === 0) throw new TypeError("keys needs a list: [{ at: 0, value: 0 }, { at: 1, value: 5 }]");
+  const isStop = (stop) => typeof stop === "object" && stop !== null && !Array.isArray(stop);
+  if (!Array.isArray(stops) || stops.length === 0 || !stops.every(isStop)) throw new TypeError("keys needs a list: [{ at: 0, value: 0 }, { at: 1, value: 5 }]");
   const next = stops.findIndex((stop) => number(stop.at, "at") > t);
   if (next === 0) return valueOf(stops[0]);
   if (next === -1) return valueOf(stops[stops.length - 1]);

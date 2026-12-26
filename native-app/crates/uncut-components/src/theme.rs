@@ -36,6 +36,20 @@ impl<'a> ThemeStyle<'a> {
         own.and_then(css_color).unwrap_or(fallback)
     }
 
+    /// The same, as it is written in CSS.
+    pub fn css(&self, value: Option<&'a str>, fallback: &'a str) -> Css<'a> {
+        let own = value.filter(|value| !value.trim().is_empty());
+        let own = own.map(|value| self.token(value).unwrap_or(value));
+        Css(own
+            .filter(|text| css_color(text).is_some())
+            .unwrap_or(fallback))
+    }
+
+    /// What the theme means by one of its own tokens.
+    pub fn token_css(&self, token: &'static str) -> Css<'a> {
+        self.css(Some(token), default_color(token).unwrap_or_default())
+    }
+
     pub fn color(&self, value: Option<&str>, fallback: &str) -> Color {
         self.color_or(value, css_color(fallback).unwrap_or(BLACK))
     }
@@ -45,10 +59,9 @@ impl<'a> ThemeStyle<'a> {
         self.color(value, default_color(token).unwrap_or_default())
     }
 
-    fn token(&self, name: &str) -> Option<&str> {
-        let own = self
-            .theme
-            .and_then(|theme| theme.colors.as_ref()?.get(name));
+    fn token(&self, name: &str) -> Option<&'a str> {
+        let theme: Option<&'a Theme> = self.theme;
+        let own = theme.and_then(|theme| theme.colors.as_ref()?.get(name));
         own.map(String::as_str).or_else(|| default_color(name))
     }
 
@@ -65,23 +78,43 @@ impl<'a> ThemeStyle<'a> {
         if is_family(family) {
             fonts.push(FontName::named(family));
         }
-        if name == MONO {
-            fonts.extend([
-                FontName::named("SF Mono"),
-                FontName::SystemMono,
-                FontName::named("Menlo"),
-                FontName::AnyMono,
-            ]);
-        } else {
-            fonts.extend([
-                FontName::System,
-                FontName::named("SF Pro Display"),
-                FontName::named("Inter"),
-                FontName::named("Helvetica Neue"),
-                FontName::AnySans,
-            ]);
-        }
+        fonts.extend(stand_ins(name == MONO));
         fonts.into()
+    }
+}
+
+/// A colour that can be read, as it is written in CSS.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Css<'a>(pub &'a str);
+
+impl Css<'_> {
+    pub fn color(self) -> Color {
+        css_color(self.0).unwrap_or(BLACK)
+    }
+}
+
+/// The fonts that Uncut brings along, which components are set in.
+pub fn component_fonts(is_mono: bool) -> Arc<[FontName]> {
+    let own = FontName::named(if is_mono { "DM Mono" } else { "DM Sans" });
+    std::iter::once(own).chain(stand_ins(is_mono)).collect()
+}
+
+fn stand_ins(is_mono: bool) -> Vec<FontName> {
+    if is_mono {
+        vec![
+            FontName::named("SF Mono"),
+            FontName::SystemMono,
+            FontName::named("Menlo"),
+            FontName::AnyMono,
+        ]
+    } else {
+        vec![
+            FontName::System,
+            FontName::named("SF Pro Display"),
+            FontName::named("Inter"),
+            FontName::named("Helvetica Neue"),
+            FontName::AnySans,
+        ]
     }
 }
 

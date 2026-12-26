@@ -182,6 +182,7 @@ impl Runs {
             fonts: own.read(Field::Font, string)?.map(|font| fonts(&font)),
             scale: 1.0,
             marker: None,
+            strike: None,
         };
         if !span.range.is_empty() {
             self.spans.push(span);

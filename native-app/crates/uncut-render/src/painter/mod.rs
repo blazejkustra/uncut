@@ -270,11 +270,12 @@ impl Painter {
             } => {
                 if self.set_paint(shop, command, (paint, *place), base, canvas) {
                     canvas.scene.set_transform(canvas.base * *place);
+                    let size = f64::from(letters.laid.runs[letters.run].size);
                     let growth = match stroke {
                         Some(_) => 0.0,
-                        None => stem_growth(&paint.fill),
+                        None => stem_growth(&paint.fill, size, scale_of(*place)),
                     };
-                    self.write(&mut canvas.scene, letters, growth, *stroke)?;
+                    self.write(&mut canvas.scene, letters, *place, growth, *stroke)?;
                 }
             }
             Command::Picture {
@@ -460,17 +461,26 @@ impl Painter {
         &mut self,
         scene: &mut Scene,
         letters: &Letters,
+        place: Affine,
         growth: f64,
         stroke: Option<f64>,
     ) -> Result<(), RenderError> {
         let run = &letters.laid.runs[letters.run];
         // What a letter grows by goes up, so that it still stands sharply on its line.
-        let lift = if stroke.is_some() { 0.0 } else { growth };
+        let lift = if stroke.is_some() {
+            0.0
+        } else {
+            growth * run.lift
+        };
         let glyphs = run.glyphs[letters.glyphs.clone()]
             .iter()
             .map(|glyph| Glyph {
                 id: glyph.id,
-                x: glyph.x,
+                x: if letters.is_on_quarters {
+                    on_a_quarter(glyph.x, place)
+                } else {
+                    glyph.x
+                },
                 y: glyph.y - lift as f32,
             });
         if let Some(width) = stroke {
@@ -502,6 +512,13 @@ impl Painter {
     }
 }
 
+/// The nearest place across the canvas at a quarter of a pixel.
+fn on_a_quarter(x: f32, place: Affine) -> f32 {
+    let [across, _, _, _, left, _] = place.as_coeffs();
+    let wanted = ((f64::from(x) * across + left) * 4.0 + 0.5).floor() / 4.0;
+    ((wanted - left) / across) as f32
+}
+
 /// Letters grow a little on each side, and more where a font has no bold of its own.
 fn embolden(run: &Run, growth: f64) -> FontEmbolden {
     let size = f64::from(run.size);
@@ -512,8 +529,8 @@ fn embolden(run: &Run, growth: f64) -> FontEmbolden {
     } else {
         0.0
     };
-    let growth = growth + bold;
-    FontEmbolden::new(Diagonal2::new(growth, growth)).with_tolerance(CURVE_TOLERANCE)
+    let grown = Diagonal2::new(growth + bold, growth * run.lift + bold);
+    FontEmbolden::new(grown).with_tolerance(CURVE_TOLERANCE)
 }
 
 fn pen(line: &StrokeLine, geometry: &Geometry) -> Stroke {

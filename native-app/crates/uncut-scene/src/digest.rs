@@ -148,6 +148,7 @@ digest_fields!(Flex {
     align,
     justify,
     wrap,
+    cut,
     panel,
 });
 digest_fields!(Shader {
@@ -197,12 +198,14 @@ digest_fields!(TextSpan {
     italic,
     fonts,
     scale,
-    marker
+    marker,
+    strike,
 });
 digest_fields!(Marker {
     color,
     overhang,
-    radius
+    radius,
+    reach
 });
 digest_fields!(Panel {
     fill,
@@ -236,6 +239,7 @@ digest_fields!(Node {
     h,
     anchor,
     scale,
+    shift,
     rotate,
     skew_x,
     tilt,
@@ -247,6 +251,7 @@ digest_fields!(Node {
     blend,
     grow,
     is_hidden,
+    is_on_pixels,
     content,
 });
 
@@ -255,6 +260,7 @@ impl Digest for TextWidth {
         match self {
             Self::Fixed(width) => (0_u8, *width).digest(hasher),
             Self::UpTo(width) => (1_u8, *width).digest(hasher),
+            Self::Unbroken => 2_u8.digest(hasher),
         }
     }
 }

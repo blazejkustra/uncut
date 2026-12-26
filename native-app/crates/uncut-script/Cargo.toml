@@ -13,11 +13,13 @@ workspace = true
 [dependencies]
 libm.workspace = true
 rquickjs = { workspace = true, features = ["loader"] }
+serde_json.workspace = true
 smallvec.workspace = true
 thiserror.workspace = true
 unicode-segmentation.workspace = true
 uncut-compat.workspace = true
 uncut-maths.workspace = true
+uncut-model.workspace = true
 uncut-scene.workspace = true
 
 [dev-dependencies]

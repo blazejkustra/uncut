@@ -5,20 +5,39 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use uncut_core::Timeline;
+use uncut_core::component::SOLID;
 use uncut_engine::Planner;
 use uncut_media::tools::Tools;
-use uncut_media::{Decoders, MediaAddress, MediaFile, MediaTime, first_able, pipe_decoders};
-use uncut_model::{ItemType, Media, Project};
-use uncut_render::{Compositor, FrameSet, Gpu, Picture, PlaneImporter, upload_importer};
-use uncut_scene::Fonts;
+use uncut_media::{Decoders, Frame, MediaAddress, MediaFile, MediaTime, first_able, pipe_decoders};
+use uncut_model::{Id, Media, Project};
+use uncut_render::{
+    Compositor, Content, FramePlan, FrameSet, Gpu, LayerId, Picture, PlaneImporter, Slot,
+    upload_importer,
+};
+use uncut_scene::{Fonts, PictureRef};
 
 use crate::cases::Case;
+
+const SKETCH: (u32, u32) = (480, 270);
 
 pub struct Artist {
     tools: Tools,
     decoders: Arc<dyn Decoders>,
-    compositor: Compositor,
+    pub compositor: Compositor,
     planner: Planner,
+}
+
+/// A frame of a project, ready to be composed.
+pub struct Prepared {
+    pub plan: FramePlan,
+    /// The media it shows, and when.
+    pub wanted: Vec<(LayerId, Id, f64)>,
+}
+
+pub fn project_in(folder: &Path) -> Result<Project> {
+    let text = std::fs::read_to_string(folder.join("project.json"))
+        .with_context(|| folder.display().to_string())?;
+    Ok(Project::from_file_text(&text)?)
 }
 
 pub struct Drawn {
@@ -45,12 +64,15 @@ impl Artist {
     }
 
     pub fn draw(&mut self, folder: &Path, case: &Case, size: (u32, u32)) -> Result<Drawn> {
-        let text = std::fs::read_to_string(folder.join("project.json"))
-            .with_context(|| folder.display().to_string())?;
-        let project = Project::from_file_text(&text)?;
+        let project = project_in(folder)?;
         let picture = self.compose(folder, project.clone(), case.frame, size)?;
         let ground = self.compose(folder, grounds_of(&project), case.frame, size)?;
         Ok(Drawn { picture, ground })
+    }
+
+    /// Only the picture, in a few pixels.
+    pub fn sketch(&mut self, folder: &Path, case: &Case) -> Result<Picture> {
+        self.compose(folder, project_in(folder)?, case.frame, SKETCH)
     }
 
     fn compose(
@@ -61,28 +83,88 @@ impl Artist {
         size: (u32, u32),
     ) -> Result<Picture> {
         let timeline = Timeline::new(&Arc::new(project));
+        let prepared = self.prepare(folder, &timeline, frame)?;
+        let frames = self.frames_of(folder, timeline.project(), &prepared.wanted)?;
+        Ok(self.compositor.read_back(&prepared.plan, &frames, size)?)
+    }
+
+    pub fn prepare(&mut self, folder: &Path, timeline: &Timeline, frame: f64) -> Result<Prepared> {
         let markup = |media: &Media| {
             let text = std::fs::read_to_string(folder.join(&media.path)).ok()?;
             Some(Arc::from(text))
         };
-        let planned = self.planner.plan(&timeline, frame, &markup);
+        let planned = self.planner.plan(timeline, frame, &markup);
         if let Some((item, problem)) = planned.problems.first() {
             bail!("{item}: {problem}");
         }
-        let mut frames = FrameSet::default();
-        for wanted in planned.pictures {
-            let mut media = timeline.project().media.iter();
-            let media = media
-                .find(|media| media.id == wanted.media)
-                .context("no media")?;
-            let address = MediaAddress::File(folder.join(&media.path));
-            let file = MediaFile::open(&address, &self.tools)?;
-            let at = MediaTime::from_seconds(wanted.seconds);
-            let frame = self.decoders.picture(&file, at, None)?;
-            frames.0.push((wanted.layer, frame));
-        }
-        Ok(self.compositor.read_back(&planned.plan, &frames, size)?)
+        let pictures = planned.pictures.into_iter();
+        let mut wanted: Vec<_> = pictures
+            .map(|picture| (picture.layer, picture.media, picture.seconds))
+            .collect();
+        wanted.extend(pictures_in_nodes(&planned.plan));
+        Ok(Prepared {
+            plan: planned.plan,
+            wanted,
+        })
     }
+
+    pub fn frames_of(
+        &self,
+        folder: &Path,
+        project: &Project,
+        wanted: &[(LayerId, Id, f64)],
+    ) -> Result<FrameSet> {
+        let mut frames = FrameSet::default();
+        for (layer, id, seconds) in wanted {
+            let frame = self.decoded(folder, project, id, *seconds)?;
+            frames.0.push((layer.clone(), frame));
+        }
+        Ok(frames)
+    }
+
+    fn decoded(
+        &self,
+        folder: &Path,
+        project: &Project,
+        id: &str,
+        seconds: f64,
+    ) -> Result<Arc<Frame>> {
+        let mut media = project.media.iter();
+        let media = media
+            .find(|media| media.id == *id)
+            .with_context(|| format!("no media {id}"))?;
+        let address = MediaAddress::File(folder.join(&media.path));
+        let file = MediaFile::open(&address, &self.tools)?;
+        let at = MediaTime::from_seconds(seconds);
+        Ok(self.decoders.picture(&file, at, None)?)
+    }
+}
+
+/// The media that components show.
+fn pictures_in_nodes(plan: &FramePlan) -> Vec<(LayerId, Id, f64)> {
+    let mut found = Vec::new();
+    for layer in &plan.layers {
+        let Content::Nodes(samples) = &layer.content else {
+            continue;
+        };
+        for (sample, list) in samples.iter().enumerate() {
+            for (picture, wanted) in list.pictures.iter().enumerate() {
+                let PictureRef::Media { id, seconds } = wanted else {
+                    continue;
+                };
+                let slot = Slot::Node {
+                    sample: sample as u16,
+                    picture: picture as u16,
+                };
+                let layer = LayerId {
+                    item: layer.item.clone(),
+                    slot,
+                };
+                found.push((layer, id.clone(), *seconds));
+            }
+        }
+    }
+    found
 }
 
 type Parts = (Arc<dyn Decoders>, Box<dyn PlaneImporter>);
@@ -107,13 +189,15 @@ fn native_parts(_gpu: &Arc<Gpu>, _tools: &Tools) -> Result<Parts> {
     bail!("only a Mac has VideoToolbox")
 }
 
-/// The project with nothing but its colour grounds.
+/// The project with nothing but the colour grounds of its main track.
 fn grounds_of(project: &Project) -> Project {
     let mut project = project.clone();
     for track in &mut project.tracks {
-        Arc::make_mut(track)
+        let track = Arc::make_mut(track);
+        let is_main = track.is_main();
+        track
             .items
-            .retain(|item| item.item_type == ItemType::Component);
+            .retain(|item| is_main && item.component.as_deref() == Some(SOLID));
     }
     project
 }

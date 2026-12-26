@@ -39,6 +39,12 @@ colour = 3
 edge = 2
 reason = "JUDGE.md section 5, text: another rasteriser smooths edges in its own way. Lines and places must be the same."
 
+[pictures.component]
+similarity = 0.93
+colour = 3
+edge = 2
+reason = "DESIGN.md section 13: components are drawn again from the same measures, letters and soft shadows by another rasteriser."
+
 [pictures.scene]
 similarity = 0.995
 colour = 1
@@ -49,7 +55,7 @@ reason = "A script against the picture a person approved. Only another graphics 
 similarity = 0.95
 colour = 5
 edge = 2
-reason = "The same script at the preview's size and at the export's, the latter made smaller. Letters grow by a share of an output pixel, as in Chromium, so small ones are a little bolder: 3 to 4.2 of 255 where a text fills a region, 4.8 for dots that touch."
+reason = "The same script at the preview's size and at the export's, the latter made smaller. Letters hold about 1 % less light at a third of the size, 3 to 4.2 of 255 where they fill a region, and dots that touch cover each other's edges, 4.8."
 
 # Mixes, compared by `judge-sounds`. `level` is the most that a 100 ms window may differ on one side,
 # in dB, with everything under -60 dB taken as silence. `offset` is the most a mix may be early or

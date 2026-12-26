@@ -95,6 +95,8 @@ pub struct Letters {
     pub laid: Arc<Laid>,
     pub run: usize,
     pub glyphs: Range<usize>,
+    /// Whether each letter stands on a quarter of a canvas pixel, as in a browser.
+    pub is_on_quarters: bool,
 }
 
 #[derive(Clone, Debug)]

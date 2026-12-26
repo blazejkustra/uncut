@@ -269,7 +269,9 @@ fn span_of(range: Range<usize>, marks: Marks, styled: &Styled) -> TextSpan {
             color: styled.theme.token_or_default(Some(color), "accent"),
             overhang: MARKER_OVERHANG,
             radius: MARKER_RADIUS,
+            reach: None,
         }),
+        strike: None,
     }
 }
 

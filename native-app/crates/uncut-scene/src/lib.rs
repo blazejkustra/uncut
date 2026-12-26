@@ -9,9 +9,11 @@ mod letters;
 mod limits;
 mod looks;
 mod node;
+mod on_pixels;
 mod pieces;
 mod resolve;
 mod shapes;
+mod sub_frames;
 mod svg;
 mod text;
 
@@ -26,6 +28,7 @@ pub use node::{
     Particles, Place, Sector, Shader, Shadow, Shape, Stop, Stroke, Tilt,
 };
 pub use resolve::{Resolver, SceneError, scale_of, turn};
+pub use sub_frames::Shutter;
 pub use svg::Drawing;
 pub use text::{
     FontName, Fonts, Laid, LetterHeights, Line, Marker, Panel, PanelRect, PlacedGlyph, Run,

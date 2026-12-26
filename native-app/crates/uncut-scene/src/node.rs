@@ -259,6 +259,8 @@ pub struct Flex {
     pub align: Place,
     pub justify: Place,
     pub wrap: bool,
+    /// The share of its width that is cut off on the right.
+    pub cut: f64,
     /// Drawn behind the children, as large as the whole.
     pub panel: Option<Shape>,
 }
@@ -349,6 +351,8 @@ pub struct Node {
     /// The point that stays in place when the node turns or grows, as shares of its box.
     pub anchor: [f64; 2],
     pub scale: [f64; 2],
+    /// Moved by this once it is placed. Unlike `x` and `y` it takes the node off whole pixels.
+    pub shift: [f64; 2],
     pub rotate: f64,
     pub skew_x: f64,
     pub tilt: Option<Tilt>,
@@ -364,6 +368,9 @@ pub struct Node {
     pub grow: f64,
     /// Takes its place in a row or column, but isn't seen.
     pub is_hidden: bool,
+    /// Whether lines of letters and edges of boxes in it are moved to whole pixels, so that they
+    /// stay sharp, as in a browser.
+    pub is_on_pixels: bool,
     pub content: NodeContent,
 }
 
@@ -377,6 +384,7 @@ impl Node {
             h: None,
             anchor: [0.0, 0.0],
             scale: [1.0, 1.0],
+            shift: [0.0, 0.0],
             rotate: 0.0,
             skew_x: 0.0,
             tilt: None,
@@ -388,6 +396,7 @@ impl Node {
             blend: Blend::Normal,
             grow: 0.0,
             is_hidden: false,
+            is_on_pixels: false,
             content,
         }
     }

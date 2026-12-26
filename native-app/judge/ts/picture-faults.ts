@@ -14,7 +14,7 @@ const target = join(scratch, "target");
 
 function copyCrates() {
   mkdirSync(copy, { recursive: true });
-  for (const name of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates", "assets"]) cpSync(join(APP, name), join(copy, name), { recursive: true });
+  for (const name of [".cargo", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "assets", "c", "crates"]) cpSync(join(APP, name), join(copy, name), { recursive: true });
   cpSync(join(REPOSITORY, "spec"), join(scratch, "spec"), { recursive: true });
 }
 

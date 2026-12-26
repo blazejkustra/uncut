@@ -1,5 +1,6 @@
 //! Text in lines: how it is styled, and where its letters lie.
 
+mod advances;
 mod drawing_fonts;
 mod emoji;
 mod fonts;
@@ -19,22 +20,35 @@ pub(crate) use drawing_fonts::DrawingFonts;
 pub(crate) use emoji::Bitmaps;
 pub(crate) use layout::TextEngine;
 
+use uncut_maths::mix;
+
 use crate::node::{Color, Fill, Shadow, Stroke};
 
-/// By how many canvas pixels a letter grows on each side, so that it looks as heavy as it does in a
-/// browser, which draws light letters heavier.
-const STEM_GROWTH: f64 = 0.3;
-const LIGHT_STEM_GROWTH: f64 = 0.45;
-/// The most room that growth takes around a run, corners included.
-pub const STEM_ROOM: f64 = 2.0 * LIGHT_STEM_GROWTH;
-const LIGHT: f32 = 0.5;
+/// By which share of its size a letter grows on each side, so that it looks as heavy as it does in a
+/// browser on the Mac, which draws light letters heavier. Black and white, greys lie between.
+const STEM_GROWTH: [f64; 2] = [0.006, 0.0115];
+/// It grows no further than this many canvas pixels.
+const MOST_GROWTH: [f64; 2] = [0.3, 0.45];
+const BOLD: f64 = 700.0;
 
-pub fn stem_growth(fill: &Fill) -> f64 {
-    if fill.luma() > LIGHT {
-        LIGHT_STEM_GROWTH
-    } else {
-        STEM_GROWTH
-    }
+/// How much of it goes up. A browser's bold letters grow less in height than in width.
+pub(crate) fn stem_lift(weight: f64) -> f64 {
+    if weight < BOLD { 1.0 } else { 0.9 }
+}
+
+/// The most room that growth takes around a run on the canvas, corners included.
+pub const STEM_ROOM: f64 = 2.0 * MOST_GROWTH[1];
+
+/// The same for letters of this size in their own pixels, however small they are drawn.
+pub(crate) fn stem_room(size: f64) -> f64 {
+    STEM_ROOM.max(2.0 * STEM_GROWTH[1] * size)
+}
+
+/// In the pixels of letters that are drawn `scale` times as large as they are set.
+pub fn stem_growth(fill: &Fill, size: f64, scale: f64) -> f64 {
+    let luma = f64::from(fill.luma()).clamp(0.0, 1.0);
+    let between = |[dark, light]: [f64; 2]| mix(dark, light, luma);
+    (between(STEM_GROWTH) * size).min(between(MOST_GROWTH) / scale)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -51,6 +65,8 @@ pub enum TextWidth {
     Fixed(f64),
     /// As wide as its longest line, which breaks at this width.
     UpTo(f64),
+    /// As wide as its longest line, which only breaks where the text does.
+    Unbroken,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -83,6 +99,8 @@ pub struct TextSpan {
     /// Of the letters, times the size of the text.
     pub scale: f64,
     pub marker: Option<Marker>,
+    /// How thick a line runs through the letters, in canvas pixels.
+    pub strike: Option<f64>,
 }
 
 /// A colour behind a few words, as with a text marker. It takes no space. Lengths are in em.
@@ -91,6 +109,8 @@ pub struct Marker {
     pub color: Color,
     pub overhang: f64,
     pub radius: f64,
+    /// How far it goes above and below the baseline. Without it, as far as the font does.
+    pub reach: Option<[f64; 2]>,
 }
 
 /// The panel behind a text.
@@ -159,15 +179,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_light_letters_grow_more() {
-        let grey = |level: f32| Color([level, level, level, 1.0]);
-        let between = |from, to| Fill::Linear {
-            angle: 0.0,
-            stops: vec![(0.0, grey(from)), (1.0, grey(to))],
-        };
-        assert_eq!(stem_growth(&Fill::Solid(grey(1.0))), LIGHT_STEM_GROWTH);
-        assert_eq!(stem_growth(&Fill::Solid(grey(0.0))), STEM_GROWTH);
-        assert_eq!(stem_growth(&between(0.7, 1.0)), LIGHT_STEM_GROWTH);
-        assert_eq!(stem_growth(&between(0.0, 0.8)), STEM_GROWTH);
+    fn light_and_large_letters_grow_more() {
+        let grey = |level: f32| Fill::Solid(Color([level, level, level, 1.0]));
+        let grown = |level, size| stem_growth(&grey(level), size, 1.0);
+        assert_eq!([grown(0.0, 100.0), grown(1.0, 100.0)], MOST_GROWTH);
+        assert!((grown(1.0, 20.0) - 0.23).abs() < 1e-9 && (grown(0.0, 20.0) - 0.12).abs() < 1e-9);
+        let stops = vec![(0.0, Color([0.0, 0.0, 0.0, 1.0])), (1.0, Color([1.0; 4]))];
+        let fade = stem_growth(&Fill::Linear { angle: 0.0, stops }, 20.0, 1.0);
+        assert!((fade - grown(0.5, 20.0)).abs() < 1e-6);
+        let doubled = stem_growth(&grey(1.0), 100.0, 2.0);
+        assert_eq!(doubled, MOST_GROWTH[1] / 2.0);
     }
 }

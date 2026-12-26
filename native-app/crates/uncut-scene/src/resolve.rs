@@ -16,6 +16,7 @@ use crate::looks::{
     add_box_shadow, backdrop_of, dress, faded, is_empty, needs_layer, soft_box, tilted,
 };
 use crate::node::{Node, NodeContent, Outline, Shape};
+use crate::on_pixels::Grid;
 use crate::pieces::{confetti, particles};
 use crate::shapes::{box_geometry, sector_path, trimmed};
 use crate::svg::Drawing;
@@ -47,6 +48,7 @@ pub(crate) struct Scene {
     canvas: [f64; 2],
     pictures: Vec<PictureRef>,
     path: Vec<String>,
+    grid: Grid,
     pub(crate) counts: Counts,
 }
 
@@ -137,6 +139,7 @@ impl Resolver {
             canvas,
             pictures: Vec::new(),
             path: Vec::new(),
+            grid: Grid::NONE,
             counts: Counts::default(),
         };
         let mut commands = Vec::new();
@@ -207,8 +210,24 @@ impl Resolver {
         scene: &mut Scene,
         out: &mut Vec<Command>,
     ) -> Result<(), SceneError> {
+        let place = parent * place_of(node, at, measured.size);
+        let around = scene.grid;
+        let (grid, place) = around.within(node, at, measured.size, parent, place);
+        scene.grid = grid;
+        let done = self.draw(node, measured, place, scene, out);
+        scene.grid = around;
+        done
+    }
+
+    fn draw(
+        &mut self,
+        node: &Node,
+        measured: &Measured,
+        place: Affine,
+        scene: &mut Scene,
+        out: &mut Vec<Command>,
+    ) -> Result<(), SceneError> {
         let size = measured.size;
-        let place = parent * place_of(node, at, size);
         if node.blur > 0.0
             && let Some(soft) = soft_box(node, size, place)
         {
@@ -306,7 +325,13 @@ impl Resolver {
         out: &mut Vec<Command>,
     ) -> Result<(), SceneError> {
         let size = measured.size;
-        let area = Rect::new(0.0, 0.0, size[0], size[1]);
+        let own = Rect::new(0.0, 0.0, size[0], size[1]);
+        let edge = match &node.content {
+            NodeContent::Shape(shape) => half_a_line(shape),
+            _ => 0.0,
+        };
+        let area = scene.grid.edges(own.inflate(edge, edge), place);
+        let area = area.inflate(-edge, -edge);
         match &node.content {
             NodeContent::Group { children, clip, .. } => {
                 let Some(radius) = clip else {
@@ -318,11 +343,21 @@ impl Resolver {
                 out.push(Command::Unclip);
             }
             NodeContent::Flex(flex) => {
+                let is_cut = flex.cut > 0.0;
+                if is_cut {
+                    let shown = size[0] * (1.0 - flex.cut).max(0.0);
+                    let shown = Rect::new(0.0, 0.0, shown, size[1]);
+                    let geometry = Geometry::Rect(scene.grid.edges(shown, place));
+                    out.push(Command::Clip { geometry, place });
+                }
                 if let Some(panel) = &flex.panel {
                     self.add_shape(panel, area, place, scene, out)?;
                 }
                 if let Inner::Flex(spots) = &measured.inner {
                     self.add_spots(&flex.children, spots, place, scene, out)?;
+                }
+                if is_cut {
+                    out.push(Command::Unclip);
                 }
             }
             NodeContent::Shape(shape) => self.add_shape(shape, area, place, scene, out)?,
@@ -332,7 +367,7 @@ impl Resolver {
                     _ => text,
                 };
                 scene.count_primitives(text.text.len())?;
-                self.add_text(text, place, out);
+                self.add_text(text, place, scene.grid, out);
             }
             NodeContent::Image {
                 picture,
@@ -353,7 +388,9 @@ impl Resolver {
             NodeContent::Svg { markup } => {
                 let drawing = self.drawing(markup, scene)?;
                 let [width, height] = drawing.size();
-                let stretch = Affine::scale_non_uniform(size[0] / width, size[1] / height);
+                let area = scene.grid.corner(own, place);
+                let stretch = Affine::translate(area.origin().to_vec2())
+                    * Affine::scale_non_uniform(area.width() / width, area.height() / height);
                 out.push(Command::Drawing {
                     drawing,
                     place: place * stretch,
@@ -515,6 +552,11 @@ fn keep<T>(kept: &mut HashMap<Arc<str>, Arc<T>>, key: &Arc<str>, value: &Arc<T>)
     kept.insert(Arc::clone(key), Arc::clone(value));
 }
 
+/// How far a shape's line reaches beyond its box.
+fn half_a_line(shape: &Shape) -> f64 {
+    shape.stroke.as_ref().map_or(0.0, |line| line.width / 2.0)
+}
+
 fn name_of(node: &Node, index: usize) -> String {
     node.id
         .as_deref()
@@ -543,7 +585,7 @@ fn place_of(node: &Node, at: [f64; 2], size: [f64; 2]) -> Affine {
     } else {
         Affine::skew(-libm::tan(node.skew_x.to_radians()), 0.0)
     };
-    Affine::translate((at[0], at[1]))
+    Affine::translate((at[0] + node.shift[0], at[1] + node.shift[1]))
         * turn(node.rotate)
         * lean
         * Affine::scale_non_uniform(node.scale[0], node.scale[1])

@@ -13,6 +13,9 @@ const COMPOSITOR = "uncut-render/src/compositor.rs";
 const FOOTAGE = "uncut-render/src/footage.rs";
 const FOOTAGE_SHADER = "uncut-render/src/shaders/footage.wgsl";
 const PAINTER = "uncut-render/src/painter/mod.rs";
+const LOOKS = "uncut-scene/src/looks.rs";
+const SCRIPT_LIBRARY = "uncut-script/src/library/uncut.js";
+const COMPONENTS = "uncut-components/src/drawn";
 
 /** Mistakes a compositor could make, one at a time in a copy of its source. */
 export const PICTURE_FAULTS: ReadonlyArray<PictureFault> = [
@@ -34,5 +37,15 @@ export const PICTURE_FAULTS: ReadonlyArray<PictureFault> = [
   { name: "round corners are left out", file: COMPOSITOR, find: "let radius = round(clip_box.radius * across.min(down));", replace: "let radius = 0.0 * across.min(down);", caughtBy: "video-cover-rounded" },
   { name: "a half transparent still is laid as if it were solid", file: FOOTAGE, find: "has_alpha: u32::from(footage.alpha != Alpha::Opaque),", replace: "has_alpha: 0,", caughtBy: "still-clear" },
   { name: "texts 4 px lower", file: PAINTER, find: "y: glyph.y - lift as f32,", replace: "y: glyph.y - lift as f32 + 4.0,", caughtBy: "text-title" },
-  { name: "texts without their extra weight", file: PAINTER, find: "let growth = growth + bold;", replace: "let growth = growth * 0.0 + bold;", caughtBy: "text-big-title" },
+  { name: "texts without their extra weight", file: PAINTER, find: "let grown = Diagonal2::new(growth + bold, growth * run.lift + bold);", replace: "let grown = Diagonal2::new(bold, bold);", caughtBy: "text-big-title" },
+  { name: "a spring that swings longer", file: SCRIPT_LIBRARY, find: '"spring.settle": [170, 20],', replace: '"spring.settle": [170, 12],', caughtBy: "lower-third" },
+  { name: "keys that move without their curve", file: SCRIPT_LIBRARY, find: "easing(to.ease ?? curve ?? ease.inOut)(share)", replace: "share", caughtBy: "map-route" },
+  { name: "a graphic shows its last picture again", file: "uncut-script/src/script.rs", find: "Some((last, list)) if last == nodes => list,", replace: "Some((last, list)) if last.len() == nodes.len() => list,", caughtBy: "counter" },
+  { name: "shadows of boxes twice as soft", file: LOOKS, find: "let sigma = shadow.blur / 2.0;", replace: "let sigma = shadow.blur;", caughtBy: "quote-card" },
+  { name: "texts of components between two pixels", file: "uncut-scene/src/on_pixels.rs", find: "if !is_level || size * down > LARGEST {", replace: "if !is_level || size * down > 0.0 {", caughtBy: "steps" },
+  { name: "a progress bar is full a second early", file: `${COMPONENTS}/progress_bar.rs`, find: "(draw.duration - 1.0)", replace: "(draw.duration - 1.0 - draw.fps)", caughtBy: "progress-bar" },
+  { name: "a sticker leans the other way", file: `${COMPONENTS}/sticker.rs`, find: "pose.turn = tilt * back_out(share);", replace: "pose.turn = -tilt * back_out(share);", caughtBy: "sticker" },
+  { name: "bars of a chart without their colour", file: `${COMPONENTS}/chart.rs`, find: "let color = if bar.has_accent {", replace: "let color = if !bar.has_accent {", caughtBy: "chart" },
+  { name: "what moves in a component stays between its old pixels", file: "uncut-scene/src/on_pixels.rs", find: "let pixels = self.pixels * Affine::translate(whole) * around.inverse() * place;", replace: "let pixels = self.pixels;", caughtBy: "quote-card" },
+  { name: "a component keeps still while its item moves", file: "uncut-components/src/lib.rs", find: "let shift = [motion.dx, motion.dy];", replace: "let shift = [0.0 * motion.dx, 0.0 * motion.dy];", caughtBy: "moves-slide" },
 ];

@@ -16,6 +16,7 @@ use crate::footage::{self, Footage};
 use crate::painter::{Manner, Painter, Region, region};
 use crate::passes::{Area, Before, Blend, Draw, Program};
 use crate::readback::Readback;
+use crate::shaded::{self, Effects};
 use crate::textures::{Sheet, WORKING};
 use crate::workshop::Workshop;
 use crate::{
@@ -27,11 +28,14 @@ use crate::{
 /// shares of the box.
 const UNCOVERED_LEFT: f64 = 0.05;
 const UNCOVERED_ABOVE: f64 = 0.2;
+/// Canvas pixels between two sides that are the same.
+const SAME_SIZE: f64 = 1e-6;
 
 /// One per thread that draws.
 pub struct Compositor {
     shop: Workshop,
     painter: Painter,
+    effects: Effects,
     kept: HashMap<String, Kept>,
 }
 
@@ -105,11 +109,12 @@ impl Compositor {
         Ok(Self {
             painter: Painter::new(&gpu),
             shop: Workshop::new(gpu, importer),
+            effects: Effects::default(),
             kept: HashMap::new(),
         })
     }
 
-    pub(crate) fn gpu(&self) -> &Arc<Gpu> {
+    pub fn gpu(&self) -> &Arc<Gpu> {
         &self.shop.gpu
     }
 
@@ -286,9 +291,25 @@ impl Compositor {
             cover: shown.cover(),
         };
         let sigma = layer.cut.blur * ground.scale.1;
+        let scene = shaded::Scene {
+            footage,
+            shaders: &layer.shaders,
+            seconds: layer.seconds,
+            content: shown.content,
+            size: [
+                shown.content.width() / ground.scale.0,
+                shown.content.height() / ground.scale.1,
+            ],
+            seen: shown.seen,
+        };
+        let shaded = self.effects.draw(&mut self.shop, &scene);
         if sigma <= 0.0 {
-            footage::draw(&mut self.shop, footage, &place);
-            ground.before = Before::Keep;
+            if let Some(shaded) = shaded {
+                lay_region(&mut self.shop, ground, &shaded, shown.cover());
+            } else {
+                footage::draw(&mut self.shop, footage, &place);
+                ground.before = Before::Keep;
+            }
             return;
         }
         let reach = BLUR_REACH * sigma;
@@ -301,15 +322,20 @@ impl Compositor {
             opacity: 1.0,
             ..*shown
         };
-        let place = footage::Place {
-            to: &region.sheet.view,
-            area: whole(&region.sheet),
-            corner: region.corner,
-            before: Before::EMPTY,
-            cover: solid.cover(),
-            ..place
-        };
-        footage::draw(&mut self.shop, footage, &place);
+        if let Some(shaded) = shaded {
+            let onto = (Before::EMPTY, Blend::Over);
+            lay_into(&mut self.shop, &region, &shaded, solid.cover(), onto);
+        } else {
+            let place = footage::Place {
+                to: &region.sheet.view,
+                area: whole(&region.sheet),
+                corner: region.corner,
+                before: Before::EMPTY,
+                cover: solid.cover(),
+                ..place
+            };
+            footage::draw(&mut self.shop, footage, &place);
+        }
         let soft = Region {
             sheet: self.shop.blurred(&region.sheet, sigma),
             ..region
@@ -457,6 +483,16 @@ impl Shown {
         }
         let frame = ground.rect(clip_box.area);
         let content = ground.rect(clip_box.content);
+        if reaches_beyond(&layer.content, clip_box) {
+            let area = ground.area();
+            return Self {
+                seen: area,
+                frame: area,
+                content,
+                radius: 0.0,
+                opacity,
+            };
+        }
         Self {
             seen: frame,
             frame,
@@ -522,6 +558,20 @@ impl Shown {
     fn cover(&self) -> Cover {
         Cover::of(self.seen, self.opacity).with_corners(self.frame, self.radius)
     }
+}
+
+/// A drawing that was laid out in the box itself may draw past it, as the shadow of a component does.
+/// One that was placed in it like a picture is cut off at the box.
+fn reaches_beyond(content: &Content, clip_box: &ClipBox) -> bool {
+    let Content::Nodes(lists) = content else {
+        return false;
+    };
+    let area = clip_box.area;
+    let is_laid_out_in_it = lists.first().is_some_and(|list| {
+        let [width, height] = list.frame.size;
+        (width - area.w).abs() < SAME_SIZE && (height - area.h).abs() < SAME_SIZE
+    });
+    is_laid_out_in_it && clip_box.radius == 0.0
 }
 
 /// To whole pixels, halves upwards, and at least one pixel wide and high.

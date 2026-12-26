@@ -119,7 +119,7 @@ impl Resolver {
 fn narrowed(text: &TextNode, most: f64) -> TextNode {
     match text.style.width {
         TextWidth::UpTo(own) => with_width(text, TextWidth::UpTo(own.min(most + LEEWAY))),
-        TextWidth::Fixed(_) => text.clone(),
+        TextWidth::Fixed(_) | TextWidth::Unbroken => text.clone(),
     }
 }
 

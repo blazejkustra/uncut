@@ -1,12 +1,13 @@
 //! Draws frames of projects with the Rust compositor and compares them with what the TypeScript app
-//! exports, and scripts with their approved pictures. Cases are in judge/pictures.tsv and
-//! judge/scenes.tsv, how far a picture may be off in judge/tolerances.toml.
+//! exports, and scripts with their approved pictures. Cases are in judge/pictures.tsv,
+//! judge/components.tsv and judge/scenes.tsv, how far a picture may be off in judge/tolerances.toml.
 
 mod cases;
 mod compare;
 mod draw;
 mod scenes;
 mod sheet;
+mod speed;
 mod tolerance;
 
 use std::path::{Path, PathBuf};
@@ -22,14 +23,34 @@ use crate::scenes::Stage;
 use crate::tolerance::Tolerances;
 
 const JUDGE_FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../judge");
-const REFERENCE_FRAMES: &str = "uncut-reference/native-reference/frames-sited";
+
+/// Cases whose reference pictures were made together.
+struct Set {
+    list: &'static str,
+    /// In the folder of reference pictures.
+    folder: &'static str,
+    made_by: &'static str,
+}
+
+const SETS: [Set; 2] = [
+    Set {
+        list: "pictures.tsv",
+        folder: "frames-sited",
+        made_by: "judge/load/sited-exports.ts",
+    },
+    Set {
+        list: "components.tsv",
+        folder: "components",
+        made_by: "judge/load/component-exports.ts",
+    },
+];
+const REFERENCES: &str = "uncut-reference/native-reference";
 
 #[derive(Parser)]
 #[command(about = "Compares pictures of the native app with exports of the TypeScript app")]
 struct Cli {
-    /// The folder with `<case>.png` and `<case>.uncut` of the cases that aren't in judge/pictures,
-    /// `native-reference/frames-sited` of the reference app beside this repository when it isn't
-    /// given
+    /// The folder with the pictures and projects of the cases that aren't in judge/pictures,
+    /// `native-reference` of the reference app beside this repository when it isn't given
     #[arg(long, env = "UNCUT_REFERENCE_FRAMES")]
     reference: Option<PathBuf>,
     /// Where the reference, the own picture and their difference go, side by side
@@ -47,6 +68,9 @@ struct Cli {
     /// Take what the scripts in judge/scenes draw now as right. Look at the pictures afterwards.
     #[arg(long)]
     approve: bool,
+    /// Measure how long frames of the scenes and components take instead of judging them
+    #[arg(long)]
+    speed: bool,
 }
 
 fn main() -> ExitCode {
@@ -65,12 +89,18 @@ fn run(cli: &Cli) -> Result<bool> {
     if cli.approve {
         return approve(cli);
     }
-    let films = judge_films(cli, &tolerances)?;
-    let scenes = judge_scenes(cli, &tolerances)?;
-    match (films, scenes) {
-        (None, None) => bail!("no case is named like {:?}", cli.only),
-        (films, scenes) => Ok(films.unwrap_or(true) && scenes.unwrap_or(true)),
+    if cli.speed {
+        return speed::measure(cli);
     }
+    let mut verdicts = Vec::new();
+    for set in &SETS {
+        verdicts.extend(judge_films(cli, &tolerances, set)?);
+    }
+    verdicts.extend(judge_scenes(cli, &tolerances)?);
+    if verdicts.is_empty() {
+        bail!("no case is named like {:?}", cli.only);
+    }
+    Ok(verdicts.into_iter().all(|is_right| is_right))
 }
 
 fn approve(cli: &Cli) -> Result<bool> {
@@ -110,9 +140,9 @@ fn judge_scenes(cli: &Cli, tolerances: &Tolerances) -> Result<Option<bool>> {
 }
 
 /// `None` when no case is asked for.
-fn judge_films(cli: &Cli, tolerances: &Tolerances) -> Result<Option<bool>> {
-    let cases = cases::read(&cli.judge.join("pictures.tsv"))?;
-    let folders = Folders::of(cli);
+fn judge_films(cli: &Cli, tolerances: &Tolerances, set: &Set) -> Result<Option<bool>> {
+    let cases = cases::read(&cli.judge.join(set.list))?;
+    let folders = Folders::of(cli, set);
     let mut artist = Artist::new(cli.native)?;
     let mut results = Vec::new();
     let mut skipped = 0;
@@ -145,11 +175,47 @@ fn judge_films(cli: &Cli, tolerances: &Tolerances) -> Result<Option<bool>> {
     println!("{passed} of {} within their tolerances", results.len());
     if skipped > 0 {
         println!(
-            "SKIPPED {skipped} cases: there is no {}. judge/load/sited-exports.ts makes it.",
-            folders.reference.display()
+            "SKIPPED {skipped} cases: there is no {}. {} makes it.",
+            folders.reference.display(),
+            set.made_by
         );
     }
-    Ok(Some(passed == results.len() && !results.is_empty()))
+    let changed = drawn_in_another_order(&cases, &folders, cli)?;
+    for name in &changed {
+        println!("FAIL {name}: another picture when drawn in another order");
+    }
+    Ok(Some(
+        passed == results.len() && !results.is_empty() && changed.is_empty(),
+    ))
+}
+
+/// The cases whose picture depends on what was drawn before them.
+fn drawn_in_another_order(cases: &[Case], folders: &Folders, cli: &Cli) -> Result<Vec<String>> {
+    let wanted = cases.iter().filter(|case| case.name.contains(&cli.only));
+    let wanted: Vec<_> = wanted
+        .filter_map(|case| Some((case, folders.of_case(case)?.join(&case.project))))
+        .collect();
+    let mut artist = Artist::new(cli.native)?;
+    let in_order: Result<Vec<_>> = wanted
+        .iter()
+        .map(|(case, folder)| artist.sketch(folder, case))
+        .collect();
+    let in_order = in_order?;
+    let mut artist = Artist::new(cli.native)?;
+    let mut changed = Vec::new();
+    for index in shuffled(wanted.len()) {
+        let (case, folder) = &wanted[index];
+        if artist.sketch(folder, case)? != in_order[index] {
+            changed.push(case.name.clone());
+        }
+    }
+    Ok(changed)
+}
+
+/// Every index once, far from the one before it.
+fn shuffled(count: usize) -> impl Iterator<Item = usize> {
+    const STRIDE: usize = 7919;
+    (0..count).map(move |index| (index * STRIDE + count / 2) % count)
 }
 
 struct Folders {
@@ -160,11 +226,11 @@ struct Folders {
 }
 
 impl Folders {
-    fn of(cli: &Cli) -> Self {
-        let made = || cli.judge.join("../../..").join(REFERENCE_FRAMES);
+    fn of(cli: &Cli, set: &Set) -> Self {
+        let made = || cli.judge.join("../../..").join(REFERENCES);
         Self {
             committed: cli.judge.join("pictures"),
-            reference: cli.reference.clone().unwrap_or_else(made),
+            reference: cli.reference.clone().unwrap_or_else(made).join(set.folder),
         }
     }
 
@@ -183,7 +249,7 @@ fn picture_of(case: &Case) -> String {
 
 fn judge(case: &Case, folder: &Path, cli: &Cli, artist: &mut Artist) -> Result<Likeness> {
     let expected = sheet::read(&folder.join(picture_of(case)))?;
-    let project = folder.join(format!("{}.uncut", case.name));
+    let project = folder.join(&case.project);
     let drawn = artist.draw(&project, case, expected.size)?;
     let likeness = compare(&expected, &drawn.picture, &drawn.ground);
     if let Some(folder) = &cli.out {

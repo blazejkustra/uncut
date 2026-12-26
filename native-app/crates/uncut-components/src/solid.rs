@@ -4,9 +4,12 @@ use uncut_core::Visual;
 use uncut_model::{Object, Project};
 use uncut_scene::{Color, Fill, Node, Stop};
 
+use crate::parts::{Posed, drawing};
 use crate::theme::ThemeStyle;
 
 const DOWN: f64 = 180.0;
+/// The side of a tile of film grain, in canvas pixels.
+const GRAIN: f64 = 240.0;
 
 pub fn solid_node(visual: &Visual, project: &Project, theme: &ThemeStyle) -> Node {
     let (width, height) = (project.canvas.width, project.canvas.height);
@@ -18,7 +21,25 @@ pub fn solid_node(visual: &Visual, project: &Project, theme: &ThemeStyle) -> Nod
         None => [0.0, 0.0, width, height],
     };
     let props = visual.item.props.as_ref();
-    Node::rect(fill(props, theme, [width, height])).at(x, y, width, height)
+    let ground = Node::rect(fill(props, theme, [width, height])).at(x, y, width, height);
+    let noise = props.and_then(|props| props.get("noise"));
+    let noise = noise.and_then(|noise| noise.as_f64()).unwrap_or(0.0);
+    if noise <= 0.0 {
+        return ground;
+    }
+    let children = vec![ground.moved(-x, -y), grain(noise.min(1.0), [width, height])];
+    Node::group(children).at(x, y, width, height)
+}
+
+/// Film grain in tiles, the same on every frame. Browsers count the places of its noise from one.
+fn grain(amount: f64, [w, h]: [f64; 2]) -> Node {
+    let markup = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}">
+<filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="3" stitchTiles="stitch"/><feOffset dx="-1" dy="-1"/><feColorMatrix type="saturate" values="0"/></filter>
+<pattern id="p" width="{GRAIN}" height="{GRAIN}" patternUnits="userSpaceOnUse"><rect width="{GRAIN}" height="{GRAIN}" filter="url(#n)" opacity="{amount}"/></pattern>
+<rect width="{w}" height="{h}" fill="url(#p)"/></svg>"##
+    );
+    drawing(markup, [0.0, 0.0, w, h])
 }
 
 fn fill(props: Option<&Object>, theme: &ThemeStyle, [width, height]: [f64; 2]) -> Fill {

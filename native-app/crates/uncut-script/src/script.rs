@@ -10,6 +10,7 @@ use rquickjs::{
 use uncut_scene::{ComponentSource, DrawList, Node, Resolver};
 
 use crate::decode::{Decoder, Element};
+use crate::elements::{Edits, edited};
 use crate::error::ScriptError;
 use crate::folder::Folder;
 use crate::host;
@@ -82,6 +83,7 @@ pub struct Script {
     sandbox: Sandbox,
     kept: HashMap<u64, Arc<DrawList>>,
     last: Option<(Vec<Node>, Arc<DrawList>)>,
+    edits: Edits,
 }
 
 impl Script {
@@ -110,6 +112,7 @@ impl Script {
             sandbox,
             kept: HashMap::new(),
             last: None,
+            edits: Edits::new(),
         })
     }
 
@@ -125,13 +128,30 @@ impl Script {
             .map_err(|message| self.refusal(seconds, message))
     }
 
+    /// The changes that the item makes to its elements, from now on part of what is drawn.
+    pub fn change_elements(&mut self, edits: Edits) {
+        if self.edits != edits {
+            self.edits = edits;
+            self.kept.clear();
+        }
+    }
+
+    /// The nodes at a moment with the changes of the item.
+    pub fn nodes(&self, seconds: f64) -> Result<Vec<Node>, ScriptError> {
+        let draw = |seconds: f64| Ok(self.evaluate(seconds)?.nodes);
+        if self.edits.is_empty() {
+            return draw(seconds);
+        }
+        edited(&self.edits, seconds, self.graphic.fps, &draw)
+    }
+
     /// What to draw at a moment. The same nodes give the same list, which costs nothing to draw
     /// again.
     pub fn draw(&mut self, seconds: f64) -> Result<Arc<DrawList>, ScriptError> {
         if let Some(list) = self.kept.get(&seconds.to_bits()) {
             return Ok(Arc::clone(list));
         }
-        let nodes = self.evaluate(seconds)?.nodes;
+        let nodes = self.nodes(seconds)?;
         let list = match self.last.take() {
             Some((last, list)) if last == nodes => list,
             _ => self
