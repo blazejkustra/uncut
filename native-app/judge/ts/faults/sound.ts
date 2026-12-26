@@ -41,5 +41,5 @@ export const SOUND_FAULTS: ReadonlyArray<SoundFault> = [
   { name: "the pitch follows the speed", file: "mix/voice.rs", find: "self.keeps_pitch && (self.speed", replace: "!self.keeps_pitch && (self.speed", caughtBy: "pitch-faster" },
   { name: "pieces of a stretched sound aren't fitted to each other", file: "stretch/mod.rs", find: "|moved| planned + moved", replace: "|moved| planned + 0 * moved", caughtBy: "pitch-half" },
   { name: "a stretched sound comes half a piece early", file: "stretch/mod.rs", find: "(piece as f64 * HOP as f64 * speed)", replace: "((piece as f64 + 0.5) * HOP as f64 * speed)", caughtBy: "pitch-faster" },
-  { name: "the loudness is reckoned without the limiter", file: "loudness/search.rs", find: "let closest = if is_limited {", replace: "let closest = if is_limited && target_lufs > 0.0 {", caughtBy: "loudness-through-the-limiter" },
+  { name: "the loudness is reckoned without the limiter", file: "loudness/search.rs", find: "let closest = if is_limited {", replace: "let closest = if is_limited && target_lufs > 0.0 {", caughtBy: "loudness-out-of-reach" },
 ];
