@@ -13,6 +13,8 @@ import { charCount, textDecor, textPlacement, wordCount } from "../../../package
 import { SPRING_NAMES, springEase, springSettleTime, springState } from "../../../packages/core/src/visual/spring.ts";
 import { STICKER_ART_IDS } from "../../../packages/core/src/visual/stickers.ts";
 import { incomingFx, irisRadius, type MaskShape, maskDistance, outgoingFx, TRANSITIONS } from "../../../packages/core/src/visual/transitions.ts";
+import { clampRange, type FrameRange, sliceProject } from "../../../packages/core/src/timeline/slice.ts";
+import { planLockRest, planMarkSection, planRemoveSection } from "../../../packages/core/src/timeline/sections.ts";
 import { exampleProjects, randomProject } from "./gen/world.ts";
 import { asJson, loadCore } from "./lib/core.ts";
 import { Random } from "./lib/random.ts";
@@ -288,6 +290,35 @@ function printComponent(component: string, props: Record<string, unknown>) {
   print("component", { component, props, canvas }, naturalSize({ component, props }, canvas));
 }
 
+/** Without sections: the TypeScript app throws when it cuts a part out of a project with a locked one. */
+function printSlices(project: Loose) {
+  delete project.sections;
+  const typed = project as unknown as Project;
+  const ranges = [rng.int(0, 40), rng.int(0, 200), rng.decimal(-20, 300, 1)].map((from) => ({ from, to: from + rng.pick([1, 45, 90.5, 600]) }));
+  const cut = (range: FrameRange) => ({ within: clampRange(typed, range) ?? null, part: sliceProject(typed, range) });
+  print("slice", { project, ranges }, ranges.map(cut));
+}
+
+const NOTES = [undefined, "", "  Too slow ", "x".repeat(501)];
+function printSections() {
+  const starts = [...new Set(times(rng.int(0, 5), () => rng.int(0, 20) * 10))] as Array<number>;
+  const sections = starts.map((start, index) => ({
+    id: `section-${rng.pick([index + 1, index + 3])}`,
+    start,
+    end: start + rng.pick([5, 10, 40]),
+    state: rng.pick(["locked", "redo"] as const),
+    ...maybe(0.3, () => ({ note: "Again" })),
+  }));
+  const item = { id: "clip", type: "text", text: "Hi", duration: rng.pick([1, 100, 260]) };
+  const track = { id: "main", kind: "video", role: "main", name: "Main", items: [item] };
+  const project = { format: "uncut/0", name: "Sections", canvas: CANVASES[0], media: [], tracks: [track], ...maybe(0.9, () => ({ sections })) };
+  const typed = project as unknown as Project;
+  const [from, to, state, note] = [rng.int(-20, 200), rng.int(-20, 200), rng.pick(["locked", "redo"] as const), rng.pick(NOTES)] as const;
+  const removed = rng.pick([...sections.map((section) => section.id), "section-99"]);
+  const answer = { mark: planMarkSection(typed, from, to, state, note), remove: planRemoveSection(typed, removed), rest: planLockRest(typed) };
+  print("sections", { project, mark: { from, to, state, note }, remove: removed }, answer);
+}
+
 for (const spring of SPRING_NAMES) print("preset", spring, [0, 0.05, 0.2, 0.33, 0.5, 0.8, 0.97, 1].map(springEase(spring)));
 for (const shape of [...SHAPES, "iris"] as const) for (let i = 0; i < 3; i++) printReveal(shape);
 for (const module of [...TRANSITIONS.map((t) => t.id), "transition.cut", "plugin.other"]) printTransition(module);
@@ -310,3 +341,5 @@ for (let i = 0; i < COUNT; i++) {
   printMarkup();
   printEffects(times(rng.int(0, 4), effect), rng.chance(0.5) ? { luts } : {});
 }
+for (let i = 0; i < Math.ceil(COUNT / 5); i++) printSlices(asJson(randomProject(core, rng, examples)));
+for (let i = 0; i < COUNT; i++) printSections();

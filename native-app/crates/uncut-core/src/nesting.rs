@@ -1,0 +1,184 @@
+//! Sequences played out: a timeline without sequence items that shows and sounds the same.
+
+use std::sync::Arc;
+
+use serde_json::Value;
+use uncut_compat::json;
+use uncut_model::sequence_timeline;
+use uncut_model::timeline::{gap_of, resolve_starts};
+use uncut_model::{Frame, Id, Item, ItemType, JsonField, Project, Track};
+
+use crate::edit::{FrameRange, slice_project};
+use crate::source::media_of;
+
+/// The project with every sequence item replaced by what it plays: its main items on Main, its other
+/// tracks beside Main. The ids of all these begin with the item's. The same project without sequences.
+pub fn flatten_sequences(project: &Arc<Project>) -> Arc<Project> {
+    if project.sequences.is_none() {
+        return Arc::clone(project);
+    }
+    Arc::new(flattened(project, &mut Vec::new()))
+}
+
+/// `through` has the sequences that are being played already: one never plays itself.
+fn flattened(project: &Project, through: &mut Vec<Id>) -> Project {
+    let mut flat = Project {
+        sequences: None,
+        ..project.clone()
+    };
+    let Some(main) = project.main_track() else {
+        return flat;
+    };
+    if !main.items.iter().any(|item| is_sequence(item)) {
+        return flat;
+    }
+    let mut played = Played::default();
+    let starts = resolve_starts(&project.tracks);
+    for item in &main.items {
+        if is_sequence(item) {
+            let part = played_part(project, item, through);
+            played.add_sequence(item, starts[item.id.as_str()], part.as_ref());
+        } else {
+            played.add(item);
+        }
+    }
+    let tracks = project.tracks.iter();
+    flat.tracks = tracks.flat_map(|track| played.instead_of(track)).collect();
+    flat
+}
+
+fn is_sequence(item: &Item) -> bool {
+    item.item_type == ItemType::Sequence
+}
+
+/// The frames of its sequence an item plays, as a project of their own that begins at 0.
+fn played_part(project: &Project, item: &Item, through: &mut Vec<Id>) -> Option<Project> {
+    let sequence = project.sequence(item.sequence.as_deref()?)?;
+    if through.contains(&sequence.id) {
+        return None;
+    }
+    through.push(sequence.id.clone());
+    let timeline = flattened(&sequence_timeline(project, sequence), through);
+    through.pop();
+    let from = item.in_frame.unwrap_or(0.0);
+    let range = FrameRange {
+        from,
+        to: from + item.duration,
+    };
+    slice_project(&timeline, range).ok()
+}
+
+/// What Main and the tracks beside it play, item by item.
+#[derive(Default)]
+struct Played {
+    items: Vec<Arc<Item>>,
+    above: Vec<Arc<Track>>,
+    below: Vec<Arc<Track>>,
+    /// Empty frames before the next item, beside its own gap.
+    owed: Frame,
+}
+
+impl Played {
+    /// Every main track is replaced: a project that isn't valid may have two.
+    fn instead_of(&self, track: &Arc<Track>) -> Vec<Arc<Track>> {
+        if !track.is_main() {
+            return vec![Arc::clone(track)];
+        }
+        let main = Track {
+            items: self.items.clone(),
+            ..Track::clone(track)
+        };
+        let above = self.above.iter().cloned();
+        let below = self.below.iter().cloned();
+        above.chain([Arc::new(main)]).chain(below).collect()
+    }
+
+    fn add(&mut self, item: &Arc<Item>) {
+        let mut item = Arc::clone(item);
+        let gap = gap_of(&item) + std::mem::take(&mut self.owed);
+        if gap > gap_of(&item) {
+            Arc::make_mut(&mut item).gap = Some(gap);
+        }
+        self.items.push(item);
+    }
+
+    fn add_sequence(&mut self, item: &Item, start: Frame, part: Option<&Project>) {
+        self.owed += gap_of(item);
+        let tracks = part.map_or(&[][..], |part| &part.tracks);
+        let main = tracks.iter().position(|track| track.is_main());
+        let mut end = 0.0;
+        if let Some(main) = main {
+            let starts = resolve_starts(tracks);
+            for child in &tracks[main].items {
+                let start = starts[child.id.as_str()];
+                let gap = start - end + std::mem::take(&mut self.owed);
+                let mut child = with_inner_ids(child, &item.id);
+                child.gap = (gap != 0.0).then_some(gap);
+                end = start + child.duration;
+                self.items.push(Arc::new(child));
+            }
+        }
+        self.owed += item.duration - end;
+        for (index, track) in tracks.iter().enumerate() {
+            if track.is_main() {
+                continue;
+            }
+            let track = Arc::new(beside_main(track, &item.id, start));
+            if main.is_some_and(|main| index < main) {
+                self.above.push(track);
+            } else {
+                self.below.push(track);
+            }
+        }
+    }
+}
+
+fn beside_main(track: &Track, owner: &str, start: Frame) -> Track {
+    let items = track.items.iter().map(|item| {
+        let mut item = with_inner_ids(item, owner);
+        item.start = Some(item.start.unwrap_or(0.0) + start);
+        Arc::new(item)
+    });
+    Track {
+        id: inner_id(owner, &track.id),
+        items: items.collect(),
+        ..track.clone()
+    }
+}
+
+fn inner_id(owner: &str, id: &str) -> Id {
+    format!("{owner}--{id}")
+}
+
+fn with_inner_ids(item: &Item, owner: &str) -> Item {
+    let inner = |id: &Option<Id>| {
+        let id = id.as_deref()?;
+        Some(if id.is_empty() {
+            id.to_owned()
+        } else {
+            inner_id(owner, id)
+        })
+    };
+    Item {
+        id: inner_id(owner, &item.id),
+        linked_to: inner(&item.linked_to),
+        link: inner(&item.link),
+        group: inner(&item.group),
+        ..item.clone()
+    }
+}
+
+/// What a sequence item plays through every level, with the files of its clips, to compare two
+/// versions of it. None when it plays nothing.
+pub(crate) fn sequence_content(project: &Project, item: &Item) -> Option<String> {
+    let part = played_part(project, item, &mut Vec::new())?;
+    let file_of = |item: &Arc<Item>| {
+        let media = media_of(project, item);
+        media.map_or(Value::Null, |media| Value::from(media.path.as_str()))
+    };
+    let tracks = part.tracks.iter().map(|track| {
+        let files = track.items.iter().map(file_of).collect();
+        Value::Array(vec![track.to_value(), files])
+    });
+    Some(json::stringify(&tracks.collect()))
+}

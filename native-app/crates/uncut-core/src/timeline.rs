@@ -14,6 +14,7 @@ use crate::component::{SOLID, component_box};
 use crate::effects::{pulse_of, takes_effects};
 use crate::layout::Layout;
 use crate::moves::{BlendedEnds, Motion, moves_at};
+use crate::nesting::flatten_sequences;
 use crate::sound::{Audible, DuckCurve, Sounds};
 use crate::source::{media_of, seconds_at};
 use crate::span::Span;
@@ -46,7 +47,7 @@ pub struct Playing {
     pub frames: Range<Frame>,
 }
 
-/// A project that doesn't change, prepared to be asked for one frame after another.
+/// A project that doesn't change, its sequences played out, prepared to be asked for one frame after another.
 #[derive(Debug)]
 pub struct Timeline {
     project: Arc<Project>,
@@ -75,17 +76,19 @@ struct Dip {
 
 impl Timeline {
     pub fn new(project: &Arc<Project>) -> Self {
+        let project = flatten_sequences(project);
         let layout = Layout::new(&project.tracks);
         let tracks = project.tracks.iter().enumerate();
         let lanes = tracks.map(|(index, track)| Lane::new(track, layout.starts(index)));
         Self {
             lanes: lanes.collect(),
-            sounds: Sounds::new(project, &layout),
+            sounds: Sounds::new(&project, &layout),
             layout,
-            project: Arc::clone(project),
+            project,
         }
     }
 
+    /// Without sequences: what they play is on its tracks.
     pub fn project(&self) -> &Arc<Project> {
         &self.project
     }

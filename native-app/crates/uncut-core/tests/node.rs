@@ -8,6 +8,9 @@ use uncut_compat::json as js;
 use uncut_core::captions::{CaptionSettings, automatic_line_length};
 use uncut_core::clip_box::Size;
 use uncut_core::component::natural_size;
+use uncut_core::edit::{
+    FrameRange, SectionPlan, lock_rest, mark_section, remove_section, slice_project,
+};
 use uncut_core::effects::{
     BlendMode, ClipEffects, ClipMask, ColourTable, MaskShape, Shake, clip_effects,
 };
@@ -19,7 +22,7 @@ use uncut_core::transition::{Reveal, RevealShape, TransitionEffect, incoming, ou
 use uncut_maths::{FittedSpring, Spring};
 use uncut_model::{
     Canvas, CaptionLines, CaptionWord, Item, ItemType, JsonField, Keyframe, ModuleUse, Object,
-    Project, ProjectLut, SpeedKey, Theme, Transform,
+    Project, ProjectLut, SectionState, SpeedKey, Theme, Transform,
 };
 
 const TOLERANCE: f64 = 1e-9;
@@ -559,5 +562,62 @@ fn the_words_and_sounds_of_takes() {
         for part in ["parts", "copies", "onMain", "scoped"] {
             assert_close(&actual[part], &expected[part], &input["project"]);
         }
+    }
+}
+
+#[test]
+fn parts_of_a_timeline() {
+    for (input, expected) in answers("slice") {
+        let project: Project = read(&input["project"]);
+        for (range, expected) in input["ranges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(expected.as_array().unwrap())
+        {
+            let wanted = FrameRange {
+                from: number(&range["from"]),
+                to: number(&range["to"]),
+            };
+            let within = wanted.within(&project);
+            let within = within.map(|range| json!({ "from": range.from, "to": range.to }));
+            assert_close(&json!(within), &expected["within"], range);
+            let part = match slice_project(&project, wanted) {
+                Ok(part) => part.to_value(),
+                Err(problem) => json!({ "problem": problem }),
+            };
+            assert_close(&part, &expected["part"], &input["project"]);
+        }
+    }
+}
+
+fn plan_value(plan: Result<SectionPlan, &'static str>) -> Value {
+    match plan {
+        Ok(plan) => json!({ "ops": plan.ops.to_value(), "summary": plan.summary }),
+        Err(problem) => json!({ "problem": problem }),
+    }
+}
+
+#[test]
+fn plans_that_mark_sections() {
+    for (input, expected) in answers("sections") {
+        let project: Project = read(&input["project"]);
+        let mark = &input["mark"];
+        let state = SectionState::parse(mark["state"].as_str().unwrap()).unwrap();
+        let frames = (number(&mark["from"]), number(&mark["to"]));
+        let note = mark["note"].as_str().unwrap_or_default();
+        let marked = mark_section(&project, frames, state, note);
+        let id = marked.as_ref().ok().map(|(id, _)| id.clone());
+        let mut marked = plan_value(marked.map(|(_, plan)| plan));
+        if let Some(id) = id {
+            marked["id"] = json!(id);
+        }
+        let removed = remove_section(&project, input["remove"].as_str().unwrap());
+        let actual = json!({
+            "mark": marked,
+            "remove": plan_value(removed),
+            "rest": plan_value(lock_rest(&project)),
+        });
+        assert_close(&actual, &expected, &input);
     }
 }

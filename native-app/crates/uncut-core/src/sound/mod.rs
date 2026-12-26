@@ -14,4 +14,5 @@ pub use level::{gain_of, master_gain, pan_gains, track_pan};
 pub use mixer::mix_note;
 pub use timeline::Audible;
 
+pub(crate) use level::GainCurve;
 pub(crate) use timeline::Sounds;
