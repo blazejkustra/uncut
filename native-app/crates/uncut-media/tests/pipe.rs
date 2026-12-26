@@ -1,12 +1,14 @@
 //! Frames from ffmpeg pipes: the right one at any time, in any order.
 
+use std::process::Command;
 use std::time::Duration;
 
 use uncut_media::test_support::{
     ONLY_FFMPEG, Random, Truth, VIDEOS, channels, frame_number, open, ssim, tools,
 };
 use uncut_media::{
-    Alpha, FrameSource, LaneOptions, MediaTime, PixelLayout, Rotation, Taken, pipe_decoders,
+    Alpha, FrameSource, LaneOptions, MediaAddress, MediaFile, MediaTime, PixelLayout, Rotation,
+    Taken, pipe_decoders,
 };
 
 const LIMIT: Duration = Duration::from_secs(20);
@@ -173,4 +175,29 @@ fn a_smaller_size_comes_with_the_next_seek_and_goes_again() {
     lane.seek(at);
     assert!(matches!(lane.take(at), Taken::Earlier(_)));
     assert_eq!(lane.wait(at, LIMIT).unwrap().size, (640, 360));
+}
+
+#[test]
+fn a_pq_film_tells_the_display_it_was_made_on() {
+    let folder = tempfile::tempdir().unwrap();
+    let display = "log-level=error:pools=2:\
+                   master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,50)";
+    let tags = "format=yuv420p10le,\
+                setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc";
+    for (name, has_index) in [("film.mp4", true), ("film.mkv", false)] {
+        let path = folder.path().join(name);
+        let made = Command::new("ffmpeg")
+            .args(["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180"])
+            .args(["-frames:v", "2", "-vf", tags, "-threads", "2"])
+            .args(["-c:v", "libx265", "-tag:v", "hvc1", "-x265-params", display])
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let file = MediaFile::open(&MediaAddress::File(path), &tools()).unwrap();
+        assert_eq!(file.index().is_some(), has_index, "{name}");
+        assert_eq!(file.info().unwrap().mastering_peak, Some(1000.0), "{name}");
+        let frame = pipe_decoders(&tools()).picture(&file, MediaTime::ZERO, None);
+        assert_eq!(frame.unwrap().mastering_peak, Some(1000.0), "{name}");
+    }
 }

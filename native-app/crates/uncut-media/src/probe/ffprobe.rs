@@ -19,6 +19,7 @@ const MAX_STREAMS_TEXT: usize = 1024 * 1024;
 const MAX_COLOUR_TEXT: usize = 64 * 1024;
 const COLOUR_ENTRIES: &str =
     "stream=color_transfer,color_primaries,color_space,bits_per_raw_sample,pix_fmt";
+const LIGHT_ENTRIES: &str = "frame_side_data=side_data_type,max_luminance";
 const IMAGE_FORMATS: [&str; 7] = [
     "png_pipe",
     "jpeg_pipe",
@@ -139,18 +140,14 @@ fn rate(value: &Value) -> Option<(u64, u64)> {
 pub fn mastering_peak(tools: &Tools, path: &Path, stream: &Value) -> Option<f32> {
     peak_of_display(stream).or_else(|| {
         let first = first_pictures(tools, path, stream["index"].as_u64()?)?;
-        ["frames", "packets_and_frames"]
-            .into_iter()
-            .filter_map(|key| first[key].as_array())
-            .flatten()
-            .find_map(peak_of_display)
+        first["frames"].as_array()?.iter().find_map(peak_of_display)
     })
 }
 
 fn first_pictures(tools: &Tools, path: &Path, stream: u64) -> Option<Value> {
     let stream = stream.to_string();
     let which = ["-select_streams", &stream, "-read_intervals", "%+#1"];
-    let what = ["-show_entries", "frame=side_data", "-of", "json"];
+    let what = ["-show_entries", LIGHT_ENTRIES, "-of", "json"];
     let options = [which, what].concat();
     ask(tools, &options, Input::new(path), MAX_STREAMS_TEXT)
 }
