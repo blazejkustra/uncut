@@ -26,14 +26,16 @@ pub enum Task {
     Redraw,
     /// Lets go of finished frames.
     Settle,
-    /// Nothing is shown any more.
-    Clear,
+    /// The program with this number shows nothing, or nothing yet.
+    Clear(u64),
     Picture(Sender<Option<Picture>>),
     Quit,
 }
 
 /// Everything a picture is made of, but the moment.
 pub struct Scene {
+    /// The number of the program.
+    pub program: u64,
     pub timeline: Arc<Timeline>,
     pub fonts: Arc<Fonts>,
     /// The texts of the SVG files, by media.

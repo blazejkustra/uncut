@@ -79,6 +79,8 @@ struct Renderer {
     playhead: Option<PlayheadTrack>,
     placed: Option<Rect>,
     scene: Option<Arc<Scene>>,
+    /// The number of the program the scene is of.
+    program: u64,
     planner: Option<(Arc<Fonts>, Planner)>,
     moment: Moment,
     /// The moment is an old one, since somebody was changing the transport.
@@ -119,6 +121,7 @@ impl Renderer {
             playhead: None,
             placed: None,
             scene: None,
+            program: 0,
             planner: None,
             is_behind: false,
             target: Target::new(),
@@ -169,7 +172,7 @@ impl Renderer {
             Task::Detach(number) => self.detach(number),
             Task::Redraw => self.is_dirty = true,
             Task::Settle => self.settle(),
-            Task::Clear => self.clear(),
+            Task::Clear(program) => self.clear(program),
             Task::Picture(reply) => self.requests.push(Request {
                 reply,
                 since: Instant::now(),
@@ -186,6 +189,7 @@ impl Renderer {
         if is_edited {
             self.target.renew();
         }
+        self.program = scene.program;
         self.scene = Some(scene);
     }
 
@@ -221,7 +225,7 @@ impl Renderer {
     /// Ticks only while something moves or is on its way.
     fn pace(&mut self) {
         let is_seen = self.screen.is_some() || self.playhead.is_some();
-        let is_on_its_way = !self.moment.is_moving && !self.target.is_reached;
+        let is_on_its_way = !self.moment.is_moving && !self.has_arrived();
         let is_awaited = is_on_its_way && (is_seen || !self.requests.is_empty());
         if self.moment.is_moving && is_seen || is_awaited {
             self.pacer.run();
@@ -229,6 +233,13 @@ impl Renderer {
             self.pacer.rest();
             self.last_tick = None;
         }
+    }
+
+    /// Whether what stands still shows the frame asked for last.
+    fn has_arrived(&self) -> bool {
+        self.program == self.moment.program
+            && self.target.is_reached
+            && self.target.is_of(&self.moment)
     }
 
     /// Between ticks: whatever stands still is drawn at once, what plays waits for its tick. A
@@ -297,6 +308,10 @@ impl Renderer {
         }
         if self.is_worth_drawing(&gathered) {
             self.show(planned.plan, gathered.frames);
+        }
+        let is_overtaken = self.target.is_reached && !self.target.is_of(&self.moment);
+        if is_overtaken && !self.moment.is_moving {
+            self.parts.link.wake();
         }
     }
 
@@ -464,7 +479,7 @@ impl Renderer {
         if self.is_behind {
             return;
         }
-        let is_waiting = !self.moment.is_moving && !self.target.is_reached;
+        let is_waiting = !self.moment.is_moving && !self.has_arrived();
         let requests = std::mem::take(&mut self.requests);
         let (later, now): (Vec<_>, Vec<_>) = requests
             .into_iter()
@@ -529,7 +544,8 @@ impl Renderer {
         }
     }
 
-    fn clear(&mut self) {
+    fn clear(&mut self, program: u64) {
+        self.program = program;
         self.scene = None;
         self.shown = None;
         self.is_dirty = true;

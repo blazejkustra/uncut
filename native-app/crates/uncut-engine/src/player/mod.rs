@@ -163,9 +163,9 @@ impl Player {
             Program::Source { .. } => (Kind::Source, Extent::UNKNOWN),
             Program::Nothing => (Kind::Nothing, Extent::NOTHING),
         };
-        self.0.transport.show(kind, extent);
+        let number = self.0.transport.show(kind, extent);
         self.0.link.wake();
-        self.0.order(Order::Show(program));
+        self.0.order(Order::Show(program, number));
     }
 
     /// 1, 2, 4, 8 and their negatives. Anything but 1 is silent.

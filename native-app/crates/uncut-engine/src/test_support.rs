@@ -23,12 +23,14 @@ use uncut_model::{Id, JsonField, Project};
 use uncut_render::{Gpu, Picture, Presenter};
 use wgpu::{TextureFormat, TextureView};
 
-use crate::{MediaLibrary, Pacer, Player, PlayerEvent, TellPlayer, Tick};
+use crate::{MediaLibrary, Pacer, Player, PlayerEvent, TellPlayer, Tick, View};
 
 /// Pictures of the test media, and of the canvas that shows them.
 pub const SIZE: (u32, u32) = (640, 360);
-/// A click film clicks this often, in seconds, beginning at 0.
+/// A click film clicks this often, in seconds.
 pub const CLICK_EVERY: f64 = 0.5;
+/// The first time, away from the places playback starts at, where the sound fades in.
+const FIRST_CLICK: f64 = 0.25;
 const CELLS: u32 = 16;
 
 #[derive(Clone, Default)]
@@ -156,7 +158,7 @@ pub fn make_click_film(path: PathBuf, rate: f64, seconds: f64) -> PathBuf {
         SIZE.0, SIZE.1
     );
     let clicks = format!(
-        "aevalsrc='0.5*lt(mod(t+0.000001,{CLICK_EVERY}),0.0005)':c=mono:s=48000:d={seconds}"
+        "aevalsrc='0.5*lt(mod(t+{FIRST_CLICK}+0.000001,{CLICK_EVERY}),0.0005)':c=mono:s=48000:d={seconds}"
     );
     let made = Command::new(test_support::tools().ffmpeg().expect("ffmpeg"))
         .args([
@@ -189,6 +191,20 @@ pub fn make_click_film(path: PathBuf, rate: f64, seconds: f64) -> PathBuf {
         String::from_utf8_lossy(&made.stderr)
     );
     path
+}
+
+/// The canvas fills a layer of the test media's size.
+pub fn whole_view() -> View {
+    View {
+        layer: SIZE,
+        picture: Rect {
+            x: 0.0,
+            y: 0.0,
+            w: f64::from(SIZE.0),
+            h: f64::from(SIZE.1),
+        },
+        letterbox: [0.0, 0.0, 0.0, 1.0],
+    }
 }
 
 /// The number the cells along the top edge of a picture stand for.
@@ -297,7 +313,7 @@ impl Reel {
 
     fn note_number(&self, number: u32) {
         let mut reel = locked(&self.0);
-        match reel.last_mut() {
+        match reel.last_mut().filter(|last| last.number.is_none()) {
             Some(last) => last.number = Some(number),
             None => reel.push(Shown {
                 at: HostTime::now(),
@@ -438,11 +454,22 @@ fn read_back(gpu: &Gpu, texture: &wgpu::Texture, size: (u32, u32)) -> Picture {
 #[derive(Clone, Default)]
 pub struct Clicks(Arc<Mutex<ClickState>>);
 
-#[derive(Default)]
 struct ClickState {
     times: Vec<HostTime>,
     /// Samples since the last loud one.
     quiet: usize,
+}
+
+/// A click is shorter than this many samples, and the silence between two is longer.
+const APART: usize = RATE as usize / 20;
+
+impl Default for ClickState {
+    fn default() -> Self {
+        Self {
+            times: Vec::new(),
+            quiet: APART,
+        }
+    }
 }
 
 impl Clicks {
@@ -457,8 +484,6 @@ impl Clicks {
     /// `at` is when the first of the samples leaves the speaker.
     pub fn listen(&self, samples: &[[f32; 2]], at: HostTime) {
         const LOUD: f32 = 0.2;
-        /// A click is shorter, and the silence between two is longer.
-        const APART: usize = RATE as usize / 20;
         let mut state = locked(&self.0);
         for (index, [left, _]) in samples.iter().enumerate() {
             if left.abs() < LOUD {
@@ -543,13 +568,14 @@ pub struct Offset {
 /// Compares what was seen with what was heard, by the numbers in the pictures and the clicks in the
 /// sound alone. The film of `rate` frames a second played from `from`, in seconds.
 pub fn offset_between(shown: &[Shown], clicks: &[HostTime], rate: f64, from: f64) -> Offset {
-    let first = (from / CLICK_EVERY).ceil();
+    let first = ((from - FIRST_CLICK) / CLICK_EVERY).ceil();
     let heard = |at: HostTime| {
         let before = clicks
             .partition_point(|click| *click <= at)
             .checked_sub(1)?;
         let since = (at.0 - clicks[before].0) as f64 / 1e9;
-        (since < CLICK_EVERY * 1.5).then_some((first + before as f64) * CLICK_EVERY + since)
+        (since < CLICK_EVERY * 1.5)
+            .then_some((first + before as f64) * CLICK_EVERY + FIRST_CLICK + since)
     };
     let mut offset = Offset {
         least: f64::NEG_INFINITY,

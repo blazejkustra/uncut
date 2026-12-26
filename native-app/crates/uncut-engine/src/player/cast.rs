@@ -154,6 +154,7 @@ mod tests {
             is_moving: rate != 0.0,
             is_dragged: false,
             jumps: 0,
+            program: 0,
         }
     }
 

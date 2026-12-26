@@ -330,5 +330,10 @@ of project.subscribe and answers to calls come in the order of the recording, so
 change before the call that made it returns. What the server says at the end and the recording hasn't
 is a difference.
 
+  node ts/player-seeks.ts              write crates/uncut-mac/tests/seeks.json: 500 places in films of the
+                                       media set and what the TypeScript core shows there
+  node ts/player-faults.ts             break the player in a copy; the tests of uncut-engine and uncut-mac
+                                       must notice. Hold the machine's lock, it builds
+
   node ts/protocol-faults.ts           break the source of uncut-server in a copy; judge-protocol must
                                        notice each. Hold the machine's lock, it builds

@@ -43,7 +43,7 @@ impl Target {
             self.frame = moment.shown;
             return false;
         }
-        let is_there = moment.jumps == self.jumps && moment.shown == self.frame;
+        let is_there = self.is_of(moment);
         let is_chasing =
             moment.is_dragged && !self.is_reached && self.since.elapsed() < CHASE_LIMIT;
         if is_there || is_chasing {
@@ -56,6 +56,10 @@ impl Target {
             is_reached: false,
         };
         true
+    }
+
+    pub fn is_of(&self, moment: &Moment) -> bool {
+        moment.jumps == self.jumps && moment.shown == self.frame
     }
 
     /// The program changed under it.

@@ -104,6 +104,8 @@ struct State {
     jumps: u64,
     /// Goes up whenever somebody changed something.
     changes: u64,
+    /// Goes up with every program and every revision.
+    program: u64,
     /// The mix knows the program.
     has_mix: bool,
 }
@@ -120,6 +122,7 @@ pub struct Moment {
     pub is_moving: bool,
     pub is_dragged: bool,
     pub jumps: u64,
+    pub program: u64,
 }
 
 impl Moment {
@@ -150,6 +153,7 @@ impl Transport {
                 scrubbing: None,
                 jumps: 0,
                 changes: 0,
+                program: 0,
                 has_mix: false,
             }),
             clock: Arc::clone(mix.clock()),
@@ -158,37 +162,41 @@ impl Transport {
     }
 
     /// Another program. A timeline after a timeline is a new revision of it and keeps the place.
-    pub fn show(&self, kind: Kind, extent: Extent) {
-        let is_revision = |state: &State| kind == Kind::Timeline && state.kind == kind;
-        if is_revision(&self.lock()) {
-            return self.revise(extent);
-        }
+    /// Returns the program's number.
+    pub fn show(&self, kind: Kind, extent: Extent) -> u64 {
         self.change(|state| {
-            self.stand(state, 0.0);
+            state.program += 1;
             state.has_mix = false;
+            if kind == Kind::Timeline && state.kind == kind {
+                self.move_ends(state, extent);
+                return state.program;
+            }
+            self.stand(state, 0.0);
             state.kind = kind;
             state.extent = extent;
             state.scrubbing = None;
-        });
+            state.program
+        })
     }
 
-    /// The same program with other ends.
+    /// The same program with the ends that are known now.
     pub fn revise(&self, extent: Extent) {
-        self.change(|state| {
-            state.has_mix = false;
-            let frame = state.frame_at(&self.clock, HostTime::now());
-            let is_same_time = state.extent.fps == extent.fps;
-            state.extent = extent;
-            let plays_past_the_end = state.is_moving() && frame >= extent.last;
-            if plays_past_the_end {
-                self.stand(state, extent.last);
-            } else if !state.is_moving() {
-                state.frame = frame.min(extent.farthest());
-            } else if !is_same_time {
-                let rate = state.rate();
-                self.start(state, frame, rate);
-            }
-        });
+        self.change(|state| self.move_ends(state, extent));
+    }
+
+    fn move_ends(&self, state: &mut State, extent: Extent) {
+        let frame = state.frame_at(&self.clock, HostTime::now());
+        let is_same_time = state.extent.fps == extent.fps;
+        state.extent = extent;
+        let plays_past_the_end = state.is_moving() && frame >= extent.last;
+        if plays_past_the_end {
+            self.stand(state, extent.last);
+        } else if !state.is_moving() {
+            state.frame = frame.min(extent.farthest());
+        } else if !is_same_time {
+            let rate = state.rate();
+            self.start(state, frame, rate);
+        }
     }
 
     /// The mix of the program shown last.
@@ -407,10 +415,10 @@ impl Transport {
         state.stand_at(frame);
     }
 
-    fn change(&self, change: impl FnOnce(&mut State)) {
+    fn change<T>(&self, change: impl FnOnce(&mut State) -> T) -> T {
         let mut state = self.lock();
-        change(&mut state);
         state.changes += 1;
+        change(&mut state)
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -467,6 +475,7 @@ impl State {
             is_moving: matches!(self.motion, Motion::Rolling | Motion::Shuttling { .. }),
             is_dragged: self.scrubbing.is_some() || self.skimmed.is_some(),
             jumps: self.jumps,
+            program: self.program,
         }
     }
 }

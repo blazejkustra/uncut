@@ -31,7 +31,8 @@ const TEND_EVERY: Duration = Duration::from_millis(100);
 const LINGER: Duration = Duration::from_secs(10);
 
 pub enum Order {
-    Show(Program),
+    /// With its number.
+    Show(Program, u64),
     /// The transport was changed.
     Moved,
     View(View),
@@ -78,6 +79,8 @@ pub struct Control {
     me: Sender<Order>,
     lanes: Lanes,
     playing: Playing,
+    /// The number of what plays.
+    program: u64,
     fonts: Option<(Vec<PathBuf>, Arc<Fonts>)>,
     drawings: Drawings,
     /// Pixels of the screen for each of the canvas.
@@ -127,6 +130,7 @@ impl Control {
             me,
             lanes,
             playing: Playing::Nothing,
+            program: 0,
             fonts: None,
             drawings: Drawings::default(),
             view: None,
@@ -169,14 +173,17 @@ impl Control {
 
     /// Only the last of several programs counts. False when it's over.
     fn obey_all(&mut self, orders: Vec<Order>) -> bool {
-        let is_program = |order: &Order| matches!(order, Order::Show(_));
+        let is_program = |order: &Order| matches!(order, Order::Show(..));
         let last_program = orders.iter().rposition(is_program);
         for (index, order) in orders.into_iter().enumerate() {
             match order {
                 Order::Quit => return false,
-                Order::Show(program) if Some(index) == last_program => self.show(program),
+                Order::Show(program, number) if Some(index) == last_program => {
+                    self.program = number;
+                    self.show(program);
+                }
                 Order::Moved => self.rests_since = None,
-                Order::Show(_) | Order::FileOpened => {}
+                Order::Show(..) | Order::FileOpened => {}
                 Order::View(view) => self.view = Some(view),
                 Order::Sound(event) => self.hear(event),
                 Order::PicturesReady(jump) => self.transport.pictures_are_ready(jump),
@@ -218,6 +225,7 @@ impl Control {
         }
         if self.lanes.has_spare() {
             self.lanes.close_spare();
+            self.counters.set_lanes(self.lanes.count());
             self.link.send(Task::Settle);
         }
         None
@@ -244,7 +252,7 @@ impl Control {
         self.lanes.clear();
         self.told_media.clear();
         self.sent = None;
-        self.link.send(Task::Clear);
+        self.link.send(Task::Clear(self.program));
     }
 
     fn install(&mut self, timeline: Arc<Timeline>) {
@@ -353,6 +361,7 @@ impl Control {
             return;
         }
         let scene = Scene {
+            program: self.program,
             timeline: Arc::clone(timeline),
             fonts: self.fonts(),
             drawings: self.drawings.by_media(),
