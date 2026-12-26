@@ -1,11 +1,13 @@
 //! What the effects of a clip draw, as numbers. Lengths are canvas pixels.
 
 mod colour;
+mod cube;
 mod looks;
 mod mask;
 mod motion;
 
 pub use colour::{Adjust, ClipColour, ColourTable};
+pub use cube::{CubeError, MAX_PROJECT_LUTS, read_cube};
 pub use looks::{BUILT_IN_LOOKS, BuiltInLook, Look};
 pub use mask::{ClipMask, MaskShape};
 pub use motion::{Pulse, Shake};
@@ -243,6 +245,32 @@ impl BlendMode {
             "lighten" => Self::Lighten,
             "darken" => Self::Darken,
             _ => Self::Screen,
+        }
+    }
+}
+
+/// Patterns of film grain that take turns, and for how many frames each stays.
+pub const GRAIN_PATTERNS: usize = 6;
+const GRAIN_HOLD: f64 = 2.0;
+
+/// The pattern that grain shows at a frame of a clip.
+pub fn grain_pattern(local: f64) -> usize {
+    (local.max(0.0) / GRAIN_HOLD) as usize % GRAIN_PATTERNS
+}
+
+/// What time changes about effects whose settings stay.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EffectMoment {
+    grain: Option<usize>,
+    shake: Option<(f64, f64)>,
+}
+
+impl ClipEffects {
+    /// Effects that stay the same draw the same at moments that are the same.
+    pub fn moment(&self, local: f64, seconds: f64) -> EffectMoment {
+        EffectMoment {
+            grain: self.grain.map(|_| grain_pattern(local)),
+            shake: self.shake.map(|shake| shake.offset_at(seconds)),
         }
     }
 }

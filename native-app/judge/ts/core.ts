@@ -6,6 +6,7 @@ import { autoMaxChars, captionSettings } from "../../../packages/core/src/text/c
 import { COMPONENTS, naturalSize } from "../../../packages/core/src/visual/components.ts";
 import { clipFx, shakeAt, shakeWindow, shakeZoom } from "../../../packages/core/src/visual/fx/clipFx.ts";
 import { type ColourSpec, colourLut, lutAt } from "../../../packages/core/src/visual/fx/colour.ts";
+import { parseCube } from "../../../packages/core/src/visual/fx/cube.ts";
 import { ADJUST_KEYS, EFFECTS, LOOKS } from "../../../packages/core/src/visual/fx/defs.ts";
 import { maskAt } from "../../../packages/core/src/visual/fx/matte.ts";
 import { editWords, soundParts } from "../../../packages/core/src/text/transcript.ts";
@@ -344,6 +345,50 @@ function printSections() {
   print("sections", { project, mark: { from, to, state, note }, remove: removed }, answer);
 }
 
+const CUBE_HEADS = [
+  'TITLE "Teal & orange"',
+  "TITLE  plain   words ",
+  'TITLE ""',
+  `TITLE "${"long ".repeat(20)}"`,
+  "# made by hand",
+  "DOMAIN_MAX 2 1.5 1",
+  "DOMAIN_MIN -0.5 0 0.25",
+  "DOMAIN_MIN 0 zero 0",
+  "LUT_3D_INPUT_RANGE 0.1 0.9",
+  "LUT_1D_INPUT_RANGE 0 2",
+  "\uFEFF",
+  "",
+];
+const BROKEN_CUBES = [
+  "",
+  "0 0 0",
+  "LUT_3D_SIZE\n0 0 0",
+  "LUT_3D_SIZE 1\n0 0 0",
+  "LUT_3D_SIZE 2.5\n0 0 0",
+  "LUT_3D_SIZE 130\n0 0 0",
+  "LUT_1D_SIZE 65537\n0 0 0",
+  "LUT_3D_SIZE 2\n0 0 0",
+  "LUT_1D_SIZE 2\n0 0 0\n1 1 1\n1 1 1",
+  "LUT_1D_SIZE 2\n0 0\n1 1 1",
+  `LUT_1D_SIZE 2\nnot numbers here but a long line that goes on and on`,
+  "LUT_1D_SIZE 2\nDOMAIN_MIN 1 0 0\n0 0 0\n1 1 1",
+];
+const CUBE_NAMES = ["Teal.cube", "Teal.CUBE", ".cube", "teal.cube.txt", "żółty.cube", "x"];
+
+function printCube(text: string) {
+  const name = rng.pick(CUBE_NAMES);
+  const read = parseCube(text, name);
+  print("cube", { text, name }, "problem" in read ? read : { id: read.id, name: read.name, size: read.size, start: read.data.slice(0, 64) });
+}
+
+function cubeText() {
+  const size = rng.int(2, 5);
+  const isCube = rng.chance(0.6);
+  const rows = times(isCube ? size ** 3 : size, () => times(3, () => rng.decimal(-0.2, 1.2)).join(rng.pick([" ", "\t", "   "])));
+  const head = times(rng.int(0, 3), () => rng.pick(CUBE_HEADS));
+  return [...head, `${isCube ? "LUT_3D_SIZE" : "LUT_1D_SIZE"} ${size}`, ...rows, ""].join(rng.pick(["\n", "\r\n"]));
+}
+
 for (const spring of SPRING_NAMES) print("preset", spring, [0, 0.05, 0.2, 0.33, 0.5, 0.8, 0.97, 1].map(springEase(spring)));
 for (const shape of [...SHAPES, "iris"] as const) for (let i = 0; i < 3; i++) printReveal(shape);
 for (const module of [...TRANSITIONS.map((t) => t.id), "transition.cut", "plugin.other"]) printTransition(module);
@@ -370,3 +415,5 @@ for (let i = 0; i < Math.ceil(COUNT / 5); i++) printSlices(asJson(randomProject(
 for (let i = 0; i < COUNT; i++) printSections();
 for (let i = 0; i < Math.ceil(COUNT / 5); i++) printDescriptions(asJson(randomProject(core, rng, examples)));
 for (let i = 0; i < COUNT; i++) printDrifts(withTakes(asJson(randomProject(core, rng, examples))));
+for (const text of BROKEN_CUBES) printCube(text);
+for (let i = 0; i < COUNT; i++) printCube(cubeText());

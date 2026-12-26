@@ -12,7 +12,7 @@ use uncut_core::edit::{
     FrameRange, SectionPlan, lock_rest, mark_section, remove_section, slice_project,
 };
 use uncut_core::effects::{
-    BlendMode, ClipEffects, ClipMask, ColourTable, MaskShape, Shake, clip_effects,
+    BlendMode, ClipEffects, ClipMask, ColourTable, MaskShape, Shake, clip_effects, read_cube,
 };
 use uncut_core::links::{Links, SoundParts};
 use uncut_core::source::reversed_range;
@@ -645,6 +645,23 @@ fn plans_that_mark_sections() {
             "remove": plan_value(removed),
             "rest": plan_value(lock_rest(&project)),
         });
+        assert_close(&actual, &expected, &input);
+    }
+}
+
+#[test]
+fn cube_files() {
+    for (input, expected) in answers("cube") {
+        let text = input["text"].as_str().unwrap();
+        let actual = match read_cube(text, input["name"].as_str().unwrap()) {
+            Ok(table) => json!({
+                "id": table.id,
+                "name": table.name,
+                "size": table.size,
+                "start": &table.data[..64],
+            }),
+            Err(problem) => json!({ "problem": problem.to_string() }),
+        };
         assert_close(&actual, &expected, &input);
     }
 }

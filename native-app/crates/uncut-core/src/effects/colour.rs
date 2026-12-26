@@ -7,7 +7,7 @@ use crate::params::Params;
 pub(super) type Rgb = [f64; 3];
 
 /// Points on each side of a table.
-const TABLE_SIZE: usize = 33;
+pub(super) const TABLE_SIZE: usize = 33;
 /// How bright each channel looks.
 const LUMA: Rgb = [0.2126, 0.7152, 0.0722];
 
@@ -21,7 +21,7 @@ pub struct ColourTable {
 }
 
 impl ColourTable {
-    fn new(size: usize, colour: impl Fn(Rgb) -> Rgb) -> Self {
+    pub(super) fn new(size: usize, colour: impl Fn(Rgb) -> Rgb) -> Self {
         let last = (size - 1) as f64;
         let points = (0..size.pow(3)).map(|index| {
             let [r, g, b] = [index % size, index / size % size, index / size / size];
