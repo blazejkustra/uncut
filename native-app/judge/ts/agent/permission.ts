@@ -1,11 +1,4 @@
-import {
-  type Access,
-  decide,
-  hideSecrets,
-  namedFolders,
-  type PermissionContext,
-  sessionSettings,
-} from "../../../../apps/server/src/agent/agentPermissions.ts";
+import { type Access, decide, hideSecrets, namedFolders, type PermissionContext, sessionSettings } from "../../../../apps/server/src/agent/agentPermissions.ts";
 import { type DiskMap, FakeDisk } from "./disk.ts";
 
 export interface Scope {

@@ -13,9 +13,11 @@ mod mock;
 
 use std::process::ExitCode;
 
-/// An export runs in a process of its own, which is this program again.
+/// An export runs in a process of its own, and so does the bridge between an agent and Uncut's
+/// tools. Both are this program again.
 fn main() -> ExitCode {
-    if let Some(code) = uncut_server::run_as_export_worker() {
+    let helper = uncut_server::run_as_export_worker().or_else(uncut_server::run_as_mcp_bridge);
+    if let Some(code) = helper {
         return code;
     }
     #[cfg(target_os = "macos")]

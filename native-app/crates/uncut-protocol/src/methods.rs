@@ -6,6 +6,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uncut_model::{Id, Op, Project};
 
+use crate::agent::{
+    AgentAt, AgentInfo, AgentPlan, AgentState, AgentStateChange, CardAccepted, CardReply,
+    MessageSent, NewAgent, PlanChange, Restored, ScreenTake, SendMessage, ThreadStarted, TurnAt,
+    WhichAgent,
+};
 use crate::analysis::{
     AnalysisAt, AnalysisJob, AnalysisResult, AnalysisStarted, Analyze, AnyModel, CachedAnalysis,
     SaveSubtitles, SavedSubtitles, TranscriptionState, WhichModel,
@@ -28,6 +33,7 @@ macro_rules! methods {
 
 methods! {
     ServerHello = "server.hello", Nothing => ServerInfo;
+    BrandGet = "brand.get", Nothing => serde_json::Value;
     ProjectCreate = "project.create", NewProject => ProjectSnapshot;
     ProjectOpen = "project.open", ProjectAt => ProjectSnapshot;
     ProjectGet = "project.get", Nothing => ProjectSnapshot;
@@ -40,6 +46,17 @@ methods! {
     MediaThumbnails = "media.thumbnails", Nothing => Vec<Id>;
     ExportStart = "export.start", Export => ExportStarted;
     ExportCancel = "export.cancel", ExportAt => ();
+    AgentSend = "agent.send", SendMessage => MessageSent;
+    AgentCancel = "agent.cancel", WhichAgent => ();
+    AgentUndoTurn = "agent.undoTurn", TurnAt => ProjectSnapshot;
+    AgentRedoTurn = "agent.redoTurn", TurnAt => ProjectSnapshot;
+    AgentApprove = "agent.approve", CardReply => CardAccepted;
+    AgentScreenTake = "agent.screenTake", ScreenTake => ();
+    AgentRestoreCleanup = "agent.restoreCleanup", TurnAt => Restored;
+    AgentNewThread = "agent.newThread", WhichAgent => ThreadStarted;
+    AgentCreate = "agent.create", NewAgent => AgentInfo;
+    AgentArchive = "agent.archive", AgentAt => ();
+    AgentPlanSave = "agent.planSave", PlanChange => AgentPlan;
     ExportSubtitlesFile = "export.subtitles", SaveSubtitles => SavedSubtitles;
     AnalysisStart = "analysis.start", Analyze => Vec<AnalysisStarted>;
     AnalysisCancel = "analysis.cancel", AnalysisAt => ();
@@ -69,6 +86,10 @@ feeds! {
     /// The queued, the running and the last finished imports.
     MediaJobs = "media.jobs", Nothing => Vec<ImportJob>;
     ExportJobs = "export.jobs", Nothing => Vec<ExportJob>;
+    /// `None` while no project is open.
+    AgentSubscribe = "agent.subscribe", Nothing => Option<AgentState>;
+    /// `None` while no project is open. Each value has only the turns that changed.
+    AgentWatch = "agent.watch", Nothing => Option<AgentStateChange>;
     /// The queued, the running and the last finished analyses.
     AnalysisJobs = "analysis.jobs", Nothing => Vec<AnalysisJob>;
     TranscriptionStates = "transcription.state", Nothing => TranscriptionState;

@@ -1,3 +1,4 @@
+pub mod agent;
 mod analysis;
 mod client;
 mod frames;

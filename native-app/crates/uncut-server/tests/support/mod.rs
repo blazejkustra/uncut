@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{Error, Message, WebSocket, client};
-use uncut_server::{Access, Listening, Options, Service, modules};
+use uncut_server::{Access, Listening, Options, Service, Variables, modules};
 
 pub const TOKEN: &str = "a-token-for-the-tests-0123456789";
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -79,8 +79,21 @@ fn options(folder: &Path) -> Options {
     let options = Options::new(folder.join("data"), Arc::new(modules(None).unwrap()));
     Options {
         export_worker: env!("CARGO_BIN_EXE_uncut-server").into(),
+        agent_bridge: env!("CARGO_BIN_EXE_uncut-server").into(),
+        agent_variables: agent_variables(folder),
         ..options
     }
+}
+
+/// Nothing of the person at this computer: no login shell, no settings of Claude Code.
+fn agent_variables(folder: &Path) -> Variables {
+    let variables = [
+        ("PATH", std::env::var_os("PATH").unwrap_or_default()),
+        ("HOME", folder.join("home").into()),
+        ("TMPDIR", std::env::temp_dir().into()),
+        ("UNCUT_SHELL_ENV", "off".into()),
+    ];
+    variables.into_iter().collect()
 }
 
 pub struct Connection {

@@ -1,0 +1,194 @@
+import type { SourceFault, TestName } from "../lib/broken-copy.ts";
+
+const rules = (test: string): TestName => ["uncut-agent", "permissions", test];
+const talk = (test: string): TestName => ["uncut-server", "agents", test];
+const programs = (test: string): TestName => ["uncut-server", "agent_processes", test];
+
+const recorded = talk("conversations_agree_with_the_typescript_app");
+const wayOut = rules("a_way_out_of_the_project_is_never_taken_and_never_remembered");
+const cards = talk("cards_wait_behind_each_other_and_each_gets_its_own_answer");
+const undo = talk("a_message_edits_the_project_and_its_undo_takes_everything_back");
+const signIn = talk("an_agent_gets_its_own_sign_in_and_no_other_key");
+
+export const AGENT_FAULTS: ReadonlyArray<SourceFault> = [
+  {
+    name: "a card that comes while another waits is dropped",
+    file: "uncut-agent/src/team/cards.rs",
+    find: "            member.cards.push_back(card);\n",
+    replace: "            if member.cards.is_empty() {\n                member.cards.push_back(card);\n            }\n",
+    caughtBy: cards,
+  },
+  {
+    name: "an answer goes to the first card",
+    file: "uncut-agent/src/team/cards.rs",
+    find: "member.cards.iter().position(|card| card.shown.id == id)?",
+    replace: "member.cards.iter().position(|card| !card.shown.id.is_empty())?",
+    caughtBy: cards,
+  },
+  {
+    name: "a command built out of quoted pieces is one simple word",
+    file: "uncut-agent/src/permissions/shell/words.rs",
+    find: "if whole.start() > 0 && !is_apart {",
+    replace: "if whole.start() > line.len() && !is_apart {",
+    caughtBy: wayOut,
+  },
+  {
+    name: "double quotes hide what the shell runs in them",
+    file: "uncut-agent/src/permissions/shell/words.rs",
+    find: "Some('\"') if matches!(sign, '$' | '`' | '\\\\') => sign,",
+    replace: "Some('\"') if sign == '\\\\' => sign,",
+    caughtBy: wayOut,
+  },
+  {
+    name: "links aren't followed",
+    file: "uncut-agent/src/permissions/paths.rs",
+    find: "            return posix::join(&found, rest);\n",
+    replace: "            return if found.is_empty() { found } else { path.clone() };\n",
+    caughtBy: rules("a_link_out_is_outside_for_files_too"),
+  },
+  {
+    name: "a cd that fails lets the line go on",
+    file: "uncut-agent/src/permissions/shell/reads.rs",
+    find: "|| exit 1; }}",
+    replace: "|| true; }}",
+    caughtBy: rules("a_cd_that_fails_ends_the_line"),
+  },
+  {
+    name: "ffmpeg gets the names of keys",
+    file: "uncut-media/src/tools/environment.rs",
+    find: 'const SECRET_ENDINGS: [&str; 4] = ["_KEY", ',
+    replace: "const SECRET_ENDINGS: [&str; 3] = [",
+    caughtBy: programs("programs_that_arent_agents_get_no_key"),
+  },
+  {
+    name: "the login shell gets the names of keys",
+    file: "uncut-agent/src/environment/shell.rs",
+    find: "!super::may_sign_in(name) && !super::looks_secret(name) &&",
+    replace: "!super::may_sign_in(name) &&",
+    caughtBy: programs("programs_that_arent_agents_get_no_key"),
+  },
+  {
+    name: "Claude Code gets the keys of other services",
+    file: "uncut-agent/src/environment/mod.rs",
+    find: "!is_service_key(name) && !looks_secret(name) && !is_of_claude_code(name)",
+    replace: "!is_service_key(name) && !is_of_claude_code(name)",
+    caughtBy: signIn,
+  },
+  {
+    name: "a way to sign in is taken from Claude Code",
+    file: "uncut-agent/src/environment/names.rs",
+    find: 'const SIGN_IN: [&str; 25] = [\n    "ANTHROPIC_API_KEY",\n    "ANTHROPIC_AUTH_TOKEN",\n',
+    replace: 'const SIGN_IN: [&str; 24] = [\n    "ANTHROPIC_API_KEY",\n',
+    caughtBy: signIn,
+  },
+  {
+    name: "the undo of a turn leaves its first edit",
+    file: "uncut-core/src/edit/turns.rs",
+    find: "    let kept = log.iter().filter(|edit| !edit.is_of(turn_id));\n",
+    replace:
+      "    let first = log.iter().position(|edit| edit.is_of(turn_id));\n" +
+      "    let kept = log.iter().enumerate();\n" +
+      "    let kept = kept.filter(move |(at, edit)| !edit.is_of(turn_id) || Some(*at) == first);\n" +
+      "    let kept = kept.map(|(_, edit)| edit);\n",
+    caughtBy: undo,
+  },
+  {
+    name: "a turn is undone though a later edit needs it",
+    file: "uncut-core/src/edit/turns.rs",
+    find: "        project = applied.map_err(|error| TurnError::Depends(dependency(edit, &error)))?;\n",
+    replace:
+      "        let applied = applied.map_err(|error| TurnError::Depends(dependency(edit, &error)));\n" + "        project = applied.unwrap_or(project);\n",
+    caughtBy: talk("a_turn_that_a_later_edit_builds_on_is_undone_as_a_whole_or_not_at_all"),
+  },
+  {
+    name: "an undone turn doesn't say so",
+    file: "uncut-agent/src/team/undo.rs",
+    find: "turn.undone_at = Some(iso_now());",
+    replace: "turn.redone_at = Some(iso_now());",
+    caughtBy: undo,
+  },
+  {
+    name: "a message that waits isn't saved",
+    file: "uncut-agent/src/team/save.rs",
+    find: "        fields.push((AgentField::Queued, queued));\n",
+    replace: "        fields.extend(queued.filter(String::is_empty).map(|it| (AgentField::Queued, Some(it))));\n",
+    caughtBy: talk("a_waiting_message_is_kept_with_the_project_and_sent_when_the_turn_ends"),
+  },
+  {
+    name: "a message that waits is never sent",
+    file: "uncut-agent/src/team/end.rs",
+    find: "        self.publish();\n        self.send_queued(agent);\n",
+    replace: "        self.publish();\n",
+    caughtBy: talk("a_waiting_message_goes_out_after_the_turn"),
+  },
+  {
+    name: "any token opens the tools",
+    file: "uncut-agent/src/team/tools.rs",
+    find: ".filter(|(_, session)| is_same(&session.token))",
+    replace: ".filter(|(_, session)| is_same(&session.token) || !token.is_empty())",
+    caughtBy: talk("an_edit_from_a_turn_that_was_stopped_changes_nothing"),
+  },
+  {
+    name: "a quiet session stays open",
+    file: "uncut-agent/src/team/end.rs",
+    find: "            self.set_alarm(self.shared.times.idle, Alarm::Idle(id));\n",
+    replace: "            self.alarms.cancel(&Alarm::Idle(id));\n",
+    caughtBy: talk("a_quiet_session_closes_and_its_conversation_goes_on"),
+  },
+  {
+    name: "a new program forgets the conversation",
+    file: "uncut-agent/src/team/start.rs",
+    find: "let conversation = member.conversation.clone();",
+    replace: "let conversation = member.conversation.clone().filter(String::is_empty);",
+    caughtBy: talk("a_quiet_session_closes_and_its_conversation_goes_on"),
+  },
+  {
+    name: "nobody waits for Claude Code's first answer",
+    file: "uncut-agent/src/team/start.rs",
+    find: "        self.set_alarm(self.shared.times.handshake, Alarm::Handshake(id));\n",
+    replace: "",
+    caughtBy: talk("a_claude_code_that_never_answers_ends_the_turn"),
+  },
+  {
+    name: "a deaf program is asked to stop and no more",
+    file: "uncut-agent/src/team/stop.rs",
+    find: "            self.set_alarm(self.shared.times.interrupt, Alarm::Interrupt(id));\n",
+    replace: "            self.alarms.cancel(&Alarm::Interrupt(id));\n",
+    caughtBy: talk("stop_ends_a_program_that_doesnt_listen"),
+  },
+  {
+    name: "programs outlive an Uncut that was killed",
+    file: "uncut-agent/src/bridge/pipe.rs",
+    find: "    group.kill();\n",
+    replace: "    let _ = group;\n",
+    caughtBy: programs("an_agents_programs_end_when_uncut_is_killed"),
+  },
+  {
+    name: "a chat that only looks may edit",
+    file: "uncut-agent/src/tools/gate.rs",
+    find: "const LOOKING: [&str; 24] = [\n",
+    replace: 'const LOOKING: [&str; 25] = [\n    "timeline_edit",\n',
+    caughtBy: recorded,
+  },
+  {
+    name: "a big change isn't asked for",
+    file: "uncut-agent/src/tools/gate.rs",
+    find: 'name.starts_with("delete_") || name == "update_project"',
+    replace: 'name == "update_project"',
+    caughtBy: recorded,
+  },
+  {
+    name: "a limit pauses the turn without a word",
+    file: "uncut-agent/src/limits.rs",
+    find: "if !self.announced.insert(",
+    replace: "if self.announced.insert(",
+    caughtBy: recorded,
+  },
+  {
+    name: "an agent isn't told what the user did",
+    file: "uncut-agent/src/notes/mod.rs",
+    find: "edits_by_hand(&changes(&|edit| !reader.is_own(edit)), revision)",
+    replace: "edits_by_hand(&changes(&|edit| reader.is_own(edit)), revision)",
+    caughtBy: recorded,
+  },
+];

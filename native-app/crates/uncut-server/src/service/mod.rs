@@ -14,15 +14,18 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use tokio::runtime::{Builder, Handle, Runtime};
+use uncut_agent::environment::Variables;
 use uncut_media::tools::Tools;
 use uncut_model::Modules;
 use uncut_protocol::{Answer, Client, Refusal};
 use uncut_store::{Projects, Recents};
 
 pub(crate) use desk::{Desk, OpeningId, Shown, ShownProject};
-pub(crate) use hub::{Events, Hub, Order};
+pub(crate) use hub::{Events, Hub, Listener, Order};
+pub(crate) use local::LocalClient;
 pub(crate) use project_thread::ProjectThread;
 
+use crate::agents::{self, AgentDesk};
 use crate::analyses::{self, Analyses};
 use crate::exports::Exports;
 use crate::imports::Imports;
@@ -45,12 +48,17 @@ pub struct Options {
     pub export_worker: PathBuf,
     /// Another server for the speech models, with the same file names.
     pub speech_model_address: Option<String>,
+    /// The program between an agent and Uncut's tools: one that calls `run_as_mcp_bridge` first.
+    pub agent_bridge: PathBuf,
+    /// The environment that the agents' programs are found and started with.
+    pub agent_variables: Variables,
 }
 
 /// The service layer of one running Uncut. Dropping it closes the open project.
 pub struct Service {
     core: Arc<Core>,
     runtime: Option<Runtime>,
+    agents: Option<JoinHandle<()>>,
     threads: Vec<JoinHandle<()>>,
 }
 
@@ -63,6 +71,7 @@ pub(crate) struct Core {
     pub exports: Arc<Exports>,
     pub runtime: Handle,
     pub analyses: Arc<Analyses>,
+    pub agents: AgentDesk,
 }
 
 impl Core {
@@ -103,6 +112,8 @@ impl Options {
             speech_model_address: std::env::var("UNCUT_WHISPER_MODEL_URL")
                 .ok()
                 .filter(|address| !address.is_empty()),
+            agent_bridge: std::env::current_exe().unwrap_or_default(),
+            agent_variables: Variables::of_this_process(),
         }
     }
 }
@@ -138,7 +149,17 @@ impl Service {
         });
         analyses.follow(&shown, exports.jobs(), runtime.handle());
         let (imports, import_thread) = Imports::start(tools, &order, project.clone())?;
-        let core = Core {
+        let (agents, agent_thread) = AgentDesk::start(agents::Start {
+            data_folder: options.data_folder,
+            version: &options.version,
+            bridge: options.agent_bridge,
+            variables: options.agent_variables,
+            project: project.clone(),
+            shown: Arc::clone(&shown),
+            order: &order,
+            runtime: runtime.handle(),
+        })?;
+        let core = Arc::new(Core {
             version: options.version,
             project,
             shown,
@@ -146,17 +167,20 @@ impl Service {
             exports,
             runtime: runtime.handle().clone(),
             analyses,
-        };
+            agents,
+        });
+        core.agents.connect(&core);
         Ok(Self {
-            core: Arc::new(core),
+            core,
             runtime: Some(runtime),
+            agents: Some(agent_thread),
             threads: vec![project_thread, import_thread, export_thread],
         })
     }
 
     /// Asks this service without a socket and without JSON.
     pub fn client(&self) -> Arc<dyn Client> {
-        Arc::new(local::LocalClient::new(Arc::clone(&self.core)))
+        Arc::new(LocalClient::new(Arc::clone(&self.core)))
     }
 
     /// Makes the analyses that run stand still while playback needs the computer.
@@ -173,17 +197,22 @@ impl Service {
     }
 }
 
+fn join(thread: JoinHandle<()>) {
+    if thread.join().is_err() {
+        tracing::error!("a thread of the service had panicked");
+    }
+}
+
 impl Drop for Service {
     fn drop(&mut self) {
+        // The agents save their chats through the project's thread, so it has to outlive theirs.
+        self.core.agents.agents.stop();
+        self.agents.take().into_iter().for_each(join);
         self.core.analyses.stop();
         self.core.exports.stop();
         self.core.imports.stop();
         self.core.project.stop();
-        for thread in self.threads.drain(..) {
-            if thread.join().is_err() {
-                tracing::error!("a thread of the service had panicked");
-            }
-        }
+        self.threads.drain(..).for_each(join);
         if let Some(runtime) = self.runtime.take() {
             runtime.shutdown_timeout(Duration::from_millis(100));
         }

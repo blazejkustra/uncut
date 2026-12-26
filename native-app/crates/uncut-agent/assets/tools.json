@@ -1,0 +1,2515 @@
+[
+ {
+  "name": "project_read",
+  "description": "Read the project and its revision (pass it as timeline_edit's baseRevision). By default an outline: canvas, media, each track's mixer and one capped line per item, the master and notes. items [ids] gives those items with every field: read an item this way before update_item, which replaces style, transform and effects whole. range lists the item lines in those frames. detail 'items' gives every field of every item (with range, of those); 'full' gives project.json.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "detail": {
+     "enum": [
+      "summary",
+      "items",
+      "full"
+     ]
+    },
+    "range": {
+     "$ref": "#/$defs/range"
+    },
+    "items": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 100,
+     "description": "Only these items, with every field."
+    }
+   },
+   "$defs": {
+    "range": {
+     "type": "object",
+     "required": [
+      "start",
+      "end"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "start": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "end": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "timeline_edit",
+  "description": "Apply edit ops atomically: one call is one undo step. Pass the revision you last read as baseRevision; if the user changed the same items since then, the edit is refused and you get their changes. A refusal gives each problem a fix: use it. Edits that touch a lock are refused; only the user unlocks.\nEdit ops: insert_item (main: index, default the end; elsewhere: start; a video's sound goes on an audio track, linked: edited together), update_item (null removes a field; transform, style, animation, effects and keys are replaced whole, so send what you keep), trim_item (frames > 0 shortens, < 0 lengthens; on main the rest ripples), slip_item (same place and length, other media frames), roll_edit (the cut after item moves frames later), split_item (at counts from its start; the second half gets newId), move_item (main: index; elsewhere: start), delete_item (on main the rest closes up), nest_items (neighbouring Main items into a sequence), unnest_item, edit_sequence (ops inside a sequence), delete_sequence, set_transition (on the incoming main item; null clears it; modules_list kind \"transition\" lists them; allowTrim: true trims the spare media an overlap lacks), add_track, update_track (mixer replaced whole), delete_track, add_media, update_media, delete_media (unused only), update_project (master replaced whole).\ndocs_read edits has every op's rules; docs_read text, picture and sound have style, transform, keys, effects and mixer fields.\nConvenience ops (Uncut expands them):\n- {\"op\":\"insert_text\", look, text?, start, duration, id?, style?: {…}, transform?: {x?, y?, w?}, animation?: null|{in?: {…}, out?: {…}}, alone?}: text in a look (a text-style module) on the top-most free text track.\n- {\"op\":\"insert_device_frame\", media?, device?: \"phone\"|\"android\"|\"browser\", start, duration, in?, box?: {x?, y?, h?}, frameId?, clipId?, color?, url?, hold?}: a phone or browser frame with footage on its screen.\n- {\"op\":\"place_item\", track, item: {…}|string, start?, index?, place: \"after\"|\"free-track\"|\"ripple\"}: puts a new item (or moves one) where asked when free, else after what's in the way, on a free track or rippling; placed says where.\n- {\"op\":\"put_on_main\", item, frame?}: moves a picture off Main onto it at the nearest cut, a take's other parts linked under it.\n- {\"op\":\"detach_audio\", item, id?, track?}: moves a clip's sound to its own audio item and mutes the clip.\n- {\"op\":\"set_speed\", item, speed?, keepPitch?, ramp?, reverse?}: speed 0.1 to 10, a ramp or reverse; length follows.\n- {\"op\":\"replace_range\", item, from, to, media, in?, id?}: swaps timeline frames [from, to) of a clip or sound for another media from its frame in; nothing moves.\n- {\"op\":\"reframe\", item, zoom?}: the clip fills the canvas, following its face.\n- {\"op\":\"text_behind_subject\", texts: […]}: copies the clip under the texts above them, cut out.\n- {\"op\":\"track\", item, target, at, box: {x?, y?, w?, h?}, scale?}: pins item to an object in the clip under it.\n- {\"op\":\"edit_captions\", item, words?: [{word, text}], breaks?: [{word, on?}], mode?: \"line\"|\"word\"|\"single\", lines?: {…}, hideFillers?, cover?}: fixes caption words (word ids), card starts, mode, grouping or fillers.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "baseRevision",
+    "ops",
+    "summary"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "baseRevision": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "ops": {
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/op"
+       },
+       {
+        "$ref": "#/$defs/convenienceOp"
+       }
+      ]
+     }
+    },
+    "summary": {
+     "type": "string",
+     "minLength": 1,
+     "description": "One line the user sees in the turn card, e.g. 'Cut the shaky parts of the ridge shot'."
+    },
+    "dryRun": {
+     "type": "boolean",
+     "description": "Check the edit and return what it would do (planned ops, lines, diff, new length) or its conflicts with fixes; nothing changes."
+    }
+   },
+   "$defs": {
+    "op": {
+     "oneOf": [
+      {
+       "type": "object",
+       "required": [
+        "op",
+        "track",
+        "item"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "const": "insert_item"
+        },
+        "track": {
+         "$ref": "#/$defs/id"
+        },
+        "index": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "item": {
+         "type": "object"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "op",
+        "item",
+        "set"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "const": "update_item"
+        },
+        "item": {
+         "$ref": "#/$defs/id"
+        },
+        "set": {
+         "type": "object",
+         "minProperties": 1
+        }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "op",
+        "item",
+        "edge",
+        "frames"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "const": "trim_item"
+        },
+        "item": {
+         "$ref": "#/$defs/id"
+        },
+        "edge": {
+         "enum": [
+          "start",
+          "end"
+         ]
+        },
+        "frames": {
+         "type": "integer",
+         "not": {
+          "const": 0
+         }
+        }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "op",
+        "item",
+        "frames"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "const": "slip_item"
+        },
+        "item": {
+         "$ref": "#/$defs/id"
+        },
+        "frames": {
+         "type": "integer",
+         "not": {
+          "const": 0
+         }
+        }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "op",
+        "item",
+        "frames"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "const": "roll_edit"
+        },
+        "item": {
+         "$ref": "#/$defs/id"
+        },
+        "frames": {
+         "type": "integer",
+         "not": {
+          "const": 0
+         }
+        }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "op",
+        "item",
+        "at",
+        "newId"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "const": "split_item"
+        },
+        "item": {
+         "$ref": "#/$defs/id"
+        },
+        "at": {
+         "type": "integer",
+         "minimum": 1
+        },
+        "newId": {
+         "$ref": "#/$defs/id"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "op",
+        "item"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "const": "move_item"
+        },
+        "item": {
+         "$ref": "#/$defs/id"
+        },
+        "track": {
+         "$ref": "#/$defs/id"
+        },
+        "index": {
+         "type": "integer",
+         "minimum": 0
+        },
+        "start": {
+         "type": "integer",
+         "minimum": 0
+        }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "op",
+        "item"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "const": "delete_item"
+        },
+        "item": {
+         "$ref": "#/$defs/id"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "op",
+        "item",
+        "transition"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "const": "set_transition"
+        },
+        "item": {
+         "$ref": "#/$defs/id"
+        },
+        "transition": {
+         "oneOf": [
+          {
+           "type": "null"
+          },
+          {
+           "type": "object",
+           "required": [
+            "module",
+            "duration"
+           ],
+           "properties": {
+            "module": {
+             "type": "string"
+            },
+            "duration": {
+             "type": "integer",
+             "minimum": 1
+            }
+           }
+          }
+         ]
+        },
+        "allowTrim": {
+         "type": "boolean"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "op",
+        "items",
+        "sequence",
+        "item"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "const": "nest_items"
+        },
+        "items": {
+         "type": "array",
+         "minItems": 1,
+         "items": {
+          "$ref": "#/$defs/id"
+         }
+        },
+        "sequence": {
+         "$ref": "#/$defs/id"
+        },
+        "item": {
+         "$ref": "#/$defs/id"
+        },
+        "name": {
+         "type": "string",
+         "minLength": 1
+        }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "op",
+        "item"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "const": "unnest_item"
+        },
+        "item": {
+         "$ref": "#/$defs/id"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "op",
+        "sequence",
+        "ops"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "const": "edit_sequence"
+        },
+        "sequence": {
+         "$ref": "#/$defs/id"
+        },
+        "ops": {
+         "type": "array",
+         "minItems": 1,
+         "items": {
+          "$ref": "#/$defs/op"
+         }
+        }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "op",
+        "sequence"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "const": "delete_sequence"
+        },
+        "sequence": {
+         "$ref": "#/$defs/id"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "op",
+        "track"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "const": "add_track"
+        },
+        "track": {
+         "type": "object"
+        },
+        "index": {
+         "type": "integer",
+         "minimum": 0
+        }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "op",
+        "track",
+        "set"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "const": "update_track"
+        },
+        "track": {
+         "$ref": "#/$defs/id"
+        },
+        "set": {
+         "type": "object",
+         "minProperties": 1
+        }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "op",
+        "track"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "const": "delete_track"
+        },
+        "track": {
+         "$ref": "#/$defs/id"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "op",
+        "media"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "const": "add_media"
+        },
+        "media": {
+         "type": "object"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "op",
+        "media",
+        "set"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "const": "update_media"
+        },
+        "media": {
+         "$ref": "#/$defs/id"
+        },
+        "set": {
+         "type": "object",
+         "minProperties": 1,
+         "propertyNames": {
+          "enum": [
+           "path",
+           "name",
+           "probe",
+           "source"
+          ]
+         }
+        }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "op",
+        "media"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "const": "delete_media"
+        },
+        "media": {
+         "$ref": "#/$defs/id"
+        }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "op",
+        "set"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "const": "update_project"
+        },
+        "set": {
+         "type": "object",
+         "minProperties": 1,
+         "propertyNames": {
+          "enum": [
+           "name",
+           "canvas",
+           "theme",
+           "scenes",
+           "markers",
+           "sections",
+           "reviewNotes",
+           "master",
+           "checks",
+           "motionBlur",
+           "luts"
+          ]
+         },
+         "properties": {
+          "motionBlur": {
+           "type": [
+            "object",
+            "null"
+           ],
+           "additionalProperties": false,
+           "properties": {
+            "on": {
+             "type": [
+              "boolean",
+              "null"
+             ]
+            },
+            "samples": {
+             "type": [
+              "integer",
+              "null"
+             ],
+             "minimum": 2,
+             "maximum": 16
+            },
+            "shutter": {
+             "type": [
+              "number",
+              "null"
+             ],
+             "minimum": 1,
+             "maximum": 360
+            }
+           }
+          }
+         }
+        }
+       }
+      },
+      {
+       "type": "object",
+       "required": [
+        "op",
+        "notes"
+       ],
+       "additionalProperties": false,
+       "properties": {
+        "op": {
+         "const": "resolve_review_notes"
+        },
+        "notes": {
+         "type": "array",
+         "minItems": 1,
+         "items": {
+          "$ref": "#/$defs/id"
+         }
+        },
+        "resolved": {
+         "type": "boolean"
+        }
+       }
+      }
+     ]
+    },
+    "id": {
+     "type": "string",
+     "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "convenienceOp": {
+     "type": "object",
+     "required": [
+      "op"
+     ],
+     "properties": {
+      "op": {
+       "enum": [
+        "insert_text",
+        "insert_device_frame",
+        "place_item",
+        "put_on_main",
+        "detach_audio",
+        "set_speed",
+        "replace_range",
+        "reframe",
+        "text_behind_subject",
+        "track",
+        "edit_captions"
+       ]
+      }
+     },
+     "description": "Fields as listed in this tool's description."
+    }
+   }
+  }
+ },
+ {
+  "name": "render_frames",
+  "description": "Render frames of the edit exactly as export would (768 px on the longest side; scale goes lower, or up to 1 on a single frame). Up to 12 per call: pick the moments that matter. Past 4: one labelled sheet (sheet false or phone: separate images). For motion use run: up to 48 frames in a row as one sheet, measured at full size for 1 px text shake and edge lines stills miss.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "frames": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 12,
+     "items": {
+      "type": "integer",
+      "minimum": 0
+     }
+    },
+    "scale": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 1
+    },
+    "phone": {
+     "type": "boolean",
+     "description": "Draw them 360 px wide, the size of a phone in a feed, to judge readability (overrides scale)."
+    },
+    "sheet": {
+     "type": "boolean",
+     "description": "false: separate images past 4."
+    },
+    "run": {
+     "type": "object",
+     "description": "Instead of frames: count frames in a row from start.",
+     "required": [
+      "start",
+      "count"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "start": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "count": {
+       "type": "integer",
+       "minimum": 2,
+       "maximum": 48
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "contact_sheet",
+  "description": "One image with a grid of frames, each captioned with its frame and time: from a media file (pulled from the original) or from the edit (drawn as the export draws it). Cheaper than many render_frames for scanning footage. 'every' samples every N frames; without it, 'max' frames (default 24) are spread evenly. 'at: shots' (with media): one frame per shot (its middle), from the video analysis (cached). At most 60 cells.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "media": {
+     "type": "string",
+     "description": "A media id from project_read. Frames and range are then in project frames of that media (like an item's in)."
+    },
+    "range": {
+     "$ref": "#/$defs/range",
+     "description": "Frames [start, end): of the edit, or of the media when media is given. Default: all of it."
+    },
+    "at": {
+     "enum": [
+      "every",
+      "shots"
+     ]
+    },
+    "every": {
+     "type": "integer",
+     "minimum": 1,
+     "description": "Frames between samples when at is 'every'."
+    },
+    "columns": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 10
+    },
+    "max": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 60,
+     "description": "Most cells (default 24 when every isn't given)."
+    }
+   },
+   "$defs": {
+    "range": {
+     "type": "object",
+     "required": [
+      "start",
+      "end"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "start": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "end": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "media_analyze",
+  "description": "Analyse a media file. 'loudness' (also 'silence'): integrated loudness (LUFS), loudness range, true peak and the silences (below -40 dB for at least 0.3 s). 'video' (also 'shots', 'motion', 'stability'): cuts, frozen stretches and, per second, stability (no camera shake), sharpness, exposure and a cleanScore 0-1, with the best stretch inside one shot. Frames in the answer are usable as in. Waits up to a minute; if it answers running, call again. Cached by content. 'transcript': a speech summary (transcript_read gives the words). 'beats' (also 'rhythm', 'onsets', 'tempo'): tempo (bpm), a confidence 0-1 and the beats in project frames of the media (the first ones, or those in range with the onsets there).",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "media"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "media": {
+     "type": "string",
+     "description": "A media id."
+    },
+    "analyzers": {
+     "type": "array",
+     "minItems": 1,
+     "uniqueItems": true,
+     "items": {
+      "enum": [
+       "shots",
+       "motion",
+       "stability",
+       "video",
+       "loudness",
+       "beats",
+       "rhythm",
+       "onsets",
+       "tempo",
+       "silence",
+       "transcript",
+       "description"
+      ]
+     },
+     "description": "Which analyses (default: loudness with silences; name video or beats to get them; video takes longer)."
+    },
+    "range": {
+     "$ref": "#/$defs/range",
+     "description": "Only list what overlaps these project frames of the media [start, end); the whole file is always measured."
+    }
+   },
+   "$defs": {
+    "range": {
+     "type": "object",
+     "required": [
+      "start",
+      "end"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "start": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "end": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "media_rank",
+  "description": "Rank video takes by how clean they are: cleanScore 0-1 from stability (no camera shake beyond smooth pans), sharpness (in focus) and exposure, with frozen stretches counted against it. Each take has its components and its best stretch (the cleanest window seconds inside one shot, in project frames usable as in). Runs or joins the video analysis (cached) and waits up to a minute; takes still being analysed come back under pending: call again.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "media": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 50,
+     "uniqueItems": true,
+     "items": {
+      "type": "string"
+     },
+     "description": "Media ids from project_read. Default: the media imported from folder, or all the project's video."
+    },
+    "folder": {
+     "type": "string",
+     "description": "An absolute folder path: rank the project's media whose files are in it (import them first with media_import). Not together with media."
+    },
+    "by": {
+     "enum": [
+      "clean",
+      "best",
+      "stability",
+      "sharpness",
+      "exposure"
+     ],
+     "description": "What to rank by: clean (default, the whole take's cleanScore), best (its best stretch's cleanScore), or one component."
+    },
+    "window": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 600,
+     "description": "Length of the best stretch in seconds (default 5)."
+    }
+   }
+  }
+ },
+ {
+  "name": "transcript_read",
+  "description": "What's said in a media file, transcribed on this Mac with whisper.cpp: text lines with word indices and frames, or each word with its frames; fillers and pauses (at least 0.3 s, aligned to the silences when the loudness analysis is cached) are marked and listed. Pass media or item. Paged: pass from = next.from for more. The first call transcribes (the very first downloads the speech model) and waits up to a minute; if it answers running, call again. Cached after.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "media": {
+     "type": "string",
+     "description": "A media id from project_read (or pass item)."
+    },
+    "item": {
+     "type": "string",
+     "description": "An item id on any track instead of media: the transcript of the file its speech is (its own sound, or its take's microphone)."
+    },
+    "range": {
+     "$ref": "#/$defs/range",
+     "description": "Only words overlapping these project frames of the media [start, end)."
+    },
+    "format": {
+     "enum": [
+      "text",
+      "words"
+     ],
+     "description": "text (default): one line per sentence (per phrase on a long take), 'w<first word index> [start–end] words', {fillers} and (pause n s) inline. words: each word with start and end frames."
+    },
+    "from": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "The first word index to list (next.from of the previous page)."
+    },
+    "language": {
+     "type": "string",
+     "pattern": "^(auto|[a-z]{2,3})$",
+     "description": "The spoken language as a code (en, pl, ...), or auto (default: detect). A cached transcript in another language is redone."
+    }
+   },
+   "$defs": {
+    "range": {
+     "type": "object",
+     "required": [
+      "start",
+      "end"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "start": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "end": {
+       "type": "integer",
+       "minimum": 1
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "transcript_edit",
+  "description": "Cut by text: remove words (ranges of transcript_read's word ids), pauses (at least min seconds) and/or hesitation fillers (um, uh, yyy, eee; never the 'maybe' ones) of a media file from every main-track clip that uses it (or whose linked microphone does), as one edit on your turn (Undo turn reverts it). Respects each clip's in, length and speed; the main track closes up, items on other tracks don't move. item: docs_read footage. Cuts snap to frames and keep a couple of frames next to the words that stay; adjacent cuts merge; words no longer in the edit are skipped with a note. dryRun returns the plan. Makes the transcript if needed (if it answers running, call again).",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "media": {
+     "type": "string",
+     "description": "A media id from project_read; may be left out when exactly one media with sound is on the main track, or when item is given."
+    },
+    "item": {
+     "type": "string",
+     "description": "Cut this item (any track) and what belongs to it instead of every main clip of the media; word ids are its speech's transcript_read ids (transcript_read with the same item)."
+    },
+    "remove": {
+     "type": "array",
+     "minItems": 1,
+     "description": "Word ranges to cut, both ends included, e.g. [{\"from\": \"w12\", \"to\": \"w20\"}, {\"from\": \"w31\"}].",
+     "items": {
+      "type": "object",
+      "required": [
+       "from"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "from": {
+        "type": [
+         "string",
+         "integer"
+        ],
+        "description": "The first word: \"w12\" (or 12)."
+       },
+       "to": {
+        "type": [
+         "string",
+         "integer"
+        ],
+        "description": "The last word (default: from)."
+       }
+      }
+     }
+    },
+    "pauses": {
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "min": {
+       "type": "number",
+       "minimum": 0.1,
+       "maximum": 60,
+       "description": "Pauses at least this many seconds long (default 0.5). A little quiet stays next to each word."
+      }
+     }
+    },
+    "fillers": {
+     "type": "boolean",
+     "description": "true: also cut the hesitation fillers (English and Polish)."
+    },
+    "dryRun": {
+     "type": "boolean",
+     "description": "true: only say what would be cut and the new length."
+    }
+   }
+  }
+ },
+ {
+  "name": "captions_make",
+  "description": "Captions from a media file's transcript: a captions item on its own text track that follows the main-track clips using the media (or their linked microphone; item: docs_read footage): later cuts, trims and transcript_edit removals keep it in sync. Existing captions are remade (same words keep their corrections). If it answers running, call again. Fix words, force card starts or change settings afterwards with timeline_edit's edit_captions op; restyle with update_item style (as on text).",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "media": {
+     "type": "string",
+     "description": "A media id from project_read; may be left out when exactly one media with sound is on the main track, or when item is given."
+    },
+    "item": {
+     "type": "string",
+     "description": "An item id on any track instead of media: captions of its speech (its own sound, or its take's microphone)."
+    },
+    "mode": {
+     "enum": [
+      "line",
+      "word",
+      "single"
+     ],
+     "description": "line (default): a card at a time; word: the card with the speaking word accented; single: one word at a time."
+    },
+    "look": {
+     "type": "string",
+     "description": "A text-style module id (default text.caption: white lines on dark boxes near the bottom). modules_list kind text-style lists them."
+    },
+    "lines": {
+     "type": "object",
+     "additionalProperties": false,
+     "description": "How words are grouped (defaults: maxChars what fits the canvas at the look's size, at most 32; maxLines 2, maxSeconds 3, pause 0.3).",
+     "properties": {
+      "maxChars": {
+       "type": "integer",
+       "minimum": 4,
+       "maximum": 200
+      },
+      "maxLines": {
+       "enum": [
+        1,
+        2
+       ]
+      },
+      "maxSeconds": {
+       "type": "number",
+       "minimum": 0.1,
+       "maximum": 30
+      },
+      "maxWords": {
+       "type": "integer",
+       "minimum": 1,
+       "maximum": 1000
+      },
+      "pause": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 10
+      }
+     }
+    },
+    "hideFillers": {
+     "type": "boolean",
+     "description": "Leave hesitations (um, uh, yyy) out of the captions."
+    }
+   }
+  }
+ },
+ {
+  "name": "timeline_export",
+  "description": "Save the timeline for Final Cut or Resolve next to project.json. media_import of a .fcpxml in an empty project builds one.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "format": {
+     "enum": [
+      "fcpxml",
+      "edl"
+     ],
+     "description": "fcpxml (default); edl is the main track only"
+    },
+    "overwrite": {
+     "type": "boolean"
+    }
+   }
+  }
+ },
+ {
+  "name": "subtitles_export",
+  "description": "Subtitles as a file: the cards every captions item draws (corrections applied, hidden words and fillers left out, word and single modes as whole cards) and the text items of \"Subtitles\" tracks (an imported .srt / .vtt), merged by time, at the edit's times after cuts. Writes .srt or .vtt; no video is rendered. Refused when there are no captions or subtitles, or when the file exists (pass overwrite).",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "format": {
+     "enum": [
+      "srt",
+      "vtt"
+     ],
+     "description": "srt (default) or vtt; taken from path's extension when it has one."
+    },
+    "path": {
+     "type": "string",
+     "description": "An absolute path inside the project folder, ending in .srt or .vtt (default: next to project.json, named after the project). Paths outside it are refused: the user saves elsewhere from the Export dialog."
+    },
+    "overwrite": {
+     "type": "boolean",
+     "description": "Replace a file already there (never a subtitles file the project imported)."
+    }
+   }
+  }
+ },
+ {
+  "name": "export_video",
+  "description": "Export the video (.mov if ProRes), only when the user asks: the Export dialog's job (progress, cancel). Waits until saved; one at a time; a taken name gets \" 2\". Asks on a card unless Auto and the message named the folder.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "preset": {
+     "enum": [
+      "draft",
+      "standard",
+      "high"
+     ],
+     "description": "draft 720p, standard 1080p (default), high full size"
+    },
+    "folder": {
+     "type": "string",
+     "description": "Desktop, Movies... or a path"
+    },
+    "name": {
+     "type": "string"
+    },
+    "range": {
+     "enum": [
+      "all",
+      "marks",
+      "selection"
+     ],
+     "description": "all (default), marks, selected clips"
+    },
+    "marker": {
+     "type": "string",
+     "description": "a video's marker label (to the next marker), or frames from, to"
+    },
+    "from": {
+     "type": "integer"
+    },
+    "to": {
+     "type": "integer"
+    },
+    "loudness": {
+     "enum": [
+      "normal",
+      "quiet",
+      "broadcast",
+      "target",
+      "off"
+     ]
+    },
+    "motionBlur": {
+     "type": "boolean"
+    },
+    "fps": {
+     "type": "number"
+    },
+    "shortSide": {
+     "type": "number"
+    },
+    "codec": {
+     "enum": [
+      "h264",
+      "hevc",
+      "prores422",
+      "prores422hq",
+      "prores4444"
+     ]
+    },
+    "transparent": {
+     "type": "boolean",
+     "description": "prores4444: no background"
+    }
+   }
+  }
+ },
+ {
+  "name": "media_import",
+  "description": "Add footage, music or images from disk to the project's media. Pass path or paths: a file, a folder (the media files directly inside it, not subfolders), or a list of paths. Files are referenced where they are, never changed; one inside another Uncut project (media_search) is copied into media/imports. At most 50 files per call. Returns each new media entry with its length, size, fps and sound, plus what was skipped or failed and why. Undo turn removes what it imported.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "path": {
+     "type": "string",
+     "minLength": 1,
+     "description": "An absolute path (or ~/...) to a file or a folder."
+    },
+    "paths": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 50,
+     "items": {
+      "type": "string",
+      "minLength": 1
+     },
+     "description": "Several absolute paths (files or folders)."
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "description": "A display name, for a single file only."
+    }
+   }
+  }
+ },
+ {
+  "name": "media_download",
+  "description": "Download a picture, video or sound from the web (a logo, a screenshot, a demo video found with WebSearch or WebFetch) into the project's media/downloads folder and import it into Media. Public https only; image, video and audio files up to 300 MB. Pass the file's own address, not the page it's on. Undo turn removes the import (the file stays in media/downloads). A font file (WOFF2, WOFF, TTF, OTF) goes to the project's fonts folder instead, named after its family (docs_read graphics).",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "url"
+   ],
+   "properties": {
+    "url": {
+     "type": "string",
+     "minLength": 8,
+     "maxLength": 2000,
+     "description": "The file's https address."
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 80,
+     "description": "A display name for the media (e.g. \"Argent logo\"); the file is named from it too. For a font file: its family (\"Geist\")."
+    }
+   }
+  }
+ },
+ {
+  "name": "generate_media",
+  "description": "Make an image, video or sound with a generator into Media › Generated, as an edit of this turn. generate.svg is free: pass the SVG or HTML you wrote as content (kind image: a still; kind video: an animation up to 12 s). generate.gpt-image, generate.veo, generate.sound and plugins' generators (modules_list kind generator) bill the user's own API key; the user keeps them in Settings › Keys, modules_list says which are set, and without one the result says so. Over $1 asks the user on a card.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "generator",
+    "prompt"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "generator": {
+     "type": "string",
+     "pattern": "^generate\\.[a-z0-9.-]+$"
+    },
+    "prompt": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 4000,
+     "description": "What to make, in words (stored with the media). For generate.svg, what the content shows."
+    },
+    "kind": {
+     "enum": [
+      "image",
+      "video",
+      "audio"
+     ],
+     "description": "Default: the generator's own (gpt-image image, veo video, sound audio, svg image)."
+    },
+    "size": {
+     "type": "string",
+     "description": "gpt-image: 1536x1024, 1024x1024 or 1024x1536. veo: 16:9 or 9:16. svg: canvas (default) or WIDTHxHEIGHT."
+    },
+    "seconds": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "description": "veo: 4, 6 or 8. sound: 0.5 to 30 (default 5). svg video: up to 12 (default 5). music: 30 to 180."
+    },
+    "options": {
+     "type": "object",
+     "description": "A plugin's generator: option values by id, e.g. {\"voice\": \"George\"}.",
+     "additionalProperties": {
+      "type": [
+       "string",
+       "boolean"
+      ]
+     }
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "description": "The file's name (without extension); default from the prompt."
+    },
+    "content": {
+     "type": "string",
+     "minLength": 1,
+     "description": "generate.svg only: the SVG document or HTML page you wrote (no network, images as data: URLs, system fonts)."
+    }
+   }
+  }
+ },
+ {
+  "name": "voice_list",
+  "description": "The voices of generate.reverb.voiceover, the offline voiceover (on this Mac, 7 languages): Reverb's presets and the user's cloned voices.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {}
+  }
+ },
+ {
+  "name": "voice_clone",
+  "description": "Clone the voice in a project clip from 3 to 15 s of clean speech, for generate.reverb.voiceover. The user confirms on a card that they have the right to use it. Whisper writes what the clip says unless you pass transcript.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "media",
+    "name"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "media": {
+     "type": "string",
+     "description": "An audio or video media id."
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 60
+    },
+    "start": {
+     "type": "number",
+     "minimum": 0,
+     "description": "Where the speech starts in the media, in seconds (default 0)."
+    },
+    "seconds": {
+     "type": "number",
+     "minimum": 3,
+     "maximum": 15,
+     "description": "Default 10."
+    },
+    "language": {
+     "enum": [
+      "en",
+      "de",
+      "fr",
+      "es",
+      "it",
+      "pl",
+      "pt"
+     ]
+    },
+    "transcript": {
+     "type": "string",
+     "maxLength": 1000,
+     "description": "What those seconds say, word for word."
+    }
+   }
+  }
+ },
+ {
+  "name": "modules_list",
+  "description": "Installed modules (transitions, text styles, components, effects, audio processors…). Without arguments: every module's id and purpose by kind, and the plugins. kind: that kind's modules whole, with their params schema (components also their placement: default size, devices' screens; text styles their look; transitions their frame limits); showsInPreview says whether the preview draws (or plays) a module as the export does. ids: just those modules, whole.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "kind": {
+     "enum": [
+      "transition",
+      "move",
+      "text-style",
+      "component",
+      "effect",
+      "audio-processor",
+      "analyzer",
+      "generator",
+      "capture-source"
+     ]
+    },
+    "ids": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 20,
+     "items": {
+      "type": "string"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "graphic_write",
+  "description": "Write a graphic's HTML into graphics/, for what components can't do. It defines render(t, info), called every frame with t = seconds from the item's start and info {frame, fps, duration, width, height, props}, drawing a transparent canvas-size page within 5 s a frame. Each piece that comes and goes is an element with an id, data-at and data-out (a block of its own on the timeline). No network; fonts, project media, elements: docs_read graphics. Files are never overwritten: write a new name, or pass from (its file) and edits [{old, new}] instead of html for a new revision. Then insert {\"type\":\"graphic\",\"src\":\"graphics/<name>\"} on a video track. A graphic for the whole film is ONE item spanning it.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "type": "string",
+     "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\\.html$",
+     "description": "The file name, e.g. counter.html (it becomes graphics/counter.html). Required with html; with from, optional (default: the next free <file>-<n>.html)."
+    },
+    "html": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 262144,
+     "description": "The document's body: markup, <style> and a <script> defining render(t, info)."
+    },
+    "from": {
+     "type": "string",
+     "description": "Edit mode: an existing graphic's file name (film.html or graphics/film.html) to start from instead of html."
+    },
+    "edits": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 64,
+     "description": "Edit mode: replacements applied in order to from's HTML; each old is copied exactly from the file and must occur exactly once (else nothing is written).",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "old",
+       "new"
+      ],
+      "properties": {
+       "old": {
+        "type": "string",
+        "minLength": 1
+       },
+       "new": {
+        "type": "string"
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "shader_write",
+  "description": "A GPU shader effect for clips, saved in shaders/, for a look no effect gives. A TypeGPU function: typed params with ranges and the WGSL body of (uv, t, size, p) -> vec4f per pixel: uv 0-1 from top-left, t seconds from the clip's start (the only clock), size in px, p the params; frame(uv) reads the clip. Return the colour (alpha ignored). Limits (no while, bounded for, no storage or pointers, 16 KB): docs_read picture. Uncut checks, compiles and draws it on a sample, then saves it as project.<name>, replacing one of that name. Apply it with timeline_edit: {\"module\":\"effect.shader\",\"params\":{\"shader\":\"project.<name>\",\"values\":{...}}} in the clip's effects.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "name",
+    "body"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "type": "string",
+     "pattern": "^[a-z0-9][a-z0-9-]{0,40}$",
+     "description": "The effect's name, e.g. heat-haze: its id becomes project.heat-haze."
+    },
+    "title": {
+     "type": "string",
+     "maxLength": 60,
+     "description": "What the Effects tab calls it (default from the name)."
+    },
+    "description": {
+     "type": "string",
+     "maxLength": 300
+    },
+    "params": {
+     "type": "array",
+     "maxItems": 16,
+     "description": "Its params, in the order p's fields have them: numbers (min, max, default) and switches are f32 (a switch is 0.0 or 1.0), colours vec3f (0-1, default \"#rrggbb\").",
+     "items": {
+      "type": "object",
+      "required": [
+       "key",
+       "label",
+       "type",
+       "default"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "key": {
+        "type": "string",
+        "pattern": "^[a-z][a-zA-Z0-9]{0,30}$"
+       },
+       "label": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40
+       },
+       "type": {
+        "enum": [
+         "number",
+         "color",
+         "bool"
+        ]
+       },
+       "min": {
+        "type": "number"
+       },
+       "max": {
+        "type": "number"
+       },
+       "step": {
+        "type": "number",
+        "exclusiveMinimum": 0
+       },
+       "default": {
+        "type": [
+         "number",
+         "string",
+         "boolean"
+        ]
+       }
+      }
+     }
+    },
+    "body": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 16384,
+     "description": "The function's arguments and block in WGSL, e.g. (uv, t, size, p) { let c = frame(uv + vec2f(sin(uv.y * 40.0 + t * 4.0) * p.amount, 0.0)); return vec4f(c.rgb, 1.0); } (leave p out when there are no params)."
+    }
+   }
+  }
+ },
+ {
+  "name": "ui_show",
+  "description": "Point the user at something in the editor: a frame and/or an item becomes a pill over the preview (\"Agent changed 0:12–0:18\") the user clicks to jump there and select it; it never moves their playhead or selection. panel opens a panel. Use it to show a result, e.g. the cut you made with that clip.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "minProperties": 1,
+   "properties": {
+    "frame": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "select": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 1,
+     "items": {
+      "type": "string"
+     },
+     "description": "The id of one timeline item (the editor selects one item at a time)."
+    },
+    "panel": {
+     "enum": [
+      "media",
+      "text",
+      "elements",
+      "audio",
+      "inspector",
+      "agent",
+      "checks"
+     ],
+     "description": "Left: media, text, elements (backgrounds and components), audio. Right: inspector, agent (this chat), checks (the taste checks list)."
+    }
+   }
+  }
+ },
+ {
+  "name": "graphic_elements",
+  "description": "A graphic item's elements with their timeline frames; none, and why, if it's drawn on one canvas.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "item"
+   ],
+   "properties": {
+    "item": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ {
+  "name": "graphic_element_edit",
+  "description": "Change any graphic's elements, no new file, one undoable edit. edits: [{ element, start, end (timeline frames), hidden (true deletes), text, color, x, y (pixels added), scale, opacity }].",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "item",
+    "edits",
+    "baseRevision"
+   ],
+   "properties": {
+    "item": {
+     "type": "string"
+    },
+    "baseRevision": {
+     "type": "integer"
+    },
+    "summary": {
+     "type": "string"
+    },
+    "edits": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "element"
+      ]
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "project_check",
+  "description": "Taste checks on the project (docs_read production lists every rule). Each finding has the rule id, severity (warn or info), a sentence, the item ids, the frame to look at, and either fix (ops to send as they are with timeline_edit) or a hint. Never blocks the export; rules in checks.disabled are left out.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "rules": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Only these rule ids (e.g. [\"text-read-time\", \"trailing-period\"])."
+    },
+    "severity": {
+     "enum": [
+      "warn",
+      "info"
+     ],
+     "description": "Only warnings, or only info notes."
+    }
+   }
+  }
+ },
+ {
+  "name": "measure",
+  "description": "sound: the exported mix by role, each effect against the voice with a verdict and gain change; level sound by it. colour: luma, black/white points, RGB, saturation, cast and the temperature and tint that remove it, for frames or clips (2+: a match). temperature + warmer, tint + magenta. position: the box of what stands out from a region's background, offset from the region's centre; set the region around one element.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "what"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "what": {
+     "enum": [
+      "sound",
+      "colour",
+      "position"
+     ]
+    },
+    "frames": {
+     "type": "array",
+     "maxItems": 12,
+     "items": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "description": "colour or position: frames of the edit."
+    },
+    "items": {
+     "type": "array",
+     "maxItems": 6,
+     "items": {
+      "type": "string"
+     },
+     "description": "colour: clip ids."
+    },
+    "region": {
+     "type": "object",
+     "description": "position: {x, y, width, height} in canvas pixels (default: the canvas)."
+    }
+   }
+  }
+ },
+ {
+  "name": "library_search",
+  "description": "Search the sound library: royalty-free music or sound effects online (Openverse without a key, Freesound when the user stored that key), CC0 and CC BY only (CC BY needs credit, project_read lists it), or with source \"included\": for sfx Uncut's bundled CC0 sound effects (designed and meme sounds) plus matching files from the user's own sound folders (`yours`, ids folder:…); for music the user's own sound folders and Music library (`yours`; Uncut ships no music, so look there first). Search by sound, meme name, or a genre or mood for music: docs_read sound has the search words, meme clips and Openverse's limits.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "kind"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "kind": {
+     "enum": [
+      "music",
+      "sfx"
+     ]
+    },
+    "query": {
+     "type": "string",
+     "description": "What to search for. Required unless source is included."
+    },
+    "source": {
+     "enum": [
+      "openverse",
+      "freesound",
+      "included"
+     ],
+     "description": "Default openverse."
+    },
+    "license": {
+     "enum": [
+      "cc0"
+     ],
+     "description": "cc0: only sounds that need no credit."
+    },
+    "length": {
+     "enum": [
+      "short",
+      "medium",
+      "long"
+     ],
+     "description": "short < 30 s, medium 30 s to 2 min, long > 2 min."
+    },
+    "songs": {
+     "type": "boolean",
+     "description": "Music: full songs only."
+    },
+    "category": {
+     "type": "string",
+     "description": "source included: whoosh, transition, swipe, ui, pop, impact, riser, notification, success, glitch, typing, crowd or meme."
+    },
+    "page": {
+     "type": "integer",
+     "minimum": 1
+    }
+   }
+  }
+ },
+ {
+  "name": "library_add",
+  "description": "Add a library_search result to the project's media: the file is downloaded (or a bundled sound or a file of the user's folders copied) into the project's media/ folder and added as audio media with its credits (source, creator, licence, attribution), as an edit on your turn. Returns the media id and length; then put it on an audio track with timeline_edit. A sound already in the project returns its media id.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "id"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "id": {
+     "type": "string",
+     "description": "A hit id from library_search, e.g. openverse:eab8a6e2-0ac8-4615-9e0d-ebde30523783, freesound:351256, sfx:dramatic-boom or folder:<id> (the user's own file)."
+    }
+   }
+  }
+ },
+ {
+  "name": "screen_record",
+  "description": "Record the user's screen or a window (a browser window shows as its page title) on this Mac for some seconds, as media of this turn. The user is always asked first on a card in the Agent tab, where they pick the screen or window (yours preselected by name) and can say no; nothing is ever recorded without their Record. The result gives the media id and the source's name, or that the user said no.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "seconds"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "source": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "description": "The screen or window to suggest, by (part of) its name, e.g. \"Chrome\" or \"Screen 1\". The user can pick another."
+    },
+    "seconds": {
+     "type": "number",
+     "exclusiveMinimum": 0,
+     "maximum": 300,
+     "description": "How long to record, after a 3-2-1 countdown."
+    },
+    "withMic": {
+     "type": "boolean",
+     "description": "Record the microphone too (default false)."
+    }
+   }
+  }
+ },
+ {
+  "name": "argent_boot",
+  "description": "Boot an iOS simulator or Android emulator with Argent so you can record the app. Without device it lists the bootable ones by name (and the running ones). With a device (an id or a name from that list) the user is asked on a card in the Agent tab first: nothing boots without their Boot. A device the user allowed once in this chat boots again without asking. Not in Look only. After it boots, record with argent_record {device, bundleId (the app to open), flow or seconds}.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "device": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "description": "A bootable device's id or name; leave it out to list them."
+    },
+    "bundleId": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200,
+     "description": "The app you will open and record after it boots (shown on the card)."
+    }
+   }
+  }
+ },
+ {
+  "name": "project_peek",
+  "description": "Read-only view of another Uncut project: brief, canvas, look, track outline, graphic names with sizes; graphic gives one file. Use it for a sibling's style.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "project"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "project": {
+     "type": "string",
+     "maxLength": 500,
+     "description": "Its .uncut folder, or its name beside this project."
+    },
+    "graphic": {
+     "type": "string",
+     "maxLength": 200
+    }
+   }
+  }
+ },
+ {
+  "name": "media_search",
+  "description": "Search the user's footage on this Mac. moments: what's said in indexed clips and what media_describe stored, across projects, best first, with clip and time range (in this project: media and frames usable as in; else its path). found: media from other projects by name: captures, imports and generations, newest first. Bring one in with media_import {path} (a file inside another project is copied into media/imports; others are referenced). Search here before drawing a placeholder for product footage. \"in quotes\" is an exact phrase.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "query": {
+     "type": "string",
+     "maxLength": 200,
+     "description": "Words to match in speech, descriptions, name, file, project, device or app; empty lists the newest."
+    },
+    "scope": {
+     "enum": [
+      "project",
+      "all"
+     ],
+     "description": "Moments from this project or all (default)."
+    },
+    "kind": {
+     "enum": [
+      "video",
+      "image",
+      "audio",
+      "capture",
+      "import",
+      "generated"
+     ],
+     "description": "Only this kind of media or this origin."
+    }
+   }
+  }
+ },
+ {
+  "name": "media_describe",
+  "description": "Store what's on screen in a media file so media_search finds it: one entry per shot, in plain words. Kept on this Mac; replaces entries it overlaps; changes nothing in the project.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "media",
+    "moments"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "media": {
+     "type": "string",
+     "description": "A media id from project_read."
+    },
+    "moments": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 100,
+     "items": {
+      "type": "object",
+      "required": [
+       "start",
+       "end",
+       "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "start": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Project frames of the media."
+       },
+       "end": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "text": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500,
+        "description": "What's on screen."
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "ask_user",
+  "description": "Ask the user a question on a card in the Agent tab and wait for the answer (up to 15 minutes): options to pick (one, or several with multi) and/or their own words. Use it before building whenever something material is unclear or missing (the brand, the logo, the audience, the length, the format, the real assets) instead of guessing or inventing.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "question"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "question": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 400
+    },
+    "options": {
+     "type": "array",
+     "maxItems": 6,
+     "items": {
+      "type": "object",
+      "required": [
+       "label"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "label": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 80
+       },
+       "detail": {
+        "type": "string",
+        "maxLength": 200
+       }
+      }
+     }
+    },
+    "multi": {
+     "type": "boolean",
+     "description": "Several options may be picked."
+    },
+    "freeText": {
+     "type": "boolean",
+     "description": "A box for their own answer (default true; always on without options)."
+    }
+   }
+  }
+ },
+ {
+  "name": "brief_write",
+  "description": "Save the production brief (brief.json), shown as a Brief card the user can edit. Co-write it with the user before building a new video; write it again when it changes. It records the video's type (the critic's rubric and the sound limits follow it) and suggests the skills that fit: read them with skill_read.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "film",
+    "audience",
+    "duration",
+    "formats",
+    "assets",
+    "visual",
+    "hardLines",
+    "deliverables"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "film": {
+     "type": "string",
+     "maxLength": 600,
+     "description": "The film in one sentence."
+    },
+    "audience": {
+     "type": "string",
+     "maxLength": 600
+    },
+    "duration": {
+     "type": "string",
+     "maxLength": 60,
+     "description": "e.g. \"20 s\""
+    },
+    "formats": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "maxLength": 80
+     },
+     "description": "e.g. \"9:16 1080x1920\""
+    },
+    "assets": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "maxLength": 300
+     },
+     "description": "The real assets it uses (recordings, screenshots, the kit's logo)."
+    },
+    "visual": {
+     "type": "string",
+     "maxLength": 2000,
+     "description": "Visual direction."
+    },
+    "hardLines": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "maxLength": 300
+     },
+     "description": "What it must never do."
+    },
+    "deliverables": {
+     "type": "array",
+     "items": {
+      "type": "string",
+      "maxLength": 200
+     }
+    },
+    "notes": {
+     "type": "string",
+     "maxLength": 4000
+    },
+    "type": {
+     "type": "string",
+     "enum": [
+      "launch-promo",
+      "product-demo",
+      "tutorial",
+      "talk",
+      "vlog",
+      "social",
+      "explainer",
+      "music-video",
+      "meme",
+      "gaming",
+      "other"
+     ],
+     "description": "The kind of video. The critic judges it as that kind (a tutorial needs no hook, a meme may be loud) and the sound limits follow it. Leave it out and Uncut guesses from the brief's words."
+    },
+    "skills": {
+     "type": "array",
+     "maxItems": 8,
+     "items": {
+      "type": "string",
+      "maxLength": 64
+     },
+     "description": "Skills (names from the system prompt's Skills list) that fit this video. Leave it out and Uncut suggests a set from the type and the brief. Read the ones that fit with skill_read."
+    }
+   }
+  }
+ },
+ {
+  "name": "storyboard_propose",
+  "description": "Record your storyboard / shot list (your plan for the film) and show it in the thread; it returns at once, nobody approves it. Each beat: start and end in seconds, entry and exit states, purpose, real assets, the sound it lands on, and optionally a still shown with it (up to 4; docs_read production). Propose again whenever the plan changes.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "summary",
+    "beats"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "summary": {
+     "type": "string",
+     "maxLength": 600
+    },
+    "beats": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 40,
+     "items": {
+      "type": "object",
+      "required": [
+       "start",
+       "end",
+       "title",
+       "entry",
+       "exit",
+       "purpose"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "start": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Seconds from the start of the video."
+       },
+       "end": {
+        "type": "number",
+        "minimum": 0
+       },
+       "title": {
+        "type": "string",
+        "maxLength": 120
+       },
+       "entry": {
+        "type": "string",
+        "maxLength": 600,
+        "description": "What's on screen as the beat starts."
+       },
+       "exit": {
+        "type": "string",
+        "maxLength": 600,
+        "description": "What's on screen as it ends (the next beat's entry)."
+       },
+       "purpose": {
+        "type": "string",
+        "maxLength": 400,
+        "description": "Why the beat is there: what the viewer gets from it."
+       },
+       "assets": {
+        "type": "array",
+        "maxItems": 12,
+        "items": {
+         "type": "string",
+         "maxLength": 200
+        },
+        "description": "The real assets it shows (media names, kit logo, recordings)."
+       },
+       "sound": {
+        "type": "string",
+        "maxLength": 200,
+        "description": "The beat, downbeat or hit it lands on."
+       },
+       "still": {
+        "description": "A timeline frame (an integer from 0), or {\"graphic\": \"film.html\", \"t\": 12.5} (seconds) drawn alone without placing it.",
+        "oneOf": [
+         {
+          "type": "integer",
+          "minimum": 0
+         },
+         {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "graphic"
+          ],
+          "properties": {
+           "graphic": {
+            "type": "string"
+           },
+           "t": {
+            "type": "number",
+            "minimum": 0
+           }
+          }
+         }
+        ]
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "review_submit",
+  "description": "Ask Uncut's critic for a review round of the built video: a separate Claude that sees only frames Uncut renders now (a contact sheet, phone-size frames, each claimed fix's moment), the brief, the kit, the storyboard and a rubric; it scores what applies and lists blockers (any one fails the round); docs_read production has the rest. From round 2, claim each fix by the last review's id after render_frames of its moment; a finding back unchanged after a claimed fix is unresolved: ask the user. You don't score it.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "marker": {
+     "type": "string",
+     "description": "a video's marker label (to the next marker), or frames from, to"
+    },
+    "from": {
+     "type": "integer"
+    },
+    "to": {
+     "type": "integer"
+    },
+    "fixes": {
+     "type": "array",
+     "maxItems": 10,
+     "description": "What you fixed since the last round, by the review's ids.",
+     "items": {
+      "type": "object",
+      "required": [
+       "defect",
+       "what"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "defect": {
+        "type": "string",
+        "maxLength": 20,
+        "description": "A blocker or defect id from the last review (d1, d2, …)."
+       },
+       "what": {
+        "type": "string",
+        "maxLength": 300,
+        "description": "What you changed."
+       }
+      }
+     }
+    },
+    "scores": {
+     "type": "object",
+     "description": "Ignored: the critic scores, not you."
+    },
+    "defects": {
+     "type": "array",
+     "description": "Ignored: the critic lists them."
+    },
+    "notes": {
+     "type": "string",
+     "maxLength": 2000,
+     "description": "Ignored: the critic never sees it."
+    }
+   }
+  }
+ },
+ {
+  "name": "docs_read",
+  "description": "Uncut's reference for one area, with exact JSON examples and limits. edits: every timeline_edit op; production: the steps for a new video (brand, brief, storyboard, build, sound, critic, checks), skills, styles; text; picture (also effects, shaders); sound (also music, the sound library); components; graphics (graphic_write, the bundled libraries, fonts, generate_media); footage (import, transcripts, captions, subtitles, recording). Read a topic before first working in that area.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "topic"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "topic": {
+     "enum": [
+      "edits",
+      "production",
+      "text",
+      "picture",
+      "sound",
+      "components",
+      "graphics",
+      "footage"
+     ]
+    },
+    "library": {
+     "type": "string",
+     "description": "With topic graphics: one bundled library's full API (motion, spring, random, confetti, globe, ui)."
+    }
+   }
+  }
+ },
+ {
+  "name": "plan_read",
+  "description": "The project's plan as it is now: the brief, the storyboard with its beats, and the last review with its defect ids (the ids review_submit's fixes name). A message's <plan> says \"Unchanged\" when it hasn't changed; read it here when you no longer have it.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {}
+  }
+ },
+ {
+  "name": "skill_read",
+  "description": "Read an installed skill's instructions: a recipe from a plugin (Uncut's own: launch promo, product demo, motion craft, sound design, brand application, make a brand kit and more). The system prompt's Skills list has every skill by name and when it fits; read one before you start a task it fits, then follow every rule in it. The project then uses it: the critic checks its review checklist.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "name"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "type": "string",
+     "maxLength": 64,
+     "description": "The skill's name, as in the Skills list (launch-promo, sound-design, …)."
+    }
+   }
+  }
+ },
+ {
+  "name": "brand_read",
+  "description": "Read the project's brand kit (colours with roles, fonts with their files, logos, tone, taglines, URLs, do's and don'ts, style guide) and skills, with each logo as an image (an SVG drawn as a PNG for you; graphics keep it vector), or one of the kit's files: a logo or example frame comes back as an image with its path for media_import. Without an active kit it lists the user's kits.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "kit": {
+     "type": "string",
+     "description": "A kit id (default: the project's kit)."
+    },
+    "file": {
+     "type": "string",
+     "description": "A file of the kit, e.g. its logos.light name."
+    }
+   }
+  }
+ },
+ {
+  "name": "brand_write",
+  "description": "Write into a brand kit: colours, fonts (with their font files), logos, tone and the rest. Changing an existing kit's colours or fonts needs the user's OK on a before and after card. A style from a reference goes in style (its own guide attached to the kit), never in colors or fonts. A new name and no kit makes a new kit, the project's kit if it has none. SVG stays vector. Only what the user gave or approved or the brand's own site shows, never invented brand facts.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "kit": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string",
+     "maxLength": 80
+    },
+    "scope": {
+     "enum": [
+      "global",
+      "project"
+     ],
+     "description": "A new kit's home: global (default), the user's library; project, pinned to this project."
+    },
+    "colors": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "hex",
+       "role"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "hex": {
+        "type": "string"
+       },
+       "role": {
+        "type": "string"
+       },
+       "name": {
+        "type": "string"
+       }
+      }
+     }
+    },
+    "fonts": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "required": [
+       "family",
+       "role"
+      ],
+      "additionalProperties": false,
+      "properties": {
+       "family": {
+        "type": "string"
+       },
+       "role": {
+        "type": "string"
+       },
+       "weight": {
+        "type": "number"
+       },
+       "file": {
+        "type": "string",
+        "description": "The font's file (.woff2, .woff, .ttf, .otf): a file of the kit, a path or an https address. Graphics, texts and components then load it."
+       }
+      }
+     }
+    },
+    "logos": {
+     "type": "object",
+     "additionalProperties": false,
+     "description": "Logo files by slot: light (on light backgrounds), dark (on dark), mark (the icon). Each: a file of the kit, a path, or an https address (SVG, PNG, JPEG, WebP, GIF).",
+     "properties": {
+      "light": {
+       "type": "string"
+      },
+      "dark": {
+       "type": "string"
+      },
+      "mark": {
+       "type": "string"
+      }
+     }
+    },
+    "import": {
+     "type": "string",
+     "description": "A file, a folder or an https address to bring logos and font files from: logos fill the empty slots by their names (mark, icon: mark; dark, white: dark; else light), font files are added to fonts."
+    },
+    "about": {
+     "type": "string",
+     "description": "What the product is."
+    },
+    "tone": {
+     "type": "string"
+    },
+    "taglines": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "urls": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "dos": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "donts": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "style": {
+     "type": "object",
+     "required": [
+      "palette",
+      "type",
+      "shotLengths",
+      "transitions",
+      "camera",
+      "grain"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "source": {
+       "type": "string"
+      },
+      "palette": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "required": [
+         "hex"
+        ],
+        "additionalProperties": false,
+        "properties": {
+         "hex": {
+          "type": "string"
+         },
+         "role": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "type": {
+       "type": "string"
+      },
+      "shotLengths": {
+       "type": "string"
+      },
+      "transitions": {
+       "type": "string"
+      },
+      "camera": {
+       "type": "string"
+      },
+      "grain": {
+       "type": "string"
+      },
+      "notes": {
+       "type": "string"
+      }
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "reference_frames",
+  "description": "A contact sheet of a reference video or image file on disk that isn't in the project (it isn't imported): frames spread over its length, for reading a style (palette, type, shot lengths, transitions, camera, grain) without copying its content.",
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "path"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "path": {
+     "type": "string",
+     "description": "The file's absolute path (~/ and $HOME/ work)."
+    },
+    "count": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 60
+    }
+   }
+  }
+ },
+ {
+  "name": "beat_grid",
+  "description": "The beat grid of the music on the timeline in timeline frames: tempo, beats, downbeats (bar starts, the strongest beat of each 4), the strongest hits and the drop (the downbeat where the music gets much busier, or null), from the beats analysis; with snap, each frame you give with the nearest beat and downbeat, to put cuts and state changes on the beat and big moments on a downbeat.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "properties": {
+    "item": {
+     "type": "string",
+     "description": "An audio item (default: the longest music on the timeline)."
+    },
+    "snap": {
+     "type": "array",
+     "maxItems": 60,
+     "items": {
+      "type": "integer",
+      "minimum": 0
+     }
+    },
+    "range": {
+     "type": "object",
+     "required": [
+      "start",
+      "end"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "start": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "end": {
+       "type": "integer",
+       "minimum": 0
+      }
+     }
+    }
+   }
+  }
+ }
+]

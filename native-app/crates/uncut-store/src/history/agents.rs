@@ -27,6 +27,8 @@ pub enum AgentField {
     SessionFolder,
     /// The numbers of the context meter, as JSON.
     Context,
+    /// The message that waits for the running turn, as JSON.
+    Queued,
 }
 
 impl AgentField {
@@ -37,6 +39,7 @@ impl AgentField {
             Self::ThreadStart => "threadStart",
             Self::SessionFolder => "sessionDir",
             Self::Context => "context",
+            Self::Queued => "queued",
         }
     }
 }
@@ -131,6 +134,7 @@ impl History {
             AgentField::ThreadStart,
             AgentField::SessionFolder,
             AgentField::Context,
+            AgentField::Queued,
         ];
         let fields = all
             .into_iter()

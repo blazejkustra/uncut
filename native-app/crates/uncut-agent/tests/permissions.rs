@@ -91,7 +91,7 @@ fn plain_reads_run_from_the_project() {
 /// One simple command can be remembered, so these are asked about without a grant.
 const READS_OUTSIDE: [&str; 2] = ["cat link/key.txt", "cat media/../../../Secrets/key.txt"];
 
-const WAYS_OUT: [&str; 31] = [
+const WAYS_OUT: [&str; 35] = [
     "cd link && cat key.txt",
     "cat \"$HOME/Secrets/key.txt\"",
     "cat notes.md > link/key.txt",
@@ -123,6 +123,10 @@ const WAYS_OUT: [&str; 31] = [
     "find link -delete",
     "echo a > ~/.zshrc",
     "2>&1",
+    "grep \"$(rm -rf ~)\" notes.md",
+    "grep \"`rm -rf ~`\" notes.md",
+    "grep -e \"$HOME\" notes.md",
+    "cat notes.md | grep \"$(rm -rf ~)\"",
 ];
 
 #[test]

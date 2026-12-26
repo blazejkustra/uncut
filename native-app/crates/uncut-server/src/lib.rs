@@ -2,6 +2,7 @@
 //! `Service` runs it, `Service::client` asks it from the same process, and `Service::listen` lets
 //! others ask over the network.
 
+mod agents;
 mod analyses;
 pub mod cli;
 mod exports;
@@ -23,3 +24,5 @@ pub use http::{Access, Listening};
 pub use library::ProjectFiles;
 pub use modules::modules;
 pub use service::{Options, Service};
+pub use uncut_agent::environment::Variables;
+pub use uncut_agent::run_as_mcp_bridge;

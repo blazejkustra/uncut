@@ -15,6 +15,7 @@ pub mod session;
 mod settings;
 
 pub use atomic::write_atomic;
+pub use clock::{iso, iso_now};
 pub use error::{ProjectError, Reason};
 pub use file_lock::FileLock;
 pub use open_project::{HistoryEntry, Loaded, OpenProject, Restored};

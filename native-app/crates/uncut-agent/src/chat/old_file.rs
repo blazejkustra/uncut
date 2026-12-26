@@ -1,0 +1,94 @@
+//! `agent/turns.json`, where chats were kept before `history.db`.
+
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+use std::{fs, io};
+
+use serde_json::Value;
+use uncut_compat::json;
+use uncut_protocol::agent::DEFAULT_AGENT;
+use uncut_store::history::{AgentChange, AgentField, History, HistoryError};
+
+use super::{Bounds, SavedChat, read_turn, record};
+
+pub(super) struct OldFile {
+    path: PathBuf,
+    content: Value,
+}
+
+impl OldFile {
+    /// A file without turns in it is put aside, so that it never is written over.
+    pub fn find(folder: &Path) -> io::Result<Option<Self>> {
+        let path = folder.join("agent/turns.json");
+        let text = match fs::read_to_string(&path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) if error.kind() != io::ErrorKind::InvalidData => return Err(error),
+            read => read.unwrap_or_default(),
+        };
+        match json::parse(&text) {
+            Ok(content) if content["turns"].is_array() => Ok(Some(Self { path, content })),
+            _ => {
+                rename(&path, "unreadable");
+                Ok(None)
+            }
+        }
+    }
+
+    /// Adds what the history hasn't. The file is renamed once the history keeps all of it.
+    pub fn move_into(
+        self,
+        history: &mut History,
+        chat: SavedChat,
+    ) -> Result<SavedChat, HistoryError> {
+        let text = |key: &str| {
+            self.content[key]
+                .as_str()
+                .filter(|text| !text.is_empty())
+                .map(str::to_string)
+        };
+        let old = self.content["turns"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(read_turn);
+        let is_new = |id: &str| !chat.turns.iter().any(|turn| turn.id == id);
+        let old: Vec<_> = old.filter(|turn| is_new(&turn.id)).collect();
+        let mut chat = SavedChat {
+            conversation: chat.conversation.clone().or_else(|| text("sessionId")),
+            note: match chat.note.is_empty() {
+                true => text("pendingNote").unwrap_or_default(),
+                false => chat.note.clone(),
+            },
+            ..chat
+        };
+        chat.turns.extend(old);
+        chat.turns.sort_by(|a, b| a.started_at.cmp(&b.started_at));
+        history.save_agent(&AgentChange {
+            fields: vec![
+                (AgentField::SessionId, chat.conversation.clone()),
+                (AgentField::PendingNote, Some(chat.note.clone())),
+            ],
+            turns: chat
+                .turns
+                .iter()
+                .map(|turn| record(turn, Bounds::default()))
+                .collect(),
+            ..AgentChange::new(DEFAULT_AGENT)
+        })?;
+        if history.is_saved() {
+            rename(&self.path, "migrated");
+        }
+        chat.cut_off.clear();
+        Ok(chat)
+    }
+}
+
+fn rename(path: &Path, what: &str) {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let name = format!("turns.{what}-{}.json", now.as_millis());
+    if let Err(error) = fs::rename(path, path.with_file_name(name)) {
+        tracing::error!("couldn't rename {}: {error}", path.display());
+    }
+}

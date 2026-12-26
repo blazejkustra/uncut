@@ -22,8 +22,9 @@ pub(crate) struct Shown {
 
 #[derive(Clone, Debug)]
 pub(crate) struct ShownProject {
-    opening: u64,
+    pub opening: u64,
     pub folder: PathBuf,
+    pub revision: i64,
     pub project: Arc<Project>,
     /// Every media this opening has listed. Undo takes media out while a player may still read it.
     media: HashMap<String, Arc<Media>>,
@@ -93,6 +94,7 @@ impl Shown {
         *open = Some(ShownProject {
             opening: opening.id,
             folder: opening.session.storage().folder().to_path_buf(),
+            revision: opening.session.revision(),
             project: Arc::clone(project),
             media,
         });
@@ -217,6 +219,20 @@ impl Desk {
             ..Edit::new(Value::Array(ops))
         };
         self.edit(&edit).map(drop)
+    }
+
+    /// Works on the project if it is still the same opening, and shows what changed. False when it
+    /// isn't.
+    pub fn work_in(&mut self, opening: u64, work: impl FnOnce(&mut EditingSession)) -> bool {
+        let Some(open) = self.open.as_mut().filter(|open| open.id == opening) else {
+            return false;
+        };
+        let before = open.session.revision();
+        work(&mut open.session);
+        if open.session.revision() != before {
+            publish(&self.shown, open);
+        }
+        true
     }
 
     pub fn undo(&mut self) -> Result<ProjectSnapshot, Refusal> {

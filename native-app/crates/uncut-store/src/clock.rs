@@ -10,7 +10,8 @@ pub fn iso_now() -> String {
     iso(since_epoch.as_millis() as i64)
 }
 
-fn iso(ms: i64) -> String {
+/// The same for a time in milliseconds since 1970.
+pub fn iso(ms: i64) -> String {
     let (year, month, day) = civil_date(ms.div_euclid(MS_PER_DAY));
     let time = ms.rem_euclid(MS_PER_DAY);
     let (hour, minute) = (time / 3_600_000, time / 60_000 % 60);

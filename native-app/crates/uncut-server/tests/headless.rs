@@ -23,6 +23,7 @@ fn command(folder: &Path, arguments: &[&str]) -> Command {
     command
         .env_remove("UNCUT_TOKEN")
         .env_remove("UNCUT_PUBLIC_URL")
+        .env("UNCUT_SHELL_ENV", "off")
         .arg("--data-dir")
         .arg(folder.join("data"))
         .args(arguments)

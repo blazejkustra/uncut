@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use uncut_protocol::agent::AgentAccess;
 
 /// What the agent may do in a chat.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +27,16 @@ impl Access {
         match self {
             Self::Auto => "auto",
             Self::Look | Self::Ask => "default",
+        }
+    }
+}
+
+impl From<AgentAccess> for Access {
+    fn from(access: AgentAccess) -> Self {
+        match access {
+            AgentAccess::Look => Self::Look,
+            AgentAccess::Ask => Self::Ask,
+            AgentAccess::Auto => Self::Auto,
         }
     }
 }

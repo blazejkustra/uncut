@@ -8,6 +8,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::Notify;
 use uncut_model::{Canvas, JsonField};
+use uncut_protocol::agent::{
+    AgentAt, AgentInfo, AgentPlan, AgentState, AgentStateChange, CardAccepted, CardReply,
+    MessageSent, NewAgent, PlanChange, Restored, ScreenTake, SendMessage, ThreadStarted, TurnAt,
+    WhichAgent,
+};
 use uncut_protocol::{
     AnalysisAt, AnalysisJob, AnalysisResult, AnalysisStarted, Analyze, Answer, AnyModel,
     CachedAnalysis, Export, ExportAt, ExportJob, ExportStarted, Import, ImportJob, ImportStarted,
@@ -17,7 +22,7 @@ use uncut_protocol::{
 
 use crate::refusals;
 use crate::service::{Core, Desk, Events};
-use crate::{analyses, exports, subtitles};
+use crate::{agents, analyses, exports, subtitles};
 
 pub(crate) struct Method {
     pub name: &'static str,
@@ -75,7 +80,7 @@ macro_rules! feed {
     };
 }
 
-static METHODS: [Method; 25] = [
+static METHODS: [Method; 38] = [
     call!("server.hello", Nothing => ServerInfo, |core, _| ready(server_info(core))),
     call!("project.create", NewProject => ProjectSnapshot, |core, new| {
         core.project.ask(move |desk| desk.create(&new_project(new)))
@@ -142,6 +147,36 @@ static METHODS: [Method; 25] = [
         analyses::select_model(core, which)
     }),
     feed!("export.jobs", Vec<ExportJob>, |core| core.exports.jobs()),
+    feed!("agent.subscribe", Option<AgentState>, |core| core
+        .agents
+        .states()),
+    Method {
+        name: "agent.watch",
+        read: read::<Nothing>,
+        write: write::<Option<AgentStateChange>>,
+        kind: Kind::Feed(|core, wake| core.agents.watch(wake)),
+    },
+    call!("agent.send", SendMessage => MessageSent, |core, message| {
+        core.agents.agents.send(message)
+    }),
+    call!("agent.cancel", WhichAgent => (), |core, which| core.agents.agents.cancel(which)),
+    call!("agent.undoTurn", TurnAt => ProjectSnapshot, |core, at| agents::undo_turn(core, at)),
+    call!("agent.redoTurn", TurnAt => ProjectSnapshot, |core, at| agents::redo_turn(core, at)),
+    call!("agent.approve", CardReply => CardAccepted, |core, reply| {
+        core.agents.agents.approve(reply)
+    }),
+    call!("agent.screenTake", ScreenTake => (), |_, _| ready(())),
+    call!("agent.restoreCleanup", TurnAt => Restored, |core, at| {
+        core.agents.agents.restore_cleanup(at.turn_id)
+    }),
+    call!("agent.newThread", WhichAgent => ThreadStarted, |core, which| {
+        core.agents.agents.new_thread(which)
+    }),
+    call!("agent.create", NewAgent => AgentInfo, |core, new| core.agents.agents.create(new)),
+    call!("agent.archive", AgentAt => (), |core, at| core.agents.agents.archive(at.agent_id)),
+    call!("agent.planSave", PlanChange => AgentPlan, |core, change| {
+        core.agents.agents.save_plan(change)
+    }),
 ];
 
 fn server_info(core: &Core) -> ServerInfo {

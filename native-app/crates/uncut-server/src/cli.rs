@@ -13,7 +13,9 @@ use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use crate::http::is_loopback;
 use crate::pairing::{Pairing, TOKEN_FILE, load_or_make_token};
-use crate::{Access, Listening, Options, Service, modules, run_as_export_worker};
+use crate::{
+    Access, Listening, Options, Service, modules, run_as_export_worker, run_as_mcp_bridge,
+};
 
 const SHORTEST_TOKEN: usize = 24;
 const TIME_TO_STOP: Duration = Duration::from_secs(1);
@@ -37,7 +39,7 @@ struct Arguments {
 }
 
 pub fn run() -> ExitCode {
-    if let Some(code) = run_as_export_worker() {
+    if let Some(code) = run_as_export_worker().or_else(run_as_mcp_bridge) {
         return code;
     }
     log_to_stderr();

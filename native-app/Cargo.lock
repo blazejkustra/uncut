@@ -4004,6 +4004,8 @@ checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.2",
+ "serde",
+ "serde_core",
 ]
 
 [[package]]
@@ -8568,13 +8570,26 @@ dependencies = [
 name = "uncut-agent"
 version = "0.0.1"
 dependencies = [
+ "base64 0.23.1",
+ "indexmap",
  "percent-encoding",
  "regex",
+ "rustix",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
+ "thiserror 2.0.24",
+ "tokio",
+ "tokio-util",
+ "tracing",
  "uncut-compat",
+ "uncut-core",
+ "uncut-model",
+ "uncut-protocol",
+ "uncut-store",
  "url",
+ "uuid",
 ]
 
 [[package]]
@@ -8770,6 +8785,7 @@ dependencies = [
 name = "uncut-protocol"
 version = "0.0.1"
 dependencies = [
+ "indexmap",
  "serde",
  "serde_json",
  "uncut-model",

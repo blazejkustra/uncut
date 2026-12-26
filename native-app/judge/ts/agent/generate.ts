@@ -10,7 +10,12 @@ Writes cases of the agent's permissions with the TypeScript app's answers.
   --seeds <n>    how many random cases (default 1000)`;
 
 const { values } = parseArgs({
-  options: { out: { type: "string" }, known: { type: "boolean", default: false }, seed: { type: "string", default: "1" }, seeds: { type: "string", default: "1000" } },
+  options: {
+    out: { type: "string" },
+    known: { type: "boolean", default: false },
+    seed: { type: "string", default: "1" },
+    seeds: { type: "string", default: "1000" },
+  },
 });
 if (!values.out) {
   console.error(USAGE);

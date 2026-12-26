@@ -1,0 +1,7 @@
+# Meant differences of the agents, for agent-check.ts. Columns: conversation, path, why. * stands for anything.
+*	*context.systemTools	waits 3b: an estimate from the length of the tools, and not all of them are there yet
+*	*context.conversation	waits 3b: what is left of the context after the tools
+*	*context.message	waits 3b: the same
+a turn that edits, its undo and its redo	system prompt	waits 3d: the list of Uncut's own skills comes from brand.get
+Claude Code isn't there	last state.turns.0.error	the system's own words for a program that isn't there
+the user edits beside the agent	*state.turns.0.undo.reason	it names what can't be done without the turn too

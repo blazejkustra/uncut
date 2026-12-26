@@ -1,0 +1,229 @@
+//! One agent of the open project.
+
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::sync::Arc;
+use std::time::Instant;
+
+use tokio_util::sync::CancellationToken;
+use uncut_protocol::agent::{AgentImage, AgentUi, ContextUse, ExportSpans, QueuedMessage, Turn};
+
+use super::cards::Card;
+use crate::chat::Bounds;
+use crate::cursor::Trail;
+use crate::limits::Limits;
+use crate::message::Known;
+use crate::permissions::Access;
+use crate::roster::SavedAgent;
+use crate::session::SessionId;
+use crate::session::codex_items::CodexItems;
+use crate::session::writing::Writing;
+
+#[derive(Debug)]
+pub(super) struct Member {
+    pub info: SavedAgent,
+    pub turns: Vec<Held>,
+    pub running: Option<Running>,
+    /// A message is being prepared for it.
+    pub is_starting: bool,
+    pub session: Option<SessionId>,
+    /// The first one is answered first.
+    pub cards: VecDeque<Card>,
+    pub queued: Option<QueuedMessage>,
+    /// Kept apart: a message with pictures is long.
+    pub is_queue_saved: bool,
+    /// Its turn is paused.
+    pub warning: Option<String>,
+    pub conversation: Option<String>,
+    pub context: Option<ContextUse>,
+    pub thread_start: Option<String>,
+    /// The newest revision it knows.
+    pub seen_to: i64,
+    /// Revisions it was given. It may base an edit on these only.
+    pub given: HashSet<i64>,
+    /// What it has to be told from an earlier opening, and from this one.
+    pub carried: String,
+    pub pending: String,
+    pub rights: Rights,
+    pub told: Told,
+    pub ui: Option<AgentUi>,
+    /// Why its chat can't be read. Nothing is saved over it.
+    pub unreadable: Option<String>,
+}
+
+/// A turn as it is, and what is kept beside it.
+#[derive(Clone, Debug)]
+pub(super) struct Held {
+    pub turn: Arc<Turn>,
+    pub bounds: Bounds,
+    pub is_saved: bool,
+}
+
+/// What the user allowed for the chat. Never saved.
+#[derive(Debug, Default)]
+pub(super) struct Rights {
+    pub grants: HashSet<String>,
+    pub folders: Vec<String>,
+    /// Folders the user named and hasn't given yet.
+    pub named: Vec<String>,
+    pub is_web_used: bool,
+    /// Texts like secrets that came from files.
+    pub secrets: BTreeSet<String>,
+}
+
+/// What the conversation was told of the brand kit and the plan.
+#[derive(Debug, Default)]
+pub(super) struct Told {
+    pub conversation: Option<String>,
+    pub known: Option<Known>,
+    /// Counts once the agent answers the message that has it.
+    pub pending: Option<PendingBlocks>,
+}
+
+#[derive(Debug)]
+pub(super) struct PendingBlocks {
+    pub turn: String,
+    pub known: Known,
+    /// The blocks as the message has them.
+    pub lean: String,
+}
+
+/// A turn that isn't over.
+#[derive(Debug)]
+pub(super) struct Running {
+    pub turn: String,
+    pub session: SessionId,
+    pub access: Access,
+    /// Ends what its tools still do.
+    pub work: CancellationToken,
+    pub is_stopped: bool,
+    pub stop_reason: Option<String>,
+    /// Why it can't go on, once that is known.
+    pub failure: Option<String>,
+    /// Its end is being tidied up. It takes no more calls.
+    pub is_ending: bool,
+    pub message: String,
+    pub images: Vec<AgentImage>,
+    pub ranges: ExportSpans,
+    /// The agent has answered something, so it has read the message.
+    pub is_delivered: bool,
+    pub note_revision: i64,
+    pub writing: Writing,
+    pub codex_items: CodexItems,
+    pub trail: Trail,
+    pub limits: Limits,
+    /// The tools of the calls by their ids.
+    pub tools: HashMap<String, String>,
+    /// Tools of Uncut it called by a name that doesn't work.
+    pub bare_calls: Vec<String>,
+    pub added_tracks: BTreeSet<String>,
+    pub grants: HashSet<String>,
+    /// What the agent was told, by what the user refused.
+    pub refusals: HashMap<String, String>,
+    pub work_done: WorkDone,
+    pub is_reminded: bool,
+    /// Its last count of tokens is from before a compaction.
+    pub is_usage_old: bool,
+    pub shown_uis: usize,
+    pub started: Instant,
+}
+
+/// What the critic's reminder looks at.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct WorkDone {
+    pub reviews: usize,
+    pub graphic_writes: usize,
+    pub has_planned: bool,
+}
+
+impl Held {
+    pub fn new(turn: Turn, start: i64) -> Self {
+        Self {
+            turn: Arc::new(turn),
+            bounds: Bounds {
+                start: Some(start),
+                end: None,
+            },
+            is_saved: false,
+        }
+    }
+}
+
+impl Member {
+    /// Without a chat. It knows the project as it is.
+    pub fn new(info: SavedAgent, revision: i64) -> Self {
+        Self {
+            info,
+            turns: Vec::new(),
+            running: None,
+            is_starting: false,
+            session: None,
+            cards: VecDeque::new(),
+            queued: None,
+            is_queue_saved: true,
+            warning: None,
+            conversation: None,
+            context: None,
+            thread_start: None,
+            seen_to: revision,
+            given: HashSet::new(),
+            carried: String::new(),
+            pending: String::new(),
+            rights: Rights::default(),
+            told: Told::default(),
+            ui: None,
+            unreadable: None,
+        }
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.running.is_some() || self.is_starting
+    }
+
+    /// The message that goes out when the turn ends, or none.
+    pub fn set_queued(&mut self, queued: Option<QueuedMessage>) {
+        if self.queued != queued {
+            self.queued = queued;
+            self.is_queue_saved = false;
+        }
+    }
+
+    pub fn held_mut(&mut self, turn: &str) -> Option<&mut Held> {
+        self.turns
+            .iter_mut()
+            .rev()
+            .find(|held| held.turn.id == turn)
+    }
+
+    /// Changes a turn. It will be saved again.
+    pub fn change_turn<T>(&mut self, turn: &str, change: impl FnOnce(&mut Turn) -> T) -> Option<T> {
+        let held = self.held_mut(turn)?;
+        held.is_saved = false;
+        Some(change(Arc::make_mut(&mut held.turn)))
+    }
+
+    /// Changes the running turn.
+    pub fn change_running<T>(
+        &mut self,
+        change: impl FnOnce(&mut Running, &mut Turn) -> T,
+    ) -> Option<T> {
+        let running = self.running.as_mut()?;
+        let mut turns = self.turns.iter_mut().rev();
+        let held = turns.find(|held| held.turn.id == running.turn)?;
+        held.is_saved = false;
+        Some(change(running, Arc::make_mut(&mut held.turn)))
+    }
+
+    pub fn running_turn(&self) -> Option<&Arc<Turn>> {
+        let running = self.running.as_ref()?;
+        self.turns
+            .iter()
+            .rev()
+            .map(|held| &held.turn)
+            .find(|turn| turn.id == running.turn)
+    }
+
+    /// What the next message has to tell of changes by others.
+    pub fn note_to_keep(&self) -> String {
+        crate::notes::join(&self.carried, &self.pending)
+    }
+}

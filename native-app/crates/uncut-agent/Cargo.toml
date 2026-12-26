@@ -11,12 +11,31 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+base64.workspace = true
+indexmap.workspace = true
 percent-encoding.workspace = true
 regex.workspace = true
+rustix = { workspace = true, features = ["process"] }
 serde.workspace = true
 serde_json.workspace = true
-uncut-compat.workspace = true
-url.workspace = true
-
-[dev-dependencies]
+sha2.workspace = true
 tempfile.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = [
+  "io-util",
+  "macros",
+  "net",
+  "process",
+  "rt",
+  "sync",
+  "time",
+] }
+tokio-util.workspace = true
+tracing.workspace = true
+uncut-compat.workspace = true
+uncut-core.workspace = true
+uncut-model.workspace = true
+uncut-protocol.workspace = true
+uncut-store.workspace = true
+url.workspace = true
+uuid = { workspace = true, features = ["v4"] }
