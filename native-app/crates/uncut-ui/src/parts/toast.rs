@@ -1,0 +1,139 @@
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    Animation, AnimationExt as _, Context, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Task, Window, div, px,
+};
+
+use super::{Button, Look as _, Run, icon, words};
+use crate::assets::Icon;
+use crate::theme;
+
+pub struct Toast {
+    text: SharedString,
+    is_error: bool,
+    action: Option<(SharedString, Run)>,
+}
+
+impl Toast {
+    pub fn new(text: impl Into<SharedString>) -> Self {
+        Self {
+            text: text.into(),
+            is_error: false,
+            action: None,
+        }
+    }
+
+    /// Stays until it is closed.
+    pub fn error(text: impl Into<SharedString>) -> Self {
+        Self {
+            is_error: true,
+            ..Self::new(text)
+        }
+    }
+
+    pub fn action(mut self, name: impl Into<SharedString>, run: Run) -> Self {
+        self.action = Some((name.into(), run));
+        self
+    }
+}
+
+/// One toast at a time.
+#[derive(Default)]
+pub struct Toasts {
+    shown: Option<Toast>,
+    count: usize,
+    _leaves: Option<Task<()>>,
+}
+
+impl Toasts {
+    pub fn show(&mut self, toast: Toast, cx: &mut Context<Self>) {
+        let stays = toast.is_error;
+        self.shown = Some(toast);
+        self.count += 1;
+        self._leaves = (!stays).then(|| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(theme::TOAST_FOR).await;
+                this.update(cx, Self::close).ok();
+            })
+        });
+        cx.notify();
+    }
+
+    pub fn close(&mut self, cx: &mut Context<Self>) {
+        self.shown = None;
+        self._leaves = None;
+        cx.notify();
+    }
+
+    pub fn text(&self) -> Option<SharedString> {
+        self.shown.as_ref().map(|toast| toast.text.clone())
+    }
+}
+
+impl Render for Toasts {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(toast) = &self.shown else {
+            return div().into_any_element();
+        };
+        let action = toast.action.clone().map(|(name, run)| {
+            let close = cx.entity().downgrade();
+            Button::quiet("action", name)
+                .height(theme::DENSE)
+                .on_press(move |_, window, cx| {
+                    close.update(cx, Self::close).ok();
+                    run(window, cx);
+                })
+        });
+        let close = cx.entity().downgrade();
+        let bar = div()
+            .id("toast")
+            .role(if toast.is_error {
+                Role::Alert
+            } else {
+                Role::Status
+            })
+            .aria_label(toast.text.clone())
+            .occlude()
+            .popover()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .h(px(36.0))
+            .pl(px(12.0))
+            .pr(px(6.0))
+            .rounded(theme::RADIUS_BLOCK)
+            .children(
+                toast
+                    .is_error
+                    .then(|| icon(Icon::Warning, 14.0, theme::ERROR)),
+            )
+            .child(words(toast.text.clone(), theme::BODY, theme::TEXT).truncate())
+            .children(action)
+            .when(!toast.is_error, |it| it.pr(px(12.0)))
+            .when(toast.is_error, |it| {
+                it.child(
+                    Button::icon("close", Icon::Close, "Close")
+                        .height(theme::DENSE)
+                        .icon_size(14.0)
+                        .on_press(move |_, _, cx| {
+                            close.update(cx, Self::close).ok();
+                        }),
+                )
+            });
+        let entry = Animation::new(theme::MENU_IN).with_easing(theme::ease);
+        div()
+            .absolute()
+            .bottom(px(12.0))
+            .left_0()
+            .right_0()
+            .px(px(16.0))
+            .flex()
+            .justify_center()
+            .child(bar)
+            .with_animation(("toast", self.count), entry, |it, part| {
+                it.opacity(part).bottom(px(8.0 + 4.0 * part))
+            })
+            .into_any_element()
+    }
+}

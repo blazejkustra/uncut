@@ -1,0 +1,287 @@
+//! What lies over the panels of a window: one menu, one sheet, one toast.
+
+use std::collections::HashMap;
+
+use gpui::{
+    Anchor, Animation, AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Context,
+    Entity, FocusHandle, Focusable as _, Global, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ParentElement as _, Pixels, Point, Render, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowId, anchored,
+    deferred, div, point, px,
+};
+
+use super::menu::{Closed, Entry, Menu};
+use super::{Button, Look as _, Press, Toast, Toasts, shadow, words};
+use crate::assets::Icon;
+use crate::theme;
+
+#[derive(Default)]
+struct Windows(HashMap<WindowId, Entity<Popups>>);
+
+impl Global for Windows {}
+
+/// The popups of this window.
+pub fn popups(window: &mut Window, cx: &mut App) -> Entity<Popups> {
+    let id = window.window_handle().window_id();
+    if let Some(popups) = cx.default_global::<Windows>().0.get(&id) {
+        return popups.clone();
+    }
+    let popups = cx.new(Popups::new);
+    cx.default_global::<Windows>().0.insert(id, popups.clone());
+    popups
+}
+
+/// Gives the keyboard back to the window.
+pub fn go_home(window: &mut Window, cx: &mut App) {
+    let home = popups(window, cx).read(cx).home.clone();
+    window.focus(&home, cx);
+}
+
+pub struct Popups {
+    /// The keyboard goes here when nothing else has it.
+    pub home: FocusHandle,
+    pub toasts: Entity<Toasts>,
+    menu: Option<OpenMenu>,
+    sheet: Option<OpenSheet>,
+}
+
+struct OpenMenu {
+    view: Entity<Menu>,
+    at: Point<Pixels>,
+    corner: Anchor,
+    back: Option<FocusHandle>,
+    _closed: Subscription,
+}
+
+struct OpenSheet {
+    view: AnyView,
+    focus: FocusHandle,
+    back: Option<FocusHandle>,
+}
+
+impl Popups {
+    fn new(cx: &mut Context<Self>) -> Self {
+        Self {
+            home: cx.focus_handle(),
+            toasts: cx.new(|_| Toasts::default()),
+            menu: None,
+            sheet: None,
+        }
+    }
+
+    pub fn has_sheet(&self) -> bool {
+        self.sheet.is_some()
+    }
+
+    /// Something lies over the panels.
+    pub fn is_open(&self) -> bool {
+        self.menu.is_some() || self.sheet.is_some()
+    }
+
+    /// Opens a menu under a control.
+    pub fn menu_under(press: &Press, entries: Vec<Entry>, window: &mut Window, cx: &mut App) {
+        let at = press.bounds.bottom_left() + point(px(0.0), px(4.0));
+        Self::open_menu(at, Anchor::TopLeft, entries, window, cx);
+    }
+
+    /// Opens a menu under a control, along its right edge.
+    pub fn menu_under_right(press: &Press, entries: Vec<Entry>, window: &mut Window, cx: &mut App) {
+        let at = press.bounds.bottom_right() + point(px(0.0), px(4.0));
+        Self::open_menu(at, Anchor::TopRight, entries, window, cx);
+    }
+
+    pub fn menu_above_right(press: &Press, entries: Vec<Entry>, window: &mut Window, cx: &mut App) {
+        let at = press.bounds.top_right() - point(px(0.0), px(4.0));
+        Self::open_menu(at, Anchor::BottomRight, entries, window, cx);
+    }
+
+    pub fn menu_at(at: Point<Pixels>, entries: Vec<Entry>, window: &mut Window, cx: &mut App) {
+        Self::open_menu(at, Anchor::TopLeft, entries, window, cx);
+    }
+
+    fn open_menu(
+        at: Point<Pixels>,
+        corner: Anchor,
+        entries: Vec<Entry>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let by_keyboard = window.last_input_was_keyboard();
+        let back = window.focused(cx);
+        popups(window, cx).update(cx, |this, cx| {
+            let view = cx.new(|cx| Menu::new(entries, by_keyboard, cx));
+            window.focus(&view.focus_handle(cx), cx);
+            let closed = cx.subscribe_in(&view, window, |this, _, _: &Closed, window, cx| {
+                this.close_menu(window, cx);
+            });
+            this.menu = Some(OpenMenu {
+                view,
+                at,
+                corner,
+                back,
+                _closed: closed,
+            });
+            cx.notify();
+        });
+    }
+
+    fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(menu) = self.menu.take() {
+            if menu.view.focus_handle(cx).is_focused(window) {
+                window.focus(&menu.back.unwrap_or_else(|| self.home.clone()), cx);
+            }
+            cx.notify();
+        }
+    }
+
+    /// The sheet has the keyboard. Its view may give it to a field after this.
+    pub fn open_sheet(view: AnyView, window: &mut Window, cx: &mut App) {
+        let back = window.focused(cx);
+        popups(window, cx).update(cx, |this, cx| {
+            let focus = cx.focus_handle();
+            window.focus(&focus, cx);
+            this.sheet = Some(OpenSheet { view, focus, back });
+            cx.notify();
+        });
+    }
+
+    pub fn close_sheet(window: &mut Window, cx: &mut App) {
+        popups(window, cx).update(cx, |this, cx| {
+            if let Some(sheet) = this.sheet.take() {
+                window.focus(&sheet.back.unwrap_or_else(|| this.home.clone()), cx);
+                cx.notify();
+            }
+        });
+    }
+
+    pub fn toast(toast: Toast, window: &mut Window, cx: &mut App) {
+        let toasts = popups(window, cx).read(cx).toasts.clone();
+        toasts.update(cx, |toasts, cx| toasts.show(toast, cx));
+    }
+
+    fn keep_focus(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(sheet) = &self.sheet else { return };
+        match event.keystroke.key.as_str() {
+            "tab" => {
+                let focus = sheet.focus.clone();
+                let is_back = event.keystroke.modifiers.shift;
+                cx.stop_propagation();
+                for _ in 0..MOST_CONTROLS {
+                    match is_back {
+                        true => window.focus_prev(cx),
+                        false => window.focus_next(cx),
+                    }
+                    if focus.contains_focused(window, cx) {
+                        break;
+                    }
+                }
+            }
+            "escape" => {
+                cx.stop_propagation();
+                window.defer(cx, Self::close_sheet);
+            }
+            _ => {}
+        }
+    }
+
+    fn draw_sheet(&self, sheet: &OpenSheet, cx: &mut Context<Self>) -> AnyElement {
+        let entry = || Animation::new(theme::SHEET_IN).with_easing(theme::ease);
+        let body = div()
+            .id("sheet")
+            .track_focus(&sheet.focus)
+            .occlude()
+            .on_key_down(cx.listener(Self::keep_focus))
+            .child(sheet.view.clone())
+            .with_animation("sheet-in", entry(), |it, part| {
+                it.opacity(part).mt(px(8.0 - 8.0 * part))
+            });
+        let scrim = div()
+            .id("scrim")
+            .absolute()
+            .inset_0()
+            .occlude()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::SCRIM)
+            .child(body);
+        deferred(scrim).with_priority(1).into_any_element()
+    }
+}
+
+/// More than any window has, so that a sheet without controls ends the search.
+const MOST_CONTROLS: usize = 400;
+
+impl Render for Popups {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let sheet = self.sheet.as_ref().map(|sheet| self.draw_sheet(sheet, cx));
+        let menu = self.menu.as_ref().map(|menu| {
+            let place = anchored()
+                .position(menu.at)
+                .anchor(menu.corner)
+                .snap_to_window_with_margin(px(8.0))
+                .child(menu.view.clone());
+            deferred(place).with_priority(2)
+        });
+        div().absolute().inset_0().children(sheet).children(menu)
+    }
+}
+
+/// The frame of a sheet: its title, its content and its buttons.
+pub fn sheet(
+    title: impl Into<SharedString>,
+    width: f32,
+    content: impl IntoElement,
+    buttons: Vec<AnyElement>,
+) -> impl IntoElement {
+    sheet_with(title, width, None, content, buttons)
+}
+
+/// A sheet with a line of text beside its buttons.
+pub fn sheet_with(
+    title: impl Into<SharedString>,
+    width: f32,
+    note: Option<SharedString>,
+    content: impl IntoElement,
+    buttons: Vec<AnyElement>,
+) -> impl IntoElement {
+    let title = title.into();
+    let close = Button::icon("close-sheet", Icon::Close, "Close")
+        .on_press(|_, window, cx| Popups::close_sheet(window, cx));
+    let head = div()
+        .h(px(56.0))
+        .pl(px(24.0))
+        .pr(px(16.0))
+        .flex()
+        .items_center()
+        .justify_between()
+        .child(words(title.clone(), theme::TITLE, theme::TEXT).font_weight(theme::SEMIBOLD))
+        .child(close);
+    let note = note.map(|note| words(note, theme::SMALL, theme::TEXT_2).figures());
+    let foot = div()
+        .mt(px(24.0))
+        .h(px(60.0))
+        .px(px(24.0))
+        .border_t_1()
+        .border_color(theme::HAIRLINE)
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .child(div().flex_1().children(note))
+        .children(buttons);
+    div()
+        .id("dialog")
+        .role(Role::Dialog)
+        .aria_label(title)
+        .w(px(width))
+        .bg(theme::SHEET)
+        .rounded(theme::RADIUS_SHEET)
+        .border_1()
+        .border_color(theme::BORDER)
+        .shadow(vec![shadow(24.0, 64.0, 0.6)])
+        .flex()
+        .flex_col()
+        .child(head)
+        .child(div().px(px(24.0)).child(content))
+        .child(foot)
+}

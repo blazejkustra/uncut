@@ -1,0 +1,166 @@
+//! The controls every panel is made of.
+
+mod button;
+mod menu;
+mod number_field;
+mod scroll;
+mod segments;
+mod sheet;
+mod slider;
+mod text_field;
+mod toast;
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui::{
+    AnyElement, AnyView, App, AppContext as _, BoxShadow, Context, Div, FontFeatures, IntoElement,
+    ParentElement as _, Render, Rgba, SharedString, StyleRefinement, Styled, Svg, Window, div,
+    point, px, svg,
+};
+
+pub use button::{Button, Press};
+pub use menu::{Entry, Item};
+pub use number_field::{Change, NumberField};
+pub use scroll::scrollbar;
+pub use segments::Segments;
+pub use sheet::{Popups, go_home, popups, sheet, sheet_with};
+pub use slider::Slider;
+pub use text_field::TextField;
+pub use toast::{Toast, Toasts};
+
+use crate::assets::Icon;
+use crate::theme::{self, Type};
+
+pub type Run = Rc<dyn Fn(&mut Window, &mut App)>;
+
+pub trait Look: Styled + Sized {
+    fn type_size(self, size: Type) -> Self {
+        self.text_size(px(size.0)).line_height(px(size.1))
+    }
+
+    /// Digits of one width, for times, sizes and values.
+    fn figures(self) -> Self {
+        self.font_features(figures())
+    }
+
+    fn popover(self) -> Self {
+        self.bg(theme::POPOVER)
+            .border_1()
+            .border_color(theme::BORDER)
+            .shadow(vec![shadow(8.0, 24.0, 0.45)])
+    }
+}
+
+impl<T: Styled> Look for T {}
+
+pub fn figures() -> FontFeatures {
+    FontFeatures(Arc::new(vec![("tnum".to_string(), 1)]))
+}
+
+pub fn shadow(down: f32, blur: f32, alpha: f32) -> BoxShadow {
+    BoxShadow {
+        color: theme::faded(0x000000, alpha).into(),
+        offset: point(px(0.0), px(down)),
+        blur_radius: px(blur),
+        spread_radius: px(0.0),
+        inset: false,
+    }
+}
+
+/// The ring of keyboard focus: 2 points of accent, 2 points outside.
+pub fn ring(style: StyleRefinement) -> StyleRefinement {
+    let band = |colour: Rgba, spread: f32| BoxShadow {
+        color: colour.into(),
+        offset: point(px(0.0), px(0.0)),
+        blur_radius: px(0.0),
+        spread_radius: px(spread),
+        inset: false,
+    };
+    style.shadow(vec![band(theme::ACCENT, 4.0), band(theme::PANEL, 2.0)])
+}
+
+pub fn icon(icon: Icon, size: f32, colour: Rgba) -> Svg {
+    svg()
+        .path(icon.path())
+        .size(px(size))
+        .flex_none()
+        .text_color(colour)
+}
+
+pub fn words(text: impl Into<SharedString>, size: Type, colour: Rgba) -> Div {
+    div()
+        .type_size(size)
+        .text_color(colour)
+        .whitespace_nowrap()
+        .child(text.into())
+}
+
+/// Fills the element it is absolute in.
+pub fn filling() -> StyleRefinement {
+    StyleRefinement::default().absolute().inset_0().size_full()
+}
+
+/// A view that is drawn again only when it changed. GPUI leaves such views out of the
+/// accessibility tree, so with VoiceOver on they are drawn every time.
+pub fn kept<T: gpui::Render>(
+    view: &gpui::Entity<T>,
+    place: StyleRefinement,
+    window: &Window,
+) -> AnyElement {
+    if !window.is_a11y_active() {
+        return view.clone().cached(place).into_any_element();
+    }
+    let mut around = div();
+    *around.style() = place;
+    around.child(view.clone()).into_any_element()
+}
+
+pub struct Tip {
+    name: SharedString,
+    key: SharedString,
+    reason: Option<SharedString>,
+}
+
+impl Tip {
+    pub fn view(
+        name: SharedString,
+        key: SharedString,
+        reason: Option<SharedString>,
+    ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+        move |_, cx| {
+            let tip = Self {
+                name: name.clone(),
+                key: key.clone(),
+                reason: reason.clone(),
+            };
+            cx.new(|_| tip).into()
+        }
+    }
+}
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let line =
+            div()
+                .flex()
+                .gap(px(8.0))
+                .child(words(self.name.clone(), theme::SMALL, theme::TEXT));
+        let line = match self.key.is_empty() {
+            true => line,
+            false => line.child(words(self.key.clone(), theme::SMALL, theme::TEXT_2)),
+        };
+        div()
+            .popover()
+            .max_w(px(260.0))
+            .rounded(theme::RADIUS_CONTROL)
+            .px(px(8.0))
+            .py(px(4.0))
+            .child(line)
+            .children(
+                self.reason
+                    .clone()
+                    .map(|reason| words(reason, theme::SMALL, theme::TEXT_2).whitespace_normal()),
+            )
+    }
+}
