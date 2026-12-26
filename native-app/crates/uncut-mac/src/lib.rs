@@ -3,3 +3,4 @@
 
 pub mod decode;
 mod still;
+pub mod window;

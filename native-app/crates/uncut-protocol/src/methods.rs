@@ -1,0 +1,211 @@
+//! The methods the editor's window needs first: projects, recent projects and imports.
+
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use uncut_model::{Frame, Id, Op, Project};
+
+use crate::client::{Feed, Method};
+
+macro_rules! methods {
+    ($($name:ident = $wire:literal, $input:ty => $output:ty;)*) => {
+        $(
+            pub struct $name;
+            impl Method for $name {
+                const NAME: &'static str = $wire;
+                type Input = $input;
+                type Output = $output;
+            }
+        )*
+    };
+}
+
+methods! {
+    ServerHello = "server.hello", Nothing => ServerInfo;
+    ProjectCreate = "project.create", NewProject => ProjectSnapshot;
+    ProjectOpen = "project.open", ProjectAt => ProjectSnapshot;
+    ProjectClose = "project.close", Nothing => ();
+    ProjectEdit = "project.edit", Edit => ProjectSnapshot;
+    ProjectUndo = "project.undo", Nothing => ProjectSnapshot;
+    ProjectRedo = "project.redo", Nothing => ProjectSnapshot;
+    RecentsList = "recents.list", Nothing => Vec<RecentProject>;
+    MediaImport = "media.import", Import => ImportStarted;
+}
+
+pub struct ProjectSubscribe;
+impl Feed for ProjectSubscribe {
+    const NAME: &'static str = "project.subscribe";
+    type Input = Nothing;
+    /// `None` while no project is open.
+    type Event = Option<ProjectSnapshot>;
+}
+
+/// An empty JSON object.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Nothing {}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerInfo {
+    pub version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home: Option<String>,
+    /// Where New project suggests saving.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_parent_dir: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CanvasSize {
+    pub width: f64,
+    pub height: f64,
+    pub fps: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewProject {
+    pub parent_dir: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas: Option<CanvasSize>,
+    /// The first clip placed sets the canvas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub match_first_clip: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectAt {
+    pub dir: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Edit {
+    #[serde(with = "model_list")]
+    pub ops: Vec<Op>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_revision: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectSnapshot {
+    pub dir: String,
+    #[serde(with = "model_value")]
+    pub project: Arc<Project>,
+    /// Goes up with every change, undo and redo included.
+    pub revision: u64,
+    pub can_undo: bool,
+    pub can_redo: bool,
+    /// Why undo can't go further back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo_stop: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub history_problem: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentProject {
+    pub dir: String,
+    pub name: String,
+    pub opened_at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Import {
+    pub paths: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drop: Option<DropPlace>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DropPlace {
+    pub frame: Frame,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<Id>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportStarted {
+    pub job_id: String,
+}
+
+mod model_value {
+    use super::*;
+    use serde::{Deserializer, Serializer, de::Error};
+    use uncut_model::JsonField;
+
+    pub fn serialize<S: Serializer>(value: &Arc<Project>, to: S) -> Result<S::Ok, S::Error> {
+        value.to_value().serialize(to)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Arc<Project>, D::Error> {
+        let value = Value::deserialize(from)?;
+        Project::from_value(value)
+            .map(Arc::new)
+            .map_err(D::Error::custom)
+    }
+}
+
+mod model_list {
+    use super::*;
+    use serde::{Deserializer, Serializer, de::Error};
+    use uncut_model::JsonField;
+
+    pub fn serialize<S: Serializer>(ops: &[Op], to: S) -> Result<S::Ok, S::Error> {
+        to.collect_seq(ops.iter().map(JsonField::to_value))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<Op>, D::Error> {
+        Vec::<Value>::deserialize(from)?
+            .into_iter()
+            .map(|op| Op::from_value(op).map_err(D::Error::custom))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn an_edit_has_the_wire_shape_of_today() {
+        let wire = json!({
+            "ops": [{ "op": "trim_item", "item": "a", "edge": "end", "frames": 12 }],
+            "baseRevision": 4,
+            "summary": "Trim",
+        });
+        let edit: Edit = serde_json::from_value(wire.clone()).unwrap();
+        assert!(matches!(&edit.ops[0], Op::TrimItem(op) if op.item == "a"));
+        assert_eq!(serde_json::to_value(&edit).unwrap(), wire);
+    }
+
+    #[test]
+    fn a_snapshot_carries_the_project_as_its_file_has_it() {
+        let wire = json!({
+            "dir": "/Movies/A.uncut",
+            "project": {
+                "format": "uncut@1", "name": "A",
+                "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+                "media": [], "tracks": [],
+            },
+            "revision": 1, "canUndo": false, "canRedo": false,
+        });
+        let snapshot: ProjectSnapshot = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(snapshot.project.name, "A");
+        assert_eq!(serde_json::to_value(&snapshot).unwrap(), wire);
+    }
+
+    #[test]
+    fn an_edit_with_an_unknown_op_is_refused() {
+        let wire = json!({ "ops": [{ "op": "paint_item" }] });
+        assert!(serde_json::from_value::<Edit>(wire).is_err());
+    }
+}

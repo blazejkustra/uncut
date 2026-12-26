@@ -47,8 +47,9 @@ uncut-ui = { path = "crates/uncut-ui" }
 
 # Interface
 gpui = "=0.3.0"
-gpui-kit = "=1.1.0"
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-pre", "component"] }
 gpui_platform = { version = "=0.3.0", features = ["font-kit"] }
+raw-window-handle = "=0.6.2"
 
 # GPU and drawing
 bytemuck = "=1.25.2"
@@ -83,6 +84,7 @@ objc2-core-foundation = "=0.3.2"
 objc2-core-graphics = "=0.3.2"
 objc2-core-media = "=0.3.2"
 objc2-core-video = "=0.3.2"
+objc2-foundation = "=0.3.2"
 objc2-image-io = "=0.3.2"
 objc2-io-surface = "=0.3.2"
 objc2-metal = "=0.3.2"
