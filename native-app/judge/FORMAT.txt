@@ -227,7 +227,7 @@ Run from anywhere with Node 24. Needs ajv: `pnpm install --frozen-lockfile --fil
                                        shader checks and example projects
   node ts/core.ts                      the answers crates/uncut-core/tests/node.jsonl holds: looks, effects,
                                        captions, words, slices, section marks,
-                                       history lines
+                                       history lines, drifts of linked items
   node ts/compat.ts                    the answers crates/uncut-compat/tests/node.jsonl holds
   node ts/shrink.ts --id <id> --with "<command that answers>" [paths]
   node ts/harvest.ts --out cases --tests <a checkout of the same commit with every package installed>
@@ -236,7 +236,9 @@ Run from anywhere with Node 24. Needs ajv: `pnpm install --frozen-lockfile --fil
   node ts/store-check.ts --server <the same> --probe <store_probe> [paths]
                                        run them there with closing, outside changes and jumps in between,
                                        repeat every write in uncut-store, and compare both folders byte
-                                       for byte and as each app opens them. Also damaged and locked files.
+                                       for byte and as each app opens them. The same sessions also run
+                                       in EditingSession: every answer, project.json and row must be
+                                       equal but for the times. Also damaged and locked files.
                                        The probe: cargo build --release -p uncut-store --example store_probe
 
   node ts/sounds.ts                    the projects, media and mixes of sounds/ (section 10). With
