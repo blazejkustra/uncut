@@ -38,7 +38,7 @@ export const PICTURE_FAULTS: ReadonlyArray<PictureFault> = [
   { name: "a half transparent still is laid as if it were solid", file: FOOTAGE, find: "has_alpha: u32::from(footage.alpha != Alpha::Opaque),", replace: "has_alpha: 0,", caughtBy: "still-clear" },
   { name: "texts 4 px lower", file: PAINTER, find: "y: glyph.y - lift as f32,", replace: "y: glyph.y - lift as f32 + 4.0,", caughtBy: "text-title" },
   { name: "texts without their extra weight", file: PAINTER, find: "let grown = Diagonal2::new(growth + bold, growth * run.lift + bold);", replace: "let grown = Diagonal2::new(bold, bold);", caughtBy: "text-big-title" },
-  { name: "a spring that swings longer", file: SCRIPT_LIBRARY, find: '"spring.settle": [170, 20],', replace: '"spring.settle": [170, 12],', caughtBy: "lower-third" },
+  { name: "a spring that swings longer", file: SCRIPT_LIBRARY, find: '"spring.settle": [170, 20],', replace: '"spring.settle": [170, 12],', caughtBy: "code-window" },
   { name: "keys that move without their curve", file: SCRIPT_LIBRARY, find: "easing(to.ease ?? curve ?? ease.inOut)(share)", replace: "share", caughtBy: "map-route" },
   { name: "a graphic shows its last picture again", file: "uncut-script/src/script.rs", find: "Some((last, list)) if last == nodes => list,", replace: "Some((last, list)) if last.len() == nodes.len() => list,", caughtBy: "counter" },
   { name: "shadows of boxes twice as soft", file: LOOKS, find: "let sigma = shadow.blur / 2.0;", replace: "let sigma = shadow.blur;", caughtBy: "quote-card" },
