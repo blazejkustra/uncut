@@ -44,11 +44,12 @@ impl Drawings {
 
 fn draw(source: &str, height: u32) -> Option<Pixels> {
     let tree = Tree::from_str(source, &Options::default(), &Resolvers::default()).ok()?;
-    let scale = height as f32 / tree.size().height();
-    let width = (tree.size().width() * scale).round() as u32;
+    let size = tree.size();
+    let tall = height as f32 / size.height();
+    let width = (size.width() * tall).round() as u32;
     let mut picture = Pixmap::new(width, height)?;
-    let scale = Transform::from_scale(scale, scale);
-    resvg::render(&tree, scale, &mut picture.as_mut());
+    let to_the_edge = Transform::from_scale(width as f32 / size.width(), tall);
+    resvg::render(&tree, to_the_edge, &mut picture.as_mut());
     Some(Pixels {
         width,
         height,

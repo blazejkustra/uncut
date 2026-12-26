@@ -1,0 +1,156 @@
+//! What `@` and `/` find while you type.
+
+use uncut_model::MediaKind;
+
+use crate::agent::{Chip, ChipKind, Skill};
+use crate::number::{clock, typed_time};
+use crate::timeline::board::{Board, Clip, ClipKind};
+
+const MOST: usize = 7;
+
+/// The word being typed after `@` or `/`, and where its sign is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Query<'a> {
+    pub sign: char,
+    pub at: usize,
+    pub text: &'a str,
+}
+
+pub fn query(text: &str, cursor: usize) -> Option<Query<'_>> {
+    let before = text.get(..cursor)?;
+    let at = before.rfind(['@', '/'])?;
+    let starts_word = before[..at]
+        .chars()
+        .next_back()
+        .is_none_or(char::is_whitespace);
+    let word = &before[at + 1..];
+    let is_word = !word.contains('\n') && word.split(' ').count() <= 3 && !word.ends_with("  ");
+    (starts_word && is_word).then(|| Query {
+        sign: before[at..].chars().next().unwrap_or('@'),
+        at,
+        text: word,
+    })
+}
+
+/// The second of its media in the middle of a clip.
+fn picture_of(clip: &Clip, fps: f64) -> Option<(String, f64)> {
+    let media = clip.media.as_ref()?;
+    let is_seen = media.kind != MediaKind::Audio && clip.kind == ClipKind::Video;
+    let middle = clip.source_in + clip.duration * clip.speed() / 2.0;
+    is_seen.then(|| (media.id.clone(), middle / fps))
+}
+
+pub fn item_chip(clip: &Clip, fps: f64) -> Chip {
+    Chip {
+        kind: ChipKind::Item(clip.id().to_string()),
+        label: clip.name.to_string(),
+        frame: Some(clip.start),
+        picture: picture_of(clip, fps),
+    }
+}
+
+pub fn moment_chip(frame: f64) -> Chip {
+    Chip {
+        kind: ChipKind::Moment,
+        label: "Moment".to_string(),
+        frame: Some(frame),
+        picture: None,
+    }
+}
+
+fn all_of(board: &Board, fps: f64) -> Vec<Chip> {
+    let project = &board.project;
+    let media = project.media.iter().map(|media| Chip {
+        kind: ChipKind::Media(media.id.clone()),
+        label: media.name.clone(),
+        frame: None,
+        picture: (media.kind != MediaKind::Audio).then(|| (media.id.clone(), 0.0)),
+    });
+    let tracks = board.lanes.iter().map(|lane| Chip {
+        kind: ChipKind::Track(lane.id().to_string()),
+        label: lane.track.name.clone(),
+        frame: None,
+        picture: None,
+    });
+    let markers = project.markers.iter().flatten().map(|marker| Chip {
+        kind: ChipKind::Marker,
+        label: marker.label.clone().unwrap_or("Marker".to_string()),
+        frame: Some(marker.frame),
+        picture: None,
+    });
+    let items = board.clips().map(|(_, clip)| item_chip(clip, fps));
+    media.chain(tracks).chain(markers).chain(items).collect()
+}
+
+/// Those whose names start with the words come first.
+pub fn points(board: &Board, fps: f64, text: &str) -> Vec<Chip> {
+    let wanted = text.to_lowercase();
+    if let Some(frame) = typed_time(text, fps).filter(|_| text.contains(':')) {
+        return vec![moment_chip(frame.min(board.end))];
+    }
+    let mut found: Vec<(bool, Chip)> = Vec::new();
+    for chip in all_of(board, fps) {
+        let name = chip.label.to_lowercase();
+        let starts = name.starts_with(&wanted);
+        if starts || name.contains(&format!(" {wanted}")) {
+            found.push((!starts, chip));
+        }
+    }
+    found.sort_by_key(|(is_later, _)| *is_later);
+    found.into_iter().map(|(_, chip)| chip).take(MOST).collect()
+}
+
+pub fn skills(all: &[Skill], text: &str) -> Vec<(Chip, String)> {
+    let wanted = text.to_lowercase();
+    let found = all
+        .iter()
+        .filter(|skill| skill.name.to_lowercase().contains(&wanted));
+    let chips = found.map(|skill| {
+        let chip = Chip {
+            kind: ChipKind::Skill,
+            label: skill.name.clone(),
+            frame: None,
+            picture: None,
+        };
+        (chip, skill.detail.clone())
+    });
+    chips.take(MOST).collect()
+}
+
+/// What kind of thing it is, beside its name.
+pub fn detail_of(chip: &Chip, fps: f64) -> String {
+    let time = chip.frame.map(|frame| clock(frame / fps));
+    match (&chip.kind, time) {
+        (ChipKind::Media(_), _) => "Media".to_string(),
+        (ChipKind::Track(_), _) => "Track".to_string(),
+        (_, Some(time)) => time,
+        _ => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::timeline::board::tests::sample;
+
+    #[test]
+    fn a_sign_at_the_start_of_a_word_asks() {
+        let text = "Cut @blue ho";
+        let found = query(text, text.len()).unwrap();
+        assert_eq!((found.sign, found.at, found.text), ('@', 4, "blue ho"));
+        assert_eq!(query("me@home", 7), None);
+        assert_eq!(query("in 1/2", 6), None);
+        assert_eq!(query("Cut it", 6), None);
+        assert_eq!(query("@one two three four", 19), None);
+    }
+
+    #[test]
+    fn a_time_is_a_moment_and_names_are_found_by_their_words() {
+        let board = sample();
+        let found = points(&board, 30.0, "0:01");
+        assert_eq!(found, vec![moment_chip(30.0)]);
+        let lane = board.lanes[0].track.name.clone();
+        let found = points(&board, 30.0, &lane.to_lowercase());
+        assert!(found.iter().any(|chip| chip.label == lane));
+    }
+}

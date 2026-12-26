@@ -1,0 +1,190 @@
+//! The Export sheet: what is chosen in it is what the exporter is asked for, and exports run on
+//! when it is closed.
+
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use crate::app::{App, At, middle};
+
+fn sheet() -> App {
+    let mut app = App::start(&["--sample", "film", "--size", "1440x900"]);
+    app.press("Export");
+    app
+}
+
+/// The sheet comes after everything it lies over.
+fn press_last(app: &mut App, start: &str) {
+    let node = last(app, start);
+    app.click(middle(&node));
+}
+
+fn last(app: &mut App, start: &str) -> Value {
+    let named = |node: &Value| {
+        node["name"]
+            .as_str()
+            .is_some_and(|name| name.starts_with(start))
+    };
+    let nodes = app.tree();
+    nodes.into_iter().rfind(named).expect(start)
+}
+
+fn pick(app: &mut App, select: &str, choice: &str) {
+    press_last(app, select);
+    app.press(choice);
+}
+
+fn names(app: &mut App, start: &str) -> Vec<String> {
+    let nodes = app.tree();
+    let names = nodes.iter().filter_map(|node| node["name"].as_str());
+    let wanted = names.filter(|name| name.starts_with(start));
+    wanted.map(str::to_string).collect()
+}
+
+fn job(app: &mut App, index: usize) -> Value {
+    app.state()["exports"][index].clone()
+}
+
+fn wait_for(app: &mut App, index: usize, phase: &str) -> Value {
+    wait_until(app, index, |job| job["phase"] == phase)
+}
+
+fn started(app: &mut App, index: usize) -> Value {
+    wait_until(app, index, |job| !job.is_null())
+}
+
+fn wait_until(app: &mut App, index: usize, is_so: impl Fn(&Value) -> bool) -> Value {
+    let begun = Instant::now();
+    loop {
+        let job = job(app, index);
+        if is_so(&job) {
+            return job;
+        }
+        assert!(begun.elapsed() < Duration::from_secs(20), "{job}");
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
+#[test]
+fn what_is_chosen_is_what_the_exporter_is_asked_for() {
+    let mut app = sheet();
+    app.picture("export");
+    assert!(app.find("1920×1080, 30 fps, H.264. About 17 MB.").is_some());
+    pick(&mut app, "Loudness, Normal, −14 LUFS", "Quieter, −16 LUFS");
+    app.press("Custom");
+    app.picture("export-custom");
+    pick(&mut app, "Codec, H.264", "ProRes 4444, a master");
+    app.press("Transparent background");
+    pick(&mut app, "Size, 1920×1080, as Standard", "1280×720");
+    pick(&mut app, "Frame rate, 30 fps", "24 fps");
+    app.press("Back to the qualities");
+    app.picture("export-master");
+    app.key("cmd+return");
+    let job = started(&mut app, 0);
+    assert_eq!(job["output"], "/Users/you/Movies/Croatia, day four.mov");
+    assert_eq!(job["codec"], "prores4444");
+    assert_eq!(job["alpha"], true);
+    assert_eq!((&job["width"], &job["fps"]), (&json!(1280.0), &json!(24.0)));
+    assert_eq!(job["targetLufs"], -16.0);
+}
+
+#[test]
+fn a_part_is_exported_with_the_handles_or_the_marks() {
+    let mut app = App::start(&["--sample", "film", "--size", "1440x900"]);
+    let shot = app.on_lane("V1", 150.0);
+    app.click(shot);
+    app.press("Export");
+    pick(&mut app, "Range, Whole timeline", "Selected clips");
+    let start = app.find_role("AXSlider", "Start");
+    let end = app.find_role("AXSlider", "End");
+    assert_eq!(start["value"], "00:00:03:15");
+    assert_eq!(end["value"], "00:00:07:00");
+    let from = middle(&end);
+    app.drag(from, At(from.0 + 116.0, from.1), "");
+    assert!(app.find("Range, Custom").is_some());
+    app.picture("export-range");
+    app.key("cmd+return");
+    let range = started(&mut app, 0)["range"].clone();
+    assert_eq!(range["from"], 105.0);
+    let to = range["to"].as_f64().unwrap();
+    assert!((367.0..=368.0).contains(&to), "{to}");
+}
+
+#[test]
+fn an_export_runs_on_when_the_sheet_is_closed_and_waits_for_the_one_before() {
+    let mut app = sheet();
+    app.press("High, 1080p, 27 MB");
+    app.key("cmd+return");
+    wait_for(&mut app, 0, "rendering");
+    app.press("Draft, 720p, 5.1 MB");
+    let name = app.place("File name");
+    app.click(name);
+    app.key("cmd+a");
+    app.write("Rough");
+    app.key("return");
+    assert_eq!(started(&mut app, 1)["phase"], "queued");
+    app.picture("export-queue");
+    app.key("escape");
+    assert_eq!(app.state()["sheet"], false);
+    assert_eq!(names(&mut app, "Export, ").len(), 1);
+    app.picture("export-in-title-bar");
+    press_last(&mut app, "Export, ");
+    app.press("Stop Croatia, day four.mp4");
+    wait_for(&mut app, 0, "cancelled");
+    let rough = wait_for(&mut app, 1, "done");
+    assert_eq!(rough["output"], "/Users/you/Movies/Rough.mp4");
+    assert_eq!(app.state()["toast"], "Rough.mp4 is saved");
+    app.picture("export-saved");
+    app.press("Clear Rough.mp4");
+    assert!(names(&mut app, "Rough.mp4, ").is_empty());
+}
+
+#[test]
+fn a_file_that_is_there_is_replaced_only_when_asked() {
+    let mut app = sheet();
+    app.press("Draft, 720p, 5.1 MB");
+    app.key("cmd+return");
+    wait_for(&mut app, 0, "done");
+    app.key("cmd+return");
+    assert!(job(&mut app, 1).is_null());
+    let refused = "Croatia, day four.mp4 already exists in that folder.";
+    assert!(app.find(refused).is_some());
+    app.picture("export-exists");
+    app.press("Replace it");
+    wait_for(&mut app, 1, "done");
+}
+
+#[test]
+fn a_failed_export_says_why() {
+    let mut app = App::start(&["--sample", "film", "--fault", "export"]);
+    app.press("Export");
+    app.key("cmd+return");
+    wait_for(&mut app, 0, "failed");
+    let why = "The disk is full. Free some space, then export again.";
+    assert_eq!(
+        names(&mut app, "Croatia, day four.mp4, ")[0],
+        format!("Croatia, day four.mp4, {why}")
+    );
+    app.picture("export-failed");
+    app.key("escape");
+    let told = format!("Croatia, day four.mp4 wasn't exported. {why}");
+    assert_eq!(app.state()["toast"], told);
+}
+
+#[test]
+fn what_a_video_does_not_have_cannot_be_chosen() {
+    let mut app = sheet();
+    for name in ["Captions, Burned in", "Subtitles file, None", "Motion blur"] {
+        let control = app.find(name).unwrap();
+        let help = control["help"].as_str().unwrap_or_default();
+        assert!(help.starts_with("Unavailable."), "{control}");
+    }
+    let name = app.place("File name");
+    app.click(name);
+    app.key("cmd+a");
+    app.key("delete");
+    let export = last(&mut app, "Export");
+    assert_eq!(export["help"], "Unavailable. Give the file a name");
+    app.key("cmd+return");
+    assert!(job(&mut app, 0).is_null());
+}

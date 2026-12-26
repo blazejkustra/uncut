@@ -20,6 +20,7 @@ pub struct Select {
     /// Stands there when none is chosen.
     otherwise: SharedString,
     disabled: Option<SharedString>,
+    is_plain: bool,
     on_pick: OnPick,
 }
 
@@ -38,12 +39,19 @@ impl Select {
             chosen,
             otherwise: "None".into(),
             disabled: None,
+            is_plain: false,
             on_pick: Rc::new(on_pick),
         }
     }
 
     pub fn otherwise(mut self, words: impl Into<SharedString>) -> Self {
         self.otherwise = words.into();
+        self
+    }
+
+    /// Without a ground of its own, in the size of the text around it.
+    pub fn plain(mut self) -> Self {
+        self.is_plain = true;
         self
     }
 
@@ -62,10 +70,8 @@ impl RenderOnce for Select {
         let (choices, chosen, pick) = (self.choices, self.chosen, self.on_pick);
         let button = Button::quiet(self.id, shown.clone())
             .named(format!("{}, {shown}", self.name))
-            .size(theme::SMALL)
             .height(theme::DENSE)
             .chevron()
-            .filled()
             .disabled(self.disabled)
             .on_press(move |press, window, cx| {
                 let entries = choices.iter().enumerate().map(|(index, words)| {
@@ -75,6 +81,10 @@ impl RenderOnce for Select {
                 });
                 Popups::menu_under_right(press, entries.collect(), window, cx);
             });
+        let button = match self.is_plain {
+            true => button.colour(theme::TEXT_2),
+            false => button.size(theme::SMALL).filled(),
+        };
         div().flex().flex_none().min_w(px(0.0)).child(button)
     }
 }

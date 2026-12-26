@@ -13,7 +13,7 @@ use gpui::{
 use gpui_kit::component::input::{InputEvent, InputState};
 
 use super::text_field::bare_input;
-use super::{Look as _, Popups, Press, Tip, ring, words};
+use super::{Look as _, Popups, Press, Tip, hold, release_hold, ring, words};
 use crate::theme;
 
 /// What a picker does to a colour, as the project writes it.
@@ -170,6 +170,11 @@ impl Picker {
     fn drag(&mut self, part: Part, at: (f32, f32), window: &mut Window, cx: &mut Context<Self>) {
         if self.held.replace(part).is_none() {
             self.before = self.now;
+            let view = cx.weak_entity();
+            let give_up = move |window: &mut Window, cx: &mut App| {
+                view.update(cx, |this, cx| this.give_up(window, cx)).ok();
+            };
+            hold(give_up, cx);
         }
         self.move_to(part, at.0, at.1);
         (self.on_paint)(Paint::Drag(hex_of(self.now.colour())), window, cx);
@@ -179,6 +184,7 @@ impl Picker {
 
     fn drop_knob(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.held.take().is_some() {
+            release_hold(cx);
             let value = hex_of(self.now.colour());
             self.set(value, window, cx);
         }
@@ -260,16 +266,10 @@ impl Picker {
                         moved.update(cx, |this, cx| this.drag(part, at, window, cx));
                     }
                 });
-                let dropped = view.clone();
+                let dropped = view;
                 window.on_mouse_event(move |_: &MouseUpEvent, phase, window, cx| {
                     if phase.capture() {
                         dropped.update(cx, |this, cx| this.drop_knob(window, cx));
-                    }
-                });
-                window.on_key_event(move |event: &KeyDownEvent, phase, window, cx| {
-                    if phase.capture() && event.keystroke.key == "escape" {
-                        cx.stop_propagation();
-                        view.update(cx, |this, cx| this.give_up(window, cx));
                     }
                 });
             },

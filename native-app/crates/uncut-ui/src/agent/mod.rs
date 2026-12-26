@@ -1,0 +1,460 @@
+//! The agents of the open project as the chat needs them. Names and rules are those of the
+//! `agent.*` methods, which will stand behind `Agents` when they exist.
+
+mod talk;
+mod text;
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use uncut_model::{Id, Project};
+
+pub use talk::Talk;
+pub use text::{linked, whole_words};
+
+/// Orders return at once. What they change comes to the watcher.
+pub trait Agents: Send + Sync {
+    /// Calls `tell` with the state now and after every change, from any thread.
+    fn watch(&self, tell: Box<dyn Fn(Arc<AgentState>) + Send + Sync>);
+    fn order(&self, order: Order);
+    /// The project as it was before a turn. Blocks and runs on a worker.
+    fn before(&self, turn: &str) -> Option<Arc<Project>>;
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct AgentState {
+    pub agents: Vec<Agent>,
+    /// Of every agent, oldest first. A turn that didn't change stays the same `Arc`.
+    pub turns: Vec<Arc<Turn>>,
+    pub plan: Option<Arc<Plan>>,
+    pub models: Vec<Model>,
+    pub skills: Vec<Skill>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Status {
+    #[default]
+    Idle,
+    Working,
+    Waiting,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Agent {
+    pub id: String,
+    pub name: String,
+    pub status: Status,
+    pub chat: String,
+    /// The chat it has now is the last one.
+    pub chats: Vec<ChatInfo>,
+    /// The newest that blocks work is first.
+    pub requests: Vec<Arc<Request>>,
+    /// Goes out when the turn ends.
+    pub queued: Option<String>,
+    pub context: Option<Context>,
+    pub trouble: Option<Trouble>,
+    pub now: Option<Now>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ChatInfo {
+    pub id: String,
+    pub title: String,
+    pub when: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Now {
+    /// In the present tense, as "Placing a title at 0:17".
+    pub doing: String,
+    pub since: Instant,
+}
+
+/// What fills the context window, in tokens.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Context {
+    pub window: f64,
+    pub tools: f64,
+    pub talk: f64,
+    pub message: f64,
+}
+
+impl Context {
+    pub fn part(&self) -> f64 {
+        ((self.tools + self.talk + self.message) / self.window).clamp(0.0, 1.0)
+    }
+}
+
+/// Why the agent can't go on, in one line, and the one thing that helps.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Trouble {
+    pub text: String,
+    pub help: Option<Help>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Help {
+    SwitchModel,
+    SignIn,
+    TryAgain,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Provider {
+    #[default]
+    Claude,
+    Codex,
+}
+
+#[derive(Clone, Debug)]
+pub struct Model {
+    pub id: String,
+    pub name: String,
+    pub detail: String,
+    pub provider: Provider,
+}
+
+/// What `/` finds.
+#[derive(Clone, Debug)]
+pub struct Skill {
+    pub name: String,
+    pub detail: String,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Effort {
+    Low,
+    Medium,
+    #[default]
+    High,
+    Max,
+}
+
+impl Effort {
+    pub const ALL: [Self; 4] = [Self::Low, Self::Medium, Self::High, Self::Max];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Low => "Low",
+            Self::Medium => "Medium",
+            Self::High => "High",
+            Self::Max => "Max",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Access {
+    Look,
+    Ask,
+    #[default]
+    Auto,
+}
+
+impl Access {
+    pub const ALL: [Self; 3] = [Self::Look, Self::Ask, Self::Auto];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Look => "Look only",
+            Self::Ask => "Ask first",
+            Self::Auto => "Auto",
+        }
+    }
+}
+
+/// Something the message points at.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Chip {
+    pub kind: ChipKind,
+    pub label: String,
+    /// The start of an item, or the moment itself.
+    pub frame: Option<f64>,
+    /// Whose picture it shows, and at which second of it.
+    pub picture: Option<(Id, f64)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ChipKind {
+    Media(Id),
+    Item(Id),
+    Track(Id),
+    Marker,
+    Moment,
+    File(String),
+    Image {
+        /// Its media type.
+        format: String,
+        bytes: Arc<Vec<u8>>,
+    },
+    Skill,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Message {
+    pub text: String,
+    pub chips: Vec<Chip>,
+    pub model: String,
+    pub effort: Effort,
+    pub access: Access,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum TurnStatus {
+    Running,
+    Done,
+    Stopped,
+    /// What happened and what to do.
+    Failed(String),
+}
+
+#[derive(Clone, Debug)]
+pub struct Turn {
+    pub id: String,
+    pub agent: String,
+    pub chat: String,
+    pub prompt: String,
+    pub chips: Vec<Chip>,
+    /// Edits the user made since the turn before.
+    pub by_user: usize,
+    pub status: TurnStatus,
+    pub pieces: Vec<Piece>,
+    pub change: Option<ProjectChange>,
+    pub model: String,
+    pub seconds: f64,
+    /// Dollars on the user's own keys.
+    pub spend: f64,
+}
+
+/// In the order they came.
+#[derive(Clone, Debug)]
+pub enum Piece {
+    Text {
+        text: String,
+        live: bool,
+    },
+    Step(Step),
+    Critic(Critic),
+    /// A question and what the user said.
+    Answered {
+        question: String,
+        answer: String,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepStatus {
+    Running,
+    Done,
+    Failed,
+}
+
+#[derive(Clone, Debug)]
+pub struct Step {
+    /// What was done, in plain words.
+    pub done: String,
+    pub status: StepStatus,
+    pub seconds: f64,
+    pub input: String,
+    pub result: String,
+    pub is_thinking: bool,
+    /// Pictures it looked at or files it brought in.
+    pub frames: Vec<(Id, f64)>,
+    /// What its helper did.
+    pub steps: Vec<Step>,
+}
+
+/// What a turn did to the project.
+#[derive(Clone, Debug)]
+pub struct ProjectChange {
+    pub edits: Vec<TurnEdit>,
+    pub before: Strip,
+    pub after: Strip,
+    pub undo: UndoState,
+}
+
+/// The main track as blocks, in seconds.
+#[derive(Clone, Debug, Default)]
+pub struct Strip {
+    pub length: f64,
+    pub blocks: Vec<Block>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Block {
+    pub start: f64,
+    pub end: f64,
+    pub is_changed: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct TurnEdit {
+    pub id: String,
+    pub line: String,
+    pub frame: Option<f64>,
+    pub item: Option<Id>,
+    pub is_undone: bool,
+    /// Why it can't be undone alone, if so.
+    pub stays: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum UndoState {
+    Available,
+    /// Later edits depend on it. The text says which.
+    Blocked(String),
+    Undone,
+}
+
+#[derive(Clone, Debug)]
+pub struct Critic {
+    pub status: CriticStatus,
+    pub rounds: Vec<Round>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CriticStatus {
+    Running,
+    Passed,
+    ToFix,
+}
+
+#[derive(Clone, Debug)]
+pub struct Round {
+    /// Point and score of 0 to 10.
+    pub scores: Vec<(String, f64)>,
+    pub findings: Vec<Finding>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Finding {
+    pub id: String,
+    pub text: String,
+    pub frame: Option<f64>,
+    pub picture: Option<(Id, f64)>,
+    pub is_required: bool,
+    pub is_intended: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Request {
+    pub id: String,
+    /// One sentence.
+    pub text: String,
+    pub kind: RequestKind,
+    /// After this it counts as no.
+    pub until: Option<Instant>,
+}
+
+#[derive(Clone, Debug)]
+pub enum RequestKind {
+    Permission {
+        /// The command or address.
+        target: String,
+        why: Option<String>,
+        /// Deleting, spending and publishing never offer it.
+        can_always: bool,
+    },
+    Spend {
+        dollars: f64,
+        service: String,
+    },
+    /// A screen recording or a simulator.
+    Start {
+        verb: String,
+        detail: String,
+    },
+    Question {
+        options: Vec<(String, String)>,
+        can_write: bool,
+    },
+    /// The storyboard in the plan waits for a yes.
+    Storyboard,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Plan {
+    pub film: String,
+    pub facts: Vec<(String, String)>,
+    pub beats: Vec<Beat>,
+    pub is_approved: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Beat {
+    pub start: f64,
+    pub end: f64,
+    pub title: String,
+    pub what: String,
+    pub sound: Option<String>,
+    pub picture: Option<(Id, f64)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Reply {
+    No,
+    Yes,
+    Always,
+    Choice(usize),
+    Text(String),
+    Skip,
+}
+
+#[derive(Clone, Debug)]
+pub enum Order {
+    Send {
+        agent: String,
+        message: Message,
+    },
+    /// Replaces the waiting message. None removes it.
+    Queue {
+        agent: String,
+        text: Option<String>,
+    },
+    SendQueued {
+        agent: String,
+    },
+    Stop {
+        agent: String,
+    },
+    StopAll,
+    Reply {
+        request: String,
+        reply: Reply,
+    },
+    UndoTurn {
+        turn: String,
+        with_later: bool,
+    },
+    RedoTurn {
+        turn: String,
+    },
+    UndoEdit {
+        turn: String,
+        edit: String,
+    },
+    Intended {
+        turn: String,
+        finding: String,
+    },
+    NewChat {
+        agent: String,
+    },
+    ShowChat {
+        agent: String,
+        chat: String,
+    },
+    Compact {
+        agent: String,
+    },
+    NewAgent,
+    SignIn {
+        agent: String,
+    },
+    TryAgain {
+        agent: String,
+    },
+    RemoveAgent {
+        agent: String,
+    },
+}

@@ -60,6 +60,16 @@ impl Overlay<'_> {
         }
     }
 
+    /// The item an edit of the agent is about.
+    pub fn marked(&self, board: &Board, id: &str, window: &mut Window) {
+        let Some(at) = board.find(id) else { return };
+        let clip = board.at(at);
+        let row = self.rows.get(at.lane);
+        let bounds = self.placed(clip_box(row, &self.scale, clip.start, clip.duration));
+        let ring = outline(bounds, theme::AGENT, BorderStyle::Solid);
+        window.paint_quad(ring.border_widths(px(1.5)).corner_radii(px(4.0)));
+    }
+
     /// The bar on the edge under the pointer, or the one being trimmed.
     pub fn edge(
         &self,

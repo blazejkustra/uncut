@@ -1,7 +1,8 @@
 //! Where things are on the timeline: frames across, lanes down. Points of the lanes' area, whose
 //! left edge is the end of the track heads.
 
-use super::board::{Board, LaneKind};
+use super::board::{Board, Clip, LaneKind};
+use super::curves::{Curve, Found, found_at};
 
 /// Space above and below a clip in its lane.
 pub const INSET: f32 = 3.0;
@@ -11,6 +12,8 @@ pub const NAME_STRIP: f32 = 17.0;
 pub const BARE_BELOW: f32 = 24.0;
 /// A clip lower than this has no pictures.
 pub const FLAT_BELOW: f32 = 40.0;
+/// A lane of keys under its track.
+pub const CURVE_LANE: f32 = 46.0;
 pub const LANE_HEIGHTS: (f32, f32) = (28.0, 240.0);
 /// Points per frame at the closest zoom.
 pub const CLOSEST: f64 = 24.0;
@@ -51,47 +54,82 @@ impl LaneSize {
     }
 }
 
-/// The lanes' tops and heights, top lane first.
+/// The lanes' tops and heights, top lane first, each with the lanes of keys under it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Rows {
-    rows: Vec<(f32, f32)>,
+    rows: Vec<Row>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Row {
+    top: f32,
+    height: f32,
+    curves: Vec<Curve>,
+}
+
+impl Row {
+    fn end(&self) -> f32 {
+        self.top + self.height + self.curves.len() as f32 * CURVE_LANE
+    }
 }
 
 impl Rows {
     pub fn new(heights: impl IntoIterator<Item = f32>) -> Self {
+        Self::with_curves(heights.into_iter().map(|height| (height, Vec::new())))
+    }
+
+    pub fn with_curves(lanes: impl IntoIterator<Item = (f32, Vec<Curve>)>) -> Self {
         let mut top = 0.0;
-        let row = |height: f32| {
-            let row = (top, height);
-            top += height;
+        let row = |(height, curves): (f32, Vec<Curve>)| {
+            let row = Row {
+                top,
+                height,
+                curves,
+            };
+            top = row.end();
             row
         };
         Self {
-            rows: heights.into_iter().map(row).collect(),
+            rows: lanes.into_iter().map(row).collect(),
         }
     }
 
+    /// The part of a lane with its clips.
     pub fn get(&self, lane: usize) -> (f32, f32) {
-        self.rows.get(lane).copied().unwrap_or((self.total(), 0.0))
+        let row = self.rows.get(lane);
+        row.map_or((self.total(), 0.0), |row| (row.top, row.height))
+    }
+
+    pub fn curves(&self, lane: usize) -> &[Curve] {
+        self.rows.get(lane).map_or(&[], |row| &row.curves)
+    }
+
+    /// Top and height of a lane of keys.
+    pub fn curve_row(&self, lane: usize, row: usize) -> (f32, f32) {
+        let (top, height) = self.get(lane);
+        (top + height + row as f32 * CURVE_LANE, CURVE_LANE)
+    }
+
+    /// The lane of keys at a height: its track's lane, and which one under it.
+    pub fn curve_at(&self, y: f32) -> Option<(usize, usize)> {
+        let lane = self.at(y)?;
+        let (top, height) = self.get(lane);
+        let below = y - top - height;
+        (below >= 0.0).then_some((lane, (below / CURVE_LANE) as usize))
     }
 
     pub fn total(&self) -> f32 {
-        self.rows.last().map_or(0.0, |(top, height)| top + height)
+        self.rows.last().map_or(0.0, Row::end)
     }
 
     pub fn len(&self) -> usize {
         self.rows.len()
     }
 
+    /// The lane at a height, its lanes of keys included.
     pub fn at(&self, y: f32) -> Option<usize> {
-        let row = self.rows.partition_point(|(top, height)| top + height <= y);
+        let row = self.rows.partition_point(|row| row.end() <= y);
         (y >= 0.0 && row < self.rows.len()).then_some(row)
-    }
-
-    /// The lane whose lower edge is near.
-    pub fn edge_at(&self, y: f32, reach: f32) -> Option<usize> {
-        self.rows
-            .iter()
-            .position(|(top, height)| (top + height - y).abs() <= reach)
     }
 }
 
@@ -228,9 +266,51 @@ pub enum Target {
         clip: usize,
         edge: Edge,
     },
+    /// A lane of keys, and the key under the pointer.
+    Curve {
+        lane: usize,
+        row: usize,
+        key: Option<Found>,
+    },
+    /// The small mark of a key on its clip.
+    Mark {
+        lane: usize,
+        clip: usize,
+        frame: f64,
+    },
     Empty {
         lane: Option<usize>,
     },
+}
+
+/// The marks of keys lie this far above the lower edge of a clip.
+pub const MARKS_ABOVE: f32 = 5.0;
+const MARK_REACH: f32 = 4.0;
+
+/// The key whose mark is at a point of a clip.
+fn mark_at(clip: &Clip, place: &Box, scale: &Scale, x: f32, y: f32) -> Option<f64> {
+    let down = place.y + place.h - MARKS_ABOVE;
+    if (y - down).abs() > MARK_REACH || place.w < BARE_BELOW {
+        return None;
+    }
+    let mut frames = marks_of(clip);
+    frames.retain(|frame| (scale.x(clip.start + frame) - x).abs() <= MARK_REACH);
+    frames.first().copied()
+}
+
+/// The frames of an item with keys of any kind.
+pub fn marks_of(clip: &Clip) -> Vec<f64> {
+    let item = &clip.item;
+    if item.keys.is_none() && item.gain_keys.is_none() && item.speed_keys.is_none() {
+        return Vec::new();
+    }
+    let curves = Curve::of(item).into_iter();
+    let knots = curves.flat_map(|curve| curve.knots(item).collect::<Vec<_>>());
+    let inside = knots.filter(|knot| super::curves::is_inside(clip, knot));
+    let mut frames: Vec<f64> = inside.map(|knot| knot.frame).collect();
+    frames.sort_by(f64::total_cmp);
+    frames.dedup();
+    frames
 }
 
 /// How far a trim handle reaches into a clip and out of it.
@@ -242,6 +322,10 @@ pub fn target_at(board: &Board, rows: &Rows, scale: &Scale, x: f32, y: f32) -> T
     let Some(lane) = rows.at(y) else {
         return Target::Empty { lane: None };
     };
+    if let Some((lane, row)) = rows.curve_at(y) {
+        let key = found_at(board, rows, scale, (lane, row), (x, y));
+        return Target::Curve { lane, row, key };
+    }
     let clips = &board.lanes[lane].clips;
     let (from, to) = (scale.frame(x - GRAB.1), scale.frame(x + GRAB.1));
     let first = clips.partition_point(|clip| clip.end() < from);
@@ -272,9 +356,13 @@ pub fn target_at(board: &Board, rows: &Rows, scale: &Scale, x: f32, y: f32) -> T
     let inside = near
         .iter()
         .find(|(_, there)| there.x <= x && x < there.x + there.w);
-    match inside {
-        Some((clip, _)) => Target::Clip { lane, clip: *clip },
-        None => Target::Empty { lane: Some(lane) },
+    let Some((clip, place)) = inside else {
+        return Target::Empty { lane: Some(lane) };
+    };
+    let clip = *clip;
+    match mark_at(&clips[clip], place, scale, x, y) {
+        Some(frame) => Target::Mark { lane, clip, frame },
+        None => Target::Clip { lane, clip },
     }
 }
 
@@ -381,7 +469,17 @@ mod tests {
         assert_eq!(rows.at(81.9), Some(1));
         assert_eq!(rows.at(500.0), None);
         assert_eq!(rows.at(-1.0), None);
-        assert_eq!(rows.edge_at(84.0, 3.0), Some(1));
+    }
+
+    #[test]
+    fn lanes_of_keys_lie_under_their_track() {
+        let rows = Rows::with_curves([(30.0, vec![Curve::Speed, Curve::Volume]), (40.0, vec![])]);
+        assert_eq!(rows.get(1), (30.0 + 2.0 * CURVE_LANE, 40.0));
+        assert_eq!(rows.at(31.0), Some(0));
+        assert_eq!(rows.curve_at(29.0), None);
+        assert_eq!(rows.curve_at(31.0), Some((0, 0)));
+        assert_eq!(rows.curve_at(31.0 + CURVE_LANE), Some((0, 1)));
+        assert_eq!(rows.curve_row(0, 1).0, 30.0 + CURVE_LANE);
     }
 
     #[test]

@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use gpui::{App, SharedString, Window};
+use uncut_core::keys::KeyProperty;
 use uncut_model::Id;
 
 use crate::clipboard::{
@@ -11,9 +12,13 @@ use crate::clipboard::{
 use crate::desk::Models;
 use crate::keymap::{Command, keymap};
 use crate::parts::{Entry, Item};
-use crate::stage::Tool;
-use crate::timeline::board::Board;
-use crate::timeline::plan::{Planned, close_gap, delete, ripple_delete, split, split_all};
+use crate::stage::{PickedKey, Tool};
+use crate::timeline::board::{Board, LaneKind};
+use crate::timeline::curves::Curve;
+use crate::timeline::geometry::marks_of;
+use crate::timeline::plan::{
+    Planned, close_gap, delete, remove_knot, ripple_delete, split, split_all,
+};
 
 /// Shown on controls whose feature isn't in this build.
 pub const LATER: &str = "Not in this build yet";
@@ -33,6 +38,8 @@ pub fn run(command: Command, models: &Models, window: &mut Window, cx: &mut App)
         Command::ToEnd => seek(models, transport.read(cx).end(), cx),
         Command::PreviousEdit => seek_edit(models, false, cx),
         Command::NextEdit => seek_edit(models, true, cx),
+        Command::PreviousKey => seek_key(models, false, cx),
+        Command::NextKey => seek_key(models, true, cx),
         Command::MarkIn | Command::MarkOut => mark(command == Command::MarkIn, models, cx),
         Command::Split => edit(models, window, cx, |board, selected, frame| {
             split(board, selected, frame)
@@ -111,7 +118,89 @@ fn edit(
     });
 }
 
+/// Removes the picked key. False when there is none.
+fn delete_key(models: &Models, window: &mut Window, cx: &mut App) -> bool {
+    let picked = models.stage.update(cx, |stage, _| stage.picked.take());
+    let Some(PickedKey { item, curve, frame }) = picked else {
+        return false;
+    };
+    let board = models.session.read(cx).kept_board();
+    let clip = board.as_ref().and_then(|board| board.clip(&item));
+    let is_there = clip.is_some_and(|clip| curve.knot_at(&clip.item, frame).is_some());
+    if is_there {
+        edit(models, window, cx, |board, _, _| {
+            remove_knot(board, &item, curve, frame)
+        });
+    }
+    is_there
+}
+
+/// The frames of the keys of what is selected, else of every item with an open lane of keys.
+fn key_frames(models: &Models, cx: &App) -> Vec<f64> {
+    let session = models.session.read(cx);
+    let Some(board) = session.kept_board() else {
+        return Vec::new();
+    };
+    let stage = models.stage.read(cx);
+    let clips = board
+        .clips()
+        .filter(|(lane, clip)| match session.selected.is_empty() {
+            true => !stage.curves(lane.id()).is_empty(),
+            false => session.selected.contains(&clip.item.id),
+        });
+    let frames = clips.flat_map(|(_, clip)| {
+        let marks = marks_of(clip).into_iter();
+        marks.map(|frame| clip.start + frame).collect::<Vec<_>>()
+    });
+    let mut frames: Vec<f64> = frames.collect();
+    frames.sort_by(f64::total_cmp);
+    frames
+}
+
+pub fn seek_key(models: &Models, forwards: bool, cx: &mut App) {
+    let now = models.transport.read(cx).frame().floor();
+    let frames = key_frames(models, cx);
+    let next = match forwards {
+        true => frames.into_iter().find(|frame| *frame > now),
+        false => frames.into_iter().rev().find(|frame| *frame < now),
+    };
+    if let Some(frame) = next {
+        seek(models, frame, cx);
+    }
+}
+
+/// Opens the lanes of an item's keys, or closes all lanes of keys of its track.
+fn show_keys(models: &Models, id: &str, cx: &mut App) {
+    let Some(board) = models.session.read(cx).kept_board() else {
+        return;
+    };
+    let Some((lane, clip)) = board.lane_of(id).zip(board.clip(id)) else {
+        return;
+    };
+    let track = lane.id();
+    let mut wanted = Curve::of(&clip.item);
+    if wanted.is_empty() {
+        wanted.push(match lane.kind {
+            LaneKind::Sound => Curve::Volume,
+            _ => Curve::Key(KeyProperty::Opacity),
+        });
+    }
+    models.stage.update(cx, |stage, cx| {
+        let open = stage.curves(track).to_vec();
+        let shows = open.is_empty();
+        for curve in if shows { wanted } else { open } {
+            stage.show_curve(track, curve, shows, cx);
+        }
+        if shows {
+            stage.reveal_curves(&board, track);
+        }
+    });
+}
+
 fn delete_selected(models: &Models, ripples: bool, window: &mut Window, cx: &mut App) {
+    if delete_key(models, window, cx) {
+        return;
+    }
     if let Some(gap) = models.session.read(cx).gap.clone() {
         edit(models, window, cx, |board, _, _| {
             close_gap(board, &gap.track, &gap.next)
@@ -128,6 +217,12 @@ fn delete_selected(models: &Models, ripples: bool, window: &mut Window, cx: &mut
 }
 
 fn deselect(models: &Models, cx: &mut App) {
+    if models.stage.read(cx).picked.is_some() {
+        models
+            .stage
+            .update(cx, |stage, cx| stage.pick_key(None, cx));
+        return;
+    }
     models.session.update(cx, |session, cx| {
         session.set_selection(Vec::new(), cx);
     });
@@ -163,6 +258,20 @@ pub fn timeline_menu(models: &Models, cx: &App) -> Vec<Entry> {
         .is_empty()
         .then_some("Select something first");
     let empty = (!has_items(cx)).then_some("Copy something first");
+    let one = match session.selected.as_slice() {
+        [first, ..] => Some(first.clone()),
+        [] => None,
+    };
+    let has_lanes = one.as_ref().is_some_and(|id| {
+        let board = session.kept_board();
+        let lane = board.as_ref().and_then(|board| board.lane_of(id));
+        lane.is_some_and(|lane| !models.stage.read(cx).curves(lane.id()).is_empty())
+    });
+    let keys = match has_lanes {
+        true => "Hide the keys of this track",
+        false => "Show keys",
+    };
+    let keyed = models.clone();
     let (all, cuts, copies, pastes) = (
         models.clone(),
         models.clone(),
@@ -190,6 +299,13 @@ pub fn timeline_menu(models: &Models, cx: &App) -> Vec<Entry> {
         Entry::Line,
         item("Split at the playhead", Command::Split, None),
         item("Split all tracks", Command::SplitAll, None),
+        Item::new(keys, move |_, cx| {
+            if let Some(id) = &one {
+                show_keys(&keyed, id, cx);
+            }
+        })
+        .disabled(nothing)
+        .into(),
         Entry::Line,
         item("Delete", Command::Delete, nothing),
         item("Ripple delete", Command::RippleDelete, nothing),

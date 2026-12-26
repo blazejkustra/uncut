@@ -1,0 +1,572 @@
+//! The Export sheet: what will be written, how, and where. The exports that run show in it too,
+//! and go on when it is closed.
+
+mod choices;
+mod queue;
+mod settings;
+mod strip;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, KeyDownEvent, ObjectFit, ParentElement as _, PathPromptOptions, Render, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, img,
+    px,
+};
+use gpui_kit::component::input::{InputEvent, InputState};
+use uncut_core::captions::Cards;
+use uncut_model::ItemType;
+
+use self::choices::{
+    Choices, DEFAULT_LUFS, Film, RangeKind, Span, clean_name, extension, has_captions,
+};
+use self::strip::Held;
+use crate::assets::Icon;
+use crate::desk::Models;
+use crate::exports::is_active;
+use crate::number::clock;
+use crate::parts::{Button, Entry, Item, Look as _, Popups, bare_input, icon, sheet_with, words};
+use crate::theme;
+use crate::timeline::board::Board;
+
+const PICTURE: (f32, f32) = (464.0, 261.0);
+const SIDE: f32 = 336.0;
+/// Under the sheet's title and over its buttons.
+const CONTENT: f32 = 416.0;
+/// The sheet without its content, and a little of the window around it.
+const FRAME: f32 = 148.0;
+/// The line over the buttons.
+const NOTE: f32 = 40.0;
+
+struct ExportSheet {
+    models: Models,
+    film: Film,
+    choices: Choices,
+    name: Entity<InputState>,
+    folder: String,
+    /// The frame of the picture.
+    shown: f64,
+    held: Option<Held>,
+    shows_settings: bool,
+    is_asking: bool,
+    problem: Option<Problem>,
+    focus: FocusHandle,
+}
+
+struct Problem {
+    words: SharedString,
+    /// The file is there already and may be replaced.
+    can_replace: bool,
+}
+
+pub fn open(models: &Models, window: &mut Window, cx: &mut App) {
+    let Some(film) = film_of(models, cx) else {
+        return;
+    };
+    let models = models.clone();
+    let view = cx.new(|cx| ExportSheet::new(models, film, window, cx));
+    let focus = view.read(cx).focus.clone();
+    Popups::open_sheet(view.into(), window, cx);
+    window.focus(&focus, cx);
+}
+
+fn film_of(models: &Models, cx: &App) -> Option<Film> {
+    let session = models.session.read(cx);
+    let board = session.kept_board()?;
+    let (project, stage) = (&board.project, models.stage.read(cx));
+    let loudness = project
+        .master
+        .as_ref()
+        .and_then(|it| it.loudness.as_ref())
+        .map(|it| it.target_lufs);
+    let has_marks = stage.mark_in.is_some() || stage.mark_out.is_some();
+    let spoken = |item: &uncut_model::Item| !Cards::new(project, item).as_slice().is_empty();
+    Some(Film {
+        name: project.name.clone(),
+        size: (project.canvas.width, project.canvas.height),
+        fps: board.fps,
+        end: board.end,
+        has_captions: has_captions(project, spoken),
+        has_graphics: board.clips().any(|(lane, clip)| {
+            lane.track.hidden != Some(true) && clip.item.item_type == ItemType::Graphic
+        }),
+        target_lufs: loudness.unwrap_or(DEFAULT_LUFS),
+        motion_blur: project.motion_blur.as_ref().and_then(|it| it.on),
+        marks: has_marks.then(|| {
+            (
+                stage.mark_in.unwrap_or(0.0),
+                stage.mark_out.unwrap_or(board.end),
+            )
+        }),
+        selection: selected_span(&board, &session.selected),
+        notes: notes_of(&board),
+    })
+}
+
+fn selected_span(board: &Board, selected: &[String]) -> Option<Span> {
+    let clips = selected.iter().filter_map(|id| board.clip(id));
+    let clips = clips.filter(|clip| clip.item.item_type != ItemType::Captions);
+    clips.fold(None, |span: Option<Span>, clip| {
+        let (from, to) = span.unwrap_or((clip.start, clip.end()));
+        Some((from.min(clip.start), to.max(clip.end())))
+    })
+}
+
+fn notes_of(board: &Board) -> Vec<String> {
+    let solo: Vec<&str> = board
+        .lanes
+        .iter()
+        .filter(|lane| lane.is_solo())
+        .map(|lane| lane.track.name.as_str())
+        .collect();
+    let mut notes = Vec::new();
+    match solo.as_slice() {
+        [] => {}
+        [one] => notes.push(format!("Only {one} is heard, because it is on solo.")),
+        many => notes.push(format!(
+            "Only {} are heard, because they are on solo.",
+            many.join(" and ")
+        )),
+    }
+    let open = board.project.review_notes.iter().flatten();
+    match open.filter(|note| note.resolved != Some(true)).count() {
+        0 => {}
+        1 => notes.push("One review note is still open.".to_string()),
+        count => notes.push(format!("{count} review notes are still open.")),
+    }
+    notes
+}
+
+/// "Movies / Exports": the last two folders, without the home folder.
+fn folder_words(path: &str, home: Option<&str>) -> String {
+    let inside = home.and_then(|home| path.strip_prefix(home));
+    let parts: Vec<&str> = inside
+        .unwrap_or(path)
+        .split('/')
+        .filter(|it| !it.is_empty())
+        .collect();
+    match parts.as_slice() {
+        [] if inside.is_some() => "Home".to_string(),
+        [] => "/".to_string(),
+        parts => parts[parts.len().saturating_sub(2)..].join(" / "),
+    }
+}
+
+impl ExportSheet {
+    fn new(models: Models, film: Film, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let written = clean_name(&film.name);
+        let name = cx.new(|cx| InputState::new(window, cx).default_value(written));
+        cx.subscribe_in(&name, window, |this, _, event, window, cx| match event {
+            InputEvent::PressEnter { .. } => this.write(false, window, cx),
+            InputEvent::Change => {
+                this.problem = None;
+                cx.notify();
+            }
+            _ => {}
+        })
+        .detach();
+        cx.observe(&models.pictures, |_, _, cx| cx.notify())
+            .detach();
+        cx.observe(&models.exports, |_, _, cx| cx.notify()).detach();
+        cx.observe_in(&models.session, window, |this, _, window, cx| {
+            this.follow(window, cx);
+        })
+        .detach();
+        let folder = models.exports.read(cx).folder();
+        let last = (film.end - 1.0).max(0.0);
+        let shown = models.transport.read(cx).frame().clamp(0.0, last);
+        Self {
+            choices: Choices::new(&film),
+            film,
+            name,
+            folder,
+            shown,
+            held: None,
+            shows_settings: false,
+            is_asking: false,
+            problem: None,
+            focus: cx.focus_handle(),
+            models,
+        }
+    }
+
+    /// Someone else, an agent for one, changed the project under the sheet.
+    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match film_of(&self.models, cx) {
+            Some(film) if film == self.film => {}
+            Some(film) => {
+                self.film = film;
+                cx.notify();
+            }
+            None => window.defer(cx, Popups::close_sheet),
+        }
+    }
+
+    fn change(&mut self, change: impl FnOnce(&mut Choices), cx: &mut Context<Self>) {
+        change(&mut self.choices);
+        self.problem = None;
+        cx.notify();
+    }
+
+    fn file(&self, cx: &App) -> String {
+        clean_name(&self.name.read(cx).value())
+    }
+
+    /// Why nothing can be written, if so.
+    fn obstacle(&self, cx: &App) -> Option<&'static str> {
+        let (from, to) = self.choices.span(&self.film).1;
+        if self.film.end <= 0.0 {
+            return Some("There is nothing on the timeline yet");
+        }
+        if to <= from {
+            return Some("The end has to come after the start");
+        }
+        if self.file(cx).is_empty() {
+            return Some("Give the file a name");
+        }
+        self.is_asking.then_some("Starting")
+    }
+
+    fn write(&mut self, replaces: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.obstacle(cx).is_some() {
+            return;
+        }
+        let ending = extension(self.choices.codec());
+        let folder = self.folder.trim_end_matches('/');
+        let output = format!("{folder}/{}.{ending}", self.file(cx));
+        let request = self.choices.request(&self.film, output, replaces);
+        self.is_asking = true;
+        self.problem = None;
+        let started = self.models.exports.update(cx, |exports, _| {
+            exports.remember(&self.folder);
+            exports.start(request)
+        });
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let started = started.await;
+            this.update(cx, |this, cx| {
+                this.is_asking = false;
+                this.problem = started.err().map(|refusal| Problem {
+                    can_replace: refusal.reason == "exists",
+                    words: refusal.message.into(),
+                });
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Choose".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = chosen.await else {
+                return;
+            };
+            this.update(cx, |this, cx| {
+                if let Some(path) = paths.first() {
+                    this.set_folder(path.display().to_string(), cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn set_folder(&mut self, folder: String, cx: &mut Context<Self>) {
+        self.folder = folder;
+        self.problem = None;
+        cx.notify();
+    }
+
+    fn picture(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let picture = self.frame_at(self.shown, PICTURE.1, cx);
+        let (width, height) = self.film.size;
+        let part = (f64::from(PICTURE.0) / width).min(f64::from(PICTURE.1) / height) as f32;
+        let sized = (width as f32 * part, height as f32 * part);
+        div()
+            .w(px(PICTURE.0))
+            .h(px(PICTURE.1))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(theme::RADIUS_CLIP)
+            .bg(theme::STAGE)
+            .when_some(picture, |it, picture| {
+                it.child(
+                    img(picture)
+                        .w(px(sized.0))
+                        .h(px(sized.1))
+                        .object_fit(ObjectFit::Cover)
+                        .rounded(theme::RADIUS_CLIP),
+                )
+            })
+    }
+
+    fn range(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let (kind, span) = self.choices.span(&self.film);
+        let kinds = [
+            (RangeKind::All, "Whole timeline", None),
+            (
+                RangeKind::Marks,
+                "In to Out",
+                (self.film.marks.is_none()).then_some("Set In or Out on the timeline first"),
+            ),
+            (
+                RangeKind::Selection,
+                "Selected clips",
+                (self.film.selection.is_none()).then_some("Select clips on the timeline first"),
+            ),
+            (RangeKind::Custom, "Custom", None),
+        ];
+        let named = kinds.iter().find(|(it, ..)| *it == kind);
+        let name = named.map_or("", |(_, name, _)| name);
+        let this = cx.entity();
+        let menu = Button::quiet("range", name)
+            .named(format!("Range, {name}"))
+            .chevron()
+            .on_press(move |press, window, cx| {
+                let entries = kinds.map(|(it, name, reason)| {
+                    let this = this.clone();
+                    let item = Item::new(name, move |_, cx| {
+                        this.update(cx, |this, cx| {
+                            this.change(
+                                |choices| {
+                                    choices.range = it;
+                                    choices.custom = span;
+                                },
+                                cx,
+                            );
+                        });
+                    });
+                    Entry::from(item.checked(it == kind).disabled(reason))
+                });
+                Popups::menu_under(press, entries.into(), window, cx);
+            });
+        let length = clock(self.film.seconds(span));
+        div()
+            .ml(px(-8.0))
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(menu)
+            .child(words(length, theme::BODY, theme::TEXT_2).figures())
+    }
+
+    fn folders(&self, cx: &App) -> Vec<String> {
+        let exports = self.models.exports.read(cx);
+        let open = self.models.session.read(cx).open();
+        let beside = open.and_then(|open| {
+            let (parent, _) = open.snapshot.dir.trim_end_matches('/').rsplit_once('/')?;
+            Some(parent.to_string())
+        });
+        let usual = exports.usual_folder().map(str::to_string);
+        let known = [
+            Some(self.folder.clone()),
+            Some(exports.folder()),
+            usual,
+            beside,
+        ];
+        let mut folders: Vec<String> = Vec::new();
+        for folder in known.into_iter().flatten() {
+            if !folder.is_empty() && !folders.contains(&folder) {
+                folders.push(folder);
+            }
+        }
+        folders
+    }
+
+    fn file_row(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let exports = self.models.exports.read(cx);
+        let home = exports.home().map(str::to_string);
+        let shown = folder_words(&self.folder, home.as_deref());
+        let (this, now, folders) = (cx.entity(), self.folder.clone(), self.folders(cx));
+        let place = Button::quiet("folder", shown.clone())
+            .named(format!("Folder, {shown}"))
+            .with_icon(Icon::Folder)
+            .size(theme::SMALL)
+            .colour(theme::TEXT_2)
+            .on_press(move |press, window, cx| {
+                let known = folders.iter().map(|folder| {
+                    let (this, to) = (this.clone(), folder.clone());
+                    let item = Item::new(folder_words(folder, home.as_deref()), move |_, cx| {
+                        this.update(cx, |this, cx| this.set_folder(to.clone(), cx));
+                    });
+                    Entry::from(item.checked(*folder == now))
+                });
+                let this = this.clone();
+                let other = Item::new("Choose another…", move |window, cx| {
+                    this.update(cx, |this, cx| this.choose_folder(window, cx));
+                });
+                let entries = known.chain([Entry::Line, other.into()]);
+                Popups::menu_under_right(press, entries.collect(), window, cx);
+            });
+        let ending = match self.choices.review {
+            true => "Folder with a page",
+            false => extension(self.choices.codec()),
+        };
+        let ending = match self.choices.review {
+            true => ending.to_string(),
+            false => format!(".{ending}"),
+        };
+        let is_typing = gpui::Focusable::focus_handle(self.name.read(cx), cx).is_focused(window);
+        div()
+            .h(px(theme::MAIN))
+            .pr(px(4.0))
+            .flex()
+            .items_center()
+            .rounded(theme::RADIUS_CONTROL)
+            .bg(theme::RAISED)
+            .border_1()
+            .border_color(match is_typing {
+                true => theme::ACCENT,
+                false => theme::CLEAR,
+            })
+            .cursor_text()
+            .child(bare_input("File name".into(), &self.name).flex_1())
+            .child(words(ending, theme::BODY, theme::TEXT_2).pr(px(8.0)))
+            .child(place)
+    }
+
+    /// One line over the buttons: why it can't be written, or what to know before.
+    fn line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let frame = |ink, text: SharedString| {
+            div()
+                .id("export-note")
+                .role(Role::Status)
+                .aria_label(text.clone())
+                .mt(px(12.0))
+                .min_h(px(28.0))
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(icon(Icon::Warning, 14.0, ink))
+                .child(
+                    words(text, theme::SMALL, theme::TEXT)
+                        .flex_1()
+                        .whitespace_normal(),
+                )
+        };
+        if let Some(problem) = &self.problem {
+            let this = cx.entity();
+            let replace = problem.can_replace.then(|| {
+                Button::secondary("replace", "Replace it").on_press(move |_, window, cx| {
+                    this.update(cx, |this, cx| this.write(true, window, cx));
+                })
+            });
+            let line = frame(theme::ERROR, problem.words.clone()).children(replace);
+            return Some(line.into_any_element());
+        }
+        let notes = self.choices.notes(&self.film);
+        (!notes.is_empty())
+            .then(|| frame(theme::WARNING, notes.join(" ").into()).into_any_element())
+    }
+
+    fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let keys = &event.keystroke;
+        if keys.key == "enter" && keys.modifiers.platform {
+            cx.stop_propagation();
+            self.write(false, window, cx);
+        }
+    }
+}
+
+impl Render for ExportSheet {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let left = div()
+            .w(px(PICTURE.0))
+            .flex()
+            .flex_col()
+            .child(self.picture(cx))
+            .child(div().mt(px(16.0)).child(self.strip(cx)))
+            .child(div().mt(px(8.0)).child(self.range(cx)))
+            .child(div().mt(px(16.0)).child(self.file_row(window, cx)));
+        let right = match self.shows_settings {
+            true => self.settings(cx),
+            false => self.presets(cx),
+        };
+        let columns = div()
+            .min_h(px(CONTENT))
+            .flex()
+            .justify_between()
+            .child(left)
+            .child(div().w(px(SIDE)).child(right));
+        let (queue, line) = (self.queue(window, cx), self.line(cx));
+        let under = if line.is_some() { NOTE } else { 0.0 };
+        let under = under + if queue.is_some() { queue::ROW } else { 0.0 };
+        let room = f32::from(window.viewport_size().height) - FRAME - under;
+        let columns = div()
+            .id("export-columns")
+            .mx(px(-24.0))
+            .px(px(24.0))
+            .max_h(px(room))
+            .overflow_y_scroll()
+            .child(columns);
+        let content = div()
+            .flex()
+            .flex_col()
+            .child(columns)
+            .children(queue)
+            .children(line);
+        let exports = self.models.exports.read(cx);
+        let is_exporting = exports.shown(cx).any(is_active);
+        let leave = if is_exporting { "Close" } else { "Cancel" };
+        let cancel = Button::quiet("cancel", leave)
+            .colour(theme::TEXT_2)
+            .key("Esc")
+            .on_press(|_, window, cx| Popups::close_sheet(window, cx));
+        let this = cx.entity();
+        let export = Button::primary("write", "Export")
+            .key("⌘↩")
+            .height(theme::MAIN)
+            .padding(32.0)
+            .disabled(self.obstacle(cx))
+            .on_press(move |_, window, cx| {
+                this.update(cx, |this, cx| this.write(false, window, cx));
+            });
+        div()
+            .id("export-sheet")
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key))
+            .child(sheet_with(
+                "Export",
+                880.0,
+                Some(self.choices.sentence(&self.film).into()),
+                content,
+                vec![cancel.into_any_element(), export.into_any_element()],
+            ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::timeline::board::tests::sample;
+
+    #[test]
+    fn a_folder_is_named_by_its_last_two_parts() {
+        let home = Some("/Users/me");
+        assert_eq!(folder_words("/Users/me/Movies", home), "Movies");
+        assert_eq!(
+            folder_words("/Users/me/Movies/Trips/Day 4", home),
+            "Trips / Day 4"
+        );
+        assert_eq!(folder_words("/Users/me", home), "Home");
+        assert_eq!(folder_words("/Volumes/Card", home), "Volumes / Card");
+    }
+
+    #[test]
+    fn the_selection_spans_all_that_is_selected() {
+        let board = sample();
+        let clips = &board.lanes[board.main().unwrap()].clips;
+        let ids = [clips[0].item.id.clone(), clips[1].item.id.clone()];
+        let span = selected_span(&board, &ids).unwrap();
+        assert_eq!(span, (clips[0].start, clips[1].end()));
+        assert_eq!(selected_span(&board, &[]), None);
+    }
+}

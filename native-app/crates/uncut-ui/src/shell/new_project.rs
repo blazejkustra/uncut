@@ -164,7 +164,7 @@ impl NewProject {
             .id(("shape", index))
             .role(Role::RadioButton)
             .aria_label(format!("{}, {size}, {} fps", shape.name, shape.fps))
-            .aria_selected(is_chosen)
+            .aria_toggled(is_chosen.into())
             .tab_index(0)
             .flex_none()
             .w(px(113.0))

@@ -3,6 +3,7 @@
 mod button;
 mod colour;
 mod diamond;
+mod hold;
 mod menu;
 mod number_field;
 mod scroll;
@@ -19,22 +20,23 @@ use std::sync::{Arc, LazyLock};
 
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, BoxShadow, Context, Div, FontFeatures, IntoElement,
-    ParentElement as _, Render, Rgba, SharedString, StyleRefinement, Styled, Svg, Window, div,
-    point, px, svg,
+    ObjectFit, ParentElement as _, Render, RenderImage, Rgba, SharedString, StyleRefinement,
+    Styled, StyledImage as _, Svg, Window, div, img, point, px, svg,
 };
 
 pub use button::{Button, Press};
 pub use colour::{ColourField, Named, Paint, parse_hex};
-pub use diamond::{Diamond, Keyed};
+pub use diamond::{Diamond, Keyed, paint_diamond};
+pub use hold::{give_up_hold, hold, release_hold};
 pub use menu::{Entry, Item};
 pub use number_field::{Change, NumberField};
-pub use scroll::scrollbar;
+pub use scroll::{SCROLLS, bottom_fade, list_scrollbar, scrollbar};
 pub use segments::Segments;
 pub use select::Select;
 pub use sheet::{Popups, go_home, popups, sheet, sheet_with};
 pub use slider::Slider;
 pub use switch::Switch;
-pub use text_field::TextField;
+pub use text_field::{TextField, bare_input};
 pub use toast::{Toast, Toasts};
 
 use crate::assets::Icon;
@@ -104,6 +106,17 @@ pub fn words(text: impl Into<SharedString>, size: Type, colour: Rgba) -> Div {
         .text_color(colour)
         .whitespace_nowrap()
         .child(text.into())
+}
+
+/// A picture with the corners of a clip, cut to its place.
+pub fn thumbnail(picture: Arc<RenderImage>, width: f32, height: f32) -> AnyElement {
+    img(picture)
+        .w(px(width))
+        .h(px(height))
+        .flex_none()
+        .rounded(theme::RADIUS_CLIP)
+        .object_fit(ObjectFit::Cover)
+        .into_any_element()
 }
 
 /// Fills the element it is absolute in.

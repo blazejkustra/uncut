@@ -6,7 +6,7 @@ use std::sync::Arc;
 use gpui::{Context, SharedString, Window};
 use tokio::sync::mpsc;
 use uncut_core::Timeline;
-use uncut_model::Id;
+use uncut_model::{Id, Project};
 use uncut_protocol::{
     CanvasSize, Client, Edit, Method, NewProject, Nothing, ProjectAt, ProjectClose, ProjectCreate,
     ProjectEdit, ProjectOpen, ProjectRedo, ProjectSnapshot, ProjectSubscribe, ProjectUndo, Refusal,
@@ -270,6 +270,18 @@ impl Session {
         let draft = plan
             .zip(board)
             .map(|(plan, board)| Draft::new(plan, &board));
+        self.set_draft(draft, cx);
+    }
+
+    /// Shows another state of the project without changing it.
+    pub fn show_other(&mut self, project: Option<Arc<Project>>, cx: &mut Context<Self>) {
+        let draft = project.map(|project| {
+            let timeline = Arc::new(Timeline::new(&project));
+            Draft {
+                board: Arc::new(Board::new(&timeline)),
+                timeline: Some(timeline),
+            }
+        });
         self.set_draft(draft, cx);
     }
 

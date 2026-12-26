@@ -4,6 +4,9 @@
 mod access;
 mod app;
 mod carry;
+mod chat;
+mod curves;
+mod export;
 mod inspector;
 mod keys;
 mod looks;

@@ -4,19 +4,26 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::json;
-use uncut_core::Timeline;
+use uncut_core::arrange::with_links;
+use uncut_core::{Actor, Base, Timeline, apply_edit};
 use uncut_model::{AddMedia, InsertItem, JsonField as _, Modules, Object, Op, Project};
 use uncut_protocol::{
-    Answer, Client, DropPlace, Edit, Import, ImportStarted, NewProject, Payload, ProjectAt,
-    ProjectSnapshot, Refusal, ServerInfo, Subscription, Wire,
+    Answer, Client, DropPlace, Edit, Export, ExportAt, Import, ImportStarted, NewProject, Payload,
+    ProjectAt, ProjectSnapshot, Refusal, ServerInfo, Subscription, Wire,
 };
 
-use super::links;
+use super::Fault;
+use super::exports::Exports;
 use super::sample::{self, HOME, Start};
 
-type Tell = Arc<dyn Fn(Result<Payload, Refusal>) + Send + Sync>;
+pub type Tell = Arc<dyn Fn(Result<Payload, Refusal>) + Send + Sync>;
 
-pub struct Memory(Arc<Mutex<State>>);
+/// Clones share one project.
+#[derive(Clone)]
+pub struct Memory {
+    state: Arc<Mutex<State>>,
+    exports: Exports,
+}
 
 struct State {
     open: Option<Open>,
@@ -83,19 +90,71 @@ pub fn modules() -> Modules {
 }
 
 impl Memory {
-    pub fn new(start: Start) -> Self {
+    pub fn new(start: Start, fault: Option<Fault>) -> Self {
         let first = sample::first(start);
         let open = first.and_then(|dir| Some(Open::new(dir.to_string(), sample::open(dir)?)));
-        Self(Arc::new(Mutex::new(State {
+        let state = State {
             open,
             listeners: Vec::new(),
             next: 0,
             modules: modules(),
-        })))
+        };
+        Self {
+            state: Arc::new(Mutex::new(state)),
+            exports: Exports::new(fault == Some(Fault::Export)),
+        }
+    }
+
+    pub fn project(&self) -> Option<Arc<Project>> {
+        self.with(|state| Some(state.open.as_ref()?.project().clone()))
+    }
+
+    pub fn dir(&self) -> Option<String> {
+        self.with(|state| Some(state.open.as_ref()?.dir.clone()))
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.with(|state| state.open.as_ref().map_or(0, |open| open.revision))
+    }
+
+    /// The revision with the edit in it, if it could be made.
+    pub fn edit(&self, ops: &[Op]) -> Option<u64> {
+        self.change(|state| apply(state, ops)).ok()?;
+        Some(self.revision())
+    }
+
+    pub fn undo(&self) -> bool {
+        self.answer("project.undo", Box::new(())).is_ok()
+    }
+
+    pub fn redo(&self) -> bool {
+        self.answer("project.redo", Box::new(())).is_ok()
+    }
+
+    /// Calls after every change, for as long as the project's window is open.
+    pub fn watch(&self, changed: impl Fn() + Send + Sync + 'static) {
+        self.with(|state| {
+            state.next += 1;
+            state
+                .listeners
+                .push((state.next, Arc::new(move |_| changed())));
+        });
+    }
+
+    /// Puts a longer cut before the film's first version, as if it was cut down from it.
+    pub fn start_from_long_cut(&self) -> Option<(Arc<Project>, Arc<Project>)> {
+        self.with(|state| {
+            let open = state.open.as_mut()?;
+            let now = open.project().clone();
+            let before = sample::long_cut(&now.name)?;
+            open.versions = vec![before.clone(), now.clone()];
+            open.at = 1;
+            Some((before, now))
+        })
     }
 
     fn with<T>(&self, change: impl FnOnce(&mut State) -> T) -> T {
-        change(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
+        change(&mut self.state.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
     /// Changes the project and tells every window that shows it.
@@ -157,6 +216,19 @@ impl Memory {
                     job_id: "import-1".to_string(),
                 }))
             }
+            "export.start" => {
+                let export = *typed::<Export>(input)?;
+                let (dir, project) = self.with(|state| {
+                    let open = opened(state)?;
+                    Ok((open.dir.clone(), open.project().clone()))
+                })?;
+                let started = self.exports.start(dir, &project, export)?;
+                Ok(Box::new(started))
+            }
+            "export.cancel" => {
+                self.exports.cancel(&typed::<ExportAt>(input)?.job_id)?;
+                Ok(Box::new(()))
+            }
             _ => Err(Refusal::new("unknown", format!("No method {name}"))),
         }
     }
@@ -204,7 +276,9 @@ fn open(state: &mut State, dir: String) -> Result<(), Refusal> {
 
 fn apply(state: &mut State, ops: &[Op]) -> Result<(), Refusal> {
     let project = opened(state)?.project().clone();
-    let after = links::edit(&project, ops, &state.modules).map_err(|error| {
+    let ops = with_links(&project, ops).map_err(|why| Refusal::new("invalid-edit", why))?;
+    let edited = apply_edit(Base::Project(&project), &ops, Actor::User, &state.modules);
+    let after = edited.map_err(|error| {
         let why = error.problems.first().map(|problem| &problem.message);
         let message = why.map_or(error.message.clone(), |why| {
             format!("{}: {why}", error.message)
@@ -297,18 +371,21 @@ impl Client for Memory {
 
     fn subscribe_any(
         &self,
-        _: Wire,
+        wire: Wire,
         _: Payload,
         event: Box<dyn Fn(Result<Payload, Refusal>) + Send + Sync>,
     ) -> Subscription {
         let tell: Tell = event.into();
+        if wire.name == "export.jobs" {
+            return self.exports.watch(tell);
+        }
         let (id, snapshot) = self.with(|state| {
             state.next += 1;
             state.listeners.push((state.next, tell.clone()));
             (state.next, state.open.as_ref().map(Open::snapshot))
         });
         tell(Ok(Box::new(snapshot)));
-        let state = self.0.clone();
+        let state = self.state.clone();
         Subscription(Some(Box::new(move || {
             if let Ok(mut state) = state.lock() {
                 state.listeners.retain(|(listener, _)| *listener != id);
@@ -323,7 +400,7 @@ mod tests {
     use uncut_model::{DeleteItem, Edge, SplitItem, TrimItem};
 
     fn film() -> Memory {
-        Memory::new(Start::Film)
+        Memory::new(Start::Film, None)
     }
 
     fn edit(memory: &Memory, op: impl Into<Op>) -> Arc<Project> {

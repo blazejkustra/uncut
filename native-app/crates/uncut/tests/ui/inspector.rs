@@ -2,21 +2,51 @@
 
 use serde_json::{Value, json};
 
-use crate::app::{App, At};
+use crate::app::{App, At, middle};
 
 fn open_on(lane: &str, frame: f64) -> App {
     let mut app = App::start(&["--sample", "film", "--size", "1440x900"]);
-    app.key("alt+cmd+3");
+    app.press("Inspector");
     let at = app.on_lane(lane, frame);
     app.click(at);
     app
 }
 
+/// The control of this name and role, scrolled into sight.
+fn control(app: &mut App, role: &str, name: &str) -> Value {
+    let bottom = app.number_in("/window/1") - app.number_in("/panels/timeline") - 12.0;
+    for _ in 0..40 {
+        let nodes = app.tree();
+        let mut found = nodes
+            .iter()
+            .filter(|node| node["name"] == name && node["role"] == role);
+        let Some(node) = found.next() else {
+            let names: Vec<&str> = nodes.iter().filter_map(|it| it["name"].as_str()).collect();
+            panic!("no {role} {name:?} among {names:?}");
+        };
+        let middle = middle(node);
+        let down = match middle.1 {
+            y if y < 90.0 => 60,
+            y if y > bottom => -60,
+            _ => return node.clone(),
+        };
+        app.scroll(At(middle.0, 300.0), down);
+    }
+    panic!("{name} never came into sight");
+}
+
 fn slider(app: &mut App, name: &str) -> Value {
-    let nodes = app.tree();
-    let mut sliders = nodes.iter().filter(|node| node["role"] == "Slider");
-    let slider = sliders.find(|node| node["name"] == name);
-    slider.unwrap_or_else(|| panic!("no slider {name}")).clone()
+    control(app, "AXSlider", name)
+}
+
+fn press(app: &mut App, name: &str) {
+    let button = control(app, "AXButton", name);
+    app.click(middle(&button));
+}
+
+fn flip(app: &mut App, name: &str) {
+    let switch = control(app, "AXCheckBox", name);
+    app.click(middle(&switch));
 }
 
 /// A point of a slider, by its part of the way.
@@ -29,8 +59,8 @@ fn at(slider: &Value, part: f64) -> At {
     )
 }
 
-fn pick(app: &mut App, control: &str, choice: &str) {
-    app.press(control);
+fn pick(app: &mut App, name: &str, choice: &str) {
+    press(app, name);
     app.press(choice);
 }
 
@@ -67,8 +97,8 @@ fn escape_gives_a_drag_up() {
 
 #[test]
 fn a_diamond_keys_the_value_and_a_drag_then_writes_a_key() {
-    let mut app = open_on("V1", 150.0);
-    app.press("Add a key for opacity");
+    let mut app = open_on("V1", 50.0);
+    flip(&mut app, "Add a key for opacity");
     let keys = app.state()["item"]["keys"].clone();
     assert_eq!(keys.as_array().unwrap().len(), 1);
     assert!(app.find("Remove the key of opacity").is_some());
@@ -83,31 +113,31 @@ fn a_diamond_keys_the_value_and_a_drag_then_writes_a_key() {
     assert_eq!(keys[1]["opacity"], 0.25);
     assert!(item.get("transform").is_none());
     app.picture("inspector-keys");
-    app.press("Remove the key of opacity");
+    flip(&mut app, "Remove the key of opacity");
     assert_eq!(app.state()["item"]["keys"].as_array().unwrap().len(), 1);
 }
 
 #[test]
 fn a_clip_gets_a_look_effects_and_a_ramp() {
     let mut app = open_on("V1", 150.0);
-    app.press("Adjust");
+    press(&mut app, "Adjust");
     pick(&mut app, "Look, None", "Teal and orange");
     let effects = app.state()["item"]["effects"].clone();
     assert_eq!(effects[0]["params"]["look"], "teal-orange");
-    let contrast = slider(&mut app, "Adjust, contrast");
+    let contrast = slider(&mut app, "Contrast");
     app.drag(at(&contrast, 0.5), at(&contrast, 0.75), "");
     let effects = app.state()["item"]["effects"].clone();
     assert_eq!(effects[1]["params"]["contrast"], 0.5);
     app.picture("inspector-adjust");
-    app.press("Adjust");
-    app.press("Add an effect");
+    press(&mut app, "Adjust");
+    press(&mut app, "Add an effect");
     app.press("Vignette");
     assert_eq!(
         app.state()["item"]["effects"][2]["module"],
         "effect.vignette"
     );
     app.picture("inspector-effects");
-    app.press("Remove vignette");
+    press(&mut app, "Remove vignette");
     assert_eq!(app.state()["item"]["effects"].as_array().unwrap().len(), 2);
     pick(&mut app, "Ramp, None", "Hero");
     let item = app.state()["item"].clone();
@@ -118,7 +148,8 @@ fn a_clip_gets_a_look_effects_and_a_ramp() {
 #[test]
 fn a_text_is_typed_styled_and_moved() {
     let mut app = open_on("V2", 160.0);
-    app.press("Text");
+    let field = control(&mut app, "AXTextArea", "Text");
+    app.click(middle(&field));
     app.key("cmd+a");
     app.write("Evening light");
     assert_eq!(app.state()["shown"]["text"], "Evening light");
@@ -126,14 +157,10 @@ fn a_text_is_typed_styled_and_moved() {
     let state = app.state();
     assert_eq!(state["item"]["text"], "Evening light");
     pick(&mut app, "Look, Custom", "Big title");
-    assert_eq!(app.state()["item"]["style"]["preset"], "big-title");
-    app.press("Align centre");
+    assert_eq!(app.state()["item"]["style"]["preset"], "text.big-title");
+    flip(&mut app, "Align centre");
     assert_eq!(app.state()["item"]["style"]["align"], "center");
-    app.press("Outline");
-    let switch = app.tree().into_iter();
-    let mut switch = switch.filter(|node| node["name"] == "Outline" && node["role"] == "Switch");
-    let place = crate::app::middle(&switch.next().unwrap());
-    app.click(place);
+    flip(&mut app, "Outline");
     assert!(
         app.state()["item"]["style"]["stroke"]["width"]
             .as_f64()
@@ -146,11 +173,11 @@ fn a_text_is_typed_styled_and_moved() {
 #[test]
 fn a_colour_is_picked_by_hand_and_from_the_theme() {
     let mut app = open_on("V2", 160.0);
-    app.press("Colour, Text");
+    press(&mut app, "Colour, Text");
     app.picture("colour-picker");
     app.press("Sand");
     assert_eq!(app.state()["item"]["style"]["color"], "#F5C26B");
-    let hue = slider(&mut app, "Hue");
+    let hue = app.find_role("AXSlider", "Hue");
     app.drag(at(&hue, 0.2), at(&hue, 0.6), "");
     let colour = app.state()["item"]["style"]["color"].clone();
     assert_ne!(colour, "#F5C26B");
@@ -164,11 +191,11 @@ fn a_sound_has_its_volume_and_the_effects_of_its_track() {
     let volume = slider(&mut app, "Volume");
     app.drag(at(&volume, 0.75), at(&volume, 0.5), "");
     assert_eq!(app.state()["item"]["gainDb"], -24);
-    app.press("Compressor");
+    flip(&mut app, "Compressor");
     let track = app.state()["track"].clone();
     assert_eq!(track["mixer"]["effects"][0]["module"], "audio.compressor");
     app.picture("inspector-sound");
-    app.press("Compressor");
+    flip(&mut app, "Compressor");
     assert_eq!(app.state()["track"]["mixer"]["effects"][0]["bypass"], true);
 }
 
@@ -220,8 +247,8 @@ fn the_project_has_its_settings_when_nothing_is_selected() {
 fn a_locked_item_shows_its_values_but_none_changes() {
     let mut app = open_on("V1", 150.0);
     let before = app.state()["item"].clone();
-    app.press("Track");
-    app.press("Lock");
+    press(&mut app, "Track");
+    flip(&mut app, "Lock");
     let opacity = slider(&mut app, "Opacity");
     app.drag(at(&opacity, 1.0), at(&opacity, 0.5), "");
     assert_eq!(app.state()["item"], before);

@@ -1,6 +1,8 @@
 //! Pictures of every state, saved when `UNCUT_PICTURES` names a folder. What the app draws is
 //! compared by eye; the test itself checks that each state can be reached.
 
+use image::{RgbaImage, imageops};
+
 use crate::app::App;
 
 #[test]
@@ -67,4 +69,34 @@ fn menus_and_hints_lie_over_the_panels() {
     app.pointer("move", head, 0, "");
     app.picture("head");
     assert_eq!(app.state()["covered"], false);
+}
+
+/// The sheet's own pixels, without its round corners.
+fn sheet(app: &mut App) -> RgbaImage {
+    const CORNER: f64 = 14.0;
+    let place = app.find_role("AXWindow", "Export");
+    let window = app.state()["window"][0].as_f64().unwrap();
+    let pixels = app.pixels();
+    assert!(pixels.pixels().all(|pixel| pixel.0[3] == 255));
+    let scale = f64::from(pixels.width()) / window;
+    let side =
+        |name: &str, corner: f64| ((place[name].as_f64().unwrap() + corner) * scale).round() as u32;
+    let (x, y) = (side("x", CORNER), side("y", CORNER));
+    let (width, height) = (side("width", -2.0 * CORNER), side("height", -2.0 * CORNER));
+    assert!(width > 800 && height > 400, "{place}");
+    imageops::crop_imm(&pixels, x, y, width, height).to_image()
+}
+
+#[test]
+fn nothing_from_below_shows_through_a_sheet() {
+    let mut app = App::film();
+    app.key("cmd+e");
+    let over_the_viewer = sheet(&mut app);
+    app.key("escape");
+    app.key("alt+cmd+3");
+    app.key("cmd+e");
+    assert!(
+        over_the_viewer == sheet(&mut app),
+        "the sheet changes with what is below"
+    );
 }

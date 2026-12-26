@@ -45,6 +45,14 @@ pub fn level_of(db: f64) -> f64 {
     ZERO_AT + (1.0 - ZERO_AT) * (db / LEAST_DB).min(1.0)
 }
 
+/// The volume at a place: the way back of `level_of`, also past the ends.
+pub fn decibels_of(level: f64) -> f64 {
+    match level <= ZERO_AT {
+        true => MOST_DB * (1.0 - level / ZERO_AT),
+        false => LEAST_DB * (level - ZERO_AT) / (1.0 - ZERO_AT),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

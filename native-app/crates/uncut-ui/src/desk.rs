@@ -5,10 +5,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
-use gpui::{App, Context, Entity, Window};
-use uncut_model::Modules;
+use gpui::{App, AppContext as _, Context, Entity, Window};
+use uncut_model::{Id, Modules};
 
+use crate::agent::Talk;
 use crate::assets::Icon;
+use crate::exports::Exports;
 use crate::host::WindowHost;
 use crate::layout::{Arrangement, Divider, Panel, Shape, ViewKind};
 use crate::parts::Popups;
@@ -29,6 +31,8 @@ pub struct Models {
     pub popups: Entity<Popups>,
     pub host: Rc<dyn WindowHost>,
     pub modules: Arc<Modules>,
+    pub talk: Entity<Talk>,
+    pub exports: Entity<Exports>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -75,6 +79,11 @@ pub struct Desk {
     before_chat: ViewKind,
     shapes: HashMap<ViewKind, Shape>,
     pub section: Section,
+    pub shows_plan: bool,
+    /// The turn whose project from before shows.
+    pub compared: Option<String>,
+    /// An item to find by eye on the timeline.
+    pub marked: Option<Id>,
     moving: Option<(Arrangement, Instant)>,
 }
 
@@ -86,6 +95,9 @@ impl Default for Desk {
             before_chat: ViewKind::Edit,
             shapes: shapes.into(),
             section: Section::default(),
+            shows_plan: false,
+            compared: None,
+            marked: None,
             moving: None,
         }
     }
@@ -202,6 +214,22 @@ impl Desk {
         cx.notify();
     }
 
+    pub fn show_plan(&mut self, shows: bool, cx: &mut Context<Self>) {
+        self.shows_plan = shows;
+        cx.notify();
+    }
+
+    pub fn toggle_plan(&mut self, cx: &mut Context<Self>) {
+        self.show_plan(!self.shows_plan, cx);
+    }
+
+    pub fn mark(&mut self, item: Option<Id>, cx: &mut Context<Self>) {
+        if self.marked != item {
+            self.marked = item;
+            cx.notify();
+        }
+    }
+
     pub fn open_section(&mut self, section: Section, cx: &mut Context<Self>) {
         self.section = section;
         cx.notify();
@@ -212,6 +240,37 @@ impl Models {
     /// Panels don't glide while the timeline plays.
     pub fn is_still(&self, cx: &App) -> bool {
         self.transport.read(cx).is_playing()
+    }
+
+    /// Shows the project as it was before a turn, or as it is again.
+    pub fn compare(&self, turn: Option<&String>, window: &mut Window, cx: &mut App) {
+        let turn = turn.cloned();
+        self.desk.update(cx, |desk, cx| {
+            desk.compared.clone_from(&turn);
+            cx.notify();
+        });
+        let Some(turn) = turn else {
+            self.session
+                .update(cx, |session, cx| session.show_other(None, cx));
+            return;
+        };
+        let agents = self.talk.read(cx).agents().clone();
+        let wanted = turn.clone();
+        let before = cx.background_spawn(async move { agents.before(&wanted) });
+        let models = self.clone();
+        window
+            .spawn(cx, async move |cx| {
+                let before = before.await;
+                cx.update(|_, cx| {
+                    if models.desk.read(cx).compared.as_ref() == Some(&turn) {
+                        models
+                            .session
+                            .update(cx, |session, cx| session.show_other(before, cx));
+                    }
+                })
+                .ok();
+            })
+            .detach();
     }
 
     pub fn step_frames(&self, by: f64, cx: &mut App) {

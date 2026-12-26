@@ -36,6 +36,8 @@ commands! {
     ToEnd: ["End"];
     PreviousEdit: ["↑"];
     NextEdit: ["↓"];
+    PreviousKey: ["["];
+    NextKey: ["]"];
     MarkIn: ["I"];
     MarkOut: ["O"];
     Split: ["S", "⌘B"];

@@ -10,7 +10,7 @@ use gpui::{
 use gpui_kit::component::input::{InputEvent, InputState};
 
 use super::text_field::bare_input;
-use super::{Look as _, go_home, ring};
+use super::{Look as _, go_home, hold, release_hold, ring};
 use crate::number::typed;
 use crate::theme;
 
@@ -326,7 +326,7 @@ impl NumberField {
         let watch = is_dragged.then(|| follow_drag(rules.clone(), field.clone()));
         let (more, less, keys) = (rules.clone(), rules.clone(), rules.clone());
         let (pressed, typed) = (field.clone(), field);
-        let start = rules.value;
+        let (start, pressing) = (rules.value, rules);
         let label = (self.label == Label::Inside).then(|| {
             div()
                 .flex_1()
@@ -390,6 +390,15 @@ impl NumberField {
                         move |event: &MouseDownEvent, window, cx| {
                             window.prevent_default();
                             cx.stop_propagation();
+                            let (field, back) = (pressed.clone(), pressing.clone());
+                            let give_up = move |window: &mut Window, cx: &mut App| {
+                                field.update(cx, |field, cx| {
+                                    field.drag = None;
+                                    cx.notify();
+                                });
+                                back.send(Change::Back, window, cx);
+                            };
+                            hold(give_up, cx);
                             pressed.update(cx, |field, cx| {
                                 field.drag = Some(Held {
                                     x: event.position.x,
@@ -438,7 +447,7 @@ fn follow_drag(rules: Rules, field: Entity<Field>) -> impl IntoElement {
                     }
                 }
             });
-            let (dropped, ending) = (field.clone(), rules.clone());
+            let (dropped, ending) = (field, rules);
             window.on_mouse_event(move |_: &MouseUpEvent, phase, window, cx| {
                 let held = match phase.capture() {
                     true => dropped.update(cx, |field, cx| {
@@ -447,6 +456,9 @@ fn follow_drag(rules: Rules, field: Entity<Field>) -> impl IntoElement {
                     }),
                     false => return,
                 };
+                if held.is_some() {
+                    release_hold(cx);
+                }
                 match held {
                     Some(Held {
                         last: Some(value), ..
@@ -457,18 +469,6 @@ fn follow_drag(rules: Rules, field: Entity<Field>) -> impl IntoElement {
                         field.type_in(ending.clone(), window, cx);
                     }),
                     None => {}
-                }
-            });
-            window.on_key_event(move |event: &KeyDownEvent, phase, window, cx| {
-                if phase.capture() && event.keystroke.key == "escape" {
-                    cx.stop_propagation();
-                    let held = field.update(cx, |field, cx| {
-                        cx.notify();
-                        field.drag.take()
-                    });
-                    if held.is_some() {
-                        rules.send(Change::Back, window, cx);
-                    }
                 }
             });
         },

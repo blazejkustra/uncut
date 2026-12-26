@@ -6,7 +6,10 @@ use gpui::{Context, Entity};
 use uncut_model::Id;
 
 use crate::timeline::board::{Board, LaneKind};
-use crate::timeline::geometry::{LANE_HEIGHTS, LaneSize, Rows, Scale, ZoomRange, scroll_limit};
+use crate::timeline::curves::Curve;
+use crate::timeline::geometry::{
+    CURVE_LANE, LANE_HEIGHTS, LaneSize, Rows, Scale, ZoomRange, scroll_limit,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tool {
@@ -16,6 +19,15 @@ pub enum Tool {
     Hand,
 }
 
+/// The key that ⌫ removes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PickedKey {
+    pub item: Id,
+    pub curve: Curve,
+    /// From the item's start.
+    pub frame: f64,
+}
+
 #[derive(Clone, PartialEq)]
 pub struct Stage {
     pub tool: Tool,
@@ -23,6 +35,9 @@ pub struct Stage {
     pub linking: bool,
     pub lane_size: LaneSize,
     heights: HashMap<Id, f32>,
+    /// The lanes of keys that are open under each track.
+    curves: HashMap<Id, Vec<Curve>>,
+    pub picked: Option<PickedKey>,
     /// Points per frame. `None` fits the project.
     zoom: Option<f64>,
     scroll: f64,
@@ -43,6 +58,8 @@ impl Default for Stage {
             linking: true,
             lane_size: LaneSize::Medium,
             heights: HashMap::new(),
+            curves: HashMap::new(),
+            picked: None,
             zoom: None,
             scroll: 0.0,
             scroll_y: 0.0,
@@ -123,12 +140,49 @@ impl Stage {
     }
 
     pub fn rows(&self, board: &Board) -> Rows {
-        Rows::new(
-            board
-                .lanes
-                .iter()
-                .map(|lane| self.lane_height(lane.id(), lane.kind)),
-        )
+        Rows::with_curves(board.lanes.iter().map(|lane| {
+            let height = self.lane_height(lane.id(), lane.kind);
+            (height, self.curves(lane.id()).to_vec())
+        }))
+    }
+
+    pub fn curves(&self, track: &str) -> &[Curve] {
+        self.curves.get(track).map_or(&[], Vec::as_slice)
+    }
+
+    pub fn has_curves(&self) -> bool {
+        !self.curves.is_empty()
+    }
+
+    pub fn show_curve(&mut self, track: &str, curve: Curve, shows: bool, cx: &mut Context<Self>) {
+        let mut open = self.curves.remove(track).unwrap_or_default();
+        open.retain(|it| *it != curve);
+        if shows {
+            open.push(curve);
+        }
+        if !open.is_empty() {
+            self.curves.insert(track.to_string(), open);
+        }
+        cx.notify();
+    }
+
+    /// Scrolls until a track with its open lanes shows down to the last one.
+    pub fn reveal_curves(&mut self, board: &Board, track: &str) {
+        let Some(lane) = board.lanes.iter().position(|lane| lane.id() == track) else {
+            return;
+        };
+        let rows = self.rows(board);
+        let (top, height) = rows.get(lane);
+        let bottom = top + height + self.curves(track).len() as f32 * CURVE_LANE;
+        let deepest = top.max(0.0);
+        self.scroll_y = self.scroll_y.max((bottom - self.height).min(deepest));
+    }
+
+    pub fn pick_key(&mut self, picked: Option<PickedKey>, cx: &mut Context<Self>) {
+        if self.picked != picked {
+            self.picked = picked;
+            cx.notify();
+        }
     }
 
     fn lane_height(&self, id: &str, kind: LaneKind) -> f32 {

@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use uncut_model::JsonField as _;
 
+use crate::agent::Piece;
 use crate::shell::Shell;
 use crate::timeline::board::Board;
 use crate::timeline::incoming::Incoming;
@@ -55,6 +56,7 @@ pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value 
         "lanes": board.as_deref().map(lanes),
         "selected": session.selected,
         "item": chosen(board.as_deref()),
+        "shownEnd": session.board().map(|board| board.end),
         "shown": chosen(session.board().as_deref()),
         "track": track,
         "canvas": canvas,
@@ -73,6 +75,8 @@ pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value 
         "scrollDown": stage.scroll_y,
         "lanesTop": board.as_deref().map(|board| tops(shell, board, cx)),
         "lanesAt": place.map(f32::from),
+        "curves": board.as_deref().map(|board| curves(shell, board, cx)),
+        "picked": stage.picked.as_ref().map(|it| json!([it.item, it.curve.name(), it.frame])),
         "tool": format!("{:?}", stage.tool),
         "copied": crate::clipboard::count(cx),
         "incoming": shell.lanes(cx).read(cx).incoming().map(incoming),
@@ -82,12 +86,61 @@ pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value 
         "toast": popups.toasts.read(cx).text().map(|text| text.to_string()),
         "sheet": popups.has_sheet(),
         "covered": popups.is_open(),
+        "chat": chat(shell, cx),
+        "exports": models.exports.read(cx).all(),
         "playhead": transport.place().map(|(origin, per_frame, clip)| {
             json!({
                 "x": origin + transport.frame() * per_frame,
                 "clip": [clip.x, clip.y, clip.w, clip.h],
             })
         }),
+    })
+}
+
+/// The open lanes of keys: the track's number, what moves, and where they are.
+fn curves(shell: &Shell, board: &Board, cx: &App) -> Vec<Value> {
+    let rows = &shell.models.stage.read(cx).rows(board);
+    let lanes = board.lanes.iter().enumerate().flat_map(|(index, lane)| {
+        let curves = rows.curves(index).iter().enumerate();
+        let place = move |row| rows.curve_row(index, row);
+        curves.map(move |(row, curve)| {
+            json!({ "lane": lane.number.to_string(), "name": curve.name(), "at": place(row) })
+        })
+    });
+    lanes.collect()
+}
+
+fn chat(shell: &Shell, cx: &App) -> Value {
+    let talk = shell.models.talk.read(cx);
+    let desk = shell.models.desk.read(cx);
+    let agent = talk.agent().cloned().unwrap_or_default();
+    let turns = talk.turns();
+    let turns = turns.iter().map(|turn| {
+        let texts = turn.pieces.iter().filter_map(|piece| match piece {
+            Piece::Text { text, .. } => Some(text.clone()),
+            _ => None,
+        });
+        json!({
+            "prompt": turn.prompt, "status": format!("{:?}", turn.status),
+            "pieces": turn.pieces.len(), "text": texts.collect::<Vec<_>>().join("\n"),
+            "chips": turn.chips.iter().map(|chip| &chip.label).collect::<Vec<_>>(),
+            "byUser": turn.by_user, "model": turn.model,
+            "undo": turn.change.as_ref().map(|change| format!("{:?}", change.undo)),
+            "edits": turn.change.as_ref().map_or(0, |change| change.edits.len()),
+        })
+    });
+    json!({
+        "agent": agent.name, "agents": talk.state().agents.len(),
+        "status": format!("{:?}", agent.status), "queued": agent.queued,
+        "chats": agent.chats.len(), "trouble": agent.trouble.map(|it| it.text),
+        "requests": agent.requests.iter().map(|it| &it.text).collect::<Vec<_>>(),
+        "turns": turns.collect::<Vec<_>>(),
+        "chips": talk.chips.iter().map(|chip| &chip.label).collect::<Vec<_>>(),
+        "nextModel": talk.model().map(|it| &it.name), "effort": talk.effort.name(),
+        "access": talk.access.name(), "plan": desk.shows_plan,
+        "planApproved": talk.state().plan.as_ref().map(|plan| plan.is_approved),
+        "compared": desk.compared, "marked": desk.marked,
+        "follows": shell.chat().read(cx).follows(),
     })
 }
 

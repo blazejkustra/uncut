@@ -7,7 +7,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Window, canvas, div, fill, point, px, size,
 };
 
-use super::{Change, ring};
+use super::{Change, hold, release_hold, ring};
 use crate::theme;
 
 type OnChange = Rc<dyn Fn(Change, &mut Window, &mut App)>;
@@ -173,6 +173,12 @@ fn follow(rail: Rail, value: f64, held: Held, on_change: OnChange) -> impl IntoE
                     cx.stop_propagation();
                     let to = rail.value_at(bounds, event.position.x);
                     pressed.update(cx, |held, _| *held = Some(to));
+                    let (held, back) = (pressed.clone(), press.clone());
+                    let give_up = move |window: &mut Window, cx: &mut App| {
+                        held.update(cx, |held, _| *held = None);
+                        back(Change::Back, window, cx);
+                    };
+                    hold(give_up, cx);
                     press(Change::Drag(to), window, cx);
                 }
             });
@@ -188,20 +194,14 @@ fn follow(rail: Rail, value: f64, held: Held, on_change: OnChange) -> impl IntoE
                     slide(Change::Drag(to), window, cx);
                 }
             });
-            let (dropped, rest) = (held.clone(), on_change.clone());
+            let (dropped, rest) = (held, on_change);
             window.on_mouse_event(move |_: &MouseUpEvent, phase, window, cx| {
                 if phase != DispatchPhase::Capture {
                     return;
                 }
                 if let Some(to) = dropped.update(cx, |held, _| held.take()) {
+                    release_hold(cx);
                     rest(Change::Set(to), window, cx);
-                }
-            });
-            window.on_key_event(move |event: &KeyDownEvent, phase, window, cx| {
-                let gives_up = phase.capture() && event.keystroke.key == "escape";
-                if gives_up && held.update(cx, |held, _| held.take()).is_some() {
-                    cx.stop_propagation();
-                    on_change(Change::Back, window, cx);
                 }
             });
         },

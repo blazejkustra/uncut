@@ -10,6 +10,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use uncut_model::{Id, TrackKind};
 
 use super::board::{Board, Lane, LaneKind};
+use super::key_heads::{KeyState, curves_menu, key_states};
 use super::plan::{Switch, add_track, delete_track, flip, is_on, rename_track};
 use crate::assets::Icon;
 use crate::desk::Models;
@@ -20,7 +21,8 @@ use crate::theme;
 pub const HEADS: f32 = 152.0;
 
 pub struct Heads {
-    models: Models,
+    pub(super) models: Models,
+    keys: Vec<KeyState>,
     hover: Option<Id>,
     renaming: Option<(Id, Entity<InputState>)>,
     resizing: Option<Resizing>,
@@ -36,8 +38,16 @@ impl Heads {
     pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
         redraw_unless_scrolled(&models.stage, cx);
+        cx.observe(&models.transport, |this, _, cx| {
+            let keys = key_states(&this.models, cx);
+            if keys != this.keys {
+                cx.notify();
+            }
+        })
+        .detach();
         Self {
             models,
+            keys: Vec::new(),
             hover: None,
             renaming: None,
             resizing: None,
@@ -164,6 +174,23 @@ impl Heads {
         })
     }
 
+    /// Chooses what shows its keys under the track.
+    fn curves_button(&self, lane: &Lane, index: usize, is_on: bool) -> Button {
+        let models = self.models.clone();
+        let id = SharedString::from(format!("{}-keys", lane.id()));
+        Button::icon(id, Icon::Curve, "Keys")
+            .icon_size(14.0)
+            .height(theme::DENSE - 2.0)
+            .colour(if is_on { theme::ACCENT } else { theme::TEXT_3 })
+            .on_press(move |press, window, cx| {
+                let board = models.session.read(cx).kept_board();
+                if let Some(board) = board.filter(|board| index < board.lanes.len()) {
+                    let entries = curves_menu(&models, &board, index, cx);
+                    Popups::menu_under(press, entries, window, cx);
+                }
+            })
+    }
+
     fn head(
         &self,
         board: &Board,
@@ -194,7 +221,9 @@ impl Heads {
             true => Switch::Mute,
             false => Switch::Hide,
         };
+        let has_curves = !self.models.stage.read(cx).curves(&id).is_empty();
         let switches: Vec<_> = [
+            (is_hovered || has_curves).then(|| self.curves_button(lane, index, has_curves)),
             self.switch(lane, Switch::Lock, is_hovered),
             self.switch(lane, off, is_hovered),
             self.switch(lane, Switch::Solo, is_hovered && is_sound),
@@ -330,6 +359,22 @@ impl Heads {
         .absolute()
     }
 
+    fn key_heads(&self, board: &Board, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let stage = self.models.stage.read(cx);
+        let (rows, down) = (stage.rows(board), stage.scroll_y);
+        let rows = &rows;
+        let places = board.lanes.iter().enumerate().flat_map(|(index, lane)| {
+            let curves = rows.curves(index).iter().enumerate();
+            let top = move |row| rows.curve_row(index, row).0 - down;
+            curves.map(move |(row, curve)| (lane, *curve, top(row)))
+        });
+        let places: Vec<_> = places.collect();
+        let states = places.iter().zip(&self.keys);
+        states
+            .map(|((lane, curve, top), state)| self.key_head(lane, *curve, state, *top, cx))
+            .collect()
+    }
+
     fn resize(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         let Some(held) = &self.resizing else { return };
         let height = held.height + f32::from(event.position.y) - held.from;
@@ -356,10 +401,15 @@ fn heads_of(this: &Heads, cx: &App) -> Option<BoardAndRows> {
 
 impl Render for Heads {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.keys = key_states(&self.models, cx);
         let heads = match heads_of(self, cx) {
-            Some((board, places)) => (0..places.len())
-                .map(|index| self.head(&board, index, places[index], cx))
-                .collect(),
+            Some((board, places)) => {
+                let heads =
+                    (0..places.len()).map(|index| self.head(&board, index, places[index], cx));
+                let mut heads: Vec<_> = heads.collect();
+                heads.extend(self.key_heads(&board, cx));
+                heads
+            }
             None => Vec::new(),
         };
         let follows = self.resizing.is_some().then(|| self.follow(cx));

@@ -206,6 +206,20 @@ pub fn set_ramp(board: &Board, id: &str, ramp: Option<&Ramp>) -> Planned {
     set_curve(board, clip, ramp.over(length), length, summary)
 }
 
+/// Keys of its own.
+pub(super) fn set_speed_keys(board: &Board, id: &str, keys: Vec<SpeedKey>) -> Planned {
+    let clip = timed(board, id)?;
+    can_ramp(clip)?;
+    let Some(curve) = uncut_model::speed::SpeedCurve::new(&keys) else {
+        return set_speed(board, id, 1.0);
+    };
+    let mut length = curve.local_frame(clip.item.source_span()).round().max(1.0);
+    while length > 1.0 && curve.source_frames(length) > media_left(clip) {
+        length -= 1.0;
+    }
+    set_curve(board, clip, keys, length, "Speed ramp".to_string())
+}
+
 fn set_curve(
     board: &Board,
     clip: &Clip,

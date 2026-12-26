@@ -82,6 +82,7 @@ const MEDIA: [(&str, &str, f64); 8] = [
 const MUSIC: (&str, &str, f64) = ("evening-theme", "Evening theme", 96.0);
 const SHOTS: usize = 6;
 const SHOT: f64 = 105.0;
+const LONG_SHOT: f64 = 360.0;
 
 pub fn seconds_of(media: &str) -> Option<f64> {
     let all = MEDIA.iter().chain(std::iter::once(&MUSIC));
@@ -124,7 +125,7 @@ pub fn open(dir: &str) -> Option<Arc<Project>> {
         LARGE => large(),
         _ => {
             let known = KNOWN.iter().find(|known| dir_of(known) == dir)?;
-            film(known.name)
+            film(known.name, SHOT)
         }
     };
     Project::from_value(project).ok().map(Arc::new)
@@ -161,13 +162,20 @@ fn media() -> Value {
     MEDIA.iter().map(video).chain([music]).collect()
 }
 
-fn film(name: &str) -> Value {
+/// The film before it was cut down: 1:12 long.
+pub fn long_cut(name: &str) -> Option<Arc<Project>> {
+    Project::from_value(film(name, LONG_SHOT))
+        .ok()
+        .map(Arc::new)
+}
+
+fn film(name: &str, length: f64) -> Value {
     let ins = [300.0, 1750.0, 700.0, 240.0, 1040.0, 60.0];
     let shots = MEDIA.iter().take(SHOTS).zip(ins).enumerate();
     let pictures = shots.clone().map(|(index, ((id, _, _), from))| {
         let mut shot = json!({
             "id": format!("shot-{}", index + 1), "type": "clip", "media": id, "in": from,
-            "duration": SHOT, "mute": true, "link": format!("link-{}", index + 1),
+            "duration": length, "mute": true, "link": format!("link-{}", index + 1),
         });
         if matches!(index, 2 | 4) {
             shot["transitionIn"] = json!({ "module": "transition.crossfade", "duration": 18 });
@@ -177,7 +185,7 @@ fn film(name: &str) -> Value {
     let voices = shots.map(|(index, ((id, _, _), from))| {
         json!({
             "id": format!("voice-{}", index + 1), "type": "audio", "media": id, "in": from,
-            "start": index as f64 * SHOT, "duration": SHOT, "link": format!("link-{}", index + 1),
+            "start": index as f64 * length, "duration": length, "link": format!("link-{}", index + 1),
         })
     });
     let title = |id: &str, text: &str, start: f64, duration: f64| json!({ "id": id, "type": "text", "text": text, "start": start, "duration": duration });
@@ -198,7 +206,7 @@ fn film(name: &str) -> Value {
               "items": voices.collect::<Vec<_>>() },
             { "id": "music", "kind": "audio", "name": "Music", "items": [
                 { "id": "music-1", "type": "audio", "media": "evening-theme", "in": 0, "start": 0,
-                  "duration": SHOT * SHOTS as f64, "gainDb": -6, "fadeIn": 36, "fadeOut": 60 },
+                  "duration": length * SHOTS as f64, "gainDb": -6, "fadeIn": 36, "fadeOut": 60 },
             ]},
         ],
     })
@@ -246,6 +254,10 @@ fn lane(kind: &str, number: usize, count: usize) -> Value {
         };
         item["id"] = json!(id);
         item["duration"] = json!(duration);
+        match kind {
+            "audio" => item["gainKeys"] = volume_keys(duration),
+            _ => item["keys"] = opacity_keys(duration),
+        }
         if !is_main {
             item["start"] = json!(index * step);
         }
@@ -260,6 +272,22 @@ fn lane(kind: &str, number: usize, count: usize) -> Value {
         "id": format!("lane-{number}"), "kind": kind, "name": name,
         "items": (0..count).map(item).collect::<Vec<_>>(),
     })
+}
+
+fn opacity_keys(duration: usize) -> Value {
+    json!([
+        { "frame": 0, "opacity": 0.2, "scale": 1, "ease": "inOut" },
+        { "frame": duration / 3, "opacity": 1, "scale": 1.2, "ease": "out" },
+        { "frame": duration - 10, "opacity": 0.4, "scale": 1 },
+    ])
+}
+
+fn volume_keys(duration: usize) -> Value {
+    json!([
+        { "frame": duration / 4, "db": -4 },
+        { "frame": duration / 2, "db": 2 },
+        { "frame": duration - 8, "db": -9 },
+    ])
 }
 
 #[cfg(test)]

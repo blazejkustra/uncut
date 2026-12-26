@@ -28,6 +28,7 @@ uncut-server.workspace = true
 uncut-ui.workspace = true
 
 [dev-dependencies]
+image = { workspace = true, features = ["png"] }
 tempfile.workspace = true
 
 [[test]]

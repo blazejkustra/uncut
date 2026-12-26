@@ -13,27 +13,32 @@ mod welcome;
 
 use gpui::{
     AnyElement, AppContext as _, Context, Div, DragMoveEvent, Entity, ExternalPaths, FocusHandle,
-    InteractiveElement as _, IntoElement, KeyDownEvent, MouseDownEvent, ParentElement as _, Render,
-    Role, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    InteractiveElement as _, IntoElement, KeyDownEvent, Keystroke, MouseDownEvent,
+    ParentElement as _, Render, Role, Stateful, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px,
 };
 use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 
 use uncut_protocol::Import;
 
-use self::chat::Chat;
+use self::chat::{Chat, PlanPage};
 use self::divider::Dividers;
 use self::inspector::Inspector;
 use self::library::Library;
 use self::title_bar::TitleBar;
 use self::viewer::Viewer;
 use self::welcome::Welcome;
+use crate::agent::Talk;
 use crate::clipboard::{copy_selected, cut_selected, paste_at_playhead};
 use crate::commands::{run, select_all};
 use crate::desk::{Desk, Models};
+use crate::exports::Exports;
 use crate::host::{Outside, WindowView};
 use crate::keymap::{Command, key_of, keymap};
 use crate::layout::{Arrangement, Panel, TITLE_BAR, ViewKind};
-use crate::parts::{Look as _, Popups, filling, go_home, kept, popups, shadow, words};
+use crate::parts::{
+    Look as _, Popups, filling, give_up_hold, go_home, kept, popups, shadow, words,
+};
 use crate::pictures::Pictures;
 use crate::session::{Drafted, Edited, Session, Switched};
 use crate::stage::Stage;
@@ -58,6 +63,7 @@ pub struct Shell {
     timeline: Entity<TimelinePanel>,
     strip: Entity<Strip>,
     welcome: Entity<Welcome>,
+    plan: Entity<PlanPage>,
     dividers: Entity<Dividers>,
     regions: Regions,
     has_files_over: bool,
@@ -83,13 +89,16 @@ impl Shell {
         let Outside {
             client,
             modules,
+            agents,
             artwork,
             host,
             player,
         } = outside;
         let line = host.open_playhead(view, theme::PLAYHEAD_LINE).ok();
+        let session = cx.new(|cx| Session::new(client, window, cx));
         let models = Models {
-            session: cx.new(|cx| Session::new(client, window, cx)),
+            exports: cx.new(|cx| Exports::new(&session, window, cx)),
+            session,
             stage: cx.new(|_| Stage::default()),
             transport: cx.new(|cx| Transport::new(player, line, window, cx)),
             pictures: cx.new(|_| Pictures::new(artwork)),
@@ -97,6 +106,7 @@ impl Shell {
             popups: popups(window, cx),
             host,
             modules,
+            talk: cx.new(|cx| Talk::new(agents, window, cx)),
         };
         let toasts = models.popups.read(cx).toasts.clone();
         Self::connect(&models, window, cx);
@@ -108,10 +118,11 @@ impl Shell {
             library: cx.new(|cx| Library::new(models.clone(), cx)),
             viewer: cx.new(|cx| Viewer::new(models.clone(), toasts, window, cx)),
             inspector: cx.new(|cx| Inspector::new(models.clone(), cx)),
-            chat: cx.new(|cx| Chat::new(window, cx)),
+            chat: cx.new(|cx| Chat::new(models.clone(), window, cx)),
             timeline: cx.new(|cx| TimelinePanel::new(models.clone(), cx)),
             strip: cx.new(|cx| Strip::new(models.clone(), cx)),
             welcome,
+            plan: cx.new(|cx| PlanPage::new(models.clone(), cx)),
             dividers: cx.new(|cx| Dividers::new(models.clone(), cx)),
             regions: Regions {
                 library: cx.focus_handle(),
@@ -214,6 +225,11 @@ impl Shell {
     }
 
     #[cfg(feature = "driver")]
+    pub fn chat(&self) -> Entity<Chat> {
+        self.chat.clone()
+    }
+
+    #[cfg(feature = "driver")]
     pub fn viewer_corner(&self, cx: &gpui::App) -> Option<(f64, f64)> {
         self.viewer.read(cx).corner()
     }
@@ -230,6 +246,10 @@ impl Shell {
         if stroke.key == "tab" && stroke.modifiers.control {
             cx.stop_propagation();
             self.next_region(stroke.modifiers.shift, window, cx);
+            return;
+        }
+        if self.answers_agent(stroke, cx) {
+            cx.stop_propagation();
             return;
         }
         let presses_control = matches!(stroke.key.as_str(), "space" | "enter");
@@ -250,8 +270,44 @@ impl Shell {
         run(command, &self.models, window, cx);
     }
 
+    /// The keys of a request that waits in the chat.
+    fn answers_agent(&self, stroke: &Keystroke, cx: &mut Context<Self>) -> bool {
+        let held = &stroke.modifiers;
+        let chat = self.chat.clone();
+        match stroke.key.as_str() {
+            "enter" if held.platform => chat.update(cx, |chat, cx| chat.reply(true, cx)),
+            "backspace" if held.platform => chat.update(cx, |chat, cx| chat.reply(false, cx)),
+            key if !held.modified() => match key.parse::<usize>() {
+                Ok(number @ 1..=9) => chat.update(cx, |chat, cx| chat.choose(number - 1, cx)),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// Points the next message at what is selected, and shows the chat for it.
+    fn add_to_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let is_shown = {
+            let desk = self.models.desk.read(cx);
+            desk.goal(window).chat > 0.0
+        };
+        if !is_shown {
+            self.toggle(Panel::Chat, window, cx);
+        }
+        let composer = self.chat.read(cx).composer.clone();
+        composer.update(cx, |composer, cx| composer.add_selection(window, cx));
+    }
+
     /// What Esc does before it deselects.
     fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if give_up_hold(window, cx) {
+            return true;
+        }
+        if self.models.desk.read(cx).shows_plan {
+            let desk = self.models.desk.clone();
+            desk.update(cx, |desk, cx| desk.show_plan(false, cx));
+            return true;
+        }
         let lanes = self.timeline.read(cx).lanes.clone();
         let was_carrying = cx.stop_active_drag(window);
         if lanes.update(cx, |lanes, cx| lanes.cancel(cx)) || was_carrying {
@@ -385,12 +441,17 @@ impl Shell {
                     .into_any_element(),
             );
         }
+        let plan = self.models.desk.read(cx).shows_plan.then(|| {
+            let page = div().absolute().inset_0().child(self.plan.clone());
+            gpui::deferred(page)
+        });
         let viewer = self
             .region("viewer-panel", "Viewer", &self.regions.viewer, window)
             .flex_1()
             .min_w_0()
             .h_full()
-            .child(self.viewer.clone());
+            .child(self.viewer.clone())
+            .children(plan);
         columns.push(viewer.into_any_element());
         if size.inspector > 0.0 {
             let region = self.region(
@@ -588,6 +649,9 @@ impl Shell {
             run(Command::Delete, &this.models, window, cx);
         }))
         .on_action(cx.listener(|this, _: &SelectAll, _, cx| select_all(&this.models, cx)))
+        .on_action(cx.listener(|this, _: &menus::AddToChat, window, cx| {
+            this.add_to_chat(window, cx);
+        }))
         .on_action(cx.listener(|this, _: &menus::ExportProject, window, cx| {
             export::open(&this.models, window, cx);
         }))

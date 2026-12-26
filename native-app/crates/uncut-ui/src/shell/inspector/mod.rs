@@ -23,7 +23,7 @@ use self::section::Section;
 use self::typed::{Target, Typed};
 use crate::commands::LATER;
 use crate::desk::Models;
-use crate::parts::{Button, scrollbar};
+use crate::parts::{Button, SCROLLS, scrollbar};
 use crate::theme;
 use crate::timeline::board::{Board, Clip};
 use crate::timeline::plan::sound_of;
@@ -244,6 +244,7 @@ impl Render for Inspector {
             .child(tabs)
             .child(
                 div()
+                    .group(SCROLLS)
                     .relative()
                     .flex_1()
                     .min_h_0()

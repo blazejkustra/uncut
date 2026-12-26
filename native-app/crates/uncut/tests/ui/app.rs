@@ -7,6 +7,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use image::RgbaImage;
 use serde_json::{Value, json};
 
 /// One window at a time, as they share the screen and the keyboard's focus.
@@ -16,7 +17,7 @@ pub struct App {
     child: Child,
     orders: UnixStream,
     answers: BufReader<UnixStream>,
-    _folder: tempfile::TempDir,
+    folder: tempfile::TempDir,
     _turn: MutexGuard<'static, ()>,
 }
 
@@ -52,6 +53,8 @@ fn physical(stroke: &str) -> (u16, Value) {
         "2" => 19,
         "3" => 20,
         "=" => 24,
+        "[" => 33,
+        "]" => 30,
         "-" => 27,
         "return" => 36,
         "tab" => 48,
@@ -104,7 +107,7 @@ impl App {
             child,
             orders,
             answers,
-            _folder: folder,
+            folder,
             _turn: turn,
         };
         app.wait();
@@ -218,6 +221,14 @@ impl App {
         self.tree().into_iter().find(|node| node["name"] == name)
     }
 
+    /// The control with this role and name.
+    pub fn find_role(&mut self, role: &str, name: &str) -> Value {
+        let named = |node: &Value| node["role"] == role && node["name"] == name;
+        let tree = self.tree();
+        let found = tree.iter().find(|node| named(node)).cloned();
+        found.unwrap_or_else(|| panic!("no {role} is called {name:?}"))
+    }
+
     /// The middle of the control with this name.
     pub fn place(&mut self, name: &str) -> At {
         let Some(node) = self.find(name) else {
@@ -255,6 +266,21 @@ impl App {
         )
     }
 
+    /// Where a frame of an open lane of keys is, at a part of its height from the top.
+    pub fn on_curve(&mut self, name: &str, frame: f64, part: f64) -> At {
+        let state = self.state();
+        let curves = state["curves"].as_array().unwrap();
+        let curve = curves.iter().find(|it| it["name"] == name);
+        let curve = curve.unwrap_or_else(|| panic!("no lane of {name} among {curves:?}"));
+        let read = |value: &Value| value.as_f64().unwrap();
+        let across = frame * read(&state["perFrame"]) - read(&state["scroll"]);
+        let down = read(&curve["at"][0]) + read(&curve["at"][1]) * part;
+        At(
+            read(&state["lanesAt"][0]) + across,
+            read(&state["lanesAt"][1]) + down - read(&state["scrollDown"]),
+        )
+    }
+
     /// Start and length of an item.
     pub fn clip(&mut self, id: &str) -> Option<(f64, f64)> {
         let state = self.state();
@@ -281,6 +307,13 @@ impl App {
         };
         let path = folder.join(format!("{name}.png"));
         self.tell(json!({ "do": "screenshot", "path": path }));
+    }
+
+    /// What the window shows, one point to a pixel or more.
+    pub fn pixels(&mut self) -> RgbaImage {
+        let path = self.folder.path().join("window.png");
+        self.tell(json!({ "do": "screenshot", "path": path }));
+        image::open(path).unwrap().into_rgba8()
     }
 
     /// Scrolls the panel under a point.

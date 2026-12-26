@@ -1,5 +1,7 @@
 //! The lanes with the clips, and everything the pointer does on them.
 
+mod keys;
+
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -19,6 +21,7 @@ use super::board::{Board, Clip, LaneKind};
 use super::drag::{Drag, Kind, drop_at};
 use super::geometry::{Edge, Rows, Scale, Target, target_at};
 use super::incoming::{Incoming, MediaDrag, What};
+use super::key_lanes::KeyLanes;
 use super::overlay::Overlay;
 use super::paint::Scene;
 use super::plan::blade;
@@ -27,7 +30,7 @@ use crate::desk::Models;
 use crate::host::Rect;
 use crate::parts::{Popups, go_home};
 use crate::session::{Pick, Session};
-use crate::stage::Tool;
+use crate::stage::{PickedKey, Tool};
 use crate::theme;
 
 /// Within this distance of an edge a drag scrolls the lanes.
@@ -43,6 +46,8 @@ pub struct Lanes {
     incoming: Option<Incoming>,
     hover: Option<Target>,
     is_scrolling: bool,
+    /// The playhead's frame while it is on a key.
+    lit: Option<f64>,
     pub focus: FocusHandle,
     pub draws: u64,
     pub painted: Rc<Cell<usize>>,
@@ -55,6 +60,15 @@ impl Lanes {
         cx.observe(&models.pictures, |_, _, cx| cx.notify())
             .detach();
         cx.observe(&models.popups, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.transport, |this, transport, cx| {
+            let lit = this.lit_at(transport.read(cx).frame().floor(), cx);
+            if lit != this.lit {
+                this.lit = lit;
+                cx.notify();
+            }
+        })
+        .detach();
         Self {
             models,
             bounds: Rc::default(),
@@ -62,6 +76,7 @@ impl Lanes {
             incoming: None,
             hover: None,
             is_scrolling: false,
+            lit: None,
             focus: cx.focus_handle().tab_stop(true),
             draws: 0,
             painted: Rc::default(),
@@ -131,7 +146,13 @@ impl Lanes {
         }
         let modifiers = event.modifiers;
         let solo = modifiers.alt || !self.models.stage.read(cx).linking;
-        match self.target(event.position, &board, cx) {
+        let target = self.target(event.position, &board, cx);
+        if !matches!(target, Target::Curve { .. } | Target::Mark { .. }) {
+            self.models
+                .stage
+                .update(cx, |stage, cx| stage.pick_key(None, cx));
+        }
+        match target {
             Target::Clip { lane, clip } | Target::Trim { lane, clip, .. }
                 if tool == Tool::Blade =>
             {
@@ -168,6 +189,12 @@ impl Lanes {
                     event.position,
                     snap,
                 ));
+            }
+            Target::Curve { lane, row, key } => {
+                self.press_curve(&board, (lane, row), key, event, window, cx);
+            }
+            Target::Mark { lane, clip, frame } => {
+                self.press_mark(&board, (lane, clip), frame, cx);
             }
             Target::Empty { .. } => {
                 let adds = modifiers.shift || modifiers.platform;
@@ -304,6 +331,16 @@ impl Lanes {
         cx.notify();
         let session = self.models.session.clone();
         if drag.is_real {
+            if let Kind::Key { id, curve, to, .. } = &drag.kind {
+                let picked = PickedKey {
+                    item: id.clone(),
+                    curve: *curve,
+                    frame: to.0,
+                };
+                self.models
+                    .stage
+                    .update(cx, |stage, cx| stage.pick_key(Some(picked), cx));
+            }
             if let Some(plan) = drag.plan {
                 session.update(cx, |session, cx| session.edit(plan, window, cx));
             }
@@ -376,7 +413,13 @@ impl Lanes {
         let Some(board) = self.board(cx) else { return };
         let session = self.models.session.clone();
         match self.target(event.position, &board, cx) {
-            Target::Clip { lane, clip } | Target::Trim { lane, clip, .. } => {
+            Target::Curve { lane, row, key } => {
+                self.open_curve_menu(&board, (lane, row), key, event, window, cx);
+                return;
+            }
+            Target::Clip { lane, clip }
+            | Target::Trim { lane, clip, .. }
+            | Target::Mark { lane, clip, .. } => {
                 let id = board.lanes[lane].clips[clip].item.id.clone();
                 if !session.read(cx).selected.contains(&id) {
                     session.update(cx, |session, cx| session.select(&id, Pick::Only, false, cx));
@@ -421,7 +464,13 @@ impl Lanes {
     fn hover(&mut self, at: Option<Point<Pixels>>, cx: &mut Context<Self>) {
         let board = self.board(cx);
         let target = at.zip(board).map(|(at, board)| self.target(at, &board, cx));
-        let target = target.filter(|target| !matches!(target, Target::Empty { .. }));
+        let is_something = |target: &Target| {
+            !matches!(
+                target,
+                Target::Empty { .. } | Target::Curve { key: None, .. }
+            )
+        };
+        let target = target.filter(is_something);
         if target != self.hover {
             self.hover = target;
             cx.notify();
@@ -435,6 +484,7 @@ impl Lanes {
                 Kind::Marquee { .. } => CursorStyle::Arrow,
                 Kind::Move { .. } | Kind::Copy { .. } if !drag.is_real => CursorStyle::PointingHand,
                 Kind::Copy { .. } => CursorStyle::DragCopy,
+                Kind::Key { .. } => CursorStyle::PointingHand,
                 _ => CursorStyle::ClosedHand,
             };
         }
@@ -558,6 +608,19 @@ impl Lanes {
         if let Some(gap) = gap {
             over.gap(&board, &gap, window, cx);
         }
+        if let Some(marked) = &self.models.desk.read(cx).marked {
+            over.marked(&board, marked, window);
+        }
+        let keys = KeyLanes {
+            kept: &kept,
+            board: &board,
+            rows: &rows,
+            scale,
+            scroll_y,
+            picked: self.models.stage.read(cx).picked.as_ref(),
+            lit: self.lit,
+        };
+        keys.paint(area, window);
         over.edge(&board, self.drag.as_ref(), self.hover.as_ref(), window);
         if let Some(drag) = self.drag.as_ref().filter(|drag| drag.is_real) {
             over.drag(&kept, drag, window, cx);
@@ -756,5 +819,6 @@ impl Render for Lanes {
             }))
             .child(body.absolute().size_full().into_any())
             .children(self.readable(cx))
+            .children(self.readable_keys(cx))
     }
 }

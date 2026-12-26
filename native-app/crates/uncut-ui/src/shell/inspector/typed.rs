@@ -5,7 +5,7 @@ use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Styled as _, Subscription, Window, div, px,
 };
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::input::{Enter, Escape, InputEvent, Textarea, TextareaState};
 use uncut_model::Id;
 
 use super::Inspector;
@@ -55,18 +55,14 @@ impl Typed {
                 .default_value(shown)
         });
         let (models, wanted) = (models.clone(), target.clone());
-        let events = cx.subscribe_in(&input, window, move |_, input, event, window, cx| {
-            let keep = match event {
-                InputEvent::Change => Keep::Draft,
-                InputEvent::Blur => Keep::Edit,
-                _ => return,
-            };
-            let (words, target) = (input.read(cx).value().to_string(), wanted.clone());
-            let models = models.clone();
-            window.defer(cx, move |window, cx| {
-                let planned = |board: &Board, _| target.plan(board, &words);
-                apply(&models, keep, planned, window, cx);
-            });
+        let events = cx.subscribe_in(&input, window, move |this, input, event, window, cx| {
+            if matches!(event, InputEvent::Blur) {
+                this.finish_typing(&wanted, window, cx);
+            }
+            if matches!(event, InputEvent::Change) {
+                let words = input.read(cx).value().to_string();
+                write(&models, Keep::Draft, wanted.clone(), words, window, cx);
+            }
         });
         Self {
             target,
@@ -92,7 +88,42 @@ impl Typed {
     }
 }
 
+fn write(
+    models: &Models,
+    keep: Keep,
+    target: Target,
+    words: String,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let models = models.clone();
+    window.defer(cx, move |window, cx| {
+        let planned = |board: &Board, _| target.plan(board, &words);
+        apply(&models, keep, planned, window, cx);
+    });
+}
+
 impl Inspector {
+    /// Makes one edit of what was typed, if it is new.
+    fn finish_typing(&mut self, target: &Target, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(typed) = self.typed.iter_mut().find(|it| it.target == *target) else {
+            return;
+        };
+        let words = typed.input.read(cx).value().to_string();
+        let keep = match words == typed.kept {
+            true => Keep::Nothing,
+            false => Keep::Edit,
+        };
+        typed.kept.clone_from(&words);
+        write(&self.models, keep, target.clone(), words, window, cx);
+    }
+
+    fn leave_words(&mut self, target: &Target, window: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        self.finish_typing(target, window, cx);
+        go_home(window, cx);
+    }
+
     /// The field of these words, the same one for as long as they are in sight.
     pub fn typed(
         &mut self,
@@ -109,6 +140,7 @@ impl Inspector {
             self.typed.len() - 1
         });
         self.typed[at].follow(now, window, cx);
+        let (target, own) = (self.typed[at].target.clone(), self.typed[at].target.clone());
         let field = Textarea::new(&self.typed[at].input)
             .appearance(false)
             .bordered(false)
@@ -124,14 +156,14 @@ impl Inspector {
             .border_color(theme::CLEAR)
             .hover(|style| style.border_color(theme::BORDER_STRONG))
             .type_size(theme::SMALL)
-            .on_key_down(|event, window, cx| {
-                let is_done = event.keystroke.key == "escape"
-                    || (event.keystroke.key == "enter" && event.keystroke.modifiers.platform);
-                if is_done {
-                    cx.stop_propagation();
-                    go_home(window, cx);
+            .capture_action(cx.listener(move |this, _: &Escape, window, cx| {
+                this.leave_words(&target, window, cx);
+            }))
+            .capture_action(cx.listener(move |this, enter: &Enter, window, cx| {
+                if enter.secondary {
+                    this.leave_words(&own, window, cx);
                 }
-            })
+            }))
             .child(field)
             .into_any_element()
     }

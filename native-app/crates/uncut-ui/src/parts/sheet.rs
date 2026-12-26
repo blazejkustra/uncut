@@ -11,7 +11,7 @@ use gpui::{
 };
 
 use super::menu::{Closed, Entry, Menu};
-use super::{Button, Look as _, Press, Toast, Toasts, shadow, words};
+use super::{Button, Look as _, Press, Toast, Toasts, give_up_hold, shadow, words};
 use crate::assets::Icon;
 use crate::theme;
 
@@ -100,6 +100,11 @@ impl Popups {
         Self::open_menu(at, Anchor::TopRight, entries, window, cx);
     }
 
+    pub fn menu_above(press: &Press, entries: Vec<Entry>, window: &mut Window, cx: &mut App) {
+        let at = press.bounds.origin - point(px(0.0), px(4.0));
+        Self::open_menu(at, Anchor::BottomLeft, entries, window, cx);
+    }
+
     pub fn menu_above_right(press: &Press, entries: Vec<Entry>, window: &mut Window, cx: &mut App) {
         let at = press.bounds.top_right() - point(px(0.0), px(4.0));
         Self::open_menu(at, Anchor::BottomRight, entries, window, cx);
@@ -179,7 +184,9 @@ impl Popups {
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
                     cx.stop_propagation();
-                    this.close_panel(window, cx);
+                    if !give_up_hold(window, cx) {
+                        this.close_panel(window, cx);
+                    }
                 }
             }))
             .child(panel.view.clone());
@@ -235,7 +242,9 @@ impl Popups {
             }
             "escape" => {
                 cx.stop_propagation();
-                window.defer(cx, Self::close_sheet);
+                if !give_up_hold(window, cx) {
+                    window.defer(cx, Self::close_sheet);
+                }
             }
             _ => {}
         }
@@ -320,7 +329,13 @@ pub fn sheet_with(
         .justify_between()
         .child(words(title.clone(), theme::TITLE, theme::TEXT).font_weight(theme::SEMIBOLD))
         .child(close);
-    let note = note.map(|note| words(note, theme::SMALL, theme::TEXT_2).figures());
+    let note = note.map(|note| {
+        words(note.clone(), theme::SMALL, theme::TEXT_2)
+            .figures()
+            .id("sheet-note")
+            .role(Role::Status)
+            .aria_label(note)
+    });
     let foot = div()
         .mt(px(24.0))
         .h(px(60.0))

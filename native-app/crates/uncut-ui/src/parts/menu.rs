@@ -12,6 +12,8 @@ use crate::theme;
 pub enum Entry {
     Item(Item),
     Line,
+    /// Small words that do nothing.
+    Note(SharedString),
 }
 
 pub struct Item {
@@ -109,7 +111,7 @@ impl Menu {
     fn position(&self, wanted: impl Fn(&Item) -> bool) -> Option<usize> {
         self.entries.iter().position(|entry| match entry {
             Entry::Item(item) => wanted(item),
-            Entry::Line => false,
+            Entry::Line | Entry::Note(_) => false,
         })
     }
 
@@ -235,6 +237,12 @@ impl Render for Menu {
         let rows: Vec<_> = (0..self.entries.len())
             .map(|index| match &self.entries[index] {
                 Entry::Item(item) => self.row(index, item, cx).into_any_element(),
+                Entry::Note(text) => words(text.clone(), theme::SMALL, theme::TEXT_3)
+                    .whitespace_normal()
+                    .max_w(px(260.0))
+                    .px(px(8.0))
+                    .py(px(5.0))
+                    .into_any_element(),
                 Entry::Line => div()
                     .h(px(1.0))
                     .my(px(4.0))

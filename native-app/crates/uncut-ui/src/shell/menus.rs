@@ -34,6 +34,7 @@ actions!(
         ShowTimeline,
         Duplicate,
         DeleteSelected,
+        AddToChat,
     ]
 );
 
@@ -69,6 +70,7 @@ pub fn install(cx: &mut App) {
         KeyBinding::new("cmd-m", Minimise, None),
         KeyBinding::new("shift-cmd-l", ToggleLibrary, here),
         KeyBinding::new("shift-cmd-i", ToggleInspector, here),
+        KeyBinding::new("cmd-l", AddToChat, here),
         KeyBinding::new("alt-cmd-l", ToggleChat, here),
         KeyBinding::new("shift-cmd-t", ToggleTimeline, here),
         KeyBinding::new("shift-cmd-f", ToggleChatView, here),
@@ -192,6 +194,8 @@ fn menus(file: &FileMenu) -> Vec<Menu> {
                 MenuItem::action("Delete", DeleteSelected),
                 line(),
                 MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
+                line(),
+                MenuItem::action("Add to Chat", AddToChat),
             ],
         ),
         menu(

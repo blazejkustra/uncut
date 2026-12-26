@@ -2,7 +2,7 @@
 //! player's picture and the playhead, are added where macOS shows them.
 
 use gpui::{Context, Window};
-use image::{Rgba, RgbaImage, imageops};
+use image::{Rgba, RgbaImage};
 
 use crate::host::{Pixels, Rect};
 use crate::shell::Shell;
@@ -29,7 +29,7 @@ pub fn of(
         let (x, y) = ((x * scale).round() as i64, (y * scale).round() as i64);
         lay(&mut whole, picture, x, y);
     }
-    over(&mut whole, &drawn);
+    over(&mut whole, &drawn, 0, 0);
     let is_covered = shell.models.popups.read(cx).is_open();
     if let Some((origin, per_frame, clip)) = transport.place().filter(|_| !is_covered) {
         let x = origin + transport.frame() * per_frame;
@@ -41,13 +41,20 @@ pub fn of(
 fn lay(whole: &mut RgbaImage, picture: Pixels, x: i64, y: i64) {
     let bytes = std::sync::Arc::unwrap_or_clone(picture.bytes);
     if let Some(picture) = RgbaImage::from_raw(picture.width, picture.height, bytes) {
-        imageops::replace(whole, &picture, x, y);
+        over(whole, &picture, x, y);
     }
 }
 
-/// GPUI's colours are already multiplied with their alpha.
-fn over(whole: &mut RgbaImage, drawn: &RgbaImage) {
-    for (under, above) in whole.pixels_mut().zip(drawn.pixels()) {
+/// Lays a picture whose colours are already multiplied with their alpha. What is below stays
+/// opaque.
+fn over(whole: &mut RgbaImage, layer: &RgbaImage, x: i64, y: i64) {
+    let (width, height) = (i64::from(whole.width()), i64::from(whole.height()));
+    for (column, row, above) in layer.enumerate_pixels() {
+        let (column, row) = (x + i64::from(column), y + i64::from(row));
+        if !(0..width).contains(&column) || !(0..height).contains(&row) {
+            continue;
+        }
+        let under = whole.get_pixel_mut(column as u32, row as u32);
         let rest = 255 - u16::from(above.0[3]);
         for part in 0..3 {
             let below = u16::from(under.0[part]) * rest / 255;
@@ -75,5 +82,26 @@ fn playhead(whole: &mut RgbaImage, x: f64, clip: Rect, scale: f64) {
         let half = (12.0 - down).clamp(0.0, 6.0) / 6.0 * 5.5;
         let half = half.max(0.5);
         fill(middle - half, middle + half, row);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_layer_with_clear_pixels_leaves_the_window_opaque() {
+        let mut whole = RgbaImage::from_pixel(3, 1, Rgba([10, 10, 10, 255]));
+        let mut layer = RgbaImage::from_pixel(2, 1, Rgba([200, 100, 50, 255]));
+        layer.put_pixel(1, 0, Rgba([100, 50, 25, 128]));
+        over(&mut whole, &layer, 1, 0);
+        let pixels: Vec<_> = whole.pixels().map(|pixel| pixel.0).collect();
+        assert_eq!(
+            pixels,
+            [[10, 10, 10, 255], [200, 100, 50, 255], [104, 54, 29, 255]]
+        );
+        let sheet = RgbaImage::from_pixel(3, 1, Rgba([22, 22, 22, 255]));
+        over(&mut whole, &sheet, 0, 0);
+        assert!(whole.pixels().all(|pixel| pixel.0 == [22, 22, 22, 255]));
     }
 }

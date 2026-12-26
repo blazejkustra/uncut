@@ -7,7 +7,7 @@ use uncut_core::keys::{KeyProperty, value_at};
 use uncut_core::text::{TextDecor, TextLook, TextPlacement, look_of};
 use uncut_model::{Item, ItemType, ModuleUse, TimedModule, Track, Transform};
 
-use super::effects::{MASK, Param};
+use super::effects::{CROP, MASK, Param};
 use super::{Slot, Value};
 use crate::timeline::board::{Board, Clip};
 use crate::timeline::plan::sound_of;
@@ -91,6 +91,24 @@ fn mask_now(board: &Board, clip: &Clip, param: &Param, frame: f64) -> f64 {
         "w" if own <= 0.0 => area.w.round(),
         "h" if own <= 0.0 => area.h.round(),
         _ => own.round(),
+    }
+}
+
+/// The value whose keys these are.
+pub fn value_of_key(property: KeyProperty) -> Value {
+    let crop = |key: &str| {
+        let param = CROP.params.iter().find(|param| param.key == key);
+        param.map_or(Value::X, Value::Effect)
+    };
+    match property {
+        KeyProperty::X => Value::X,
+        KeyProperty::Y => Value::Y,
+        KeyProperty::Scale => Value::Scale,
+        KeyProperty::Opacity => Value::Opacity,
+        KeyProperty::MaskX => crop("x"),
+        KeyProperty::MaskY => crop("y"),
+        KeyProperty::MaskW => crop("w"),
+        KeyProperty::MaskH => crop("h"),
     }
 }
 

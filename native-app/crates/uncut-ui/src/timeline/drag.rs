@@ -4,8 +4,9 @@ use gpui::{Modifiers, Pixels, Point, SharedString};
 use uncut_model::Id;
 
 use super::board::Board;
+use super::curves::{Axis, Curve, Knot};
 use super::geometry::{Box, Edge, Rows, Scale, clip_box};
-use super::plan::{Copied, Drop, Plan, Planned, copy, move_clips, paste, trim};
+use super::plan::{Copied, Drop, Plan, Planned, copy, move_clips, move_knot, paste, trim};
 use super::snap::Snap;
 use crate::number;
 use crate::session::Pick;
@@ -26,6 +27,15 @@ pub enum Kind {
     Trim {
         id: Id,
         edge: Edge,
+    },
+    /// A key of a curve, with ⇧ only across and with ⌥ as a copy.
+    Key {
+        id: Id,
+        curve: Curve,
+        knot: Knot,
+        axis: Axis,
+        /// The frame of the item and the value it goes to.
+        to: (f64, f64),
     },
     Marquee {
         before: Vec<Id>,
@@ -117,7 +127,7 @@ impl Drag {
     }
 
     pub fn plan_for(
-        &self,
+        &mut self,
         board: &Board,
         rows: &Rows,
         scale: &Scale,
@@ -125,6 +135,9 @@ impl Drag {
         linking: bool,
     ) -> Option<Planned> {
         let frames = (self.now.0 - self.from.0) / scale.per_frame;
+        if let Kind::Key { .. } = self.kind {
+            return self.plan_key(board, frames, modifiers);
+        }
         let solo = modifiers.alt || !linking;
         let free = Snap::off();
         let snap = match modifiers.platform {
@@ -146,8 +159,41 @@ impl Drag {
                 }))
             }
             Kind::Trim { id, edge } => Some(trim(board, id, *edge, frames, snap, solo)),
+            Kind::Key { .. } => None,
             Kind::Marquee { .. } | Kind::Pan => None,
         }
+    }
+
+    fn plan_key(&mut self, board: &Board, frames: f64, modifiers: &Modifiers) -> Option<Planned> {
+        let (down, free) = (self.now.1 - self.from.1, Snap::off());
+        let Kind::Key {
+            id,
+            curve,
+            knot,
+            axis,
+            to,
+        } = &mut self.kind
+        else {
+            return None;
+        };
+        let clip = board.clip(id)?;
+        let snap = match modifiers.platform {
+            true => &free,
+            false => &self.snap,
+        };
+        let at = clip.start + knot.frame + frames.round();
+        let hit = snap.nearest(&[at]);
+        let local = at + hit.map_or(0.0, |hit| hit.shift) - clip.start;
+        to.0 = local.clamp(0.0, clip.duration - 1.0);
+        to.1 = match modifiers.shift || down.abs() <= SLACK {
+            true => knot.value,
+            false => curve.allowed(axis.moved(knot.value, down)),
+        };
+        let plan = move_knot(board, id, *curve, knot.frame, *to, modifiers.alt);
+        Some(plan.map(|plan| Plan {
+            snapped: hit.map(|hit| hit.at),
+            ..plan
+        }))
     }
 
     /// The clips a marquee touches, with those that were selected before it.
@@ -215,6 +261,10 @@ impl Drag {
                 let first = plan.ghosts.first()?;
                 let at = number::timecode_text(first.start, board.fps);
                 Some(Note::change(words, Some(at)))
+            }
+            Kind::Key { curve, to, .. } => {
+                let at = number::seconds(to.0 / board.fps);
+                Some(Note::change(curve.words(to.1), Some(at)))
             }
             Kind::Marquee { .. } | Kind::Pan => None,
         }

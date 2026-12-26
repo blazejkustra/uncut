@@ -17,7 +17,7 @@ pub use colours::{named, offered};
 pub use fields::{Keep, apply, change, value_field, value_slider};
 pub use read::{
     Shared, TextNow, animation, local_frame, mask_property, picture_box, read, shared, text_look,
-    transition_cut,
+    transition_cut, value_of_key,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

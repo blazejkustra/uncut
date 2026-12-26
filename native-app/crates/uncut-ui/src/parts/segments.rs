@@ -48,7 +48,7 @@ impl Segments {
             .id(index)
             .role(Role::RadioButton)
             .aria_label(name.clone())
-            .aria_selected(is_chosen)
+            .aria_toggled(is_chosen.into())
             .flex()
             .h(px(24.0))
             .px(px(12.0))

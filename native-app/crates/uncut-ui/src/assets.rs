@@ -101,6 +101,8 @@ icons! {
     Warning = "triangle-alert",
     Info = "info",
     Trash = "trash",
+    Curve = "spline",
+    Keys = "diamond",
     Copy = "copy",
     ArrowDown = "arrow-down",
     History = "history",

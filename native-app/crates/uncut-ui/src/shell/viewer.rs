@@ -59,9 +59,12 @@ impl Viewer {
         Self {
             native,
             problem,
-            overlay: cx.new(|_| Overlay {
-                models: models.clone(),
-                toasts,
+            overlay: cx.new(|cx| {
+                cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
+                Overlay {
+                    models: models.clone(),
+                    toasts,
+                }
             }),
             transport: cx.new(|cx| TransportBar::new(models.clone(), zoom.clone(), cx)),
             models,
@@ -175,12 +178,24 @@ struct Overlay {
 }
 
 impl Render for Overlay {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let before = self.models.desk.read(cx).compared.is_some().then(|| {
+            div()
+                .absolute()
+                .top(px(12.0))
+                .left(px(12.0))
+                .px(px(8.0))
+                .py(px(3.0))
+                .rounded(theme::RADIUS_CONTROL)
+                .bg(theme::faded(0x000000, 0.6))
+                .child(words("Before", theme::SMALL, theme::TEXT))
+        });
         let over = div()
             .id("viewer-overlay")
             .size_full()
             .occlude()
             .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| go_home(window, cx))
+            .children(before)
             .child(self.toasts.clone());
         super::takes_files(over, &self.models)
     }

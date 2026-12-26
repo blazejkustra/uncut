@@ -6,6 +6,7 @@ mod boxes;
 mod cut;
 mod effects;
 mod item;
+mod keys;
 mod paste;
 mod shift;
 mod speed;
@@ -30,6 +31,7 @@ pub use effects::{
     set_effect_choice, set_effect_number, set_look, set_track_number, switch_track_effect, used,
 };
 pub use item::{for_all, one, set_project, set_prop, set_transition, track};
+pub use keys::{add_knot, ease_knot, move_knot, remove_knot};
 pub use paste::{Copied, copy, duplicate, paste};
 pub use shift::{Drop, move_clips};
 pub use speed::{

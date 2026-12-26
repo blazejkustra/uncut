@@ -4,8 +4,8 @@ use std::rc::Rc;
 use gpui::accesskit::Toggled;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, Bounds, ClickEvent, CursorStyle, ElementId, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Pixels, RenderOnce, Rgba, Role, SharedString,
+    App, Bounds, ClickEvent, CursorStyle, Div, ElementId, InteractiveElement as _, IntoElement,
+    MouseButton, ParentElement as _, Pixels, RenderOnce, Rgba, Role, SharedString, Stateful,
     StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
 };
 
@@ -18,6 +18,7 @@ pub struct Press {
     pub bounds: Bounds<Pixels>,
 }
 
+type OnHold = Rc<dyn Fn(bool, &mut Window, &mut App)>;
 type OnPress = Rc<dyn Fn(&Press, &mut Window, &mut App)>;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -44,6 +45,7 @@ pub struct Button {
     name: SharedString,
     key: SharedString,
     label: Option<SharedString>,
+    second: Option<SharedString>,
     icon: Option<(Icon, f32)>,
     chevron: bool,
     tone: Tone,
@@ -52,6 +54,7 @@ pub struct Button {
     is_toggle: bool,
     disabled: Option<SharedString>,
     height: f32,
+    least_width: f32,
     padding: f32,
     size: Type,
     colour: Option<Rgba>,
@@ -60,6 +63,7 @@ pub struct Button {
     is_filled: bool,
     shows_key: bool,
     on_press: Option<OnPress>,
+    on_hold: Option<OnHold>,
 }
 
 impl Button {
@@ -69,6 +73,7 @@ impl Button {
             name: name.into(),
             key: SharedString::default(),
             label: None,
+            second: None,
             icon: None,
             chevron: false,
             tone,
@@ -77,6 +82,7 @@ impl Button {
             is_toggle: false,
             disabled: None,
             height: theme::CONTROL,
+            least_width: 0.0,
             padding: 12.0,
             size: theme::BODY,
             colour: None,
@@ -85,6 +91,7 @@ impl Button {
             is_filled: false,
             shows_key: false,
             on_press: None,
+            on_hold: None,
         }
     }
 
@@ -174,6 +181,12 @@ impl Button {
         self
     }
 
+    /// Keeps its place when its words change.
+    pub fn least_width(mut self, width: f32) -> Self {
+        self.least_width = width;
+        self
+    }
+
     pub fn padding(mut self, padding: f32) -> Self {
         self.padding = padding;
         self
@@ -213,6 +226,18 @@ impl Button {
 
     pub fn on_press(mut self, press: impl Fn(&Press, &mut Window, &mut App) + 'static) -> Self {
         self.on_press = Some(Rc::new(press));
+        self
+    }
+
+    /// Quieter words after the label.
+    pub fn second(mut self, words: impl Into<SharedString>) -> Self {
+        self.second = Some(words.into());
+        self
+    }
+
+    /// Told true while the pointer holds it and false when it lets go. The keyboard toggles.
+    pub fn on_hold(mut self, hold: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
+        self.on_hold = Some(Rc::new(hold));
         self
     }
 
@@ -259,6 +284,11 @@ impl RenderOnce for Button {
             _ => theme::MEDIUM,
         };
         let press = self.on_press.filter(|_| enabled);
+        let hold = self.on_hold.filter(|_| enabled);
+        let is_on = self.state != State::Plain;
+        let second = self
+            .second
+            .map(|second| div().text_color(theme::TEXT_3).child(second));
         let key = (self.shows_key && !self.key.is_empty())
             .then(|| words(self.key.clone(), theme::SMALL, theme::TEXT_3).pl(px(3.0)));
         let icon_ink = self.icon_colour.filter(|_| enabled).unwrap_or(ink);
@@ -287,7 +317,9 @@ impl RenderOnce for Button {
             .gap(px(4.0))
             .h(px(self.height))
             .when(is_square, |it| it.w(px(self.height)))
-            .when(!is_square, |it| it.px(px(self.padding)))
+            .when(!is_square, |it| {
+                it.px(px(self.padding)).min_w(px(self.least_width))
+            })
             .map(|it| match self.round {
                 true => it.rounded_full(),
                 false => it.rounded(theme::RADIUS_CONTROL),
@@ -312,6 +344,7 @@ impl RenderOnce for Button {
                 window.prevent_default();
                 cx.stop_propagation();
             })
+            .when_some(hold, |it, hold| with_hold(it, hold, is_on))
             .when_some(press, |it, press| {
                 it.on_click(move |_: &ClickEvent, window, cx| {
                     cx.stop_propagation();
@@ -322,6 +355,7 @@ impl RenderOnce for Button {
             .child(measure.absolute().inset_0())
             .children(self.icon.map(|(name, size)| icon(name, size, icon_ink)))
             .children(self.label)
+            .children(second)
             .children(key)
             .children(self.chevron.then(|| {
                 icon(
@@ -331,4 +365,27 @@ impl RenderOnce for Button {
                 )
             }))
     }
+}
+
+fn with_hold(button: Stateful<Div>, hold: OnHold, is_on: bool) -> Stateful<Div> {
+    let (press, release, leave) = (hold.clone(), hold.clone(), hold.clone());
+    button
+        .capture_any_mouse_down(move |event, window, cx| {
+            if event.button == MouseButton::Left {
+                press(true, window, cx);
+            }
+        })
+        .on_mouse_up(MouseButton::Left, move |_, window, cx| {
+            release(false, window, cx);
+        })
+        .on_mouse_up_out(MouseButton::Left, move |_, window, cx| {
+            if is_on {
+                leave(false, window, cx);
+            }
+        })
+        .on_click(move |event: &ClickEvent, window, cx| {
+            if matches!(event, ClickEvent::Keyboard(_)) {
+                hold(!is_on, window, cx);
+            }
+        })
 }

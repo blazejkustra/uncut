@@ -21,22 +21,22 @@ use crate::timeline::plan::{
 use crate::values::{Slot, Value, animation, text_look};
 
 const LOOKS: [(&str, &str); 16] = [
-    ("title", "Title"),
-    ("big-title", "Big title"),
-    ("header", "Header"),
-    ("kicker", "Kicker"),
-    ("kicker-title", "Kicker and title"),
-    ("lower-third", "Lower third"),
-    ("caption", "Caption"),
-    ("captions", "Captions"),
-    ("quote", "Quote"),
-    ("highlight", "Highlight"),
-    ("boxed-label", "Boxed label"),
-    ("mono-label", "Mono label"),
-    ("chapter", "Chapter number"),
-    ("footnote", "Footnote"),
-    ("outline", "Outline"),
-    ("stroke-title", "Stroked title"),
+    ("text.title", "Title"),
+    ("text.big-title", "Big title"),
+    ("text.header", "Header"),
+    ("text.kicker", "Kicker"),
+    ("text.kicker-title", "Kicker and title"),
+    ("text.lower-third", "Lower third"),
+    ("text.caption", "Caption"),
+    ("text.captions", "Captions"),
+    ("text.quote", "Quote"),
+    ("text.highlight", "Highlight"),
+    ("text.boxed-label", "Boxed label"),
+    ("text.mono-label", "Mono label"),
+    ("text.chapter", "Chapter number"),
+    ("text.footnote", "Footnote"),
+    ("text.outline", "Outline"),
+    ("text.stroke-title", "Stroked title"),
 ];
 
 const WEIGHTS: [(f64, &str); 9] = [
@@ -381,7 +381,7 @@ mod tests {
     fn every_look_and_move_has_a_module() {
         let modules = crate::values::effects::builtin();
         for (id, _) in LOOKS {
-            assert!(modules.get(&format!("text.{id}")).is_some(), "{id}");
+            assert!(modules.get(id).is_some(), "{id}");
         }
         for (id, _) in MOVES.iter().chain(&LOOPS) {
             assert!(modules.get(id).is_some(), "{id}");

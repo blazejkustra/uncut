@@ -19,7 +19,9 @@ use crate::assets::Icon;
 use crate::commands::LATER;
 use crate::desk::Models;
 use crate::number::clock;
-use crate::parts::{Button, Item, Look as _, Popups, Toasts, icon, ring, scrollbar, words};
+use crate::parts::{
+    Button, Item, Look as _, Popups, SCROLLS, Toasts, bottom_fade, ring, scrollbar, words,
+};
 use crate::pictures::Card;
 use crate::theme;
 use crate::when::{ago, on_day};
@@ -357,7 +359,8 @@ impl Welcome {
             self.shape_menu(cx).into_any_element(),
             self.folder_menu(cx).into_any_element(),
         ];
-        let right = vec![send_button().height(theme::MAIN).into_any_element()];
+        let send = send_button().height(theme::MAIN).disabled(Some(LATER));
+        let right = vec![send.into_any_element()];
         let field = composer("Describe the video", &self.draft, 72.0, left, right);
         let recents = self.recents.clone();
         let last = recents
@@ -476,21 +479,7 @@ impl Render for Welcome {
             .px(px(14.0))
             .flex()
             .items_center()
-            .justify_between()
-            .child(Button::icon("settings", Icon::Settings, "Settings").disabled(Some(LATER)))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .pr(px(10.0))
-                    .child(icon(Icon::Info, 14.0, theme::TEXT_3))
-                    .child(words(
-                        "No agent in this build yet",
-                        theme::SMALL,
-                        theme::TEXT_2,
-                    )),
-            );
+            .child(Button::icon("settings", Icon::Settings, "Settings").disabled(Some(LATER)));
         div()
             .id("welcome")
             .role(Role::Main)
@@ -502,6 +491,7 @@ impl Render for Welcome {
             .bg(theme::STAGE)
             .child(
                 div()
+                    .group(SCROLLS)
                     .relative()
                     .flex_1()
                     .min_h_0()
@@ -519,6 +509,7 @@ impl Render for Welcome {
                             .pb(px(16.0))
                             .child(self.column(cx)),
                     )
+                    .child(bottom_fade(&self.scroll, theme::STAGE))
                     .child(scrollbar(&self.scroll))
                     .child(
                         drag_area()

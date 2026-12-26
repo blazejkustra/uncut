@@ -49,6 +49,20 @@ pub const PLAYHEAD_LINE: [f32; 4] = [1.0; 4];
 pub const ACCENT: Rgba = hex(0x4a9eff);
 /// An item that isn't there yet.
 pub const GHOST: Rgba = faded(0x4a9eff, 0.16);
+/// The first agent, and what it did.
+pub const AGENT: Rgba = hex(0xe6b84a);
+const FURTHER_AGENTS: [Rgba; 5] = [
+    hex(0xc08ae6),
+    hex(0x4bb3c4),
+    hex(0xe58fb1),
+    hex(0x8fbf5a),
+    hex(0xededed),
+];
+/// Your messages.
+pub const BUBBLE: Rgba = hex(0x242424);
+/// A block of the main track that stayed as it was.
+pub const STRIP_BLOCK: Rgba = hex(0x8c8c8c);
+pub const OK: Rgba = hex(0x4cc38a);
 pub const WARNING: Rgba = hex(0xf2994a);
 pub const ERROR: Rgba = hex(0xf2716b);
 
@@ -107,6 +121,14 @@ pub fn ease(t: f32) -> f32 {
     bezier(0.0, 1.0, (low + high) / 2.0)
 }
 
+/// The colour of an agent by its place in the project's list.
+pub fn agent(place: usize) -> Rgba {
+    match place.checked_sub(1) {
+        None => AGENT,
+        Some(further) => FURTHER_AGENTS[further % FURTHER_AGENTS.len()],
+    }
+}
+
 /// The kit's inputs take their colours from its own theme.
 pub fn install(cx: &mut App) {
     Theme::change(ThemeMode::Dark, None, cx);
@@ -119,6 +141,10 @@ pub fn install(cx: &mut App) {
     theme.caret = ACCENT.into();
     theme.cursor_blink = CursorBlink::blinking(CARET).with_idle_timeout(CARET_RESTS_AFTER);
     theme.selection = faded(0x4a9eff, 0.35).into();
+    theme.link = ACCENT.into();
+    theme.link_hover = ACCENT.into();
+    theme.muted = RAISED.into();
+    theme.border = BORDER.into();
     theme.ring = ACCENT.into();
     theme.scrollbar_thumb = faded(0xffffff, 0.18).into();
     theme.scrollbar_thumb_hover = faded(0xffffff, 0.3).into();
@@ -146,7 +172,7 @@ mod tests {
 
     #[test]
     fn text_is_readable_on_every_ground_it_is_used_on() {
-        for ground in [PANEL, RAISED, HOVER, POPOVER, SHEET] {
+        for ground in [PANEL, RAISED, HOVER, POPOVER, SHEET, BUBBLE] {
             assert!(contrast(TEXT, ground) >= 4.5);
             assert!(contrast(TEXT_2, ground) >= 4.5);
             assert!(contrast(TEXT_3, ground) >= 4.5);

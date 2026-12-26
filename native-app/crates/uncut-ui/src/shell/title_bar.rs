@@ -11,12 +11,14 @@ use uncut_model::UpdateProject;
 use super::menus;
 use crate::assets::Icon;
 use crate::desk::Models;
+use crate::exports::short_words;
 use crate::layout::{Panel, TITLE_BAR, ViewKind};
 use crate::parts::{Button, Entry, Item, Popups, Segments, TextField, go_home};
 use crate::theme;
 
 /// The room the window's own three buttons take.
 const TRAFFIC_LIGHTS: f32 = 76.0;
+const EXPORT_WIDTH: f32 = 72.0;
 
 pub struct TitleBar {
     models: Models,
@@ -27,6 +29,7 @@ impl TitleBar {
     pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.exports, |_, _, cx| cx.notify()).detach();
         Self {
             models,
             renaming: None,
@@ -177,6 +180,24 @@ impl Render for TitleBar {
             .gap(px(6.0))
             .child(self.panel(Panel::Library, cx))
             .child(self.project(cx));
+        let waits = self.models.talk.read(cx).is_any_waiting().then(|| {
+            div()
+                .id("waits")
+                .role(Role::Status)
+                .aria_label("An agent is waiting for you")
+                .absolute()
+                .top(px(4.0))
+                .right(px(3.0))
+                .size(px(7.0))
+                .rounded_full()
+                .bg(theme::AGENT)
+        });
+        let exporting = self.models.exports.read(cx).current(cx).map(short_words);
+        let export_name = match &exporting {
+            Some(state) => format!("Export, {state}"),
+            None => "Export".to_string(),
+        };
+        let export_words = exporting.unwrap_or("Export".into());
         let right = div()
             .flex_1()
             .flex()
@@ -187,10 +208,17 @@ impl Render for TitleBar {
             .child(redo)
             .child(div().w(px(12.0)))
             .child(self.panel(Panel::Inspector, cx))
-            .child(self.panel(Panel::Chat, cx))
+            .child(
+                div()
+                    .relative()
+                    .child(self.panel(Panel::Chat, cx))
+                    .children(waits),
+            )
             .child(div().w(px(10.0)))
             .child(
-                Button::primary("export", "Export")
+                Button::primary("export", export_words)
+                    .named(export_name)
+                    .least_width(EXPORT_WIDTH)
                     .key("⌘E")
                     .on_press(move |_, window, cx| super::export::open(&models, window, cx)),
             );
