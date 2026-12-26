@@ -337,6 +337,33 @@ fn quitting_during_an_import_leaves_a_project_that_opens() {
     assert_eq!(app.state()["project"]["name"], "Film");
 }
 
+/// The programs that work on files of this folder.
+fn programs_at(folder: &Path) -> Vec<String> {
+    let all = Command::new("ps")
+        .args(["-A", "-ww", "-o", "command="])
+        .output();
+    let all = String::from_utf8_lossy(&all.unwrap().stdout).into_owned();
+    let folder = folder.to_str().unwrap();
+    let ours = all.lines().filter(|line| line.contains(folder));
+    ours.filter(|line| line.contains("ffmpeg"))
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn quitting_while_programs_work_for_the_window_leaves_none() {
+    let place = Place::new();
+    let long = place.clip("long.mp4", 900);
+    let mut app = place.open();
+    let at = app.place("Viewer");
+    app.tell(json!({ "do": "drop", "x": at.0, "y": at.1, "paths": [long] }));
+    app.until("a program at work", |_| {
+        !programs_at(&place.path()).is_empty()
+    });
+    assert!(app.quit());
+    assert_eq!(programs_at(&place.path()), Vec::<String>::new());
+}
+
 #[test]
 fn a_kill_right_after_an_edit_loses_nothing_that_was_shown() {
     let place = Place::new();

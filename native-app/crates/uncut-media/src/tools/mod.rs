@@ -15,7 +15,7 @@ use std::time::Duration;
 pub use environment::tool_environment;
 pub use follow::{Ended, FollowError, Hold, Reins, follow};
 pub(crate) use run::{Group, stop_tool};
-pub use run::{Limits, Outcome, run, stop_all_tools};
+pub use run::{Limits, Outcome, end_all_tools, run, stop_all_tools};
 pub use stream::{Piece, ToolStream};
 
 use crate::MediaError;

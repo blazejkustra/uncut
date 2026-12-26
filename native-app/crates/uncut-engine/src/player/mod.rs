@@ -90,7 +90,7 @@ pub enum PlayerEvent {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PlayerStats {
-    /// Pictures given to the screen. One that wouldn't change isn't drawn again.
+    /// Pictures of a project given to the screen. One that wouldn't change isn't drawn again.
     pub drawn: u64,
     /// Source frames that were due and never shown.
     pub skipped: u64,

@@ -107,24 +107,46 @@ fn start_problem(error: &io::Error) -> String {
     }
 }
 
-/// The leaders of the groups that run, none of them reaped yet: their numbers are still theirs.
-static RUNNING: Mutex<Vec<Pid>> = Mutex::new(Vec::new());
+/// The groups that run, by their leaders, none of them reaped yet: their numbers are still theirs.
+struct Running {
+    leaders: Vec<Pid>,
+    takes_more: bool,
+}
 
-fn running() -> MutexGuard<'static, Vec<Pid>> {
+static RUNNING: Mutex<Running> = Mutex::new(Running {
+    leaders: Vec::new(),
+    takes_more: true,
+});
+
+fn running() -> MutexGuard<'static, Running> {
     RUNNING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Kills every tool of this process. Whoever waits for one gets an error. For a process that has to
 /// end now.
 pub fn stop_all_tools() {
-    for leader in running().iter() {
-        let _ = kill_process_group(*leader, Signal::KILL);
+    running().stop_all();
+}
+
+/// Kills every tool of this process and lets no other one start: a lane whose decoder ends would
+/// begin again with another one.
+pub fn end_all_tools() {
+    let mut running = running();
+    running.takes_more = false;
+    running.stop_all();
+}
+
+impl Running {
+    fn stop_all(&self) {
+        for leader in &self.leaders {
+            let _ = kill_process_group(*leader, Signal::KILL);
+        }
     }
 }
 
 /// Kills one of them, unless it has ended.
 pub(crate) fn stop_tool(leader: Pid) {
-    if running().contains(&leader) {
+    if running().leaders.contains(&leader) {
         let _ = kill_process_group(leader, Signal::KILL);
     }
 }
@@ -137,8 +159,11 @@ pub(crate) struct Group {
 impl Group {
     pub fn spawn(command: &mut Command) -> io::Result<Self> {
         let mut running = running();
+        if !running.takes_more {
+            return Err(io::Error::other("the app is about to end"));
+        }
         let child = command.process_group(0).spawn()?;
-        running.push(Pid::from_child(&child));
+        running.leaders.push(Pid::from_child(&child));
         Ok(Self { child })
     }
 
@@ -162,9 +187,9 @@ impl Group {
         let _ = self.child.wait();
     }
 
-    fn leave(&self, running: &mut Vec<Pid>) {
+    fn leave(&self, running: &mut Running) {
         let leader = self.leader();
-        running.retain(|other| *other != leader);
+        running.leaders.retain(|other| *other != leader);
     }
 }
 

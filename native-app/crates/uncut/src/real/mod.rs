@@ -13,7 +13,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use uncut_mac::sound::SystemOutput;
-use uncut_media::tools::Tools;
+use uncut_media::tools::{Tools, end_all_tools};
 use uncut_model::Modules;
 use uncut_server::Service;
 use uncut_ui::host::{Outside, Playback, PlayerEvent, TellPlayer};
@@ -141,5 +141,6 @@ impl Windows {
         for service in services.iter().filter_map(Weak::upgrade) {
             service.end();
         }
+        end_all_tools();
     }
 }

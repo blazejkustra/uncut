@@ -421,7 +421,7 @@ impl Renderer {
         match drawn {
             Ok(is_drawn) => {
                 self.is_dirty = !is_drawn;
-                if is_drawn {
+                if is_drawn && self.shown.is_some() {
                     self.parts.counters.add_drawn();
                 }
             }
