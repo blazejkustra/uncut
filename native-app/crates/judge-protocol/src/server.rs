@@ -14,25 +14,27 @@ pub fn is_asked_to_serve() -> bool {
     env::var_os(SERVES).is_some()
 }
 
-/// A server in its own process with its own data folder. It is stopped when this is dropped.
+/// A server in its own process, with its data in a folder of its home. It is stopped when this is
+/// dropped.
 pub struct Server {
     process: Child,
     pub port: u16,
 }
 
 impl Server {
-    pub fn start(program: Option<&Path>, data: &Path) -> Result<Self> {
+    pub fn start(program: Option<&Path>, home: &Path, data: &str) -> Result<Self> {
         let mut command = match program {
             Some(program) => Command::new(program),
             None => Command::new(env::current_exe()?),
         };
         let mut process = command
             .env(SERVES, "1")
+            .env("HOME", home)
             .env("UNCUT_TOKEN", TOKEN)
             .env_remove("UNCUT_PORT")
             .env_remove("UNCUT_MODULES_DIR")
             .arg("--data-dir")
-            .arg(data)
+            .arg(home.join(data))
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()?;

@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
+use std::fs;
 use std::path::Path;
-use std::{env, fs};
 
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -24,7 +24,8 @@ pub struct Replay<'a> {
     accepted: &'a Accepted,
     program: Option<&'a Path>,
     work: TempDir,
-    data: TempDir,
+    /// The home of the servers, with their data in it.
+    home: TempDir,
     places: Vec<(&'static str, String)>,
 }
 
@@ -45,18 +46,19 @@ impl Verdict {
 
 impl<'a> Replay<'a> {
     pub fn new(accepted: &'a Accepted, media: &Path, program: Option<&'a Path>) -> Result<Self> {
-        let work = tempfile::tempdir()?;
+        let (work, home) = (tempfile::tempdir()?, tempfile::tempdir()?);
+        fs::create_dir(home.path().join("Movies"))?;
         let places = vec![
             ("<work>", text_of(&work.path().canonicalize()?)),
             ("<reference>", text_of(&media.canonicalize()?)),
-            ("<home>", text_of(&env::home_dir().context("no home")?)),
+            ("<home>", text_of(home.path())),
             ("<host>", host_name()),
         ];
         Ok(Self {
             accepted,
             program,
             work,
-            data: tempfile::tempdir()?,
+            home,
             places,
         })
     }
@@ -84,7 +86,7 @@ impl<'a> Replay<'a> {
     }
 
     fn start_server(&self, name: &str) -> Result<Server> {
-        Server::start(self.program, &self.data.path().join(name))
+        Server::start(self.program, self.home.path(), name)
     }
 
     /// Puts this run's folders in place of `<work>` and the like.
