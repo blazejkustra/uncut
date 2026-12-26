@@ -1,5 +1,6 @@
 //! The answers of the TypeScript core's `validate.ts`, text for text.
 
+mod change;
 mod looks;
 mod ops;
 mod project;
@@ -9,6 +10,7 @@ use std::sync::LazyLock;
 use serde_json::Value;
 use uncut_compat::json;
 
+pub use change::validate_change;
 pub use looks::look_problems;
 pub use ops::validate_ops;
 pub use project::{validate_project, validate_rules};

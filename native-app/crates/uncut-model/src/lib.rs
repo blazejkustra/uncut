@@ -23,5 +23,5 @@ pub use problem::Problem;
 pub use project::*;
 pub use uncut_compat::json::Object;
 pub use validate::{
-    look_problems, validate_module, validate_ops, validate_project, validate_rules,
+    look_problems, validate_change, validate_module, validate_ops, validate_project, validate_rules,
 };

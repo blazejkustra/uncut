@@ -113,14 +113,20 @@ impl Spring {
 
     /// The seconds after which it stays at its end. A scan of thousands of steps: keep the result.
     pub fn settle_time(&self) -> f64 {
+        self.settle_time_within(SETTLED)
+    }
+
+    /// The seconds after which it stays this close to its end. Slow, as `settle_time`.
+    pub fn settle_time_within(&self, tolerance: f64) -> f64 {
         let frequency = self.natural_frequency();
-        let horizon = self.settle_horizon();
+        let horizon = self.settle_horizon(tolerance);
         let step = f64::min(1.0 / 1000.0, horizon / 20_000.0);
         let mut last_move = 0.0;
         let mut seconds = 0.0;
         while seconds <= horizon {
             let state = self.state_at(seconds);
-            if (state.value - 1.0).abs() > SETTLED || state.velocity.abs() > SETTLED * frequency {
+            let is_away = (state.value - 1.0).abs() > tolerance;
+            if is_away || state.velocity.abs() > tolerance * frequency {
                 last_move = seconds;
             }
             seconds += step;
@@ -129,7 +135,7 @@ impl Spring {
     }
 
     /// Seconds in which its slowest part has surely died down.
-    fn settle_horizon(&self) -> f64 {
+    fn settle_horizon(&self, tolerance: f64) -> f64 {
         let frequency = self.natural_frequency();
         let ratio = self.damping_ratio();
         let rate = if ratio < 1.0 {
@@ -143,7 +149,7 @@ impl Spring {
         let head_start = libm::log(1.0 + self.velocity.abs() / frequency + 1.0);
         f64::min(
             LONGEST_SETTLE,
-            (libm::log(1.0 / SETTLED) + head_start + 8.0) / rate,
+            (libm::log(1.0 / tolerance) + head_start + 8.0) / rate,
         )
     }
 }

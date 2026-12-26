@@ -36,6 +36,11 @@ impl KeyCurve {
         (!kept.is_empty()).then_some(Self(kept))
     }
 
+    /// By frame, one per frame.
+    pub fn keys(&self) -> &[Key] {
+        &self.0
+    }
+
     /// The value at a frame. Before the first key and after the last it holds theirs.
     pub fn at(&self, frame: f64, frames_per_second: f64) -> f64 {
         let first = self.0[0];
