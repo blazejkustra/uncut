@@ -1,0 +1,118 @@
+//! Starts the app and opens its windows.
+
+#[cfg(feature = "driver")]
+use std::path::PathBuf;
+use std::ptr::NonNull;
+use std::rc::Rc;
+
+use gpui::{
+    App, AppContext as _, Bounds, Global, TitlebarOptions, Window, WindowBounds, WindowOptions,
+    point, px, size,
+};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+use crate::assets::{Assets, load_fonts};
+use crate::host::{Outside, WindowView};
+use crate::shell::{Shell, WELCOME_LEAST, menus};
+use crate::theme;
+
+pub struct Options {
+    /// Makes what a new window works with.
+    pub connect: Rc<dyn Fn() -> Outside>,
+    /// The first window's size in points.
+    pub size: (f32, f32),
+    /// Where the test driver listens. The windows then stay behind and never take the focus.
+    #[cfg(feature = "driver")]
+    pub driver: Option<PathBuf>,
+}
+
+struct Start(Options);
+
+impl Global for Start {}
+
+impl Start {
+    fn is_driven(&self) -> bool {
+        #[cfg(feature = "driver")]
+        return self.0.driver.is_some();
+        #[cfg(not(feature = "driver"))]
+        false
+    }
+}
+
+/// Runs until the app quits.
+pub fn run(options: Options) {
+    let app = gpui_platform::application().with_assets(Assets);
+    app.run(move |cx| {
+        gpui_kit::init(cx);
+        if let Err(error) = load_fonts(cx) {
+            eprintln!("The fonts did not load: {error}");
+        }
+        theme::install(cx);
+        #[cfg(feature = "driver")]
+        let driver = options.driver.clone();
+        cx.set_global(Start(options));
+        menus::install(cx);
+        open_window(cx);
+        #[cfg(feature = "driver")]
+        if let Some(socket) = driver {
+            crate::driver::listen(&socket, cx);
+        }
+    });
+}
+
+fn window_options(is_driven: bool, wanted: (f32, f32), cx: &App) -> WindowOptions {
+    let bounds = match is_driven {
+        true => Bounds::new(point(px(0.0), px(40.0)), size(px(wanted.0), px(wanted.1))),
+        false => Bounds::centered(None, size(px(wanted.0), px(wanted.1)), cx),
+    };
+    let (width, height) = WELCOME_LEAST;
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        window_min_size: Some(size(px(width as f32), px(height as f32))),
+        titlebar: Some(TitlebarOptions {
+            title: Some("Uncut".into()),
+            appears_transparent: true,
+            traffic_light_position: Some(point(px(14.0), px(15.0))),
+        }),
+        app_owns_titlebar_drag: true,
+        focus: !is_driven,
+        show: !is_driven,
+        inactive_frame_interval: None,
+        ..WindowOptions::default()
+    }
+}
+
+pub fn open_window(cx: &mut App) {
+    let start = cx.global::<Start>();
+    let (is_driven, wanted) = (start.is_driven(), start.0.size);
+    let outside = (start.0.connect)();
+    let options = window_options(is_driven, wanted, cx);
+    let opened = gpui_kit::open_window(options, cx, move |window, cx| {
+        let view = view_of(window).expect("a window of macOS has a view");
+        let host = outside.host.clone();
+        let shell = cx.new(|cx| Shell::new(outside, view, window, cx));
+        if is_driven {
+            window.defer(cx, move |_, _| host.show_without_focus(view));
+        }
+        #[cfg(feature = "driver")]
+        crate::driver::add_window(&shell, view, window, cx);
+        shell
+    });
+    cx.spawn(async move |_| {
+        if let Err(error) = opened.await {
+            eprintln!("The window did not open: {error}");
+        }
+    })
+    .detach();
+}
+
+/// GPUI's view in this window.
+pub fn view_of(window: &Window) -> Option<WindowView> {
+    let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(window).ok()?.as_raw()
+    else {
+        return None;
+    };
+    let view: NonNull<_> = handle.ns_view;
+    // SAFETY: GPUI's view lives as long as its window, and so do the owners of this value.
+    Some(unsafe { WindowView::new(view) })
+}

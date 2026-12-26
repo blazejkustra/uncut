@@ -1,0 +1,235 @@
+//! How the timeline is looked at: zoom, scroll, tool, lane heights. None of it is in the project.
+
+use std::collections::HashMap;
+
+use gpui::Context;
+use uncut_model::Id;
+
+use crate::timeline::board::{Board, LaneKind};
+use crate::timeline::geometry::{LANE_HEIGHTS, LaneSize, Rows, Scale, ZoomRange, scroll_limit};
+use crate::timeline::values::Value;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tool {
+    #[default]
+    Select,
+    Blade,
+    Hand,
+}
+
+pub struct Stage {
+    pub tool: Tool,
+    pub snapping: bool,
+    pub linking: bool,
+    pub lane_size: LaneSize,
+    heights: HashMap<Id, f32>,
+    /// Points per frame. `None` fits the project.
+    zoom: Option<f64>,
+    scroll: f64,
+    pub scroll_y: f32,
+    /// The size of the lanes' area.
+    pub width: f32,
+    pub height: f32,
+    end: f64,
+    pub mark_in: Option<f64>,
+    pub mark_out: Option<f64>,
+    /// A value of the selected item as it is dragged.
+    pub dragged: Option<(Value, f64)>,
+}
+
+impl Default for Stage {
+    fn default() -> Self {
+        Self {
+            tool: Tool::Select,
+            snapping: true,
+            linking: true,
+            lane_size: LaneSize::Medium,
+            heights: HashMap::new(),
+            zoom: None,
+            scroll: 0.0,
+            scroll_y: 0.0,
+            width: 0.0,
+            height: 0.0,
+            end: 0.0,
+            mark_in: None,
+            mark_out: None,
+            dragged: None,
+        }
+    }
+}
+
+const KEY_ZOOM: f64 = 1.5;
+/// The view pages once the playhead passes this part of the width.
+const PAGE_AT: f64 = 0.9;
+
+impl Stage {
+    /// Forgets what belonged to the project before.
+    pub fn switch(&mut self, end: f64, cx: &mut Context<Self>) {
+        *self = Self {
+            tool: self.tool,
+            snapping: self.snapping,
+            linking: self.linking,
+            lane_size: self.lane_size,
+            width: self.width,
+            height: self.height,
+            end,
+            ..Self::default()
+        };
+        cx.notify();
+    }
+
+    pub fn set_end(&mut self, end: f64, cx: &mut Context<Self>) {
+        if self.end != end {
+            if self.zoom.is_none() {
+                self.zoom = Some(self.scale().per_frame);
+            }
+            self.end = end;
+            cx.notify();
+        }
+    }
+
+    pub fn set_size(&mut self, width: f32, height: f32, cx: &mut Context<Self>) {
+        if (self.width, self.height) != (width, height) {
+            (self.width, self.height) = (width, height);
+            cx.notify();
+        }
+    }
+
+    pub fn range(&self) -> ZoomRange {
+        ZoomRange::new(self.end, self.width)
+    }
+
+    pub fn scale(&self) -> Scale {
+        let range = self.range();
+        let per_frame = range.clamp(self.zoom.unwrap_or(range.fit));
+        let limit = scroll_limit(self.end, per_frame, self.width);
+        Scale {
+            per_frame,
+            scroll: self.scroll.clamp(0.0, limit),
+        }
+    }
+
+    pub fn rows(&self, board: &Board) -> Rows {
+        Rows::new(
+            board
+                .lanes
+                .iter()
+                .map(|lane| self.lane_height(lane.id(), lane.kind)),
+        )
+    }
+
+    fn lane_height(&self, id: &str, kind: LaneKind) -> f32 {
+        let own = self.heights.get(id).copied();
+        own.unwrap_or_else(|| self.lane_size.height(kind))
+    }
+
+    pub fn set_lane_height(&mut self, id: &str, height: Option<f32>, cx: &mut Context<Self>) {
+        match height {
+            Some(height) => {
+                let height = height.clamp(LANE_HEIGHTS.0, LANE_HEIGHTS.1);
+                self.heights.insert(id.to_string(), height);
+            }
+            None => {
+                self.heights.remove(id);
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn set_lane_size(&mut self, size: LaneSize, cx: &mut Context<Self>) {
+        self.lane_size = size;
+        self.heights.clear();
+        cx.notify();
+    }
+
+    pub fn fit(&mut self, cx: &mut Context<Self>) {
+        self.zoom = None;
+        self.scroll = 0.0;
+        cx.notify();
+    }
+
+    /// Another zoom with the frame under `x` staying where it is.
+    pub fn zoom_to(&mut self, per_frame: f64, x: f32, cx: &mut Context<Self>) {
+        let scale = self.scale().zoomed(self.range().clamp(per_frame), x);
+        self.zoom = Some(scale.per_frame);
+        self.scroll = scale.scroll;
+        self.scroll = self.scale().scroll;
+        cx.notify();
+    }
+
+    /// Zooms around the playhead when it shows, else around the middle.
+    pub fn zoom_by_key(&mut self, closer: bool, playhead: f64, cx: &mut Context<Self>) {
+        let scale = self.scale();
+        let factor = if closer { KEY_ZOOM } else { 1.0 / KEY_ZOOM };
+        self.zoom_to(scale.per_frame * factor, self.anchor(playhead), cx);
+    }
+
+    pub fn anchor(&self, playhead: f64) -> f32 {
+        let x = self.scale().x(playhead);
+        match (0.0..=self.width).contains(&x) {
+            true => x,
+            false => self.width / 2.0,
+        }
+    }
+
+    pub fn scroll_by(&mut self, across: f64, down: f32, lanes: f32, cx: &mut Context<Self>) {
+        let before = (self.scale().scroll, self.scroll_y);
+        self.scroll = before.0 + across;
+        self.scroll = self.scale().scroll;
+        let deepest = (lanes - self.height).max(0.0);
+        self.scroll_y = (self.scroll_y + down).clamp(0.0, deepest);
+        if before != (self.scroll, self.scroll_y) {
+            cx.notify();
+        }
+    }
+
+    pub fn scroll_to(&mut self, scroll: f64, cx: &mut Context<Self>) {
+        self.scroll = scroll;
+        self.scroll = self.scale().scroll;
+        cx.notify();
+    }
+
+    /// Keeps the lanes within reach after they or the panel changed.
+    pub fn settle(&mut self, lanes: f32) {
+        let deepest = (lanes - self.height).max(0.0);
+        self.scroll_y = self.scroll_y.clamp(0.0, deepest);
+    }
+
+    /// Turns the page while playing.
+    pub fn follow(&mut self, frame: f64, cx: &mut Context<Self>) {
+        let scale = self.scale();
+        let x = f64::from(scale.x(frame));
+        let width = f64::from(self.width);
+        if x > width * PAGE_AT || x < 0.0 {
+            let target = frame * scale.per_frame - width * 0.1;
+            let before = scale.scroll;
+            self.scroll = target;
+            self.scroll = self.scale().scroll;
+            if (self.scroll - before).abs() > 1.0 {
+                cx.notify();
+            }
+        }
+    }
+
+    /// Brings a frame into view after a jump.
+    pub fn reveal(&mut self, frame: f64, cx: &mut Context<Self>) {
+        let scale = self.scale();
+        let x = scale.x(frame);
+        if !(0.0..=self.width).contains(&x) {
+            self.scroll_to(frame * scale.per_frame - f64::from(self.width) / 2.0, cx);
+        }
+    }
+
+    pub fn set_marks(&mut self, from: Option<f64>, to: Option<f64>, cx: &mut Context<Self>) {
+        (self.mark_in, self.mark_out) = match (from, to) {
+            (Some(from), Some(to)) if from > to => (Some(to), Some(from)),
+            marks => marks,
+        };
+        cx.notify();
+    }
+
+    pub fn pick_tool(&mut self, tool: Tool, cx: &mut Context<Self>) {
+        self.tool = tool;
+        cx.notify();
+    }
+}
