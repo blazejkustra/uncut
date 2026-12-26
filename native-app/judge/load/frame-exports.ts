@@ -24,7 +24,7 @@ export async function exportProject(client: Client, dir: string, request: Export
   return job.warnings ?? [];
 }
 
-function savePicture(movie: string, frame: number, picture: string) {
+export function savePicture(movie: string, frame: number, picture: string) {
   const toRgb = "scale=in_color_matrix=bt709:in_range=tv:out_range=pc:flags=accurate_rnd+full_chroma_int,format=rgb24";
   ffmpeg(["-i", movie, "-vf", `select=eq(n\\,${frame}),${toRgb}`, "-frames:v", "1", picture]);
 }

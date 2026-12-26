@@ -453,3 +453,31 @@ is a difference.
 
   node ts/protocol-faults.ts           break the source of uncut-server in a copy; judge-protocol must
                                        notice each. Hold the machine's lock, it builds
+
+
+12. EXPORTS
+
+The tools in load/ let both apps export copies of the same projects and compare the files. The native
+app is `uncut-server`, built with --release (UNCUT_NATIVE_SERVER names another one).
+
+  node load/compare-exports.ts [--only <part of a name>] [--kept <folder>] [--own <folder>]
+                                       the projects and settings of load/export-cases.ts. The files of the
+                                       TypeScript app are made once and kept in
+                                       native-reference/exports. Compared are: what ffprobe says (codec,
+                                       profile, size, pixel format, colour tags, frame rate, frame count,
+                                       duration, start of picture and sound, sample rate, channels), the
+                                       order of moov and mdat, every picture by [pictures.*] of
+                                       tolerances.toml, the sound by [sound]
+                                       Two encoders lose different details. So for a lossy file both
+                                       apps also make a ProRes one: these have to meet the tolerances,
+                                       and the native app's codec may take no more from its pictures than
+                                       the TypeScript app's does, within 0.005 of SSIM and the colour
+  node load/compare-frames.ts [name]   the projects of native-reference/frames-sited as ProRes 4444, one
+                                       picture of each against the TypeScript app's export
+  node load/compare-linux.ts           the same exports by a server in a Linux container and by the Mac's
+  node load/export-endings.ts          cancels, two exports at a time, a killed app, a full disk, folders
+                                       and names that can't be used: what is left, and what is said
+  node load/load.ts export-draft ... --app native-server
+                                       time and memory, as the rows of BASELINE
+  node ts/export-faults.ts             break the exporter in a copy; its tests must notice each. Run it
+                                       from a clean checkout and hold the machine's lock, it builds

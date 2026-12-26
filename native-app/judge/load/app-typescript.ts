@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Page } from "puppeteer-core";
 
-import type { AppUnderTest, ExportOutcome, ExportRequest, LaunchTimes, RunningApp } from "./app.ts";
-import { runExport, type Client } from "./export-job.ts";
+import type { AppUnderTest, LaunchTimes, RunningApp } from "./app.ts";
+import { timedExport, type Client } from "./export-job.ts";
 import { REFERENCE, TYPESCRIPT_APP } from "./paths.ts";
 import { windowSeen } from "./tools.ts";
 
@@ -83,17 +83,6 @@ async function engineClient(page: Page) {
   return connect(Number(new URL(url).port), token);
 }
 
-async function exportVideo(client: Client, request: ExportRequest): Promise<ExportOutcome> {
-  const started = performance.now();
-  const job = await runExport(client, request);
-  return {
-    wallSeconds: (performance.now() - started) / 1000,
-    warnings: job.warnings ?? [],
-    ...(job.encoder ? { encoder: job.encoder } : {}),
-    ...(job.codec ? { codec: job.codec } : {}),
-  };
-}
-
 /** App data as after onboarding, with these projects under Recent. */
 function prepareDataDir(dataDir: string, projects: ReadonlyArray<string>) {
   mkdirSync(dataDir, { recursive: true });
@@ -128,7 +117,7 @@ async function launch(dataDir: string, projects: ReadonlyArray<string>): Promise
       await calls.ok(method, payload);
       return performance.now() - started;
     },
-    exportVideo: async (request) => exportVideo(await engine(), request),
+    exportVideo: async (request) => timedExport(await engine(), request),
     letGo: async () => {
       client?.close();
       client = undefined;

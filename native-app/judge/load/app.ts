@@ -24,7 +24,16 @@ export interface ExportRequest {
   readonly motionBlur?: boolean;
   readonly overwrite?: boolean;
   readonly range?: { readonly from: number; readonly to: number };
-  readonly video?: { readonly codec?: string; readonly encoder?: "hardware" | "software" };
+  readonly video?: ExportVideo;
+}
+
+export interface ExportVideo {
+  readonly codec?: string;
+  readonly encoder?: "hardware" | "software";
+  readonly bitrateMbps?: number;
+  readonly shortSide?: number;
+  readonly fps?: number;
+  readonly alpha?: boolean;
 }
 
 export interface ExportOutcome {
@@ -48,5 +57,6 @@ export interface AppUnderTest {
 export async function appUnderTest(name: string): Promise<AppUnderTest> {
   if (name === "typescript") return (await import("./app-typescript.ts")).typescriptApp;
   if (name === "native") return (await import("./app-native.ts")).nativeApp;
+  if (name === "native-server") return (await import("./app-native-server.ts")).nativeServer;
   throw new Error(`No adapter for "${name}": write one that implements AppUnderTest and list it in app.ts.`);
 }
