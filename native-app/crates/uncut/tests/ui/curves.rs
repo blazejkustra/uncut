@@ -14,12 +14,16 @@ const FULL_SIZE: f64 = 0.63;
 fn open(track: &str, curves: &[&str]) -> App {
     let mut app = App::start(&["--sample", "film", "--size", "1440x900"]);
     for curve in curves {
-        let head = app.place(track);
-        app.pointer("move", head, 0, "");
-        app.press("Keys");
-        app.press(curve);
+        show_curve(&mut app, track, curve);
     }
     app
+}
+
+fn show_curve(app: &mut App, track: &str, curve: &str) {
+    let head = app.place(track);
+    app.pointer("move", head, 0, "");
+    app.press("Keys");
+    app.press(curve);
 }
 
 fn keys(app: &mut App) -> Value {
@@ -110,7 +114,10 @@ fn a_key_bends_and_the_playhead_walks_the_keys() {
 
 #[test]
 fn a_ramp_is_shaped_in_its_lane() {
-    let mut app = open("V1, Footage", &["Speed"]);
+    let mut app = open("V1, Footage", &[]);
+    app.unlink("V1", 20.0);
+    app.key("escape");
+    show_curve(&mut app, "V1, Footage", "Speed");
     let length = app.clip("shot-1").unwrap().1;
     for frame in [10.5, 80.5] {
         let at = app.on_curve("Speed", frame, 0.5);

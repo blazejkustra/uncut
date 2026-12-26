@@ -17,6 +17,8 @@ pub struct RecentProject {
     pub folder: PathBuf,
     pub name: String,
     pub opened_at: String,
+    /// Whether its folder has no project any more: moved, deleted or on a disk that isn't there.
+    pub is_missing: bool,
 }
 
 /// The projects opened last, newest first, in a file that every running Uncut shares. It is a
@@ -35,12 +37,27 @@ impl Recents {
 
     /// The ones that still have a project. The rest is forgotten.
     pub fn list(&self) -> Vec<RecentProject> {
+        self.keep(|recent| !recent.is_missing)
+    }
+
+    /// The missing ones as well: their folder may be on a disk that comes back.
+    pub fn all(&self) -> Vec<RecentProject> {
+        self.keep(|_| true)
+    }
+
+    /// Takes a project off the list. Its folder stays as it is.
+    pub fn forget(&self, folder: &Path) {
+        let real_one = real(folder);
+        self.keep(|recent| recent.folder != folder && real(&recent.folder) != real_one);
+    }
+
+    fn keep(&self, is_kept: impl Fn(&RecentProject) -> bool) -> Vec<RecentProject> {
         let _lock = FileLock::wait(&self.file);
         let entries = self.read();
         let count = entries.len();
         let kept: Vec<_> = entries
             .into_iter()
-            .filter(|(_, recent)| recent.folder.join("project.json").exists())
+            .filter(|(_, recent)| is_kept(recent))
             .collect();
         if kept.len() != count {
             self.write(kept.iter().map(|(entry, _)| entry.clone()).collect());
@@ -96,8 +113,10 @@ impl Recents {
 }
 
 fn parse(entry: &Value) -> Option<RecentProject> {
+    let folder = PathBuf::from(entry["dir"].as_str()?);
     Some(RecentProject {
-        folder: entry["dir"].as_str()?.into(),
+        is_missing: !folder.join("project.json").exists(),
+        folder,
         name: entry["name"].as_str()?.to_string(),
         opened_at: entry["openedAt"].as_str()?.to_string(),
     })

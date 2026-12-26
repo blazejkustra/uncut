@@ -22,7 +22,7 @@ fn choose(app: &mut App, menu: &str, item: &str) {
 
 #[test]
 fn entries_follow_what_is_on_screen() {
-    let mut app = App::start(&[]);
+    let mut app = App::start(&["--sample", "welcome"]);
     app.wait();
     let menus = app.tell(json!({ "do": "menus" }));
     for name in [

@@ -11,6 +11,8 @@ mod title_bar;
 mod viewer;
 mod welcome;
 
+use std::any::Any;
+
 use gpui::{
     AnyElement, AppContext as _, Context, Div, DragMoveEvent, Entity, ExternalPaths, FocusHandle,
     InteractiveElement as _, IntoElement, KeyDownEvent, Keystroke, MouseDownEvent, MouseMoveEvent,
@@ -70,6 +72,10 @@ pub struct Shell {
     regions: Regions,
     has_files_over: bool,
     pub draws: u64,
+    /// Since 1970, for the launch time.
+    #[cfg(feature = "driver")]
+    pub first_drawn_ms: Option<f64>,
+    _kept: Box<dyn Any>,
 }
 
 /// Where ⌃Tab goes.
@@ -95,6 +101,7 @@ impl Shell {
             artwork,
             host,
             player,
+            kept,
         } = outside;
         let line = host.open_playhead(view, theme::PLAYHEAD_LINE).ok();
         let session = cx.new(|cx| Session::new(client, window, cx));
@@ -137,6 +144,9 @@ impl Shell {
             models,
             has_files_over: false,
             draws: 0,
+            #[cfg(feature = "driver")]
+            first_drawn_ms: None,
+            _kept: kept,
         }
     }
 
@@ -148,6 +158,11 @@ impl Shell {
         })
         .detach();
         menus::show_open(false, cx);
+        cx.observe_window_bounds(window, |this, window, cx| {
+            let desk = this.models.desk.clone();
+            desk.update(cx, |desk, cx| desk.resized(window, cx));
+        })
+        .detach();
         cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 menus::show_open(this.is_open(cx), cx);
@@ -195,7 +210,9 @@ impl Shell {
     fn show_timeline(&self, cx: &mut Context<Self>) -> f64 {
         let session = self.models.session.read(cx);
         let timeline = session.timeline();
-        let end = session.board().map_or(0.0, |board| board.end);
+        let end = timeline
+            .as_ref()
+            .map_or(0.0, |timeline| timeline.layout().duration);
         self.models
             .transport
             .update(cx, |transport, cx| transport.show(timeline, end, cx));
@@ -208,6 +225,9 @@ impl Shell {
             .stage
             .update(cx, |stage, cx| stage.switch(end, cx));
         self.models.pictures.update(cx, Pictures::switch);
+        self.models
+            .desk
+            .update(cx, |desk, cx| desk.show_full(false, window, cx));
         let name = self.models.session.read(cx).name();
         let is_open = self.is_open(cx);
         window.set_window_title(if is_open { &name } else { "Uncut" });
@@ -244,6 +264,11 @@ impl Shell {
     #[cfg(feature = "driver")]
     pub fn viewer_corner(&self, cx: &gpui::App) -> Option<(f64, f64)> {
         self.viewer.read(cx).corner()
+    }
+
+    #[cfg(feature = "driver")]
+    pub fn notes(&self, cx: &gpui::App) -> Vec<String> {
+        self.viewer.read(cx).notes(cx)
     }
 
     pub fn is_open(&self, cx: &gpui::App) -> bool {
@@ -313,6 +338,11 @@ impl Shell {
     /// What Esc does before it deselects.
     fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if give_up_hold(window, cx) {
+            return true;
+        }
+        if self.models.desk.read(cx).is_full() {
+            let desk = self.models.desk.clone();
+            desk.update(cx, |desk, cx| desk.show_full(false, window, cx));
             return true;
         }
         if self.models.desk.read(cx).shows_plan {
@@ -396,6 +426,23 @@ impl Shell {
         };
         window.focus(&regions[next], cx);
         cx.notify();
+    }
+
+    /// GPUI calls back once what is drawn now is on its way to the screen.
+    #[cfg(feature = "driver")]
+    fn note_first_draw(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.first_drawn_ms.is_some() {
+            return;
+        }
+        cx.on_next_frame(window, |shell, _, _| {
+            let now = std::time::SystemTime::now();
+            let since = now
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default();
+            shell
+                .first_drawn_ms
+                .get_or_insert(since.as_secs_f64() * 1000.0);
+        });
     }
 
     fn region(
@@ -557,7 +604,20 @@ impl Shell {
             .child(self.dividers.clone())
     }
 
+    fn full_screen(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        self.models
+            .transport
+            .update(cx, |transport, _| transport.place_playhead(None));
+        self.region("viewer-panel", "Viewer", &self.regions.viewer, window)
+            .size_full()
+            .child(self.viewer.clone())
+            .into_any_element()
+    }
+
     fn project(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if self.models.desk.read(cx).is_full() {
+            return self.full_screen(window, cx);
+        }
         let title = div().relative().flex_none().h(px(TITLE_BAR)).child(kept(
             &self.title,
             filling(),
@@ -773,6 +833,8 @@ impl Render for About {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.draws += 1;
+        #[cfg(feature = "driver")]
+        self.note_first_draw(window, cx);
         self.has_files_over &= cx.has_active_drag();
         let is_open = self.is_open(cx);
         let content = match is_open {

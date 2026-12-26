@@ -9,7 +9,7 @@ use crate::preferences::{on_preferences, preferences};
 use crate::timeline::board::{Board, LaneKind};
 use crate::timeline::curves::Curve;
 use crate::timeline::geometry::{
-    CURVE_LANE, LANE_HEIGHTS, LaneSize, Rows, Scale, ZoomRange, scroll_limit,
+    CURVE_LANE, LANE_HEIGHTS, LaneSize, Rows, Scale, ZoomRange, is_empty, scroll_limit,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -129,7 +129,7 @@ impl Stage {
 
     pub fn set_end(&mut self, end: f64, cx: &mut Context<Self>) {
         if self.end != end {
-            if self.zoom.is_none() {
+            if self.zoom.is_none() && !is_empty(self.end) {
                 self.zoom = Some(self.scale().per_frame);
             }
             self.end = end;

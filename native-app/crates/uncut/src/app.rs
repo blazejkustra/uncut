@@ -1,21 +1,34 @@
 use std::cell::Cell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use clap::Parser;
 use uncut_ui::Options;
 
-use crate::host::{MacHost, Screen};
-use crate::keeper::KeptFile;
-use crate::mock::{self, Condition, Fault, Mac, Scene, Start};
+use uncut_ui::host::Outside;
+use uncut_ui::setup::Setup;
 
-/// Until the service layer is connected, the app works with projects of its own that it keeps in
-/// memory.
+use crate::host::MacHost;
+use crate::keeper::{KeptFile, data_folder};
+use crate::mock::{self, Condition, Fault, Scene, Start};
+use crate::real;
+
+/// Edits video projects. For tests of the interface alone it works with drawn projects of its own
+/// that stay in memory: any of `--sample`, `--chat`, `--fault` and `--setup` asks for those.
 #[derive(Parser)]
 #[command(version)]
 struct Arguments {
-    /// The project to start with: film, large or empty. With "new" there never was a project.
+    /// The folder of a project to open.
+    project: Option<PathBuf>,
+    /// Where the list of recent projects and the preferences are kept.
+    #[arg(long)]
+    data: Option<PathBuf>,
+    /// A driven app plays in silence unless it gets this.
+    #[arg(long)]
+    sound: bool,
+    /// The drawn project to start with: film, large or empty. With "welcome" there are only recent
+    /// ones, and with "new" there never was one.
     #[arg(long, value_parser = sample)]
     sample: Option<Start>,
     /// What the chat of the first window holds: talk, permission, question, storyboard, critic,
@@ -67,38 +80,99 @@ fn size(text: &str) -> Result<(f32, f32), String> {
 const WELCOME: (f32, f32) = (1000.0, 720.0);
 const EDITOR: (f32, f32) = (1440.0, 900.0);
 
+impl Arguments {
+    fn is_drawn(&self) -> bool {
+        self.sample.is_some() || self.chat.is_some() || self.fault.is_some() || self.setup.is_some()
+    }
+
+    fn is_driven(&self) -> bool {
+        #[cfg(feature = "driver")]
+        return self.driver.is_some();
+        #[cfg(not(feature = "driver"))]
+        false
+    }
+
+    fn window(&self) -> (f32, f32) {
+        let sample = self.sample.unwrap_or_default();
+        let is_editor = self.project.is_some() || !matches!(sample, Start::Welcome | Start::New);
+        self.size
+            .unwrap_or(if is_editor { EDITOR } else { WELCOME })
+    }
+
+    fn keeper(&self) -> KeptFile {
+        match (&self.preferences, &self.data) {
+            (Some(path), _) => KeptFile::at(path.clone()),
+            (None, Some(folder)) => KeptFile::at(folder.join("ui.json")),
+            (None, None) if self.is_driven() => KeptFile::nowhere(),
+            (None, None) => KeptFile::at(data_folder().join("ui.json")),
+        }
+    }
+}
+
+/// What the windows are made with, and what ends when the app does.
+struct World {
+    connect: Rc<dyn Fn() -> Outside>,
+    setup: Arc<dyn Setup>,
+    quit: Rc<dyn Fn()>,
+}
+
+fn drawn(arguments: &Arguments) -> World {
+    let start = Cell::new(arguments.sample.unwrap_or_default());
+    let scene = Cell::new(arguments.chat.unwrap_or_default());
+    let fault = arguments.fault;
+    let connect = move || mock::connect(start.replace(Start::Welcome), scene.take(), fault);
+    World {
+        connect: Rc::new(connect),
+        setup: Arc::new(mock::Mac::new(arguments.setup.unwrap_or_default())),
+        quit: Rc::new(|| ()),
+    }
+}
+
+fn real(arguments: &Arguments) -> World {
+    let data = arguments.data.clone().unwrap_or_else(data_folder);
+    let is_muted = arguments.is_driven() && !arguments.sound;
+    let windows = Rc::new(real::Windows::new(data, is_muted, arguments.is_driven()));
+    let quit = windows.clone();
+    let connect = move || {
+        windows.connect().unwrap_or_else(|error| {
+            eprintln!("Uncut can't start its service: {error}");
+            std::process::exit(1)
+        })
+    };
+    World {
+        connect: Rc::new(connect),
+        setup: Arc::new(real::Mac::default()),
+        quit: Rc::new(move || quit.end()),
+    }
+}
+
+fn whole(path: &Path) -> String {
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    path.display().to_string()
+}
+
 pub fn main() {
     let arguments = Arguments::parse();
-    let start = arguments.sample.unwrap_or_default();
-    let usual = if matches!(start, Start::Welcome | Start::New) {
-        WELCOME
-    } else {
-        EDITOR
+    let world = match arguments.is_drawn() {
+        true => drawn(&arguments),
+        false => real(&arguments),
     };
-    #[cfg(feature = "driver")]
-    let is_driven = arguments.driver.is_some();
-    #[cfg(not(feature = "driver"))]
-    let is_driven = false;
-    let start = Cell::new(start);
-    let scene = Cell::new(arguments.chat.unwrap_or_default());
+    let (is_driven, connect) = (arguments.is_driven(), world.connect);
     let connect = move || {
         if is_driven {
             uncut_mac::window::stay_in_background();
         }
-        mock::connect(start.replace(Start::Welcome), scene.take(), arguments.fault)
+        connect()
     };
     uncut_mac::window::draw_text_as_designed();
-    let keeper = match arguments.preferences {
-        Some(path) => KeptFile::at(path),
-        None if is_driven => KeptFile::nowhere(),
-        None => KeptFile::of_this_mac(),
-    };
     uncut_ui::run(Options {
-        host: Rc::new(MacHost::new(Screen::default())),
-        setup: Arc::new(Mac::new(arguments.setup.unwrap_or_default())),
-        keeper: Arc::new(keeper),
+        host: Rc::new(MacHost::new(is_driven)),
+        setup: world.setup,
+        keeper: Arc::new(arguments.keeper()),
         connect: Rc::new(connect),
-        size: arguments.size.unwrap_or(usual),
+        quit: world.quit,
+        project: arguments.project.as_deref().map(whole),
+        size: arguments.window(),
         #[cfg(feature = "driver")]
         driver: arguments.driver,
     });

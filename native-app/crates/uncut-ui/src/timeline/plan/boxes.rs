@@ -7,7 +7,7 @@ use serde_json::Value as Json;
 
 use super::super::board::{Board, Clip};
 use super::item::set_item;
-use super::{Planned, placed};
+use super::{Plan, Planned, placed};
 use crate::values::{Value, local_frame, mask_property, picture_box, read, text_look};
 
 /// Up to two decimals, as the interface shows no more.
@@ -212,6 +212,9 @@ pub fn property_of(value: Value) -> Option<KeyProperty> {
 pub fn toggle_key(board: &Board, id: &str, value: Value, frame: f64) -> Planned {
     let clip = board.at(placed(board, id)?);
     let property = property_of(value).ok_or("That value has no keys.")?;
+    if !is_text(clip) {
+        return board.desk().toggle_key(id, property, frame).map(Plan::from);
+    }
     if !clip.holds(frame) {
         return Err("Move the playhead over the item to add a key.".into());
     }

@@ -4,7 +4,7 @@ use crate::app::App;
 
 #[test]
 fn a_recent_project_opens_and_closing_comes_back() {
-    let mut app = App::start(&[]);
+    let mut app = App::start(&["--sample", "welcome"]);
     for name in ["New project", "Open", "Continue"] {
         assert!(app.find(name).is_some(), "{name}");
     }
@@ -19,7 +19,7 @@ fn a_recent_project_opens_and_closing_comes_back() {
 
 #[test]
 fn a_new_project_takes_its_shape_name_and_rate_from_the_form() {
-    let mut app = App::start(&[]);
+    let mut app = App::start(&["--sample", "welcome"]);
     app.key("cmd+n");
     assert_eq!(app.state()["sheet"], true);
     app.picture("new-project");
@@ -34,7 +34,7 @@ fn a_new_project_takes_its_shape_name_and_rate_from_the_form() {
 
 #[test]
 fn a_name_that_exists_is_refused_with_a_reason() {
-    let mut app = App::start(&[]);
+    let mut app = App::start(&["--sample", "welcome"]);
     app.key("cmd+n");
     app.write("Drone tests");
     app.press("Create project");

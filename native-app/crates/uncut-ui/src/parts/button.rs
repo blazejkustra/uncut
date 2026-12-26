@@ -283,6 +283,8 @@ impl RenderOnce for Button {
             Tone::Quiet if self.colour.is_some() => theme::REGULAR,
             _ => theme::MEDIUM,
         };
+        let tells_more =
+            self.label.as_ref() != Some(&self.name) || !self.key.is_empty() || !enabled;
         let press = self.on_press.filter(|_| enabled);
         let hold = self.on_hold.filter(|_| enabled);
         let is_on = self.state != State::Plain;
@@ -338,8 +340,10 @@ impl RenderOnce for Button {
                     .active(|style| style.bg(pressed))
             })
             .focus_visible(ring)
-            .tooltip(Tip::view(self.name, self.key, self.disabled))
-            .tooltip_show_delay(theme::TOOLTIP_AFTER)
+            .when(tells_more, |it| {
+                it.tooltip(Tip::view(self.name, self.key, self.disabled))
+                    .tooltip_show_delay(theme::TOOLTIP_AFTER)
+            })
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();
                 cx.stop_propagation();

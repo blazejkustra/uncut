@@ -153,6 +153,11 @@ impl OpenProject {
         &self.folder
     }
 
+    /// `project.json` as this process last read or wrote it.
+    pub(crate) fn text(&self) -> &str {
+        &self.contents.text
+    }
+
     pub fn project(&self) -> &Arc<Project> {
         &self.contents.project
     }

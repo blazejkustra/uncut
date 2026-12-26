@@ -173,6 +173,11 @@ impl Scale {
 /// A project without items shows this many frames.
 const EMPTY: f64 = 300.0;
 
+/// A project without items is one frame long.
+pub fn is_empty(end: f64) -> bool {
+    end <= 1.0
+}
+
 /// What the zoom may be for a project that long in a width.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ZoomRange {
@@ -182,7 +187,7 @@ pub struct ZoomRange {
 
 impl ZoomRange {
     pub fn new(end: f64, width: f32) -> Self {
-        let length = match end < 1.0 {
+        let length = match is_empty(end) {
             true => EMPTY,
             false => end,
         };
@@ -463,6 +468,7 @@ mod tests {
         let range = ZoomRange::new(2.0, 1000.0);
         assert_eq!((range.widest, range.fit), (CLOSEST, CLOSEST));
         assert_eq!(range.slider(CLOSEST), 0.0);
+        assert_eq!(ZoomRange::new(1.0, 600.0).fit, 1.96);
     }
 
     #[test]

@@ -23,7 +23,7 @@ use crate::desk::Models;
 use crate::parts::{filling, kept, nothing};
 use crate::theme;
 use crate::timeline::board::{Board, Clip, Lane, LaneKind};
-use crate::timeline::plan::{Switch, is_on};
+use crate::timeline::plan::Switch;
 
 /// Whose level a meter shows.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -123,7 +123,7 @@ fn has_sound(clip: &Clip) -> bool {
 pub fn sounds(lane: &Lane) -> bool {
     lane.kind == LaneKind::Sound
         || lane.clips.iter().any(has_sound)
-        || is_on(&lane.track, Switch::Solo)
+        || Switch::Solo.is_on(&lane.track)
 }
 
 impl Render for Strips {

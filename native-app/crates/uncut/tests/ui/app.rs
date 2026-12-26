@@ -89,11 +89,13 @@ impl App {
     pub fn start(arguments: &[&str]) -> Self {
         let turn = ONE_APP.lock().unwrap_or_else(PoisonError::into_inner);
         let folder = tempfile::tempdir().unwrap();
+        std::fs::create_dir(folder.path().join("Movies")).unwrap();
         let socket = folder.path().join("driver");
         let mut child = Command::new(env!("CARGO_BIN_EXE_uncut"))
             .args(arguments)
             .arg("--driver")
             .arg(&socket)
+            .env("HOME", folder.path())
             .stdin(Stdio::null())
             .spawn()
             .unwrap();
@@ -300,6 +302,13 @@ impl App {
         )
     }
 
+    /// Takes the picture and the sound of a clip apart.
+    pub fn unlink(&mut self, number: &str, frame: f64) {
+        let at = self.on_lane(number, frame);
+        self.right_click(at);
+        self.press("Unlink");
+    }
+
     /// Where a frame of an open lane of keys is, at a part of its height from the top.
     pub fn on_curve(&mut self, name: &str, frame: f64, part: f64) -> At {
         let state = self.state();
@@ -363,6 +372,24 @@ impl App {
     pub fn scroll(&mut self, at: At, down: i32) {
         self.tell(json!({ "do": "scroll", "x": at.0, "y": at.1, "down": down }));
         self.wait();
+    }
+
+    /// Quits as from the menu. False when it ended badly.
+    pub fn quit(mut self) -> bool {
+        self.ask(json!({ "do": "quit" })).ok();
+        let start = Instant::now();
+        loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                return status.success();
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "it never quit");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    pub fn kill(mut self) {
+        self.child.kill().unwrap();
+        self.child.wait().unwrap();
     }
 
     pub fn resize(&mut self, width: usize, height: usize) {

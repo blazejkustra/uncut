@@ -10,8 +10,7 @@ use uncut_model::Media;
 
 use super::board::Board;
 use super::drag::Note;
-use super::plan::{Drop, Plan, Planned, drop_media};
-use super::snap::Snap;
+use super::plan::{Drop, Plan, Planned, Snap, drop_media};
 use crate::assets::Icon;
 use crate::number;
 use crate::parts::{icon, shadow, words};
@@ -85,13 +84,23 @@ pub enum What {
 }
 
 impl What {
-    pub fn plan(&self, board: &Board, photo: f64, start: f64, drop: Drop, snap: &Snap) -> Planned {
+    pub fn plan(
+        &self,
+        board: &Board,
+        photo: f64,
+        start: f64,
+        drop: Drop,
+        snap: Option<&Snap>,
+    ) -> Planned {
         match self {
             Self::Media(media) => drop_media(board, media, photo, start, drop, snap),
-            Self::Files(_) => Ok(Plan {
-                snapped: Some(snap.nearest(&[start]).map_or(start.round(), |hit| hit.at)),
-                ..Plan::default()
-            }),
+            Self::Files(_) => {
+                let hit = snap.and_then(|snap| snap.nearest([start]));
+                Ok(Plan {
+                    snapped: Some(hit.map_or(start.round(), |hit| hit.at)),
+                    ..Plan::default()
+                })
+            }
         }
     }
 }

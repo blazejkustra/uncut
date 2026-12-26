@@ -1,0 +1,385 @@
+//! The app as people get it: its own service, its own player, and files on the disk.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use uncut_store::{NewProject, Projects, Recents};
+
+use crate::app::{App, At, middle};
+
+/// The folder of a test: the app's data, one project "Film" and the files it is made of.
+struct Place {
+    folder: tempfile::TempDir,
+}
+
+fn make(arguments: &[&str], output: &Path) {
+    let made = Command::new("ffmpeg")
+        .args(["-v", "error", "-y"])
+        .args(["-threads", "2", "-filter_threads", "2"])
+        .args(arguments)
+        .arg(output)
+        .status();
+    assert!(made.expect("ffmpeg is installed").success());
+}
+
+impl Place {
+    fn new() -> Self {
+        let place = Self {
+            folder: tempfile::tempdir().unwrap(),
+        };
+        let modules = uncut_server::modules(None).unwrap();
+        let recents = Recents::in_folder(&place.data());
+        let projects = Projects::new(Arc::new(modules), recents);
+        projects
+            .create(&NewProject::new(place.path(), "Film"))
+            .unwrap();
+        place
+    }
+
+    fn path(&self) -> PathBuf {
+        self.folder.path().canonicalize().unwrap()
+    }
+
+    fn data(&self) -> PathBuf {
+        self.path().join("data")
+    }
+
+    fn film(&self) -> PathBuf {
+        self.path().join("Film.uncut")
+    }
+
+    /// Moving bars with a tone.
+    fn clip(&self, name: &str, seconds: u32) -> PathBuf {
+        let path = self.path().join(name);
+        let picture = format!("testsrc2=s=640x360:r=30:d={seconds}");
+        let sound = format!("sine=f=440:r=48000:d={seconds}");
+        make(
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                &picture,
+                "-f",
+                "lavfi",
+                "-i",
+                &sound,
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-shortest",
+            ],
+            &path,
+        );
+        path
+    }
+
+    fn open(&self) -> App {
+        App::start(&[
+            self.film().to_str().unwrap(),
+            "--data",
+            self.data().to_str().unwrap(),
+        ])
+    }
+
+    fn welcome(&self) -> App {
+        App::start(&["--data", self.data().to_str().unwrap()])
+    }
+
+    /// The project with a video of so many seconds on the main track.
+    fn with_clip(&self, seconds: u32) -> App {
+        let clip = self.clip("shot.mp4", seconds);
+        let mut app = self.open();
+        import(&mut app, &[&clip]);
+        app.press("Add shot.mp4 at the playhead");
+        app.until("on the timeline", |app| clips(app, "V1").len() == 1);
+        app
+    }
+
+    fn saved(&self) -> Value {
+        let text = fs::read_to_string(self.film().join("project.json")).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    fn is_locked(&self) -> bool {
+        self.film().join(".cache/open.lock").exists()
+    }
+}
+
+fn import(app: &mut App, files: &[&Path]) {
+    let at = app.place("Viewer");
+    app.tell(json!({ "do": "drop", "x": at.0, "y": at.1, "paths": files }));
+    let last = files.last().unwrap().file_stem().unwrap();
+    let last = last.to_str().unwrap().to_string();
+    app.until("imported", |app| {
+        app.says(&last) && app.state()["importing"].is_null()
+    });
+}
+
+fn clips(app: &mut App, number: &str) -> Vec<Value> {
+    let state = app.state();
+    let lanes = state["lanes"].as_array().cloned().unwrap_or_default();
+    let lane = lanes.iter().find(|lane| lane["number"] == number);
+    lane.and_then(|lane| lane["clips"].as_array().cloned())
+        .unwrap_or_default()
+}
+
+fn spans(app: &mut App, number: &str) -> Vec<(f64, f64)> {
+    let clips = clips(app, number);
+    let number = |clip: &Value, field: &str| clip[field].as_f64().unwrap();
+    clips
+        .iter()
+        .map(|clip| (number(clip, "start"), number(clip, "duration")))
+        .collect()
+}
+
+/// The lengths of the main track's items in the file.
+fn saved_lengths(project: &Value) -> Vec<f64> {
+    let tracks = project["tracks"].as_array().unwrap();
+    let main = tracks.iter().find(|track| track["role"] == "main");
+    let items = main.expect("a main track")["items"].as_array().unwrap();
+    items
+        .iter()
+        .map(|item| item["duration"].as_f64().unwrap())
+        .collect()
+}
+
+fn drawn(app: &mut App) -> f64 {
+    app.tell(json!({ "do": "state" }))["player"]["drawn"]
+        .as_f64()
+        .unwrap()
+}
+
+/// The middle of the first control whose name begins with that.
+fn named(app: &mut App, start: &str) -> At {
+    let is_it = |node: &Value| {
+        let name = node["name"].as_str();
+        name.is_some_and(|name| name.starts_with(start))
+    };
+    let node = app.tree().into_iter().find(is_it);
+    middle(&node.unwrap_or_else(|| panic!("nothing begins with {start:?}")))
+}
+
+/// Whether the middle of the viewer shows more than one colour.
+fn has_picture(app: &mut App) -> bool {
+    let at = app.place("Viewer");
+    let window = app.state()["window"][0].as_f64().unwrap();
+    let pixels = app.pixels();
+    let scale = f64::from(pixels.width()) / window;
+    let mut colours = std::collections::HashSet::new();
+    for step in -40..40 {
+        let x = (at.0 + f64::from(step) * 5.0) * scale;
+        let pixel = pixels.get_pixel(x as u32, (at.1 * scale) as u32);
+        colours.insert(pixel.0.map(|part| part / 32));
+    }
+    colours.len() > 3
+}
+
+#[test]
+fn footage_is_dropped_played_and_there_again_after_a_restart() {
+    let place = Place::new();
+    let mut app = place.with_clip(6);
+    assert_eq!(spans(&mut app, "V1"), [(0.0, 180.0)]);
+    app.until("a picture", has_picture);
+    app.picture("real-first-clip");
+    let before = drawn(&mut app);
+    app.key("space");
+    app.until("two seconds in", |app| app.number("frame") > 60.0);
+    assert_eq!(app.state()["playing"], true);
+    app.key("space");
+    app.until("still", |app| app.state()["playing"] == false);
+    let pictures = drawn(&mut app) - before;
+    assert!(pictures > 40.0, "{pictures} pictures in two seconds");
+    assert!(app.quit(), "it ended with an error");
+    assert!(!place.is_locked());
+    let mut app = place.welcome();
+    app.press("Continue");
+    app.until("open", |app| !app.state()["project"].is_null());
+    assert_eq!(spans(&mut app, "V1"), [(0.0, 180.0)]);
+    app.until("a picture", has_picture);
+}
+
+#[test]
+fn files_dropped_on_the_lanes_land_there_as_one_edit() {
+    let place = Place::new();
+    let clip = place.clip("shot.mp4", 2);
+    let mut app = place.open();
+    let at = app.on_lane("V1", 20.0);
+    app.tell(json!({ "do": "drop", "x": at.0, "y": at.1, "paths": [clip] }));
+    app.until("on the lane", |app| clips(app, "V1").len() == 1);
+    app.key("cmd+z");
+    app.until("gone", |app| clips(app, "V1").is_empty());
+    assert_eq!(place.saved()["media"], json!([]));
+    app.key("shift+cmd+z");
+    app.until("back", |app| clips(app, "V1").len() == 1);
+}
+
+#[test]
+fn every_edit_is_in_the_file_at_once_and_undone_one_by_one() {
+    let place = Place::new();
+    let mut app = place.with_clip(6);
+    let mut lengths = vec![saved_lengths(&place.saved())];
+    let mut step = |app: &mut App, name: &str, edit: &mut dyn FnMut(&mut App), whole: &[f64]| {
+        edit(app);
+        app.until(name, |_| saved_lengths(&place.saved()) == whole);
+        lengths.push(whole.to_vec());
+    };
+    let split = &mut |app: &mut App| {
+        let at = app.on_lane("V1", 60.0);
+        app.click(at);
+        app.key("home");
+        app.key("shift+right");
+        app.key("shift+right");
+        app.key("s");
+    };
+    step(&mut app, "split", split, &[60.0, 120.0]);
+    let trim = &mut |app: &mut App| {
+        let at = app.on_lane("V1", 180.0);
+        let by = 30.0 * app.number("perFrame");
+        app.drag(At(at.0 - 3.0, at.1), At(at.0 - 3.0 - by, at.1), "cmd");
+    };
+    step(&mut app, "trimmed", trim, &[60.0, 90.0]);
+    let swap = &mut |app: &mut App| {
+        let (from, to) = (app.on_lane("V1", 20.0), app.on_lane("V1", 130.0));
+        app.drag(from, to, "");
+    };
+    step(&mut app, "moved", swap, &[90.0, 60.0]);
+    let duplicate = &mut |app: &mut App| {
+        let at = app.on_lane("V1", 180.0);
+        app.click(at);
+        app.key("cmd+d");
+    };
+    step(&mut app, "duplicated", duplicate, &[90.0, 60.0, 60.0]);
+    let delete = &mut |app: &mut App| {
+        let at = app.on_lane("V1", 100.0);
+        app.click(at);
+        app.key("delete");
+    };
+    step(&mut app, "deleted", delete, &[60.0, 60.0]);
+    let whole = place.saved();
+    for before in lengths.iter().rev().skip(1) {
+        app.key("cmd+z");
+        app.until("undone", |_| saved_lengths(&place.saved()) == *before);
+    }
+    for after in &lengths[1..] {
+        app.key("shift+cmd+z");
+        app.until("done again", |_| saved_lengths(&place.saved()) == *after);
+    }
+    assert_eq!(place.saved(), whole);
+}
+
+#[test]
+fn an_older_version_is_looked_at_and_restored() {
+    let place = Place::new();
+    let mut app = place.with_clip(4);
+    let at = app.on_lane("V1", 30.0);
+    app.click(at);
+    app.key("delete");
+    app.until("deleted", |_| saved_lengths(&place.saved()).is_empty());
+    app.press("Inspector");
+    app.press("History");
+    app.until("listed", |app| app.says("Add shot.mp4 to the timeline"));
+    app.picture("real-history");
+    let row = named(&mut app, "Add shot.mp4 to the timeline");
+    app.click(row);
+    app.until("shown", |app| app.state()["shownEnd"] == 120.0);
+    assert!(saved_lengths(&place.saved()).is_empty());
+    app.press("Restore this version");
+    app.until("restored", |_| saved_lengths(&place.saved()) == [120.0]);
+    app.key("cmd+z");
+    app.until("undone", |_| saved_lengths(&place.saved()).is_empty());
+}
+
+#[test]
+fn a_project_at_rest_draws_nothing() {
+    let place = Place::new();
+    place.with_clip(4).quit();
+    let mut app = place.open();
+    app.until("a picture", has_picture);
+    let rest = app.tell(json!({ "do": "rest", "seconds": 10 }));
+    assert_eq!(rest["before"], rest["after"], "{rest}");
+    assert_eq!(rest["seconds_with_a_wanted_frame"], 0, "{rest}");
+}
+
+#[test]
+fn quitting_while_it_plays_leaves_the_project_whole() {
+    let place = Place::new();
+    let mut app = place.with_clip(6);
+    let before = place.saved();
+    app.key("space");
+    app.until("on its way", |app| app.number("frame") > 5.0);
+    assert!(app.quit());
+    assert_eq!(place.saved(), before);
+    assert!(!place.is_locked());
+}
+
+#[test]
+fn quitting_during_an_import_leaves_a_project_that_opens() {
+    let place = Place::new();
+    let files: Vec<_> = (0..6)
+        .map(|index| place.clip(&format!("shot-{index}.mp4"), 3))
+        .collect();
+    let mut app = place.open();
+    let at = app.place("Viewer");
+    app.tell(json!({ "do": "drop", "x": at.0, "y": at.1, "paths": files }));
+    assert!(app.quit());
+    assert!(!place.is_locked());
+    let count = place.saved()["media"].as_array().unwrap().len();
+    assert!(count == 0 || count == 6, "{count} of 6");
+    let mut app = place.open();
+    assert_eq!(app.state()["project"]["name"], "Film");
+}
+
+#[test]
+fn a_kill_right_after_an_edit_loses_nothing_that_was_shown() {
+    let place = Place::new();
+    let mut app = place.with_clip(4);
+    app.key("home");
+    app.key("shift+right");
+    app.key("s");
+    app.until("split", |app| clips(app, "V1").len() == 2);
+    app.kill();
+    let mut app = place.open();
+    assert_eq!(spans(&mut app, "V1"), [(0.0, 30.0), (30.0, 90.0)]);
+    app.key("cmd+z");
+    app.until("undone", |app| clips(app, "V1").len() == 1);
+}
+
+#[test]
+fn a_file_that_is_gone_is_named_in_the_viewer() {
+    let place = Place::new();
+    let app = place.with_clip(2);
+    assert!(app.quit());
+    fs::remove_file(place.path().join("shot.mp4")).unwrap();
+    let mut app = place.open();
+    app.until("named", |app| {
+        app.state()["notes"].to_string().contains("shot")
+    });
+    app.picture("real-missing-file");
+}
+
+#[test]
+fn an_export_from_the_sheet_becomes_a_file() {
+    let place = Place::new();
+    let mut app = place.with_clip(2);
+    app.press("Export");
+    let draft = named(&mut app, "Draft, ");
+    app.click(draft);
+    app.key("cmd+return");
+    app.until("exported", |app| {
+        app.state()["exports"][0]["phase"] == "done"
+    });
+    assert_eq!(app.state()["toast"], "Film.mp4 is saved");
+    app.picture("real-export");
+    let output = app.state()["exports"][0]["output"].clone();
+    let output = Path::new(output.as_str().unwrap());
+    assert!(output.ends_with("Movies/Film.mp4"), "{output:?}");
+    assert!(fs::metadata(output).unwrap().len() > 1000);
+}

@@ -62,8 +62,10 @@ impl Segments {
             .when(!is_chosen, |it| {
                 it.hover(|style| style.text_color(theme::TEXT))
             })
-            .tooltip(Tip::view(name.clone(), key, None))
-            .tooltip_show_delay(theme::TOOLTIP_AFTER)
+            .when(!key.is_empty(), |it| {
+                it.tooltip(Tip::view(name.clone(), key, None))
+                    .tooltip_show_delay(theme::TOOLTIP_AFTER)
+            })
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();
                 cx.stop_propagation();

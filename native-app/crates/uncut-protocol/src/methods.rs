@@ -16,6 +16,7 @@ use crate::analysis::{
     SaveSubtitles, SavedSubtitles, TranscriptionState, WhichModel,
 };
 use crate::client::{Feed, Method};
+use crate::history::{HistoryState, PastProject, RevisionAt};
 use crate::jobs::{Export, ExportAt, ExportJob, ExportStarted, Import, ImportJob, ImportStarted};
 
 macro_rules! methods {
@@ -41,6 +42,13 @@ methods! {
     ProjectEdit = "project.edit", Edit => ProjectSnapshot;
     ProjectUndo = "project.undo", Nothing => ProjectSnapshot;
     ProjectRedo = "project.redo", Nothing => ProjectSnapshot;
+    ProjectReload = "project.reload", Nothing => ProjectSnapshot;
+    ProjectCopy = "project.copy", CopyFor => ProjectSnapshot;
+    ProjectDuplicate = "project.duplicate", ProjectAt => ProjectAt;
+    ProjectRename = "project.rename", Rename => ();
+    HistoryPreview = "history.preview", RevisionAt => PastProject;
+    HistoryJump = "history.jump", RevisionAt => ProjectSnapshot;
+    RecentsForget = "recents.forget", ProjectAt => ();
     RecentsList = "recents.list", Nothing => Vec<RecentProject>;
     MediaImport = "media.import", Import => ImportStarted;
     MediaThumbnails = "media.thumbnails", Nothing => Vec<Id>;
@@ -83,6 +91,8 @@ macro_rules! feeds {
 feeds! {
     /// `None` while no project is open.
     ProjectSubscribe = "project.subscribe", Nothing => Option<ProjectSnapshot>;
+    /// `None` while no project is open.
+    HistorySubscribe = "history.subscribe", Nothing => Option<HistoryState>;
     /// The queued, the running and the last finished imports.
     MediaJobs = "media.jobs", Nothing => Vec<ImportJob>;
     ExportJobs = "export.jobs", Nothing => Vec<ExportJob>;
@@ -160,6 +170,22 @@ pub struct ProjectAt {
     pub dir: String,
 }
 
+/// The shape a copy of the open project is made for.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CopyFor {
+    /// "9:16" for example.
+    pub format: String,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// A new name for a project that isn't open. Its folder keeps its own.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rename {
+    pub dir: String,
+    pub name: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Edit {
@@ -198,9 +224,12 @@ pub struct RecentProject {
     pub dir: String,
     pub name: String,
     pub opened_at: String,
+    /// Its folder has no project any more: moved, deleted or on a disk that isn't there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub missing: bool,
 }
 
-mod model_value {
+pub(crate) mod model_value {
     use super::*;
     use serde::{Deserializer, Serializer, de::Error};
     use uncut_model::JsonField;

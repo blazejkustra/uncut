@@ -11,7 +11,7 @@ use uncut_model::{Id, TrackKind};
 
 use super::board::{Board, Lane, LaneKind};
 use super::key_heads::{KeyState, curves_menu, key_states};
-use super::plan::{Switch, add_track, delete_track, flip, is_on, rename_track};
+use super::plan::{Switch, add_track, delete_track, flip, rename_track};
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::parts::{Button, Entry, Item, Look as _, Popups, TextField, go_home, words};
@@ -85,9 +85,10 @@ impl Heads {
             let Some(board) = session.kept_board() else {
                 return;
             };
-            let lane = board.lanes.iter().find(|lane| lane.id() == id);
-            if let Some(lane) = lane.filter(|lane| !name.is_empty() && lane.track.name != name) {
-                session.edit(Ok(rename_track(&lane.track, name)), window, cx);
+            let mut lanes = board.lanes.iter();
+            let is_new = lanes.any(|lane| lane.id() == id && lane.track.name != name);
+            if is_new && !name.is_empty() {
+                session.edit(Ok(rename_track(&board, id, name)), window, cx);
             }
         });
     }
@@ -127,7 +128,9 @@ impl Heads {
         let session = self.models.session.clone();
         let delete = Item::new("Delete track", move |window, cx| {
             session.update(cx, |session, cx| {
-                session.edit(delete_track(&track), window, cx);
+                if let Some(board) = session.kept_board() {
+                    session.edit(delete_track(&board, &track.id), window, cx);
+                }
             });
         });
         vec![
@@ -143,15 +146,15 @@ impl Heads {
     }
 
     fn switch(&self, lane: &Lane, switch: Switch, shows: bool) -> Option<Button> {
-        let on = is_on(&lane.track, switch);
+        let on = switch.is_on(&lane.track);
         if !shows && !on {
             return None;
         }
         let (icon, name) = match (switch, on) {
-            (Switch::Lock, true) => (Icon::Lock, "Unlock track"),
-            (Switch::Lock, false) => (Icon::Unlock, "Lock track"),
-            (Switch::Hide, true) => (Icon::Hidden, "Show track"),
-            (Switch::Hide, false) => (Icon::Shown, "Hide track"),
+            (Switch::Locked, true) => (Icon::Lock, "Unlock track"),
+            (Switch::Locked, false) => (Icon::Unlock, "Lock track"),
+            (Switch::Hidden, true) => (Icon::Hidden, "Show track"),
+            (Switch::Hidden, false) => (Icon::Shown, "Hide track"),
             (Switch::Mute, true) => (Icon::Muted, "Unmute track"),
             (Switch::Mute, false) => (Icon::Heard, "Mute track"),
             (Switch::Solo, true) => (Icon::Solo, "End solo"),
@@ -165,7 +168,9 @@ impl Heads {
             .colour(if on { theme::TEXT } else { theme::TEXT_3 })
             .on_press(move |_, window, cx| {
                 session.update(cx, |session, cx| {
-                    session.edit(Ok(flip(&track, switch)), window, cx);
+                    if let Some(board) = session.kept_board() {
+                        session.edit(flip(&board, &track.id, switch), window, cx);
+                    }
                 });
             });
         Some(match switch {
@@ -219,12 +224,12 @@ impl Heads {
         };
         let off = match is_sound {
             true => Switch::Mute,
-            false => Switch::Hide,
+            false => Switch::Hidden,
         };
         let has_curves = !self.models.stage.read(cx).curves(&id).is_empty();
         let switches: Vec<_> = [
             (is_hovered || has_curves).then(|| self.curves_button(lane, index, has_curves)),
-            self.switch(lane, Switch::Lock, is_hovered),
+            self.switch(lane, Switch::Locked, is_hovered),
             self.switch(lane, off, is_hovered),
             self.switch(lane, Switch::Solo, is_hovered && is_sound),
         ]

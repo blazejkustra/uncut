@@ -8,11 +8,12 @@ use tokio::sync::mpsc;
 use uncut_core::Timeline;
 use uncut_model::{Id, Project};
 use uncut_protocol::{
-    CanvasSize, Client, Edit, Method, NewProject, Nothing, ProjectAt, ProjectClose, ProjectCreate,
-    ProjectEdit, ProjectOpen, ProjectRedo, ProjectSnapshot, ProjectSubscribe, ProjectUndo, Refusal,
-    Subscription, call, subscribe,
+    CanvasSize, Client, Edit, HistoryJump, Method, NewProject, Nothing, ProjectAt, ProjectClose,
+    ProjectCreate, ProjectEdit, ProjectOpen, ProjectRedo, ProjectSnapshot, ProjectSubscribe,
+    ProjectUndo, Refusal, RevisionAt, Subscription, call, subscribe,
 };
 
+use crate::names::Names;
 use crate::parts::{Popups, Toast};
 use crate::timeline::board::{Board, Gap};
 use crate::timeline::plan::{Plan, Planned};
@@ -42,10 +43,22 @@ pub struct Session {
     lost: Vec<String>,
     /// The last edit, when it couldn't be written.
     unsaved: Option<Unsaved>,
+    names: Names,
     _updates: Subscription,
 }
 
 impl Draft {
+    /// An edit on its way to the service, as it will be.
+    fn sent(plan: &Plan, board: &Board) -> Self {
+        let Some(timeline) = plan.made(board).map(Arc::new) else {
+            return Self::new(plan, board);
+        };
+        Self {
+            board: Arc::new(Board::new(&timeline)),
+            timeline: Some(timeline),
+        }
+    }
+
     fn new(plan: &Plan, board: &Board) -> Self {
         let timeline = plan.changed(board).map(Arc::new);
         let board = match &timeline {
@@ -113,6 +126,7 @@ impl Session {
             opening: None,
             lost: Vec::new(),
             unsaved: None,
+            names: Names::default(),
             _updates: updates,
         }
     }
@@ -145,6 +159,11 @@ impl Session {
             .unwrap_or_default()
     }
 
+    /// A label of the history, with the names of items in place of their ids.
+    pub fn in_words(&self, label: &str) -> String {
+        self.names.read(label)
+    }
+
     fn take(&mut self, snapshot: Option<ProjectSnapshot>, cx: &mut Context<Self>) {
         let before = self.open.as_ref().map(|open| &open.snapshot);
         let is_same = |next: &ProjectSnapshot| before.is_some_and(|it| it.dir == next.dir);
@@ -164,6 +183,10 @@ impl Session {
         self.unsaved = None;
         let timeline = Arc::new(Timeline::new(&snapshot.project));
         let board = Arc::new(Board::new(&timeline));
+        if !same {
+            self.names = Names::default();
+        }
+        self.names.learn(&board);
         self.selected.retain(|id| board.find(id).is_some());
         self.gap = self
             .gap
@@ -377,6 +400,24 @@ impl Session {
         self.set_draft(draft, cx);
     }
 
+    /// Shows another state of the project in the viewer, while the timeline stays as it is.
+    pub fn show_past(&mut self, project: Option<&Arc<Project>>, cx: &mut Context<Self>) {
+        let past = project.map(|project| Arc::new(Timeline::new(project)));
+        if let Some(past) = &past {
+            self.names.learn(&Board::new(past));
+        }
+        let draft = past.zip(self.kept_board()).map(|(past, board)| Draft {
+            board,
+            timeline: Some(past),
+        });
+        self.set_draft(draft, cx);
+    }
+
+    /// Makes an earlier version the newest one. One undo takes it back.
+    pub fn go_back_to(&mut self, revision: u64, window: &mut Window, cx: &mut Context<Self>) {
+        self.ask::<HistoryJump>(RevisionAt { revision }, window, cx);
+    }
+
     fn set_draft(&mut self, draft: Option<Draft>, cx: &mut Context<Self>) {
         let is_drawn =
             |draft: &Option<Draft>| draft.as_ref().is_some_and(|it| it.timeline.is_some());
@@ -402,7 +443,8 @@ impl Session {
             self.preview(None, cx);
             return;
         }
-        self.preview(Some(&plan), cx);
+        let sent = self.kept_board().map(|board| Draft::sent(&plan, &board));
+        self.set_draft(sent, cx);
         if !plan.select.is_empty() {
             self.selected = plan.select;
         }
@@ -437,13 +479,15 @@ impl Session {
         self.ask_or::<ProjectEdit>(edit, refused, window, cx);
     }
 
-    /// Selects one item, with those linked to it unless `solo`.
+    /// Selects one item, with its group or those linked to it unless `solo`.
     pub fn select(&mut self, id: &str, how: Pick, solo: bool, cx: &mut Context<Self>) {
         let Some(board) = self.kept_board() else {
             return;
         };
+        let group = board.desk().with_groups(&[id.to_string()]);
         let picked = match solo {
             true => vec![id.to_string()],
+            false if group.len() > 1 => group,
             false => board.with_mates(id),
         };
         let was_in = self.selected.iter().any(|it| it == id);

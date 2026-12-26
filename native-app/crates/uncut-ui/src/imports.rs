@@ -1,5 +1,7 @@
 //! The imports of the server: how far they are, and which files it couldn't take.
 
+use std::time::Duration;
+
 use gpui::{Context, Entity, Window};
 use tokio::sync::mpsc;
 use uncut_protocol::{
@@ -10,10 +12,19 @@ use crate::exports::file_name;
 use crate::parts::{Popups, Toast};
 use crate::session::Session;
 
+/// An import that is done sooner isn't worth a toast.
+const QUIET_FOR: Duration = Duration::from_millis(400);
+
 pub struct Imports {
     session: Entity<Session>,
     jobs: Vec<ImportJob>,
+    announced: Option<Announced>,
     _updates: Subscription,
+}
+
+struct Announced {
+    job: String,
+    toast: usize,
 }
 
 fn is_active(job: &ImportJob) -> bool {
@@ -66,6 +77,7 @@ impl Imports {
         Self {
             session: session.clone(),
             jobs: Vec::new(),
+            announced: None,
             _updates: updates,
         }
     }
@@ -81,6 +93,34 @@ impl Imports {
             self.jobs = jobs;
             cx.notify();
         }
+        let announced = self.announced.as_ref();
+        let is_over = announced.is_some_and(|it| !self.is_running(&it.job));
+        if is_over && let Some(over) = self.announced.take() {
+            Popups::withdraw_toast(over.toast, window, cx);
+        }
+    }
+
+    fn is_running(&self, job: &str) -> bool {
+        self.jobs.iter().any(|it| it.id == job && is_active(it))
+    }
+
+    /// Says that files are on their way, unless they are here in a moment.
+    pub fn announce(&self, job: String, count: usize, window: &Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(QUIET_FOR).await;
+            this.update_in(cx, |this, window, cx| {
+                if this.is_running(&job) {
+                    let text = match count {
+                        1 => "Bringing in 1 file".to_string(),
+                        _ => format!("Bringing in {count} files"),
+                    };
+                    let toast = Popups::toast(Toast::new(text), window, cx);
+                    this.announced = Some(Announced { job, toast });
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// How many files of the open project were looked at, and of how many.

@@ -6,6 +6,7 @@ mod agents;
 mod analyses;
 pub mod cli;
 mod exports;
+mod footage;
 mod http;
 mod imports;
 mod levels;
@@ -20,6 +21,7 @@ mod service;
 mod subtitles;
 
 pub use exports::run_as_export_worker;
+pub use footage::Footage;
 pub use http::{Access, Listening};
 pub use library::ProjectFiles;
 pub use modules::modules;

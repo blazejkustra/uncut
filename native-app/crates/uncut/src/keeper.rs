@@ -7,16 +7,16 @@ use uncut_ui::preferences::Keeper;
 /// Builds of this app keep away from the data of the released one.
 const FOLDER: &str = "Library/Application Support/Uncut Native Dev";
 
+/// Where this Mac's list of projects and the preferences are.
+pub fn data_folder() -> PathBuf {
+    std::env::home_dir().unwrap_or_default().join(FOLDER)
+}
+
 pub struct KeptFile(Option<PathBuf>);
 
 impl KeptFile {
     pub fn at(path: PathBuf) -> Self {
         Self(Some(path))
-    }
-
-    pub fn of_this_mac() -> Self {
-        let home = std::env::home_dir();
-        Self(home.map(|home| home.join(FOLDER).join("ui.json")))
     }
 
     pub fn nowhere() -> Self {

@@ -31,7 +31,6 @@ const GAP: f32 = 8.0;
 const TILE: f32 = 120.0;
 /// The name and the line of used parts under a tile, with the space after them.
 const UNDER: f32 = 32.0;
-const PICTURE: u32 = 160;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sort {
@@ -256,13 +255,14 @@ impl Library {
         let seconds = frames_of(media) / board.fps;
         let picture = match media.kind {
             MediaKind::Audio => None,
-            _ => self.models.pictures.update(cx, |pictures, cx| {
-                pictures.frame(&media.id, seconds * 0.4, PICTURE, cx)
-            }),
+            _ => self
+                .models
+                .pictures
+                .update(cx, |pictures, cx| pictures.poster(&media.id, cx)),
         };
         let is_blank = || {
             let pictures = self.models.pictures.read(cx);
-            pictures.has_no_frame(&media.id, seconds * 0.4, PICTURE)
+            pictures.has_no_poster(&media.id)
         };
         let instead = match media.kind {
             MediaKind::Audio => Some(Icon::Sound),

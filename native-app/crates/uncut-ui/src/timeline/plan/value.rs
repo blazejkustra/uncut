@@ -1,32 +1,10 @@
-//! Edits of one value: of an item, a sound or a track.
+//! Edits of one value of a sound or a track.
 
-use serde_json::Value;
-use uncut_model::{
-    DeleteTrack, Item, JsonField, Mixer, Op, Track, TrackKind, UpdateItem, UpdateTrack,
-};
+use uncut_core::plan::TrackSwitch;
+use uncut_model::{Edge, Id, Item, TrackKind};
 
 use super::super::board::Board;
-use super::shift::{new_track, track_op};
-use super::{Plan, Planned, placed};
-
-type Object = serde_json::Map<String, Value>;
-
-fn one(key: &str, value: Value) -> Object {
-    Object::from_iter([(key.to_string(), value)])
-}
-
-fn plan(op: impl Into<Op>, summary: impl Into<String>, select: &[&str]) -> Plan {
-    Plan {
-        ops: vec![op.into()],
-        summary: summary.into(),
-        select: select.iter().map(|id| id.to_string()).collect(),
-        ..Plan::default()
-    }
-}
-
-fn board_selection<'a>(board: &'a Board, id: &'a str) -> Vec<&'a str> {
-    std::iter::once(id).chain(board.mates(id)).collect()
-}
+use super::{Plan, Planned};
 
 /// Where the sound of an item is: itself, or the sound linked to it.
 pub fn sound_of<'a>(board: &'a Board, id: &'a str) -> Option<&'a Item> {
@@ -43,9 +21,7 @@ pub fn sound_of<'a>(board: &'a Board, id: &'a str) -> Option<&'a Item> {
 
 pub fn set_volume(board: &Board, id: &str, db: f64) -> Planned {
     let sound = sound_of(board, id).ok_or("That item isn't in the project any more.")?;
-    placed(board, &sound.id)?;
-    let op = UpdateItem::new(sound.id.clone(), one("gainDb", db.into()));
-    Ok(plan(op, "Volume", &board_selection(board, id)))
+    board.desk().set_volume(&sound.id, db).map(Plan::from)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -56,79 +32,31 @@ pub enum Fade {
 
 /// Together the fades are never longer than the item.
 pub fn set_fade(board: &Board, id: &str, fade: Fade, frames: f64) -> Planned {
-    let item = &board.at(placed(board, id)?).item;
-    let (key, other) = match fade {
-        Fade::In => ("fadeIn", item.fade_out),
-        Fade::Out => ("fadeOut", item.fade_in),
+    let edge = match fade {
+        Fade::In => Edge::Start,
+        Fade::Out => Edge::End,
     };
-    let most = item.duration - other.unwrap_or(0.0);
-    let frames = frames.round().clamp(0.0, most.max(0.0));
-    let op = UpdateItem::new(id.to_string(), one(key, frames.into()));
-    Ok(plan(op, "Fade", &board_selection(board, id)))
+    board.desk().set_fade(id, edge, frames).map(Plan::from)
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub enum Switch {
-    Lock,
-    Hide,
-    Mute,
-    Solo,
+/// Turns a switch of a track over.
+pub fn flip(board: &Board, track: &str, switch: TrackSwitch) -> Planned {
+    board.desk().switch_track(track, switch).map(Plan::from)
 }
 
-pub fn is_on(track: &Track, switch: Switch) -> bool {
-    let mixer = track.mixer.as_ref();
-    let state = match switch {
-        Switch::Lock => track.locked,
-        Switch::Hide => track.hidden,
-        Switch::Mute => mixer.and_then(|mixer| mixer.mute),
-        Switch::Solo => mixer.and_then(|mixer| mixer.solo),
-    };
-    state == Some(true)
+/// Without letters the name stays.
+pub fn rename_track(board: &Board, track: &str, name: &str) -> Plan {
+    let plan = board.desk().rename_track(track, name);
+    plan.map(Plan::from).unwrap_or_default()
 }
 
-pub fn flip(track: &Track, switch: Switch) -> Plan {
-    let next = !is_on(track, switch);
-    let mixed = |change: fn(&mut Mixer, bool)| {
-        let mut mixer = track.mixer.clone().unwrap_or_else(Mixer::new);
-        change(&mut mixer, next);
-        one("mixer", mixer.to_value())
-    };
-    let (set, does, undoes) = match switch {
-        Switch::Lock => (one("locked", next.into()), "Lock", "Unlock"),
-        Switch::Hide => (one("hidden", next.into()), "Hide", "Show"),
-        Switch::Mute => (mixed(|mixer, on| mixer.mute = Some(on)), "Mute", "Unmute"),
-        Switch::Solo => (
-            mixed(|mixer, on| mixer.solo = Some(on)),
-            "Solo",
-            "End solo of",
-        ),
-    };
-    let verb = if next { does } else { undoes };
-    let op = UpdateTrack::new(track.id.clone(), set);
-    plan(op, format!("{verb} {}", track.name), &[])
-}
-
-pub fn rename_track(track: &Track, name: &str) -> Plan {
-    let op = UpdateTrack::new(track.id.clone(), one("name", name.into()));
-    plan(op, format!("Rename {}", track.name), &[])
-}
-
-pub fn delete_track(track: &Track) -> Planned {
-    if track.is_main() {
-        return Err("The main track stays.".into());
-    }
-    let op = DeleteTrack::new(track.id.clone());
-    Ok(plan(op, format!("Delete {}", track.name), &[]))
+pub fn delete_track(board: &Board, track: &Id) -> Planned {
+    board.desk().delete_track(track).map(Plan::from)
 }
 
 /// Pictures and text go on top, sounds below everything.
 pub fn add_track(board: &Board, kind: TrackKind) -> Plan {
-    let ((_, fields), name) = new_track(board, kind, &[]);
-    let index = match kind {
-        TrackKind::Audio => board.lanes.len(),
-        _ => 0,
-    };
-    plan(track_op(fields, index), format!("Add {name}"), &[])
+    board.desk().add_track(kind, None).into()
 }
 
 #[cfg(test)]
@@ -141,26 +69,25 @@ mod tests {
     fn the_main_track_stays() {
         let board = sample();
         let main = &board.lanes[board.main().unwrap()].track;
-        assert!(delete_track(main).is_err());
+        assert!(delete_track(&board, &main.id).is_err());
     }
 
     #[test]
     fn a_new_sound_track_goes_to_the_bottom() {
         let board = sample();
         let plan = add_track(&board, TrackKind::Audio);
-        assert_eq!(sent(&plan)[0]["index"], board.lanes.len());
-        assert_eq!(sent(&plan)[0]["track"]["kind"], "audio");
+        let after = plan.preview(&board);
+        assert_eq!(after.lanes.len(), board.lanes.len() + 1);
+        assert_eq!(after.lanes.last().unwrap().track.kind, TrackKind::Audio);
     }
 
     #[test]
-    fn a_switch_turns_on_and_off() {
+    fn a_switch_turns_on_and_leaves_nothing_behind() {
         let board = sample();
-        let mut track = (*board.lanes[0].track).clone();
-        assert_eq!(
-            sent(&flip(&track, Switch::Mute))[0]["set"]["mixer"]["mute"],
-            true
-        );
-        track.locked = Some(true);
-        assert_eq!(sent(&flip(&track, Switch::Lock))[0]["set"]["locked"], false);
+        let on = flip(&board, "titles", TrackSwitch::Locked).unwrap();
+        assert_eq!(sent(&on)[0]["set"]["locked"], true);
+        let locked = on.preview(&board);
+        let off = flip(&locked, "titles", TrackSwitch::Locked).unwrap();
+        assert!(sent(&off)[0]["set"]["locked"].is_null());
     }
 }

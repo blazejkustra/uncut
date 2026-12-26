@@ -124,7 +124,7 @@ mod tests {
         let recents = Recents::in_folder(folder.path());
         let projects = Projects::new(Arc::new(Modules::default()), recents);
         let order = Arc::<Order>::default();
-        let shown = Shown::new(Hub::new(&order, None));
+        let shown = Shown::new(Hub::new(&order, None), Hub::new(&order, None));
         let (project, thread) = ProjectThread::start(projects, Arc::new(shown)).unwrap();
 
         let (go, may_go) = channel::<()>();

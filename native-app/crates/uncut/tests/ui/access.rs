@@ -79,7 +79,7 @@ fn check_page(app: &mut App, least: usize) {
 
 #[test]
 fn the_welcome_screen_works_by_keyboard() {
-    check(&mut App::start(&[]));
+    check(&mut App::start(&["--sample", "welcome"]));
 }
 
 #[test]

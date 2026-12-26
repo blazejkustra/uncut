@@ -5,7 +5,7 @@ use gpui::{App, Global, Window};
 
 use crate::desk::Models;
 use crate::session::Session;
-use crate::timeline::plan::{Copied, copy, delete, duplicate, paste};
+use crate::timeline::plan::{Copied, delete, duplicate, paste};
 
 #[derive(Default)]
 pub struct Clipboard {
@@ -31,7 +31,7 @@ pub fn copy_selected(models: &Models, cx: &mut App) -> bool {
     let Some(board) = session.kept_board() else {
         return false;
     };
-    let copied = copy(&board, &session.selected);
+    let copied = board.desk().copy(&session.selected);
     let has_any = !copied.is_empty();
     if has_any {
         cx.default_global::<Clipboard>().copied = copied;
@@ -65,7 +65,8 @@ pub fn paste_at_playhead(models: &Models, window: &mut Window, cx: &mut App) {
             return;
         };
         let is_known = |media: &str| board.project.media.iter().any(|it| it.id == media);
-        let has_all = copied.iter().filter_map(Copied::media).all(is_known);
+        let mut media = copied.iter().filter_map(|one| one.item.media.as_deref());
+        let has_all = media.all(is_known);
         match has_all {
             true => session.edit(paste(&board, &copied, frame), window, cx),
             false => Session::say(

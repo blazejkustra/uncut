@@ -1,12 +1,12 @@
 //! Pictures and peaks of the media, fetched on workers and kept while there is room.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use gpui::{AppContext as _, Context, RenderImage, SharedString};
 use image::{Frame, RgbaImage};
 
-use crate::host::{Artwork, Peaks, Pixels, ProjectCard};
+use crate::host::{Artwork, Found, Peaks, Pixels, ProjectCard};
 
 const WORKERS: usize = 3;
 /// About 60 MB of filmstrip.
@@ -15,8 +15,8 @@ const MOST_FRAMES: usize = 1500;
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct FrameKey {
     media: SharedString,
-    /// Thousandths of a second.
-    at: i64,
+    /// Thousandths of a second. None is the poster, which has one size.
+    at: Option<i64>,
     height: u32,
 }
 
@@ -24,8 +24,28 @@ impl FrameKey {
     fn new(media: &str, seconds: f64, height: u32) -> Self {
         Self {
             media: media.to_string().into(),
-            at: (seconds * 1000.0).round() as i64,
+            at: Some((seconds * 1000.0).round() as i64),
             height,
+        }
+    }
+
+    fn poster(media: &str) -> Self {
+        Self {
+            media: media.to_string().into(),
+            at: None,
+            height: 0,
+        }
+    }
+
+    /// Blocks.
+    fn fetch(&self, artwork: &dyn Artwork) -> Kept<Arc<RenderImage>> {
+        let Some(at) = self.at else {
+            return Kept::of(artwork.poster(&self.media).and_then(picture));
+        };
+        match artwork.frame(&self.media, at as f64 / 1000.0, self.height) {
+            Found::Here(pixels) => Kept::of(picture(pixels)),
+            Found::Meanwhile(pixels) => Kept::Meanwhile(pixels.and_then(picture)),
+            Found::Missing => Kept::Missing,
         }
     }
 }
@@ -33,6 +53,8 @@ impl FrameKey {
 enum Kept<T> {
     Wanted,
     Missing,
+    /// Until the frames of its media are made.
+    Meanwhile(Option<T>),
     Here(T),
 }
 
@@ -40,7 +62,16 @@ impl<T: Clone> Kept<T> {
     fn get(&self) -> Option<T> {
         match self {
             Self::Here(value) => Some(value.clone()),
-            _ => None,
+            Self::Meanwhile(value) => value.clone(),
+            Self::Wanted | Self::Missing => None,
+        }
+    }
+
+    fn into_value(self) -> Option<T> {
+        match self {
+            Self::Here(value) => Some(value),
+            Self::Meanwhile(value) => value,
+            Self::Wanted | Self::Missing => None,
         }
     }
 
@@ -67,6 +98,11 @@ pub struct Pictures {
     order: VecDeque<FrameKey>,
     queue: Vec<FrameKey>,
     running: usize,
+    /// Media whose frames wait to be made, one after another.
+    unmade: VecDeque<SharedString>,
+    is_making: bool,
+    /// Media whose frames were made or can't be.
+    tried: HashSet<SharedString>,
     peaks: HashMap<SharedString, Kept<Peaks>>,
     cards: HashMap<SharedString, Kept<Card>>,
 }
@@ -79,6 +115,9 @@ impl Pictures {
             order: VecDeque::new(),
             queue: Vec::new(),
             running: 0,
+            unmade: VecDeque::new(),
+            is_making: false,
+            tried: HashSet::new(),
             peaks: HashMap::new(),
             cards: HashMap::new(),
         }
@@ -87,25 +126,37 @@ impl Pictures {
     #[cfg(feature = "driver")]
     pub fn is_waiting(&self) -> bool {
         self.running > 0
+            || self.is_making
             || self.peaks.values().any(Kept::is_wanted)
             || self.cards.values().any(Kept::is_wanted)
     }
 
     pub fn switch(&mut self, cx: &mut Context<Self>) {
-        for (_, kept) in self.frames.drain() {
-            if let Kept::Here(image) = kept {
-                cx.drop_image(image, None);
-            }
+        let images = self.frames.drain();
+        for image in images.filter_map(|(_, kept)| kept.into_value()) {
+            cx.drop_image(image, None);
         }
         self.order.clear();
         self.queue.clear();
+        self.unmade.clear();
+        self.tried.clear();
         self.peaks.clear();
+        for card in self.cards.drain().filter_map(|(_, kept)| kept.into_value()) {
+            if let Some(image) = card.picture {
+                cx.drop_image(image, None);
+            }
+        }
     }
 
     /// Nobody can make a picture of it: the file is gone or can't be read.
-    pub fn has_no_frame(&self, media: &str, seconds: f64, height: u32) -> bool {
-        let key = FrameKey::new(media, seconds, height);
+    pub fn has_no_poster(&self, media: &str) -> bool {
+        let key = FrameKey::poster(media);
         matches!(self.frames.get(&key), Some(Kept::Missing))
+    }
+
+    /// The picture that stands for a media.
+    pub fn poster(&mut self, media: &str, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
+        self.get(FrameKey::poster(media), cx)
     }
 
     /// The picture if it is here. If not it is fetched, and this entity tells when it came.
@@ -116,7 +167,10 @@ impl Pictures {
         height: u32,
         cx: &mut Context<Self>,
     ) -> Option<Arc<RenderImage>> {
-        let key = FrameKey::new(media, seconds, height);
+        self.get(FrameKey::new(media, seconds, height), cx)
+    }
+
+    fn get(&mut self, key: FrameKey, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
         if let Some(kept) = self.frames.get(&key) {
             return kept.get();
         }
@@ -132,11 +186,7 @@ impl Pictures {
             self.running += 1;
             let artwork = self.artwork.clone();
             let wanted = key.clone();
-            let fetched = cx.background_spawn(async move {
-                let seconds = wanted.at as f64 / 1000.0;
-                let pixels = artwork.frame(&wanted.media, seconds, wanted.height);
-                pixels.and_then(picture)
-            });
+            let fetched = cx.background_spawn(async move { wanted.fetch(&*artwork) });
             cx.spawn(async move |this, cx| {
                 let image = fetched.await;
                 this.update(cx, |this, cx| {
@@ -151,18 +201,59 @@ impl Pictures {
         }
     }
 
-    fn keep(&mut self, key: FrameKey, image: Option<Arc<RenderImage>>, cx: &mut Context<Self>) {
-        self.frames.insert(key.clone(), Kept::of(image));
+    fn keep(&mut self, key: FrameKey, image: Kept<Arc<RenderImage>>, cx: &mut Context<Self>) {
+        if matches!(image, Kept::Meanwhile(_)) && self.tried.insert(key.media.clone()) {
+            self.unmade.push_back(key.media.clone());
+            self.make(cx);
+        }
+        self.frames.insert(key.clone(), image);
         self.order.push_back(key);
         while self.order.len() > MOST_FRAMES {
             let oldest = self
                 .order
                 .pop_front()
                 .and_then(|key| self.frames.remove(&key));
-            if let Some(Kept::Here(image)) = oldest {
+            if let Some(image) = oldest.and_then(Kept::into_value) {
                 cx.drop_image(image, None);
             }
         }
+    }
+
+    fn make(&mut self, cx: &mut Context<Self>) {
+        if self.is_making {
+            return;
+        }
+        let Some(media) = self.unmade.pop_front() else {
+            return;
+        };
+        self.is_making = true;
+        let (artwork, wanted) = (self.artwork.clone(), media.clone());
+        let made = cx.background_spawn(async move { artwork.make_frames(&wanted) });
+        cx.spawn(async move |this, cx| {
+            let is_made = made.await;
+            this.update(cx, |this, cx| {
+                this.is_making = false;
+                if is_made {
+                    this.ask_again(&media, cx);
+                }
+                this.make(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Forgets the pictures that stood in for the frames of a media.
+    fn ask_again(&mut self, media: &SharedString, cx: &mut Context<Self>) {
+        let stands_in = |key: &FrameKey, kept: &mut Kept<_>| {
+            key.media == *media && matches!(kept, Kept::Meanwhile(_))
+        };
+        let gone: Vec<_> = self.frames.extract_if(stands_in).collect();
+        self.order.retain(|key| self.frames.contains_key(key));
+        for image in gone.into_iter().filter_map(|(_, kept)| kept.into_value()) {
+            cx.drop_image(image, None);
+        }
+        cx.notify();
     }
 
     pub fn peaks(&mut self, media: &str, cx: &mut Context<Self>) -> Option<Peaks> {

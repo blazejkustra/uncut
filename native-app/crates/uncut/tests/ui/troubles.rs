@@ -1,5 +1,8 @@
 //! What shows while something is on its way, when there is nothing, and when something goes wrong.
 
+use std::thread;
+use std::time::Duration;
+
 use serde_json::{Value, json};
 
 use crate::app::App;
@@ -39,6 +42,15 @@ fn the_library_says_how_far_an_import_is() {
     let library = app.place("Blue hour, 1:02");
     app.scroll(library, -400);
     assert!(app.find("c, 0:05").is_some());
+}
+
+#[test]
+fn a_toast_says_that_files_are_on_their_way_until_they_are_here() {
+    let mut app = App::film();
+    drop_files(&mut app, &["/tmp/a.mov", "/tmp/b.mov", "/tmp/c.wav"]);
+    thread::sleep(Duration::from_millis(550));
+    assert_eq!(now(&mut app)["toast"], "Bringing in 3 files");
+    assert_eq!(app.state()["toast"], Value::Null);
 }
 
 #[test]

@@ -6,20 +6,19 @@ use std::time::{Duration, Instant};
 
 use uncut_core::Timeline;
 use uncut_core::sound::{gain_of, master_gain, pan_gains, track_pan};
-use uncut_ui::host::{Levels, Pixels, Player, PlayerEvent, PlayheadTrack, Position, Rect, View};
+use uncut_ui::host::{
+    EngineError, Levels, Pixels, Playback, PlayerEvent, PlayerStats, PlayheadTrack, Position, Rect,
+    TellPlayer, View, ViewerView, WindowHost, WindowView,
+};
 
 use super::artwork::{Drawings, level_at};
-use crate::host::Screen;
+use crate::host::{Screen, open_screen};
 
 const TICK: Duration = Duration::from_micros(16_667);
-/// The stage of the interface around the picture.
-const GROUND: [u8; 4] = [0x0a, 0x0a, 0x0a, 0xff];
 
 const CEILING_DB: f64 = -1.0;
 /// Speech and music are about this much quieter than their peaks.
 const PEAK_OVER_LOUDNESS: f64 = 12.0;
-
-type Tell = Box<dyn Fn(PlayerEvent) + Send + Sync>;
 
 pub struct Clock(Arc<Shared>);
 
@@ -28,7 +27,7 @@ struct Shared {
     wakes: Condvar,
     drawings: Arc<Drawings>,
     screen: Screen,
-    tell: Tell,
+    tell: TellPlayer,
 }
 
 #[derive(Default)]
@@ -38,9 +37,12 @@ struct State {
     frame: f64,
     rate: f64,
     since: Option<Instant>,
+    /// The rate to go on with after a drag of the playhead.
+    held: Option<f64>,
     view: Option<View>,
     playhead: Option<PlayheadTrack>,
     shown: Option<Shown>,
+    drawn: u64,
 }
 
 #[derive(PartialEq)]
@@ -133,7 +135,7 @@ impl State {
 }
 
 impl Clock {
-    pub fn new(drawings: Arc<Drawings>, screen: Screen, tell: Tell) -> Self {
+    pub fn new(drawings: Arc<Drawings>, screen: Screen, tell: TellPlayer) -> Self {
         let shared = Arc::new(Shared {
             state: Mutex::default(),
             wakes: Condvar::new(),
@@ -181,6 +183,7 @@ impl Shared {
         let picture = Arc::new(compose(view, scene.as_ref()));
         let (width, height) = view.layer;
         self.screen.show(width as usize, height as usize, &picture);
+        state.drawn += 1;
         state.shown = Some(Shown {
             media,
             view,
@@ -220,7 +223,8 @@ fn run(shared: &Weak<Shared>) {
 
 fn compose(view: View, scene: Option<&Pixels>) -> Vec<u8> {
     let (width, height) = (view.layer.0 as usize, view.layer.1 as usize);
-    let mut layer = GROUND.repeat(width * height);
+    let ground = view.letterbox.map(|part| (part * 255.0).round() as u8);
+    let mut layer = ground.repeat(width * height);
     let Some(scene) = scene else { return layer };
     let (left, top) = (view.picture.x as i64, view.picture.y as i64);
     for row in 0..scene.height as i64 {
@@ -242,7 +246,7 @@ fn compose(view: View, scene: Option<&Pixels>) -> Vec<u8> {
     layer
 }
 
-impl Player for Clock {
+impl Playback for Clock {
     fn show(&self, timeline: Option<Arc<Timeline>>) {
         self.change(|state| {
             state.end = timeline.as_ref().map_or(0.0, end_of);
@@ -283,7 +287,36 @@ impl Player for Clock {
     }
 
     fn scrub(&self, frame: f64) {
-        self.seek(frame);
+        self.change(|state| {
+            let rate = state.rate;
+            state.hold();
+            state.held.get_or_insert(rate);
+            state.frame = frame.clamp(0.0, state.end);
+        });
+    }
+
+    fn end_scrub(&self) {
+        let held = self.0.lock().held.take();
+        if let Some(rate) = held.filter(|rate| *rate != 0.0) {
+            self.play(rate);
+        }
+    }
+
+    fn set_volume(&self, _: f32) {}
+
+    fn open_viewer(
+        &self,
+        _: &dyn WindowHost,
+        _: WindowView,
+    ) -> Result<Box<dyn ViewerView>, EngineError> {
+        open_screen(&self.0.screen)
+    }
+
+    fn stats(&self) -> PlayerStats {
+        PlayerStats {
+            drawn: self.0.lock().drawn,
+            ..PlayerStats::default()
+        }
     }
 
     fn position(&self) -> Position {

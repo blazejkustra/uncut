@@ -2,10 +2,13 @@
 
 use std::ffi::c_void;
 use std::ptr::NonNull;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use uncut_mac::window::{GpuiView, Line, PictureSurface, PictureView, current_key_code};
-use uncut_ui::host::{Playhead, Rect, ViewerView, WindowHost, WindowView};
+use uncut_engine::{Player, timer_pacer};
+use uncut_mac::viewer::{Paced, VideoView};
+use uncut_mac::window::{GpuiView, PictureSurface, PictureView, current_key_code, screen_is_on};
+use uncut_ui::host::{EngineError, Playhead, ViewerView, WindowHost, WindowView};
 
 /// Where the pictures of a window go, once its viewer is open.
 #[derive(Clone, Default)]
@@ -25,10 +28,6 @@ impl Screen {
     }
 }
 
-pub struct MacHost {
-    screen: Screen,
-}
-
 struct Viewer {
     view: PictureView,
     screen: Screen,
@@ -46,11 +45,38 @@ impl Drop for Viewer {
     }
 }
 
-struct Layer(Line);
+/// A view for a player that draws its own pictures.
+pub fn open_screen(screen: &Screen) -> Result<Box<dyn ViewerView>, EngineError> {
+    let refused = || EngineError::Refused("The viewer needs the main thread.".to_string());
+    let view = PictureView::new().ok_or_else(refused)?;
+    screen.set(view.surface());
+    Ok(Box::new(Viewer {
+        view,
+        screen: screen.clone(),
+    }))
+}
 
-impl Playhead for Layer {
-    fn place(&self, line: Option<Rect>) {
-        self.0.place(line.map(|Rect { x, y, w, h }| [x, y, w, h]));
+struct DarkViewer(VideoView);
+
+impl ViewerView for DarkViewer {
+    fn native_view(&self) -> NonNull<c_void> {
+        self.0.as_ptr()
+    }
+}
+
+/// The engine's part of a window, and what only the interface asks for.
+pub struct MacHost {
+    engine: Rc<dyn uncut_engine::WindowHost>,
+    /// A driven app plays on while the display is off, by a clock of its own.
+    plays_in_the_dark: bool,
+}
+
+impl MacHost {
+    pub fn new(is_driven: bool) -> Self {
+        Self {
+            engine: uncut_mac::window_host(),
+            plays_in_the_dark: is_driven && !screen_is_on(),
+        }
     }
 }
 
@@ -59,38 +85,35 @@ fn gpui_view(window: WindowView) -> Option<GpuiView> {
     unsafe { GpuiView::new(window.as_ptr()) }
 }
 
-impl MacHost {
-    pub fn new(screen: Screen) -> Self {
-        Self { screen }
-    }
-}
-
-impl WindowHost for MacHost {
-    fn open_viewer(&self, _: WindowView) -> Result<Box<dyn ViewerView>, String> {
-        let view = PictureView::new().ok_or("The viewer needs the main thread.")?;
-        self.screen.set(view.surface());
-        Ok(Box::new(Viewer {
-            view,
-            screen: self.screen.clone(),
-        }))
+impl uncut_engine::WindowHost for MacHost {
+    fn open_viewer(
+        &self,
+        window: WindowView,
+        player: &Player,
+    ) -> Result<Box<dyn ViewerView>, EngineError> {
+        if !self.plays_in_the_dark {
+            return self.engine.open_viewer(window, player);
+        }
+        let scale = gpui_view(window).map_or(2.0, |view| view.scale());
+        let view = VideoView::open(scale)?;
+        view.attach(player, Box::new(Paced(timer_pacer(60.0))));
+        Ok(Box::new(DarkViewer(view)))
     }
 
     fn open_playhead(
         &self,
         window: WindowView,
         colour: [f32; 4],
-    ) -> Result<Arc<dyn Playhead>, String> {
-        let view = gpui_view(window).ok_or("The window has no view.")?;
-        let line = Line::open(&view, colour.map(f64::from)).ok_or("The view has no layer.")?;
-        Ok(Arc::new(Layer(line)))
+    ) -> Result<Arc<dyn Playhead>, EngineError> {
+        self.engine.open_playhead(window, colour)
     }
 
     fn draw_now(&self, window: WindowView) {
-        if let Some(view) = gpui_view(window) {
-            view.draw_now();
-        }
+        self.engine.draw_now(window);
     }
+}
 
+impl WindowHost for MacHost {
     fn key_code(&self) -> Option<u16> {
         current_key_code()
     }

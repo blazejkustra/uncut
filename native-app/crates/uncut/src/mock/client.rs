@@ -9,9 +9,9 @@ use uncut_core::arrange::with_links;
 use uncut_core::{Actor, Base, Timeline, apply_edit};
 use uncut_model::{AddMedia, InsertItem, JsonField as _, Modules, Object, Op, Project};
 use uncut_protocol::{
-    Answer, Client, DropPlace, Edit, Export, ExportAt, FailedFile, Import, ImportResult,
-    ImportStarted, NewProject, Payload, ProjectAt, ProjectSnapshot, RecentProject, Refusal,
-    ServerInfo, Subscription, Wire,
+    Answer, Client, DropPlace, Edit, Export, ExportAt, FailedFile, HistoryState, Import,
+    ImportResult, ImportStarted, NewProject, Payload, ProjectAt, ProjectSnapshot, RecentProject,
+    Refusal, ServerInfo, Subscription, Wire,
 };
 
 use super::Fault;
@@ -478,6 +478,10 @@ impl Client for Memory {
         let tell: Tell = event.into();
         if wire.name == "export.jobs" {
             return self.exports.watch(tell);
+        }
+        if wire.name == "history.subscribe" {
+            tell(Ok(Box::new(None::<HistoryState>)));
+            return Subscription(None);
         }
         if wire.name == "media.jobs" {
             return self.imports.watch(tell);

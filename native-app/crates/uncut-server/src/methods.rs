@@ -15,10 +15,12 @@ use uncut_protocol::agent::{
 };
 use uncut_protocol::{
     AnalysisAt, AnalysisJob, AnalysisResult, AnalysisStarted, Analyze, Answer, AnyModel,
-    CachedAnalysis, Export, ExportAt, ExportJob, ExportStarted, Import, ImportJob, ImportStarted,
-    NewProject, Nothing, Payload, ProjectAt, ProjectSnapshot, RecentProject, Refusal,
-    SaveSubtitles, SavedSubtitles, ServerInfo, TranscriptionState, WhichModel,
+    CachedAnalysis, CopyFor, Export, ExportAt, ExportJob, ExportStarted, HistoryState, Import,
+    ImportJob, ImportStarted, NewProject, Nothing, PastProject, Payload, ProjectAt,
+    ProjectSnapshot, RecentProject, Refusal, Rename, RevisionAt, SaveSubtitles, SavedSubtitles,
+    ServerInfo, TranscriptionState, WhichModel,
 };
+use uncut_store::CopyFormat;
 
 use crate::refusals;
 use crate::service::{Core, Desk, Events};
@@ -80,7 +82,7 @@ macro_rules! feed {
     };
 }
 
-static METHODS: [Method; 38] = [
+static METHODS: [Method; 46] = [
     call!("server.hello", Nothing => ServerInfo, |core, _| ready(server_info(core))),
     call!("project.create", NewProject => ProjectSnapshot, |core, new| {
         core.project.ask(move |desk| desk.create(&new_project(new)))
@@ -106,6 +108,35 @@ static METHODS: [Method; 38] = [
     },
     call!("project.undo", Nothing => ProjectSnapshot, |core, _| core.project.ask(Desk::undo)),
     call!("project.redo", Nothing => ProjectSnapshot, |core, _| core.project.ask(Desk::redo)),
+    call!("project.reload", Nothing => ProjectSnapshot, |core, _| core.project.ask(Desk::reload)),
+    call!("project.copy", CopyFor => ProjectSnapshot, |core, shape| {
+        core.project.ask(move |desk| desk.copy(&copy_format(shape)))
+    }),
+    call!("project.duplicate", ProjectAt => ProjectAt, |core, at| {
+        core.project.ask(move |desk| {
+            let copy = desk.projects().duplicate(Path::new(&at.dir));
+            let copy = copy.map_err(refusals::of_project)?;
+            Ok(ProjectAt { dir: copy.display().to_string() })
+        })
+    }),
+    call!("project.rename", Rename => (), |core, new| {
+        core.project.ask(move |desk| desk.rename(Path::new(&new.dir), &new.name))
+    }),
+    feed!("history.subscribe", Option<HistoryState>, |core| &core
+        .shown
+        .history),
+    call!("history.preview", RevisionAt => PastProject, |core, at| {
+        core.project.ask(move |desk| desk.project_at(at.revision))
+    }),
+    call!("history.jump", RevisionAt => ProjectSnapshot, |core, at| {
+        core.project.ask(move |desk| desk.go_back_to(at.revision))
+    }),
+    call!("recents.forget", ProjectAt => (), |core, at| {
+        core.project.ask(move |desk| {
+            desk.projects().recents().forget(Path::new(&at.dir));
+            Ok(())
+        })
+    }),
     feed!("project.subscribe", Option<ProjectSnapshot>, |core| &core
         .shown
         .snapshots),
@@ -211,12 +242,21 @@ fn new_project(new: NewProject) -> uncut_store::NewProject {
     }
 }
 
+fn copy_format(shape: CopyFor) -> CopyFormat {
+    CopyFormat {
+        label: shape.format,
+        width: shape.width,
+        height: shape.height,
+    }
+}
+
 fn recents(desk: &mut Desk) -> Result<Vec<RecentProject>, Refusal> {
-    let recents = desk.projects().recents().list().into_iter();
+    let recents = desk.projects().recents().all().into_iter();
     let recents = recents.map(|recent| RecentProject {
         dir: recent.folder.display().to_string(),
         name: recent.name,
         opened_at: recent.opened_at,
+        missing: recent.is_missing,
     });
     Ok(recents.collect())
 }

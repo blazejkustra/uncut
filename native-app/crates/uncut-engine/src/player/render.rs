@@ -227,7 +227,8 @@ impl Renderer {
         let is_seen = self.screen.is_some() || self.playhead.is_some();
         let is_on_its_way = !self.moment.is_moving && !self.has_arrived();
         let is_awaited = is_on_its_way && (is_seen || !self.requests.is_empty());
-        if self.moment.is_moving && is_seen || is_awaited {
+        let is_undrawn = self.is_dirty && self.screen.is_some() && self.layer_size().is_some();
+        if self.moment.is_moving && is_seen || is_awaited || is_undrawn {
             self.pacer.run();
         } else {
             self.pacer.rest();
@@ -401,8 +402,12 @@ impl Renderer {
         }
     }
 
+    fn layer_size(&self) -> Option<(u32, u32)> {
+        self.size.or(self.view.map(|view| view.layer))
+    }
+
     fn redraw(&mut self) {
-        let Some(size) = self.size.or(self.view.map(|view| view.layer)) else {
+        let Some(size) = self.layer_size() else {
             return;
         };
         let Some(mut screen) = self.screen.take() else {
@@ -497,7 +502,7 @@ impl Renderer {
 
     fn read_back(&mut self) -> Option<Picture> {
         let shown = self.shown.as_ref()?;
-        let layer = self.size.or(self.view.map(|view| view.layer));
+        let layer = self.layer_size();
         let layer = layer.unwrap_or(shown.plan.canvas);
         let (place, letterbox) = self.place(layer, shown.plan.canvas);
         let size = (place.w.round() as u32, place.h.round() as u32);

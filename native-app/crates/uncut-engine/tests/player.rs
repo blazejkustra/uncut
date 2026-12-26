@@ -424,6 +424,17 @@ fn nothing_is_drawn_while_nothing_changes() {
 }
 
 #[test]
+fn a_picture_that_found_no_drawable_comes_a_little_later() {
+    let stage = Stage::new();
+    stage.show(&main_film());
+    assert_eq!(stage.number_at(20.0), 50);
+    stage.reel.clear();
+    stage.reel.withhold(3);
+    stage.player.seek(21.0);
+    wait_until("the picture", || stage.reel.numbers() == [51]);
+}
+
+#[test]
 fn a_resize_gets_its_picture_and_another_screen_takes_over() {
     let stage = Stage::new();
     stage.show(&main_film());

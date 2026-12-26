@@ -77,12 +77,23 @@ impl Section {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Full {
+    /// The window was already as large as the screen, or it stays as it is for the test driver.
+    AsItWas,
+    /// The window grows to the whole screen.
+    Growing,
+    Grown,
+}
+
 pub struct Desk {
     view: ViewKind,
     before_chat: ViewKind,
     shapes: HashMap<ViewKind, Shape>,
     pub section: Section,
     pub shows_plan: bool,
+    /// Only the picture, on the whole screen.
+    full: Option<Full>,
     /// The turn whose project from before shows.
     pub compared: Option<String>,
     /// An item to find by eye on the timeline.
@@ -114,6 +125,7 @@ impl Desk {
             shapes,
             section: Section::default(),
             shows_plan: false,
+            full: None,
             compared: None,
             marked: None,
             moving: None,
@@ -245,6 +257,35 @@ impl Desk {
         let view = self.view;
         self.shape_mut().reset(divider, view);
         cx.notify();
+    }
+
+    pub fn is_full(&self) -> bool {
+        self.full.is_some()
+    }
+
+    pub fn show_full(&mut self, shows: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if shows == self.is_full() {
+            return;
+        }
+        let grows = shows && !window.is_fullscreen() && !crate::app::is_driven(cx);
+        let has_grown = matches!(self.full, Some(Full::Growing | Full::Grown));
+        if grows || has_grown {
+            window.toggle_fullscreen();
+        }
+        self.full = shows.then_some(if grows { Full::Growing } else { Full::AsItWas });
+        cx.notify();
+    }
+
+    /// The window has another size, perhaps because macOS left the full screen.
+    pub fn resized(&mut self, window: &Window, cx: &mut Context<Self>) {
+        match (self.full, window.is_fullscreen()) {
+            (Some(Full::Growing), true) => self.full = Some(Full::Grown),
+            (Some(Full::Grown), false) => {
+                self.full = None;
+                cx.notify();
+            }
+            _ => {}
+        }
     }
 
     pub fn show_plan(&mut self, shows: bool, cx: &mut Context<Self>) {

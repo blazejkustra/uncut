@@ -1,217 +1,33 @@
-//! The viewer: a place for the player's own view, with GPUI's layer over it, and the transport.
+//! The time, the keys of playback, and how the picture shows.
 
 use gpui::{
-    App, AppContext as _, Bounds, Context, Entity, InteractiveElement as _, IntoElement,
-    NativeView, ParentElement as _, Pixels, Render, Role, StatefulInteractiveElement as _,
-    Styled as _, Window, canvas, div, px,
+    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Role, StatefulInteractiveElement as _, Styled as _, Window, div,
+    px,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 
+use super::volume::Volume;
 use crate::assets::Icon;
-use crate::commands::{LATER, run, seek_edit};
+use crate::commands::{run, seek_edit};
 use crate::desk::Models;
-use crate::host::{Rect, View, ViewerView, WindowView};
 use crate::keymap::Command;
 use crate::number::{leading_zeros, timecode_text, typed_time};
-use crate::parts::{
-    Button, Item, Look as _, Popups, TextField, Toasts, filling, go_home, kept, ring, words,
-};
+use crate::parts::{Button, Item, Look as _, Popups, TextField, go_home, ring, words};
 use crate::theme;
 
-const INSET: f32 = 14.0;
-
-pub struct Viewer {
-    models: Models,
-    native: Option<(NativeView, Box<dyn ViewerView>)>,
-    problem: Option<String>,
-    overlay: Entity<Overlay>,
-    transport: Entity<TransportBar>,
-    /// Points per picture point. `None` fits.
-    zoom: Entity<Option<f64>>,
-    height: f32,
-    corner: std::cell::Cell<Option<(f64, f64)>>,
-}
-
-impl Viewer {
-    pub fn set_transport_height(&mut self, height: f32, cx: &mut Context<Self>) {
-        if self.height != height {
-            self.height = height;
-            cx.notify();
-        }
-    }
-
-    pub fn new(
-        models: Models,
-        toasts: Entity<Toasts>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let opened = crate::app::view_of(window)
-            .ok_or("The window has no view".to_string())
-            .and_then(|view| open(&models, view, window, cx));
-        let (native, problem) = match opened {
-            Ok(native) => (Some(native), None),
-            Err(problem) => (None, Some(problem)),
-        };
-        let zoom = cx.new(|_| None);
-        cx.observe(&zoom, |_, _, cx| cx.notify()).detach();
-        cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
-        Self {
-            native,
-            problem,
-            overlay: cx.new(|cx| {
-                cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
-                Overlay {
-                    models: models.clone(),
-                    toasts,
-                }
-            }),
-            transport: cx.new(|cx| TransportBar::new(models.clone(), zoom.clone(), cx)),
-            models,
-            zoom,
-            height: 44.0,
-            corner: std::cell::Cell::default(),
-        }
-    }
-
-    fn picture(&self, area: (f64, f64), scale: f64, cx: &App) -> Option<Rect> {
-        let board = self.models.session.read(cx).kept_board()?;
-        let canvas = &board.project.canvas;
-        let inset = f64::from(INSET) * 2.0;
-        let room = ((area.0 - inset).max(1.0), (area.1 - inset).max(1.0));
-        let fit = (room.0 / canvas.width).min(room.1 / canvas.height);
-        let factor = self.zoom.read(cx).map_or(fit, |zoom| zoom / scale);
-        let (w, h) = (canvas.width * factor, canvas.height * factor);
-        Some(Rect {
-            x: (area.0 - w) / 2.0,
-            y: (area.1 - h) / 2.0,
-            w,
-            h,
-        })
-    }
-
-    /// Where the player's view starts in the window.
-    #[cfg(feature = "driver")]
-    pub fn corner(&self) -> Option<(f64, f64)> {
-        self.corner.get()
-    }
-
-    /// Tells the player where the picture goes, in the pixels of its layer.
-    fn place(&self, bounds: Bounds<Pixels>, window: &Window, cx: &App) {
-        self.corner
-            .set(Some((bounds.left().into(), bounds.top().into())));
-        let scale = f64::from(window.scale_factor());
-        let area = (bounds.size.width.into(), bounds.size.height.into());
-        let Some(picture) = self.picture(area, scale, cx) else {
-            return;
-        };
-        let pixels = |points: f64| (points * scale).round();
-        self.models.transport.read(cx).set_view(View {
-            layer: (pixels(area.0) as u32, pixels(area.1) as u32),
-            picture: Rect {
-                x: pixels(picture.x),
-                y: pixels(picture.y),
-                w: pixels(picture.w),
-                h: pixels(picture.h),
-            },
-        });
-    }
-}
-
-fn open(
-    models: &Models,
-    view: WindowView,
-    window: &mut Window,
-    cx: &mut App,
-) -> Result<(NativeView, Box<dyn ViewerView>), String> {
-    let viewer = models.host.open_viewer(view)?;
-    // SAFETY: the pointer is an `NSView` that `viewer` keeps alive, and both are dropped together
-    // with this entity, the `NativeView` first.
-    let native = unsafe { NativeView::new(viewer.native_view(), window, cx) }
-        .map_err(|error| error.to_string())?;
-    native.set_background(theme::STAGE, cx);
-    Ok((native, viewer))
-}
-
-impl Render for Viewer {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let this = cx.entity();
-        let measure = canvas(
-            move |bounds, window, cx| this.read(cx).place(bounds, window, cx),
-            |_, (), _, _| (),
-        );
-        let problem = self
-            .problem
-            .clone()
-            .map(|problem| words(problem, theme::BODY, theme::TEXT_2).p(px(24.0)));
-        let height = self.height;
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(theme::STAGE)
-            .child(
-                div()
-                    .id("viewer")
-                    .role(Role::Image)
-                    .aria_label("Preview")
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .children(self.native.as_ref().map(|(native, _)| native.clone()))
-                    .children(problem)
-                    .child(measure.absolute().inset_0().size_full())
-                    .child(kept(&self.overlay, filling(), window)),
-            )
-            .child(div().relative().flex_none().h(px(height)).child(kept(
-                &self.transport,
-                filling(),
-                window,
-            )))
-    }
-}
-
-/// Over the picture: it takes the pointer, so nothing reaches the player's view.
-struct Overlay {
-    models: Models,
-    toasts: Entity<Toasts>,
-}
-
-impl Render for Overlay {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let before = self.models.desk.read(cx).compared.is_some().then(|| {
-            div()
-                .absolute()
-                .top(px(12.0))
-                .left(px(12.0))
-                .px(px(8.0))
-                .py(px(3.0))
-                .rounded(theme::RADIUS_CONTROL)
-                .bg(theme::faded(0x000000, 0.6))
-                .child(words("Before", theme::SMALL, theme::TEXT))
-        });
-        let over = div()
-            .id("viewer-overlay")
-            .size_full()
-            .occlude()
-            .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| go_home(window, cx))
-            .children(before)
-            .child(self.toasts.clone());
-        super::takes_files(over, &self.models)
-    }
-}
-
-struct TransportBar {
+pub struct TransportBar {
     models: Models,
     zoom: Entity<Option<f64>>,
     typing: Option<Entity<InputState>>,
 }
 
 impl TransportBar {
-    fn new(models: Models, zoom: Entity<Option<f64>>, cx: &mut Context<Self>) -> Self {
+    pub fn new(models: Models, zoom: Entity<Option<f64>>, cx: &mut Context<Self>) -> Self {
         cx.observe(&models.transport, |_, _, cx| cx.notify())
             .detach();
         cx.observe(&zoom, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
         Self {
             models,
             zoom,
@@ -333,6 +149,34 @@ impl TransportBar {
             .children(speed)
     }
 
+    fn volume(&self, cx: &App) -> Button {
+        let volume = self.models.transport.read(cx).volume();
+        let face = if volume > 0.0 {
+            Icon::Heard
+        } else {
+            Icon::Muted
+        };
+        let models = self.models.clone();
+        Button::icon("preview-volume", face, "Preview volume")
+            .colour(theme::TEXT_2)
+            .on_press(move |press, window, cx| {
+                let view = cx.new(|cx| Volume::new(&models, cx));
+                Popups::panel_above(press, view.into(), window, cx);
+            })
+    }
+
+    fn full_screen(&self, cx: &App) -> Button {
+        let is_full = self.models.desk.read(cx).is_full();
+        let (face, name) = match is_full {
+            true => (Icon::LeaveFullScreen, "Leave full screen"),
+            false => (Icon::FullScreen, "Full screen"),
+        };
+        let desk = self.models.desk.clone();
+        Button::icon("full-screen", face, name).on_press(move |_, window, cx| {
+            desk.update(cx, |desk, cx| desk.show_full(!is_full, window, cx));
+        })
+    }
+
     fn zoom_menu(&self, cx: &App) -> Button {
         let zoom = *self.zoom.read(cx);
         let name = |zoom: Option<f64>| match zoom {
@@ -390,11 +234,9 @@ impl Render for TransportBar {
                     .items_center()
                     .justify_end()
                     .gap(px(8.0))
+                    .child(self.volume(cx))
                     .child(self.zoom_menu(cx))
-                    .child(
-                        Button::icon("full-screen", Icon::FullScreen, "Full screen")
-                            .disabled(Some(LATER)),
-                    )
+                    .child(self.full_screen(cx))
                     .mr(px(-8.0)),
             )
     }

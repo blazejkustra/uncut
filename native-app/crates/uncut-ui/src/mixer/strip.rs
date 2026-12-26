@@ -18,7 +18,7 @@ use crate::parts::{
 use crate::theme::{self, Type};
 use crate::timeline::board::{Board, Lane};
 use crate::timeline::plan::{
-    self, Added, Plan, Planned, Slot, Switch, VOLUMES, add_to_track, ducks_under, is_on, on_track,
+    self, Added, Planned, Slot, Switch, VOLUMES, add_to_track, ducks_under, on_track,
     set_ducks_under, set_pan, set_track_volume,
 };
 use crate::values::effects::{COMPRESS, DENOISE, DUCK, EQUALISER, VOICE};
@@ -126,11 +126,11 @@ pub fn with_track(
 fn slides(
     models: &Models,
     track: &Track,
-    planned: fn(&Track, f64) -> Plan,
+    planned: fn(&Board, &str, f64) -> Planned,
 ) -> impl Fn(Change, &mut Window, &mut App) + 'static {
     let (models, id) = (models.clone(), track.id.clone());
     move |to, window, cx| {
-        let planned = |board: &Board, now: f64, _: f64| Ok(planned(plan::track(board, &id)?, now));
+        let planned = |board: &Board, now: f64, _: f64| planned(board, &id, now);
         change(&models, to, planned, window, cx);
     }
 }
@@ -304,7 +304,7 @@ impl Strips {
             ))
             .child(div().w(px(4.0)))
             .child(self.meter(Source::Track(track.id.clone()), METER));
-        let is_silent = is_on(track, Switch::Mute);
+        let is_silent = Switch::Mute.is_on(track);
         let under = div()
             .flex()
             .flex_col()
@@ -429,7 +429,7 @@ impl Strips {
     fn foot(&self, lane: &Lane, db: f64) -> impl IntoElement + use<> {
         let track = &lane.track;
         let toggle = |switch: Switch, icon: Icon, does: &str, undoes: &str| {
-            let on = is_on(track, switch);
+            let on = switch.is_on(track);
             let verb = if on { undoes } else { does };
             let name = format!("{verb} {}", track.name);
             let (models, id) = (self.models.clone(), track.id.clone());
@@ -441,11 +441,11 @@ impl Strips {
             .selected(on)
             .height(theme::DENSE)
             .on_press(move |_, window, cx| {
-                let planned = |track: &Track| Ok(plan::flip(track, switch));
-                with_track(&models, &id, Keep::Edit, planned, window, cx);
+                let planned = |board: &Board, _: f64| plan::flip(board, &id, switch);
+                apply(&models, Keep::Edit, planned, window, cx);
             })
         };
-        let is_muted = is_on(track, Switch::Mute);
+        let is_muted = Switch::Mute.is_on(track);
         let heard = if is_muted { Icon::Muted } else { Icon::Heard };
         div()
             .flex()

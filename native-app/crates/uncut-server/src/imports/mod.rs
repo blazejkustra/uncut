@@ -4,6 +4,7 @@
 mod canvas;
 mod job;
 mod names;
+mod place;
 mod subtitles;
 
 use std::io;
@@ -13,7 +14,7 @@ use std::thread::{self, JoinHandle};
 
 use crossbeam_channel::{Sender, bounded};
 use uncut_media::tools::Tools;
-use uncut_protocol::{Answer, Import, ImportJob, ImportPhase, ImportStarted, Refusal};
+use uncut_protocol::{Answer, DropPlace, Import, ImportJob, ImportPhase, ImportStarted};
 use uuid::Uuid;
 
 use crate::refusals;
@@ -41,6 +42,8 @@ struct Request {
     job: String,
     opening: OpeningId,
     paths: Vec<String>,
+    /// Where on the timeline they were dropped.
+    place: Option<DropPlace>,
 }
 
 impl Imports {
@@ -83,9 +86,6 @@ impl Imports {
 
     /// Answers with the job as soon as it waits.
     pub fn begin(&self, import: Import) -> Answer<ImportStarted> {
-        if import.drop.is_some() {
-            return Box::pin(async { Err(drop_not_available()) });
-        }
         let jobs = Arc::clone(&self.jobs);
         let queue = self.queue.clone();
         self.project.ask(move |desk| {
@@ -101,6 +101,7 @@ impl Imports {
                 job: id.clone(),
                 opening,
                 paths: import.paths,
+                place: import.drop,
             };
             let sent = queue.try_send(Message::Import(request));
             sent.map_err(|_| refusals::closing())?;
@@ -112,15 +113,6 @@ impl Imports {
     pub fn stop(&self) {
         self.is_stopping.store(true, Ordering::Relaxed);
         let _ = self.queue.send(Message::Stop);
-    }
-}
-
-fn drop_not_available() -> Refusal {
-    Refusal {
-        message: "Files can't be dropped on the timeline in this version of Uncut. Import them, \
-                  then add them from the library."
-            .to_string(),
-        ..Refusal::not_available("media.import")
     }
 }
 

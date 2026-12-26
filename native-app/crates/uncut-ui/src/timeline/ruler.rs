@@ -13,7 +13,7 @@ use gpui::{
 use super::geometry::{Marks, Scale};
 use super::lanes::CAP_ABOVE;
 use super::paint::label;
-use super::snap::Snap;
+use super::plan::pull;
 use crate::desk::Models;
 use crate::number::{clock, timecode_text};
 use crate::parts::{Item, Popups, go_home, ring};
@@ -79,9 +79,8 @@ impl Ruler {
         let Some(board) = board.filter(|_| stage.snapping && !modifiers.platform) else {
             return frame;
         };
-        let playhead = self.models.transport.read(cx).frame();
-        let snap = Snap::new(&board, playhead, &[], scale.per_frame).without_frame(playhead);
-        snap.nearest(&[frame]).map_or(frame, |hit| hit.at)
+        let threshold = pull(scale.per_frame);
+        board.desk().snap_playhead(frame, None, threshold).frame
     }
 
     fn press(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -111,8 +110,7 @@ impl Ruler {
     fn release(&mut self, cx: &mut Context<Self>) {
         if self.held.take() == Some(Held::Playhead) {
             let transport = &self.models.transport;
-            let frame = transport.read(cx).frame();
-            transport.update(cx, |transport, cx| transport.seek(frame, cx));
+            transport.update(cx, |transport, cx| transport.end_scrub(cx));
         }
     }
 

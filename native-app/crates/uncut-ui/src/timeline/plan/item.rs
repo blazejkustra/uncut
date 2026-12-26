@@ -2,8 +2,7 @@
 
 use serde_json::Value;
 use uncut_model::{
-    Id, JsonField, Object, Op, Project, SetTransition, Track, UpdateItem, UpdateProject,
-    UpdateTrack,
+    Id, JsonField, Object, Op, Project, Track, UpdateItem, UpdateProject, UpdateTrack,
 };
 
 use super::super::board::Board;
@@ -92,42 +91,52 @@ pub fn set_project(project: &Project, set: Object, summary: impl Into<String>) -
     single(UpdateProject::new(set), summary)
 }
 
-/// The transition from the item before, with its module and its length, or none.
+/// The transition from the item before, with its module and its length, or none. The core keeps the
+/// length to what the clips have.
 pub fn set_transition(board: &Board, id: &str, transition: Option<(&str, f64)>) -> Planned {
-    let clip = board.at(placed(board, id)?);
-    let wanted = transition.map_or(Value::Null, |(module, length)| {
-        serde_json::json!({ "module": module, "duration": length.round().max(1.0) as u64 })
-    });
-    if clip.item.transition_in.is_none() && wanted.is_null() {
-        return Ok(Plan::default());
-    }
-    let summary = match transition {
-        Some(_) => format!("Transition into {}", clip.name),
-        None => format!("Remove the transition into {}", clip.name),
+    let desk = board.desk();
+    let plan = match transition {
+        Some((module, length)) => desk.set_transition(id, module, Some(length)),
+        None => desk.remove_transition(id),
     };
-    Ok(single(SetTransition::new(id.to_string(), wanted), summary))
+    plan.map(Plan::from)
 }
 
-/// One edit of several items. If one of them refuses, none changes.
-pub fn for_all(ids: &[Id], plan: impl Fn(&str) -> Planned) -> Planned {
+/// One edit of several items, each planned on what the ones before leave. Items it can't be done
+/// to stay as they are; when that is all of them, the first one's reason is the answer.
+pub fn for_all(board: &Board, ids: &[Id], plan: impl Fn(&Board, &str) -> Planned) -> Planned {
+    if let [id] = ids {
+        return plan(board, id);
+    }
     let mut whole = Plan::default();
     let mut changed = 0;
+    let mut problem = None;
+    let mut now = None;
     for id in ids {
-        let one = plan(id)?;
+        let one = match plan(now.as_ref().unwrap_or(board), id) {
+            Ok(one) => one,
+            Err(why) => {
+                problem.get_or_insert(why);
+                continue;
+            }
+        };
         if one.ops.is_empty() {
             continue;
         }
         changed += 1;
         whole.ops.extend(one.ops);
-        whole.places.extend(one.places);
         if whole.summary.is_empty() {
             whole.summary = one.summary;
         }
+        now = whole.made(board).map(|timeline| Board::new(&timeline));
     }
     if changed > 1 {
         whole.summary = format!("{} and {} more", whole.summary, changed - 1);
     }
-    Ok(whole)
+    match problem.filter(|_| changed == 0) {
+        Some(problem) => Err(problem),
+        None => Ok(whole),
+    }
 }
 
 #[cfg(test)]
@@ -164,8 +173,8 @@ mod tests {
         let board = sample();
         let clips = &board.lanes[board.main().unwrap()].clips;
         let ids: Vec<Id> = clips.iter().take(2).map(|it| it.item.id.clone()).collect();
-        let fade = |id: &str| set_item(&board, id, one("fadeIn", 12), "Fade");
-        let plan = for_all(&ids, fade).unwrap();
+        let fade = |board: &Board, id: &str| set_item(board, id, one("fadeIn", 12), "Fade");
+        let plan = for_all(&board, &ids, fade).unwrap();
         assert_eq!(plan.ops.len(), 2);
         assert_eq!(plan.summary, "Fade and 1 more");
     }

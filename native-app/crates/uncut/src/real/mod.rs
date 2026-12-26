@@ -1,0 +1,145 @@
+//! What a window of the app works with: a service of its own with the open project, the engine's
+//! player and pictures of the media.
+
+mod agents;
+mod artwork;
+mod playback;
+mod setup;
+
+use std::ffi::OsString;
+use std::io;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+
+use uncut_mac::sound::SystemOutput;
+use uncut_media::tools::Tools;
+use uncut_model::Modules;
+use uncut_server::Service;
+use uncut_ui::host::{Outside, Playback, PlayerEvent, TellPlayer};
+
+use crate::host::MacHost;
+
+pub use setup::Mac;
+
+/// Where Homebrew and MacPorts put programs. An app that Finder starts isn't told of them.
+const PROGRAM_FOLDERS: [&str; 3] = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"];
+
+/// Makes what new windows work with, and ends it all when the app quits.
+pub struct Windows {
+    pub data_folder: PathBuf,
+    /// Plays in time without a sound.
+    pub is_muted: bool,
+    pub is_driven: bool,
+    modules: Arc<Modules>,
+    services: Mutex<Vec<Weak<Running>>>,
+}
+
+/// The service of a window. It ends once, with the window or with the app.
+struct Running(Mutex<Option<Service>>);
+
+impl Running {
+    fn end(&self) {
+        let service = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+        drop(service);
+    }
+
+    fn hold_analyses(&self, is_held: bool) {
+        let service = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(service) = &*service {
+            service.hold_analyses(is_held);
+        }
+    }
+}
+
+/// What the player tells, with the analyses of the service standing still while it plays.
+fn with_room_to_play(running: Weak<Running>, tell: TellPlayer) -> TellPlayer {
+    Arc::new(move |event| {
+        if let PlayerEvent::Moved(position) = &event
+            && let Some(running) = running.upgrade()
+        {
+            running.hold_analyses(position.rate != 0.0);
+        }
+        tell(event);
+    })
+}
+
+struct EndsWithWindow(Arc<Running>);
+
+impl Drop for EndsWithWindow {
+    fn drop(&mut self) {
+        self.0.end();
+    }
+}
+
+fn program_path() -> OsString {
+    let own = std::env::var_os("PATH").unwrap_or_default();
+    let known: Vec<_> = std::env::split_paths(&own).collect();
+    let usual = PROGRAM_FOLDERS.iter().map(PathBuf::from);
+    let more = usual.filter(|folder| !known.contains(folder));
+    let all: Vec<_> = known.iter().cloned().chain(more).collect();
+    std::env::join_paths(all).unwrap_or(own)
+}
+
+impl Windows {
+    pub fn new(data_folder: PathBuf, is_muted: bool, is_driven: bool) -> Self {
+        let modules = uncut_server::modules(None).unwrap_or_else(|error| {
+            tracing::error!("the built-in modules didn't load: {error}");
+            Modules::default()
+        });
+        Self {
+            data_folder,
+            is_muted,
+            is_driven,
+            modules: Arc::new(modules),
+            services: Mutex::default(),
+        }
+    }
+
+    pub fn connect(&self) -> io::Result<Outside> {
+        let tools_path = program_path();
+        let options = uncut_server::Options {
+            tools_path: tools_path.clone(),
+            ..uncut_server::Options::new(&self.data_folder, self.modules.clone())
+        };
+        let service = Service::start(options)?;
+        let (client, footage) = (service.client(), service.footage());
+        let running = Arc::new(Running(Mutex::new(Some(service))));
+        self.keep(&running);
+        let (played, is_muted) = (footage.clone(), self.is_muted);
+        let ours = Arc::downgrade(&running);
+        let platform = move || {
+            let mut platform = uncut_mac::platform(Tools::find_in(&tools_path))?;
+            if is_muted {
+                platform.sound = Some(Arc::new(|| Ok(Box::new(SystemOutput::muted()))));
+            }
+            Ok(platform)
+        };
+        Ok(Outside {
+            client,
+            modules: self.modules.clone(),
+            agents: Arc::new(agents::NotYet),
+            artwork: Arc::new(artwork::Footages::new(footage)),
+            host: Rc::new(MacHost::new(self.is_driven)),
+            player: Box::new(move |tell| -> Arc<dyn Playback> {
+                playback::start(platform(), played, with_room_to_play(ours, tell))
+            }),
+            kept: Box::new(EndsWithWindow(running)),
+        })
+    }
+
+    fn keep(&self, running: &Arc<Running>) {
+        let mut services = self.services.lock().unwrap_or_else(PoisonError::into_inner);
+        services.retain(|service| service.strong_count() > 0);
+        services.push(Arc::downgrade(running));
+    }
+
+    /// Closes the projects of all windows, and ends the programs that work for them.
+    pub fn end(&self) {
+        let services =
+            std::mem::take(&mut *self.services.lock().unwrap_or_else(PoisonError::into_inner));
+        for service in services.iter().filter_map(Weak::upgrade) {
+            service.end();
+        }
+    }
+}

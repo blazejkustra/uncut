@@ -2,12 +2,14 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use serde_json::Value;
+use serde_json::{Value, json};
+use uncut_media::Cancel;
 use uncut_model::{Media, Project};
-use uncut_protocol::{ProjectSnapshot, Refusal};
-use uncut_store::session::{Edit, EditingSession, Snapshot};
-use uncut_store::{NewProject, OpenProject, ProjectError, Projects};
+use uncut_protocol::{HistoryState, PastProject, ProjectSnapshot, Refusal};
+use uncut_store::session::{Edit, EditingSession, SessionError, Snapshot};
+use uncut_store::{CopyFormat, NewProject, OpenProject, ProjectError, Projects};
 
+use super::history;
 use super::hub::Hub;
 use super::project_thread::ProjectThread;
 use super::watch::{FileState, Watcher};
@@ -17,6 +19,7 @@ use crate::refusals;
 #[derive(Debug)]
 pub(crate) struct Shown {
     pub snapshots: Arc<Hub<Option<ProjectSnapshot>>>,
+    pub history: Arc<Hub<Option<HistoryState>>>,
     open: Mutex<Option<ShownProject>>,
 }
 
@@ -28,6 +31,17 @@ pub(crate) struct ShownProject {
     pub project: Arc<Project>,
     /// Every media this opening has listed. Undo takes media out while a player may still read it.
     media: HashMap<String, Arc<Media>>,
+    /// Stops what is made of its media when it closes.
+    work: Cancel,
+}
+
+/// A media of the open project, with what is needed to make something of it.
+#[derive(Clone, Debug)]
+pub(crate) struct ShownMedia {
+    pub folder: PathBuf,
+    pub media: Arc<Media>,
+    /// Ends with the project.
+    pub work: Cancel,
 }
 
 /// The project thread's own: the open project and where projects are kept.
@@ -54,9 +68,13 @@ pub(crate) struct OpeningId {
 }
 
 impl Shown {
-    pub fn new(snapshots: Arc<Hub<Option<ProjectSnapshot>>>) -> Self {
+    pub fn new(
+        snapshots: Arc<Hub<Option<ProjectSnapshot>>>,
+        history: Arc<Hub<Option<HistoryState>>>,
+    ) -> Self {
         Self {
             snapshots,
+            history,
             open: Mutex::default(),
         }
     }
@@ -73,8 +91,24 @@ impl Shown {
         Some(open.folder.join(&media.path))
     }
 
+    pub fn media(&self, id: &str) -> Option<ShownMedia> {
+        let open = self.open();
+        let open = open.as_ref()?;
+        Some(ShownMedia {
+            folder: open.folder.clone(),
+            media: Arc::clone(open.media.get(id)?),
+            work: open.work.clone(),
+        })
+    }
+
     pub fn folder(&self) -> Option<PathBuf> {
         self.open().as_ref().map(|open| open.folder.clone())
+    }
+
+    fn hide(&self) {
+        if let Some(open) = self.open().take() {
+            open.work.cancel();
+        }
     }
 
     fn open(&self) -> MutexGuard<'_, Option<ShownProject>> {
@@ -84,11 +118,16 @@ impl Shown {
     fn show(&self, opening: &Opening) {
         let project = opening.session.project();
         let mut open = self.open();
-        let mut media = open
-            .take()
-            .filter(|open| open.opening == opening.id)
-            .map(|open| open.media)
-            .unwrap_or_default();
+        let before = open.take();
+        let (mut media, work) = match before {
+            Some(before) if before.opening == opening.id => (before.media, before.work),
+            before => {
+                if let Some(before) = before {
+                    before.work.cancel();
+                }
+                Default::default()
+            }
+        };
         let now = project.media.iter();
         media.extend(now.map(|media| (media.id.clone(), Arc::clone(media))));
         *open = Some(ShownProject {
@@ -97,11 +136,16 @@ impl Shown {
             revision: opening.session.revision(),
             project: Arc::clone(project),
             media,
+            work,
         });
     }
 }
 
 impl Opening {
+    fn folder(&self) -> &Path {
+        self.session.storage().folder()
+    }
+
     fn snapshot(&self) -> ProjectSnapshot {
         let now = self.session.snapshot();
         ProjectSnapshot {
@@ -146,6 +190,45 @@ impl Desk {
         Ok(self.begin(EditingSession::new(session)))
     }
 
+    /// Copies the open project for another shape and opens the copy in its place.
+    pub fn copy(&mut self, format: &CopyFormat) -> Result<ProjectSnapshot, Refusal> {
+        let open = opened(&mut self.open)?;
+        let copy = self.projects.copy(open.session.storage(), format);
+        Ok(self.begin(EditingSession::new(copy.map_err(refusals::of_project)?)))
+    }
+
+    /// Renames a project whether or not it is open.
+    pub fn rename(&mut self, folder: &Path, name: &str) -> Result<(), Refusal> {
+        let edit = rename(name);
+        let is_open = |open: &Opening| folder.canonicalize().ok().as_deref() == Some(open.folder());
+        if self.open.as_ref().is_some_and(is_open) {
+            return self.edit(&edit).map(drop);
+        }
+        let project = self.projects.open(folder).map_err(refusals::of_project)?;
+        let mut session = EditingSession::new(project);
+        session.edit(&edit).map_err(refusals::of_session)?;
+        Ok(())
+    }
+
+    /// Reads `project.json` again. One that can't be used is refused, and the project stays.
+    pub fn reload(&mut self) -> Result<ProjectSnapshot, Refusal> {
+        let open = opened(&mut self.open)?;
+        open.session.reload().map_err(refusals::of_project)?;
+        open.file_problem = None;
+        Ok(publish(&self.shown, open))
+    }
+
+    pub fn project_at(&mut self, revision: u64) -> Result<PastProject, Refusal> {
+        let open = opened(&mut self.open)?;
+        let past = open.session.project_at(history::stored(revision));
+        let project = past.map_err(refusals::of_project)?;
+        Ok(PastProject { revision, project })
+    }
+
+    pub fn go_back_to(&mut self, revision: u64) -> Result<ProjectSnapshot, Refusal> {
+        self.step(|session| session.go_back_to(history::stored(revision)))
+    }
+
     fn take_if_open(&mut self, folder: &Path) -> Option<Result<OpenProject, ProjectError>> {
         let storage = self.open.as_mut()?.session.storage_mut();
         if !folder.is_absolute() || folder.canonicalize().ok()? != storage.folder() {
@@ -181,8 +264,9 @@ impl Desk {
 
     pub fn close(&mut self) {
         self.open = None;
-        *self.shown.open() = None;
+        self.shown.hide();
         self.shown.snapshots.set(None);
+        self.shown.history.set(None);
     }
 
     pub fn snapshot(&mut self) -> Result<ProjectSnapshot, Refusal> {
@@ -236,20 +320,20 @@ impl Desk {
     }
 
     pub fn undo(&mut self) -> Result<ProjectSnapshot, Refusal> {
-        self.step(EditingSession::undo)
+        self.step(|session| Ok(session.undo()?))
     }
 
     pub fn redo(&mut self) -> Result<ProjectSnapshot, Refusal> {
-        self.step(EditingSession::redo)
+        self.step(|session| Ok(session.redo()?))
     }
 
     fn step(
         &mut self,
-        step: impl FnOnce(&mut EditingSession) -> Result<Snapshot, ProjectError>,
+        step: impl FnOnce(&mut EditingSession) -> Result<Snapshot, SessionError>,
     ) -> Result<ProjectSnapshot, Refusal> {
         let open = opened(&mut self.open)?;
         let before = open.session.revision();
-        step(&mut open.session).map_err(refusals::of_project)?;
+        step(&mut open.session).map_err(refusals::of_session)?;
         if open.session.revision() == before {
             return Ok(open.snapshot());
         }
@@ -281,6 +365,13 @@ fn opened(open: &mut Option<Opening>) -> Result<&mut Opening, Refusal> {
     open.as_mut().ok_or_else(refusals::no_project)
 }
 
+fn rename(name: &str) -> Edit {
+    Edit {
+        summary: Some("Rename project".to_string()),
+        ..Edit::new(json!([{ "op": "update_project", "set": { "name": name } }]))
+    }
+}
+
 fn reload_if_changed(session: &mut EditingSession) -> Result<(), ProjectError> {
     if session.storage().is_changed_on_disk() {
         session.reload()?;
@@ -301,6 +392,7 @@ fn describe_unusable(error: &ProjectError) -> String {
 
 fn publish(shown: &Shown, open: &Opening) -> ProjectSnapshot {
     shown.show(open);
+    shown.history.set(Some(history::state_of(&open.session)));
     let snapshot = open.snapshot();
     shown.snapshots.set(Some(snapshot.clone()));
     snapshot

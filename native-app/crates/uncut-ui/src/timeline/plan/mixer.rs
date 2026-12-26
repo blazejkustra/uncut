@@ -3,6 +3,7 @@
 use serde_json::Value as Json;
 use uncut_model::{JsonField as _, Loudness, Master, Mixer, ModuleUse, Project, Track};
 
+use super::super::board::Board;
 use super::effects::{on_track, set_track_effects, with_param_at};
 use super::item::{one, set_project, set_track};
 use super::{Plan, Planned};
@@ -55,21 +56,16 @@ fn unless_empty(value: Json) -> Json {
     }
 }
 
-fn volume(db: f64) -> Option<f64> {
-    let db = (db.clamp(VOLUMES.0, VOLUMES.1) * 10.0).round() / 10.0;
-    (db != 0.0).then_some(db)
-}
-
-pub fn set_track_volume(track: &Track, db: f64) -> Plan {
-    let summary = format!("Volume of {} to {}", track.name, decibels(db));
-    mixed(track, |mixer| mixer.gain_db = volume(db), summary)
+pub fn set_track_volume(board: &Board, track: &str, db: f64) -> Planned {
+    board.desk().set_track_volume(track, db).map(Plan::from)
 }
 
 /// From -1, all the way left, to 1.
-pub fn set_pan(track: &Track, pan: f64) -> Plan {
+pub fn set_pan(board: &Board, track: &str, pan: f64) -> Planned {
+    let track = super::track(board, track)?;
     let pan = (pan.clamp(-1.0, 1.0) * 100.0).round() / 100.0;
     let set = |mixer: &mut Mixer| mixer.pan = (pan != 0.0).then_some(pan);
-    mixed(track, set, format!("Pan of {}", track.name))
+    Ok(mixed(track, set, format!("Pan of {}", track.name)))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -166,6 +162,11 @@ pub fn move_slot(track: &Track, slot: &Slot, is_later: bool) -> Planned {
     Ok(set_track_effects(track, effects, summary))
 }
 
+fn volume(db: f64) -> Option<f64> {
+    let db = (db.clamp(VOLUMES.0, VOLUMES.1) * 10.0).round() / 10.0;
+    (db != 0.0).then_some(db)
+}
+
 fn mastered(project: &Project, change: impl FnOnce(&mut Master), summary: String) -> Plan {
     let mut master = project.master.clone().unwrap_or_else(Master::new);
     change(&mut master);
@@ -247,16 +248,12 @@ mod tests {
 
     #[test]
     fn a_volume_and_a_pan_back_at_nothing_leave_nothing() {
-        let mut track = sound();
-        track.mixer = None;
-        let quiet = set_track_volume(&track, -6.04);
+        let board = sample();
+        let quiet = set_track_volume(&board, "music", -6.04).unwrap();
         assert_eq!(sent(&quiet)[0]["set"], json!({ "mixer": { "gainDb": -6 } }));
-        track.mixer = Some(Mixer::new());
-        track.mixer.as_mut().unwrap().pan = Some(-0.3);
-        assert_eq!(
-            sent(&set_pan(&track, 0.0))[0]["set"],
-            json!({ "mixer": null })
-        );
+        let left = set_pan(&board, "music", -0.3).unwrap().preview(&board);
+        let middle = set_pan(&left, "music", 0.0).unwrap();
+        assert_eq!(sent(&middle)[0]["set"], json!({ "mixer": null }));
     }
 
     #[test]

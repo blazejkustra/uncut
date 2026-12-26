@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Component, Path, PathBuf};
@@ -7,17 +7,19 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use serde_json::{Value, json};
+use uncut_core::plan::with_sound_pairs;
 use uncut_core::subtitles::SubtitleFormat;
 use uncut_media::probe::{Probe, check_path, describe_failure, probe_file, project_probe};
 use uncut_media::tools::Tools;
 use uncut_media::{MediaKind, Poster, make_poster};
-use uncut_model::{Canvas, JsonField, Media, Project};
+use uncut_model::{Canvas, JsonField, Media, Op, Project};
 use uncut_protocol::{
-    FailedFile, ImportJob, ImportPhase, ImportResult, ImportedFile, ImportedSubtitles, Refusal,
-    SkippedFile,
+    DropPlace, FailedFile, ImportJob, ImportPhase, ImportResult, ImportedFile, ImportedSubtitles,
+    Refusal, SkippedFile,
 };
 
 use super::names::{all_ids, camera_name, media_id};
+use super::place::{Dropped, dropped};
 use super::subtitles::{Subtitles, Tracks};
 use super::{Jobs, Request, canvas, subtitles};
 use crate::paths::name_of;
@@ -184,12 +186,14 @@ impl Importer {
     ) -> Result<(Imported, Left), Refusal> {
         let opening = request.opening.clone();
         let is_uploaded = are_uploads(&request.paths, &opening.folder);
+        let place = request.place.clone();
         let result = self.project.ask_and_wait(move |desk| {
             let mut imported = Imported::default();
             let mut has_matched = false;
             desk.edit_in(&opening, |project, folder| {
-                let plan = Plan::new(project, folder, is_uploaded, found, &mut left);
-                let edit = (plan.ops(), plan.summary());
+                let place = place.as_ref();
+                let plan = Plan::new(project, folder, is_uploaded, found, place, &mut left);
+                let edit = (plan.ops(project), plan.summary());
                 has_matched = plan.canvas.is_some();
                 imported.media = plan.added;
                 imported.subtitles = plan.subtitles.added;
@@ -282,6 +286,7 @@ struct Plan {
     added: Vec<Added>,
     canvas: Option<Canvas>,
     subtitles: Tracks,
+    dropped: Option<Dropped>,
 }
 
 impl Plan {
@@ -290,6 +295,7 @@ impl Plan {
         folder: &Path,
         is_uploaded: bool,
         found: Found,
+        place: Option<&DropPlace>,
         left: &mut Left,
     ) -> Self {
         let is_pending = canvas::marker(folder).exists();
@@ -299,12 +305,17 @@ impl Plan {
             .flatten();
         let fps = canvas.as_ref().unwrap_or(&project.canvas).fps;
         let stored = |media: &Arc<Media>| real(&folder.join(&media.path));
-        let mut known: HashSet<_> = project.media.iter().map(stored).collect();
+        let known = project.media.iter().map(|media| (stored(media), media));
+        let known: HashMap<_, _> = known.collect();
         let mut taken = all_ids(project);
         let mut added = Vec::new();
+        let mut on_timeline = Vec::new();
         for Probed { file, probe } in found.media {
-            if !known.insert(file.real) {
-                left.skip(file.at, &file.path);
+            if let Some(media) = known.get(&file.real) {
+                match place {
+                    Some(_) => on_timeline.push(Media::clone(media)),
+                    None => left.skip(file.at, &file.path),
+                }
                 continue;
             }
             let base = Path::new(&file.path).file_name().unwrap_or_default();
@@ -318,18 +329,23 @@ impl Plan {
             };
             let mut media = Media::new(id, probe.kind, name, path);
             media.probe = Some(project_probe(&probe, fps));
+            on_timeline.push(media.clone());
             added.push(Added { media, probe });
         }
         let canvas = canvas.filter(|_| !added.is_empty());
         let subtitles = subtitles::tracks(project, &found.subtitles, &mut taken, left);
+        let shaped = shaped(project, canvas.as_ref());
+        let on_timeline: Vec<&Media> = on_timeline.iter().collect();
+        let dropped = place.and_then(|place| dropped(&shaped, &on_timeline, place, &mut taken));
         Self {
             added,
             canvas,
             subtitles,
+            dropped,
         }
     }
 
-    fn ops(&self) -> Vec<Value> {
+    fn ops(&self, project: &Arc<Project>) -> Vec<Value> {
         let canvas = self.canvas.as_ref();
         let canvas = canvas.map(
             |canvas| json!({ "op": "update_project", "set": { "canvas": canvas.to_value() } }),
@@ -337,10 +353,21 @@ impl Plan {
         let media = self.added.iter();
         let media = media.map(|it| json!({ "op": "add_media", "media": it.media.to_value() }));
         let subtitles = self.subtitles.ops.iter().map(JsonField::to_value);
-        canvas.into_iter().chain(media).chain(subtitles).collect()
+        let ops = canvas.into_iter().chain(media).chain(subtitles);
+        let Some(dropped) = &self.dropped else {
+            return ops.collect();
+        };
+        let mut ops: Vec<Op> = ops.filter_map(|op| Op::from_value(op).ok()).collect();
+        ops.extend(dropped.ops.iter().cloned());
+        let shaped = shaped(project, self.canvas.as_ref());
+        let ops = with_sound_pairs(&shaped, ops, &dropped.clips);
+        ops.iter().map(JsonField::to_value).collect()
     }
 
     fn summary(&self) -> String {
+        if let Some(dropped) = &self.dropped {
+            return dropped.summary.clone();
+        }
         match (self.added.as_slice(), self.subtitles.added.as_slice()) {
             ([only], []) => format!("Import {}", only.media.name),
             ([], [(_, only)]) => {
@@ -349,6 +376,19 @@ impl Plan {
             (media, subtitles) => format!("Import {} files", media.len() + subtitles.len()),
         }
     }
+}
+
+/// The project with the size and rate of its first video.
+fn shaped(project: &Arc<Project>, canvas: Option<&Canvas>) -> Arc<Project> {
+    canvas.map_or_else(
+        || Arc::clone(project),
+        |canvas| {
+            Arc::new(Project {
+                canvas: canvas.clone(),
+                ..Project::clone(project)
+            })
+        },
+    )
 }
 
 fn stored_path(path: &str, folder: &Path) -> String {

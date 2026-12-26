@@ -18,7 +18,7 @@ pub(crate) const PROJECT_FILE: &str = "project.json";
 pub(crate) const CACHE: &str = ".cache";
 /// In `.cache` of a project that takes the size and rate of its first video.
 const MATCH_FIRST_CLIP: &str = "match-first-clip";
-const MAX_NAME_LENGTH: usize = 100;
+pub(crate) const MAX_NAME_LENGTH: usize = 100;
 /// The history is this computer's own and isn't shared with the project.
 const GITIGNORE: &str = ".cache/\nhistory.db\nhistory.db-wal\nhistory.db-shm\n";
 
@@ -183,7 +183,7 @@ pub(crate) fn read_text(folder: &Path) -> Result<String, ProjectError> {
     Ok(String::from_utf8_lossy(bytes).into_owned())
 }
 
-fn real_folder(folder: &Path, label: &str) -> Result<PathBuf, ProjectError> {
+pub(crate) fn real_folder(folder: &Path, label: &str) -> Result<PathBuf, ProjectError> {
     if !folder.is_absolute() {
         let message = format!(
             "{label} must be an absolute path, got \"{}\"",
@@ -199,7 +199,7 @@ fn real_folder(folder: &Path, label: &str) -> Result<PathBuf, ProjectError> {
 
 /// None in a folder where no lock can be made, a read-only one for example: the project opens
 /// without a guard.
-fn take_lock(folder: &Path) -> Result<Option<FileLock>, ProjectError> {
+pub(crate) fn take_lock(folder: &Path) -> Result<Option<FileLock>, ProjectError> {
     let file = folder.join(CACHE).join("open");
     match FileLock::try_take(&file) {
         Ok(Some(lock)) => Ok(Some(lock)),

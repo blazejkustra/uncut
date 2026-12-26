@@ -11,10 +11,9 @@ use crate::parts::{Change, NumberField, Slider};
 use crate::timeline::board::Board;
 use crate::timeline::geometry::Edge;
 use crate::timeline::plan::{
-    self, Fade, Planned, for_all, set_box, set_effect_number, set_fade, set_speed, set_text_number,
-    set_transition, set_volume, trim,
+    self, Along, Fade, Planned, for_all, set_box, set_effect_number, set_fade, set_speed,
+    set_text_number, set_transition, set_volume, trim,
 };
-use crate::timeline::snap::Snap;
 use uncut_model::ItemType;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,14 +72,7 @@ pub fn plan_value(board: &Board, id: &str, value: Value, now: f64, frame: f64) -
         .clip(id)
         .ok_or("That item isn't in the project any more.")?;
     match value {
-        Value::Length => trim(
-            board,
-            id,
-            Edge::End,
-            now - clip.duration,
-            &Snap::off(),
-            false,
-        ),
+        Value::Length => trim(board, id, Edge::End, now - clip.duration, None, Along::ALL),
         Value::Speed => set_speed(board, id, now),
         Value::Volume => set_volume(board, id, now),
         Value::FadeIn => set_fade(board, id, Fade::In, now),
@@ -194,7 +186,9 @@ fn change_all(
     cx: &mut App,
 ) {
     let planned = |board: &Board, now: f64, frame: f64| {
-        for_all(ids, |id| plan_value(board, id, value, now, frame))
+        for_all(board, ids, |board, id| {
+            plan_value(board, id, value, now, frame)
+        })
     };
     change(models, to, planned, window, cx);
 }

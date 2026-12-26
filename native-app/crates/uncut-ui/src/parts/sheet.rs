@@ -156,6 +156,11 @@ impl Popups {
         Self::open_panel(at, Anchor::TopRight, view, window, cx);
     }
 
+    pub fn panel_above(press: &Press, view: AnyView, window: &mut Window, cx: &mut App) {
+        let at = press.bounds.top_right() - point(px(0.0), px(6.0));
+        Self::open_panel(at, Anchor::BottomRight, view, window, cx);
+    }
+
     /// Opens a view at the bottom of the window beside a column, so that the column with the
     /// pressed control stays in sight.
     pub fn panel_beside(
@@ -254,9 +259,14 @@ impl Popups {
         });
     }
 
-    pub fn toast(toast: Toast, window: &mut Window, cx: &mut App) {
+    pub fn toast(toast: Toast, window: &mut Window, cx: &mut App) -> usize {
         let toasts = popups(window, cx).read(cx).toasts.clone();
-        toasts.update(cx, |toasts, cx| toasts.show(toast, cx));
+        toasts.update(cx, |toasts, cx| toasts.show(toast, cx))
+    }
+
+    pub fn withdraw_toast(number: usize, window: &mut Window, cx: &mut App) {
+        let toasts = popups(window, cx).read(cx).toasts.clone();
+        toasts.update(cx, |toasts, cx| toasts.withdraw(number, cx));
     }
 
     fn keep_focus(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {

@@ -1,254 +1,51 @@
 //! Putting media on the timeline. With one press pictures go to the end of the main track and
 //! sounds on the first free sound track at the playhead; a drag puts them where it lets go.
 
-use serde_json::Value;
-use uncut_model::{
-    Id, InsertItem, ItemType, Media, MediaKind, Object, Op, TrackKind, timeline::fits_track,
-};
+use uncut_core::plan::{Added, DefaultLengths, Snap, placed_length};
+use uncut_model::Media;
 
-use super::super::board::{Board, Lane, LaneKind, Place, locked_lane};
-use super::super::snap::Snap;
-use super::shift::{
-    Drop, nearest_free, new_lane_index, new_lane_over, new_track, snapped_start, track_op,
-};
-use super::{Ghost, Plan, Planned, drop_transition, free_id, set_gap, with_followers};
+use super::super::board::Board;
+use super::{Drop, Plan, Planned};
+
+fn lengths(photo: f64) -> DefaultLengths {
+    DefaultLengths {
+        still: photo,
+        ..DefaultLengths::default()
+    }
+}
 
 /// `photo` is how long a photo becomes, in seconds.
 pub fn add_media(board: &Board, media: &Media, photo: f64, playhead: f64) -> Planned {
-    let length = length_of(board, media, photo).ok_or_else(|| {
-        let name = &media.name;
-        format!("{name} has no known length, so it can't go on the timeline.")
-    })?;
-    match media.kind {
-        MediaKind::Audio => add_sound(board, media, length, playhead.floor()),
-        _ => add_picture(board, media, length),
-    }
+    let added = board
+        .desk()
+        .add_media(&media.id, playhead, None, lengths(photo))?;
+    Ok(Plan::from(added.plan).selecting(vec![added.item]))
 }
 
-fn length_of(board: &Board, media: &Media, photo: f64) -> Option<f64> {
-    if media.kind == MediaKind::Image {
-        return Some((photo * board.fps).round().max(1.0));
-    }
-    let frames = media.probe.as_ref()?.frames?;
-    (frames >= 1.0).then(|| frames.floor())
-}
-
-/// Puts a media where the pointer holds it: from a frame on, on a lane or on a new one.
+/// Puts a dragged media where it is let go, on the lane under it when that takes it.
 pub fn drop_media(
     board: &Board,
     media: &Media,
     photo: f64,
     start: f64,
     drop: Drop,
-    snap: &Snap,
+    snap: Option<&Snap>,
 ) -> Planned {
-    let length = length_of(board, media, photo).ok_or_else(|| {
-        let name = &media.name;
-        format!("{name} has no known length, so it can't go on the timeline.")
-    })?;
-    let (item_type, base) = match media.kind {
-        MediaKind::Audio => (ItemType::Audio, "audio"),
-        _ => (ItemType::Clip, "clip"),
-    };
-    let id = free_id(board, base, &[]);
-    let (start, snapped) = snapped_start(snap, start.round(), length);
-    let new = NewItem {
-        item: item_of(&id, item_type.as_str(), media, length),
-        id,
-        length,
-        name: media.name.clone(),
-    };
+    let length = placed_length(media, board.fps, photo).unwrap_or(0.0);
+    let start = start.round().max(0.0);
+    let hit = snap.and_then(|snap| snap.nearest([start, start + length]));
+    let frame = hit.map_or(start, |hit| (start + hit.shift).max(0.0));
     let lane = match drop {
-        Drop::Lane(lane) => lane,
-        side => {
-            let index = new_lane_index(board, item_type, side);
-            return Ok(new.on_new_lane(board, index, start, snapped));
-        }
+        Drop::Lane(lane) => board.lanes.get(lane).map(|lane| lane.id()),
+        Drop::Above | Drop::Below => None,
     };
-    let target = &board.lanes[lane];
-    if !fits_track(item_type, &target.track) {
-        let index = new_lane_over(item_type, lane, target.kind);
-        let index = index.ok_or_else(|| match item_type {
-            ItemType::Audio => "Sounds go on the sound tracks.".to_string(),
-            _ => format!("Pictures can't go on the {} track.", target.track.name),
-        })?;
-        return Ok(new.on_new_lane(board, index, start, snapped));
-    }
-    if target.is_locked() {
-        return Err(locked_lane(target));
-    }
-    match target.is_main() {
-        true => new.into_main(board, lane, start, snapped),
-        false => Ok(new.on_lane(board, lane, start, snapped)),
-    }
-}
-
-struct NewItem {
-    id: Id,
-    item: Object,
-    length: f64,
-    name: String,
-}
-
-impl NewItem {
-    fn plan(self, lane: usize, is_new: bool, start: f64, ops: Vec<Op>) -> Plan {
-        Plan {
-            ops,
-            summary: format!("Add {}", self.name),
-            ghosts: vec![Ghost {
-                lane,
-                is_new,
-                start,
-                duration: self.length,
-                name: self.name,
-            }],
-            select: vec![self.id],
-            ..Plan::default()
-        }
-    }
-
-    fn insert(&mut self, track: &str, field: &str, at: f64) -> InsertItem {
-        if at > 0.0 || field == "start" {
-            self.item.insert(field.to_string(), Value::from(at as u64));
-        }
-        InsertItem::new(track.to_string(), std::mem::take(&mut self.item))
-    }
-
-    fn on_new_lane(
-        mut self,
-        board: &Board,
-        index: usize,
-        start: f64,
-        snapped: Option<f64>,
-    ) -> Plan {
-        let kind = match self.item.get("type").and_then(Value::as_str) {
-            Some("audio") => TrackKind::Audio,
-            _ => TrackKind::Video,
-        };
-        let ((track, fields), _) = new_track(board, kind, &[]);
-        let ops = vec![
-            track_op(fields, index),
-            self.insert(&track, "start", start).into(),
-        ];
-        Plan {
-            snapped,
-            ..self.plan(index, true, start, ops)
-        }
-    }
-
-    fn on_lane(mut self, board: &Board, lane: usize, wanted: f64, snapped: Option<f64>) -> Plan {
-        let start = nearest_free(board, lane, "", wanted, self.length);
-        let track = board.lanes[lane].track.id.clone();
-        let ops = vec![self.insert(&track, "start", start).into()];
-        Plan {
-            snapped: snapped.filter(|_| start == wanted),
-            ..self.plan(lane, false, start, ops)
-        }
-    }
-
-    /// Clips later on the main track stay where they are as long as there is room, else they are
-    /// pushed. What is held over the first half of a clip goes before it.
-    fn into_main(
-        mut self,
-        board: &Board,
-        lane: usize,
-        wanted: f64,
-        snapped: Option<f64>,
-    ) -> Planned {
-        let row = &board.lanes[lane];
-        let index = row
-            .clips
-            .partition_point(|clip| clip.start + clip.duration / 2.0 < wanted);
-        let before = index.checked_sub(1).map_or(0.0, |at| row.clips[at].end());
-        let start = f64::max(before, wanted);
-        let mut op = self.insert(&row.track.id, "gap", start - before);
-        op.index = Some(index as f64);
-        let mut ops: Vec<Op> = Vec::new();
-        ops.extend(row.clips.get(index).and_then(drop_transition));
-        ops.push(op.into());
-        let mut end = start + self.length;
-        let mut places = Vec::new();
-        for clip in &row.clips[index..] {
-            let now = f64::max(end, clip.start);
-            if now - end != clip.item.gap.unwrap_or(0.0) {
-                ops.push(set_gap(clip.id(), now - end));
-            }
-            if now != clip.start {
-                places.push(Place {
-                    id: clip.item.id.clone(),
-                    lane,
-                    start: now,
-                    duration: clip.duration,
-                    source_in: clip.source_in,
-                });
-            }
-            end = now + clip.duration;
-        }
-        Ok(Plan {
-            places: with_followers(board, places)?,
-            snapped: snapped.filter(|_| start == wanted),
-            ..self.plan(lane, false, start, ops)
-        })
-    }
-}
-
-fn item_of(id: &str, kind: &str, media: &Media, length: f64) -> Object {
-    let mut item = Object::from_iter([
-        ("id".to_string(), Value::from(id)),
-        ("type".to_string(), kind.into()),
-        ("media".to_string(), media.id.clone().into()),
-        ("duration".to_string(), Value::from(length as u64)),
-    ]);
-    if media.kind != MediaKind::Image {
-        item.insert("in".to_string(), Value::from(0));
-    }
-    item
-}
-
-fn add_picture(board: &Board, media: &Media, length: f64) -> Planned {
-    let main = board.main().map(|main| &board.lanes[main]);
-    let main = main.ok_or("This project has no main track.")?;
-    if main.is_locked() {
-        return Err(locked_lane(main));
-    }
-    let id = free_id(board, "clip", &[]);
-    let mut op = InsertItem::new(main.track.id.clone(), item_of(&id, "clip", media, length));
-    op.index = Some(main.clips.len() as f64);
-    Ok(Plan {
-        ops: vec![op.into()],
-        summary: format!("Add {}", media.name),
-        select: vec![id],
-        ..Plan::default()
-    })
-}
-
-fn add_sound(board: &Board, media: &Media, length: f64, start: f64) -> Planned {
-    let id = free_id(board, "audio", &[]);
-    let mut item = item_of(&id, "audio", media, length);
-    item.insert("start".to_string(), Value::from(start as u64));
-    let any_solo = board.lanes.iter().any(Lane::is_solo);
-    let is_heard = |lane: &&Lane| {
-        let is_open = lane.kind == LaneKind::Sound && !lane.is_locked();
-        is_open && !lane.is_muted() && (!any_solo || lane.is_solo())
-    };
-    let mut lanes = board.lanes.iter().filter(is_heard);
-    let free = lanes.find(|lane| lane.is_free(start, length, &[]));
-    let mut ops = Vec::new();
-    let track = match free {
-        Some(lane) => lane.track.id.clone(),
-        None => {
-            let ((id, fields), _) = new_track(board, TrackKind::Audio, &[]);
-            ops.push(track_op(fields, board.lanes.len()));
-            id
-        }
-    };
-    ops.push(InsertItem::new(track, item).into());
-    Ok(Plan {
-        ops,
-        summary: format!("Add {}", media.name),
-        select: vec![id],
-        ..Plan::default()
-    })
+    let Added { plan, item, start } =
+        board
+            .desk()
+            .drop_media(&media.id, frame, lane, None, lengths(photo))?;
+    let snapped = hit.filter(|_| start == frame).map(|hit| hit.at);
+    let landing = Plan::landing(board, plan)?;
+    Ok(landing.stuck_to(snapped).selecting(vec![item]))
 }
 
 #[cfg(test)]
@@ -257,50 +54,85 @@ mod tests {
     use super::super::tests::sent;
     use super::*;
     use serde_json::json;
+    use std::sync::Arc;
+    use uncut_core::Timeline;
     use uncut_model::JsonField;
 
-    fn media(kind: &str, frames: u64) -> Media {
-        let media = json!({ "id": "n", "kind": kind, "name": "New", "path": "n", "probe": { "frames": frames } });
-        Media::from_value(media).unwrap()
+    /// The sample with one more media, "n", in its library.
+    fn with_media(kind: &str, frames: u64) -> (Board, Media) {
+        with_media_of(json!({ "frames": frames }), kind)
+    }
+
+    fn with_media_of(probe: serde_json::Value, kind: &str) -> (Board, Media) {
+        let media = json!({ "id": "n", "kind": kind, "name": "New", "path": "n", "probe": probe });
+        let media = Media::from_value(media).unwrap();
+        let mut project = (*sample().project).clone();
+        project.media.push(Arc::new(media.clone()));
+        (Board::new(&Timeline::new(&Arc::new(project))), media)
+    }
+
+    fn added(kind: &str, frames: u64, playhead: f64) -> Planned {
+        let (board, media) = with_media(kind, frames);
+        add_media(&board, &media, 4.0, playhead)
     }
 
     #[test]
     fn a_picture_goes_to_the_end_of_the_main_track() {
-        let plan = add_media(&sample(), &media("video", 90), 4.0, 5.0).unwrap();
+        let plan = added("video", 90, 5.0).unwrap();
         assert_eq!(
             sent(&plan),
-            json!([{ "op": "insert_item", "track": "main", "index": 3,
-                "item": { "id": "clip-1", "type": "clip", "media": "n", "duration": 90, "in": 0 } }])
+            json!([{ "op": "insert_item", "track": "main",
+                "item": { "id": "clip-1", "type": "clip", "media": "n", "in": 0, "duration": 90 } }])
         );
-        let still = add_media(&sample(), &media("image", 0), 4.0, 5.0).unwrap();
+        assert_eq!(plan.select, ["clip-1"]);
+        let still = added("image", 0, 5.0).unwrap();
         assert_eq!(sent(&still)[0]["item"]["duration"], 120);
     }
 
     #[test]
+    fn a_video_with_sound_brings_it_linked_onto_a_sound_track() {
+        let (board, media) = with_media_of(json!({ "frames": 90, "hasAudio": true }), "video");
+        let plans = [
+            add_media(&board, &media, 4.0, 5.0),
+            drop_media(&board, &media, 4.0, 300.0, Drop::Lane(1), None),
+        ];
+        for plan in plans {
+            let made = Board::new(&plan.unwrap().made(&board).unwrap());
+            let picture = made.clip("clip-1").unwrap();
+            let mates = made.mates("clip-1");
+            assert_eq!(mates.len(), 1);
+            let sound = made.clip(mates[0]).unwrap();
+            assert_eq!(sound.item.item_type, uncut_model::ItemType::Audio);
+            assert_eq!(
+                (sound.start, sound.duration),
+                (picture.start, picture.duration)
+            );
+        }
+    }
+
+    #[test]
     fn a_sound_goes_where_the_playhead_is_on_a_free_track() {
-        let plan = add_media(&sample(), &media("audio", 90), 4.0, 5.7).unwrap();
+        let plan = added("audio", 90, 5.7).unwrap();
         assert_eq!(sent(&plan)[0]["track"], "music");
         assert_eq!(sent(&plan)[0]["item"]["start"], 5);
     }
 
     fn dropped(kind: &str, start: f64, drop: Drop) -> Planned {
-        drop_media(&sample(), &media(kind, 30), 4.0, start, drop, &Snap::off())
+        let (board, media) = with_media(kind, 30);
+        drop_media(&board, &media, 4.0, start, drop, None)
     }
 
     #[test]
-    fn a_picture_dropped_on_the_main_track_pushes_what_it_lands_on() {
+    fn a_picture_dropped_on_the_main_track_shows_where_it_and_the_rest_land() {
         let plan = dropped("video", 105.0, Drop::Lane(1)).unwrap();
-        assert_eq!(
-            sent(&plan),
-            json!([
-                { "op": "insert_item", "track": "main", "index": 1,
-                  "item": { "id": "clip-1", "type": "clip", "media": "n", "duration": 30, "in": 0, "gap": 5 } },
-                { "op": "update_item", "item": "b", "set": { "gap": null } },
-            ])
-        );
-        assert_eq!(plan.ghosts[0].start, 105.0);
-        let sound = plan.places.iter().find(|place| place.id == "u").unwrap();
-        assert_eq!(sound.start, 135.0);
+        assert_eq!(plan.ghosts.len(), 1);
+        assert_eq!((plan.ghosts[0].lane, plan.ghosts[0].is_new), (1, false));
+        let (board, _) = with_media("video", 30);
+        let made = Board::new(&plan.made(&board).unwrap());
+        for place in &plan.places {
+            assert_eq!(made.clip(&place.id).unwrap().start, place.start);
+        }
+        assert_eq!(made.clip("clip-1").unwrap().start, plan.ghosts[0].start);
     }
 
     #[test]
@@ -308,15 +140,11 @@ mod tests {
         let plan = dropped("audio", 90.0, Drop::Lane(2)).unwrap();
         assert_eq!(sent(&plan)[0]["item"]["start"], 180);
         let plan = dropped("video", 5.0, Drop::Lane(0)).unwrap();
-        assert_eq!((plan.ghosts[0].lane, plan.ghosts[0].is_new), (1, true));
-        assert_eq!(
-            dropped("audio", 5.0, Drop::Lane(1)).unwrap_err(),
-            "Sounds go on the sound tracks."
-        );
+        assert!(plan.ghosts[0].is_new);
     }
 
     #[test]
     fn a_media_without_a_length_is_refused() {
-        assert!(add_media(&sample(), &media("video", 0), 4.0, 0.0).is_err());
+        assert!(added("video", 0, 0.0).is_err());
     }
 }

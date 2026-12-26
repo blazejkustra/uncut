@@ -1,23 +1,37 @@
-//! Playback as the window shows it. The player keeps the time.
+//! Playback as the window shows it. The player keeps the time and moves the picture and the
+//! playhead; the interface only follows with the numbers.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 
-use gpui::{Context, Entity, EventEmitter, Window};
+use gpui::{Context, Entity, EventEmitter, Task, Window};
 use tokio::sync::mpsc;
 use uncut_core::Timeline;
+use uncut_model::Id;
 
-use crate::host::{MakePlayer, Player, PlayerEvent, Playhead, PlayheadTrack, Position, Rect, View};
+use crate::host::{
+    MakePlayer, Playback, PlayerEvent, Playhead, PlayheadTrack, Position, Rect, View,
+};
 use crate::parts::{Popups, Toast};
 use crate::preferences::{on_preferences, preferences};
 
+/// How often the time is written while it plays.
+const TICK: Duration = Duration::from_millis(100);
+
 pub struct Transport {
-    player: Arc<dyn Player>,
+    player: Arc<dyn Playback>,
     position: Position,
+    timeline: Option<Arc<Timeline>>,
     end: f64,
-    fps: f64,
-    is_ticking: bool,
+    ticks: Option<Task<()>>,
     playhead: Option<Arc<dyn Playhead>>,
     place: Option<(f64, f64, Rect)>,
+    volume: f32,
+    /// The volume from before it was muted.
+    heard_at: f32,
+    /// Why media can't be shown or heard, by their ids.
+    troubles: BTreeMap<Id, String>,
 }
 
 /// The position moved by a jump and wants to be seen.
@@ -50,7 +64,7 @@ impl Transport {
         cx: &mut Context<Self>,
     ) -> Self {
         let (send, mut receive) = mpsc::unbounded_channel();
-        let player = player(Box::new(move |event| {
+        let player = player(Arc::new(move |event| {
             send.send(event).ok();
         }));
         cx.spawn_in(window, async move |this, cx| {
@@ -69,19 +83,31 @@ impl Transport {
         Self {
             player,
             position: Position::default(),
+            timeline: None,
             end: 0.0,
-            fps: 30.0,
-            is_ticking: false,
+            ticks: None,
             playhead,
             place: None,
+            volume: 1.0,
+            heard_at: 1.0,
+            troubles: BTreeMap::new(),
         }
     }
 
     fn take(&mut self, event: PlayerEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
-            PlayerEvent::Moved(position) => {
-                self.position = position;
-                self.tick(window, cx);
+            PlayerEvent::Moved(_) => self.read(cx),
+            PlayerEvent::Media { media, error } => {
+                let why = match error.code() {
+                    "not-found" => "the file is missing".to_string(),
+                    "unreadable" | "decoder" => "the file is damaged".to_string(),
+                    _ => error.to_string(),
+                };
+                self.troubles.insert(media, why);
+                cx.notify();
+            }
+            PlayerEvent::Graphic { item, message } => {
+                self.troubles.insert(item, message);
                 cx.notify();
             }
             PlayerEvent::Failed(message) => window.defer(cx, move |window, cx| {
@@ -90,27 +116,57 @@ impl Transport {
         }
     }
 
-    /// Reads the time in every drawn frame while it runs.
-    fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_ticking || !self.is_playing() {
+    fn read(&mut self, cx: &mut Context<Self>) {
+        let position = self.player.position();
+        let is_news = position != self.position;
+        self.position = position;
+        if is_news {
+            cx.notify();
+        }
+        match self.is_playing() {
+            true => self.tick(cx),
+            false => self.ticks = None,
+        }
+    }
+
+    /// Reads the time now and then while it runs. The pictures don't wait for this.
+    fn tick(&mut self, cx: &mut Context<Self>) {
+        if self.ticks.is_some() {
             return;
         }
-        self.is_ticking = true;
-        cx.on_next_frame(window, |this, window, cx| {
-            this.is_ticking = false;
-            this.position = this.player.position();
-            this.tick(window, cx);
-            cx.notify();
-        });
+        self.ticks = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(TICK).await;
+                if this.update(cx, Self::read).is_err() {
+                    return;
+                }
+            }
+        }));
     }
 
     pub fn show(&mut self, timeline: Option<Arc<Timeline>>, end: f64, cx: &mut Context<Self>) {
-        self.fps = timeline
-            .as_ref()
-            .map_or(30.0, |timeline| timeline.project().canvas.fps);
+        if timeline.is_none() {
+            self.troubles.clear();
+        }
         self.end = end;
+        self.timeline.clone_from(&timeline);
         self.player.show(timeline);
-        self.position = self.player.position();
+        self.read(cx);
+        cx.notify();
+    }
+
+    pub fn timeline(&self) -> Option<&Arc<Timeline>> {
+        self.timeline.as_ref()
+    }
+
+    /// What the player said about a media or a graphic it couldn't use.
+    pub fn trouble(&self, id: &str) -> Option<&str> {
+        self.troubles.get(id).map(String::as_str)
+    }
+
+    /// Asks again for media that changed.
+    pub fn forget_troubles(&mut self, cx: &mut Context<Self>) {
+        self.troubles.clear();
         cx.notify();
     }
 
@@ -119,7 +175,30 @@ impl Transport {
     }
 
     pub fn fps(&self) -> f64 {
-        self.fps
+        let timeline = self.timeline.as_ref();
+        timeline.map_or(30.0, |timeline| timeline.project().canvas.fps)
+    }
+
+    pub fn volume(&self) -> f32 {
+        self.volume
+    }
+
+    pub fn set_volume(&mut self, volume: f32, cx: &mut Context<Self>) {
+        self.volume = volume.clamp(0.0, 1.0);
+        self.player.set_volume(self.volume);
+        cx.notify();
+    }
+
+    pub fn toggle_mute(&mut self, cx: &mut Context<Self>) {
+        let next = match self.volume > 0.0 {
+            true => 0.0,
+            false => self.heard_at,
+        };
+        let before = self.volume;
+        self.set_volume(next, cx);
+        if before > 0.0 {
+            self.heard_at = before;
+        }
     }
 
     pub fn end(&self) -> f64 {
@@ -138,7 +217,7 @@ impl Transport {
         self.position.waiting
     }
 
-    pub fn player(&self) -> &Arc<dyn Player> {
+    pub fn player(&self) -> &Arc<dyn Playback> {
         &self.player
     }
 
@@ -168,8 +247,14 @@ impl Transport {
         cx.emit(Jumped);
     }
 
+    /// Follows a drag, until `end_scrub`.
     pub fn scrub(&mut self, frame: f64, cx: &mut Context<Self>) {
         self.move_to(frame, true, cx);
+    }
+
+    pub fn end_scrub(&mut self, cx: &mut Context<Self>) {
+        self.player.end_scrub();
+        self.read(cx);
     }
 
     fn move_to(&mut self, frame: f64, is_drag: bool, cx: &mut Context<Self>) {
@@ -178,12 +263,7 @@ impl Transport {
             true => self.player.scrub(frame),
             false => self.player.seek(frame),
         }
-        self.position = Position {
-            frame,
-            rate: 0.0,
-            waiting: false,
-        };
-        cx.notify();
+        self.read(cx);
     }
 
     pub fn set_view(&self, view: View) {

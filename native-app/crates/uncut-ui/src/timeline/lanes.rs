@@ -24,8 +24,7 @@ use super::incoming::{Incoming, MediaDrag, What};
 use super::key_lanes::KeyLanes;
 use super::overlay::Overlay;
 use super::paint::Scene;
-use super::plan::blade;
-use super::snap::Snap;
+use super::plan::{Snap, blade, pull};
 use crate::desk::Models;
 use crate::host::Rect;
 use crate::parts::{Popups, go_home};
@@ -124,16 +123,31 @@ impl Lanes {
         (f64::from(x) + self.scale(cx).scroll, y)
     }
 
-    fn snap(&self, board: &Board, moving: &[Id], cx: &App) -> Snap {
-        if !self.models.stage.read(cx).snapping {
-            return Snap::off();
-        }
-        let mut without: Vec<&str> = moving.iter().map(String::as_str).collect();
-        for id in moving {
-            without.extend(board.mates(id));
-        }
-        let playhead = self.models.transport.read(cx).frame();
-        Snap::new(board, playhead, &without, self.scale(cx).per_frame)
+    fn snap(&self, board: &Board, moving: &[Id], cx: &App) -> Option<Snap> {
+        let moving = moving.iter().flat_map(|id| board.with_mates(id)).collect();
+        self.snap_to(cx, |playhead| {
+            board.desk().snap_targets(playhead, &moving, None)
+        })
+    }
+
+    fn trim_snap(&self, board: &Board, id: &str, edge: Edge, cx: &App) -> Option<Snap> {
+        let mut snap = self.snap_to(cx, |playhead| {
+            let desk = board.desk();
+            desk.trim_snap_targets(playhead, id, edge.into(), None)
+        })?;
+        let mates = board.mates(id).into_iter().filter_map(|id| board.clip(id));
+        let edges: Vec<f64> = mates.flat_map(|mate| [mate.start, mate.end()]).collect();
+        snap.targets.retain(|target| !edges.contains(target));
+        Some(snap)
+    }
+
+    /// None while snapping is off.
+    fn snap_to(&self, cx: &App, targets: impl FnOnce(f64) -> Vec<f64>) -> Option<Snap> {
+        let is_on = self.models.stage.read(cx).snapping;
+        is_on.then(|| Snap {
+            targets: targets(self.models.transport.read(cx).frame()),
+            threshold: pull(self.scale(cx).per_frame),
+        })
     }
 
     fn press(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -142,7 +156,7 @@ impl Lanes {
         let tool = self.models.stage.read(cx).tool;
         let from = self.content(event.position, cx);
         if tool == Tool::Hand || event.button == MouseButton::Middle {
-            self.drag = Some(Drag::new(Kind::Pan, from, event.position, Snap::off()));
+            self.drag = Some(Drag::new(Kind::Pan, from, event.position, None));
             return;
         }
         let modifiers = event.modifiers;
@@ -177,13 +191,7 @@ impl Lanes {
                 self.models.session.update(cx, |session, cx| {
                     session.select(&id, Pick::Only, solo, cx);
                 });
-                let own = match edge {
-                    Edge::Start => clip.start,
-                    Edge::End => clip.end(),
-                };
-                let snap = self
-                    .snap(&board, std::slice::from_ref(&id), cx)
-                    .without_frame(own);
+                let snap = self.trim_snap(&board, &id, edge, cx);
                 self.drag = Some(Drag::new(
                     Kind::Trim { id, edge },
                     from,
@@ -204,7 +212,7 @@ impl Lanes {
                     false => Vec::new(),
                 };
                 let kind = Kind::Marquee { before };
-                self.drag = Some(Drag::new(kind, from, event.position, Snap::off()));
+                self.drag = Some(Drag::new(kind, from, event.position, None));
             }
         }
         cx.notify();
@@ -508,7 +516,7 @@ impl Lanes {
         let (x, y) = self.local(event.position, cx);
         let drop = drop_at(&self.rows(&board, cx), y);
         let snap = match event.modifiers.platform {
-            true => Snap::off(),
+            true => None,
             false => self.snap(&board, &[], cx),
         };
         let plan = what.plan(
@@ -516,7 +524,7 @@ impl Lanes {
             preferences(cx).photo_seconds,
             self.scale(cx).frame(x),
             drop,
-            &snap,
+            snap.as_ref(),
         );
         self.models.session.update(cx, |session, cx| {
             session.preview(plan.as_ref().ok(), cx);
@@ -765,13 +773,15 @@ pub fn names_of(paths: &ExternalPaths) -> Vec<String> {
 pub fn import_files(models: &Models, import: Import, window: &mut Window, cx: &mut App) {
     let count = import.paths.len();
     let answer = call::<MediaImport>(&models.session.read(cx).client, import);
-    models.session.update(cx, |_, cx| {
+    let session = models.session.clone();
+    models.imports.update(cx, |_, cx| {
         cx.spawn_in(window, async move |this, cx| {
             let answer = answer.await;
-            this.update_in(cx, |_, window, cx| match answer {
-                Ok(_) if count == 1 => Session::say("Bringing in 1 file", window, cx),
-                Ok(_) => Session::say(format!("Bringing in {count} files"), window, cx),
-                Err(refusal) => Session::say(refusal.message, window, cx),
+            this.update_in(cx, |this, window, cx| match answer {
+                Ok(started) => this.announce(started.job_id, count, window, cx),
+                Err(refusal) => session.update(cx, |_, cx| {
+                    Session::say(refusal.message, window, cx);
+                }),
             })
             .ok();
         })

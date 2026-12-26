@@ -20,7 +20,7 @@ fn is_on(app: &mut App, switch: &str) -> bool {
 
 #[test]
 fn it_opens_once_from_the_keyboard_the_menu_and_the_welcome_screen() {
-    let mut app = App::start(&["--size", "1440x900"]);
+    let mut app = App::start(&["--sample", "welcome", "--size", "1440x900"]);
     app.picture("welcome-1440");
     app.press("Settings");
     assert_eq!(app.state()["page"], "General");
@@ -325,7 +325,11 @@ fn a_mac_without_an_agent_says_so_on_the_welcome_screen() {
     let mut app = App::start(&["--setup", "signed-out"]);
     assert!(app.find("Sign in to Claude Code").is_some());
     drop(app);
-    assert!(App::start(&[]).find("Claude Code is ready").is_some());
+    assert!(
+        App::start(&["--sample", "welcome"])
+            .find("Claude Code is ready")
+            .is_some()
+    );
 }
 
 #[test]

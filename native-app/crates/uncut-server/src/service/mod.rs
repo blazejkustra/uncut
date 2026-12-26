@@ -1,6 +1,7 @@
 //! What the window, the headless server and agents ask of the open project and its media.
 
 mod desk;
+mod history;
 mod hub;
 mod local;
 mod project_thread;
@@ -20,7 +21,7 @@ use uncut_model::Modules;
 use uncut_protocol::{Answer, Client, Refusal};
 use uncut_store::{Projects, Recents};
 
-pub(crate) use desk::{Desk, OpeningId, Shown, ShownProject};
+pub(crate) use desk::{Desk, OpeningId, Shown, ShownMedia, ShownProject};
 pub(crate) use hub::{Events, Hub, Listener, Order};
 pub(crate) use local::LocalClient;
 pub(crate) use project_thread::ProjectThread;
@@ -28,6 +29,7 @@ pub(crate) use project_thread::ProjectThread;
 use crate::agents::{self, AgentDesk};
 use crate::analyses::{self, Analyses};
 use crate::exports::Exports;
+use crate::footage::Footage;
 use crate::imports::Imports;
 use crate::refusals;
 
@@ -57,6 +59,7 @@ pub struct Options {
 /// The service layer of one running Uncut. Dropping it closes the open project.
 pub struct Service {
     core: Arc<Core>,
+    footage: Footage,
     runtime: Option<Runtime>,
     agents: Option<JoinHandle<()>>,
     threads: Vec<JoinHandle<()>>,
@@ -127,7 +130,7 @@ impl Service {
             .enable_all()
             .build()?;
         let order = Arc::<Order>::default();
-        let shown = Arc::new(Shown::new(Hub::new(&order, None)));
+        let shown = Arc::new(Shown::new(Hub::new(&order, None), Hub::new(&order, None)));
         let recents = Recents::in_folder(&options.data_folder);
         let projects = Projects::new(options.modules, recents);
         let (project, project_thread) = ProjectThread::start(projects, Arc::clone(&shown))?;
@@ -148,6 +151,7 @@ impl Service {
             order: &order,
         });
         analyses.follow(&shown, exports.jobs(), runtime.handle());
+        let footage = Footage::new(Arc::clone(&shown), tools.clone());
         let (imports, import_thread) = Imports::start(tools, &order, project.clone())?;
         let (agents, agent_thread) = AgentDesk::start(agents::Start {
             data_folder: options.data_folder,
@@ -172,6 +176,7 @@ impl Service {
         core.agents.connect(&core);
         Ok(Self {
             core,
+            footage,
             runtime: Some(runtime),
             agents: Some(agent_thread),
             threads: vec![project_thread, import_thread, export_thread],
@@ -181,6 +186,11 @@ impl Service {
     /// Asks this service without a socket and without JSON.
     pub fn client(&self) -> Arc<dyn Client> {
         Arc::new(LocalClient::new(Arc::clone(&self.core)))
+    }
+
+    /// The files, pictures and peaks of the open project's media.
+    pub fn footage(&self) -> Footage {
+        self.footage.clone()
     }
 
     /// Makes the analyses that run stand still while playback needs the computer.

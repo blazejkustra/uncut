@@ -41,7 +41,7 @@ fn the_views_in_the_smallest_window() {
 
 #[test]
 fn the_welcome_screen_in_three_sizes() {
-    let mut app = App::start(&["--size", "1440x900"]);
+    let mut app = App::start(&["--sample", "welcome", "--size", "1440x900"]);
     app.picture("welcome-large");
     app.resize(1000, 720);
     app.picture("welcome");

@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -276,9 +276,21 @@ pub struct Shown {
 
 /// Every tick of the player and what it drew at it.
 #[derive(Clone, Default)]
-pub struct Reel(Arc<Mutex<Vec<Shown>>>);
+pub struct Reel(Arc<Mutex<Vec<Shown>>>, Arc<AtomicUsize>);
 
 impl Reel {
+    /// The screen has no drawable the next times it is asked for one.
+    pub fn withhold(&self, times: usize) {
+        self.1.store(times, Ordering::Relaxed);
+    }
+
+    fn is_withheld(&self) -> bool {
+        let fewer = |left: usize| left.checked_sub(1);
+        self.1
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, fewer)
+            .is_ok()
+    }
+
     pub fn shown(&self) -> Vec<Shown> {
         locked(&self.0).clone()
     }
@@ -370,6 +382,9 @@ impl Presenter for NumberScreen {
     const FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
 
     fn acquire(&mut self, gpu: &Gpu, size: (u32, u32)) -> Option<Sheet> {
+        if self.reel.is_withheld() {
+            return None;
+        }
         self.size = size;
         let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: None,

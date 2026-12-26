@@ -9,9 +9,12 @@ use gpui::{
     ObjectFit, ParentElement as _, PathPromptOptions, Render, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, img, px,
 };
-use gpui_kit::component::input::TextareaState;
+use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use jiff::ZonedDateTime;
-use uncut_protocol::{Nothing, RecentProject, RecentsList, ServerHello, call};
+use uncut_protocol::{
+    Method, Nothing, ProjectAt, ProjectDuplicate, ProjectRename, RecentProject, RecentsForget,
+    RecentsList, Rename, ServerHello, call,
+};
 
 use super::chat::{composer, send_button};
 use super::new_project::{self, PRESETS};
@@ -21,12 +24,13 @@ use crate::commands::LATER;
 use crate::desk::Models;
 use crate::number::clock;
 use crate::parts::{
-    Button, Item, Look as _, Popups, Scrollbar, Toasts, bottom_fade, nothing, ring, words,
+    Button, Entry, Item, Look as _, Popups, Scrollbar, TextField, Toast, Toasts, bottom_fade,
+    nothing, ring, words,
 };
 use crate::pictures::Card;
 use crate::settings::{Page, open_settings, programs};
 use crate::setup::{Lack, machine};
-use crate::theme;
+use crate::theme::{self, Type};
 use crate::when::{ago, on_day};
 
 const COLUMN: f32 = 680.0;
@@ -48,6 +52,8 @@ pub struct Welcome {
     home: Option<String>,
     folder: SharedString,
     preset: usize,
+    /// The folder of a project whose name is being typed.
+    renaming: Option<(String, Entity<InputState>)>,
     scroll: ScrollHandle,
 }
 
@@ -75,6 +81,7 @@ impl Welcome {
             home: None,
             folder: SharedString::default(),
             preset: 0,
+            renaming: None,
             scroll: ScrollHandle::new(),
         };
         this.refresh(window, cx);
@@ -153,6 +160,102 @@ impl Welcome {
         self.models
             .session
             .update(cx, |session, cx| session.open_at(dir, window, cx));
+    }
+
+    /// Asks for a change of a recent project, and reads the list again.
+    fn change<M: Method>(&self, input: M::Input, window: &mut Window, cx: &mut Context<Self>) {
+        let client = self.models.session.read(cx).client.clone();
+        let asked = call::<M>(&client, input);
+        cx.spawn_in(window, async move |this, cx| {
+            let refused = asked.await.err();
+            this.update_in(cx, |this, window, cx| {
+                this.refresh(window, cx);
+                if let Some(refusal) = refused {
+                    window.defer(cx, move |window, cx| {
+                        Popups::toast(Toast::error(refusal.message), window, cx);
+                    });
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn rename(&mut self, project: &RecentProject, window: &mut Window, cx: &mut Context<Self>) {
+        let name = project.name.clone();
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(name));
+        cx.subscribe_in(&input, window, |this, input, event, window, cx| {
+            let is_done = matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur);
+            let renamed = if is_done { this.renaming.take() } else { None };
+            let Some((dir, _)) = renamed else { return };
+            cx.notify();
+            let name = input.read(cx).value().trim().to_string();
+            if !name.is_empty() {
+                this.change::<ProjectRename>(Rename { dir, name }, window, cx);
+            }
+        })
+        .detach();
+        input.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
+        self.renaming = Some((project.dir.clone(), input));
+        cx.notify();
+    }
+
+    fn open_menu(
+        &self,
+        project: &RecentProject,
+        event: &gpui::MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let this = cx.entity();
+        let missing = project.missing.then_some(LOST);
+        let entry =
+            |name: &str, run: fn(&mut Self, &RecentProject, &mut Window, &mut Context<Self>)| {
+                let (this, project) = (this.clone(), project.clone());
+                Item::new(name.to_string(), move |window, cx| {
+                    this.update(cx, |this, cx| run(this, &project, window, cx));
+                })
+            };
+        let there = |item: Item| -> Entry { item.disabled(missing).into() };
+        let entries = vec![
+            there(entry("Open", |this, project, window, cx| {
+                this.open(&project.dir, window, cx);
+            })),
+            there(entry("Open in new window", |_, project, _, cx| {
+                let dir = project.dir.clone();
+                cx.defer(move |cx| crate::app::open_in_new_window(dir, cx));
+            })),
+            there(entry("Show in Finder", |_, project, _, cx| {
+                cx.reveal_path(std::path::Path::new(&project.dir));
+            })),
+            Entry::Line,
+            there(entry("Duplicate", |this, project, window, cx| {
+                let dir = project.dir.clone();
+                this.change::<ProjectDuplicate>(ProjectAt { dir }, window, cx);
+            })),
+            there(entry("Rename", Self::rename)),
+            Entry::Line,
+            entry("Remove from list", |this, project, window, cx| {
+                let dir = project.dir.clone();
+                this.change::<RecentsForget>(ProjectAt { dir }, window, cx);
+            })
+            .into(),
+        ];
+        Popups::menu_at(event.position, entries, window, cx);
+    }
+
+    /// Opens a project that isn't where the list says from where it is now.
+    fn locate(&self, dir: String, window: &mut Window, cx: &mut Context<Self>) {
+        let this = cx.entity();
+        choose_folder_of_project(window, cx, move |found, window, cx| {
+            this.update(cx, |this, cx| {
+                this.change::<RecentsForget>(ProjectAt { dir: dir.clone() }, window, cx);
+                this.open(&found, window, cx);
+            });
+        });
     }
 
     fn shape_menu(&self, cx: &Context<Self>) -> Button {
@@ -273,10 +376,12 @@ impl Welcome {
             _ => length.into_iter().chain(when).collect(),
         };
         let (this, dir) = (cx.entity(), project.dir.clone());
-        let models = self.models.clone();
+        let (located, lost) = (this.clone(), dir.clone());
         let button = match state {
-            State::Lost => Button::primary("locate", "Locate")
-                .on_press(move |_, window, cx| choose_project(&models, window, cx)),
+            State::Lost => Button::primary("locate", "Locate").on_press(move |_, window, cx| {
+                let dir = lost.clone();
+                located.update(cx, |this, cx| this.locate(dir, window, cx));
+            }),
             _ => Button::primary("continue", "Continue").on_press(move |_, window, cx| {
                 this.update(cx, |this, cx| this.open(&dir, window, cx));
             }),
@@ -285,7 +390,15 @@ impl Welcome {
             State::Opening => Button::primary("opening", "Opening").disabled(Some("Opening")),
             _ => button,
         };
+        let known = project.clone();
         div()
+            .id("last-project")
+            .on_mouse_down(
+                gpui::MouseButton::Right,
+                cx.listener(move |this, event, window, cx| {
+                    this.open_menu(&known, event, window, cx);
+                }),
+            )
             .flex()
             .gap(px(24.0))
             .child(thumbnail(card.as_ref(), 320.0, 180.0).opacity(state.strength()))
@@ -296,11 +409,7 @@ impl Welcome {
                     .flex()
                     .flex_col()
                     .pt(px(6.0))
-                    .child(
-                        words(project.name.clone(), theme::DISPLAY, theme::TEXT)
-                            .font_weight(theme::SEMIBOLD)
-                            .truncate(),
-                    )
+                    .child(self.name_of(project, theme::DISPLAY, theme::SEMIBOLD))
                     .child(
                         words(facts.join(", "), theme::BODY, theme::TEXT_2)
                             .figures()
@@ -313,7 +422,12 @@ impl Welcome {
                             .items_center()
                             .gap(px(16.0))
                             .child(button.height(theme::MAIN).padding(14.0))
-                            .child(words(self.place(project), theme::SMALL, theme::TEXT_3)),
+                            .child(
+                                words(self.place(project), theme::SMALL, theme::TEXT_3)
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate(),
+                            ),
                     ),
             )
     }
@@ -327,11 +441,27 @@ impl Welcome {
         short_path(folder, self.home.as_deref()).into()
     }
 
+    fn is_renaming(&self, project: &RecentProject) -> bool {
+        let renaming = self.renaming.as_ref();
+        renaming.is_some_and(|(dir, _)| *dir == project.dir)
+    }
+
+    fn name_of(&self, project: &RecentProject, size: Type, weight: gpui::FontWeight) -> AnyElement {
+        let renaming = self.renaming.as_ref();
+        match renaming.filter(|(dir, _)| *dir == project.dir) {
+            Some((_, input)) => TextField::new("Project name", input).into_any_element(),
+            None => words(project.name.clone(), size, theme::TEXT)
+                .font_weight(weight)
+                .truncate()
+                .into_any_element(),
+        }
+    }
+
     fn state_of(&self, project: &RecentProject, cx: &App) -> State {
         let session = self.models.session.read(cx);
         match () {
             () if session.is_opening(&project.dir) => State::Opening,
-            () if session.is_lost(&project.dir) => State::Lost,
+            () if project.missing || session.is_lost(&project.dir) => State::Lost,
             () => State::There,
         }
     }
@@ -352,7 +482,8 @@ impl Welcome {
             State::There => on_day(&project.opened_at, &ZonedDateTime::now()).unwrap_or_default(),
         };
         let dir = project.dir.clone();
-        let opened = project.dir.clone();
+        let known = project.clone();
+        let is_named = self.is_renaming(project);
         let secondary = |text: String, colour| words(text, theme::SMALL, colour).figures();
         div()
             .id(("recent", index))
@@ -372,35 +503,23 @@ impl Welcome {
             .focus_visible(ring)
             .opacity(state.strength())
             .on_click(cx.listener(move |this, _, window, cx| match state {
+                _ if is_named => {}
                 State::Opening => {}
-                State::Lost => choose_project(&this.models, window, cx),
+                State::Lost => this.locate(dir.clone(), window, cx),
                 State::There => this.open(&dir, window, cx),
             }))
             .on_mouse_down(
                 gpui::MouseButton::Right,
-                cx.listener(move |_, event: &gpui::MouseDownEvent, window, cx| {
-                    let (this, dir) = (cx.entity(), opened.clone());
-                    let shown = dir.clone();
-                    let entries = vec![
-                        Item::new("Open", move |window, cx| {
-                            this.update(cx, |this, cx| this.open(&dir, window, cx));
-                        })
-                        .into(),
-                        Item::new("Show in Finder", move |_, cx| {
-                            cx.reveal_path(std::path::Path::new(&shown));
-                        })
-                        .into(),
-                    ];
-                    Popups::menu_at(event.position, entries, window, cx);
+                cx.listener(move |this, event, window, cx| {
+                    this.open_menu(&known, event, window, cx);
                 }),
             )
             .child(thumbnail(card.as_ref(), 64.0, 36.0))
-            .child(
-                words(project.name.clone(), theme::BODY, theme::TEXT)
-                    .font_weight(theme::MEDIUM)
-                    .flex_1()
-                    .truncate(),
-            )
+            .child(div().flex_1().min_w_0().child(self.name_of(
+                project,
+                theme::BODY,
+                theme::MEDIUM,
+            )))
             .child(
                 secondary(self.place(project).to_string(), theme::TEXT_3)
                     .w(px(96.0))
@@ -598,25 +717,32 @@ fn agent_state(cx: &App) -> Option<AnyElement> {
 }
 
 pub fn choose_project(models: &Models, window: &mut Window, cx: &mut App) {
-    let chosen = cx.prompt_for_paths(PathPromptOptions {
+    let session = models.session.clone();
+    choose_folder_of_project(window, cx, move |dir, window, cx| {
+        session.update(cx, |session, cx| session.open_at(dir, window, cx));
+    });
+}
+
+fn choose_folder_of_project(
+    window: &mut Window,
+    cx: &mut App,
+    chosen: impl FnOnce(String, &mut Window, &mut App) + 'static,
+) {
+    let asked = cx.prompt_for_paths(PathPromptOptions {
         files: true,
         directories: true,
         multiple: false,
         prompt: Some("Open".into()),
     });
-    let session = models.session.clone();
     window
         .spawn(cx, async move |cx| {
-            let Ok(Ok(Some(paths))) = chosen.await else {
+            let Ok(Ok(Some(paths))) = asked.await else {
                 return;
             };
             let Some(path) = paths.first().map(|path| path.display().to_string()) else {
                 return;
             };
-            cx.update(|window, cx| {
-                session.update(cx, |session, cx| session.open_at(path, window, cx));
-            })
-            .ok();
+            cx.update(|window, cx| chosen(path, window, cx)).ok();
         })
         .detach();
 }

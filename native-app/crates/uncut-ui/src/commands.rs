@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use gpui::{App, SharedString, Window};
 use uncut_core::keys::KeyProperty;
+use uncut_core::plan::drift_label;
 use uncut_model::Id;
 
 use crate::clipboard::{
@@ -18,7 +19,8 @@ use crate::timeline::board::{Board, LaneKind};
 use crate::timeline::curves::Curve;
 use crate::timeline::geometry::marks_of;
 use crate::timeline::plan::{
-    Planned, close_gap, delete, remove_knot, ripple_delete, split, split_all,
+    Planned, close_gap, delete, link, move_into_sync, remove_knot, ripple_delete, split, split_all,
+    unlink,
 };
 
 /// Shown on controls whose feature isn't in this build.
@@ -241,6 +243,44 @@ pub fn select_all(models: &Models, cx: &mut App) {
     });
 }
 
+/// For items that go together, or could.
+fn link_rows(models: &Models, cx: &App) -> Vec<Entry> {
+    let session = models.session.read(cx);
+    let Some(board) = session.kept_board() else {
+        return Vec::new();
+    };
+    let row = |name: String, plan: fn(&Board, &[Id]) -> Planned| -> Entry {
+        let models = models.clone();
+        Item::new(name, move |window, cx| {
+            edit(&models, window, cx, |board, selected, _| {
+                plan(board, selected)
+            });
+        })
+        .into()
+    };
+    let selected = &session.selected;
+    let desk = board.desk();
+    let mut rows = Vec::new();
+    if selected.iter().any(|id| desk.is_linked(id)) {
+        rows.push(row("Unlink".to_string(), unlink));
+    }
+    if link(&board, selected).is_ok() {
+        rows.push(row(format!("Link {} items", selected.len()), link));
+    }
+    let drift = selected.first().and_then(|id| desk.drift(id));
+    if let Some(drift) = drift.filter(|drift| *drift != 0.0) {
+        let name = format!("Move into sync ({})", drift_label(drift));
+        rows.push(row(name, |board, selected| {
+            let first = selected.first().ok_or("Select something first")?;
+            move_into_sync(board, first)
+        }));
+    }
+    if !rows.is_empty() {
+        rows.push(Entry::Line);
+    }
+    rows
+}
+
 /// What a right-click on the lanes offers for the selection.
 pub fn timeline_menu(models: &Models, cx: &App) -> Vec<Entry> {
     let session = models.session.read(cx);
@@ -279,7 +319,7 @@ pub fn timeline_menu(models: &Models, cx: &App) -> Vec<Entry> {
         models.clone(),
         models.clone(),
     );
-    vec![
+    let mut entries = vec![
         Item::new("Cut", move |window, cx| cut_selected(&cuts, window, cx))
             .key("⌘X")
             .disabled(nothing)
@@ -308,11 +348,15 @@ pub fn timeline_menu(models: &Models, cx: &App) -> Vec<Entry> {
         .disabled(nothing)
         .into(),
         Entry::Line,
+    ];
+    entries.extend(link_rows(models, cx));
+    entries.extend([
         item("Delete", Command::Delete, nothing),
         item("Ripple delete", Command::RippleDelete, nothing),
         Entry::Line,
         Item::new("Select all", move |_, cx| select_all(&all, cx))
             .key("⌘A")
             .into(),
-    ]
+    ]);
+    entries
 }

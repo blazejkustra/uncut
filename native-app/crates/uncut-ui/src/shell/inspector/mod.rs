@@ -1,6 +1,7 @@
 //! The Inspector: the values of what is selected, or the project's when nothing is.
 
 mod drawn;
+mod history;
 mod picture;
 mod project;
 mod rows;
@@ -13,15 +14,16 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use gpui::{
-    Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Role, ScrollHandle,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 use uncut_model::{Id, ItemType};
 
+use self::history::History;
 use self::rows::{Items, note};
 use self::section::Section;
 use self::typed::{Target, Typed};
-use crate::commands::LATER;
 use crate::desk::Models;
 use crate::parts::{Button, Scrollbar};
 use crate::theme;
@@ -36,6 +38,8 @@ pub struct Inspector {
     closed: HashSet<SharedString>,
     typed: Vec<Typed>,
     scroll: ScrollHandle,
+    /// The other tab, while it shows.
+    history: Option<Entity<History>>,
 }
 
 /// Items that get the same sections.
@@ -69,7 +73,80 @@ impl Inspector {
                 .into(),
             typed: Vec::new(),
             scroll: ScrollHandle::new(),
+            history: None,
         }
+    }
+
+    fn show_history(&mut self, shows: bool, cx: &mut Context<Self>) {
+        if shows != self.history.is_some() {
+            let models = self.models.clone();
+            self.history = shows.then(|| cx.new(|cx| History::new(models, cx)));
+            cx.notify();
+        }
+    }
+
+    fn tabs(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let shows_history = self.history.is_some();
+        let tab = |name: &'static str, is_history: bool| {
+            let is_chosen = is_history == shows_history;
+            let colour = if is_chosen {
+                theme::TEXT
+            } else {
+                theme::TEXT_2
+            };
+            Button::quiet(name, name)
+                .colour(colour)
+                .without_fill()
+                .selected(is_chosen)
+                .on_press(cx.listener(move |this, _, _, cx| this.show_history(is_history, cx)))
+        };
+        div()
+            .id("inspector-tabs")
+            .role(Role::Group)
+            .aria_label("Inspector")
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(44.0))
+            .px(px(8.0))
+            .child(tab("Inspector", false))
+            .child(tab("History", true))
+    }
+
+    fn values(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let session = self.models.session.read(cx);
+        let selected = session.selected.clone();
+        let board = session.board();
+        let sections = match &board {
+            Some(board) => match leader(board, &selected) {
+                Some(lead) => {
+                    let ids = Self::chosen(board, &selected);
+                    self.sections(board, lead, ids, window, cx)
+                }
+                None => vec![project::section(&self.models, board)],
+            },
+            None => Vec::new(),
+        };
+        self.typed.retain(|typed| typed.is_about(&selected));
+        let sections: Vec<_> = sections
+            .into_iter()
+            .map(|section| {
+                let is_open = !self.closed.contains(&section.name);
+                section.draw(is_open, cx)
+            })
+            .collect();
+        let body = div()
+            .id("inspector-body")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .px(px(14.0))
+            .children(sections);
+        div()
+            .size_full()
+            .child(body)
+            .child(Scrollbar::new("inspector-scrollbar", &self.scroll))
+            .into_any_element()
     }
 
     fn toggle(&mut self, name: &SharedString) {
@@ -200,39 +277,10 @@ fn several_kinds(items: &Items, cx: &gpui::App) -> Section {
 
 impl Render for Inspector {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let session = self.models.session.read(cx);
-        let selected = session.selected.clone();
-        let board = session.board();
-        let sections = match &board {
-            Some(board) => match leader(board, &selected) {
-                Some(lead) => {
-                    let ids = Self::chosen(board, &selected);
-                    self.sections(board, lead, ids, window, cx)
-                }
-                None => vec![project::section(&self.models, board)],
-            },
-            None => Vec::new(),
+        let body = match self.history.clone() {
+            Some(history) => history.into_any_element(),
+            None => self.values(window, cx),
         };
-        self.typed.retain(|typed| typed.is_about(&selected));
-        let sections: Vec<_> = sections
-            .into_iter()
-            .map(|section| {
-                let is_open = !self.closed.contains(&section.name);
-                section.draw(is_open, cx)
-            })
-            .collect();
-        let tab = |name: &'static str| Button::quiet(name, name).colour(theme::TEXT).without_fill();
-        let tabs = div()
-            .id("inspector-tabs")
-            .role(Role::Group)
-            .aria_label("Inspector")
-            .flex()
-            .flex_none()
-            .items_center()
-            .h(px(44.0))
-            .px(px(8.0))
-            .child(tab("Inspector").selected(true))
-            .child(tab("History").disabled(Some(LATER)));
         div()
             .id("inspector")
             .role(Role::Complementary)
@@ -241,22 +289,7 @@ impl Render for Inspector {
             .flex()
             .flex_col()
             .bg(theme::PANEL)
-            .child(tabs)
-            .child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .child(
-                        div()
-                            .id("inspector-body")
-                            .size_full()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.scroll)
-                            .px(px(14.0))
-                            .children(sections),
-                    )
-                    .child(Scrollbar::new("inspector-scrollbar", &self.scroll)),
-            )
+            .child(self.tabs(cx))
+            .child(div().relative().flex_1().min_h_0().child(body))
     }
 }

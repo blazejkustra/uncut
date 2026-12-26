@@ -123,7 +123,13 @@ impl Render for Strip {
                         view.update(cx, |this, cx| this.seek(event.position.x, area, true, cx));
                     }
                 });
-                window.on_mouse_event(move |_: &MouseUpEvent, _, _, _| held.set(false));
+                let view = this.clone();
+                window.on_mouse_event(move |_: &MouseUpEvent, _, _, cx| {
+                    if held.replace(false) {
+                        let transport = view.read(cx).models.transport.clone();
+                        transport.update(cx, |transport, cx| transport.end_scrub(cx));
+                    }
+                });
             },
         );
         div()

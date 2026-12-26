@@ -12,13 +12,14 @@ use crate::parts::{Button, Entry, Item, Popups, Switch, words};
 use crate::theme;
 use crate::timeline::board::Board;
 use crate::timeline::plan::{
-    self, RAMPS, SPEEDS, add_effect, bypass_effect, is_active, is_ramped, ramp_of, remove_effect,
+    self, SPEEDS, add_effect, bypass_effect, is_active, is_ramped, remove_effect,
     set_effect_choice, set_look, set_transition, used,
 };
 use crate::values::effects::{
     ADJUSTMENTS, CROP, Choice, EFFECTS, Effect, LOOK, LOOK_STRENGTH, LOOKS,
 };
 use crate::values::{Value, transition_cut};
+use uncut_core::plan::{RAMP_PRESETS, RampPreset};
 
 const FITS: [(Fit, &str); 3] = [
     (Fit::Contain, "Fit inside"),
@@ -141,11 +142,13 @@ impl Items<'_> {
                 plan::set_reverse,
             ));
         }
-        rows.push(self.switch(
-            "Keep the pitch",
-            |clip| clip.item.keep_pitch != Some(false),
-            plan::set_keeps_pitch,
-        ));
+        if !is_ramped(self.item()) {
+            rows.push(self.switch(
+                "Keep the pitch",
+                |clip| clip.item.keep_pitch != Some(false),
+                plan::set_keeps_pitch,
+            ));
+        }
         Section::new("Speed", rows)
     }
 
@@ -171,20 +174,20 @@ impl Items<'_> {
     }
 
     fn ramps(&self) -> AnyElement {
-        let names = std::iter::once("None").chain(RAMPS.iter().map(|ramp| ramp.name));
+        let names = std::iter::once("None").chain(RAMP_PRESETS.iter().map(|ramp| ramp.label));
         self.select(
             "Ramp",
             names,
-            |clip| match ramp_of(&clip.item) {
-                Some(ramp) => RAMPS
-                    .iter()
-                    .position(|it| it.name == ramp.name)
-                    .map(|it| it + 1),
-                None if is_ramped(&clip.item) => None,
-                None => Some(0),
+            |clip| match clip.item.speed_keys.as_deref() {
+                Some(keys) if is_ramped(&clip.item) => {
+                    let now = RampPreset::of(keys, clip.duration)?;
+                    let place = RAMP_PRESETS.iter().position(|ramp| ramp.id == now.id);
+                    place.map(|it| it + 1)
+                }
+                _ => Some(0),
             },
             |board, id, index| {
-                let ramp = index.checked_sub(1).map(|index| &RAMPS[index]);
+                let ramp = index.checked_sub(1).map(|index| RAMP_PRESETS[index].id);
                 plan::set_ramp(board, id, ramp)
             },
         )
@@ -337,17 +340,14 @@ impl Items<'_> {
         let track = &lane.track;
         let models = self.models;
         let switch = |name: &'static str, which: plan::Switch| {
-            let is_on = plan::is_on(track, which);
+            let is_on = which.is_on(track);
             let (session, id) = (models.session.clone(), track.id.clone());
             row(
                 name,
                 Switch::new(name, name, is_on, move |_, window, cx| {
                     session.update(cx, |session, cx| {
-                        let board = session.kept_board();
-                        let lanes = board.iter().flat_map(|board| &board.lanes);
-                        let track = lanes.map(|lane| &lane.track).find(|it| it.id == id);
-                        if let Some(track) = track.cloned() {
-                            session.edit(Ok(plan::flip(&track, which)), window, cx);
+                        if let Some(board) = session.kept_board() {
+                            session.edit(plan::flip(&board, &id, which), window, cx);
                         }
                     });
                 }),
@@ -359,9 +359,9 @@ impl Items<'_> {
                 rows.push(switch("Mute", plan::Switch::Mute));
                 rows.push(switch("Solo", plan::Switch::Solo));
             }
-            _ => rows.push(switch("Hide", plan::Switch::Hide)),
+            _ => rows.push(switch("Hide", plan::Switch::Hidden)),
         }
-        rows.push(switch("Lock", plan::Switch::Lock));
+        rows.push(switch("Lock", plan::Switch::Locked));
         Some(Section::new("Track", rows))
     }
 }

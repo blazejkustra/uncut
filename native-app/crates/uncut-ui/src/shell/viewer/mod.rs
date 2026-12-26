@@ -1,0 +1,233 @@
+//! The viewer: a place for the player's own view, with GPUI's layer over it, and the transport.
+
+mod overlay;
+mod transport_bar;
+mod volume;
+
+use std::time::Duration;
+
+use gpui::{
+    AnyElement, App, AppContext as _, Bounds, Context, Entity, InteractiveElement as _,
+    IntoElement, NativeView, ParentElement as _, Pixels, Render, Role,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, canvas, div, px,
+};
+
+use self::overlay::Overlay;
+use self::transport_bar::TransportBar;
+use crate::desk::Models;
+use crate::host::{Rect, View, ViewerView, WindowView};
+use crate::parts::{Toasts, filling, kept, words};
+use crate::theme;
+
+const INSET: f32 = 14.0;
+/// The transport over a full screen, and how long it stays after the pointer moved.
+const FULL_TRANSPORT: f32 = 48.0;
+const TRANSPORT_LEAVES_AFTER: Duration = Duration::from_secs(2);
+
+pub struct Viewer {
+    models: Models,
+    native: Option<(NativeView, Box<dyn ViewerView>)>,
+    problem: Option<String>,
+    overlay: Entity<Overlay>,
+    transport: Entity<TransportBar>,
+    /// Points per picture point. `None` fits.
+    zoom: Entity<Option<f64>>,
+    height: f32,
+    corner: std::cell::Cell<Option<(f64, f64)>>,
+    /// Shows the transport over a full screen until it ends.
+    awake: Option<Task<()>>,
+}
+
+impl Viewer {
+    pub fn set_transport_height(&mut self, height: f32, cx: &mut Context<Self>) {
+        if self.height != height {
+            self.height = height;
+            cx.notify();
+        }
+    }
+
+    pub fn new(
+        models: Models,
+        toasts: Entity<Toasts>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let opened = crate::app::view_of(window)
+            .ok_or("The window has no view".to_string())
+            .and_then(|view| open(&models, view, window, cx));
+        let (native, problem) = match opened {
+            Ok(native) => (Some(native), None),
+            Err(problem) => (None, Some(problem)),
+        };
+        let zoom = cx.new(|_| None);
+        cx.observe(&zoom, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.desk, |this, desk, cx| {
+            if !desk.read(cx).is_full() {
+                this.awake = None;
+            }
+        })
+        .detach();
+        Self {
+            native,
+            problem,
+            overlay: cx.new(|cx| Overlay::new(models.clone(), toasts, cx)),
+            transport: cx.new(|cx| TransportBar::new(models.clone(), zoom.clone(), cx)),
+            models,
+            zoom,
+            height: 44.0,
+            corner: std::cell::Cell::default(),
+            awake: None,
+        }
+    }
+
+    /// The pointer moved over a full screen.
+    fn wake(&mut self, cx: &mut Context<Self>) {
+        let was_asleep = self.awake.is_none();
+        self.awake = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(TRANSPORT_LEAVES_AFTER).await;
+            this.update(cx, |this, cx| {
+                this.awake = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+        if was_asleep {
+            cx.notify();
+        }
+    }
+
+    fn picture(&self, area: (f64, f64), scale: f64, cx: &App) -> Option<Rect> {
+        let board = self.models.session.read(cx).kept_board()?;
+        let canvas = &board.project.canvas;
+        let is_full = self.models.desk.read(cx).is_full();
+        let inset = if is_full { 0.0 } else { f64::from(INSET) * 2.0 };
+        let room = ((area.0 - inset).max(1.0), (area.1 - inset).max(1.0));
+        let fit = (room.0 / canvas.width).min(room.1 / canvas.height);
+        let zoom = self.zoom.read(cx).filter(|_| !is_full);
+        let factor = zoom.map_or(fit, |zoom| zoom / scale);
+        let (w, h) = (canvas.width * factor, canvas.height * factor);
+        Some(Rect {
+            x: (area.0 - w) / 2.0,
+            y: (area.1 - h) / 2.0,
+            w,
+            h,
+        })
+    }
+
+    /// Where the player's view starts in the window.
+    #[cfg(feature = "driver")]
+    pub fn corner(&self) -> Option<(f64, f64)> {
+        self.corner.get()
+    }
+
+    #[cfg(feature = "driver")]
+    pub fn notes(&self, cx: &App) -> Vec<String> {
+        let notes = self.overlay.read(cx).notes.iter();
+        notes.map(ToString::to_string).collect()
+    }
+
+    /// Tells the player where the picture goes, in the pixels of its layer.
+    fn place(&self, bounds: Bounds<Pixels>, window: &Window, cx: &App) {
+        self.corner
+            .set(Some((bounds.left().into(), bounds.top().into())));
+        let scale = f64::from(window.scale_factor());
+        let area = (bounds.size.width.into(), bounds.size.height.into());
+        let Some(picture) = self.picture(area, scale, cx) else {
+            return;
+        };
+        let pixels = |points: f64| (points * scale).round();
+        let letterbox = match self.models.desk.read(cx).is_full() {
+            true => [0.0, 0.0, 0.0, 1.0],
+            false => [theme::STAGE.r, theme::STAGE.g, theme::STAGE.b, 1.0],
+        };
+        self.models.transport.read(cx).set_view(View {
+            layer: (pixels(area.0) as u32, pixels(area.1) as u32),
+            picture: Rect {
+                x: pixels(picture.x),
+                y: pixels(picture.y),
+                w: pixels(picture.w),
+                h: pixels(picture.h),
+            },
+            letterbox,
+        });
+    }
+}
+
+fn open(
+    models: &Models,
+    view: WindowView,
+    window: &mut Window,
+    cx: &mut App,
+) -> Result<(NativeView, Box<dyn ViewerView>), String> {
+    let player = models.transport.read(cx).player().clone();
+    let opened = player.open_viewer(&*models.host, view);
+    let viewer = opened.map_err(|error| error.to_string())?;
+    // SAFETY: the pointer is an `NSView` that `viewer` keeps alive, and both are dropped together
+    // with this entity, the `NativeView` first.
+    let native = unsafe { NativeView::new(viewer.native_view(), window, cx) }
+        .map_err(|error| error.to_string())?;
+    native.set_background(theme::STAGE, cx);
+    Ok((native, viewer))
+}
+
+impl Render for Viewer {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let this = cx.entity();
+        let measure = canvas(
+            move |bounds, window, cx| this.read(cx).place(bounds, window, cx),
+            |_, (), _, _| (),
+        );
+        let problem = self
+            .problem
+            .clone()
+            .map(|problem| words(problem, theme::BODY, theme::TEXT_2).p(px(24.0)));
+        let is_full = self.models.desk.read(cx).is_full();
+        div()
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(if is_full { theme::BLACK } else { theme::STAGE })
+            .child(
+                div()
+                    .id("viewer")
+                    .role(Role::Image)
+                    .aria_label("Preview")
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .children(self.native.as_ref().map(|(native, _)| native.clone()))
+                    .children(problem)
+                    .child(measure.absolute().inset_0().size_full())
+                    .child(kept(&self.overlay, filling(), window)),
+            )
+            .children(self.transport_over(is_full, window))
+            .on_mouse_move(cx.listener(|this, _, _, cx| {
+                if this.models.desk.read(cx).is_full() {
+                    this.wake(cx);
+                }
+            }))
+    }
+}
+
+impl Viewer {
+    /// Under the picture, or over its lower edge while it fills the screen.
+    fn transport_over(&self, is_full: bool, window: &Window) -> Option<AnyElement> {
+        let bar = || kept(&self.transport, filling(), window);
+        if !is_full {
+            let under = div().relative().flex_none().h(px(self.height));
+            return Some(under.child(bar()).into_any_element());
+        }
+        self.awake.as_ref()?;
+        let over = div()
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .h(px(FULL_TRANSPORT))
+            .occlude()
+            .bg(theme::faded(0x000000, 0.72));
+        Some(over.child(bar()).into_any_element())
+    }
+}

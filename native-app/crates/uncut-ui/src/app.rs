@@ -7,8 +7,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, AppContext as _, Bounds, Global, TitlebarOptions, Window, WindowBounds, WindowOptions,
-    point, px, size,
+    App, AppContext as _, Bounds, Global, QuitMode, TitlebarOptions, Window, WindowBounds,
+    WindowOptions, point, px, size,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -26,6 +26,10 @@ pub struct Options {
     pub host: Rc<dyn WindowHost>,
     pub setup: Arc<dyn Setup>,
     pub keeper: Arc<dyn Keeper>,
+    /// Ends what the windows worked with, when the app quits.
+    pub quit: Rc<dyn Fn()>,
+    /// The folder of the project the first window opens.
+    pub project: Option<String>,
     /// The first window's size in points.
     pub size: (f32, f32),
     /// Where the test driver listens. The windows then stay behind and never take the focus.
@@ -34,6 +38,12 @@ pub struct Options {
 }
 
 struct Start(Options);
+
+/// Projects that windows are to open as soon as they are there.
+#[derive(Default)]
+struct Wanted(Vec<String>);
+
+impl Global for Wanted {}
 
 impl Global for Start {}
 
@@ -48,7 +58,9 @@ impl Start {
 
 /// Runs until the app quits.
 pub fn run(options: Options) {
-    let app = gpui_platform::application().with_assets(Assets);
+    let app = gpui_platform::application()
+        .with_assets(Assets)
+        .with_quit_mode(QuitMode::LastWindowClosed);
     app.run(move |cx| {
         gpui_kit::init(cx);
         if let Err(error) = load_fonts(cx) {
@@ -59,6 +71,13 @@ pub fn run(options: Options) {
         let driver = options.driver.clone();
         preferences::install(options.keeper.clone(), cx);
         setup::install(options.setup.clone(), cx);
+        let quit = options.quit.clone();
+        cx.on_app_quit(move |_| {
+            quit();
+            async {}
+        })
+        .detach();
+        cx.set_global(Wanted(options.project.clone().into_iter().collect()));
         cx.set_global(Start(options));
         menus::install(cx);
         open_window(cx);
@@ -104,6 +123,7 @@ pub fn open_window(cx: &mut App) {
     let start = cx.global::<Start>();
     let (is_driven, wanted) = (start.is_driven(), start.0.size);
     let outside = (start.0.connect)();
+    let project = cx.global_mut::<Wanted>().0.pop();
     let options = window_options(is_driven, wanted, cx);
     let opened = gpui_kit::open_window(options, cx, move |window, cx| {
         let view = view_of(window).expect("a window of macOS has a view");
@@ -111,6 +131,10 @@ pub fn open_window(cx: &mut App) {
         let shell = cx.new(|cx| Shell::new(outside, view, window, cx));
         if is_driven {
             window.defer(cx, move |_, _| host.show_without_focus(view));
+        }
+        if let Some(dir) = project {
+            let session = shell.read(cx).models.session.clone();
+            session.update(cx, |session, cx| session.open_at(dir, window, cx));
         }
         #[cfg(feature = "driver")]
         crate::driver::add_window(&shell, view, window, cx);
@@ -122,6 +146,12 @@ pub fn open_window(cx: &mut App) {
         }
     })
     .detach();
+}
+
+/// Opens a project in a window of its own.
+pub fn open_in_new_window(dir: String, cx: &mut App) {
+    cx.global_mut::<Wanted>().0.push(dir);
+    open_window(cx);
 }
 
 /// GPUI's view in this window.

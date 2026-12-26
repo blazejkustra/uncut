@@ -53,7 +53,11 @@ impl Lanes {
         let id = clip.item.id.clone();
         self.take_key(&id, curve, clip.start, found.knot.frame, cx);
         let snap = self.snap(board, &[], cx);
-        let snap = snap.without_frame(clip.start + found.knot.frame);
+        let own = clip.start + found.knot.frame;
+        let snap = snap.map(|mut snap| {
+            snap.targets.retain(|target| *target != own);
+            snap
+        });
         let kind = Kind::Key {
             axis: Axis::new(curve, board, clip),
             id,

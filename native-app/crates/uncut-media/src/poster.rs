@@ -58,7 +58,7 @@ pub fn make_poster(tools: &Tools, poster: &Poster) -> Result<Option<PathBuf>, Me
     if poster.kind == MediaKind::Audio || is_svg {
         return Ok(None);
     }
-    let transfer = hdr_transfer(tools, poster);
+    let transfer = hdr_transfer(tools, poster.kind, poster.path, poster.colour);
     let mut key = file_key(poster.path)?;
     if transfer.is_some() {
         key = tone_mapped(&key);
@@ -110,20 +110,25 @@ fn draw(
 }
 
 /// The transfer curve of HDR footage, by its name.
-fn hdr_transfer(tools: &Tools, poster: &Poster) -> Option<String> {
-    if poster.kind != MediaKind::Video {
+pub(crate) fn hdr_transfer(
+    tools: &Tools,
+    kind: MediaKind,
+    path: &Path,
+    known: Option<&MediaColour>,
+) -> Option<String> {
+    if kind != MediaKind::Video {
         return None;
     }
-    let asked = match poster.colour {
+    let asked = match known {
         Some(_) => None,
-        None => stream_colour(tools, poster.path),
+        None => stream_colour(tools, path),
     };
-    let colour = poster.colour.or(asked.as_ref())?;
+    let colour = known.or(asked.as_ref())?;
     hdr_of(colour)?;
     colour.transfer.clone()
 }
 
-fn tone_map(transfer: &str) -> String {
+pub(crate) fn tone_map(transfer: &str) -> String {
     format!(
         "scale=in_transfer={transfer}:in_primaries=bt2020:out_transfer=bt709:\
          out_primaries=bt709:out_color_matrix=bt709:out_range=tv:intent=perceptual"
@@ -131,7 +136,7 @@ fn tone_map(transfer: &str) -> String {
 }
 
 /// ffmpeg 8 and later manage colours in their scaler.
-fn can_tone_map(tools: &Tools) -> bool {
+pub(crate) fn can_tone_map(tools: &Tools) -> bool {
     static KNOWN: OnceLock<bool> = OnceLock::new();
     *KNOWN.get_or_init(|| {
         let help = tools.ffmpeg_help("filter=scale").ok().and_then(|command| {

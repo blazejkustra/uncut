@@ -12,6 +12,7 @@ mod keys;
 mod looks;
 mod menus;
 mod mixer;
+mod real;
 mod settings;
 mod shell;
 mod speed;

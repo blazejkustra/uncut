@@ -25,6 +25,7 @@ pub enum Start {
 impl Start {
     pub fn named(name: &str) -> Option<Self> {
         match name {
+            "welcome" => Some(Self::Welcome),
             "film" => Some(Self::Film),
             "large" => Some(Self::Large),
             "empty" => Some(Self::Empty),
@@ -133,6 +134,7 @@ pub fn recents() -> Vec<RecentProject> {
         opened_at: now
             .saturating_sub(((known.hours_ago * 60.0) as i64).minutes())
             .map_or(String::new(), |time| time.to_string()),
+        missing: false,
     };
     KNOWN.iter().map(project).collect()
 }

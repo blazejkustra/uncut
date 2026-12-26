@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg::{Options, Resolvers, Tree};
-use uncut_ui::host::{Artwork, Peaks, Pixels, ProjectCard};
+use uncut_ui::host::{Artwork, Found, Peaks, Pixels, ProjectCard};
 
 use super::sample;
 
@@ -20,6 +20,8 @@ const SCENES: [(&str, &str); 8] = [
     ("road-second", include_str!("scenes/road-second.svg")),
 ];
 
+/// The height of the picture that stands for a media.
+const POSTER: u32 = 180;
 const PEAKS_PER_SECOND: f64 = 60.0;
 
 type Drawn = HashMap<(&'static str, u32), Pixels>;
@@ -58,8 +60,18 @@ fn draw(source: &str, height: u32) -> Option<Pixels> {
 }
 
 impl Artwork for Drawings {
-    fn frame(&self, media: &str, _: f64, height: u32) -> Option<Pixels> {
+    fn poster(&self, media: &str) -> Option<Pixels> {
+        self.scene(media, POSTER)
+    }
+
+    fn frame(&self, media: &str, _: f64, height: u32) -> Found {
         self.scene(media, height)
+            .map_or(Found::Missing, Found::Here)
+    }
+
+    /// They are all there.
+    fn make_frames(&self, _: &str) -> bool {
+        false
     }
 
     fn peaks(&self, media: &str) -> Option<Peaks> {

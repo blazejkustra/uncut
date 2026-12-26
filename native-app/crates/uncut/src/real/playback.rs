@@ -1,0 +1,162 @@
+use std::sync::Arc;
+
+use uncut_core::Timeline;
+use uncut_engine::{Platform, Player, Program};
+use uncut_server::Footage;
+use uncut_ui::host::{
+    EngineError, Levels, Pixels, Playback, PlayerStats, PlayheadTrack, Position, TellPlayer, View,
+    ViewerView, WindowHost, WindowView,
+};
+
+struct Engine {
+    player: Player,
+    footage: Footage,
+}
+
+/// Stands where the player should be, and says in the viewer why there is none.
+struct Broken(EngineError);
+
+pub fn start(
+    platform: Result<Platform, EngineError>,
+    footage: Footage,
+    tell: TellPlayer,
+) -> Arc<dyn Playback> {
+    let library = Arc::new(footage.clone());
+    let started = platform.and_then(|platform| Player::start(platform, library, tell));
+    match started {
+        Ok(player) => Arc::new(Engine { player, footage }),
+        Err(error) => {
+            tracing::error!("the player didn't start: {error}");
+            Arc::new(Broken(error))
+        }
+    }
+}
+
+impl Playback for Engine {
+    fn show(&self, timeline: Option<Arc<Timeline>>) {
+        self.player
+            .show(timeline.map_or(Program::Nothing, Program::Timeline));
+    }
+
+    fn play(&self, rate: f64) {
+        self.player.play(rate);
+    }
+
+    fn pause(&self) {
+        self.player.pause();
+    }
+
+    fn seek(&self, frame: f64) {
+        self.player.seek(frame);
+    }
+
+    fn scrub(&self, frame: f64) {
+        self.player.scrub(frame);
+    }
+
+    fn end_scrub(&self) {
+        self.player.end_scrub();
+    }
+
+    fn set_volume(&self, volume: f32) {
+        self.player.set_volume(volume);
+    }
+
+    fn position(&self) -> Position {
+        self.player.position()
+    }
+
+    fn open_viewer(
+        &self,
+        host: &dyn WindowHost,
+        window: WindowView,
+    ) -> Result<Box<dyn ViewerView>, EngineError> {
+        host.open_viewer(window, &self.player)
+    }
+
+    fn set_view(&self, view: View) {
+        self.player.set_view(view);
+    }
+
+    fn set_proxies(&self, on: bool) {
+        self.footage.set_uses_proxies(on);
+    }
+
+    fn set_playhead(&self, playhead: Option<PlayheadTrack>) {
+        self.player.set_playhead(playhead);
+    }
+
+    fn levels(&self) -> Option<Levels> {
+        if self.position().rate == 0.0 {
+            return None;
+        }
+        let (master, tracks) = self.player.meters();
+        let tracks = tracks.into_iter();
+        Some(Levels {
+            master: master.peak,
+            limiter_db: master.reduction_db,
+            momentary_lufs: master.momentary_lufs,
+            tracks: tracks.map(|(id, level)| (id, level.peak)).collect(),
+        })
+    }
+
+    fn stats(&self) -> PlayerStats {
+        self.player.stats()
+    }
+
+    fn last_picture(&self) -> Option<Pixels> {
+        let picture = self.player.last_picture()?;
+        let (width, height) = picture.size;
+        Some(Pixels {
+            width,
+            height,
+            bytes: Arc::new(picture.rgba),
+        })
+    }
+}
+
+impl Playback for Broken {
+    fn show(&self, _: Option<Arc<Timeline>>) {}
+
+    fn play(&self, _: f64) {}
+
+    fn pause(&self) {}
+
+    fn seek(&self, _: f64) {}
+
+    fn scrub(&self, _: f64) {}
+
+    fn end_scrub(&self) {}
+
+    fn set_volume(&self, _: f32) {}
+
+    fn position(&self) -> Position {
+        Position::default()
+    }
+
+    fn open_viewer(
+        &self,
+        _: &dyn WindowHost,
+        _: WindowView,
+    ) -> Result<Box<dyn ViewerView>, EngineError> {
+        Err(self.0.clone())
+    }
+
+    fn set_view(&self, _: View) {}
+
+    fn set_proxies(&self, _: bool) {}
+
+    fn set_playhead(&self, _: Option<PlayheadTrack>) {}
+
+    fn levels(&self) -> Option<Levels> {
+        None
+    }
+
+    fn stats(&self) -> PlayerStats {
+        PlayerStats::default()
+    }
+
+    fn last_picture(&self) -> Option<Pixels> {
+        None
+    }
+}

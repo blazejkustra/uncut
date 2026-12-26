@@ -61,14 +61,14 @@ fn a_dragged_media_sticks_to_edges_and_makes_a_track_below() {
 }
 
 #[test]
-fn escape_and_a_wrong_track_refuse_a_dragged_media() {
+fn a_sound_over_the_pictures_goes_to_a_sound_track_and_escape_lets_go_of_it() {
     let mut app = App::film();
     let tile = music_tile(&mut app);
     let to = app.on_lane("V1", 100.0);
     app.pull(tile, to, "");
     let held = app.state()["incoming"].clone();
-    assert_eq!(held["problem"], "Sounds go on the sound tracks.");
-    app.picture("library-drag-refused");
+    assert_eq!(held["ghosts"][0]["new"], true, "{held}");
+    app.picture("library-drag-over-pictures");
     app.key("escape");
     assert_eq!(app.state()["incoming"], Value::Null);
     app.pointer("up", to, 1, "");
@@ -86,7 +86,6 @@ fn files_dropped_beside_the_timeline_join_the_media() {
     let mut falls = drop;
     falls["hovers"] = json!(false);
     app.tell(falls);
-    assert_eq!(app.state()["toast"], "Bringing in 2 files");
     assert!(app.find("harbour, 0:05").is_some());
     assert_eq!(lane(&mut app, "V1").len(), 6);
 }
@@ -97,13 +96,13 @@ fn files_are_taken_right_after_a_key() {
     let viewer = app.place("Viewer");
     app.key("end");
     app.tell(json!({ "do": "drop", "x": viewer.0, "y": viewer.1, "paths": ["/tmp/a.mov"] }));
-    assert_eq!(app.state()["toast"], "Bringing in 1 file");
+    assert!(app.find("a, 0:05").is_some());
 }
 
 #[test]
 fn files_held_over_the_lanes_show_the_frame_they_stick_to() {
     let mut app = App::film();
-    let at = app.on_lane("V1", 312.0);
+    let at = app.on_lane("V1", 314.0);
     app.tell(
         json!({ "do": "drop", "x": at.0, "y": at.1, "paths": ["/tmp/a.mov"], "hovers": true }),
     );

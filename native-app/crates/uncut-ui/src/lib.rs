@@ -15,6 +15,7 @@ mod imports;
 mod keymap;
 mod layout;
 mod mixer;
+mod names;
 mod number;
 mod parts;
 mod pictures;

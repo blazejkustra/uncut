@@ -139,6 +139,9 @@ fn a_clip_gets_a_look_effects_and_a_ramp() {
     app.picture("inspector-effects");
     press(&mut app, "Remove vignette");
     assert_eq!(app.state()["item"]["effects"].as_array().unwrap().len(), 2);
+    app.unlink("V1", 150.0);
+    let picture = app.on_lane("V1", 150.0);
+    app.click(picture);
     pick(&mut app, "Ramp, None", "Hero");
     let item = app.state()["item"].clone();
     assert_eq!(item["speedKeys"].as_array().unwrap().len(), 4);

@@ -6,7 +6,7 @@ use std::path::Path;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use serde_json::json;
+use serde_json::{Value, json};
 use uncut_compat::json::{number, stringify};
 
 use crate::cache::{Cached, file_key};
@@ -30,6 +30,16 @@ pub struct Peaks {
 }
 
 impl Peaks {
+    /// Of the text of a waveform file.
+    pub fn from_json(text: &[u8]) -> Option<Self> {
+        let file: Value = serde_json::from_slice(text).ok()?;
+        Some(Self {
+            per_second: file["rate"].as_f64().filter(|rate| *rate > 0.0)?,
+            seconds: file["seconds"].as_f64()?,
+            values: STANDARD.decode(file["peaks"].as_str()?).ok()?,
+        })
+    }
+
     /// The text of a waveform file and of the server's answer.
     pub fn to_json(&self) -> String {
         stringify(&json!({
@@ -240,6 +250,7 @@ mod tests {
             peaks.to_json(),
             r#"{"version":1,"rate":100,"seconds":0.025,"peaks":"gP9A"}"#
         );
+        assert_eq!(Peaks::from_json(peaks.to_json().as_bytes()), Some(peaks));
     }
 
     #[test]

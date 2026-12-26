@@ -70,7 +70,8 @@ fn write(
                 key.ease = Some(ramp_ease(knot.ease)).filter(|it| *it != RampEase::Linear);
                 key
             });
-            set_speed_keys(board, id, keys.collect())
+            let keys: Vec<SpeedKey> = keys.collect();
+            set_speed_keys(board, id, &keys)
         }
     }
 }
@@ -161,7 +162,7 @@ pub fn ease_knot(board: &Board, id: &str, curve: Curve, frame: f64, ease: KeyEas
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::board::tests::sample;
+    use super::super::super::board::tests::{one_clip, sample};
     use super::*;
 
     const OPACITY: Curve = Curve::Key(KeyProperty::Opacity);
@@ -224,9 +225,8 @@ mod tests {
 
     #[test]
     fn keys_of_the_speed_change_the_length() {
-        let board = sample();
-        let mut clips = board.lanes[board.main().unwrap()].clips.iter();
-        let clip = clips.find(|clip| clip.media_frames().is_some()).unwrap();
+        let board = one_clip();
+        let clip = first(&board);
         let id = clip.id().to_string();
         let board = after(&board, add_knot(&board, &id, Curve::Speed, 0.0));
         let one = board.clip(&id).unwrap().duration;

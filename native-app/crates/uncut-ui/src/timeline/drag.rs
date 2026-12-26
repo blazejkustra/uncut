@@ -6,8 +6,7 @@ use uncut_model::Id;
 use super::board::Board;
 use super::curves::{Axis, Curve, Knot};
 use super::geometry::{Box, Edge, Rows, Scale, clip_box};
-use super::plan::{Copied, Drop, Plan, Planned, copy, move_clips, move_knot, paste, trim};
-use super::snap::Snap;
+use super::plan::{Along, Copied, Drop, Plan, Planned, Snap, move_clips, move_knot, paste, trim};
 use crate::number;
 use crate::session::Pick;
 
@@ -53,7 +52,7 @@ pub struct Drag {
     pub is_real: bool,
     /// What a release without a drag selects, when the press left the selection for later.
     pub picks: Option<(Id, Pick)>,
-    snap: Snap,
+    snap: Option<Snap>,
     pub plan: Option<Planned>,
 }
 
@@ -86,7 +85,7 @@ impl Kind {
     pub fn copy(board: &Board, ids: &[Id]) -> Self {
         let clips = || ids.iter().filter_map(|id| board.clip(id));
         Self::Copy {
-            copied: copy(board, ids),
+            copied: board.desk().copy(ids),
             start: clips().map(|clip| clip.start).fold(f64::INFINITY, f64::min),
             end: clips().map(|clip| clip.end()).fold(0.0, f64::max),
         }
@@ -103,7 +102,7 @@ pub fn drop_at(rows: &Rows, y: f32) -> Drop {
 }
 
 impl Drag {
-    pub fn new(kind: Kind, from: (f64, f32), pointer: Point<Pixels>, snap: Snap) -> Self {
+    pub fn new(kind: Kind, from: (f64, f32), pointer: Point<Pixels>, snap: Option<Snap>) -> Self {
         Self {
             kind,
             from,
@@ -138,34 +137,34 @@ impl Drag {
         if let Kind::Key { .. } = self.kind {
             return self.plan_key(board, frames, modifiers);
         }
-        let solo = modifiers.alt || !linking;
-        let free = Snap::off();
-        let snap = match modifiers.platform {
-            true => &free,
-            false => &self.snap,
+        let along = Along {
+            mates: linking && !modifiers.alt,
+            overlays: linking,
         };
+        let snap = self.snap.as_ref().filter(|_| !modifiers.platform);
         match &self.kind {
             Kind::Move { ids } => {
                 let drop = drop_at(rows, self.now.1);
-                Some(move_clips(board, ids, frames, drop, snap, solo))
+                Some(move_clips(board, ids, frames, drop, snap, !along.mates))
             }
             Kind::Copy { copied, start, end } => {
                 let at = (start + frames.round()).max(0.0);
-                let hit = snap.nearest(&[at, at + end - start]);
+                let hit = snap.and_then(|snap| snap.nearest([at, at + end - start]));
                 let at = (at + hit.map_or(0.0, |hit| hit.shift)).max(0.0);
                 Some(paste(board, copied, at).map(|plan| Plan {
                     snapped: hit.map(|hit| hit.at),
                     ..plan
                 }))
             }
-            Kind::Trim { id, edge } => Some(trim(board, id, *edge, frames, snap, solo)),
+            Kind::Trim { id, edge } => Some(trim(board, id, *edge, frames, snap, along)),
             Kind::Key { .. } => None,
             Kind::Marquee { .. } | Kind::Pan => None,
         }
     }
 
     fn plan_key(&mut self, board: &Board, frames: f64, modifiers: &Modifiers) -> Option<Planned> {
-        let (down, free) = (self.now.1 - self.from.1, Snap::off());
+        let down = self.now.1 - self.from.1;
+        let snap = self.snap.as_ref().filter(|_| !modifiers.platform);
         let Kind::Key {
             id,
             curve,
@@ -177,12 +176,8 @@ impl Drag {
             return None;
         };
         let clip = board.clip(id)?;
-        let snap = match modifiers.platform {
-            true => &free,
-            false => &self.snap,
-        };
         let at = clip.start + knot.frame + frames.round();
-        let hit = snap.nearest(&[at]);
+        let hit = snap.and_then(|snap| snap.nearest([at]));
         let local = at + hit.map_or(0.0, |hit| hit.shift) - clip.start;
         to.0 = local.clamp(0.0, clip.duration - 1.0);
         to.1 = match modifiers.shift || down.abs() <= SLACK {

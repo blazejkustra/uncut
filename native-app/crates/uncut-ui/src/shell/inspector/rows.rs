@@ -111,7 +111,7 @@ impl<'a> Items<'a> {
     ) -> impl Fn(&mut Window, &mut App) + 'static {
         let (models, ids) = (self.models.clone(), self.ids.clone());
         move |window, cx| {
-            let planned = |board: &Board, _| for_all(&ids, |id| plan(board, id));
+            let planned = |board: &Board, _| for_all(board, &ids, &plan);
             apply(&models, Keep::Edit, planned, window, cx);
         }
     }
@@ -142,7 +142,9 @@ impl<'a> Items<'a> {
             keyed,
             move |window, cx| {
                 let planned = |board: &Board, frame: f64| {
-                    for_all(&ids, |id| plan::toggle_key(board, id, value, frame))
+                    for_all(board, &ids, |board, id| {
+                        plan::toggle_key(board, id, value, frame)
+                    })
                 };
                 apply(&models, Keep::Edit, planned, window, cx);
             },
@@ -253,7 +255,8 @@ impl<'a> Items<'a> {
             choices,
             now.first.filter(|_| now.is_same),
             move |index, window, cx| {
-                let planned = |board: &Board, _| for_all(&ids, |id| plan(board, id, index));
+                let planned =
+                    |board: &Board, _| for_all(board, &ids, |board, id| plan(board, id, index));
                 apply(&models, Keep::Edit, planned, window, cx);
             },
         );
@@ -285,7 +288,8 @@ impl<'a> Items<'a> {
             offered(project),
             move |paint, window, cx| {
                 let (keep, colour) = kept(&paint);
-                let planned = |board: &Board, _| for_all(&ids, |id| plan(board, id, colour));
+                let planned =
+                    |board: &Board, _| for_all(board, &ids, |board, id| plan(board, id, colour));
                 apply(&models, keep, planned, window, cx);
             },
         );

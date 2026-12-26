@@ -10,6 +10,8 @@ mod host;
 mod keeper;
 #[cfg(target_os = "macos")]
 mod mock;
+#[cfg(target_os = "macos")]
+mod real;
 
 use std::process::ExitCode;
 

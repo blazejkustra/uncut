@@ -12,6 +12,7 @@ use crate::settings::Settings;
 use crate::shell::Shell;
 use crate::timeline::board::Board;
 use crate::timeline::incoming::Incoming;
+use crate::transport::Transport;
 use crate::values::leader;
 
 pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value {
@@ -55,11 +56,12 @@ pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value 
     ];
     json!({
         "window": [f32::from(size.width), f32::from(size.height)],
+        "firstDrawnAt": shell.first_drawn_ms,
         "project": project,
         "lanes": board.as_deref().map(lanes),
         "selected": session.selected,
         "item": chosen(board.as_deref()),
-        "shownEnd": session.board().map(|board| board.end),
+        "shownEnd": models.transport.read(cx).end(),
         "shown": chosen(session.board().as_deref()),
         "track": track,
         "canvas": canvas,
@@ -67,6 +69,11 @@ pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value 
         "frame": transport.frame(),
         "playing": transport.is_playing(),
         "rate": transport.rate(),
+        "waiting": transport.is_waiting(),
+        "volume": transport.volume(),
+        "player": player(transport),
+        "notes": shell.notes(cx),
+        "full": desk.is_full(),
         "view": desk.view().name(),
         "panels": {
             "library": arrangement.library, "inspector": arrangement.inspector,
@@ -100,6 +107,17 @@ pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value 
                 "clip": [clip.x, clip.y, clip.w, clip.h],
             })
         }),
+    })
+}
+
+fn player(transport: &Transport) -> Value {
+    let stats = transport.player().stats();
+    json!({
+        "drawn": stats.drawn,
+        "skipped": stats.skipped,
+        "late": stats.late,
+        "stalledMs": stats.stalled.as_secs_f64() * 1000.0,
+        "lanes": stats.lanes,
     })
 }
 

@@ -47,7 +47,8 @@ pub struct Toasts {
 }
 
 impl Toasts {
-    pub fn show(&mut self, toast: Toast, cx: &mut Context<Self>) {
+    /// Returns the toast's number.
+    pub fn show(&mut self, toast: Toast, cx: &mut Context<Self>) -> usize {
         let stays = toast.is_error;
         self.shown = Some(toast);
         self.count += 1;
@@ -58,6 +59,14 @@ impl Toasts {
             })
         });
         cx.notify();
+        self.count
+    }
+
+    /// Closes that toast, if it's still the one that shows.
+    pub fn withdraw(&mut self, number: usize, cx: &mut Context<Self>) {
+        if self.count == number {
+            self.close(cx);
+        }
     }
 
     pub fn close(&mut self, cx: &mut Context<Self>) {

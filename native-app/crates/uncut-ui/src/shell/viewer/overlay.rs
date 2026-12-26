@@ -1,0 +1,126 @@
+//! What lies over the picture. It takes the pointer, so nothing reaches the player's view.
+
+use gpui::{
+    AnyElement, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+};
+use uncut_core::source::media_of;
+use uncut_model::{Item, ItemType};
+
+use crate::assets::Icon;
+use crate::desk::Models;
+use crate::parts::{Toasts, go_home, icon, words};
+use crate::shell::takes_files;
+use crate::theme;
+use crate::transport::Transport;
+
+pub struct Overlay {
+    models: Models,
+    toasts: Entity<Toasts>,
+    pub notes: Vec<SharedString>,
+}
+
+impl Overlay {
+    pub fn new(models: Models, toasts: Entity<Toasts>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.transport, |this, transport, cx| {
+            let notes = notes_of(transport.read(cx));
+            if notes != this.notes {
+                this.notes = notes;
+                cx.notify();
+            }
+        })
+        .detach();
+        Self {
+            models,
+            toasts,
+            notes: Vec::new(),
+        }
+    }
+}
+
+/// Why the picture at the playhead isn't whole.
+fn notes_of(transport: &Transport) -> Vec<SharedString> {
+    let Some(timeline) = transport.timeline() else {
+        return Vec::new();
+    };
+    let project = timeline.project();
+    let last = (transport.end() - 1.0).max(0.0);
+    let frame = transport.frame().min(last);
+    let mut notes: Vec<SharedString> = Vec::new();
+    for playing in timeline.items_in(frame..frame + 1.0) {
+        let item = &playing.item;
+        let trouble = media_of(project, item).and_then(|media| {
+            let why = transport.trouble(&media.id)?;
+            Some(format!("{}: {why}", media.name))
+        });
+        let trouble = trouble.or_else(|| {
+            let why = transport.trouble(&item.id)?;
+            Some(why.to_string())
+        });
+        let note = trouble.or_else(|| is_web_page(item).then(|| WEB_PAGE.to_string()));
+        if let Some(note) = note.map(SharedString::from)
+            && !notes.contains(&note)
+        {
+            notes.push(note);
+        }
+    }
+    notes
+}
+
+const WEB_PAGE: &str =
+    "This project has an HTML graphic. This version of Uncut doesn't draw it yet.";
+
+/// Graphics from the time when the preview was a web page.
+fn is_web_page(item: &Item) -> bool {
+    let source = item.src.as_deref().unwrap_or_default();
+    item.item_type == ItemType::Graphic && !source.ends_with(".js")
+}
+
+fn plate(text: impl IntoElement) -> gpui::Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .px(px(8.0))
+        .py(px(4.0))
+        .rounded(theme::RADIUS_CONTROL)
+        .bg(theme::faded(0x000000, 0.72))
+        .child(text)
+}
+
+fn note(text: &SharedString) -> AnyElement {
+    let line = words(text.clone(), theme::SMALL, theme::TEXT_2).truncate();
+    plate(icon(Icon::Info, 13.0, theme::TEXT_3))
+        .id(text.clone())
+        .role(Role::Status)
+        .aria_label(text.clone())
+        .child(line)
+        .into_any_element()
+}
+
+impl Render for Overlay {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let is_compared = self.models.desk.read(cx).compared.is_some();
+        let before = is_compared.then(|| plate(words("Before", theme::SMALL, theme::TEXT)));
+        let corner = div()
+            .absolute()
+            .top(px(12.0))
+            .left(px(12.0))
+            .right(px(12.0))
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(px(6.0))
+            .children(before)
+            .children(self.notes.iter().map(note));
+        let over = div()
+            .id("viewer-overlay")
+            .size_full()
+            .occlude()
+            .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| go_home(window, cx))
+            .child(corner)
+            .child(self.toasts.clone());
+        takes_files(over, &self.models)
+    }
+}

@@ -3,6 +3,7 @@
 
 mod atomic;
 mod clock;
+mod copy;
 mod error;
 mod file_lock;
 pub mod history;
@@ -16,6 +17,7 @@ mod settings;
 
 pub use atomic::write_atomic;
 pub use clock::{iso, iso_now};
+pub use copy::CopyFormat;
 pub use error::{ProjectError, Reason};
 pub use file_lock::FileLock;
 pub use open_project::{HistoryEntry, Loaded, OpenProject, Restored};

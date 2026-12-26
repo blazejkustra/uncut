@@ -1,5 +1,5 @@
-//! Stands in for the service layer, the player and the media until they are connected. Its projects
-//! live in memory, and its pictures are drawings.
+//! Stands in for the service layer, the player and the media in tests that need odd states. Its
+//! projects live in memory, and its pictures are drawings.
 
 mod agent;
 mod artwork;
@@ -65,7 +65,8 @@ pub fn connect(start: Start, scene: Scene, fault: Option<Fault>) -> Outside {
         client: Arc::new(memory),
         modules: Arc::new(client::modules()),
         artwork: drawings.clone(),
-        host: Rc::new(MacHost::new(screen.clone())),
+        host: Rc::new(MacHost::new(false)),
         player: Box::new(move |tell| Arc::new(player::Clock::new(drawings, screen, tell))),
+        kept: Box::new(()),
     }
 }

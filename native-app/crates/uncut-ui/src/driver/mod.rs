@@ -1,6 +1,7 @@
 //! The test driver: real input, the tree VoiceOver reads, and pictures of the window, over a local
 //! socket. It works on a locked Mac whose display sleeps, where macOS asks for no frames.
 
+mod clock;
 mod focus;
 mod picture;
 mod server;
@@ -129,6 +130,18 @@ enum Order {
     /// Leaves the app alone and says what it did meanwhile.
     Rest {
         seconds: f64,
+    },
+    /// Milliseconds until something a person waits for is painted.
+    Time {
+        what: clock::Timed,
+    },
+    /// Follows the playback to its end.
+    WatchPlay,
+    /// One request to the service, with the milliseconds until its answer.
+    Call {
+        method: String,
+        #[serde(default)]
+        payload: Value,
     },
     Windows,
     Quit,
@@ -303,6 +316,9 @@ impl Driven {
                 held,
             } => return self.time_frames(count, (x, y), across, held, cx).await,
             Order::Rest { seconds } => return self.rest(seconds, cx).await,
+            Order::Time { what } => return self.time(what, cx).await,
+            Order::WatchPlay => return self.watch_play(cx).await,
+            Order::Call { method, payload } => return self.call(&method, payload, cx).await,
             Order::Windows | Order::Quit => {}
         }
         self.draw(cx).await;

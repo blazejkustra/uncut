@@ -58,6 +58,7 @@ const FURTHER_AGENTS: [Rgba; 5] = [
     hex(0x8fbf5a),
     hex(0xededed),
 ];
+pub const BLACK: Rgba = hex(0x000000);
 /// Your messages.
 pub const BUBBLE: Rgba = hex(0x242424);
 /// A block of the main track that stayed as it was.

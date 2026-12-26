@@ -6,6 +6,7 @@ use std::sync::{Arc, OnceLock};
 
 use gpui::SharedString;
 use uncut_core::Timeline;
+use uncut_core::plan::Desk;
 use uncut_model::{Id, Item, ItemType, Media, MediaKind, Project, Track, TrackKind};
 
 use super::related::Related;
@@ -184,6 +185,7 @@ pub struct Board {
     pub fps: f64,
     places: HashMap<Id, At>,
     related: OnceLock<Related>,
+    desk: OnceLock<Arc<Desk>>,
 }
 
 impl Board {
@@ -220,7 +222,14 @@ impl Board {
             fps,
             places,
             related: OnceLock::new(),
+            desk: OnceLock::new(),
         }
+    }
+
+    /// What edits of the project are planned on.
+    pub fn desk(&self) -> &Desk {
+        self.desk
+            .get_or_init(|| Arc::new(Desk::new(self.project.clone())))
     }
 
     pub fn find(&self, id: &str) -> Option<At> {
@@ -478,7 +487,7 @@ fn sound_kind(item: &Item, track: &Track) -> ClipKind {
     }
 }
 
-fn name_of(item: &Item, media: Option<&Media>) -> SharedString {
+pub fn name_of(item: &Item, media: Option<&Media>) -> SharedString {
     let given = item.name.clone().filter(|name| !name.is_empty());
     let text = || item.text.as_deref().map(one_line);
     let file = || media.map(|media| media.name.clone());
@@ -509,7 +518,7 @@ pub mod tests {
             { "id": "main", "kind": "video", "name": "Footage", "role": "main", "items": [
                 { "id": "a", "type": "clip", "media": "m", "in": 30, "duration": 100, "link": "l1" },
                 { "id": "b", "type": "clip", "media": "m", "in": 0, "duration": 60, "gap": 20, "link": "l2" },
-                { "id": "c", "type": "clip", "media": "m", "in": 0, "duration": 40,
+                { "id": "c", "type": "clip", "media": "m", "in": 5, "duration": 40,
                   "transitionIn": { "module": "transition.fade", "duration": 10 } },
             ]},
             { "id": "voice", "kind": "audio", "name": "Voice", "items": [
@@ -517,6 +526,15 @@ pub mod tests {
                 { "id": "s", "type": "audio", "media": "m", "in": 30, "start": 0, "duration": 100, "link": "l1" },
             ]},
             { "id": "music", "kind": "audio", "name": "Music", "items": [] },
+        ]))
+    }
+
+    /// One clip, "a", that nothing is linked to.
+    pub fn one_clip() -> Board {
+        board(json!([
+            { "id": "main", "kind": "video", "name": "Footage", "role": "main", "items": [
+                { "id": "a", "type": "clip", "media": "m", "in": 30, "duration": 100 },
+            ]},
         ]))
     }
 

@@ -31,6 +31,17 @@ pub fn on_day(then: &str, now: &ZonedDateTime) -> Option<String> {
     ))
 }
 
+/// "14:03" today, "Yesterday, 14:03" before.
+pub fn at_time(then: &str, now: &ZonedDateTime) -> Option<String> {
+    let then: Timestamp = then.parse().ok()?;
+    let then = then.to_zoned_datetime(now.time_zone().clone());
+    let time = then.strftime("%H:%M");
+    Some(match day(then.date(), now.date()).as_str() {
+        "Today" => time.to_string(),
+        day => format!("{day}, {time}"),
+    })
+}
+
 fn day(then: Date, today: Date) -> String {
     let days = (today - then).get_days();
     let form = match days {
@@ -60,6 +71,13 @@ mod tests {
         assert_eq!(day("2026-12-12T10:00:00Z"), "12 December");
         assert_eq!(day("2025-12-03T10:00:00Z"), "3 December 2025");
         assert_eq!(on_day("soon", &now()), None);
+    }
+
+    #[test]
+    fn a_time_of_today_has_no_day() {
+        let at = |then| at_time(then, &now()).unwrap();
+        assert_eq!(at("2026-12-26T07:03:00Z"), "08:03");
+        assert_eq!(at("2026-12-25T12:30:00Z"), "Yesterday, 13:30");
     }
 
     #[test]
