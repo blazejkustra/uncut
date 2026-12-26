@@ -317,7 +317,24 @@ impl Run {
             waits.push(asked.elapsed());
         }
         self.player.end_scrub();
-        json!({ "scrub": spread(waits) })
+        json!({ "scrub": spread(waits), "arrows": self.arrows(place) })
+    }
+
+    /// One frame after another, read back from the GPU as well.
+    fn arrows(&self, place: f64) -> Value {
+        const STEPS: u32 = 60;
+        let step_to = |frame: f64| {
+            let asked = Instant::now();
+            self.player.seek(frame);
+            self.player.last_picture();
+            asked.elapsed()
+        };
+        let start = place.max(f64::from(STEPS));
+        step_to(start);
+        let back = (1..=STEPS).map(|step| step_to(start - f64::from(step)));
+        let back = spread(back.collect());
+        let on = (1..=STEPS).map(|step| step_to(start - f64::from(STEPS - step)));
+        json!({ "back": back, "on": spread(on.collect()) })
     }
 
     /// Each time from the call until it plays: from places shortly before a cut where the picture

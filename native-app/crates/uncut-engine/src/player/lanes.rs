@@ -13,7 +13,7 @@ use uncut_model::Id;
 
 use super::budget::{AHEAD_ON_SCREEN, Load, PLAYBACK_LIMIT, Share, share_out};
 use super::cast::{Part, cast};
-use super::link::Slot;
+use super::link::{Feed, Slot};
 use super::transport::Moment;
 use crate::MediaLibrary;
 use crate::files::{Asked, Files};
@@ -164,11 +164,14 @@ impl Lanes {
     }
 
     pub fn slots(&self) -> HashMap<Id, Slot> {
-        let source = |open: &Open| Arc::clone(&open.source);
+        let feed = |open: &Open| Feed {
+            source: Arc::clone(&open.source),
+            is_proxy: open.is_proxy,
+        };
         let slots = self.roles.iter().map(|role| {
             let slot = Slot {
-                lane: role.lane.as_ref().map(source),
-                successor: role.successor.as_ref().map(source),
+                lane: role.lane.as_ref().map(feed),
+                successor: role.successor.as_ref().map(feed),
                 is_lost: role.is_lost,
             };
             (role.part.item.clone(), slot)
@@ -193,7 +196,7 @@ impl Lanes {
         let tapes: Vec<_> = (0..self.roles.len())
             .map(|index| (self.original(index), self.proxy(index, mode)))
             .collect();
-        self.share_out(&tapes, mode, moment.jumps, scale);
+        self.share_out(&tapes, mode, moment, scale);
         for (index, (original, proxy)) in tapes.into_iter().enumerate() {
             self.serve(index, original, proxy);
         }
@@ -256,9 +259,10 @@ impl Lanes {
         }
     }
 
+    /// At rest it is only opened, so that playback can begin with it.
     fn proxy(&self, index: usize, mode: Mode) -> Option<Tape> {
         let part = &self.roles[index].part;
-        if mode == Mode::Rest || part.reversed.is_some() {
+        if part.reversed.is_some() {
             return None;
         }
         let address = self.library.proxy(&part.media)?;
@@ -266,8 +270,8 @@ impl Lanes {
             return None;
         }
         match self.ask(&address) {
-            Asked::Open(file) => Some(Tape { address, file }),
-            Asked::Opening | Asked::Failed(_) => None,
+            Asked::Open(file) if mode != Mode::Rest => Some(Tape { address, file }),
+            Asked::Open(_) | Asked::Opening | Asked::Failed(_) => None,
         }
     }
 
@@ -303,7 +307,7 @@ impl Lanes {
         &mut self,
         tapes: &[(Option<Tape>, Option<Tape>)],
         mode: Mode,
-        jumps: u64,
+        moment: &Moment,
         scale: f64,
     ) {
         let clips = self.roles.iter().zip(tapes).map(|(role, (file, proxy))| {
@@ -317,7 +321,7 @@ impl Lanes {
         });
         let situation = Situation {
             mode,
-            jumps,
+            jumps: moment.jumps,
             clips: clips.collect(),
         };
         if self.situation.as_ref() == Some(&situation) {
@@ -326,10 +330,10 @@ impl Lanes {
         let is_fresh = self
             .situation
             .as_ref()
-            .is_none_or(|before| before.mode != mode || before.jumps != jumps);
+            .is_none_or(|before| before.mode != mode || before.jumps != moment.jumps);
         self.situation = Some(situation);
         let shares = match mode {
-            Mode::Play => self.shares_to_play(tapes, is_fresh, scale),
+            Mode::Play => self.shares_to_play(tapes, is_fresh || !moment.is_moving, scale),
             Mode::Rest => vec![Some(Share::whole(AHEAD_ON_SCREEN, false)); tapes.len()],
             Mode::Drag => tapes
                 .iter()
@@ -344,14 +348,14 @@ impl Lanes {
     fn shares_to_play(
         &self,
         tapes: &[(Option<Tape>, Option<Tape>)],
-        is_fresh: bool,
+        has_yet_to_begin: bool,
         scale: f64,
     ) -> Vec<Option<Share>> {
         let clips = self.roles.iter().zip(tapes);
         let loads: Vec<_> = clips
             .clone()
             .map(|(role, (file, proxy))| {
-                let may_switch = is_fresh || !role.part.is_on_screen || role.lane.is_none();
+                let may_switch = has_yet_to_begin || !role.part.is_on_screen || role.lane.is_none();
                 let file = file.as_ref()?;
                 load_of(&file.file, role, proxy.is_some(), may_switch, scale)
             })
@@ -364,7 +368,7 @@ impl Lanes {
             .map(|((role, (file, proxy)), share)| {
                 let is_piped = file.as_ref().is_some_and(|file| is_piped(&file.file));
                 let had_proxy = role.lane.as_ref().is_some_and(|lane| lane.is_proxy);
-                let keeps_proxy = had_proxy && role.part.is_on_screen && !is_fresh;
+                let keeps_proxy = had_proxy && role.part.is_on_screen && !has_yet_to_begin;
                 let needs_proxy = is_piped || role.is_starved || keeps_proxy;
                 share.map(|share| Share {
                     plays_proxy: share.plays_proxy || needs_proxy && proxy.is_some(),

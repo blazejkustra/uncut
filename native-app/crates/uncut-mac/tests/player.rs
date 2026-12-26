@@ -1,7 +1,8 @@
 //! The player with VideoToolbox, zero-copy import and this Mac's sound output, muted.
 #![cfg(target_os = "macos")]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -9,12 +10,12 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use uncut_core::Timeline;
 use uncut_engine::test_support::{
-    Clicks, News, NumberScreen, Reel, SIZE, Shelf, clip, film, make_click_film, offset_between,
-    shown_number, wait_until, whole_view,
+    Clicks, Entry, News, NumberScreen, Reel, SIZE, Shelf, clip, film, make_click_film,
+    offset_between, shown_number, wait_until, whole_view,
 };
 use uncut_engine::{Platform, Player, Program, Surface, timer_pacer};
 use uncut_mac::sound::SystemOutput;
-use uncut_media::test_support::{Truth, tools};
+use uncut_media::test_support::{Truth, media_set, tools};
 use uncut_media::{LanePool, MediaTime};
 use uncut_model::{JsonField, Project};
 
@@ -218,4 +219,71 @@ fn no_decoder_is_left_behind() {
         let used = LanePool::shared().used();
         used.decoders == 0 && used.frame_bytes == 0
     });
+}
+
+/// White, so its number is one no other film shows, and with many frames to refer to.
+fn make_large_film(path: PathBuf) -> PathBuf {
+    let made = Command::new(tools().ffmpeg().expect("ffmpeg"))
+        .args(["-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i"])
+        .arg("color=white:size=3840x2160:rate=30:duration=4,format=yuv420p")
+        .args(["-c:v", "libx264", "-preset", "veryfast", "-threads", "2"])
+        .args(["-refs", "4", "-bf", "3", "-g", "30"])
+        .arg(&path)
+        .status();
+    assert!(made.expect("ffmpeg runs").success());
+    path
+}
+
+fn five_layers(media: &str) -> Arc<Timeline> {
+    let track = |index: usize| {
+        let mut track = json!({
+            "id": format!("track-{index}"), "kind": "video", "name": "Layer",
+            "items": [clip(&format!("clip-{index}"), media, 0, 120, json!({ "start": 0 }))],
+        });
+        if index == 4 {
+            track["role"] = json!("main");
+        }
+        track
+    };
+    let project = json!({
+        "format": "uncut/0", "name": "Layers",
+        "canvas": { "width": SIZE.0, "height": SIZE.1, "fps": 30 },
+        "media": [{
+            "id": media, "kind": "video", "name": media, "path": media,
+            "probe": { "frames": 120, "width": 3840, "height": 2160 },
+        }],
+        "tracks": (0..5).map(track).collect::<Vec<_>>(),
+    });
+    let project = Project::from_value(project).expect("a project");
+    Arc::new(Timeline::new(&Arc::new(project)))
+}
+
+fn known_megabytes() -> u64 {
+    let used = LanePool::shared().used();
+    (used.reference_bytes + used.frame_bytes) / 1024 / 1024
+}
+
+#[test]
+fn large_layers_play_their_proxies_from_the_start_and_rest_on_their_originals() {
+    const WHITE: u32 = 0xffff;
+    let folder = tempfile::tempdir().expect("a folder");
+    let large = make_large_film(Path::join(folder.path(), "large.mp4"));
+    let stage = Stage::new();
+    let entry = Entry {
+        original: Some(large),
+        proxy: Some(media_set().join("h264-bframes.mp4")),
+        reversed: None,
+    };
+    stage.shelf.put("large", entry);
+    stage.show(&five_layers("large"));
+    assert_eq!(shown_number(&stage.player), WHITE);
+    assert!(known_megabytes() > 400, "{}", known_megabytes());
+    thread::sleep(Duration::from_millis(500));
+    // The size of the originals that go on changes at their next sync sample, at frame 30.
+    stage.play_until(60.0);
+    let while_playing = known_megabytes();
+    assert!(while_playing < 320, "{while_playing}");
+    stage.play_until(100.0);
+    stage.player.pause();
+    assert_eq!(shown_number(&stage.player), WHITE);
 }

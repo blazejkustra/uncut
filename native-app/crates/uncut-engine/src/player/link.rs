@@ -46,11 +46,18 @@ pub struct Scene {
 
 #[derive(Clone)]
 pub struct Slot {
-    pub lane: Option<Arc<dyn FrameSource>>,
+    pub lane: Option<Feed>,
     /// Takes the place of `lane` as soon as it has the frame that is due.
-    pub successor: Option<Arc<dyn FrameSource>>,
+    pub successor: Option<Feed>,
     /// There is nothing to wait for: its file can't be played.
     pub is_lost: bool,
+}
+
+#[derive(Clone)]
+pub struct Feed {
+    pub source: Arc<dyn FrameSource>,
+    /// A picture that stays is never one of a proxy.
+    pub is_proxy: bool,
 }
 
 /// Tasks go through a channel, and the waker of the thread's pacer tells it to look. Being woken

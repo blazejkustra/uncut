@@ -251,6 +251,28 @@ fn a_drag_shows_pictures_on_the_way_and_the_right_one_at_its_end() {
 }
 
 #[test]
+fn a_drag_shows_the_proxy_and_its_end_the_original() {
+    let stage = Stage::new();
+    let folder = media_set();
+    let entry = Entry {
+        original: Some(folder.join("h264-one-gop.mp4")),
+        proxy: Some(folder.join("h264-29.97.mp4")),
+        reversed: None,
+    };
+    stage.shelf.put("film", entry);
+    stage.show(&film(30.0, &[clip("one", "film", 0, 200, json!({}))]));
+    let of_the_proxy = Truth::of("h264-29.97.mp4").number_at(MediaTime::from_seconds(4.0));
+    assert_ne!(of_the_proxy, 120);
+    assert_eq!(stage.number_at(120.0), 120);
+    wait_until("its proxy", || {
+        stage.player.scrub(120.0);
+        shown_number(&stage.player) == of_the_proxy
+    });
+    stage.player.end_scrub();
+    assert_eq!(shown_number(&stage.player), 120);
+}
+
+#[test]
 fn a_drag_during_playback_stands_still_and_then_goes_on() {
     let ClickFilm { stage, _folder } = ClickFilm::new(8.0);
     stage.play_until(20.0);

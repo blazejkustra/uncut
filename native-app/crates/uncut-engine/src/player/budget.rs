@@ -6,8 +6,9 @@ use uncut_media::{PixelLayout, fitted};
 const MEGABYTE: u64 = 1024 * 1024;
 /// What the Mac's decoder process may be expected to hold while something plays.
 pub const PLAYBACK_LIMIT: u64 = 600 * MEGABYTE;
-/// Measured on lanes of 720p to 4K: the process holds half as much again as the pictures we know of,
-/// and this much for every decoder.
+/// Measured while lanes of 720p to 4K came and went: this much for the process, this much for every
+/// decoder, and three quarters more than the pictures we know of.
+const BYTES_FOR_ITSELF: u64 = 18 * MEGABYTE;
 const BYTES_PER_DECODER: u64 = 8 * MEGABYTE;
 /// Frames ready for a lane on screen and for a coming one, with the one shown.
 pub const AHEAD_ON_SCREEN: usize = 6;
@@ -15,7 +16,7 @@ pub const AHEAD_FOR_COMING: usize = 2;
 /// From two sources with a longer side than this on, they are decoded smaller.
 const LARGE_SIDE: u32 = 1920;
 /// A decoder for a proxy and its frames, at 1280×720.
-const PROXY_BYTES: u64 = 16 * MEGABYTE;
+const PROXY_BYTES: u64 = 30 * MEGABYTE;
 
 /// What a lane would cost.
 #[derive(Clone, Copy, Debug)]
@@ -110,7 +111,8 @@ pub fn share_out(loads: &[Load], limit: u64) -> Vec<Share> {
 /// What the decoders are expected to hold.
 pub fn expected(loads: &[Load], shares: &[Share]) -> u64 {
     let costs = loads.iter().zip(shares);
-    costs.map(|(load, share)| cost(load, share)).sum()
+    let lanes: u64 = costs.map(|(load, share)| cost(load, share)).sum();
+    BYTES_FOR_ITSELF + lanes
 }
 
 fn cost(load: &Load, share: &Share) -> u64 {
@@ -122,7 +124,11 @@ fn cost(load: &Load, share: &Share) -> u64 {
     }
     let size = share.size.unwrap_or(load.source);
     let pictures = load.reference_bytes + share.ahead as u64 * load.layout.frame_bytes(size);
-    BYTES_PER_DECODER + pictures * 3 / 2
+    held_for(1, pictures)
+}
+
+fn held_for(decoders: u64, picture_bytes: u64) -> u64 {
+    decoders * BYTES_PER_DECODER + picture_bytes * 7 / 4
 }
 
 fn sized(load: &Load, times: u32) -> Option<(u32, u32)> {
@@ -200,7 +206,7 @@ mod tests {
         let half = PixelLayout::P010.frame_bytes((960, 540));
         let room_for = |lanes: u64, frames: u64| {
             let pictures = lanes * loads[0].reference_bytes + frames * half;
-            lanes * BYTES_PER_DECODER + pictures * 3 / 2
+            BYTES_FOR_ITSELF + held_for(lanes, pictures)
         };
 
         let shares = share_out(&loads, room_for(5, 18));

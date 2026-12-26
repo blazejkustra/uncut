@@ -16,7 +16,7 @@ use uncut_model::{Id, Media};
 use uncut_scene::Fonts;
 
 use super::lanes::Lanes;
-use super::link::{Link, Scene, Task};
+use super::link::{Feed, Link, Scene, Task};
 use super::source::program_of;
 use super::stats::Counters;
 use super::transport::{Extent, Transport};
@@ -342,8 +342,9 @@ impl Control {
 
     fn send_scene(&mut self, timeline: &Arc<Timeline>) {
         let slots = self.lanes.slots();
-        let place = |lane: &Option<Arc<dyn uncut_media::FrameSource>>| {
-            lane.as_ref().map_or(0, |lane| Arc::as_ptr(lane).addr())
+        let place = |feed: &Option<Feed>| {
+            feed.as_ref()
+                .map_or(0, |feed| Arc::as_ptr(&feed.source).addr())
         };
         let mut lanes: Vec<_> = slots
             .iter()

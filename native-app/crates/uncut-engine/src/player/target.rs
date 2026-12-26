@@ -9,7 +9,7 @@ use uncut_media::{Frame, MediaTime, Taken};
 use uncut_model::Id;
 use uncut_render::{Content, FramePlan, FrameSet, Layer};
 
-use super::link::Scene;
+use super::link::{Feed, Scene, Slot};
 use super::transport::Moment;
 use crate::Wanted;
 
@@ -25,6 +25,8 @@ pub struct Target {
     pub jumps: u64,
     since: Instant,
     pub is_reached: bool,
+    /// Nothing plays and nothing is dragged, so the picture has to be the originals'.
+    pub stays: bool,
 }
 
 impl Target {
@@ -34,11 +36,17 @@ impl Target {
             jumps: 0,
             since: Instant::now(),
             is_reached: true,
+            stays: true,
         }
     }
 
     /// Follows the moment. Returns whether the lanes have to go somewhere else.
     pub fn follow(&mut self, moment: &Moment) -> bool {
+        let stays = !moment.is_moving && !moment.is_waiting && !moment.is_dragged;
+        if stays && !self.stays {
+            self.renew();
+        }
+        self.stays = stays;
         if moment.is_moving && moment.jumps == self.jumps {
             self.frame = moment.shown;
             return false;
@@ -54,6 +62,7 @@ impl Target {
             jumps: moment.jumps,
             since: Instant::now(),
             is_reached: false,
+            stays,
         };
         true
     }
@@ -62,7 +71,7 @@ impl Target {
         moment.jumps == self.jumps && moment.shown == self.frame
     }
 
-    /// The program changed under it.
+    /// The program changed under it, or what shows it.
     pub fn renew(&mut self) {
         self.since = Instant::now();
         self.is_reached = false;
@@ -93,19 +102,20 @@ pub fn seek(scene: &Scene, wanted: &[Wanted]) {
             continue;
         };
         let at = MediaTime::from_seconds(picture.seconds);
-        for lane in slot.lane.iter().chain(&slot.successor) {
-            lane.seek(at);
+        for feed in slot.lane.iter().chain(&slot.successor) {
+            feed.source.seek(at);
         }
     }
 }
 
-pub fn gather(scene: &Scene, wanted: &[Wanted]) -> Gathered {
+/// For a picture that `stays`, the frame of a proxy is as good as an earlier one.
+pub fn gather(scene: &Scene, wanted: &[Wanted], stays: bool) -> Gathered {
     let mut gathered = Gathered {
         is_exact: true,
         ..Gathered::default()
     };
     for picture in wanted {
-        match take(scene, picture, &mut gathered) {
+        match take(scene, picture, stays, &mut gathered) {
             Some(Taken::Exact(frame)) => gathered.add(picture, frame),
             Some(Taken::Earlier(frame)) => {
                 gathered.is_exact = false;
@@ -122,14 +132,14 @@ pub fn gather(scene: &Scene, wanted: &[Wanted]) -> Gathered {
 }
 
 /// `None` for a picture that never comes.
-fn take(scene: &Scene, picture: &Wanted, gathered: &mut Gathered) -> Option<Taken> {
+fn take(scene: &Scene, picture: &Wanted, stays: bool, gathered: &mut Gathered) -> Option<Taken> {
     let item = &picture.layer.item;
     let Some(slot) = scene.lanes.get(item) else {
         return Some(Taken::Nothing);
     };
     let at = MediaTime::from_seconds(picture.seconds);
     if let Some(successor) = &slot.successor
-        && let frame @ Taken::Exact(_) = successor.take(at)
+        && let frame @ Taken::Exact(_) = taken_from(successor, slot, at, stays)
     {
         gathered.promoted.push(item.clone());
         return Some(frame);
@@ -137,12 +147,20 @@ fn take(scene: &Scene, picture: &Wanted, gathered: &mut Gathered) -> Option<Take
     let Some(lane) = &slot.lane else {
         return (!slot.is_lost).then_some(Taken::Nothing);
     };
-    let taken = lane.take(at);
-    let has_failed = !matches!(taken, Taken::Exact(_)) && lane.state().error.is_some();
+    let taken = taken_from(lane, slot, at, stays);
+    let has_failed = !matches!(taken, Taken::Exact(_)) && lane.source.state().error.is_some();
     if has_failed {
         gathered.failed.push(item.clone());
     }
     Some(taken)
+}
+
+fn taken_from(feed: &Feed, slot: &Slot, at: MediaTime, stays: bool) -> Taken {
+    let has_original = !slot.is_lost;
+    match feed.source.take(at) {
+        Taken::Exact(frame) if stays && feed.is_proxy && has_original => Taken::Earlier(frame),
+        taken => taken,
+    }
 }
 
 impl Gathered {

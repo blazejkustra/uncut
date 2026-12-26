@@ -301,7 +301,7 @@ impl Renderer {
             seek(&scene, &planned.pictures);
             self.ledger.clear();
         }
-        let gathered = gather(&scene, &planned.pictures);
+        let gathered = gather(&scene, &planned.pictures, self.target.stays);
         self.tell_news(&planned, &gathered);
         if self.moment.is_moving {
             self.account(&planned, &gathered, gap);
