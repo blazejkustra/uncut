@@ -3,15 +3,18 @@
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
-use uncut_media::{Alpha, Frame, PixelLayout, Rotation};
+use smallvec::SmallVec;
+use uncut_media::{Alpha, Colour, Frame, PixelLayout, Rotation};
 use uncut_scene::kurbo::Rect;
 use wgpu::TextureView;
 
 use crate::colour::{Reading, Tone};
 use crate::cover::Cover;
+use crate::effects::Finish;
+use crate::ground::whole;
 use crate::passes::{Area, Before, Blend, Draw, Program};
 use crate::target::Planes;
-use crate::textures::{WORKING, stepped};
+use crate::textures::{Sheet, WORKING, stepped};
 use crate::workshop::Workshop;
 
 /// How far the bicubic curve reaches, in samples of the larger picture.
@@ -40,7 +43,9 @@ struct Values {
     has_alpha: u32,
     is_premultiplied: u32,
     tone: u32,
-    rest: [u32; 2],
+    is_mirrored: u32,
+    rest: u32,
+    finish: Finish,
 }
 
 /// A decoded picture on the GPU, and how it is read.
@@ -62,6 +67,47 @@ impl Footage {
             alpha: frame.alpha,
             mastering_peak: frame.mastering_peak,
         }
+    }
+
+    /// A premultiplied picture that was drawn before.
+    pub fn of_sheet(sheet: &Sheet) -> Self {
+        let layout = PixelLayout::Rgba16Float;
+        let planes = Planes {
+            layout,
+            size: sheet.size,
+            views: SmallVec::from_iter([sheet.view.clone()]),
+            keep: None,
+        };
+        Self {
+            planes: Arc::new(planes),
+            reading: Reading::new(Colour::SRGB, layout, sheet.size.1),
+            rotation: Rotation::None,
+            alpha: Alpha::Premultiplied,
+            mastering_peak: None,
+        }
+    }
+
+    /// HDR is toned before it is scaled: between its own values, a bright edge would ring.
+    pub fn toned_for(&self, shop: &mut Workshop, content: Rect) -> Option<Self> {
+        let size = self.shown();
+        let own = Rect::new(0.0, 0.0, size.0.into(), size.1.into());
+        if !matches!(self.reading.tone, Tone::Hdr(_)) || content.size() == own.size() {
+            return None;
+        }
+        let sheet = shop.lend(size);
+        let place = Place {
+            to: &sheet.view,
+            area: whole(&sheet),
+            corner: (0.0, 0.0),
+            before: Before::EMPTY,
+            content: own,
+            cover: Cover::of(own, 1.0),
+        };
+        draw(shop, self, &place);
+        Some(Self {
+            alpha: Alpha::Opaque,
+            ..Self::of_sheet(&sheet)
+        })
     }
 
     /// The picture's size when it stands upright.
@@ -117,7 +163,34 @@ pub(crate) struct Place<'a> {
     pub cover: Cover,
 }
 
+/// What is done to footage while it is laid down.
+pub(crate) struct Look<'a> {
+    pub is_mirrored: bool,
+    pub finish: Finish,
+    /// The clip's own colour table, for a finish that looks colours up.
+    pub grades: Option<&'a TextureView>,
+    /// The lattice of its grain, or a copy of what is beneath for a finish that mixes with it.
+    pub beside: Option<&'a TextureView>,
+    pub blend: Blend,
+}
+
+impl Look<'_> {
+    pub fn plain() -> Self {
+        Self {
+            is_mirrored: false,
+            finish: Finish::plain(),
+            grades: None,
+            beside: None,
+            blend: Blend::Over,
+        }
+    }
+}
+
 pub(crate) fn draw(shop: &mut Workshop, footage: &Footage, place: &Place) {
+    draw_with(shop, footage, place, &Look::plain());
+}
+
+pub(crate) fn draw_with(shop: &mut Workshop, footage: &Footage, place: &Place, look: &Look) {
     let [x, y, width, height] = place.area;
     if width == 0 || height == 0 || place.content.is_zero_area() {
         return;
@@ -168,7 +241,9 @@ pub(crate) fn draw(shop: &mut Workshop, footage: &Footage, place: &Place) {
             Tone::SmpteC => 1,
             Tone::Hdr(_) => 2,
         },
-        rest: [0; 2],
+        is_mirrored: u32::from(look.is_mirrored),
+        rest: 0,
+        finish: look.finish,
     };
     let count = (rows.1 - rows.0).max(colour_rows.1 - colour_rows.0);
     let between = shop.lend((stepped(width), stepped(count)));
@@ -188,17 +263,26 @@ pub(crate) fn draw(shop: &mut Workshop, footage: &Footage, place: &Place) {
         Tone::Hdr(hdr) => Some(shop.tables.of(&shop.gpu, hdr, footage.mastering_peak)),
         Tone::Keep | Tone::SmpteC => None,
     };
-    shop.draw(&Draw {
-        program: Program::FootageOnto,
+    let is_plain = look.finish.is_plain();
+    let program = if is_plain {
+        Program::FootageOnto
+    } else {
+        Program::FootageFinished
+    };
+    let between = &between.view;
+    let pictures = [between, between, look.beside.unwrap_or(between)];
+    let onto = Draw {
+        program,
         values: &values,
-        pictures: &[&between.view],
+        pictures: &pictures,
         volume: table.as_ref(),
         to: place.to,
         format: WORKING,
         area: place.area,
         before: place.before,
-        blend: Blend::Over,
-    });
+        blend: look.blend,
+    };
+    shop.draw_graded(&onto, look.grades);
 }
 
 /// The rows of a plane, and where they lie in the picture.

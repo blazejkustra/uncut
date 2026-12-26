@@ -1,4 +1,5 @@
 use bytemuck::{Pod, Zeroable};
+use uncut_core::transition::{Reveal, RevealShape};
 use uncut_scene::kurbo::{Affine, Rect};
 
 /// Where a layer shows, and how strongly. The same as `Cover` in `cover.wgsl`.
@@ -15,6 +16,9 @@ pub(crate) struct Cover {
     opacity: f32,
     has_uncovered: u32,
     origin: [f32; 2],
+    canvas: [f32; 2],
+    reveal: u32,
+    revealed: f32,
 }
 
 impl Cover {
@@ -51,12 +55,42 @@ impl Cover {
         }
     }
 
+    /// Shows only what a transition has uncovered of a canvas texture of this size.
+    pub fn with_reveal(self, reveal: Option<Reveal>, (width, height): (u32, u32)) -> Self {
+        let Some(reveal) = reveal else { return self };
+        Self {
+            canvas: [width as f32, height as f32],
+            reveal: number_of(reveal.shape),
+            revealed: reveal.share as f32,
+            ..self
+        }
+    }
+
     /// For a texture whose first pixel is this one of the canvas.
     pub fn starting_at(self, (x, y): (f64, f64)) -> Self {
         Self {
             origin: [x as f32, y as f32],
             ..self
         }
+    }
+}
+
+/// As `uncovered_by` in `cover.wgsl` counts them. 0 is none.
+fn number_of(shape: RevealShape) -> u32 {
+    match shape {
+        RevealShape::Wipe => 1,
+        RevealShape::WipeLeft => 2,
+        RevealShape::WipeUp => 3,
+        RevealShape::WipeDown => 4,
+        RevealShape::Iris => 5,
+        RevealShape::CircleClose => 6,
+        RevealShape::Split => 7,
+        RevealShape::SplitHorizontal => 8,
+        RevealShape::Box => 9,
+        RevealShape::Diamond => 10,
+        RevealShape::Diagonal => 11,
+        RevealShape::Clock => 12,
+        RevealShape::Blinds => 13,
     }
 }
 

@@ -12,9 +12,13 @@ use uncut_model::{Frame, Id, Item, ItemType, Media, MediaKind, Project, Transfor
 use uncut_render::{Content, FramePlan, Layer, LayerId, Slot};
 use uncut_scene::{Fonts, Node, NodeContent, Resolver, SceneError};
 
-/// Turns moments into plans. One per thread, since it remembers the lines of texts.
+use crate::treatments::{Treatment, Treatments};
+
+/// Turns moments into plans. One per thread, since it remembers the lines of texts and what effects
+/// draw.
 pub struct Planner {
     resolver: Resolver,
+    treatments: Treatments,
 }
 
 /// What shows at a moment.
@@ -38,6 +42,7 @@ impl Planner {
     pub fn new(fonts: Arc<Fonts>) -> Self {
         Self {
             resolver: Resolver::new(fonts),
+            treatments: Treatments::default(),
         }
     }
 
@@ -59,6 +64,7 @@ impl Planner {
             pictures: Vec::new(),
             problems: Vec::new(),
         };
+        self.treatments.begin(project);
         for visual in timeline.visuals_at(frame) {
             let content = match drawn(&visual, project, markup) {
                 Drawn::Nothing => continue,
@@ -81,7 +87,15 @@ impl Planner {
                     }
                 },
             };
-            let layer = layer_of(visual, content, project);
+            let treatment = match content {
+                Content::Footage => self.treatments.of(&visual, project),
+                _ => Treatment::default(),
+            };
+            let layer = Layer {
+                effects: treatment.effects,
+                shaders: treatment.shaders,
+                ..layer_of(visual, content, project)
+            };
             planned.plan.layers.push(layer);
         }
         planned

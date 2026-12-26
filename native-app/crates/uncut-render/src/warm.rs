@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use smallvec::{SmallVec, smallvec};
 use uncut_core::clip_box::Rect;
+use uncut_core::effects::{BlendMode, ClipEffects, Glow, Vignette};
 use uncut_core::moves::Motion;
 use uncut_core::transition::TransitionEffect;
 use uncut_media::{Alpha, Colour, Frame, MediaTime, PixelLayout, Pixels, Plane, Rotation};
@@ -17,10 +18,11 @@ use crate::{Compositor, Content, FramePlan, FrameSet, Layer, LayerId, RenderErro
 
 const SIDE: u32 = 64;
 const WHITE: Color = Color([1.0; 4]);
+const FOOTAGE: &str = "footage";
 const BLUR_PERCENT: f64 = 10.0;
 
 impl Compositor {
-    /// Readies the programs of footage, drawings and blurs for targets of this format. Blocks, so an
+    /// Readies the programs of footage, effects, drawings and blurs for targets of this format. Blocks, so an
     /// app that starts does it on a thread of its own and takes the compositor from there.
     pub fn warm_up(&mut self, format: TextureFormat) -> Result<(), RenderError> {
         let size = (SIDE, SIDE);
@@ -51,18 +53,60 @@ fn canvas() -> Rect {
 
 fn plan() -> FramePlan {
     let drawing = Arc::new(drawing());
+    let mut layers = vec![
+        layer(FOOTAGE, Content::Footage),
+        layer("drawing", Content::Nodes(smallvec![Arc::clone(&drawing)])),
+        layer(
+            "moving",
+            Content::Nodes(smallvec![Arc::clone(&drawing), drawing]),
+        ),
+    ];
+    layers.extend(effects().map(|effects| Layer {
+        motion: Motion::default(),
+        effects: Some(Arc::new(effects)),
+        ..layer(FOOTAGE, Content::Footage)
+    }));
     FramePlan {
         canvas: (SIDE, SIDE),
         background: [0.0, 0.0, 0.0, 1.0],
-        layers: vec![
-            layer("footage", Content::Footage),
-            layer("drawing", Content::Nodes(smallvec![Arc::clone(&drawing)])),
-            layer(
-                "moving",
-                Content::Nodes(smallvec![Arc::clone(&drawing), drawing]),
-            ),
-        ],
+        layers,
     }
+}
+
+/// Together they use every program and every way to mix with what lies beneath.
+fn effects() -> impl Iterator<Item = ClipEffects> {
+    let vignette = Some(Vignette {
+        amount: 0.5,
+        size: 0.5,
+    });
+    let around = ClipEffects {
+        pixelate: Some(4.0),
+        glow: Some(Glow {
+            amount: 0.5,
+            threshold: 0.2,
+            radius: 4.0,
+        }),
+        blur: Some(2.0),
+        ..ClipEffects::default()
+    };
+    let mixes = [BlendMode::Screen, BlendMode::Multiply, BlendMode::Overlay];
+    let alone = mixes.map(|blend| ClipEffects {
+        blend,
+        vignette,
+        ..ClipEffects::default()
+    });
+    let with_neighbours = mixes.map(|blend| ClipEffects {
+        blend,
+        ..around.clone()
+    });
+    let normal = [
+        ClipEffects {
+            vignette,
+            ..ClipEffects::default()
+        },
+        around,
+    ];
+    normal.into_iter().chain(alone).chain(with_neighbours)
 }
 
 fn layer(item: &str, content: Content) -> Layer {
@@ -128,7 +172,7 @@ fn frames() -> FrameSet {
         pixels: Pixels::Memory(planes.collect()),
     };
     let id = LayerId {
-        item: "footage".to_owned(),
+        item: FOOTAGE.to_owned(),
         slot: Slot::Picture,
     };
     FrameSet(SmallVec::from_iter([(id, Arc::new(frame))]))

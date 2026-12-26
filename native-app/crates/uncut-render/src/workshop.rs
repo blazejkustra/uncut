@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bytemuck::Pod;
 use uncut_media::Frame;
-use wgpu::{CommandEncoder, SubmissionIndex};
+use wgpu::{CommandEncoder, SubmissionIndex, TextureView};
 
 use crate::footage::Footage;
 use crate::imports::Imports;
@@ -59,7 +59,11 @@ impl Workshop {
     }
 
     pub fn draw<V: Pod>(&mut self, draw: &Draw<V>) {
-        self.passes.draw(&mut self.encoder, draw);
+        self.passes.draw(&mut self.encoder, draw, None);
+    }
+
+    pub fn draw_graded<V: Pod>(&mut self, draw: &Draw<V>, grades: Option<&TextureView>) {
+        self.passes.draw(&mut self.encoder, draw, grades);
     }
 
     pub fn import(&mut self, frame: &Arc<Frame>) -> Result<Footage, RenderError> {

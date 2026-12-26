@@ -24,6 +24,10 @@ struct Values {
   is_premultiplied: u32,
   // 0 keeps the colours, 1 reads them as SMPTE-C, 2 looks them up.
   tone: u32,
+  // Shows it turned over, left to right.
+  is_mirrored: u32,
+  rest: u32,
+  finish: Finish,
 }
 @group(0) @binding(0) var<uniform> values: Values;
 
@@ -115,7 +119,8 @@ fn colours_across(r: Reach, row: i32) -> vec2f {
 @fragment
 fn across(@builtin(position) position: vec4f) -> @location(0) vec4f {
   let ratio = values.shown.x / values.content.z;
-  let at = (position.x + values.column - values.content.x) * ratio;
+  let place = (position.x + values.column - values.content.x) * ratio;
+  let at = select(place, values.shown.x - place, values.is_mirrored != 0u);
   let down = i32(floor(position.y));
   let row = down + i32(values.row);
   let whole = reach(at, ratio, 0.5, 1.0);
@@ -189,6 +194,26 @@ fn to_rgb(sample: vec3f) -> vec3f {
   return vec3f(dot(values.rows[0].xyz, sample), dot(values.rows[1].xyz, sample), dot(values.rows[2].xyz, sample));
 }
 
+// The picture's colour, encoded RGB with a straight alpha.
+fn colour_at(canvas: vec2f) -> vec4f {
+  let column = i32(floor(canvas.x - values.column));
+  let ratio = values.shown.y / values.content.w;
+  let at = (canvas.y - values.content.y) * ratio;
+  let sum = picture_down(reach(at, ratio, 0.5, 1.0), column);
+  if values.planes != 1u {
+    let colours = colours_down(reach(at, ratio, values.sited.y, 2.0), column);
+    return vec4f(toned(to_rgb(vec3f(sum.r, colours))), 1.0);
+  }
+  if values.has_alpha == 0u {
+    return vec4f(toned(sum.rgb), 1.0);
+  }
+  let alpha = clamp(sum.a, 0.0, 1.0);
+  if alpha <= 0.0 {
+    return vec4f(0.0);
+  }
+  return vec4f(toned(sum.rgb / alpha), alpha);
+}
+
 @fragment
 fn onto(@builtin(position) position: vec4f) -> @location(0) vec4f {
   let canvas = position.xy + values.cover.origin;
@@ -196,20 +221,17 @@ fn onto(@builtin(position) position: vec4f) -> @location(0) vec4f {
   if share <= 0.0 {
     return vec4f(0.0);
   }
-  let column = i32(floor(canvas.x - values.column));
-  let ratio = values.shown.y / values.content.w;
-  let at = (canvas.y - values.content.y) * ratio;
-  let sum = picture_down(reach(at, ratio, 0.5, 1.0), column);
-  if values.planes != 1u {
-    let colours = colours_down(reach(at, ratio, values.sited.y, 2.0), column);
-    return vec4f(toned(to_rgb(vec3f(sum.r, colours))), 1.0) * share;
-  }
-  let alpha = clamp(sum.a, 0.0, 1.0);
-  if values.has_alpha == 0u {
-    return vec4f(toned(sum.rgb), 1.0) * share;
-  }
-  if alpha <= 0.0 {
+  let colour = colour_at(canvas);
+  return vec4f(colour.rgb * colour.a, colour.a) * share;
+}
+
+// The same with everything of `Finish`.
+@fragment
+fn onto_finished(@builtin(position) position: vec4f) -> @location(0) vec4f {
+  let canvas = position.xy + values.cover.origin;
+  let share = coverage(values.cover, canvas);
+  if share <= 0.0 && values.finish.blend == 0u {
     return vec4f(0.0);
   }
-  return vec4f(toned(sum.rgb / alpha) * alpha, alpha) * share;
+  return finished(values.finish, recoloured(values.finish, colour_at(canvas)), canvas, share);
 }

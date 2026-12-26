@@ -16,6 +16,7 @@ mod platform;
 mod player;
 #[cfg(feature = "test-support")]
 pub mod test_support;
+mod treatments;
 
 pub use error::EngineError;
 pub use export::{

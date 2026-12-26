@@ -20,6 +20,7 @@ const SLOTS_PER_CHUNK: usize = 128;
 const PICTURES: usize = 3;
 const VOLUME: u32 = 4;
 const SAMPLER: u32 = 5;
+const GRADES: u32 = 6;
 pub(crate) const LEARNED_ENTRY: &str = "uncut_colour";
 
 /// A fragment shader and the file it is in.
@@ -29,6 +30,16 @@ pub(crate) enum Program {
     FootageAcross,
     /// Scales its columns, maps its tones and lays it down.
     FootageOnto,
+    /// The same with the effects that look at one pixel, a mask and what lies on the picture.
+    FootageFinished,
+    /// Lays down a picture whose effects look around, or takes the next step with it.
+    Plate,
+    /// The mean colour of each block of a picture.
+    Blocks,
+    /// The bright parts of a picture, in half its size.
+    Bright,
+    /// Grain, a vignette and bars without the picture under them.
+    Overlaid,
     Lay,
     Solid,
     Gradient,
@@ -54,6 +65,7 @@ pub(crate) enum Program {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Source {
     Footage,
+    Plate,
     Lay,
     Gradient,
     Blur,
@@ -68,6 +80,11 @@ impl Program {
         match self {
             Self::FootageAcross => (Source::Footage, "across"),
             Self::FootageOnto => (Source::Footage, "onto"),
+            Self::FootageFinished => (Source::Footage, "onto_finished"),
+            Self::Plate => (Source::Plate, "plate"),
+            Self::Blocks => (Source::Plate, "blocks"),
+            Self::Bright => (Source::Plate, "bright"),
+            Self::Overlaid => (Source::Plate, "overlaid"),
             Self::Lay => (Source::Lay, "lay"),
             Self::Solid => (Source::Lay, "solid"),
             Self::Gradient => (Source::Gradient, "gradient"),
@@ -89,7 +106,14 @@ impl Program {
 impl Source {
     fn wgsl(self) -> String {
         let own = match self {
-            Self::Footage => include_str!("shaders/footage.wgsl"),
+            Self::Footage => concat!(
+                include_str!("shaders/finish.wgsl"),
+                include_str!("shaders/footage.wgsl")
+            ),
+            Self::Plate => concat!(
+                include_str!("shaders/finish.wgsl"),
+                include_str!("shaders/plate.wgsl")
+            ),
             Self::Lay => include_str!("shaders/lay.wgsl"),
             Self::Gradient => include_str!("shaders/gradient.wgsl"),
             Self::Blur => include_str!("shaders/blur.wgsl"),
@@ -113,6 +137,9 @@ pub(crate) enum Blend {
     /// Premultiplied, over what is there.
     Over,
     Add,
+    /// These two mix the colours with those beneath, which have to be opaque.
+    Screen,
+    Multiply,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -213,13 +240,19 @@ impl Passes {
         }
     }
 
-    pub fn draw<V: Pod>(&mut self, encoder: &mut CommandEncoder, draw: &Draw<V>) {
+    /// `grades` are colours to look the picture's own up in, beside those of `Draw::volume`.
+    pub fn draw<V: Pod>(
+        &mut self,
+        encoder: &mut CommandEncoder,
+        draw: &Draw<V>,
+        grades: Option<&TextureView>,
+    ) {
         let [x, y, width, height] = draw.area;
         if width == 0 || height == 0 {
             return;
         }
         let (chunk, offset) = self.store(bytemuck::bytes_of(draw.values));
-        let group = self.group(chunk, draw.pictures, draw.volume);
+        let group = self.group(chunk, draw.pictures, [draw.volume, grades]);
         let pipeline = self.pipeline(draw.program, draw.format, draw.blend);
         let load = match draw.before {
             Before::Keep => LoadOp::Load,
@@ -271,7 +304,7 @@ impl Passes {
         &self,
         chunk: usize,
         pictures: &[&TextureView],
-        volume: Option<&TextureView>,
+        volumes: [Option<&TextureView>; 2],
     ) -> BindGroup {
         let picture = |index: usize| {
             let view = pictures.get(index).copied().unwrap_or(&self.blank);
@@ -285,7 +318,7 @@ impl Passes {
             offset: 0,
             size: wgpu::BufferSize::new(SLOT as u64),
         };
-        let volume = volume.unwrap_or(&self.blank_volume);
+        let [volume, grades] = volumes.map(|volume| volume.unwrap_or(&self.blank_volume));
         self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &self.layout,
@@ -304,6 +337,10 @@ impl Passes {
                 BindGroupEntry {
                     binding: SAMPLER,
                     resource: BindingResource::Sampler(&self.sampler),
+                },
+                BindGroupEntry {
+                    binding: GRADES,
+                    resource: BindingResource::TextureView(grades),
                 },
             ],
         })
@@ -364,8 +401,20 @@ impl Blend {
             dst_factor: BlendFactor::One,
             operation: BlendOperation::Add,
         };
+        let mixing = |src_factor, dst_factor| {
+            Some(BlendState {
+                color: BlendComponent {
+                    src_factor,
+                    dst_factor,
+                    operation: BlendOperation::Add,
+                },
+                alpha: BlendComponent::OVER,
+            })
+        };
         match self {
             Self::Replace => None,
+            Self::Screen => mixing(BlendFactor::One, BlendFactor::OneMinusSrc),
+            Self::Multiply => mixing(BlendFactor::Dst, BlendFactor::OneMinusSrcAlpha),
             Self::Over => Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
             Self::Add => Some(BlendState {
                 color: sum,
@@ -397,6 +446,7 @@ fn bindings(device: &Device) -> BindGroupLayout {
     entries.push(entry(VOLUME, texture(TextureViewDimension::D3)));
     let sampler = BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
     entries.push(entry(SAMPLER, sampler));
+    entries.push(entry(GRADES, texture(TextureViewDimension::D3)));
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: None,
         entries: &entries,

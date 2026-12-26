@@ -191,7 +191,6 @@ pub fn is_same_picture(one: (&FramePlan, &FrameSet), other: (&FramePlan, &FrameS
 }
 
 fn is_same_layer(one: &Layer, other: &Layer) -> bool {
-    let is_still = |layer: &Layer| layer.effects.is_none() && layer.shaders.is_empty();
     one.item == other.item
         && is_same_content(&one.content, &other.content)
         && one.clip_box == other.clip_box
@@ -199,8 +198,22 @@ fn is_same_layer(one: &Layer, other: &Layer) -> bool {
         && one.opacity == other.opacity
         && one.motion == other.motion
         && one.cut == other.cut
-        && is_still(one)
-        && is_still(other)
+        && has_same_effects(one, other)
+}
+
+/// Effects may move on with time while everything else stays.
+fn has_same_effects(one: &Layer, other: &Layer) -> bool {
+    let is_same = match (&one.effects, &other.effects) {
+        (None, None) => true,
+        (Some(own), Some(theirs)) => {
+            (Arc::ptr_eq(own, theirs) || own == theirs)
+                && own.moment(one.local, one.seconds) == own.moment(other.local, other.seconds)
+        }
+        _ => false,
+    };
+    is_same
+        && one.shaders == other.shaders
+        && (one.shaders.is_empty() || one.seconds == other.seconds)
 }
 
 fn is_same_content(one: &Content, other: &Content) -> bool {
