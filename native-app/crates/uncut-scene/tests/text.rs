@@ -1,0 +1,305 @@
+//! Lines of text against Chromium's, and what becomes of letters in a draw list.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use uncut_scene::{
+    Color, Command, DrawList, Fill, FontName, Fonts, Laid, Letters, Node, NodeContent, Panel,
+    PictureSource, Resolver, Shadow, Stroke, TextAlign, TextNode, TextPart, TextSpan, TextStyle,
+    TextWidth,
+};
+
+const CANVAS: (u32, u32) = (1920, 1080);
+const WHITE: Color = Color([1.0; 4]);
+
+fn style(family: &str, size: f64, weight: f64, width: TextWidth) -> TextStyle {
+    TextStyle {
+        fonts: Arc::new([FontName::named(family), FontName::AnySans]),
+        size,
+        weight,
+        italic: false,
+        line_height: 1.2,
+        letter_spacing: 0.0,
+        tabular: false,
+        align: TextAlign::Left,
+        width,
+    }
+}
+
+fn text(content: &str, style: TextStyle) -> TextNode {
+    TextNode {
+        text: content.into(),
+        style,
+        spans: Arc::new([]),
+        fill: Fill::Solid(WHITE),
+        stroke: None,
+        shadow: None,
+        panel: None,
+        parts: Vec::new(),
+    }
+}
+
+fn plain(content: &str) -> TextNode {
+    text(
+        content,
+        style("DM Sans", 48.0, 400.0, TextWidth::UpTo(900.0)),
+    )
+}
+
+fn resolver() -> Resolver {
+    Resolver::new(Fonts::load(&[]))
+}
+
+fn drawn(resolver: &mut Resolver, text: TextNode) -> Arc<DrawList> {
+    let node = Node::new(NodeContent::Text(Box::new(text)));
+    resolver
+        .resolve(&[node], CANVAS)
+        .expect("a text can be drawn")
+}
+
+fn letters(commands: &[Command]) -> Vec<&Letters> {
+    let mut found = Vec::new();
+    for command in commands {
+        match command {
+            Command::Letters { letters, .. } => found.push(letters),
+            Command::Layer(layer) => found.extend(self::letters(&layer.commands)),
+            _ => {}
+        }
+    }
+    found
+}
+
+fn laid(list: &DrawList) -> &Arc<Laid> {
+    &letters(&list.commands)[0].laid
+}
+
+#[test]
+fn lines_break_where_chromium_breaks_them() {
+    let mut resolver = resolver();
+    let mut wrong = Vec::new();
+    let cases = include_str!("data/line-breaks.tsv");
+    for case in cases.lines() {
+        let fields: Vec<&str> = case.split('\t').collect();
+        let [family, size, weight, width, content, lines, widths] = fields[..] else {
+            panic!("{case}");
+        };
+        let number = |text: &str| text.parse::<f64>().expect("a number");
+        let style = style(
+            family,
+            number(size),
+            number(weight),
+            TextWidth::Fixed(number(width)),
+        );
+        let laid = resolver.lay_out(&text(content, style));
+        let own: Vec<&str> = laid
+            .lines
+            .iter()
+            .map(|line| content[line.text.clone()].trim_end())
+            .collect();
+        if own.join("|") != lines {
+            wrong.push(format!("{} for {lines}", own.join("|")));
+            continue;
+        }
+        let is_japanese = content.contains(|c| ('\u{3000}'..'\u{a000}').contains(&c));
+        let most = if is_japanese { 3.0 } else { 1.0 };
+        for (line, expected) in laid.lines.iter().zip(widths.split('|')) {
+            let difference = (line.width - number(expected)).abs();
+            if difference > most {
+                wrong.push(format!("{} pixels in {lines}", difference));
+            }
+        }
+    }
+    assert_eq!(cases.lines().count(), 40);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_letter_that_is_a_picture_never_goes_with_the_outlines() {
+    let mut resolver = resolver();
+    let list = drawn(&mut resolver, plain("Go 🚀 now 👩‍💻!"));
+    for letters in letters(&list.commands) {
+        assert!(!letters.laid.runs[letters.run].has_pictures);
+    }
+    let pictures = list.commands.iter().filter_map(|command| match command {
+        Command::Picture {
+            source: PictureSource::Bitmap(bitmap),
+            ..
+        } => Some(bitmap),
+        _ => None,
+    });
+    let pictures: Vec<_> = pictures.collect();
+    assert_eq!(pictures.len(), 2, "two emoji, one of three signs");
+    for bitmap in pictures {
+        let colours = bitmap.rgba.as_chunks::<4>().0;
+        assert!(
+            colours
+                .iter()
+                .any(|[r, g, b, a]| *a == 255 && (r != g || g != b))
+        );
+    }
+}
+
+#[test]
+fn alignment_moves_lines_inside_the_box() {
+    let mut resolver = resolver();
+    let mut starts = |align| {
+        let style = TextStyle {
+            align,
+            ..style("DM Sans", 48.0, 400.0, TextWidth::Fixed(800.0))
+        };
+        let list = drawn(&mut resolver, text("short", style));
+        assert_eq!(laid(&list).size[0], 800.0);
+        let line = &laid(&list).lines[0];
+        (line.x, line.width)
+    };
+    let (left, width) = starts(TextAlign::Left);
+    assert_eq!(left, 0.0);
+    assert!((starts(TextAlign::Center).0 - (800.0 - width) / 2.0).abs() < 0.5);
+    assert!((starts(TextAlign::Right).0 - (800.0 - width)).abs() < 0.5);
+}
+
+#[test]
+fn a_text_without_a_width_is_as_wide_as_its_longest_line() {
+    let mut resolver = resolver();
+    let list = drawn(&mut resolver, plain("one\nmuch longer"));
+    let laid = laid(&list);
+    let widest = laid.lines.iter().map(|line| line.width).fold(0.0, f64::max);
+    assert!((laid.size[0] - widest).abs() < 0.1);
+    assert_eq!(laid.lines.len(), 2);
+}
+
+#[test]
+fn letter_spacing_counts_in_em() {
+    let mut resolver = resolver();
+    let mut width = |letter_spacing| {
+        let style = TextStyle {
+            letter_spacing,
+            ..plain("").style
+        };
+        laid(&drawn(&mut resolver, text("spaced", style))).lines[0].width
+    };
+    let difference = width(0.1) - width(0.0);
+    assert!((difference - 6.0 * 4.8).abs() < 0.5, "{difference}");
+}
+
+#[test]
+fn a_panel_reserves_its_padding_and_lies_below_the_letters() {
+    let mut resolver = resolver();
+    let bare = laid(&drawn(&mut resolver, plain("label"))).size;
+    let panel = Panel {
+        color: Color([0.0, 0.0, 0.0, 1.0]),
+        padding: [20.0, 10.0],
+        radius: 8.0,
+        around_lines: false,
+    };
+    let node = TextNode {
+        panel: Some(panel),
+        ..plain("label")
+    };
+    let list = drawn(&mut resolver, node);
+    let size = laid(&list).size;
+    assert!((size[0] - bare[0] - 40.0).abs() < 0.1 && (size[1] - bare[1] - 20.0).abs() < 0.1);
+    assert!(matches!(list.commands[0], Command::Fill { .. }));
+    assert!(matches!(
+        list.commands.last(),
+        Some(Command::Letters { .. })
+    ));
+}
+
+#[test]
+fn a_shadow_and_a_stroke_lie_below_the_letters() {
+    let mut resolver = resolver();
+    let node = TextNode {
+        stroke: Some(Stroke {
+            width: 4.0,
+            fill: Fill::Solid(Color([0.0, 0.0, 0.0, 1.0])),
+        }),
+        shadow: Some(Shadow {
+            x: 0.0,
+            y: 2.0,
+            blur: 18.0,
+            color: Color([0.0, 0.0, 0.0, 0.45]),
+        }),
+        ..plain("deep")
+    };
+    let list = drawn(&mut resolver, node);
+    let [
+        Command::Layer(shadow),
+        Command::Letters {
+            stroke: Some(4.0), ..
+        },
+        Command::Letters { stroke: None, .. },
+    ] = &list.commands[..]
+    else {
+        panic!("{:?}", list.commands);
+    };
+    assert!((shadow.blur - 9.0).abs() < 1e-9 && (shadow.opacity - 0.45).abs() < 1e-6);
+}
+
+#[test]
+fn words_on_their_way_leave_the_lines_as_they_are() {
+    let mut resolver = resolver();
+    let content = "one two three";
+    let there = drawn(&mut resolver, plain(content));
+    let part = TextPart {
+        range: 4..7,
+        opacity: 0.5,
+        scale: 0.8,
+        shift: 6.0,
+    };
+    let node = TextNode {
+        parts: vec![part],
+        ..plain(content)
+    };
+    let arriving = drawn(&mut resolver, node);
+    assert!(Arc::ptr_eq(laid(&there), laid(&arriving)));
+    assert_ne!(there.digest, arriving.digest);
+    let layers = arriving.commands.iter();
+    assert_eq!(
+        layers
+            .filter(|command| matches!(command, Command::Layer(_)))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_span_changes_only_its_own_letters() {
+    let mut resolver = resolver();
+    let red = Color([1.0, 0.0, 0.0, 1.0]);
+    let span = TextSpan {
+        range: 4..7,
+        color: Some(red),
+        weight: Some(800.0),
+        fonts: None,
+        scale: 1.0,
+        marker: None,
+    };
+    let node = TextNode {
+        spans: Arc::new([span]),
+        ..plain("one two three")
+    };
+    let list = drawn(&mut resolver, node);
+    let colours: Vec<_> = list
+        .commands
+        .iter()
+        .filter_map(|command| match command {
+            Command::Letters { paint, .. } => Some(paint.fill.clone()),
+            _ => None,
+        })
+        .collect();
+    let white = Fill::Solid(WHITE);
+    assert_eq!(colours, [white.clone(), Fill::Solid(red), white]);
+}
+
+#[test]
+fn the_font_of_a_brand_wins_over_a_bundled_one() {
+    let mono = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts/DMMono-Regular.ttf");
+    let folder = tempfile::tempdir().expect("a folder");
+    let brand: PathBuf = folder.path().join("Brand.ttf");
+    std::fs::copy(mono, &brand).expect("a font");
+    let (own, plain) = (Fonts::load(&[brand]), Fonts::load(&[]));
+    assert_ne!(own.digest(), plain.digest());
+    assert!(plain.has("DM Sans") && plain.has("Inter") && plain.has("JetBrains Mono"));
+    assert!(!plain.has("Surely Not Installed"));
+}

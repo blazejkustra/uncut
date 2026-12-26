@@ -13,7 +13,7 @@ use crate::draw::{
 };
 use crate::node::{Fill, MAX_STOPS, Node, NodeContent, Outline, Shape};
 use crate::svg::Drawing;
-use crate::text::{Bitmaps, DrawingFonts, Fonts, TextEngine};
+use crate::text::{Bitmaps, DrawingFonts, Fonts, Laid, TextEngine, TextNode};
 
 const MOST_KEPT: usize = 1024;
 
@@ -68,6 +68,11 @@ impl Resolver {
             paths: HashMap::new(),
             drawings: HashMap::new(),
         }
+    }
+
+    /// The lines of a text, as `resolve` places them.
+    pub fn lay_out(&mut self, text: &TextNode) -> Arc<Laid> {
+        self.text.lay_out(text)
     }
 
     /// Refuses with the path of the node and field.

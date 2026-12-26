@@ -133,12 +133,14 @@ impl Reach {
         }
     }
 
-    /// The same with the space of a line spread evenly above and below.
+    /// The same with the space of a line around it. As in Chromium, the half above is a whole number
+    /// of pixels.
     fn leaded(self, line_height: f64) -> Self {
-        let leading = (line_height - self.ascent - self.descent) / 2.0;
+        let leading = line_height - self.ascent - self.descent;
+        let above = (leading / 2.0).floor();
         Self {
-            ascent: self.ascent + leading,
-            descent: self.descent + leading,
+            ascent: self.ascent + above,
+            descent: self.descent + leading - above,
         }
     }
 
@@ -204,7 +206,7 @@ impl<'a> Setter<'a> {
                 text: line.text_range(),
                 x: self.block[0] + self.inline[0] + free * share,
                 top,
-                baseline: top + extent.ascent,
+                baseline: (top + extent.ascent).round(),
                 width: line_width,
                 height: extent.ascent + extent.descent,
             };
@@ -327,7 +329,7 @@ impl<'a> Setter<'a> {
             span: usize::from(brush).checked_sub(1),
             line: 0,
             glyphs,
-            ink: ink.map(|ink| ink.inflate(STEM_GROWTH, STEM_GROWTH)),
+            ink: ink.map(|ink| ink.inflate(2.0 * STEM_GROWTH, 2.0 * STEM_GROWTH)),
         }
     }
 
