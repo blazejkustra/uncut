@@ -65,6 +65,7 @@ export class EditingSession {
   private readonly core: Core;
   private readonly agents: ReadonlyArray<NamedAgent>;
   private readonly initial: Project;
+  private readonly linksFollow: boolean;
   private readonly rows = new Map<number, StoredRow>();
   private readonly unlogged: Array<UnloggedChange> = [{ revision: 0, what: "The project was opened" }];
   private readonly undone = new Map<string, { entries: ReadonlyArray<LogEntry>; revision: number }>();
@@ -74,8 +75,10 @@ export class EditingSession {
   private future: Array<number> = [];
   private pushedForTurn: string | undefined;
 
-  constructor(core: Core, project: Project, agents: ReadonlyArray<NamedAgent> = []) {
+  /** With `linksFollow` off, ops apply exactly as written: nothing linked moves along. */
+  constructor(core: Core, project: Project, agents: ReadonlyArray<NamedAgent> = [], { linksFollow = true } = {}) {
     this.core = core;
+    this.linksFollow = linksFollow;
     this.initial = project;
     this.session = { project, revision: 0, log: [] };
     this.rows.set(0, { kind: "initial", project });
@@ -131,7 +134,7 @@ export class EditingSession {
     const before = this.session.project;
     const inert = agent ? this.core.rules.inertFieldProblem(before, typed) : undefined;
     if (inert) throw new Refused("inert", inert.message, [inert]);
-    const linked = this.core.follow.withLinks(before, typed);
+    const linked = this.linksFollow ? this.core.follow.withLinks(before, typed) : { ops: typed };
     if ("problem" in linked) throw new Refused("linked", linked.problem, [{ code: "linked", path: "/ops", message: linked.problem }]);
 
     const applied = this.apply(linked.ops, { baseRevision, summary, agent, agentId });

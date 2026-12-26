@@ -4,6 +4,7 @@ import type { Step } from "../answer/index.ts";
 /** The row of FEATURES.tsv each function's cases belong to. */
 export const FEATURE_OF: Readonly<Record<string, string>> = {
   "edit.session": "engine.atomic",
+  "apply.session": "engine.atomic",
   "validate.project": "project.validate",
   "validate.ops": "project.validate",
   "validate.module": "project.validate",

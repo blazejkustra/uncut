@@ -1,7 +1,7 @@
 import type { Core, Patch, Project } from "./core.ts";
 import { asJson } from "./core.ts";
 
-export const FAMILIES = ["edit", "validate", "timeline", "audio"] as const;
+export const FAMILIES = ["edit", "apply", "validate", "timeline", "audio"] as const;
 export type Family = (typeof FAMILIES)[number];
 
 export type ProjectRef = string | { readonly base: string; readonly patch: Patch } | Project;
@@ -32,6 +32,9 @@ export interface Definition {
 }
 
 export type Line = Case | Definition;
+
+/** A list of steps on one project, answered with a list of steps. */
+export const isSession = ({ fn }: Pick<Case, "fn">) => fn.endsWith(".session");
 
 export const isDefinition = (line: Line): line is Definition => "define" in line;
 

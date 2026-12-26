@@ -5,6 +5,7 @@ use serde_json::Value;
 use crate::answer::Answerer;
 use crate::cases::{self, Case, Line, Projects};
 use crate::compare::answer_difference;
+use crate::edits::only_applies;
 use crate::files::Input;
 use crate::tolerance::Tolerances;
 
@@ -14,27 +15,25 @@ pub struct Choice {
     /// Check the cases of these functions only
     #[arg(long = "function")]
     functions: Vec<String>,
-    /// Leave out the cases that play a project with sequences
+    /// Leave out the editing sessions that need more than applying ops: links, newer edits, undo
     #[arg(long)]
-    without_sequences: bool,
+    only_applies: bool,
 }
 
 impl Choice {
     fn includes(&self, projects: &Projects, case: &Case) -> Result<bool> {
         let is_chosen = self.functions.is_empty() || self.functions.contains(&case.function);
-        Ok(is_chosen && !(self.without_sequences && plays_sequences(projects, case)?))
+        Ok(is_chosen && !(self.only_applies && needs_more(projects, case)?))
     }
 }
 
-/// A layout has the project's own items only, whatever its sequences hold.
-fn plays_sequences(projects: &Projects, case: &Case) -> Result<bool> {
-    let Some(reference) = case.input.get("project") else {
-        return Ok(false);
-    };
-    if case.function == "timeline.layout" {
+fn needs_more(projects: &Projects, case: &Case) -> Result<bool> {
+    if case.function != "edit.session" {
         return Ok(false);
     }
-    Ok(projects.resolve(reference)?.get("sequences").is_some())
+    let project = projects.resolve(&case.input["project"])?;
+    let expected = case.expect.as_ref();
+    Ok(!expected.is_some_and(|expected| only_applies(&case.input, &project, expected)))
 }
 
 #[derive(Args, Clone, Default)]

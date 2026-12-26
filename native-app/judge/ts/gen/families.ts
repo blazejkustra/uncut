@@ -22,7 +22,7 @@ export interface Generation {
 type Question = Omit<Case, "expect" | "source" | "feature">;
 type Draft = Exclude<Line, Case> | Question;
 
-const FAMILY_SALT: Readonly<Record<Family, number>> = { edit: 0x1000193, validate: 0x2000321, timeline: 0x3000517, audio: 0x4000721 };
+const FAMILY_SALT: Readonly<Record<Family, number>> = { edit: 0x1000193, apply: 0x5000917, validate: 0x2000321, timeline: 0x3000517, audio: 0x4000721 };
 const randomFor = (family: Family, seed: number) => new Random(Math.imul(seed, 0x9e3779b1) ^ FAMILY_SALT[family]);
 
 const AGENTS: ReadonlyArray<NamedAgent> = [
@@ -38,10 +38,10 @@ class SessionWriter {
   private readonly turns: Array<string> = [];
   private turn: AgentTurn | undefined;
 
-  constructor(rng: Random, session: EditingSession, seed: number) {
+  constructor(rng: Random, session: EditingSession, prefix: string) {
     this.rng = rng;
     this.session = session;
-    this.edits = new EditWriter(rng, `s${seed}`);
+    this.edits = new EditWriter(rng, prefix);
   }
 
   next(): Step {
@@ -53,6 +53,18 @@ class SessionWriter {
       [5, () => ({ do: "undoTurn", turnId: this.someTurn(), label: "Undid a turn" })],
       [3, () => ({ do: "redoTurn", turnId: this.someTurn(), label: "Redid a turn" })],
     ])();
+  }
+
+  /** An edit by someone who saw the newest project. */
+  apply(): Step {
+    const { rng } = this;
+    const agent = rng.chance(0.4) ? this.agentTurn() : undefined;
+    return {
+      do: "edit",
+      ops: this.edits.ops(this.session.snapshot.project),
+      ...(agent ? { agent } : {}),
+      ...(agent && rng.chance(0.08) ? { dryRun: true } : {}),
+    };
   }
 
   private someTurn = () => (this.turns.length && this.rng.chance(0.95) ? this.rng.pick(this.turns.slice(-4)) : "no-turn");
@@ -88,15 +100,16 @@ class SessionWriter {
   }
 }
 
-function* editDrafts({ core, examples, seed, steps }: Generation): Generator<Draft> {
-  const rng = randomFor("edit", seed);
+function* sessionDrafts({ core, examples, seed, steps }: Generation, family: "edit" | "apply"): Generator<Draft> {
+  const rng = randomFor(family, seed);
   const project = randomProject(core, rng, examples);
-  const session = new EditingSession(core, structuredClone(project), AGENTS);
-  const writer = new SessionWriter(rng, session, seed);
-  const script: Array<Step> = [{ do: "convertLinks" }];
-  const answers = [answerStep(core, session, script[0]!)];
+  const linksFollow = family === "edit";
+  const session = new EditingSession(core, structuredClone(project), AGENTS, { linksFollow });
+  const writer = new SessionWriter(rng, session, family === "edit" ? `s${seed}` : `a${seed}`);
+  const script: Array<Step> = linksFollow ? [{ do: "convertLinks" }] : [];
+  const answers = script.map((step) => answerStep(core, session, step));
   for (let index = 0; index < steps; index++) {
-    const step = asJson(writer.next());
+    const step = asJson(linksFollow ? writer.next() : writer.apply());
     script.push(step);
     answers.push(answerStep(core, session, step));
     if (index % 6 !== 5) continue;
@@ -104,8 +117,8 @@ function* editDrafts({ core, examples, seed, steps }: Generation): Generator<Dra
     answers.push(undefined);
   }
   yield {
-    id: `edit.session.${seed}`,
-    fn: "edit.session",
+    id: `${family}.session.${seed}`,
+    fn: `${family}.session`,
     input: { project, agents: AGENTS, steps: script },
     tolerance: "float-sum",
     covers: sessionCovers(script, answers),
@@ -216,7 +229,8 @@ function* audioDrafts({ core, examples, seed }: Generation): Generator<Draft> {
 }
 
 export const GENERATORS: Readonly<Record<Family, (generation: Generation) => Generator<Draft>>> = {
-  edit: editDrafts,
+  edit: (generation) => sessionDrafts(generation, "edit"),
+  apply: (generation) => sessionDrafts(generation, "apply"),
   validate: validateDrafts,
   timeline: timelineDrafts,
   audio: audioDrafts,

@@ -27,7 +27,7 @@ pub fn answer_difference(
     if let Some(crash) = actual.get("crash") {
         return Ok(Some(format!("crash: {}", json::to_text(crash))));
     }
-    if case.function == "edit.session"
+    if case.function.ends_with(".session")
         && let (Some(expected), Some(actual)) = (expected.get("ok"), actual.get("ok"))
     {
         return session_difference(projects, case, expected, actual, rule);

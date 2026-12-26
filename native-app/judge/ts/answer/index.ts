@@ -24,8 +24,8 @@ export function answerStep(core: Core, session: EditingSession, step: Step): unk
   }
 }
 
-function editSession(core: Core, project: Project, input: any) {
-  const session = new EditingSession(core, project, input.agents);
+function editSession(core: Core, project: Project, input: any, options: { linksFollow: boolean }) {
+  const session = new EditingSession(core, project, input.agents, options);
   return { steps: (input.steps as ReadonlyArray<Step>).map((step) => answerStep(core, session, step)) };
 }
 
@@ -39,7 +39,8 @@ function modulesOf(core: Core, input: { extraModules?: ReadonlyArray<ModuleManif
 type Answerer = (core: Core, input: any, project: any) => unknown;
 
 const ANSWERERS: Readonly<Record<string, Answerer>> = {
-  "edit.session": (core, input, project) => editSession(core, project, input),
+  "edit.session": (core, input, project) => editSession(core, project, input, { linksFollow: true }),
+  "apply.session": (core, input, project) => editSession(core, project, input, { linksFollow: false }),
   "validate.project": (core, input, project) => core.validation.validateProject(project, modulesOf(core, input)),
   "validate.ops": (core, input) => core.validation.validateOps(input.ops),
   "validate.module": (core, input) => core.validation.validateModule(input.manifest),

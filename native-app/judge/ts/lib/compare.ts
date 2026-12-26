@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Answer, Case, Projects } from "./cases.ts";
+import { type Answer, type Case, isSession, type Projects } from "./cases.ts";
 import type { Core, Patch } from "./core.ts";
 
 export interface Rule {
@@ -94,6 +94,6 @@ export function answerDifference(core: Core, projects: Projects, tolerances: Tol
   if (!rule) return `No tolerance named ${task.tolerance}`;
   if ("crash" in actual) return `crash: ${actual.crash}`;
   if (task.fn === "timeline.visualsAt") return difference(withRestingValues(expected), withRestingValues(actual), rule);
-  if (task.fn !== "edit.session" || !("ok" in expected) || !("ok" in actual)) return difference(expected, actual, rule);
+  if (!isSession(task) || !("ok" in expected) || !("ok" in actual)) return difference(expected, actual, rule);
   return sessionDifference(core, projects, task, expected.ok, actual.ok, rule);
 }

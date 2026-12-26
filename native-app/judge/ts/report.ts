@@ -1,4 +1,4 @@
-import { type Case, isDefinition } from "./lib/cases.ts";
+import { type Case, isDefinition, isSession } from "./lib/cases.ts";
 import { readLines } from "./lib/files.ts";
 
 type Counts = Map<string, number>;
@@ -33,7 +33,7 @@ function countProblems({ fn, expect }: Case) {
 for await (const line of readLines(process.argv.slice(2))) {
   if (isDefinition(line)) continue;
   count(cases, line.fn);
-  if (line.fn === "edit.session") countSteps(line);
+  if (isSession(line)) countSteps(line);
   else if (line.fn.startsWith("validate.")) countProblems(line);
 }
 

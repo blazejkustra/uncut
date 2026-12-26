@@ -33,7 +33,9 @@ function otherAnswer(task: Case): Answer {
   const { expect: _expect, ...question } = task;
   const run = spawnSync("/bin/sh", ["-c", values.with!], { input: `${JSON.stringify(question)}\n`, encoding: "utf8", timeout: 20_000, maxBuffer: 1 << 28 });
   const line = run.stdout.split("\n").find(Boolean);
-  return line ? (JSON.parse(line) as Answer) : { crash: run.stderr.slice(0, 300) || `ended with ${run.status ?? run.signal}` };
+  if (!line) return { crash: run.stderr.slice(0, 300) || `ended with ${run.status ?? run.signal}` };
+  const { id: _id, ...answered } = JSON.parse(line) as Answer & { id?: string };
+  return answered;
 }
 
 /** The case with a fresh expect when both sides still disagree about it. */

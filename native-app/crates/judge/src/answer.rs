@@ -8,6 +8,7 @@ use uncut_compat::json;
 use uncut_model::{Module, Modules, Problem, validate_module, validate_ops, validate_project};
 
 use crate::cases::{self, Case, Line, Projects};
+use crate::edits;
 use crate::files::Input;
 use crate::frames;
 use crate::sounds;
@@ -16,7 +17,7 @@ use crate::worker::Worker;
 /// Answers a function from its input and the project the input names.
 type Function = fn(&Modules, &Value, &Value) -> Result<Value>;
 
-const FUNCTIONS: [(&str, Function); 9] = [
+const FUNCTIONS: [(&str, Function); 12] = [
     ("validate.project", |modules, input, project| {
         let modules = modules_for(modules, input)?;
         Ok(problems(validate_project(project, &modules)))
@@ -28,6 +29,7 @@ const FUNCTIONS: [(&str, Function); 9] = [
         Ok(problems(validate_module(&input["manifest"])))
     }),
     ("timeline.layout", |_, _, project| frames::layout(project)),
+    ("timeline.flatten", |_, _, project| frames::flatten(project)),
     ("timeline.visualsAt", |_, input, project| {
         frames::visuals_at(project, &input["frames"])
     }),
@@ -41,6 +43,8 @@ const FUNCTIONS: [(&str, Function); 9] = [
         sounds::duck_curves(project, &input["envelopes"], &input["frames"])
     }),
     ("audio.mixNote", |_, _, project| sounds::mix_note(project)),
+    ("edit.session", edits::session),
+    ("apply.session", edits::session),
 ];
 
 fn problems(problems: Vec<Problem>) -> Value {

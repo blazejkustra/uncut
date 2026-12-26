@@ -8,7 +8,7 @@ use uncut_compat::json::number;
 use uncut_core::clip_box::ClipBox;
 use uncut_core::moves::{Motion, WordStyle};
 use uncut_core::transition::{Reveal, RevealShape, TransitionEffect};
-use uncut_core::{Layout, Timeline, Visual};
+use uncut_core::{Layout, Timeline, Visual, flatten_sequences};
 use uncut_model::timeline::{main_end, project_duration};
 use uncut_model::{Canvas, JsonField, Project, Track};
 
@@ -71,6 +71,12 @@ pub fn layout(project: &Value) -> Result<Value> {
         "end": number(end),
         "mainEnd": number(main_end(&project)),
     }))
+}
+
+/// The project with what its sequences play in their place.
+pub fn flatten(project: &Value) -> Result<Value> {
+    let project = Arc::new(Project::from_value(project.clone())?);
+    Ok(flatten_sequences(&project).to_value())
 }
 
 /// The project as it plays.
