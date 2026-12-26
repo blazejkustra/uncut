@@ -3,25 +3,46 @@
 use std::collections::HashMap;
 
 use gpui::SharedString;
-use uncut_model::Id;
+use uncut_model::{Id, ItemType};
 
-use crate::timeline::board::Board;
+use crate::timeline::board::{Board, Clip};
 
 const LONGEST: usize = 32;
 
+/// How the core begins the label of a trim that takes linked items along. Their link's id follows.
+const TRIM_OF_LINKED: &str = "Trim group ";
+
 /// The names of all items that the open project had since it was opened.
 #[derive(Default)]
-pub struct Names(HashMap<Id, SharedString>);
+pub struct Names {
+    items: HashMap<Id, SharedString>,
+    links: HashMap<Id, String>,
+}
 
 impl Names {
     pub fn learn(&mut self, board: &Board) {
-        let clips = board.lanes.iter().flat_map(|lane| &lane.clips);
-        self.0
-            .extend(clips.map(|clip| (clip.item.id.clone(), clip.name.clone())));
+        let clips = || board.lanes.iter().flat_map(|lane| &lane.clips);
+        self.items
+            .extend(clips().map(|clip| (clip.item.id.clone(), clip.name.clone())));
+        let mut linked: HashMap<&Id, Vec<&Clip>> = HashMap::new();
+        for clip in clips() {
+            if let Some(link) = &clip.item.group {
+                linked.entry(link).or_default().push(clip);
+            }
+        }
+        self.links.extend(
+            linked
+                .iter()
+                .map(|(link, clips)| ((*link).clone(), name_of(clips))),
+        );
     }
 
     /// The text with names where it has ids.
     pub fn read(&self, text: &str) -> String {
+        if let Some(link) = text.strip_prefix(TRIM_OF_LINKED) {
+            let name = self.links.get(link).map_or("linked items", String::as_str);
+            return format!("Trim {name}");
+        }
         let is_around = |letter: char| !letter.is_alphanumeric();
         let mut read = String::with_capacity(text.len());
         for part in text.split_inclusive(char::is_whitespace) {
@@ -35,10 +56,21 @@ impl Names {
     }
 
     fn name(&self, word: &str) -> Option<String> {
-        match self.0.get(word) {
+        match self.items.get(word) {
             Some(name) => Some(short(name)),
             None => a_kind(word).map(str::to_string),
         }
+    }
+}
+
+/// A clip with its sound goes by the name of the clip.
+fn name_of(linked: &[&Clip]) -> String {
+    let mut pictures = linked
+        .iter()
+        .filter(|clip| clip.item.item_type != ItemType::Audio);
+    match (pictures.next(), pictures.next()) {
+        (Some(only), None) => short(&only.name),
+        _ => format!("{} items", linked.len()),
     }
 }
 
@@ -68,7 +100,9 @@ fn a_kind(word: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timeline::board::tests::sample;
+    use serde_json::json;
+
+    use crate::timeline::board::tests::{board, sample};
 
     #[test]
     fn a_label_has_names_in_place_of_ids() {
@@ -83,6 +117,22 @@ mod tests {
             names.read("Import clip-12.mp4 here"),
             "Import clip-12.mp4 here"
         );
+    }
+
+    #[test]
+    fn a_trim_of_linked_items_names_the_clip_or_counts_them() {
+        let clip = |id: &str, link: &str| json!({ "id": id, "type": "clip", "media": "m", "in": 0, "duration": 50, "group": link });
+        let sound = json!({ "id": "s", "type": "audio", "media": "m", "in": 0, "start": 0, "duration": 50, "group": "cut-a" });
+        let mut names = Names::default();
+        names.learn(&board(json!([
+            { "id": "main", "kind": "video", "name": "Main", "role": "main", "items": [
+                clip("a", "cut-a"), clip("b", "cut-b"), clip("c", "cut-b"),
+            ]},
+            { "id": "voice", "kind": "audio", "name": "Voice", "items": [sound] },
+        ])));
+        assert_eq!(names.read("Trim group cut-a"), "Trim m.mov");
+        assert_eq!(names.read("Trim group cut-b"), "Trim 2 items");
+        assert_eq!(names.read("Trim group cut-z"), "Trim linked items");
     }
 
     #[test]

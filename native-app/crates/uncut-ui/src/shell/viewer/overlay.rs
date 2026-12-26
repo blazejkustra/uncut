@@ -58,7 +58,7 @@ fn notes_of(transport: &Transport) -> Vec<SharedString> {
             let why = transport.trouble(&item.id)?;
             Some(why.to_string())
         });
-        let note = trouble.or_else(|| is_web_page(item).then(|| WEB_PAGE.to_string()));
+        let note = trouble.or_else(|| ended_format(item));
         if let Some(note) = note.map(SharedString::from)
             && !notes.contains(&note)
         {
@@ -68,13 +68,16 @@ fn notes_of(transport: &Transport) -> Vec<SharedString> {
     notes
 }
 
-const WEB_PAGE: &str =
-    "This project has an HTML graphic. This version of Uncut doesn't draw it yet.";
-
 /// Graphics from the time when the preview was a web page.
-fn is_web_page(item: &Item) -> bool {
+fn ended_format(item: &Item) -> Option<String> {
     let source = item.src.as_deref().unwrap_or_default();
-    item.item_type == ItemType::Graphic && !source.ends_with(".js")
+    if item.item_type != ItemType::Graphic || source.ends_with(".js") {
+        return None;
+    }
+    let file = source.rsplit('/').next().unwrap_or_default();
+    Some(format!(
+        "{file}: HTML graphics are no longer supported. Ask the agent to make it again."
+    ))
 }
 
 fn plate(text: impl IntoElement) -> gpui::Div {
@@ -122,5 +125,28 @@ impl Render for Overlay {
             .child(corner)
             .child(self.toasts.clone());
         takes_files(over, &self.models)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use uncut_model::JsonField;
+
+    use super::*;
+
+    fn note_of_graphic(source: &str) -> Option<String> {
+        let item =
+            json!({ "id": "g", "type": "graphic", "src": source, "start": 0, "duration": 30 });
+        ended_format(&Item::from_value(item).unwrap())
+    }
+
+    #[test]
+    fn a_graphic_of_the_ended_format_is_named() {
+        assert_eq!(
+            note_of_graphic("graphics/panel.html").unwrap(),
+            "panel.html: HTML graphics are no longer supported. Ask the agent to make it again."
+        );
+        assert_eq!(note_of_graphic("graphics/panel.js"), None);
     }
 }
