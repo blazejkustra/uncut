@@ -19,6 +19,7 @@ use crate::commands::LATER;
 use crate::desk::{Models, Section};
 use crate::number::clock;
 use crate::parts::{Button, Entry, Item, Look as _, Popups, TextField, icon, ring, words};
+use crate::preferences::preferences;
 use crate::theme;
 use crate::timeline::board::Board;
 use crate::timeline::incoming::{Carried, MediaDrag};
@@ -64,6 +65,7 @@ impl Library {
     pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.imports, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.pictures, |_, _, cx| cx.notify())
             .detach();
         Self {
@@ -258,6 +260,16 @@ impl Library {
                 pictures.frame(&media.id, seconds * 0.4, PICTURE, cx)
             }),
         };
+        let is_blank = || {
+            let pictures = self.models.pictures.read(cx);
+            pictures.has_no_frame(&media.id, seconds * 0.4, PICTURE)
+        };
+        let instead = match media.kind {
+            MediaKind::Audio => Some(Icon::Sound),
+            MediaKind::Image if is_blank() => Some(Icon::Generate),
+            _ if is_blank() => Some(Icon::Media),
+            _ => None,
+        };
         let add = {
             let (models, media) = (self.models.clone(), media.clone());
             move |window: &mut Window, cx: &mut App| add_to_timeline(&models, &media, window, cx)
@@ -311,12 +323,9 @@ impl Library {
                         .rounded(theme::RADIUS_CLIP),
                 )
             })
-            .when(media.kind == MediaKind::Audio, |it| {
-                it.flex().items_center().justify_center().child(icon(
-                    Icon::Sound,
-                    20.0,
-                    theme::TEXT_3,
-                ))
+            .when_some(instead, |it, instead| {
+                let instead = icon(instead, 20.0, theme::TEXT_3);
+                it.flex().items_center().justify_center().child(instead)
             })
             .children(length)
             .child(plus)
@@ -415,8 +424,38 @@ fn used_line(board: &Board, media: &Media) -> impl IntoElement + use<> {
         .children(parts)
 }
 
+/// How far the files are that were just brought in.
+fn reading((done, total): (usize, usize)) -> impl IntoElement {
+    let text = match total {
+        1 => "Reading 1 file".to_string(),
+        _ => format!("Reading {total} files, {done} done"),
+    };
+    let part = done as f32 / total as f32;
+    let line = div()
+        .h(px(2.0))
+        .rounded(px(1.0))
+        .bg(theme::faded(0xffffff, 0.1))
+        .child(div().h_full().w(relative(part)).bg(theme::ACCENT));
+    div()
+        .id("reading")
+        .role(Role::Status)
+        .aria_label(text.clone())
+        .flex()
+        .flex_none()
+        .flex_col()
+        .gap(px(5.0))
+        .px(px(SIDE))
+        .pb(px(10.0))
+        .child(words(text, theme::SMALL, theme::TEXT_2))
+        .child(line)
+}
+
 fn note(text: impl Into<SharedString>) -> AnyElement {
-    words(text, theme::SMALL, theme::TEXT_3)
+    let text = text.into();
+    words(text.clone(), theme::SMALL, theme::TEXT_3)
+        .id("library-note")
+        .role(Role::Status)
+        .aria_label(text)
         .whitespace_normal()
         .px(px(SIDE))
         .pt(px(8.0))
@@ -425,9 +464,10 @@ fn note(text: impl Into<SharedString>) -> AnyElement {
 
 fn add_to_timeline(models: &Models, media: &Media, window: &mut Window, cx: &mut App) {
     let playhead = models.transport.read(cx).frame();
+    let photo = preferences(cx).photo_seconds;
     models.session.update(cx, |session, cx| {
         if let Some(board) = session.kept_board() {
-            session.edit(add_media(&board, media, playhead), window, cx);
+            session.edit(add_media(&board, media, photo, playhead), window, cx);
         }
     });
 }
@@ -467,6 +507,7 @@ impl Render for Library {
                 .pb(px(8.0))
                 .child(TextField::new("Find by name", &input).with_icon(Icon::Search))
         });
+        let progress = self.models.imports.read(cx).progress(cx).map(reading);
         let board = self.models.session.read(cx).kept_board();
         let body = match board.filter(|_| is_media) {
             Some(board) => self.grid(board, cx),
@@ -482,6 +523,7 @@ impl Render for Library {
             .bg(theme::PANEL)
             .child(self.tabs(cx))
             .child(self.heading(name, is_media, cx))
+            .children(progress.filter(|_| is_media))
             .children(search)
             .child(body)
     }

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px, relative,
+    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use gpui_kit::component::input::InputState;
 
@@ -15,12 +15,10 @@ use super::Chat;
 use super::composer::models_menu;
 use crate::agent::{Help, Order, Reply, Request, RequestKind};
 use crate::assets::Icon;
+use crate::number::clock;
 use crate::parts::{Button, Look as _, TextField, icon, ring, words};
 use crate::theme::{self, Type};
 
-const LIMIT: Duration = Duration::from_secs(120);
-/// From here on the seconds show as a number.
-const CLOSE: u64 = 20;
 const LINES: usize = 4;
 
 /// The answer being put together for the question on top.
@@ -243,7 +241,6 @@ impl Chat {
             .bg(theme::RAISED)
             .border_1()
             .border_color(theme::BORDER_STRONG)
-            .children(left.map(line_of_time))
             .child(head)
             .child(inside)
             .child(self.request_buttons(request, cx))
@@ -431,29 +428,21 @@ fn radio(is_on: bool) -> impl IntoElement {
         })
 }
 
+/// How long an answer is waited for, and how many more questions there are.
 fn corner(left: Option<Duration>, rest: usize) -> Option<AnyElement> {
-    let seconds = left.map(|left| left.as_secs()).filter(|left| *left < CLOSE);
-    let text = match (seconds, rest) {
-        (Some(seconds), _) => format!("{seconds} s"),
-        (None, 0) => return None,
-        (None, rest) => format!("{rest} more"),
-    };
-    let text = words(text, theme::SMALL, theme::TEXT_3).figures();
-    Some(text.mt(px(1.0)).into_any_element())
-}
-
-fn line_of_time(left: Duration) -> impl IntoElement {
-    let part = left.as_secs_f32() / LIMIT.as_secs_f32();
-    div()
-        .absolute()
-        .top_0()
-        .left(theme::RADIUS_SHEET)
-        .right(theme::RADIUS_SHEET)
-        .h(px(2.0))
-        .child(
-            div()
-                .h_full()
-                .w(relative(part.clamp(0.0, 1.0)))
-                .bg(theme::CONTROL_OUTLINE),
-        )
+    let time = left.map(|left| clock(left.as_secs_f64()));
+    let more = (rest > 0).then(|| format!("{rest} more"));
+    let shown: Vec<String> = time.clone().into_iter().chain(more.clone()).collect();
+    if shown.is_empty() {
+        return None;
+    }
+    let time = time.map(|time| format!("{time} left to answer"));
+    let spoken: Vec<String> = time.into_iter().chain(more).collect();
+    let text = words(shown.join(", "), theme::SMALL, theme::TEXT_3)
+        .figures()
+        .mt(px(1.0))
+        .id("time-to-answer")
+        .role(Role::Timer)
+        .aria_label(spoken.join(", "));
+    Some(text.into_any_element())
 }

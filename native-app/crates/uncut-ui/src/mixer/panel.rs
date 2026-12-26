@@ -22,7 +22,7 @@ use crate::timeline::plan::{
 use crate::values::effects::{COMPRESS, DUCK, EQUALISER, Param, VOICE, effect};
 use crate::values::{Keep, Value};
 
-const WIDTH: f32 = 300.0;
+pub const PANEL: f32 = 300.0;
 
 pub struct SlotPanel {
     models: Models,
@@ -266,7 +266,7 @@ impl Render for SlotPanel {
             .id("slot-panel")
             .role(Role::Group)
             .aria_label("Effect")
-            .w(px(WIDTH))
+            .w(px(PANEL))
             .p(px(14.0))
             .flex()
             .flex_col()

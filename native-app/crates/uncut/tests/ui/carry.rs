@@ -92,6 +92,15 @@ fn files_dropped_beside_the_timeline_join_the_media() {
 }
 
 #[test]
+fn files_are_taken_right_after_a_key() {
+    let mut app = App::film();
+    let viewer = app.place("Viewer");
+    app.key("end");
+    app.tell(json!({ "do": "drop", "x": viewer.0, "y": viewer.1, "paths": ["/tmp/a.mov"] }));
+    assert_eq!(app.state()["toast"], "Bringing in 1 file");
+}
+
+#[test]
 fn files_held_over_the_lanes_show_the_frame_they_stick_to() {
     let mut app = App::film();
     let at = app.on_lane("V1", 312.0);

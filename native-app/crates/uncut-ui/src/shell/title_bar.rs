@@ -2,8 +2,8 @@
 
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Render, Role, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    MouseButton, ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use uncut_model::UpdateProject;
@@ -13,7 +13,7 @@ use crate::assets::Icon;
 use crate::desk::Models;
 use crate::exports::short_words;
 use crate::layout::{Panel, TITLE_BAR, ViewKind};
-use crate::parts::{Button, Entry, Item, Popups, Segments, TextField, go_home};
+use crate::parts::{Button, Entry, Item, Popups, Segments, TextField, Tip, go_home, words};
 use crate::theme;
 
 /// The room the window's own three buttons take.
@@ -93,6 +93,27 @@ impl TitleBar {
                 Popups::menu_under(press, entries, window, cx);
             })
             .into_any_element()
+    }
+
+    /// Says nothing as long as every change is on the disk.
+    fn trouble(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let trouble = self.models.session.read(cx).trouble()?;
+        let text = words("Not saved.", theme::SMALL, theme::WARNING)
+            .id("not-saved")
+            .role(Role::Alert)
+            .aria_label(format!("Not saved. {}", trouble.why))
+            .tooltip(Tip::view(trouble.why, SharedString::default(), None))
+            .tooltip_show_delay(theme::TOOLTIP_AFTER);
+        let session = self.models.session.clone();
+        let retry = trouble.can_retry.then(|| {
+            Button::quiet("retry-save", "Retry")
+                .named("Try to save again")
+                .on_press(move |_, window, cx| {
+                    session.update(cx, |session, cx| session.retry(window, cx));
+                })
+        });
+        let line = div().flex().items_center().pl(px(8.0)).gap(px(2.0));
+        Some(line.child(text).children(retry).into_any_element())
     }
 
     fn panel(&self, panel: Panel, window: &Window, cx: &Context<Self>) -> Button {
@@ -181,7 +202,8 @@ impl Render for TitleBar {
             .items_center()
             .gap(px(6.0))
             .child(self.panel(Panel::Library, window, cx))
-            .child(self.project(cx));
+            .child(self.project(cx))
+            .children(self.trouble(cx));
         let waits = self.models.talk.read(cx).is_any_waiting().then(|| {
             div()
                 .id("waits")

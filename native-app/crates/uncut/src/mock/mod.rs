@@ -5,8 +5,10 @@ mod agent;
 mod artwork;
 mod client;
 mod exports;
+mod imports;
 mod player;
 mod sample;
+mod setup;
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -15,18 +17,37 @@ use uncut_ui::host::Outside;
 
 pub use agent::Scene;
 pub use sample::Start;
+pub use setup::{Condition, Mac};
 
 /// What goes wrong, to see what the interface says about it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
     /// The disk is full before an export is done.
     Export,
+    /// The disk is full when the first files come in.
+    Import,
+    /// The first edit can't be written.
+    Save,
+    /// Something else broke `project.json` when the first edit is made. The second one mends it.
+    File,
+    /// The folder of the last project is gone.
+    Open,
+    /// The list of projects can't be read the first time.
+    Recents,
+    /// Opening and listing projects takes seconds.
+    Slow,
 }
 
 impl Fault {
     pub fn named(name: &str) -> Option<Self> {
         match name {
             "export" => Some(Self::Export),
+            "import" => Some(Self::Import),
+            "save" => Some(Self::Save),
+            "file" => Some(Self::File),
+            "open" => Some(Self::Open),
+            "recents" => Some(Self::Recents),
+            "slow" => Some(Self::Slow),
             _ => None,
         }
     }

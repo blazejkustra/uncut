@@ -60,7 +60,7 @@ impl RenderOnce for TextField {
         let field = div()
             .flex()
             .items_center()
-            .gap(px(6.0))
+            .gap(px(if self.icon.is_some() { 0.0 } else { 6.0 }))
             .h(px(self.height))
             .when(self.icon.is_some(), |it| it.pl(px(8.0)))
             .rounded(theme::RADIUS_CONTROL)

@@ -4,7 +4,7 @@ use gpui::{
 };
 use uncut_model::Project;
 
-use super::strip::{column, opening, scale, volume_field};
+use super::strip::{column, opening, scale, strip_of, volume_field};
 use super::{Source, Strips};
 use crate::desk::Models;
 use crate::number::{lufs, with_unit};
@@ -17,6 +17,7 @@ use crate::timeline::plan::{
 use crate::values::{Keep, apply, change};
 
 const WIDTH: f32 = 236.0;
+const PANEL: f32 = 280.0;
 /// Two bars of the level and one of the limiter.
 const METER: f32 = 20.0;
 
@@ -83,7 +84,7 @@ impl Strips {
             ceiling.is_none(),
             move |press, window, cx| {
                 let panel = cx.new(|cx| LimiterPanel::new(models.clone(), cx));
-                Popups::panel_above(press, panel.into(), window, cx);
+                Popups::panel_beside(strip_of(press, WIDTH), PANEL, panel.into(), window, cx);
             },
         );
         let target = target_of(project);
@@ -191,7 +192,7 @@ impl Render for LimiterPanel {
             .id("limiter-panel")
             .role(Role::Group)
             .aria_label("Limiter")
-            .w(px(280.0))
+            .w(px(PANEL))
             .p(px(14.0))
             .flex()
             .flex_col()

@@ -1,4 +1,5 @@
 //! The interface. GPUI's types stay inside this crate.
+#![recursion_limit = "256"]
 
 pub mod agent;
 mod app;
@@ -10,13 +11,17 @@ mod desk;
 pub mod driver;
 mod exports;
 pub mod host;
+mod imports;
 mod keymap;
 mod layout;
 mod mixer;
 mod number;
 mod parts;
 mod pictures;
+pub mod preferences;
 mod session;
+mod settings;
+pub mod setup;
 mod shell;
 mod stage;
 mod theme;

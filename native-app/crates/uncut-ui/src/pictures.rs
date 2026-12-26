@@ -20,6 +20,16 @@ struct FrameKey {
     height: u32,
 }
 
+impl FrameKey {
+    fn new(media: &str, seconds: f64, height: u32) -> Self {
+        Self {
+            media: media.to_string().into(),
+            at: (seconds * 1000.0).round() as i64,
+            height,
+        }
+    }
+}
+
 enum Kept<T> {
     Wanted,
     Missing,
@@ -92,6 +102,12 @@ impl Pictures {
         self.peaks.clear();
     }
 
+    /// Nobody can make a picture of it: the file is gone or can't be read.
+    pub fn has_no_frame(&self, media: &str, seconds: f64, height: u32) -> bool {
+        let key = FrameKey::new(media, seconds, height);
+        matches!(self.frames.get(&key), Some(Kept::Missing))
+    }
+
     /// The picture if it is here. If not it is fetched, and this entity tells when it came.
     pub fn frame(
         &mut self,
@@ -100,11 +116,7 @@ impl Pictures {
         height: u32,
         cx: &mut Context<Self>,
     ) -> Option<Arc<RenderImage>> {
-        let key = FrameKey {
-            media: media.to_string().into(),
-            at: (seconds * 1000.0).round() as i64,
-            height,
-        };
+        let key = FrameKey::new(media, seconds, height);
         if let Some(kept) = self.frames.get(&key) {
             return kept.get();
         }

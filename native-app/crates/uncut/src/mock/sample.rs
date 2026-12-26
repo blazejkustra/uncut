@@ -18,6 +18,8 @@ pub enum Start {
     Film,
     Large,
     Empty,
+    /// The welcome screen of a Mac without projects.
+    New,
 }
 
 impl Start {
@@ -26,6 +28,7 @@ impl Start {
             "film" => Some(Self::Film),
             "large" => Some(Self::Large),
             "empty" => Some(Self::Empty),
+            "new" => Some(Self::New),
             _ => None,
         }
     }
@@ -106,7 +109,7 @@ pub fn seconds_of(media: &str) -> Option<f64> {
 
 pub fn first(start: Start) -> Option<&'static str> {
     match start {
-        Start::Welcome => None,
+        Start::Welcome | Start::New => None,
         Start::Film => Some(FILM),
         Start::Large => Some(LARGE),
         Start::Empty => Some(EMPTY),
@@ -115,6 +118,11 @@ pub fn first(start: Start) -> Option<&'static str> {
 
 fn dir_of(known: &Known) -> String {
     format!("{HOME}/Movies/{}", known.folder)
+}
+
+/// The folder of the project that was open last.
+pub fn last() -> String {
+    dir_of(&KNOWN[0])
 }
 
 pub fn recents() -> Vec<RecentProject> {

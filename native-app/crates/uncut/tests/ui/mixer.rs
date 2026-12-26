@@ -213,3 +213,15 @@ fn it_fits_a_small_window_and_an_empty_project() {
     assert!(app.find(words).is_some());
     app.picture("mixer-empty");
 }
+
+#[test]
+fn a_panel_leaves_its_strip_in_sight() {
+    let mut app = mixer();
+    app.press("Add an effect to Voice");
+    app.press("Voice preset, EQ and compressor");
+    let strip = app.find_role("AXGroup", "Voice");
+    let edge = strip["x"].as_f64().unwrap() + strip["width"].as_f64().unwrap();
+    app.press("EQ on Voice");
+    let panel = app.find("Curve of the EQ").unwrap();
+    assert!(panel["x"].as_f64().unwrap() > edge);
+}

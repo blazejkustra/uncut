@@ -1,0 +1,124 @@
+//! The imports of the server: how far they are, and which files it couldn't take.
+
+use gpui::{Context, Entity, Window};
+use tokio::sync::mpsc;
+use uncut_protocol::{
+    ImportJob, ImportPhase, ImportResult, MediaJobs, Nothing, Subscription, subscribe,
+};
+
+use crate::exports::file_name;
+use crate::parts::{Popups, Toast};
+use crate::session::Session;
+
+pub struct Imports {
+    session: Entity<Session>,
+    jobs: Vec<ImportJob>,
+    _updates: Subscription,
+}
+
+fn is_active(job: &ImportJob) -> bool {
+    !matches!(job.phase, ImportPhase::Done | ImportPhase::Failed)
+}
+
+/// What became of files that aren't in the project now.
+fn left_out(result: &ImportResult) -> Option<String> {
+    let failed = result.failed.iter().map(|it| (&it.path, &it.message));
+    let skipped = result.skipped.iter().map(|it| (&it.path, &it.reason));
+    let mut left: Vec<_> = failed.chain(skipped).collect();
+    let (path, why) = left.pop()?;
+    let name = file_name(path);
+    Some(match left.len() {
+        0 => format!("{name} wasn't added. {why}"),
+        others => format!("{name} and {others} more weren't added. {why}"),
+    })
+}
+
+fn trouble(job: &ImportJob) -> Option<String> {
+    if job.agent == Some(true) {
+        return None;
+    }
+    match job.phase {
+        ImportPhase::Failed => {
+            let why = job.error.as_deref().unwrap_or("Try again.");
+            Some(format!("The files weren't added. {why}"))
+        }
+        ImportPhase::Done => left_out(job.result.as_ref()?),
+        _ => None,
+    }
+}
+
+impl Imports {
+    pub fn new(session: &Entity<Session>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let client = session.read(cx).client.clone();
+        let (send, mut receive) = mpsc::unbounded_channel();
+        let updates = subscribe::<MediaJobs>(&client, Nothing {}, move |update| {
+            send.send(update).ok();
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            while let Some(Ok(jobs)) = receive.recv().await {
+                let taken = this.update_in(cx, |this, window, cx| this.take(jobs, window, cx));
+                if taken.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        Self {
+            session: session.clone(),
+            jobs: Vec::new(),
+            _updates: updates,
+        }
+    }
+
+    fn take(&mut self, jobs: Vec<ImportJob>, window: &mut Window, cx: &mut Context<Self>) {
+        for job in &jobs {
+            let was_active = self.jobs.iter().any(|it| it.id == job.id && is_active(it));
+            if let Some(trouble) = trouble(job).filter(|_| was_active) {
+                Popups::toast(Toast::error(trouble), window, cx);
+            }
+        }
+        if self.jobs != jobs {
+            self.jobs = jobs;
+            cx.notify();
+        }
+    }
+
+    /// How many files of the open project were looked at, and of how many.
+    pub fn progress(&self, cx: &gpui::App) -> Option<(usize, usize)> {
+        let open = self.session.read(cx).open()?;
+        let jobs = self.jobs.iter().filter(|job| is_active(job));
+        let here = jobs.filter(|job| job.project_dir == open.snapshot.dir);
+        let sum = here.fold((0, 0), |sum, job| (sum.0 + job.probed, sum.1 + job.total));
+        (sum.1 > 0).then_some(sum)
+    }
+
+    #[cfg(feature = "driver")]
+    pub fn is_waiting(&self) -> bool {
+        self.jobs.iter().any(is_active)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uncut_protocol::FailedFile;
+
+    fn failed(name: &str) -> FailedFile {
+        FailedFile {
+            path: format!("/tmp/{name}"),
+            message: "It has no pictures or sound.".to_string(),
+        }
+    }
+
+    #[test]
+    fn files_left_out_are_named() {
+        let mut result = ImportResult::default();
+        assert_eq!(left_out(&result), None);
+        result.failed = vec![failed("a.mov")];
+        let one = "a.mov wasn't added. It has no pictures or sound.";
+        assert_eq!(left_out(&result).as_deref(), Some(one));
+        result.failed.push(failed("b.mov"));
+        let two = "b.mov and 1 more weren't added. It has no pictures or sound.";
+        assert_eq!(left_out(&result).as_deref(), Some(two));
+    }
+}

@@ -8,6 +8,7 @@ use uncut_core::Timeline;
 
 use crate::host::{MakePlayer, Player, PlayerEvent, Playhead, PlayheadTrack, Position, Rect, View};
 use crate::parts::{Popups, Toast};
+use crate::preferences::{on_preferences, preferences};
 
 pub struct Transport {
     player: Arc<dyn Player>,
@@ -61,6 +62,10 @@ impl Transport {
             }
         })
         .detach();
+        player.set_proxies(preferences(cx).uses_proxies);
+        on_preferences(cx, |this, cx| {
+            this.player.set_proxies(preferences(cx).uses_proxies);
+        });
         Self {
             player,
             position: Position::default(),

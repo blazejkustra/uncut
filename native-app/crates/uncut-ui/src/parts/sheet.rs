@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use gpui::{
-    Anchor, Animation, AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Context,
-    Entity, FocusHandle, Focusable as _, Global, InteractiveElement as _, IntoElement,
+    Anchor, Animation, AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Bounds,
+    Context, Entity, FocusHandle, Focusable as _, Global, InteractiveElement as _, IntoElement,
     KeyDownEvent, ParentElement as _, Pixels, Point, Render, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowId, anchored,
     deferred, div, point, px,
@@ -156,10 +156,24 @@ impl Popups {
         Self::open_panel(at, Anchor::TopRight, view, window, cx);
     }
 
-    /// Opens a view over a control, along its left edge.
-    pub fn panel_above(press: &Press, view: AnyView, window: &mut Window, cx: &mut App) {
-        let at = press.bounds.origin - point(px(0.0), px(6.0));
-        Self::open_panel(at, Anchor::BottomLeft, view, window, cx);
+    /// Opens a view at the bottom of the window beside a column, so that the column with the
+    /// pressed control stays in sight.
+    pub fn panel_beside(
+        column: Bounds<Pixels>,
+        width: f32,
+        view: AnyView,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let gap = px(8.0);
+        let size = window.viewport_size();
+        let floor = size.height - gap;
+        let has_room = column.right() + px(width) + gap * 2.0 <= size.width;
+        let (at, corner) = match has_room {
+            true => (point(column.right() + gap, floor), Anchor::BottomLeft),
+            false => (point(column.left() - gap, floor), Anchor::BottomRight),
+        };
+        Self::open_panel(at, corner, view, window, cx);
     }
 
     fn open_panel(

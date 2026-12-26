@@ -12,13 +12,16 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyWindowHandle, App, AsyncApp, Context, Entity, ExternalPaths, FileDropEvent, Global,
-    OwnedMenu, OwnedMenuItem, PlatformInput, Window, point, px,
+    AnyWindowHandle, App, AsyncApp, Entity, ExternalPaths, FileDropEvent, Global, OwnedMenu,
+    OwnedMenuItem, PlatformInput, Window, point, px,
 };
+use image::RgbaImage;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::app::host_of_app;
 use crate::host::{WindowHost, WindowView};
+use crate::settings::Settings;
 use crate::shell::Shell;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -109,6 +112,9 @@ enum Order {
     WaitIdle,
     Screenshot {
         path: String,
+        /// Takes it with things still on their way.
+        #[serde(default)]
+        now: bool,
     },
     /// Scrolls the timeline and times each frame.
     Frames {
@@ -132,8 +138,44 @@ fn one() -> isize {
     1
 }
 
+#[derive(Clone)]
+enum Shown {
+    Project(Entity<Shell>),
+    Settings(Entity<Settings>),
+}
+
+impl Shown {
+    fn state(&self, window: &mut Window, cx: &mut App) -> Value {
+        match self {
+            Self::Project(shell) => shell.update(cx, |shell, cx| state::of(shell, window, cx)),
+            Self::Settings(settings) => state::of_settings(settings.read(cx), cx),
+        }
+    }
+
+    fn is_waiting(&self, cx: &App) -> bool {
+        match self {
+            Self::Project(shell) => state::is_waiting(shell.read(cx), cx),
+            Self::Settings(_) => false,
+        }
+    }
+
+    fn draws(&self, cx: &App) -> Value {
+        match self {
+            Self::Project(shell) => state::draws(shell.read(cx), cx),
+            Self::Settings(settings) => json!({ "window": settings.read(cx).draws }),
+        }
+    }
+
+    fn picture(&self, window: &mut Window, cx: &mut App) -> Result<RgbaImage, String> {
+        match self {
+            Self::Project(shell) => shell.update(cx, |shell, cx| picture::of(shell, window, cx)),
+            Self::Settings(_) => picture::plain(window),
+        }
+    }
+}
+
 struct Driven {
-    shell: Entity<Shell>,
+    shown: Shown,
     window: AnyWindowHandle,
     view: WindowView,
     host: Rc<dyn WindowHost>,
@@ -147,8 +189,17 @@ impl Global for Windows {}
 
 pub fn add_window(shell: &Entity<Shell>, view: WindowView, window: &Window, cx: &mut App) {
     let host = shell.read(cx).models.host.clone();
+    add(Shown::Project(shell.clone()), host, view, window, cx);
+}
+
+pub fn add_settings(settings: &Entity<Settings>, view: WindowView, window: &Window, cx: &mut App) {
+    let host = host_of_app(cx);
+    add(Shown::Settings(settings.clone()), host, view, window, cx);
+}
+
+fn add(shown: Shown, host: Rc<dyn WindowHost>, view: WindowView, window: &Window, cx: &mut App) {
     let driven = Driven {
-        shell: shell.clone(),
+        shown,
         window: window.window_handle(),
         view,
         hands: host.hands(view).into(),
@@ -216,7 +267,7 @@ impl Driven {
                 }
                 return Ok(tree.into());
             }
-            Order::State => return self.see(cx, |shell, window, cx| state::of(shell, window, cx)),
+            Order::State => return self.see(cx, Shown::state),
             Order::Pointer {
                 kind,
                 x,
@@ -243,7 +294,7 @@ impl Driven {
             Order::Menus => return self.menus(cx),
             Order::Menu { menu, item } => self.choose(&menu, &item, cx)?,
             Order::WaitIdle => return self.wait_idle(cx).await,
-            Order::Screenshot { path } => return self.screenshot(&path, cx).await,
+            Order::Screenshot { path, now } => return self.screenshot(&path, now, cx).await,
             Order::Frames {
                 count,
                 x,
@@ -262,12 +313,10 @@ impl Driven {
     fn see<T>(
         &self,
         cx: &mut AsyncApp,
-        look: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) -> T,
+        look: impl FnOnce(&Shown, &mut Window, &mut App) -> T,
     ) -> Result<T, String> {
         self.window
-            .update(cx, |_, window, cx| {
-                self.shell.update(cx, |shell, cx| look(shell, window, cx))
-            })
+            .update(cx, |_, window, cx| look(&self.shown, window, cx))
             .map_err(|error| error.to_string())
     }
 
@@ -301,7 +350,7 @@ impl Driven {
             if start.elapsed() > LONGEST_WAIT {
                 return Err("The window never came to rest".into());
             }
-            let is_waiting = self.see(cx, |shell, _, cx| state::is_waiting(shell, cx))?;
+            let is_waiting = self.see(cx, |shown, _, cx| shown.is_waiting(cx))?;
             let is_busy = is_waiting || self.is_dirty(cx);
             quiet = if is_busy { 0 } else { quiet + 1 };
             self.draw(cx).await;
@@ -309,9 +358,11 @@ impl Driven {
         Ok(json!({ "after_ms": start.elapsed().as_millis() as u64 }))
     }
 
-    async fn screenshot(&self, path: &str, cx: &mut AsyncApp) -> Reply {
-        self.wait_idle(cx).await.ok();
-        let picture = self.see(cx, |shell, window, cx| picture::of(shell, window, cx))??;
+    async fn screenshot(&self, path: &str, now: bool, cx: &mut AsyncApp) -> Reply {
+        if !now {
+            self.wait_idle(cx).await.ok();
+        }
+        let picture = self.see(cx, Shown::picture)??;
         picture.save(path).map_err(|error| error.to_string())?;
         let (width, height) = picture.dimensions();
         let screen = if self.hands.screen_is_on() {
@@ -332,7 +383,7 @@ impl Driven {
         cx: &mut AsyncApp,
     ) -> Reply {
         let mut times = Vec::with_capacity(count);
-        let before = self.see(cx, |shell, _, cx| state::draws(shell, cx))?;
+        let before = self.see(cx, |shown, _, cx| shown.draws(cx))?;
         for index in 0..count {
             let across = if index < count / 2 { across } else { -across };
             self.hands.scroll(at, (across, 0), held);
@@ -341,7 +392,7 @@ impl Driven {
             self.host.draw_now(self.view);
             times.push(start.elapsed().as_secs_f64() * 1000.0);
         }
-        let after = self.see(cx, |shell, _, cx| state::draws(shell, cx))?;
+        let after = self.see(cx, |shown, _, cx| shown.draws(cx))?;
         times.sort_by(f64::total_cmp);
         let at = |part: f64| times[((times.len() - 1) as f64 * part) as usize];
         Ok(json!({
@@ -353,7 +404,7 @@ impl Driven {
     /// Looks once a second, as each look costs time too.
     async fn rest(&self, seconds: f64, cx: &mut AsyncApp) -> Reply {
         let (draws, time) = (
-            self.see(cx, |shell, _, cx| state::draws(shell, cx))?,
+            self.see(cx, |shown, _, cx| shown.draws(cx))?,
             self.hands.processor_time(),
         );
         let start = Instant::now();
@@ -373,7 +424,7 @@ impl Driven {
             "percent_of_a_core": used.as_secs_f64() / whole.as_secs_f64() * 100.0,
             "seconds_with_a_wanted_frame": wanted,
             "before": draws,
-            "after": self.see(cx, |shell, _, cx| state::draws(shell, cx))?,
+            "after": self.see(cx, |shown, _, cx| shown.draws(cx))?,
         }))
     }
 
@@ -393,13 +444,12 @@ impl Driven {
         if !hovers {
             events.push(FileDropEvent::Submit { position });
         }
-        self.window
-            .update(cx, |_, window, cx| {
-                for event in events {
-                    window.dispatch_event(PlatformInput::FileDrop(event), cx);
-                }
-            })
-            .map_err(|error| error.to_string())
+        for event in events {
+            self.see(cx, |_, window, cx| {
+                window.dispatch_event(PlatformInput::FileDrop(event), cx);
+            })?;
+        }
+        Ok(())
     }
 
     /// Chooses an item of the menu bar, as long as macOS would let the user.

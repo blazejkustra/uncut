@@ -12,9 +12,11 @@ use crate::agent::Talk;
 use crate::assets::Icon;
 use crate::exports::Exports;
 use crate::host::WindowHost;
+use crate::imports::Imports;
 use crate::layout::{Arrangement, Divider, Panel, Shape, ViewKind};
 use crate::parts::Popups;
 use crate::pictures::Pictures;
+use crate::preferences::{Panels, on_preferences, prefer, preferences};
 use crate::session::Session;
 use crate::stage::Stage;
 use crate::theme;
@@ -33,6 +35,7 @@ pub struct Models {
     pub modules: Arc<Modules>,
     pub talk: Entity<Talk>,
     pub exports: Entity<Exports>,
+    pub imports: Entity<Imports>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -87,13 +90,28 @@ pub struct Desk {
     moving: Option<(Arrangement, Instant)>,
 }
 
-impl Default for Desk {
-    fn default() -> Self {
-        let shapes = ViewKind::ALL.map(|view| (view, Shape::of(view)));
+fn fresh_shapes() -> HashMap<ViewKind, Shape> {
+    ViewKind::ALL.map(|view| (view, Shape::of(view))).into()
+}
+
+impl Desk {
+    /// As the last window was left.
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        let mut shapes = fresh_shapes();
+        let kept = preferences(cx).panels.clone();
+        let view = kept.as_ref().map_or(ViewKind::Edit, |kept| kept.view);
+        let kept = kept.into_iter().flat_map(|kept| kept.shapes);
+        shapes.extend(kept.map(|(view, shape)| (view, shape.sound())));
+        on_preferences(cx, |this, cx| {
+            if preferences(cx).panels.is_none() {
+                this.shapes = fresh_shapes();
+                cx.notify();
+            }
+        });
         Self {
-            view: ViewKind::Edit,
+            view,
             before_chat: ViewKind::Edit,
-            shapes: shapes.into(),
+            shapes,
             section: Section::default(),
             shows_plan: false,
             compared: None,
@@ -101,6 +119,17 @@ impl Default for Desk {
             moving: None,
         }
     }
+}
+
+/// Writes down what a new window starts with.
+pub fn keep_panels(desk: &Entity<Desk>, cx: &mut App) {
+    let desk = desk.read(cx);
+    let (view, shapes) = (desk.view, desk.shapes.clone());
+    let is_fresh = view == ViewKind::Edit && shapes == fresh_shapes();
+    if is_fresh && preferences(cx).panels.is_none() {
+        return;
+    }
+    prefer(cx, |it| it.panels = Some(Panels { view, shapes }));
 }
 
 fn size_of(window: &Window) -> (f32, f32) {

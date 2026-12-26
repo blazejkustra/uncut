@@ -85,9 +85,9 @@ pub enum What {
 }
 
 impl What {
-    pub fn plan(&self, board: &Board, start: f64, drop: Drop, snap: &Snap) -> Planned {
+    pub fn plan(&self, board: &Board, photo: f64, start: f64, drop: Drop, snap: &Snap) -> Planned {
         match self {
-            Self::Media(media) => drop_media(board, media, start, drop, snap),
+            Self::Media(media) => drop_media(board, media, photo, start, drop, snap),
             Self::Files(_) => Ok(Plan {
                 snapped: Some(snap.nearest(&[start]).map_or(start.round(), |hit| hit.at)),
                 ..Plan::default()

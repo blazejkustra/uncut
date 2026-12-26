@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use gpui::{Context, Entity};
 use uncut_model::Id;
 
+use crate::preferences::{on_preferences, preferences};
 use crate::timeline::board::{Board, LaneKind};
 use crate::timeline::curves::Curve;
 use crate::timeline::geometry::{
@@ -96,6 +97,20 @@ const KEY_ZOOM: f64 = 1.5;
 const PAGE_AT: f64 = 0.9;
 
 impl Stage {
+    pub fn new(cx: &mut Context<Self>) -> Self {
+        on_preferences(cx, |this, cx| {
+            let snapping = preferences(cx).snapping;
+            if this.snapping != snapping {
+                this.snapping = snapping;
+                cx.notify();
+            }
+        });
+        Self {
+            snapping: preferences(cx).snapping,
+            ..Self::default()
+        }
+    }
+
     /// Forgets what belonged to the project before.
     pub fn switch(&mut self, end: f64, cx: &mut Context<Self>) {
         *self = Self {

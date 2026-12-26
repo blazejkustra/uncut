@@ -56,6 +56,10 @@ fn physical(stroke: &str) -> (u16, Value) {
         "[" => 33,
         "]" => 30,
         "-" => 27,
+        "," => 43,
+        "/" => 44,
+        "r" => 15,
+        "q" => 12,
         "return" => 36,
         "tab" => 48,
         "space" => 49,
@@ -229,7 +233,6 @@ impl App {
         found.unwrap_or_else(|| panic!("no {role} is called {name:?}"))
     }
 
-    /// The middle of the control with this name.
     /// Goes on with Tab until a control has the focus.
     pub fn focus(&mut self, role: &str, name: &str) {
         for _ in 0..200 {
@@ -244,6 +247,23 @@ impl App {
         panic!("Tab never reached {name}");
     }
 
+    /// Waits for something that happens off the main thread.
+    pub fn until(&mut self, what: &str, mut is_so: impl FnMut(&mut Self) -> bool) {
+        let start = Instant::now();
+        while !is_so(self) {
+            assert!(start.elapsed() < Duration::from_secs(10), "never {what}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// Whether a control says these words in its name.
+    pub fn says(&mut self, words: &str) -> bool {
+        let tree = self.tree();
+        tree.iter()
+            .any(|node| node["name"].as_str().is_some_and(|it| it.contains(words)))
+    }
+
+    /// The middle of the control with this name.
     pub fn place(&mut self, name: &str) -> At {
         let Some(node) = self.find(name) else {
             let names = self.tree();
@@ -316,11 +336,20 @@ impl App {
 
     /// Saves a picture of the window when `UNCUT_PICTURES` names a folder.
     pub fn picture(&mut self, name: &str) {
+        self.save_picture(name, false);
+    }
+
+    /// The same with things still on their way.
+    pub fn picture_now(&mut self, name: &str) {
+        self.save_picture(name, true);
+    }
+
+    fn save_picture(&mut self, name: &str, now: bool) {
         let Some(folder) = std::env::var_os("UNCUT_PICTURES").map(PathBuf::from) else {
             return;
         };
         let path = folder.join(format!("{name}.png"));
-        self.tell(json!({ "do": "screenshot", "path": path }));
+        self.tell(json!({ "do": "screenshot", "path": path, "now": now }));
     }
 
     /// What the window shows, one point to a pixel or more.

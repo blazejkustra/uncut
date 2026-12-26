@@ -10,8 +10,9 @@ use crate::clipboard::{
     copy_selected, cut_selected, duplicate_selected, has_items, paste_at_playhead,
 };
 use crate::desk::Models;
-use crate::keymap::{Command, keymap};
+use crate::keymap::{Command, key_for};
 use crate::parts::{Entry, Item};
+use crate::settings::{Page, open_settings};
 use crate::stage::{PickedKey, Tool};
 use crate::timeline::board::{Board, LaneKind};
 use crate::timeline::curves::Curve;
@@ -61,6 +62,7 @@ pub fn run(command: Command, models: &Models, window: &mut Window, cx: &mut App)
         Command::ToolSelect => pick(models, Tool::Select, cx),
         Command::ToolBlade => pick(models, Tool::Blade, cx),
         Command::ToolHand => pick(models, Tool::Hand, cx),
+        Command::Shortcuts => open_settings(Page::Shortcuts, cx),
     }
 }
 
@@ -242,11 +244,10 @@ pub fn select_all(models: &Models, cx: &mut App) {
 /// What a right-click on the lanes offers for the selection.
 pub fn timeline_menu(models: &Models, cx: &App) -> Vec<Entry> {
     let session = models.session.read(cx);
-    let keymap = keymap(cx);
     let item = |name: &'static str, command: Command, reason: Option<&'static str>| -> Entry {
         let models = models.clone();
         Item::new(name, move |window, cx| run(command, &models, window, cx))
-            .key(SharedString::from(keymap.key(command).to_string()))
+            .key(SharedString::from(key_for(command, cx)))
             .disabled(reason)
             .into()
     };

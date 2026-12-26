@@ -13,9 +13,9 @@ mod welcome;
 
 use gpui::{
     AnyElement, AppContext as _, Context, Div, DragMoveEvent, Entity, ExternalPaths, FocusHandle,
-    InteractiveElement as _, IntoElement, KeyDownEvent, Keystroke, MouseDownEvent,
-    ParentElement as _, Render, Role, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    InteractiveElement as _, IntoElement, KeyDownEvent, Keystroke, MouseDownEvent, MouseMoveEvent,
+    ParentElement as _, PlatformInput, Render, Role, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 
@@ -26,15 +26,17 @@ use self::divider::Dividers;
 use self::inspector::Inspector;
 use self::library::Library;
 use self::title_bar::TitleBar;
+pub use self::title_bar::drag_area;
 use self::viewer::Viewer;
 use self::welcome::Welcome;
 use crate::agent::Talk;
 use crate::clipboard::{copy_selected, cut_selected, paste_at_playhead};
 use crate::commands::{run, select_all};
-use crate::desk::{Desk, Models};
+use crate::desk::{Desk, Models, keep_panels};
 use crate::exports::Exports;
 use crate::host::{Outside, WindowView};
-use crate::keymap::{Command, key_of, keymap};
+use crate::imports::Imports;
+use crate::keymap::{Command, command_of, key_of};
 use crate::layout::{Arrangement, Panel, TITLE_BAR, ViewKind};
 use crate::parts::{
     Look as _, Popups, filling, give_up_hold, go_home, kept, popups, shadow, words,
@@ -98,11 +100,12 @@ impl Shell {
         let session = cx.new(|cx| Session::new(client, window, cx));
         let models = Models {
             exports: cx.new(|cx| Exports::new(&session, window, cx)),
+            imports: cx.new(|cx| Imports::new(&session, window, cx)),
             session,
-            stage: cx.new(|_| Stage::default()),
+            stage: cx.new(Stage::new),
             transport: cx.new(|cx| Transport::new(player, line, window, cx)),
             pictures: cx.new(|_| Pictures::new(artwork)),
-            desk: cx.new(|_| Desk::default()),
+            desk: cx.new(Desk::new),
             popups: popups(window, cx),
             host,
             modules,
@@ -139,7 +142,11 @@ impl Shell {
 
     /// Keeps the player, the timeline's scroll and the pictures with the open project.
     fn connect(models: &Models, window: &mut Window, cx: &mut Context<Self>) {
-        cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.desk, |_, desk, cx| {
+            cx.notify();
+            cx.defer(move |cx| keep_panels(&desk, cx));
+        })
+        .detach();
         menus::show_open(false, cx);
         cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
@@ -262,7 +269,7 @@ impl Shell {
             return;
         }
         let key = key_of(stroke, self.models.host.key_code());
-        let Some(command) = keymap(cx).command(&key) else {
+        let Some(command) = command_of(&key, cx) else {
             return;
         };
         cx.stop_propagation();
@@ -675,6 +682,17 @@ fn takes_files<E: gpui::InteractiveElement>(element: E, models: &Models) -> E {
     })
 }
 
+/// After a key GPUI takes nothing for hovered until the mouse moves, and files from another app
+/// don't count as that: nobody would take them.
+fn hover_again(moved: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Shell>) {
+    if window.last_input_was_keyboard() {
+        let moved = PlatformInput::MouseMove(moved.clone());
+        window.defer(cx, move |window, cx| {
+            window.dispatch_event(moved, cx);
+        });
+    }
+}
+
 /// Shows while files are held over the window.
 fn drop_hint() -> impl IntoElement {
     let plate = div()
@@ -794,7 +812,8 @@ impl Render for Shell {
             }))
             .on_action(cx.listener(|_, _: &menus::Minimise, window, _| window.minimize_window()));
         let root = root.on_drag_move(cx.listener(
-            |this, _: &DragMoveEvent<ExternalPaths>, _, cx| {
+            |this, drag: &DragMoveEvent<ExternalPaths>, window, cx| {
+                hover_again(&drag.event, window, cx);
                 if !this.has_files_over {
                     this.has_files_over = true;
                     cx.notify();

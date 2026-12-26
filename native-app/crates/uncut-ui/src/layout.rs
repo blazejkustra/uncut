@@ -1,7 +1,10 @@
 //! Which panels are open and how large, for a window and a view. Changing view moves the same
 //! panels to other sizes.
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum ViewKind {
     Chat,
     #[default]
@@ -29,7 +32,7 @@ pub enum Panel {
 }
 
 /// What a view remembers.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Shape {
     pub library: bool,
     pub inspector: bool,
@@ -143,6 +146,15 @@ impl Shape {
             Divider::Chat => self.chat_width = clamp(CHAT),
             Divider::Timeline => self.timeline_height = size.max(TIMELINE_LEAST),
         }
+    }
+
+    /// The same with every size inside its limits.
+    pub fn sound(mut self) -> Self {
+        self.resize(Divider::Library, self.library_width);
+        self.resize(Divider::Inspector, self.inspector_width);
+        self.resize(Divider::Chat, self.chat_width);
+        self.resize(Divider::Timeline, self.timeline_height);
+        self
     }
 
     pub fn reset(&mut self, divider: Divider, view: ViewKind) {

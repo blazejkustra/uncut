@@ -20,11 +20,13 @@ clap.workspace = true
 jiff.workspace = true
 resvg.workspace = true
 serde_json.workspace = true
+tokio = { workspace = true, features = ["sync"] }
 uncut-core.workspace = true
 uncut-mac.workspace = true
 uncut-model.workspace = true
 uncut-protocol.workspace = true
 uncut-server.workspace = true
+uncut-store.workspace = true
 uncut-ui.workspace = true
 
 [dev-dependencies]

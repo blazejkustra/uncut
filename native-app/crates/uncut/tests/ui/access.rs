@@ -43,9 +43,13 @@ fn radios_of(tree: &[Value], group: &Value) -> Vec<String> {
 }
 
 fn check(app: &mut App) {
+    check_page(app, 6);
+}
+
+fn check_page(app: &mut App, least: usize) {
     let tree = app.tree();
     let controls = controls(&tree);
-    assert!(controls.len() > 5);
+    assert!(controls.len() >= least);
     for control in &controls {
         assert!(!text(control, "name").is_empty(), "no name: {control}");
     }
@@ -102,6 +106,16 @@ fn the_export_sheet_works_by_keyboard() {
     let mut app = App::film();
     app.key("cmd+e");
     check(&mut app);
+}
+
+#[test]
+fn every_page_of_the_settings_works_by_keyboard() {
+    let mut app = App::film();
+    app.key("cmd+,");
+    for page in ["Editing", "Agent", "Plugins", "Privacy", "Labs"] {
+        app.press(page);
+        check_page(&mut app, 2);
+    }
 }
 
 #[test]

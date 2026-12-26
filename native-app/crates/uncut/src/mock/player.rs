@@ -300,6 +300,9 @@ impl Player for Clock {
         self.0.draw(&mut state);
     }
 
+    /// Drawings have no smaller copies.
+    fn set_proxies(&self, _on: bool) {}
+
     fn set_playhead(&self, playhead: Option<PlayheadTrack>) {
         let mut state = self.0.lock();
         let before = std::mem::replace(&mut state.playhead, playhead);

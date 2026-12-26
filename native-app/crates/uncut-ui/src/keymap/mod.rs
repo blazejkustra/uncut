@@ -1,22 +1,75 @@
 //! The keys of the editor. A key is written the way it is shown: modifiers in the order of
 //! macOS, then the key: "⇧⌘K", "S", "Space", "−". The menu's own keys are in `menus`.
 
-use gpui::{App, Global, Keystroke};
+mod choice;
+mod presets;
+
+use gpui::{App, Keystroke};
+
+pub use choice::{Check, Choice, Settle};
+pub use presets::{FIXED, Fixed, Preset, reserved};
+
+use crate::preferences::preferences;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    Playback,
+    Edit,
+    Timeline,
+    View,
+    App,
+}
+
+impl Group {
+    pub const ALL: [Self; 5] = [
+        Self::Playback,
+        Self::Edit,
+        Self::Timeline,
+        Self::View,
+        Self::App,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Playback => "Playback",
+            Self::Edit => "Edit",
+            Self::Timeline => "Timeline",
+            Self::View => "View",
+            Self::App => "App",
+        }
+    }
+}
 
 macro_rules! commands {
-    ($($command:ident: $keys:expr;)*) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    ($($group:ident { $($command:ident: $does:expr, $keys:expr;)* })*) => {
+        #[derive(
+            Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash,
+            serde::Serialize, serde::Deserialize,
+        )]
+        #[serde(rename_all = "camelCase")]
         pub enum Command {
-            $($command,)*
+            $($($command,)*)*
         }
 
         impl Command {
-            pub const ALL: &'static [Self] = &[$(Self::$command,)*];
+            pub const ALL: &'static [Self] = &[$($(Self::$command,)*)*];
 
             /// Uncut's own keys.
             fn default_keys(self) -> &'static [&'static str] {
                 match self {
-                    $(Self::$command => &$keys,)*
+                    $($(Self::$command => &$keys,)*)*
+                }
+            }
+
+            pub fn does(self) -> &'static str {
+                match self {
+                    $($(Self::$command => $does,)*)*
+                }
+            }
+
+            pub fn group(self) -> Group {
+                match self {
+                    $($(Self::$command => Group::$group,)*)*
                 }
             }
         }
@@ -24,73 +77,54 @@ macro_rules! commands {
 }
 
 commands! {
-    Play: ["Space"];
-    ShuttleBack: ["J"];
-    Pause: ["K"];
-    ShuttleForward: ["L"];
-    FrameBack: ["←"];
-    FrameForward: ["→"];
-    SecondBack: ["⇧←"];
-    SecondForward: ["⇧→"];
-    ToStart: ["Home"];
-    ToEnd: ["End"];
-    PreviousEdit: ["↑"];
-    NextEdit: ["↓"];
-    PreviousKey: ["["];
-    NextKey: ["]"];
-    MarkIn: ["I"];
-    MarkOut: ["O"];
-    Split: ["S", "⌘B"];
-    SplitAll: ["⇧⌘K"];
-    Delete: ["⌫", "Delete"];
-    RippleDelete: ["⇧⌫", "⇧Delete"];
-    Duplicate: ["⌘D"];
-    Deselect: ["Esc"];
-    ZoomIn: ["+", "⌘=", "="];
-    ZoomOut: ["−", "⌘−"];
-    Fit: ["⌘0"];
-    ToolSelect: ["V"];
-    ToolBlade: ["C"];
-    ToolHand: ["H"];
-}
-
-#[derive(Clone, Debug)]
-pub struct Keymap {
-    keys: Vec<(Command, Vec<String>)>,
-}
-
-impl Default for Keymap {
-    fn default() -> Self {
-        let keys = |command: &Command| {
-            let keys = command.default_keys().iter();
-            (*command, keys.map(|key| key.to_string()).collect())
-        };
-        Self {
-            keys: Command::ALL.iter().map(keys).collect(),
-        }
+    Playback {
+        Play: "Play or pause", ["Space"];
+        ShuttleBack: "Play backwards, again to go faster", ["J"];
+        Pause: "Pause", ["K"];
+        ShuttleForward: "Play forwards, again to go faster", ["L"];
+        FrameBack: "One frame back", ["←"];
+        FrameForward: "One frame forward", ["→"];
+        SecondBack: "One second back", ["⇧←"];
+        SecondForward: "One second forward", ["⇧→"];
+        ToStart: "Go to the start", ["Home"];
+        ToEnd: "Go to the end", ["End"];
+        PreviousEdit: "Previous edit", ["↑"];
+        NextEdit: "Next edit", ["↓"];
+        PreviousKey: "Previous keyframe", ["["];
+        NextKey: "Next keyframe", ["]"];
+        MarkIn: "Mark in at the playhead", ["I"];
+        MarkOut: "Mark out at the playhead", ["O"];
+    }
+    Edit {
+        Split: "Split at the playhead", ["S", "⌘B"];
+        SplitAll: "Split all tracks at the playhead", ["⇧⌘K"];
+        Delete: "Delete and leave a gap", ["⌫", "Delete"];
+        RippleDelete: "Delete and close the gap", ["⇧⌫", "⇧Delete"];
+        Duplicate: "Duplicate the selection", ["⌘D"];
+        Deselect: "Deselect", ["Esc"];
+    }
+    Timeline {
+        ZoomIn: "Zoom in", ["+", "⌘=", "="];
+        ZoomOut: "Zoom out", ["−", "⌘−"];
+        Fit: "Fit the project", ["⌘0"];
+        ToolSelect: "Select tool, held for a moment's use", ["V"];
+        ToolBlade: "Blade tool, held for a moment's use", ["C"];
+        ToolHand: "Hand tool, held for a moment's use", ["H"];
+    }
+    App {
+        Shortcuts: "Keyboard shortcuts", ["?"];
     }
 }
 
-impl Global for Keymap {}
-
-/// The keys of all windows.
-pub fn keymap(cx: &App) -> &Keymap {
-    cx.global::<Keymap>()
+/// The command a key runs.
+pub fn command_of(key: &str, cx: &App) -> Option<Command> {
+    preferences(cx).keymap.command(key)
 }
 
-impl Keymap {
-    pub fn command(&self, key: &str) -> Option<Command> {
-        let mut keys = self.keys.iter();
-        keys.find(|(_, keys)| keys.iter().any(|it| it == key))
-            .map(|(command, _)| *command)
-    }
-
-    /// The first key of a command, for tooltips.
-    pub fn key(&self, command: Command) -> &str {
-        let keys = self.keys.iter().find(|(it, _)| *it == command);
-        keys.and_then(|(_, keys)| keys.first())
-            .map_or("", String::as_str)
-    }
+/// The first key of a command, for tooltips and menus.
+pub fn key_for(command: Command, cx: &App) -> String {
+    let keys = preferences(cx).keymap.keys(command);
+    keys.into_iter().next().unwrap_or_default()
 }
 
 /// The key of an event, as the keymap writes it. With ⌥ or ⌃ held the character says nothing
@@ -183,30 +217,5 @@ mod tests {
         assert_eq!(key_of(&stroke("…", option), Some(41)), "⌥;");
         assert_eq!(key_of(&stroke("backspace", option), Some(51)), "⌥⌫");
         assert_eq!(key_of(&stroke("q", Modifiers::none()), Some(0)), "Q");
-    }
-
-    /// Keys of the menu and of macOS, which no command can take.
-    const RESERVED: [&str; 24] = [
-        "⌘A", "⌘C", "⌘X", "⌘V", "⌘Z", "⇧⌘Z", "⇧⌘L", "⇧⌘I", "⇧⌘T", "⇧⌘F", "⌥⌘L", "⌥⌘1", "⌥⌘2",
-        "⌥⌘3", "⌘E", "⌘,", "⌘W", "⌘N", "⌘O", "⌘Q", "⌘H", "⌥⌘H", "⌘M", "⌃⌘F",
-    ];
-
-    #[test]
-    fn every_key_runs_one_command_and_none_of_the_menus() {
-        let keymap = Keymap::default();
-        let mut keys: Vec<&String> = keymap.keys.iter().flat_map(|(_, keys)| keys).collect();
-        let count = keys.len();
-        keys.sort();
-        keys.dedup();
-        assert_eq!(keys.len(), count);
-        assert!(keys.iter().all(|key| !RESERVED.contains(&key.as_str())));
-    }
-
-    #[test]
-    fn a_command_has_a_first_key_to_show_and_more_that_work() {
-        let keymap = Keymap::default();
-        assert_eq!(keymap.command("⌘B"), Some(Command::Split));
-        assert_eq!(keymap.command("Space"), Some(Command::Play));
-        assert_eq!(keymap.key(Command::ZoomOut), "−");
     }
 }

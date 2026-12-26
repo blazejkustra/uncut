@@ -13,9 +13,10 @@ use super::geometry::LaneSize;
 use crate::assets::Icon;
 use crate::commands::{LATER, run, timeline_menu};
 use crate::desk::Models;
-use crate::keymap::{Command, keymap};
+use crate::keymap::{Command, key_for};
 use crate::number;
 use crate::parts::{Button, Change, Item, Look as _, Popups, Slider, words};
+use crate::preferences::prefer;
 use crate::stage::{Tool, redraw_unless_scrolled};
 use crate::theme;
 use crate::transport::redraw_when_still;
@@ -39,11 +40,10 @@ impl EditBar {
 
     fn tools(&self, cx: &App) -> impl IntoElement + use<> {
         let current = self.models.stage.read(cx).tool;
-        let keymap = keymap(cx);
         let tool = |id: &'static str, icon, name: &'static str, tool, command| {
             let models = self.models.clone();
             Button::icon(id, icon, name)
-                .key(SharedString::from(keymap.key(command).to_string()))
+                .key(SharedString::from(key_for(command, cx)))
                 .selected(current == tool)
                 .on_press(move |_, window, cx| run(command, &models, window, cx))
         };
@@ -201,7 +201,7 @@ impl EditBar {
             .child(
                 Button::icon("snapping", Icon::Snap, "Snapping")
                     .on(snapping)
-                    .on_press(toggles(|stage| stage.snapping = !stage.snapping)),
+                    .on_press(|_, _, cx| prefer(cx, |it| it.snapping = !it.snapping)),
             )
             .child(
                 Button::icon("linking", Icon::Link, "Linked selection")

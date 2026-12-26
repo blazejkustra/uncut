@@ -7,6 +7,8 @@ use uncut_model::JsonField as _;
 
 use crate::agent::Piece;
 use crate::mixer::Source;
+use crate::preferences::preferences;
+use crate::settings::Settings;
 use crate::shell::Shell;
 use crate::timeline::board::Board;
 use crate::timeline::incoming::Incoming;
@@ -81,6 +83,8 @@ pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value 
         "tool": format!("{:?}", stage.tool),
         "copied": crate::clipboard::count(cx),
         "incoming": shell.lanes(cx).read(cx).incoming().map(incoming),
+        "trouble": session.trouble().map(|it| it.why.to_string()),
+        "importing": models.imports.read(cx).progress(cx),
         "snapping": stage.snapping,
         "linking": stage.linking,
         "marks": [stage.mark_in, stage.mark_out],
@@ -216,10 +220,19 @@ fn tops(shell: &Shell, board: &Board, cx: &App) -> Value {
     lanes.collect()
 }
 
+pub fn of_settings(settings: &Settings, cx: &App) -> Value {
+    json!({
+        "page": settings.page().name(),
+        "listens": settings.listens(),
+        "preferences": preferences(cx),
+    })
+}
+
 /// Something was asked for and isn't here yet.
 pub fn is_waiting(shell: &Shell, cx: &App) -> bool {
     let models = &shell.models;
-    models.session.read(cx).is_busy
+    models.session.read(cx).is_waiting()
+        || models.imports.read(cx).is_waiting()
         || models.pictures.read(cx).is_waiting()
         || models.desk.read(cx).is_moving()
 }

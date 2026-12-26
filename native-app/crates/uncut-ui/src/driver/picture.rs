@@ -13,14 +13,9 @@ pub fn of(
     window: &mut Window,
     cx: &mut Context<Shell>,
 ) -> Result<RgbaImage, String> {
-    let drawn = window
-        .render_to_image()
-        .map_err(|error| error.to_string())?;
+    let drawn = drawn(window)?;
     let scale = f64::from(window.scale_factor());
-    let stage = theme::STAGE;
-    let ground = [stage.r, stage.g, stage.b].map(|part| (part * 255.0).round() as u8);
-    let [r, g, b] = ground;
-    let mut whole = RgbaImage::from_pixel(drawn.width(), drawn.height(), Rgba([r, g, b, 255]));
+    let mut whole = ground(&drawn);
     let transport = shell.models.transport.read(cx);
     if shell.is_open(cx)
         && let Some(picture) = transport.player().last_picture()
@@ -36,6 +31,24 @@ pub fn of(
         playhead(&mut whole, x, clip, scale);
     }
     Ok(whole)
+}
+
+/// Of a window that GPUI draws alone.
+pub fn plain(window: &mut Window) -> Result<RgbaImage, String> {
+    let drawn = drawn(window)?;
+    let mut whole = ground(&drawn);
+    over(&mut whole, &drawn, 0, 0);
+    Ok(whole)
+}
+
+fn drawn(window: &mut Window) -> Result<RgbaImage, String> {
+    window.render_to_image().map_err(|error| error.to_string())
+}
+
+fn ground(drawn: &RgbaImage) -> RgbaImage {
+    let stage = theme::STAGE;
+    let [r, g, b] = [stage.r, stage.g, stage.b].map(|part| (part * 255.0).round() as u8);
+    RgbaImage::from_pixel(drawn.width(), drawn.height(), Rgba([r, g, b, 255]))
 }
 
 fn lay(whole: &mut RgbaImage, picture: Pixels, x: i64, y: i64) {

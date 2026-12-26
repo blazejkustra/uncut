@@ -122,6 +122,7 @@ fn a_permission_is_given_by_key() {
     let state = until(&mut app, "the request", asks);
     assert_eq!(state["chat"]["status"], "Waiting");
     assert!(app.find("An agent is waiting for you").is_some());
+    assert!(app.says("left to answer"));
     app.picture("chat-permission");
     app.key("cmd+return");
     let state = until(&mut app, "the end", is_idle);

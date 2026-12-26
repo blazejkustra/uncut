@@ -2,18 +2,21 @@
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use serde_json::json;
 use uncut_core::arrange::with_links;
 use uncut_core::{Actor, Base, Timeline, apply_edit};
 use uncut_model::{AddMedia, InsertItem, JsonField as _, Modules, Object, Op, Project};
 use uncut_protocol::{
-    Answer, Client, DropPlace, Edit, Export, ExportAt, Import, ImportStarted, NewProject, Payload,
-    ProjectAt, ProjectSnapshot, Refusal, ServerInfo, Subscription, Wire,
+    Answer, Client, DropPlace, Edit, Export, ExportAt, FailedFile, Import, ImportResult,
+    ImportStarted, NewProject, Payload, ProjectAt, ProjectSnapshot, RecentProject, Refusal,
+    ServerInfo, Subscription, Wire,
 };
 
 use super::Fault;
 use super::exports::Exports;
+use super::imports::Imports;
 use super::sample::{self, HOME, Start};
 
 pub type Tell = Arc<dyn Fn(Result<Payload, Refusal>) + Send + Sync>;
@@ -23,6 +26,10 @@ pub type Tell = Arc<dyn Fn(Result<Payload, Refusal>) + Send + Sync>;
 pub struct Memory {
     state: Arc<Mutex<State>>,
     exports: Exports,
+    imports: Imports,
+    /// Goes wrong once, except for `Fault::Open`.
+    fault: Arc<Mutex<Option<Fault>>>,
+    has_projects: bool,
 }
 
 struct State {
@@ -38,6 +45,7 @@ struct Open {
     versions: Vec<Arc<Project>>,
     at: usize,
     revision: u64,
+    file_problem: Option<String>,
 }
 
 impl Open {
@@ -47,6 +55,7 @@ impl Open {
             versions: vec![project],
             at: 0,
             revision: 1,
+            file_problem: None,
         }
     }
 
@@ -79,7 +88,7 @@ impl Open {
             can_redo: self.at + 1 < self.versions.len(),
             undo_stop: None,
             history_problem: None,
-            file_problem: None,
+            file_problem: self.file_problem.clone(),
         }
     }
 }
@@ -102,6 +111,9 @@ impl Memory {
         Self {
             state: Arc::new(Mutex::new(state)),
             exports: Exports::new(fault == Some(Fault::Export)),
+            imports: Imports::default(),
+            fault: Arc::new(Mutex::new(fault)),
+            has_projects: start != Start::New,
         }
     }
 
@@ -177,6 +189,41 @@ impl Memory {
         })
     }
 
+    fn is_faulty(&self, fault: Fault) -> bool {
+        *self.fault.lock().unwrap_or_else(PoisonError::into_inner) == Some(fault)
+    }
+
+    /// True the first time for the fault this app was started with.
+    fn goes_wrong(&self, fault: Fault) -> bool {
+        let mut now = self.fault.lock().unwrap_or_else(PoisonError::into_inner);
+        now.take_if(|it| *it == fault).is_some()
+    }
+
+    fn bring_in(&self, import: &Import) -> Result<ImportResult, String> {
+        let (known, unknown): (Vec<String>, Vec<String>) = import
+            .paths
+            .iter()
+            .cloned()
+            .partition(|path| kind_of(path).is_some());
+        let failed = unknown.into_iter().map(|path| FailedFile {
+            path,
+            message: "It has no pictures or sound Uncut can read.".to_string(),
+        });
+        let result = ImportResult {
+            failed: failed.collect(),
+            ..ImportResult::default()
+        };
+        if !known.is_empty() {
+            let import = Import {
+                paths: known,
+                drop: import.drop.clone(),
+            };
+            let taken = self.change(|state| take_files(state, &import));
+            taken.map_err(|refusal| refusal.message)?;
+        }
+        Ok(result)
+    }
+
     fn answer(&self, name: &str, input: Payload) -> Result<Payload, Refusal> {
         match name {
             "server.hello" => Ok(Box::new(ServerInfo {
@@ -184,6 +231,11 @@ impl Memory {
                 default_parent_dir: Some(format!("{HOME}/Movies")),
                 ..ServerInfo::local(env!("CARGO_PKG_VERSION"))
             })),
+            "recents.list" if self.goes_wrong(Fault::Recents) => {
+                let message = "The list of projects can't be read.";
+                Err(Refusal::new("io", message))
+            }
+            "recents.list" if !self.has_projects => Ok(Box::<Vec<RecentProject>>::default()),
             "recents.list" => Ok(Box::new(sample::recents())),
             "project.create" => {
                 let new = *typed::<NewProject>(input)?;
@@ -191,7 +243,11 @@ impl Memory {
             }
             "project.open" => {
                 let ProjectAt { dir } = *typed::<ProjectAt>(input)?;
-                self.change(|state| open(state, dir))
+                let is_gone = self.is_faulty(Fault::Open) && dir == sample::last();
+                self.change(|state| match is_gone {
+                    true => Err(no_project_at(&dir)),
+                    false => open(state, dir),
+                })
             }
             "project.close" => self.change(|state| {
                 state.open = None;
@@ -199,7 +255,16 @@ impl Memory {
             }),
             "project.edit" => {
                 let edit = *typed::<Edit>(input)?;
-                self.change(|state| apply(state, &edit.ops))
+                if self.goes_wrong(Fault::Save) {
+                    let message = "The disk is full. Free some space, then try again.";
+                    return Err(Refusal::new("io", message));
+                }
+                let breaks = self.goes_wrong(Fault::File);
+                self.change(|state| {
+                    apply(state, &edit.ops)?;
+                    opened(state)?.file_problem = breaks.then(|| BROKEN.to_string());
+                    Ok(())
+                })
             }
             "project.undo" => self.change(|state| {
                 let open = opened(state)?;
@@ -211,10 +276,14 @@ impl Memory {
             }),
             "media.import" => {
                 let import = *typed::<Import>(input)?;
-                self.change(|state| take_files(state, &import))?;
-                Ok(Box::new(ImportStarted {
-                    job_id: "import-1".to_string(),
-                }))
+                let dir = self.dir().ok_or_else(no_project)?;
+                let (this, total) = (self.clone(), import.paths.len());
+                let is_full = self.goes_wrong(Fault::Import);
+                let job_id = self.imports.start(dir, total, move || match is_full {
+                    true => Err("The disk is full. Free some space, then try again.".to_string()),
+                    false => this.bring_in(&import),
+                });
+                Ok(Box::new(ImportStarted { job_id }))
             }
             "export.start" => {
                 let export = *typed::<Export>(input)?;
@@ -234,6 +303,19 @@ impl Memory {
     }
 }
 
+const LATE: Duration = Duration::from_millis(1500);
+const BROKEN: &str = "project.json was changed outside Uncut and can't be loaded. Uncut keeps \
+                      the last version that worked, and can't save until the file is a project \
+                      again.";
+
+fn no_project() -> Refusal {
+    Refusal::new("no-project", "No project is open.")
+}
+
+fn no_project_at(dir: &str) -> Refusal {
+    Refusal::new("missing", format!("There is no project at {dir}."))
+}
+
 fn typed<T: 'static>(input: Payload) -> Result<Box<T>, Refusal> {
     input
         .downcast()
@@ -241,10 +323,7 @@ fn typed<T: 'static>(input: Payload) -> Result<Box<T>, Refusal> {
 }
 
 fn opened(state: &mut State) -> Result<&mut Open, Refusal> {
-    state
-        .open
-        .as_mut()
-        .ok_or_else(|| Refusal::new("no-project", "No project is open."))
+    state.open.as_mut().ok_or_else(no_project)
 }
 
 fn create(state: &mut State, new: &NewProject) -> Result<(), Refusal> {
@@ -268,8 +347,7 @@ fn create(state: &mut State, new: &NewProject) -> Result<(), Refusal> {
 }
 
 fn open(state: &mut State, dir: String) -> Result<(), Refusal> {
-    let project = sample::open(&dir)
-        .ok_or_else(|| Refusal::new("missing", format!("There is no project at {dir}.")))?;
+    let project = sample::open(&dir).ok_or_else(|| no_project_at(&dir))?;
     state.open = Some(Open::new(dir, project));
     Ok(())
 }
@@ -290,6 +368,7 @@ fn apply(state: &mut State, ops: &[Op]) -> Result<(), Refusal> {
 }
 
 const VIDEO: [&str; 4] = ["mov", "mp4", "m4v", "webm"];
+const PHOTO: [&str; 4] = ["jpg", "jpeg", "png", "heic"];
 const SOUND: [&str; 4] = ["wav", "mp3", "m4a", "aac"];
 const IMPORTED: f64 = 150.0;
 
@@ -333,23 +412,33 @@ fn main_place(project: &Arc<Project>, track: &str, frame: f64) -> Option<usize> 
     is_main.then(|| starts.iter().take_while(|start| **start < frame).count())
 }
 
+fn kind_of(path: &str) -> Option<&'static str> {
+    let kind = Path::new(path)
+        .extension()?
+        .to_string_lossy()
+        .to_lowercase();
+    match kind.as_str() {
+        it if VIDEO.contains(&it) => Some("video"),
+        it if SOUND.contains(&it) => Some("audio"),
+        it if PHOTO.contains(&it) => Some("image"),
+        _ => None,
+    }
+}
+
 fn added(id: &str, path: &str) -> Result<Op, Refusal> {
     let file = Path::new(path);
     let name = file.file_stem().unwrap_or_default().to_string_lossy();
-    let kind = file.extension().unwrap_or_default().to_string_lossy();
-    let kind = kind.to_lowercase();
-    let kind = match kind.as_str() {
-        it if VIDEO.contains(&it) => "video",
-        it if SOUND.contains(&it) => "audio",
+    let kind = kind_of(path).ok_or_else(|| {
+        let message = format!("{path} is of a kind that can't be imported.");
+        Refusal::new("unsupported", message)
+    })?;
+    let probe = match kind {
+        "image" => json!({ "width": 1920, "height": 1080 }),
         _ => {
-            let message = format!("{path} is of a kind that can't be imported.");
-            return Err(Refusal::new("unsupported", message));
+            json!({ "frames": IMPORTED, "fps": 30, "width": 1920, "height": 1080, "hasAudio": true })
         }
     };
-    let media = json!({
-        "id": id, "kind": kind, "name": name, "path": path,
-        "probe": { "frames": IMPORTED, "fps": 30, "width": 1920, "height": 1080, "hasAudio": true },
-    });
+    let media = json!({ "id": id, "kind": kind, "name": name, "path": path, "probe": probe });
     let op = json!({ "media": media });
     AddMedia::from_value(op)
         .map(Into::into)
@@ -365,8 +454,19 @@ fn object(value: serde_json::Value) -> Object {
 
 impl Client for Memory {
     fn call_any(&self, wire: Wire, input: Payload) -> Answer<Payload> {
-        let answer = self.answer(wire.name, input);
-        Box::pin(async move { answer })
+        let is_late = matches!(wire.name, "project.open" | "recents.list");
+        if !is_late || !self.is_faulty(Fault::Slow) {
+            let answer = self.answer(wire.name, input);
+            return Box::pin(async move { answer });
+        }
+        let (send, answer) = tokio::sync::oneshot::channel();
+        let this = self.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(LATE);
+            send.send(this.answer(wire.name, input)).ok();
+        });
+        let never = || Refusal::new("internal", "Nobody answered.");
+        Box::pin(async move { answer.await.unwrap_or_else(|_| Err(never())) })
     }
 
     fn subscribe_any(
@@ -378,6 +478,9 @@ impl Client for Memory {
         let tell: Tell = event.into();
         if wire.name == "export.jobs" {
             return self.exports.watch(tell);
+        }
+        if wire.name == "media.jobs" {
+            return self.imports.watch(tell);
         }
         let (id, snapshot) = self.with(|state| {
             state.next += 1;

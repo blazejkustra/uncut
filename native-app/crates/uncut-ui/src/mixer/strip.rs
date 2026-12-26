@@ -1,12 +1,12 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, ClickEvent, ElementId, InteractiveElement as _, IntoElement,
-    MouseButton, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px,
+    AnyElement, App, AppContext as _, Bounds, ClickEvent, ElementId, InteractiveElement as _,
+    IntoElement, MouseButton, ParentElement as _, Pixels, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, point, px, size,
 };
 use uncut_model::{Id, ModuleUse, Track};
 
-use super::panel::SlotPanel;
+use super::panel::{PANEL, SlotPanel};
 use super::{Source, Strips, sounds};
 use crate::assets::Icon;
 use crate::desk::Models;
@@ -157,12 +157,22 @@ fn slot_row(models: &Models, track: &Track, index: usize, used: &ModuleUse) -> A
         move |press, window, cx| {
             let slot = slot.clone();
             let panel = cx.new(|cx| SlotPanel::new(models.clone(), id.clone(), slot, cx));
-            Popups::panel_above(press, panel.into(), window, cx);
+            Popups::panel_beside(strip_of(press, WIDTH), PANEL, panel.into(), window, cx);
         },
     )
 }
 
-/// A quiet row that opens a panel over itself.
+/// How far a row that opens a panel is from the edge of its strip.
+const INSET: f32 = 12.0;
+
+/// The strip a pressed row is in.
+pub fn strip_of(press: &Press, width: f32) -> Bounds<Pixels> {
+    let row = press.bounds;
+    let corner = point(row.left() - px(INSET), row.top());
+    Bounds::new(corner, size(px(width), row.size.height))
+}
+
+/// A quiet row that opens a panel beside its strip.
 pub fn opening(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -380,7 +390,7 @@ impl Strips {
             move |press, window, cx| {
                 let slot = slot.clone();
                 let panel = cx.new(|cx| SlotPanel::new(models.clone(), id.clone(), slot, cx));
-                Popups::panel_above(press, panel.into(), window, cx);
+                Popups::panel_beside(strip_of(press, WIDTH), PANEL, panel.into(), window, cx);
             },
         )
     }

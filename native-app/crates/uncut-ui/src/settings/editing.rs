@@ -1,0 +1,159 @@
+//! The pages with a few settings each: General, Editing, Environments, Privacy and Labs.
+
+use gpui::App;
+
+use super::rows::{Group, Row, fact, row};
+use crate::commands::LATER;
+use crate::number;
+use crate::parts::{Button, Change, NumberField, Select, Switch};
+use crate::preferences::{PHOTO_SECONDS, Preferences, prefer, preferences};
+use crate::setup::{SetupOrder, machine};
+
+const PRIVACY: &str = "https://github.com/blazejkustra/uncut#privacy";
+
+fn switch(
+    name: &'static str,
+    about: &'static str,
+    is_on: bool,
+    set: fn(&mut Preferences, bool),
+) -> Row {
+    let switch = Switch::new(name, name, is_on, move |on, _, cx| {
+        prefer(cx, |preferences| set(preferences, on));
+    });
+    row(name, about, switch)
+}
+
+pub fn general() -> Vec<Group> {
+    let reset = Button::secondary("reset-panels", "Reset")
+        .named("Reset panel sizes")
+        .on_press(|_, _, cx| prefer(cx, |it| it.panels = None));
+    let check = Button::secondary("check-updates", "Check now")
+        .named("Check for updates")
+        .disabled(Some(LATER));
+    vec![
+        Group::untitled(vec![
+            row(
+                "Panel sizes",
+                "The library, the Inspector, the chat and the timeline as they were at first.",
+                reset,
+            ),
+            fact("Autosave", "Every change, to project.json"),
+        ]),
+        Group::new(
+            "This copy of Uncut",
+            vec![
+                fact("Version", env!("CARGO_PKG_VERSION")),
+                row("Updates", "", check),
+            ],
+        ),
+    ]
+}
+
+fn photo_length(now: f64) -> Row {
+    let (least, usual, most) = PHOTO_SECONDS;
+    let name = "Photo length";
+    let field = NumberField::new(name, name, now, number::seconds(now), |to, _, cx| {
+        if let Change::Set(seconds) = to {
+            prefer(cx, |it| it.photo_seconds = seconds);
+        }
+    });
+    let field = field
+        .without_label()
+        .step(0.5)
+        .range(least, most)
+        .default_value(usual)
+        .width(72.0);
+    row(name, "", field)
+}
+
+fn later(name: &'static str, shown: &'static str) -> Row {
+    let nothing: [&str; 0] = [];
+    let select = Select::new(name, name, nothing, None, |_, _, _| {});
+    row(name, "", select.otherwise(shown).disabled(Some(LATER)))
+}
+
+pub fn page(cx: &App) -> Vec<Group> {
+    let now = preferences(cx);
+    vec![
+        Group::new(
+            "Timeline",
+            vec![switch(
+                "Snapping",
+                "To the playhead, the edges of items and beats. ⌘ turns it around during a drag.",
+                now.snapping,
+                |it, on| it.snapping = on,
+            )],
+        ),
+        Group::new(
+            "New items",
+            vec![
+                photo_length(now.photo_seconds),
+                later("Text length", "3 s"),
+                later("Transition length", "Each transition's own"),
+            ],
+        ),
+        Group::new(
+            "Preview",
+            vec![switch(
+                "Use proxies",
+                "Large footage plays from a small copy. Exports always use the original.",
+                now.uses_proxies,
+                |it, on| it.uses_proxies = on,
+            )],
+        ),
+        Group::new("Captions", vec![later("Default style", "Plain")]),
+    ]
+}
+
+pub fn environments() -> Vec<Group> {
+    let pair = Button::secondary("pair", "Pair…")
+        .named("Pair a machine")
+        .disabled(Some(LATER));
+    let rows = vec![
+        fact("This Mac", "In use"),
+        row(
+            "Another machine",
+            "A Mac or a Linux machine that runs the Uncut server.",
+            pair,
+        ),
+    ];
+    vec![Group::untitled(rows).note("Edit on another machine while its files stay where they are.")]
+}
+
+pub fn privacy(cx: &App) -> Vec<Group> {
+    let usage = machine(cx).read(cx).state().usage.clone();
+    let name = "Send anonymous usage data and crash reports";
+    let switch = Switch::new("usage", name, usage.is_sent, |on, _, cx| {
+        machine(cx).read(cx).order(SetupOrder::SendUsage(on));
+    })
+    .disabled(usage.locked.clone());
+    let about = match &usage.locked {
+        Some(reason) => reason.clone(),
+        None => "Counts, timings and kinds of errors, without anything that points to you. Never \
+                 footage, prompts, file names or paths."
+            .to_string(),
+    };
+    let page = Button::quiet("privacy-page", "Read more")
+        .named("Read more about privacy")
+        .on_press(|_, _, cx| cx.open_url(PRIVACY));
+    vec![Group::untitled(vec![
+        row(name, about, switch),
+        row(
+            "What goes where",
+            "Which services get what, and when.",
+            page,
+        ),
+    ])]
+}
+
+pub fn labs(cx: &App) -> Vec<Group> {
+    let is_on = preferences(cx).shows_environments;
+    let environments = switch(
+        "Environments",
+        "Edit on another machine that runs the Uncut server.",
+        is_on,
+        |it, on| it.shows_environments = on,
+    );
+    let group = Group::untitled(vec![environments]);
+    vec![group.note("Still being built. Turning one off keeps what it made.")]
+}

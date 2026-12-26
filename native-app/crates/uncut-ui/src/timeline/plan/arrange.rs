@@ -13,10 +13,9 @@ use super::shift::{
 };
 use super::{Ghost, Plan, Planned, drop_transition, free_id, set_gap, with_followers};
 
-const STILL_SECONDS: f64 = 5.0;
-
-pub fn add_media(board: &Board, media: &Media, playhead: f64) -> Planned {
-    let length = length_of(board, media).ok_or_else(|| {
+/// `photo` is how long a photo becomes, in seconds.
+pub fn add_media(board: &Board, media: &Media, photo: f64, playhead: f64) -> Planned {
+    let length = length_of(board, media, photo).ok_or_else(|| {
         let name = &media.name;
         format!("{name} has no known length, so it can't go on the timeline.")
     })?;
@@ -26,17 +25,24 @@ pub fn add_media(board: &Board, media: &Media, playhead: f64) -> Planned {
     }
 }
 
-fn length_of(board: &Board, media: &Media) -> Option<f64> {
+fn length_of(board: &Board, media: &Media, photo: f64) -> Option<f64> {
     if media.kind == MediaKind::Image {
-        return Some((STILL_SECONDS * board.fps).round().max(1.0));
+        return Some((photo * board.fps).round().max(1.0));
     }
     let frames = media.probe.as_ref()?.frames?;
     (frames >= 1.0).then(|| frames.floor())
 }
 
 /// Puts a media where the pointer holds it: from a frame on, on a lane or on a new one.
-pub fn drop_media(board: &Board, media: &Media, start: f64, drop: Drop, snap: &Snap) -> Planned {
-    let length = length_of(board, media).ok_or_else(|| {
+pub fn drop_media(
+    board: &Board,
+    media: &Media,
+    photo: f64,
+    start: f64,
+    drop: Drop,
+    snap: &Snap,
+) -> Planned {
+    let length = length_of(board, media, photo).ok_or_else(|| {
         let name = &media.name;
         format!("{name} has no known length, so it can't go on the timeline.")
     })?;
@@ -260,25 +266,25 @@ mod tests {
 
     #[test]
     fn a_picture_goes_to_the_end_of_the_main_track() {
-        let plan = add_media(&sample(), &media("video", 90), 5.0).unwrap();
+        let plan = add_media(&sample(), &media("video", 90), 4.0, 5.0).unwrap();
         assert_eq!(
             sent(&plan),
             json!([{ "op": "insert_item", "track": "main", "index": 3,
                 "item": { "id": "clip-1", "type": "clip", "media": "n", "duration": 90, "in": 0 } }])
         );
-        let still = add_media(&sample(), &media("image", 0), 5.0).unwrap();
-        assert_eq!(sent(&still)[0]["item"]["duration"], 150);
+        let still = add_media(&sample(), &media("image", 0), 4.0, 5.0).unwrap();
+        assert_eq!(sent(&still)[0]["item"]["duration"], 120);
     }
 
     #[test]
     fn a_sound_goes_where_the_playhead_is_on_a_free_track() {
-        let plan = add_media(&sample(), &media("audio", 90), 5.7).unwrap();
+        let plan = add_media(&sample(), &media("audio", 90), 4.0, 5.7).unwrap();
         assert_eq!(sent(&plan)[0]["track"], "music");
         assert_eq!(sent(&plan)[0]["item"]["start"], 5);
     }
 
     fn dropped(kind: &str, start: f64, drop: Drop) -> Planned {
-        drop_media(&sample(), &media(kind, 30), start, drop, &Snap::off())
+        drop_media(&sample(), &media(kind, 30), 4.0, start, drop, &Snap::off())
     }
 
     #[test]
@@ -311,6 +317,6 @@ mod tests {
 
     #[test]
     fn a_media_without_a_length_is_refused() {
-        assert!(add_media(&sample(), &media("video", 0), 0.0).is_err());
+        assert!(add_media(&sample(), &media("video", 0), 4.0, 0.0).is_err());
     }
 }

@@ -90,6 +90,8 @@ pub trait Player: Send + Sync {
     fn scrub(&self, frame: f64);
     fn position(&self) -> Position;
     fn set_view(&self, view: View);
+    /// Whether smaller copies may stand in for large footage.
+    fn set_proxies(&self, on: bool);
     fn set_playhead(&self, playhead: Option<PlayheadTrack>);
     /// None in silence.
     fn levels(&self) -> Option<Levels>;

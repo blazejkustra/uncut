@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 use std::ptr::NonNull;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{
     App, AppContext as _, Bounds, Global, TitlebarOptions, Window, WindowBounds, WindowOptions,
@@ -12,14 +13,19 @@ use gpui::{
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::assets::{Assets, load_fonts};
-use crate::host::{Outside, WindowView};
-use crate::keymap::Keymap;
+use crate::host::{Outside, WindowHost, WindowView};
+use crate::preferences::{self, Keeper};
+use crate::setup::{self, Setup};
 use crate::shell::{Shell, WELCOME_LEAST, menus};
 use crate::theme;
 
 pub struct Options {
     /// Makes what a new window works with.
     pub connect: Rc<dyn Fn() -> Outside>,
+    /// For the windows without a project.
+    pub host: Rc<dyn WindowHost>,
+    pub setup: Arc<dyn Setup>,
+    pub keeper: Arc<dyn Keeper>,
     /// The first window's size in points.
     pub size: (f32, f32),
     /// Where the test driver listens. The windows then stay behind and never take the focus.
@@ -51,8 +57,9 @@ pub fn run(options: Options) {
         theme::install(cx);
         #[cfg(feature = "driver")]
         let driver = options.driver.clone();
+        preferences::install(options.keeper.clone(), cx);
+        setup::install(options.setup.clone(), cx);
         cx.set_global(Start(options));
-        cx.set_global(Keymap::default());
         menus::install(cx);
         open_window(cx);
         #[cfg(feature = "driver")]
@@ -82,6 +89,15 @@ fn window_options(is_driven: bool, wanted: (f32, f32), cx: &App) -> WindowOption
         inactive_frame_interval: None,
         ..WindowOptions::default()
     }
+}
+
+pub fn is_driven(cx: &App) -> bool {
+    cx.global::<Start>().is_driven()
+}
+
+/// For windows without a project.
+pub fn host_of_app(cx: &App) -> Rc<dyn WindowHost> {
+    cx.global::<Start>().0.host.clone()
 }
 
 pub fn open_window(cx: &mut App) {

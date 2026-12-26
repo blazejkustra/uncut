@@ -29,6 +29,7 @@ use super::snap::Snap;
 use crate::desk::Models;
 use crate::host::Rect;
 use crate::parts::{Popups, go_home};
+use crate::preferences::preferences;
 use crate::session::{Pick, Session};
 use crate::stage::{PickedKey, Tool};
 use crate::theme;
@@ -510,7 +511,13 @@ impl Lanes {
             true => Snap::off(),
             false => self.snap(&board, &[], cx),
         };
-        let plan = what.plan(&board, self.scale(cx).frame(x), drop, &snap);
+        let plan = what.plan(
+            &board,
+            preferences(cx).photo_seconds,
+            self.scale(cx).frame(x),
+            drop,
+            &snap,
+        );
         self.models.session.update(cx, |session, cx| {
             session.preview(plan.as_ref().ok(), cx);
         });

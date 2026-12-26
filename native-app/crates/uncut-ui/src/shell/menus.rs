@@ -1,11 +1,15 @@
 //! The menus of macOS and the keys they own.
 
-use gpui::{Action, App, Global, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, actions};
+use gpui::{
+    Action, App, Global, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, Window, actions,
+};
 use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use uncut_protocol::RecentProject;
 
 use crate::desk::Models;
+use crate::layout::{Panel, ViewKind};
 use crate::parts::{Entry, Item};
+use crate::settings::{Page, open_settings};
 
 actions!(
     uncut,
@@ -35,6 +39,7 @@ actions!(
         Duplicate,
         DeleteSelected,
         AddToChat,
+        Find,
     ]
 );
 
@@ -68,6 +73,8 @@ pub fn install(cx: &mut App) {
         KeyBinding::new("cmd-e", ExportProject, here),
         KeyBinding::new("cmd-w", CloseProject, None),
         KeyBinding::new("cmd-m", Minimise, None),
+        KeyBinding::new("cmd-,", Settings, None),
+        KeyBinding::new("cmd-f", Find, Some("Settings")),
         KeyBinding::new("shift-cmd-l", ToggleLibrary, here),
         KeyBinding::new("shift-cmd-i", ToggleInspector, here),
         KeyBinding::new("cmd-l", AddToChat, here),
@@ -89,6 +96,8 @@ pub fn install(cx: &mut App) {
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
     cx.on_action(|_: &NewWindow, cx| crate::app::open_window(cx));
+    cx.on_action(|_: &Settings, cx| open_settings(Page::General, cx));
+    cx.on_action(|_: &AgentsAndSetup, cx| open_settings(Page::Agent, cx));
     cx.set_menus(menus(&FileMenu::default()));
 }
 
@@ -154,9 +163,8 @@ fn menus(file: &FileMenu) -> Vec<Menu> {
                 )
                 .disabled(true),
                 line(),
-                MenuItem::action("Settings… (not in this build yet)", Settings).disabled(true),
-                MenuItem::action("Agents and Setup… (not in this build yet)", AgentsAndSetup)
-                    .disabled(true),
+                MenuItem::action("Settings…", Settings),
+                MenuItem::action("Agents and Setup…", AgentsAndSetup),
                 line(),
                 MenuItem::os_submenu("Services", SystemMenuType::Services),
                 line(),
@@ -224,11 +232,12 @@ pub fn project_entries(models: &Models, cx: &App) -> Vec<Entry> {
         .open()
         .map(|open| open.snapshot.dir.clone())
         .unwrap_or_default();
-    let (opens, closes) = (models.clone(), models.session.clone());
+    let (shows, opens, closes) = (models.clone(), models.clone(), models.session.clone());
     vec![
-        Item::new("Project settings", |_, _| {})
-            .disabled(Some(crate::commands::LATER))
-            .into(),
+        Item::new("Project settings", move |window, cx| {
+            show_project_settings(&shows, window, cx);
+        })
+        .into(),
         Item::new("Show in Finder", move |_, cx| {
             cx.reveal_path(std::path::Path::new(&dir));
         })
@@ -245,4 +254,20 @@ pub fn project_entries(models: &Models, cx: &App) -> Vec<Entry> {
         .key("⌘W")
         .into(),
     ]
+}
+
+/// They are what the Inspector shows while nothing is selected.
+fn show_project_settings(models: &Models, window: &mut Window, cx: &mut App) {
+    models
+        .session
+        .update(cx, |session, cx| session.set_selection(Vec::new(), cx));
+    let still = models.is_still(cx);
+    models.desk.update(cx, |desk, cx| {
+        if desk.view() == ViewKind::Chat {
+            desk.show(ViewKind::Edit, still, window, cx);
+        }
+        if !desk.is_open(Panel::Inspector, window) {
+            desk.toggle(Panel::Inspector, still, window, cx);
+        }
+    });
 }

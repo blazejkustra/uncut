@@ -504,7 +504,9 @@ impl Render for ExportSheet {
             .id("export-columns")
             .mx(px(-24.0))
             .px(px(24.0))
-            .max_h(px(room))
+            .mt(px(-4.0))
+            .pt(px(4.0))
+            .max_h(px(room + 4.0))
             .overflow_y_scroll()
             .child(columns);
         let content = div()

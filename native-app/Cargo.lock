@@ -8005,11 +8005,13 @@ dependencies = [
  "resvg 0.51.0",
  "serde_json",
  "tempfile",
+ "tokio",
  "uncut-core",
  "uncut-mac",
  "uncut-model",
  "uncut-protocol",
  "uncut-server",
+ "uncut-store",
  "uncut-ui",
 ]
 

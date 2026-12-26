@@ -7,6 +7,8 @@ mod hands;
 #[cfg(target_os = "macos")]
 mod host;
 #[cfg(target_os = "macos")]
+mod keeper;
+#[cfg(target_os = "macos")]
 mod mock;
 
 fn main() {

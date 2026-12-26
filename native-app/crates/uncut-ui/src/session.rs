@@ -36,7 +36,12 @@ pub struct Session {
     draft: Option<Draft>,
     pub selected: Vec<Id>,
     pub gap: Option<Gap>,
-    pub is_busy: bool,
+    /// The folder of the project that is being opened.
+    opening: Option<String>,
+    /// Folders of projects that were not there when they should have opened.
+    lost: Vec<String>,
+    /// The last edit, when it couldn't be written.
+    unsaved: Option<Unsaved>,
     _updates: Subscription,
 }
 
@@ -52,6 +57,22 @@ impl Draft {
             timeline,
         }
     }
+}
+
+struct Unsaved {
+    edit: Edit,
+    why: SharedString,
+}
+
+/// Why the project on the disk is behind.
+pub struct Trouble {
+    pub why: SharedString,
+    pub can_retry: bool,
+}
+
+/// A refusal that is about the file and says nothing against the edit.
+fn is_about_the_file(refusal: &Refusal) -> bool {
+    matches!(refusal.reason.as_str(), "io" | "changed-on-disk")
 }
 
 /// The open project became another one, or none.
@@ -89,7 +110,9 @@ impl Session {
             draft: None,
             selected: Vec::new(),
             gap: None,
-            is_busy: false,
+            opening: None,
+            lost: Vec::new(),
+            unsaved: None,
             _updates: updates,
         }
     }
@@ -135,8 +158,10 @@ impl Session {
         };
         let same = is_same(&snapshot);
         if same && before.is_some_and(|it| it.revision >= snapshot.revision) {
+            self.take_file_problem(snapshot, cx);
             return;
         }
+        self.unsaved = None;
         let timeline = Arc::new(Timeline::new(&snapshot.project));
         let board = Arc::new(Board::new(&timeline));
         self.selected.retain(|id| board.find(id).is_some());
@@ -159,10 +184,55 @@ impl Session {
         cx.notify();
     }
 
+    /// The file can break and heal while the project stays as it is.
+    fn take_file_problem(&mut self, next: ProjectSnapshot, cx: &mut Context<Self>) {
+        let Some(open) = &mut self.open else { return };
+        let is_news = open.snapshot.file_problem != next.file_problem;
+        if is_news && open.snapshot.revision == next.revision {
+            open.snapshot.file_problem = next.file_problem;
+            cx.notify();
+        }
+    }
+
+    pub fn trouble(&self) -> Option<Trouble> {
+        let of_edit = self.unsaved.as_ref().map(|it| Trouble {
+            why: it.why.clone(),
+            can_retry: true,
+        });
+        of_edit.or_else(|| {
+            let why = self.open.as_ref()?.snapshot.file_problem.clone()?;
+            Some(Trouble {
+                why: why.into(),
+                can_retry: false,
+            })
+        })
+    }
+
+    /// Sends the edit again that couldn't be written.
+    pub fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(Unsaved { edit, .. }) = self.unsaved.take() {
+            self.send_edit(edit, window, cx);
+        }
+    }
+
+    pub fn is_opening(&self, dir: &str) -> bool {
+        self.opening.as_deref() == Some(dir)
+    }
+
+    #[cfg(feature = "driver")]
+    pub fn is_waiting(&self) -> bool {
+        self.opening.is_some()
+    }
+
+    pub fn is_lost(&self, dir: &str) -> bool {
+        self.lost.iter().any(|it| it == dir)
+    }
+
     fn forget_selection(&mut self) {
         self.selected.clear();
         self.gap = None;
         self.draft = None;
+        self.unsaved = None;
     }
 
     fn complain(refusal: &Refusal, window: &mut Window, cx: &mut Context<Self>) {
@@ -183,15 +253,29 @@ impl Session {
     where
         M: Method<Output = ProjectSnapshot>,
     {
+        self.ask_or::<M>(input, |_, _, _| {}, window, cx);
+    }
+
+    /// Asks, and does something more with a refusal than to say it.
+    fn ask_or<M>(
+        &mut self,
+        input: M::Input,
+        refused: impl FnOnce(&mut Self, &Refusal, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) where
+        M: Method<Output = ProjectSnapshot>,
+    {
         let answer = call::<M>(&self.client, input);
         cx.spawn_in(window, async move |this, cx| {
             let answer = answer.await;
             this.update_in(cx, |this, window, cx| {
-                this.is_busy = false;
+                this.opening = None;
                 match answer {
                     Ok(snapshot) => this.take(Some(snapshot), cx),
                     Err(refusal) => {
                         this.set_draft(None, cx);
+                        refused(this, &refusal, cx);
                         Self::complain(&refusal, window, cx);
                         cx.notify();
                     }
@@ -221,8 +305,16 @@ impl Session {
     }
 
     pub fn open_at(&mut self, dir: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.is_busy = true;
-        self.ask::<ProjectOpen>(ProjectAt { dir }, window, cx);
+        self.opening = Some(dir.clone());
+        self.lost.retain(|it| *it != dir);
+        cx.notify();
+        let wanted = dir.clone();
+        let refused = move |this: &mut Self, refusal: &Refusal, _: &mut Context<Self>| {
+            if refusal.reason == "missing" {
+                this.lost.push(wanted);
+            }
+        };
+        self.ask_or::<ProjectOpen>(ProjectAt { dir }, refused, window, cx);
     }
 
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -327,10 +419,22 @@ impl Session {
     ) {
         let edit = Edit {
             ops,
-            base_revision: self.open.as_ref().map(|open| open.snapshot.revision),
+            base_revision: None,
             summary: Some(summary),
         };
-        self.ask::<ProjectEdit>(edit, window, cx);
+        self.send_edit(edit, window, cx);
+    }
+
+    fn send_edit(&mut self, mut edit: Edit, window: &mut Window, cx: &mut Context<Self>) {
+        edit.base_revision = self.open.as_ref().map(|open| open.snapshot.revision);
+        let kept = edit.clone();
+        let refused = move |this: &mut Self, refusal: &Refusal, _: &mut Context<Self>| {
+            if is_about_the_file(refusal) {
+                let why = refusal.message.clone().into();
+                this.unsaved = Some(Unsaved { edit: kept, why });
+            }
+        };
+        self.ask_or::<ProjectEdit>(edit, refused, window, cx);
     }
 
     /// Selects one item, with those linked to it unless `solo`.

@@ -1,6 +1,7 @@
 //! What a window shows before a project is open.
 
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -19,18 +20,31 @@ use crate::assets::Icon;
 use crate::commands::LATER;
 use crate::desk::Models;
 use crate::number::clock;
-use crate::parts::{Button, Item, Look as _, Popups, Scrollbar, Toasts, bottom_fade, ring, words};
+use crate::parts::{
+    Button, Item, Look as _, Popups, Scrollbar, Toasts, bottom_fade, nothing, ring, words,
+};
 use crate::pictures::Card;
+use crate::settings::{Page, open_settings, programs};
+use crate::setup::{Lack, machine};
 use crate::theme;
 use crate::when::{ago, on_day};
 
 const COLUMN: f32 = 680.0;
 
+enum Recents {
+    /// True once it takes long enough to say so.
+    Loading(bool),
+    Failed(SharedString),
+    Here(Rc<Vec<RecentProject>>),
+}
+
+const SAYS_LOADING_AFTER: Duration = Duration::from_millis(300);
+
 pub struct Welcome {
     models: Models,
     toasts: Entity<Toasts>,
     draft: Entity<TextareaState>,
-    recents: Rc<Vec<RecentProject>>,
+    recents: Recents,
     home: Option<String>,
     folder: SharedString,
     preset: usize,
@@ -44,8 +58,10 @@ impl Welcome {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.pictures, |_, _, cx| cx.notify())
             .detach();
+        cx.observe(&machine(cx), |_, _, cx| cx.notify()).detach();
         let draft = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(1, 6)
@@ -55,7 +71,7 @@ impl Welcome {
             models,
             toasts,
             draft,
-            recents: Rc::default(),
+            recents: Recents::Loading(false),
             home: None,
             folder: SharedString::default(),
             preset: 0,
@@ -71,6 +87,9 @@ impl Welcome {
 
     /// Reads the recent projects again, as one was just closed.
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.recents, Recents::Loading(_)) {
+            self.say_loading_later(cx);
+        }
         let client = self.models.session.read(cx).client.clone();
         let hello = call::<ServerHello>(&client, Nothing {});
         let recents = call::<RecentsList>(&client, Nothing {});
@@ -83,13 +102,38 @@ impl Welcome {
                         this.folder = hello.default_parent_dir.unwrap_or_default().into();
                     }
                 }
-                this.recents = Rc::new(recents.unwrap_or_default());
-                super::menus::show_recents(&this.recents, cx);
+                this.recents = match recents {
+                    Ok(recents) => {
+                        super::menus::show_recents(&recents, cx);
+                        Recents::Here(Rc::new(recents))
+                    }
+                    Err(refusal) => Recents::Failed(refusal.message.into()),
+                };
                 cx.notify();
             })
             .ok();
         })
         .detach();
+    }
+
+    fn say_loading_later(&self, cx: &Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SAYS_LOADING_AFTER).await;
+            this.update(cx, |this, cx| {
+                if let Recents::Loading(says) = &mut this.recents {
+                    *says = true;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn try_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.recents = Recents::Loading(false);
+        self.refresh(window, cx);
+        cx.notify();
     }
 
     pub fn new_project(&self, window: &mut Window, cx: &mut App) {
@@ -223,12 +267,28 @@ impl Welcome {
         let when =
             ago(&project.opened_at, &ZonedDateTime::now()).map(|when| format!("opened {when}"));
         let length = card.as_ref().map(|card| clock(card.seconds));
-        let facts: Vec<String> = length.into_iter().chain(when).collect();
+        let state = self.state_of(project, cx);
+        let facts: Vec<String> = match state {
+            State::Lost => vec![LOST.to_string()],
+            _ => length.into_iter().chain(when).collect(),
+        };
         let (this, dir) = (cx.entity(), project.dir.clone());
+        let models = self.models.clone();
+        let button = match state {
+            State::Lost => Button::primary("locate", "Locate")
+                .on_press(move |_, window, cx| choose_project(&models, window, cx)),
+            _ => Button::primary("continue", "Continue").on_press(move |_, window, cx| {
+                this.update(cx, |this, cx| this.open(&dir, window, cx));
+            }),
+        };
+        let button = match state {
+            State::Opening => Button::primary("opening", "Opening").disabled(Some("Opening")),
+            _ => button,
+        };
         div()
             .flex()
             .gap(px(24.0))
-            .child(thumbnail(card.as_ref(), 320.0, 180.0))
+            .child(thumbnail(card.as_ref(), 320.0, 180.0).opacity(state.strength()))
             .child(
                 div()
                     .flex_1()
@@ -252,14 +312,7 @@ impl Welcome {
                             .flex()
                             .items_center()
                             .gap(px(16.0))
-                            .child(
-                                Button::primary("continue", "Continue")
-                                    .height(theme::MAIN)
-                                    .padding(14.0)
-                                    .on_press(move |_, window, cx| {
-                                        this.update(cx, |this, cx| this.open(&dir, window, cx));
-                                    }),
-                            )
+                            .child(button.height(theme::MAIN).padding(14.0))
                             .child(words(self.place(project), theme::SMALL, theme::TEXT_3)),
                     ),
             )
@@ -274,14 +327,32 @@ impl Welcome {
         short_path(folder, self.home.as_deref()).into()
     }
 
-    fn row(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
-        let project = &self.recents[index];
+    fn state_of(&self, project: &RecentProject, cx: &App) -> State {
+        let session = self.models.session.read(cx);
+        match () {
+            () if session.is_opening(&project.dir) => State::Opening,
+            () if session.is_lost(&project.dir) => State::Lost,
+            () => State::There,
+        }
+    }
+
+    fn row(
+        &self,
+        index: usize,
+        project: &RecentProject,
+        is_last: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let card = self.card(&project.dir, 72, cx);
         let length = card.as_ref().map(|card| clock(card.seconds));
-        let when = on_day(&project.opened_at, &ZonedDateTime::now()).unwrap_or_default();
+        let state = self.state_of(project, cx);
+        let when = match state {
+            State::Opening => "Opening".to_string(),
+            State::Lost => LOST.to_string(),
+            State::There => on_day(&project.opened_at, &ZonedDateTime::now()).unwrap_or_default(),
+        };
         let dir = project.dir.clone();
         let opened = project.dir.clone();
-        let is_last = index + 1 == self.recents.len();
         let secondary = |text: String, colour| words(text, theme::SMALL, colour).figures();
         div()
             .id(("recent", index))
@@ -299,7 +370,12 @@ impl Welcome {
             .cursor_pointer()
             .hover(|style| style.bg(theme::RAISED))
             .focus_visible(ring)
-            .on_click(cx.listener(move |this, _, window, cx| this.open(&dir, window, cx)))
+            .opacity(state.strength())
+            .on_click(cx.listener(move |this, _, window, cx| match state {
+                State::Opening => {}
+                State::Lost => choose_project(&this.models, window, cx),
+                State::There => this.open(&dir, window, cx),
+            }))
             .on_mouse_down(
                 gpui::MouseButton::Right,
                 cx.listener(move |_, event: &gpui::MouseDownEvent, window, cx| {
@@ -352,21 +428,16 @@ impl Welcome {
 
     fn column(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let add = Button::icon("attach", Icon::Plus, "Add footage").disabled(Some(LATER));
-        let left = vec![
+        let folder = (!self.folder.is_empty()).then(|| self.folder_menu(cx).into_any_element());
+        let left = [
             add.into_any_element(),
             self.shape_menu(cx).into_any_element(),
-            self.folder_menu(cx).into_any_element(),
         ];
+        let left = left.into_iter().chain(folder).collect();
         let send = send_button().height(theme::MAIN).disabled(Some(LATER));
         let right = vec![send.into_any_element()];
         let field = composer("Describe the video", &self.draft, 72.0, left, right);
-        let recents = self.recents.clone();
-        let last = recents
-            .first()
-            .map(|last| self.last(last, cx).into_any_element());
-        let rows: Vec<_> = (1..recents.len())
-            .map(|index| self.row(index, cx))
-            .collect();
+        let projects = self.projects(cx);
         div()
             .w_full()
             .max_w(px(COLUMN))
@@ -374,21 +445,81 @@ impl Welcome {
             .flex_col()
             .child(field)
             .child(div().mt(px(18.0)).ml(px(-2.0)).child(self.actions(cx)))
-            .children(last.map(|last| div().mt(px(50.0)).child(last)))
-            .child(
-                div()
-                    .id("recents")
-                    .role(Role::List)
-                    .aria_label("Recent projects")
-                    .mt(px(36.0))
-                    .flex()
-                    .flex_col()
-                    .children(rows),
-            )
+            .child(div().mt(px(50.0)).child(projects))
+    }
+
+    /// The projects, or why there are none.
+    fn projects(&self, cx: &mut Context<Self>) -> AnyElement {
+        let recents = match &self.recents {
+            Recents::Loading(false) => return div().into_any_element(),
+            Recents::Loading(true) => {
+                return nothing("Looking for your projects", "This takes a moment.")
+                    .into_any_element();
+            }
+            Recents::Failed(why) => return self.failed(why.clone(), cx),
+            Recents::Here(recents) => recents.clone(),
+        };
+        let Some((last, others)) = recents.split_first() else {
+            return first_run(cx);
+        };
+        let last = self.last(last, cx).into_any_element();
+        let others = others.iter().enumerate();
+        let rows: Vec<_> = others
+            .map(|(index, project)| self.row(index, project, index + 2 == recents.len(), cx))
+            .collect();
+        let rows = div()
+            .id("recents")
+            .role(Role::List)
+            .aria_label("Recent projects")
+            .mt(px(36.0))
+            .flex()
+            .flex_col()
+            .children(rows);
+        div().child(last).child(rows).into_any_element()
+    }
+
+    fn failed(&self, why: SharedString, cx: &Context<Self>) -> AnyElement {
+        let again = Button::secondary("try-again", "Try again")
+            .on_press(cx.listener(|this, _, window, cx| this.try_again(window, cx)));
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(12.0))
+            .child(nothing(why, "The projects themselves are where they were."))
+            .child(again)
+            .into_any_element()
     }
 }
 
-fn thumbnail(card: Option<&Card>, width: f32, height: f32) -> impl IntoElement + use<> {
+/// Before the first project: what the agent needs and doesn't have, if anything.
+fn first_run(cx: &App) -> AnyElement {
+    match machine(cx).read(cx).agent() {
+        Err(Lack::Program | Lack::SignIn(_)) => programs(cx).draw(),
+        Ok(_) | Err(Lack::Unknown) => {
+            let next = "Press New project to start one, or open one from this Mac.";
+            nothing("No projects yet", next).into_any_element()
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum State {
+    There,
+    Opening,
+    /// Its folder was gone when it should have opened.
+    Lost,
+}
+
+const LOST: &str = "Folder not found";
+
+impl State {
+    fn strength(self) -> f32 {
+        if self == Self::Lost { 0.5 } else { 1.0 }
+    }
+}
+
+fn thumbnail(card: Option<&Card>, width: f32, height: f32) -> gpui::Div {
     let picture = card.and_then(|card| card.picture.clone());
     let radius = match width > 100.0 {
         true => theme::RADIUS_CONTROL,
@@ -443,6 +574,29 @@ fn size_name(width: f64, height: f64) -> String {
     }
 }
 
+/// The agent that is ready, or what stands in its way.
+fn agent_state(cx: &App) -> Option<AnyElement> {
+    let missing = match machine(cx).read(cx).agent() {
+        Ok(name) => {
+            let ready = format!("{name} is ready");
+            let state = words(ready.clone(), theme::SMALL, theme::TEXT_3)
+                .id("agent-state")
+                .role(Role::Status)
+                .aria_label(ready);
+            return Some(state.into_any_element());
+        }
+        Err(Lack::Unknown) => return None,
+        Err(Lack::SignIn(name)) => format!("Sign in to {name}"),
+        Err(Lack::Program) => "Install Claude Code or Codex".to_string(),
+    };
+    let button = Button::quiet("agent-setup", missing).with_icon(Icon::Warning);
+    Some(
+        button
+            .on_press(|_, _, cx| open_settings(Page::Agent, cx))
+            .into_any_element(),
+    )
+}
+
 pub fn choose_project(models: &Models, window: &mut Window, cx: &mut App) {
     let chosen = cx.prompt_for_paths(PathPromptOptions {
         files: true,
@@ -477,7 +631,12 @@ impl Render for Welcome {
             .px(px(14.0))
             .flex()
             .items_center()
-            .child(Button::icon("settings", Icon::Settings, "Settings").disabled(Some(LATER)));
+            .justify_between()
+            .child(
+                Button::icon("settings", Icon::Settings, "Settings")
+                    .on_press(|_, _, cx| open_settings(Page::General, cx)),
+            )
+            .children(agent_state(cx));
         div()
             .id("welcome")
             .role(Role::Main)
