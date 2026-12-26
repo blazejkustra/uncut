@@ -4216,6 +4216,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "judge-protocol"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "clap",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio-tungstenite",
+ "uncut-media",
+ "uncut-server",
+]
+
+[[package]]
 name = "judge-sounds"
 version = "0.0.1"
 dependencies = [
