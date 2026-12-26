@@ -4351,7 +4351,7 @@ dependencies = [
  "uncut-render",
  "uncut-scene",
  "uncut-script",
- "wgpu",
+ "wgpu 30.0.2",
 ]
 
 [[package]]
