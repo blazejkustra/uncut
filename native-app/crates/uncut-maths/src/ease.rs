@@ -1,4 +1,4 @@
-use uncut_compat::number::pow;
+use libm::pow;
 
 /// How a value speeds up and slows down on its way. All but `Linear` are cubic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

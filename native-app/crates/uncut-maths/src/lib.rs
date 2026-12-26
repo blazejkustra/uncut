@@ -1,6 +1,7 @@
 //! The maths shared by the engine, the drawing nodes and the scripts.
 
 mod ease;
+mod for_c;
 mod keys;
 mod spring;
 

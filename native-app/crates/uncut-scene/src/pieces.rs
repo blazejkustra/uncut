@@ -111,10 +111,14 @@ pub(crate) fn confetti(node: &Confetti, size: [f64; 2]) -> Vec<Piece> {
 }
 
 /// Mulberry32, as the scripts' `random` counts.
-struct Random(u32);
+pub(crate) struct Random(u32);
 
 impl Random {
-    fn next(&mut self) -> f64 {
+    pub fn new(seed: u32) -> Self {
+        Self(seed)
+    }
+
+    pub fn next(&mut self) -> f64 {
         self.0 = self.0.wrapping_add(0x6d2b_79f5);
         let seed = self.0;
         let mut mixed = (seed ^ (seed >> 15)).wrapping_mul(seed | 1);

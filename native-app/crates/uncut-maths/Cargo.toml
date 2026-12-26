@@ -12,4 +12,3 @@ workspace = true
 
 [dependencies]
 libm.workspace = true
-uncut-compat.workspace = true

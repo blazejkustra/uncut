@@ -19,7 +19,9 @@ use crate::node::{Node, NodeContent, Outline, Shape};
 use crate::pieces::{confetti, particles};
 use crate::shapes::{box_geometry, sector_path, trimmed};
 use crate::svg::Drawing;
-use crate::text::{Bitmaps, DrawingFonts, Fonts, Laid, LetterHeights, TextEngine, TextNode};
+use crate::text::{
+    Bitmaps, DrawingFonts, Fonts, Laid, LetterHeights, TextEngine, TextNode, points_in,
+};
 
 const MOST_KEPT: usize = 1024;
 
@@ -108,6 +110,16 @@ impl Resolver {
 
     pub fn letter_heights(&mut self, text: &TextNode) -> LetterHeights {
         self.text.heights(text)
+    }
+
+    /// Points spread evenly inside the letters, from the middle of the text's box.
+    pub fn points_in(&mut self, text: &TextNode, count: usize, seed: u32) -> Vec<[f64; 2]> {
+        points_in(&self.text.lay_out(text), count, seed)
+    }
+
+    /// Of an SVG file's text.
+    pub fn drawing_size(&mut self, markup: &Arc<str>) -> Result<[f64; 2], String> {
+        Ok(self.parsed(markup)?.size())
     }
 
     pub fn fonts(&self) -> &Arc<Fonts> {
@@ -319,6 +331,7 @@ impl Resolver {
                     Inner::Text(fitted) => fitted,
                     _ => text,
                 };
+                scene.count_primitives(text.text.len())?;
                 self.add_text(text, place, out);
             }
             NodeContent::Image {
@@ -413,6 +426,9 @@ impl Resolver {
         if area.width() <= 0.0 && area.height() <= 0.0 {
             return Ok(());
         }
+        if let Geometry::Path(path) = &geometry {
+            scene.count_primitives(path.elements().len())?;
+        }
         if let Some(fill) = &shape.fill {
             scene.check_fill(fill)?;
             out.push(Command::Fill {
@@ -437,6 +453,9 @@ impl Resolver {
                 geometry
             };
             let has_gaps = stroke.dash.iter().any(|length| *length > 0.0);
+            if has_gaps {
+                scene.check_repeats(&stroke.dash, geometry.to_path().perimeter(1.0))?;
+            }
             out.push(Command::Stroke {
                 geometry,
                 place,
@@ -465,12 +484,17 @@ impl Resolver {
         scene.check_path(data)?;
         let path = BezPath::from_svg(data)
             .map_err(|error| scene.refuse(format!("the path can't be read: {error}")))?;
+        scene.check_segments(&path)?;
         let path = Arc::new(path);
         keep(&mut self.paths, data, &path);
         Ok(path)
     }
 
     fn drawing(&mut self, markup: &Arc<str>, scene: &Scene) -> Result<Arc<Drawing>, SceneError> {
+        self.parsed(markup).map_err(|message| scene.refuse(message))
+    }
+
+    fn parsed(&mut self, markup: &Arc<str>) -> Result<Arc<Drawing>, String> {
         if let Some(drawing) = self.drawings.get(markup) {
             return Ok(Arc::clone(drawing));
         }
@@ -478,8 +502,7 @@ impl Resolver {
         let fonts = self
             .drawing_fonts
             .get_or_insert_with(|| DrawingFonts::new(fonts));
-        let drawing = Drawing::parse(markup, fonts).map_err(|message| scene.refuse(message))?;
-        let drawing = Arc::new(drawing);
+        let drawing = Arc::new(Drawing::parse(markup, fonts)?);
         keep(&mut self.drawings, markup, &drawing);
         Ok(drawing)
     }

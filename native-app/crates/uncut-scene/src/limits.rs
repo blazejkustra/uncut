@@ -1,5 +1,7 @@
 //! How much one drawing may hold, so that a slip in a script can't stop the machine.
 
+use kurbo::BezPath;
+
 use crate::node::{Fill, MAX_STOPS, Node, Stroke};
 use crate::resolve::{Scene, SceneError};
 
@@ -14,7 +16,10 @@ const WIDEST_BLUR: f64 = 200.0;
 const LARGEST_LETTERS: f64 = 4000.0;
 const LONGEST_TEXT: usize = 10_000;
 const LONGEST_PATH: usize = 64 * 1024;
+const MOST_SEGMENTS: usize = 10_000;
+const MOST_PRIMITIVES: usize = 500_000;
 const MOST_DASHES: usize = 16;
+const MOST_REPEATS: f64 = 10_000.0;
 const MOST_PIECES: usize = 5000;
 const MOST_PIECES_TOGETHER: usize = 20_000;
 
@@ -26,6 +31,7 @@ pub(crate) struct Counts {
     blurred: usize,
     layers: usize,
     pieces: usize,
+    primitives: usize,
 }
 
 impl Scene {
@@ -119,6 +125,16 @@ impl Scene {
             let most = MOST_PIECES_TOGETHER;
             return Err(self.refuse(format!("confetti and particles: at most {most} in a frame")));
         }
+        self.count_primitives(count)
+    }
+
+    /// Letters, pieces and segments of paths.
+    pub(crate) fn count_primitives(&mut self, count: usize) -> Result<(), SceneError> {
+        self.counts.primitives += count;
+        if self.counts.primitives > MOST_PRIMITIVES {
+            let what = "letters, pieces and segments of paths";
+            return Err(self.refuse(format!("{what}: at most {MOST_PRIMITIVES} in a frame")));
+        }
         Ok(())
     }
 
@@ -175,6 +191,24 @@ impl Scene {
     pub(crate) fn check_path(&self, data: &str) -> Result<(), SceneError> {
         if data.len() > LONGEST_PATH {
             return Err(self.refuse(format!("path data is at most {LONGEST_PATH} bytes")));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check_segments(&self, path: &BezPath) -> Result<(), SceneError> {
+        let count = path.elements().len();
+        if count > MOST_SEGMENTS + 1 {
+            return Err(self.refuse(format!("a path has at most {MOST_SEGMENTS} segments")));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check_repeats(&self, dash: &[f64], length: f64) -> Result<(), SceneError> {
+        if length > MOST_REPEATS * dash.iter().sum::<f64>() {
+            let most = MOST_REPEATS;
+            return Err(self.refuse(format!(
+                "the dash is too short: at most {most} along a line"
+            )));
         }
         Ok(())
     }

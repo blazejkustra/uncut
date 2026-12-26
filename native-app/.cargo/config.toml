@@ -4,3 +4,7 @@ xtask = "run --quiet --package xtask --"
 [build]
 jobs = 6
 incremental = false
+
+[env]
+CFLAGS = "-ffp-contract=off -include uncut_math.h"
+CPATH = { value = "c", relative = true }

@@ -11,5 +11,14 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+libm.workspace = true
+rquickjs = { workspace = true, features = ["loader"] }
+smallvec.workspace = true
+thiserror.workspace = true
+unicode-segmentation.workspace = true
+uncut-compat.workspace = true
 uncut-maths.workspace = true
 uncut-scene.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

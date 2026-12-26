@@ -5,6 +5,7 @@ mod emoji;
 mod fonts;
 mod ink;
 mod layout;
+mod points;
 mod shape;
 
 use std::ops::Range;
@@ -12,6 +13,7 @@ use std::sync::Arc;
 
 pub use fonts::{FontName, Fonts};
 pub use layout::{Laid, Line, PanelRect, PlacedGlyph, Run};
+pub(crate) use points::points_in;
 
 pub(crate) use drawing_fonts::DrawingFonts;
 pub(crate) use emoji::Bitmaps;
