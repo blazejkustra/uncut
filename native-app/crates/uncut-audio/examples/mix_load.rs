@@ -140,7 +140,7 @@ fn project() -> Value {
 
 fn open(tools: &Tools, folder: &Path) -> OpenSound {
     let (tools, folder) = (tools.clone(), folder.to_owned());
-    Arc::new(move |id| {
+    Arc::new(move |id, _| {
         let address = MediaAddress::File(folder.join(format!("{id}.m4a")));
         MediaFile::open(&address, &tools)?.sound()
     })

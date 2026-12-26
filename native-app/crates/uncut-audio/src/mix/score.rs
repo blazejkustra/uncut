@@ -2,10 +2,11 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
-use uncut_core::source::media_of;
+use uncut_core::source::{ReversedRange, media_of, reversed_range};
 use uncut_core::{Audible, DuckCurve, Timeline};
 use uncut_model::{Frame, Id, Item, ItemType, ModuleId, Project, Track};
 
+use super::Tape;
 use super::voice::Passage;
 use crate::RATE;
 
@@ -22,7 +23,7 @@ const SAMPLE_EFFECTS: [&str; 4] = [
 pub enum Missing {
     /// The item plays faster or slower like a tape, with another pitch.
     KeptPitch(Id),
-    /// The clip is silent.
+    /// The clip is silent for as long as there is no backwards copy of it.
     Reversed(Id),
     Effect {
         track: Id,
@@ -40,6 +41,8 @@ pub struct Score {
     items: Vec<(Id, Range<u64>)>,
     /// Where any of them begins or ends, in order.
     edges: Vec<u64>,
+    /// What the backwards copies of the reversed clips hold.
+    reversed: HashMap<Id, ReversedRange>,
 }
 
 impl Score {
@@ -60,6 +63,7 @@ impl Score {
         edges.sort_unstable();
         edges.dedup();
         Self {
+            reversed: reversed_clips(timeline.project()),
             timeline,
             ducking,
             samples_per_frame,
@@ -76,8 +80,18 @@ impl Score {
     pub fn heard(&self, sample: u64) -> Vec<Audible> {
         let frame = sample as f64 / self.samples_per_frame;
         let mut heard = self.timeline.audible_at(frame, &self.ducking);
-        heard.retain(|audible| !audible.muted && !is_reversed(&audible.item));
+        heard.retain(|audible| {
+            let has_copy = self.reversed.contains_key(&audible.item.id);
+            !audible.muted && (has_copy || !is_reversed(&audible.item))
+        });
         heard
+    }
+
+    pub fn tape(&self, item: &Item) -> Option<Tape> {
+        Some(Tape {
+            media: item.media.clone()?,
+            reversed: self.reversed.get(&item.id).copied(),
+        })
     }
 
     /// The stretches of a range in which no item begins or ends.
@@ -167,6 +181,18 @@ fn first_sample_at(frame: Frame, samples_per_frame: f64) -> u64 {
         sample -= 1;
     }
     sample
+}
+
+fn reversed_clips(project: &Project) -> HashMap<Id, ReversedRange> {
+    let mut reversed = HashMap::new();
+    for track in &project.tracks {
+        for (index, item) in track.items.iter().enumerate() {
+            if let Some(range) = reversed_range(project, track, index) {
+                reversed.insert(item.id.clone(), range);
+            }
+        }
+    }
+    reversed
 }
 
 fn is_reversed(item: &Item) -> bool {

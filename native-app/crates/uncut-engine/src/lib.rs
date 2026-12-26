@@ -1,5 +1,26 @@
-//! From an edit to pictures: which layers show at a moment and which pictures they need.
+//! What plays in the viewer, single pictures of a project, and what an export needs to know. The
+//! parts of a system come in through `Platform`.
 
+mod drawings;
+mod error;
+mod export;
+mod files;
+mod grabber;
+mod host;
+mod library;
+mod pacer;
 mod plan;
+mod platform;
+mod player;
+#[cfg(feature = "test-support")]
+pub mod test_support;
 
+pub use error::EngineError;
+pub use export::{ExportProgress, ExportReport, ExportSettings, ExportStep};
+pub use grabber::Grabber;
+pub use host::{Playhead, PlayheadTrack, ViewerView, WindowHost, WindowView};
+pub use library::MediaLibrary;
+pub use pacer::{Pacer, Tick, timer_pacer};
 pub use plan::{Planned, Planner, Wanted};
+pub use platform::{MakeImporter, MakeOutput, Platform};
+pub use player::{Player, PlayerEvent, PlayerStats, Position, Program, Surface, TellPlayer, View};

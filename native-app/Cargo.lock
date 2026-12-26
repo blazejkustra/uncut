@@ -8092,16 +8092,21 @@ dependencies = [
 name = "uncut-engine"
 version = "0.0.1"
 dependencies = [
+ "crossbeam-channel",
  "serde_json",
  "smallvec",
+ "tempfile",
+ "thiserror 2.0.24",
  "uncut-audio",
  "uncut-components",
  "uncut-core",
+ "uncut-engine",
  "uncut-media",
  "uncut-model",
  "uncut-render",
  "uncut-scene",
  "uncut-script",
+ "wgpu 30.0.2",
 ]
 
 [[package]]
@@ -8124,6 +8129,7 @@ dependencies = [
  "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",
  "objc2-video-toolbox",
+ "serde_json",
  "smallvec",
  "tempfile",
  "uncut-analysis",
@@ -8133,6 +8139,7 @@ dependencies = [
  "uncut-media",
  "uncut-model",
  "uncut-render",
+ "uncut-scene",
  "uncut-store",
  "wgpu 30.0.2",
 ]

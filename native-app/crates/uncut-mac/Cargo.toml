@@ -13,9 +13,11 @@ workspace = true
 [dependencies]
 uncut-analysis.workspace = true
 uncut-audio.workspace = true
+uncut-core.workspace = true
 uncut-engine.workspace = true
 uncut-media.workspace = true
 uncut-render.workspace = true
+uncut-scene.workspace = true
 uncut-store.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -39,7 +41,8 @@ smallvec.workspace = true
 wgpu.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 tempfile.workspace = true
-uncut-core.workspace = true
+uncut-engine = { workspace = true, features = ["test-support"] }
 uncut-model.workspace = true
 uncut-media = { workspace = true, features = ["test-support"] }

@@ -3,10 +3,12 @@ use std::sync::Arc;
 use rtrb::{Producer, RingBuffer};
 
 mod stream;
+mod volume;
 
 use crate::clock::Pen;
 use crate::{AudioClock, Block, HostTime, RATE};
 use stream::{Queued, Stream};
+pub(crate) use volume::Volume;
 
 /// 200 ms, as long as the mix is ahead of the callback.
 const AHEAD: usize = 20;
@@ -40,6 +42,8 @@ pub fn playout() -> (Feeder, Playout, Arc<AudioClock>) {
         risen: 0,
         clock: Arc::clone(&clock),
         pen: Pen::default(),
+        volume: Arc::default(),
+        loudness: 1.0,
     };
     (feeder, playout, clock)
 }
@@ -98,9 +102,16 @@ pub struct Playout {
     risen: usize,
     clock: Arc<AudioClock>,
     pen: Pen,
+    volume: Arc<Volume>,
+    /// The volume at the end of the last sound given out.
+    loudness: f32,
 }
 
 impl Playout {
+    pub(crate) fn volume(&self) -> Arc<Volume> {
+        Arc::clone(&self.volume)
+    }
+
     /// `at` is when the first sample of `out` leaves the callback, without the output's delay.
     pub fn fill(&mut self, out: &mut [[f32; 2]], at: HostTime) {
         out.fill([0.0; 2]);
@@ -113,6 +124,19 @@ impl Playout {
         self.stream.drop_older_than(silenced);
         let rest = &mut out[done..];
         self.play_on(rest, at.after(done as f64 / f64::from(RATE)));
+        self.apply_volume(out);
+    }
+
+    fn apply_volume(&mut self, out: &mut [[f32; 2]]) {
+        let (from, to) = (self.loudness, self.volume.get());
+        self.loudness = to;
+        if from == 1.0 && to == 1.0 {
+            return;
+        }
+        let count = out.len();
+        for (k, sample) in out.iter_mut().enumerate() {
+            scale(sample, from + (to - from) * share(k, count));
+        }
     }
 
     fn fade_out(&mut self, out: &mut [[f32; 2]], at: HostTime) -> usize {

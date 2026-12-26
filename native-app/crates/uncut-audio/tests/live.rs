@@ -263,3 +263,17 @@ fn tells_levels_of_what_is_heard() {
     let limit = 0.794;
     assert!((levels.master.peak[0] - limit).abs() < 0.01, "{levels:?}");
 }
+
+#[test]
+fn the_volume_changes_the_output_without_a_step_and_leaves_the_levels() {
+    let stage = Stage::new(&steady());
+    stage.play_from(0);
+    let loud = stage.bench.fill()[BLOCK - 1];
+    stage.live.set_volume(0.5);
+    let fading = stage.bench.fill();
+    let steps = fading.windows(2).map(|pair| (pair[1] - pair[0]).abs());
+    assert!(steps.fold(0.0, f32::max) < 0.01);
+    assert!((stage.bench.fill()[0] - loud / 2.0).abs() < 1e-3);
+    let levels = stage.live.levels().expect("it plays");
+    assert!((levels.master.peak[0] - loud).abs() < 0.02);
+}

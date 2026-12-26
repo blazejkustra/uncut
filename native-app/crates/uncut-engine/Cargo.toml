@@ -10,8 +10,15 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+# The library, screen and speaker of the player's tests, for tests of other crates.
+test-support = ["uncut-media/test-support"]
+
 [dependencies]
+crossbeam-channel.workspace = true
+serde_json.workspace = true
 smallvec.workspace = true
+thiserror.workspace = true
 uncut-audio.workspace = true
 uncut-components.workspace = true
 uncut-core.workspace = true
@@ -20,6 +27,9 @@ uncut-model.workspace = true
 uncut-render.workspace = true
 uncut-scene.workspace = true
 uncut-script.workspace = true
+wgpu.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
+tempfile.workspace = true
+uncut-engine = { path = ".", features = ["test-support"] }
+uncut-media = { workspace = true, features = ["test-support"] }

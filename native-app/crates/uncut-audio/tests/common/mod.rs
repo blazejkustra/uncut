@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use uncut_audio::{BLOCK, Block, FinishedMix, MixEngine, OpenSound};
+use uncut_core::source::ReversedRange;
 use uncut_core::{DuckCurve, Timeline};
 use uncut_media::{MediaError, SoundInfo, SoundSource};
 use uncut_model::Project;
@@ -42,9 +43,11 @@ impl SoundSource for Made {
 /// Media by name: `steady` is always 0.5, `noise` never repeats, `broken` can't be read after a
 /// second and `none` has no sound. Each lasts a minute.
 pub fn open(opened: Arc<AtomicUsize>) -> OpenSound {
-    Arc::new(move |id| {
+    Arc::new(move |id, reversed| {
         opened.fetch_add(1, Ordering::Relaxed);
         let sound: fn(u64) -> f32 = match id.as_str() {
+            "noise" if reversed == Some(REVERSED) => backwards,
+            _ if reversed.is_some() => return Ok(None),
             "steady" | "broken" => |_| 0.5,
             "noise" | "slow-rate" => noise,
             "none" => return Ok(None),
@@ -61,6 +64,16 @@ pub fn open(opened: Arc<AtomicUsize>) -> OpenSound {
             broken_from: (id == "broken").then_some(48_000),
         })))
     })
+}
+
+/// The part of a reversed clip that plays the first 30 seconds of its media.
+pub const REVERSED: ReversedRange = ReversedRange {
+    from: 0.0,
+    to: 900.0,
+};
+
+fn backwards(at: u64) -> f32 {
+    noise(48_000 * 30 - 1 - at)
 }
 
 pub fn opened() -> OpenSound {

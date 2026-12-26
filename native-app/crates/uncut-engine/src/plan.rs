@@ -8,7 +8,7 @@ use uncut_core::clip_box::{Rect, Size, resting_area};
 use uncut_core::moves::Motion;
 use uncut_core::source::media_of;
 use uncut_core::{Timeline, Visual};
-use uncut_model::{Frame, Id, ItemType, Media, MediaKind, Project, Transform};
+use uncut_model::{Frame, Id, Item, ItemType, Media, MediaKind, Project, Transform};
 use uncut_render::{Content, FramePlan, Layer, LayerId, Slot};
 use uncut_scene::{Fonts, Node, NodeContent, Resolver, SceneError};
 
@@ -104,7 +104,7 @@ fn drawn(visual: &Visual, project: &Project, markup: &dyn Fn(&Media) -> Option<A
             Drawn::Nodes(nodes)
         };
     }
-    let Some(media) = media_of(project, item).filter(|media| media.kind != MediaKind::Audio) else {
+    let Some(media) = picture_of(item, project) else {
         return Drawn::Nothing;
     };
     if !is_drawing(media) {
@@ -117,8 +117,19 @@ fn drawn(visual: &Visual, project: &Project, markup: &dyn Fn(&Media) -> Option<A
     }
 }
 
+/// The media whose decoded frames an item shows.
+pub(crate) fn footage_of<'a>(item: &Item, project: &'a Project) -> Option<&'a Media> {
+    let is_clip = item.item_type == ItemType::Clip;
+    let media = picture_of(item, project).filter(|_| is_clip)?;
+    (!is_drawing(media)).then_some(media)
+}
+
+fn picture_of<'a>(item: &Item, project: &'a Project) -> Option<&'a Media> {
+    media_of(project, item).filter(|media| media.kind != MediaKind::Audio)
+}
+
 /// An SVG file, drawn again at every size.
-fn is_drawing(media: &Media) -> bool {
+pub(crate) fn is_drawing(media: &Media) -> bool {
     media.kind == MediaKind::Image && media.path.to_ascii_lowercase().ends_with(".svg")
 }
 

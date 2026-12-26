@@ -159,8 +159,9 @@ fn a_muted_player_gives_silence() {
     }
     let mut player = Player {
         playout,
-        lead: Arc::default(),
+        way: Arc::default(),
         is_muted: true,
+        listener: None,
     };
     let mut out = [[9.0; 2]; BLOCK];
     for _ in 0..3 {

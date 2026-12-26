@@ -93,7 +93,7 @@ mod mac {
 
     fn open(files: Vec<PathBuf>) -> OpenSound {
         let tools = Tools::from_environment();
-        Arc::new(move |id| {
+        Arc::new(move |id, _| {
             let file = &files[id.parse::<usize>().unwrap_or(0)];
             MediaFile::open(&MediaAddress::File(file.clone()), &tools)?.sound()
         })

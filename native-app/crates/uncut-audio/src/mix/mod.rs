@@ -3,6 +3,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use uncut_core::sound::{master_gain, pan_gains, track_pan};
+use uncut_core::source::ReversedRange;
 use uncut_core::{Audible, DuckCurve, Timeline};
 use uncut_media::{MediaError, SoundSource};
 use uncut_model::{Id, Item};
@@ -27,9 +28,21 @@ const AHEAD: u64 = RATE as u64;
 /// back a little, and a cut clip goes on in the same file.
 const BEHIND: u64 = RATE as u64 / 2;
 
-/// Opens the sound of a media by id, `None` when it has none. Called on the mix thread.
-pub type OpenSound =
-    Arc<dyn Fn(&Id) -> Result<Option<Box<dyn SoundSource>>, MediaError> + Send + Sync>;
+/// Opens the sound of a media by id, or that of the backwards copy of a part of it. `None` when it
+/// has none, or when there is no such copy. Called on the mix thread.
+pub type OpenSound = Arc<
+    dyn Fn(&Id, Option<ReversedRange>) -> Result<Option<Box<dyn SoundSource>>, MediaError>
+        + Send
+        + Sync,
+>;
+
+/// The file an item plays.
+#[derive(Clone, Debug, PartialEq)]
+struct Tape {
+    media: Id,
+    /// Its backwards copy of this part.
+    reversed: Option<ReversedRange>,
+}
 
 /// Everything up to and with the master gain. The preview and the export each own one.
 pub struct MixEngine {
@@ -41,7 +54,7 @@ pub struct MixEngine {
     /// The first item of the score that hasn't been opened ahead.
     upcoming: usize,
     /// Open files no item asks for since an edit or a seek, until this sample.
-    spare: Vec<(Id, Reader)>,
+    spare: Vec<(Tape, Reader)>,
     spare_until: u64,
     sincs: HashMap<u64, Arc<Sinc>>,
     errors: Vec<(Id, MediaError)>,
@@ -220,7 +233,7 @@ impl MixEngine {
             return;
         };
         let passage = *voice.passage();
-        let opened = self.open_reader(item, |rate| passage.place(0.0, rate));
+        let opened = self.open_reader(score.tape(item), |rate| passage.place(0.0, rate));
         if let (Ok(Some(reader)), Some(Some(voice))) = (opened, self.voices.get_mut(id)) {
             voice.set_next_pass(reader);
         }
@@ -233,7 +246,7 @@ impl MixEngine {
         let Some(passage) = score.passage(item) else {
             return;
         };
-        let opened = self.voice(item, passage);
+        let opened = self.voice(score.tape(item), passage);
         let voice = opened.unwrap_or_else(|error| {
             self.report(item, error);
             None
@@ -241,15 +254,15 @@ impl MixEngine {
         self.voices.insert(item.id.clone(), voice);
     }
 
-    fn voice(&mut self, item: &Item, passage: Passage) -> Result<Option<Voice>, MediaError> {
+    fn voice(&mut self, tape: Option<Tape>, passage: Passage) -> Result<Option<Voice>, MediaError> {
         let moment = passage.moment(self.position.max(passage.start));
         let is_kept = passage.keeps_its_loop();
         let from = if is_kept { 0.0 } else { moment };
         let place = |rate: u32| passage.place(from, rate);
-        let spare = self.take_spare(item, is_kept, &place);
+        let spare = self.take_spare(tape.as_ref(), is_kept, &place);
         let reader = match spare {
             Some(reader) => reader,
-            None => match self.open_reader(item, place)? {
+            None => match self.open_reader(tape, place)? {
                 Some(reader) if is_kept => reader.keeping_everything(),
                 Some(reader) => reader,
                 None => return Ok(None),
@@ -262,12 +275,12 @@ impl MixEngine {
 
     fn take_spare(
         &mut self,
-        item: &Item,
+        tape: Option<&Tape>,
         is_kept: bool,
         place: &dyn Fn(u32) -> i64,
     ) -> Option<Reader> {
-        let fits = |(media, reader): &(Id, Reader)| {
-            Some(media) == item.media.as_ref()
+        let fits = |(spare, reader): &(Tape, Reader)| {
+            Some(spare) == tape
                 && reader.keeps_everything() == is_kept
                 && reader.is_near(place(reader.rate()))
         };
@@ -278,13 +291,13 @@ impl MixEngine {
     /// `place` is where to start, by the file's rate.
     fn open_reader(
         &self,
-        item: &Item,
+        tape: Option<Tape>,
         place: impl Fn(u32) -> i64,
     ) -> Result<Option<Reader>, MediaError> {
-        let Some(media) = &item.media else {
+        let Some(tape) = tape else {
             return Ok(None);
         };
-        let source = (self.open)(media)?;
+        let source = (self.open)(&tape.media, tape.reversed)?;
         Ok(source.map(|source| {
             let from = place(source.info().rate);
             Reader::new(source, from)
@@ -317,8 +330,8 @@ impl MixEngine {
             let Some(Some(voice)) = self.voices.remove(&item.id) else {
                 continue;
             };
-            if let Some(media) = &item.media {
-                self.spare.push((media.clone(), voice.into_reader()));
+            if let Some(tape) = score.tape(item) {
+                self.spare.push((tape, voice.into_reader()));
             }
         }
         self.voices.clear();

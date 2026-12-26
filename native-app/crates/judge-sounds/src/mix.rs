@@ -98,7 +98,10 @@ impl Mixer {
             .map(|media| (media.id.clone(), self.media.path().join(&media.path)))
             .collect();
         let tools = self.tools.clone();
-        Arc::new(move |id| {
+        Arc::new(move |id, reversed| {
+            if reversed.is_some() {
+                return Ok(None);
+            }
             let (_, path) = paths
                 .iter()
                 .find(|(media, _)| media == id)

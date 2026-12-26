@@ -170,3 +170,23 @@ fn levels_are_those_of_each_track_after_its_fader() {
     let level = |track: &str| mix.levels()[track];
     assert!((level("a")[0] - 0.05).abs() < 1e-6 && (level("b")[1] - 0.25).abs() < 1e-6);
 }
+
+#[test]
+fn a_reversed_clip_plays_its_backwards_copy_and_is_silent_without_one() {
+    let clip = |media: &str| {
+        json!({
+            "id": media, "type": "clip", "media": media, "in": 900, "start": 0, "duration": 900,
+            "reverse": true,
+        })
+    };
+    let sound_of = |media: &str| {
+        let mut mix = engine(&[track("a", &[clip(media)])]);
+        read(20, |block| mix.read(block))
+    };
+    let sound = sound_of("noise");
+    let expected = |k: usize| noise(48_000 * 30 - 1 - k as u64);
+    for k in [0, 1, 700, 9000] {
+        assert!((sound[k][0] - expected(k)).abs() < 1e-4, "sample {k}");
+    }
+    assert!(sound_of("steady").iter().all(|sample| *sample == [0.0; 2]));
+}

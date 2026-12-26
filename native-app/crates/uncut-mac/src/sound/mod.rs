@@ -16,10 +16,15 @@ use hardware::Device;
 use unit::{Render, Unit};
 use watch::Watch;
 
+/// Gets every piece of the mix together with when its first sample leaves the speaker. Called on
+/// the sound thread.
+pub type Listener = Box<dyn FnMut(&[[f32; 2]], HostTime) + Send>;
+
 /// The output chosen in System Settings, whichever that is at the moment.
 #[derive(Default)]
 pub struct SystemOutput {
     is_muted: bool,
+    listener: Option<Listener>,
     running: Option<Running>,
     /// Left from a start that failed.
     playout: Option<Playout>,
@@ -39,6 +44,14 @@ impl SystemOutput {
             ..Self::default()
         }
     }
+
+    /// Muted, and somebody hears what would have sounded. For measurements.
+    pub fn for_a_listener(listener: Listener) -> Self {
+        Self {
+            listener: Some(listener),
+            ..Self::muted()
+        }
+    }
 }
 
 impl AudioDevice for SystemOutput {
@@ -48,17 +61,18 @@ impl AudioDevice for SystemOutput {
         clock: Arc<AudioClock>,
         events: Arc<dyn Fn(DeviceEvent) + Send + Sync>,
     ) -> Result<(), AudioError> {
-        let lead = Arc::new(AtomicU64::new(0));
-        let player = Player {
-            playout,
-            lead: Arc::clone(&lead),
-            is_muted: self.is_muted,
-        };
         let Some(device) = Device::default_output() else {
-            self.playout = Some(player.playout);
+            self.playout = Some(playout);
             return Err(AudioError::NoDevice);
         };
-        let follow = Follow { clock, lead };
+        let way = Arc::new(Way::default());
+        let player = Player {
+            playout,
+            way: Arc::clone(&way),
+            is_muted: self.is_muted,
+            listener: self.listener.take(),
+        };
+        let follow = Follow { clock, way };
         let watch = Watch::start(device, follow, events);
         match Unit::start(player) {
             Ok(unit) => {
@@ -66,6 +80,7 @@ impl AudioDevice for SystemOutput {
                 Ok(())
             }
             Err((player, error)) => {
+                self.listener = player.listener;
                 self.playout = Some(player.playout);
                 Err(error)
             }
@@ -77,37 +92,53 @@ impl AudioDevice for SystemOutput {
             return self.playout.take();
         };
         drop(watch);
-        Some(unit.stop().playout)
+        let player = unit.stop();
+        self.listener = player.listener;
+        Some(player.playout)
     }
 }
 
 /// What depends on the device's delays.
 struct Follow {
     clock: Arc<AudioClock>,
-    lead: Arc<AtomicU64>,
+    way: Arc<Way>,
+}
+
+/// How long a sound takes, in nanoseconds.
+#[derive(Default)]
+struct Way {
+    /// From the callback to the hardware: the buffer and the safety offset.
+    lead: AtomicU64,
+    /// From there to the speaker.
+    rest: AtomicU64,
 }
 
 impl Follow {
     fn set(&self, delays: hardware::Delays) {
         self.clock.set_delay(delays.whole());
-        let lead = (delays.lead() * 1e9) as u64;
-        self.lead.store(lead, Ordering::Release);
+        let nanos = |seconds: f64| (seconds * 1e9) as u64;
+        self.way.lead.store(nanos(delays.lead()), Ordering::Release);
+        let rest = nanos(delays.whole() - delays.lead());
+        self.way.rest.store(rest, Ordering::Release);
     }
 }
 
 struct Player {
     playout: Playout,
-    /// How long before it reaches the hardware the device asks for a sound, in nanoseconds: its
-    /// buffer and the safety offset.
-    lead: Arc<AtomicU64>,
+    way: Arc<Way>,
     is_muted: bool,
+    listener: Option<Listener>,
 }
 
 impl Render for Player {
     fn render(&mut self, out: &mut [[f32; 2]], at_hardware: HostTime) {
-        let lead = self.lead.load(Ordering::Acquire);
+        let lead = self.way.lead.load(Ordering::Acquire);
         let at = HostTime(at_hardware.0.saturating_sub(lead));
         self.playout.fill(out, at);
+        if let Some(listener) = &mut self.listener {
+            let rest = self.way.rest.load(Ordering::Acquire);
+            listener(out, HostTime(at_hardware.0 + rest));
+        }
         if self.is_muted {
             out.fill([0.0; 2]);
         }

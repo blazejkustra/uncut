@@ -10,6 +10,7 @@ use uncut_model::Id;
 mod desk;
 mod output;
 
+use crate::playout::Volume;
 use crate::{
     AudioClock, AudioDevice, AudioError, Cut, DeviceEvent, HostTime, Meters, OpenSound, playout,
 };
@@ -46,6 +47,7 @@ pub struct LiveMix {
     orders: Sender<Order>,
     clock: Arc<AudioClock>,
     recent: Recent,
+    volume: Arc<Volume>,
 }
 
 impl LiveMix {
@@ -58,6 +60,7 @@ impl LiveMix {
         let (orders, asked) = unbounded();
         let (feeder, playout, clock) = playout();
         let recent = Recent::default();
+        let volume = playout.volume();
         let output = output::Output::new(device, playout, Arc::clone(&clock), orders.clone());
         let desk = Desk::new(open, feeder, output, Arc::clone(&recent), events);
         thread::Builder::new()
@@ -68,6 +71,7 @@ impl LiveMix {
             orders,
             clock,
             recent,
+            volume,
         }
     }
 
@@ -102,6 +106,11 @@ impl LiveMix {
     pub fn set_loudness_gain(&self, db: f64) {
         let epoch = self.clock.raise(Cut::Replace);
         self.order(Order::Loudness { epoch, db });
+    }
+
+    /// Of this output only, 0 to 1. The levels don't change.
+    pub fn set_volume(&self, volume: f32) {
+        self.volume.set(volume);
     }
 
     /// The time everything else follows.
