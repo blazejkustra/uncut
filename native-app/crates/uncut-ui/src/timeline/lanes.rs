@@ -6,19 +6,21 @@ use std::sync::Arc;
 
 use gpui::accesskit;
 use gpui::{
-    App, BorderStyle, Bounds, Context, CursorStyle, DispatchPhase, Element as _, ExternalPaths,
+    App, Bounds, Context, CursorStyle, DispatchPhase, DragMoveEvent, Element as _, ExternalPaths,
     FocusHandle, Hitbox, HitboxBehavior, InteractiveElement as _, IntoElement, KeyDownEvent,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, PinchEvent,
     Pixels, Point, Render, Role, ScrollEvent, StatefulInteractiveElement as _, Styled as _, Window,
-    canvas, div, fill, outline, point, px, size,
+    canvas, div, px,
 };
 use uncut_model::Id;
 use uncut_protocol::{DropPlace, Import, MediaImport, call};
 
-use super::board::{Board, Clip};
-use super::drag::{Drag, Kind, Note};
-use super::geometry::{Edge, Rows, Scale, Target, clip_box, target_at};
-use super::paint::{Scene, label, paint_line, shaped};
+use super::board::{Board, Clip, LaneKind};
+use super::drag::{Drag, Kind, drop_at};
+use super::geometry::{Edge, Rows, Scale, Target, target_at};
+use super::incoming::{Incoming, MediaDrag, What};
+use super::overlay::Overlay;
+use super::paint::Scene;
 use super::plan::blade;
 use super::snap::Snap;
 use crate::desk::Models;
@@ -38,6 +40,7 @@ pub struct Lanes {
     models: Models,
     bounds: Rc<Cell<Bounds<Pixels>>>,
     drag: Option<Drag>,
+    incoming: Option<Incoming>,
     hover: Option<Target>,
     is_scrolling: bool,
     pub focus: FocusHandle,
@@ -56,6 +59,7 @@ impl Lanes {
             models,
             bounds: Rc::default(),
             drag: None,
+            incoming: None,
             hover: None,
             is_scrolling: false,
             focus: cx.focus_handle().tab_stop(true),
@@ -68,6 +72,11 @@ impl Lanes {
     #[cfg(feature = "driver")]
     pub fn place(&self) -> Bounds<Pixels> {
         self.bounds.get()
+    }
+
+    #[cfg(feature = "driver")]
+    pub fn incoming(&self) -> Option<&Incoming> {
+        self.incoming.as_ref()
     }
 
     fn board(&self, cx: &App) -> Option<Arc<Board>> {
@@ -188,11 +197,9 @@ impl Lanes {
             (_, true) => Pick::Toggle,
             _ => Pick::Only,
         };
-        if how != Pick::Only || !was_selected {
+        let waits = was_selected && how != Pick::Range;
+        if !waits {
             session.update(cx, |session, cx| session.select(&id, how, solo, cx));
-        }
-        if how == Pick::Toggle && was_selected {
-            return;
         }
         let mut ids = vec![id.clone()];
         ids.extend(
@@ -204,9 +211,15 @@ impl Lanes {
                 .cloned(),
         );
         let from = self.content(event.position, cx);
-        let snap = self.snap(board, &ids, cx);
-        let mut drag = Drag::new(Kind::Move { ids }, from, event.position, snap);
-        drag.picks = (how == Pick::Only && was_selected).then_some(id);
+        let copies = event.modifiers.alt;
+        let moving: &[Id] = if copies { &[] } else { &ids };
+        let snap = self.snap(board, moving, cx);
+        let kind = match copies {
+            true => Kind::copy(board, &ids),
+            false => Kind::Move { ids },
+        };
+        let mut drag = Drag::new(kind, from, event.position, snap);
+        drag.picks = waits.then_some((id, how));
         self.drag = Some(drag);
     }
 
@@ -296,9 +309,9 @@ impl Lanes {
             }
             return;
         }
-        if let Some(id) = &drag.picks {
+        if let Some((id, how)) = &drag.picks {
             let solo = event.modifiers.alt || !self.models.stage.read(cx).linking;
-            session.update(cx, |session, cx| session.select(id, Pick::Only, solo, cx));
+            session.update(cx, |session, cx| session.select(id, *how, solo, cx));
         }
         if matches!(drag.kind, Kind::Marquee { .. }) {
             self.click_space(event, cx);
@@ -349,7 +362,7 @@ impl Lanes {
 
     /// Gives up a drag. True if there was one.
     pub fn cancel(&mut self, cx: &mut Context<Self>) -> bool {
-        let was_dragging = self.drag.take().is_some();
+        let was_dragging = self.drag.take().is_some() | self.incoming.take().is_some();
         if was_dragging {
             self.models
                 .session
@@ -420,7 +433,8 @@ impl Lanes {
             return match drag.kind {
                 Kind::Trim { .. } => CursorStyle::ResizeLeftRight,
                 Kind::Marquee { .. } => CursorStyle::Arrow,
-                Kind::Move { .. } if !drag.is_real => CursorStyle::PointingHand,
+                Kind::Move { .. } | Kind::Copy { .. } if !drag.is_real => CursorStyle::PointingHand,
+                Kind::Copy { .. } => CursorStyle::DragCopy,
                 _ => CursorStyle::ClosedHand,
             };
         }
@@ -433,22 +447,67 @@ impl Lanes {
         }
     }
 
-    fn import(&mut self, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
+    /// Something from elsewhere is held over the lanes, or left them.
+    fn bring(&mut self, what: What, event: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if !self.bounds.get().contains(&event.position) {
+            self.leave(cx);
+            return;
+        }
+        let Some(board) = self.board(cx) else { return };
+        let (x, y) = self.local(event.position, cx);
+        let drop = drop_at(&self.rows(&board, cx), y);
+        let snap = match event.modifiers.platform {
+            true => Snap::off(),
+            false => self.snap(&board, &[], cx),
+        };
+        let plan = what.plan(&board, self.scale(cx).frame(x), drop, &snap);
+        self.models.session.update(cx, |session, cx| {
+            session.preview(plan.as_ref().ok(), cx);
+        });
+        self.incoming = Some(Incoming {
+            carried: what,
+            pointer: event.position,
+            plan: Some(plan),
+        });
+        cx.notify();
+    }
+
+    fn leave(&mut self, cx: &mut Context<Self>) {
+        if self.incoming.take().is_some() {
+            let session = self.models.session.clone();
+            session.update(cx, |session, cx| session.preview(None, cx));
+            cx.notify();
+        }
+    }
+
+    fn take_media(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let plan = self.incoming.take().and_then(|incoming| incoming.plan);
+        if let Some(plan) = plan {
+            let session = self.models.session.clone();
+            session.update(cx, |session, cx| session.edit(plan, window, cx));
+        }
+        go_home(window, cx);
+        cx.notify();
+    }
+
+    fn take_files(&mut self, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
         let at = self.local(window.mouse_position(), cx);
-        let frame = self.scale(cx).frame(at.0).round();
+        let snapped = self.incoming.take();
+        let snapped = snapped.and_then(|incoming| incoming.good_plan()?.snapped);
+        let frame = snapped.unwrap_or_else(|| self.scale(cx).frame(at.0).round());
         let lane = self.board(cx).and_then(|board| {
-            let lane = self.rows(&board, cx).at(at.1)?;
-            Some(board.lanes[lane].track.id.clone())
+            let lane = &board.lanes[self.rows(&board, cx).at(at.1)?];
+            (lane.kind != LaneKind::Text).then(|| lane.track.id.clone())
         });
         let import = Import {
-            paths: paths
-                .paths()
-                .iter()
-                .map(|path| path.display().to_string())
-                .collect(),
+            paths: names_of(paths),
             drop: Some(DropPlace { frame, track: lane }),
         };
+        self.models
+            .session
+            .update(cx, |session, cx| session.preview(None, cx));
         import_files(&self.models, import, window, cx);
+        cx.notify();
     }
 
     fn place_playhead(&self, cx: &mut Context<Self>) {
@@ -479,7 +538,13 @@ impl Lanes {
         let stage = self.models.stage.read(cx);
         let (scale, scroll_y) = (stage.scale(), stage.scroll_y);
         let marks = (stage.mark_in, stage.mark_out);
-        self.paint_marks(area, &scale, marks, board.end, window);
+        let over = Overlay {
+            area,
+            rows: &rows,
+            scale,
+            scroll_y,
+        };
+        over.marks(marks, board.end, window);
         let scene = Scene {
             board: &board,
             rows: &rows,
@@ -491,140 +556,19 @@ impl Lanes {
         };
         self.painted.set(scene.paint(area, window, cx));
         if let Some(gap) = gap {
-            let lane = board.lanes.iter().position(|lane| lane.id() == gap.track);
-            let place = clip_box(
-                rows.get(lane.unwrap_or(0)),
-                &scale,
-                gap.from,
-                gap.to - gap.from,
-            );
-            let bounds = placed(area, place, scroll_y);
-            window.paint_quad(
-                outline(bounds, theme::ACCENT, BorderStyle::Dashed).corner_radii(px(4.0)),
-            );
-            let length = crate::number::seconds((gap.to - gap.from) / board.fps);
-            if bounds.size.width > px(44.0) {
-                let at = bounds.center() - point(px(14.0), px(7.0));
-                label(
-                    &length.into(),
-                    at,
-                    11.0,
-                    theme::MEDIUM,
-                    theme::TEXT_2,
-                    window,
-                    cx,
-                );
+            over.gap(&board, &gap, window, cx);
+        }
+        over.edge(&board, self.drag.as_ref(), self.hover.as_ref(), window);
+        if let Some(drag) = self.drag.as_ref().filter(|drag| drag.is_real) {
+            over.drag(&kept, drag, window, cx);
+        }
+        if let Some(incoming) = &self.incoming {
+            if let Some(plan) = incoming.good_plan() {
+                over.landing(plan, window, cx);
             }
-        }
-        self.paint_edge(area, &board, &rows, &scale, scroll_y, window);
-        self.paint_drag(area, &kept, &rows, &scale, scroll_y, window, cx);
-    }
-
-    fn paint_marks(
-        &self,
-        area: Bounds<Pixels>,
-        scale: &Scale,
-        marks: (Option<f64>, Option<f64>),
-        end: f64,
-        window: &mut Window,
-    ) {
-        if marks == (None, None) {
-            return;
-        }
-        let (from, to) = (marks.0.unwrap_or(0.0), marks.1.unwrap_or(end));
-        let (left, right) = (scale.x(from).max(0.0), scale.x(to));
-        let wash = Bounds::new(
-            area.origin + point(px(left), px(0.0)),
-            size(px((right - left).max(0.0)), area.size.height),
-        );
-        window.paint_quad(fill(wash.intersect(&area), theme::faded(0x4a9eff, 0.05)));
-    }
-
-    /// The bar on the edge under the pointer, or the one being trimmed.
-    fn paint_edge(
-        &self,
-        area: Bounds<Pixels>,
-        board: &Board,
-        rows: &Rows,
-        scale: &Scale,
-        scroll_y: f32,
-        window: &mut Window,
-    ) {
-        let held = self.drag.as_ref().and_then(|drag| match &drag.kind {
-            Kind::Trim { id, edge } => {
-                let at = board.find(id)?;
-                Some((at.lane, at.clip, *edge, drag.is_stopped(board, scale)))
+            if let Some(note) = incoming.note(board.fps) {
+                over.note(&note, incoming.pointer, window, cx);
             }
-            _ => None,
-        });
-        let hovered = match &self.hover {
-            Some(Target::Trim { lane, clip, edge }) if self.drag.is_none() => {
-                Some((*lane, *clip, *edge, false))
-            }
-            _ => None,
-        };
-        let Some((lane, clip, edge, is_stopped)) = held.or(hovered) else {
-            return;
-        };
-        let Some(clip) = board.lanes.get(lane).and_then(|lane| lane.clips.get(clip)) else {
-            return;
-        };
-        let place = clip_box(rows.get(lane), scale, clip.start, clip.duration);
-        let bounds = placed(area, place, scroll_y);
-        let left = match edge {
-            Edge::Start => bounds.left(),
-            Edge::End => bounds.right() - px(6.0),
-        };
-        let bar = Bounds::new(point(left, bounds.top()), size(px(6.0), bounds.size.height));
-        let colour = match is_stopped {
-            true => theme::WARNING,
-            false => theme::ACCENT,
-        };
-        window.paint_quad(fill(bar, colour).corner_radii(px(3.0)));
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn paint_drag(
-        &self,
-        area: Bounds<Pixels>,
-        kept: &Board,
-        rows: &Rows,
-        scale: &Scale,
-        scroll_y: f32,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let Some(drag) = self.drag.as_ref().filter(|drag| drag.is_real) else {
-            return;
-        };
-        if let Kind::Marquee { .. } = drag.kind {
-            let bounds = placed(area, drag.area(scale), scroll_y);
-            window.paint_quad(fill(bounds, theme::faded(0x4a9eff, 0.1)).corner_radii(px(2.0)));
-            window.paint_quad(outline(bounds, theme::ACCENT, BorderStyle::Solid));
-        }
-        let plan = drag.good_plan();
-        if let Some(lane) = plan.and_then(|plan| plan.new_lane.as_ref()) {
-            let height = 28.0;
-            let top = match lane.index {
-                0 => 0.0,
-                _ => rows.total(),
-            };
-            let place = clip_box((top, height), scale, lane.start, lane.duration);
-            let bounds = placed(area, place, scroll_y);
-            window.paint_quad(fill(bounds, theme::faded(0x4a9eff, 0.12)).corner_radii(px(4.0)));
-            window.paint_quad(
-                outline(bounds, theme::ACCENT, BorderStyle::Dashed).corner_radii(px(4.0)),
-            );
-        }
-        if let Some(frame) = plan.and_then(|plan| plan.snapped) {
-            let line = Bounds::new(
-                point(area.left() + px(scale.x(frame)), area.top()),
-                size(px(1.0), area.size.height),
-            );
-            window.paint_quad(fill(line, theme::ACCENT));
-        }
-        if let Some(note) = drag.note(kept) {
-            paint_note(&note, drag.pointer, area, window, cx);
         }
     }
 
@@ -649,16 +593,24 @@ impl Lanes {
             if phase != DispatchPhase::Capture {
                 return;
             }
-            let inside = over.is_hovered(window).then_some(event.position);
+            let is_free = over.is_hovered(window) && !cx.has_active_drag();
+            let inside = is_free.then_some(event.position);
             view.update(cx, |this, cx| match this.drag.is_some() {
                 true => this.drag_to(event, window, cx),
                 false => this.hover(inside, cx),
             });
         });
         let view = this.clone();
+        let over = hitbox.clone();
         window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
             if phase == DispatchPhase::Capture {
-                view.update(cx, |this, cx| this.release(event, window, cx));
+                let is_here = over.is_hovered(window);
+                view.update(cx, |this, cx| {
+                    this.release(event, window, cx);
+                    if !is_here {
+                        this.leave(cx);
+                    }
+                });
             }
         });
         let (view, over) = (this.clone(), hitbox.clone());
@@ -734,47 +686,9 @@ fn spoken(board: &Board, clip: &Clip) -> String {
     format!("{}, {kind}, {from} to {to} seconds{linked}", clip.name)
 }
 
-fn placed(area: Bounds<Pixels>, place: super::geometry::Box, scroll_y: f32) -> Bounds<Pixels> {
-    Bounds::new(
-        area.origin + point(px(place.x), px(place.y - scroll_y)),
-        size(px(place.w), px(place.h)),
-    )
-}
-
-fn paint_note(
-    note: &Note,
-    pointer: Point<Pixels>,
-    area: Bounds<Pixels>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    let colour = match note.is_problem {
-        true => theme::WARNING,
-        false => theme::TEXT,
-    };
-    let words = shaped(&note.words, 11.0, theme::MEDIUM, colour, window);
-    let length = note
-        .length
-        .as_ref()
-        .map(|length| shaped(length, 11.0, theme::REGULAR, theme::TEXT_2, window));
-    let length_at = words.width() + px(19.0);
-    let width = match &length {
-        Some(length) => length_at + length.width() + px(9.0),
-        None => words.width() + px(18.0),
-    };
-    let left = (pointer.x + px(14.0)).min(area.right() - width - px(8.0));
-    let top = (pointer.y + px(16.0)).min(area.bottom() - px(28.0));
-    let plate = Bounds::new(point(left, top), size(width, px(24.0)));
-    window.paint_layer(|window| {
-        window.paint_quad(fill(plate, theme::POPOVER).corner_radii(px(6.0)));
-        window.paint_quad(
-            outline(plate, theme::BORDER_STRONG, BorderStyle::Solid).corner_radii(px(6.0)),
-        );
-        paint_line(&words, plate.origin + point(px(9.0), px(5.0)), window, cx);
-        if let Some(length) = &length {
-            paint_line(length, plate.origin + point(length_at, px(5.0)), window, cx);
-        }
-    });
+pub fn names_of(paths: &ExternalPaths) -> Vec<String> {
+    let paths = paths.paths().iter();
+    paths.map(|path| path.display().to_string()).collect()
 }
 
 pub fn import_files(models: &Models, import: Import, window: &mut Window, cx: &mut App) {
@@ -824,8 +738,21 @@ impl Render for Lanes {
             .size_full()
             .overflow_hidden()
             .bg(theme::LANE)
+            .on_drag_move(
+                cx.listener(|this, moved: &DragMoveEvent<MediaDrag>, _, cx| {
+                    let media = moved.drag(cx).media.clone();
+                    this.bring(What::Media(media), &moved.event, cx);
+                }),
+            )
+            .on_drag_move(
+                cx.listener(|this, moved: &DragMoveEvent<ExternalPaths>, _, cx| {
+                    let count = moved.drag(cx).paths().len();
+                    this.bring(What::Files(count), &moved.event, cx);
+                }),
+            )
+            .on_drop(cx.listener(|this, _: &MediaDrag, window, cx| this.take_media(window, cx)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
-                this.import(paths, window, cx);
+                this.take_files(paths, window, cx);
             }))
             .child(body.absolute().size_full().into_any())
             .children(self.readable(cx))

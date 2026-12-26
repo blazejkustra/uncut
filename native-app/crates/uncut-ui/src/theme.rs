@@ -47,6 +47,8 @@ pub const PRIMARY_PRESSED: Rgba = hex(0xd4d4d4);
 
 pub const PLAYHEAD_LINE: [f32; 4] = [1.0; 4];
 pub const ACCENT: Rgba = hex(0x4a9eff);
+/// An item that isn't there yet.
+pub const GHOST: Rgba = faded(0x4a9eff, 0.16);
 pub const WARNING: Rgba = hex(0xf2994a);
 pub const ERROR: Rgba = hex(0xf2716b);
 

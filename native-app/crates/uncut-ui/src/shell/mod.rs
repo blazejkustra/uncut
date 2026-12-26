@@ -12,11 +12,13 @@ mod viewer;
 mod welcome;
 
 use gpui::{
-    AnyElement, AppContext as _, Context, Div, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseDownEvent, ParentElement as _, Render, Role, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, AppContext as _, Context, Div, DragMoveEvent, Entity, ExternalPaths, FocusHandle,
+    InteractiveElement as _, IntoElement, KeyDownEvent, MouseDownEvent, ParentElement as _, Render,
+    Role, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use gpui_kit::component::input::{Redo, SelectAll, Undo};
+use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
+
+use uncut_protocol::Import;
 
 use self::chat::Chat;
 use self::divider::Dividers;
@@ -25,16 +27,18 @@ use self::library::Library;
 use self::title_bar::TitleBar;
 use self::viewer::Viewer;
 use self::welcome::Welcome;
+use crate::clipboard::{copy_selected, cut_selected, paste_at_playhead};
 use crate::commands::{run, select_all};
 use crate::desk::{Desk, Models};
 use crate::host::{Outside, WindowView};
-use crate::keymap::{Command, Keymap, key_of};
+use crate::keymap::{Command, key_of, keymap};
 use crate::layout::{Arrangement, Panel, TITLE_BAR, ViewKind};
-use crate::parts::{Popups, filling, go_home, kept, popups, shadow, words};
+use crate::parts::{Look as _, Popups, filling, go_home, kept, popups, shadow, words};
 use crate::pictures::Pictures;
 use crate::session::{Edited, Session, Switched};
 use crate::stage::Stage;
 use crate::theme;
+use crate::timeline::lanes::{import_files, names_of};
 use crate::timeline::panel::TimelinePanel;
 use crate::timeline::strip::Strip;
 use crate::transport::{Jumped, Transport};
@@ -46,7 +50,6 @@ const EDITOR_LEAST: (f64, f64) = (960.0, 600.0);
 pub struct Shell {
     pub models: Models,
     view: WindowView,
-    keymap: Keymap,
     title: Entity<TitleBar>,
     library: Entity<Library>,
     viewer: Entity<Viewer>,
@@ -57,6 +60,7 @@ pub struct Shell {
     welcome: Entity<Welcome>,
     dividers: Entity<Dividers>,
     regions: Regions,
+    has_files_over: bool,
     pub draws: u64,
 }
 
@@ -98,7 +102,6 @@ impl Shell {
         welcome.update(cx, |welcome, cx| welcome.take_focus(window, cx));
         Self {
             view,
-            keymap: Keymap::default(),
             title: cx.new(|cx| TitleBar::new(models.clone(), cx)),
             library: cx.new(|cx| Library::new(models.clone(), cx)),
             viewer: cx.new(|cx| Viewer::new(models.clone(), toasts, window, cx)),
@@ -116,6 +119,7 @@ impl Shell {
                 timeline: cx.focus_handle(),
             },
             models,
+            has_files_over: false,
             draws: 0,
         }
     }
@@ -229,7 +233,7 @@ impl Shell {
             return;
         }
         let key = key_of(stroke, self.models.host.key_code());
-        let Some(command) = self.keymap.command(&key) else {
+        let Some(command) = keymap(cx).command(&key) else {
             return;
         };
         cx.stop_propagation();
@@ -245,7 +249,8 @@ impl Shell {
     /// What Esc does before it deselects.
     fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let lanes = self.timeline.read(cx).lanes.clone();
-        if lanes.update(cx, |lanes, cx| lanes.cancel(cx)) {
+        let was_carrying = cx.stop_active_drag(window);
+        if lanes.update(cx, |lanes, cx| lanes.cancel(cx)) || was_carrying {
             return true;
         }
         let is_home = self.models.popups.read(cx).home.is_focused(window);
@@ -565,11 +570,64 @@ impl Shell {
             let session = this.models.session.clone();
             session.update(cx, |session, cx| session.redo(window, cx));
         }))
+        .on_action(cx.listener(|this, _: &Cut, window, cx| cut_selected(&this.models, window, cx)))
+        .on_action(cx.listener(|this, _: &Copy, _, cx| {
+            copy_selected(&this.models, cx);
+        }))
+        .on_action(cx.listener(|this, _: &Paste, window, cx| {
+            paste_at_playhead(&this.models, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &menus::Duplicate, window, cx| {
+            run(Command::Duplicate, &this.models, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &menus::DeleteSelected, window, cx| {
+            run(Command::Delete, &this.models, window, cx);
+        }))
         .on_action(cx.listener(|this, _: &SelectAll, _, cx| select_all(&this.models, cx)))
         .on_action(cx.listener(|this, _: &menus::ExportProject, window, cx| {
             export::open(&this.models, window, cx);
         }))
     }
+}
+
+/// Files dropped on the element are imported.
+fn takes_files<E: gpui::InteractiveElement>(element: E, models: &Models) -> E {
+    let models = models.clone();
+    element.on_drop(move |paths: &ExternalPaths, window, cx| {
+        let import = Import {
+            paths: names_of(paths),
+            drop: None,
+        };
+        import_files(&models, import, window, cx);
+    })
+}
+
+/// Shows while files are held over the window.
+fn drop_hint() -> impl IntoElement {
+    let plate = div()
+        .popover()
+        .rounded(theme::RADIUS_BLOCK)
+        .px(px(16.0))
+        .py(px(10.0))
+        .child(words(
+            "Drop to add to the project",
+            theme::BODY,
+            theme::TEXT,
+        ))
+        .child(words(
+            "On the timeline it also goes where you let go",
+            theme::SMALL,
+            theme::TEXT_2,
+        ));
+    div()
+        .absolute()
+        .inset_0()
+        .border_2()
+        .border_color(theme::ACCENT)
+        .flex()
+        .justify_center()
+        .pt(px(64.0))
+        .child(div().child(plate))
 }
 
 /// These go on while their key is held.
@@ -624,6 +682,7 @@ impl Render for About {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.draws += 1;
+        self.has_files_over &= cx.has_active_drag();
         let is_open = self.is_open(cx);
         let content = match is_open {
             true => self.project(window, cx),
@@ -661,9 +720,22 @@ impl Render for Shell {
                 this.close(window, cx);
             }))
             .on_action(cx.listener(|_, _: &menus::Minimise, window, _| window.minimize_window()));
+        let root = root.on_drag_move(cx.listener(
+            |this, _: &DragMoveEvent<ExternalPaths>, _, cx| {
+                if !this.has_files_over {
+                    this.has_files_over = true;
+                    cx.notify();
+                }
+            },
+        ));
+        let root = match is_open {
+            true => takes_files(root, &self.models),
+            false => root,
+        };
         let root = self.with_view_actions(root, cx);
         self.with_edit_actions(root, cx)
             .child(content)
+            .children((is_open && self.has_files_over).then(drop_hint))
             .child(self.models.popups.clone())
     }
 }

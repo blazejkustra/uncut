@@ -7,7 +7,7 @@ use uncut_model::{AddTrack, Id, ItemType, MoveItem, Object, Op, TrackKind, timel
 use super::super::board::{At, Board, Clip, LaneKind, Place, locked_lane};
 use super::super::snap::Snap;
 use super::{
-    NewLane, Plan, Planned, count, drop_transition, free_id, free_lane_name, home_kind,
+    Ghost, Plan, Planned, count, drop_transition, free_id, free_lane_name, home_kind,
     move_to_start, place_of, placed, set_gap, with_followers,
 };
 
@@ -66,11 +66,19 @@ fn move_one(board: &Board, at: At, frames: f64, drop: Drop, snap: &Snap, solo: b
     let (start, snapped) = snapped_start(snap, clip.start + frames.round(), clip.duration);
     let lane = match drop {
         Drop::Lane(lane) => lane,
-        side => return onto_new_lane(board, at, new_lane_index(board, clip, side), start, snapped),
+        side => {
+            return onto_new_lane(
+                board,
+                at,
+                new_lane_index(board, clip.item.item_type, side),
+                start,
+                snapped,
+            );
+        }
     };
     let target = &board.lanes[lane];
     if !fits_track(clip.item.item_type, &target.track) {
-        return match new_lane_over(clip, lane, target.kind) {
+        return match new_lane_over(clip.item.item_type, lane, target.kind) {
             Some(index) => onto_new_lane(board, at, index, start, snapped),
             None => Err(format!(
                 "A {} item can't go on the {} track.",
@@ -122,7 +130,7 @@ fn main_mate(board: &Board, clip: &Clip) -> Option<At> {
     mates.find(|at| board.lanes[at.lane].is_main() && board.lock_of(*at).is_none())
 }
 
-fn snapped_start(snap: &Snap, start: f64, duration: f64) -> (f64, Option<f64>) {
+pub(super) fn snapped_start(snap: &Snap, start: f64, duration: f64) -> (f64, Option<f64>) {
     let start = start.max(0.0);
     match snap.nearest(&[start, start + duration]) {
         Some(hit) => ((start + hit.shift).max(0.0).round(), Some(hit.at)),
@@ -157,11 +165,9 @@ pub(super) fn nearest_free(
 }
 
 /// A picture held over a text track goes under it, a text over a picture above it.
-fn new_lane_over(clip: &Clip, lane: usize, over: LaneKind) -> Option<usize> {
-    let kind = home_kind(clip.item.item_type);
-    let stays = clip.item.item_type == ItemType::Captions
-        || kind == TrackKind::Audio
-        || over == LaneKind::Sound;
+pub(super) fn new_lane_over(item: ItemType, lane: usize, over: LaneKind) -> Option<usize> {
+    let kind = home_kind(item);
+    let stays = item == ItemType::Captions || kind == TrackKind::Audio || over == LaneKind::Sound;
     match kind {
         _ if stays => None,
         TrackKind::Text => Some(lane),
@@ -169,11 +175,11 @@ fn new_lane_over(clip: &Clip, lane: usize, over: LaneKind) -> Option<usize> {
     }
 }
 
-fn new_lane_index(board: &Board, clip: &Clip, side: Drop) -> usize {
+pub(super) fn new_lane_index(board: &Board, item: ItemType, side: Drop) -> usize {
     let is_sound = |lane: usize| board.lanes[lane].kind == LaneKind::Sound;
     let first_sound = (0..board.lanes.len()).find(|lane| is_sound(*lane));
     let first_sound = first_sound.unwrap_or(board.lanes.len());
-    let sound = home_kind(clip.item.item_type) == TrackKind::Audio;
+    let sound = home_kind(item) == TrackKind::Audio;
     match (sound, side) {
         (true, Drop::Above) | (false, Drop::Below) => first_sound,
         (true, _) => board.lanes.len(),
@@ -196,12 +202,13 @@ fn onto_new_lane(board: &Board, at: At, index: usize, start: f64, snapped: Optio
         summary: format!("Move {} to {name}", clip.name),
         snapped,
         places: Vec::new(),
-        new_lane: Some(NewLane {
-            index,
-            kind,
+        ghosts: vec![Ghost {
+            lane: index,
+            is_new: true,
             start,
             duration: clip.duration,
-        }),
+            name: clip.name.to_string(),
+        }],
         select: Vec::new(),
     })
 }
@@ -574,14 +581,14 @@ mod tests {
     #[test]
     fn a_picture_over_a_text_track_gets_a_track_under_it() {
         let plan = moved(&sample(), "c", 0.0, Drop::Lane(0)).unwrap();
-        assert_eq!(plan.new_lane.as_ref().unwrap().index, 1);
+        assert_eq!(plan.ghosts[0].lane, 1);
         let ops = sent(&plan);
         assert_eq!(ops[0]["track"]["name"], "Video");
         assert_eq!(ops[1]["track"], ops[0]["track"]["id"]);
         let below = moved(&sample(), "c", 0.0, Drop::Below).unwrap();
-        assert_eq!(below.new_lane.unwrap().index, 2);
+        assert_eq!(below.ghosts[0].lane, 2);
         let sound = moved(&sample(), "s", 0.0, Drop::Below).unwrap();
-        assert_eq!(sound.new_lane.unwrap().index, 4);
+        assert_eq!(sound.ghosts[0].lane, 4);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 mod app;
 mod assets;
+mod clipboard;
 mod commands;
 mod desk;
 #[cfg(feature = "driver")]

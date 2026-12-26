@@ -21,6 +21,7 @@ use crate::number::clock;
 use crate::parts::{Button, Entry, Item, Look as _, Popups, TextField, icon, ring, words};
 use crate::theme;
 use crate::timeline::board::Board;
+use crate::timeline::incoming::{Carried, MediaDrag};
 use crate::timeline::lanes::import_files;
 use crate::timeline::plan::add_media;
 
@@ -275,6 +276,7 @@ impl Library {
                 .rounded(theme::RADIUS_CLIP)
                 .bg(theme::faded(0x000000, 0.65))
         });
+        let carried = picture.clone();
         let group = SharedString::from(format!("tile-{id}"));
         let plus = div()
             .absolute()
@@ -301,7 +303,7 @@ impl Library {
             .rounded(theme::RADIUS_CLIP)
             .overflow_hidden()
             .bg(theme::RAISED)
-            .when_some(picture, |it, picture| {
+            .when_some(picture, |it, picture: Arc<gpui::RenderImage>| {
                 it.child(
                     img(picture)
                         .size_full()
@@ -329,6 +331,10 @@ impl Library {
                 )
             });
         let chosen = id.clone();
+        let carried = MediaDrag {
+            media: media.clone(),
+            picture: carried,
+        };
         div()
             .id(id)
             .group(group)
@@ -348,6 +354,10 @@ impl Library {
                 this.chosen = Some(chosen.clone());
                 cx.notify();
             }))
+            .on_drag(carried, |drag, grip, _, cx| {
+                let drag = drag.clone();
+                cx.new(|_| Carried { drag, grip })
+            })
             .on_key_down(move |event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "enter" {
                     cx.stop_propagation();

@@ -5,17 +5,31 @@ use uncut_model::Id;
 
 use super::board::Board;
 use super::geometry::{Box, Edge, Rows, Scale, clip_box};
-use super::plan::{Drop, Plan, Planned, move_clips, trim};
+use super::plan::{Copied, Drop, Plan, Planned, copy, move_clips, paste, trim};
 use super::snap::Snap;
 use crate::number;
+use crate::session::Pick;
 
 /// The pointer has to go this far before a press becomes a drag.
 pub const SLACK: f32 = 3.0;
 
 pub enum Kind {
-    Move { ids: Vec<Id> },
-    Trim { id: Id, edge: Edge },
-    Marquee { before: Vec<Id> },
+    Move {
+        ids: Vec<Id>,
+    },
+    /// Drags copies and leaves the clips where they are.
+    Copy {
+        copied: Vec<Copied>,
+        start: f64,
+        end: f64,
+    },
+    Trim {
+        id: Id,
+        edge: Edge,
+    },
+    Marquee {
+        before: Vec<Id>,
+    },
     Pan,
 }
 
@@ -27,8 +41,8 @@ pub struct Drag {
     pub pointer: Point<Pixels>,
     pub last: Point<Pixels>,
     pub is_real: bool,
-    /// What a release without a drag selects.
-    pub picks: Option<Id>,
+    /// What a release without a drag selects, when the press left the selection for later.
+    pub picks: Option<(Id, Pick)>,
     snap: Snap,
     pub plan: Option<Planned>,
 }
@@ -41,7 +55,7 @@ pub struct Note {
 }
 
 impl Note {
-    fn problem(reason: &str) -> Self {
+    pub fn problem(reason: &str) -> Self {
         Self {
             words: reason.to_string().into(),
             length: None,
@@ -49,12 +63,32 @@ impl Note {
         }
     }
 
-    fn change(words: String, length: Option<String>) -> Self {
+    pub fn change(words: String, length: Option<String>) -> Self {
         Self {
             words: words.into(),
             length: length.map(SharedString::from),
             is_problem: false,
         }
+    }
+}
+
+impl Kind {
+    pub fn copy(board: &Board, ids: &[Id]) -> Self {
+        let clips = || ids.iter().filter_map(|id| board.clip(id));
+        Self::Copy {
+            copied: copy(board, ids),
+            start: clips().map(|clip| clip.start).fold(f64::INFINITY, f64::min),
+            end: clips().map(|clip| clip.end()).fold(0.0, f64::max),
+        }
+    }
+}
+
+/// Where the pointer holds something, over the lanes or beside them.
+pub fn drop_at(rows: &Rows, y: f32) -> Drop {
+    match rows.at(y) {
+        Some(lane) => Drop::Lane(lane),
+        None if y < 0.0 => Drop::Above,
+        None => Drop::Below,
     }
 }
 
@@ -99,12 +133,17 @@ impl Drag {
         };
         match &self.kind {
             Kind::Move { ids } => {
-                let drop = match rows.at(self.now.1) {
-                    Some(lane) => Drop::Lane(lane),
-                    None if self.now.1 < 0.0 => Drop::Above,
-                    None => Drop::Below,
-                };
+                let drop = drop_at(rows, self.now.1);
                 Some(move_clips(board, ids, frames, drop, snap, solo))
+            }
+            Kind::Copy { copied, start, end } => {
+                let at = (start + frames.round()).max(0.0);
+                let hit = snap.nearest(&[at, at + end - start]);
+                let at = (at + hit.map_or(0.0, |hit| hit.shift)).max(0.0);
+                Some(paste(board, copied, at).map(|plan| Plan {
+                    snapped: hit.map(|hit| hit.at),
+                    ..plan
+                }))
             }
             Kind::Trim { id, edge } => Some(trim(board, id, *edge, frames, snap, solo)),
             Kind::Marquee { .. } | Kind::Pan => None,
@@ -167,6 +206,15 @@ impl Drag {
                 let after = plan.places.iter().find(|it| it.id == *id)?;
                 let change = number::frames_change(after.start - before.start);
                 Some(Note::change(change, None))
+            }
+            Kind::Copy { copied, .. } => {
+                let words = match copied.len() {
+                    1 => "Copy".to_string(),
+                    count => format!("Copy {count} items"),
+                };
+                let first = plan.ghosts.first()?;
+                let at = number::timecode_text(first.start, board.fps);
+                Some(Note::change(words, Some(at)))
             }
             Kind::Marquee { .. } | Kind::Pan => None,
         }

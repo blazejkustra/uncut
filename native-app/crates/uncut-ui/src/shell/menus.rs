@@ -32,6 +32,8 @@ actions!(
         ShowChat,
         ShowEdit,
         ShowTimeline,
+        Duplicate,
+        DeleteSelected,
     ]
 );
 
@@ -75,6 +77,9 @@ pub fn install(cx: &mut App) {
         KeyBinding::new("alt-cmd-3", ShowTimeline, here),
         KeyBinding::new("cmd-z", Undo, Some("Uncut && !Input")),
         KeyBinding::new("shift-cmd-z", Redo, Some("Uncut && !Input")),
+        KeyBinding::new("cmd-x", Cut, Some("Uncut && !Input")),
+        KeyBinding::new("cmd-c", Copy, Some("Uncut && !Input")),
+        KeyBinding::new("cmd-v", Paste, Some("Uncut && !Input")),
         KeyBinding::new("cmd-a", SelectAll, Some("Uncut && !Input")),
     ]);
     cx.on_action(|_: &Quit, cx| cx.quit());
@@ -183,6 +188,9 @@ fn menus(file: &FileMenu) -> Vec<Menu> {
                 MenuItem::os_action("Cut", Cut, OsAction::Cut),
                 MenuItem::os_action("Copy", Copy, OsAction::Copy),
                 MenuItem::os_action("Paste", Paste, OsAction::Paste),
+                MenuItem::action("Duplicate", Duplicate),
+                MenuItem::action("Delete", DeleteSelected),
+                line(),
                 MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
             ],
         ),

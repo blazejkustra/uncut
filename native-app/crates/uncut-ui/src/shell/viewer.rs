@@ -59,7 +59,10 @@ impl Viewer {
         Self {
             native,
             problem,
-            overlay: cx.new(|_| Overlay { toasts }),
+            overlay: cx.new(|_| Overlay {
+                models: models.clone(),
+                toasts,
+            }),
             transport: cx.new(|cx| TransportBar::new(models.clone(), zoom.clone(), cx)),
             models,
             zoom,
@@ -167,17 +170,19 @@ impl Render for Viewer {
 
 /// Over the picture: it takes the pointer, so nothing reaches the player's view.
 struct Overlay {
+    models: Models,
     toasts: Entity<Toasts>,
 }
 
 impl Render for Overlay {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
+        let over = div()
             .id("viewer-overlay")
             .size_full()
             .occlude()
             .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| go_home(window, cx))
-            .child(self.toasts.clone())
+            .child(self.toasts.clone());
+        super::takes_files(over, &self.models)
     }
 }
 

@@ -27,12 +27,23 @@ pub fn edit(
         apply_edit(Base::Project(project), ops, Actor::User, modules)
     };
     let before = places(project);
-    let after = apply(project, &with_mates(&before, ops))?;
+    let (later, first): (Vec<Op>, Vec<Op>) = ops
+        .iter()
+        .cloned()
+        .partition(|op| lands_beside_main(project, op));
+    let after = apply(project, &with_mates(&before, &first))?;
     let follow = moved_along(&before, &places(&after), &set_apart(ops));
-    match follow.is_empty() {
+    let last = [follow, later].concat();
+    match last.is_empty() {
         true => Ok(after),
-        false => apply(&after, &follow),
+        false => apply(&after, &last),
     }
+}
+
+/// New items of the other tracks may need the room that linked items leave as they follow.
+fn lands_beside_main(project: &Project, op: &Op) -> bool {
+    let main = project.main_track().map(|track| &track.id);
+    matches!(op, Op::InsertItem(op) if Some(&op.track) != main)
 }
 
 fn places(project: &Arc<Project>) -> Places {

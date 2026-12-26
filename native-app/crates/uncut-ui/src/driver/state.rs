@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use crate::shell::Shell;
 use crate::timeline::board::Board;
+use crate::timeline::incoming::Incoming;
 
 pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value {
     let models = &shell.models;
@@ -53,6 +54,8 @@ pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value 
         "lanesTop": board.as_deref().map(|board| tops(shell, board, cx)),
         "lanesAt": place.map(f32::from),
         "tool": format!("{:?}", stage.tool),
+        "copied": crate::clipboard::count(cx),
+        "incoming": shell.lanes(cx).read(cx).incoming().map(incoming),
         "snapping": stage.snapping,
         "linking": stage.linking,
         "marks": [stage.mark_in, stage.mark_out],
@@ -66,6 +69,21 @@ pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value 
             })
         }),
     })
+}
+
+fn incoming(incoming: &Incoming) -> Value {
+    let plan = match &incoming.plan {
+        Some(Err(problem)) => return json!({ "problem": problem }),
+        Some(Ok(plan)) => plan,
+        None => return Value::Null,
+    };
+    let ghosts = plan.ghosts.iter().map(|ghost| {
+        json!({
+            "lane": ghost.lane, "new": ghost.is_new, "start": ghost.start,
+            "duration": ghost.duration, "name": ghost.name,
+        })
+    });
+    json!({ "snapped": plan.snapped, "ghosts": ghosts.collect::<Vec<_>>() })
 }
 
 fn lanes(board: &Board) -> Value {

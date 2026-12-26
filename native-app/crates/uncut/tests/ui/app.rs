@@ -276,6 +276,12 @@ impl App {
         self.tell(json!({ "do": "screenshot", "path": path }));
     }
 
+    /// Scrolls the panel under a point.
+    pub fn scroll(&mut self, at: At, down: i32) {
+        self.tell(json!({ "do": "scroll", "x": at.0, "y": at.1, "down": down }));
+        self.wait();
+    }
+
     pub fn resize(&mut self, width: usize, height: usize) {
         self.tell(json!({ "do": "resize", "width": width, "height": height }));
     }

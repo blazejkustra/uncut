@@ -1,0 +1,87 @@
+//! The items that were cut or copied. All windows share them; macOS's own clipboard keeps its
+//! text, as items are no text.
+
+use gpui::{App, Global, Window};
+
+use crate::desk::Models;
+use crate::session::Session;
+use crate::timeline::plan::{Copied, copy, delete, duplicate, paste};
+
+#[derive(Default)]
+pub struct Clipboard {
+    copied: Vec<Copied>,
+}
+
+impl Global for Clipboard {}
+
+pub fn has_items(cx: &App) -> bool {
+    cx.try_global::<Clipboard>()
+        .is_some_and(|clipboard| !clipboard.copied.is_empty())
+}
+
+#[cfg(feature = "driver")]
+pub fn count(cx: &App) -> usize {
+    cx.try_global::<Clipboard>()
+        .map_or(0, |clipboard| clipboard.copied.len())
+}
+
+/// Keeps the selection. False if nothing in it can be copied.
+pub fn copy_selected(models: &Models, cx: &mut App) -> bool {
+    let session = models.session.read(cx);
+    let Some(board) = session.kept_board() else {
+        return false;
+    };
+    let copied = copy(&board, &session.selected);
+    let has_any = !copied.is_empty();
+    if has_any {
+        cx.default_global::<Clipboard>().copied = copied;
+    }
+    has_any
+}
+
+pub fn cut_selected(models: &Models, window: &mut Window, cx: &mut App) {
+    if !copy_selected(models, cx) {
+        return;
+    }
+    models.session.update(cx, |session, cx| {
+        if let Some(board) = session.kept_board() {
+            let plan = delete(&board, &session.selected).map(|mut plan| {
+                plan.summary = plan.summary.replacen("Delete", "Cut", 1);
+                plan
+            });
+            session.edit(plan, window, cx);
+        }
+    });
+}
+
+pub fn paste_at_playhead(models: &Models, window: &mut Window, cx: &mut App) {
+    let copied = match cx.try_global::<Clipboard>() {
+        Some(clipboard) => clipboard.copied.clone(),
+        None => Vec::new(),
+    };
+    let frame = models.transport.read(cx).frame();
+    models.session.update(cx, |session, cx| {
+        let Some(board) = session.kept_board() else {
+            return;
+        };
+        let is_known = |media: &str| board.project.media.iter().any(|it| it.id == media);
+        let has_all = copied.iter().filter_map(Copied::media).all(is_known);
+        match has_all {
+            true => session.edit(paste(&board, &copied, frame), window, cx),
+            false => Session::say(
+                "What you copied uses media that isn't in this project.",
+                window,
+                cx,
+            ),
+        }
+    });
+}
+
+pub fn duplicate_selected(models: &Models, window: &mut Window, cx: &mut App) {
+    models.session.update(cx, |session, cx| {
+        if let Some(board) = session.kept_board() {
+            let plan = duplicate(&board, &session.selected);
+            session.edit(plan, window, cx);
+        }
+    });
+}

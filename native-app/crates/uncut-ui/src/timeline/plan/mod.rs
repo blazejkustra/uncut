@@ -3,6 +3,7 @@
 
 mod arrange;
 mod cut;
+mod paste;
 mod shift;
 mod trim;
 mod value;
@@ -12,8 +13,9 @@ use uncut_model::{Id, ItemType, MoveItem, Object, Op, SetTransition, TrackKind, 
 
 use super::board::{At, Board, Clip, LaneKind, Place};
 
-pub use arrange::add_media;
+pub use arrange::{add_media, drop_media};
 pub use cut::{blade, close_gap, delete, ripple_delete, split, split_all};
+pub use paste::{Copied, copy, duplicate, paste};
 pub use shift::{Drop, move_clips};
 pub use trim::trim;
 pub use value::{
@@ -31,17 +33,21 @@ pub struct Plan {
     pub places: Vec<Place>,
     /// The frame an edge stuck to.
     pub snapped: Option<f64>,
-    pub new_lane: Option<NewLane>,
-    /// What to select once the edit is made.
+    /// Items that aren't there yet.
+    pub ghosts: Vec<Ghost>,
+    /// What to select once the edit is made. Empty leaves the selection as it is.
     pub select: Vec<Id>,
 }
 
+/// Where an item will be, drawn as an outline.
 #[derive(Clone, Debug, PartialEq)]
-pub struct NewLane {
-    pub index: usize,
-    pub kind: TrackKind,
+pub struct Ghost {
+    /// Of the lanes as they will be when `is_new`.
+    pub lane: usize,
+    pub is_new: bool,
     pub start: f64,
     pub duration: f64,
+    pub name: String,
 }
 
 impl Plan {

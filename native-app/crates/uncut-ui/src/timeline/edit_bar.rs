@@ -11,7 +11,7 @@ use super::values::{fitting, leader, value_field, values_of};
 use crate::assets::Icon;
 use crate::commands::{LATER, run, timeline_menu};
 use crate::desk::Models;
-use crate::keymap::{Command, Keymap};
+use crate::keymap::{Command, keymap};
 use crate::number;
 use crate::parts::{Button, Item, Look as _, Popups, Slider, words};
 use crate::stage::{Tool, redraw_unless_scrolled};
@@ -41,7 +41,7 @@ impl EditBar {
 
     fn tools(&self, cx: &App) -> impl IntoElement + use<> {
         let current = self.models.stage.read(cx).tool;
-        let keymap = Keymap::default();
+        let keymap = keymap(cx);
         let tool = |id: &'static str, icon, name: &'static str, tool, command| {
             let models = self.models.clone();
             Button::icon(id, icon, name)

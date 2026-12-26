@@ -5,8 +5,11 @@ use std::sync::Arc;
 use gpui::{App, SharedString, Window};
 use uncut_model::Id;
 
+use crate::clipboard::{
+    copy_selected, cut_selected, duplicate_selected, has_items, paste_at_playhead,
+};
 use crate::desk::Models;
-use crate::keymap::{Command, Keymap};
+use crate::keymap::{Command, keymap};
 use crate::parts::{Entry, Item};
 use crate::stage::Tool;
 use crate::timeline::board::Board;
@@ -39,6 +42,7 @@ pub fn run(command: Command, models: &Models, window: &mut Window, cx: &mut App)
         }),
         Command::Delete => delete_selected(models, false, window, cx),
         Command::RippleDelete => delete_selected(models, true, window, cx),
+        Command::Duplicate => duplicate_selected(models, window, cx),
         Command::Deselect => deselect(models, cx),
         Command::ZoomIn | Command::ZoomOut => {
             let playhead = transport.read(cx).frame();
@@ -143,7 +147,7 @@ pub fn select_all(models: &Models, cx: &mut App) {
 /// What a right-click on the lanes offers for the selection.
 pub fn timeline_menu(models: &Models, cx: &App) -> Vec<Entry> {
     let session = models.session.read(cx);
-    let keymap = Keymap::default();
+    let keymap = keymap(cx);
     let item = |name: &'static str, command: Command, reason: Option<&'static str>| -> Entry {
         let models = models.clone();
         Item::new(name, move |window, cx| run(command, &models, window, cx))
@@ -158,8 +162,32 @@ pub fn timeline_menu(models: &Models, cx: &App) -> Vec<Entry> {
         .selected
         .is_empty()
         .then_some("Select something first");
-    let all = models.clone();
+    let empty = (!has_items(cx)).then_some("Copy something first");
+    let (all, cuts, copies, pastes) = (
+        models.clone(),
+        models.clone(),
+        models.clone(),
+        models.clone(),
+    );
     vec![
+        Item::new("Cut", move |window, cx| cut_selected(&cuts, window, cx))
+            .key("⌘X")
+            .disabled(nothing)
+            .into(),
+        Item::new("Copy", move |_, cx| {
+            copy_selected(&copies, cx);
+        })
+        .key("⌘C")
+        .disabled(nothing)
+        .into(),
+        Item::new("Paste at the playhead", move |window, cx| {
+            paste_at_playhead(&pastes, window, cx);
+        })
+        .key("⌘V")
+        .disabled(empty)
+        .into(),
+        item("Duplicate", Command::Duplicate, nothing),
+        Entry::Line,
         item("Split at the playhead", Command::Split, None),
         item("Split all tracks", Command::SplitAll, None),
         Entry::Line,

@@ -1,7 +1,7 @@
 //! The keys of the editor. A key is written the way it is shown: modifiers in the order of
 //! macOS, then the key: "⇧⌘K", "S", "Space", "−". The menu's own keys are in `menus`.
 
-use gpui::Keystroke;
+use gpui::{App, Global, Keystroke};
 
 macro_rules! commands {
     ($($command:ident: $keys:expr;)*) => {
@@ -42,6 +42,7 @@ commands! {
     SplitAll: ["⇧⌘K"];
     Delete: ["⌫", "Delete"];
     RippleDelete: ["⇧⌫", "⇧Delete"];
+    Duplicate: ["⌘D"];
     Deselect: ["Esc"];
     ZoomIn: ["+", "⌘=", "="];
     ZoomOut: ["−", "⌘−"];
@@ -66,6 +67,13 @@ impl Default for Keymap {
             keys: Command::ALL.iter().map(keys).collect(),
         }
     }
+}
+
+impl Global for Keymap {}
+
+/// The keys of all windows.
+pub fn keymap(cx: &App) -> &Keymap {
+    cx.global::<Keymap>()
 }
 
 impl Keymap {

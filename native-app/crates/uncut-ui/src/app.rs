@@ -13,6 +13,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::assets::{Assets, load_fonts};
 use crate::host::{Outside, WindowView};
+use crate::keymap::Keymap;
 use crate::shell::{Shell, WELCOME_LEAST, menus};
 use crate::theme;
 
@@ -51,6 +52,7 @@ pub fn run(options: Options) {
         #[cfg(feature = "driver")]
         let driver = options.driver.clone();
         cx.set_global(Start(options));
+        cx.set_global(Keymap::default());
         menus::install(cx);
         open_window(cx);
         #[cfg(feature = "driver")]

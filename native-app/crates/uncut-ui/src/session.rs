@@ -258,7 +258,9 @@ impl Session {
             return;
         }
         self.preview(Some(&plan), cx);
-        self.selected = plan.select;
+        if !plan.select.is_empty() {
+            self.selected = plan.select;
+        }
         self.gap = None;
         self.send(plan.ops, plan.summary, window, cx);
     }
