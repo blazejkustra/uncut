@@ -22,7 +22,7 @@ export interface CheckInput {
 const FONT_ERROR = "font-missing";
 
 /** A cut in the middle of a surrogate pair leaves half of it, which Rust's texts can't hold. */
-const wellFormed = (value: unknown) => JSON.parse(JSON.stringify(value), (_key, v) => (typeof v === "string" ? v.toWellFormed() : v));
+export const wellFormed = (value: unknown) => JSON.parse(JSON.stringify(value), (_key, v) => (typeof v === "string" ? v.toWellFormed() : v));
 
 const graphicOf = ({ asked, own }: GraphicFamilies) =>
   [

@@ -11,6 +11,7 @@ import { sessionCovers } from "./features.ts";
 import { tellingFrames } from "./frames.ts";
 import { planDrafts, speedDrafts } from "./plans.ts";
 import { sampleManifest, sampleOp, sampleProject, sampleProps } from "./schemas.ts";
+import { captionDrafts, transcriptDrafts } from "./spoken.ts";
 import { breakRules, breakShape } from "./spoil.ts";
 import { randomProject } from "./world.ts";
 
@@ -24,7 +25,7 @@ export interface Generation {
 type Question = Omit<Case, "expect" | "source" | "feature">;
 export type Draft = Exclude<Line, Case> | Question;
 
-const FAMILY_SALT: Readonly<Record<Family, number>> = { edit: 0x1000193, apply: 0x5000917, validate: 0x2000321, timeline: 0x3000517, audio: 0x4000721, checks: 0x6000b29, plan: 0x7000d31, speed: 0x8000e4f };
+const FAMILY_SALT: Readonly<Record<Family, number>> = { edit: 0x1000193, apply: 0x5000917, validate: 0x2000321, timeline: 0x3000517, audio: 0x4000721, checks: 0x6000b29, plan: 0x7000d31, speed: 0x8000e4f, transcript: 0x9000f67, captions: 0xa001073 };
 const randomFor = (family: Family, seed: number) => new Random(Math.imul(seed, 0x9e3779b1) ^ FAMILY_SALT[family]);
 
 const AGENTS: ReadonlyArray<NamedAgent> = [
@@ -239,4 +240,6 @@ export const GENERATORS: Readonly<Record<Family, (generation: Generation) => Gen
   checks: (generation) => checkDrafts(generation, randomFor("checks", generation.seed)),
   plan: (generation) => planDrafts(generation, randomFor("plan", generation.seed)),
   speed: (generation) => speedDrafts(generation, randomFor("speed", generation.seed)),
+  transcript: (generation) => transcriptDrafts(generation, randomFor("transcript", generation.seed)),
+  captions: (generation) => captionDrafts(generation, randomFor("captions", generation.seed)),
 };

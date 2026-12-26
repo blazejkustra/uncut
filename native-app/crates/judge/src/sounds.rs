@@ -13,15 +13,15 @@ use uncut_model::{Id, JsonField, Project};
 use crate::frames::timeline_of;
 
 /// The loudness of the media that have been measured. One without sound has no windows.
-type Envelopes = HashMap<Id, Arc<Envelope>>;
+pub type Envelopes = HashMap<Id, Arc<Envelope>>;
 
-fn numbers(list: &Value) -> Result<Vec<f64>> {
+pub fn numbers(list: &Value) -> Result<Vec<f64>> {
     let list = list.as_array().context("a list of numbers")?;
     let numbers = list.iter().map(Value::as_f64);
     numbers.collect::<Option<_>>().context("a number")
 }
 
-fn decode(envelopes: &Value) -> Result<Envelopes> {
+pub fn decode(envelopes: &Value) -> Result<Envelopes> {
     let envelopes = envelopes.as_object().context("envelopes by media")?;
     let decoded = envelopes.iter().map(|(media, envelope)| {
         let envelope = if envelope.is_null() {
@@ -34,7 +34,7 @@ fn decode(envelopes: &Value) -> Result<Envelopes> {
     decoded.collect()
 }
 
-fn decode_runs(envelope: &Value) -> Result<Envelope> {
+pub fn decode_runs(envelope: &Value) -> Result<Envelope> {
     let rate = envelope["rate"].as_f64().context("an envelope's rate")?;
     let mut db = Vec::new();
     for run in envelope["runs"].as_array().context("an envelope's runs")? {

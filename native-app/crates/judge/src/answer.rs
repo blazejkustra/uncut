@@ -14,6 +14,7 @@ use crate::files::Input;
 use crate::frames;
 use crate::plans;
 use crate::sounds;
+use crate::spoken;
 use crate::worker::Worker;
 
 /// Answers a function from its input and the project the input names.
@@ -88,6 +89,10 @@ fn modules_for(installed: &Modules, input: &Value) -> Result<Modules> {
     Ok(modules)
 }
 
+fn planner(function: &str) -> Option<plans::Planner> {
+    plans::planner(function).or_else(|| spoken::planner(function))
+}
+
 /// The answer of the Rust crates to a case: `{"ok"}`, `{"refused"}` or `{"crash"}`.
 pub struct Answerer {
     modules: Arc<Modules>,
@@ -104,11 +109,11 @@ impl Answerer {
     }
 
     pub fn knows(&self, function: &str) -> bool {
-        FUNCTIONS.iter().any(|(known, _)| *known == function) || plans::planner(function).is_some()
+        FUNCTIONS.iter().any(|(known, _)| *known == function) || planner(function).is_some()
     }
 
     pub fn answer(&self, projects: &Projects, case: &Case) -> Value {
-        let answer = match plans::planner(&case.function) {
+        let answer = match planner(&case.function) {
             Some(planner) => self.call(
                 move |modules, input, project| plans::answer(planner, modules, input, project),
                 projects,

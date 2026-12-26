@@ -10,7 +10,7 @@ only ever written by ts/generate.ts, ts/harvest.ts and ts/shrink.ts.
   FORMAT.txt              this file
   tolerances.toml         the only place a tolerance may be set
   cases/<family>/         committed cases, *.jsonl (families: edit, apply, validate, timeline, audio,
-                          checks, plan, speed)
+                          checks, plan, speed, transcript, captions)
     random.jsonl            written by generate.ts from low seeds
     tests.jsonl             calls recorded from the TypeScript app's own tests (test/core)
   cases/regressions/      one line per bug found by random cases, made small by shrink.ts (may be absent)
@@ -207,6 +207,45 @@ each planner of the TypeScript app the way its window does, and lists the input 
     two items with one id in an edit, which both refuse
   plan.difference, and plan.expand with several ops, have no split that gives a piece the id of its
   item and no insert of something that isn't an item or a track, which both sides refuse.
+
+TRANSCRIPT and CAPTIONS. What is said in the media, cuts by words, captions and subtitle files.
+  speech       {words: [{text, start, end}], language?, seconds?, segments?, silences?, envelope?}
+               what the transcript and loudness analyses found, times in seconds. envelope is
+               {rate, runs}, as in AUDIO.
+  transcribed  {mediaId: speech}
+  source       the item off the main track whose words are read. Without it, the main track's.
+  transcript.heard        {speech} -> {words, endMeasured, startMeasured}: where the words are heard
+  transcript.fillers      {speech} -> [{i, n, kind: "hesitation" | "maybe"}]
+  transcript.pauses       {speech, min} -> [{start, end, after, edge?, silent?}], after -1: before the
+                          first word
+  transcript.margins      {fps: [n]} -> [[frames kept before a word, frames kept after one]]
+  transcript.envelope     {stored} -> {rate, db, stored} or null: read from the cache and written again
+  transcript.cut          {project, media, speech, request: {remove?: [{from, to, clip?}], pauses?: {min},
+                          fillers?, clips?, items?}} -> a plan with {cuts, framesRemoved, before, after,
+                          notes, project}, project being the patch to the project the planner made
+  transcript.words        {project, transcribed, source?} -> {words, scope, media, sources, speakers}
+                          speakers: for each item, the item its words are read from
+  transcript.cutWords     {project, transcribed, source?, from, to} -> a plan that cuts words[from..to]
+  transcript.removePauses, transcript.removeFillers   the same for all that is read
+  transcript.makeCaptions {project, transcribed, source?, mode, look, captionStyle?} -> a plan
+  captions.cards          {project, item} -> {list, extent, coversMain} or null
+  captions.make           {project, media, speech, mode?, look?, captionStyle?, lines?, hideFillers?,
+                          id?} -> a plan with {itemId, remade, words, fixesDropped}
+  captions.edit, captions.style, captions.highlight   {project, item, ...} -> a plan
+  captions.agent          {project, ops} -> {ops} or {problem}: edit_captions written as other ops
+  captions.styles         {canvas} -> [{id, name, mode?, fields, sample}]
+  captions.cues           {project} -> {cues, track, srt, vtt, subtitleTracks}: the files as texts, and
+                          the cues without overlaps, for a subtitle track
+  captions.readFile       {bytes: base64, name} -> {cues, format, skipped} or {problem}
+  captions.importFiles    {project, files: [{cues, name}]} -> a plan for each, planned one after another
+  captions.fileNames      {codes, names} -> {tags, formats, offered}
+  Texts cut in the middle of a surrogate pair have U+FFFD there, as in CHECKS.
+  Left out are plans in which the TypeScript planner trips over itself (tripsOverItself in
+  ts/gen/spoken.ts, about 1 in 100 questions). A clip whose linked sound is longer: a word cut after its end
+  gives a split without the id of the new piece, which no edit takes; the native app refuses the cut.
+  cutWords, removePauses and removeFillers make several cuts in one plan: a later one writes its shorter
+  animation into the op of an earlier one, or into the loop that the pieces of a split share in memory.
+  crates/uncut-core/tests/transcript.rs has both.
 
 
 5. COMPARING

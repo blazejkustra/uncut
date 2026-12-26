@@ -15,7 +15,8 @@ use anyhow::Result;
 use serde_json::Value;
 use uncut_model::Modules;
 
-use input::Gesture;
+pub use done::plan;
+pub use input::{Gesture, ids, number, numbers, text};
 
 pub type Planner = fn(&Gesture) -> Result<Value>;
 

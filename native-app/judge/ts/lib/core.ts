@@ -2,6 +2,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Modules } from "../../../../packages/core/src/timeline/types.ts";
 import { loadPlanners, type Planners } from "./planners.ts";
+import { loadSpoken, type Spoken } from "./spoken.ts";
 
 export type * from "../../../../packages/core/src/timeline/types.ts";
 export type { SpeechEnvelope } from "../../../../packages/core/src/text/transcript.ts";
@@ -33,6 +34,7 @@ export interface Core {
   readonly pluginAnswers: Pick<typeof import("../../../../apps/server/src/plugins/contributions.ts"), "parseFindings">;
   readonly patches: typeof import("../../../../apps/server/src/project/jsonPatch.ts");
   readonly planners: Planners;
+  readonly spoken: Spoken;
 }
 
 export async function loadCore(root: string = REPOSITORY): Promise<Core> {
@@ -61,6 +63,7 @@ export async function loadCore(root: string = REPOSITORY): Promise<Core> {
     pluginAnswers: await load("apps/server/src/plugins/contributions.ts"),
     patches: await load("apps/server/src/project/jsonPatch.ts"),
     planners: await loadPlanners(root),
+    spoken: await loadSpoken(root),
   };
 }
 

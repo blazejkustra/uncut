@@ -14,6 +14,7 @@ mod plans;
 mod report;
 mod session;
 mod sounds;
+mod spoken;
 mod tolerance;
 mod worker;
 
