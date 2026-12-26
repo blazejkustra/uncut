@@ -4195,6 +4195,7 @@ dependencies = [
  "indexmap",
  "serde_json",
  "tempfile",
+ "uncut-checks",
  "uncut-compat",
  "uncut-core",
  "uncut-model",
@@ -8094,7 +8095,11 @@ dependencies = [
 name = "uncut-checks"
 version = "0.0.1"
 dependencies = [
+ "indexmap",
+ "serde_json",
+ "uncut-compat",
  "uncut-core",
+ "uncut-model",
 ]
 
 [[package]]

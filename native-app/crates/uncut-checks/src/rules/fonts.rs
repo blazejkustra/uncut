@@ -1,0 +1,202 @@
+use std::collections::HashSet;
+
+use indexmap::IndexMap;
+use uncut_compat::text::trim;
+use uncut_model::{Frame, Item, ItemType};
+
+use super::Findings;
+use crate::check::Finding;
+use crate::context::{Context, first_of};
+use crate::evidence::{Evidence, Missing};
+use crate::text::single_spaced;
+
+const HINT: &str = "Use DM Sans, DM Mono, a font of the brand kit or one installed on this Mac, or add the font's file to the kit (brand_write fonts with file).";
+const LONGEST_NAME: usize = 80;
+/// What CSS always draws, and the names every Mac knows for its own fonts.
+const GENERIC: [&str; 20] = [
+    "serif",
+    "sans-serif",
+    "monospace",
+    "cursive",
+    "fantasy",
+    "system-ui",
+    "ui-serif",
+    "ui-sans-serif",
+    "ui-monospace",
+    "ui-rounded",
+    "emoji",
+    "math",
+    "fangsong",
+    "-apple-system",
+    "blinkmacsystemfont",
+    "inherit",
+    "initial",
+    "unset",
+    "revert",
+    "default",
+];
+
+/// Looks families up, and notes those nobody could.
+struct Shelf<'a> {
+    evidence: &'a dyn Evidence,
+    known: IndexMap<String, bool>,
+}
+
+impl Shelf<'_> {
+    fn has(&mut self, family: &str, findings: &mut Findings) -> bool {
+        if let Some(has) = self.known.get(family) {
+            return *has;
+        }
+        let has = is_generic(family)
+            || self.evidence.has_font(family).unwrap_or_else(|| {
+                findings.miss(Missing::Font(family.to_owned()));
+                true
+            });
+        self.known.insert(family.to_owned(), has);
+        has
+    }
+}
+
+pub(crate) fn missing_fonts(context: &Context, evidence: &dyn Evidence, findings: &mut Findings) {
+    let mut shelf = Shelf {
+        evidence,
+        known: IndexMap::new(),
+    };
+    in_theme(context, &mut shelf, findings);
+    in_texts(context, &mut shelf, findings);
+    in_graphics(context, &mut shelf, findings);
+}
+
+fn in_theme(context: &Context, shelf: &mut Shelf, findings: &mut Findings) {
+    let theme = context.project.theme.as_ref();
+    for (name, family) in theme
+        .and_then(|theme| theme.fonts.as_ref())
+        .into_iter()
+        .flatten()
+    {
+        if !is_family_name(family) || shelf.has(family, findings) {
+            continue;
+        }
+        let message = format!(
+            "The theme's {name} font \"{family}\" isn't bundled, in the brand kit or installed on this Mac: everything set in it falls back to another font."
+        );
+        findings.add(Finding::new(format!("font-missing:theme:{name}"), message).hint(HINT));
+    }
+}
+
+fn in_texts(context: &Context, shelf: &mut Shelf, findings: &mut Findings) {
+    let theme = context.project.theme.as_ref();
+    let fonts = theme.and_then(|theme| theme.fonts.as_ref());
+    let is_themed = |family: &str| {
+        let mut themed = fonts.into_iter().flat_map(IndexMap::values);
+        themed.any(|font| font == family)
+    };
+    for text in &context.texts {
+        let Some(family) = asked_by_text(context, text.item) else {
+            continue;
+        };
+        if shelf.has(family, findings) || is_themed(family) {
+            continue;
+        }
+        let message = format!(
+            "\"{}\" asks for the font \"{family}\", which isn't bundled, in the brand kit or installed on this Mac: it falls back to another font.",
+            text.label
+        );
+        findings.add(
+            Finding::new(format!("font-missing:{}", text.item.id), message)
+                .item(&text.item.id)
+                .at(text.start)
+                .hint(HINT),
+        );
+    }
+}
+
+/// The family a text's own style names, through the theme. None for the app's own faces.
+fn asked_by_text<'a>(context: &Context<'a>, item: &'a Item) -> Option<&'a str> {
+    let own = item
+        .style
+        .as_ref()
+        .and_then(|style| style.get("font")?.as_str());
+    let name = own.filter(|name| !name.is_empty()).unwrap_or("sans");
+    let theme = context.project.theme.as_ref();
+    let themed = theme.and_then(|theme| theme.fonts.as_ref()?.get(name));
+    let family = match themed {
+        Some(family) => family,
+        None if name == "sans" || name == "mono" => return None,
+        None => name,
+    };
+    is_family_name(family).then_some(family)
+}
+
+fn in_graphics(context: &Context, shelf: &mut Shelf, findings: &mut Findings) {
+    for (src, uses) in graphics(context) {
+        let Some(fonts) = shelf.evidence.graphic_fonts(src) else {
+            findings.miss(Missing::GraphicFonts(src.to_owned()));
+            continue;
+        };
+        let mut seen: HashSet<_> = fonts.own.iter().map(|family| family_key(family)).collect();
+        let mut missing = Vec::new();
+        for family in &fonts.asked {
+            if seen.insert(family_key(family)) && !shelf.has(family, findings) {
+                missing.push(format!("\"{family}\""));
+            }
+        }
+        if missing.is_empty() {
+            continue;
+        }
+        let message = format!(
+            "The graphic {src} asks for {}, which {} bundled, in the brand kit or installed on this Mac: its text falls back to another font.",
+            missing.join(", "),
+            if missing.len() == 1 {
+                "isn't"
+            } else {
+                "aren't"
+            }
+        );
+        findings.add(
+            Finding::new(format!("font-missing:{src}"), message)
+                .items(uses.iter().map(|(item, _)| item.id.clone()).collect())
+                .at(first_of(uses.iter().map(|(_, start)| *start)))
+                .hint(HINT),
+        );
+    }
+}
+
+/// The shown graphics by their file.
+fn graphics<'a>(context: &Context<'a>) -> IndexMap<&'a str, Vec<(&'a Item, Frame)>> {
+    let mut graphics: IndexMap<_, Vec<_>> = IndexMap::new();
+    let shown = context
+        .lanes
+        .iter()
+        .filter(|lane| lane.track.hidden != Some(true));
+    for (_, item, start) in shown.flat_map(|lane| lane.placed()) {
+        if item.item_type != ItemType::Graphic {
+            continue;
+        }
+        if let Some(src) = &item.src {
+            graphics
+                .entry(src.as_str())
+                .or_default()
+                .push((item, start));
+        }
+    }
+    graphics
+}
+
+/// Whether it's a plain name, which is all that ever reaches a font list.
+fn is_family_name(family: &str) -> bool {
+    let is_plain = |byte: u8| byte.is_ascii_alphanumeric() || b" _.-".contains(&byte);
+    (1..=LONGEST_NAME).contains(&family.len()) && family.bytes().all(is_plain)
+}
+
+fn is_generic(family: &str) -> bool {
+    GENERIC.contains(&family_key(family).as_str())
+}
+
+/// A family as compared: without quotes, single-spaced, in lower case.
+pub(crate) fn family_key(family: &str) -> String {
+    let quotes = ['"', '\''];
+    let bare = family.strip_prefix(quotes).unwrap_or(family);
+    let bare = bare.strip_suffix(quotes).unwrap_or(bare);
+    trim(&single_spaced(bare)).to_lowercase()
+}

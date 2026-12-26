@@ -2,6 +2,7 @@ import type { Core, ModuleManifest, Project } from "../lib/core.ts";
 import { asJson } from "../lib/core.ts";
 import type { Answer, Case } from "../lib/cases.ts";
 import type { Projects } from "../lib/cases.ts";
+import { pluginFindings, ruleTexts, runChecks, soundRoles, soundSheet, switchRule } from "./checks.ts";
 import { audibleAt, duckCurves, flatten, layoutOf, outputGains, visualsAt } from "./frames.ts";
 import { EditingSession, Refused, type SessionStep } from "./session.ts";
 
@@ -51,6 +52,12 @@ const ANSWERERS: Readonly<Record<string, Answerer>> = {
   "audio.outputGains": (core, input, project) => outputGains(core, project, input.at),
   "audio.duckCurves": (core, input, project) => duckCurves(core, project, input.envelopes, input.frames),
   "audio.mixNote": (core, _input, project) => core.audio.mixNote(project) ?? null,
+  "checks.run": (core, input, project) => runChecks(core, project, input),
+  "checks.soundSheet": (core, input, project) => soundSheet(core, project, input),
+  "checks.soundRoles": (core, input, project) => soundRoles(core, project, input),
+  "checks.rules": (core, input) => ruleTexts(core, input),
+  "checks.switch": (core, input, project) => switchRule(core, project, input),
+  "checks.pluginFindings": (core, input) => pluginFindings(core, input),
 };
 
 export const FUNCTIONS = Object.keys(ANSWERERS);

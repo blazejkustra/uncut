@@ -4,6 +4,7 @@
 mod answer;
 mod cases;
 mod check;
+mod checks;
 mod compare;
 mod edits;
 mod files;

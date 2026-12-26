@@ -3,7 +3,8 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { RUST_FAULTS, type RustFault } from "./faults/rust.ts";
+import type { RustFault } from "./faults/fault.ts";
+import { RUST_FAULTS } from "./faults/rust.ts";
 import { FAMILIES, type Family } from "./lib/cases.ts";
 import { REPOSITORY } from "./lib/core.ts";
 
@@ -29,6 +30,7 @@ if (values.help) {
 
 const APP = join(REPOSITORY, "native-app");
 const JUDGE = join(APP, "judge");
+const SOUND_LIST = "assets/sfx/library.json";
 const MAX_OUTPUT = 1 << 28;
 const scratch = mkdtempSync(join(tmpdir(), "judge-rust-faults-"));
 const copy = join(scratch, "repository");
@@ -39,6 +41,7 @@ function copyCrates() {
   for (const name of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates"])
     cpSync(join(APP, name), join(copy, "native-app", name), { recursive: true });
   cpSync(join(REPOSITORY, "spec"), join(copy, "spec"), { recursive: true });
+  cpSync(join(REPOSITORY, SOUND_LIST), join(copy, SOUND_LIST));
 }
 
 function build() {

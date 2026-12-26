@@ -1,7 +1,7 @@
 import type { Core, Patch, Project } from "./core.ts";
 import { asJson } from "./core.ts";
 
-export const FAMILIES = ["edit", "apply", "validate", "timeline", "audio"] as const;
+export const FAMILIES = ["edit", "apply", "validate", "timeline", "audio", "checks"] as const;
 export type Family = (typeof FAMILIES)[number];
 
 export type ProjectRef = string | { readonly base: string; readonly patch: Patch } | Project;

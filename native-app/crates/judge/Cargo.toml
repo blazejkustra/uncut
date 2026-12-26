@@ -15,6 +15,7 @@ anyhow.workspace = true
 clap.workspace = true
 indexmap.workspace = true
 serde_json.workspace = true
+uncut-checks.workspace = true
 uncut-compat.workspace = true
 uncut-core.workspace = true
 uncut-model.workspace = true

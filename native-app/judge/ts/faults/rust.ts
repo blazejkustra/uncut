@@ -1,18 +1,5 @@
-import type { Family } from "../lib/cases.ts";
-
-export interface RustFault {
-  readonly name: string;
-  readonly family: Family;
-  /** Under native-app/crates. */
-  readonly file: string;
-  readonly find: string;
-  readonly replace: string;
-}
-
-type Change = readonly [name: string, find: string, replace: string];
-
-const faults = (family: Family, file: string, changes: ReadonlyArray<Change>): Array<RustFault> =>
-  changes.map(([name, find, replace]) => ({ name, family, file, find, replace }));
+import { CHECK_FAULTS } from "./checks.ts";
+import { faults, type RustFault } from "./fault.ts";
 
 export const RUST_FAULTS: ReadonlyArray<RustFault> = [
   ...faults("validate", "uncut-compat/src/number.rs", [
@@ -285,4 +272,5 @@ export const RUST_FAULTS: ReadonlyArray<RustFault> = [
       "item.start.unwrap_or(0.0)",
     ],
   ]),
+  ...CHECK_FAULTS,
 ];

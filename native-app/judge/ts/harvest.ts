@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { firedRules } from "./answer/checks.ts";
 import { answer } from "./answer/index.ts";
 import { FEATURE_OF, sessionCovers } from "./gen/features.ts";
 import { tellingFrames } from "./gen/frames.ts";
@@ -14,7 +15,7 @@ import { Random } from "./lib/random.ts";
 const USAGE = `node harvest.ts --out <folder>
   --tests <repository>  where the tests run: the same commit with every package installed (default: this one)
   --folder <folder>     the tests to record (default: test/core)
-  --per-line <n>        how many cases one line of a test may give (default 6)`;
+  --per-line <n>        how many cases one line of a test may give (default 6, of checks ten times as many)`;
 
 const { values } = parseArgs({
   options: {
@@ -38,10 +39,15 @@ const TOLERANCES: Readonly<Record<string, string>> = {
   "audio.duckCurves": "float",
 };
 
+/** The tests of the checks ask through one helper each. */
+const MORE_PER_LINE: Partial<Record<Family, number>> = { checks: 10 };
+/** Larger inputs of the checks measure speed. */
+const LARGEST_CHECK_INPUT = 100_000;
+
 const core = await loadCore();
 const builtins = new Map([...core.modules].map(([id, manifest]) => [id, JSON.stringify(manifest)]));
 const customModules = new Map<string, string>();
-const left = { "over the limit of one line": 0, "with a module id that has two meanings": 0, "that crash": 0, "with a path of the test's scratch folder": 0 };
+const left = { "over the limit of one line": 0, "with a module id that has two meanings": 0, "that crash": 0, "with a path of the test's scratch folder": 0, "that measure speed": 0 };
 
 function recordTests(): Array<Harvested> {
   const scratch = mkdtempSync(join(tmpdir(), "judge-harvest-"));
@@ -98,6 +104,7 @@ function completeInput({ fn, input }: Harvested): Record<string, unknown> | unde
 }
 
 function coversOf({ fn, input }: Omit<Case, "source">, answer: any): Partial<Case> {
+  if (fn === "checks.run") return { covers: firedRules(answer) };
   return fn === "edit.session" ? { covers: sessionCovers(input.steps, answer.steps) } : {};
 }
 
@@ -109,6 +116,10 @@ function caseOf(call: Harvested, id: string): Case | undefined {
   }
   if (JSON.stringify(input).includes(tmpdir())) {
     left["with a path of the test's scratch folder"]++;
+    return undefined;
+  }
+  if (call.fn.startsWith("checks.") && JSON.stringify(input).length > LARGEST_CHECK_INPUT) {
+    left["that measure speed"]++;
     return undefined;
   }
   const task = { id, feature: FEATURE_OF[call.fn]!, fn: call.fn, input, tolerance: TOLERANCES[call.fn] ?? "exact", source: call.source };
@@ -125,7 +136,7 @@ for (const call of mergedByProject(recordTests())) {
   const family = call.fn.split(".")[0] as Family;
   const place = `${call.fn}.${call.source.replace(/^test\//, "").replace(".test.ts", "")}`;
   const number = (perLine.get(place) ?? 0) + 1;
-  if (number > Number(values["per-line"])) {
+  if (number > Number(values["per-line"]) * (MORE_PER_LINE[family] ?? 1)) {
     left["over the limit of one line"]++;
     continue;
   }

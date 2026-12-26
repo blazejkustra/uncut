@@ -423,7 +423,7 @@ function repair(project: Json, problem: Problem) {
   else for (const field of ["scenes", "markers", "sections"]) delete project[field];
 }
 
-function repaired(core: Core, project: Json): Project | undefined {
+export function repaired(core: Core, project: Json): Project | undefined {
   for (let round = 0; round < 60; round++) {
     const [problem] = core.validation.validateProject(project, core.modules);
     if (!problem) return asJson(project) as Project;

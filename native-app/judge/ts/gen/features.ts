@@ -15,6 +15,12 @@ export const FEATURE_OF: Readonly<Record<string, string>> = {
   "audio.outputGains": "audio.pan",
   "audio.duckCurves": "audio.duck",
   "audio.mixNote": "audio.mixer",
+  "checks.run": "checks.run",
+  "checks.soundSheet": "check.sound",
+  "checks.soundRoles": "check.sound",
+  "checks.rules": "checks.run",
+  "checks.switch": "checks.run",
+  "checks.pluginFindings": "checks.run",
 };
 
 const FEATURE_OF_STEP: Partial<Record<SessionStep["do"], string>> = {

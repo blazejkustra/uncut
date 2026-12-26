@@ -27,9 +27,11 @@ const scratch = mkdtempSync(join(tmpdir(), "judge-faults-"));
 const copy = join(scratch, "repository");
 
 function copyCore() {
-  const patches = "apps/server/src/project/jsonPatch.ts";
-  mkdirSync(join(copy, dirname(patches)), { recursive: true });
-  cpSync(join(REPOSITORY, patches), join(copy, patches));
+  for (const file of ["apps/server/src/project/jsonPatch.ts", "apps/server/src/plugins/contributions.ts", "assets/sfx/library.json"]) {
+    mkdirSync(join(copy, dirname(file)), { recursive: true });
+    cpSync(join(REPOSITORY, file), join(copy, file));
+  }
+  symlinkSync(join(REPOSITORY, "apps/server/node_modules"), join(copy, "apps/server/node_modules"));
   cpSync(join(REPOSITORY, "packages/core/src"), join(copy, "packages/core/src"), { recursive: true });
   cpSync(join(REPOSITORY, "packages/core/package.json"), join(copy, "packages/core/package.json"));
   symlinkSync(join(REPOSITORY, "packages/core/node_modules"), join(copy, "packages/core/node_modules"));

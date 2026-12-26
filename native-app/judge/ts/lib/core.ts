@@ -23,6 +23,13 @@ export interface Core {
   readonly captions: typeof import("../../../../packages/core/src/text/captions/cards.ts");
   readonly audio: typeof import("../../../../packages/core/src/audio/audio.ts");
   readonly ducking: typeof import("../../../../packages/core/src/audio/ducking.ts");
+  readonly checks: typeof import("../../../../packages/core/src/checks/checks.ts");
+  readonly soundRoles: typeof import("../../../../packages/core/src/checks/soundRoles.ts");
+  readonly layoutChecks: typeof import("../../../../packages/core/src/checks/layout.ts");
+  readonly fonts: typeof import("../../../../packages/core/src/visual/fonts.ts");
+  readonly contributions: typeof import("../../../../packages/core/src/plugins/contributions.ts");
+  readonly library: typeof import("../../../../packages/core/src/audio/library.ts");
+  readonly pluginAnswers: Pick<typeof import("../../../../apps/server/src/plugins/contributions.ts"), "parseFindings">;
   readonly patches: typeof import("../../../../apps/server/src/project/jsonPatch.ts");
 }
 
@@ -43,6 +50,13 @@ export async function loadCore(root: string = REPOSITORY): Promise<Core> {
     captions: await source("text/captions/cards.ts"),
     audio: await source("audio/audio.ts"),
     ducking: await source("audio/ducking.ts"),
+    checks: await source("checks/checks.ts"),
+    soundRoles: await source("checks/soundRoles.ts"),
+    layoutChecks: await source("checks/layout.ts"),
+    fonts: await source("visual/fonts.ts"),
+    contributions: await source("plugins/contributions.ts"),
+    library: await source("audio/library.ts"),
+    pluginAnswers: await load("apps/server/src/plugins/contributions.ts"),
     patches: await load("apps/server/src/project/jsonPatch.ts"),
   };
 }

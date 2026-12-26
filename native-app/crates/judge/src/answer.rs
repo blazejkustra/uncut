@@ -8,6 +8,7 @@ use uncut_compat::json;
 use uncut_model::{Module, Modules, Problem, validate_module, validate_ops, validate_project};
 
 use crate::cases::{self, Case, Line, Projects};
+use crate::checks;
 use crate::edits;
 use crate::files::Input;
 use crate::frames;
@@ -17,7 +18,7 @@ use crate::worker::Worker;
 /// Answers a function from its input and the project the input names.
 type Function = fn(&Arc<Modules>, &Value, &Value) -> Result<Value>;
 
-const FUNCTIONS: [(&str, Function); 12] = [
+const FUNCTIONS: [(&str, Function); 18] = [
     ("validate.project", |modules, input, project| {
         let modules = modules_for(modules, input)?;
         Ok(problems(validate_project(project, &modules)))
@@ -43,6 +44,22 @@ const FUNCTIONS: [(&str, Function); 12] = [
         sounds::duck_curves(project, &input["envelopes"], &input["frames"])
     }),
     ("audio.mixNote", |_, _, project| sounds::mix_note(project)),
+    ("checks.run", |_, input, project| {
+        checks::run(input, project)
+    }),
+    ("checks.soundSheet", |_, input, project| {
+        checks::sound_sheet(input, project)
+    }),
+    ("checks.soundRoles", |_, input, project| {
+        checks::sound_roles(input, project)
+    }),
+    ("checks.rules", |_, input, _| checks::rules(input)),
+    ("checks.switch", |_, input, project| {
+        checks::switch(input, project)
+    }),
+    ("checks.pluginFindings", |_, input, _| {
+        checks::plugin_findings(input)
+    }),
     ("edit.session", edits::session),
     ("apply.session", edits::plain_session),
 ];

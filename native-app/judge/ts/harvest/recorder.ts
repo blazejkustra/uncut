@@ -21,6 +21,11 @@ export const RECORDED = [
   "outputGains",
   "duckCurves",
   "mixNote",
+  "projectChecks",
+  "pluginCheckRules",
+  "soundSheet",
+  "soundRoles",
+  "planDisableCheck",
 ];
 
 export interface Harvested {
@@ -105,6 +110,27 @@ function envelopesInput(envelopes: ReadonlyMap<string, { rate: number; db: Array
   return Object.fromEntries([...envelopes].map(([id, envelope]) => [id, envelope && { rate: envelope.rate, runs: runsOf(Array.from(envelope.db)) }]));
 }
 
+/** The data a check rule was made from, for those a plugin declares. */
+const pluginRules = new WeakMap<object, unknown>();
+
+const soundInput = ({ speechMedia, sound }: any = {}) => ({
+  ...(speechMedia ? { speechMedia: [...speechMedia] } : {}),
+  ...(sound ? { sound } : {}),
+});
+
+function askChecks(project: unknown, options: any = {}) {
+  const rules: ReadonlyArray<object> = options.rules ?? [];
+  if (!rules.every((rule) => pluginRules.has(rule))) return;
+  const plugins = rules.map((rule) => pluginRules.get(rule));
+  ask("checks.run", {
+    project,
+    set: "editor",
+    ...soundInput(options),
+    ...(options.disabled ? { without: options.disabled } : {}),
+    ...(plugins.length ? { plugins } : {}),
+  });
+}
+
 const RECORDERS: Readonly<Record<string, (args: ReadonlyArray<any>, result: any) => void>> = {
   applyEdit: ([session, edit], result) => follow(session, editStep(session, edit), result),
   undoTurn: ([, session, turnId], result) => follow(session, { do: "undoTurn", turnId, label: "Undid a turn" }, result),
@@ -121,6 +147,13 @@ const RECORDERS: Readonly<Record<string, (args: ReadonlyArray<any>, result: any)
     ask("audio.outputGains", { project, at: [{ item: track.items[index].id, local, ...(duckDb === undefined ? {} : { duckDb }) }] }),
   duckCurves: ([project, envelopes]) => ask("audio.duckCurves", { project, envelopes: envelopesInput(envelopes) }),
   mixNote: ([project]) => ask("audio.mixNote", { project }),
+  projectChecks: ([project, options]) => askChecks(project, options),
+  pluginCheckRules: ([declared], made: ReadonlyArray<{ readonly id: string }>) => {
+    for (const rule of made) pluginRules.set(rule, declared.find((d: { readonly id: string }) => d.id === rule.id));
+  },
+  soundSheet: ([project, options]) => ask("checks.soundSheet", { project, ...soundInput(options) }),
+  soundRoles: ([project, options]) => ask("checks.soundRoles", { project, ...soundInput(options) }),
+  planDisableCheck: ([project, id, off]) => ask("checks.switch", { project, id, on: off === false }),
 };
 
 function record(name: string, args: ReadonlyArray<any>, result: unknown) {

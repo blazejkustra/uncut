@@ -9,7 +9,8 @@ only ever written by ts/generate.ts, ts/harvest.ts and ts/shrink.ts.
 
   FORMAT.txt              this file
   tolerances.toml         the only place a tolerance may be set
-  cases/<family>/         committed cases, *.jsonl (families: edit, apply, validate, timeline, audio)
+  cases/<family>/         committed cases, *.jsonl (families: edit, apply, validate, timeline, audio,
+                          checks)
     random.jsonl            written by generate.ts from low seeds
     tests.jsonl             calls recorded from the TypeScript app's own tests (test/core)
   cases/regressions/      one line per bug found by random cases, made small by shrink.ts (may be absent)
@@ -149,6 +150,32 @@ APPLY.
   Every step is an edit by someone who saw the newest project, or a look. It judges the ops
   themselves: locks, sections, gaps, sequences, refusals.
 
+CHECKS. A finding is {id, key, severity, message, itemIds?, frame?, range?: {start, end},
+fix?: {summary, ops}, hint?}, `id` being the rule's. Findings come in the order the app lists them.
+  checks.run          {project, set, sound?, without?, speechMedia?, kit?, plugins?, fonts?}
+                      -> {checks: [finding], hard: [key]}
+                      set          "editor" (what the panel shows) or "agent" (what agents read)
+                      sound        the sound profile of the brief
+                      without      rules left out of this run, besides those the project turned off
+                      speechMedia  ids of media with a transcript that has words
+                      kit          {name, colors}, the brand kit
+                      plugins      the rules of installed plugins
+                      fonts        {available: [name in lower case], graphics: {src: {asked, own}}}: the
+                                   installed families, and those a graphic asks for and brings itself
+                      hard         the findings that keep an agent's work from passing its review
+  checks.soundSheet   {project, sound?, speechMedia?} -> the list of sounds and moments agents get
+  checks.soundRoles   {project, speechMedia?} -> what each item with sound is taken for
+  checks.rules        {set, kit?: name} -> {rules, profiles}
+  checks.switch       {project, id, on} -> the ops that turn a rule on or off
+  checks.pluginFindings  {plugin, rules, answer: {isError?, text, structured?}} -> {checks, notes}
+                      What a plugin's tool answered, made into findings.
+  Evidence a case leaves out was looked for and is empty: no speech, no kit, no installed font. In the
+  app a rule without its evidence is a gap (uncut_checks::Report::gaps), and here a gap fails the case.
+  The one exception is a graphic `fonts` doesn't name: the TypeScript app passes over a graphic it
+  couldn't read, and the Rust side reports the gap besides giving the same findings.
+  Messages quote texts cut at a number of UTF-16 units. Where the cut splits a pair, JavaScript keeps
+  half of it. No Rust text can hold that, so both answers have U+FFFD there.
+
 
 5. COMPARING
 
@@ -215,7 +242,8 @@ If the judge has to rebuild a rule itself, that rule is in the wrong crate.
 
 8. COMMANDS OF THE TYPESCRIPT SIDE
 
-Run from anywhere with Node 24. Needs ajv: `pnpm install --frozen-lockfile --filter @uncut/core`.
+Run from anywhere with Node 24. Needs ajv: `pnpm install --frozen-lockfile --filter @uncut/core
+--filter @uncut/server`.
 
   node ts/generate.ts --family edit --seed 1 --seeds 200 [--steps 50] [--out file]
   node ts/answer.ts [paths]            the answers of the TypeScript core
@@ -255,6 +283,7 @@ The committed random cases are made again with
   node ts/generate.ts --family edit --seeds 25 --out cases/edit/random.jsonl
   node ts/generate.ts --family apply --seeds 20 --out cases/apply/random.jsonl
   node ts/generate.ts --family <validate|timeline|audio> --seeds 20 --out cases/<family>/random.jsonl
+  node ts/generate.ts --family checks --seeds 110 --out cases/checks/random.jsonl
 
 
 9. WHAT THESE CASES DON'T REACH
@@ -266,6 +295,8 @@ The committed random cases are made again with
   - Going back to a revision from History, a project.json changed outside, undoStop, and the history's
     compaction: ts/store-check.ts compares what they leave on disk and what opens from it.
   - The text of a "malformed-op" refusal.
+  - Which families a graphic's HTML asks for, which fonts are installed, whether a transcript has
+    words, and the brand kit's file: the cases give what was found.
   - The export range of a reversed clip (reverseRange().from); only its source time is judged.
 
 The cases were made from the TypeScript core at commit 2836b840 with Node 24.22.2.

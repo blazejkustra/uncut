@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { createWriteStream, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { parseArgs } from "node:util";
+import { firedRules } from "./answer/checks.ts";
 import { answer } from "./answer/index.ts";
 import { GENERATORS } from "./gen/families.ts";
 import { FEATURE_OF } from "./gen/features.ts";
@@ -55,7 +56,8 @@ async function generate(family: Family, seed: number) {
     const task: Case = { id, feature: FEATURE_OF[question.fn]!, ...question };
     const expect = answer(core, projects, task);
     if ("crash" in expect) throw new Error(`${task.id} has no answer: ${expect.crash}`);
-    await write({ ...task, source, expect });
+    const covers = task.fn === "checks.run" && "ok" in expect ? { covers: firedRules(expect.ok as Parameters<typeof firedRules>[0]) } : {};
+    await write({ ...task, ...covers, source, expect });
   }
 }
 
