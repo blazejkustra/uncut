@@ -38,3 +38,13 @@ similarity = 0.95
 colour = 3
 edge = 2
 reason = "JUDGE.md section 5, text: another rasteriser smooths edges in its own way. Lines and places must be the same."
+
+# Mixes, compared by `judge-sounds`. `level` is the most that a 100 ms window may differ on one side,
+# in dB, with everything under -60 dB taken as silence. `offset` is the most a mix may be early or
+# late and `length` the most it may be longer or shorter, both in samples at 48 kHz.
+
+[sounds.mix]
+level = 0.5
+offset = 24
+length = 1
+reason = "JUDGE.md section 5, mixer and fades: 0.5 dB in every 100 ms, per channel. It allows a video frame of offset, which would let a shift by one 480-sample block pass, so half a millisecond is asked for."
