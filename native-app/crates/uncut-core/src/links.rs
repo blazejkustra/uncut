@@ -77,7 +77,8 @@ fn placed(tracks: &[Arc<Track>]) -> impl Iterator<Item = Placed<'_>> {
         .flat_map(|track| track.items.iter().map(move |item| Placed { item, track }))
 }
 
-fn name_of(item: &Item) -> Option<&str> {
+/// The link of an item.
+pub(crate) fn name_of(item: &Item) -> Option<&str> {
     item.link.as_deref().filter(|name| !name.is_empty())
 }
 

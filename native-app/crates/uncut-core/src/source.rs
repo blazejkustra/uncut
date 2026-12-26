@@ -1,5 +1,7 @@
 //! Which moment of its media an item shows.
 
+use std::collections::HashMap;
+
 use uncut_compat::number::round;
 use uncut_model::{Frame, Item, ItemType, Media, Project, TimedModule, Track};
 
@@ -21,9 +23,29 @@ pub fn media_of<'a>(project: &'a Project, item: &Item) -> Option<&'a Media> {
     Some(media)
 }
 
+/// The media of a project by their ids, for when many items ask.
+#[derive(Debug)]
+pub(crate) struct MediaById<'a>(HashMap<&'a str, &'a Media>);
+
+impl<'a> MediaById<'a> {
+    pub fn new(project: &'a Project) -> Self {
+        let media = project.media.iter();
+        Self(media.map(|media| (media.id.as_str(), &**media)).collect())
+    }
+
+    pub fn of(&self, item: &Item) -> Option<&'a Media> {
+        self.0.get(item.media.as_deref()?).copied()
+    }
+}
+
+/// How long a media is. None when nobody knows.
+pub(crate) fn known_length(media: &Media) -> Option<Frame> {
+    let frames = media.probe.as_ref()?.frames;
+    frames.filter(|frames| *frames > 0.0)
+}
+
 fn length_of(project: &Project, item: &Item) -> Option<Frame> {
-    let probe = media_of(project, item)?.probe.as_ref()?;
-    probe.frames.filter(|frames| *frames > 0.0)
+    known_length(media_of(project, item)?)
 }
 
 fn is_reversed(item: &Item) -> bool {

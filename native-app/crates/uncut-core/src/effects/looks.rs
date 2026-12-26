@@ -7,7 +7,7 @@ use uncut_compat::json;
 use uncut_model::{Project, ProjectLut};
 
 use super::colour::{Adjust, ColourTable, Curve, Rgb};
-use super::params::{Params, clamped};
+use crate::params::{Params, clamped};
 
 const MIXER_WEIGHTS: usize = 9;
 

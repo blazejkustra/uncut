@@ -1,7 +1,7 @@
 use uncut_compat::number::pow;
 
 use super::looks::{Look, LookSteps};
-use super::params::Params;
+use crate::params::Params;
 
 /// Encoded red, green and blue, 0 to 1.
 pub(super) type Rgb = [f64; 3];

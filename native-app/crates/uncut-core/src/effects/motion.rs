@@ -1,7 +1,7 @@
 use std::f64::consts::TAU;
 
-use super::params::Params;
 use crate::clip_box::Size;
+use crate::params::Params;
 
 /// How much of the offset a shaken picture is zoomed in by, so that its edges never show.
 const SHAKE_ZOOM: f64 = 2.1;

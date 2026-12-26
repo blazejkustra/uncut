@@ -1,8 +1,12 @@
+use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
 use serde_json::Value;
 use uncut_compat::json;
-use uncut_model::{Frame, Item, ItemType, MediaKind, Object, Project, Track, TrackKind, Transform};
+use uncut_model::{
+    Frame, Id, Item, ItemType, MediaKind, Object, Project, Track, TrackKind, Transform,
+};
 
 use crate::captions::{Cards, caption_at};
 use crate::clip_box::{ClipBox, Size};
@@ -10,6 +14,7 @@ use crate::component::{SOLID, component_box};
 use crate::effects::{pulse_of, takes_effects};
 use crate::layout::Layout;
 use crate::moves::{BlendedEnds, Motion, moves_at};
+use crate::sound::{Audible, DuckCurve, Sounds};
 use crate::source::{media_of, seconds_at};
 use crate::span::Span;
 use crate::transition::{TransitionEffect, dip_colour};
@@ -33,6 +38,14 @@ pub struct Visual {
     pub clip_box: Option<ClipBox>,
 }
 
+/// An item and the frames it's drawn or heard over, those of the transitions at its ends included.
+#[derive(Clone, Debug)]
+pub struct Playing {
+    pub item: Arc<Item>,
+    pub track: Arc<Track>,
+    pub frames: Range<Frame>,
+}
+
 /// A project that doesn't change, prepared to be asked for one frame after another.
 #[derive(Debug)]
 pub struct Timeline {
@@ -40,6 +53,7 @@ pub struct Timeline {
     layout: Layout,
     /// Of every track.
     lanes: Vec<Lane>,
+    pub(crate) sounds: Sounds,
 }
 
 /// What shows on a track.
@@ -66,6 +80,7 @@ impl Timeline {
         let lanes = tracks.map(|(index, track)| Lane::new(track, layout.starts(index)));
         Self {
             lanes: lanes.collect(),
+            sounds: Sounds::new(project, &layout),
             layout,
             project: Arc::clone(project),
         }
@@ -95,6 +110,41 @@ impl Timeline {
             visuals.extend(lane.dips.iter().filter_map(|dip| dip.at(track, frame)));
         }
         visuals
+    }
+
+    /// What sounds at a frame, in track order, with what is muted. `ducking` is by track.
+    pub fn audible_at(&self, frame: Frame, ducking: &HashMap<Id, DuckCurve>) -> Vec<Audible> {
+        self.sounds.audible_at(&self.project, frame, ducking)
+    }
+
+    /// The factors on the left and right samples of an item with everything between its media and
+    /// the limiter: its own volume, that of its track, ducking, pan and the master volume.
+    pub fn output_gains(&self, track: usize, item: usize, local: Frame, duck_db: f64) -> [f64; 2] {
+        self.sounds
+            .output_gains(&self.project, (track, item), local, duck_db)
+    }
+
+    /// The items drawn or heard anywhere in the range, by when they begin.
+    pub fn items_in(&self, frames: Range<Frame>) -> Vec<Playing> {
+        let mut playing = Vec::new();
+        for (index, (track, lane)) in self.project.tracks.iter().zip(&self.lanes).enumerate() {
+            for (place, item) in track.items.iter().enumerate() {
+                let drawn = lane.frames_drawn(place, item);
+                let heard = self.sounds.frames_heard(index, place);
+                let Some(own) = joined(drawn, heard) else {
+                    continue;
+                };
+                if own.start < frames.end && frames.start < own.end {
+                    playing.push(Playing {
+                        item: Arc::clone(item),
+                        track: Arc::clone(track),
+                        frames: own,
+                    });
+                }
+            }
+        }
+        playing.sort_by(|a, b| a.frames.start.total_cmp(&b.frames.start));
+        playing
     }
 
     fn item_at(&self, track: &Arc<Track>, index: usize, span: &Span, frame: Frame) -> Visual {
@@ -175,6 +225,21 @@ impl Lane {
             dips: dips_of(track, starts),
         }
     }
+
+    /// None for an item that is never drawn. Captions may show a card at any of their frames.
+    fn frames_drawn(&self, place: usize, item: &Item) -> Option<Range<Frame>> {
+        let start = item.start.unwrap_or(0.0);
+        let span = self.spans.get(place)?.as_ref();
+        Some(span.map_or(start..start + item.duration, |span| span.from..span.to))
+    }
+}
+
+/// The frames of two ranges, which touch.
+fn joined(a: Option<Range<Frame>>, b: Option<Range<Frame>>) -> Option<Range<Frame>> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.start.min(b.start)..a.end.max(b.end)),
+        (a, b) => a.or(b),
+    }
 }
 
 fn dips_of(track: &Track, starts: &[Frame]) -> Vec<Dip> {
@@ -238,4 +303,63 @@ fn graphic_opacity(item: &Item) -> f64 {
     let transform = item.transform.as_ref();
     let opacity = transform.and_then(|transform| transform.opacity);
     opacity.map_or(1.0, |opacity| opacity.clamp(0.0, 1.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use uncut_model::JsonField;
+
+    use super::*;
+
+    fn timeline() -> Timeline {
+        let project = json!({
+            "format": "uncut/0",
+            "name": "Ranges",
+            "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+            "media": [{
+                "id": "film", "kind": "video", "name": "Film", "path": "film.mp4",
+                "probe": { "frames": 900, "hasAudio": true },
+            }],
+            "tracks": [
+                { "id": "titles", "kind": "text", "name": "Titles", "items": [
+                    { "id": "title", "type": "text", "text": "Hi", "start": 5, "duration": 20 },
+                ] },
+                { "id": "main", "kind": "video", "name": "Main", "role": "main", "items": [
+                    { "id": "first", "type": "clip", "media": "film", "duration": 60 },
+                    { "id": "second", "type": "clip", "media": "film", "in": 100, "duration": 60,
+                      "transitionIn": { "module": "transition.crossfade", "duration": 20 } },
+                ] },
+                { "id": "hidden", "kind": "video", "name": "Hidden", "hidden": true, "items": [
+                    { "id": "heard", "type": "clip", "media": "film", "start": 0, "duration": 10 },
+                    { "id": "neither", "type": "clip", "media": "film", "start": 10, "duration": 10,
+                      "mute": true },
+                ] },
+            ],
+        });
+        Timeline::new(&Arc::new(Project::from_value(project).unwrap()))
+    }
+
+    fn playing(timeline: &Timeline, frames: Range<Frame>) -> Vec<(String, Range<Frame>)> {
+        let items = timeline.items_in(frames).into_iter();
+        let named = items.map(|playing| (playing.item.id.clone(), playing.frames));
+        named.collect()
+    }
+
+    #[test]
+    fn a_range_has_what_a_transition_brings_into_it() {
+        let timeline = timeline();
+        let found = playing(&timeline, 50.0..55.0);
+        let expected = [("first", 0.0..70.0), ("second", 50.0..120.0)];
+        assert_eq!(found, expected.map(|(id, frames)| (id.to_owned(), frames)));
+        assert_eq!(playing(&timeline, 70.0..71.0).len(), 1);
+        assert_eq!(playing(&timeline, 120.0..200.0), []);
+    }
+
+    #[test]
+    fn a_range_has_what_is_only_heard_and_not_what_does_nothing() {
+        let ids = playing(&timeline(), 0.0..20.0);
+        let ids: Vec<_> = ids.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(ids, ["first", "heard", "title"]);
+    }
 }

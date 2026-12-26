@@ -3,9 +3,9 @@ use std::ops::RangeInclusive;
 use serde_json::Value;
 use uncut_model::Object;
 
-/// The params of an effect. What is missing or no use gives a default, what is too large a limit.
+/// The params of a module. What is missing or no use gives a default, what is too large a limit.
 #[derive(Clone, Copy)]
-pub(super) struct Params<'a>(Option<&'a Object>);
+pub(crate) struct Params<'a>(Option<&'a Object>);
 
 impl<'a> Params<'a> {
     pub fn new(params: Option<&'a Object>) -> Self {
@@ -49,7 +49,7 @@ impl<'a> Params<'a> {
     }
 }
 
-pub(super) fn clamped(value: Option<&Value>, limits: RangeInclusive<f64>, default: f64) -> f64 {
+pub(crate) fn clamped(value: Option<&Value>, limits: RangeInclusive<f64>, default: f64) -> f64 {
     let number = value.and_then(Value::as_f64);
     number.map_or(default, |number| {
         number.clamp(*limits.start(), *limits.end())

@@ -1,8 +1,8 @@
 use uncut_model::{Frame, Keyframe};
 
-use super::params::Params;
 use crate::clip_box::Size;
 use crate::keys::{KeyProperty, value_at};
+use crate::params::Params;
 
 const FURTHEST: f64 = 10_000.0;
 

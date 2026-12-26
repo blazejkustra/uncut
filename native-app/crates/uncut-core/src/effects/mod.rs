@@ -4,7 +4,6 @@ mod colour;
 mod looks;
 mod mask;
 mod motion;
-mod params;
 
 pub use colour::{Adjust, ClipColour, ColourTable};
 pub use looks::{BUILT_IN_LOOKS, BuiltInLook, Look};
@@ -17,9 +16,9 @@ use uncut_compat::number::round;
 use uncut_model::{Item, ItemType, Media, MediaKind, ModuleUse, Project};
 
 use crate::clip_box::{ClipBox, Size, fitted};
+use crate::params::Params;
 use crate::source::media_of;
 use looks::look_of;
-use params::Params;
 
 const LOOK: &str = "effect.look";
 const ADJUST: &str = "effect.color";
