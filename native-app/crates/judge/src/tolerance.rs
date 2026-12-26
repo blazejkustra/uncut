@@ -33,12 +33,20 @@ impl Tolerances {
         Self::parse(&text).with_context(|| path.display().to_string())
     }
 
-    /// The part of TOML the file uses: `[rules.name]`, numbers and a reason.
+    /// The part of TOML the file uses: `[rules.name]`, numbers and a reason. The tables of
+    /// `judge-pictures` are skipped.
     fn parse(text: &str) -> Result<Self> {
         let mut rules = HashMap::new();
         let mut current: Option<&mut Rule> = None;
+        let mut is_for_pictures = false;
         for line in text.lines().map(str::trim) {
             if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if line.starts_with('[') {
+                is_for_pictures = line.starts_with("[pictures.");
+            }
+            if is_for_pictures {
                 continue;
             }
             if let Some(name) = line
@@ -80,6 +88,9 @@ mod tests {
                 relative: 0.0
             }
         );
+        let mixed = format!("[pictures.a]\nedge = 1\n{text}");
+        let mixed = Tolerances::parse(&mixed).unwrap();
+        assert!(mixed.rule("float").is_some() && mixed.rule("a").is_none());
         assert!(Tolerances::parse("absolute = 1").is_err());
         assert!(Tolerances::parse("[rules.a]\nabslute = 1").is_err());
     }
