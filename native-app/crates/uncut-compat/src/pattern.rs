@@ -1,7 +1,8 @@
 use std::iter::Peekable;
 use std::str::Chars;
 
-use regex::{Regex, RegexBuilder};
+pub use regex::Regex;
+use regex::RegexBuilder;
 
 const DIGIT: &str = "[0-9]";
 const NOT_DIGIT: &str = "[^0-9]";
