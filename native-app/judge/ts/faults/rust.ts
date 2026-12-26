@@ -119,4 +119,42 @@ export const RUST_FAULTS: ReadonlyArray<RustFault> = [
     ["a ramp's ease doesn't count", "from.ease.area(share)", "Ease::Linear.area(share)"],
     ["a word in a ramp lands on the wrong frame", "source_frames + self.played_to(0.0);", "source_frames;"],
   ]),
+  ...faults("audio", "uncut-core/src/sound/level.rs", [
+    ["silence starts below its level", "if db <= SILENCE_DB {", "if db < SILENCE_DB {"],
+    ["a pan follows a straight line", "[1.0, (SQRT_2 * libm::sin(angle)).min(1.0)]", "[1.0, pan + 1.0]"],
+    ["volume keys count from the next key", "partition_point(|(frame, _)| *frame < local)", "partition_point(|(frame, _)| *frame <= local)"],
+  ]),
+  ...faults("audio", "uncut-core/src/sound/mixer.rs", [
+    ["a ramped clip keeps its sound", "&& item.speed_curve().is_none();", ";"],
+    ["solo undoes a mute", "!is_muted(track) && (!is_solo || is_soloed(track))", "is_soloed(track) || (!is_muted(track) && !is_solo)"],
+    ["a solo on a silent track counts", "*has_sound && is_soloed(track)", "is_soloed(track)"],
+    ["the soloed tracks are named when all are muted", "let are = if names.len() == 1", "let are = if names.is_empty()"],
+  ]),
+  ...faults("audio", "uncut-core/src/sound/volume.rs", [
+    ["a linked sound fades where its clip has a cut of its own", "start == mate.start && has_media_before", "has_media_before"],
+    ["a linked sound plays past its media", "length.is_none_or(|length| end + needed <= length)", "length.is_none_or(|length| end <= length)"],
+    ["a slipped sound plays from before its media", "item.in_frame.unwrap_or(0.0) >= needed", "needed >= 0.0"],
+    ["clips fade apart at a crossfade", "before: half,\n                length: 2.0 * half,", "before: half,\n                length: half,"],
+    ["the track's volume is ignored", "self.keys.at(local) + self.track_db", "self.keys.at(local)"],
+    ["a fade out ends a frame early", "self.duration - local)", "self.duration - 1.0 - local)"],
+  ]),
+  ...faults("audio", "uncut-core/src/sound/timeline.rs", [
+    ["a held clip keeps sounding", "if sound.is_held(item, local) {", "if false {"],
+    ["the pan goes by without the master volume", "* master_gain(project);", ";"],
+  ]),
+  ...faults("audio", "uncut-core/src/sound/envelope.rs", [
+    ["speech is measured from the loudest window", "level_above(0.9)", "level_above(0.999)"],
+    ["quiet parts don't lift the threshold", "const ABOVE_FLOOR_DB: f64 = 10.0;", "const ABOVE_FLOOR_DB: f64 = 0.0;"],
+  ]),
+  ...faults("audio", "uncut-core/src/sound/ducking.rs", [
+    ["muted speech ducks", "track != self.track && self.sounds.mixer.is_on(track)", "track != self.track"],
+    ["the sound linked to a key clip doesn't duck", "sounds.extend(linked);", ""],
+    ["a click ducks", "const SHORTEST: f64 = 0.05;", "const SHORTEST: f64 = 0.0;"],
+    ["a pause between words lifts the duck", "const HOLD: f64 = 0.3;", "const HOLD: f64 = 0.1;"],
+    ["ducks overlap", "HOLD.max(attack + release)", "HOLD"],
+    ["a duck comes after the speech", "(from - attack, 0.0)", "(from, 0.0)"],
+    ["a bypassed ducking works", "entry.module == DUCK && entry.bypass != Some(true)", "entry.module == DUCK"],
+    ["silent speech ducks", "&& sound.volume.at(local, 0.0) > 0.0", ""],
+    ["an unmeasured media isn't reported", "missing.insert(media.clone());", ""],
+  ]),
 ];

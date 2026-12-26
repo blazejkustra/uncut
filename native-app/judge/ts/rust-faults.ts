@@ -74,6 +74,7 @@ function writeRandomCases(family: Family): string {
 /** What the crates can't answer yet of a family: its other functions, and projects with sequences. */
 const CHOICES: Partial<Record<Family, ReadonlyArray<string>>> = {
   timeline: ["--function", "timeline.layout", "--function", "timeline.visualsAt", "--without-sequences"],
+  audio: ["--without-sequences"],
 };
 
 function firstDifference(family: Family): string | undefined {
