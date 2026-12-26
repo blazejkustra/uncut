@@ -14,6 +14,7 @@ use super::plan::{Switch, add_track, delete_track, flip, is_on, rename_track};
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::parts::{Button, Entry, Item, Look as _, Popups, TextField, go_home, words};
+use crate::stage::redraw_unless_scrolled;
 use crate::theme;
 
 pub const HEADS: f32 = 152.0;
@@ -34,7 +35,7 @@ struct Resizing {
 impl Heads {
     pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
-        cx.observe(&models.stage, |_, _, cx| cx.notify()).detach();
+        redraw_unless_scrolled(&models.stage, cx);
         Self {
             models,
             hover: None,
@@ -203,7 +204,7 @@ impl Heads {
         .filter(|_| input.is_none())
         .collect();
         let has_switches = !switches.is_empty();
-        let (entered, named) = (id.clone(), lane.clone());
+        let entered = id.clone();
         div()
             .id(("head", index))
             .role(Role::RowHeader)
@@ -238,8 +239,10 @@ impl Heads {
             )
             .on_click(
                 cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                    if event.click_count() == 2 {
-                        this.rename(&named, window, cx);
+                    let board = this.models.session.read(cx).kept_board();
+                    let lane = board.as_ref().and_then(|board| board.lanes.get(index));
+                    if let Some(lane) = lane.filter(|_| event.click_count() == 2) {
+                        this.rename(lane, window, cx);
                     }
                 }),
             )

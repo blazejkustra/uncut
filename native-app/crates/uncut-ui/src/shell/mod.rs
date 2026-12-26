@@ -381,7 +381,7 @@ impl Shell {
             .flex_1()
             .min_w_0()
             .h_full()
-            .child(kept(&self.viewer, filling(), window));
+            .child(self.viewer.clone());
         columns.push(viewer.into_any_element());
         if size.inspector > 0.0 {
             let region = self.region(
@@ -454,7 +454,7 @@ impl Shell {
             false => timeline
                 .border_t_1()
                 .border_color(theme::HAIRLINE)
-                .child(kept(&self.timeline, filling(), window)),
+                .child(self.timeline.clone()),
         };
         let stacked = div()
             .flex_1()

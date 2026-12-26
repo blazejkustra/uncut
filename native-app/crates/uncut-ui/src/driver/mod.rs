@@ -322,6 +322,7 @@ impl Driven {
         Ok(json!({ "path": path, "width": width, "height": height, "screen": screen }))
     }
 
+    /// Scrolls there and back, and times each frame.
     async fn time_frames(
         &self,
         count: usize,
@@ -332,7 +333,8 @@ impl Driven {
     ) -> Reply {
         let mut times = Vec::with_capacity(count);
         let before = self.see(cx, |shell, _, cx| state::draws(shell, cx))?;
-        for _ in 0..count {
+        for index in 0..count {
+            let across = if index < count / 2 { across } else { -across };
             self.hands.scroll(at, (across, 0), held);
             cx.background_executor().timer(FRAME / 2).await;
             let start = Instant::now();

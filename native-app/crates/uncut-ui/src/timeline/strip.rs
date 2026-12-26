@@ -78,9 +78,7 @@ impl Strip {
             pictures: &self.models.pictures.clone(),
             lifted: &[],
         };
-        if let Some(main) = main {
-            scene.paint_lane(main, area, window, cx);
-        }
+        scene.paint(area, window, cx);
     }
 
     fn seek(&self, x: Pixels, area: Bounds<Pixels>, is_drag: bool, cx: &mut Context<Self>) {

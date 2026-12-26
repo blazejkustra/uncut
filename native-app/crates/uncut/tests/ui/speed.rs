@@ -20,6 +20,10 @@ fn a_frame_of_two_thousand_items_is_quick() {
     let closer = app.tell(scroll(-9));
     println!("closer: {closer}");
     app.picture("large-closer");
+    for frames in [&whole, &closer] {
+        let draws = |at: &str| frames[at]["timeline"].as_u64().unwrap();
+        assert!(draws("after") - draws("before") >= 298, "{frames}");
+    }
     if IS_FAST {
         for frames in [whole, closer] {
             assert!(frames["p95_ms"].as_f64().unwrap() < 4.0, "{frames}");

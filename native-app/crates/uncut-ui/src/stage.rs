@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use gpui::Context;
+use gpui::{Context, Entity};
 use uncut_model::Id;
 
 use crate::timeline::board::{Board, LaneKind};
@@ -17,6 +17,7 @@ pub enum Tool {
     Hand,
 }
 
+#[derive(Clone, PartialEq)]
 pub struct Stage {
     pub tool: Tool,
     pub snapping: bool,
@@ -56,6 +57,22 @@ impl Default for Stage {
             dragged: None,
         }
     }
+}
+
+/// Redraws the view when the timeline changes in any way but its place across.
+pub fn redraw_unless_scrolled<V: 'static>(stage: &Entity<Stage>, cx: &mut Context<V>) {
+    let mut seen = stage.read(cx).clone();
+    cx.observe(stage, move |_, stage, cx| {
+        let now = Stage {
+            scroll: seen.scroll,
+            ..stage.read(cx).clone()
+        };
+        if now != seen {
+            seen = now;
+            cx.notify();
+        }
+    })
+    .detach();
 }
 
 const KEY_ZOOM: f64 = 1.5;

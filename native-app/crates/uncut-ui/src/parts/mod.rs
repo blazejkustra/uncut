@@ -11,7 +11,7 @@ mod text_field;
 mod toast;
 
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use gpui::{
     AnyElement, AnyView, App, AppContext as _, BoxShadow, Context, Div, FontFeatures, IntoElement,
@@ -55,7 +55,9 @@ pub trait Look: Styled + Sized {
 impl<T: Styled> Look for T {}
 
 pub fn figures() -> FontFeatures {
-    FontFeatures(Arc::new(vec![("tnum".to_string(), 1)]))
+    static FIGURES: LazyLock<FontFeatures> =
+        LazyLock::new(|| FontFeatures(Arc::new(vec![("tnum".to_string(), 1)])));
+    FIGURES.clone()
 }
 
 pub fn shadow(down: f32, blur: f32, alpha: f32) -> BoxShadow {
@@ -103,6 +105,9 @@ pub fn filling() -> StyleRefinement {
 
 /// A view that is drawn again only when it changed. GPUI leaves such views out of the
 /// accessibility tree, so with VoiceOver on they are drawn every time.
+///
+/// GPUI also draws everything inside such a view when it changes, so a view made of kept views
+/// must not be kept itself.
 pub fn kept<T: gpui::Render>(
     view: &gpui::Entity<T>,
     place: StyleRefinement,

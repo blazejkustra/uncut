@@ -121,40 +121,63 @@ fn dimmed(colour: impl Into<Hsla>, alpha: f32) -> Hsla {
 impl Scene<'_> {
     /// Returns how many clips were painted.
     pub fn paint(&self, area: Bounds<Pixels>, window: &mut Window, cx: &mut App) -> usize {
-        let mut painted = 0;
-        for index in 0..self.board.lanes.len() {
-            let (top, height) = self.rows.get(index);
+        let shows = |lane: &usize| {
+            let (top, height) = self.rows.get(*lane);
             let top = top - self.scroll_y;
-            if top > f32::from(area.size.height) || top + height < 0.0 {
-                continue;
+            height > 0.0 && top <= f32::from(area.size.height) && top + height >= 0.0
+        };
+        let lanes: Vec<usize> = (0..self.board.lanes.len()).filter(shows).collect();
+        let looks: Vec<Look> = lanes
+            .iter()
+            .flat_map(|lane| self.looks(*lane, area))
+            .collect();
+        window.paint_layer(|window| {
+            for lane in &lanes {
+                self.paint_hairline(*lane, area, window);
             }
-            let line = area.origin + point(px(0.0), px(top + height - 1.0));
-            window.paint_quad(fill(
-                Bounds::new(line, size(area.size.width, px(1.0))),
-                theme::HAIRLINE,
-            ));
-            painted += self.paint_lane(index, area, window, cx);
+            for look in &looks {
+                look.paint_ground(window);
+            }
+        });
+        for look in looks.iter().filter(|look| look.is_wide()) {
+            look.paint_content(self, window, cx);
         }
-        painted
+        window.paint_layer(|window| {
+            for look in looks.iter().filter(|look| look.is_wide()) {
+                look.paint_name(window, cx);
+            }
+        });
+        window.paint_layer(|window| {
+            for look in &looks {
+                look.paint_marks(window);
+            }
+        });
+        for lane in &lanes {
+            self.paint_transitions(*lane, area, window);
+        }
+        looks.len()
     }
 
-    pub fn paint_lane(
-        &self,
-        index: usize,
-        area: Bounds<Pixels>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> usize {
+    /// Where a row's top is now, and its height.
+    fn row(&self, lane: usize) -> (f32, f32) {
+        let (top, height) = self.rows.get(lane);
+        (top - self.scroll_y, height)
+    }
+
+    fn paint_hairline(&self, lane: usize, area: Bounds<Pixels>, window: &mut Window) {
+        let (top, height) = self.row(lane);
+        let line = area.origin + point(px(0.0), px(top + height - 1.0));
+        let line = Bounds::new(line, size(area.size.width, px(1.0)));
+        window.paint_quad(fill(line, theme::HAIRLINE));
+    }
+
+    fn looks(&self, index: usize, area: Bounds<Pixels>) -> impl Iterator<Item = Look<'_>> {
         let lane = &self.board.lanes[index];
-        let (top, height) = self.rows.get(index);
-        let row = (top - self.scroll_y, height);
-        let width = f32::from(area.size.width);
-        let clips = lane.between(self.scale.frame(0.0), self.scale.frame(width));
-        for clip in clips {
-            self.look(lane, clip, row, area).paint(self, window, cx);
-        }
-        self.paint_transitions(lane, row, area, window);
-        clips.len()
+        let row = self.row(index);
+        let end = self.scale.frame(f32::from(area.size.width));
+        lane.between(self.scale.frame(0.0), end)
+            .iter()
+            .map(move |clip| self.look(lane, clip, row, area))
     }
 
     fn look<'a>(
@@ -186,13 +209,8 @@ impl Scene<'_> {
     }
 
     /// A transition straddles the cut in front of its clip.
-    fn paint_transitions(
-        &self,
-        lane: &Lane,
-        row: (f32, f32),
-        area: Bounds<Pixels>,
-        window: &mut Window,
-    ) {
+    fn paint_transitions(&self, index: usize, area: Bounds<Pixels>, window: &mut Window) {
+        let (lane, row) = (&self.board.lanes[index], self.row(index));
         if !lane.is_main() || row.1 - 6.0 < FLAT_BELOW {
             return;
         }
@@ -233,24 +251,33 @@ struct Look<'a> {
 }
 
 impl Look<'_> {
-    fn paint(&self, scene: &Scene, window: &mut Window, cx: &mut App) {
-        let (ground, name, wave) = colours(self.clip.kind);
+    /// Wide enough for more than its colour.
+    fn is_wide(&self) -> bool {
+        f32::from(self.bounds.size.width) >= BARE_BELOW
+    }
+
+    fn is_tall(&self) -> bool {
+        f32::from(self.bounds.size.height) >= FLAT_BELOW
+    }
+
+    fn paint_ground(&self, window: &mut Window) {
+        let (ground, _, _) = colours(self.clip.kind);
         let ground = dimmed(theme::faded(ground, 1.0), self.alpha);
         window.paint_quad(fill(self.bounds, ground).corner_radii(RADIUS));
-        let width = f32::from(self.bounds.size.width);
-        if width >= BARE_BELOW {
-            let is_tall = f32::from(self.bounds.size.height) >= FLAT_BELOW;
-            if is_tall && self.lane.kind == LaneKind::Sound {
-                self.paint_wave(scene, theme::faded(wave, self.alpha), window, cx);
-            } else if is_tall {
-                self.paint_film(scene, window, cx);
-            }
-            let name = match self.is_selected {
-                true => theme::WHITE,
-                false => theme::faded(name, self.alpha),
-            };
-            self.paint_name(is_tall, name, window, cx);
+    }
+
+    fn paint_content(&self, scene: &Scene, window: &mut Window, cx: &mut App) {
+        if !self.is_tall() {
+            return;
         }
+        let (_, _, wave) = colours(self.clip.kind);
+        match self.lane.kind {
+            LaneKind::Sound => self.paint_wave(scene, theme::faded(wave, self.alpha), window, cx),
+            _ => self.paint_film(scene, window, cx),
+        }
+    }
+
+    fn paint_marks(&self, window: &mut Window) {
         if self.lane.is_locked() || self.clip.is_locked() {
             let hatch = pattern_slash(theme::faded(0xffffff, 0.16), 1.0, 7.0);
             window.paint_quad(fill(self.bounds, hatch).corner_radii(RADIUS));
@@ -262,10 +289,15 @@ impl Look<'_> {
     }
 
     /// The name stays at the left edge that shows.
-    fn paint_name(&self, is_tall: bool, colour: Rgba, window: &mut Window, cx: &mut App) {
+    fn paint_name(&self, window: &mut Window, cx: &mut App) {
+        let (_, name, _) = colours(self.clip.kind);
+        let colour = match self.is_selected {
+            true => theme::WHITE,
+            false => theme::faded(name, self.alpha),
+        };
         let left = self.visible.left() + px(7.0);
         let mut right = self.bounds.right() - px(6.0);
-        let top = match is_tall {
+        let top = match self.is_tall() {
             true => self.bounds.top() + px(1.5),
             false => self.bounds.center().y - px(7.0),
         };

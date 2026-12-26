@@ -14,7 +14,7 @@ use crate::desk::Models;
 use crate::keymap::{Command, Keymap};
 use crate::number;
 use crate::parts::{Button, Item, Look as _, Popups, Slider, words};
-use crate::stage::Tool;
+use crate::stage::{Tool, redraw_unless_scrolled};
 use crate::theme;
 
 const TOOLS_ROOM: f32 = 184.0;
@@ -28,7 +28,7 @@ pub struct EditBar {
 impl EditBar {
     pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
-        cx.observe(&models.stage, |_, _, cx| cx.notify()).detach();
+        redraw_unless_scrolled(&models.stage, cx);
         cx.observe(&models.transport, |this, _, cx| {
             if this.models.session.read(cx).selected.is_empty() {
                 return;
