@@ -1,6 +1,7 @@
 import type { Core, LogEntry, Op, Problem, Project, Session } from "../lib/core.ts";
 import { asJson } from "../lib/core.ts";
 import type { Refusal } from "../lib/cases.ts";
+import { StoredStates } from "./states.ts";
 
 const DEFAULT_AGENT = "ag-main";
 const MAX_NAME_LENGTH = 100;
@@ -41,7 +42,6 @@ export interface Snapshot {
 interface StoredRow {
   readonly kind: "initial" | "edit" | "undo-turn" | "undo" | "redo";
   readonly parent?: number;
-  readonly project: Project;
   readonly entry?: LogEntry;
   readonly undoneTurn?: string;
 }
@@ -67,6 +67,7 @@ export class EditingSession {
   private readonly initial: Project;
   private readonly linksFollow: boolean;
   private readonly rows = new Map<number, StoredRow>();
+  private readonly states: StoredStates;
   private readonly unlogged: Array<UnloggedChange> = [{ revision: 0, what: "The project was opened" }];
   private readonly undone = new Map<string, { entries: ReadonlyArray<LogEntry>; revision: number }>();
   private readonly turnOwners = new Map<string, string>();
@@ -81,7 +82,8 @@ export class EditingSession {
     this.linksFollow = linksFollow;
     this.initial = project;
     this.session = { project, revision: 0, log: [] };
-    this.rows.set(0, { kind: "initial", project });
+    this.rows.set(0, { kind: "initial" });
+    this.states = new StoredStates(core.patches, project);
     this.agents = agents.some((a) => a.id === DEFAULT_AGENT) ? agents : [{ id: DEFAULT_AGENT, name: "Editor" }, ...agents];
   }
 
@@ -145,7 +147,7 @@ export class EditingSession {
     if (agent && step.dryRun) return { ...this.snapshot, project: written };
 
     const previous = this.session.revision;
-    this.commit({ ...applied, project: written }, { kind: "edit", project: written, entry: this.storedEntry(applied, typed, agent?.turnId, summary) });
+    this.commit({ ...applied, project: written }, { kind: "edit", entry: this.storedEntry(applied, typed, agent?.turnId, summary) });
     if (!agent || this.pushedForTurn !== agent.turnId) this.past.push(previous);
     this.pushedForTurn = agent?.turnId;
     this.future = [];
@@ -202,7 +204,7 @@ export class EditingSession {
     const problems = this.validate(written);
     if (problems.length) throw new Refused("invalid", "Undoing the turn would make the project invalid", problems);
     const previous = this.session;
-    this.commit({ ...next, project: written }, { kind: "undo-turn", project: written, undoneTurn: turnId });
+    this.commit({ ...next, project: written }, { kind: "undo-turn", undoneTurn: turnId });
     this.commitWholeTurn(previous.revision, label);
     this.undone.set(turnId, { entries: previous.log.filter((e) => e.turnId === turnId), revision: next.revision });
     return this.snapshot;
@@ -231,7 +233,7 @@ export class EditingSession {
     if (problems.length) throw new Refused("invalid", "Redoing the turn would make the project invalid", problems);
     const previous = this.session.revision;
     const entry = next.log.at(-1)!;
-    this.commit({ ...next, project: written }, { kind: "edit", project: written, entry });
+    this.commit({ ...next, project: written }, { kind: "edit", entry });
     this.commitWholeTurn(previous, label);
     this.undone.delete(turnId);
     return this.snapshot;
@@ -243,7 +245,8 @@ export class EditingSession {
     const undo = from === "past";
     const previous = this.session;
     const log = this.logAt(target);
-    const project = structuredClone(this.rows.get(target)!.project);
+    const project = this.states.at(target);
+    this.states.at(0);
     this.commit({ project, revision: previous.revision + 1, log }, { ...this.rows.get(target)!, kind: undo ? "undo" : "redo", parent: target });
     this[from].pop();
     this[undo ? "future" : "past"].push(previous.revision);
@@ -253,7 +256,10 @@ export class EditingSession {
   }
 
   private commit(next: Session, row: StoredRow) {
-    this.rows.set(next.revision, { parent: this.session.revision, ...row });
+    const head = this.session.revision;
+    if (row.kind === "undo" || row.kind === "redo") this.states.addStep(next.revision, row.parent!, next.project);
+    else this.states.add(next.revision, head, next.project);
+    this.rows.set(next.revision, { parent: head, ...row });
     this.session = next;
   }
 

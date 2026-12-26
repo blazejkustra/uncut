@@ -96,9 +96,20 @@ impl<'a> Round<'a> {
     }
 }
 
+/// Where the items start. An item that lost its place, on a track that is no longer the main one,
+/// starts nowhere: NaN, which mates that follow it get too, as in the TypeScript app.
 pub fn starts(project: &Project) -> HashMap<Id, Frame> {
-    let starts = resolve_starts(&project.tracks).into_iter();
-    starts.map(|(id, start)| (id.to_owned(), start)).collect()
+    let mut starts: HashMap<_, _> = resolve_starts(&project.tracks)
+        .into_iter()
+        .map(|(id, start)| (id.to_owned(), start))
+        .collect();
+    let others = project.tracks.iter().filter(|track| !track.is_main());
+    for item in others.flat_map(|track| &track.items) {
+        if item.start.is_none() {
+            starts.insert(item.id.clone(), f64::NAN);
+        }
+    }
+    starts
 }
 
 /// The item that an item was cut from, through every split. Ops that name an item as its own piece

@@ -157,13 +157,13 @@ fn playing(project: &Project, from: Frame, to: Frame) -> Vec<Playing<'_>> {
             let start = starts.get(item.id.as_str()).copied().unwrap_or(0.0);
             let transition = item.transition_in.as_ref();
             let reach = transition.map_or(0.0, |transition| transition.duration);
-            let is_inside = start - reach < to && start + item.duration > from;
+            let is_outside = start - reach >= to || start + item.duration <= from;
             let cards = if item.item_type == ItemType::Captions {
                 cards_within(project, item, from, to)
             } else {
                 Vec::new()
             };
-            if is_inside || !cards.is_empty() {
+            if !is_outside || !cards.is_empty() {
                 playing.push(Playing {
                     item,
                     track,
@@ -204,6 +204,9 @@ impl Playing<'_> {
     fn content(&self, project: &Project, from: Frame, to: Frame) -> Value {
         let Self { item, start, .. } = *self;
         let end = start + item.duration;
+        if start.is_nan() {
+            return Value::Null;
+        }
         let (first, last) = (start.max(from), end.min(to));
         let slot = |name: &str| item.animation.as_ref()?.get(name);
         let into = slot("in").filter(|module| start + module.duration > from);
