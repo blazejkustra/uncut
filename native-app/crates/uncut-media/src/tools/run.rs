@@ -122,6 +122,13 @@ pub fn stop_all_tools() {
     }
 }
 
+/// Kills one of them, unless it has ended.
+pub(crate) fn stop_tool(leader: Pid) {
+    if running().contains(&leader) {
+        let _ = kill_process_group(leader, Signal::KILL);
+    }
+}
+
 /// A child in its own process group, so that whatever it started ends with it.
 pub(crate) struct Group {
     pub child: Child,
@@ -133,6 +140,10 @@ impl Group {
         let child = command.process_group(0).spawn()?;
         running.push(Pid::from_child(&child));
         Ok(Self { child })
+    }
+
+    pub fn leader(&self) -> Pid {
+        Pid::from_child(&self.child)
     }
 
     pub fn exit_code(&mut self) -> io::Result<Option<i32>> {
@@ -147,12 +158,12 @@ impl Group {
     /// Returns when it has ended.
     pub fn kill(&mut self) {
         self.leave(&mut running());
-        let _ = kill_process_group(Pid::from_child(&self.child), Signal::KILL);
+        let _ = kill_process_group(self.leader(), Signal::KILL);
         let _ = self.child.wait();
     }
 
     fn leave(&self, running: &mut Vec<Pid>) {
-        let leader = Pid::from_child(&self.child);
+        let leader = self.leader();
         running.retain(|other| *other != leader);
     }
 }

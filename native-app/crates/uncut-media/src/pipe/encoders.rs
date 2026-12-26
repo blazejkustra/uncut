@@ -195,7 +195,9 @@ fn colour_tags(codec: &str) -> String {
 fn prores(profile: &str, format: &str) -> Vec<OsString> {
     words(&format!(
         "-vf scale=out_color_matrix=bt709:out_range=tv:flags=bicubic+accurate_rnd+full_chroma_int,\
-         format={format} -c:v prores_ks -profile:v {profile} -vendor apl0"
+         format={format},\
+         setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv \
+         -c:v prores_ks -profile:v {profile} -vendor apl0"
     ))
 }
 
@@ -257,7 +259,8 @@ mod tests {
     #[test]
     fn prores_keeps_its_colour_and_sound() {
         let hq = text(&settings(Codec::ProRes422Hq, Quality::High));
-        assert!(hq.contains("format=yuv422p10le -c:v prores_ks -profile:v hq -vendor apl0"));
+        assert!(hq.contains("format=yuv422p10le,setparams=colorspace=bt709:color_primaries=bt709"));
+        assert!(hq.contains("-c:v prores_ks -profile:v hq -vendor apl0"));
         assert!(hq.contains("-c:a pcm_s24le -movflags +faststart+write_colr -f mov"));
         let see_through = EncodeSettings {
             alpha: true,

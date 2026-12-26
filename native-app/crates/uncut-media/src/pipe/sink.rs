@@ -9,13 +9,15 @@ use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use crate::tools::{Group, Tools};
+use crate::tools::{Group, Tools, stop_tool};
 use crate::{EncodeSettings, Frame, FrameSink, MediaError, PixelLayout, Pixels};
 
 /// Pictures that wait for ffmpeg.
 const WAITING: usize = 2;
 const EXIT_CHECK: Duration = Duration::from_millis(5);
 const MOST_MESSAGES: usize = 64 * 1024;
+/// What ffmpeg says when one of its parts has failed, with the reason.
+const GIVEN_UP: &[u8] = b"Task finished with error code";
 
 pub(super) struct PipeSink {
     layout: PixelLayout,
@@ -87,12 +89,18 @@ impl PipeSink {
         } else {
             None
         };
+        let leader = group.leader();
+        // It would first wait for more sound, which only comes when it takes more pictures.
+        let give_up = move || stop_tool(leader);
+        let messages = spawn("uncut-messages", move || {
+            read_messages_until(stderr, GIVEN_UP, give_up)
+        })?;
         Ok(Self {
             layout,
             path: settings.path.clone(),
             inputs: Some(Inputs { pictures, sound }),
             writers,
-            messages: Some(spawn("uncut-messages", move || read_messages(stderr))?),
+            messages: Some(messages),
             next: 0,
             is_finished: false,
             group,
@@ -222,12 +230,20 @@ fn write_sound(mut pipe: PipeWriter, sound: &Receiver<Vec<u8>>) {
 }
 
 /// The last ones, since the reason comes at the end.
-pub(super) fn read_messages(mut pipe: impl Read) -> String {
+pub(super) fn read_messages(pipe: impl Read) -> String {
+    read_messages_until(pipe, GIVEN_UP, || {})
+}
+
+/// Calls `then` as soon as they have `mark`, and reads on.
+fn read_messages_until(mut pipe: impl Read, mark: &[u8], then: impl Fn()) -> String {
     let (mut text, mut piece) = (Vec::new(), [0; 4096]);
     while let Ok(count) = pipe.read(&mut piece)
         && count > 0
     {
         text.extend_from_slice(&piece[..count]);
+        if text.windows(mark.len()).any(|part| part == mark) {
+            then();
+        }
         let excess = text.len().saturating_sub(MOST_MESSAGES);
         text.drain(..excess);
     }
@@ -250,4 +266,70 @@ pub(super) fn problem_in(messages: &str, code: i32) -> MediaError {
     } else {
         last
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::mpsc;
+
+    use super::*;
+    use crate::{Alpha, Codec, Colour, Encoder, MediaTime, Plane, Quality, Rate, Rotation};
+
+    const SIZE: (u32, u32) = (640, 360);
+    /// As a real one on a full disk: it says so, and ends only when its sound does.
+    const STUCK: &str = "#!/bin/sh
+echo '[out#0/mp4] Task finished with error code: -28 (No space left on device)' >&2
+exec cat <&1 >/dev/null
+";
+
+    fn grey() -> Arc<Frame> {
+        let shapes = PixelLayout::I420.planes(SIZE).into_iter();
+        let planes = shapes.map(|shape| Plane {
+            bytes: vec![128; shape.bytes() as usize].into(),
+            stride: shape.row_bytes(),
+        });
+        Arc::new(Frame {
+            start: MediaTime::ZERO,
+            end: MediaTime::ZERO,
+            size: SIZE,
+            source_size: SIZE,
+            rotation: Rotation::None,
+            layout: PixelLayout::I420,
+            colour: Colour::default(),
+            mastering_peak: None,
+            alpha: Alpha::Opaque,
+            pixels: Pixels::Memory(planes.collect()),
+        })
+    }
+
+    fn first_problem(mut sink: PipeSink) -> Option<MediaError> {
+        let picture = grey();
+        (0..100).find_map(|index| sink.frame(index, Arc::clone(&picture)).err())
+    }
+
+    #[test]
+    fn an_ffmpeg_that_has_given_up_isnt_waited_for() {
+        let folder = tempfile::tempdir().unwrap();
+        let ffmpeg = folder.path().join("ffmpeg");
+        std::fs::write(&ffmpeg, STUCK).unwrap();
+        std::fs::set_permissions(&ffmpeg, PermissionsExt::from_mode(0o755)).unwrap();
+        let settings = EncodeSettings {
+            path: folder.path().join("video.mp4"),
+            size: SIZE,
+            rate: Rate { num: 30, den: 1 },
+            codec: Codec::H264,
+            encoder: Encoder::Software,
+            quality: Quality::High,
+            bitrate: None,
+            alpha: false,
+            sound: true,
+        };
+        let sink = PipeSink::start(&ffmpeg, &settings, PixelLayout::I420, &[]).unwrap();
+        let (answer, answered) = mpsc::channel();
+        thread::spawn(move || answer.send(first_problem(sink)));
+        let problem = answered.recv_timeout(Duration::from_secs(20));
+        let problem = problem.expect("ffmpeg is waited for");
+        assert!(matches!(problem, Some(MediaError::DiskFull)), "{problem:?}");
+    }
 }

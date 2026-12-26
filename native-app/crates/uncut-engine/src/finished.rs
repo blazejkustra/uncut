@@ -19,6 +19,14 @@ const SOUND_RATE: f64 = 48_000.0;
 
 pub struct Finished(PathBuf);
 
+/// What ffprobe says of the pictures of a delivery or a master.
+pub fn assert_names_its_colours(video: &Value) {
+    for tag in ["color_space", "color_primaries", "color_transfer"] {
+        assert_eq!(video[tag], "bt709", "{tag}");
+    }
+    assert_eq!(video["color_range"], "tv");
+}
+
 impl Finished {
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self(path.into())
@@ -105,10 +113,7 @@ impl Finished {
         let tag = if codec == "h264" { "avc1" } else { "hvc1" };
         assert_eq!(video["codec_tag_string"], tag);
         assert_eq!(video["pix_fmt"], "yuv420p");
-        for tag in ["color_space", "color_primaries", "color_transfer"] {
-            assert_eq!(video[tag], "bt709", "{tag}");
-        }
-        assert_eq!(video["color_range"], "tv");
+        assert_names_its_colours(video);
         assert_eq!(
             (&video["r_frame_rate"], &video["avg_frame_rate"]),
             (&fps.into(), &fps.into())

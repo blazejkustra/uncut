@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub use environment::tool_environment;
-pub(crate) use run::Group;
+pub(crate) use run::{Group, stop_tool};
 pub use run::{Limits, Outcome, run, stop_all_tools};
 pub use stream::{Piece, ToolStream};
 
