@@ -120,6 +120,19 @@ impl Part<Item> {
         }
     }
 
+    /// `merge` for an item, which may start nowhere: JSON has no NaN.
+    pub fn set_fields(&mut self, set: &Object) -> Result<(), Halt> {
+        let starts_nowhere =
+            matches!(self, Self::Read(item) if item.start.is_some_and(f64::is_nan));
+        if !starts_nowhere || set.contains_key("start") {
+            return self.merge(set);
+        }
+        self.edit()?.start = None;
+        self.merge(set)?;
+        self.edit()?.start = Some(f64::NAN);
+        Ok(())
+    }
+
     pub fn is_locked(&self) -> bool {
         match self {
             Self::Read(item) => item.locked == Some(true),

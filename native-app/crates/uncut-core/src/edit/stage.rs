@@ -44,7 +44,7 @@ impl<'a> Stage<'a> {
                 let (track, index) = self.editable(&op.item)?;
                 let mut set = Object::new();
                 set.insert("transitionIn".to_owned(), op.transition.clone());
-                self.tracks[track].items[index].merge(&set)
+                self.tracks[track].items[index].set_fields(&set)
             }
             Op::AddTrack(op) => {
                 self.add_track(op);
@@ -115,7 +115,7 @@ impl<'a> Stage<'a> {
         if op.set.contains_key("animation") {
             self.loops.leave(&op.item);
         }
-        self.tracks[track].items[index].merge(&op.set)
+        self.tracks[track].items[index].set_fields(&op.set)
     }
 
     fn trim(&mut self, id: &str, edge: Edge, frames: Frame) -> Result<(), Halt> {

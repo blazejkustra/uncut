@@ -49,6 +49,11 @@ pub(super) fn section_problem(
     actor: Actor,
 ) -> Result<Option<Problem>, EditError> {
     let sections = before.sections.as_deref().unwrap_or_default();
+    if sections.is_empty() {
+        return Ok(None);
+    }
+    let played_before = flatten_sequences(before)?;
+    let played_after = flatten_sequences(after)?;
     let locked = sections.iter().filter(|section| is_locked(section));
     let (kept, unlocked): (Vec<_>, Vec<_>) =
         locked.partition(|section| still_locked(section, after));
@@ -60,8 +65,7 @@ pub(super) fn section_problem(
     if kept.is_empty() {
         return Ok(None);
     }
-    let before = flatten_sequences(before)?;
-    let after = flatten_sequences(after)?;
+    let (before, after) = (played_before, played_after);
     let fps = before.canvas.fps;
     let changed = kept.iter().find(|section| {
         content(&before, section.start, section.end) != content(&after, section.start, section.end)
