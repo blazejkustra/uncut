@@ -47,5 +47,6 @@ export interface AppUnderTest {
 
 export async function appUnderTest(name: string): Promise<AppUnderTest> {
   if (name === "typescript") return (await import("./app-typescript.ts")).typescriptApp;
+  if (name === "native") return (await import("./app-native.ts")).nativeApp;
   throw new Error(`No adapter for "${name}": write one that implements AppUnderTest and list it in app.ts.`);
 }
