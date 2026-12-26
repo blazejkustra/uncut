@@ -2,7 +2,8 @@
 //! [--proxies <folder>] [--size <points>x<points>]`. The window never takes the focus, and without
 //! `--live` nobody sees it and a timer stands in for the display. The sound is muted.
 //!
-//! Scenarios: `play` plays the whole project, `memory` does too and asks for the memory, `pause` plays 5 seconds and rests, `idle` only opens,
+//! Scenarios: `play` plays the whole project, `memory` does too and asks for the memory (each answer goes to
+//! the error output), `pause` plays 5 seconds and rests, `idle` only opens,
 //! `scrub` and `seek` measure how long pictures and playback take to come, `sync` compares clicks and
 //! pictures of a film it makes itself. It prints `process <pid>` when `judge/load/usage.py` may
 //! begin, and one line of JSON at the end.
@@ -238,7 +239,7 @@ impl Run {
         let project = Arc::new(project_of(&options.project)?);
         let timeline = Arc::new(Timeline::new(&project));
         let frames = timeline.layout().duration;
-        self.player.show(Program::Timeline(timeline));
+        self.player.show(Program::Timeline(Arc::clone(&timeline)));
         self.player.last_picture();
         let length = Duration::from_secs_f64(options.seconds);
         Ok(match options.scenario.as_str() {
@@ -247,7 +248,7 @@ impl Run {
             "memory" => self.play(true),
             "pause" => self.pause(length),
             "scrub" => self.scrub(frames),
-            "seek" => self.seek(frames),
+            "seek" => self.seek(&timeline),
             other => return Err(format!("no scenario {other}").into()),
         })
     }
@@ -273,7 +274,9 @@ impl Run {
         while self.player.position().rate != 0.0 {
             thread::sleep(Duration::from_secs(2));
             if asks_for_memory {
-                most = most.with(&Memory::now());
+                let now = Memory::now();
+                eprintln!("{:.0} {}", self.player.position().frame, now.json());
+                most = most.with(&now);
             }
         }
         let stats = report(&before, &self.player.stats());
@@ -317,22 +320,42 @@ impl Run {
         json!({ "scrub": spread(waits) })
     }
 
-    /// Each time from the call until it plays.
-    fn seek(&self, frames: f64) -> Value {
+    /// Each time from the call until it plays: from places shortly before a cut where the picture
+    /// has long been there, and at once after a jump to anywhere.
+    fn seek(&self, timeline: &Timeline) -> Value {
+        const BEFORE_A_CUT: f64 = 6.0;
+        let frames = timeline.layout().duration;
+        let playing = timeline.items_in(0.0..frames);
+        let on_main = playing.iter().filter(|playing| playing.track.is_main());
+        let mut cuts: Vec<_> = on_main.map(|playing| playing.frames.start).collect();
+        cuts.sort_by(f64::total_cmp);
+        let before_cuts = (0..8).map(|k| cuts[4 + k * 5] - BEFORE_A_CUT);
         let mut random = Random::new(7);
+        let anywhere = (0..30).map(|_| (random.share() * (frames - 60.0)).floor());
+        json!({
+            "fromRest": self.starts(before_cuts, Duration::from_millis(500)),
+            "atOnce": self.starts(anywhere, Duration::ZERO),
+        })
+    }
+
+    fn starts(&self, places: impl Iterator<Item = f64>, rest: Duration) -> Value {
         let (mut waits, mut stalled) = (Vec::new(), Vec::new());
-        for _ in 0..30 {
-            self.player.seek((random.share() * (frames - 60.0)).floor());
+        for place in places {
+            self.player.seek(place);
+            if !rest.is_zero() {
+                self.player.last_picture();
+                thread::sleep(rest);
+            }
             let before = self.player.stats();
             let asked = Instant::now();
             self.player.play(1.0);
             wait_until("on", || !self.player.position().waiting);
             waits.push(asked.elapsed());
-            thread::sleep(Duration::from_millis(1000));
+            thread::sleep(Duration::from_millis(1200));
             self.player.pause();
             stalled.push(self.player.stats().stalled - before.stalled);
         }
-        json!({ "playAfterSeek": spread(waits), "stalledIn1s": spread(stalled) })
+        json!({ "wait": spread(waits), "stalled": spread(stalled) })
     }
 
     fn sync(&self, options: &Options) -> Value {
