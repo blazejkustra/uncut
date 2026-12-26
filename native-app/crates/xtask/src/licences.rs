@@ -7,12 +7,16 @@ use spdx::{Expression, ParseMode};
 
 use crate::cargo;
 
-const PERMITTED: [&str; 8] = [
+const PERMITTED: [&str; 12] = [
+    "0BSD",
     "Apache-2.0",
     "BSD-2-Clause",
     "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
     "ISC",
     "MIT",
+    "MIT-0",
     "MPL-2.0",
     "Unicode-3.0",
     "Zlib",
@@ -98,6 +102,13 @@ mod tests {
         assert!(!permitted("GPL-3.0-only"));
         assert!(!permitted("LGPL-2.1-or-later"));
         assert!(!permitted("LicenseRef-Commercial"));
+    }
+
+    #[test]
+    fn permissive_licences_beyond_mit_pass() {
+        for licence in ["0BSD", "BSL-1.0", "CC0-1.0", "ISC", "MIT-0", "Unicode-3.0"] {
+            assert!(permitted(licence), "{licence}");
+        }
     }
 
     #[test]
