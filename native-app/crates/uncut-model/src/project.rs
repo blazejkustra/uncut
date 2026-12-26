@@ -334,6 +334,22 @@ impl Track {
     pub fn is_main(&self) -> bool {
         self.role == Some(TrackRole::Main)
     }
+
+    /// The track's own fields. A clone would count up every item first.
+    pub fn without_items(&self) -> Self {
+        Self {
+            id: self.id.clone(),
+            kind: self.kind,
+            name: self.name.clone(),
+            items: Vec::new(),
+            role: self.role,
+            locked: self.locked,
+            hidden: self.hidden,
+            mixer: self.mixer.clone(),
+            extra: self.extra.clone(),
+            key_order: self.key_order.clone(),
+        }
+    }
 }
 
 json_struct! { Scene {

@@ -34,6 +34,7 @@ impl Draft {
             tracks: &mut self.tracks,
             media: &self.media,
             loops: &mut self.loops,
+            trail: &mut self.trail,
         })
     }
 

@@ -89,10 +89,7 @@ impl<'a> Known<'a> {
         if self.tracks.contains(&Arc::as_ptr(track)) {
             return true;
         }
-        let fields = Track {
-            items: Vec::new(),
-            ..Track::clone(track)
-        };
+        let fields = track.without_items();
         let is_known = |item: &Arc<Item>| self.items.contains(&Arc::as_ptr(item));
         let mut items = track.items.iter().filter(|item| !is_known(item));
         TRACK_SCHEMA.is_valid(&fields.to_value())

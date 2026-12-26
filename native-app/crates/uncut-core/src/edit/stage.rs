@@ -9,6 +9,7 @@ use super::cut::Cutter;
 use super::draft::{DraftTrack, Halt, Part, refuse};
 use super::locks::{guard, guard_track};
 use super::loops::SharedLoops;
+use super::trail::{Place, Trail};
 
 /// A timeline that ops work on: the project's own, or that of a sequence.
 pub(super) struct Stage<'a> {
@@ -16,10 +17,8 @@ pub(super) struct Stage<'a> {
     pub media: &'a [Part<Media>],
     pub fps: f64,
     pub loops: &'a mut SharedLoops,
+    pub trail: &'a mut Trail,
 }
-
-/// Where an item is: its track, and its place there.
-type Place = (usize, usize);
 
 impl<'a> Stage<'a> {
     pub fn apply(&mut self, op: &Op) -> Result<(), Halt> {
@@ -71,6 +70,9 @@ impl<'a> Stage<'a> {
     }
 
     fn place_of(&self, id: &str) -> Result<Place, Halt> {
+        if let Some(place) = self.trail.next_place(self.tracks, id) {
+            return Ok(place);
+        }
         let mut places = self.tracks.iter().enumerate().filter_map(|(track, on)| {
             let index = on.items.iter().position(|item| item.id() == id)?;
             Some((track, index))
@@ -155,6 +157,7 @@ impl<'a> Stage<'a> {
         };
         guard_track(&self.tracks[target])?;
         let mut part = self.tracks[track].items.remove(index);
+        self.trail.left((track, index));
         let item = part.edit()?;
         item.gap = None;
         let target = &mut self.tracks[target];

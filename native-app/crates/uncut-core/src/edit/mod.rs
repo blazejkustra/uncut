@@ -12,6 +12,7 @@ mod section_plans;
 mod sections;
 mod slice;
 mod stage;
+mod trail;
 mod turns;
 
 use std::sync::Arc;

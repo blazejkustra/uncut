@@ -220,10 +220,10 @@ export const RUST_FAULTS: ReadonlyArray<RustFault> = [
     ["an edge that was trimmed alone jumps to the clip's", "if start == driver_start {", "if true {"],
   ]),
   ...faults("edit", "uncut-core/src/arrange/round.rs", [
-    ["an item that lost its place starts at 0", "starts.insert(item.id.clone(), f64::NAN);", ""],
+    ["an item that lost its place starts at 0", "starts.insert(&item.id, f64::NAN);", ""],
   ]),
   ...faults("edit", "uncut-core/src/arrange/spans.rs", [
-    ["the parts of a cut clip keep one link", 'PieceLink::New(unique_id("link", &mut taken.links))', "PieceLink::Kept"],
+    ["the parts of a cut clip keep one link", "PieceLink::New(taken.new_link())", "PieceLink::Kept"],
     ["a part with another media keeps its link", "span.link = if span.is_foreign {\n            PieceLink::Cleared", "span.link = if span.is_foreign {\n            PieceLink::Kept"],
   ]),
   ...faults("edit", "uncut-core/src/arrange/gaps.rs", [["a transition stays over a changed cut", "|| follows_another", ""]]),

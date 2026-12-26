@@ -6,6 +6,7 @@ use uncut_model::{Id, Item, JsonField, Media, MediaKind, Op, Project, Sequence, 
 
 use super::EditError;
 use super::loops::SharedLoops;
+use super::trail::Trail;
 
 /// Why the ops of an edit stop.
 pub(super) enum Halt {
@@ -196,10 +197,7 @@ struct TrackBefore {
 
 impl DraftTrack {
     pub fn of(track: &Arc<Track>) -> Self {
-        let fields = Arc::new(Track {
-            items: Vec::new(),
-            ..Track::clone(track)
-        });
+        let fields = Arc::new(track.without_items());
         Self {
             fields: Part::Read(Arc::clone(&fields)),
             items: track.items.iter().cloned().map(Part::Read).collect(),
@@ -352,6 +350,7 @@ pub(super) struct Draft {
     pub tracks: Vec<DraftTrack>,
     pub sequences: Vec<DraftSequence>,
     pub loops: SharedLoops,
+    pub trail: Trail,
 }
 
 impl Draft {
@@ -369,6 +368,7 @@ impl Draft {
             tracks: project.tracks.iter().map(DraftTrack::of).collect(),
             sequences: sequences.map(DraftSequence::of).collect(),
             loops: SharedLoops::default(),
+            trail: Trail::default(),
         }
     }
 
@@ -383,11 +383,15 @@ impl Draft {
             tracks: tracks.into_iter().map(DraftTrack::read).collect(),
             sequences: sequences.into_iter().map(DraftSequence::read).collect(),
             loops: SharedLoops::default(),
+            trail: Trail::default(),
         }
     }
 
     pub fn apply_all(&mut self, ops: &[Op]) -> Result<(), Halt> {
-        ops.iter().try_for_each(|op| self.apply(op))?;
+        for op in ops {
+            self.trail.before(op);
+            self.apply(op)?;
+        }
         if !self.loops.is_empty() {
             self.settle_loops();
         }

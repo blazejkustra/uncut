@@ -9,6 +9,7 @@ use uncut_model::{
 use super::draft::{Draft, DraftSequence, DraftTrack, Halt, Part, refuse};
 use super::locks::{guard, guard_track};
 use super::stage::Stage;
+use super::trail::Trail;
 
 impl Draft {
     /// Neighbours on Main go into a new sequence, and an item that plays it takes their place.
@@ -129,6 +130,7 @@ impl Draft {
             tracks: &mut self.sequences[index].tracks,
             media: &self.media,
             loops: &mut self.loops,
+            trail: &mut Trail::default(),
         };
         op.ops.iter().try_for_each(|op| stage.apply(op))
     }
