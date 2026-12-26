@@ -20,6 +20,7 @@ bytemuck.workspace = true
 glifo.workspace = true
 half.workspace = true
 libm.workspace = true
+naga = { workspace = true, features = ["wgsl-in"] }
 pollster.workspace = true
 resvg.workspace = true
 smallvec.workspace = true

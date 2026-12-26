@@ -10,6 +10,7 @@ use wgpu::{
     ShaderStages, TextureFormat, TextureUsages, TextureView, TextureViewDimension,
 };
 
+use crate::RenderError;
 use crate::textures::{Sheet, WORKING};
 
 /// Room for the values of one draw. The largest are the 32 stops of a gradient.
@@ -19,6 +20,7 @@ const SLOTS_PER_CHUNK: usize = 128;
 const PICTURES: usize = 3;
 const VOLUME: u32 = 4;
 const SAMPLER: u32 = 5;
+pub(crate) const LEARNED_ENTRY: &str = "uncut_colour";
 
 /// A fragment shader and the file it is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -33,6 +35,15 @@ pub(crate) enum Program {
     Halve,
     Blur,
     Grow,
+    /// Shows a picture where another one is opaque.
+    Mask,
+    /// Puts a shadow and light behind a picture.
+    Dress,
+    /// Mixes the colours of a picture with those beneath it.
+    Mix,
+    Tilt,
+    /// A shader from a graphic, by the hash of its source. `learn` has to have seen it.
+    Learned(u64),
     /// The finished picture, for eyes.
     Show,
     /// The finished picture, for encoders.
@@ -46,7 +57,10 @@ enum Source {
     Lay,
     Gradient,
     Blur,
+    Dress,
+    Tilt,
     Show,
+    Learned(u64),
 }
 
 impl Program {
@@ -60,6 +74,11 @@ impl Program {
             Self::Halve => (Source::Blur, "halve"),
             Self::Blur => (Source::Blur, "blur"),
             Self::Grow => (Source::Blur, "grow"),
+            Self::Mask => (Source::Dress, "masked"),
+            Self::Dress => (Source::Dress, "dressed"),
+            Self::Mix => (Source::Dress, "mixed"),
+            Self::Tilt => (Source::Tilt, "tilted"),
+            Self::Learned(digest) => (Source::Learned(digest), LEARNED_ENTRY),
             Self::Show => (Source::Show, "show"),
             Self::Luma => (Source::Show, "luma"),
             Self::Chroma => (Source::Show, "chroma"),
@@ -74,7 +93,10 @@ impl Source {
             Self::Lay => include_str!("shaders/lay.wgsl"),
             Self::Gradient => include_str!("shaders/gradient.wgsl"),
             Self::Blur => include_str!("shaders/blur.wgsl"),
+            Self::Dress => include_str!("shaders/dress.wgsl"),
+            Self::Tilt => include_str!("shaders/tilt.wgsl"),
             Self::Show => include_str!("shaders/show.wgsl"),
+            Self::Learned(_) => "",
         };
         [
             include_str!("shaders/common.wgsl"),
@@ -157,6 +179,26 @@ impl Passes {
             chunks: Vec::new(),
             values: Vec::new(),
         }
+    }
+
+    /// Takes a shader in, unless it is known. Its module has an `everywhere` and a `LEARNED_ENTRY`
+    /// of its own, and was checked.
+    pub fn learn(
+        &mut self,
+        digest: u64,
+        wgsl: impl FnOnce() -> Result<String, RenderError>,
+    ) -> Result<Program, RenderError> {
+        let source = Source::Learned(digest);
+        if !self.modules.contains_key(&source) {
+            let module = self
+                .device
+                .create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some(LEARNED_ENTRY),
+                    source: wgpu::ShaderSource::Wgsl(wgsl()?.into()),
+                });
+            self.modules.insert(source, module);
+        }
+        Ok(Program::Learned(digest))
     }
 
     pub fn begin(&mut self) {

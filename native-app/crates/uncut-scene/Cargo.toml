@@ -19,6 +19,7 @@ libm.workspace = true
 parley.workspace = true
 peniko.workspace = true
 skrifa.workspace = true
+taffy.workspace = true
 thiserror.workspace = true
 unicode-segmentation.workspace = true
 usvg.workspace = true

@@ -7,13 +7,13 @@ use bytemuck::{Pod, Zeroable};
 use uncut_core::clip_box::{self, ClipBox};
 use uncut_model::Fit;
 use uncut_scene::kurbo::{Affine, Rect, Size, Vec2};
-use uncut_scene::{DrawList, scale_of, turn};
+use uncut_scene::{BLUR_REACH, DrawList, scale_of, turn};
 use wgpu::{SubmissionIndex, TextureFormat, TextureUsages, TextureView};
 
 use crate::colour::{rows_to_yuv, step_of};
 use crate::cover::Cover;
 use crate::footage::{self, Footage};
-use crate::painter::{BLUR_REACH, Manner, Painter, Region, region};
+use crate::painter::{Manner, Painter, Region, region};
 use crate::passes::{Area, Before, Blend, Draw, Program};
 use crate::readback::Readback;
 use crate::textures::{Sheet, WORKING};
@@ -613,7 +613,7 @@ fn lay_region(shop: &mut Workshop, ground: &mut Ground, region: &Region, cover: 
 }
 
 /// Whether the two touch.
-fn lay_into(
+pub(crate) fn lay_into(
     shop: &mut Workshop,
     to: &Region,
     region: &Region,

@@ -45,12 +45,8 @@ fn ink(picture: &Picture) -> f64 {
 }
 
 fn ellipse(x: f64, y: f64, w: f64, h: f64) -> Node {
-    Node::new(NodeContent::Shape(Shape {
-        outline: Outline::Ellipse,
-        fill: Some(Fill::Solid(WHITE)),
-        stroke: None,
-    }))
-    .at(x, y, w, h)
+    let shape = Shape::new(Outline::Ellipse).filled(Fill::Solid(WHITE));
+    Node::shape(shape).at(x, y, w, h)
 }
 
 fn svg(markup: &str) -> Node {
@@ -76,6 +72,7 @@ fn letters(text: &str, size: f64) -> TextNode {
             tabular: false,
             align: TextAlign::Left,
             width: TextWidth::UpTo(1800.0),
+            max_lines: None,
         },
         spans: Arc::new([]),
         fill: Fill::Solid(WHITE),
@@ -95,15 +92,8 @@ fn shapes_cover_their_area() {
     let picture = drawn(&[ellipse(200.0, 100.0, 600.0, 400.0)]);
     let expected = std::f64::consts::PI * 300.0 * 200.0;
     assert!((ink(&picture) - expected).abs() < 0.002 * expected);
-    let ring = Shape {
-        outline: Outline::Ellipse,
-        fill: None,
-        stroke: Some(Stroke {
-            width: 10.0,
-            fill: Fill::Solid(WHITE),
-        }),
-    };
-    let ring = Node::new(NodeContent::Shape(ring)).at(200.0, 100.0, 400.0, 400.0);
+    let ring = Shape::new(Outline::Ellipse).stroked(Stroke::new(10.0, Fill::Solid(WHITE)));
+    let ring = Node::shape(ring).at(200.0, 100.0, 400.0, 400.0);
     let expected = std::f64::consts::TAU * 200.0 * 10.0;
     assert!((ink(&drawn(&[ring])) - expected).abs() < 0.005 * expected);
 }
@@ -202,6 +192,7 @@ fn picture_node(fit: Fit, radius: f64) -> Node {
         picture: PictureRef::File("photo.png".to_owned()),
         fit,
         radius,
+        focus: [0.5; 2],
     })
     .at(200.0, 200.0, 400.0, 400.0)
 }

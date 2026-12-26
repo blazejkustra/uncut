@@ -13,9 +13,12 @@ use parley::layout::{
 };
 use parley::{FontContext, Layout, LayoutContext};
 use peniko::FontData;
+use unicode_segmentation::UnicodeSegmentation as _;
 
 use super::shape::{SpanBrush, shape};
-use super::{Fonts, Panel, STEM_ROOM, TextAlign, TextNode, TextSpan, TextWidth, emoji, ink};
+use super::{
+    Fonts, LetterHeights, Panel, STEM_ROOM, TextAlign, TextNode, TextSpan, TextWidth, emoji, ink,
+};
 use crate::digest::Digest;
 
 const MOST_KEPT: usize = 4096;
@@ -98,13 +101,67 @@ impl TextEngine {
         if let Some(laid) = self.kept.get(&key) {
             return Arc::clone(laid);
         }
-        let layout = shape(&mut self.fonts, &mut self.layouts, node);
-        let laid = Arc::new(Setter::new(node).set(layout));
+        let laid = Arc::new(self.set(node));
         if self.kept.len() >= MOST_KEPT {
             self.kept.clear();
         }
         self.kept.insert(key, Arc::clone(&laid));
         laid
+    }
+}
+
+impl TextEngine {
+    fn set(&mut self, node: &TextNode) -> Laid {
+        let whole = self.set_all(node);
+        let most = node.style.max_lines.unwrap_or(usize::MAX).max(1);
+        if whole.lines.len() <= most {
+            return whole;
+        }
+        let kept = whole.lines[most - 1].text.end;
+        let ends = node.text[..kept].grapheme_indices(true).rev();
+        for (end, _) in ends {
+            let laid = self.set_all(&shortened(node, end));
+            if laid.lines.len() <= most {
+                return laid;
+            }
+        }
+        whole
+    }
+
+    fn set_all(&mut self, node: &TextNode) -> Laid {
+        let layout = shape(&mut self.fonts, &mut self.layouts, node);
+        Setter::new(node).set(layout)
+    }
+
+    /// Of the first font that draws the text.
+    pub(crate) fn heights(&mut self, node: &TextNode) -> LetterHeights {
+        let laid = self.lay_out(node);
+        let run = laid.runs.iter().find(|run| !run.has_pictures);
+        run.and_then(ink::heights_of).unwrap_or_default()
+    }
+}
+
+const ELLIPSIS: char = '\u{2026}';
+
+/// The text up to a byte, with an ellipsis.
+fn shortened(node: &TextNode, end: usize) -> TextNode {
+    let mut text = node.text[..end].trim_end().to_owned();
+    let end = text.len();
+    text.push(ELLIPSIS);
+    let whole = text.len();
+    let spans = node.spans.iter().filter(|span| span.range.start < end);
+    let spans = spans.map(|span| TextSpan {
+        range: span.range.start..if span.range.end >= end {
+            whole
+        } else {
+            span.range.end
+        },
+        ..span.clone()
+    });
+    TextNode {
+        text: text.into(),
+        spans: spans.collect(),
+        ..node.clone()
     }
 }
 
@@ -162,9 +219,8 @@ struct Setter<'a> {
 impl<'a> Setter<'a> {
     fn new(node: &'a TextNode) -> Self {
         let padding = |around_lines| {
-            let panel = node
-                .panel
-                .filter(|panel| panel.around_lines == around_lines);
+            let panel = node.panel.as_ref();
+            let panel = panel.filter(|panel| panel.around_lines == around_lines);
             panel.map_or([0.0; 2], |panel| panel.padding)
         };
         Self {
@@ -342,7 +398,7 @@ impl<'a> Setter<'a> {
                 line.x + line.width + across,
                 line.baseline + reach.descent + down,
             ),
-            radius: self.node.panel.map_or(0.0, |panel| panel.radius),
+            radius: self.node.panel.as_ref().map_or(0.0, |panel| panel.radius),
         }
     }
 
@@ -369,8 +425,8 @@ impl<'a> Setter<'a> {
     }
 
     fn add_block_panel(&self, laid: &mut Laid) {
-        let around_all = |panel: &Panel| !panel.around_lines;
-        if let Some(panel) = self.node.panel.filter(around_all) {
+        let around_all = |panel: &&Panel| !panel.around_lines;
+        if let Some(panel) = self.node.panel.as_ref().filter(around_all) {
             let [width, height] = laid.size;
             laid.panels.push(PanelRect {
                 rect: Rect::new(0.0, 0.0, width, height),

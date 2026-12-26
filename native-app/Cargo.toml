@@ -71,7 +71,7 @@ skrifa = "=0.50.0"
 taffy = "=0.16.1"
 unicode-segmentation = "=1.14.0"
 usvg = { version = "=0.51.0", default-features = false, features = ["text"] }
-vello_gpu = { version = "=0.5.0", default-features = false, features = ["full_image_support", "std", "text", "wgpu"] }
+vello_gpu = { version = "=0.5.0", default-features = false, features = ["blurred_rounded_rect", "full_image_support", "std", "text", "wgpu"] }
 wgpu = { version = "=30.0.2", default-features = false, features = ["metal", "parking_lot", "std", "vulkan", "wgsl"] }
 
 # Script

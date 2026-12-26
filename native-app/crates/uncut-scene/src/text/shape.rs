@@ -67,6 +67,14 @@ fn set_span_style(builder: &mut Builder, style: &TextStyle, span: &TextSpan, bru
     if let Some(weight) = span.weight {
         builder.push(StyleProperty::FontWeight(weight_of(weight)), range.clone());
     }
+    if let Some(italic) = span.italic {
+        let slope = if italic {
+            FontStyle::Italic
+        } else {
+            FontStyle::Normal
+        };
+        builder.push(StyleProperty::FontStyle(slope), range.clone());
+    }
     if let Some(fonts) = &span.fonts {
         builder.push(StyleProperty::FontFamily(family_list(fonts)), range.clone());
     }

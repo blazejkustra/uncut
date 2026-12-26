@@ -9,11 +9,17 @@ use kurbo::{Affine, BezPath, Ellipse, Rect, Shape as _, Vec2};
 use crate::digest::Digest;
 use crate::draw::{
     CURVE_TOLERANCE, Command, DrawList, Geometry, ItemFrame, Layer, Paint, PictureRef,
-    PictureSource,
+    PictureSource, Piece, StrokeLine,
 };
-use crate::node::{Fill, MAX_STOPS, Node, NodeContent, Outline, Shape};
+use crate::limits::Counts;
+use crate::looks::{
+    add_box_shadow, backdrop_of, dress, faded, is_empty, needs_layer, soft_box, tilted,
+};
+use crate::node::{Node, NodeContent, Outline, Shape};
+use crate::pieces::{confetti, particles};
+use crate::shapes::{box_geometry, sector_path, trimmed};
 use crate::svg::Drawing;
-use crate::text::{Bitmaps, DrawingFonts, Fonts, Laid, TextEngine, TextNode};
+use crate::text::{Bitmaps, DrawingFonts, Fonts, Laid, LetterHeights, TextEngine, TextNode};
 
 const MOST_KEPT: usize = 1024;
 
@@ -39,6 +45,27 @@ pub(crate) struct Scene {
     canvas: [f64; 2],
     pictures: Vec<PictureRef>,
     path: Vec<String>,
+    pub(crate) counts: Counts,
+}
+
+/// How large a node is, and what was worked out to know that.
+pub(crate) struct Measured {
+    pub size: [f64; 2],
+    pub inner: Inner,
+}
+
+pub(crate) enum Inner {
+    Own,
+    /// Where the children of a row or column go.
+    Flex(Vec<Spot>),
+    /// The text with the width that a row or column leaves it.
+    Text(Box<TextNode>),
+}
+
+pub(crate) struct Spot {
+    /// Of the anchor, in the pixels of the row or column.
+    pub at: [f64; 2],
+    pub measured: Measured,
 }
 
 impl Scene {
@@ -49,12 +76,16 @@ impl Scene {
         }
     }
 
-    fn picture(&mut self, wanted: &PictureRef) -> usize {
+    fn picture(&mut self, wanted: &PictureRef) -> Result<usize, SceneError> {
         let known = self.pictures.iter().position(|picture| picture == wanted);
-        known.unwrap_or_else(|| {
-            self.pictures.push(wanted.clone());
-            self.pictures.len() - 1
-        })
+        if let Some(known) = known {
+            return Ok(known);
+        }
+        self.pictures.push(wanted.clone());
+        let is_media = |picture: &&PictureRef| matches!(picture, PictureRef::Media { .. });
+        let footage = self.pictures.iter().filter(is_media).count();
+        self.check_pictures(self.pictures.len(), footage)?;
+        Ok(self.pictures.len() - 1)
     }
 }
 
@@ -75,6 +106,14 @@ impl Resolver {
         self.text.lay_out(text)
     }
 
+    pub fn letter_heights(&mut self, text: &TextNode) -> LetterHeights {
+        self.text.heights(text)
+    }
+
+    pub fn fonts(&self) -> &Arc<Fonts> {
+        &self.fonts
+    }
+
     /// Refuses with the path of the node and field.
     pub fn resolve(
         &mut self,
@@ -86,15 +125,16 @@ impl Resolver {
             canvas,
             pictures: Vec::new(),
             path: Vec::new(),
+            counts: Counts::default(),
         };
         let mut commands = Vec::new();
         self.add_all(nodes, Affine::IDENTITY, &mut scene, &mut commands)?;
         let frame = match nodes {
             [only] => {
-                let size = self.size_of(only, &mut scene)?;
+                let size = self.measure(only, &mut scene)?.size;
                 ItemFrame {
                     size,
-                    place: place_of(only, size),
+                    place: place_of(only, [only.x, only.y], size),
                 }
             }
             _ => ItemFrame {
@@ -122,8 +162,7 @@ impl Resolver {
         out: &mut Vec<Command>,
     ) -> Result<(), SceneError> {
         for (index, node) in nodes.iter().enumerate() {
-            let name = node.id.as_deref().map(str::to_owned);
-            scene.path.push(name.unwrap_or_else(|| index.to_string()));
+            scene.path.push(name_of(node, index));
             self.add(node, parent, scene, out)?;
             scene.path.pop();
         }
@@ -137,53 +176,127 @@ impl Resolver {
         scene: &mut Scene,
         out: &mut Vec<Command>,
     ) -> Result<(), SceneError> {
-        if !is_finite(node) {
-            return Err(scene.refuse("every number has to be finite"));
+        scene.enter(node)?;
+        if is_seen(node) {
+            let measured = self.measure(node, scene)?;
+            self.put(node, [node.x, node.y], &measured, parent, scene, out)?;
         }
-        if node.opacity <= 0.0 || node.scale.contains(&0.0) {
-            return Ok(());
-        }
-        let size = self.size_of(node, scene)?;
-        let place = parent * place_of(node, size);
-        let mut commands = Vec::new();
-        self.add_content(node, size, place, scene, &mut commands)?;
-        out.extend(together(
-            commands,
-            node.opacity,
-            node.blur * scale_of(place),
-        ));
+        scene.leave();
         Ok(())
     }
 
-    fn size_of(&mut self, node: &Node, scene: &mut Scene) -> Result<[f64; 2], SceneError> {
+    /// The node with its anchor at a place in its parent.
+    fn put(
+        &mut self,
+        node: &Node,
+        at: [f64; 2],
+        measured: &Measured,
+        parent: Affine,
+        scene: &mut Scene,
+        out: &mut Vec<Command>,
+    ) -> Result<(), SceneError> {
+        let size = measured.size;
+        let place = parent * place_of(node, at, size);
+        if node.blur > 0.0
+            && let Some(soft) = soft_box(node, size, place)
+        {
+            out.push(soft);
+            return Ok(());
+        }
+        let flat = if node.tilt.is_some() {
+            Affine::IDENTITY
+        } else {
+            place
+        };
+        let mut commands = Vec::new();
+        let has_box_shadow = add_box_shadow(node, size, flat, &mut commands);
+        self.add_content(node, measured, flat, scene, &mut commands)?;
+        if !needs_layer(node, has_box_shadow) {
+            out.extend(faded(commands, node.opacity));
+            return Ok(());
+        }
+        if is_empty(&commands) {
+            return Ok(());
+        }
+        let mut layer = Layer {
+            opacity: node.opacity.min(1.0),
+            blend: node.blend,
+            backdrop: backdrop_of(node, size, place),
+            tilt: node
+                .tilt
+                .map(|tilt| tilted(&tilt, node.anchor, size).then(place)),
+            ..Layer::of(commands)
+        };
+        if layer.tilt.is_some() && layer.backdrop.is_some() {
+            return Err(scene.refuse("a node that is tilted can't have backdropBlur"));
+        }
+        if layer.backdrop.is_some() {
+            scene.count_blur()?;
+        }
+        if let NodeContent::Group {
+            mask: Some(mask), ..
+        } = &node.content
+        {
+            let mut shown = Vec::new();
+            scene.path.push("mask".to_owned());
+            self.add(mask, flat, scene, &mut shown)?;
+            scene.path.pop();
+            layer.mask = Some(shown);
+        }
+        dress(node, &mut layer, flat, has_box_shadow, scene)?;
+        scene.count_layer()?;
+        out.push(Command::Layer(Box::new(layer)));
+        Ok(())
+    }
+
+    pub(crate) fn measure(
+        &mut self,
+        node: &Node,
+        scene: &mut Scene,
+    ) -> Result<Measured, SceneError> {
+        let own = |size| Measured {
+            size,
+            inner: Inner::Own,
+        };
         let natural = match &node.content {
-            NodeContent::Text(text) => return Ok(self.text.lay_out(text).size),
+            NodeContent::Flex(_) => return self.measure_flex(node, scene),
+            NodeContent::Text(text) => {
+                scene.check_letters(&text.text, text.style.size)?;
+                return Ok(own(self.text.lay_out(text).size));
+            }
             NodeContent::Svg { markup } => {
                 let [width, height] = self.drawing(markup, scene)?.size();
-                return Ok(match (node.w, node.h) {
+                return Ok(own(match (node.w, node.h) {
                     (Some(w), Some(h)) => [w, h],
                     (Some(w), None) => [w, w * height / width],
                     (None, Some(h)) => [h * width / height, h],
                     (None, None) => [width, height],
-                });
+                }));
             }
-            NodeContent::Image { .. } => scene.canvas,
+            NodeContent::Image { .. }
+            | NodeContent::Shader(_)
+            | NodeContent::Particles(_)
+            | NodeContent::Confetti(_) => scene.canvas,
             NodeContent::Group { .. } | NodeContent::Shape(_) => [0.0, 0.0],
         };
-        Ok([node.w.unwrap_or(natural[0]), node.h.unwrap_or(natural[1])])
+        Ok(own([
+            node.w.unwrap_or(natural[0]),
+            node.h.unwrap_or(natural[1]),
+        ]))
     }
 
     fn add_content(
         &mut self,
         node: &Node,
-        size: [f64; 2],
+        measured: &Measured,
         place: Affine,
         scene: &mut Scene,
         out: &mut Vec<Command>,
     ) -> Result<(), SceneError> {
+        let size = measured.size;
         let area = Rect::new(0.0, 0.0, size[0], size[1]);
         match &node.content {
-            NodeContent::Group { children, clip } => {
+            NodeContent::Group { children, clip, .. } => {
                 let Some(radius) = clip else {
                     return self.add_all(children, place, scene, out);
                 };
@@ -192,16 +305,32 @@ impl Resolver {
                 self.add_all(children, place, scene, out)?;
                 out.push(Command::Unclip);
             }
+            NodeContent::Flex(flex) => {
+                if let Some(panel) = &flex.panel {
+                    self.add_shape(panel, area, place, scene, out)?;
+                }
+                if let Inner::Flex(spots) = &measured.inner {
+                    self.add_spots(&flex.children, spots, place, scene, out)?;
+                }
+            }
             NodeContent::Shape(shape) => self.add_shape(shape, area, place, scene, out)?,
-            NodeContent::Text(text) => self.add_text(text, place, out),
+            NodeContent::Text(text) => {
+                let text = match &measured.inner {
+                    Inner::Text(fitted) => fitted,
+                    _ => text,
+                };
+                self.add_text(text, place, out);
+            }
             NodeContent::Image {
                 picture,
                 fit,
                 radius,
+                focus,
             } => out.push(Command::Picture {
                 source: PictureSource::Decoded {
-                    index: scene.picture(picture),
+                    index: scene.picture(picture)?,
                     fit: *fit,
+                    focus: *focus,
                 },
                 rect: area,
                 radius: *radius,
@@ -218,6 +347,40 @@ impl Resolver {
                     opacity: 1.0,
                 });
             }
+            NodeContent::Shader(shader) => out.push(Command::Shader {
+                shader: Arc::new((**shader).clone()),
+                size,
+                place,
+                opacity: 1.0,
+            }),
+            NodeContent::Particles(node) => {
+                scene.count_pieces(node.points.len())?;
+                push_pieces(particles(node), place, out);
+            }
+            NodeContent::Confetti(node) => {
+                scene.count_pieces(node.count)?;
+                push_pieces(confetti(node, size), place, out);
+            }
+        }
+        Ok(())
+    }
+
+    fn add_spots(
+        &mut self,
+        children: &[Node],
+        spots: &[Spot],
+        place: Affine,
+        scene: &mut Scene,
+        out: &mut Vec<Command>,
+    ) -> Result<(), SceneError> {
+        for (index, (child, spot)) in children.iter().zip(spots).enumerate() {
+            scene.path.push(name_of(child, index));
+            scene.enter(child)?;
+            if is_seen(child) {
+                self.put(child, spot.at, &spot.measured, place, scene, out)?;
+            }
+            scene.leave();
+            scene.path.pop();
         }
         Ok(())
     }
@@ -230,6 +393,7 @@ impl Resolver {
         scene: &mut Scene,
         out: &mut Vec<Command>,
     ) -> Result<(), SceneError> {
+        let is_curve = shape.fill.is_none();
         let geometry = match &shape.outline {
             Outline::Rect { radii } => box_geometry(area, *radii),
             Outline::Ellipse => {
@@ -237,10 +401,20 @@ impl Resolver {
                 Geometry::Path(Arc::new(path))
             }
             Outline::Path(data) => Geometry::Path(self.path(data, scene)?),
+            Outline::Sector(sector) => {
+                let path = sector_path(sector, area, is_curve && sector.inner.is_none());
+                Geometry::Path(Arc::new(path))
+            }
         };
-        let area = geometry.bounds();
+        let area = match &shape.outline {
+            Outline::Path(_) => geometry.bounds(),
+            _ => area,
+        };
+        if area.width() <= 0.0 && area.height() <= 0.0 {
+            return Ok(());
+        }
         if let Some(fill) = &shape.fill {
-            check_stops(fill, scene)?;
+            scene.check_fill(fill)?;
             out.push(Command::Fill {
                 geometry: geometry.clone(),
                 place,
@@ -250,8 +424,19 @@ impl Resolver {
                 },
             });
         }
-        if let Some(stroke) = shape.stroke.as_ref().filter(|stroke| stroke.width > 0.0) {
-            check_stops(&stroke.fill, scene)?;
+        let [from, to] = shape.trim;
+        let is_stroked = to > from && to > 0.0 && from < 1.0;
+        if let Some(stroke) = shape.stroke.as_ref().filter(|_| is_stroked) {
+            scene.check_stroke(stroke)?;
+            if stroke.width <= 0.0 {
+                return Ok(());
+            }
+            let geometry = if from > 0.0 || to < 1.0 {
+                Geometry::Path(Arc::new(trimmed(&geometry.to_path(), shape.trim)))
+            } else {
+                geometry
+            };
+            let has_gaps = stroke.dash.iter().any(|length| *length > 0.0);
             out.push(Command::Stroke {
                 geometry,
                 place,
@@ -259,7 +444,15 @@ impl Resolver {
                     fill: stroke.fill.clone(),
                     area,
                 },
-                width: stroke.width,
+                line: StrokeLine {
+                    width: stroke.width,
+                    cap: stroke.cap,
+                    dash: if has_gaps {
+                        stroke.dash.clone()
+                    } else {
+                        Vec::new()
+                    },
+                },
             });
         }
         Ok(())
@@ -269,6 +462,7 @@ impl Resolver {
         if let Some(path) = self.paths.get(data) {
             return Ok(Arc::clone(path));
         }
+        scene.check_path(data)?;
         let path = BezPath::from_svg(data)
             .map_err(|error| scene.refuse(format!("the path can't be read: {error}")))?;
         let path = Arc::new(path);
@@ -298,41 +492,37 @@ fn keep<T>(kept: &mut HashMap<Arc<str>, Arc<T>>, key: &Arc<str>, value: &Arc<T>)
     kept.insert(Arc::clone(key), Arc::clone(value));
 }
 
-fn is_finite(node: &Node) -> bool {
-    let sides = [node.w.unwrap_or(0.0), node.h.unwrap_or(0.0)];
-    let rest = [node.x, node.y, node.rotate, node.opacity, node.blur];
-    let numbers = rest.iter().chain(&sides).chain(&node.anchor);
-    numbers.chain(&node.scale).all(|number| number.is_finite())
+fn name_of(node: &Node, index: usize) -> String {
+    node.id
+        .as_deref()
+        .map_or_else(|| index.to_string(), str::to_owned)
 }
 
-fn check_stops(fill: &Fill, scene: &Scene) -> Result<(), SceneError> {
-    let (Fill::Linear { stops, .. } | Fill::Radial { stops, .. } | Fill::Conic { stops, .. }) =
-        fill
-    else {
-        return Ok(());
-    };
-    if (1..=MAX_STOPS).contains(&stops.len()) {
-        return Ok(());
-    }
-    let count = stops.len();
-    Err(scene.refuse(format!(
-        "a gradient has 1 to {MAX_STOPS} stops, not {count}"
-    )))
+fn is_seen(node: &Node) -> bool {
+    !node.is_hidden && node.opacity > 0.0 && !node.scale.contains(&0.0)
 }
 
-fn box_geometry(area: Rect, radii: [f64; 4]) -> Geometry {
-    if radii.iter().all(|radius| *radius <= 0.0) {
-        Geometry::Rect(area)
-    } else {
-        Geometry::Rounded(area, radii)
+fn push_pieces(pieces: Vec<Piece>, place: Affine, out: &mut Vec<Command>) {
+    if !pieces.is_empty() {
+        out.push(Command::Pieces {
+            pieces: pieces.into(),
+            place,
+            opacity: 1.0,
+        });
     }
 }
 
-/// From the node's own pixels to its parent's.
-fn place_of(node: &Node, size: [f64; 2]) -> Affine {
+/// From the node's own pixels to its parent's, with its anchor `at` this place.
+fn place_of(node: &Node, at: [f64; 2], size: [f64; 2]) -> Affine {
     let pivot = Vec2::new(node.anchor[0] * size[0], node.anchor[1] * size[1]);
-    Affine::translate((node.x, node.y))
+    let lean = if node.skew_x == 0.0 {
+        Affine::IDENTITY
+    } else {
+        Affine::skew(-libm::tan(node.skew_x.to_radians()), 0.0)
+    };
+    Affine::translate((at[0], at[1]))
         * turn(node.rotate)
+        * lean
         * Affine::scale_non_uniform(node.scale[0], node.scale[1])
         * Affine::translate(-pivot)
 }
@@ -349,36 +539,4 @@ pub fn turn(degrees: f64) -> Affine {
 /// How much larger a place makes things, in both directions together.
 pub fn scale_of(place: Affine) -> f64 {
     place.determinant().abs().sqrt()
-}
-
-/// Commands that fade and blur as one.
-pub(crate) fn together(mut commands: Vec<Command>, opacity: f64, blur: f64) -> Vec<Command> {
-    if opacity >= 1.0 && blur <= 0.0 || commands.is_empty() {
-        return commands;
-    }
-    if blur <= 0.0
-        && let [only] = commands.as_mut_slice()
-        && fade(only, opacity)
-    {
-        return commands;
-    }
-    vec![Command::Layer(Layer {
-        commands,
-        opacity,
-        blur,
-    })]
-}
-
-/// False for a command that can't fade on its own.
-fn fade(command: &mut Command, by: f64) -> bool {
-    match command {
-        Command::Fill { paint, .. } | Command::Stroke { paint, .. } => {
-            paint.fill = paint.fill.faded(by);
-        }
-        // Letters that overlap would show through each other.
-        Command::Letters { .. } | Command::Clip { .. } | Command::Unclip => return false,
-        Command::Picture { opacity, .. } | Command::Drawing { opacity, .. } => *opacity *= by,
-        Command::Layer(layer) => layer.opacity *= by,
-    }
-    true
 }

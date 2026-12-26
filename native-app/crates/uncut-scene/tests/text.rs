@@ -23,6 +23,7 @@ fn style(family: &str, size: f64, weight: f64, width: TextWidth) -> TextStyle {
         tabular: false,
         align: TextAlign::Left,
         width,
+        max_lines: None,
     }
 }
 
@@ -187,7 +188,7 @@ fn a_panel_reserves_its_padding_and_lies_below_the_letters() {
     let mut resolver = resolver();
     let bare = laid(&drawn(&mut resolver, plain("label"))).size;
     let panel = Panel {
-        color: Color([0.0, 0.0, 0.0, 1.0]),
+        fill: Fill::Solid(Color([0.0, 0.0, 0.0, 1.0])),
         padding: [20.0, 10.0],
         radius: 8.0,
         around_lines: false,
@@ -210,10 +211,7 @@ fn a_panel_reserves_its_padding_and_lies_below_the_letters() {
 fn a_shadow_and_a_stroke_lie_below_the_letters() {
     let mut resolver = resolver();
     let node = TextNode {
-        stroke: Some(Stroke {
-            width: 4.0,
-            fill: Fill::Solid(Color([0.0, 0.0, 0.0, 1.0])),
-        }),
+        stroke: Some(Stroke::new(4.0, Fill::Solid(Color([0.0, 0.0, 0.0, 1.0])))),
         shadow: Some(Shadow {
             x: 0.0,
             y: 2.0,
@@ -242,10 +240,10 @@ fn words_on_their_way_leave_the_lines_as_they_are() {
     let content = "one two three";
     let there = drawn(&mut resolver, plain(content));
     let part = TextPart {
-        range: 4..7,
         opacity: 0.5,
         scale: 0.8,
-        shift: 6.0,
+        shift: [0.0, 6.0],
+        ..TextPart::still(4..7)
     };
     let node = TextNode {
         parts: vec![part],
@@ -271,6 +269,7 @@ fn a_span_changes_only_its_own_letters() {
         range: 4..7,
         color: Some(red),
         weight: Some(800.0),
+        italic: None,
         fonts: None,
         scale: 1.0,
         marker: None,
@@ -302,4 +301,32 @@ fn the_font_of_a_brand_wins_over_a_bundled_one() {
     assert_ne!(own.digest(), plain.digest());
     assert!(plain.has("DM Sans") && plain.has("Inter") && plain.has("JetBrains Mono"));
     assert!(!plain.has("Surely Not Installed"));
+}
+
+#[test]
+fn a_text_with_too_many_lines_ends_in_an_ellipsis() {
+    let mut resolver = resolver();
+    let content = "one two three four five six seven eight nine ten";
+    let mut lines = |max_lines| {
+        let style = TextStyle {
+            max_lines,
+            ..style("DM Sans", 48.0, 400.0, TextWidth::Fixed(300.0))
+        };
+        Arc::clone(laid(&drawn(&mut resolver, text(content, style))))
+    };
+    assert!(lines(None).lines.len() > 3);
+    let short = lines(Some(2));
+    assert_eq!(short.lines.len(), 2);
+    let end = short.lines[1].text.end;
+    assert!(
+        end < content.len() && short.lines[1].width <= 300.0,
+        "{end}"
+    );
+}
+
+#[test]
+fn capitals_are_taller_than_small_letters() {
+    let heights = resolver().letter_heights(&plain("Ax"));
+    assert!((heights.capital - 0.7 * 48.0).abs() < 1.0, "{heights:?}");
+    assert!((heights.small - 0.5 * 48.0).abs() < 2.0, "{heights:?}");
 }

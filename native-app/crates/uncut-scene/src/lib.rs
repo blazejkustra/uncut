@@ -3,24 +3,31 @@
 
 mod digest;
 mod draw;
+mod flex;
 mod letters;
+mod limits;
+mod looks;
 mod node;
+mod pieces;
 mod resolve;
+mod shapes;
 mod svg;
 mod text;
 
 pub use draw::{
-    Bitmap, CURVE_TOLERANCE, Command, DrawList, Geometry, ItemFrame, Layer, Letters, Paint,
-    PictureRef, PictureSource, bounds_of,
+    BLUR_REACH, Backdrop, Bitmap, CURVE_TOLERANCE, Command, DrawList, Geometry, Homography,
+    ItemFrame, Layer, Letters, Light, Paint, PictureRef, PictureSource, Piece, Shade, StrokeLine,
+    bounds_of, corners_of,
 };
 pub use node::{
-    Color, Fill, Fit, MAX_STOPS, Node, NodeContent, Outline, Shadow, Shape, Stop, Stroke,
+    Blend, Cap, Color, Confetti, Fill, Fit, Flex, Glow, MAX_STOPS, Node, NodeContent, Outline,
+    Particles, Place, Sector, Shader, Shadow, Shape, Stop, Stroke, Tilt,
 };
 pub use resolve::{Resolver, SceneError, scale_of, turn};
 pub use svg::Drawing;
 pub use text::{
-    FontName, Fonts, Laid, Line, Marker, Panel, PanelRect, PlacedGlyph, Run, STEM_ROOM, TextAlign,
-    TextNode, TextPart, TextSpan, TextStyle, TextWidth, stem_growth,
+    FontName, Fonts, Laid, LetterHeights, Line, Marker, Panel, PanelRect, PlacedGlyph, Run,
+    STEM_ROOM, TextAlign, TextNode, TextPart, TextSpan, TextStyle, TextWidth, stem_growth,
 };
 
 /// The versions this crate's types are made of.

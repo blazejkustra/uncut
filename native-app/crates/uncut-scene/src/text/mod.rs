@@ -66,6 +66,8 @@ pub struct TextStyle {
     pub tabular: bool,
     pub align: TextAlign,
     pub width: TextWidth,
+    /// The rest of a text with more lines is left out, and an ellipsis stands for it.
+    pub max_lines: Option<usize>,
 }
 
 /// A part of a text that looks different. Ranges count bytes.
@@ -74,6 +76,7 @@ pub struct TextSpan {
     pub range: Range<usize>,
     pub color: Option<Color>,
     pub weight: Option<f64>,
+    pub italic: Option<bool>,
     pub fonts: Option<Arc<[FontName]>>,
     /// Of the letters, times the size of the text.
     pub scale: f64,
@@ -89,9 +92,9 @@ pub struct Marker {
 }
 
 /// The panel behind a text.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Panel {
-    pub color: Color,
+    pub fill: Fill,
     /// On the left and right, and at the top and bottom.
     pub padding: [f64; 2],
     pub radius: f64,
@@ -105,8 +108,33 @@ pub struct TextPart {
     pub range: Range<usize>,
     pub opacity: f64,
     pub scale: f64,
-    /// Canvas pixels down.
-    pub shift: f64,
+    /// Canvas pixels to the right and down.
+    pub shift: [f64; 2],
+    /// Degrees clockwise.
+    pub rotate: f64,
+    pub color: Option<Color>,
+}
+
+impl TextPart {
+    /// One that looks as the rest of the text.
+    pub fn still(range: Range<usize>) -> Self {
+        Self {
+            range,
+            opacity: 1.0,
+            scale: 1.0,
+            shift: [0.0; 2],
+            rotate: 0.0,
+            color: None,
+        }
+    }
+}
+
+/// How far letters reach above the baseline, in canvas pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LetterHeights {
+    /// Of small letters without a stem, such as x.
+    pub small: f64,
+    pub capital: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use resvg::tiny_skia::{Pixmap, Transform};
 use smallvec::smallvec;
 use uncut_media::{Alpha, Colour, PixelLayout, Rotation};
-use uncut_scene::kurbo::{Affine, Rect, Vec2};
+use uncut_scene::kurbo::{Affine, Rect, Size, Vec2};
 use uncut_scene::{Bitmap, Drawing, Fit, scale_of};
 use wgpu::{TextureFormat, TextureUsages, TextureView};
 
@@ -109,16 +109,24 @@ pub(crate) fn rasterised(drawing: &Drawing, size: (u32, u32)) -> Option<Pixmap> 
     Some(pixmap)
 }
 
+/// How a picture sits in its box.
+pub(super) struct Sitting {
+    pub rect: Rect,
+    pub fit: Fit,
+    /// The point of the picture that stays in sight when it is cut.
+    pub focus: [f64; 2],
+}
+
 /// A picture scaled to the size it is seen at, cut to its box. `place` leads from the box's pixels to
 /// the canvas texture.
 pub(super) fn fitted(
     shop: &mut Workshop,
     picture: &Footage,
-    rect: Rect,
-    fit: Fit,
+    sitting: &Sitting,
     place: Affine,
 ) -> Option<Patch> {
-    let whole = fitted_rect(picture.shown(), rect, fit);
+    let rect = sitting.rect;
+    let whole = fitted_rect(picture.shown(), sitting);
     let covers = whole.intersect(rect);
     if covers.is_zero_area() {
         return None;
@@ -150,15 +158,23 @@ pub(super) fn fitted(
     })
 }
 
-fn fitted_rect((width, height): (u32, u32), rect: Rect, fit: Fit) -> Rect {
+fn fitted_rect((width, height): (u32, u32), sitting: &Sitting) -> Rect {
+    let rect = sitting.rect;
     let (width, height) = (f64::from(width), f64::from(height));
     let (across, down) = (rect.width() / width, rect.height() / height);
-    let scale = match fit {
+    let scale = match sitting.fit {
         Fit::Fill => return rect,
         Fit::Cover => across.max(down),
         Fit::Contain => across.min(down),
     };
-    Rect::from_center_size(rect.center(), (width * scale, height * scale))
+    let size = Size::new(width * scale, height * scale);
+    let free = rect.size() - size;
+    let corner = rect.origin()
+        + Vec2::new(
+            free.width * sitting.focus[0],
+            free.height * sitting.focus[1],
+        );
+    Rect::from_origin_size(corner, size)
 }
 
 /// From the pixels of a texture to the rectangle it covers.

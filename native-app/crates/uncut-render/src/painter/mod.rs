@@ -3,23 +3,26 @@
 //! texture.
 
 mod gradient;
+mod layers;
 mod pictures;
+mod pieces;
 mod region;
+mod shader;
 
 use std::sync::Arc;
 
 use glifo::{FontEmbolden, Glyph};
 use uncut_media::Frame;
-use uncut_scene::kurbo::{Affine, Diagonal2, Join, Rect, Stroke};
+use uncut_scene::kurbo::{self, Affine, BezPath, Diagonal2, Join, Rect, Stroke, StrokeOpts};
 use uncut_scene::peniko::color::{AlphaColor, Srgb};
 use uncut_scene::peniko::{Extend, ImageQuality, ImageSampler};
 use uncut_scene::{
-    CURVE_TOLERANCE, Color, Command, Fill, Fit, Geometry, Layer, Letters, Paint, PictureSource,
-    Run, STEM_ROOM, bounds_of, scale_of, stem_growth,
+    BLUR_REACH, CURVE_TOLERANCE, Cap, Color, Command, Fill, Fit, Geometry, Letters, Paint,
+    PictureSource, Run, STEM_ROOM, StrokeLine, bounds_of, scale_of, stem_growth,
 };
 use vello_gpu::{
     Image, ImageSource, RenderOptions, RenderTarget, RenderTargetConfig, Renderer, ResetOptions,
-    Resources, Scene, TextureBindings, TextureId, TextureRegion,
+    Resources, Scene, TargetInit, TextureBindings, TextureId, TextureRegion,
 };
 use wgpu::TextureView;
 
@@ -31,10 +34,15 @@ pub(crate) use region::{Region, region};
 
 pub(crate) use pictures::rasterised;
 
-use pictures::{Patch, Rasters, fitted};
+use pictures::{Patch, Rasters, Sitting, fitted};
+use pieces::PiecePress;
 
-/// Beyond this many sigmas nothing is left of a blur.
-pub(crate) const BLUR_REACH: f64 = 3.0;
+/// A blur of fewer pixels than this isn't seen.
+const LEAST_SIGMA: f64 = 0.1;
+/// By how many pixels a line may leave the curve it stands for.
+const SMOOTH: f64 = 0.04;
+/// Vello's blurred box leaves out the root of two in its error function.
+const VELLO_SIGMA: f64 = std::f64::consts::SQRT_2;
 
 /// Gives the decoded picture behind an entry of a list.
 pub(crate) type Lookup<'a> = dyn Fn(usize) -> Option<&'a Arc<Frame>> + 'a;
@@ -44,6 +52,7 @@ pub(crate) struct Painter {
     resources: Resources,
     spare: Vec<Scene>,
     rasters: Rasters,
+    pieces: PiecePress,
     textures: u64,
 }
 
@@ -60,7 +69,12 @@ pub(crate) struct Manner {
 
 /// A region that is being painted.
 struct Canvas {
+    region: Region,
     scene: Scene,
+    /// Whether a part of it is painted already, and the scene goes over that.
+    is_begun: bool,
+    /// Those that cut whatever comes next.
+    clips: Vec<(Geometry, Affine)>,
     bindings: TextureBindings,
     /// From the list's pixels to the region's.
     base: Affine,
@@ -82,6 +96,7 @@ impl Painter {
             resources,
             spare: Vec::new(),
             rasters: Rasters::default(),
+            pieces: PiecePress::new(&gpu.device),
             textures: 0,
         }
     }
@@ -131,7 +146,10 @@ impl Painter {
     ) -> Result<(), RenderError> {
         let from_canvas = region.to_canvas().inverse();
         let mut canvas = Canvas {
+            region: region.clone(),
             scene: self.scene(region.sheet.size)?,
+            is_begun: false,
+            clips: Vec::new(),
             bindings: TextureBindings::new(),
             base: from_canvas * base,
             from_canvas,
@@ -140,10 +158,24 @@ impl Painter {
         for command in commands {
             self.add(shop, command, lookup, base, &mut canvas)?;
         }
+        self.flush(shop, &mut canvas)?;
+        self.spare.push(canvas.scene);
+        Ok(())
+    }
+
+    /// Paints what the scene holds, so that what follows can read it.
+    fn flush(&mut self, shop: &mut Workshop, canvas: &mut Canvas) -> Result<(), RenderError> {
+        for _ in &canvas.clips {
+            canvas.scene.pop_clip();
+        }
         let target = RenderTarget {
-            view: &region.sheet.view,
+            view: &canvas.region.sheet.view,
             depth_view: None,
         };
+        let mut options = RenderOptions::default();
+        if canvas.is_begun {
+            options.target_init = TargetInit::SrcOver;
+        }
         self.renderer
             .render(
                 &canvas.scene,
@@ -151,10 +183,15 @@ impl Painter {
                 &mut shop.encoder,
                 target,
                 &canvas.bindings,
-                RenderOptions::default(),
+                options,
             )
             .map_err(|error| RenderError::Unsupported(error.to_string()))?;
-        self.spare.push(canvas.scene);
+        canvas.is_begun = true;
+        canvas.scene.reset();
+        canvas.bindings = TextureBindings::new();
+        for (geometry, place) in &canvas.clips {
+            cut(&mut canvas.scene, geometry, canvas.base * *place);
+        }
         Ok(())
     }
 
@@ -190,21 +227,39 @@ impl Painter {
                 paint,
             } => {
                 if self.set_paint(shop, command, (paint, *place), base, canvas) {
-                    canvas.scene.set_transform(canvas.base * *place);
-                    fill(&mut canvas.scene, geometry);
+                    fill(&mut canvas.scene, geometry, canvas.base * *place);
                 }
             }
             Command::Stroke {
                 geometry,
                 place,
                 paint,
-                width,
+                line,
             } => {
                 if self.set_paint(shop, command, (paint, *place), base, canvas) {
                     canvas.scene.set_transform(canvas.base * *place);
-                    let line = Stroke::new(*width).with_join(Join::Miter);
-                    canvas.scene.set_stroke(line);
-                    canvas.scene.stroke_path(&geometry.to_path());
+                    let scale = scale_of(canvas.base * *place);
+                    let outline = outlined(geometry, line, scale);
+                    canvas.scene.fill_path(&smooth(&outline, scale));
+                }
+            }
+            Command::Soft {
+                rect,
+                radius,
+                sigma,
+                color,
+                place,
+            } => {
+                canvas.scene.set_paint(solid(*color));
+                canvas.scene.reset_paint_transform();
+                let place = canvas.base * *place;
+                canvas.scene.set_transform(place);
+                if *sigma > LEAST_SIGMA {
+                    let (radius, sigma) = (*radius as f32, (*sigma * VELLO_SIGMA) as f32);
+                    canvas.scene.fill_blurred_rounded_rect(rect, radius, sigma);
+                } else {
+                    let sharp = Geometry::Rounded(*rect, [*radius; 4]);
+                    fill(&mut canvas.scene, &sharp, place);
                 }
             }
             Command::Letters {
@@ -229,14 +284,21 @@ impl Painter {
                 place,
                 opacity,
             } => {
-                let (picture, fit) = match source {
-                    PictureSource::Decoded { index, fit } => match lookup(*index) {
-                        Some(frame) => (shop.import(frame)?, *fit),
+                let (picture, fit, focus) = match source {
+                    PictureSource::Decoded { index, fit, focus } => match lookup(*index) {
+                        Some(frame) => (shop.import(frame)?, *fit, *focus),
                         None => return Ok(()),
                     },
-                    PictureSource::Bitmap(bitmap) => (self.rasters.bitmap(shop, bitmap), Fit::Fill),
+                    PictureSource::Bitmap(bitmap) => {
+                        (self.rasters.bitmap(shop, bitmap), Fit::Fill, [0.5; 2])
+                    }
                 };
-                let Some(patch) = fitted(shop, &picture, *rect, fit, base * *place) else {
+                let sitting = Sitting {
+                    rect: *rect,
+                    fit,
+                    focus,
+                };
+                let Some(patch) = fitted(shop, &picture, &sitting, base * *place) else {
                     return Ok(());
                 };
                 self.lay_patch(canvas, &patch, *place, *radius, *opacity);
@@ -250,44 +312,74 @@ impl Painter {
                     self.lay_patch(canvas, &patch, *place, 0.0, *opacity);
                 }
             }
-            Command::Clip { geometry, place } => {
-                canvas.scene.set_transform(canvas.base * *place);
-                match geometry {
-                    Geometry::Rect(rect) => canvas.scene.push_clip_rect(rect),
-                    other => canvas.scene.push_clip_path(&other.to_path()),
+            Command::Shader {
+                shader,
+                size,
+                place,
+                opacity,
+            } => {
+                let place = base * *place;
+                if let Some(region) = shader::draw(shop, shader, *size, place, canvas.area)? {
+                    self.lay_within(canvas, &region, *size, place, *opacity);
                 }
             }
-            Command::Unclip => canvas.scene.pop_clip(),
+            Command::Pieces {
+                pieces,
+                place,
+                opacity,
+            } => {
+                let bounds = command
+                    .bounds()
+                    .map(|bounds| base.transform_rect_bbox(bounds));
+                let Some(region) = bounds.and_then(|bounds| region(shop, bounds, canvas.area))
+                else {
+                    return Ok(());
+                };
+                let place = region.to_canvas().inverse() * base * *place;
+                self.pieces
+                    .draw(shop, pieces, place, *opacity, &region.sheet);
+                self.lay_region(canvas, &region, 1.0);
+            }
+            Command::Clip { geometry, place } => {
+                cut(&mut canvas.scene, geometry, canvas.base * *place);
+                canvas.clips.push((geometry.clone(), *place));
+            }
+            Command::Unclip => {
+                canvas.scene.pop_clip();
+                canvas.clips.pop();
+            }
             Command::Layer(layer) => self.add_layer(shop, layer, lookup, base, canvas)?,
         }
         Ok(())
     }
 
-    fn add_layer(
+    /// The texture of a region over the place it stands for.
+    fn lay_region(&mut self, canvas: &mut Canvas, region: &Region, opacity: f64) {
+        let image = self.image(canvas, &region.sheet.view, ImageQuality::Low, opacity);
+        canvas.scene.set_paint(image);
+        let place = canvas.from_canvas * region.to_canvas();
+        canvas.scene.set_paint_transform(place);
+        canvas.scene.set_transform(Affine::IDENTITY);
+        let area = canvas.from_canvas.transform_rect_bbox(region.area());
+        canvas.scene.fill_rect(&area);
+    }
+
+    /// The same, but only inside a box, whose edges are smooth. `place` leads from the box to the
+    /// canvas texture.
+    fn lay_within(
         &mut self,
-        shop: &mut Workshop,
-        layer: &Layer,
-        lookup: &Lookup,
-        base: Affine,
         canvas: &mut Canvas,
-    ) -> Result<(), RenderError> {
-        let manner = Manner {
-            base,
-            sigma: layer.blur * scale_of(base),
-            most: canvas.area,
-        };
-        let painted = self.paint(shop, &layer.commands, lookup, &manner)?;
-        if let Some(region) = painted {
-            let image = self.image(canvas, &region.sheet.view, ImageQuality::Low, layer.opacity);
-            canvas.scene.set_paint(image);
-            canvas
-                .scene
-                .set_paint_transform(canvas.from_canvas * region.to_canvas());
-            canvas.scene.set_transform(Affine::IDENTITY);
-            let area = canvas.from_canvas.transform_rect_bbox(region.area());
-            canvas.scene.fill_rect(&area);
-        }
-        Ok(())
+        region: &Region,
+        [width, height]: [f64; 2],
+        place: Affine,
+        opacity: f64,
+    ) {
+        let image = self.image(canvas, &region.sheet.view, ImageQuality::Low, opacity);
+        canvas.scene.set_paint(image);
+        let to_box = place.inverse() * region.to_canvas();
+        canvas.scene.set_paint_transform(to_box);
+        canvas.scene.set_transform(canvas.from_canvas * place);
+        canvas.scene.fill_rect(&Rect::new(0.0, 0.0, width, height));
     }
 
     /// False when there is nothing to paint with.
@@ -336,6 +428,7 @@ impl Painter {
             fill(
                 &mut canvas.scene,
                 &Geometry::Rounded(patch.covers, [radius; 4]),
+                canvas.base * place,
             );
         } else {
             canvas.scene.fill_rect(&patch.covers);
@@ -423,12 +516,56 @@ fn embolden(run: &Run, growth: f64) -> FontEmbolden {
     FontEmbolden::new(Diagonal2::new(growth, growth)).with_tolerance(CURVE_TOLERANCE)
 }
 
-fn fill(scene: &mut Scene, geometry: &Geometry) {
+fn pen(line: &StrokeLine, geometry: &Geometry) -> Stroke {
+    let cap = match line.cap {
+        Cap::Butt => kurbo::Cap::Butt,
+        Cap::Round => kurbo::Cap::Round,
+        Cap::Square => kurbo::Cap::Square,
+    };
+    let is_round = line.cap == Cap::Round && !matches!(geometry, Geometry::Rect(_));
+    let join = if is_round { Join::Round } else { Join::Miter };
+    let pen = Stroke::new(line.width).with_caps(cap).with_join(join);
+    if line.dash.is_empty() {
+        pen
+    } else {
+        pen.with_dashes(0.0, line.dash.iter().copied())
+    }
+}
+
+fn outlined(geometry: &Geometry, line: &StrokeLine, scale: f64) -> BezPath {
+    let tolerance = SMOOTH / scale.max(1e-3);
+    let options = StrokeOpts::default();
+    kurbo::stroke(
+        geometry.to_path(),
+        &pen(line, geometry),
+        &options,
+        tolerance,
+    )
+}
+
+/// The path in lines, finer than vello cuts its curves, whose small circles have corners.
+fn smooth(path: &BezPath, scale: f64) -> BezPath {
+    let mut lines = BezPath::new();
+    kurbo::flatten(path, SMOOTH / scale.max(1e-3), |line| lines.push(line));
+    lines
+}
+
+fn cut(scene: &mut Scene, geometry: &Geometry, place: Affine) {
+    scene.set_transform(place);
+    match geometry {
+        Geometry::Rect(rect) => scene.push_clip_rect(rect),
+        other => scene.push_clip_path(&smooth(&other.to_path(), scale_of(place))),
+    }
+}
+
+fn fill(scene: &mut Scene, geometry: &Geometry, place: Affine) {
+    scene.set_transform(place);
+    let scale = scale_of(place);
     match geometry {
         Geometry::Rect(rect) => scene.fill_rect(rect),
-        Geometry::Path(path) => scene.fill_path(path),
+        Geometry::Path(path) => scene.fill_path(&smooth(path, scale)),
         Geometry::Rounded(rect, _) if rect.is_zero_area() => {}
-        rounded @ Geometry::Rounded(..) => scene.fill_path(&rounded.to_path()),
+        rounded @ Geometry::Rounded(..) => scene.fill_path(&smooth(&rounded.to_path(), scale)),
     }
 }
 

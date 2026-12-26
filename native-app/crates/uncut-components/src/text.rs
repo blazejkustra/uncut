@@ -66,16 +66,16 @@ pub fn text_node(visual: &Visual, project: &Project, theme: &ThemeStyle) -> Node
         fill: Fill::Solid(
             theme.token_or_default(Some(styled.text("color").unwrap_or(&look.color)), "fg"),
         ),
-        stroke: decor.stroke.as_ref().map(|stroke| Stroke {
-            width: stroke.width,
-            fill: Fill::Solid(theme.color(stroke.color.as_deref(), "#000000")),
+        stroke: decor.stroke.as_ref().map(|stroke| {
+            let color = theme.color(stroke.color.as_deref(), "#000000");
+            Stroke::new(stroke.width, Fill::Solid(color))
         }),
         shadow: shadow_of(&decor, project, theme),
         panel: decor.background.as_ref().map(|background| {
             let padding = background.padding.unwrap_or(0.0).max(0.0);
             let color = theme.color(Some(&background.color), "#000000");
             Panel {
-                color: color.with_opacity(background.opacity.unwrap_or(1.0)),
+                fill: Fill::Solid(color.with_opacity(background.opacity.unwrap_or(1.0))),
                 padding: [padding, padding / 2.0],
                 radius: background.radius.unwrap_or(0.0).max(0.0),
                 around_lines: background.around_lines,
@@ -147,6 +147,7 @@ fn text_style(
             || TextWidth::UpTo((canvas_width - placement.x).max(NARROWEST * canvas_width)),
             TextWidth::Fixed,
         ),
+        max_lines: None,
     }
 }
 
@@ -220,10 +221,8 @@ impl Letters {
             if !has_background && !shown.1.is_empty() {
                 let range = letters.push(&case.apply(shown.1), bit.marks, styled);
                 letters.parts.push(TextPart {
-                    range,
                     opacity: 0.0,
-                    scale: 1.0,
-                    shift: 0.0,
+                    ..TextPart::still(range)
                 });
             }
         }
@@ -263,6 +262,7 @@ fn span_of(range: Range<usize>, marks: Marks, styled: &Styled) -> TextSpan {
             .accent
             .then(|| styled.theme.token_or_default(accent, "accent")),
         weight: marks.bold.then_some(BOLD),
+        italic: None,
         fonts: marks.mono.then(|| styled.theme.fonts(Some("mono"))),
         scale: if marks.mono { MONO_SCALE } else { 1.0 },
         marker: marker.filter(|_| marks.accent).map(|color| Marker {
@@ -331,15 +331,13 @@ fn word_part(words: &WordMotion, word: usize, em: f64, range: Range<usize>) -> O
     }
     let share = share.max(0.0);
     let still = TextPart {
-        range,
         opacity: share,
-        scale: 1.0,
-        shift: 0.0,
+        ..TextPart::still(range)
     };
     Some(match words.style {
         WordStyle::Fade => still,
         WordStyle::Rise => TextPart {
-            shift: (1.0 - share).powi(3) * RISE * em,
+            shift: [0.0, (1.0 - share).powi(3) * RISE * em],
             ..still
         },
         WordStyle::Pop => TextPart {

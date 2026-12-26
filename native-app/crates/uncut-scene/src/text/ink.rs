@@ -5,7 +5,7 @@ use peniko::FontData;
 use skrifa::instance::{LocationRef, NormalizedCoord, Size};
 use skrifa::{FontRef, GlyphId, MetadataProvider};
 
-use super::PlacedGlyph;
+use super::{LetterHeights, PlacedGlyph, Run};
 
 /// The box around the outlines of glyphs of one run.
 pub(super) fn ink_of(
@@ -35,4 +35,19 @@ pub(super) fn ink_of(
         Some(ink + kurbo::Vec2::new(f64::from(glyph.x), f64::from(glyph.y)))
     });
     boxes.reduce(|all, one| all.union(one))
+}
+
+/// None for a font that doesn't tell.
+pub(super) fn heights_of(run: &Run) -> Option<LetterHeights> {
+    let font = FontRef::from_index(run.font.data.as_ref(), run.font.index).ok()?;
+    let coords: Vec<_> = run
+        .coords
+        .iter()
+        .map(|coord| NormalizedCoord::from_bits(*coord))
+        .collect();
+    let metrics = font.metrics(Size::new(run.size), LocationRef::new(&coords));
+    Some(LetterHeights {
+        small: metrics.x_height?.into(),
+        capital: metrics.cap_height?.into(),
+    })
 }

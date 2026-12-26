@@ -6,23 +6,24 @@ use std::sync::Arc;
 use kurbo::{Affine, Rect, Vec2};
 
 use crate::draw::{Command, Geometry, Letters, Paint, PictureSource};
+use crate::looks::together;
 use crate::node::{Color, Fill};
-use crate::resolve::{Resolver, scale_of, together};
+use crate::resolve::{Resolver, scale_of, turn};
 use crate::text::{Laid, PanelRect, PlacedGlyph, Run, TextNode, TextPart};
 
 impl Resolver {
     pub(crate) fn add_text(&mut self, node: &TextNode, place: Affine, out: &mut Vec<Command>) {
         let laid = self.text.lay_out(node);
-        if let Some(panel) = node.panel {
+        if let Some(panel) = &node.panel {
             out.extend(
                 laid.panels
                     .iter()
-                    .map(|rect| panel_command(rect, panel.color, place)),
+                    .map(|rect| panel_command(rect, panel.fill.clone(), place)),
             );
         }
         for (span, rect) in &laid.markers {
             if let Some(marker) = node.spans[*span].marker {
-                out.push(panel_command(rect, marker.color, place));
+                out.push(panel_command(rect, Fill::Solid(marker.color), place));
             }
         }
         if let Some(shadow) = node.shadow.filter(|shadow| shadow.color.0[3] > 0.0) {
@@ -93,7 +94,11 @@ impl Resolver {
         if is_stroke && stroke.is_none() {
             return;
         }
-        let own = stroke.map_or_else(|| fill_of(node, run), |stroke| stroke.fill.clone());
+        let own = match (stroke, piece.part.and_then(|part| node.parts[part].color)) {
+            (Some(stroke), _) => stroke.fill.clone(),
+            (None, Some(color)) => Fill::Solid(color),
+            (None, None) => fill_of(node, run),
+        };
         out.push(Command::Letters {
             letters: Letters {
                 laid: Arc::clone(laid),
@@ -189,7 +194,8 @@ fn part_place(part: &TextPart, pieces: &[Piece], laid: &Laid) -> Affine {
     });
     let line = &laid.lines[pieces[0].line(laid)];
     let middle = Vec2::new(f64::from(left + right) / 2.0, line.top + line.height / 2.0);
-    Affine::translate(middle + Vec2::new(0.0, part.shift))
+    Affine::translate(middle + Vec2::from((part.shift[0], part.shift[1])))
+        * turn(part.rotate)
         * Affine::scale(part.scale)
         * Affine::translate(-middle)
 }
@@ -199,7 +205,7 @@ fn fill_of(node: &TextNode, run: &Run) -> Fill {
     own.map_or_else(|| node.fill.clone(), Fill::Solid)
 }
 
-fn panel_command(panel: &PanelRect, color: Color, place: Affine) -> Command {
+fn panel_command(panel: &PanelRect, fill: Fill, place: Affine) -> Command {
     let geometry = if panel.radius > 0.0 {
         Geometry::Rounded(panel.rect, [panel.radius; 4])
     } else {
@@ -209,7 +215,7 @@ fn panel_command(panel: &PanelRect, color: Color, place: Affine) -> Command {
         geometry,
         place,
         paint: Paint {
-            fill: Fill::Solid(color),
+            fill,
             area: panel.rect,
         },
     }

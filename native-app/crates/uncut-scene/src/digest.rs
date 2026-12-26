@@ -5,7 +5,10 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::draw::PictureRef;
-use crate::node::{Color, Fill, Fit, Node, NodeContent, Outline, Shadow, Shape, Stroke};
+use crate::node::{
+    Blend, Cap, Color, Confetti, Fill, Fit, Flex, Glow, Node, NodeContent, Outline, Particles,
+    Place, Sector, Shader, Shadow, Shape, Stroke, Tilt,
+};
 use crate::text::{
     FontName, Marker, Panel, TextAlign, TextNode, TextPart, TextSpan, TextStyle, TextWidth,
 };
@@ -44,8 +47,11 @@ digest_hashed!(
     str,
     String,
     Range<usize>,
+    Blend,
+    Cap,
     Fit,
     FontName,
+    Place,
     TextAlign
 );
 
@@ -62,6 +68,12 @@ impl Digest for f32 {
 }
 
 impl<T: Digest + ?Sized> Digest for Arc<T> {
+    fn digest(&self, hasher: &mut DefaultHasher) {
+        (**self).digest(hasher);
+    }
+}
+
+impl<T: Digest + ?Sized> Digest for Box<T> {
     fn digest(&self, hasher: &mut DefaultHasher) {
         (**self).digest(hasher);
     }
@@ -110,12 +122,61 @@ impl Digest for Color {
     }
 }
 
-digest_fields!(Stroke { width, fill });
+digest_fields!(Stroke {
+    width,
+    fill,
+    cap,
+    dash
+});
+digest_fields!(Glow {
+    blur,
+    color,
+    strength
+});
+digest_fields!(Tilt { x, y, perspective });
+digest_fields!(Sector {
+    inner,
+    from,
+    to,
+    radius
+});
+digest_fields!(Flex {
+    children,
+    is_column,
+    gap,
+    padding,
+    align,
+    justify,
+    wrap,
+    panel,
+});
+digest_fields!(Shader {
+    wgsl,
+    params,
+    seconds
+});
+digest_fields!(Particles {
+    points,
+    size,
+    colors
+});
+digest_fields!(Confetti {
+    seconds,
+    seed,
+    count,
+    origin,
+    angle,
+    spread,
+    velocity,
+    size,
+    colors,
+});
 digest_fields!(Shadow { x, y, blur, color });
 digest_fields!(Shape {
     outline,
     fill,
-    stroke
+    stroke,
+    trim
 });
 digest_fields!(TextStyle {
     fonts,
@@ -127,11 +188,13 @@ digest_fields!(TextStyle {
     tabular,
     align,
     width,
+    max_lines,
 });
 digest_fields!(TextSpan {
     range,
     color,
     weight,
+    italic,
     fonts,
     scale,
     marker
@@ -142,7 +205,7 @@ digest_fields!(Marker {
     radius
 });
 digest_fields!(Panel {
-    color,
+    fill,
     padding,
     radius,
     around_lines
@@ -151,7 +214,9 @@ digest_fields!(TextPart {
     range,
     opacity,
     scale,
-    shift
+    shift,
+    rotate,
+    color,
 });
 digest_fields!(TextNode {
     text,
@@ -172,8 +237,16 @@ digest_fields!(Node {
     anchor,
     scale,
     rotate,
+    skew_x,
+    tilt,
     opacity,
     blur,
+    backdrop_blur,
+    shadow,
+    glow,
+    blend,
+    grow,
+    is_hidden,
     content,
 });
 
@@ -194,6 +267,10 @@ impl Digest for Outline {
             Self::Path(data) => {
                 2_u8.digest(hasher);
                 data.digest(hasher);
+            }
+            Self::Sector(sector) => {
+                3_u8.digest(hasher);
+                sector.digest(hasher);
             }
         }
     }
@@ -245,9 +322,30 @@ impl Digest for PictureRef {
 impl Digest for NodeContent {
     fn digest(&self, hasher: &mut DefaultHasher) {
         match self {
-            Self::Group { children, clip } => {
+            Self::Group {
+                children,
+                clip,
+                mask,
+            } => {
                 (0_u8, *clip).digest(hasher);
                 children.digest(hasher);
+                mask.digest(hasher);
+            }
+            Self::Flex(flex) => {
+                5_u8.digest(hasher);
+                flex.digest(hasher);
+            }
+            Self::Shader(shader) => {
+                6_u8.digest(hasher);
+                shader.digest(hasher);
+            }
+            Self::Particles(particles) => {
+                7_u8.digest(hasher);
+                particles.digest(hasher);
+            }
+            Self::Confetti(confetti) => {
+                8_u8.digest(hasher);
+                confetti.digest(hasher);
             }
             Self::Shape(shape) => {
                 1_u8.digest(hasher);
@@ -255,14 +353,15 @@ impl Digest for NodeContent {
             }
             Self::Text(text) => {
                 2_u8.digest(hasher);
-                (**text).digest(hasher);
+                text.digest(hasher);
             }
             Self::Image {
                 picture,
                 fit,
                 radius,
+                focus,
             } => {
-                (3_u8, (*fit, *radius)).digest(hasher);
+                (3_u8, (*fit, (*radius, *focus))).digest(hasher);
                 picture.digest(hasher);
             }
             Self::Svg { markup } => {
