@@ -239,6 +239,12 @@ Run from anywhere with Node 24. Needs ajv: `pnpm install --frozen-lockfile --fil
                                        for byte and as each app opens them. Also damaged and locked files.
                                        The probe: cargo build --release -p uncut-store --example store_probe
 
+  node ts/sounds.ts                    the projects, media and mixes of sounds/ (section 10). With
+                                       --compare <folder of recorded mixes> it changes nothing and shows
+                                       how far the same graph is from what the app exported
+  node ts/sound-faults.ts              break the source of uncut-audio in a copy; judge-sounds must
+                                       notice each. Hold the machine's lock, it builds
+
 Checkpoint, 100,000 seeds, nothing kept on disk, one line per process and as many as the Mac allows:
 
   node ts/generate.ts --family edit --seed 1 --seeds 25000 | judge check
@@ -261,3 +267,65 @@ The committed random cases are made again with
   - The export range of a reversed clip (reverseRange().from); only its source time is judged.
 
 The cases were made from the TypeScript core at commit 2836b840 with Node 24.22.2.
+
+
+10. SOUNDS
+
+sounds/ holds what `judge-sounds` compares: whole projects and the mix the TypeScript app exports of
+each. Written by ts/sounds.ts, except waiting.tsv.
+
+  cases.jsonl     {name, feature, project, envelopes?, loudnessGainDb?}, one project per line.
+                  envelopes: by media id, {rate, runs: [[count, db], ...]}, for ducking.
+                  loudnessGainDb: the gain the TypeScript app found for the project's loudness target.
+  media.json      [{file, arguments}]: how ffmpeg makes the media. No sound file is kept for them.
+  <name>.flac     the mix: 16 bits, stereo, 48 kHz.
+  waiting.tsv     cases with effects nobody has built yet, with the lane that builds them. The judge
+                  shows what the mix leaves out in each. It fails when a case leaves something out and
+                  isn't in this list, and when one of the list no longer leaves anything out.
+
+  judge-sounds [--only text] [--faults] [--out folder]
+                                       mixes every case and compares it by [sounds.mix] of
+                                       tolerances.toml. --faults also spoils the mixes in nine ways,
+                                       each of which a case has to notice.
+
+First the place: how many samples later the mix is than the expected one, where the two differ least.
+Then, laid on each other there, the level of every 100 ms on each side. Then the length.
+
+
+11. PROTOCOL
+
+protocol/ holds what `judge-protocol` compares: a session of requests to the TypeScript server and
+everything it answered, recorded by load/record-rpc.ts through its real WebSocket.
+
+  session.jsonl   one line per request, answer and event, in the order they happened:
+                    {connection, id, request: {method, payload}} or {connection, id, reply | error | event}
+                  A connection numbers its requests. "first" and "second" are connections to two servers.
+                  <work>, <reference>, <home>, <host> and <token> stand for folders and names of that run.
+  accepted.tsv    what the native server answers differently on purpose, with the reason: a key that is
+                  absent, or a method that waits for the lane that builds it. The judge fails when a key
+                  is there after all, and when a method of the list is built.
+  media.json      [{file, arguments}]: how ffmpeg makes the files the session imports.
+
+  judge-protocol [recordings] [--server <uncut-server>]
+                                       starts the server in processes of its own with new data folders,
+                                       sends the requests of the recording over the WebSocket in their
+                                       order, and compares. Without --server it runs the code of
+                                       uncut-server that is built into it.
+
+The frames differ on purpose (DESIGN.md section 7), so their contents are compared: the kind (reply,
+error or event) and the value, by the rules of section 5 with whole numbers, texts and keys exact.
+Only this is different in every run, and it is still checked:
+  - An id of the form of a UUID may be another one, and has to stand for the same thing in the whole
+    session. Requests send the server's own.
+  - "pid" and "holderPid" are the process id of the first server.
+  - A time has the same form and lies between the start of the run and now.
+  - Counts of an import between the first and the last of a phase depend on which file is ready first.
+    Either side may leave them out, and they only go up.
+
+Every stream is compared event by event. Between streams nothing is asked, with one exception: events
+of project.subscribe and answers to calls come in the order of the recording, so a client knows of a
+change before the call that made it returns. What the server says at the end and the recording hasn't
+is a difference.
+
+  node ts/protocol-faults.ts           break the source of uncut-server in a copy; judge-protocol must
+                                       notice each. Hold the machine's lock, it builds

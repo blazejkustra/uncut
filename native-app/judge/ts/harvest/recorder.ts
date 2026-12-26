@@ -4,6 +4,7 @@ import type { ModuleManifest, Session } from "../lib/core.ts";
 import type { SessionStep } from "../answer/session.ts";
 import type { Envelopes } from "../answer/frames.ts";
 import { asJson } from "../lib/core.ts";
+import { runsOf } from "../lib/runs.ts";
 
 export const RECORDED = [
   "applyEdit",
@@ -102,16 +103,6 @@ function modulesInput(modules: ReadonlyMap<string, ModuleManifest>) {
 
 function envelopesInput(envelopes: ReadonlyMap<string, { rate: number; db: ArrayLike<number> } | null>): Envelopes {
   return Object.fromEntries([...envelopes].map(([id, envelope]) => [id, envelope && { rate: envelope.rate, runs: runsOf(Array.from(envelope.db)) }]));
-}
-
-function runsOf(levels: ReadonlyArray<number>): Array<[number, number]> {
-  const runs: Array<[number, number]> = [];
-  for (const db of levels) {
-    const last = runs.at(-1);
-    if (last && last[1] === db) last[0]++;
-    else runs.push([1, db]);
-  }
-  return runs;
 }
 
 const RECORDERS: Readonly<Record<string, (args: ReadonlyArray<any>, result: any) => void>> = {
