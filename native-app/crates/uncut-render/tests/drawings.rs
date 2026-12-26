@@ -88,6 +88,23 @@ fn text(node: TextNode) -> Node {
 }
 
 #[test]
+fn letters_without_an_italic_font_lean_to_the_right() {
+    let mut node = letters("l", 400.0);
+    node.style.italic = true;
+    let picture = drawn(&[text(node).at(200.0, 200.0, 0.0, 0.0)]);
+    let middle = |rows: std::ops::Range<u32>| {
+        let places = rows.flat_map(|y| (0..CANVAS.0).map(move |x| (x, y)));
+        let lit: Vec<_> = places
+            .filter(|(x, y)| pixel(&picture, *x, *y)[0] > 128)
+            .map(|(x, _)| f64::from(x))
+            .collect();
+        lit.iter().sum::<f64>() / lit.len() as f64
+    };
+    let (top, bottom) = (middle(320..340), middle(540..560));
+    assert!(top - bottom > 30.0, "{top} above {bottom}");
+}
+
+#[test]
 fn shapes_cover_their_area() {
     let picture = drawn(&[ellipse(200.0, 100.0, 600.0, 400.0)]);
     let expected = std::f64::consts::PI * 300.0 * 200.0;

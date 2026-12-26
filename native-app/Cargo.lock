@@ -4215,6 +4215,7 @@ dependencies = [
  "uncut-model",
  "uncut-render",
  "uncut-scene",
+ "uncut-script",
 ]
 
 [[package]]

@@ -20,6 +20,7 @@ uncut-media = { workspace = true, features = ["test-support"] }
 uncut-model.workspace = true
 uncut-render.workspace = true
 uncut-scene.workspace = true
+uncut-script.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 uncut-mac.workspace = true

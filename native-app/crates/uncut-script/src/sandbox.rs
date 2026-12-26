@@ -133,6 +133,10 @@ pub(crate) fn explained(error: CaughtError) -> String {
                 None => message,
             }
         }
+        // What QuickJS throws when there is no room left for an Error.
+        CaughtError::Value(value) if value.is_null() => {
+            format!("out of memory: a script can use {} MB", MOST_MEMORY >> 20)
+        }
         CaughtError::Value(value) => {
             let text = value.as_string().and_then(|text| text.to_string().ok());
             text.unwrap_or_else(|| "the script threw something that isn't an Error".to_owned())

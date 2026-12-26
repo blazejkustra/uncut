@@ -492,7 +492,7 @@ impl Painter {
         let builder = if run.skew == 0.0 {
             builder
         } else {
-            builder.glyph_transform(Affine::skew(run.skew, 0.0))
+            builder.glyph_transform(Affine::skew(-run.skew, 0.0))
         };
         let written = match stroke {
             Some(_) => builder.stroke_glyphs(glyphs),

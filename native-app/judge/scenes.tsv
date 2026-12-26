@@ -1,0 +1,18 @@
+# name of the script in judge/scenes, how many seconds it runs, and the moments that are judged
+# the eight kinds of graphics that every version has to draw
+lower-third	4	0.35,1.5,3.75
+counter	4	0.8,2.5
+chart	4	0.5,1.7,3
+map-route	4	0.6,1.5,3
+object	4	0.3,1.2,3
+particles	4	0.5,1.1,2.5
+kinetic-text	4	0.3,2.1,2.6,3.5
+code-window	4	0.7,1.8,3.5
+# what the script library can do besides
+letter-metrics	1	0
+coloured-runs	2	0.5,1.5
+glow	2	0.3,1.5
+stroke-ends	2	0.6,1.5
+arc	3	0.7,1.45,2.5
+text-points	3	0.6,1.5,2.25,3
+layers	2	0.4,1.5
