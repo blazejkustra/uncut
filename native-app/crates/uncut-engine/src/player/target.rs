@@ -211,6 +211,8 @@ pub struct Ledger {
 struct Seen {
     wanted: f64,
     end: MediaTime,
+    /// Frames that couldn't show, because more of them come than ticks, and haven't been missing.
+    owed: f64,
 }
 
 impl Ledger {
@@ -222,7 +224,8 @@ impl Ledger {
     /// `gap` is the time since the last tick.
     pub fn note(&mut self, wanted: &[Wanted], frames: &FrameSet, gap: f64) -> u64 {
         const SHORTEST_TICK: f64 = 0.004;
-        let tick = self.tick.unwrap_or(gap).min(gap.max(SHORTEST_TICK));
+        let gap = gap.max(SHORTEST_TICK);
+        let tick = self.tick.unwrap_or(gap).min(gap);
         self.tick = Some(tick);
         let mut skipped = 0;
         let mut seen = HashMap::with_capacity(wanted.len());
@@ -231,14 +234,17 @@ impl Ledger {
             let Some(frame) = frames.get(item, picture.layer.slot) else {
                 continue;
             };
-            if let Some(last) = self.seen.get(item) {
-                let speed = (picture.seconds - last.wanted) / gap.max(SHORTEST_TICK);
-                skipped += frames_left_out(last.end, frame, speed * tick);
-            }
-            let now = Seen {
+            let mut now = Seen {
                 wanted: picture.seconds,
                 end: frame.end,
+                owed: 0.0,
             };
+            if let Some(last) = self.seen.get(item) {
+                let step = (picture.seconds - last.wanted) / gap * tick;
+                let (left_out, owed) = frames_left_out(last, frame.start, frame.end, step);
+                skipped += left_out;
+                now.owed = owed;
+            }
             seen.insert(item.clone(), now);
         }
         self.seen = seen;
@@ -246,12 +252,57 @@ impl Ledger {
     }
 }
 
-/// `step` is how far the source goes on from tick to tick. Frames shorter than that can't all show.
-fn frames_left_out(last_end: MediaTime, frame: &Frame, step: f64) -> u64 {
-    let length = frame.end.minus(frame.start).seconds();
-    let gap = frame.start.minus(last_end).seconds() - (step - length).max(0.0);
-    if length <= 0.0 || gap <= 0.0 || frame.end == MediaTime::FOREVER {
-        return 0;
+/// `step` is how far the source goes on from tick to tick. Returns also what is owed from now on.
+fn frames_left_out(last: &Seen, start: MediaTime, end: MediaTime, step: f64) -> (u64, f64) {
+    let length = end.minus(start).seconds();
+    if length <= 0.0 || end == MediaTime::FOREVER {
+        return (0, 0.0);
     }
-    (gap / length).round() as u64
+    let missing = (start.minus(last.end).seconds() / length).round().max(0.0);
+    let owed = last.owed + (step / length - 1.0).max(0.0);
+    // A frame may be owed only through rounding.
+    const NEXT_TO_NOTHING: f64 = 0.01;
+    let settled = (owed - NEXT_TO_NOTHING).ceil().max(0.0).min(missing);
+    ((missing - settled) as u64, owed - settled)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Plays frames of `rate` a second at these ticks, `speed` times as fast.
+    fn left_out(rate: u32, speed: f64, ticks: impl Iterator<Item = u32>) -> u64 {
+        let mut seen = None;
+        let mut left_out = 0;
+        for tick in ticks {
+            let at = (f64::from(tick) + 0.3) / 60.0 * speed;
+            let number = (at * f64::from(rate)).floor() as i64;
+            let (start, end) = (
+                MediaTime::new(number, rate),
+                MediaTime::new(number + 1, rate),
+            );
+            let mut owed = 0.0;
+            if let Some(last) = &seen {
+                let (more, rest) = frames_left_out(last, start, end, speed / 60.0);
+                left_out += more;
+                owed = rest;
+            }
+            seen = Some(Seen {
+                wanted: at,
+                end,
+                owed,
+            });
+        }
+        left_out
+    }
+
+    #[test]
+    fn only_frames_a_tick_could_have_shown_count_as_left_out() {
+        assert_eq!(left_out(30, 1.0, 0..600), 0);
+        assert_eq!(left_out(60, 1.0, 0..600), 0);
+        assert_eq!(left_out(60, 1.5, 0..600), 0);
+        assert_eq!(left_out(24, 8.0, 0..600), 0);
+        let without_five = (0..600).filter(|tick| !(100..105).contains(tick));
+        assert_eq!(left_out(60, 1.0, without_five), 5);
+    }
 }

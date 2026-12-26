@@ -549,6 +549,7 @@ fn load_of(
         is_on_screen: role.part.is_on_screen,
         is_still,
         may_switch,
+        size: role.lane.as_ref().and_then(|lane| lane.size),
         has_proxy,
         reference_bytes: if is_still { 0 } else { file.reference_bytes() },
         layout: layout_of(file),

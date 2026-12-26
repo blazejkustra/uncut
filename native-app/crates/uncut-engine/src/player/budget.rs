@@ -4,8 +4,11 @@
 use uncut_media::{PixelLayout, fitted};
 
 const MEGABYTE: u64 = 1024 * 1024;
-/// What the decoders may be expected to hold while something plays.
+/// What the Mac's decoder process may be expected to hold while something plays.
 pub const PLAYBACK_LIMIT: u64 = 600 * MEGABYTE;
+/// Measured on lanes of 720p to 4K: the process holds half as much again as the pictures we know of,
+/// and this much for every decoder.
+const BYTES_PER_DECODER: u64 = 8 * MEGABYTE;
 /// Frames ready for a lane on screen and for a coming one, with the one shown.
 pub const AHEAD_ON_SCREEN: usize = 6;
 pub const AHEAD_FOR_COMING: usize = 2;
@@ -22,6 +25,8 @@ pub struct Load {
     pub is_still: bool,
     /// It isn't in the middle of a shot, so its file may change.
     pub may_switch: bool,
+    /// The size it decodes at now, which stays in the middle of a shot.
+    pub size: Option<(u32, u32)>,
     pub has_proxy: bool,
     pub reference_bytes: u64,
     pub layout: PixelLayout,
@@ -41,17 +46,22 @@ pub struct Share {
 }
 
 /// Lanes on screen first, then the coming ones by when they begin. The sizes come down first, then
-/// the frames ahead, then proxies take over. If that isn't enough the originals play on.
+/// the coming lanes, then proxies take over. If that isn't enough the originals play on. A picture
+/// that has the screen for itself is never decoded at less than twice its size, below which it
+/// visibly loses colour.
 pub fn share_out(loads: &[Load], limit: u64) -> Vec<Share> {
     let is_large = |load: &&Load| load.source.0.max(load.source.1) > LARGE_SIDE;
     let on_screen = loads.iter().filter(|load| load.is_on_screen);
+    let is_alone = on_screen.clone().count() <= 1;
     let has_many_large = on_screen.filter(is_large).count() > 1;
     let mut shares: Vec<_> = loads
         .iter()
         .map(|load| Share {
-            size: (has_many_large && is_large(&load))
-                .then(|| sized(load, 2))
-                .flatten(),
+            size: match load.may_switch {
+                false => load.size,
+                true if has_many_large && is_large(&load) => sized(load, 2),
+                true => None,
+            },
             ahead: match (load.is_still, load.is_on_screen) {
                 (true, _) => 1,
                 (false, true) => AHEAD_ON_SCREEN,
@@ -66,7 +76,11 @@ pub fn share_out(loads: &[Load], limit: u64) -> Vec<Share> {
         if fits(&shares) {
             return shares;
         }
-        for (load, share) in loads.iter().zip(&mut shares) {
+        if times == 1 && is_alone {
+            break;
+        }
+        let switchable = loads.iter().zip(&mut shares);
+        for (load, share) in switchable.filter(|(load, _)| load.may_switch) {
             share.size = sized(load, times);
         }
     }
@@ -77,9 +91,11 @@ pub fn share_out(loads: &[Load], limit: u64) -> Vec<Share> {
                 .iter_mut()
                 .for_each(|share| share.ahead = 1);
         }
-        if !fits(&shares) {
-            let later = &mut shares[coming + 1..];
-            later.iter_mut().for_each(|share| share.has_to_wait = true);
+        for later in (coming + 1..shares.len()).rev() {
+            if fits(&shares) {
+                break;
+            }
+            shares[later].has_to_wait = true;
         }
     }
     while !fits(&shares) {
@@ -105,7 +121,8 @@ fn cost(load: &Load, share: &Share) -> u64 {
         return PROXY_BYTES;
     }
     let size = share.size.unwrap_or(load.source);
-    load.reference_bytes + share.ahead as u64 * load.layout.frame_bytes(size)
+    let pictures = load.reference_bytes + share.ahead as u64 * load.layout.frame_bytes(size);
+    BYTES_PER_DECODER + pictures * 3 / 2
 }
 
 fn sized(load: &Load, times: u32) -> Option<(u32, u32)> {
@@ -139,6 +156,7 @@ mod tests {
             is_on_screen,
             is_still: false,
             may_switch: true,
+            size: None,
             has_proxy: false,
             reference_bytes: 6 * PixelLayout::P010.frame_bytes(source),
             layout: PixelLayout::P010,
@@ -150,9 +168,13 @@ mod tests {
     #[test]
     fn one_large_lane_plays_at_its_own_size() {
         let loads = [load(true, UHD, (960, 540)), load(false, UHD, (960, 540))];
-        let shares = share_out(&loads, PLAYBACK_LIMIT);
-        assert_eq!(shares[0].size, None);
-        assert_eq!((shares[0].ahead, shares[1].ahead), (6, 2));
+        let alone = share_out(&loads[..1], PLAYBACK_LIMIT);
+        assert_eq!((alone[0].size, alone[0].ahead), (None, 6));
+        let roomy = share_out(&loads, u64::MAX);
+        assert_eq!((roomy[0].size, roomy[1].size), (None, None));
+        assert_eq!((roomy[0].ahead, roomy[1].ahead), (6, 2));
+        let crowded = share_out(&loads, 0);
+        assert!(crowded.iter().all(|share| share.size == Some((1920, 1080))));
     }
 
     #[test]
@@ -164,31 +186,46 @@ mod tests {
     }
 
     #[test]
+    fn in_the_middle_of_a_shot_the_size_stays() {
+        let mut loads = [load(true, UHD, (960, 540)), load(true, UHD, (480, 270))];
+        loads[0].may_switch = false;
+        let shares = share_out(&loads, 0);
+        assert_eq!((shares[0].size, shares[1].size), (None, Some((480, 270))));
+    }
+
+    #[test]
     fn over_the_limit_the_size_goes_first_then_frames_then_lanes_then_proxies() {
         let mut loads = vec![load(true, UHD, (960, 540)); 2];
         loads.extend([load(false, UHD, (960, 540)); 3]);
-        let references = loads[0].reference_bytes;
         let half = PixelLayout::P010.frame_bytes((960, 540));
+        let room_for = |lanes: u64, frames: u64| {
+            let pictures = lanes * loads[0].reference_bytes + frames * half;
+            lanes * BYTES_PER_DECODER + pictures * 3 / 2
+        };
 
-        let shares = share_out(&loads, 5 * references + 18 * half);
+        let shares = share_out(&loads, room_for(5, 18));
         assert!(shares.iter().all(|share| share.size == Some((960, 540))));
         assert!(shares.iter().all(|share| !share.has_to_wait));
 
-        let shares = share_out(&loads, 5 * references + 15 * half);
+        let shares = share_out(&loads, room_for(5, 15));
         assert_eq!(shares.iter().map(|it| it.ahead).sum::<usize>(), 15);
 
-        let shares = share_out(&loads, 3 * references + 13 * half);
+        let shares = share_out(&loads, room_for(4, 14));
         let waiting: Vec<_> = shares.iter().map(|share| share.has_to_wait).collect();
-        assert_eq!(waiting, [false, false, false, true, true]);
+        assert_eq!(waiting, [false, false, false, false, true]);
 
-        let crowded = share_out(&loads, references);
+        let tight = room_for(1, 0);
+        let six_at_full_size = 6 * 16;
+        let two_and_a_proxy = room_for(2, six_at_full_size + 1) + PROXY_BYTES;
+        let crowded = share_out(&loads, tight);
         assert!(crowded.iter().all(|share| !share.plays_proxy));
+        assert!(crowded[3].has_to_wait && !crowded[2].has_to_wait);
         for load in &mut loads {
             load.has_proxy = true;
         }
         loads[1].drawn = (480, 270);
         loads[0].may_switch = false;
-        let shares = share_out(&loads, 2 * references + 20 * half);
+        let shares = share_out(&loads, two_and_a_proxy);
         let proxies: Vec<_> = shares.iter().map(|share| share.plays_proxy).collect();
         assert!(!proxies[0]);
         assert_eq!(proxies.iter().filter(|plays| **plays).count(), 1);
