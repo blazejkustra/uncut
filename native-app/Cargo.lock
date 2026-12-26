@@ -8000,6 +8000,7 @@ name = "uncut"
 version = "0.0.1"
 dependencies = [
  "clap",
+ "image",
  "jiff 1.1.1",
  "resvg 0.51.0",
  "serde_json",
