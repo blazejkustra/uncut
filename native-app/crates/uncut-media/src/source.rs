@@ -48,6 +48,8 @@ pub struct SourceInfo {
     pub size: (u32, u32),
     pub rotation: Rotation,
     pub colour: Colour,
+    /// As in `Frame`.
+    pub mastering_peak: Option<f32>,
     pub rate: Rate,
     /// When the first picture appears and the last one ends.
     pub first: MediaTime,

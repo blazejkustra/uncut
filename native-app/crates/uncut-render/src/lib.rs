@@ -4,6 +4,7 @@
 mod colour;
 mod compositor;
 mod cover;
+mod drawings;
 mod error;
 mod footage;
 mod gpu;
@@ -16,9 +17,11 @@ mod target;
 mod textures;
 mod tone;
 mod upload;
+mod warm;
 mod workshop;
 
 pub use compositor::Compositor;
+pub use drawings::drawing_decoders;
 pub use error::RenderError;
 pub use gpu::Gpu;
 pub use plan::{Content, FramePlan, FrameSet, Layer, LayerId, ShaderUse, Slot};

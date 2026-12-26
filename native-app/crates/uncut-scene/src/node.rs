@@ -17,6 +17,11 @@ impl Color {
         Self([r, g, b, a * opacity.clamp(0.0, 1.0) as f32])
     }
 
+    fn luma(self) -> f32 {
+        let [r, g, b, _] = self.0;
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
     pub fn premultiplied(self) -> [f32; 4] {
         let [r, g, b, a] = self.0;
         [r * a, g * a, b * a, a]
@@ -52,6 +57,17 @@ pub enum Fill {
 }
 
 impl Fill {
+    /// How light it is on average, 0 to 1.
+    pub(crate) fn luma(&self) -> f32 {
+        match self {
+            Self::Solid(color) => color.luma(),
+            Self::Linear { stops, .. } | Self::Radial { stops, .. } | Self::Conic { stops, .. } => {
+                let sum: f32 = stops.iter().map(|(_, color)| color.luma()).sum();
+                sum / stops.len().max(1) as f32
+            }
+        }
+    }
+
     pub(crate) fn faded(&self, opacity: f64) -> Self {
         let mut fill = self.clone();
         match &mut fill {

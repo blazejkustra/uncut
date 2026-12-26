@@ -14,16 +14,17 @@ use uncut_core::edit::{
 use uncut_core::effects::{
     BlendMode, ClipEffects, ClipMask, ColourTable, MaskShape, Shake, clip_effects,
 };
-use uncut_core::links::SoundParts;
+use uncut_core::links::{Links, SoundParts};
 use uncut_core::source::reversed_range;
 use uncut_core::text::{TextDecor, TextPlacement, character_count, look_of, word_count};
 use uncut_core::transcript::{HeardWord, Transcripts, words_in, words_on_main};
 use uncut_core::transition::{Reveal, RevealShape, TransitionEffect, incoming, outgoing};
 use uncut_core::words::describe_op;
 use uncut_maths::{FittedSpring, Spring};
+use uncut_model::timeline::resolve_starts;
 use uncut_model::{
     Canvas, CaptionLines, CaptionWord, Item, ItemType, JsonField, Keyframe, ModuleUse, Object, Op,
-    Project, ProjectLut, SectionState, SpeedKey, Theme, Transform,
+    Project, ProjectLut, SectionState, SpeedKey, Theme, Track, Transform,
 };
 
 const TOLERANCE: f64 = 1e-9;
@@ -602,6 +603,18 @@ fn words_of_ops() {
             let words = describe_op(&op, &project, told["hint"].as_str());
             assert_eq!(words, expected.as_str().unwrap(), "{told}");
         }
+    }
+}
+
+#[test]
+fn drifts_of_linked_items() {
+    for (input, expected) in answers("drift") {
+        let tracks: Vec<Arc<Track>> = read(&input["tracks"]);
+        let links = Links::new(&tracks);
+        let starts = resolve_starts(&tracks);
+        let items = input["items"].as_array().unwrap().iter();
+        let drifts = items.map(|id| links.drift(id.as_str().unwrap(), &starts));
+        assert_close(&json!(drifts.collect::<Vec<_>>()), &expected, &input);
     }
 }
 

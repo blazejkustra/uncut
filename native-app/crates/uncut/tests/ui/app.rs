@@ -144,6 +144,13 @@ impl App {
             .unwrap_or_else(|| panic!("{field} is {}", state[field]))
     }
 
+    /// A number of the state by its path, as "/project/revision".
+    pub fn number_in(&mut self, path: &str) -> f64 {
+        let state = self.state();
+        let found = state.pointer(path).and_then(Value::as_f64);
+        found.unwrap_or_else(|| panic!("no number at {path}"))
+    }
+
     pub fn key(&mut self, stroke: &str) {
         let (code, held) = physical(stroke);
         self.tell(json!({ "do": "key", "code": code, "held": held }));

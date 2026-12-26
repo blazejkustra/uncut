@@ -33,6 +33,7 @@ pub fn layer(item: &str, content: Content) -> Layer {
         item: item.to_owned(),
         content,
         clip_box: None,
+        resting_area: None,
         opacity: 1.0,
         motion: Motion::default(),
         cut: TransitionEffect::default(),
@@ -188,6 +189,7 @@ pub fn painted(size: (u32, u32), colour: impl Fn(u32, u32) -> [u8; 4]) -> Arc<Fr
         rotation: uncut_media::Rotation::None,
         layout: PixelLayout::Rgba8,
         colour: Colour::SRGB,
+        mastering_peak: None,
         alpha: uncut_media::Alpha::Straight,
         pixels: Pixels::Memory(vec![uncut_media::Plane {
             bytes: bytes.into(),

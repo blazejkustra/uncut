@@ -64,6 +64,7 @@ impl StillReader {
             rotation: info.rotation,
             layout: PixelLayout::Rgba8,
             colour: info.colour,
+            mastering_peak: None,
             alpha: if is_opaque {
                 Alpha::Opaque
             } else {

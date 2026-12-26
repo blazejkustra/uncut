@@ -55,6 +55,21 @@ pub fn speed(value: f64) -> String {
     format!("{}×", (value * 100.0).round() / 100.0)
 }
 
+/// With as many digits as its step has.
+pub fn with_unit(value: f64, step: f64, unit: &str) -> String {
+    let digits = [1.0, 0.1, 0.01].iter().position(|it| step >= *it - 1e-9);
+    let digits = digits.unwrap_or(3);
+    let written = format!("{:.digits$}", value.abs());
+    let is_zero = written.bytes().all(|byte| matches!(byte, b'0' | b'.'));
+    let sign = if value < 0.0 && !is_zero {
+        "\u{2212}"
+    } else {
+        ""
+    };
+    let space = if matches!(unit, "" | "°") { "" } else { " " };
+    format!("{sign}{written}{space}{unit}")
+}
+
 /// "+12 f", "−3 f".
 pub fn frames_change(frames: f64) -> String {
     let sign = if frames < 0.0 { "\u{2212}" } else { "+" };

@@ -16,6 +16,7 @@ import { incomingFx, irisRadius, type MaskShape, maskDistance, outgoingFx, TRANS
 import { clampRange, type FrameRange, sliceProject } from "../../../packages/core/src/timeline/slice.ts";
 import { planLockRest, planMarkSection, planRemoveSection } from "../../../packages/core/src/timeline/sections.ts";
 import { describeOp } from "../../../packages/core/src/timeline/edit-log.ts";
+import { linkDrift, linkIndex } from "../../../packages/core/src/timeline/arrange/links.ts";
 import { describedOps } from "./gen/changes.ts";
 import { exampleProjects, randomProject } from "./gen/world.ts";
 import { asJson, loadCore } from "./lib/core.ts";
@@ -308,6 +309,21 @@ function printDescriptions(project: Loose) {
   print("describe", { project, told }, told.map(({ op, hint }) => describeOp(op, typed, hint)));
 }
 
+/** Linked items, some of them moved, slipped or sped up on their own. */
+function printDrifts(project: Loose) {
+  const { tracks } = project as unknown as Project;
+  const linked = [...linkIndex(tracks).keyOf.keys()];
+  if (!linked.length) return;
+  const items = (tracks.flatMap((track) => track.items) as Array<Loose>).filter((item) => linked.includes(item.id as string));
+  for (const item of items) {
+    if (rng.chance(0.8)) item.media = "take";
+    if (item.start !== undefined && rng.chance(0.5)) item.start = Math.max(0, (item.start as number) + rng.int(-9, 9));
+    if (rng.chance(0.3)) item.in = rng.int(0, 90);
+    if (rng.chance(0.2)) item.speed = rng.pick([0.7, 1.5, 2]);
+  }
+  print("drift", { tracks, items: linked }, linked.map((id) => linkDrift({ tracks }, id) ?? null));
+}
+
 const NOTES = [undefined, "", "  Too slow ", "x".repeat(501)];
 function printSections() {
   const starts = [...new Set(times(rng.int(0, 5), () => rng.int(0, 20) * 10))] as Array<number>;
@@ -353,3 +369,4 @@ for (let i = 0; i < COUNT; i++) {
 for (let i = 0; i < Math.ceil(COUNT / 5); i++) printSlices(asJson(randomProject(core, rng, examples)));
 for (let i = 0; i < COUNT; i++) printSections();
 for (let i = 0; i < Math.ceil(COUNT / 5); i++) printDescriptions(asJson(randomProject(core, rng, examples)));
+for (let i = 0; i < COUNT; i++) printDrifts(withTakes(asJson(randomProject(core, rng, examples))));

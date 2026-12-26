@@ -14,6 +14,7 @@ workspace = true
 uncut-core.workspace = true
 uncut-maths.workspace = true
 uncut-media.workspace = true
+uncut-model.workspace = true
 uncut-scene.workspace = true
 bytemuck.workspace = true
 glifo.workspace = true
@@ -27,5 +28,4 @@ vello_gpu.workspace = true
 wgpu.workspace = true
 
 [dev-dependencies]
-uncut-model.workspace = true
 uncut-media = { workspace = true, features = ["test-support"] }

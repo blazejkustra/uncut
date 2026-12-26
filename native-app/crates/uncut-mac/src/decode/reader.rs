@@ -185,6 +185,7 @@ impl VideoReader {
             rotation: self.info.rotation,
             layout: self.layout,
             colour: self.info.colour,
+            mastering_peak: self.info.mastering_peak,
             alpha: if self.layout == PixelLayout::Rgba16Float {
                 Alpha::Straight
             } else {

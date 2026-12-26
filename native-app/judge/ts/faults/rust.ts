@@ -221,6 +221,48 @@ export const RUST_FAULTS: ReadonlyArray<RustFault> = [
   ...faults("apply", "uncut-core/src/edit/inert.rs", [
     ["keys an item had already are refused", "|| self.has(keys)", ""],
   ]),
+  ...faults("edit", "uncut-core/src/arrange/follow.rs", [
+    ["a linked sound stays when its clip goes", "ChangeKind::Deleted => self.delete(mate),", "ChangeKind::Deleted => Ok(Vec::new()),"],
+    ["an item edited alone takes its mates along", "(solo == Some(true)).then_some", "(false && solo == Some(true)).then_some"],
+    ["a locked mate goes along", "round.is_unchanged(placed) && !placed.is_locked()", "round.is_unchanged(placed)"],
+    ["a mate grows past the end of its media", "f64::min(to, end + after)", "to"],
+    ["the mates of what a moved main item moves stay", "const ROUNDS: usize = 4;", "const ROUNDS: usize = 1;"],
+    ["a mate slips by the frames of the media", "by / speed_of(self.driver)", "by"],
+    ["a mate keeps its distance when the speed changes", "number::round(offset * ratio)", "offset"],
+    ["an edge that was trimmed alone jumps to the clip's", "if start == driver_start {", "if true {"],
+  ]),
+  ...faults("edit", "uncut-core/src/arrange/spans.rs", [
+    ["the parts of a cut clip keep one link", 'PieceLink::New(unique_id("link", &mut taken.links))', "PieceLink::Kept"],
+    ["a part with another media keeps its link", "span.link = if span.is_foreign {\n            PieceLink::Cleared", "span.link = if span.is_foreign {\n            PieceLink::Kept"],
+  ]),
+  ...faults("edit", "uncut-core/src/arrange/gaps.rs", [["a transition stays over a changed cut", "|| follows_another", ""]]),
+  ...faults("edit", "uncut-core/src/arrange/retime.rs", [
+    ["volume keys stay when the speed changes", 'set.insert("gainKeys".to_owned(), keys.collect::<Vec<_>>().to_value());', "drop(keys);"],
+  ]),
+  ...faults("edit", "uncut-core/src/links.rs", [["an old link with something locked is converted", "|| members.iter().any(Placed::is_locked)", ""]]),
+  ...faults("edit", "uncut-core/src/edit/turns.rs", [
+    ["what an edit changes beside its item is no conflict", "mine.extend(ops.iter().flat_map(|op| touched_beside(project, op)));", ""],
+    ["an author is in conflict with their own edits", "edit.revision > since && edit.author() != author", "edit.revision > since"],
+    ["the edits made again after a turn share no loops", "apply_after(&mut loops, base", "apply_after(&mut SharedLoops::default(), base"],
+    ["undoing a turn may change a locked section", "if changed.is_some() {", "if false && changed.is_some() {"],
+    ["a turn is put back over later edits", "if !clash.is_empty() {", "if false && !clash.is_empty() {"],
+  ]),
+  ...faults("edit", "uncut-store/src/session/edit.rs", [
+    ["each edit of a turn is a step of undo", "if turn_id.is_some() && turn_id ==", "if false && turn_id =="],
+    ["an edit may build on a revision to come", "filter(|base| *base > self.revision)", "filter(|base| *base > self.revision + 1)"],
+    ["a dry run changes the project", "is_some_and(|agent| agent.is_dry_run)", "is_some_and(|_| false)"],
+    ["an agent isn't told of an undo", "|change| change.revision > base);", "|change| change.revision > base + 1);"],
+    [
+      "a key without effect is refused before a change it didn't see",
+      "self.refuse_unseen_changes(edit.base_revision, agent_id)?;\n            self.refuse_inert_fields(&ops)?;",
+      "self.refuse_inert_fields(&ops)?;\n            self.refuse_unseen_changes(edit.base_revision, agent_id)?;",
+    ],
+  ]),
+  ...faults("edit", "uncut-store/src/session/mod.rs", [
+    ["an edit after an undone turn joins its step", "fn finish_turn(&mut self, label: &str) {\n        self.joined_turn = None;", "fn finish_turn(&mut self, label: &str) {"],
+    ["a new edit keeps what redo would do", "cursor.future.clear();", ""],
+    ["undo leaves nothing to redo", "cursor.future.push(self.revision);", ""],
+  ]),
   ...faults("timeline", "uncut-core/src/nesting.rs", [
     ["a sequence ends with its last item", "self.owed += item.duration - end;", ""],
     ["the gap of a sequence item is lost", "self.owed += gap_of(item);", ""],
@@ -229,9 +271,9 @@ export const RUST_FAULTS: ReadonlyArray<RustFault> = [
     ["links inside a sequence point outside", "link: inner(&item.link),", ""],
   ]),
   ...faults("timeline", "uncut-core/src/edit/slice.rs", [
-    ["every transition goes", "if index == 0 || self.cuts_transition(&item, start) {", "if true {"],
+    ["every transition goes", "item.transition_in.is_some() && is_cut {", "item.transition_in.is_some() {"],
     ["a fade in starts over at the cut", "item.fade_in = shortened(item.fade_in, head);", ""],
-    ["the end of an item plays past the range", "tail = f64::max(0.0, end - self.range.to);", ""],
+    ["the end of an item plays past the range", "tail: f64::max(0.0, end - to),", "tail: 0.0,"],
   ]),
   ...faults("audio", "uncut-core/src/nesting.rs", [
     [

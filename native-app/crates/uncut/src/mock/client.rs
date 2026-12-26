@@ -1,6 +1,6 @@
 //! The service layer's answers, from memory.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::json;
@@ -77,8 +77,9 @@ impl Open {
     }
 }
 
-fn builtin_modules() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../spec/modules/builtin")
+pub fn modules() -> Modules {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../spec/modules/builtin");
+    Modules::load(&folder).unwrap_or_default()
 }
 
 impl Memory {
@@ -89,7 +90,7 @@ impl Memory {
             open,
             listeners: Vec::new(),
             next: 0,
-            modules: Modules::load(&builtin_modules()).unwrap_or_default(),
+            modules: modules(),
         })))
     }
 

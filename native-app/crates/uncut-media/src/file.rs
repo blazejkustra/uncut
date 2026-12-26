@@ -5,7 +5,7 @@ use std::{f64, fmt};
 use serde_json::Value;
 
 use crate::bytes::{ByteSource, FileBytes};
-use crate::colour::Colour;
+use crate::colour::{Colour, Hdr};
 use crate::frame::{PixelLayout, Rotation};
 use crate::index::VideoIndex;
 use crate::probe::{self, Probe};
@@ -111,7 +111,11 @@ impl MediaFile {
                 .unwrap_or(8.0) as u8,
             has_alpha(picture),
         );
-        self.info = Some(stream_info(&self.probe, picture));
+        let mut info = stream_info(&self.probe, picture);
+        if info.colour.hdr() == Some(Hdr::Pq) {
+            info.mastering_peak = probe::mastering_peak(&self.tools, &self.path, picture);
+        }
+        self.info = Some(info);
         Ok(())
     }
 
@@ -196,6 +200,7 @@ fn index_info(index: &VideoIndex, probe: &Probe) -> SourceInfo {
         size: index.entry.size,
         rotation: index.rotation,
         colour: index.entry.frame_colour(),
+        mastering_peak: index.mastering_peak,
         rate: rate_of(probe),
         first: index.start(first),
         end: index.end(index.len() - 1),
@@ -214,6 +219,7 @@ fn stream_info(probe: &Probe, picture: &Value) -> SourceInfo {
         colour: names.map_or_else(Colour::default, |names| {
             Colour::from_names(names, is_full_range)
         }),
+        mastering_peak: None,
         rate,
         first: MediaTime::ZERO,
         end: MediaTime::from_seconds(length),
@@ -234,6 +240,7 @@ fn still_info(probe: &Probe) -> Option<SourceInfo> {
         size,
         rotation: rotation_of(probe),
         colour: Colour::SRGB,
+        mastering_peak: None,
         rate: Rate { num: 1, den: 1 },
         first: MediaTime::ZERO,
         end: MediaTime::FOREVER,

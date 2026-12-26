@@ -130,6 +130,8 @@ pub struct Frame {
     pub rotation: Rotation,
     pub layout: PixelLayout,
     pub colour: Colour,
+    /// The brightest light, in nits, of the display the film was made on, when the file tells.
+    pub mastering_peak: Option<f32>,
     pub alpha: Alpha,
     pub pixels: Pixels,
 }

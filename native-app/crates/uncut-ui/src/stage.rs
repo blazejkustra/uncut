@@ -7,7 +7,6 @@ use uncut_model::Id;
 
 use crate::timeline::board::{Board, LaneKind};
 use crate::timeline::geometry::{LANE_HEIGHTS, LaneSize, Rows, Scale, ZoomRange, scroll_limit};
-use crate::timeline::values::Value;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tool {
@@ -34,8 +33,6 @@ pub struct Stage {
     end: f64,
     pub mark_in: Option<f64>,
     pub mark_out: Option<f64>,
-    /// A value of the selected item as it is dragged.
-    pub dragged: Option<(Value, f64)>,
 }
 
 impl Default for Stage {
@@ -54,7 +51,6 @@ impl Default for Stage {
             end: 0.0,
             mark_in: None,
             mark_out: None,
-            dragged: None,
         }
     }
 }

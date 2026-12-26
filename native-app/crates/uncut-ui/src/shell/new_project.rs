@@ -41,7 +41,7 @@ pub const PRESETS: [Preset; 8] = [
     preset("Square", 1080.0, 1080.0, 30.0),
 ];
 
-const RATES: [f64; 8] = [23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0];
+pub const RATES: [f64; 8] = [23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0];
 const LEAST_SIDE: f64 = 16.0;
 const MOST_SIDE: f64 = 8192.0;
 

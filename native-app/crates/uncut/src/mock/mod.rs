@@ -22,6 +22,7 @@ pub fn connect(start: Start) -> Outside {
     let screen = Screen::default();
     Outside {
         client: Arc::new(client::Memory::new(start)),
+        modules: Arc::new(client::modules()),
         artwork: drawings.clone(),
         host: Rc::new(MacHost::new(screen.clone())),
         player: Box::new(move |tell| Arc::new(player::Clock::new(drawings, screen, tell))),

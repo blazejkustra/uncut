@@ -15,7 +15,7 @@ use parley::{FontContext, Layout, LayoutContext};
 use peniko::FontData;
 
 use super::shape::{SpanBrush, shape};
-use super::{Fonts, Panel, STEM_GROWTH, TextAlign, TextNode, TextSpan, TextWidth, emoji, ink};
+use super::{Fonts, Panel, STEM_ROOM, TextAlign, TextNode, TextSpan, TextWidth, emoji, ink};
 use crate::digest::Digest;
 
 const MOST_KEPT: usize = 4096;
@@ -329,7 +329,7 @@ impl<'a> Setter<'a> {
             span: usize::from(brush).checked_sub(1),
             line: 0,
             glyphs,
-            ink: ink.map(|ink| ink.inflate(2.0 * STEM_GROWTH, 2.0 * STEM_GROWTH)),
+            ink: ink.map(|ink| ink.inflate(STEM_ROOM, STEM_ROOM)),
         }
     }
 

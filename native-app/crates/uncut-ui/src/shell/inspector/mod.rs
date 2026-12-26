@@ -1,0 +1,262 @@
+//! The Inspector: the values of what is selected, or the project's when nothing is.
+
+mod drawn;
+mod picture;
+mod project;
+mod rows;
+mod section;
+mod sound;
+mod text;
+mod typed;
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use gpui::{
+    Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Role, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+};
+use uncut_model::{Id, ItemType};
+
+use self::rows::{Items, note};
+use self::section::Section;
+use self::typed::{Target, Typed};
+use crate::commands::LATER;
+use crate::desk::Models;
+use crate::parts::{Button, scrollbar};
+use crate::theme;
+use crate::timeline::board::{Board, Clip};
+use crate::timeline::plan::sound_of;
+use crate::transport::redraw_when_still;
+use crate::values::{Value, is_sound, leader};
+
+pub struct Inspector {
+    models: Models,
+    /// By name, for every kind of item.
+    closed: HashSet<SharedString>,
+    typed: Vec<Typed>,
+    scroll: ScrollHandle,
+}
+
+/// Items that get the same sections.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Clip,
+    Text,
+    Captions,
+    Graphic,
+    Sound,
+}
+
+fn kind_of(board: &Board, clip: &Clip) -> Kind {
+    match clip.item.item_type {
+        _ if is_sound(board, clip) => Kind::Sound,
+        ItemType::Text => Kind::Text,
+        ItemType::Captions => Kind::Captions,
+        ItemType::Graphic | ItemType::Component => Kind::Graphic,
+        _ => Kind::Clip,
+    }
+}
+
+impl Inspector {
+    pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
+        cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
+        redraw_when_still(&models.transport, cx);
+        Self {
+            models,
+            closed: ["Adjust", "Animation", "Track"]
+                .map(SharedString::from)
+                .into(),
+            typed: Vec::new(),
+            scroll: ScrollHandle::new(),
+        }
+    }
+
+    fn toggle(&mut self, name: &SharedString) {
+        if !self.closed.remove(name) {
+            self.closed.insert(name.clone());
+        }
+    }
+
+    /// The selected items without the sounds that only come along with their pictures.
+    fn chosen(board: &Board, selected: &[Id]) -> Vec<Id> {
+        let is_alone = |id: &&Id| {
+            let clip = board.clip(id);
+            let is_sound = clip.is_some_and(|clip| is_sound(board, clip));
+            let mates = board.mates(id);
+            clip.is_some() && !(is_sound && selected.iter().any(|it| mates.contains(&it.as_str())))
+        };
+        selected.iter().filter(is_alone).cloned().collect()
+    }
+
+    fn sections(
+        &mut self,
+        board: &Arc<Board>,
+        lead: &Clip,
+        ids: Vec<Id>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Section> {
+        let kind = kind_of(board, lead);
+        let is_one_kind = ids.iter().all(|id| {
+            let clip = board.clip(id);
+            clip.is_none_or(|clip| kind_of(board, clip) == kind)
+        });
+        let models = self.models.clone();
+        let items = Items::new(&models, board, ids, lead);
+        if !is_one_kind {
+            return vec![several_kinds(&items, cx)];
+        }
+        match kind {
+            Kind::Clip => clip_sections(&items, cx),
+            Kind::Sound => sound_sections(&items, cx),
+            Kind::Text => self.text_sections(&items, window, cx),
+            Kind::Captions => captions_sections(&items, cx),
+            Kind::Graphic => {
+                let own = self.properties(&items, window, cx);
+                let rest = [items.graphic_layout(cx), items.animations(cx)];
+                own.into_iter().chain(rest).chain(items.track()).collect()
+            }
+        }
+    }
+
+    fn text_sections(
+        &mut self,
+        items: &Items,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Section> {
+        let mut sections = Vec::new();
+        if items.ids.len() == 1 {
+            let now = items.item().text.clone().unwrap_or_default();
+            let target = Target::Text(items.lead.item.id.clone());
+            let field = self.typed(target, "Text".into(), &now, window, cx);
+            sections.push(text::content(field));
+        }
+        sections.push(items.look_of_text());
+        sections.push(items.typography(cx));
+        sections.push(items.fill());
+        sections.extend(items.decorations(cx));
+        sections.push(items.animations(cx));
+        sections.push(items.text_layout(cx));
+        sections.extend(items.track());
+        sections
+    }
+}
+
+fn clip_sections(items: &Items, cx: &gpui::App) -> Vec<Section> {
+    let mut sections = vec![items.transform(cx), items.crop(cx)];
+    if items.lead.is_timed() {
+        sections.push(items.speed(cx));
+    }
+    sections.push(items.adjust(cx));
+    sections.push(items.effects(cx));
+    sections.extend(items.transition(cx));
+    sections.extend(linked_sound(items, cx));
+    sections.extend(items.track());
+    sections
+}
+
+fn sound_sections(items: &Items, cx: &gpui::App) -> Vec<Section> {
+    let own = [items.volume(cx), items.speed(cx)];
+    own.into_iter()
+        .chain(items.track_sound(cx))
+        .chain(items.track())
+        .collect()
+}
+
+fn captions_sections(items: &Items, cx: &gpui::App) -> Vec<Section> {
+    let mut sections = vec![items.look_of_text(), items.typography(cx), items.fill()];
+    sections.extend(items.decorations(cx));
+    sections.push(items.text_layout(cx));
+    sections.extend(items.track());
+    sections
+}
+
+/// The sound of clips, which is an item of its own when the two are linked.
+fn linked_sound(items: &Items, cx: &gpui::App) -> Option<Section> {
+    let board = items.board;
+    let sounds = items.ids.iter().filter_map(|id| sound_of(board, id));
+    let ids: Vec<Id> = sounds.map(|sound| sound.id.clone()).collect();
+    let lead = board.clip(ids.first()?)?;
+    let has_sound = lead.media.as_ref().is_some_and(|media| {
+        let probe = media.probe.as_ref();
+        probe.is_none_or(|probe| probe.has_audio != Some(false))
+    });
+    let sounds = Items::new(items.models, board, ids, lead);
+    has_sound.then(|| sounds.volume(cx))
+}
+
+/// What a text, a clip and a sound have in common.
+fn several_kinds(items: &Items, cx: &gpui::App) -> Section {
+    let clips = items.ids.iter().filter_map(|id| items.board.clip(id));
+    let has_sound = clips.into_iter().any(|clip| is_sound(items.board, clip));
+    let rows = match has_sound {
+        true => vec![note("These items have no values in common.")],
+        false => vec![items.value(Value::Opacity, cx)],
+    };
+    Section::new(format!("{} items", items.ids.len()), rows)
+}
+
+impl Render for Inspector {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let session = self.models.session.read(cx);
+        let selected = session.selected.clone();
+        let board = session.board();
+        let sections = match &board {
+            Some(board) => match leader(board, &selected) {
+                Some(lead) => {
+                    let ids = Self::chosen(board, &selected);
+                    self.sections(board, lead, ids, window, cx)
+                }
+                None => vec![project::section(&self.models, board)],
+            },
+            None => Vec::new(),
+        };
+        self.typed.retain(|typed| typed.is_about(&selected));
+        let sections: Vec<_> = sections
+            .into_iter()
+            .map(|section| {
+                let is_open = !self.closed.contains(&section.name);
+                section.draw(is_open, cx)
+            })
+            .collect();
+        let tab = |name: &'static str| Button::quiet(name, name).colour(theme::TEXT).without_fill();
+        let tabs = div()
+            .id("inspector-tabs")
+            .role(Role::Group)
+            .aria_label("Inspector")
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(44.0))
+            .px(px(8.0))
+            .child(tab("Inspector").selected(true))
+            .child(tab("History").disabled(Some(LATER)));
+        div()
+            .id("inspector")
+            .role(Role::Complementary)
+            .aria_label("Inspector")
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(theme::PANEL)
+            .child(tabs)
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        div()
+                            .id("inspector-body")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .px(px(14.0))
+                            .children(sections),
+                    )
+                    .child(scrollbar(&self.scroll)),
+            )
+    }
+}

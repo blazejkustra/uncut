@@ -103,6 +103,8 @@ export const FRAME_CASES: ReadonlyArray<FrameCase> = [
     ],
   }),
   video("hlg", "hlg", 30),
+  video("pq", "pq", 30),
+  video("pq-mastered", "pq-mastered", 30),
 
   text("title", "Launch day is [[here]]"),
   text("big-title", "BIG IDEAS"),

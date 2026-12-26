@@ -42,6 +42,7 @@ pub struct Popups {
     pub home: FocusHandle,
     pub toasts: Entity<Toasts>,
     menu: Option<OpenMenu>,
+    panel: Option<OpenPanel>,
     sheet: Option<OpenSheet>,
 }
 
@@ -51,6 +52,14 @@ struct OpenMenu {
     corner: Anchor,
     back: Option<FocusHandle>,
     _closed: Subscription,
+}
+
+/// Controls of one value, over the panels, under what opened them.
+struct OpenPanel {
+    view: AnyView,
+    focus: FocusHandle,
+    at: Point<Pixels>,
+    back: Option<FocusHandle>,
 }
 
 struct OpenSheet {
@@ -65,6 +74,7 @@ impl Popups {
             home: cx.focus_handle(),
             toasts: cx.new(|_| Toasts::default()),
             menu: None,
+            panel: None,
             sheet: None,
         }
     }
@@ -75,7 +85,7 @@ impl Popups {
 
     /// Something lies over the panels.
     pub fn is_open(&self) -> bool {
-        self.menu.is_some() || self.sheet.is_some()
+        self.menu.is_some() || self.panel.is_some() || self.sheet.is_some()
     }
 
     /// Opens a menu under a control.
@@ -132,6 +142,53 @@ impl Popups {
             }
             cx.notify();
         }
+    }
+
+    /// Opens a view under a control, along its right edge.
+    pub fn panel_under(press: &Press, view: AnyView, window: &mut Window, cx: &mut App) {
+        let at = press.bounds.bottom_right() + point(px(0.0), px(6.0));
+        let back = window.focused(cx);
+        popups(window, cx).update(cx, |this, cx| {
+            let focus = cx.focus_handle();
+            window.focus(&focus, cx);
+            this.panel = Some(OpenPanel {
+                view,
+                focus,
+                at,
+                back,
+            });
+            cx.notify();
+        });
+    }
+
+    fn close_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(panel) = self.panel.take() {
+            window.focus(&panel.back.unwrap_or_else(|| self.home.clone()), cx);
+            cx.notify();
+        }
+    }
+
+    fn draw_panel(&self, panel: &OpenPanel, cx: &mut Context<Self>) -> AnyElement {
+        let body = div()
+            .id("panel")
+            .track_focus(&panel.focus)
+            .occlude()
+            .popover()
+            .rounded(theme::RADIUS_BLOCK)
+            .on_mouse_down_out(cx.listener(|this, _, window, cx| this.close_panel(window, cx)))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    this.close_panel(window, cx);
+                }
+            }))
+            .child(panel.view.clone());
+        let place = anchored()
+            .position(panel.at)
+            .anchor(Anchor::TopRight)
+            .snap_to_window_with_margin(px(8.0))
+            .child(body);
+        deferred(place).with_priority(2).into_any_element()
     }
 
     /// The sheet has the keyboard. Its view may give it to a field after this.
@@ -223,7 +280,13 @@ impl Render for Popups {
                 .child(menu.view.clone());
             deferred(place).with_priority(2)
         });
-        div().absolute().inset_0().children(sheet).children(menu)
+        let panel = self.panel.as_ref().map(|panel| self.draw_panel(panel, cx));
+        div()
+            .absolute()
+            .inset_0()
+            .children(sheet)
+            .children(panel)
+            .children(menu)
     }
 }
 

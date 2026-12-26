@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use uncut_core::Timeline;
+use uncut_model::Modules;
 use uncut_protocol::Client;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -83,6 +84,8 @@ pub trait Player: Send + Sync {
 /// Everything one window works with.
 pub struct Outside {
     pub client: Arc<dyn Client>,
+    /// What the built-in and the installed modules can do.
+    pub modules: Arc<Modules>,
     pub artwork: Arc<dyn Artwork>,
     pub host: Rc<dyn WindowHost>,
     pub player: MakePlayer,

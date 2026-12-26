@@ -1,12 +1,16 @@
 //! The controls every panel is made of.
 
 mod button;
+mod colour;
+mod diamond;
 mod menu;
 mod number_field;
 mod scroll;
 mod segments;
+mod select;
 mod sheet;
 mod slider;
+mod switch;
 mod text_field;
 mod toast;
 
@@ -20,12 +24,16 @@ use gpui::{
 };
 
 pub use button::{Button, Press};
+pub use colour::{ColourField, Named, Paint, parse_hex};
+pub use diamond::{Diamond, Keyed};
 pub use menu::{Entry, Item};
 pub use number_field::{Change, NumberField};
 pub use scroll::scrollbar;
 pub use segments::Segments;
+pub use select::Select;
 pub use sheet::{Popups, go_home, popups, sheet, sheet_with};
 pub use slider::Slider;
+pub use switch::Switch;
 pub use text_field::TextField;
 pub use toast::{Toast, Toasts};
 

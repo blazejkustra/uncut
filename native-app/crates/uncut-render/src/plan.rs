@@ -26,6 +26,9 @@ pub struct Layer {
     pub content: Content,
     /// `None` is the whole canvas.
     pub clip_box: Option<ClipBox>,
+    /// The box without keys. Footage takes its size in whole pixels from this one, so that it keeps
+    /// it while the box moves. `None` is the area of `clip_box`.
+    pub resting_area: Option<Rect>,
     /// Everything that fades it but `motion.fade`. That of the box and of the cut is in it already.
     pub opacity: f64,
     pub motion: Motion,

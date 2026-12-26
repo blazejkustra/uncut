@@ -4,11 +4,11 @@ use std::sync::Arc;
 
 use smallvec::smallvec;
 use uncut_components::{ThemeStyle, nodes, text_opacity, text_rotation};
-use uncut_core::clip_box::Rect;
+use uncut_core::clip_box::{Rect, Size, resting_area};
 use uncut_core::moves::Motion;
 use uncut_core::source::media_of;
 use uncut_core::{Timeline, Visual};
-use uncut_model::{Frame, Id, ItemType, Media, MediaKind, Project};
+use uncut_model::{Frame, Id, ItemType, Media, MediaKind, Project, Transform};
 use uncut_render::{Content, FramePlan, Layer, LayerId, Slot};
 use uncut_scene::{Fonts, Node, NodeContent, Resolver, SceneError};
 
@@ -81,7 +81,7 @@ impl Planner {
                     }
                 },
             };
-            let layer = layer_of(visual, content, project.canvas.fps);
+            let layer = layer_of(visual, content, project);
             planned.plan.layers.push(layer);
         }
         planned
@@ -126,7 +126,11 @@ fn drawing(markup: Arc<str>, place: Rect) -> Node {
     Node::new(NodeContent::Svg { markup }).at(place.x, place.y, place.w, place.h)
 }
 
-fn layer_of(visual: Visual, content: Content, fps: f64) -> Layer {
+fn layer_of(visual: Visual, content: Content, project: &Project) -> Layer {
+    let resting_area = match content {
+        Content::Footage => resting_area_of(&visual, project),
+        _ => None,
+    };
     let is_text = visual.item.item_type == ItemType::Text;
     let (opacity, motion) = if is_text {
         let turned = text_rotation(&visual.item) + visual.motion.rotate.unwrap_or(0.0);
@@ -142,6 +146,7 @@ fn layer_of(visual: Visual, content: Content, fps: f64) -> Layer {
         item: visual.item.id.clone(),
         content,
         clip_box: visual.clip_box,
+        resting_area,
         opacity,
         motion,
         cut: visual.cut,
@@ -149,8 +154,15 @@ fn layer_of(visual: Visual, content: Content, fps: f64) -> Layer {
         faces: Vec::new(),
         shaders: Vec::new(),
         local: visual.local,
-        seconds: visual.local / fps,
+        seconds: visual.local / project.canvas.fps,
     }
+}
+
+fn resting_area_of(visual: &Visual, project: &Project) -> Option<Rect> {
+    let picture = Size::of_media(media_of(project, &visual.item)?);
+    let untouched = Transform::new();
+    let transform = visual.item.transform.as_ref().unwrap_or(&untouched);
+    Some(resting_area(transform, &project.canvas, picture))
 }
 
 fn background_of(project: &Project) -> [f32; 4] {

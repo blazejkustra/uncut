@@ -1,0 +1,390 @@
+//! The sections of a text.
+
+use std::cell::OnceCell;
+use std::rc::Rc;
+
+use gpui::{
+    AnyElement, App, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px,
+};
+use serde_json::Value as Json;
+use uncut_core::text::Align;
+use uncut_model::JsonField as _;
+
+use super::rows::{Items, row};
+use super::section::Section;
+use crate::assets::Icon;
+use crate::parts::{Button, Switch};
+use crate::theme;
+use crate::timeline::plan::{
+    self, Around, Letters, set_animation, set_around, set_style, switch_around,
+};
+use crate::values::{Slot, Value, animation, text_look};
+
+const LOOKS: [(&str, &str); 16] = [
+    ("title", "Title"),
+    ("big-title", "Big title"),
+    ("header", "Header"),
+    ("kicker", "Kicker"),
+    ("kicker-title", "Kicker and title"),
+    ("lower-third", "Lower third"),
+    ("caption", "Caption"),
+    ("captions", "Captions"),
+    ("quote", "Quote"),
+    ("highlight", "Highlight"),
+    ("boxed-label", "Boxed label"),
+    ("mono-label", "Mono label"),
+    ("chapter", "Chapter number"),
+    ("footnote", "Footnote"),
+    ("outline", "Outline"),
+    ("stroke-title", "Stroked title"),
+];
+
+const WEIGHTS: [(f64, &str); 9] = [
+    (100.0, "Thin"),
+    (200.0, "Extra light"),
+    (300.0, "Light"),
+    (400.0, "Regular"),
+    (500.0, "Medium"),
+    (600.0, "Semibold"),
+    (700.0, "Bold"),
+    (800.0, "Heavy"),
+    (900.0, "Black"),
+];
+
+pub const MOVES: [(&str, &str); 11] = [
+    ("move.fade", "Fade"),
+    ("move.rise", "Rise"),
+    ("move.slide-left", "Slide"),
+    ("move.wipe", "Wipe"),
+    ("move.word-by-word", "Word by word"),
+    ("move.typewriter", "Typewriter"),
+    ("move.zoom", "Zoom"),
+    ("move.bounce", "Bounce"),
+    ("move.blur", "Blur"),
+    ("move.scale", "Scale"),
+    ("move.pop", "Pop"),
+];
+
+pub const LOOPS: [(&str, &str); 2] = [("move.pulse", "Pulse"), ("move.wiggle", "Wiggle")];
+
+struct Font {
+    name: SharedString,
+    /// What the style keeps. None: the look decides.
+    value: Option<String>,
+}
+
+/// The theme's fonts, which every project has, and this Mac's. The list is made once.
+fn fonts(cx: &App) -> Rc<Vec<Font>> {
+    thread_local! {
+        static FONTS: OnceCell<Rc<Vec<Font>>> = const { OnceCell::new() };
+    }
+    let named = |name: &str, value: Option<&str>| Font {
+        name: name.to_string().into(),
+        value: value.map(str::to_string),
+    };
+    let list = || {
+        let mut families = cx.text_system().all_font_names();
+        families.retain(|family| !family.starts_with('.'));
+        families.sort_unstable();
+        families.dedup();
+        let own = [
+            named("As in the look", None),
+            named("Sans", Some("sans")),
+            named("Mono", Some("mono")),
+        ];
+        let families = families.iter().map(|family| named(family, Some(family)));
+        Rc::new(own.into_iter().chain(families).collect())
+    };
+    FONTS.with(|fonts| fonts.get_or_init(list).clone())
+}
+
+fn moves_of(slot: Slot) -> &'static [(&'static str, &'static str)] {
+    match slot {
+        Slot::Loop => &LOOPS,
+        _ => &MOVES,
+    }
+}
+
+fn style_text<'a>(clip: &'a crate::timeline::board::Clip, key: &str) -> Option<&'a str> {
+    clip.item.style.as_ref()?.get(key)?.as_str()
+}
+
+impl Items<'_> {
+    pub fn look_of_text(&self) -> Section {
+        let look = self.select(
+            "Look",
+            LOOKS.map(|(_, name)| name),
+            |clip| {
+                let preset = style_text(clip, "preset");
+                LOOKS.iter().position(|(id, _)| Some(*id) == preset)
+            },
+            |board, id, index| plan::set_look_of_text(board, id, LOOKS[index].0),
+        );
+        Section::new("Look", vec![look])
+    }
+
+    pub fn typography(&self, cx: &App) -> Section {
+        let rows = vec![
+            self.font(cx),
+            self.weight(),
+            self.italic(),
+            self.value(Value::TextSize, cx),
+            self.value(Value::LetterSpacing, cx),
+            self.value(Value::LineHeight, cx),
+            self.letters(),
+            self.align(),
+        ];
+        Section::new("Typography", rows)
+    }
+
+    fn font(&self, cx: &App) -> AnyElement {
+        let fonts = fonts(cx);
+        let (names, known) = (fonts.iter().map(|font| font.name.clone()), fonts.clone());
+        self.select(
+            "Font",
+            names.collect::<Vec<_>>(),
+            move |clip| {
+                let font = style_text(clip, "font");
+                known.iter().position(|it| it.value.as_deref() == font)
+            },
+            move |board, id, index| {
+                let font = fonts[index].value.clone().map_or(Json::Null, Json::from);
+                set_style(board, id, plan::one("font", font), "Font of the text")
+            },
+        )
+    }
+
+    fn weight(&self) -> AnyElement {
+        let board = self.board.clone();
+        self.select(
+            "Weight",
+            WEIGHTS.map(|(_, name)| name),
+            move |clip| {
+                let own = clip
+                    .item
+                    .style
+                    .as_ref()
+                    .and_then(|it| it.get("weight")?.as_f64());
+                let now = own.unwrap_or_else(|| text_look(&board, &clip.item).look.weight);
+                WEIGHTS.iter().position(|(weight, _)| *weight == now)
+            },
+            |board, id, index| {
+                let weight = plan::one("weight", WEIGHTS[index].0.to_value());
+                set_style(board, id, weight, "Weight of the text")
+            },
+        )
+    }
+
+    fn italic(&self) -> AnyElement {
+        self.switch(
+            "Italic",
+            |clip| {
+                let style = clip.item.style.as_ref();
+                style.and_then(|style| style.get("italic")) == Some(&Json::Bool(true))
+            },
+            |board, id, is_on| {
+                let value = if is_on { Json::Bool(true) } else { Json::Null };
+                set_style(board, id, plan::one("italic", value), "Italic")
+            },
+        )
+    }
+
+    fn letters(&self) -> AnyElement {
+        let board = self.board.clone();
+        self.select(
+            "Letters",
+            Letters::ALL.map(Letters::name),
+            move |clip| {
+                Letters::ALL
+                    .iter()
+                    .position(|it| *it == Letters::of(&board, clip))
+            },
+            |board, id, index| plan::set_letters(board, id, Letters::ALL[index]),
+        )
+    }
+
+    fn align(&self) -> AnyElement {
+        let board = self.board.clone();
+        let now = self.all(move |clip| {
+            let own = style_text(clip, "align").and_then(Align::parse);
+            let look = text_look(&board, &clip.item).look.align;
+            own.or(look).unwrap_or(Align::Left)
+        });
+        let button = |id: &'static str, icon, name: &'static str, align: Align| {
+            let edit = self.edit(move |board, id| plan::set_align(board, id, align));
+            Button::icon(id, icon, name)
+                .height(theme::DENSE)
+                .icon_size(14.0)
+                .selected(now.is_same && now.first == align)
+                .on_press(move |_, window, cx| edit(window, cx))
+        };
+        let buttons = div()
+            .flex()
+            .gap(px(2.0))
+            .child(button(
+                "align-left",
+                Icon::AlignLeft,
+                "Align left",
+                Align::Left,
+            ))
+            .child(button(
+                "align-center",
+                Icon::AlignCenter,
+                "Align centre",
+                Align::Center,
+            ))
+            .child(button(
+                "align-right",
+                Icon::AlignRight,
+                "Align right",
+                Align::Right,
+            ));
+        row("Align", buttons)
+    }
+
+    pub fn fill(&self) -> Section {
+        let board = self.board.clone();
+        let colour = self.colour(
+            "Colour",
+            move |clip| {
+                let own = style_text(clip, "color").map(str::to_string);
+                own.unwrap_or_else(|| text_look(&board, &clip.item).look.color.clone())
+            },
+            |board, id, colour| {
+                set_style(board, id, plan::one("color", colour), "Colour of the text")
+            },
+        );
+        Section::new("Fill", vec![colour])
+    }
+
+    fn around(&self, around: Around, rows: impl FnOnce() -> Vec<AnyElement>) -> Section {
+        let is_on = around.is_on(&text_look(self.board, self.item()));
+        let edit = self.edit(move |board, id| switch_around(board, id, around, !is_on));
+        let name = around.name();
+        let switch = Switch::new((name, 1usize), name, is_on, move |_, window, cx| {
+            edit(window, cx);
+        });
+        let rows = if is_on { rows() } else { Vec::new() };
+        Section::new(name, rows).beside(switch)
+    }
+
+    fn colour_around(&self, name: &'static str, around: Around) -> AnyElement {
+        let board = self.board.clone();
+        self.colour(
+            name,
+            move |clip| {
+                let decor = text_look(&board, &clip.item).decor;
+                let colour = match around {
+                    Around::Stroke => decor.stroke.and_then(|it| it.color),
+                    Around::Shadow => decor.shadow.and_then(|it| it.color),
+                    Around::Box => decor.background.map(|it| it.color),
+                };
+                colour.unwrap_or_else(|| "#000000".to_string())
+            },
+            move |board, id, colour| set_around(board, id, around, "color", colour.into()),
+        )
+    }
+
+    pub fn decorations(&self, cx: &App) -> Vec<Section> {
+        let stroke = self.around(Around::Stroke, || {
+            vec![
+                self.colour_around("Outline colour", Around::Stroke),
+                self.value(Value::StrokeWidth, cx),
+            ]
+        });
+        let shadow = self.around(Around::Shadow, || {
+            vec![
+                self.colour_around("Shadow colour", Around::Shadow),
+                self.pair(Value::ShadowX, Value::ShadowY, cx),
+                self.value(Value::ShadowBlur, cx),
+                self.value(Value::ShadowOpacity, cx),
+            ]
+        });
+        let background = self.around(Around::Box, || {
+            vec![
+                self.colour_around("Background colour", Around::Box),
+                self.value(Value::BoxOpacity, cx),
+                self.value(Value::BoxPadding, cx),
+                self.value(Value::BoxRadius, cx),
+                self.box_shape(),
+            ]
+        });
+        vec![stroke, shadow, background]
+    }
+
+    fn box_shape(&self) -> AnyElement {
+        let board = self.board.clone();
+        self.select(
+            "Around",
+            ["The whole text", "Each line"],
+            move |clip| {
+                let decor = text_look(&board, &clip.item).decor;
+                Some(usize::from(
+                    decor.background.is_some_and(|it| it.around_lines),
+                ))
+            },
+            |board, id, index| {
+                let wrap = if index == 0 { "box" } else { "lines" };
+                set_around(board, id, Around::Box, "wrap", wrap.into())
+            },
+        )
+    }
+
+    pub fn animations(&self, cx: &App) -> Section {
+        let mut rows = Vec::new();
+        for (slot, name) in [(Slot::In, "In"), (Slot::Out, "Out"), (Slot::Loop, "Loop")] {
+            let moves = moves_of(slot);
+            let names = std::iter::once("None").chain(moves.iter().map(|(_, name)| *name));
+            rows.push(self.select(
+                name,
+                names,
+                move |clip| match animation(&clip.item, slot) {
+                    None => Some(0),
+                    Some(now) => {
+                        let mut all = moves.iter();
+                        all.position(|(id, _)| *id == now.module).map(|it| it + 1)
+                    }
+                },
+                move |board, id, index| {
+                    let module = index.checked_sub(1).map(|index| moves[index].0);
+                    set_animation(board, id, slot, module, None)
+                },
+            ));
+            if animation(self.item(), slot).is_some() {
+                rows.push(self.value(Value::AnimationLength(slot), cx));
+            }
+        }
+        Section::new("Animation", rows)
+    }
+
+    pub fn text_layout(&self, cx: &App) -> Section {
+        let rows = vec![
+            self.pair(Value::X, Value::Y, cx),
+            self.value(Value::Width, cx),
+            self.value(Value::Rotation, cx),
+            self.value(Value::Opacity, cx),
+        ];
+        Section::new("Layout", rows)
+    }
+}
+
+/// Names the section of what a text says.
+pub fn content(field: AnyElement) -> Section {
+    Section::new("Content", vec![div().child(field).into_any_element()])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_look_and_move_has_a_module() {
+        let modules = crate::values::effects::builtin();
+        for (id, _) in LOOKS {
+            assert!(modules.get(&format!("text.{id}")).is_some(), "{id}");
+        }
+        for (id, _) in MOVES.iter().chain(&LOOPS) {
+            assert!(modules.get(id).is_some(), "{id}");
+        }
+    }
+}

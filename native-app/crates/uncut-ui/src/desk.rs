@@ -2,9 +2,11 @@
 
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::{App, Context, Entity, Window};
+use uncut_model::Modules;
 
 use crate::assets::Icon;
 use crate::host::WindowHost;
@@ -26,6 +28,7 @@ pub struct Models {
     pub desk: Entity<Desk>,
     pub popups: Entity<Popups>,
     pub host: Rc<dyn WindowHost>,
+    pub modules: Arc<Modules>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

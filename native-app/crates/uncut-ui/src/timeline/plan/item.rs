@@ -1,0 +1,172 @@
+//! Changes of the fields of an item, a track or the project.
+
+use serde_json::Value;
+use uncut_model::{
+    Id, JsonField, Object, Op, Project, SetTransition, Track, UpdateItem, UpdateProject,
+    UpdateTrack,
+};
+
+use super::super::board::Board;
+use super::{Plan, Planned, placed};
+
+pub fn one(key: &str, value: impl Into<Value>) -> Object {
+    Object::from_iter([(key.to_string(), value.into())])
+}
+
+pub(super) fn single(op: impl Into<Op>, summary: impl Into<String>) -> Plan {
+    Plan {
+        ops: vec![op.into()],
+        summary: summary.into(),
+        ..Plan::default()
+    }
+}
+
+/// Only what is different from now. A null takes a field away.
+fn changed(now: &Value, set: Object) -> Object {
+    let wanted = set.into_iter();
+    let differs = |(key, value): &(String, Value)| match now.get(key) {
+        Some(now) => now != value,
+        None => !value.is_null(),
+    };
+    wanted.filter(differs).collect()
+}
+
+pub fn set_item(board: &Board, id: &str, set: Object, summary: impl Into<String>) -> Planned {
+    let item = &board.at(placed(board, id)?).item;
+    let set = changed(&item.to_value(), set);
+    if set.is_empty() {
+        return Ok(Plan::default());
+    }
+    Ok(single(UpdateItem::new(id.to_string(), set), summary))
+}
+
+/// A track as edits of it find it.
+pub fn track<'a>(board: &'a Board, id: &str) -> Result<&'a Track, String> {
+    let mut lanes = board.lanes.iter();
+    let lane = lanes.find(|lane| lane.track.id == id);
+    lane.map(|lane| &*lane.track)
+        .ok_or("That track isn't in the project any more.".to_string())
+}
+
+/// A property of a component.
+pub fn set_prop(board: &Board, id: &str, key: &str, value: Value) -> Planned {
+    let clip = board.at(placed(board, id)?);
+    let mut props = clip.item.props.clone().unwrap_or_default();
+    props.insert(key.to_string(), value);
+    set_item(
+        board,
+        id,
+        one("props", props),
+        format!("Change {}", clip.name),
+    )
+}
+
+pub fn set_track(track: &Track, set: Object, summary: impl Into<String>) -> Plan {
+    let mut now = track.to_value();
+    if let Some(now) = now.as_object_mut() {
+        now.shift_remove("items");
+    }
+    let set = changed(&now, set);
+    if set.is_empty() {
+        return Plan::default();
+    }
+    single(UpdateTrack::new(track.id.clone(), set), summary)
+}
+
+pub fn set_project(project: &Project, set: Object, summary: impl Into<String>) -> Plan {
+    let master = project.master.as_ref().map(JsonField::to_value);
+    let blur = project.motion_blur.as_ref().map(JsonField::to_value);
+    let fields = [
+        ("canvas", Some(project.canvas.to_value())),
+        ("master", master),
+        ("motionBlur", blur),
+    ];
+    let now = fields
+        .into_iter()
+        .filter_map(|(key, value)| Some((key.to_string(), value?)));
+    let now = now.collect();
+    let set = changed(&Value::Object(now), set);
+    if set.is_empty() {
+        return Plan::default();
+    }
+    single(UpdateProject::new(set), summary)
+}
+
+/// The transition from the item before, with its module and its length, or none.
+pub fn set_transition(board: &Board, id: &str, transition: Option<(&str, f64)>) -> Planned {
+    let clip = board.at(placed(board, id)?);
+    let wanted = transition.map_or(Value::Null, |(module, length)| {
+        serde_json::json!({ "module": module, "duration": length.round().max(1.0) as u64 })
+    });
+    if clip.item.transition_in.is_none() && wanted.is_null() {
+        return Ok(Plan::default());
+    }
+    let summary = match transition {
+        Some(_) => format!("Transition into {}", clip.name),
+        None => format!("Remove the transition into {}", clip.name),
+    };
+    Ok(single(SetTransition::new(id.to_string(), wanted), summary))
+}
+
+/// One edit of several items. If one of them refuses, none changes.
+pub fn for_all(ids: &[Id], plan: impl Fn(&str) -> Planned) -> Planned {
+    let mut whole = Plan::default();
+    let mut changed = 0;
+    for id in ids {
+        let one = plan(id)?;
+        if one.ops.is_empty() {
+            continue;
+        }
+        changed += 1;
+        whole.ops.extend(one.ops);
+        whole.places.extend(one.places);
+        if whole.summary.is_empty() {
+            whole.summary = one.summary;
+        }
+    }
+    if changed > 1 {
+        whole.summary = format!("{} and {} more", whole.summary, changed - 1);
+    }
+    Ok(whole)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::board::tests::sample;
+    use super::super::tests::sent;
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn what_stays_the_same_is_no_edit() {
+        let board = sample();
+        let clip = &board.lanes[board.main().unwrap()].clips[0];
+        let same = one("duration", clip.item.to_value()["duration"].clone());
+        assert!(
+            set_item(&board, clip.id(), same, "")
+                .unwrap()
+                .ops
+                .is_empty()
+        );
+        let nothing = one("fadeIn", Value::Null);
+        assert!(
+            set_item(&board, clip.id(), nothing, "")
+                .unwrap()
+                .ops
+                .is_empty()
+        );
+        let plan = set_item(&board, clip.id(), one("fadeIn", 12), "Fade").unwrap();
+        assert_eq!(sent(&plan)[0]["set"], json!({ "fadeIn": 12 }));
+    }
+
+    #[test]
+    fn several_items_change_in_one_edit() {
+        let board = sample();
+        let clips = &board.lanes[board.main().unwrap()].clips;
+        let ids: Vec<Id> = clips.iter().take(2).map(|it| it.item.id.clone()).collect();
+        let fade = |id: &str| set_item(&board, id, one("fadeIn", 12), "Fade");
+        let plan = for_all(&ids, fade).unwrap();
+        assert_eq!(plan.ops.len(), 2);
+        assert_eq!(plan.summary, "Fade and 1 more");
+    }
+}

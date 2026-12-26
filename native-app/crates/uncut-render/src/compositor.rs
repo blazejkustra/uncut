@@ -4,8 +4,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
-use uncut_core::clip_box;
-use uncut_scene::kurbo::{Affine, Rect, Vec2};
+use uncut_core::clip_box::{self, ClipBox};
+use uncut_model::Fit;
+use uncut_scene::kurbo::{Affine, Rect, Size, Vec2};
 use uncut_scene::{DrawList, scale_of, turn};
 use wgpu::{SubmissionIndex, TextureFormat, TextureUsages, TextureView};
 
@@ -83,6 +84,16 @@ impl Ground {
         Affine::scale_non_uniform(self.scale.0, self.scale.1)
     }
 
+    /// Whether this is the box of a clip that nobody gave one.
+    fn is_filled_by(&self, clip_box: &ClipBox) -> bool {
+        let area = clip_box.area;
+        (area.x, area.y) == (0.0, 0.0)
+            && (area.w, area.h) == (self.canvas.0.into(), self.canvas.1.into())
+            && clip_box.fit == Fit::Contain
+            && clip_box.scale == 1.0
+            && clip_box.radius == 0.0
+    }
+
     fn rect(&self, rect: clip_box::Rect) -> Rect {
         let rect = Rect::new(rect.x, rect.y, rect.x + rect.w, rect.y + rect.h);
         self.place().transform_rect_bbox(rect)
@@ -96,6 +107,10 @@ impl Compositor {
             shop: Workshop::new(gpu, importer),
             kept: HashMap::new(),
         })
+    }
+
+    pub(crate) fn gpu(&self) -> &Arc<Gpu> {
+        &self.shop.gpu
     }
 
     /// Submits and returns. Never presents. Frames are held until the GPU is done with them.
@@ -433,15 +448,17 @@ impl Shown {
                 opacity,
             };
         };
+        if matches!(layer.content, Content::Footage) {
+            if ground.is_filled_by(clip_box) {
+                return Self::on_even_sides(ground.rect(clip_box.content), ground.area(), opacity);
+            }
+            let rest = layer.resting_area.unwrap_or(clip_box.area);
+            return Self::on_whole_pixels(clip_box, rest, ground.scale, opacity);
+        }
         let frame = ground.rect(clip_box.area);
         let content = ground.rect(clip_box.content);
-        let seen = if matches!(layer.content, Content::Footage) {
-            frame.intersect(content)
-        } else {
-            frame
-        };
         Self {
-            seen,
+            seen: frame,
             frame,
             content,
             radius: clip_box.radius * ground.scale.0,
@@ -449,9 +466,74 @@ impl Shown {
         }
     }
 
+    /// A picture without a box of its own is an even number of pixels wide and high, like the video
+    /// it is exported to, and lies in the middle.
+    fn on_even_sides(picture: Rect, canvas: Rect, opacity: f64) -> Self {
+        let even = |side: f64, most: f64| (round(side / 2.0) * 2.0).clamp(1.0, most);
+        let size = Size::new(
+            even(picture.width(), canvas.width()),
+            even(picture.height(), canvas.height()),
+        );
+        let corner = (
+            ((canvas.width() - size.width) / 2.0).floor(),
+            ((canvas.height() - size.height) / 2.0).floor(),
+        );
+        let content = Rect::from_origin_size(corner, size);
+        Self {
+            seen: content,
+            frame: canvas,
+            content,
+            radius: 0.0,
+            opacity,
+        }
+    }
+
+    /// Footage begins and ends between pixels. Each edge is rounded on its own where the box rests,
+    /// so boxes that share an edge meet, and a box that moves keeps its size.
+    fn on_whole_pixels(
+        clip_box: &ClipBox,
+        rest: clip_box::Rect,
+        (across, down): (f64, f64),
+        opacity: f64,
+    ) -> Self {
+        let (area, content) = (clip_box.area, clip_box.content);
+        let resting = Rect::new(rest.x, rest.y, rest.x + rest.w, rest.y + rest.h);
+        let resting = rounded(Affine::scale_non_uniform(across, down).transform_rect_bbox(resting));
+        let picture = Rect::from_origin_size(
+            (content.x - area.x + rest.x, content.y - area.y + rest.y),
+            (content.w, content.h),
+        );
+        let picture = rounded(Affine::scale_non_uniform(across, down).transform_rect_bbox(picture));
+        let moved = Vec2::new(
+            round(area.x * across) - resting.x0,
+            round(area.y * down) - resting.y0,
+        );
+        let (frame, content) = (resting + moved, picture + moved);
+        let radius = round(clip_box.radius * across.min(down));
+        Self {
+            seen: frame.intersect(content),
+            frame,
+            content,
+            radius: radius.min((frame.width().min(frame.height()) / 2.0).floor()),
+            opacity,
+        }
+    }
+
     fn cover(&self) -> Cover {
         Cover::of(self.seen, self.opacity).with_corners(self.frame, self.radius)
     }
+}
+
+/// To whole pixels, halves upwards, and at least one pixel wide and high.
+fn rounded(rect: Rect) -> Rect {
+    let (left, top) = (round(rect.x0), round(rect.y0));
+    let right = round(rect.x1).max(left + 1.0);
+    let bottom = round(rect.y1).max(top + 1.0);
+    Rect::new(left, top, right, bottom)
+}
+
+fn round(value: f64) -> f64 {
+    (value + 0.5).floor()
 }
 
 /// How a transition moves and zooms what has no box of its own. A box was moved before.

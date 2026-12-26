@@ -25,8 +25,10 @@ pub(crate) enum Tone {
 /// How a frame's colours are read.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Reading {
-    /// Rows that turn (Y, Cb, Cr, 1), as a texture gives them, into R, G and B.
+    /// Rows that turn Y, Cb and Cr, as a texture gives them less `zero`, into R, G and B.
     pub rows: [[f32; 4]; 3],
+    /// What the texture holds for black, and for no colour in Cb and Cr.
+    pub zero: [f32; 4],
     pub tone: Tone,
 }
 
@@ -43,11 +45,18 @@ impl Reading {
             }
             None => Tone::Keep,
         };
-        let rows = match Samples::of(layout, colour.is_full_range) {
-            Some(samples) => rows_to_rgb(luma_of(colour.matrix, tone), samples),
-            None => IDENTITY,
-        };
-        Self { rows, tone }
+        match Samples::of(layout, colour.is_full_range) {
+            Some(samples) => Self {
+                rows: rows_to_rgb(luma_of(colour.matrix, tone), samples),
+                zero: [samples.black, samples.grey, samples.grey, 0.0].map(|value| value as f32),
+                tone,
+            },
+            None => Self {
+                rows: IDENTITY,
+                zero: [0.0; 4],
+                tone,
+            },
+        }
     }
 }
 
@@ -121,12 +130,11 @@ fn rows_to_rgb(Luma(red, blue): Luma, samples: Samples) -> [[f32; 4]; 3] {
         [from_cb, 0.0],
     ];
     rows.map(|[cb, cr]| {
-        let offset = -samples.black / samples.white - (cb + cr) * samples.grey / samples.chroma;
         let row = [
             1.0 / samples.white,
             cb / samples.chroma,
             cr / samples.chroma,
-            offset,
+            0.0,
         ];
         row.map(|value| value as f32)
     })
@@ -185,6 +193,11 @@ mod tests {
         })
     }
 
+    fn read(reading: Reading, values: [f64; 3]) -> [f64; 3] {
+        let from_zero = [0, 1, 2].map(|index| values[index] - f64::from(reading.zero[index]));
+        apply(reading.rows, from_zero)
+    }
+
     fn assert_near(actual: [f64; 3], expected: [f64; 3]) {
         for (actual, expected) in actual.iter().zip(expected) {
             assert!((actual - expected).abs() < 2e-3, "{actual} for {expected}");
@@ -200,8 +213,8 @@ mod tests {
         };
         use PixelLayout::{I420, I420P10, Nv12, P010};
         for layout in [Nv12, I420, P010, I420P10] {
-            let rows = Reading::new(HD, layout, 1080).rows;
-            let at = |codes: [f64; 3]| apply(rows, codes.map(|code| code * unit(layout)));
+            let reading = Reading::new(HD, layout, 1080);
+            let at = |codes: [f64; 3]| read(reading, codes.map(|code| code * unit(layout)));
             assert_near(at([235.0, 128.0, 128.0]), [1.0; 3]);
             assert_near(at([16.0, 128.0, 128.0]), [0.0; 3]);
             assert_near(at([62.56, 102.34, 240.0]), [1.0, 0.0, 0.0]);
@@ -213,7 +226,7 @@ mod tests {
         for layout in [PixelLayout::Nv12, PixelLayout::P010, PixelLayout::I420P10] {
             let written = apply(rows_to_yuv(layout).unwrap(), [0.2, 0.7, 0.4]);
             assert_near(
-                apply(Reading::new(HD, layout, 1080).rows, written),
+                read(Reading::new(HD, layout, 1080), written),
                 [0.2, 0.7, 0.4],
             );
         }

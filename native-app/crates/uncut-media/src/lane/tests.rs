@@ -69,6 +69,7 @@ impl FrameReader for FilmReader {
             rotation: Rotation::None,
             layout: PixelLayout::I420,
             colour: Colour::default(),
+            mastering_peak: None,
             alpha: Alpha::Opaque,
             pixels: Pixels::Memory(Vec::new()),
         }))
@@ -94,6 +95,7 @@ fn lane_in(pool: &Arc<LanePool>, film: &Film, ahead: usize, wake: Option<Wake>) 
         size: SIZE,
         rotation: Rotation::None,
         colour: Colour::default(),
+        mastering_peak: None,
         rate: Rate { num: 30, den: 1 },
         first: MediaTime::ZERO,
         end: time(FRAMES),

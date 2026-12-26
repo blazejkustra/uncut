@@ -8,6 +8,7 @@ mod bits;
 mod edits;
 mod entry;
 mod groups;
+mod mastering;
 mod parameters;
 mod tables;
 
@@ -30,6 +31,8 @@ const TIMED_HEADER: usize = 24;
 pub struct VideoIndex {
     pub entry: Entry,
     pub rotation: Rotation,
+    /// As in `Frame`.
+    pub mastering_peak: Option<f32>,
     /// In decode order. `shown` is the time on the media's clock, in `timescale` units.
     samples: Vec<Sample>,
     timescale: u32,
@@ -41,7 +44,9 @@ pub struct VideoIndex {
 
 impl VideoIndex {
     pub fn read(source: &dyn ByteSource) -> Result<Self, MediaError> {
-        Self::from_movie(&movie_header(source)?)
+        let mut index = Self::from_movie(&movie_header(source)?)?;
+        index.mastering_peak = index.read_mastering_peak(source);
+        Ok(index)
     }
 
     fn from_movie(moov: &[u8]) -> Result<Self, MediaError> {
@@ -79,6 +84,7 @@ impl VideoIndex {
         let slack = i64::from(timescale / 1_000_000);
         let first = order.partition_point(|sample| samples[*sample as usize].shown < -slack);
         Self {
+            mastering_peak: entry.mastering_peak,
             entry,
             rotation,
             samples,

@@ -181,6 +181,7 @@ impl PipeReader {
             rotation: self.info.rotation,
             layout: self.layout,
             colour: self.info.colour,
+            mastering_peak: self.info.mastering_peak,
             alpha: match self.layout {
                 PixelLayout::Rgba8 => Alpha::Straight,
                 _ => Alpha::Opaque,

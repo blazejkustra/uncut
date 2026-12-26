@@ -3,9 +3,12 @@
 use gpui::{App, Context, Window};
 use serde_json::{Value, json};
 
+use uncut_model::JsonField as _;
+
 use crate::shell::Shell;
 use crate::timeline::board::Board;
 use crate::timeline::incoming::Incoming;
+use crate::values::leader;
 
 pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value {
     let models = &shell.models;
@@ -25,6 +28,19 @@ pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value 
             "end": open.board.end,
         })
     });
+    let chosen = |board: Option<&Board>| {
+        let clip = leader(board?, &session.selected)?;
+        Some(clip.item.to_value())
+    };
+    let track = board.as_deref().and_then(|board| {
+        let lane = board.lane_of(session.selected.first()?)?;
+        let mut track = lane.track.to_value();
+        track.as_object_mut()?.shift_remove("items");
+        Some(track)
+    });
+    let canvas = board
+        .as_deref()
+        .map(|board| board.project.canvas.to_value());
     let size = window.viewport_size();
     let place = shell.lanes(cx).read(cx).place();
     let place = [
@@ -38,6 +54,10 @@ pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value 
         "project": project,
         "lanes": board.as_deref().map(lanes),
         "selected": session.selected,
+        "item": chosen(board.as_deref()),
+        "shown": chosen(session.board().as_deref()),
+        "track": track,
+        "canvas": canvas,
         "gap": session.gap.as_ref().map(|gap| json!({ "from": gap.from, "to": gap.to })),
         "frame": transport.frame(),
         "playing": transport.is_playing(),

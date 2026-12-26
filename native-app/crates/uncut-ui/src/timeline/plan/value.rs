@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 use uncut_model::{
-    DeleteTrack, Item, JsonField, Mixer, Op, Track, TrackKind, Transform, UpdateItem, UpdateTrack,
+    DeleteTrack, Item, JsonField, Mixer, Op, Track, TrackKind, UpdateItem, UpdateTrack,
 };
 
 use super::super::board::Board;
@@ -22,24 +22,6 @@ fn plan(op: impl Into<Op>, summary: impl Into<String>, select: &[&str]) -> Plan 
         select: select.iter().map(|id| id.to_string()).collect(),
         ..Plan::default()
     }
-}
-
-/// Changes how an item lies in the picture.
-pub fn set_transform(
-    board: &Board,
-    id: &str,
-    summary: &str,
-    change: impl FnOnce(&mut Transform),
-) -> Planned {
-    let clip = board.at(placed(board, id)?);
-    let mut transform = clip.item.transform.clone().unwrap_or_else(Transform::new);
-    change(&mut transform);
-    let op = UpdateItem::new(id.to_string(), one("transform", transform.to_value()));
-    Ok(plan(
-        op,
-        format!("{summary}: {}", clip.name),
-        &board_selection(board, id),
-    ))
 }
 
 fn board_selection<'a>(board: &'a Board, id: &'a str) -> Vec<&'a str> {
@@ -154,14 +136,6 @@ mod tests {
     use super::super::super::board::tests::sample;
     use super::super::tests::sent;
     use super::*;
-
-    #[test]
-    fn a_transform_keeps_its_other_values() {
-        let board = sample();
-        let id = board.lanes[board.main().unwrap()].clips[0].id().to_string();
-        let plan = set_transform(&board, &id, "Scale", |it| it.scale = Some(1.5)).unwrap();
-        assert_eq!(sent(&plan)[0]["set"]["transform"]["scale"], 1.5);
-    }
 
     #[test]
     fn the_main_track_stays() {

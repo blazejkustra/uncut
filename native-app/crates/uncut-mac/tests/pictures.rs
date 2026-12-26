@@ -40,6 +40,7 @@ fn plan() -> FramePlan {
                 radius: 24.0,
                 content: area,
             }),
+            resting_area: None,
             opacity: 1.0,
             motion: Motion::default(),
             cut: TransitionEffect::default(),

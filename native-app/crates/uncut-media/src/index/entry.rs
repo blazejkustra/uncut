@@ -1,6 +1,7 @@
 //! The sample entry of a video track: its codec, size, colours and decoder configuration.
 
 use crate::colour::{Colour, UNSPECIFIED};
+use crate::index::mastering::peak_of_display;
 use crate::index::parameters::{self, ColourTags};
 use crate::isobmff::{Atom, Kind, be16, be32, boxes, child, descendant};
 
@@ -26,6 +27,8 @@ pub struct Entry {
     pub size: (u32, u32),
     /// Nothing when neither the container nor the stream could be read.
     pub colour: Option<ColourTags>,
+    /// What the container says of the display the film was made on, in nits.
+    pub mastering_peak: Option<f32>,
     pub reference_frames: u32,
     pub bit_depth: u8,
     pub has_alpha: bool,
@@ -54,6 +57,7 @@ impl Entry {
             configuration: Vec::new(),
             size: (be16(atom.body, 24)?.into(), be16(atom.body, 26)?.into()),
             colour: (tags != ColourTags::default()).then_some(tags),
+            mastering_peak: child(extensions, b"mdcv").and_then(peak_of_display),
             reference_frames: 0,
             bit_depth: 10,
             has_alpha: false,

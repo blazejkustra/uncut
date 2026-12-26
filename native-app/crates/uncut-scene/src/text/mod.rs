@@ -19,9 +19,21 @@ pub(crate) use layout::TextEngine;
 
 use crate::node::{Color, Fill, Shadow, Stroke};
 
-/// By how many canvas pixels a letter grows on each side, so that light text on a dark ground looks
-/// as heavy as it does in a browser.
-pub const STEM_GROWTH: f64 = 0.3;
+/// By how many canvas pixels a letter grows on each side, so that it looks as heavy as it does in a
+/// browser, which draws light letters heavier.
+const STEM_GROWTH: f64 = 0.3;
+const LIGHT_STEM_GROWTH: f64 = 0.45;
+/// The most room that growth takes around a run, corners included.
+pub const STEM_ROOM: f64 = 2.0 * LIGHT_STEM_GROWTH;
+const LIGHT: f32 = 0.5;
+
+pub fn stem_growth(fill: &Fill) -> f64 {
+    if fill.luma() > LIGHT {
+        LIGHT_STEM_GROWTH
+    } else {
+        STEM_GROWTH
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum TextAlign {
@@ -110,4 +122,22 @@ pub struct TextNode {
     pub panel: Option<Panel>,
     /// In order and without overlap. The rest of the text is there as it is.
     pub parts: Vec<TextPart>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_light_letters_grow_more() {
+        let grey = |level: f32| Color([level, level, level, 1.0]);
+        let between = |from, to| Fill::Linear {
+            angle: 0.0,
+            stops: vec![(0.0, grey(from)), (1.0, grey(to))],
+        };
+        assert_eq!(stem_growth(&Fill::Solid(grey(1.0))), LIGHT_STEM_GROWTH);
+        assert_eq!(stem_growth(&Fill::Solid(grey(0.0))), STEM_GROWTH);
+        assert_eq!(stem_growth(&between(0.7, 1.0)), LIGHT_STEM_GROWTH);
+        assert_eq!(stem_growth(&between(0.0, 0.8)), STEM_GROWTH);
+    }
 }

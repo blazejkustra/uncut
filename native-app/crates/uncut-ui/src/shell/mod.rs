@@ -35,7 +35,7 @@ use crate::keymap::{Command, key_of, keymap};
 use crate::layout::{Arrangement, Panel, TITLE_BAR, ViewKind};
 use crate::parts::{Look as _, Popups, filling, go_home, kept, popups, shadow, words};
 use crate::pictures::Pictures;
-use crate::session::{Edited, Session, Switched};
+use crate::session::{Drafted, Edited, Session, Switched};
 use crate::stage::Stage;
 use crate::theme;
 use crate::timeline::lanes::{import_files, names_of};
@@ -82,6 +82,7 @@ impl Shell {
     ) -> Self {
         let Outside {
             client,
+            modules,
             artwork,
             host,
             player,
@@ -95,6 +96,7 @@ impl Shell {
             desk: cx.new(|_| Desk::default()),
             popups: popups(window, cx),
             host,
+            modules,
         };
         let toasts = models.popups.read(cx).toasts.clone();
         Self::connect(&models, window, cx);
@@ -149,6 +151,10 @@ impl Shell {
                 .update(cx, |stage, cx| stage.set_end(end, cx));
         })
         .detach();
+        cx.subscribe(&models.session, |this, _, _: &Drafted, cx| {
+            this.show_timeline(cx);
+        })
+        .detach();
         cx.subscribe(&models.transport, |this, transport, _: &Jumped, cx| {
             let frame = transport.read(cx).frame();
             this.models
@@ -170,10 +176,8 @@ impl Shell {
 
     fn show_timeline(&self, cx: &mut Context<Self>) -> f64 {
         let session = self.models.session.read(cx);
-        let (timeline, end) = match session.open() {
-            Some(open) => (Some(open.timeline.clone()), open.board.end),
-            None => (None, 0.0),
-        };
+        let timeline = session.timeline();
+        let end = session.board().map_or(0.0, |board| board.end);
         self.models
             .transport
             .update(cx, |transport, cx| transport.show(timeline, end, cx));

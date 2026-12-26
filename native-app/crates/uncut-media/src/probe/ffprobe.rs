@@ -135,6 +135,35 @@ fn rate(value: &Value) -> Option<(u64, u64)> {
     (rate.0 != 0 && rate.1 != 0).then_some(rate)
 }
 
+/// The brightest nits of the display a film was made on, out of its container or its first picture.
+pub fn mastering_peak(tools: &Tools, path: &Path, stream: &Value) -> Option<f32> {
+    peak_of_display(stream).or_else(|| {
+        let first = first_pictures(tools, path, stream["index"].as_u64()?)?;
+        ["frames", "packets_and_frames"]
+            .into_iter()
+            .filter_map(|key| first[key].as_array())
+            .flatten()
+            .find_map(peak_of_display)
+    })
+}
+
+fn first_pictures(tools: &Tools, path: &Path, stream: u64) -> Option<Value> {
+    let stream = stream.to_string();
+    let which = ["-select_streams", &stream, "-read_intervals", "%+#1"];
+    let what = ["-show_entries", "frame=side_data", "-of", "json"];
+    let options = [which, what].concat();
+    ask(tools, &options, Input::new(path), MAX_STREAMS_TEXT)
+}
+
+fn peak_of_display(described: &Value) -> Option<f32> {
+    let data = described["side_data_list"].as_array()?;
+    let display = data
+        .iter()
+        .find(|data| data["side_data_type"] == "Mastering display metadata")?;
+    let (steps, steps_per_nit) = rate(&display["max_luminance"])?;
+    Some((steps as f64 / steps_per_nit as f64) as f32)
+}
+
 /// The colour tags of one of ffprobe's streams. Nothing when it has none and no bit depth.
 pub fn colour_of_stream(stream: &Value) -> Option<MediaColour> {
     let tag = |key: &str| {

@@ -3,6 +3,8 @@
 use usvg::roxmltree::{Document, Node, ParsingOptions};
 use usvg::{FontResolver, ImageHrefResolver, Options, Resolvers, Tree};
 
+use crate::text::{DrawingFonts, Fonts};
+
 /// A parsed SVG in its own pixels.
 #[derive(Debug)]
 pub struct Drawing {
@@ -10,6 +12,11 @@ pub struct Drawing {
 }
 
 impl Drawing {
+    /// With the same fonts as any other text.
+    pub fn read(markup: &str, fonts: &Fonts) -> Result<Self, String> {
+        Self::parse(markup, &DrawingFonts::new(fonts))
+    }
+
     pub fn parse(markup: &str, fonts: &dyn FontResolver) -> Result<Self, String> {
         // Drawing programs write a document type. No file it names is ever loaded.
         let options = ParsingOptions {

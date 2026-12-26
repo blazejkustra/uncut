@@ -5,6 +5,7 @@
 mod bytes;
 mod cache;
 mod cancel;
+mod chain;
 pub mod colour;
 mod error;
 mod file;
@@ -28,6 +29,7 @@ mod waveform;
 pub use bytes::{ByteSource, FileBytes};
 pub use cache::file_key;
 pub use cancel::Cancel;
+pub use chain::first_able;
 pub use colour::Colour;
 pub use error::MediaError;
 pub use file::{MediaAddress, MediaFile, Token};

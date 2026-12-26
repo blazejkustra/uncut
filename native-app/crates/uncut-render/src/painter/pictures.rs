@@ -63,6 +63,7 @@ impl Rasters {
                 reading: Reading::new(Colour::SRGB, PixelLayout::Rgba8, bitmap.size.1),
                 rotation: Rotation::None,
                 alpha: Alpha::Premultiplied,
+                mastering_peak: None,
             };
             (Arc::clone(bitmap), footage)
         });
@@ -97,7 +98,7 @@ impl Rasters {
     }
 }
 
-fn rasterised(drawing: &Drawing, size: (u32, u32)) -> Option<Pixmap> {
+pub(crate) fn rasterised(drawing: &Drawing, size: (u32, u32)) -> Option<Pixmap> {
     let [width, height] = drawing.size();
     let mut pixmap = Pixmap::new(size.0, size.1)?;
     let scale = Transform::from_scale(

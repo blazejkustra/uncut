@@ -15,7 +15,7 @@ use uncut_scene::peniko::color::{AlphaColor, Srgb};
 use uncut_scene::peniko::{Extend, ImageQuality, ImageSampler};
 use uncut_scene::{
     CURVE_TOLERANCE, Color, Command, Fill, Fit, Geometry, Layer, Letters, Paint, PictureSource,
-    Run, STEM_GROWTH, bounds_of, scale_of,
+    Run, STEM_ROOM, bounds_of, scale_of, stem_growth,
 };
 use vello_gpu::{
     Image, ImageSource, RenderOptions, RenderTarget, RenderTargetConfig, Renderer, ResetOptions,
@@ -28,6 +28,8 @@ use crate::workshop::Workshop;
 use crate::{Gpu, RenderError};
 
 pub(crate) use region::{Region, region};
+
+pub(crate) use pictures::rasterised;
 
 use pictures::{Patch, Rasters, fitted};
 
@@ -104,7 +106,7 @@ impl Painter {
         let Manner { base, sigma, most } = *manner;
         let reach = BLUR_REACH * sigma;
         let bounds = base
-            .transform_rect_bbox(bounds.inflate(2.0 * STEM_GROWTH, 2.0 * STEM_GROWTH))
+            .transform_rect_bbox(bounds.inflate(STEM_ROOM, STEM_ROOM))
             .inflate(reach, reach);
         let Some(region) = region(shop, bounds, most.inflate(reach, reach)) else {
             return Ok(None);
@@ -213,7 +215,11 @@ impl Painter {
             } => {
                 if self.set_paint(shop, command, (paint, *place), base, canvas) {
                     canvas.scene.set_transform(canvas.base * *place);
-                    self.write(&mut canvas.scene, letters, *stroke)?;
+                    let growth = match stroke {
+                        Some(_) => 0.0,
+                        None => stem_growth(&paint.fill),
+                    };
+                    self.write(&mut canvas.scene, letters, growth, *stroke)?;
                 }
             }
             Command::Picture {
@@ -361,24 +367,25 @@ impl Painter {
         &mut self,
         scene: &mut Scene,
         letters: &Letters,
+        growth: f64,
         stroke: Option<f64>,
     ) -> Result<(), RenderError> {
         let run = &letters.laid.runs[letters.run];
         // What a letter grows by goes up, so that it still stands sharply on its line.
-        let lift = if stroke.is_some() {
-            0.0
-        } else {
-            STEM_GROWTH as f32
-        };
+        let lift = if stroke.is_some() { 0.0 } else { growth };
         let glyphs = run.glyphs[letters.glyphs.clone()]
             .iter()
             .map(|glyph| Glyph {
                 id: glyph.id,
                 x: glyph.x,
-                y: glyph.y - lift,
+                y: glyph.y - lift as f32,
             });
         if let Some(width) = stroke {
-            scene.set_stroke(Stroke::new(width).with_join(Join::Round));
+            scene.set_stroke(
+                Stroke::new(width)
+                    .with_join(Join::Miter)
+                    .with_miter_limit(4.0),
+            );
         }
         // The atlas would round places to quarters of a pixel, and clears letters that a picture not
         // yet submitted still needs.
@@ -388,7 +395,7 @@ impl Painter {
             .font_size(run.size)
             .hint(false)
             .normalized_coords(&run.coords)
-            .font_embolden(embolden(run));
+            .font_embolden(embolden(run, growth));
         let builder = if run.skew == 0.0 {
             builder
         } else {
@@ -403,7 +410,7 @@ impl Painter {
 }
 
 /// Letters grow a little on each side, and more where a font has no bold of its own.
-fn embolden(run: &Run) -> FontEmbolden {
+fn embolden(run: &Run, growth: f64) -> FontEmbolden {
     let size = f64::from(run.size);
     let bold = if run.is_emboldened {
         // As Skia does it: a 24th of the size up to 9 pixels, a 32nd from 36 on.
@@ -412,7 +419,7 @@ fn embolden(run: &Run) -> FontEmbolden {
     } else {
         0.0
     };
-    let growth = STEM_GROWTH + bold;
+    let growth = growth + bold;
     FontEmbolden::new(Diagonal2::new(growth, growth)).with_tolerance(CURVE_TOLERANCE)
 }
 

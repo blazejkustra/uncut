@@ -9845,6 +9845,7 @@ dependencies = [
  "anyhow",
  "cargo_metadata",
  "clap",
+ "png",
  "signal-hook",
  "spdx",
  "tempfile",

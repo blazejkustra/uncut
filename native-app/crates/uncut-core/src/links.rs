@@ -4,7 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use indexmap::IndexMap;
-use uncut_model::{Item, ItemType, Op, Project, Track, UpdateItem};
+use uncut_compat::number::round;
+use uncut_model::{Frame, Item, ItemType, Op, Project, Track, UpdateItem};
 
 use crate::arrange::{link_set, unique_id};
 
@@ -80,6 +81,26 @@ impl<'a> Links<'a> {
         members.filter(move |placed| placed.item.id != id)
     }
 
+    /// How many frames later an item plays the same media than its mate. None without a mate that
+    /// plays it at the same speed. `starts`: where the items of the timeline start.
+    pub fn drift(&self, id: &str, starts: &HashMap<&str, Frame>) -> Option<Frame> {
+        let members = self.members.get(self.link_of.get(id)?)?;
+        let item = members.iter().find(|placed| placed.item.id == id)?.item;
+        let speed = |item: &Item| item.speed.unwrap_or(1.0);
+        let is_comparable = |mate: &&Item| {
+            can_drift(mate) && mate.media == item.media && speed(mate) == speed(item)
+        };
+        let mates = self.mates(id).map(|placed| placed.item);
+        let mate = mates
+            .filter(is_comparable)
+            .min_by_key(|mate| mate.item_type == item.item_type)?;
+        let offset = |item: &Item| {
+            let start = starts.get(item.id.as_str()).copied().unwrap_or(0.0);
+            start - item.in_frame.unwrap_or(0.0) / speed(item)
+        };
+        can_drift(item).then(|| round(offset(item) - offset(mate)))
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.members.is_empty()
     }
@@ -127,6 +148,14 @@ fn placed(tracks: &[Arc<Track>]) -> impl Iterator<Item = Placed<'_>> {
 /// The link of an item.
 pub(crate) fn name_of(item: &Item) -> Option<&str> {
     item.link.as_deref().filter(|name| !name.is_empty())
+}
+
+/// Whether a clip or a sound plays its media from a point that can be compared.
+fn can_drift(item: &Item) -> bool {
+    matches!(item.item_type, ItemType::Clip | ItemType::Audio)
+        && item.media.as_ref().is_some_and(|media| !media.is_empty())
+        && item.reverse != Some(true)
+        && item.speed_keys.as_ref().is_none_or(Vec::is_empty)
 }
 
 fn followed_by(item: &Item) -> Option<&str> {

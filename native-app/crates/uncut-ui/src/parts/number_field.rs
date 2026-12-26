@@ -41,14 +41,17 @@ const DRAG_STEP: f32 = 2.0;
 pub struct NumberField {
     id: ElementId,
     name: SharedString,
+    words: SharedString,
     value: f64,
     shown: SharedString,
+    is_mixed: bool,
     step: f64,
     range: (f64, f64),
     default: Option<f64>,
     read: Option<Read>,
     label: Label,
     width: Option<f32>,
+    fills: bool,
     disabled: Option<SharedString>,
     on_change: OnChange,
 }
@@ -62,17 +65,21 @@ impl NumberField {
         shown: impl Into<SharedString>,
         on_change: impl Fn(Change, &mut Window, &mut App) + 'static,
     ) -> Self {
+        let name = name.into();
         Self {
             id: id.into(),
-            name: name.into(),
+            words: name.clone(),
+            name,
             value,
             shown: shown.into(),
+            is_mixed: false,
             step: 1.0,
             range: (f64::MIN, f64::MAX),
             default: None,
             read: None,
             label: Label::Before,
             width: None,
+            fills: false,
             disabled: None,
             on_change: Rc::new(on_change),
         }
@@ -99,6 +106,18 @@ impl NumberField {
         self
     }
 
+    /// What stands beside it, when its name is longer.
+    pub fn label(mut self, words: impl Into<SharedString>) -> Self {
+        self.words = words.into();
+        self
+    }
+
+    /// Several items have different values.
+    pub fn mixed(mut self, is_mixed: bool) -> Self {
+        self.is_mixed = is_mixed;
+        self
+    }
+
     pub fn without_label(mut self) -> Self {
         self.label = Label::None;
         self
@@ -109,13 +128,19 @@ impl NumberField {
         self
     }
 
+    /// As wide as the space it has.
+    pub fn filling(mut self) -> Self {
+        self.fills = true;
+        self
+    }
+
     pub fn width(mut self, width: f32) -> Self {
         self.width = Some(width);
         self
     }
 
-    pub fn disabled(mut self, reason: Option<SharedString>) -> Self {
-        self.disabled = reason;
+    pub fn disabled(mut self, reason: Option<impl Into<SharedString>>) -> Self {
+        self.disabled = reason.map(Into::into);
         self
     }
 }
@@ -137,6 +162,7 @@ struct Held {
 struct Rules {
     shown: SharedString,
     value: f64,
+    is_mixed: bool,
     step: f64,
     range: (f64, f64),
     read: Option<Read>,
@@ -183,7 +209,7 @@ impl Field {
             this.typing = None;
             cx.notify();
             if let Some(value) = rules.parse(&input.read(cx).value())
-                && value != rules.value
+                && (rules.is_mixed || value != rules.value)
             {
                 rules.send(Change::Set(value), window, cx);
             }
@@ -224,6 +250,7 @@ impl RenderOnce for NumberField {
         let rules = Rules {
             shown: self.shown.clone(),
             value: self.value,
+            is_mixed: self.is_mixed,
             step: self.step,
             range: self.range,
             read: self.read.clone(),
@@ -231,13 +258,14 @@ impl RenderOnce for NumberField {
         };
         let typing = field.read(cx).typing.clone();
         let is_dragged = field.read(cx).drag.is_some();
+        let fills = self.fills;
         let label = (self.label == Label::Before).then(|| {
             let (rules, default) = (rules.clone(), self.default);
             div()
                 .id("label")
                 .type_size(theme::SMALL)
                 .text_color(theme::TEXT_3)
-                .child(self.name.clone())
+                .child(self.words.clone())
                 .on_click(move |event, window, cx| {
                     if let Some(default) = default.filter(|_| event.click_count() == 2) {
                         rules.send(Change::Set(default), window, cx);
@@ -248,9 +276,12 @@ impl RenderOnce for NumberField {
             Some(input) => typed_box(self.name.clone(), &input, field).into_any_element(),
             None => self.value_box(rules, field, is_dragged).into_any_element(),
         };
-        div()
+        let around = match fills {
+            true => div().flex_1().min_w_0(),
+            false => div().flex_none(),
+        };
+        around
             .flex()
-            .flex_none()
             .items_center()
             .gap(px(6.0))
             .children(label)
@@ -301,7 +332,7 @@ impl NumberField {
                 .flex_1()
                 .font_weight(theme::REGULAR)
                 .text_color(theme::TEXT_3)
-                .child(self.name.clone())
+                .child(self.words.clone())
         });
         div()
             .id(self.id)
@@ -333,6 +364,7 @@ impl NumberField {
             .h(px(22.0))
             .px(px(6.0))
             .when_some(self.width, |it, width| it.w(px(width)))
+            .when(self.fills, |it| it.flex_1().min_w_0())
             .rounded(px(5.0))
             .bg(if is_dragged {
                 theme::ACTIVE

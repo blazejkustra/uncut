@@ -500,6 +500,7 @@ mod tests {
             size: (64, 64),
             rotation: Rotation::None,
             colour: Colour::default(),
+            mastering_peak: None,
             rate: Rate { num: 30, den: 1 },
             first: MediaTime::ZERO,
             end: MediaTime::new(frames as i64, 30),
@@ -516,6 +517,7 @@ mod tests {
             rotation: Rotation::None,
             layout: crate::PixelLayout::Rgba8,
             colour: Colour::SRGB,
+            mastering_peak: None,
             alpha: crate::Alpha::Opaque,
             pixels: crate::Pixels::Memory(Vec::new()),
         };

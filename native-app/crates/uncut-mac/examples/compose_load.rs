@@ -53,9 +53,28 @@ fn open(file: &Arc<MediaFile>) -> Result<Box<dyn FrameSource>, Failure> {
     Ok(lane)
 }
 
+/// Made on a thread of its own, as the app does while it starts.
+fn warm_compositor(gpu: &Arc<Gpu>) -> Result<Compositor, Failure> {
+    let gpu = Arc::clone(gpu);
+    let maker = std::thread::spawn(move || {
+        let start = Instant::now();
+        let importer = native_importer(&gpu).map_err(|error| error.to_string())?;
+        let mut compositor = Compositor::new(gpu, importer).map_err(|error| error.to_string())?;
+        let made = start.elapsed();
+        let warmed = compositor.warm_up(TextureFormat::Bgra8Unorm);
+        warmed.map_err(|error| error.to_string())?;
+        let (made, all) = (made.as_millis(), start.elapsed().as_millis());
+        println!("compositor made in {made} ms, warm after {all} ms");
+        Ok::<_, String>(compositor)
+    });
+    Ok(maker
+        .join()
+        .map_err(|_| "the compositor's thread failed")??)
+}
+
 fn play(lanes: &[Box<dyn FrameSource>], size: (u32, u32), length: Duration) -> Result<(), Failure> {
     let gpu = Gpu::new()?;
-    let mut compositor = Compositor::new(Arc::clone(&gpu), native_importer(&gpu)?)?;
+    let mut compositor = warm_compositor(&gpu)?;
     let screen = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: None,
         size: wgpu::Extent3d {
@@ -107,6 +126,12 @@ fn play(lanes: &[Box<dyn FrameSource>], size: (u32, u32), length: Duration) -> R
         let submitted = start.elapsed();
         gpu.wait(Some(submission))?;
         busy.push((submitted, start.elapsed()));
+        if drawn == 0 {
+            println!(
+                "first picture done after {} ms",
+                start.elapsed().as_millis()
+            );
+        }
         drawn += 1;
         if reported.elapsed() >= REPORT_EVERY {
             reported = Instant::now();
@@ -131,6 +156,7 @@ fn plan(layers: usize) -> FramePlan {
             radius: 0.0,
             content: whole,
         }),
+        resting_area: None,
         opacity: 1.0 / (index + 1) as f64,
         motion: Motion::default(),
         cut: TransitionEffect::default(),

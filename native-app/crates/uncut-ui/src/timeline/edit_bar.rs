@@ -5,17 +5,20 @@ use gpui::{
     Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
+use uncut_model::Id;
+
 use super::board::{Board, Clip};
 use super::geometry::LaneSize;
-use super::values::{fitting, leader, value_field, values_of};
 use crate::assets::Icon;
 use crate::commands::{LATER, run, timeline_menu};
 use crate::desk::Models;
 use crate::keymap::{Command, keymap};
 use crate::number;
-use crate::parts::{Button, Item, Look as _, Popups, Slider, words};
+use crate::parts::{Button, Change, Item, Look as _, Popups, Slider, words};
 use crate::stage::{Tool, redraw_unless_scrolled};
 use crate::theme;
+use crate::transport::redraw_when_still;
+use crate::values::{Value, fitting, is_sound, leader, value_field, values_of};
 
 const TOOLS_ROOM: f32 = 184.0;
 const LOOK_ROOM: f32 = 352.0;
@@ -29,13 +32,7 @@ impl EditBar {
     pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
         redraw_unless_scrolled(&models.stage, cx);
-        cx.observe(&models.transport, |this, _, cx| {
-            if this.models.session.read(cx).selected.is_empty() {
-                return;
-            }
-            cx.notify();
-        })
-        .detach();
+        redraw_when_still(&models.transport, cx);
         Self { models }
     }
 
@@ -100,15 +97,35 @@ impl EditBar {
         let mates = board.with_mates(clip.id());
         let others = session.selected.iter().filter(|id| !mates.contains(id));
         if others.count() > 0 {
-            return several(&board, &session.selected);
+            return self.several(&board, &session.selected, cx);
         }
         let room = f32::from(window.viewport_size().width) - TOOLS_ROOM - LOOK_ROOM - NAME_ROOM;
         let values = fitting(values_of(&board, clip), room);
+        let ids = [clip.item.id.clone()];
         let mut shown = vec![name(clip.name.clone())];
         for value in values {
-            shown.push(value_field(&self.models, &board, clip, value, cx).into_any_element());
+            shown.push(value_field(&self.models, &board, &ids, value, cx).into_any_element());
         }
         shown.push(self.more());
+        shown
+    }
+
+    fn several(&self, board: &Board, selected: &[Id], cx: &App) -> Vec<AnyElement> {
+        let clips: Vec<&Clip> = selected.iter().filter_map(|id| board.clip(id)).collect();
+        let from = clips.iter().map(|clip| clip.start).fold(f64::MAX, f64::min);
+        let to = clips.iter().map(|clip| clip.end()).fold(0.0, f64::max);
+        let mut shown = vec![
+            name(format!("{} items", clips.len())),
+            fact("Length", number::seconds((to - from) / board.fps)),
+        ];
+        let (sounds, pictures): (Vec<&Clip>, Vec<&Clip>) =
+            clips.into_iter().partition(|clip| is_sound(board, clip));
+        let (value, of) = match pictures.is_empty() {
+            true => (Value::Volume, sounds),
+            false => (Value::Opacity, pictures),
+        };
+        let ids: Vec<Id> = of.iter().map(|clip| clip.item.id.clone()).collect();
+        shown.push(value_field(&self.models, board, &ids, value, cx).into_any_element());
         shown
     }
 
@@ -158,7 +175,6 @@ impl EditBar {
         let stage = self.models.stage.read(cx);
         let (range, scale) = (stage.range(), stage.scale());
         let (snapping, linking, size) = (stage.snapping, stage.linking, stage.lane_size);
-        let playhead = self.models.transport.read(cx).frame();
         let toggles = |change: fn(&mut crate::stage::Stage)| {
             let stage = self.models.stage.clone();
             move |_: &crate::parts::Press, _: &mut Window, cx: &mut App| {
@@ -169,7 +185,7 @@ impl EditBar {
             }
         };
         let (zoomed, fitted, sized) = (
-            self.models.stage.clone(),
+            self.models.clone(),
             self.models.clone(),
             self.models.stage.clone(),
         );
@@ -207,18 +223,25 @@ impl EditBar {
                 ),
             )
             .child(div().w(px(16.0)))
-            .child(Slider::new(
-                "zoom",
-                "Zoom",
-                range.slider(scale.per_frame),
-                104.0,
-                move |value, _, cx| {
-                    zoomed.update(cx, |stage, cx| {
-                        let x = stage.anchor(playhead);
-                        stage.zoom_to(range.at_slider(value), x, cx);
-                    });
-                },
-            ))
+            .child(
+                Slider::new(
+                    "zoom",
+                    "Zoom",
+                    (0.0, 1.0),
+                    range.slider(scale.per_frame),
+                    move |change, _, cx| {
+                        let (Change::Drag(to) | Change::Set(to)) = change else {
+                            return;
+                        };
+                        let playhead = zoomed.transport.read(cx).frame();
+                        zoomed.stage.update(cx, |stage, cx| {
+                            let x = stage.anchor(playhead);
+                            stage.zoom_to(range.at_slider(to), x, cx);
+                        });
+                    },
+                )
+                .width(104.0),
+            )
             .child(div().w(px(4.0)))
             .child(
                 Button::quiet("fit", "Fit")
@@ -235,16 +258,6 @@ impl EditBar {
                     .disabled(Some(LATER)),
             )
     }
-}
-
-fn several(board: &Board, selected: &[String]) -> Vec<AnyElement> {
-    let clips: Vec<&Clip> = selected.iter().filter_map(|id| board.clip(id)).collect();
-    let from = clips.iter().map(|clip| clip.start).fold(f64::MAX, f64::min);
-    let to = clips.iter().map(|clip| clip.end()).fold(0.0, f64::max);
-    vec![
-        name(format!("{} items", clips.len())),
-        fact("Length", number::seconds((to - from) / board.fps)),
-    ]
 }
 
 fn name(text: impl Into<SharedString>) -> AnyElement {

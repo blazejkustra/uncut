@@ -4,10 +4,12 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{CANVAS, compositor, frames, layer, painted, pixel, plan};
+use common::{CANVAS, compositor, frames, layer, packed, painted, pixel, plan};
 use smallvec::smallvec;
 use uncut_core::moves::Motion;
-use uncut_render::{Content, FramePlan, FrameSet, Layer, LayerId, Picture, Slot};
+use uncut_media::test_support::{open, tools};
+use uncut_media::{MediaTime, first_able, pipe_decoders};
+use uncut_render::{Content, FramePlan, FrameSet, Layer, LayerId, Picture, Slot, drawing_decoders};
 use uncut_scene::{
     Color, Fill, Fit, FontName, Fonts, Node, NodeContent, Outline, PictureRef, Resolver, Shape,
     Stroke, TextAlign, TextNode, TextStyle, TextWidth,
@@ -290,4 +292,19 @@ fn sub_frames_are_averaged() {
     for (x, expected) in [(150, 64), (250, 64), (350, 128), (450, 0)] {
         assert!((grey(&picture, x, 150) - expected).abs() <= 1, "{x}");
     }
+}
+
+#[test]
+fn an_svg_file_is_a_picture_for_whoever_asks_a_decoder() {
+    let file = open("drawing.svg");
+    let decoders = first_able(vec![
+        pipe_decoders(&tools()),
+        drawing_decoders(Fonts::load(&[])),
+    ]);
+    let picture = decoders
+        .picture(&file, MediaTime::ZERO, Some((30, 30)))
+        .expect("a picture");
+    assert_eq!(Some(picture.source_size), file.info().map(|info| info.size));
+    assert_eq!(picture.size.0.max(picture.size.1), 30);
+    assert!(packed(&picture).iter().any(|byte| *byte > 0));
 }

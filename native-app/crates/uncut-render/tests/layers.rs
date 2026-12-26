@@ -7,8 +7,10 @@ use std::sync::Arc;
 use common::{
     CANVAS, alone, boxed, compositor, flat, frames, layer, likeness, painted, pixel, plan, rect,
 };
+use uncut_core::clip_box::ClipBox;
 use uncut_core::transition::TransitionEffect;
 use uncut_media::{Alpha, Frame};
+use uncut_model::Fit;
 use uncut_render::{Compositor, Content, FramePlan, Gpu, Layer, Picture, Target, upload_importer};
 use wgpu::{TextureFormat, TextureUsages};
 
@@ -47,11 +49,58 @@ fn a_box_covers_its_pixels_and_no_others() {
 
 #[test]
 fn an_edge_between_two_pixels_covers_its_share() {
-    let white = flat((64, 36), [255; 4]);
-    let plan = plan(CANVAS, vec![clip("a", [100.25, 100.0, 200.0, 200.0])]);
-    let picture = drawn(&plan, &[("a", &white)], CANVAS);
+    let solid = Layer {
+        content: Content::Solid([1.0; 4]),
+        ..clip("a", [100.25, 100.0, 200.0, 200.0])
+    };
+    let picture = drawn(&plan(CANVAS, vec![solid]), &[], CANVAS);
     assert!(close(pixel(&picture, 100, 150), [191, 191, 191, 255], 1));
     assert!(close(pixel(&picture, 300, 150), [64, 64, 64, 255], 1));
+}
+
+#[test]
+fn footage_lies_on_whole_pixels_and_keeps_its_size() {
+    let white = flat((64, 36), [255; 4]);
+    for (left, first) in [(100.25, 100), (100.5, 101), (103.75, 104)] {
+        let resting_area = clip("a", [100.25, 100.0, 200.0, 200.0])
+            .clip_box
+            .map(|clip_box| clip_box.area);
+        let layer = Layer {
+            resting_area,
+            ..clip("a", [left, 100.0, 200.0, 200.0])
+        };
+        let picture = drawn(&plan(CANVAS, vec![layer]), &[("a", &white)], CANVAS);
+        let levels = [first - 1, first, first + 199, first + 200];
+        let levels = levels.map(|x| pixel(&picture, x, 150)[0]);
+        assert_eq!(levels, [0, 255, 255, 0], "from {left}");
+    }
+}
+
+#[test]
+fn a_clip_without_a_box_has_even_sides() {
+    let white = flat((600, 800), [255; 4]);
+    let whole = clip("a", [0.0, 0.0, 960.0, 540.0]);
+    let clip_box = whole.clip_box.map(|clip_box| ClipBox {
+        fit: Fit::Contain,
+        content: rect(277.5, 0.0, 405.0, 540.0),
+        ..clip_box
+    });
+    let layer = Layer { clip_box, ..whole };
+    let picture = drawn(&plan((960, 540), vec![layer]), &[("a", &white)], (960, 540));
+    let levels = [276, 277, 682, 683].map(|x| pixel(&picture, x, 100)[0]);
+    assert_eq!(levels, [0, 255, 255, 0]);
+}
+
+#[test]
+fn a_warm_compositor_draws_the_same() {
+    let (plan, first, second) = scene();
+    let entries = [("a", &first), ("b", &second)];
+    let mut warm = compositor();
+    warm.warm_up(wgpu::TextureFormat::Bgra8Unorm).expect("warm");
+    let picture = warm
+        .read_back(&plan, &frames(&entries), CANVAS)
+        .expect("a picture");
+    assert_eq!(picture, drawn(&plan, &entries, CANVAS));
 }
 
 #[test]

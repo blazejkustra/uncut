@@ -3,6 +3,7 @@
 #![cfg(target_os = "macos")]
 
 use std::fs::OpenOptions;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -13,7 +14,7 @@ use uncut_media::test_support::{
 };
 use uncut_media::{
     Alpha, Frame, FrameSource, LaneOptions, LanePool, MediaAddress, MediaFile, MediaTime,
-    PixelLayout, Pixels, pipe_decoders,
+    PixelLayout, Pixels, first_able, pipe_decoders,
 };
 
 const LIMIT: Duration = Duration::from_secs(20);
@@ -242,6 +243,24 @@ fn stills_come_through_image_io() {
         let small = mac_decoders().picture(&file, MediaTime::ZERO, Some((64, 64)));
         assert_eq!(small.unwrap().size.0, 64, "{name}");
     }
+}
+
+#[test]
+fn a_mirrored_still_goes_on_to_ffmpeg() {
+    let path = "../../judge/pictures/still-mirrored.uncut/media/mirrored.jpg";
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
+    let file = MediaFile::open(&MediaAddress::File(path), &tools()).unwrap();
+    let mac = mac_decoders();
+    let refusal = mac.picture(&file, MediaTime::ZERO, None).err().unwrap();
+    assert_eq!(refusal.code(), "unsupported");
+    let all = first_able(vec![mac, pipe_decoders(&tools())]);
+    let picture = all.picture(&file, MediaTime::ZERO, None).unwrap();
+    assert_eq!(picture.size, file.info().unwrap().size);
+    let lane = all.open(&file, options(1)).unwrap();
+    assert_eq!(
+        lane.wait(MediaTime::ZERO, LIMIT).unwrap().size,
+        picture.size
+    );
 }
 
 #[test]

@@ -120,6 +120,7 @@ impl OutputPool for SurfacePool {
             rotation: Rotation::None,
             layout: self.layout,
             colour: if is_rgb { Colour::SRGB } else { ENCODED },
+            mastering_peak: None,
             alpha: if is_rgb {
                 Alpha::Straight
             } else {

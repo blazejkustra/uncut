@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use gpui::{Context, EventEmitter, Window};
+use gpui::{Context, Entity, EventEmitter, Window};
 use tokio::sync::mpsc;
 use uncut_core::Timeline;
 
@@ -25,6 +25,21 @@ pub struct Jumped;
 impl EventEmitter<Jumped> for Transport {}
 
 const FASTEST: f64 = 8.0;
+
+/// Redraws the view when the playhead rests at another frame. While it plays, values with keys
+/// would need every frame, and nobody reads them then.
+pub fn redraw_when_still<V: 'static>(transport: &Entity<Transport>, cx: &mut Context<V>) {
+    let mut seen = None;
+    cx.observe(transport, move |_, transport, cx| {
+        let transport = transport.read(cx);
+        let now = Some(transport.frame());
+        if !transport.is_playing() && now != seen {
+            seen = now;
+            cx.notify();
+        }
+    })
+    .detach();
+}
 
 impl Transport {
     pub fn new(

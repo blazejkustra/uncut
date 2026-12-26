@@ -33,22 +33,34 @@ pub fn avc(configuration: &[u8]) -> Option<SequenceParameters> {
 
 /// The first sequence parameter set of an `hvcC` record.
 pub fn hevc(configuration: &[u8]) -> Option<SequenceParameters> {
-    let arrays = *configuration.get(22)?;
+    hevc_units(configuration, HEVC_SEQUENCE_PARAMETERS)
+        .next()
+        .and_then(read_hevc)
+}
+
+/// The units of one kind in an `hvcC` record, with their headers.
+pub fn hevc_units(configuration: &[u8], wanted: u8) -> impl Iterator<Item = &[u8]> {
+    let arrays = configuration.get(22).copied().unwrap_or(0);
     let mut at = 23;
+    let mut found = Vec::new();
     for _ in 0..arrays {
-        let kind = configuration.get(at)? & 0x3F;
-        let units = be16(configuration, at + 1)?;
+        let Some(units) = be16(configuration, at + 1) else {
+            break;
+        };
+        let kind = configuration[at] & 0x3F;
         at += 3;
         for _ in 0..units {
-            let length = usize::from(be16(configuration, at)?);
-            let end = configuration.len().min(at + 2 + length);
-            if kind == HEVC_SEQUENCE_PARAMETERS {
-                return read_hevc(&configuration[at + 2..end]);
+            let Some(length) = be16(configuration, at) else {
+                break;
+            };
+            let end = configuration.len().min(at + 2 + usize::from(length));
+            if kind == wanted {
+                found.push(&configuration[at + 2..end]);
             }
-            at += 2 + length;
+            at = end;
         }
     }
-    None
+    found.into_iter()
 }
 
 fn read_avc(unit: &[u8]) -> Option<SequenceParameters> {

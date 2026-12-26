@@ -2,25 +2,47 @@
 //! read the board and never change it: the service layer makes the edit.
 
 mod arrange;
+mod boxes;
 mod cut;
+mod effects;
+mod item;
 mod paste;
 mod shift;
+mod speed;
+mod style;
 mod trim;
 mod value;
 
 use serde_json::Value;
+use uncut_core::Timeline;
 use uncut_model::{Id, ItemType, MoveItem, Object, Op, SetTransition, TrackKind, UpdateItem};
 
 use super::board::{At, Board, Clip, LaneKind, Place};
+use super::patched::patched;
 
 pub use arrange::{add_media, drop_media};
+pub use boxes::{
+    is_keyed, key_value, keys_of, property_of, reset_box, set_box, set_fit, toggle_key,
+};
 pub use cut::{blade, close_gap, delete, ripple_delete, split, split_all};
+pub use effects::{
+    add_effect, bypass_effect, ducks_under, is_active, on_track, remove_effect, set_ducks_under,
+    set_effect_choice, set_effect_number, set_look, set_track_number, switch_track_effect, used,
+};
+pub use item::{for_all, one, set_project, set_prop, set_transition, track};
 pub use paste::{Copied, copy, duplicate, paste};
 pub use shift::{Drop, move_clips};
+pub use speed::{
+    RAMPS, SPEEDS, is_ramped, ramp_of, set_keeps_pitch, set_ramp, set_reverse, set_speed,
+};
+pub use style::{
+    Around, Letters, set_align, set_animation, set_animation_length, set_around, set_letters,
+    set_look_of_text, set_style, set_text, set_text_number, switch_around,
+};
 pub use trim::trim;
 pub use value::{
-    Fade, Switch, add_track, delete_track, flip, is_on, rename_track, set_fade, set_transform,
-    set_volume, sound_of,
+    Fade, Switch, add_track, delete_track, flip, is_on, rename_track, set_fade, set_volume,
+    sound_of,
 };
 
 /// Either a plan or a sentence for the user.
@@ -53,7 +75,18 @@ pub struct Ghost {
 impl Plan {
     /// The board while the edit is dragged.
     pub fn preview(&self, board: &Board) -> Board {
-        board.with(&self.places)
+        self.changed(board).map_or_else(
+            || board.with(&self.places),
+            |timeline| Board::new(&timeline),
+        )
+    }
+
+    /// The timeline while a value is dragged. None for clips on their way, which the board shows.
+    pub fn changed(&self, board: &Board) -> Option<Timeline> {
+        if !self.places.is_empty() || self.ops.is_empty() {
+            return None;
+        }
+        patched(&board.project, &self.ops).map(|project| Timeline::new(&project))
     }
 }
 

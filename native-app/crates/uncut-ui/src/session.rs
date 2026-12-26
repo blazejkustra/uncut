@@ -23,24 +23,47 @@ pub struct Open {
     pub board: Arc<Board>,
 }
 
+struct Draft {
+    board: Arc<Board>,
+    /// None when only the lanes show it.
+    timeline: Option<Arc<Timeline>>,
+}
+
 pub struct Session {
     pub client: Arc<dyn Client>,
     open: Option<Open>,
     /// The project with a drag or a sent edit already in it.
-    draft: Option<Arc<Board>>,
+    draft: Option<Draft>,
     pub selected: Vec<Id>,
     pub gap: Option<Gap>,
     pub is_busy: bool,
     _updates: Subscription,
 }
 
+impl Draft {
+    fn new(plan: &Plan, board: &Board) -> Self {
+        let timeline = plan.changed(board).map(Arc::new);
+        let board = match &timeline {
+            Some(timeline) => Board::new(timeline),
+            None => plan.preview(board),
+        };
+        Self {
+            board: Arc::new(board),
+            timeline,
+        }
+    }
+}
+
 /// The open project became another one, or none.
 pub struct Switched;
+/// A draft came, changed or went, and the picture with it.
+pub struct Drafted;
 /// The project changed: the player needs the new timeline.
 pub struct Edited;
 
 impl gpui::EventEmitter<Switched> for Session {}
 impl gpui::EventEmitter<Edited> for Session {}
+impl gpui::EventEmitter<Drafted> for Session {}
 
 impl Session {
     pub fn new(client: Arc<dyn Client>, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -78,7 +101,14 @@ impl Session {
     /// What to draw: the draft while there is one.
     pub fn board(&self) -> Option<Arc<Board>> {
         let kept = self.open.as_ref().map(|open| &open.board);
-        self.draft.as_ref().or(kept).cloned()
+        let draft = self.draft.as_ref().map(|draft| &draft.board);
+        draft.or(kept).cloned()
+    }
+
+    /// What to play: the draft while there is one.
+    pub fn timeline(&self) -> Option<Arc<Timeline>> {
+        let draft = self.draft.as_ref().and_then(|draft| draft.timeline.clone());
+        draft.or_else(|| Some(self.open.as_ref()?.timeline.clone()))
     }
 
     /// What edits are planned on.
@@ -161,7 +191,7 @@ impl Session {
                 match answer {
                     Ok(snapshot) => this.take(Some(snapshot), cx),
                     Err(refusal) => {
-                        this.draft = None;
+                        this.set_draft(None, cx);
                         Self::complain(&refusal, window, cx);
                         cx.notify();
                     }
@@ -237,9 +267,20 @@ impl Session {
     /// Shows a plan without sending it.
     pub fn preview(&mut self, plan: Option<&Plan>, cx: &mut Context<Self>) {
         let board = self.kept_board();
-        self.draft = plan
+        let draft = plan
             .zip(board)
-            .map(|(plan, board)| Arc::new(plan.preview(&board)));
+            .map(|(plan, board)| Draft::new(plan, &board));
+        self.set_draft(draft, cx);
+    }
+
+    fn set_draft(&mut self, draft: Option<Draft>, cx: &mut Context<Self>) {
+        let is_drawn =
+            |draft: &Option<Draft>| draft.as_ref().is_some_and(|it| it.timeline.is_some());
+        let shows = is_drawn(&self.draft) || is_drawn(&draft);
+        self.draft = draft;
+        if shows {
+            cx.emit(Drafted);
+        }
         cx.notify();
     }
 

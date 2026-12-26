@@ -19,6 +19,7 @@ mod stage;
 mod theme;
 mod timeline;
 mod transport;
+mod values;
 mod when;
 
 pub use app::{Options, run};

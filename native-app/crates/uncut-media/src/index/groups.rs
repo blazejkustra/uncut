@@ -1,5 +1,7 @@
 //! Groups of pictures: where a decoder can jump to, and where another one can take over.
 
+use std::iter;
+
 use super::{VideoCodec, VideoIndex};
 use crate::bytes::ByteSource;
 
@@ -7,6 +9,31 @@ const AVC_REFRESH: u8 = 5;
 /// From BLA to IDR. The one after them, CRA, may lean on pictures from before.
 const HEVC_REFRESH: std::ops::RangeInclusive<u8> = 16..=20;
 const MOST_UNITS: usize = 64;
+
+/// A unit of an H.264 or HEVC stream.
+pub(super) struct Unit {
+    /// Its first byte, which tells its kind.
+    pub first: u8,
+    pub at: u64,
+    pub length: u64,
+}
+
+impl Unit {
+    /// Reads the length at `at` and the byte behind it.
+    fn read(bytes: &dyn ByteSource, at: u64, length_bytes: usize) -> Option<Self> {
+        let mut start = [0; 5];
+        let start = &mut start[..=length_bytes];
+        let is_whole = bytes.read_up_to(at, start).ok()? == start.len();
+        let (first, length) = start.split_last().filter(|_| is_whole)?;
+        Some(Self {
+            first: *first,
+            at: at.saturating_add(length_bytes as u64),
+            length: length
+                .iter()
+                .fold(0, |length, byte| length << 8 | u64::from(*byte)),
+        })
+    }
+}
 
 impl VideoIndex {
     /// Whether a decode from this sample on forgets everything before it, so that the same
@@ -22,8 +49,6 @@ impl VideoIndex {
         }
     }
 
-    /// Looks at the first byte of each unit of a sample. `length_at` is where the codec's record
-    /// tells how many bytes the lengths before the units have.
     fn has_unit(
         &self,
         bytes: &dyn ByteSource,
@@ -31,30 +56,28 @@ impl VideoIndex {
         length_at: usize,
         is_wanted: impl Fn(u8) -> bool,
     ) -> bool {
-        let Some(length_bytes) = self.entry.configuration.get(length_at) else {
-            return false;
-        };
-        let length_bytes = usize::from(length_bytes & 3) + 1;
+        self.units(bytes, sample, length_at)
+            .any(|unit| is_wanted(unit.first))
+    }
+
+    /// The first units of a sample. `length_at` is where the codec's record tells how many bytes
+    /// the lengths before the units have.
+    pub(super) fn units<'a>(
+        &self,
+        bytes: &'a dyn ByteSource,
+        sample: usize,
+        length_at: usize,
+    ) -> impl Iterator<Item = Unit> + use<'a> {
+        let length_bytes = self.entry.configuration.get(length_at);
+        let length_bytes = length_bytes.map(|bytes| usize::from(bytes & 3) + 1);
         let place = self.samples[sample];
         let (mut at, end) = (place.offset, place.offset.saturating_add(place.size.into()));
-        for _ in 0..MOST_UNITS {
-            let mut start = [0; 5];
-            let start = &mut start[..=length_bytes];
-            if at >= end
-                || !matches!(bytes.read_up_to(at, start), Ok(count) if count == start.len())
-            {
-                return false;
-            }
-            let (length, first) = start.split_at(length_bytes);
-            if is_wanted(first[0]) {
-                return true;
-            }
-            let length = length
-                .iter()
-                .fold(0, |length, byte| length << 8 | u64::from(*byte));
-            at = at.saturating_add(length_bytes as u64 + length);
-        }
-        false
+        let units = iter::from_fn(move || {
+            let unit = Unit::read(bytes, at, length_bytes?).filter(|_| at < end)?;
+            at = unit.at.saturating_add(unit.length);
+            Some(unit)
+        });
+        units.take(MOST_UNITS)
     }
 
     /// Whether a new decoder can take over at this sample, and the sync sample it has to decode

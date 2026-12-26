@@ -4,10 +4,16 @@ import { join, resolve } from "node:path";
 
 import type { Item, Media, Project } from "../../../packages/core/src/timeline/types.ts";
 import { runExport } from "./export-job.ts";
+import { withEditingFfmpeg } from "./ffmpeg-shim.ts";
 import { ffmpeg } from "./media.ts";
 import { connect, startReferenceServer } from "./reference-server.ts";
 
-/** Stills as the TypeScript app exports them. The projects, their media and the pictures are committed. */
+/**
+ * Stills as the TypeScript app exports them. The projects, their media and the pictures are committed.
+ * The app lays layers over each other in 8-bit YUV, which is up to 3 levels off for a half transparent
+ * picture. It finds an ffmpeg that does the same with 10 bits.
+ */
+const IN_10_BITS = ["s/format=yuva444p/&10le/g", "s/format=yuv444p/&10le/g", "s/format=yuv444:/format=yuv444p10:/g", "s/10le10le/10le/g"];
 
 const [mediaSet] = process.argv.slice(2);
 if (!mediaSet) throw new Error("usage: still-exports.ts <folder that make-set.ts printed>");
@@ -75,7 +81,7 @@ function writeCase({ name, file, size: [width, height], item }: StillCase): stri
 }
 
 const folder = realpathSync(mkdtempSync(join(tmpdir(), "uncut-stills-")));
-const server = await startReferenceServer(folder);
+const server = await withEditingFfmpeg(folder, IN_10_BITS, () => startReferenceServer(folder));
 const client = await connect(server.ready.port, server.ready.token);
 try {
   for (const entry of CASES) {

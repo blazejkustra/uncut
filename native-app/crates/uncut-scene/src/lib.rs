@@ -19,8 +19,8 @@ pub use node::{
 pub use resolve::{Resolver, SceneError, scale_of, turn};
 pub use svg::Drawing;
 pub use text::{
-    FontName, Fonts, Laid, Line, Marker, Panel, PanelRect, PlacedGlyph, Run, STEM_GROWTH,
-    TextAlign, TextNode, TextPart, TextSpan, TextStyle, TextWidth,
+    FontName, Fonts, Laid, Line, Marker, Panel, PanelRect, PlacedGlyph, Run, STEM_ROOM, TextAlign,
+    TextNode, TextPart, TextSpan, TextStyle, TextWidth, stem_growth,
 };
 
 /// The versions this crate's types are made of.
