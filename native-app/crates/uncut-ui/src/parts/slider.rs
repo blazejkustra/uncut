@@ -171,6 +171,10 @@ fn follow(rail: Rail, value: f64, held: Held, on_change: OnChange) -> impl IntoE
                 if is_here && event.button == MouseButton::Left {
                     window.prevent_default();
                     cx.stop_propagation();
+                    if let Some(default) = rail.default.filter(|_| event.click_count == 2) {
+                        press(Change::Set(default), window, cx);
+                        return;
+                    }
                     let to = rail.value_at(bounds, event.position.x);
                     pressed.update(cx, |held, _| *held = Some(to));
                     let (held, back) = (pressed.clone(), press.clone());

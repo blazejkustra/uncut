@@ -225,6 +225,11 @@ impl Shell {
     }
 
     #[cfg(feature = "driver")]
+    pub fn mixer(&self, cx: &gpui::App) -> Entity<crate::mixer::Mixer> {
+        self.timeline.read(cx).mixer.clone()
+    }
+
+    #[cfg(feature = "driver")]
     pub fn chat(&self) -> Entity<Chat> {
         self.chat.clone()
     }
@@ -335,7 +340,7 @@ impl Shell {
     fn close_drawer(&self, window: &mut Window, cx: &mut Context<Self>) {
         let still = self.models.is_still(cx);
         self.models.desk.update(cx, |desk, cx| {
-            if desk.shape().is_open(Panel::Library) {
+            if desk.is_open(Panel::Library, window) {
                 desk.toggle(Panel::Library, still, window, cx);
             }
         });

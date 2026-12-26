@@ -12,6 +12,7 @@ mod exports;
 pub mod host;
 mod keymap;
 mod layout;
+mod mixer;
 mod number;
 mod parts;
 mod pictures;

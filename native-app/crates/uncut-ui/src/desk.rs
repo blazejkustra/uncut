@@ -121,6 +121,10 @@ impl Desk {
         self.shapes.entry(self.view).or_insert(Shape::of(self.view))
     }
 
+    pub fn is_open(&self, panel: Panel, window: &Window) -> bool {
+        self.shape().shown(size_of(window).0).is_open(panel)
+    }
+
     pub fn goal(&self, window: &Window) -> Arrangement {
         Arrangement::new(size_of(window), self.view, self.shape())
     }

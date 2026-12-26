@@ -7,7 +7,7 @@ use uncut_protocol::{
     ExportSubtitles, ExportVideo, SubtitleFormat,
 };
 
-use crate::number::with_unit;
+use crate::number::lufs;
 
 pub const LANGUAGES: [(&str, &str); 21] = [
     ("en", "English"),
@@ -195,11 +195,6 @@ pub fn usual_encoder(quality: ExportQuality) -> ExportEncoder {
 
 pub fn rate_words(fps: f64) -> String {
     format!("{} fps", (fps * 1000.0).round() / 1000.0)
-}
-
-fn lufs(value: f64) -> String {
-    let step = if value.fract() == 0.0 { 1.0 } else { 0.1 };
-    with_unit(value, step, "LUFS")
 }
 
 fn preset_loudness(target: f64) -> ExportLoudness {

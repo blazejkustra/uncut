@@ -17,6 +17,18 @@ pub enum Start {
     Welcome,
     Film,
     Large,
+    Empty,
+}
+
+impl Start {
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "film" => Some(Self::Film),
+            "large" => Some(Self::Large),
+            "empty" => Some(Self::Empty),
+            _ => None,
+        }
+    }
 }
 
 struct Known {
@@ -67,6 +79,7 @@ const KNOWN: [Known; 5] = [
 
 const FILM: &str = "/Users/you/Movies/Croatia, day four.uncut";
 const LARGE: &str = "/Users/you/Movies/Two thousand items.uncut";
+const EMPTY: &str = "/Users/you/Movies/Untitled.uncut";
 
 /// Media, name and length in seconds. The first six are the film's shots.
 const MEDIA: [(&str, &str, f64); 8] = [
@@ -96,6 +109,7 @@ pub fn first(start: Start) -> Option<&'static str> {
         Start::Welcome => None,
         Start::Film => Some(FILM),
         Start::Large => Some(LARGE),
+        Start::Empty => Some(EMPTY),
     }
 }
 
@@ -121,6 +135,9 @@ pub fn card(dir: &str) -> Option<(f64, &'static str)> {
 }
 
 pub fn open(dir: &str) -> Option<Arc<Project>> {
+    if dir == EMPTY {
+        return empty("Untitled", 1920.0, 1080.0, 30.0);
+    }
     let project = match dir {
         LARGE => large(),
         _ => {

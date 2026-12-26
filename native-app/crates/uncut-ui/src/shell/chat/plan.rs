@@ -12,7 +12,7 @@ use crate::agent::{Beat, Plan};
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::number::clock;
-use crate::parts::{Button, Look as _, SCROLLS, ring, scrollbar, thumbnail, words};
+use crate::parts::{Button, Look as _, Scrollbar, ring, thumbnail, words};
 use crate::theme;
 
 const COLUMN: f32 = 620.0;
@@ -199,7 +199,6 @@ impl Render for PlanPage {
             )
             .child(
                 div()
-                    .group(SCROLLS)
                     .relative()
                     .flex_1()
                     .min_h_0()
@@ -211,7 +210,7 @@ impl Render for PlanPage {
                             .track_scroll(&self.scroll)
                             .children(page),
                     )
-                    .child(scrollbar(&self.scroll)),
+                    .child(Scrollbar::new("plan-scrollbar", &self.scroll)),
             )
     }
 }

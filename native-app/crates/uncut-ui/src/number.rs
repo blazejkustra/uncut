@@ -55,6 +55,12 @@ pub fn speed(value: f64) -> String {
     format!("{}×", (value * 100.0).round() / 100.0)
 }
 
+/// How loud a film is as a whole.
+pub fn lufs(value: f64) -> String {
+    let step = if value.fract() == 0.0 { 1.0 } else { 0.1 };
+    with_unit(value, step, "LUFS")
+}
+
 /// With as many digits as its step has.
 pub fn with_unit(value: f64, step: f64, unit: &str) -> String {
     let digits = [1.0, 0.1, 0.01].iter().position(|it| step >= *it - 1e-9);

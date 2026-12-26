@@ -11,6 +11,7 @@ mod inspector;
 mod keys;
 mod looks;
 mod menus;
+mod mixer;
 mod shell;
 mod speed;
 mod timeline;

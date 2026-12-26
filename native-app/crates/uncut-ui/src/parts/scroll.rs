@@ -1,16 +1,71 @@
+use std::rc::Rc;
+use std::time::Duration;
+
 use gpui::{
-    Bounds, InteractiveElement as _, IntoElement, ListState, ParentElement as _, Pixels,
-    ScrollHandle, Styled as _, Window, canvas, div, fill, linear_color_stop, linear_gradient,
-    point, px, size,
+    App, Bounds, Context, DispatchPhase, ElementId, InteractiveElement as _, IntoElement,
+    ListState, ParentElement as _, Pixels, RenderOnce, ScrollEvent, ScrollHandle, Styled as _,
+    Task, Window, canvas, div, fill, linear_color_stop, linear_gradient, point, px, size,
 };
 
 use crate::theme;
 
-/// The name of the group whose hover shows the thumb.
-pub const SCROLLS: &str = "scrolls";
 const FADE: f32 = 28.0;
+/// The thumb goes this long after the last turn of the wheel.
+const RESTS_AFTER: Duration = Duration::from_millis(900);
+/// The pointer this near to the edge shows it too.
+const EDGE: f32 = 14.0;
 
-fn paint_thumb(bounds: Bounds<Pixels>, rest: Pixels, down: Pixels, window: &mut Window) {
+/// How far a view goes on beyond what shows, and how far it is scrolled down.
+type Reach = Rc<dyn Fn() -> (Pixels, Pixels)>;
+
+/// A thin thumb over the right edge of a view that doesn't fit, while it is scrolled.
+#[derive(IntoElement)]
+pub struct Scrollbar {
+    id: ElementId,
+    reach: Reach,
+}
+
+impl Scrollbar {
+    pub fn new(id: impl Into<ElementId>, handle: &ScrollHandle) -> Self {
+        let handle = handle.clone();
+        Self {
+            id: id.into(),
+            reach: Rc::new(move || (handle.max_offset().y, -handle.offset().y)),
+        }
+    }
+
+    pub fn of_list(id: impl Into<ElementId>, list: &ListState) -> Self {
+        let list = list.clone();
+        Self {
+            id: id.into(),
+            reach: Rc::new(move || {
+                let down = -list.scroll_px_offset_for_scrollbar().y;
+                (list.max_offset_for_scrollbar().y, down)
+            }),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Turning {
+    rests: Option<Task<()>>,
+}
+
+impl Turning {
+    fn turn(&mut self, cx: &mut Context<Self>) {
+        self.rests = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(RESTS_AFTER).await;
+            this.update(cx, |this, cx| {
+                this.rests = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+}
+
+fn paint_thumb(bounds: Bounds<Pixels>, (rest, down): (Pixels, Pixels), window: &mut Window) {
     if rest <= px(0.0) {
         return;
     }
@@ -21,41 +76,44 @@ fn paint_thumb(bounds: Bounds<Pixels>, rest: Pixels, down: Pixels, window: &mut 
         point(bounds.right() - px(8.0), bounds.top() + top),
         size(px(6.0), length),
     );
-    window.paint_quad(fill(thumb, theme::faded(0xffffff, 0.18)).corner_radii(px(3.0)));
+    window.paint_quad(fill(thumb, theme::faded(0xffffff, 0.22)).corner_radii(px(3.0)));
 }
 
-/// Shows while the pointer is over the element with the group `SCROLLS`, as scrolling needs it
-/// there.
-fn over(thumb: impl IntoElement) -> impl IntoElement {
-    div()
-        .absolute()
-        .inset_0()
-        .opacity(0.0)
-        .group_hover(SCROLLS, |style| style.opacity(1.0))
-        .child(thumb)
-}
-
-/// A thin thumb over the right edge of a view that doesn't fit.
-pub fn scrollbar(handle: &ScrollHandle) -> impl IntoElement + use<> {
-    let handle = handle.clone();
-    let paint = move |bounds, (), window: &mut Window, _: &mut gpui::App| {
-        paint_thumb(bounds, handle.max_offset().y, -handle.offset().y, window);
-    };
-    over(canvas(|_, _, _| (), paint).size_full())
-}
-
-pub fn list_scrollbar(list: &ListState) -> impl IntoElement + use<> {
-    let list = list.clone();
-    let paint = move |bounds, (), window: &mut Window, _: &mut gpui::App| {
-        let rest = list.max_offset_for_scrollbar().y;
-        paint_thumb(
-            bounds,
-            rest,
-            -list.scroll_px_offset_for_scrollbar().y,
-            window,
+impl RenderOnce for Scrollbar {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let turning = window.use_keyed_state(self.id.clone(), cx, |_, _| Turning::default());
+        let shows = turning.read(cx).rests.is_some();
+        let reach = self.reach;
+        let thumb = canvas(
+            |_, _, _| (),
+            move |bounds, (), window, _| paint_thumb(bounds, reach(), window),
         );
-    };
-    over(canvas(|_, _, _| (), paint).size_full())
+        let edge = div()
+            .id(self.id)
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right_0()
+            .w(px(EDGE))
+            .opacity(if shows { 1.0 } else { 0.0 })
+            .hover(|style| style.opacity(1.0))
+            .child(thumb.size_full());
+        let listens = canvas(
+            |_, _, _| (),
+            move |bounds: Bounds<Pixels>, (), window, _| {
+                window.on_mouse_event(move |event: &ScrollEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Capture && bounds.contains(&event.position) {
+                        turning.update(cx, Turning::turn);
+                    }
+                });
+            },
+        );
+        div()
+            .absolute()
+            .inset_0()
+            .child(listens.absolute().inset_0())
+            .child(edge)
+    }
 }
 
 /// What goes on under the lower edge fades into the ground.

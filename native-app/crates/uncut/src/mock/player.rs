@@ -1,17 +1,23 @@
 //! A player with a clock and drawn pictures, without sound.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use uncut_core::Timeline;
-use uncut_ui::host::{Pixels, Player, PlayerEvent, PlayheadTrack, Position, Rect, View};
+use uncut_core::sound::{gain_of, master_gain, pan_gains, track_pan};
+use uncut_ui::host::{Levels, Pixels, Player, PlayerEvent, PlayheadTrack, Position, Rect, View};
 
-use super::artwork::Drawings;
+use super::artwork::{Drawings, level_at};
 use crate::host::Screen;
 
 const TICK: Duration = Duration::from_micros(16_667);
 /// The stage of the interface around the picture.
 const GROUND: [u8; 4] = [0x0a, 0x0a, 0x0a, 0xff];
+
+const CEILING_DB: f64 = -1.0;
+/// Speech and music are about this much quieter than their peaks.
+const PEAK_OVER_LOUDNESS: f64 = 12.0;
 
 type Tell = Box<dyn Fn(PlayerEvent) + Send + Sync>;
 
@@ -83,6 +89,34 @@ impl State {
         let mut items = tracks[main].items.iter().zip(starts);
         let shown = items.find(|(item, start)| **start <= frame && frame < **start + item.duration);
         shown.and_then(|(item, _)| item.media.clone())
+    }
+
+    /// What the drawn sound of the clips at the playhead adds up to.
+    fn levels(&self) -> Option<Levels> {
+        let timeline = self.timeline.as_ref().filter(|_| self.rate > 0.0)?;
+        let project = timeline.project();
+        let mut levels = Levels::default();
+        for heard in timeline.audible_at(self.now().floor(), &HashMap::new()) {
+            let Some(media) = &heard.item.media else {
+                continue;
+            };
+            let peak = level_at(media, heard.source) * heard.gain;
+            let track = levels.tracks.entry(heard.track.id.clone()).or_default();
+            let sides = pan_gains(track_pan(&heard.track));
+            for (side, gain) in sides.into_iter().enumerate() {
+                track[side] += (peak * gain) as f32;
+                levels.master[side] += (peak * gain * master_gain(project)) as f32;
+            }
+        }
+        let loudest = levels.master[0].max(levels.master[1]);
+        let over = f64::from(loudest) / gain_of(CEILING_DB);
+        if over > 1.0 {
+            levels.limiter_db = (-20.0 * over.log10()) as f32;
+            levels.master = levels.master.map(|peak| peak / over as f32);
+        }
+        let loudness = 20.0 * f64::from(loudest.max(0.001)).log10() - PEAK_OVER_LOUDNESS;
+        levels.momentary_lufs = Some(loudness as f32);
+        Some(levels)
     }
 
     fn place_playhead(&self) {
@@ -254,6 +288,10 @@ impl Player for Clock {
 
     fn position(&self) -> Position {
         self.0.lock().position()
+    }
+
+    fn levels(&self) -> Option<Levels> {
+        self.0.lock().levels()
     }
 
     fn set_view(&self, view: View) {

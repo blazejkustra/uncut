@@ -2,13 +2,14 @@
 //! The app passes them in. The names are those of the engine's border, which will replace the
 //! traits when it exists.
 
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use uncut_core::Timeline;
-use uncut_model::Modules;
+use uncut_model::{Id, Modules};
 use uncut_protocol::Client;
 
 use crate::agent::Agents;
@@ -67,6 +68,17 @@ pub trait Playhead: Send + Sync {
     fn place(&self, line: Option<Rect>);
 }
 
+/// How loud what is heard now is, after the faders. The peaks are factors, 1 is the most a file
+/// holds.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Levels {
+    pub master: [f32; 2],
+    /// How far the limiter goes down, 0 or less.
+    pub limiter_db: f32,
+    pub momentary_lufs: Option<f32>,
+    pub tracks: HashMap<Id, [f32; 2]>,
+}
+
 /// Every call returns at once.
 pub trait Player: Send + Sync {
     fn show(&self, timeline: Option<Arc<Timeline>>);
@@ -79,6 +91,8 @@ pub trait Player: Send + Sync {
     fn position(&self) -> Position;
     fn set_view(&self, view: View);
     fn set_playhead(&self, playhead: Option<PlayheadTrack>);
+    /// None in silence.
+    fn levels(&self) -> Option<Levels>;
     /// The last picture of the viewer, for the test driver.
     fn last_picture(&self) -> Option<Pixels>;
 }

@@ -155,7 +155,9 @@ pub fn value_field(
     let now = now_of(board, ids, value, frame);
     let fps = board.fps;
     let shape = value.shape();
+    let is_ramped = ramps(board, ids, value);
     let shown = match now.is_same {
+        true if is_ramped => "Ramp".to_string(),
         true => value.write(now.first, fps),
         false => "Mixed".to_string(),
     };
@@ -164,7 +166,7 @@ pub fn value_field(
         move |to, window, cx| change_all(&models, &ids, value, to, window, cx)
     })
     .label(value.name())
-    .mixed(!now.is_same)
+    .mixed(!now.is_same || is_ramped)
     .step(shape.step)
     .range(shape.range.0, shape.range.1);
     let field = match shape.default {
@@ -175,6 +177,12 @@ pub fn value_field(
         Unit::Time => field.read(move |text| number::typed_time(text, fps)),
         _ => field,
     }
+}
+
+/// A speed that changes along the clip has no one number.
+fn ramps(board: &Board, ids: &[Id], value: Value) -> bool {
+    let mut clips = ids.iter().filter_map(|id| board.clip(id));
+    value == Value::Speed && clips.any(|clip| plan::is_ramped(&clip.item))
 }
 
 fn change_all(

@@ -455,6 +455,7 @@ pub static EQUALISER: Effect = plain(
             ..number(EQ, "lowCutHz", "Low cut", (20.0, 1000.0), 10.0, 20.0, "Hz")
         },
         number(EQ, "lowGainDb", "Low", (-24.0, 24.0), 0.5, 0.0, "dB"),
+        number(EQ, "lowHz", "Low at", (20.0, 1000.0), 10.0, 120.0, "Hz"),
         number(EQ, "midGainDb", "Middle", (-24.0, 24.0), 0.5, 0.0, "dB"),
         number(
             EQ,
@@ -465,7 +466,17 @@ pub static EQUALISER: Effect = plain(
             1000.0,
             "Hz",
         ),
+        number(EQ, "midQ", "Sharpness", (0.1, 10.0), 0.1, 1.0, ""),
         number(EQ, "highGainDb", "High", (-24.0, 24.0), 0.5, 0.0, "dB"),
+        number(
+            EQ,
+            "highHz",
+            "High at",
+            (1000.0, 16_000.0),
+            100.0,
+            8000.0,
+            "Hz",
+        ),
         Param {
             off: Some(20_000.0),
             ..number(

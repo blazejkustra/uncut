@@ -5,6 +5,7 @@ use gpui::{
     Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
+use uncut_core::sound::mix_note;
 use uncut_model::Id;
 
 use super::board::{Board, Clip};
@@ -251,12 +252,46 @@ impl EditBar {
                     .colour(theme::TEXT_2)
                     .on_press(move |_, window, cx| run(Command::Fit, &fitted, window, cx)),
             )
-            .child(
-                Button::quiet("mixer", "Mixer")
-                    .with_icon(Icon::Mixer)
-                    .size(theme::SMALL)
-                    .disabled(Some(LATER)),
-            )
+            .child(self.mixer(false))
+    }
+
+    fn mixer(&self, is_on: bool) -> impl IntoElement + use<> {
+        let stage = self.models.stage.clone();
+        Button::quiet("mixer", "Mixer")
+            .with_icon(Icon::Mixer)
+            .size(theme::SMALL)
+            .colour(theme::TEXT_2)
+            .on(is_on)
+            .on_press(move |_, _, cx| {
+                stage.update(cx, |stage, cx| {
+                    stage.shows_mixer = !stage.shows_mixer;
+                    cx.notify();
+                });
+            })
+    }
+
+    /// Over the Mixer the tools of the lanes have nothing to work on.
+    fn over_mixer(&self, cx: &App) -> impl IntoElement + use<> {
+        let board = self.models.session.read(cx).board();
+        let note = board.and_then(|board| mix_note(&board.project));
+        let note = note.map(|note| {
+            words(note.clone(), theme::SMALL, theme::TEXT_2)
+                .id("mix-note")
+                .role(Role::Status)
+                .aria_label(note)
+                .min_w_0()
+                .truncate()
+        });
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .gap(px(14.0))
+            .pl(px(2.0))
+            .child(name("Mixer"))
+            .children(note)
+            .child(div().flex_1())
+            .child(self.mixer(true))
     }
 }
 
@@ -288,8 +323,7 @@ fn fact(name: &'static str, value: impl Into<SharedString>) -> AnyElement {
 
 impl Render for EditBar {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let values = self.values(window, cx);
-        div()
+        let bar = div()
             .id("edit-bar")
             .size_full()
             .flex()
@@ -298,26 +332,30 @@ impl Render for EditBar {
             .px(px(10.0))
             .bg(theme::PANEL)
             .border_t_1()
-            .border_color(theme::HAIRLINE)
-            .child(
-                div()
-                    .flex()
-                    .min_w_0()
-                    .items_center()
-                    .child(self.tools(cx))
-                    .child(
-                        div()
-                            .id("values")
-                            .role(Role::Group)
-                            .aria_label("Selection")
-                            .flex()
-                            .min_w_0()
-                            .items_center()
-                            .gap(px(14.0))
-                            .pl(px(26.0))
-                            .children(values),
-                    ),
-            )
-            .child(self.look(cx))
+            .border_color(theme::HAIRLINE);
+        if self.models.stage.read(cx).shows_mixer {
+            return bar.child(self.over_mixer(cx));
+        }
+        let values = self.values(window, cx);
+        bar.child(
+            div()
+                .flex()
+                .min_w_0()
+                .items_center()
+                .child(self.tools(cx))
+                .child(
+                    div()
+                        .id("values")
+                        .role(Role::Group)
+                        .aria_label("Selection")
+                        .flex()
+                        .min_w_0()
+                        .items_center()
+                        .gap(px(14.0))
+                        .pl(px(26.0))
+                        .children(values),
+                ),
+        )
+        .child(self.look(cx))
     }
 }

@@ -19,9 +19,7 @@ use crate::assets::Icon;
 use crate::commands::LATER;
 use crate::desk::Models;
 use crate::number::clock;
-use crate::parts::{
-    Button, Item, Look as _, Popups, SCROLLS, Toasts, bottom_fade, ring, scrollbar, words,
-};
+use crate::parts::{Button, Item, Look as _, Popups, Scrollbar, Toasts, bottom_fade, ring, words};
 use crate::pictures::Card;
 use crate::theme;
 use crate::when::{ago, on_day};
@@ -491,7 +489,6 @@ impl Render for Welcome {
             .bg(theme::STAGE)
             .child(
                 div()
-                    .group(SCROLLS)
                     .relative()
                     .flex_1()
                     .min_h_0()
@@ -510,7 +507,7 @@ impl Render for Welcome {
                             .child(self.column(cx)),
                     )
                     .child(bottom_fade(&self.scroll, theme::STAGE))
-                    .child(scrollbar(&self.scroll))
+                    .child(Scrollbar::new("welcome-scrollbar", &self.scroll))
                     .child(
                         drag_area()
                             .absolute()

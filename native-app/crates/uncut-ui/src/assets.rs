@@ -51,6 +51,7 @@ macro_rules! icons {
 
 icons! {
     Library = "panel-left",
+    LibraryOpen = "panel-left-open",
     Chat = "message-square",
     Undo = "undo-2",
     Redo = "redo-2",

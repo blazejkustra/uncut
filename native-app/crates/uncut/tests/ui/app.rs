@@ -230,6 +230,20 @@ impl App {
     }
 
     /// The middle of the control with this name.
+    /// Goes on with Tab until a control has the focus.
+    pub fn focus(&mut self, role: &str, name: &str) {
+        for _ in 0..200 {
+            let has_it = |node: &Value| {
+                node["focused"] == true && node["role"] == role && node["name"] == name
+            };
+            if self.tree().iter().any(has_it) {
+                return;
+            }
+            self.key("tab");
+        }
+        panic!("Tab never reached {name}");
+    }
+
     pub fn place(&mut self, name: &str) -> At {
         let Some(node) = self.find(name) else {
             let names = self.tree();

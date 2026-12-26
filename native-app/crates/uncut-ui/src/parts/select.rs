@@ -21,6 +21,7 @@ pub struct Select {
     otherwise: SharedString,
     disabled: Option<SharedString>,
     is_plain: bool,
+    shown: Option<SharedString>,
     on_pick: OnPick,
 }
 
@@ -40,6 +41,7 @@ impl Select {
             otherwise: "None".into(),
             disabled: None,
             is_plain: false,
+            shown: None,
             on_pick: Rc::new(on_pick),
         }
     }
@@ -55,6 +57,12 @@ impl Select {
         self
     }
 
+    /// Shorter words for the button, whose name still tells all of it.
+    pub fn shown(mut self, words: impl Into<SharedString>) -> Self {
+        self.shown = Some(words.into());
+        self
+    }
+
     pub fn disabled(mut self, reason: Option<impl Into<SharedString>>) -> Self {
         self.disabled = reason.map(Into::into);
         self
@@ -66,10 +74,11 @@ impl RenderOnce for Select {
         let shown = self
             .chosen
             .and_then(|index| self.choices.get(index).cloned());
-        let shown = shown.unwrap_or(self.otherwise);
+        let whole = shown.unwrap_or(self.otherwise);
+        let shown = self.shown.unwrap_or(whole.clone());
         let (choices, chosen, pick) = (self.choices, self.chosen, self.on_pick);
-        let button = Button::quiet(self.id, shown.clone())
-            .named(format!("{}, {shown}", self.name))
+        let button = Button::quiet(self.id, shown)
+            .named(format!("{}, {whole}", self.name))
             .height(theme::DENSE)
             .chevron()
             .disabled(self.disabled)

@@ -48,6 +48,8 @@ pub struct Stage {
     end: f64,
     pub mark_in: Option<f64>,
     pub mark_out: Option<f64>,
+    /// The Mixer has the place of the lanes.
+    pub shows_mixer: bool,
 }
 
 impl Default for Stage {
@@ -68,6 +70,7 @@ impl Default for Stage {
             end: 0.0,
             mark_in: None,
             mark_out: None,
+            shows_mixer: false,
         }
     }
 }
@@ -103,6 +106,7 @@ impl Stage {
             width: self.width,
             height: self.height,
             end,
+            shows_mixer: self.shows_mixer,
             ..Self::default()
         };
         cx.notify();

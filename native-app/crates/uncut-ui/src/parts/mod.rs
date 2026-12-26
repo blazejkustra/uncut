@@ -3,6 +3,7 @@
 mod button;
 mod colour;
 mod diamond;
+mod fader;
 mod hold;
 mod menu;
 mod number_field;
@@ -19,18 +20,20 @@ use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
 use gpui::{
-    AnyElement, AnyView, App, AppContext as _, BoxShadow, Context, Div, FontFeatures, IntoElement,
-    ObjectFit, ParentElement as _, Render, RenderImage, Rgba, SharedString, StyleRefinement,
-    Styled, StyledImage as _, Svg, Window, div, img, point, px, svg,
+    AnyElement, AnyView, App, AppContext as _, BoxShadow, Context, Div, FontFeatures,
+    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Render, RenderImage, Rgba,
+    Role, SharedString, Stateful, StatefulInteractiveElement as _, StyleRefinement, Styled,
+    StyledImage as _, Svg, Window, div, img, point, px, svg,
 };
 
 pub use button::{Button, Press};
 pub use colour::{ColourField, Named, Paint, parse_hex};
 pub use diamond::{Diamond, Keyed, paint_diamond};
+pub use fader::{Fader, level_y};
 pub use hold::{give_up_hold, hold, release_hold};
 pub use menu::{Entry, Item};
 pub use number_field::{Change, NumberField};
-pub use scroll::{SCROLLS, bottom_fade, list_scrollbar, scrollbar};
+pub use scroll::{Scrollbar, bottom_fade};
 pub use segments::Segments;
 pub use select::Select;
 pub use sheet::{Popups, go_home, popups, sheet, sheet_with};
@@ -106,6 +109,29 @@ pub fn words(text: impl Into<SharedString>, size: Type, colour: Rgba) -> Div {
         .text_color(colour)
         .whitespace_nowrap()
         .child(text.into())
+}
+
+/// Stands in the middle of an empty panel: what is so, and what to do about it.
+pub fn nothing(title: impl Into<SharedString>, next: impl Into<SharedString>) -> Stateful<Div> {
+    let (title, next) = (title.into(), next.into());
+    let line = |text: SharedString, colour| {
+        words(text, theme::BODY, colour)
+            .whitespace_normal()
+            .text_center()
+    };
+    div()
+        .id("nothing")
+        .role(Role::Status)
+        .aria_label(format!("{title}. {next}"))
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(4.0))
+        .px(px(24.0))
+        .child(line(title, theme::TEXT_2).font_weight(theme::MEDIUM))
+        .child(line(next, theme::TEXT_3))
 }
 
 /// A picture with the corners of a clip, cut to its place.

@@ -7,6 +7,7 @@ mod cut;
 mod effects;
 mod item;
 mod keys;
+mod mixer;
 mod paste;
 mod shift;
 mod speed;
@@ -32,6 +33,11 @@ pub use effects::{
 };
 pub use item::{for_all, one, set_project, set_prop, set_transition, track};
 pub use keys::{add_knot, ease_knot, move_knot, remove_knot};
+pub use mixer::{
+    Added, DEFAULT_CEILING, Slot, TARGETS, VOLUMES, add_to_track, ceiling_of, move_slot, neighbour,
+    remove_slot, set_ceiling, set_master_volume, set_pan, set_slot_numbers, set_target,
+    set_track_volume, switch_slot, target_of,
+};
 pub use paste::{Copied, copy, duplicate, paste};
 pub use shift::{Drop, move_clips};
 pub use speed::{

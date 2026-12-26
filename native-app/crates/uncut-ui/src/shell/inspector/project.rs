@@ -1,7 +1,7 @@
 //! The project's own settings, shown while nothing is selected.
 
-use gpui::{AnyElement, SharedString};
-use serde_json::{Value as Json, json};
+use gpui::AnyElement;
+use serde_json::Value as Json;
 use uncut_model::{JsonField, Object, Project};
 
 use super::rows::{fact, kept, row};
@@ -11,15 +11,8 @@ use crate::number;
 use crate::parts::{ColourField, Select, Switch};
 use crate::shell::new_project::{PRESETS, RATES};
 use crate::timeline::board::Board;
-use crate::timeline::plan::{one, set_project};
+use crate::timeline::plan::{TARGETS, one, set_project, set_target, target_of};
 use crate::values::{Keep, apply, named, offered};
-
-const LOUDNESS: [(f64, &str); 4] = [
-    (-14.0, "Normal, \u{2212}14 LUFS"),
-    (-16.0, "Quieter, \u{2212}16 LUFS"),
-    (-23.0, "Broadcast, \u{2212}23 LUFS"),
-    (-27.0, "Cinema, \u{2212}27 LUFS"),
-];
 
 /// The shapes of a new project without those that differ only in their frame rate.
 fn sizes() -> Vec<(&'static str, f64, f64)> {
@@ -124,37 +117,17 @@ fn background(models: &Models, board: &Board) -> AnyElement {
 }
 
 fn loudness(models: &Models, board: &Board) -> AnyElement {
-    let master = board.project.master.as_ref();
-    let target = master.and_then(|it| Some(it.loudness.as_ref()?.target_lufs));
-    let chosen = match target {
-        None => Some(0),
-        Some(target) => LOUDNESS
-            .iter()
-            .position(|(it, _)| *it == target)
-            .map(|it| it + 1),
-    };
-    let names = std::iter::once("As mixed").chain(LOUDNESS.iter().map(|(_, name)| *name));
+    let target = target_of(&board.project);
+    let chosen = TARGETS.iter().position(|(lufs, _)| *lufs == target);
+    let names = TARGETS.map(|(lufs, name)| format!("{name}, {}", number::lufs(lufs)));
     let models = models.clone();
     let select = Select::new("Loudness", "Loudness", names, chosen, {
         move |index, window, cx| {
-            let set = |project: &Project| {
-                let mut master = fields(project.master.as_ref());
-                match index.checked_sub(1) {
-                    None => drop(master.shift_remove("loudness")),
-                    Some(index) => {
-                        let target = json!({ "targetLufs": LOUDNESS[index].0.to_value() });
-                        master.insert("loudness".to_string(), target);
-                    }
-                }
-                ("master", Json::Object(master))
-            };
-            edit(&models, Keep::Edit, set, "Loudness target", window, cx);
+            let planned = |board: &Board, _: f64| Ok(set_target(&board.project, TARGETS[index].0));
+            apply(&models, Keep::Edit, planned, window, cx);
         }
     });
-    let own = target.map_or_else(SharedString::default, |it| {
-        number::with_unit(it, 1.0, "LUFS").into()
-    });
-    row("Loudness", select.otherwise(own))
+    row("Loudness", select.otherwise(number::lufs(target)))
 }
 
 fn motion_blur(models: &Models, board: &Board) -> AnyElement {

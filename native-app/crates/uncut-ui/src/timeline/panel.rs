@@ -15,6 +15,7 @@ use super::lanes::Lanes;
 use super::ruler::{RULER, Ruler, StillPlayhead};
 use crate::desk::Models;
 use crate::layout::EDIT_BAR;
+use crate::mixer::Mixer;
 use crate::parts::{filling, kept};
 use crate::theme;
 
@@ -26,10 +27,20 @@ pub struct TimelinePanel {
     pub lanes: Entity<Lanes>,
     playhead: Entity<StillPlayhead>,
     scroll: Entity<ScrollMap>,
+    pub mixer: Entity<Mixer>,
 }
 
 impl TimelinePanel {
     pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
+        let mut showed_mixer = false;
+        cx.observe(&models.stage, move |_, stage, cx| {
+            let shows = stage.read(cx).shows_mixer;
+            if shows != showed_mixer {
+                showed_mixer = shows;
+                cx.notify();
+            }
+        })
+        .detach();
         Self {
             bar: cx.new(|cx| EditBar::new(models.clone(), cx)),
             ruler: cx.new(|cx| Ruler::new(models.clone(), cx)),
@@ -37,6 +48,7 @@ impl TimelinePanel {
             lanes: cx.new(|cx| Lanes::new(models.clone(), cx)),
             playhead: cx.new(|cx| StillPlayhead::new(models.clone(), cx)),
             scroll: cx.new(|cx| ScrollMap::new(models.clone(), cx)),
+            mixer: cx.new(|cx| Mixer::new(&models, cx)),
             models,
         }
     }
@@ -64,28 +76,23 @@ impl TimelinePanel {
     }
 }
 
-impl Render for TimelinePanel {
-    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let left =
-            div()
-                .flex_none()
-                .w(px(HEADS))
-                .flex()
-                .flex_col()
-                .bg(theme::PANEL)
-                .child(
-                    div()
-                        .flex_none()
-                        .h(px(RULER))
-                        .border_b_1()
-                        .border_r_1()
-                        .border_color(theme::HAIRLINE),
-                )
-                .child(div().relative().flex_1().min_h_0().child(kept(
-                    &self.heads,
-                    filling(),
-                    window,
-                )));
+impl TimelinePanel {
+    fn lanes(&self, window: &Window) -> impl IntoElement + use<> {
+        let corner = div()
+            .flex_none()
+            .h(px(RULER))
+            .border_b_1()
+            .border_r_1()
+            .border_color(theme::HAIRLINE);
+        let heads = kept(&self.heads, filling(), window);
+        let left = div()
+            .flex_none()
+            .w(px(HEADS))
+            .flex()
+            .flex_col()
+            .bg(theme::PANEL)
+            .child(corner)
+            .child(div().relative().flex_1().min_h_0().child(heads));
         let ruler = div()
             .relative()
             .flex_none()
@@ -110,18 +117,29 @@ impl Render for TimelinePanel {
             .child(ruler)
             .child(lanes)
             .child(kept(&self.playhead, filling(), window));
-        let bar =
-            div()
-                .relative()
-                .flex_none()
-                .h(px(EDIT_BAR))
-                .child(kept(&self.bar, filling(), window));
+        div().size_full().flex().child(left).child(right)
+    }
+}
+
+impl Render for TimelinePanel {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let shows_mixer = self.models.stage.read(cx).shows_mixer;
+        let body = match shows_mixer {
+            true => {
+                self.models
+                    .transport
+                    .update(cx, |transport, _| transport.place_playhead(None));
+                self.mixer.clone().into_any_element()
+            }
+            false => self.lanes(window).into_any_element(),
+        };
+        let bar = kept(&self.bar, filling(), window);
         div()
             .size_full()
             .flex()
             .flex_col()
-            .child(bar)
-            .child(div().flex_1().min_h_0().flex().child(left).child(right))
+            .child(div().relative().flex_none().h(px(EDIT_BAR)).child(bar))
+            .child(div().flex_1().min_h_0().child(body))
     }
 }
 

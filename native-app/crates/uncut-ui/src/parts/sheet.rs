@@ -59,6 +59,7 @@ struct OpenPanel {
     view: AnyView,
     focus: FocusHandle,
     at: Point<Pixels>,
+    corner: Anchor,
     back: Option<FocusHandle>,
 }
 
@@ -152,6 +153,22 @@ impl Popups {
     /// Opens a view under a control, along its right edge.
     pub fn panel_under(press: &Press, view: AnyView, window: &mut Window, cx: &mut App) {
         let at = press.bounds.bottom_right() + point(px(0.0), px(6.0));
+        Self::open_panel(at, Anchor::TopRight, view, window, cx);
+    }
+
+    /// Opens a view over a control, along its left edge.
+    pub fn panel_above(press: &Press, view: AnyView, window: &mut Window, cx: &mut App) {
+        let at = press.bounds.origin - point(px(0.0), px(6.0));
+        Self::open_panel(at, Anchor::BottomLeft, view, window, cx);
+    }
+
+    fn open_panel(
+        at: Point<Pixels>,
+        corner: Anchor,
+        view: AnyView,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let back = window.focused(cx);
         popups(window, cx).update(cx, |this, cx| {
             let focus = cx.focus_handle();
@@ -160,10 +177,15 @@ impl Popups {
                 view,
                 focus,
                 at,
+                corner,
                 back,
             });
             cx.notify();
         });
+    }
+
+    pub fn close_panel_of(window: &mut Window, cx: &mut App) {
+        popups(window, cx).update(cx, |this, cx| this.close_panel(window, cx));
     }
 
     fn close_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -192,7 +214,7 @@ impl Popups {
             .child(panel.view.clone());
         let place = anchored()
             .position(panel.at)
-            .anchor(Anchor::TopRight)
+            .anchor(panel.corner)
             .snap_to_window_with_margin(px(8.0))
             .child(body);
         deferred(place).with_priority(2).into_any_element()

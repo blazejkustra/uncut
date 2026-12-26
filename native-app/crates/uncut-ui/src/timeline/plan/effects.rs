@@ -42,6 +42,15 @@ fn with_param(effects: &[ModuleUse], module: &str, key: &str, value: Json) -> Ve
         effects.push(ModuleUse::new(module.to_string()));
         effects.len() - 1
     });
+    let is_empty = with_param_at(&mut effects, at, key, value);
+    if is_empty && module == ADJUST {
+        effects.remove(at);
+    }
+    effects
+}
+
+/// True when nothing is left of its parameters.
+pub(super) fn with_param_at(effects: &mut [ModuleUse], at: usize, key: &str, value: Json) -> bool {
     let params = effects[at].params.get_or_insert_default();
     match value {
         Json::Null => {
@@ -52,21 +61,21 @@ fn with_param(effects: &[ModuleUse], module: &str, key: &str, value: Json) -> Ve
         }
     }
     let is_empty = params.is_empty();
-    if is_empty && module == ADJUST {
-        effects.remove(at);
-    } else if is_empty {
+    if is_empty {
         effects[at].params = None;
     }
-    effects
+    is_empty
 }
 
-/// What the parameter keeps for a number the interface shows.
-fn kept(param: &Param, now: f64) -> Json {
-    let is_neutral = param.module == ADJUST && now == param.default;
-    if param.off == Some(now) || is_neutral {
-        return Json::Null;
+impl Param {
+    /// What is kept for a number the interface shows.
+    pub fn kept(&self, now: f64) -> Json {
+        let is_neutral = self.module == ADJUST && now == self.default;
+        if self.off == Some(now) || is_neutral {
+            return Json::Null;
+        }
+        ((now / self.times * 10_000.0).round() / 10_000.0).to_value()
     }
-    ((now / param.times * 10_000.0).round() / 10_000.0).to_value()
 }
 
 pub fn set_effect_number(
@@ -84,7 +93,7 @@ pub fn set_effect_number(
         let set = Object::from_iter([keys_field(keys)]);
         return set_item(board, id, set, format!("Crop {}", clip.name));
     }
-    let value = kept(param, now);
+    let value = param.kept(now);
     let effects = with_param(on_item(&clip.item), param.module, param.key, value);
     let summary = format!("{} of {}", param.name, clip.name);
     set_item(board, id, field(effects), summary)
@@ -154,14 +163,14 @@ pub fn bypass_effect(board: &Board, id: &str, module: &str, is_off: bool) -> Pla
     set_item(board, id, field(effects), summary)
 }
 
-fn set_track_effects(track: &Track, effects: Vec<ModuleUse>, summary: String) -> Plan {
+pub(super) fn set_track_effects(track: &Track, effects: Vec<ModuleUse>, summary: String) -> Plan {
     let mut mixer = track.mixer.clone().unwrap_or_else(Mixer::new);
     mixer.effects = (!effects.is_empty()).then_some(effects);
     set_track(track, one("mixer", mixer.to_value()), summary)
 }
 
 pub fn set_track_number(track: &Track, param: &'static Param, now: f64) -> Plan {
-    let effects = with_param(on_track(track), param.module, param.key, kept(param, now));
+    let effects = with_param(on_track(track), param.module, param.key, param.kept(now));
     set_track_effects(track, effects, format!("{} of {}", param.name, track.name))
 }
 

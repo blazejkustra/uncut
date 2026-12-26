@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use uncut_model::JsonField as _;
 
 use crate::agent::Piece;
+use crate::mixer::Source;
 use crate::shell::Shell;
 use crate::timeline::board::Board;
 use crate::timeline::incoming::Incoming;
@@ -87,6 +88,7 @@ pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value 
         "sheet": popups.has_sheet(),
         "covered": popups.is_open(),
         "chat": chat(shell, cx),
+        "mixer": mixer(shell, cx),
         "exports": models.exports.read(cx).all(),
         "playhead": transport.place().map(|(origin, per_frame, clip)| {
             json!({
@@ -108,6 +110,35 @@ fn curves(shell: &Shell, board: &Board, cx: &App) -> Vec<Value> {
         })
     });
     lanes.collect()
+}
+
+/// The mixes in the project and what the meters show. Null while the lanes are there.
+fn mixer(shell: &Shell, cx: &App) -> Value {
+    let models = &shell.models;
+    if !models.stage.read(cx).shows_mixer {
+        return Value::Null;
+    }
+    let Some(board) = models.session.read(cx).kept_board() else {
+        return Value::Null;
+    };
+    let gauge = shell.mixer(cx).read(cx).gauge.read(cx);
+    let tracks = board.project.tracks.iter().map(|track| {
+        let mixer = track.mixer.as_ref().map(uncut_model::JsonField::to_value);
+        (track.id.clone(), mixer.unwrap_or_default())
+    });
+    let levels = gauge.bars.iter().map(|(source, bars)| {
+        let name = match source {
+            Source::Master => "master".to_string(),
+            Source::Track(id) => id.clone(),
+        };
+        (name, json!(bars.db))
+    });
+    json!({
+        "tracks": tracks.collect::<serde_json::Map<_, _>>(),
+        "master": board.project.master.as_ref().map(uncut_model::JsonField::to_value),
+        "levels": levels.collect::<serde_json::Map<_, _>>(),
+        "limiter": gauge.limiter_db,
+    })
 }
 
 fn chat(shell: &Shell, cx: &App) -> Value {

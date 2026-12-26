@@ -29,7 +29,7 @@ pub use self::plan::PlanPage;
 use crate::agent::{Agent, Piece, Reply, Request, RequestKind, Turn, linked, whole_words};
 use crate::assets::Icon;
 use crate::desk::Models;
-use crate::parts::{Button, Look as _, SCROLLS, list_scrollbar, words};
+use crate::parts::{Button, Look as _, Scrollbar, nothing};
 use crate::theme;
 
 const SIDE: f32 = 16.0;
@@ -256,22 +256,10 @@ impl Chat {
                 "The agent works in the same timeline as you.",
             ),
         };
-        let line = |text: &'static str, colour| {
-            words(text, theme::BODY, colour)
-                .whitespace_normal()
-                .text_center()
-        };
         div()
             .flex_1()
             .min_h_0()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(4.0))
-            .px(px(40.0))
-            .child(line(first, theme::TEXT_2).font_weight(theme::MEDIUM))
-            .child(line(second, theme::TEXT_3))
+            .child(nothing(first, second).px(px(40.0)))
             .into_any_element()
     }
 
@@ -286,13 +274,12 @@ impl Chat {
         div()
             .id("thread")
             .role(Role::Log)
-            .group(SCROLLS)
             .aria_label("Messages")
             .relative()
             .flex_1()
             .min_h_0()
             .child(rows.size_full())
-            .child(list_scrollbar(&self.list))
+            .child(Scrollbar::of_list("chat-scrollbar", &self.list))
             .children(self.latest())
             .into_any_element()
     }

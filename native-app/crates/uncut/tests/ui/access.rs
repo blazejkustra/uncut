@@ -33,6 +33,15 @@ fn is_of_a_tile(name: &str) -> bool {
     name.starts_with("Add ") && name.ends_with(" at the playhead")
 }
 
+/// A group with radio buttons of their own gives them the focus.
+fn radios_of(tree: &[Value], group: &Value) -> Vec<String> {
+    let depth = |node: &Value| node["depth"].as_u64();
+    let after = tree.iter().skip_while(|node| *node != group).skip(1);
+    let inside = after.take_while(|node| depth(node) > depth(group));
+    let radios = inside.filter(|node| node["role"] == "AXRadioButton");
+    radios.map(|node| text(node, "name")).collect()
+}
+
 fn check(app: &mut App) {
     let tree = app.tree();
     let controls = controls(&tree);
@@ -48,12 +57,18 @@ fn check(app: &mut App) {
             reached.insert(text(focused, "name"));
         }
     }
+    let is_reached = |control: &Value| {
+        reached.contains(&text(control, "name"))
+            || radios_of(&tree, control)
+                .iter()
+                .any(|it| reached.contains(it))
+    };
     let missed: Vec<String> = controls
         .iter()
+        .filter(|control| !is_reached(control))
         .filter(|control| !text(control, "help").starts_with("Unavailable"))
         .map(|control| text(control, "name"))
         .filter(|name| !is_of_a_tile(name))
-        .filter(|name| !reached.contains(name))
         .collect();
     assert!(missed.is_empty(), "Tab never reached {missed:?}");
 }
@@ -68,6 +83,24 @@ fn the_editor_works_by_keyboard() {
     let mut app = App::film();
     let at = app.on_lane("V1", 150.0);
     app.click(at);
+    check(&mut app);
+}
+
+#[test]
+fn the_mixer_and_its_panels_work_by_keyboard() {
+    let mut app = App::film();
+    app.press("Mixer");
+    app.press("Add an effect to Voice");
+    app.press("Voice preset, EQ and compressor");
+    check(&mut app);
+    app.press("EQ on Voice");
+    check(&mut app);
+}
+
+#[test]
+fn the_export_sheet_works_by_keyboard() {
+    let mut app = App::film();
+    app.key("cmd+e");
     check(&mut app);
 }
 

@@ -12,9 +12,9 @@ use crate::mock::{self, Fault, Scene, Start};
 #[derive(Parser)]
 #[command(version)]
 struct Arguments {
-    /// The project to start with: film or large.
-    #[arg(long)]
-    sample: Option<String>,
+    /// The project to start with: film, large or empty.
+    #[arg(long, value_parser = sample)]
+    sample: Option<Start>,
     /// What the chat of the first window holds: talk, permission, question, storyboard, critic,
     /// limit or long.
     #[arg(long, value_parser = scene)]
@@ -29,6 +29,10 @@ struct Arguments {
     #[cfg(feature = "driver")]
     #[arg(long)]
     driver: Option<PathBuf>,
+}
+
+fn sample(name: &str) -> Result<Start, String> {
+    Start::named(name).ok_or_else(|| format!("there is no project called {name}"))
 }
 
 fn scene(name: &str) -> Result<Scene, String> {
@@ -52,11 +56,7 @@ const EDITOR: (f32, f32) = (1440.0, 900.0);
 
 pub fn main() {
     let arguments = Arguments::parse();
-    let start = match arguments.sample.as_deref() {
-        None => Start::Welcome,
-        Some("large") => Start::Large,
-        Some(_) => Start::Film,
-    };
+    let start = arguments.sample.unwrap_or_default();
     let usual = if start == Start::Welcome {
         WELCOME
     } else {

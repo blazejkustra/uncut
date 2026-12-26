@@ -95,8 +95,10 @@ impl TitleBar {
             .into_any_element()
     }
 
-    fn panel(&self, panel: Panel, cx: &Context<Self>) -> Button {
+    fn panel(&self, panel: Panel, window: &Window, cx: &Context<Self>) -> Button {
+        let is_open = self.models.desk.read(cx).is_open(panel, window);
         let (icon, name, key) = match panel {
+            Panel::Library if is_open => (Icon::LibraryOpen, "Library", "⇧⌘L"),
             Panel::Library => (Icon::Library, "Library", "⇧⌘L"),
             Panel::Inspector => (Icon::Inspector, "Inspector", "⇧⌘I"),
             Panel::Chat => (Icon::Chat, "Chat", "⌥⌘L"),
@@ -105,7 +107,7 @@ impl TitleBar {
         Button::icon(name, icon, name)
             .key(key)
             .colour(theme::TEXT_3)
-            .selected(self.models.desk.read(cx).shape().is_open(panel))
+            .selected(is_open)
             .without_fill()
             .on_press(move |_, window, cx| {
                 let still = models.is_still(cx);
@@ -169,7 +171,7 @@ pub fn drag_area() -> gpui::Stateful<gpui::Div> {
 }
 
 impl Render for TitleBar {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let models = self.models.clone();
         let [undo, redo] = self.history(cx);
         let left = div()
@@ -178,7 +180,7 @@ impl Render for TitleBar {
             .flex()
             .items_center()
             .gap(px(6.0))
-            .child(self.panel(Panel::Library, cx))
+            .child(self.panel(Panel::Library, window, cx))
             .child(self.project(cx));
         let waits = self.models.talk.read(cx).is_any_waiting().then(|| {
             div()
@@ -207,11 +209,11 @@ impl Render for TitleBar {
             .child(undo)
             .child(redo)
             .child(div().w(px(12.0)))
-            .child(self.panel(Panel::Inspector, cx))
+            .child(self.panel(Panel::Inspector, window, cx))
             .child(
                 div()
                     .relative()
-                    .child(self.panel(Panel::Chat, cx))
+                    .child(self.panel(Panel::Chat, window, cx))
                     .children(waits),
             )
             .child(div().w(px(10.0)))

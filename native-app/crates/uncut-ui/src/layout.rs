@@ -54,6 +54,7 @@ const TIMELINE_LEAST: f32 = 200.0;
 /// The viewer is never narrower, and a third side panel needs a little more.
 const VIEWER_LEAST: f32 = 400.0;
 const VIEWER_BESIDE_THREE: f32 = 480.0;
+const ONE_PANEL_UNDER: f32 = 1000.0;
 const VIEWER_LEAST_HEIGHT: f32 = 204.0;
 
 impl Shape {
@@ -92,8 +93,18 @@ impl Shape {
         }
     }
 
+    /// What of it a window has room for.
+    pub fn shown(&self, window: f32) -> Self {
+        let mut shown = *self;
+        if window < ONE_PANEL_UNDER {
+            shown.keep_one();
+        }
+        shown
+    }
+
     /// Opens or closes a panel and closes others that no longer have room beside it.
     pub fn toggle(&mut self, panel: Panel, window: f32) {
+        *self = self.shown(window);
         self.set_open(panel, !self.is_open(panel));
         if self.is_open(panel) {
             self.make_room(panel, window);
@@ -101,7 +112,7 @@ impl Shape {
     }
 
     fn make_room(&mut self, keep: Panel, window: f32) {
-        if window < 1000.0 {
+        if window < ONE_PANEL_UNDER {
             for panel in [Panel::Library, Panel::Inspector, Panel::Chat] {
                 self.set_open(panel, panel == keep);
             }
@@ -172,11 +183,11 @@ pub struct Arrangement {
 impl Arrangement {
     pub fn new(window: (f32, f32), view: ViewKind, shape: &Shape) -> Self {
         let (width, height) = window;
-        let mut open = *shape;
-        if width < 1000.0 {
-            open.keep_one();
+        let mut open = shape.shown(width);
+        if width < ONE_PANEL_UNDER {
+            open.chat_width = CHAT.0;
         }
-        let drawer = open.library && (1000.0..1200.0).contains(&width);
+        let drawer = open.library && (ONE_PANEL_UNDER..1200.0).contains(&width);
         let is_chat = view == ViewKind::Chat;
         let size = |open: bool, size: f32| if open { size } else { 0.0 };
         let library = size(open.library, open.library_width);
@@ -227,7 +238,6 @@ impl Shape {
         for panel in panels {
             self.set_open(panel, Some(panel) == kept);
         }
-        self.chat_width = CHAT.0;
     }
 }
 
@@ -286,6 +296,16 @@ mod tests {
         assert!(!arranged(1200.0, 800.0, ViewKind::Edit).drawer);
         let small = arranged(980.0, 800.0, ViewKind::Edit);
         assert_eq!((small.library, small.chat), (0.0, 320.0));
+    }
+
+    #[test]
+    fn a_panel_a_small_window_hides_opens_with_one_press() {
+        let mut shape = Shape::of(ViewKind::Edit);
+        assert!(!shape.shown(960.0).library && shape.shown(960.0).chat);
+        shape.toggle(Panel::Library, 960.0);
+        assert!(shape.library && !shape.chat);
+        shape.toggle(Panel::Library, 960.0);
+        assert!(!shape.library && !shape.chat);
     }
 
     #[test]

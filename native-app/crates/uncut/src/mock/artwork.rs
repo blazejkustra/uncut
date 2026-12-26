@@ -65,16 +65,9 @@ impl Artwork for Drawings {
     fn peaks(&self, media: &str) -> Option<Peaks> {
         let seconds = sample::seconds_of(media)?;
         let count = (seconds * PEAKS_PER_SECOND) as usize;
-        let level = if media == "evening-theme" {
-            music
-        } else {
-            speech
-        };
-        let seed = media.bytes().map(u64::from).sum::<u64>();
         let values = (0..count).map(|index| {
-            let at = index as f64 / PEAKS_PER_SECOND + seed as f64;
-            let rough = 0.75 + 0.25 * noise(index as u64 + seed * 977);
-            (level(at) * rough * 255.0) as u8
+            let level = level_at(media, index as f64 / PEAKS_PER_SECOND);
+            (level * 255.0) as u8
         });
         Some(Peaks {
             per_second: PEAKS_PER_SECOND,
@@ -89,6 +82,18 @@ impl Artwork for Drawings {
             picture: self.scene(scene, height),
         })
     }
+}
+
+/// How loud a media is at a second of it, 0 to 1.
+pub fn level_at(media: &str, second: f64) -> f64 {
+    let seed = media.bytes().map(u64::from).sum::<u64>();
+    let index = (second * PEAKS_PER_SECOND) as u64;
+    let at = second + seed as f64;
+    let level = match media {
+        "evening-theme" => music(at),
+        _ => speech(at),
+    };
+    level * (0.75 + 0.25 * noise(index + seed * 977))
 }
 
 /// Sentences with pauses between them.
