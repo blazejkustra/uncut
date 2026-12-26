@@ -228,7 +228,8 @@ class TalkBuilder {
         duration: clip.duration,
         speed: clip.speed,
         mute: maybe(rng, 0.06, () => true),
-        ...(linked ? { link: clip.link } : { group: clip.group }),
+        link: linked ? clip.link : undefined,
+        group: clip.group,
       }),
     );
   }
@@ -307,7 +308,7 @@ class TalkBuilder {
 
   private subtitles(): Array<Json> {
     const { rng } = this;
-    const cue = () => ({ id: this.id("sub"), type: "text", text: `${rng.pick(parts.TEXTS)}${rng.chance(0.3) ? "\n **two**  lines\u200b" : ""}`, duration: rng.int(3, 80) });
+    const cue = () => ({ id: this.id("sub"), type: "text", text: `${rng.pick(parts.TEXTS)}${rng.chance(0.3) ? "\n **two**  lines\u200b, <b>R&D 1 --> 2" : ""}`, duration: rng.int(3, 80) });
     const track = (id: string, name: string) => ({ id, kind: "text", name, hidden: maybe(rng, 0.1, () => true), items: this.row(rng.int(1, 4), cue) });
     return rng.some([track("subs", "Subtitles"), track("subs-2", rng.pick(["Subtitles 2", "Subtitles, pl", "Subtitlesque"]))], 0.4);
   }

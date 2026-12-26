@@ -8,12 +8,12 @@ const inCaptions = (file: string, changes: Changes) => faults("captions", `uncut
 export const SPOKEN_FAULTS: ReadonlyArray<RustFault> = [
   ...inTranscript("edges.rs", [
     ["the sound isn't listened to where a word ends", "let cap = word_end + most_extension(is_moment);", "let cap = word_end;"],
-    ["a word starts where the last one before it was quiet", "for index in (0..self.words.len()).rev() {", "for index in 0..self.words.len() {"],
+    ["a word starts at any sound before it", "let cap = word_start - most_extension(is_moment);", "let cap = word_start - SHORT_WORD_MOST;"],
     ["the last word of a sentence is cut short", "&& next - end >= SEGMENT_EDGE_GAP", "&& next - end >= 3.0 * SEGMENT_EDGE_GAP"],
   ]),
   ...inTranscript("pauses.rs", [
     ["a pause exactly as long as asked isn't one", "if end - start < least - 1e-9 {", "if end - start <= least {"],
-    ["a word loses its first frame at a cut", "(HEAD_SECONDS * fps - 1e-6).ceil().max(2.0)", "(HEAD_SECONDS * fps).round().max(2.0)"],
+    ["a word loses its first frame at a cut", "(HEAD_SECONDS * fps - 1e-6).ceil().max(2.0)", "(HEAD_SECONDS * fps - 1e-6).floor().max(2.0)"],
   ]),
   ...inTranscript("fillers.rs", [
     ["a word that means something is a filler", "count > 1 || ends_clause", "true || ends_clause"],
