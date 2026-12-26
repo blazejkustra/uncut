@@ -74,8 +74,9 @@ impl VideoIndex {
         for (rank, sample) in order.iter().enumerate() {
             ranks[*sample as usize] = rank as u32;
         }
-        // What the edit list cuts off starts before 0 and is never shown.
-        let first = order.partition_point(|sample| samples[*sample as usize].shown < 0);
+        // What the edit list cuts off starts more than a microsecond before 0 and is never shown.
+        let slack = i64::from(timescale / 1_000_000);
+        let first = order.partition_point(|sample| samples[*sample as usize].shown < -slack);
         Self {
             entry,
             rotation,

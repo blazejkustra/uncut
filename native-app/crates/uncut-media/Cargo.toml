@@ -13,8 +13,18 @@ workspace = true
 [dependencies]
 uncut-compat.workspace = true
 uncut-model.workspace = true
+base64.workspace = true
 regex.workspace = true
 rustix = { workspace = true, features = ["event", "process"] }
 serde.workspace = true
 serde_json.workspace = true
+sha1.workspace = true
 thiserror.workspace = true
+
+[features]
+# The synthetic media set and its measures, for the tests of this crate and of the platforms.
+test-support = []
+
+[dev-dependencies]
+uncut-media = { path = ".", features = ["test-support"] }
+tempfile.workspace = true

@@ -13,6 +13,17 @@ pub struct MediaTime {
 impl MediaTime {
     pub const ZERO: Self = Self { ticks: 0, scale: 1 };
 
+    pub(crate) const EARLIEST: Self = Self {
+        ticks: i64::MIN,
+        scale: 1,
+    };
+
+    /// Later than anything in a file.
+    pub const FOREVER: Self = Self {
+        ticks: i64::MAX,
+        scale: 1,
+    };
+
     /// How much later than asked a frame may start and still be the one shown (D38, D55): times
     /// that went through decimals must not fall just short of their frame.
     pub const TOLERANCE: Self = Self {
@@ -21,10 +32,10 @@ impl MediaTime {
     };
 
     /// `ticks` of `1 / scale` seconds. A scale of 0 counts as 1.
-    pub fn new(ticks: i64, scale: u32) -> Self {
+    pub const fn new(ticks: i64, scale: u32) -> Self {
         Self {
             ticks,
-            scale: scale.max(1),
+            scale: if scale == 0 { 1 } else { scale },
         }
     }
 

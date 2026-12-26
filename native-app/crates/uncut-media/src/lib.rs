@@ -3,18 +3,45 @@
 //! `FrameReader`.
 
 mod bytes;
+mod cache;
+mod cancel;
 pub mod colour;
 mod error;
+mod file;
 mod frame;
 pub mod index;
 mod isobmff;
+mod lane;
+mod pipe;
+mod pool;
+mod poster;
 pub mod probe;
+mod rate;
+mod sound;
+mod source;
+#[cfg(feature = "test-support")]
+pub mod test_support;
 mod time;
 pub mod tools;
+mod waveform;
 
 pub use bytes::{ByteSource, FileBytes};
+pub use cache::file_key;
+pub use cancel::Cancel;
 pub use colour::Colour;
 pub use error::MediaError;
-pub use frame::{Frame, PixelLayout, Pixels, Plane, PlaneShape, Rotation};
+pub use file::{MediaAddress, MediaFile, Token};
+pub use frame::{Alpha, Frame, PixelLayout, Pixels, Plane, PlaneShape, Rotation};
+pub use lane::{Lane, OpenReader};
+pub use pipe::{one_picture, pipe_decoders};
+pub use pool::{LanePool, PoolUse};
+pub use poster::{Poster, make_poster};
+pub use rate::Rate;
+pub use sound::{SoundInfo, SoundSource};
+pub use source::{
+    Decoders, FrameReader, FrameSource, LaneOptions, LaneState, Read, SourceInfo, Taken, Wake,
+    fitted,
+};
 pub use time::MediaTime;
 pub use uncut_model::MediaKind;
+pub use waveform::{Peaks, Waveform, make_waveform, peaks, waveform_json};

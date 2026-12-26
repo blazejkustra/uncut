@@ -63,6 +63,12 @@ impl Tools {
         Ok(command)
     }
 
+    pub(crate) fn ffmpeg_help(&self, topic: &str) -> Result<Command, MediaError> {
+        let mut command = tool(self.ffmpeg()?);
+        command.args(["-hide_banner", "-h", topic]);
+        Ok(command)
+    }
+
     /// `ffprobe` with the options of an input before its path.
     pub(crate) fn ffprobe_reading(
         &self,

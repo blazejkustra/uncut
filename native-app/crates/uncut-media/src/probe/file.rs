@@ -40,9 +40,10 @@ fn has_extension(path: &Path, extensions: &[&str]) -> bool {
     })
 }
 
-/// ffmpeg reads "shot%d.png" as many files. For a picture, say that it is one.
+/// ffmpeg reads "shot%d.png" as many files. For a picture, say that it is one. The reader that
+/// takes this option knows no containers, which GIF and HEIC are.
 pub(crate) fn image_input(path: &Path) -> Input {
-    if is_image_path(path) {
+    if is_image_path(path) && !has_extension(path, &["gif", "heic"]) {
         Input::new(path).with(["-f", "image2", "-pattern_type", "none"])
     } else {
         Input::new(path)

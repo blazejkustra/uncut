@@ -1,0 +1,271 @@
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+use std::{f64, fmt};
+
+use serde_json::Value;
+
+use crate::bytes::{ByteSource, FileBytes};
+use crate::colour::Colour;
+use crate::frame::{PixelLayout, Rotation};
+use crate::index::VideoIndex;
+use crate::probe::{self, Probe};
+use crate::sound::{PipeSound, SoundInfo, SoundSource};
+use crate::source::SourceInfo;
+use crate::tools::Tools;
+use crate::{MediaError, MediaKind, MediaTime, Rate};
+
+/// Guessed for a stream that doesn't tell: the most H.264 allows at full HD, plus one.
+const UNKNOWN_REFERENCES: u64 = 5;
+const UNKNOWN_RATE: Rate = Rate { num: 30, den: 1 };
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum MediaAddress {
+    File(PathBuf),
+    /// Read by byte ranges. Never handed to ffmpeg, which may open only files and pipes (D219).
+    Url {
+        url: String,
+        token: Option<Token>,
+    },
+}
+
+/// Goes into a request header.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct Token(pub String);
+
+impl fmt::Debug for Token {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str("Token")
+    }
+}
+
+/// An opened file with its index.
+pub struct MediaFile {
+    address: MediaAddress,
+    path: PathBuf,
+    tools: Tools,
+    probe: Probe,
+    bytes: FileBytes,
+    index: Option<VideoIndex>,
+    stream: PictureStream,
+    info: Option<SourceInfo>,
+    sound: OnceLock<Option<SoundInfo>>,
+}
+
+/// What has to be known to read the pictures with ffmpeg.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PictureStream {
+    pub layout: PixelLayout,
+    /// The time ffmpeg gives to the beginning of the file, which counts as 0.
+    pub origin: MediaTime,
+    /// ffmpeg makes the turns and flips that a `Rotation` can't express.
+    pub is_turned_by_ffmpeg: bool,
+}
+
+impl MediaFile {
+    /// Reads the tables once, no pixels and no sound. Blocks on the file.
+    pub fn open(address: &MediaAddress, tools: &Tools) -> Result<Arc<Self>, MediaError> {
+        let MediaAddress::File(path) = address else {
+            return Err(MediaError::unsupported(
+                "Files on a server can't be played yet",
+            ));
+        };
+        let probe = probe::probe_file(tools, path)?;
+        let mut file = Self {
+            address: address.clone(),
+            path: path.clone(),
+            tools: tools.clone(),
+            bytes: FileBytes::open(path)?,
+            index: None,
+            stream: PictureStream {
+                layout: PixelLayout::Rgba8,
+                origin: MediaTime::ZERO,
+                is_turned_by_ffmpeg: probe.mirrored,
+            },
+            info: None,
+            sound: OnceLock::new(),
+            probe,
+        };
+        match file.probe.kind {
+            MediaKind::Audio => {}
+            MediaKind::Image => file.info = still_info(&file.probe),
+            MediaKind::Video => file.read_video()?,
+        }
+        Ok(Arc::new(file))
+    }
+
+    fn read_video(&mut self) -> Result<(), MediaError> {
+        if let Ok(index) = VideoIndex::read(&self.bytes) {
+            self.stream.layout = pipe_layout(index.entry.bit_depth, index.entry.has_alpha);
+            self.info = Some(index_info(&index, &self.probe));
+            self.index = Some(index);
+            return Ok(());
+        }
+        let answer = probe::streams(&self.tools, &self.path)
+            .ok_or_else(|| MediaError::unreadable("ffprobe can't read its pictures"))?;
+        let picture = probe::main_picture(&answer)
+            .ok_or_else(|| MediaError::unsupported("it has no pictures"))?;
+        self.stream.origin = seconds(&answer["format"]["start_time"]);
+        self.stream.layout = pipe_layout(
+            probe::colour_of_stream(picture)
+                .and_then(|colour| colour.bit_depth)
+                .unwrap_or(8.0) as u8,
+            has_alpha(picture),
+        );
+        self.info = Some(stream_info(&self.probe, picture));
+        Ok(())
+    }
+
+    pub fn address(&self) -> &MediaAddress {
+        &self.address
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub fn probe(&self) -> &Probe {
+        &self.probe
+    }
+
+    /// `None` for a file without pictures. A still has one frame that lasts for ever.
+    pub fn info(&self) -> Option<&SourceInfo> {
+        self.info.as_ref()
+    }
+
+    /// `None` for a file without sound.
+    pub fn sound(self: &Arc<Self>) -> Result<Option<Box<dyn SoundSource>>, MediaError> {
+        if !self.probe.has_audio || self.probe.kind == MediaKind::Image {
+            return Ok(None);
+        }
+        let info = match self.sound.get() {
+            Some(info) => *info,
+            None => {
+                let info = PipeSound::describe(&self.tools, &self.path, self.sound_origin())?;
+                *self.sound.get_or_init(|| info)
+            }
+        };
+        let Some(info) = info else {
+            return Ok(None);
+        };
+        let sound = PipeSound::at_media_time(&self.tools, &self.path, info, self.sound_origin());
+        Ok(Some(Box::new(sound)))
+    }
+
+    /// The times of an index are those of the file. ffmpeg counts any other file from where its
+    /// first stream begins.
+    fn sound_origin(&self) -> Option<MediaTime> {
+        self.index.as_ref().map(|_| MediaTime::ZERO)
+    }
+
+    pub fn index(&self) -> Option<&VideoIndex> {
+        self.index.as_ref()
+    }
+
+    pub fn bytes(&self) -> &dyn ByteSource {
+        &self.bytes
+    }
+
+    pub(crate) fn stream(&self) -> PictureStream {
+        self.stream
+    }
+
+    /// What a decoder of this file holds besides the frames it has given out: the pictures others
+    /// refer to, those waiting for their turn, and the one being made.
+    pub fn reference_bytes(&self) -> u64 {
+        let Some(info) = &self.info else {
+            return 0;
+        };
+        let held = self.index.as_ref().map_or(UNKNOWN_REFERENCES, |index| {
+            u64::from(index.entry.reference_frames) + index.reorder_depth() as u64 + 1
+        });
+        held * self.stream.layout.frame_bytes(info.size)
+    }
+}
+
+fn pipe_layout(bit_depth: u8, has_alpha: bool) -> PixelLayout {
+    match (has_alpha, bit_depth) {
+        (true, _) => PixelLayout::Rgba8,
+        (false, ..=8) => PixelLayout::I420,
+        (false, _) => PixelLayout::I420P10,
+    }
+}
+
+fn index_info(index: &VideoIndex, probe: &Probe) -> SourceInfo {
+    let first = index.first_shown();
+    SourceInfo {
+        size: index.entry.size,
+        rotation: index.rotation,
+        colour: index.entry.frame_colour(),
+        rate: rate_of(probe),
+        first: index.start(first),
+        end: index.end(index.len() - 1),
+        frames: (index.len() - first) as u64,
+    }
+}
+
+fn stream_info(probe: &Probe, picture: &Value) -> SourceInfo {
+    let rate = rate_of(probe);
+    let length = probe.duration_seconds.unwrap_or(0.0);
+    let is_full_range = picture["color_range"] == "pc";
+    let names = probe.colour.as_ref();
+    let mut info = SourceInfo {
+        size: (probe.width.unwrap_or(0), probe.height.unwrap_or(0)),
+        rotation: rotation_of(probe),
+        colour: names.map_or_else(Colour::default, |names| {
+            Colour::from_names(names, is_full_range)
+        }),
+        rate,
+        first: MediaTime::ZERO,
+        end: MediaTime::from_seconds(length),
+        frames: (length * rate.per_second()).round().max(1.0) as u64,
+    };
+    if probe.mirrored && matches!(probe.rotation, Some(90 | 270)) {
+        info.size = (info.size.1, info.size.0);
+    }
+    info
+}
+
+fn still_info(probe: &Probe) -> Option<SourceInfo> {
+    let mut size = (probe.width?, probe.height?);
+    if probe.mirrored && matches!(probe.rotation, Some(90 | 270)) {
+        size = (size.1, size.0);
+    }
+    Some(SourceInfo {
+        size,
+        rotation: rotation_of(probe),
+        colour: Colour::SRGB,
+        rate: Rate { num: 1, den: 1 },
+        first: MediaTime::ZERO,
+        end: MediaTime::FOREVER,
+        frames: 1,
+    })
+}
+
+fn rotation_of(probe: &Probe) -> Rotation {
+    if probe.mirrored {
+        return Rotation::None;
+    }
+    probe
+        .rotation
+        .and_then(Rotation::from_degrees)
+        .unwrap_or_default()
+}
+
+fn rate_of(probe: &Probe) -> Rate {
+    let rate = probe.fps.as_deref().and_then(Rate::parse);
+    rate.unwrap_or(UNKNOWN_RATE)
+}
+
+fn has_alpha(picture: &Value) -> bool {
+    let format = picture["pix_fmt"].as_str().unwrap_or_default();
+    [
+        "yuva", "rgba", "bgra", "argb", "abgr", "gbrap", "ya8", "ya16",
+    ]
+    .iter()
+    .any(|start| format.starts_with(start))
+}
+
+fn seconds(text: &Value) -> MediaTime {
+    let seconds = text.as_str().and_then(|text| text.parse::<f64>().ok());
+    MediaTime::from_seconds(seconds.unwrap_or(0.0))
+}

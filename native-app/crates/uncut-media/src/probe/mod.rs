@@ -13,6 +13,7 @@ mod track;
 use serde::Serialize;
 
 pub use ffprobe::{colour_of_stream, stream_colour};
+pub(crate) use ffprobe::{main_picture, of_type, streams};
 pub(crate) use file::image_input;
 pub use file::{
     AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, check_path, describe_failure,

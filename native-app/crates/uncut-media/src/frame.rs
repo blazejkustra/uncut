@@ -94,6 +94,15 @@ impl PlaneShape {
     }
 }
 
+/// What the fourth channel says, where a layout has one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Alpha {
+    #[default]
+    Opaque,
+    Straight,
+    Premultiplied,
+}
+
 /// Rows of pixels, `stride` bytes apart.
 #[derive(Clone)]
 pub struct Plane {
@@ -121,6 +130,7 @@ pub struct Frame {
     pub rotation: Rotation,
     pub layout: PixelLayout,
     pub colour: Colour,
+    pub alpha: Alpha,
     pub pixels: Pixels,
 }
 

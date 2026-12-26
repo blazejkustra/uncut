@@ -79,6 +79,14 @@ pub enum Hdr {
 }
 
 impl Colour {
+    /// Pictures without other tags: RGB with the sRGB curve.
+    pub const SRGB: Self = Self {
+        primaries: 1,
+        transfer: 13,
+        matrix: 0,
+        is_full_range: true,
+    };
+
     pub fn hdr(&self) -> Option<Hdr> {
         match self.transfer {
             16 => Some(Hdr::Pq),

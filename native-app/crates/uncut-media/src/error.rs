@@ -15,6 +15,8 @@ pub enum MediaError {
     Decoder(String),
     #[error("nothing came out of {0} in time")]
     Stalled(&'static str),
+    #[error("it was cancelled")]
+    Cancelled,
 }
 
 impl MediaError {
@@ -26,6 +28,7 @@ impl MediaError {
             Self::MissingTool(_) => "missing-tool",
             Self::Decoder(_) => "decoder",
             Self::Stalled(_) => "stalled",
+            Self::Cancelled => "cancelled",
         }
     }
 
