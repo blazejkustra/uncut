@@ -1,0 +1,137 @@
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+
+use crossbeam_channel::{Sender, unbounded};
+use uncut_core::{DuckCurve, Timeline};
+use uncut_media::MediaError;
+use uncut_model::Id;
+
+mod desk;
+mod output;
+
+use crate::{
+    AudioClock, AudioDevice, AudioError, Cut, DeviceEvent, HostTime, Meters, OpenSound, playout,
+};
+use desk::{Desk, Order};
+
+/// Makes the output. Called on the mix thread when something plays for the first time.
+pub type MakeDevice = Arc<dyn Fn() -> Result<Box<dyn AudioDevice>, AudioError> + Send + Sync>;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SoundEvent {
+    /// The beginning of what was cued at this sample is mixed. It plays at once after `roll`.
+    Ready(u64),
+    Device(DeviceEvent),
+    /// The sound of a media can't be read. It is left out.
+    Failed(Id, MediaError),
+}
+
+/// How loud a block of the mix is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Levels {
+    /// The block's first sample.
+    pub sample: u64,
+    pub master: Meters,
+    /// By track, after its fader.
+    pub tracks: HashMap<Id, [f32; 2]>,
+}
+
+/// The levels of the blocks that are on their way to the speaker.
+type Recent = Arc<Mutex<VecDeque<Levels>>>;
+
+/// The mix as it plays: a thread that stays 200 ms ahead of the output. Every call returns at once.
+/// The thread and the output end with it.
+pub struct LiveMix {
+    orders: Sender<Order>,
+    clock: Arc<AudioClock>,
+    recent: Recent,
+}
+
+impl LiveMix {
+    /// Without a device the host's clock keeps the time. `events` comes from other threads.
+    pub fn new(
+        open: OpenSound,
+        device: Option<MakeDevice>,
+        events: Arc<dyn Fn(SoundEvent) + Send + Sync>,
+    ) -> Self {
+        let (orders, asked) = unbounded();
+        let (feeder, playout, clock) = playout();
+        let recent = Recent::default();
+        let output = output::Output::new(device, playout, Arc::clone(&clock), orders.clone());
+        let desk = Desk::new(open, feeder, output, Arc::clone(&recent), events);
+        thread::Builder::new()
+            .name("uncut-mix".into())
+            .spawn(move || desk.run(&asked))
+            .expect("a thread for the mix");
+        Self {
+            orders,
+            clock,
+            recent,
+        }
+    }
+
+    /// What plays. While it plays, the old mix goes over into the new one within a few milliseconds.
+    pub fn show(&self, timeline: Arc<Timeline>, ducking: Arc<HashMap<Id, DuckCurve>>) {
+        let epoch = self.clock.raise(Cut::Replace);
+        self.order(Order::Show {
+            epoch,
+            timeline,
+            ducking,
+        });
+    }
+
+    /// Silent at once. Gets ready to play from a sample, and tells when it is.
+    pub fn cue(&self, sample: u64) {
+        let epoch = self.clock.raise(Cut::Silence);
+        self.order(Order::Cue { epoch, sample });
+    }
+
+    /// Plays what was cued, as far as it is ready.
+    pub fn roll(&self) {
+        self.order(Order::Roll);
+    }
+
+    /// Silent at once.
+    pub fn pause(&self) {
+        self.clock.raise(Cut::Silence);
+        self.order(Order::Pause);
+    }
+
+    /// The gain before the limiter that brings the mix to its target.
+    pub fn set_loudness_gain(&self, db: f64) {
+        let epoch = self.clock.raise(Cut::Replace);
+        self.order(Order::Loudness { epoch, db });
+    }
+
+    /// The time everything else follows.
+    pub fn clock(&self) -> &Arc<AudioClock> {
+        &self.clock
+    }
+
+    /// Of what leaves the speaker now. None in silence.
+    pub fn levels(&self) -> Option<Levels> {
+        let heard = self.clock.heard(HostTime::now())?;
+        let recent = locked(&self.recent);
+        let mut newest_first = recent.iter().rev();
+        newest_first
+            .find(|levels| levels.sample as f64 <= heard.sample)
+            .cloned()
+    }
+
+    fn order(&self, order: Order) {
+        // The thread ends only when this is dropped.
+        let _ = self.orders.send(order);
+    }
+}
+
+impl Drop for LiveMix {
+    fn drop(&mut self) {
+        self.pause();
+        self.order(Order::Quit);
+    }
+}
+
+fn locked(recent: &Recent) -> MutexGuard<'_, VecDeque<Levels>> {
+    recent.lock().unwrap_or_else(PoisonError::into_inner)
+}

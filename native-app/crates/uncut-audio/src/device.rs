@@ -4,7 +4,8 @@ use crate::{AudioClock, Playout};
 
 /// An output for sound. The engine calls it from its audio thread.
 pub trait AudioDevice: Send {
-    /// Starts at 48 kHz stereo and sets the clock's delay, now and after every change.
+    /// Starts at 48 kHz stereo and sets the clock's delay, now and after every change. After a
+    /// failure `stop` gives the playout back.
     fn start(
         &mut self,
         playout: Playout,

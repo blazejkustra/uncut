@@ -11,9 +11,13 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+crossbeam-channel.workspace = true
 libc.workspace = true
+rtrb.workspace = true
 thiserror.workspace = true
 uncut-core.workspace = true
-uncut-maths.workspace = true
 uncut-media.workspace = true
 uncut-model.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

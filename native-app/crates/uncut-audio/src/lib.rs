@@ -3,17 +3,24 @@
 
 mod clock;
 mod device;
+mod finished;
+mod live;
 mod loudness;
 mod master;
 mod mix;
 mod playout;
+mod silent;
+mod sinc;
 
 pub use clock::{AudioClock, Heard, HostTime};
 pub use device::{AudioDevice, AudioError, DeviceEvent};
+pub use finished::FinishedMix;
+pub use live::{Levels, LiveMix, MakeDevice, SoundEvent};
 pub use loudness::{LoudnessGain, MixBlocks};
 pub use master::{MasterChain, Meters};
-pub use mix::{MixEngine, OpenSound};
+pub use mix::{Missing, MixEngine, OpenSound};
 pub use playout::{Cut, Feeder, Playout, playout};
+pub use silent::SilentDevice;
 
 pub const RATE: u32 = 48_000;
 /// 10 ms. Gains are read once per block and ramp to the next.
