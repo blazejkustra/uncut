@@ -3,9 +3,7 @@
 use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType, NSWindow};
-use objc2_core_graphics::{
-    CGEvent, CGEventFlags, CGEventType, CGMouseButton, CGScrollEventUnit,
-};
+use objc2_core_graphics::{CGEvent, CGEventFlags, CGEventType, CGMouseButton, CGScrollEventUnit};
 use objc2_foundation::{NSPoint, NSRange, NSString};
 
 use super::GpuiView;
