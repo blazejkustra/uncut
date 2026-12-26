@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
-use uncut_compat::{json as js, number, pattern, text};
+use uncut_compat::{collation, json as js, number, pattern, text};
 
 const POW_TOLERANCE: f64 = 1e-15;
 
@@ -43,6 +43,18 @@ fn ask(function: &str, input: &Value) -> Value {
         "length" => json!(text::utf16_len(str_of(input))),
         "trim" => json!(text::trim(str_of(input))),
         "compare" => json!(sign(text::compare(str_of(&input[0]), str_of(&input[1])))),
+        "names" => json!(sign(collation::compare(
+            str_of(&input[0]),
+            str_of(&input[1])
+        ))),
+        "plain" => {
+            let text = str_of(input);
+            json!([
+                text::composed(text),
+                text::decomposed(text),
+                text::decomposed_to_plain(text)
+            ])
+        }
         "json" => {
             let value = js::parse(str_of(input)).unwrap();
             json!([js::stringify(&value), js::stringify_pretty(&value, 2)])
@@ -85,7 +97,7 @@ fn answers_as_node_does() {
         differences.len(),
         differences[..differences.len().min(20)].join("\n")
     );
-    assert_eq!(functions.len(), 13, "{functions:?}");
+    assert_eq!(functions.len(), 15, "{functions:?}");
 }
 
 #[test]

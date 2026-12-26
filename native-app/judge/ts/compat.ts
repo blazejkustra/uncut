@@ -74,6 +74,8 @@ const NUMBER_TEXTS = [
   "\ufeff7",
 ];
 
+const LETTERS = "aAbBcCdDeEfFgGhHiIlLmMnNoOpPrRsStTuUvVwWxXyYzZ0123456789 _-,;:!?.'()[]{}@&#%+=~$ąćęłńóśźżĄŁŻáàâäãåçéèêëíìîïñòôöõøùúûüýÿßæœđřšžőűğиЖ日ß\u0001";
+
 const JSON_TEXTS = [
   '{"b":1,"4294967295":1,"4294967294":2,"10":1,"2":1,"02":1,"-1":1,"+3":1,"9007199254740993":1,"1.5":1,"0":1}',
   '{"a":1,"b":2,"a":{"c":3}}',
@@ -121,6 +123,12 @@ function randomJson(depth: number): unknown {
   return `{${entries.map(([key, value]) => `${JSON.stringify(key)}:${typeof value === "string" && value.startsWith("{") ? value : JSON.stringify(value)}`).join(",")}}`;
 }
 
+function* names(): Generator<string> {
+  yield* TEXTS.filter((text) => !/[\u{10000}-\u{10ffff}\uffff]/u.test(text));
+  const letters = [...LETTERS];
+  for (let i = 0; i < COUNT * 4; i++) yield Array.from({ length: rng.int(1, 5) }, () => rng.pick(rng.chance(0.5) ? letters.slice(0, 12) : letters)).join("");
+}
+
 function* jsonTexts(): Generator<string> {
   yield* JSON_TEXTS;
   for (let i = 0; i < COUNT; i++) {
@@ -157,3 +165,9 @@ for (const value of VALUES) {
   answer("truthy", value, !!value);
 }
 for (const [pattern, inputs] of PATTERNS) for (const input of inputs) answer("pattern", [pattern, input], new RegExp(pattern, "u").test(input));
+const named = [...names()];
+for (const name of named) {
+  const other = rng.pick(named);
+  answer("names", [name, other], Math.sign(name.localeCompare(other, "en")));
+  answer("plain", name, ["NFC", "NFD", "NFKD"].map((form) => name.normalize(form)));
+}

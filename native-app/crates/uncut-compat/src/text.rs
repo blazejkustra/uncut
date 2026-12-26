@@ -1,4 +1,7 @@
+use std::borrow::Cow;
 use std::cmp::Ordering;
+
+use icu_normalizer::{ComposingNormalizer, DecomposingNormalizer};
 
 /// `text.length`.
 pub fn utf16_len(text: &str) -> usize {
@@ -27,4 +30,28 @@ pub fn is_white_space(character: char) -> bool {
         '\u{85}' => false,
         other => other.is_whitespace(),
     }
+}
+
+/// `text.normalize("NFD")`
+pub fn decomposed(text: &str) -> Cow<'_, str> {
+    if text.is_ascii() {
+        return Cow::Borrowed(text);
+    }
+    DecomposingNormalizer::new_nfd().normalize(text)
+}
+
+/// `text.normalize("NFKD")`
+pub fn decomposed_to_plain(text: &str) -> Cow<'_, str> {
+    if text.is_ascii() {
+        return Cow::Borrowed(text);
+    }
+    DecomposingNormalizer::new_nfkd().normalize(text)
+}
+
+/// `text.normalize("NFC")`
+pub fn composed(text: &str) -> Cow<'_, str> {
+    if text.is_ascii() {
+        return Cow::Borrowed(text);
+    }
+    ComposingNormalizer::new_nfc().normalize(text)
 }

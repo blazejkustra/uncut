@@ -138,6 +138,7 @@ zstd = "=0.14.6"
 
 # Text compatibility
 fancy-regex = "=0.22.0"
+icu_normalizer = { version = "=2.4.0", default-features = false, features = ["compiled_data"] }
 libm = "=0.2.16"
 regex = "=1.13.2"
 ryu-js = "=1.0.4"
