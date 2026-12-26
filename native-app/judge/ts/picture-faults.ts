@@ -5,8 +5,10 @@ import { join } from "node:path";
 import { PICTURE_FAULTS, type PictureFault } from "./faults/pictures.ts";
 import { REPOSITORY } from "./lib/core.ts";
 
-/** Breaks a scratch copy of the Rust crates, one fault at a time, and shows whether the picture judge catches it. */
+/** Breaks a scratch copy of the Rust crates, one fault at a time, and shows whether the picture judge catches it. With a pattern: only faults whose name or file it matches. */
 
+const only = new RegExp(process.argv[2] ?? "");
+const faults = PICTURE_FAULTS.filter((fault) => only.test(`${fault.name} ${fault.file}`));
 const APP = join(REPOSITORY, "native-app");
 const scratch = mkdtempSync(join(tmpdir(), "judge-picture-faults-"));
 const copy = join(scratch, "native-app");
@@ -59,7 +61,7 @@ let missed = 0;
 try {
   copyCrates();
   requireClean("before any fault");
-  for (const fault of PICTURE_FAULTS) {
+  for (const fault of faults) {
     const failed = inject(fault);
     if (!failed) missed++;
     console.log([failed ? "caught" : "MISSED", fault.name, failed ?? ""].join("\t"));
@@ -68,5 +70,5 @@ try {
 } finally {
   rmSync(scratch, { recursive: true });
 }
-console.log(`${PICTURE_FAULTS.length - missed} caught, ${missed} missed; the clean copy passes before and after`);
+console.log(`${faults.length - missed} caught, ${missed} missed; the clean copy passes before and after`);
 process.exitCode = missed ? 1 : 0;

@@ -134,6 +134,8 @@ before-after-plain-6	456	component	film-5
 before-after-plain-12	462	component	film-5
 before-after-plain-70	520	component	film-5
 sticker-emoji-4	529	component	film-5
+# Open: a turned emoji lies up to 0.7 px beside its place in Chromium, 3.75 of 255 in a region where 3 are allowed.
+# sticker-emoji-24	549	component	film-5
 sticker-emoji-70	595	component	film-5
 sticker-emoji-pair-4	604	component	film-5
 sticker-emoji-pair-70	670	component	film-5

@@ -4,6 +4,9 @@ const words = ["Cut", "the", "noise.", "Keep", "the", "story.", "Ship", "it", "t
 const secondsPerWord = 3;
 const dots = 60;
 
+/** How far a canvas sets the middle of its letters above that of their line, of the size. */
+const canvasMiddle = 0.048;
+
 const easeOut = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
 
 function background(t, width, height) {
@@ -25,15 +28,16 @@ function word(t, x, y) {
   const local = t % secondsPerWord;
   const enter = easeOut(local / 0.6);
   const leave = easeOut((local - secondsPerWord + 0.4) / 0.4);
+  const [size, scale] = [220, 0.8 + 0.2 * enter];
   return text({
     id: "word",
     x: x + (1 - enter) * -900 + leave * 900,
-    y,
+    y: y + canvasMiddle * size * scale,
     anchor: "center",
-    scale: 0.8 + 0.2 * enter,
+    scale,
     text: words[Math.floor(t / secondsPerWord) % words.length],
     font: "Helvetica",
-    size: 220,
+    size,
     weight: 800,
     color: "#ffffff",
   });
