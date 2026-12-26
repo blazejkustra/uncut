@@ -7894,6 +7894,7 @@ dependencies = [
  "gpui-kit",
  "gpui_platform",
  "image",
+ "jiff 1.1.1",
  "raw-window-handle",
  "rust-embed",
  "serde",

@@ -1,1 +1,23 @@
+//! The interface. GPUI's types stay inside this crate.
 
+mod app;
+mod assets;
+mod commands;
+mod desk;
+#[cfg(feature = "driver")]
+pub mod driver;
+pub mod host;
+mod keymap;
+mod layout;
+mod number;
+mod parts;
+mod pictures;
+mod session;
+mod shell;
+mod stage;
+mod theme;
+mod timeline;
+mod transport;
+mod when;
+
+pub use app::{Options, run};
