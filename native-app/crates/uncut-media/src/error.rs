@@ -13,6 +13,10 @@ pub enum MediaError {
     MissingTool(&'static str),
     #[error("{0}")]
     Decoder(String),
+    #[error("{0}")]
+    Encoder(String),
+    #[error("the disk is full")]
+    DiskFull,
     #[error("nothing came out of {0} in time")]
     Stalled(&'static str),
     #[error("it was cancelled")]
@@ -27,6 +31,8 @@ impl MediaError {
             Self::Unreadable(_) => "unreadable",
             Self::MissingTool(_) => "missing-tool",
             Self::Decoder(_) => "decoder",
+            Self::Encoder(_) => "encoder",
+            Self::DiskFull => "disk-full",
             Self::Stalled(_) => "stalled",
             Self::Cancelled => "cancelled",
         }
@@ -47,6 +53,7 @@ impl From<io::Error> for MediaError {
             io::ErrorKind::NotFound => Self::NotFound("no such file".into()),
             io::ErrorKind::PermissionDenied => Self::unreadable("permission denied"),
             io::ErrorKind::UnexpectedEof => Self::unreadable("the file ends too early"),
+            io::ErrorKind::StorageFull => Self::DiskFull,
             _ => Self::unreadable(error.to_string()),
         }
     }

@@ -23,6 +23,7 @@ pub(crate) use desk::{Desk, OpeningId, Shown, ShownProject};
 pub(crate) use hub::{Events, Hub, Order};
 pub(crate) use project_thread::ProjectThread;
 
+use crate::exports::Exports;
 use crate::imports::Imports;
 
 const WORKERS: usize = 4;
@@ -38,6 +39,8 @@ pub struct Options {
     pub version: String,
     /// Where ffmpeg and ffprobe are looked for.
     pub tools_path: OsString,
+    /// The program that makes exports: one that calls `run_as_export_worker` first.
+    pub export_worker: PathBuf,
 }
 
 /// The service layer of one running Uncut. Dropping it closes the open project.
@@ -53,6 +56,7 @@ pub(crate) struct Core {
     pub project: ProjectThread,
     pub shown: Arc<Shown>,
     pub imports: Imports,
+    pub exports: Arc<Exports>,
     pub runtime: Handle,
 }
 
@@ -63,6 +67,7 @@ impl Options {
             modules,
             version: env!("CARGO_PKG_VERSION").to_string(),
             tools_path: std::env::var_os("PATH").unwrap_or_default(),
+            export_worker: std::env::current_exe().unwrap_or_default(),
         }
     }
 }
@@ -81,18 +86,25 @@ impl Service {
         let projects = Projects::new(options.modules, recents);
         let (project, project_thread) = ProjectThread::start(projects, Arc::clone(&shown))?;
         let tools = Tools::find_in(&options.tools_path);
+        let (exports, export_thread) = Exports::start(
+            tools.clone(),
+            &options.tools_path,
+            options.export_worker,
+            &order,
+        )?;
         let (imports, import_thread) = Imports::start(tools, &order, project.clone())?;
         let core = Core {
             version: options.version,
             project,
             shown,
             imports,
+            exports,
             runtime: runtime.handle().clone(),
         };
         Ok(Self {
             core: Arc::new(core),
             runtime: Some(runtime),
-            threads: vec![project_thread, import_thread],
+            threads: vec![project_thread, import_thread, export_thread],
         })
     }
 
@@ -112,6 +124,7 @@ impl Service {
 
 impl Drop for Service {
     fn drop(&mut self) {
+        self.core.exports.stop();
         self.core.imports.stop();
         self.core.project.stop();
         for thread in self.threads.drain(..) {

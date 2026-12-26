@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use uncut_audio::MakeDevice;
 use uncut_media::tools::Tools;
-use uncut_media::{Decoders, Encoders, PixelLayout, pipe_decoders};
+use uncut_media::{Decoders, Encoders, PixelLayout, pipe_decoders, pipe_encoders};
 use uncut_render::{
     Gpu, OutputPool, PlaneImporter, RenderError, drawing_decoders, readback_pool, upload_importer,
 };
@@ -35,7 +35,7 @@ impl Platform {
         let output_gpu = Arc::clone(&gpu);
         Ok(Self {
             decoders: vec![drawing_decoders(Fonts::load(&[])), pipe_decoders(&tools)],
-            encoders: Vec::new(),
+            encoders: vec![pipe_encoders(&tools)],
             importer: Arc::new(|| Ok(upload_importer())),
             output: Arc::new(move |size, layout| readback_pool(&output_gpu, size, layout)),
             sound: None,

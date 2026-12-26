@@ -29,6 +29,18 @@ impl Rate {
         }
     }
 
+    /// Any number of pictures a second, to a thousandth, and the NTSC rates exactly.
+    pub fn of(fps: f64) -> Self {
+        let project = Self::of_project(fps);
+        if (project.per_second() - fps).abs() < 0.005 {
+            return project;
+        }
+        Self {
+            num: (fps.clamp(1.0, 1000.0) * 1000.0).round() as u32,
+            den: 1000,
+        }
+    }
+
     pub fn per_second(self) -> f64 {
         f64::from(self.num) / f64::from(self.den)
     }
@@ -72,6 +84,13 @@ mod tests {
         for fps in [24, 25, 30, 50, 60] {
             assert_eq!(fraction(f64::from(fps)), (fps, 1));
         }
+    }
+
+    #[test]
+    fn a_rate_of_ones_own_keeps_its_fraction() {
+        assert_eq!(Rate::of(12.5).per_second(), 12.5);
+        assert_eq!(Rate::of(29.97), Rate::of_project(29.97));
+        assert_eq!(Rate::of(24.0), Rate::of_project(24.0));
     }
 
     #[test]

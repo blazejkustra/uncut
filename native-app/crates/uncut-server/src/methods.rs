@@ -9,10 +9,11 @@ use serde_json::Value;
 use tokio::sync::Notify;
 use uncut_model::{Canvas, JsonField};
 use uncut_protocol::{
-    Answer, Import, ImportJob, ImportStarted, NewProject, Nothing, Payload, ProjectAt,
-    ProjectSnapshot, RecentProject, Refusal, ServerInfo,
+    Answer, Export, ExportAt, ExportJob, ExportStarted, Import, ImportJob, ImportStarted,
+    NewProject, Nothing, Payload, ProjectAt, ProjectSnapshot, RecentProject, Refusal, ServerInfo,
 };
 
+use crate::exports;
 use crate::refusals;
 use crate::service::{Core, Desk, Events};
 
@@ -72,7 +73,7 @@ macro_rules! feed {
     };
 }
 
-static METHODS: [Method; 13] = [
+static METHODS: [Method; 16] = [
     call!("server.hello", Nothing => ServerInfo, |core, _| ready(server_info(core))),
     call!("project.create", NewProject => ProjectSnapshot, |core, new| {
         core.project.ask(move |desk| desk.create(&new_project(new)))
@@ -105,6 +106,12 @@ static METHODS: [Method; 13] = [
     call!("media.import", Import => ImportStarted, |core, import| core.imports.begin(import)),
     call!("media.thumbnails", Nothing => Vec<String>, |core, _| crate::posters::list(core)),
     feed!("media.jobs", Vec<ImportJob>, |core| core.imports.jobs()),
+    call!("export.start", Export => ExportStarted, |core, asked| exports::start(core, asked)),
+    call!("export.cancel", ExportAt => (), |core, at| {
+        core.exports.cancel(&at.job_id);
+        ready(())
+    }),
+    feed!("export.jobs", Vec<ExportJob>, |core| core.exports.jobs()),
 ];
 
 fn server_info(core: &Core) -> ServerInfo {

@@ -14,6 +14,35 @@ pub enum Codec {
     ProRes4444,
 }
 
+impl Codec {
+    pub const ALL: [Self; 5] = [
+        Self::H264,
+        Self::Hevc,
+        Self::ProRes422,
+        Self::ProRes422Hq,
+        Self::ProRes4444,
+    ];
+
+    pub fn is_prores(self) -> bool {
+        matches!(self, Self::ProRes422 | Self::ProRes422Hq | Self::ProRes4444)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::H264 => "H.264",
+            Self::Hevc => "HEVC",
+            Self::ProRes422 => "ProRes 422",
+            Self::ProRes422Hq => "ProRes 422 HQ",
+            Self::ProRes4444 => "ProRes 4444",
+        }
+    }
+
+    /// Of the file it is saved in.
+    pub fn extension(self) -> &'static str {
+        if self.is_prores() { "mov" } else { "mp4" }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Quality {
     Draft,
@@ -40,6 +69,34 @@ pub struct EncodeSettings {
     pub bitrate: Option<u64>,
     pub alpha: bool,
     pub sound: bool,
+}
+
+/// The bitrate of HEVC, in bits for every pixel of every picture.
+const HEVC_BITS: [(Quality, f64); 3] = [
+    (Quality::Draft, 0.04),
+    (Quality::Standard, 0.06),
+    (Quality::High, 0.1),
+];
+
+impl EncodeSettings {
+    /// What HEVC aims at without a bitrate of its own: in steps of 0.1 Mb/s, and at least one.
+    pub fn usual_bitrate(&self) -> u64 {
+        let bits = HEVC_BITS
+            .iter()
+            .find(|(quality, _)| *quality == self.quality);
+        let bits = bits.map_or(0.1, |(_, bits)| *bits);
+        let pixels = f64::from(self.size.0) * f64::from(self.size.1);
+        let tenths = (pixels * self.rate.per_second() * bits / 1e5).round();
+        (tenths as u64 * 100_000).max(1_000_000)
+    }
+
+    /// Of AAC.
+    pub fn sound_bitrate(&self) -> u32 {
+        match self.quality {
+            Quality::Draft => 128_000,
+            Quality::Standard | Quality::High => 192_000,
+        }
+    }
 }
 
 pub trait Encoders: Send + Sync {

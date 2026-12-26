@@ -141,8 +141,8 @@ fn methods_of_later_versions_are_not_available() {
         let is_here = reason == "invalid-request";
         assert!(is_here || reason == "not-available", "{method}: {answer}");
     }
-    let refused = client.error("export.start", json!({}));
-    let message = "export.start isn't available in this version of Uncut.";
+    let refused = client.error("export.subtitles", json!({}));
+    let message = "export.subtitles isn't available in this version of Uncut.";
     let wire = json!({ "_tag": "NotAvailable", "reason": "not-available", "message": message });
     assert_eq!(refused, wire);
 }

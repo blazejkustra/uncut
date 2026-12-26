@@ -67,6 +67,10 @@ pub fn access() -> Access {
 
 pub fn service(folder: &Path) -> Service {
     let options = Options::new(folder.join("data"), Arc::new(modules(None).unwrap()));
+    let options = Options {
+        export_worker: env!("CARGO_BIN_EXE_uncut-server").into(),
+        ..options
+    };
     Service::start(options).unwrap()
 }
 
@@ -198,6 +202,12 @@ impl Connection {
             }
             assert!(start.elapsed() < PATIENCE, "no such event came");
         }
+    }
+
+    /// How many events of a stream have come and weren't asked for.
+    pub fn event_count(&self, stream: u64) -> usize {
+        let waiting = self.waiting.iter();
+        waiting.filter(|frame| frame["id"] == stream).count()
     }
 
     pub fn wait_for_close(&mut self) {

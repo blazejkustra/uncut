@@ -1,12 +1,17 @@
 //! Pictures through ffmpeg: raw planes over a pipe. The decoder of the Linux server, and
 //! everywhere for files the platform's decoder or our index can't take.
 
+mod encoders;
 mod reader;
 mod showinfo;
+mod sink;
+mod subtitles;
 
 use std::sync::Arc;
 
+pub use self::encoders::pipe_encoders;
 use self::reader::PipeReader;
+pub use self::subtitles::{SoftSubtitles, add_subtitles};
 use crate::pool::LanePool;
 use crate::source::fitted;
 use crate::tools::Tools;

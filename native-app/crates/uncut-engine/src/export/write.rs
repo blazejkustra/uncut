@@ -1,0 +1,213 @@
+//! Pictures and sound into an encoder, side by side.
+
+use std::collections::VecDeque;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use uncut_audio::{BLOCK, FinishedMix};
+use uncut_media::{Cancel, EncodeSettings, FrameSink, MediaError};
+use uncut_render::{Compositor, OutputPool, Planes};
+use wgpu::SubmissionIndex;
+
+use super::edit::Edit;
+use super::pictures::Pictures;
+use super::times::Times;
+use super::{ExportProgress, ExportSettings, ExportStep};
+use crate::files::Files;
+use crate::player::open_sounds;
+use crate::{EngineError, MediaLibrary, Platform};
+
+/// Pictures the GPU works on while the next one is prepared.
+const IN_FLIGHT: usize = 2;
+/// Before this share of the work is done, the time it takes isn't worth telling.
+const FIRST_ESTIMATE: f64 = 0.02;
+
+pub(super) struct Job<'a> {
+    pub platform: &'a Platform,
+    pub library: Arc<dyn MediaLibrary>,
+    pub files: Arc<Files>,
+    pub settings: &'a ExportSettings,
+    pub edit: Edit,
+    pub times: Times,
+    pub cancel: &'a Cancel,
+}
+
+impl Job<'_> {
+    pub fn has_sound(&self) -> bool {
+        self.mix().has_sound()
+    }
+
+    fn mix(&self) -> FinishedMix {
+        let files = Arc::clone(&self.files);
+        let mut mix = FinishedMix::new(open_sounds(files, Arc::clone(&self.library)));
+        mix.set_timeline(Arc::clone(&self.edit.heard), Arc::clone(&self.edit.ducking));
+        mix.end_at(Some(self.times.samples_through(self.times.pictures - 1)));
+        mix
+    }
+
+    /// Makes the whole file. Returns what isn't as it should be in it.
+    pub fn write(
+        &self,
+        settings: &EncodeSettings,
+        progress: &mut dyn FnMut(ExportProgress),
+    ) -> Result<Vec<String>, EngineError> {
+        let encoders = self.platform.encoders.iter();
+        let encoders = encoders.filter(|encoders| {
+            let known = encoders.available();
+            known.contains(&(settings.codec, settings.encoder))
+        });
+        let encoders = encoders.into_iter().next().ok_or_else(|| {
+            of_encoder(MediaError::Unsupported("there is no such encoder".into()))
+        })?;
+        // Before any other program starts: one that inherited the pipes of ours would keep them open.
+        let sink = encoders.open(settings).map_err(of_encoder)?;
+        let mut writer = Writer::new(self, sink)?;
+        let start = Instant::now();
+        let total = self.times.pictures;
+        for picture in 0..total {
+            if self.cancel.is_cancelled() {
+                return Err(EngineError::Cancelled);
+            }
+            progress(rendering(picture, total, start.elapsed()));
+            writer.add(picture)?;
+        }
+        let warnings = writer.finish()?;
+        progress(rendering(total, total, start.elapsed()));
+        Ok(warnings)
+    }
+}
+
+struct Writer<'a> {
+    job: &'a Job<'a>,
+    pictures: Pictures<'a>,
+    compositor: Compositor,
+    output: Box<dyn OutputPool>,
+    drawing: VecDeque<Drawing>,
+    sound: Sound,
+    sink: Box<dyn FrameSink>,
+}
+
+struct Drawing {
+    picture: u64,
+    planes: Planes,
+    drawn: SubmissionIndex,
+}
+
+impl<'a> Writer<'a> {
+    fn new(job: &'a Job<'a>, sink: Box<dyn FrameSink>) -> Result<Self, EngineError> {
+        let platform = job.platform;
+        let importer = (platform.importer)()?;
+        let library = job.library.as_ref();
+        Ok(Self {
+            pictures: Pictures::new(platform, &job.edit.seen, library, &job.files),
+            compositor: Compositor::new(Arc::clone(&platform.gpu), importer)?,
+            output: (platform.output)(job.settings.size, sink.layout())?,
+            drawing: VecDeque::new(),
+            sound: Sound::new(job.mix()),
+            sink,
+            job,
+        })
+    }
+
+    fn add(&mut self, picture: u64) -> Result<(), EngineError> {
+        let frame = self.job.times.frame_of(picture);
+        let (mut plan, frames) = self.pictures.at(frame, self.job.cancel)?;
+        if self.job.settings.alpha {
+            plan.background = [0.0; 4];
+        }
+        while self.drawing.len() >= IN_FLIGHT {
+            self.hand_over()?;
+        }
+        let gpu = &self.job.platform.gpu;
+        let planes = self.output.acquire(gpu)?;
+        let drawn = self.compositor.compose_planes(&plan, &frames, &planes)?;
+        self.drawing.push_back(Drawing {
+            picture,
+            planes,
+            drawn,
+        });
+        let samples = self.job.times.samples_through(picture);
+        self.sound.write(samples, self.sink.as_mut())
+    }
+
+    /// Gives the oldest picture to the encoder once the GPU is done with it.
+    fn hand_over(&mut self) -> Result<(), EngineError> {
+        let Some(oldest) = self.drawing.pop_front() else {
+            return Ok(());
+        };
+        let gpu = &self.job.platform.gpu;
+        let frame = self.output.finish(gpu, oldest.planes, oldest.drawn)?;
+        self.sink.frame(oldest.picture, frame).map_err(of_encoder)
+    }
+
+    fn finish(mut self) -> Result<Vec<String>, EngineError> {
+        while !self.drawing.is_empty() {
+            self.hand_over()?;
+        }
+        self.sink.finish().map_err(of_encoder)?;
+        self.sound.check()?;
+        Ok(self.pictures.warnings)
+    }
+}
+
+/// The mix, cut to the length of the pictures.
+struct Sound {
+    mix: FinishedMix,
+    written: u64,
+    /// Samples read beyond those.
+    rest: Vec<[f32; 2]>,
+}
+
+impl Sound {
+    fn new(mix: FinishedMix) -> Self {
+        Self {
+            mix,
+            written: 0,
+            rest: Vec::new(),
+        }
+    }
+
+    /// The samples from where it stands to `until`.
+    fn write(&mut self, until: u64, sink: &mut dyn FrameSink) -> Result<(), EngineError> {
+        let wanted = until.saturating_sub(self.written) as usize;
+        while self.rest.len() < wanted {
+            let mut block = [[0.0; 2]; BLOCK];
+            self.mix.read(&mut block);
+            self.rest.extend_from_slice(&block);
+        }
+        self.check()?;
+        sink.sound(&self.rest[..wanted]).map_err(of_encoder)?;
+        self.rest.drain(..wanted);
+        self.written = until;
+        Ok(())
+    }
+
+    /// A media whose sound can't be read is silent in the mix, which a video must not be.
+    fn check(&mut self) -> Result<(), EngineError> {
+        match self.mix.take_errors().into_iter().next() {
+            None => Ok(()),
+            Some((media, error)) => Err(EngineError::Media {
+                media: Some(media),
+                error,
+            }),
+        }
+    }
+}
+
+fn rendering(done: u64, total: u64, elapsed: Duration) -> ExportProgress {
+    let share = done as f64 / total as f64;
+    let left = (share > FIRST_ESTIMATE).then(|| elapsed.mul_f64((1.0 - share) / share));
+    ExportProgress {
+        step: ExportStep::Rendering,
+        done,
+        total,
+        eta: left,
+    }
+}
+
+fn of_encoder(error: MediaError) -> EngineError {
+    match error {
+        MediaError::Cancelled => EngineError::Cancelled,
+        error => EngineError::Media { media: None, error },
+    }
+}

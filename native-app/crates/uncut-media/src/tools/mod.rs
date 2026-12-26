@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub use environment::tool_environment;
+pub(crate) use run::Group;
 pub use run::{Limits, Outcome, run};
 pub use stream::{Piece, ToolStream};
 
@@ -19,6 +20,9 @@ use crate::MediaError;
 /// Files name other files, and ffmpeg follows them: a playlist or a concat list could make it fetch
 /// from the network. Every input is limited to files and pipes (D219).
 const LOCAL_ONLY: [&str; 2] = ["-protocol_whitelist", "file,pipe"];
+
+/// Where people install tools, for an app whose `PATH` is the system's.
+const USUAL_FOLDERS: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
 
 /// Where the media tools are. Either may be missing.
 #[derive(Clone, Debug, Default)]
@@ -61,6 +65,34 @@ impl Tools {
         command.args(input.options).args(LOCAL_ONLY);
         command.arg("-i").arg(input.path);
         Ok(command)
+    }
+
+    /// `ffmpeg` that is told its inputs one by one and writes a file, with bounded filter threads.
+    pub(crate) fn ffmpeg_writing(&self) -> Result<Command, MediaError> {
+        let mut command = tool(self.ffmpeg()?);
+        command.args(["-hide_banner", "-nostdin", "-nostats", "-y"]);
+        command.args(["-loglevel", "warning", "-filter_threads", "2"]);
+        Ok(command)
+    }
+
+    pub(crate) fn ffmpeg_list(&self, what: &str) -> Result<Command, MediaError> {
+        let mut command = tool(self.ffmpeg()?);
+        command.args(["-hide_banner", what]);
+        Ok(command)
+    }
+
+    /// The one we use first, then every other one on this system.
+    pub(crate) fn every_ffmpeg(&self) -> Vec<PathBuf> {
+        let folders = env::var_os("PATH").unwrap_or_default();
+        let folders = env::split_paths(&folders).chain(USUAL_FOLDERS.map(PathBuf::from));
+        let others = folders.filter_map(|folder| find(folder.as_os_str(), "ffmpeg"));
+        let mut all: Vec<PathBuf> = Vec::new();
+        for path in self.ffmpeg.iter().cloned().chain(others) {
+            if !all.contains(&path) {
+                all.push(path);
+            }
+        }
+        all
     }
 
     pub(crate) fn ffmpeg_help(&self, topic: &str) -> Result<Command, MediaError> {

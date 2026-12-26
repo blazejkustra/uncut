@@ -273,7 +273,7 @@ impl Drop for Handle {
     }
 }
 
-fn open_sounds(files: Arc<Files>, library: Arc<dyn MediaLibrary>) -> OpenSound {
+pub(crate) fn open_sounds(files: Arc<Files>, library: Arc<dyn MediaLibrary>) -> OpenSound {
     Arc::new(move |media, reversed| {
         let address = match reversed {
             Some(part) => library.reversed(media, part),

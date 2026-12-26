@@ -5,6 +5,8 @@ mod drawings;
 mod error;
 mod export;
 mod files;
+#[cfg(feature = "test-support")]
+pub mod finished;
 mod grabber;
 mod host;
 mod library;
@@ -16,7 +18,10 @@ mod player;
 pub mod test_support;
 
 pub use error::EngineError;
-pub use export::{ExportProgress, ExportReport, ExportSettings, ExportStep};
+pub use export::{
+    ExportProgress, ExportReport, ExportSettings, ExportStep, clean_up_after, encoder_for, export,
+    why_not_writable, would_replace_footage,
+};
 pub use grabber::Grabber;
 pub use host::{Playhead, PlayheadTrack, ViewerView, WindowHost, WindowView};
 pub use library::MediaLibrary;

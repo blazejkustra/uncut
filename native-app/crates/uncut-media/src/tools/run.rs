@@ -107,7 +107,7 @@ fn start_problem(error: &io::Error) -> String {
 }
 
 /// A child in its own process group, so that whatever it started ends with it.
-pub(super) struct Group {
+pub(crate) struct Group {
     pub child: Child,
 }
 
@@ -123,12 +123,19 @@ impl Group {
     }
 }
 
-impl Drop for Group {
-    fn drop(&mut self) {
+impl Group {
+    /// Returns when it has ended.
+    pub fn kill(&mut self) {
         if let Some(leader) = Pid::from_raw(self.child.id() as i32) {
             let _ = kill_process_group(leader, Signal::KILL);
         }
         let _ = self.child.wait();
+    }
+}
+
+impl Drop for Group {
+    fn drop(&mut self) {
+        self.kill();
     }
 }
 

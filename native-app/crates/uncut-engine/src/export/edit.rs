@@ -1,0 +1,130 @@
+//! What of the edit goes into the video.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use uncut_core::edit::{FrameRange, slice_project};
+use uncut_core::sound::mix_note;
+use uncut_core::{DuckCurve, Timeline, duck_curves};
+use uncut_model::{Id, ItemType, Project, Track, TrackKind};
+
+use super::ExportSettings;
+use crate::{EngineError, MediaLibrary};
+
+const EMPTY: &str = "The timeline is empty: there's nothing to export yet.";
+
+pub(super) struct Edit {
+    /// What is heard, and how long it all lasts.
+    pub heard: Arc<Timeline>,
+    /// Without the captions, when they stay out of the picture.
+    pub seen: Arc<Timeline>,
+    pub ducking: Arc<HashMap<Id, DuckCurve>>,
+    pub frames: f64,
+}
+
+impl Edit {
+    pub fn new(
+        settings: &ExportSettings,
+        library: &dyn MediaLibrary,
+        warnings: &mut Vec<String>,
+    ) -> Result<Self, EngineError> {
+        let heard = Arc::new(Timeline::new(&part_of(settings)?));
+        let project = heard.project();
+        let frames = heard.layout().duration;
+        if project.tracks.iter().all(|track| track.items.is_empty()) {
+            return Err(EngineError::Refused(EMPTY.into()));
+        }
+        warnings.extend(mix_note(project));
+        let envelope = |media: &str| library.envelope(&media.to_owned());
+        let ducking = duck_curves(&heard, &envelope);
+        warnings.extend(duck_notes(project, &ducking));
+        let seen = if settings.burn_captions {
+            Arc::clone(&heard)
+        } else {
+            Arc::new(Timeline::new(&Arc::new(without_captions(project))))
+        };
+        Ok(Self {
+            ducking: Arc::new(ducking),
+            heard,
+            seen,
+            frames,
+        })
+    }
+}
+
+fn part_of(settings: &ExportSettings) -> Result<Arc<Project>, EngineError> {
+    let Some(range) = &settings.range else {
+        return Ok(Arc::clone(&settings.project));
+    };
+    let range = FrameRange {
+        from: range.start,
+        to: range.end,
+    };
+    let part = slice_project(&settings.project, range).map_err(EngineError::Refused)?;
+    Ok(Arc::new(part))
+}
+
+fn without_captions(project: &Project) -> Project {
+    let mut project = project.clone();
+    for track in &mut project.tracks {
+        let is_for_subtitles = is_for_subtitles(track);
+        Arc::make_mut(track)
+            .items
+            .retain(|item| !is_for_subtitles && item.item_type != ItemType::Captions);
+    }
+    project
+}
+
+fn is_for_subtitles(track: &Track) -> bool {
+    let rest = track.name.strip_prefix("Subtitles");
+    let ends_there = |rest: &str| {
+        let next = rest.chars().next();
+        next.is_none_or(|next| !next.is_ascii_alphanumeric() && next != '_')
+    };
+    track.kind == TrackKind::Text && rest.is_some_and(ends_there)
+}
+
+fn duck_notes(project: &Project, ducking: &HashMap<Id, DuckCurve>) -> Vec<String> {
+    let note = |track: &Arc<Track>| {
+        let curve = ducking.get(&track.id)?;
+        if curve.key_tracks.is_empty() {
+            return Some(format!(
+                "{} ducks under nothing that is heard (the key track is muted or soloed out).",
+                track.name
+            ));
+        }
+        let missing: Vec<_> = curve
+            .missing
+            .iter()
+            .map(|id| name_of(project, id))
+            .collect();
+        (!missing.is_empty()).then(|| {
+            format!(
+                "{}'s ducking isn't applied: it needs the loudness of {} to be measured.",
+                track.name,
+                missing.join(", ")
+            )
+        })
+    };
+    project.tracks.iter().filter_map(note).collect()
+}
+
+fn name_of<'a>(project: &'a Project, media: &'a Id) -> &'a str {
+    let known = project.media.iter().find(|known| known.id == *media);
+    known.map_or(media, |known| &known.name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_track_for_subtitles_is_known_by_its_name() {
+        let named = |name: &str, kind| {
+            is_for_subtitles(&Track::new("t".into(), kind, name.into(), Vec::new()))
+        };
+        assert!(named("Subtitles", TrackKind::Text) && named("Subtitles 2", TrackKind::Text));
+        assert!(!named("Subtitlesque", TrackKind::Text));
+        assert!(!named("Subtitles", TrackKind::Video));
+    }
+}

@@ -1,0 +1,347 @@
+//! Makes videos of the open project, one at a time, each in a process of its own. A job outlives the
+//! connection that asked for it.
+
+mod checks;
+mod child;
+mod order;
+mod system;
+mod worker;
+
+use std::collections::HashMap;
+use std::ffi::{OsStr, OsString};
+use std::io;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use crossbeam_channel::{Receiver, Sender, unbounded};
+use uncut_media::tools::Tools;
+use uncut_media::{Cancel, Encoders};
+use uncut_protocol::{
+    Answer, Export, ExportEncoder, ExportJob, ExportPhase, ExportStarted, Refusal,
+};
+
+use self::checks::{Accepted, Checks};
+use self::order::{Told, WorkOrder, codec_of, encoder_of, name_of};
+use crate::refusals;
+use crate::service::{Core, Hub, Order, ShownProject};
+
+pub use self::worker::run_as_export_worker;
+
+const FINISHED_KEPT: usize = 10;
+/// Past this, new exports are refused as busy.
+const MOST_WAITING: usize = 64;
+/// How often clients hear how far the pictures and the steps before them are.
+const PROGRESS_EVERY: Duration = Duration::from_millis(200);
+const STEP_EVERY: Duration = Duration::from_millis(500);
+/// A video is done only once it has its name.
+const ALMOST_DONE: f64 = 0.999;
+/// Before this share the time left is a guess.
+const FIRST_ESTIMATE: f64 = 0.02;
+
+type Jobs = Arc<Hub<Vec<ExportJob>>>;
+
+pub(crate) struct Exports {
+    jobs: Jobs,
+    tools: Tools,
+    encoders: Vec<Arc<dyn Encoders>>,
+    queue: Sender<Message>,
+    /// The jobs that aren't over. Held while one is checked, so that no two get the same file.
+    open: Mutex<HashMap<String, Open>>,
+}
+
+struct Open {
+    output: PathBuf,
+    cancel: Cancel,
+    has_begun: bool,
+}
+
+enum Message {
+    Export(Box<Work>),
+    Stop,
+}
+
+struct Work {
+    job: String,
+    order: WorkOrder,
+    encoder: Option<ExportEncoder>,
+    cancel: Cancel,
+}
+
+/// Asks for an export of the project as it is now.
+pub(crate) fn start(core: &Arc<Core>, asked: Export) -> Answer<ExportStarted> {
+    let shown = Arc::clone(&core.shown);
+    let open = core.project.ask(move |_| Ok(shown.project()));
+    let exports = Arc::clone(&core.exports);
+    let runtime = core.runtime.clone();
+    Box::pin(async move {
+        let open = open.await?.ok_or_else(checks::no_project)?;
+        let started = runtime.spawn_blocking(move || exports.begin(&open, &asked));
+        started.await.map_err(|_| refusals::closing())?
+    })
+}
+
+impl Exports {
+    pub fn start(
+        tools: Tools,
+        tools_path: &OsStr,
+        program: PathBuf,
+        order: &Arc<Order>,
+    ) -> io::Result<(Arc<Self>, JoinHandle<()>)> {
+        let (queue, waiting) = unbounded();
+        let exports = Arc::new(Self {
+            jobs: Hub::new(order, Vec::new()),
+            encoders: system::encoders(&tools),
+            tools,
+            queue,
+            open: Mutex::default(),
+        });
+        let line = Line {
+            exports: Arc::clone(&exports),
+            program,
+            tools_path: tools_path.to_owned(),
+        };
+        let thread = thread::Builder::new()
+            .name("uncut-export".to_string())
+            .spawn(move || line.run(&waiting))?;
+        Ok((exports, thread))
+    }
+
+    pub fn jobs(&self) -> &Jobs {
+        &self.jobs
+    }
+
+    fn begin(&self, project: &ShownProject, asked: &Export) -> Result<ExportStarted, Refusal> {
+        let mut open = self.open();
+        if open.len() >= MOST_WAITING {
+            return Err(refusals::busy());
+        }
+        let checks = Checks {
+            encoders: &self.encoders,
+            tools: &self.tools,
+            in_use: open.values().map(|open| open.output.clone()).collect(),
+        };
+        let Accepted { job, order } = checks.accept(project, asked)?;
+        let encoder = checks.encoder_for(codec_of(order.codec), encoder_of(order.encoder));
+        let (id, cancel) = (job.id.clone(), Cancel::default());
+        let work = Work {
+            job: id.clone(),
+            encoder: encoder.map(name_of),
+            cancel: cancel.clone(),
+            order,
+        };
+        let output = work.order.output.clone();
+        let waiting = Open {
+            output,
+            cancel,
+            has_begun: false,
+        };
+        open.insert(id.clone(), waiting);
+        self.jobs.update(|jobs| add(jobs, job));
+        let sent = self.queue.send(Message::Export(Box::new(work)));
+        sent.map_err(|_| refusals::closing())?;
+        Ok(ExportStarted { job_id: id })
+    }
+
+    /// A job that waits is over at once. One that runs is once it has cleaned up.
+    pub fn cancel(&self, id: &str) {
+        let mut open = self.open();
+        let Some(asked) = open.get(id) else {
+            return;
+        };
+        asked.cancel.cancel();
+        if !asked.has_begun {
+            open.remove(id);
+            self.update(id, |job| {
+                job.phase = ExportPhase::Cancelled;
+                job.finished_at = Some(now());
+            });
+        }
+    }
+
+    /// What runs is cancelled, and what waits doesn't begin.
+    pub fn stop(&self) {
+        for open in self.open().values() {
+            open.cancel.cancel();
+        }
+        let _ = self.queue.send(Message::Stop);
+    }
+
+    fn open(&self) -> MutexGuard<'_, HashMap<String, Open>> {
+        self.open.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Every client hears of it, so only for a change.
+    fn update(&self, id: &str, change: impl FnOnce(&mut ExportJob)) {
+        self.jobs.update(|jobs| {
+            if let Some(job) = jobs.iter_mut().find(|job| job.id == id) {
+                change(job);
+            }
+        });
+    }
+}
+
+/// The thread that lets the exports through one after another.
+struct Line {
+    exports: Arc<Exports>,
+    program: PathBuf,
+    tools_path: OsString,
+}
+
+impl Line {
+    fn run(&self, waiting: &Receiver<Message>) {
+        for message in waiting {
+            match message {
+                Message::Export(work) => self.export(&work),
+                Message::Stop => break,
+            }
+        }
+    }
+
+    fn export(&self, work: &Work) {
+        if !self.leaves_the_queue(work) {
+            return;
+        }
+        let begun = Instant::now();
+        let mut news = News::new(&self.exports, work);
+        let told = child::run(
+            &self.program,
+            &self.tools_path,
+            &work.order,
+            &work.cancel,
+            |told| news.tell(told),
+        );
+        self.exports.open().remove(&work.job);
+        self.exports.update(&work.job, |job| {
+            finish(job, told);
+            job.finished_at = Some(now());
+            job.elapsed_seconds = Some((begun.elapsed().as_secs_f64() * 10.0).round() / 10.0);
+        });
+    }
+
+    /// False for a job that was cancelled while it waited.
+    fn leaves_the_queue(&self, work: &Work) -> bool {
+        let mut open = self.exports.open();
+        let Some(waiting) = open.get_mut(&work.job) else {
+            return false;
+        };
+        waiting.has_begun = true;
+        self.exports.update(&work.job, |job| {
+            job.phase = ExportPhase::Preparing;
+            job.started_at = now();
+        });
+        true
+    }
+}
+
+fn finish(job: &mut ExportJob, told: Told) {
+    match told {
+        Told::Done { encoder, warnings } => {
+            job.phase = ExportPhase::Done;
+            job.progress = 1.0;
+            job.eta_seconds = Some(0.0);
+            job.encoder = Some(encoder);
+            job.warnings = (!warnings.is_empty()).then_some(warnings);
+        }
+        Told::Cancelled => job.phase = ExportPhase::Cancelled,
+        Told::Failed { message } => {
+            tracing::error!("export {} failed: {message}", job.id);
+            job.phase = ExportPhase::Failed;
+            job.error = Some(message);
+        }
+        Told::Preparing { .. } | Told::Rendering { .. } => {}
+    }
+}
+
+/// Passes on what an export tells, no more often than somebody can read.
+struct News<'a> {
+    exports: &'a Exports,
+    work: &'a Work,
+    last: Option<Instant>,
+    is_rendering: bool,
+}
+
+impl<'a> News<'a> {
+    fn new(exports: &'a Exports, work: &'a Work) -> Self {
+        Self {
+            exports,
+            work,
+            last: None,
+            is_rendering: false,
+        }
+    }
+
+    fn is_due(&mut self, every: Duration) -> bool {
+        let is_due = self.last.is_none_or(|last| last.elapsed() >= every);
+        if is_due {
+            self.last = Some(Instant::now());
+        }
+        is_due
+    }
+
+    /// What a cancelled export still does until it has stopped is nobody's news.
+    fn tell(&mut self, told: Told) {
+        if self.work.cancel.is_cancelled() {
+            return;
+        }
+        match told {
+            Told::Preparing { step } => {
+                let is_edge = step.done.is_none_or(|done| done <= 1.0) || step.done == step.total;
+                if self.is_due(STEP_EVERY) || is_edge {
+                    self.update(|job| job.step = Some(step));
+                }
+            }
+            Told::Rendering { progress, eta } => {
+                self.begin_rendering();
+                if progress <= 0.0 || !self.is_due(PROGRESS_EVERY) {
+                    return;
+                }
+                let eta = eta.filter(|_| progress > FIRST_ESTIMATE);
+                self.update(|job| {
+                    job.progress = progress.min(ALMOST_DONE);
+                    job.eta_seconds =
+                        eta.map_or(job.eta_seconds, |eta| Some(eta.as_secs_f64().round()));
+                });
+            }
+            Told::Done { .. } | Told::Cancelled | Told::Failed { .. } => {}
+        }
+    }
+
+    fn begin_rendering(&mut self) {
+        if self.is_rendering {
+            return;
+        }
+        self.is_rendering = true;
+        let encoder = self.work.encoder;
+        self.update(|job| job.encoder = encoder);
+        self.update(|job| {
+            job.phase = ExportPhase::Rendering;
+            job.progress = 0.0;
+        });
+    }
+
+    fn update(&self, change: impl FnOnce(&mut ExportJob)) {
+        self.exports.update(&self.work.job, change);
+    }
+}
+
+/// Puts the finished jobs behind those that still run, and forgets the oldest of them.
+fn add(jobs: &mut Vec<ExportJob>, job: ExportJob) {
+    let is_finished = |job: &ExportJob| {
+        matches!(
+            job.phase,
+            ExportPhase::Done | ExportPhase::Failed | ExportPhase::Cancelled
+        )
+    };
+    let (finished, mut kept): (Vec<_>, Vec<_>) = jobs.drain(..).partition(is_finished);
+    let forgotten = finished.len().saturating_sub(FINISHED_KEPT);
+    kept.extend(finished.into_iter().skip(forgotten));
+    kept.push(job);
+    *jobs = kept;
+}
+
+fn now() -> String {
+    let now = jiff::Timestamp::now();
+    now.strftime("%Y-%m-%dT%H:%M:%S.%3fZ").to_string()
+}
