@@ -1,0 +1,669 @@
+//! A window: the welcome screen, or an open project with its panels.
+
+mod chat;
+mod divider;
+mod export;
+mod inspector;
+mod library;
+pub mod menus;
+mod new_project;
+mod title_bar;
+mod viewer;
+mod welcome;
+
+use gpui::{
+    AnyElement, AppContext as _, Context, Div, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, KeyDownEvent, MouseDownEvent, ParentElement as _, Render, Role, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+};
+use gpui_kit::component::input::{Redo, SelectAll, Undo};
+
+use self::chat::Chat;
+use self::divider::Dividers;
+use self::inspector::Inspector;
+use self::library::Library;
+use self::title_bar::TitleBar;
+use self::viewer::Viewer;
+use self::welcome::Welcome;
+use crate::commands::{run, select_all};
+use crate::desk::{Desk, Models};
+use crate::host::{Outside, WindowView};
+use crate::keymap::{Command, Keymap, key_of};
+use crate::layout::{Arrangement, Panel, TITLE_BAR, ViewKind};
+use crate::parts::{Popups, filling, go_home, kept, popups, shadow, words};
+use crate::pictures::Pictures;
+use crate::session::{Edited, Session, Switched};
+use crate::stage::Stage;
+use crate::theme;
+use crate::timeline::panel::TimelinePanel;
+use crate::timeline::strip::Strip;
+use crate::transport::{Jumped, Transport};
+
+/// The smallest window for the welcome screen and for an open project.
+pub const WELCOME_LEAST: (f64, f64) = (760.0, 560.0);
+const EDITOR_LEAST: (f64, f64) = (960.0, 600.0);
+
+pub struct Shell {
+    pub models: Models,
+    view: WindowView,
+    keymap: Keymap,
+    title: Entity<TitleBar>,
+    library: Entity<Library>,
+    viewer: Entity<Viewer>,
+    inspector: Entity<Inspector>,
+    chat: Entity<Chat>,
+    timeline: Entity<TimelinePanel>,
+    strip: Entity<Strip>,
+    welcome: Entity<Welcome>,
+    dividers: Entity<Dividers>,
+    regions: Regions,
+    pub draws: u64,
+}
+
+/// Where ⌃Tab goes.
+struct Regions {
+    library: FocusHandle,
+    viewer: FocusHandle,
+    inspector: FocusHandle,
+    chat: FocusHandle,
+    timeline: FocusHandle,
+}
+
+impl Shell {
+    pub fn new(
+        outside: Outside,
+        view: WindowView,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let Outside {
+            client,
+            artwork,
+            host,
+            player,
+        } = outside;
+        let line = host.open_playhead(view, theme::PLAYHEAD_LINE).ok();
+        let models = Models {
+            session: cx.new(|cx| Session::new(client, window, cx)),
+            stage: cx.new(|_| Stage::default()),
+            transport: cx.new(|cx| Transport::new(player, line, window, cx)),
+            pictures: cx.new(|_| Pictures::new(artwork)),
+            desk: cx.new(|_| Desk::default()),
+            popups: popups(window, cx),
+            host,
+        };
+        let toasts = models.popups.read(cx).toasts.clone();
+        Self::connect(&models, window, cx);
+        let welcome = cx.new(|cx| Welcome::new(models.clone(), toasts.clone(), window, cx));
+        welcome.update(cx, |welcome, cx| welcome.take_focus(window, cx));
+        Self {
+            view,
+            keymap: Keymap::default(),
+            title: cx.new(|cx| TitleBar::new(models.clone(), cx)),
+            library: cx.new(|cx| Library::new(models.clone(), cx)),
+            viewer: cx.new(|cx| Viewer::new(models.clone(), toasts, window, cx)),
+            inspector: cx.new(|cx| Inspector::new(models.clone(), cx)),
+            chat: cx.new(|cx| Chat::new(window, cx)),
+            timeline: cx.new(|cx| TimelinePanel::new(models.clone(), cx)),
+            strip: cx.new(|cx| Strip::new(models.clone(), cx)),
+            welcome,
+            dividers: cx.new(|cx| Dividers::new(models.clone(), cx)),
+            regions: Regions {
+                library: cx.focus_handle(),
+                viewer: cx.focus_handle(),
+                inspector: cx.focus_handle(),
+                chat: cx.focus_handle(),
+                timeline: cx.focus_handle(),
+            },
+            models,
+            draws: 0,
+        }
+    }
+
+    /// Keeps the player, the timeline's scroll and the pictures with the open project.
+    fn connect(models: &Models, window: &mut Window, cx: &mut Context<Self>) {
+        cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
+        menus::show_open(false, cx);
+        cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() {
+                menus::show_open(this.is_open(cx), cx);
+            }
+        })
+        .detach();
+        cx.subscribe_in(
+            &models.session,
+            window,
+            |this, _, _: &Switched, window, cx| {
+                this.switch(window, cx);
+            },
+        )
+        .detach();
+        cx.subscribe(&models.session, |this, _, _: &Edited, cx| {
+            let end = this.show_timeline(cx);
+            this.models
+                .stage
+                .update(cx, |stage, cx| stage.set_end(end, cx));
+        })
+        .detach();
+        cx.subscribe(&models.transport, |this, transport, _: &Jumped, cx| {
+            let frame = transport.read(cx).frame();
+            this.models
+                .stage
+                .update(cx, |stage, cx| stage.reveal(frame, cx));
+        })
+        .detach();
+        cx.observe(&models.transport, |this, transport, cx| {
+            let transport = transport.read(cx);
+            if transport.is_playing() {
+                let frame = transport.frame();
+                this.models
+                    .stage
+                    .update(cx, |stage, cx| stage.follow(frame, cx));
+            }
+        })
+        .detach();
+    }
+
+    fn show_timeline(&self, cx: &mut Context<Self>) -> f64 {
+        let session = self.models.session.read(cx);
+        let (timeline, end) = match session.open() {
+            Some(open) => (Some(open.timeline.clone()), open.board.end),
+            None => (None, 0.0),
+        };
+        self.models
+            .transport
+            .update(cx, |transport, cx| transport.show(timeline, end, cx));
+        end
+    }
+
+    fn switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let end = self.show_timeline(cx);
+        self.models
+            .stage
+            .update(cx, |stage, cx| stage.switch(end, cx));
+        self.models.pictures.update(cx, Pictures::switch);
+        let name = self.models.session.read(cx).name();
+        let is_open = self.is_open(cx);
+        window.set_window_title(if is_open { &name } else { "Uncut" });
+        menus::show_open(is_open, cx);
+        let least = if is_open { EDITOR_LEAST } else { WELCOME_LEAST };
+        let (host, view) = (self.models.host.clone(), self.view);
+        window.defer(cx, move |_, _| host.set_least_size(view, least));
+        if is_open {
+            go_home(window, cx);
+        } else {
+            self.welcome.update(cx, |welcome, cx| {
+                welcome.refresh(window, cx);
+                welcome.take_focus(window, cx);
+            });
+        }
+        cx.notify();
+    }
+
+    #[cfg(feature = "driver")]
+    pub fn lanes(&self, cx: &gpui::App) -> Entity<crate::timeline::lanes::Lanes> {
+        self.timeline.read(cx).lanes.clone()
+    }
+
+    #[cfg(feature = "driver")]
+    pub fn viewer_corner(&self, cx: &gpui::App) -> Option<(f64, f64)> {
+        self.viewer.read(cx).corner()
+    }
+
+    pub fn is_open(&self, cx: &gpui::App) -> bool {
+        self.models.session.read(cx).open().is_some()
+    }
+
+    fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.is_open(cx) || self.models.popups.read(cx).is_open() || is_typing(window) {
+            return;
+        }
+        let stroke = &event.keystroke;
+        if stroke.key == "tab" && stroke.modifiers.control {
+            cx.stop_propagation();
+            self.next_region(stroke.modifiers.shift, window, cx);
+            return;
+        }
+        let presses_control = matches!(stroke.key.as_str(), "space" | "enter");
+        if presses_control && !self.is_between_controls(window, cx) {
+            return;
+        }
+        let key = key_of(stroke, self.models.host.key_code());
+        let Some(command) = self.keymap.command(&key) else {
+            return;
+        };
+        cx.stop_propagation();
+        if event.is_held && !repeats(command) {
+            return;
+        }
+        if command == Command::Deselect && self.leave(window, cx) {
+            return;
+        }
+        run(command, &self.models, window, cx);
+    }
+
+    /// What Esc does before it deselects.
+    fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let lanes = self.timeline.read(cx).lanes.clone();
+        if lanes.update(cx, |lanes, cx| lanes.cancel(cx)) {
+            return true;
+        }
+        let is_home = self.models.popups.read(cx).home.is_focused(window);
+        go_home(window, cx);
+        let sizes = self
+            .models
+            .desk
+            .update(cx, |desk, _| desk.sizes_now(window));
+        if sizes.drawer {
+            self.close_drawer(window, cx);
+            return true;
+        }
+        !is_home
+    }
+
+    fn arrangement(&self, window: &mut Window, cx: &mut Context<Self>) -> Arrangement {
+        self.models
+            .desk
+            .update(cx, |desk, _| desk.arrangement(window))
+    }
+
+    fn close_drawer(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let still = self.models.is_still(cx);
+        self.models.desk.update(cx, |desk, cx| {
+            if desk.shape().is_open(Panel::Library) {
+                desk.toggle(Panel::Library, still, window, cx);
+            }
+        });
+    }
+
+    fn is_between_controls(&self, window: &Window, cx: &gpui::App) -> bool {
+        let regions = self.open_regions(window, cx);
+        window.focused(cx).is_none()
+            || self.models.popups.read(cx).home.is_focused(window)
+            || self
+                .timeline
+                .read(cx)
+                .lanes
+                .read(cx)
+                .focus
+                .is_focused(window)
+            || regions.iter().any(|region| region.is_focused(window))
+    }
+
+    fn open_regions(&self, window: &Window, cx: &gpui::App) -> Vec<FocusHandle> {
+        let desk = self.models.desk.read(cx);
+        let size = desk.goal(window);
+        let regions = &self.regions;
+        let all = [
+            (size.library > 0.0, &regions.library),
+            (true, &regions.viewer),
+            (size.inspector > 0.0, &regions.inspector),
+            (size.chat > 0.0, &regions.chat),
+            (size.timeline > 0.0, &regions.timeline),
+        ];
+        let open = all.into_iter().filter(|(is_open, _)| *is_open);
+        open.map(|(_, region)| region.clone()).collect()
+    }
+
+    fn next_region(&self, is_back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let regions = self.open_regions(window, cx);
+        let count = regions.len();
+        let now = regions
+            .iter()
+            .position(|region| region.contains_focused(window, cx));
+        let next = match (now, is_back) {
+            (None, false) => 0,
+            (None, true) => count - 1,
+            (Some(now), false) => (now + 1) % count,
+            (Some(now), true) => (now + count - 1) % count,
+        };
+        window.focus(&regions[next], cx);
+        cx.notify();
+    }
+
+    fn region(
+        &self,
+        id: &'static str,
+        name: &'static str,
+        focus: &FocusHandle,
+        window: &Window,
+    ) -> Stateful<Div> {
+        let shows_ring = focus.is_focused(window) && window.last_input_was_keyboard();
+        let ring = div()
+            .absolute()
+            .inset_0()
+            .border_2()
+            .border_color(theme::ACCENT);
+        div()
+            .id(id)
+            .role(Role::Region)
+            .aria_label(name)
+            .track_focus(focus)
+            .relative()
+            .flex_none()
+            .overflow_hidden()
+            .children(shows_ring.then(|| gpui::deferred(ring)))
+    }
+
+    /// The panels beside the viewer keep their full width while they slide.
+    fn columns(
+        &mut self,
+        size: &Arrangement,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let shape = *self.models.desk.read(cx).shape();
+        self.library
+            .update(cx, |library, cx| library.set_width(shape.library_width, cx));
+        self.viewer.update(cx, |viewer, cx| {
+            viewer.set_transport_height(size.transport, cx)
+        });
+        let mut columns = Vec::new();
+        if size.library > 0.0 && !size.drawer {
+            let library = div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .right_0()
+                .w(px(shape.library_width))
+                .child(kept(&self.library, filling(), window));
+            let region = self.region("library-panel", "Library", &self.regions.library, window);
+            columns.push(
+                region
+                    .h_full()
+                    .w(px(size.library))
+                    .child(library)
+                    .into_any_element(),
+            );
+        }
+        let viewer = self
+            .region("viewer-panel", "Viewer", &self.regions.viewer, window)
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(kept(&self.viewer, filling(), window));
+        columns.push(viewer.into_any_element());
+        if size.inspector > 0.0 {
+            let region = self.region(
+                "inspector-panel",
+                "Inspector",
+                &self.regions.inspector,
+                window,
+            );
+            columns.push(
+                region
+                    .h_full()
+                    .w(px(size.inspector))
+                    .child(kept(&self.inspector, filling(), window))
+                    .into_any_element(),
+            );
+        }
+        if size.chat > 0.0 && !size.is_chat {
+            columns.push(self.chat_panel(size, window));
+        }
+        columns
+    }
+
+    fn chat_panel(&self, size: &Arrangement, window: &Window) -> AnyElement {
+        self.region("chat-panel", "Chat", &self.regions.chat, window)
+            .h_full()
+            .w(px(size.chat))
+            .child(kept(&self.chat, filling(), window))
+            .into_any_element()
+    }
+
+    fn drawer(&self, size: &Arrangement, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let region = self.region("library-panel", "Library", &self.regions.library, window);
+        let drawer = region
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left_0()
+            .w(px(size.library))
+            .occlude()
+            .shadow(vec![shadow(0.0, 32.0, 0.5)])
+            .child(kept(&self.library, filling(), window))
+            .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                let is_covered = this.models.popups.read(cx).is_open();
+                if event.position.y > px(TITLE_BAR) && !is_covered {
+                    this.close_drawer(window, cx);
+                }
+            }));
+        drawer.into_any_element()
+    }
+
+    fn body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let size = self.arrangement(window, cx);
+        if size.timeline <= 0.0 {
+            self.models
+                .transport
+                .update(cx, |transport, _| transport.place_playhead(None));
+        }
+        let columns = self.columns(&size, window, cx);
+        let top = div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .children(columns)
+            .children(size.drawer.then(|| self.drawer(&size, window, cx)));
+        let region = self.region("timeline-panel", "Timeline", &self.regions.timeline, window);
+        let timeline = region.w_full().h(px(size.timeline));
+        let timeline = match size.is_chat {
+            true => timeline.child(kept(&self.strip, filling(), window)),
+            false => timeline
+                .border_t_1()
+                .border_color(theme::HAIRLINE)
+                .child(kept(&self.timeline, filling(), window)),
+        };
+        let stacked = div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .child(top)
+            .children((size.timeline > 0.0).then_some(timeline));
+        let chat = (size.is_chat && size.chat > 0.0).then(|| self.chat_panel(&size, window));
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .child(stacked)
+            .children(chat)
+            .child(self.dividers.clone())
+    }
+
+    fn project(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let title = div().relative().flex_none().h(px(TITLE_BAR)).child(kept(
+            &self.title,
+            filling(),
+            window,
+        ));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(title)
+            .child(self.body(window, cx))
+            .into_any_element()
+    }
+
+    fn show(&mut self, view: ViewKind, window: &mut Window, cx: &mut Context<Self>) {
+        let still = self.models.is_still(cx);
+        self.models
+            .desk
+            .update(cx, |desk, cx| desk.show(view, still, window, cx));
+    }
+
+    fn toggle(&mut self, panel: Panel, window: &mut Window, cx: &mut Context<Self>) {
+        let still = self.models.is_still(cx);
+        self.models
+            .desk
+            .update(cx, |desk, cx| desk.toggle(panel, still, window, cx));
+    }
+
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.models.popups.read(cx).has_sheet() {
+            Popups::close_sheet(window, cx);
+        } else if self.is_open(cx) {
+            let session = self.models.session.clone();
+            session.update(cx, |session, cx| session.close(window, cx));
+        } else {
+            window.remove_window();
+        }
+    }
+
+    fn with_view_actions(&self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        use menus::{
+            ShowChat, ShowEdit, ShowTimeline, ToggleChat, ToggleChatView, ToggleInspector,
+            ToggleLibrary, ToggleTimeline,
+        };
+        if !self.is_open(cx) {
+            return root;
+        }
+        root.on_action(cx.listener(|this, _: &ToggleLibrary, window, cx| {
+            this.toggle(Panel::Library, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ToggleInspector, window, cx| {
+            this.toggle(Panel::Inspector, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ToggleChat, window, cx| {
+            this.toggle(Panel::Chat, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ToggleTimeline, window, cx| {
+            let still = this.models.is_still(cx);
+            let desk = this.models.desk.clone();
+            desk.update(cx, |desk, cx| desk.toggle_timeline(still, window, cx));
+        }))
+        .on_action(cx.listener(|this, _: &ToggleChatView, window, cx| {
+            let still = this.models.is_still(cx);
+            let desk = this.models.desk.clone();
+            desk.update(cx, |desk, cx| desk.toggle_chat_view(still, window, cx));
+        }))
+        .on_action(cx.listener(|this, _: &ShowChat, window, cx| {
+            this.show(ViewKind::Chat, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ShowEdit, window, cx| {
+            this.show(ViewKind::Edit, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ShowTimeline, window, cx| {
+            this.show(ViewKind::Timeline, window, cx);
+        }))
+    }
+
+    fn with_edit_actions(&self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        if !self.is_open(cx) {
+            return root;
+        }
+        root.on_action(cx.listener(|this, _: &Undo, window, cx| {
+            let session = this.models.session.clone();
+            session.update(cx, |session, cx| session.undo(window, cx));
+        }))
+        .on_action(cx.listener(|this, _: &Redo, window, cx| {
+            let session = this.models.session.clone();
+            session.update(cx, |session, cx| session.redo(window, cx));
+        }))
+        .on_action(cx.listener(|this, _: &SelectAll, _, cx| select_all(&this.models, cx)))
+        .on_action(cx.listener(|this, _: &menus::ExportProject, window, cx| {
+            export::open(&this.models, window, cx);
+        }))
+    }
+}
+
+/// These go on while their key is held.
+fn repeats(command: Command) -> bool {
+    use Command::{
+        FrameBack, FrameForward, NextEdit, PreviousEdit, SecondBack, SecondForward, ZoomIn, ZoomOut,
+    };
+    matches!(
+        command,
+        FrameBack
+            | FrameForward
+            | SecondBack
+            | SecondForward
+            | PreviousEdit
+            | NextEdit
+            | ZoomIn
+            | ZoomOut
+    )
+}
+
+fn is_typing(window: &Window) -> bool {
+    let contexts = window.context_stack();
+    contexts.iter().any(|context| context.contains("Input"))
+}
+
+fn about(window: &mut Window, cx: &mut gpui::App) {
+    let view = cx.new(|_| About);
+    Popups::open_sheet(view.into(), window, cx);
+}
+
+struct About;
+
+impl Render for About {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let version = format!("Version {}", env!("CARGO_PKG_VERSION"));
+        let text = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(words(version, theme::BODY, theme::TEXT_2))
+            .child(words(
+                "Set in Inter, under the SIL Open Font License.",
+                theme::SMALL,
+                theme::TEXT_3,
+            ));
+        let done = crate::parts::Button::secondary("done", "Done")
+            .on_press(|_, window, cx| Popups::close_sheet(window, cx));
+        crate::parts::sheet("Uncut", 320.0, text, vec![done.into_any_element()])
+    }
+}
+
+impl Render for Shell {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.draws += 1;
+        let is_open = self.is_open(cx);
+        let content = match is_open {
+            true => self.project(window, cx),
+            false => {
+                self.models
+                    .transport
+                    .update(cx, |transport, _| transport.place_playhead(None));
+                self.welcome.clone().into_any_element()
+            }
+        };
+        let home = self.models.popups.read(cx).home.clone();
+        let root = div()
+            .id("uncut")
+            .key_context(menus::CONTEXT)
+            .track_focus(&home)
+            .size_full()
+            .relative()
+            .bg(theme::STAGE)
+            .text_color(theme::TEXT)
+            .font_family(theme::FONT)
+            .on_key_down(cx.listener(Self::key))
+            .on_action(cx.listener(|_, _: &menus::About, window, cx| about(window, cx)))
+            .on_action(cx.listener(|this, _: &menus::NewProject, window, cx| {
+                let welcome = this.welcome.clone();
+                welcome.update(cx, |welcome, cx| welcome.new_project(window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &menus::OpenProject, window, cx| {
+                welcome::choose_project(&this.models, window, cx);
+            }))
+            .on_action(cx.listener(|this, open: &menus::OpenRecent, window, cx| {
+                let (session, dir) = (this.models.session.clone(), open.dir.clone());
+                session.update(cx, |session, cx| session.open_at(dir, window, cx));
+            }))
+            .on_action(cx.listener(|this, _: &menus::CloseProject, window, cx| {
+                this.close(window, cx);
+            }))
+            .on_action(cx.listener(|_, _: &menus::Minimise, window, _| window.minimize_window()));
+        let root = self.with_view_actions(root, cx);
+        self.with_edit_actions(root, cx)
+            .child(content)
+            .child(self.models.popups.clone())
+    }
+}

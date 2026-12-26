@@ -1,0 +1,478 @@
+//! The library: eight sections in one header. This build has the media.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui::prelude::FluentBuilder as _;
+use gpui::{
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    KeyDownEvent, ObjectFit, ParentElement as _, PathPromptOptions, Render, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, UniformListScrollHandle,
+    Window, div, img, px, relative, uniform_list,
+};
+use gpui_kit::component::input::{InputEvent, InputState};
+use uncut_model::{Media, MediaKind};
+use uncut_protocol::Import;
+
+use crate::assets::Icon;
+use crate::commands::LATER;
+use crate::desk::{Models, Section};
+use crate::number::clock;
+use crate::parts::{Button, Entry, Item, Look as _, Popups, TextField, icon, ring, words};
+use crate::theme;
+use crate::timeline::board::Board;
+use crate::timeline::lanes::import_files;
+use crate::timeline::plan::add_media;
+
+const SIDE: f32 = 16.0;
+const GAP: f32 = 8.0;
+const TILE: f32 = 120.0;
+/// The name and the line of used parts under a tile, with the space after them.
+const UNDER: f32 = 32.0;
+const PICTURE: u32 = 160;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sort {
+    Added,
+    Name,
+    Length,
+}
+
+impl Sort {
+    const ALL: [Self; 3] = [Self::Added, Self::Name, Self::Length];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Added => "In the order added",
+            Self::Name => "By name",
+            Self::Length => "Longest first",
+        }
+    }
+}
+
+pub struct Library {
+    models: Models,
+    sort: Sort,
+    search: Option<Entity<InputState>>,
+    chosen: Option<SharedString>,
+    scroll: UniformListScrollHandle,
+    width: f32,
+}
+
+impl Library {
+    pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
+        cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.pictures, |_, _, cx| cx.notify())
+            .detach();
+        Self {
+            models,
+            sort: Sort::Added,
+            search: None,
+            chosen: None,
+            scroll: UniformListScrollHandle::new(),
+            width: 0.0,
+        }
+    }
+
+    pub fn set_width(&mut self, width: f32, cx: &mut Context<Self>) {
+        if self.width != width {
+            self.width = width;
+            cx.notify();
+        }
+    }
+
+    fn tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let current = self.models.desk.read(cx).section;
+        let tabs = Section::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(index, section)| {
+                let (icon, name) = section.look();
+                let desk = self.models.desk.clone();
+                Button::icon(name, icon, name)
+                    .key(format!("⌥{}", index + 1))
+                    .selected(section == current)
+                    .on_press(move |_, _, cx| {
+                        desk.update(cx, |desk, cx| desk.open_section(section, cx));
+                    })
+            });
+        div()
+            .id("sections")
+            .role(Role::Toolbar)
+            .aria_label("Library sections")
+            .flex()
+            .flex_none()
+            .gap(px(6.0))
+            .px(px(12.0))
+            .pt(px(8.0))
+            .children(tabs)
+    }
+
+    fn toggle_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search.take().is_none() {
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find by name"));
+            cx.subscribe(&input, |_, _, event, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            })
+            .detach();
+            input.update(cx, |input, cx| input.focus(window, cx));
+            self.search = Some(input);
+        }
+        cx.notify();
+    }
+
+    fn sort_entries(this: &Entity<Self>, cx: &App) -> Vec<Entry> {
+        let current = this.read(cx).sort;
+        let entry = |sort: Sort| {
+            let this = this.clone();
+            Item::new(sort.name(), move |_, cx| {
+                this.update(cx, |this, cx| {
+                    this.sort = sort;
+                    cx.notify();
+                });
+            })
+            .checked(sort == current)
+            .into()
+        };
+        Sort::ALL.map(entry).into()
+    }
+
+    fn heading(&self, name: &'static str, has_tools: bool, cx: &Context<Self>) -> AnyElement {
+        let (find, sort) = (cx.entity(), cx.entity());
+        let models = self.models.clone();
+        let tools = div()
+            .flex()
+            .child(
+                Button::icon("find-media", Icon::Search, "Find")
+                    .selected(self.search.is_some())
+                    .without_fill()
+                    .on_press(move |_, window, cx| {
+                        find.update(cx, |this, cx| this.toggle_search(window, cx));
+                    }),
+            )
+            .child(
+                Button::icon("sort-media", Icon::Sort, "Sort")
+                    .icon_size(15.0)
+                    .on_press(move |press, window, cx| {
+                        let entries = Self::sort_entries(&sort, cx);
+                        Popups::menu_under_right(press, entries, window, cx);
+                    }),
+            )
+            .child(
+                Button::icon("import-media", Icon::Plus, "Import files")
+                    .on_press(move |_, window, cx| choose_files(&models, window, cx)),
+            );
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_between()
+            .h(px(36.0))
+            .mt(px(9.0))
+            .pl(px(SIDE))
+            .pr(px(9.0))
+            .child(words(name, theme::BODY, theme::TEXT).font_weight(theme::SEMIBOLD))
+            .children(has_tools.then_some(tools))
+            .into_any_element()
+    }
+
+    fn shown_media(&self, board: &Board, cx: &App) -> Vec<Arc<Media>> {
+        let wanted = self
+            .search
+            .as_ref()
+            .map(|input| input.read(cx).value().to_lowercase())
+            .unwrap_or_default();
+        let media = board.project.media.iter();
+        let fits = |media: &&Arc<Media>| media.name.to_lowercase().contains(&wanted);
+        let mut media: Vec<Arc<Media>> = media.filter(fits).cloned().collect();
+        let length = |media: &Media| frames_of(media);
+        match self.sort {
+            Sort::Added => {}
+            Sort::Name => media.sort_by_key(|media| media.name.to_lowercase()),
+            Sort::Length => media.sort_by(|a, b| length(b).total_cmp(&length(a))),
+        }
+        media
+    }
+
+    fn grid(&self, board: Arc<Board>, cx: &mut Context<Self>) -> AnyElement {
+        let media = Rc::new(self.shown_media(&board, cx));
+        if media.is_empty() {
+            let text = match self.search {
+                Some(_) => "Nothing has that name.",
+                None => "Drop footage anywhere in the window, or press the plus.",
+            };
+            return note(text);
+        }
+        let room = self.width - 2.0 * SIDE + GAP;
+        let columns = ((room / (TILE + GAP)).floor() as usize).max(1);
+        let tile = room / columns as f32 - GAP;
+        let rows = media.len().div_ceil(columns);
+        let list = uniform_list(
+            "media",
+            rows,
+            cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                let row = |row: usize| {
+                    let from = row * columns;
+                    let media = &media[from..(from + columns).min(media.len())];
+                    let tiles: Vec<_> = media
+                        .iter()
+                        .map(|media| this.tile(&board, media, tile, cx))
+                        .collect();
+                    div()
+                        .flex()
+                        .gap(px(GAP))
+                        .px(px(SIDE))
+                        .h(px(tile * 9.0 / 16.0 + UNDER))
+                        .children(tiles)
+                };
+                range.map(row).collect::<Vec<_>>()
+            }),
+        );
+        div()
+            .id("media")
+            .role(Role::List)
+            .aria_label("Media")
+            .flex_1()
+            .min_h_0()
+            .child(list.track_scroll(&self.scroll).size_full())
+            .into_any_element()
+    }
+
+    fn tile(
+        &self,
+        board: &Arc<Board>,
+        media: &Arc<Media>,
+        width: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let id = SharedString::from(media.id.clone());
+        let is_chosen = self.chosen.as_ref() == Some(&id);
+        let seconds = frames_of(media) / board.fps;
+        let picture = match media.kind {
+            MediaKind::Audio => None,
+            _ => self.models.pictures.update(cx, |pictures, cx| {
+                pictures.frame(&media.id, seconds * 0.4, PICTURE, cx)
+            }),
+        };
+        let add = {
+            let (models, media) = (self.models.clone(), media.clone());
+            move |window: &mut Window, cx: &mut App| add_to_timeline(&models, &media, window, cx)
+        };
+        let (added, typed) = (add.clone(), add);
+        let has_length = seconds > 0.0 && media.kind != MediaKind::Image;
+        let length = has_length.then(|| {
+            words(clock(seconds), theme::TINY, theme::TEXT)
+                .font_weight(theme::MEDIUM)
+                .figures()
+                .absolute()
+                .right(px(4.0))
+                .bottom(px(4.0))
+                .px(px(4.0))
+                .py(px(1.0))
+                .rounded(theme::RADIUS_CLIP)
+                .bg(theme::faded(0x000000, 0.65))
+        });
+        let group = SharedString::from(format!("tile-{id}"));
+        let plus = div()
+            .absolute()
+            .left(px(4.0))
+            .top(px(4.0))
+            .rounded(theme::RADIUS_CONTROL)
+            .bg(theme::faded(0x000000, 0.65))
+            .invisible()
+            .group_hover(group.clone(), |style| style.visible())
+            .child(
+                Button::icon(
+                    SharedString::from(format!("add-{id}")),
+                    Icon::Plus,
+                    format!("Add {} at the playhead", media.name),
+                )
+                .height(theme::DENSE)
+                .colour(theme::TEXT)
+                .on_press(move |_, window, cx| added(window, cx)),
+            );
+        let frame = div()
+            .relative()
+            .w_full()
+            .h(px(width * 9.0 / 16.0))
+            .rounded(theme::RADIUS_CLIP)
+            .overflow_hidden()
+            .bg(theme::RAISED)
+            .when_some(picture, |it, picture| {
+                it.child(
+                    img(picture)
+                        .size_full()
+                        .object_fit(ObjectFit::Cover)
+                        .rounded(theme::RADIUS_CLIP),
+                )
+            })
+            .when(media.kind == MediaKind::Audio, |it| {
+                it.flex().items_center().justify_center().child(icon(
+                    Icon::Sound,
+                    20.0,
+                    theme::TEXT_3,
+                ))
+            })
+            .children(length)
+            .child(plus)
+            .when(is_chosen, |it| {
+                it.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(theme::RADIUS_CLIP)
+                        .border_2()
+                        .border_color(theme::ACCENT),
+                )
+            });
+        let chosen = id.clone();
+        div()
+            .id(id)
+            .group(group)
+            .role(Role::ListItem)
+            .aria_label(match has_length {
+                true => format!("{}, {}", media.name, clock(seconds)),
+                false => media.name.clone(),
+            })
+            .aria_selected(is_chosen)
+            .tab_index(0)
+            .flex_none()
+            .w(px(width))
+            .rounded(theme::RADIUS_CLIP)
+            .cursor_pointer()
+            .focus_visible(ring)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.chosen = Some(chosen.clone());
+                cx.notify();
+            }))
+            .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "enter" {
+                    cx.stop_propagation();
+                    typed(window, cx);
+                }
+            })
+            .child(frame)
+            .child(used_line(board, media))
+            .child(
+                words(media.name.clone(), theme::SMALL, theme::TEXT_2)
+                    .truncate()
+                    .pt(px(2.0)),
+            )
+            .into_any_element()
+    }
+}
+
+/// A media's length in frames of the project, 0 when it isn't known.
+fn frames_of(media: &Media) -> f64 {
+    let probe = media.probe.as_ref();
+    probe.and_then(|probe| probe.frames).unwrap_or(0.0)
+}
+
+/// Shows which part of a media the timeline uses.
+fn used_line(board: &Board, media: &Media) -> impl IntoElement + use<> {
+    let whole = frames_of(media);
+    let mut parts: Vec<(f32, f32)> = Vec::new();
+    if whole > 0.0 && media.kind != MediaKind::Image {
+        let clips = board.clips().map(|(_, clip)| clip);
+        for clip in clips.filter(|clip| clip.item.media.as_ref() == Some(&media.id)) {
+            let from = (clip.source_in / whole) as f32;
+            let length = (clip.duration * clip.speed() / whole) as f32;
+            let part = (from.clamp(0.0, 1.0), length.min(1.0 - from).max(0.02));
+            if !parts.contains(&part) {
+                parts.push(part);
+            }
+        }
+    }
+    let parts = parts.into_iter().map(|(from, length)| {
+        div()
+            .absolute()
+            .top_0()
+            .left(relative(from))
+            .w(relative(length))
+            .h_full()
+            .rounded(px(1.0))
+            .bg(theme::ACCENT)
+    });
+    div()
+        .relative()
+        .mt(px(3.0))
+        .h(px(2.0))
+        .rounded(px(1.0))
+        .bg(theme::faded(0xffffff, 0.1))
+        .children(parts)
+}
+
+fn note(text: impl Into<SharedString>) -> AnyElement {
+    words(text, theme::SMALL, theme::TEXT_3)
+        .whitespace_normal()
+        .px(px(SIDE))
+        .pt(px(8.0))
+        .into_any_element()
+}
+
+fn add_to_timeline(models: &Models, media: &Media, window: &mut Window, cx: &mut App) {
+    let playhead = models.transport.read(cx).frame();
+    models.session.update(cx, |session, cx| {
+        if let Some(board) = session.kept_board() {
+            session.edit(add_media(&board, media, playhead), window, cx);
+        }
+    });
+}
+
+pub fn choose_files(models: &Models, window: &mut Window, cx: &mut App) {
+    let chosen = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: true,
+        multiple: true,
+        prompt: Some("Import".into()),
+    });
+    let models = models.clone();
+    window
+        .spawn(cx, async move |cx| {
+            let Ok(Ok(Some(paths))) = chosen.await else {
+                return;
+            };
+            let paths = paths.iter().map(|path| path.display().to_string());
+            let import = Import {
+                paths: paths.collect(),
+                drop: None,
+            };
+            cx.update(|window, cx| import_files(&models, import, window, cx))
+                .ok();
+        })
+        .detach();
+}
+
+impl Render for Library {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let section = self.models.desk.read(cx).section;
+        let (_, name) = section.look();
+        let is_media = section == Section::Media;
+        let search = self.search.clone().filter(|_| is_media).map(|input| {
+            div()
+                .px(px(SIDE - 4.0))
+                .pb(px(8.0))
+                .child(TextField::new("Find by name", &input).with_icon(Icon::Search))
+        });
+        let board = self.models.session.read(cx).kept_board();
+        let body = match board.filter(|_| is_media) {
+            Some(board) => self.grid(board, cx),
+            None => note(format!("{name}: {}.", LATER.to_lowercase())),
+        };
+        div()
+            .id("library")
+            .role(Role::Complementary)
+            .aria_label("Library")
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(theme::PANEL)
+            .child(self.tabs(cx))
+            .child(self.heading(name, is_media, cx))
+            .children(search)
+            .child(body)
+    }
+}

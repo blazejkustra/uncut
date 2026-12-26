@@ -1,0 +1,210 @@
+//! The bar at the top of an open project.
+
+use gpui::{
+    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    MouseButton, ParentElement as _, Render, Role, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px,
+};
+use gpui_kit::component::input::{InputEvent, InputState};
+use uncut_model::UpdateProject;
+
+use super::menus;
+use crate::assets::Icon;
+use crate::desk::Models;
+use crate::layout::{Panel, TITLE_BAR, ViewKind};
+use crate::parts::{Button, Entry, Item, Popups, Segments, TextField, go_home};
+use crate::theme;
+
+/// The room the window's own three buttons take.
+const TRAFFIC_LIGHTS: f32 = 76.0;
+
+pub struct TitleBar {
+    models: Models,
+    renaming: Option<Entity<InputState>>,
+}
+
+impl TitleBar {
+    pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
+        cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
+        Self {
+            models,
+            renaming: None,
+        }
+    }
+
+    pub fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.models.session.read(cx).name();
+        let input = cx.new(|cx| InputState::new(window, cx).default_value(name));
+        cx.subscribe_in(&input, window, |this, input, event, window, cx| {
+            let is_done = matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur);
+            if !is_done || this.renaming.take().is_none() {
+                return;
+            }
+            cx.notify();
+            let name = input.read(cx).value().trim().to_string();
+            this.set_name(name, window, cx);
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                go_home(window, cx);
+            }
+        })
+        .detach();
+        input.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
+        self.renaming = Some(input);
+        cx.notify();
+    }
+
+    fn set_name(&self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.models.session.update(cx, |session, cx| {
+            if name.is_empty() || session.name() == name {
+                return;
+            }
+            let set = [("name".to_string(), name.into())].into_iter().collect();
+            let op = UpdateProject::new(set);
+            session.send(vec![op.into()], "Rename the project".into(), window, cx);
+        });
+    }
+
+    fn project(&self, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(input) = &self.renaming {
+            return div()
+                .w(px(240.0))
+                .child(TextField::new("Project name", input))
+                .into_any_element();
+        }
+        let this = cx.entity();
+        let models = self.models.clone();
+        Button::quiet("project", self.models.session.read(cx).name())
+            .named("Project")
+            .chevron()
+            .on_press(move |press, window, cx| {
+                let this = this.clone();
+                let rename = Item::new("Rename", move |window, cx| {
+                    this.update(cx, |this, cx| this.rename(window, cx));
+                });
+                let mut entries: Vec<Entry> = vec![rename.into()];
+                entries.extend(menus::project_entries(&models, cx));
+                Popups::menu_under(press, entries, window, cx);
+            })
+            .into_any_element()
+    }
+
+    fn panel(&self, panel: Panel, cx: &Context<Self>) -> Button {
+        let (icon, name, key) = match panel {
+            Panel::Library => (Icon::Library, "Library", "⇧⌘L"),
+            Panel::Inspector => (Icon::Inspector, "Inspector", "⇧⌘I"),
+            Panel::Chat => (Icon::Chat, "Chat", "⌥⌘L"),
+        };
+        let models = self.models.clone();
+        Button::icon(name, icon, name)
+            .key(key)
+            .colour(theme::TEXT_3)
+            .selected(self.models.desk.read(cx).shape().is_open(panel))
+            .without_fill()
+            .on_press(move |_, window, cx| {
+                let still = models.is_still(cx);
+                models
+                    .desk
+                    .update(cx, |desk, cx| desk.toggle(panel, still, window, cx));
+            })
+    }
+
+    fn views(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let models = self.models.clone();
+        let current = self.models.desk.read(cx).view();
+        let chosen = ViewKind::ALL.iter().position(|view| *view == current);
+        let keys = ["⌥⌘1", "⌥⌘2", "⌥⌘3"];
+        let choices = ViewKind::ALL.iter().zip(keys);
+        let choices = choices.map(|(view, key)| (view.name().into(), key.into()));
+        Segments::new(
+            "views",
+            "View",
+            choices,
+            chosen.unwrap_or(0),
+            move |index, window, cx| {
+                let still = models.is_still(cx);
+                models.desk.update(cx, |desk, cx| {
+                    desk.show(ViewKind::ALL[index], still, window, cx);
+                });
+            },
+        )
+    }
+
+    fn history(&self, cx: &Context<Self>) -> [Button; 2] {
+        let session = self.models.session.read(cx);
+        let (undo, redo) = (self.models.session.clone(), self.models.session.clone());
+        [
+            Button::icon("undo", Icon::Undo, "Undo")
+                .key("⌘Z")
+                .disabled(session.undo_reason())
+                .on_press(move |_, window, cx| {
+                    undo.update(cx, |session, cx| session.undo(window, cx));
+                }),
+            Button::icon("redo", Icon::Redo, "Redo")
+                .key("⇧⌘Z")
+                .disabled(session.redo_reason())
+                .on_press(move |_, window, cx| {
+                    redo.update(cx, |session, cx| session.redo(window, cx));
+                }),
+        ]
+    }
+}
+
+/// Moves the window, as the title bar of every Mac app does.
+pub fn drag_area() -> gpui::Stateful<gpui::Div> {
+    div()
+        .id("drag-area")
+        .on_mouse_down(MouseButton::Left, |event, window, _| {
+            match event.click_count {
+                2 => window.titlebar_double_click(),
+                _ => window.start_window_move(),
+            }
+        })
+}
+
+impl Render for TitleBar {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let models = self.models.clone();
+        let [undo, redo] = self.history(cx);
+        let left = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .child(self.panel(Panel::Library, cx))
+            .child(self.project(cx));
+        let right = div()
+            .flex_1()
+            .flex()
+            .items_center()
+            .justify_end()
+            .gap(px(2.0))
+            .child(undo)
+            .child(redo)
+            .child(div().w(px(12.0)))
+            .child(self.panel(Panel::Inspector, cx))
+            .child(self.panel(Panel::Chat, cx))
+            .child(div().w(px(10.0)))
+            .child(
+                Button::primary("export", "Export")
+                    .key("⌘E")
+                    .on_press(move |_, window, cx| super::export::open(&models, window, cx)),
+            );
+        drag_area()
+            .role(Role::Banner)
+            .aria_label("Title bar")
+            .size_full()
+            .h(px(TITLE_BAR))
+            .flex()
+            .items_center()
+            .bg(theme::STAGE)
+            .pr(px(12.0))
+            .child(left.pl(px(TRAFFIC_LIGHTS)))
+            .child(self.views(cx))
+            .child(right.pl(px(TRAFFIC_LIGHTS - 12.0)))
+    }
+}
