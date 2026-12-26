@@ -1,6 +1,8 @@
 //! The Rust side of `judge/ts/store-check.ts`: reads one JSON request per line, answers each with
 //! one line.
 
+mod session;
+
 use std::error::Error;
 use std::fs;
 use std::io::{BufRead, Write, stdin, stdout};
@@ -13,7 +15,8 @@ use uncut_compat::json::{self, Object};
 use uncut_model::{Canvas, JsonField, Modules, Op, Problem, Project};
 use uncut_store::history::{AgentChange, AgentField, Author, Cursor, NewRow, RowKind, TurnRecord};
 use uncut_store::{
-    NewProject, OpenProject, PluginApproval, ProjectError, Projects, Recents, Settings,
+    EditingSession, NewProject, OpenProject, PluginApproval, ProjectError, Projects, Recents,
+    Settings,
 };
 
 type Answer = Result<Value, Box<dyn Error>>;
@@ -21,6 +24,7 @@ type Answer = Result<Value, Box<dyn Error>>;
 struct Probe {
     projects: Projects,
     open: Option<OpenProject>,
+    session: Option<EditingSession>,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -32,6 +36,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut probe = Probe {
         projects: Projects::new(modules, Recents::in_folder(Path::new(data_folder))),
         open: None,
+        session: None,
     };
     for line in stdin().lock().lines() {
         let request = json::parse(&line?)?;
@@ -59,7 +64,17 @@ impl Probe {
                 self.open = Some(self.projects.open(folder)?);
                 self.state()
             }
+            "edit" => {
+                let open = self.open.take().ok_or("nothing is open")?;
+                self.session = Some(EditingSession::new(open));
+                Ok(Value::Null)
+            }
+            "step" => {
+                let session = self.session.as_mut().ok_or("nothing is being edited")?;
+                session::answer(session, &request["step"])
+            }
             "close" => {
+                self.session = None;
                 self.open = None;
                 Ok(Value::Null)
             }
@@ -84,8 +99,8 @@ impl Probe {
                 self.state()
             }
             "agents" => {
-                let history = self.project()?.history_mut();
-                history.save_agent_list(text(request, "list"))?;
+                let list = text(request, "list");
+                self.project()?.history_mut().save_agent_list(list)?;
                 Ok(Value::Null)
             }
             "agent" => {
@@ -106,7 +121,9 @@ impl Probe {
     }
 
     fn project(&mut self) -> Result<&mut OpenProject, Box<dyn Error>> {
-        self.open.as_mut().ok_or_else(|| "nothing is open".into())
+        let edited = self.session.as_mut().map(EditingSession::storage_mut);
+        let open = edited.or(self.open.as_mut());
+        open.ok_or_else(|| "nothing is open".into())
     }
 
     fn state(&mut self) -> Answer {
@@ -124,6 +141,7 @@ impl Probe {
         }
         times.sort_by(f64::total_cmp);
         let rows = self.project()?.history().len();
+        self.open = None;
         Ok(json!({"rows": rows, "median": times[times.len() / 2], "worst": times.last()}))
     }
 }

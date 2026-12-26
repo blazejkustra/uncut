@@ -41,9 +41,11 @@ pub(super) fn with_cut_key(keys: &[Keyframe], at: Frame, fps: f64, limit: Frame)
             keys.push(Keyframe::new(frame));
             keys.len() - 1
         });
+        let before = keys[place].clone();
         for (_, property, value) in values {
             property.set(&mut keys[place], *value);
         }
+        keys[place].put_new_keys_last(&before);
     }
     keys.sort_by(|a, b| a.frame.total_cmp(&b.frame));
     keys
@@ -97,11 +99,15 @@ fn with_baked_springs(keys: &[Keyframe], at: Frame, fps: f64, limit: Frame) -> V
     let mut frame = first;
     while frame <= end {
         let own = keys.iter().rfind(|key| key.frame == frame).cloned();
-        let mut key = own.unwrap_or_else(|| Keyframe::new(frame));
+        let own = own.unwrap_or_else(|| Keyframe::new(frame));
+        let mut key = own.clone();
         for (property, curve) in &curves {
             property.set(&mut key, rounded(curve.at(frame, fps)));
         }
+        key.put_new_keys_last(&own);
+        let without_ease = key.clone();
         key.ease = Some(KeyEase::Linear);
+        key.put_new_keys_last(&without_ease);
         baked.push(key);
         frame += 1.0;
     }

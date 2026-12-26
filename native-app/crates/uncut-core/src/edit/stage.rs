@@ -1,3 +1,4 @@
+use serde_json::Value;
 use uncut_model::timeline::gap_of;
 use uncut_model::{
     AddTrack, Edge, Frame, Id, InsertItem, Item, Media, MoveItem, Object, Op, RollEdit, SplitItem,
@@ -175,7 +176,10 @@ impl<'a> Stage<'a> {
     }
 
     fn add_track(&mut self, op: &AddTrack) {
-        let track = DraftTrack::read(op.track.clone());
+        let mut track = Object::new();
+        track.insert("items".to_owned(), Value::Array(Vec::new()));
+        track.extend(op.track.clone());
+        let track = DraftTrack::read(track);
         insert_at(self.tracks, op.index, track);
     }
 

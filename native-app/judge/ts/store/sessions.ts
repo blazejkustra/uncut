@@ -8,10 +8,19 @@ import type { Request } from "./probe.ts";
 
 const LOADS: ReadonlyArray<string> = ["initial", "external"];
 
+/** Something to ask of an editing session, and what the TypeScript app answered. */
+export interface Asked {
+  readonly request: Request;
+  readonly expect?: unknown;
+}
+
 /** Does things in the TypeScript app, and writes down what the Rust app has to do to end up the same. */
 export class Recording {
   readonly folder: string;
+  /** For the store: the revisions, made already. */
   readonly requests: Array<Request> = [];
+  /** For an editing session, which makes them itself. */
+  readonly asked: Array<Asked> = [];
   private readonly server: Server;
   private readonly random: Random;
 
@@ -19,6 +28,23 @@ export class Recording {
     this.server = server;
     this.folder = folder;
     this.random = random;
+  }
+
+  private note(request: Request) {
+    this.requests.push(request);
+    this.asked.push({ request });
+  }
+
+  private async ask(step: SessionStep | { do: "jump"; revision: number } | { do: "reload" }, effect: any) {
+    const done = await this.server.attempt(effect);
+    const expect = done._tag === "Success" ? await this.snapshot() : { message: done.failure.message };
+    this.asked.push({ request: { do: "step", step }, expect });
+    return done;
+  }
+
+  private async snapshot() {
+    const { revision, canUndo, canRedo, undoStop, historyProblem } = await this.server.run(this.server.projects.get);
+    return { revision, canUndo, canRedo, undoStop: undoStop ?? null, problem: historyProblem ?? null };
   }
 
   async start(project: unknown) {
@@ -29,23 +55,25 @@ export class Recording {
 
   async create(parent: string, name: string) {
     const canvas = { width: 1080, height: 1920, fps: 59.94, background: "#101010" };
-    this.requests.push({ do: "create", parent, name, canvas });
+    this.note({ do: "create", parent, name, canvas });
+    this.asked.push({ request: { do: "edit" } });
     await this.server.run(this.server.projects.create({ parentDir: parent, name, canvas }));
   }
 
   async open() {
-    this.requests.push({ do: "open", folder: this.folder });
+    this.note({ do: "open", folder: this.folder });
+    this.asked.push({ request: { do: "edit" } });
     await this.server.run(this.server.projects.open(this.folder));
   }
 
   async close() {
-    this.requests.push({ do: "close" });
+    this.note({ do: "close" });
     await this.server.run(this.server.projects.close);
   }
 
   async step(step: SessionStep) {
     const { openId } = await this.server.run(this.server.projects.current);
-    return this.server.attempt(effectOf(this.server, step, openId));
+    return this.ask(step, effectOf(this.server, step, openId));
   }
 
   /** Closes, opens, changes the file from outside or goes back in the history. */
@@ -58,7 +86,7 @@ export class Recording {
     } else if (kind === "reload") {
       this.changeFromOutside();
       this.requests.push({ do: "reload" });
-      await this.server.run(this.server.projects.reload);
+      await this.ask({ do: "reload" }, this.server.projects.reload);
     } else await this.jump();
   }
 
@@ -66,7 +94,7 @@ export class Recording {
     const { dir, session } = await this.server.run(this.server.projects.view);
     const { rows } = this.server.withHistory(dir, (history) => history.listed(Infinity));
     const { revision } = this.random.pick<any>(rows);
-    if (revision !== session.revision) await this.server.run(this.server.projects.historyJump(revision));
+    if (revision !== session.revision) await this.ask({ do: "jump", revision }, this.server.projects.historyJump(revision));
   }
 
   private changeFromOutside() {
@@ -81,7 +109,7 @@ export class Recording {
 
   private write(text: string) {
     const file = join(this.folder, "project.json");
-    this.requests.push({ do: "write", file, text });
+    this.note({ do: "write", file, text });
     writeFileSync(file, text);
   }
 
@@ -90,6 +118,7 @@ export class Recording {
     const methods = this.server.HistoryDb.prototype;
     const { record, saveAgent, saveAgentList } = methods;
     const { requests } = this;
+    const note = (request: Request) => this.note(request);
     methods.record = function (row: any, cursor: unknown) {
       if (!LOADS.includes(row.kind)) {
         const { project = this.stateAt(this.resolve(row.target)), ...rest } = row;
@@ -98,11 +127,11 @@ export class Recording {
       return record.call(this, row, cursor);
     };
     methods.saveAgent = function (change: any) {
-      requests.push({ do: "agent", change: { sessionId: null, pendingNote: null, agentId: "ag-main", ...change } });
+      note({ do: "agent", change: { sessionId: null, pendingNote: null, agentId: "ag-main", ...change } });
       return saveAgent.call(this, change);
     };
     methods.saveAgentList = function (list: string) {
-      requests.push({ do: "agents", list });
+      note({ do: "agents", list });
       return saveAgentList.call(this, list);
     };
     try {

@@ -15,7 +15,7 @@ use crate::open_project::OpenProject;
 use crate::recents::Recents;
 
 pub(crate) const PROJECT_FILE: &str = "project.json";
-const CACHE: &str = ".cache";
+pub(crate) const CACHE: &str = ".cache";
 /// In `.cache` of a project that takes the size and rate of its first video.
 const MATCH_FIRST_CLIP: &str = "match-first-clip";
 const MAX_NAME_LENGTH: usize = 100;

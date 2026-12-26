@@ -164,6 +164,11 @@ impl PartialEq for KeyOrder {
 }
 
 impl KeyOrder {
+    /// Of an object made with these keys. Any others come after them.
+    pub fn listed(keys: &[&str]) -> Self {
+        Self(Some(keys.iter().map(|key| (*key).into()).collect()))
+    }
+
     pub(crate) fn of(object: &Object, declared: &[&str]) -> Self {
         let present = declared
             .iter()
@@ -223,6 +228,20 @@ macro_rules! json_struct {
                     extra: $crate::Object::new(),
                     key_order: $crate::KeyOrder::default(),
                 }
+            }
+
+            /// Puts the keys it didn't have before after those it had, as setting them on an object
+            /// does in the TypeScript app.
+            pub fn put_new_keys_last(&mut self, before: &Self) {
+                let (serde_json::Value::Object(now), serde_json::Value::Object(before)) = (
+                    $crate::JsonField::to_value(self),
+                    $crate::JsonField::to_value(before),
+                ) else {
+                    return;
+                };
+                let new = now.keys().filter(|key| !before.contains_key(*key));
+                let keys: Vec<_> = before.keys().chain(new).map(String::as_str).collect();
+                self.key_order = $crate::KeyOrder::listed(&keys);
             }
         }
 

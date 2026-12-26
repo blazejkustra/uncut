@@ -8,6 +8,7 @@ mod file_lock;
 pub mod history;
 mod open_project;
 mod outside;
+mod pending;
 mod projects;
 mod recents;
 pub mod session;

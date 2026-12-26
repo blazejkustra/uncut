@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use uncut_model::timeline::{gap_of, project_duration};
 use uncut_model::{
-    EditSequence, Id, Item, ItemType, NestItems, Sequence, Track, TrackKind, TrackRole,
+    EditSequence, Id, Item, ItemType, KeyOrder, NestItems, Sequence, Track, TrackKind, TrackRole,
 };
 
 use super::draft::{Draft, DraftSequence, DraftTrack, Halt, Part, refuse};
@@ -37,6 +37,7 @@ impl Draft {
         nested.gap = Some(gap_of(&items[0])).filter(|gap| *gap > 0.0);
         nested.name = name.clone().filter(|name| !name.is_empty());
         Arc::make_mut(&mut items[0]).gap = None;
+        nested.key_order = KeyOrder::listed(&["id", "type", "sequence", "duration", "gap", "name"]);
         nested.duration = items.iter().map(|item| gap_of(item) + item.duration).sum();
 
         let nested = Part::Read(Arc::new(nested));
@@ -44,9 +45,10 @@ impl Draft {
         let id = format!("{}-main", op.sequence);
         let mut track = Track::new(id, TrackKind::Video, "Main".to_owned(), items);
         track.role = Some(TrackRole::Main);
+        track.key_order = KeyOrder::listed(&["id", "kind", "role", "name", "items"]);
         let name = name.unwrap_or_else(|| op.sequence.clone());
         let sequence = Sequence::new(op.sequence.clone(), name, vec![Arc::new(track)]);
-        self.fields.edit()?.sequences = Some(Vec::new());
+        self.hold_sequences()?;
         self.sequences.push(DraftSequence::of(&Arc::new(sequence)));
         Ok(())
     }
@@ -147,6 +149,16 @@ impl Draft {
             Some(index) => Ok(index),
             None => refuse(format!("Sequence \"{id}\" does not exist")),
         }
+    }
+
+    fn hold_sequences(&mut self) -> Result<(), Halt> {
+        let fields = self.fields.edit()?;
+        if fields.sequences.is_none() {
+            let before = fields.clone();
+            fields.sequences = Some(Vec::new());
+            fields.put_new_keys_last(&before);
+        }
+        Ok(())
     }
 
     fn remove_sequence(&mut self, id: &str) -> Result<(), Halt> {

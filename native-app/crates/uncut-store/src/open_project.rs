@@ -7,10 +7,12 @@ use uncut_compat::json;
 use uncut_model::{JsonField, Modules, Project, file_text};
 
 use crate::atomic::write_atomic;
+use crate::clock::iso_now;
 use crate::error::{ProjectError, Reason};
 use crate::file_lock::FileLock;
 use crate::history::{Author, Cursor, History, HistoryError, LoggedEdit, NewRow, Row, RowKind};
 use crate::outside::outside_lines;
+use crate::pending::PendingRow;
 use crate::projects::{PROJECT_FILE, ProjectFile, Projects, read_text};
 
 const OUTSIDE_LABEL: &str = "Changed outside Uncut";
@@ -103,6 +105,7 @@ impl OpenProject {
         let mut history = History::open(&folder);
         let start = Start {
             file: &file,
+            pending: PendingRow::read(&folder),
             newest_shown: projects.newest_shown(&folder),
             is_new,
         };
@@ -111,6 +114,9 @@ impl OpenProject {
             history.abandon(&error);
             start.without_history(&mut history)
         });
+        if history.is_saved() {
+            PendingRow::remove(&folder);
+        }
         let open = Self {
             projects,
             folder,
@@ -238,14 +244,34 @@ impl OpenProject {
         }
         let state = Arc::new(project.to_value());
         let text = file_text(&state);
-        write_atomic(&self.folder.join(PROJECT_FILE), &text)
-            .map_err(|error| ProjectError::io(&self.folder, error))?;
+        let row = NewRow {
+            at: Some(row.at.clone().unwrap_or_else(iso_now)),
+            ..row.clone()
+        };
+        self.announce(&row, &cursor, &text);
+        if let Err(error) = write_atomic(&self.folder.join(PROJECT_FILE), &text) {
+            PendingRow::remove(&self.folder);
+            return Err(ProjectError::io(&self.folder, error));
+        }
         let is_renamed = project.name != self.contents.project.name;
         self.contents.text = text;
         self.contents.project = project;
-        self.record(row, &state, cursor);
+        self.record(&row, &state, cursor);
+        PendingRow::remove(&self.folder);
         self.after_change(is_renamed);
         Ok(())
+    }
+
+    /// Leaves word of a revision that is about to be saved, so that a crash halfway doesn't lose its
+    /// row. Without the word the revision is saved all the same.
+    fn announce(&self, row: &NewRow, cursor: &Cursor, text: &str) {
+        if !self.history.is_saved() {
+            return;
+        }
+        let pending = PendingRow::new(self.history.head(), text, row, cursor);
+        if let Err(error) = pending.write(&self.folder) {
+            tracing::warn!("a crash now would lose a row of the history: {error}");
+        }
     }
 
     /// Reads `project.json` again. A change from outside is a revision that undo stops at. A file
@@ -333,6 +359,7 @@ fn outside_row(revision: i64, lines: Vec<String>) -> NewRow {
 /// Brings a project's file and its history together.
 struct Start<'a> {
     file: &'a ProjectFile,
+    pending: Option<PendingRow>,
     newest_shown: i64,
     is_new: bool,
 }
@@ -343,6 +370,7 @@ impl Start<'_> {
             let newest = history.head().unwrap_or(-1).max(self.newest_shown);
             return self.first_revision(history, newest + 1);
         };
+        let head = self.finish_save(history, head);
         if json::equal(&*history.state_at(head)?, &self.file.value) {
             let restored = read_revision(history, head)?;
             return Ok(Contents {
@@ -356,6 +384,22 @@ impl Start<'_> {
         let row = outside_row(head + 1, lines.clone());
         history.record(&row, &self.file.value, &Cursor::default())?;
         Ok(self.at(head + 1, Loaded::Changed(lines)))
+    }
+
+    /// Adds the row of an edit that a crash kept from the history, and gives the newest revision.
+    fn finish_save(&self, history: &mut History, head: i64) -> i64 {
+        let is_missing =
+            |pending: &&PendingRow| pending.head == Some(head) && pending.led_to(&self.file.text);
+        let Some(PendingRow { row, cursor, .. }) = self.pending.as_ref().filter(is_missing) else {
+            return head;
+        };
+        match history.record(row, &self.file.value, cursor) {
+            Ok(_) => row.revision,
+            Err(error) => {
+                tracing::error!("the row of revision {} is lost: {error}", row.revision);
+                head
+            }
+        }
     }
 
     fn first_revision(

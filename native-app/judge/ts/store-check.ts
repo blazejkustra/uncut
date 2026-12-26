@@ -16,7 +16,7 @@ import { type Recording, recordLongSession, recordSession } from "./store/sessio
 
 const USAGE = `node store-check.ts --server <repository with every package installed> --probe <store_probe> [case files or folders] < cases.jsonl
 Runs the edit sessions in the TypeScript app and repeats them in the Rust store, in two folders. Then
-each app opens each folder. Also damaged, locked, read-only and newer histories, the project's lock,
+each app opens each folder. A third folder is edited by the Rust editing session. Also damaged, locked, read-only and newer histories, the project's lock,
 and the files that running apps share.
   --edits <n>   edits of the long session, which has to drop its oldest revisions (default 1500)
   --seed <n>    where the disturbances between edits come from (default 1)
@@ -39,11 +39,11 @@ if (!values.server || !values.probe) {
 const server = await startServer(values.server);
 const { projects } = server;
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "judge-store-")));
-const [typescript, rust, copies, data] = ["typescript", "rust", "copies", "data"].map((name) => {
+const [typescript, rust, edited, copies, data] = ["typescript", "rust", "edited", "copies", "data"].map((name) => {
   const folder = join(scratch, name);
   mkdirSync(folder);
   return folder;
-}) as [string, string, string, string];
+}) as [string, string, string, string, string];
 const modules = join(REPOSITORY, "spec/modules/builtin");
 const probe = new Probe(values.probe, modules, data);
 const random = new Random(Number(values.seed));
@@ -104,18 +104,37 @@ async function walk(folder: string) {
   return states;
 }
 
+/** What a recording asks for, in another parent folder. */
+function movedTo<T>(parent: string, recorded: T): T {
+  const text = JSON.stringify(recorded);
+  return JSON.parse(text.replaceAll(`${typescript}/`, `${parent}/`).replaceAll(`"parent":"${typescript}"`, `"parent":"${parent}"`));
+}
+
 async function repeatInRust(recording: Recording): Promise<string> {
-  const moved = JSON.stringify(recording.requests).replaceAll(`${typescript}/`, `${rust}/`).replaceAll(`"parent":"${typescript}"`, `"parent":"${rust}"`);
-  const folder = join(rust, basename(recording.folder));
-  for (const request of JSON.parse(moved)) {
+  for (const request of movedTo(rust, recording.requests)) {
     const answer = await probe.ask(request);
     if (answer?.refused) throw new Error(`${request.do}: ${JSON.stringify(answer).slice(0, 400)}`);
   }
-  return folder;
+  return join(rust, basename(recording.folder));
+}
+
+const withoutTimes = (contents: unknown) => JSON.parse(JSON.stringify(contents).replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g, ""));
+
+/** The Rust editing session makes the edits itself, undo and redo after a restart included. */
+async function compareEdited(name: string, recording: Recording) {
+  for (const [index, { request, expect }] of movedTo(edited, recording.asked).entries()) {
+    const answer = await probe.ask(request);
+    if (expect) check(`${name} step ${index} ${JSON.stringify(request).slice(0, 200)}`, expect, answer);
+  }
+  const folder = join(edited, basename(recording.folder));
+  check(`${name} edited files`, readdirSync(recording.folder).sort(), readdirSync(folder).sort());
+  check(`${name} edited project.json`, projectText(recording.folder), projectText(folder));
+  check(`${name} edited history.db`, withoutTimes(databaseContents(recording.folder)), withoutTimes(databaseContents(folder)));
 }
 
 async function compareFolders(name: string, recording: Recording) {
   const folder = await repeatInRust(recording);
+  await compareEdited(name, recording);
   check(`${name} files`, readdirSync(recording.folder).sort(), readdirSync(folder).sort());
   check(`${name} project.json`, projectText(recording.folder), projectText(folder));
   check(`${name} history.db`, databaseContents(recording.folder), databaseContents(folder));
