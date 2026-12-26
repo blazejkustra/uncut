@@ -35,8 +35,7 @@ impl Gpu {
         let (device, queue) = adapter
             .request_device(&DeviceDescriptor {
                 label: Some("uncut"),
-                // Decoders give 10-bit pictures as planes of 16 bits.
-                required_features: Features::TEXTURE_FORMAT_16BIT_NORM,
+                required_features: features_of(&adapter),
                 required_limits: adapter.limits(),
                 ..Default::default()
             })
@@ -53,6 +52,7 @@ impl Gpu {
         }))
     }
 
+    /// A software adapter does the work on the CPU.
     pub fn is_software(&self) -> bool {
         self.is_software
     }
@@ -68,4 +68,11 @@ impl Gpu {
         }
         Ok(())
     }
+}
+
+/// Decoders give 10-bit pictures as planes of 16 bits, and encoders take them. That such a plane can
+/// also be drawn into isn't promised everywhere, so it is asked for where it is.
+fn features_of(adapter: &wgpu::Adapter) -> Features {
+    let drawn_into = Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES;
+    Features::TEXTURE_FORMAT_16BIT_NORM | (adapter.features() & drawn_into)
 }
