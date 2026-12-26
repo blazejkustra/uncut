@@ -167,7 +167,11 @@ can be larger than memory.
                                        answers each case and compares it with its expect. Prints
                                        "DIFFERS <id> <path>: expected ..., got ..." per failure, then
                                        "<n> of <m> cases agree". Exit 1 on a difference and on 0 cases.
-  judge run --family <f>               check of cases/<f> and of cases/regressions
+  judge run --family <f> [--seeds n] [--seed s] [--stop-after n]
+                                       check of cases/<f> and of cases/regressions, then of the random
+                                       cases ts/generate.ts writes for those seeds (none by default)
+  judge generate --family <f> --seeds n [--seed s] [--out file]
+                                       ts/generate.ts
   judge diff <expected.jsonl> <actual.jsonl> --cases <paths> --tolerances <file>
                                        compares two files of answers; a missing answer is a failure
   judge report [paths] --features <FEATURES.tsv>
@@ -207,6 +211,10 @@ Run from anywhere with Node 24. Needs ajv: `pnpm install --frozen-lockfile --fil
   node ts/answer.ts --check [paths]    compare them with the stored ones
   node ts/report.ts [paths]            how often each op, refusal and problem code occurs
   node ts/faults.ts                    break a copy of the core in many ways; each must be caught
+  node ts/rust-faults.ts               the same for the Rust crates; hold the machine's lock, it builds
+  node ts/model.ts                     the answers crates/uncut-model/tests/node.jsonl holds: looks,
+                                       shader checks and example projects
+  node ts/compat.ts                    the answers crates/uncut-compat/tests/node.jsonl holds
   node ts/shrink.ts --id <id> --with "<command that answers>" [paths]
   node ts/harvest.ts --out cases --tests <a checkout of the same commit with every package installed>
   node ts/server-check.ts --server <the same kind of checkout> [paths]

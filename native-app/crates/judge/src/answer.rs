@@ -1,0 +1,121 @@
+use std::io::{Write, stdout};
+use std::path::Path;
+use std::sync::Arc;
+
+use anyhow::{Context, Result, bail};
+use serde_json::{Value, json};
+use uncut_compat::json;
+use uncut_model::{Module, Modules, Problem, validate_module, validate_ops, validate_project};
+
+use crate::cases::{self, Case, Line, Projects};
+use crate::files::Input;
+use crate::worker::Worker;
+
+/// Answers a function from its input and the project the input names.
+type Function = fn(&Modules, &Value, &Value) -> Result<Value>;
+
+const FUNCTIONS: [(&str, Function); 3] = [
+    ("validate.project", |modules, input, project| {
+        let modules = modules_for(modules, input)?;
+        Ok(problems(validate_project(project, &modules)))
+    }),
+    ("validate.ops", |_, input, _| {
+        Ok(problems(validate_ops(&input["ops"])))
+    }),
+    ("validate.module", |_, input, _| {
+        Ok(problems(validate_module(&input["manifest"])))
+    }),
+];
+
+fn problems(problems: Vec<Problem>) -> Value {
+    problems.iter().map(Problem::to_value).collect()
+}
+
+fn modules_for(installed: &Modules, input: &Value) -> Result<Modules> {
+    let list = |key: &str| {
+        input
+            .get(key)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+    };
+    let mut modules = installed.clone();
+    for id in list("withoutModules") {
+        modules.remove(id.as_str().context("a module id is a text")?);
+    }
+    for manifest in list("extraModules") {
+        let manifest = manifest.as_object().context("a manifest is an object")?;
+        modules.insert(Module::from_manifest(manifest.clone())?);
+    }
+    Ok(modules)
+}
+
+/// The answer of the Rust crates to a case: `{"ok"}`, `{"refused"}` or `{"crash"}`.
+pub struct Answerer {
+    modules: Arc<Modules>,
+    worker: Worker,
+}
+
+impl Answerer {
+    pub fn new(modules: &Path) -> Result<Self> {
+        let modules = Modules::load(modules).context("reading the built-in modules")?;
+        Ok(Self {
+            modules: Arc::new(modules),
+            worker: Worker::default(),
+        })
+    }
+
+    pub fn knows(&self, function: &str) -> bool {
+        FUNCTIONS.iter().any(|(known, _)| *known == function)
+    }
+
+    pub fn answer(&self, projects: &Projects, case: &Case) -> Value {
+        let answer = self
+            .function(&case.function)
+            .and_then(|function| self.call(function, projects, case));
+        match answer {
+            Ok(answer) => json!({ "ok": answer }),
+            Err(error) => json!({ "crash": format!("{error:#}") }),
+        }
+    }
+
+    fn function(&self, name: &str) -> Result<Function> {
+        match FUNCTIONS.iter().find(|(known, _)| *known == name) {
+            Some((_, function)) => Ok(*function),
+            None => bail!("no such function: {name}"),
+        }
+    }
+
+    fn call(&self, function: Function, projects: &Projects, case: &Case) -> Result<Value> {
+        let project = match case.input.get("project") {
+            Some(reference) => projects.resolve(reference)?,
+            None => Value::Null,
+        };
+        let modules = Arc::clone(&self.modules);
+        let input = case.input.clone();
+        self.worker
+            .run(move || function(&modules, &input, &project))?
+    }
+}
+
+pub fn print_answers(answerer: &Answerer, inputs: Vec<Input>, only: Option<&str>) -> Result<()> {
+    let mut output = stdout().lock();
+    let mut projects = Projects::default();
+    for line in inputs.into_iter().flat_map(cases::read) {
+        match line? {
+            Line::Definition { name, project } => projects.define(name, project),
+            Line::Case(case) if only.is_none_or(|only| only == case.id) => {
+                let mut line = json!({ "id": case.id });
+                let Value::Object(answer) = answerer.answer(&projects, &case) else {
+                    bail!("an answer is an object");
+                };
+                line.as_object_mut()
+                    .context("a line is an object")?
+                    .extend(answer);
+                writeln!(output, "{}", json::stringify(&line))?;
+            }
+            Line::Case(_) => {}
+        }
+    }
+    Ok(())
+}
