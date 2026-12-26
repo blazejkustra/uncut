@@ -10,11 +10,17 @@ import { REPOSITORY } from "./lib/core.ts";
 const USAGE = `node rust-faults.ts
 Breaks a scratch copy of the Rust crates, one fault at a time, and shows whether the judge catches it:
 first with the committed cases, then with random ones. Every fault is a build.
-  --seeds <n>   random seeds per family (default 200)
+  --seeds <n>   random seeds per family (default 1000)
+  --family <f>  only the faults of one family
   --only <text> only the faults whose name contains the text`;
 
 const { values } = parseArgs({
-  options: { seeds: { type: "string", default: "200" }, only: { type: "string" }, help: { type: "boolean", default: false } },
+  options: {
+    seeds: { type: "string", default: "1000" },
+    family: { type: "string" },
+    only: { type: "string" },
+    help: { type: "boolean", default: false },
+  },
 });
 if (values.help) {
   console.log(USAGE);
@@ -53,7 +59,9 @@ function judge(args: ReadonlyArray<string>) {
   return { ok: run.status === 0, output: `${run.stdout}${run.stderr}` };
 }
 
-const families = FAMILIES.filter((family) => RUST_FAULTS.some((fault) => fault.family === family));
+const isChosen = (fault: RustFault) => (!values.family || fault.family === values.family) && (!values.only || fault.name.includes(values.only));
+const chosen = RUST_FAULTS.filter(isChosen);
+const families = FAMILIES.filter((family) => chosen.some((fault) => fault.family === family));
 const casesOf = new Map<Family, ReadonlyArray<string>>();
 
 function writeRandomCases(family: Family): string {
@@ -63,9 +71,14 @@ function writeRandomCases(family: Family): string {
   return file;
 }
 
+/** What the crates can't answer yet of a family: its other functions, and projects with sequences. */
+const CHOICES: Partial<Record<Family, ReadonlyArray<string>>> = {
+  timeline: ["--function", "timeline.layout", "--function", "timeline.visualsAt", "--without-sequences"],
+};
+
 function firstDifference(family: Family): string | undefined {
   for (const cases of casesOf.get(family)!) {
-    const { ok, output } = judge(["check", "--stop-after", "1", cases]);
+    const { ok, output } = judge(["check", "--stop-after", "1", ...(CHOICES[family] ?? []), cases]);
     const found = /^DIFFERS (.*)$/m.exec(output)?.[1];
     if (found) return found.slice(0, 170);
     if (!ok) throw new Error(output.slice(0, 500));
@@ -98,7 +111,6 @@ function requireClean(when: string) {
 }
 
 let missed = 0;
-const chosen = RUST_FAULTS.filter((fault) => !values.only || fault.name.includes(values.only));
 try {
   copyCrates();
   build();
