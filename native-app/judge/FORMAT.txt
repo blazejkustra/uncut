@@ -10,7 +10,7 @@ only ever written by ts/generate.ts, ts/harvest.ts and ts/shrink.ts.
   FORMAT.txt              this file
   tolerances.toml         the only place a tolerance may be set
   cases/<family>/         committed cases, *.jsonl (families: edit, apply, validate, timeline, audio,
-                          checks, plan, speed, transcript, captions)
+                          checks, plan, speed, transcript, captions, library)
     random.jsonl            written by generate.ts from low seeds
     tests.jsonl             calls recorded from the TypeScript app's own tests (test/core)
   cases/regressions/      one line per bug found by random cases, made small by shrink.ts (may be absent)
@@ -251,6 +251,16 @@ TRANSCRIPT and CAPTIONS. What is said in the media, cuts by words, captions and 
   animation into the op of an earlier one, or into the loop that the pieces of a split share in memory.
   crates/uncut-core/tests/transcript.rs has both.
 
+LIBRARY. What a search for a sound finds, and who is thanked for it. Nothing is asked of a source here.
+  library.search     {queries, kind, sounds: [{title, tags, license, seconds?}]} -> for each query
+                     {online, alias, note, order, scores}: what the sources are asked for, the famous
+                     sound that was meant, and the places of the sounds in the order they are shown
+  library.bundled    {queries, category?} -> the ids of the sounds that come with Uncut, for each query
+  library.files      {queries, files: [{name, path, extension}]} -> the places of the files found, the same
+  library.credits    {project} -> {attribution, publicDomain, openverse, text}
+  library.words      {seconds: [n], limits: [{source, scope, left}]} -> {lengths, limits}: lengths as they
+                     are shown, and what is said when a source takes no more searches for `left` ms
+
 
 5. COMPARING
 
@@ -366,6 +376,7 @@ The committed random cases are made again with
 
   - Texts of the History tab: ts/core.ts asks about describeOp, and ts/store-check.ts compares the rows
     of both apps. Nothing asks about the notes agents get (locksNote, sectionsNote, sequencesNote).
+  node ts/generate.ts --family library --seeds 40 --out cases/library/random.jsonl
   - Planners of graphics' elements, of looks and effects, of section marks and slices (ts/core.ts asks
     about the last two), and what a take of the recorder puts on the timeline.
   - Going back to a revision from History, a project.json changed outside, undoStop, and the history's

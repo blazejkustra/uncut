@@ -1,5 +1,6 @@
 import type { SessionStep } from "../answer/session.ts";
 import type { Step } from "../answer/index.ts";
+import { FEATURE_OF_LIBRARY } from "./library.ts";
 import { FEATURE_OF_PLAN } from "./planFeatures.ts";
 import { FEATURE_OF_SPOKEN } from "./spokenFeatures.ts";
 
@@ -27,6 +28,7 @@ export const FEATURE_OF: Readonly<Record<string, string>> = {
   "checks.pluginFindings": "checks.run",
   ...FEATURE_OF_PLAN,
   ...FEATURE_OF_SPOKEN,
+  ...FEATURE_OF_LIBRARY,
 };
 
 const FEATURE_OF_STEP: Partial<Record<SessionStep["do"], string>> = {

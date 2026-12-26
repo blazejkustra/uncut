@@ -1,5 +1,6 @@
 import { CHECK_FAULTS } from "./checks.ts";
 import { faults, type RustFault } from "./fault.ts";
+import { LIBRARY_FAULTS } from "./library.ts";
 import { PLAN_FAULTS } from "./plans.ts";
 import { SPOKEN_FAULTS } from "./spoken.ts";
 
@@ -277,4 +278,5 @@ export const RUST_FAULTS: ReadonlyArray<RustFault> = [
   ...CHECK_FAULTS,
   ...PLAN_FAULTS,
   ...SPOKEN_FAULTS,
+  ...LIBRARY_FAULTS,
 ];

@@ -11,6 +11,7 @@ mod effects;
 mod files;
 mod frames;
 mod generate;
+mod library;
 mod plans;
 mod report;
 mod session;

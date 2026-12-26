@@ -13,6 +13,7 @@ use crate::edits;
 use crate::effects;
 use crate::files::Input;
 use crate::frames;
+use crate::library;
 use crate::plans;
 use crate::sounds;
 use crate::spoken;
@@ -21,7 +22,7 @@ use crate::worker::Worker;
 /// Answers a function from its input and the project the input names.
 type Function = fn(&Arc<Modules>, &Value, &Value) -> Result<Value>;
 
-const FUNCTIONS: [(&str, Function); 20] = [
+const FUNCTIONS: [(&str, Function); 25] = [
     ("validate.project", |modules, input, project| {
         let modules = modules_for(modules, input)?;
         Ok(problems(validate_project(project, &modules)))
@@ -71,6 +72,11 @@ const FUNCTIONS: [(&str, Function); 20] = [
     }),
     ("edit.session", edits::session),
     ("apply.session", edits::plain_session),
+    ("library.search", |_, input, _| library::search(input)),
+    ("library.bundled", |_, input, _| library::bundled(input)),
+    ("library.files", |_, input, _| library::files(input)),
+    ("library.credits", |_, _, project| library::credits(project)),
+    ("library.words", |_, input, _| library::words(input)),
 ];
 
 fn problems(problems: Vec<Problem>) -> Value {
