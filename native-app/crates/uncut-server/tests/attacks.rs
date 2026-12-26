@@ -150,7 +150,11 @@ fn a_poster_that_links_out_of_the_project_is_not_served() {
     let mut client = server.connect();
     let (folder, id) = film_with_picture(&server, &mut client);
     let target = format!("/media/thumb/{id}");
-    assert_eq!(client.ok("media.thumbnails", json!({})), json!([id]), "needs ffmpeg");
+    assert_eq!(
+        client.ok("media.thumbnails", json!({})),
+        json!([id]),
+        "needs ffmpeg"
+    );
     let served = authorised(address, &target);
     assert_eq!(served.status, 200);
     assert!(served.body.starts_with(&[0xFF, 0xD8]));

@@ -109,6 +109,14 @@ fn a_project_is_edited_undone_and_undone_again_after_a_restart() {
 }
 
 #[test]
+fn it_can_be_stopped_as_soon_as_it_is_ready() {
+    let folder = tempfile::tempdir().unwrap();
+    for _ in 0..20 {
+        start(&mut command(folder.path(), &[])).stop();
+    }
+}
+
+#[test]
 fn the_token_is_kept_and_shown_on_stderr_only() {
     let folder = tempfile::tempdir().unwrap();
     let first = start(&mut command(folder.path(), &[]));

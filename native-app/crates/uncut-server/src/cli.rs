@@ -9,7 +9,7 @@ use std::{env, process, thread};
 
 use clap::Parser;
 use serde_json::json;
-use tokio::signal::unix::{SignalKind, signal};
+use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use crate::http::is_loopback;
 use crate::pairing::{Pairing, TOKEN_FILE, load_or_make_token};
@@ -84,6 +84,7 @@ fn serve(arguments: &Arguments, given_token: Option<String>) -> Result<(), Strin
     };
     refuse_weak_token(&arguments.host, &token)?;
     let service = start_service(&data_folder)?;
+    let stops = Stops::listen(&service).map_err(|error| error.to_string())?;
     let access = Access {
         host: arguments.host.clone(),
         port: arguments.port,
@@ -94,7 +95,7 @@ fn serve(arguments: &Arguments, given_token: Option<String>) -> Result<(), Strin
         .listen(access.clone())
         .map_err(|error| format!("can't listen on {}: {error}", arguments.host))?;
     announce(&access, &listening, token_file.as_deref()).map_err(|error| error.to_string())?;
-    wait_for_signal(&service).map_err(|error| error.to_string())?;
+    stops.wait(&service);
     stop(service, listening);
     Ok(())
 }
@@ -143,16 +144,30 @@ fn announce(access: &Access, listening: &Listening, token_file: Option<&Path>) -
     write!(io::stderr(), "{}", pairing.text())
 }
 
-fn wait_for_signal(service: &Service) -> io::Result<()> {
-    service.block_on(async {
-        let mut terminated = signal(SignalKind::terminate())?;
-        let mut interrupted = signal(SignalKind::interrupt())?;
-        tokio::select! {
-            _ = terminated.recv() => {}
-            _ = interrupted.recv() => {}
-        }
-        Ok(())
-    })
+/// The signals that ask the program to stop, caught from the moment this is made.
+struct Stops {
+    terminated: Signal,
+    interrupted: Signal,
+}
+
+impl Stops {
+    fn listen(service: &Service) -> io::Result<Self> {
+        service.block_on(async {
+            Ok(Self {
+                terminated: signal(SignalKind::terminate())?,
+                interrupted: signal(SignalKind::interrupt())?,
+            })
+        })
+    }
+
+    fn wait(mut self, service: &Service) {
+        service.block_on(async {
+            tokio::select! {
+                _ = self.terminated.recv() => {}
+                _ = self.interrupted.recv() => {}
+            }
+        });
+    }
 }
 
 /// Closes the project. Whatever still runs after a second is left behind.
