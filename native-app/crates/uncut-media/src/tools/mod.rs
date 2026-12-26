@@ -1,0 +1,145 @@
+//! ffmpeg and ffprobe, as separate programs.
+
+mod environment;
+mod run;
+mod stream;
+
+use std::env;
+use std::ffi::{OsStr, OsString};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+pub use environment::tool_environment;
+pub use run::{Limits, Outcome, run};
+pub use stream::{Piece, ToolStream};
+
+use crate::MediaError;
+
+/// Files name other files, and ffmpeg follows them: a playlist or a concat list could make it fetch
+/// from the network. Every input is limited to files and pipes (D219).
+const LOCAL_ONLY: [&str; 2] = ["-protocol_whitelist", "file,pipe"];
+
+/// Where the media tools are. Either may be missing.
+#[derive(Clone, Debug, Default)]
+pub struct Tools {
+    ffmpeg: Option<PathBuf>,
+    ffprobe: Option<PathBuf>,
+}
+
+impl Tools {
+    pub fn new(ffmpeg: Option<PathBuf>, ffprobe: Option<PathBuf>) -> Self {
+        Self { ffmpeg, ffprobe }
+    }
+
+    /// The first ones in the folders of `path`, a list like `PATH`.
+    pub fn find_in(path: &OsStr) -> Self {
+        Self::new(find(path, "ffmpeg"), find(path, "ffprobe"))
+    }
+
+    pub fn from_environment() -> Self {
+        Self::find_in(&env::var_os("PATH").unwrap_or_default())
+    }
+
+    pub fn ffmpeg(&self) -> Result<&Path, MediaError> {
+        self.ffmpeg
+            .as_deref()
+            .ok_or(MediaError::MissingTool("ffmpeg"))
+    }
+
+    pub fn ffprobe(&self) -> Result<&Path, MediaError> {
+        self.ffprobe
+            .as_deref()
+            .ok_or(MediaError::MissingTool("ffprobe"))
+    }
+
+    /// `ffmpeg` that reads `input` and nothing from a terminal, with bounded threads.
+    pub(crate) fn ffmpeg_reading(&self, input: Input) -> Result<Command, MediaError> {
+        let mut command = tool(self.ffmpeg()?);
+        command.args(["-hide_banner", "-nostdin", "-nostats", "-y"]);
+        command.args(["-filter_threads", "2", "-threads", "2"]);
+        command.args(input.options).args(LOCAL_ONLY);
+        command.arg("-i").arg(input.path);
+        Ok(command)
+    }
+
+    /// `ffprobe` with the options of an input before its path.
+    pub(crate) fn ffprobe_reading(
+        &self,
+        options: &[&str],
+        input: Input,
+    ) -> Result<Command, MediaError> {
+        let mut command = tool(self.ffprobe()?);
+        command.args(["-v", "error"]).args(LOCAL_ONLY).args(options);
+        command.args(input.options).arg("-i").arg(input.path);
+        Ok(command)
+    }
+}
+
+/// A file with the options that come before it.
+pub(crate) struct Input {
+    options: Vec<OsString>,
+    path: PathBuf,
+}
+
+impl Input {
+    pub fn new(path: &Path) -> Self {
+        Self {
+            options: Vec::new(),
+            path: path.to_path_buf(),
+        }
+    }
+
+    pub fn with(mut self, options: impl IntoIterator<Item = impl Into<OsString>>) -> Self {
+        self.options.extend(options.into_iter().map(Into::into));
+        self
+    }
+}
+
+fn tool(program: &Path) -> Command {
+    let mut command = Command::new(program);
+    command.env_clear().envs(tool_environment(env::vars_os()));
+    command
+}
+
+fn find(path: &OsStr, name: &str) -> Option<PathBuf> {
+    env::split_paths(path)
+        .filter(|folder| folder.is_absolute())
+        .map(|folder| folder.join(name))
+        .find(|candidate| is_program(candidate))
+}
+
+fn is_program(path: &Path) -> bool {
+    path.metadata()
+        .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_input_is_limited_to_local_files() {
+        let tools = Tools::new(Some("/x/ffmpeg".into()), Some("/x/ffprobe".into()));
+        let input = || Input::new(Path::new("a.mp4")).with(["-ss", "2"]);
+        for command in [
+            tools.ffmpeg_reading(input()).unwrap(),
+            tools.ffprobe_reading(&["-show_format"], input()).unwrap(),
+        ] {
+            let arguments: Vec<_> = command.get_args().collect();
+            let position = |text: &str| arguments.iter().position(|a| *a == text);
+            assert!(position("-protocol_whitelist") < position("-i"));
+            assert_eq!(
+                position("file,pipe"),
+                position("-protocol_whitelist").map(|at| at + 1)
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_tool_is_a_typed_error() {
+        let tools = Tools::find_in(OsStr::new("/nowhere:relative"));
+        assert_eq!(tools.ffmpeg(), Err(MediaError::MissingTool("ffmpeg")));
+        assert_eq!(tools.ffprobe(), Err(MediaError::MissingTool("ffprobe")));
+    }
+}

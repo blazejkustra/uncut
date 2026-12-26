@@ -792,6 +792,11 @@ dependencies = [
 name = "uncut-media"
 version = "0.0.1"
 dependencies = [
+ "regex",
+ "rustix",
+ "serde",
+ "serde_json",
+ "thiserror",
  "uncut-compat",
  "uncut-model",
 ]
