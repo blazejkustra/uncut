@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 400 300">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffcf70"/><stop offset="1" stop-color="#c02f6b"/></linearGradient>
+    <clipPath id="hole"><circle cx="280" cy="150" r="70"/></clipPath>
+    <path id="wave" d="M20 220 C 80 120 140 320 200 220 S 320 120 380 220" fill="none"/>
+  </defs>
+  <rect width="400" height="300" rx="30" fill="url(#sky)"/>
+  <g clip-path="url(#hole)"><rect x="200" y="60" width="170" height="90" fill="#123a5c"/><rect x="200" y="150" width="170" height="90" fill="#fff" opacity="0.5"/></g>
+  <use xlink:href="#wave" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-dasharray="30 16"/>
+  <path d="M60 60h80v80h-80z M80 80h40v40h-40z" fill="#0c1a2b" fill-rule="evenodd"/>
+</svg>

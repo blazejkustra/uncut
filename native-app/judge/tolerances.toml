@@ -16,3 +16,25 @@ reason = "Gains, boxes, springs and curves: sin, exp and pow may differ in the l
 absolute = 1.000001e-6
 relative = 0
 reason = "Values stored rounded to a millionth: a last-bit difference before the rounding can move the stored value by one step."
+
+# Pictures, compared by `judge-pictures`. `similarity` is the least SSIM of the grey pictures, for
+# texts only around what is drawn. `colour` is the most that the mean colour of one of 48 by 27
+# regions may differ, of 255. `edge` is the most pixels an edge of the drawn box may be off at 1080p.
+
+[pictures.footage]
+similarity = 0.985
+colour = 2
+edge = 1
+reason = "JUDGE.md section 5, plain footage, box and crop: the scaler and its rounding differ, not what is shown."
+
+[pictures.still]
+similarity = 0.985
+colour = 2
+edge = 1
+reason = "The same bar as footage. The TypeScript app scales stills with the same filter."
+
+[pictures.text]
+similarity = 0.95
+colour = 3
+edge = 2
+reason = "JUDGE.md section 5, text: another rasteriser smooths edges in its own way. Lines and places must be the same."
