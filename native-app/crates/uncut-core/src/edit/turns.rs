@@ -8,9 +8,10 @@ use serde_json::Value;
 use uncut_model::{Id, Modules, Object, Op, Project};
 
 use super::draft::DraftTrack;
+use super::loops::SharedLoops;
 use super::sections::section_problem;
 use super::stage::item_after;
-use super::{Actor, Base, EditError, apply_edit};
+use super::{Actor, Base, EditError, apply_after, apply_edit};
 
 /// The author of what the user did.
 pub const USER: &str = "user";
@@ -152,11 +153,15 @@ pub fn undo_turn(
     }
     let kept = log.iter().filter(|edit| !edit.is_of(turn_id));
     let mut project = Arc::clone(initial);
+    let mut loops = SharedLoops::default();
     for edit in kept.clone() {
-        let applied = apply_edit(Base::Project(&project), &edit.ops, edit.actor(), modules);
+        let base = Base::Project(&project);
+        let applied = apply_after(&mut loops, base, &edit.ops, edit.actor(), modules);
         project = applied.map_err(|error| TurnError::Depends(dependency(edit, &error)))?;
     }
-    if section_problem(current, &project, Actor::User).is_some() {
+    let changed = section_problem(current, &project, Actor::User);
+    let changed = changed.map_err(|error| TurnError::Refused(error.message))?;
+    if changed.is_some() {
         let message = "Undoing this turn would change a locked section";
         return Err(TurnError::Refused(message.to_owned()));
     }

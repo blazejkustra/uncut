@@ -76,7 +76,7 @@ struct Dip {
 
 impl Timeline {
     pub fn new(project: &Arc<Project>) -> Self {
-        let project = flatten_sequences(project);
+        let project = flatten_sequences(project).unwrap_or_else(|_| Arc::clone(project));
         let layout = Layout::new(&project.tracks);
         let tracks = project.tracks.iter().enumerate();
         let lanes = tracks.map(|(index, track)| Lane::new(track, layout.starts(index)));

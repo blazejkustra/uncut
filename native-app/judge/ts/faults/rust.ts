@@ -175,6 +175,7 @@ export const RUST_FAULTS: ReadonlyArray<RustFault> = [
     ["a skip on the cut goes to both halves", "skips.iter().filter(|skip| skip.at > from)", "skips.iter().filter(|skip| skip.at >= from)"],
     ["a slip has no limit before its media", "(-item.local_frame(-in_of(item))).floor()", "1e9"],
   ]),
+  ...faults("apply", "uncut-core/src/moves.rs", [["what is at rest in a look sits a pixel low", "dy: 0.0,", "dy: 1.0,"]]),
   ...faults("apply", "uncut-core/src/edit/cut_keys.rs", [
     ["springs are cut as if every canvas had 30 fps", "rounded(curve.at(frame, fps))", "rounded(curve.at(frame, DEFAULT_FPS))"],
     ["an eased move is cut in one place only", "let mut frame = from.frame + 1.0;", "let mut frame = to.frame;"],

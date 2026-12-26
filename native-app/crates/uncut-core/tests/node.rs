@@ -19,9 +19,10 @@ use uncut_core::source::reversed_range;
 use uncut_core::text::{TextDecor, TextPlacement, character_count, look_of, word_count};
 use uncut_core::transcript::{HeardWord, Transcripts, words_in, words_on_main};
 use uncut_core::transition::{Reveal, RevealShape, TransitionEffect, incoming, outgoing};
+use uncut_core::words::describe_op;
 use uncut_maths::{FittedSpring, Spring};
 use uncut_model::{
-    Canvas, CaptionLines, CaptionWord, Item, ItemType, JsonField, Keyframe, ModuleUse, Object,
+    Canvas, CaptionLines, CaptionWord, Item, ItemType, JsonField, Keyframe, ModuleUse, Object, Op,
     Project, ProjectLut, SectionState, SpeedKey, Theme, Transform,
 };
 
@@ -587,6 +588,19 @@ fn parts_of_a_timeline() {
                 Err(problem) => json!({ "problem": problem }),
             };
             assert_close(&part, &expected["part"], &input["project"]);
+        }
+    }
+}
+
+#[test]
+fn words_of_ops() {
+    for (input, expected) in answers("describe") {
+        let project: Project = read(&input["project"]);
+        let told = input["told"].as_array().unwrap();
+        for (told, expected) in told.iter().zip(expected.as_array().unwrap()) {
+            let op = read::<Op>(&told["op"]);
+            let words = describe_op(&op, &project, told["hint"].as_str());
+            assert_eq!(words, expected.as_str().unwrap(), "{told}");
         }
     }
 }

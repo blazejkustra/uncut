@@ -22,10 +22,12 @@ use uncut_model::{JsonField, Modules, Op, Problem, Project, validate_change, val
 
 pub use inert::inert_field_problem;
 pub use section_plans::{SectionPlan, lock_rest, mark_section, remove_section};
+pub(crate) use slice::try_slice;
 pub use slice::{FrameRange, slice_project};
 pub use turns::{LoggedEdit, RedoneTurn, TurnError, USER, conflicts, redo_turn, undo_turn};
 
 use draft::{Draft, Halt};
+use loops::SharedLoops;
 
 const MAX_NAME_LENGTH: usize = 100;
 
@@ -72,11 +74,25 @@ pub fn apply_edit(
     actor: Actor,
     modules: &Modules,
 ) -> Result<Arc<Project>, EditError> {
+    apply_after(&mut SharedLoops::default(), base, ops, actor, modules)
+}
+
+/// `apply_edit` for one of several edits made in a row, whose splits `loops` remembers.
+fn apply_after(
+    loops: &mut SharedLoops,
+    base: Base,
+    ops: &[Op],
+    actor: Actor,
+    modules: &Modules,
+) -> Result<Arc<Project>, EditError> {
     let mut draft = match base {
         Base::Project(project) => Draft::of(project),
         Base::Unchecked(value) => Draft::read(value),
     };
-    match draft.apply_all(ops) {
+    draft.loops = std::mem::take(loops);
+    let applied = draft.apply_all(ops);
+    *loops = draft.loops.clone();
+    match applied {
         Err(Halt::Refused(error)) => return Err(error),
         Err(Halt::Unread) => return Err(invalid(validate_project(&draft.to_value(), modules))),
         Ok(()) => {}
@@ -128,12 +144,12 @@ fn invalid(problems: Vec<Problem>) -> EditError {
 }
 
 fn check_locks(before: &Arc<Project>, after: &Arc<Project>, actor: Actor) -> Result<(), EditError> {
-    if let Some(problem) = sections::section_problem(before, after, actor) {
+    if let Some(problem) = sections::section_problem(before, after, actor)? {
         let message = "The edit would change a locked section";
         return Err(EditError::with(message, vec![problem]));
     }
     let locked = match actor {
-        Actor::Agent => locks::lock_problem(before, after),
+        Actor::Agent => locks::lock_problem(before, after)?,
         Actor::User => None,
     };
     locked.map_or(Ok(()), |problem| {

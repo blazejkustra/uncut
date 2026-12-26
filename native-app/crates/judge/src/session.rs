@@ -4,6 +4,7 @@ use uncut_model::patch::Patch;
 
 use crate::cases::{Case, Projects};
 use crate::compare::difference;
+use crate::frames::with_resting_values;
 use crate::tolerance::Rule;
 
 const STATE_KEYS: [&str; 3] = ["revision", "canUndo", "canRedo"];
@@ -52,7 +53,8 @@ fn step_difference(
         return Ok(None);
     }
     let (Some(want_ok), Some(got_ok)) = (want.get("ok"), got.get("ok")) else {
-        return Ok(difference(want, got, rule, path));
+        let (want, got) = (with_resting_values(want), with_resting_values(got));
+        return Ok(difference(&want, &got, rule, path));
     };
     let state = STATE_KEYS
         .iter()
@@ -125,6 +127,25 @@ mod tests {
         };
         assert_eq!(compared(&case, steps(2), steps(2)), None);
         assert!(compared(&case, steps(2), steps(3)).is_some());
+    }
+
+    #[test]
+    fn a_look_leaves_out_what_is_at_rest() {
+        let case = case(json!([{"do": "look", "frames": [0]}]));
+        let look = |motion: Value| json!([{"visualsAt": [{"frame": 0, "visuals": [{"item": "a", "motion": motion}]}]}]);
+        let compared = |actual: Value| {
+            let (expected, actual) = (
+                json!({"steps": look(json!({}))}),
+                json!({"steps": look(actual)}),
+            );
+            let rule = Rule {
+                absolute: 1e-9,
+                ..Rule::default()
+            };
+            session_difference(&Projects::default(), &case, &expected, &actual, rule).unwrap()
+        };
+        assert_eq!(compared(json!({"dy": -3e-15})), None);
+        assert!(compared(json!({"dy": 0.5})).is_some());
     }
 
     #[test]

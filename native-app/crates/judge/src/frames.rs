@@ -25,21 +25,26 @@ const RESTING_MOTION: [(&str, i64); 7] = [
 ];
 
 /// An answer about visuals with every value that is left out at rest. One side may be a rounding
-/// error away from rest where the other has reached it.
+/// error away from rest where the other has reached it. The answer of `visualsAt`, or a look of an
+/// editing session.
 pub fn with_resting_values(answer: &Value) -> Value {
     let mut answer = answer.clone();
-    let frames = answer.get_mut("ok").and_then(Value::as_array_mut);
-    let visuals = frames.into_iter().flatten().flat_map(|frame| {
-        let visuals = frame.get_mut("visuals").and_then(Value::as_array_mut);
-        visuals.into_iter().flatten()
-    });
-    for visual in visuals {
+    for key in ["ok", "visualsAt"] {
+        if let Some(frames) = answer.get_mut(key).and_then(Value::as_array_mut) {
+            frames.iter_mut().for_each(fill_frame);
+        }
+    }
+    answer
+}
+
+fn fill_frame(frame: &mut Value) {
+    let visuals = frame.get_mut("visuals").and_then(Value::as_array_mut);
+    for visual in visuals.into_iter().flatten() {
         fill(visual, &RESTING_VALUES);
         if let Some(motion) = visual.get_mut("motion") {
             fill(motion, &RESTING_MOTION);
         }
     }
-    answer
 }
 
 fn fill(object: &mut Value, resting: &[(&str, i64)]) {
@@ -76,7 +81,9 @@ pub fn layout(project: &Value) -> Result<Value> {
 /// The project with what its sequences play in their place.
 pub fn flatten(project: &Value) -> Result<Value> {
     let project = Arc::new(Project::from_value(project.clone())?);
-    Ok(flatten_sequences(&project).to_value())
+    let flat = flatten_sequences(&project);
+    let flat = flat.map_err(|refused| anyhow::anyhow!(refused.message))?;
+    Ok(flat.to_value())
 }
 
 /// The project as it plays.
@@ -247,6 +254,15 @@ mod tests {
         assert_eq!(visual["zoom"], 1);
         assert_eq!(visual["motion"]["dx"], 4);
         assert_eq!(visual["motion"]["dy"], 0);
+    }
+
+    #[test]
+    fn a_look_of_a_session_is_filled_too() {
+        let look =
+            json!({ "layout": {}, "visualsAt": [{ "frame": 0, "visuals": [{ "motion": {} }] }] });
+        let filled = with_resting_values(&look);
+        assert_eq!(filled["visualsAt"][0]["visuals"][0]["motion"]["dy"], 0);
+        assert_eq!(filled["layout"], json!({}));
     }
 
     #[test]

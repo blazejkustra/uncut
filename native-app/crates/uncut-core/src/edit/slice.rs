@@ -4,6 +4,7 @@ use std::sync::Arc;
 use uncut_model::timeline::{resolve_starts, timeline_problems};
 use uncut_model::{Edge, Frame, Item, ItemType, Marker, Project, Scene, TimedModule, Track};
 
+use super::EditError;
 use super::cut::Cutter;
 use super::draft::{Halt, Part};
 use crate::layout::Layout;
@@ -33,22 +34,29 @@ impl FrameRange {
 /// A part of the timeline as a project of its own that begins at frame 0, without locks. Else why
 /// there is none. A move or a fade the range cuts through keeps what is left of it.
 pub fn slice_project(project: &Project, range: FrameRange) -> Result<Project, String> {
-    let range = range
-        .within(project)
-        .ok_or("That part of the timeline is empty.")?;
-    let media: Vec<_> = project.media.iter().cloned().map(Part::Read).collect();
-    let slicer = Slicer {
-        cutter: Cutter {
-            media: &media,
-            fps: project.canvas.fps,
-        },
-        range,
+    match try_slice(project, range) {
+        Ok(part) => part,
+        Err(refused) => Err(refused.message),
+    }
+}
+
+/// `slice_project` that tells a part that can't be from a cut that was refused, which happens only
+/// when ids repeat.
+pub(crate) fn try_slice(
+    project: &Project,
+    range: FrameRange,
+) -> Result<Result<Project, String>, EditError> {
+    let Some(range) = range.within(project) else {
+        return Ok(Err("That part of the timeline is empty.".to_owned()));
     };
-    let starts = resolve_starts(&project.tracks);
-    let tracks = project.tracks.iter();
-    let tracks = tracks.map(|track| slicer.track(track, &starts));
+    let tracks = Slicer::new(project, range)
+        .cut()
+        .map_err(|halt| match halt {
+            Halt::Refused(error) => error,
+            unread @ Halt::Unread => EditError::new(unread.into_message()),
+        })?;
     let mut part = Project {
-        tracks: tracks.collect::<Result<_, _>>()?,
+        tracks,
         markers: project
             .markers
             .as_ref()
@@ -57,13 +65,13 @@ pub fn slice_project(project: &Project, range: FrameRange) -> Result<Project, St
         ..project.clone()
     };
     remove_unfit_transitions(&mut part);
-    match timeline_problems(&part).first() {
+    Ok(match timeline_problems(&part).first() {
         None => Ok(part),
         Some(problem) => Err(format!(
             "That part can't be exported on its own: {}.",
             problem.message
         )),
-    }
+    })
 }
 
 impl FrameRange {
@@ -93,72 +101,121 @@ impl FrameRange {
     }
 }
 
-struct Slicer<'a> {
-    cutter: Cutter<'a>,
-    range: FrameRange,
+/// The frames a range cuts off the start and the end of an item.
+#[derive(Clone, Copy, Default)]
+struct CutOff {
+    head: Frame,
+    tail: Frame,
 }
 
-impl Slicer<'_> {
-    fn track(&self, track: &Track, starts: &HashMap<&str, Frame>) -> Result<Arc<Track>, String> {
-        let mut items: Vec<Arc<Item>> = Vec::new();
-        let mut end = 0.0;
-        for (index, item) in track.items.iter().enumerate() {
-            let start = starts[item.id.as_str()];
-            let Some(mut item) = self.item(item, start)? else {
-                continue;
-            };
-            if track.is_main() {
-                if index == 0 || self.cuts_transition(&item, start) {
-                    item.transition_in = None;
-                }
-                let start = f64::max(end, start - self.range.from);
-                item.gap = Some(start - end).filter(|gap| *gap > 0.0);
-                end = start + item.duration;
-            } else {
-                item.start = Some((start - self.range.from).max(0.0));
-            }
-            items.push(Arc::new(item));
+/// Cuts the items as ops would, which find an item by its id: of two with the same id both cuts
+/// reach the first.
+struct Slicer<'a> {
+    project: &'a Project,
+    range: FrameRange,
+    starts: HashMap<&'a str, Frame>,
+    has_repeated_ids: bool,
+    /// By track and item. None for those outside the range.
+    items: Vec<Vec<Option<Item>>>,
+    cut_off: HashMap<&'a str, CutOff>,
+    /// Where the items start that have a start of their own.
+    moved: HashMap<&'a str, Frame>,
+}
+
+impl<'a> Slicer<'a> {
+    fn new(project: &'a Project, range: FrameRange) -> Self {
+        let starts = resolve_starts(&project.tracks);
+        let tracks = project.tracks.iter();
+        let count: usize = tracks.clone().map(|track| track.items.len()).sum();
+        let unlocked = |item: &Arc<Item>| {
+            Some(Item {
+                locked: None,
+                ..Item::clone(item)
+            })
+        };
+        Self {
+            project,
+            range,
+            has_repeated_ids: starts.len() < count,
+            starts,
+            items: tracks
+                .map(|track| track.items.iter().map(unlocked).collect())
+                .collect(),
+            cut_off: HashMap::new(),
+            moved: HashMap::new(),
         }
-        Ok(Arc::new(Track {
-            items,
-            locked: None,
-            ..track.clone()
-        }))
     }
 
-    /// The part of an item inside the range.
-    fn item(&self, item: &Item, start: Frame) -> Result<Option<Item>, String> {
-        let mut item = Item {
-            locked: None,
-            ..item.clone()
+    fn cut(mut self) -> Result<Vec<Arc<Track>>, Halt> {
+        let project = self.project;
+        let media: Vec<_> = project.media.iter().cloned().map(Part::Read).collect();
+        let cutter = Cutter {
+            media: &media,
+            fps: project.canvas.fps,
         };
-        let follows_main = item.item_type == ItemType::Captions && item.covers_main == Some(true);
-        let mut head = 0.0;
-        let mut tail = 0.0;
-        if !follows_main {
-            let end = start + item.duration;
-            if end <= self.range.from || start >= self.range.to {
-                return Ok(None);
+        for (track, on) in project.tracks.iter().enumerate() {
+            for index in 0..on.items.len() {
+                self.cut_item(&cutter, track, index)?;
             }
-            head = f64::max(0.0, self.range.from - start);
-            tail = f64::max(0.0, end - self.range.to);
         }
-        for (edge, frames) in [(Edge::Start, head), (Edge::End, tail)] {
+        let items = std::mem::take(&mut self.items);
+        let tracks = project.tracks.iter().zip(items);
+        Ok(tracks
+            .map(|(track, items)| self.finish(track, items))
+            .collect())
+    }
+
+    fn cut_item(&mut self, cutter: &Cutter, track: usize, index: usize) -> Result<(), Halt> {
+        let on = &self.project.tracks[track];
+        let item = &on.items[index];
+        let start = self.starts[item.id.as_str()];
+        let FrameRange { from, to } = self.range;
+        if item.item_type == ItemType::Captions && item.covers_main == Some(true) {
+            self.moved.insert(&item.id, f64::max(0.0, start - from));
+            return Ok(());
+        }
+        let end = start + item.duration;
+        let is_outside = end <= from || start >= to;
+        let is_cut = index == 0 || self.cuts_transition(item, start);
+        let Some(target) = self.target(track, index) else {
+            return Ok(());
+        };
+        if is_outside {
+            *target = None;
+            return Ok(());
+        }
+        let Some(cut) = target else {
+            return Ok(());
+        };
+        let off = CutOff {
+            head: f64::max(0.0, from - start),
+            tail: f64::max(0.0, end - to),
+        };
+        for (edge, frames) in [(Edge::Start, off.head), (Edge::End, off.tail)] {
             if frames > 0.0 {
-                let trimmed = self.cutter.trim(&mut item, edge, frames);
-                trimmed.map_err(Halt::into_message)?;
+                cutter.trim(cut, edge, frames)?;
             }
         }
-        if head > 0.0 {
-            item.fade_in = shortened(item.fade_in, head);
-            shorten_animation(&mut item, "in", head);
+        if on.is_main() && item.transition_in.is_some() && is_cut {
+            cut.transition_in = None;
         }
-        if tail > 0.0 {
-            item.fade_out = shortened(item.fade_out, tail);
-            shorten_animation(&mut item, "out", tail);
+        if off.head > 0.0 || off.tail > 0.0 {
+            self.cut_off.insert(&item.id, off);
         }
-        fit_into_duration(&mut item);
-        Ok(Some(item))
+        if !on.is_main() {
+            self.moved.insert(&item.id, start.max(from) - from);
+        }
+        Ok(())
+    }
+
+    /// The item an op with this item's id would reach.
+    fn target(&mut self, track: usize, index: usize) -> Option<&mut Option<Item>> {
+        if !self.has_repeated_ids {
+            return self.items[track].get_mut(index);
+        }
+        let id = &self.project.tracks[track].items[index].id;
+        let mut items = self.items.iter_mut().flatten();
+        items.find(|item| item.as_ref().is_some_and(|item| item.id == *id))
     }
 
     /// Whether the range begins in the transition into an item, or before what plays there.
@@ -169,6 +226,42 @@ impl Slicer<'_> {
                 || start - half < self.range.from
                 || start + half > self.range.to
         })
+    }
+
+    /// A track with its items in their places in the part.
+    fn finish(&self, track: &Track, items: Vec<Option<Item>>) -> Arc<Track> {
+        let mut items: Vec<Item> = items.into_iter().flatten().collect();
+        let mut end = 0.0;
+        for item in &mut items {
+            let id = item.id.as_str();
+            if track.is_main() {
+                let start = f64::max(end, self.starts[id] - self.range.from);
+                item.gap = Some(start - end).filter(|gap| *gap > 0.0);
+                end = start + item.duration;
+            }
+            if let Some(start) = self.moved.get(id) {
+                item.start = Some(*start);
+            }
+            let off = self.cut_off.get(id).copied().unwrap_or_default();
+            shorten_ends(item, off);
+            fit_into_duration(item);
+        }
+        Arc::new(Track {
+            items: items.into_iter().map(Arc::new).collect(),
+            locked: None,
+            ..track.clone()
+        })
+    }
+}
+
+fn shorten_ends(item: &mut Item, CutOff { head, tail }: CutOff) {
+    if head > 0.0 {
+        item.fade_in = shortened(item.fade_in, head);
+        shorten_animation(item, "in", head);
+    }
+    if tail > 0.0 {
+        item.fade_out = shortened(item.fade_out, tail);
+        shorten_animation(item, "out", tail);
     }
 }
 

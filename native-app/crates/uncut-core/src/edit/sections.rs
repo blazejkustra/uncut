@@ -11,7 +11,7 @@ use uncut_model::{
     TimedModule, Track,
 };
 
-use super::Actor;
+use super::{Actor, EditError};
 use crate::captions::{Card, Cards};
 use crate::keys::{KeyProperty, curve_of};
 use crate::nesting::flatten_sequences;
@@ -47,7 +47,7 @@ pub(super) fn section_problem(
     before: &Arc<Project>,
     after: &Arc<Project>,
     actor: Actor,
-) -> Option<Problem> {
+) -> Result<Option<Problem>, EditError> {
     let sections = before.sections.as_deref().unwrap_or_default();
     let locked = sections.iter().filter(|section| is_locked(section));
     let (kept, unlocked): (Vec<_>, Vec<_>) =
@@ -55,13 +55,13 @@ pub(super) fn section_problem(
     if actor == Actor::Agent
         && let Some(section) = unlocked.first()
     {
-        return Some(unlocked_problem(section));
+        return Ok(Some(unlocked_problem(section)));
     }
     if kept.is_empty() {
-        return None;
+        return Ok(None);
     }
-    let before = flatten_sequences(before);
-    let after = flatten_sequences(after);
+    let before = flatten_sequences(before)?;
+    let after = flatten_sequences(after)?;
     let fps = before.canvas.fps;
     let changed = kept.iter().find(|section| {
         content(&before, section.start, section.end) != content(&after, section.start, section.end)
@@ -71,19 +71,22 @@ pub(super) fn section_problem(
             "{} are locked, and this would move or change what plays there; edit outside it without shifting it (an overwrite, not a ripple), or unlock it first",
             frames_of(section, fps)
         );
-        return Some(problem(section, message));
+        return Ok(Some(problem(section, message)));
     }
     if actor == Actor::User {
-        return None;
+        return Ok(None);
     }
     let changed = kept.iter().find(|section| {
         context(&before, section.start, section.end) != context(&after, section.start, section.end)
-    })?;
+    });
+    let Some(changed) = changed else {
+        return Ok(None);
+    };
     let message = format!(
         "{} are locked, and this would change how they look or sound (a track, the master, the canvas or a media file they use); leave those as they are, or ask the user to unlock it",
         frames_of(changed, fps)
     );
-    Some(problem(changed, message))
+    Ok(Some(problem(changed, message)))
 }
 
 fn is_locked(section: &Section) -> bool {

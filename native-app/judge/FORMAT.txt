@@ -156,7 +156,8 @@ Object keys: any order. Lists: same length, same order. An absent field and null
 Texts are equal unit for unit. Two whole numbers must be equal. Two numbers of which at least one has
 a fraction match when they are within the case's rule: gap <= absolute, or gap <= relative * larger.
 
-timeline.visualsAt leaves out what is at rest. Before comparing, both answers get these values back,
+The answer of timeline.visualsAt, and `visualsAt` in a look step of a session, leave out what is at
+rest. Before comparing, both answers get these values back,
 because a spring ends exactly at 1 on one side and one rounding step beside it on the other:
   of a visual     blur 0, shift 0, shiftY 0, zoom 1
   of its motion   dx 0, dy 0, blur 0, rotate 0, reveal 1, scale 1, fade 1
@@ -173,16 +174,13 @@ Reads cases from the files and folders given, or from standard input. Every comm
 can be larger than memory.
 
   judge answer [paths]                 the answers, for shrink.ts and for a look by hand
-  judge check [paths] [--family f] [--only id] [--function fn]... [--only-applies] [--stop-after n]
+  judge check [paths] [--family f] [--only id] [--function fn]... [--stop-after n]
                                        answers each case and compares it with its expect. Prints
                                        "DIFFERS <id> <path>: expected ..., got ..." per failure, then
                                        "<n> of <m> cases agree". Exit 1 on a difference and on 0 cases.
-  judge run --family <f> [--seeds n] [--seed s] [--function fn]... [--only-applies] [--stop-after n]
+  judge run --family <f> [--seeds n] [--seed s] [--function fn]... [--stop-after n]
                                        check of cases/<f> and of cases/regressions, then of the random
                                        cases ts/generate.ts writes for those seeds (none by default)
-  --function and --only-applies are for crates that can't answer a whole family yet. The second
-  leaves out the edit sessions that need more than their ops applied: a linked item that follows, a
-  base revision, undo and redo.
   judge generate --family <f> --seeds n [--seed s] [--out file]
                                        ts/generate.ts
   judge diff <expected.jsonl> <actual.jsonl> --cases <paths> --tolerances <file>
@@ -228,7 +226,8 @@ Run from anywhere with Node 24. Needs ajv: `pnpm install --frozen-lockfile --fil
   node ts/model.ts                     the answers crates/uncut-model/tests/node.jsonl holds: looks,
                                        shader checks and example projects
   node ts/core.ts                      the answers crates/uncut-core/tests/node.jsonl holds: looks, effects,
-                                       captions, words, slices, section marks
+                                       captions, words, slices, section marks,
+                                       history lines
   node ts/compat.ts                    the answers crates/uncut-compat/tests/node.jsonl holds
   node ts/shrink.ts --id <id> --with "<command that answers>" [paths]
   node ts/harvest.ts --out cases --tests <a checkout of the same commit with every package installed>
@@ -252,8 +251,8 @@ The committed random cases are made again with
 
 9. WHAT THESE CASES DON'T REACH
 
-  - Texts of the History tab (describeOp, linkLines) and the notes agents get (locksNote, sectionsNote,
-    sequencesNote).
+  - Texts of the History tab: ts/core.ts asks about describeOp, and ts/store-check.ts compares the rows
+    of both apps. Nothing asks about the notes agents get (locksNote, sectionsNote, sequencesNote).
   - Planners: link and unlink, move into sync, closing gaps, ramps. ts/core.ts asks about section marks
     and slices.
   - Going back to a revision from History, a project.json changed outside, undoStop, and the history's

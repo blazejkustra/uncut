@@ -4,6 +4,7 @@ use serde_json::Value;
 use uncut_compat::text::trim;
 use uncut_core::arrange::{link_lines, with_links};
 use uncut_core::edit::{LoggedEdit, USER, conflicts, inert_field_problem, name_problem};
+use uncut_core::words::describe_op;
 use uncut_core::{Actor, Base, apply_edit};
 use uncut_model::{JsonField, Op, Problem, Project, validate_ops};
 
@@ -57,7 +58,9 @@ impl<S: Storage> EditingSession<S> {
     /// Makes an edit, or refuses it whole. The first check that fails is the answer.
     pub fn edit(&mut self, edit: &Edit) -> Result<Snapshot, SessionError> {
         let ops = read_ops(&edit.ops)?;
-        self.refuse_future_base(edit.base_revision)?;
+        if let Some(base) = edit.base_revision.filter(|base| *base > self.revision) {
+            return Err(EditRefusal::of_future_base(base, self.revision).into());
+        }
         let agent_id = match &edit.agent {
             Some(agent) => Some(self.owner_of(&agent.turn_id)?),
             None => None,
@@ -97,7 +100,10 @@ impl<S: Storage> EditingSession<S> {
         synced: Vec<Op>,
         agent_id: Option<String>,
     ) -> Next {
-        let lines = link_lines(&self.project, &ops, &synced);
+        let summary = edit.summary.as_deref();
+        let lines = ops.iter().map(|op| describe_op(op, &project, summary));
+        let mut lines: Vec<_> = lines.collect();
+        lines.extend(link_lines(&self.project, &ops, &synced));
         let label = edit
             .summary
             .as_deref()
@@ -148,26 +154,6 @@ impl<S: Storage> EditingSession<S> {
     fn owner_of(&self, turn_id: &str) -> Result<String, SessionError> {
         let owner = self.storage.history().turn_agent(turn_id);
         owner.map_err(|error| self.failed(error).into())
-    }
-
-    fn refuse_future_base(&self, base: Option<i64>) -> Result<(), EditRefusal> {
-        let Some(base) = base.filter(|base| *base > self.revision) else {
-            return Ok(());
-        };
-        let message = format!(
-            "baseRevision {base} is newer than the project (revision {})",
-            self.revision
-        );
-        let problem = Problem::new(
-            "base-revision",
-            "/baseRevision",
-            "a revision from the future",
-        );
-        Err(EditRefusal::new(
-            RefusalKind::BaseRevision,
-            message,
-            vec![problem],
-        ))
     }
 
     /// Undo, redo and reload aren't edits, so nobody can tell what they touched. An agent that

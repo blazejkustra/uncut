@@ -53,10 +53,13 @@ pub(super) fn guard(track: &DraftTrack, item: &Part<Item>) -> Result<(), Halt> {
 
 /// What an agent's edit did to something the user locked. The ops themselves refuse a locked item:
 /// this finds what they reach from beside it, such as a ripple, a relink or a transition.
-pub(super) fn lock_problem(before: &Arc<Project>, after: &Arc<Project>) -> Option<Problem> {
+pub(super) fn lock_problem(
+    before: &Arc<Project>,
+    after: &Arc<Project>,
+) -> Result<Option<Problem>, EditError> {
     let mut tracks = before.tracks.iter().filter(|track| is_locked(track));
     if let Some(problem) = tracks.find_map(|track| changed_track(track, after)) {
-        return Some(problem);
+        return Ok(Some(problem));
     }
     let locked = before.tracks.iter().flat_map(|track| {
         let items = track.items.iter().enumerate();
@@ -65,14 +68,17 @@ pub(super) fn lock_problem(before: &Arc<Project>, after: &Arc<Project>) -> Optio
             .map(move |(index, _)| (track, index))
     });
     let mut locked = locked.peekable();
-    locked.peek()?;
+    if locked.peek().is_none() {
+        return Ok(None);
+    }
     let change = Change {
         starts_before: resolve_starts(&before.tracks),
         starts_after: resolve_starts(&after.tracks),
         before,
         after,
     };
-    locked.find_map(|(track, index)| change.problem_of(track, index))
+    let mut problems = locked.map(|(track, index)| change.problem_of(track, index));
+    problems.find_map(Result::transpose).transpose()
 }
 
 fn is_locked(track: &Track) -> bool {
@@ -126,9 +132,9 @@ struct Change<'a> {
 
 impl Change<'_> {
     /// What happened to a locked item.
-    fn problem_of(&self, track: &Track, index: usize) -> Option<Problem> {
+    fn problem_of(&self, track: &Track, index: usize) -> Result<Option<Problem>, EditError> {
         let item = &track.items[index];
-        let changed = || Some(item_problem(&track.id, &item.id));
+        let changed = || Ok(Some(item_problem(&track.id, &item.id)));
         let path = format!("/tracks/{}/items/{}", track.id, item.id);
         let Some((now_track, now_index)) = place_of(self.after, &item.id) else {
             return changed();
@@ -140,17 +146,18 @@ impl Change<'_> {
         if item.locked == Some(true) && now.locked != Some(true) {
             let id = &item.id;
             let message = format!("only the user can unlock \"{id}\"; ask them to");
-            return Some(problem(path, message));
+            return Ok(Some(problem(path, message)));
         }
         if !Arc::ptr_eq(item, now) && content(item) != content(now) {
             return changed();
         }
         if item.item_type == ItemType::Sequence
-            && sequence_content(self.before, item) != sequence_content(self.after, now)
+            && sequence_content(self.before, item)? != sequence_content(self.after, now)?
         {
             return changed();
         }
-        self.moved(item, &path)
+        let moved = self
+            .moved(item, &path)
             .or_else(|| self.relinked(item))
             .or_else(|| {
                 let was = next_transition(track, index);
@@ -161,7 +168,8 @@ impl Change<'_> {
                     );
                     problem(path, message)
                 })
-            })
+            });
+        Ok(moved)
     }
 
     fn moved(&self, item: &Item, path: &str) -> Option<Problem> {

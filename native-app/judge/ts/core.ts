@@ -15,6 +15,8 @@ import { STICKER_ART_IDS } from "../../../packages/core/src/visual/stickers.ts";
 import { incomingFx, irisRadius, type MaskShape, maskDistance, outgoingFx, TRANSITIONS } from "../../../packages/core/src/visual/transitions.ts";
 import { clampRange, type FrameRange, sliceProject } from "../../../packages/core/src/timeline/slice.ts";
 import { planLockRest, planMarkSection, planRemoveSection } from "../../../packages/core/src/timeline/sections.ts";
+import { describeOp } from "../../../packages/core/src/timeline/edit-log.ts";
+import { describedOps } from "./gen/changes.ts";
 import { exampleProjects, randomProject } from "./gen/world.ts";
 import { asJson, loadCore } from "./lib/core.ts";
 import { Random } from "./lib/random.ts";
@@ -299,6 +301,13 @@ function printSlices(project: Loose) {
   print("slice", { project, ranges }, ranges.map(cut));
 }
 
+function printDescriptions(project: Loose) {
+  const typed = project as unknown as Project;
+  const isWellFormed = ({ op }: { op: unknown }) => core.validation.validateOps([op]).length === 0;
+  const told = describedOps(rng, typed, 40).filter(isWellFormed);
+  print("describe", { project, told }, told.map(({ op, hint }) => describeOp(op, typed, hint)));
+}
+
 const NOTES = [undefined, "", "  Too slow ", "x".repeat(501)];
 function printSections() {
   const starts = [...new Set(times(rng.int(0, 5), () => rng.int(0, 20) * 10))] as Array<number>;
@@ -343,3 +352,4 @@ for (let i = 0; i < COUNT; i++) {
 }
 for (let i = 0; i < Math.ceil(COUNT / 5); i++) printSlices(asJson(randomProject(core, rng, examples)));
 for (let i = 0; i < COUNT; i++) printSections();
+for (let i = 0; i < Math.ceil(COUNT / 5); i++) printDescriptions(asJson(randomProject(core, rng, examples)));

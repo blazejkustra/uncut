@@ -8,35 +8,36 @@ use uncut_model::sequence_timeline;
 use uncut_model::timeline::{gap_of, resolve_starts};
 use uncut_model::{Frame, Id, Item, ItemType, JsonField, Project, Track};
 
-use crate::edit::{FrameRange, slice_project};
+use crate::edit::{EditError, FrameRange, try_slice};
 use crate::source::media_of;
 
 /// The project with every sequence item replaced by what it plays: its main items on Main, its other
 /// tracks beside Main. The ids of all these begin with the item's. The same project without sequences.
-pub fn flatten_sequences(project: &Arc<Project>) -> Arc<Project> {
+/// Refused only when ids repeat, as they do in no valid project.
+pub fn flatten_sequences(project: &Arc<Project>) -> Result<Arc<Project>, EditError> {
     if project.sequences.is_none() {
-        return Arc::clone(project);
+        return Ok(Arc::clone(project));
     }
-    Arc::new(flattened(project, &mut Vec::new()))
+    flattened(project, &mut Vec::new()).map(Arc::new)
 }
 
 /// `through` has the sequences that are being played already: one never plays itself.
-fn flattened(project: &Project, through: &mut Vec<Id>) -> Project {
+fn flattened(project: &Project, through: &mut Vec<Id>) -> Result<Project, EditError> {
     let mut flat = Project {
         sequences: None,
         ..project.clone()
     };
     let Some(main) = project.main_track() else {
-        return flat;
+        return Ok(flat);
     };
     if !main.items.iter().any(|item| is_sequence(item)) {
-        return flat;
+        return Ok(flat);
     }
     let mut played = Played::default();
     let starts = resolve_starts(&project.tracks);
     for item in &main.items {
         if is_sequence(item) {
-            let part = played_part(project, item, through);
+            let part = played_part(project, item, through)?;
             played.add_sequence(item, starts[item.id.as_str()], part.as_ref());
         } else {
             played.add(item);
@@ -44,7 +45,7 @@ fn flattened(project: &Project, through: &mut Vec<Id>) -> Project {
     }
     let tracks = project.tracks.iter();
     flat.tracks = tracks.flat_map(|track| played.instead_of(track)).collect();
-    flat
+    Ok(flat)
 }
 
 fn is_sequence(item: &Item) -> bool {
@@ -52,11 +53,16 @@ fn is_sequence(item: &Item) -> bool {
 }
 
 /// The frames of its sequence an item plays, as a project of their own that begins at 0.
-fn played_part(project: &Project, item: &Item, through: &mut Vec<Id>) -> Option<Project> {
-    let sequence = project.sequence(item.sequence.as_deref()?)?;
-    if through.contains(&sequence.id) {
-        return None;
-    }
+fn played_part(
+    project: &Project,
+    item: &Item,
+    through: &mut Vec<Id>,
+) -> Result<Option<Project>, EditError> {
+    let id = item.sequence.as_deref();
+    let sequence = id.and_then(|id| project.sequence(id));
+    let Some(sequence) = sequence.filter(|sequence| !through.contains(&sequence.id)) else {
+        return Ok(None);
+    };
     through.push(sequence.id.clone());
     let timeline = flattened(&sequence_timeline(project, sequence), through);
     through.pop();
@@ -65,7 +71,7 @@ fn played_part(project: &Project, item: &Item, through: &mut Vec<Id>) -> Option<
         from,
         to: from + item.duration,
     };
-    slice_project(&timeline, range).ok()
+    Ok(try_slice(&timeline?, range)?.ok())
 }
 
 /// What Main and the tracks beside it play, item by item.
@@ -170,8 +176,13 @@ fn with_inner_ids(item: &Item, owner: &str) -> Item {
 
 /// What a sequence item plays through every level, with the files of its clips, to compare two
 /// versions of it. None when it plays nothing.
-pub(crate) fn sequence_content(project: &Project, item: &Item) -> Option<String> {
-    let part = played_part(project, item, &mut Vec::new())?;
+pub(crate) fn sequence_content(
+    project: &Project,
+    item: &Item,
+) -> Result<Option<String>, EditError> {
+    let Some(part) = played_part(project, item, &mut Vec::new())? else {
+        return Ok(None);
+    };
     let file_of = |item: &Arc<Item>| {
         let media = media_of(project, item);
         media.map_or(Value::Null, |media| Value::from(media.path.as_str()))
@@ -180,5 +191,5 @@ pub(crate) fn sequence_content(project: &Project, item: &Item) -> Option<String>
         let files = track.items.iter().map(file_of).collect();
         Value::Array(vec![track.to_value(), files])
     });
-    Some(json::stringify(&tracks.collect()))
+    Ok(Some(json::stringify(&tracks.collect())))
 }

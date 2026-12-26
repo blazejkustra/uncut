@@ -6,8 +6,9 @@ use super::draft::Part;
 
 const LOOP: &str = "loop";
 
-/// The pieces that splits in one edit made of an item. They repeat their move at one pace, that of
-/// the shortest piece, as in the TypeScript app: a cut after the first one still changes all of them.
+/// The pieces that splits made of an item, in one edit or in the edits that undoing a turn makes
+/// again. They repeat their move at one pace, that of the shortest piece, as in the TypeScript app: a
+/// cut after the first one still changes all of them.
 #[derive(Clone, Debug, Default)]
 pub(super) struct SharedLoops(Vec<Pieces>);
 

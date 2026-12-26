@@ -49,12 +49,14 @@ export function difference(expected: any, actual: any, rule: Rule, path = ""): s
 const RESTING_VALUES = { blur: 0, shift: 0, shiftY: 0, zoom: 1 };
 const RESTING_MOTION = { dx: 0, dy: 0, blur: 0, rotate: 0, reveal: 1, scale: 1, fade: 1 };
 
-/** An answer about visuals with every value that is left out at rest, see FORMAT.txt section 5. */
-function withRestingValues(answer: any) {
-  if (!answer.ok) return answer;
+const withRestingValues = (frames: ReadonlyArray<any>) => {
   const filled = (visual: any) => ({ ...RESTING_VALUES, ...visual, motion: { ...RESTING_MOTION, ...visual.motion } });
-  return { ok: answer.ok.map(({ frame, visuals }: any) => ({ frame, visuals: visuals.map(filled) })) };
-}
+  return frames.map(({ frame, visuals }) => ({ frame, visuals: visuals.map(filled) }));
+};
+
+/** An answer about visuals with every value that is left out at rest, see FORMAT.txt section 5. */
+const withRest = (answer: any) => (answer.ok ? { ok: withRestingValues(answer.ok) } : answer);
+const lookWithRest = (answer: any) => (answer.visualsAt ? { ...answer, visualsAt: withRestingValues(answer.visualsAt) } : answer);
 
 interface SessionStepAnswer {
   readonly ok?: { readonly patch: Patch } & Record<string, unknown>;
@@ -72,7 +74,7 @@ function sessionDifference(core: Core, projects: Projects, task: Case, expected:
     const path = `/steps/${index}`;
     if (isMalformedOp(want) && got.refused) continue;
     if (!want.ok || !got.ok) {
-      const found = difference(want, got, rule, path);
+      const found = difference(lookWithRest(want), lookWithRest(got), rule, path);
       if (found) return found;
       continue;
     }
@@ -93,7 +95,7 @@ export function answerDifference(core: Core, projects: Projects, tolerances: Tol
   const rule = tolerances[task.tolerance];
   if (!rule) return `No tolerance named ${task.tolerance}`;
   if ("crash" in actual) return `crash: ${actual.crash}`;
-  if (task.fn === "timeline.visualsAt") return difference(withRestingValues(expected), withRestingValues(actual), rule);
+  if (task.fn === "timeline.visualsAt") return difference(withRest(expected), withRest(actual), rule);
   if (!isSession(task) || !("ok" in expected) || !("ok" in actual)) return difference(expected, actual, rule);
   return sessionDifference(core, projects, task, expected.ok, actual.ok, rule);
 }

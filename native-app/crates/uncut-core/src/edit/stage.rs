@@ -97,7 +97,9 @@ impl<'a> Stage<'a> {
         let track = &mut self.tracks[track];
         guard_track(track)?;
         let index = op.index.filter(|_| track.is_main());
-        insert_at(&mut track.items, index, Part::new(op.item.clone()));
+        let part = Part::<Item>::new(op.item.clone());
+        self.loops.leave(part.id());
+        insert_at(&mut track.items, index, part);
         Ok(())
     }
 

@@ -81,6 +81,18 @@ impl EditRefusal {
         Self::of_problem(kind, Problem::new(kind.as_str(), "/", message))
     }
 
+    /// An edit on a revision the project hasn't reached.
+    pub fn of_future_base(base: i64, revision: i64) -> Self {
+        let message =
+            format!("baseRevision {base} is newer than the project (revision {revision})");
+        let problem = Problem::new(
+            "base-revision",
+            "/baseRevision",
+            "a revision from the future",
+        );
+        Self::new(RefusalKind::BaseRevision, message, vec![problem])
+    }
+
     pub(super) fn of_edit(error: EditError) -> Self {
         Self::new(RefusalKind::Edit, error.message, error.problems)
     }

@@ -5,36 +5,8 @@ use serde_json::Value;
 use crate::answer::Answerer;
 use crate::cases::{self, Case, Line, Projects};
 use crate::compare::answer_difference;
-use crate::edits::only_applies;
 use crate::files::Input;
 use crate::tolerance::Tolerances;
-
-/// Which cases to check while the crates can't answer all of a family.
-#[derive(Args, Clone, Default)]
-pub struct Choice {
-    /// Check the cases of these functions only
-    #[arg(long = "function")]
-    functions: Vec<String>,
-    /// Leave out the editing sessions that need more than applying ops: links, newer edits, undo
-    #[arg(long)]
-    only_applies: bool,
-}
-
-impl Choice {
-    fn includes(&self, projects: &Projects, case: &Case) -> Result<bool> {
-        let is_chosen = self.functions.is_empty() || self.functions.contains(&case.function);
-        Ok(is_chosen && !(self.only_applies && needs_more(projects, case)?))
-    }
-}
-
-fn needs_more(projects: &Projects, case: &Case) -> Result<bool> {
-    if case.function != "edit.session" {
-        return Ok(false);
-    }
-    let project = projects.resolve(&case.input["project"])?;
-    let expected = case.expect.as_ref();
-    Ok(!expected.is_some_and(|expected| only_applies(&case.input, &project, expected)))
-}
 
 #[derive(Args, Clone, Default)]
 pub struct CheckOptions {
@@ -44,8 +16,9 @@ pub struct CheckOptions {
     /// Check one case
     #[arg(long)]
     only: Option<String>,
-    #[command(flatten)]
-    choice: Choice,
+    /// Check the cases of these functions only
+    #[arg(long = "function")]
+    functions: Vec<String>,
     /// Stop after this many differences
     #[arg(long, default_value_t = 20)]
     stop_after: usize,
@@ -53,21 +26,20 @@ pub struct CheckOptions {
 
 impl CheckOptions {
     /// For a family that is already chosen.
-    pub fn of_run(choice: Choice, stop_after: usize) -> Self {
+    pub fn of_run(functions: Vec<String>, stop_after: usize) -> Self {
         Self {
-            choice,
+            functions,
             stop_after,
             ..Self::default()
         }
     }
 
-    fn includes(&self, projects: &Projects, case: &Case) -> Result<bool> {
-        let is_chosen = self
-            .family
+    fn includes(&self, case: &Case) -> bool {
+        self.family
             .as_ref()
             .is_none_or(|family| family == case.family())
-            && self.only.as_ref().is_none_or(|only| *only == case.id);
-        Ok(is_chosen && self.choice.includes(projects, case)?)
+            && self.only.as_ref().is_none_or(|only| *only == case.id)
+            && (self.functions.is_empty() || self.functions.contains(&case.function))
     }
 }
 
@@ -101,7 +73,7 @@ impl Tally {
             }
             match line? {
                 Line::Definition { name, project } => projects.define(name, project),
-                Line::Case(case) if self.options.includes(&projects, &case)? => {
+                Line::Case(case) if self.options.includes(&case) => {
                     let actual = answerer.answer(&projects, &case);
                     let found = verdict(&projects, tolerances, &case, &actual)?;
                     self.count(&case, found);

@@ -4055,11 +4055,13 @@ version = "0.0.1"
 dependencies = [
  "anyhow",
  "clap",
+ "indexmap",
  "serde_json",
  "tempfile",
  "uncut-compat",
  "uncut-core",
  "uncut-model",
+ "uncut-store",
 ]
 
 [[package]]
