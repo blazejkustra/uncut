@@ -18,7 +18,7 @@ const PAINTER = "uncut-render/src/painter/mod.rs";
 export const PICTURE_FAULTS: ReadonlyArray<PictureFault> = [
   { name: "wrong matrix: BT.601 for BT.709", file: COLOUR, find: "const BT709: Luma = Luma(0.2126, 0.0722);", replace: "const BT709: Luma = Luma(0.299, 0.114);", caughtBy: "video-plain" },
   { name: "wrong range: limited read as full", file: COLOUR, find: "Some(if is_full_range {", replace: "Some(if is_full_range || bits == 8 {", caughtBy: "video-plain" },
-  { name: "wrong order: the top layer first", file: COMPOSITOR, find: "for layer in &plan.layers {", replace: "for layer in plan.layers.iter().rev() {", caughtBy: "video-half-opacity" },
+  { name: "wrong order: the top layer first", file: COMPOSITOR, find: "for layer in &plan.layers {", replace: "for layer in plan.layers.iter().rev() {", caughtBy: "still-clear" },
   {
     name: "half a pixel to the right",
     file: FOOTAGE_SHADER,
