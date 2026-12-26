@@ -4,6 +4,7 @@ mod gate;
 mod licences;
 mod lock;
 mod size;
+mod tone;
 
 use std::path::PathBuf;
 
@@ -24,6 +25,8 @@ enum Task {
     Licences(ManifestArgs),
     /// Print the size of the target folder and clean it above 12 GB
     Size,
+    /// Make the tables that turn HDR colours into SDR ones, with the ffmpeg on the PATH
+    Tone,
     /// Run fmt, clippy, tests, check-deps and licences under the machine lock
     Gate,
 }
@@ -46,6 +49,7 @@ fn main() -> anyhow::Result<()> {
         Task::CheckDeps(args) => check_deps::run(&args.path()),
         Task::Licences(args) => licences::run(&args.path()),
         Task::Size => size::run(),
+        Task::Tone => tone::run(),
         Task::Gate => gate::run(),
     }
 }
