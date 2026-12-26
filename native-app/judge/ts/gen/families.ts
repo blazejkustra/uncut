@@ -8,6 +8,7 @@ import { type AgentTurn, EditingSession, type NamedAgent } from "../answer/sessi
 import { EditWriter } from "./edits.ts";
 import { sessionCovers } from "./features.ts";
 import { tellingFrames } from "./frames.ts";
+import { sampleManifest, sampleOp, sampleProject, sampleProps } from "./schemas.ts";
 import { breakRules, breakShape } from "./spoil.ts";
 import { randomProject } from "./world.ts";
 
@@ -112,6 +113,7 @@ function* editDrafts({ core, examples, seed, steps }: Generation): Generator<Dra
 }
 
 const MUTANTS = 14;
+const SAMPLES = 3;
 
 function* validateDrafts({ core, examples, seed }: Generation): Generator<Draft> {
   const rng = randomFor("validate", seed);
@@ -136,6 +138,16 @@ function* validateDrafts({ core, examples, seed }: Generation): Generator<Draft>
   const manifest = structuredClone(rng.pick([...core.modules.values()]));
   breakShape(manifest, rng);
   yield { ...shared, id: `validate.module.${seed}`, fn: "validate.module", input: { manifest: asJson(manifest) } };
+  const dressed = structuredClone(project) as any;
+  for (const item of dressed.tracks.flatMap((track: any) => track.items)) if (item.type === "component") item.props = sampleProps(rng);
+  const props = core.patches.diff(project, asJson(dressed));
+  yield { ...shared, id: `validate.project.${seed}.props`, fn: "validate.project", input: { project: { base: define, patch: props } } };
+  for (let index = 0; index < SAMPLES; index++) {
+    const id = `${seed}.sample-${index}`;
+    yield { ...shared, id: `validate.project.${id}`, fn: "validate.project", input: { project: asJson(sampleProject(rng)) as unknown as Project } };
+    yield { ...shared, id: `validate.ops.${id}`, fn: "validate.ops", input: { ops: [asJson(sampleOp(rng))] } };
+    yield { ...shared, id: `validate.module.${id}`, fn: "validate.module", input: { manifest: asJson(sampleManifest(rng)) } };
+  }
 }
 
 const FRAMES = 12;
