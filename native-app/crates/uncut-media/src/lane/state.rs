@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::shelf::{Direction, Entry, Need, Shelf, Window};
-use crate::pool::Place;
+use crate::pool::{Place, Wish};
 use crate::{Frame, LaneState, MediaError, MediaTime, SourceInfo, Taken};
 
 /// A decoder nobody used for this long is closed.
@@ -20,6 +20,8 @@ pub(super) struct State {
     at: MediaTime,
     direction: Direction,
     ahead: usize,
+    /// How many frames the lane may hold at most.
+    share: usize,
     size: Option<(u32, u32)>,
     is_size_new: bool,
     shelf: Shelf,
@@ -75,6 +77,7 @@ impl State {
             frame_bytes,
             direction: Direction::Forward,
             ahead,
+            share: usize::MAX,
             is_size_new: true,
             shelf: Shelf::default(),
             shown: None,
@@ -200,6 +203,23 @@ impl State {
         self.prune()
     }
 
+    /// What an open lane would hold with all the memory for itself.
+    pub fn wish(&self) -> Option<Wish> {
+        let window = Window {
+            most: usize::MAX,
+            ..self.window()
+        };
+        self.is_open.then(|| Wish {
+            frames: window.frames(),
+            frame_bytes: self.frame_bytes,
+        })
+    }
+
+    pub fn set_share(&mut self, share: usize) -> Vec<Entry> {
+        self.share = share;
+        self.prune()
+    }
+
     pub fn close(&mut self) {
         self.is_over = true;
     }
@@ -220,6 +240,7 @@ impl State {
             frame_bytes: self.frame_bytes,
             frame: self.info.rate.picture(),
             first: self.info.first,
+            most: self.share,
         }
     }
 
@@ -282,8 +303,7 @@ impl State {
     }
 
     fn is_reached(&self, goal: Need) -> bool {
-        let is_read = self.cursor.is_some_and(|cursor| cursor >= goal.to);
-        is_read && self.shelf.at(goal.to).is_some()
+        self.cursor.is_some_and(|cursor| cursor > goal.to)
     }
 
     fn rest(&mut self) -> Order {
@@ -439,20 +459,11 @@ mod tests {
 
     #[test]
     fn an_idle_decoder_closes_after_ten_seconds_and_a_new_time_wakes_it() {
-        let info = SourceInfo {
-            size: (64, 64),
-            rotation: Rotation::None,
-            colour: Colour::default(),
-            rate: Rate { num: 30, den: 1 },
-            first: MediaTime::ZERO,
-            end: MediaTime::new(1, 30),
-            frames: 1,
-        };
-        let mut state = State::new(info, 100, MediaTime::ZERO, 1, None);
+        let mut state = State::new(info(1), 100, MediaTime::ZERO, 1, None);
         state.opened();
         assert!(matches!(state.next_order(), Order::Read(_)));
         state.started(0, MediaTime::ZERO);
-        let (frame, place) = still();
+        let (frame, place) = still(0);
         assert!(state.accept(0, frame, place).is_empty());
         assert!(matches!(state.next_order(), Order::Rest(Some(_))));
         state.used_at -= IDLE_LIMIT;
@@ -467,10 +478,39 @@ mod tests {
         assert!(!state.report(1).parked);
     }
 
-    fn still() -> (Frame, Place) {
+    #[test]
+    fn a_frame_that_lost_its_room_does_not_send_the_reader_to_the_end() {
+        let mut state = State::new(info(300), 100, MediaTime::ZERO, 6, None);
+        state.opened();
+        assert!(matches!(state.next_order(), Order::Read(_)));
+        state.started(0, MediaTime::ZERO);
+        for number in 0..2 {
+            let (frame, place) = still(number);
+            state.accept(0, frame, place);
+            assert!(matches!(state.next_order(), Order::Read(_)));
+        }
+        let (frame, place) = still(2);
+        state.accept(0, frame, place);
+        assert_eq!(state.set_share(2).len(), 1);
+        assert!(matches!(state.next_order(), Order::Rest(Some(_))));
+    }
+
+    fn info(frames: u64) -> SourceInfo {
+        SourceInfo {
+            size: (64, 64),
+            rotation: Rotation::None,
+            colour: Colour::default(),
+            rate: Rate { num: 30, den: 1 },
+            first: MediaTime::ZERO,
+            end: MediaTime::new(frames as i64, 30),
+            frames,
+        }
+    }
+
+    fn still(number: i64) -> (Frame, Place) {
         let frame = Frame {
-            start: MediaTime::ZERO,
-            end: MediaTime::FOREVER,
+            start: MediaTime::new(number, 30),
+            end: MediaTime::new(number + 1, 30),
             size: (64, 64),
             source_size: (64, 64),
             rotation: Rotation::None,

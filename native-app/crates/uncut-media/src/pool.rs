@@ -47,6 +47,16 @@ pub struct LanePool {
 struct PoolState {
     used: PoolUse,
     waiting: Vec<Arc<Bell>>,
+    wishes: Vec<(Arc<Bell>, Wish)>,
+    /// What came out for the wishes at the last count.
+    frames_each: usize,
+}
+
+/// How many frames of which size a lane would like to hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Wish {
+    pub frames: usize,
+    pub frame_bytes: u64,
 }
 
 impl LanePool {
@@ -68,6 +78,27 @@ impl LanePool {
 
     pub fn used(&self) -> PoolUse {
         lock(&self.state).used
+    }
+
+    /// Tells what an open lane would like to hold, and returns how many frames it may: all it
+    /// wishes, or when that is too much together, the same number for each lane.
+    pub(crate) fn wish(&self, bell: &Arc<Bell>, wish: Wish) -> usize {
+        let mut state = lock(&self.state);
+        match state.wish_of(bell) {
+            Some(index) => state.wishes[index].1 = wish,
+            None => state.wishes.push((Arc::clone(bell), wish)),
+        }
+        state.share_out(&self.limits, Some(bell));
+        state.frames_each
+    }
+
+    /// The lane's decoder is closed.
+    pub(crate) fn unwish(&self, bell: &Arc<Bell>) {
+        let mut state = lock(&self.state);
+        if let Some(index) = state.wish_of(bell) {
+            state.wishes.swap_remove(index);
+            state.share_out(&self.limits, None);
+        }
     }
 
     /// Room for a decoder. A lane on screen gets it although the references are over their limit.
@@ -133,6 +164,34 @@ impl LanePool {
 }
 
 impl PoolState {
+    fn wish_of(&self, bell: &Arc<Bell>) -> Option<usize> {
+        self.wishes
+            .iter()
+            .position(|(known, _)| Arc::ptr_eq(known, bell))
+    }
+
+    /// Counts again, and wakes the other lanes when their share has changed.
+    fn share_out(&mut self, limits: &PoolLimits, asking: Option<&Arc<Bell>>) {
+        let bytes_with = |frames: usize| -> u64 {
+            let bytes = |wish: &Wish| wish.frames.min(frames) as u64 * wish.frame_bytes;
+            self.wishes.iter().map(|(_, wish)| bytes(wish)).sum()
+        };
+        let most = self.wishes.iter().map(|(_, wish)| wish.frames).max();
+        let frames_each = (2..=most.unwrap_or(1))
+            .take_while(|frames| bytes_with(*frames) <= limits.frame_bytes)
+            .last()
+            .unwrap_or(1);
+        if frames_each == self.frames_each {
+            return;
+        }
+        self.frames_each = frames_each;
+        for (bell, _) in &self.wishes {
+            if asking.is_none_or(|asking| !Arc::ptr_eq(asking, bell)) {
+                bell.ring();
+            }
+        }
+    }
+
     fn wait(&mut self, bell: &Arc<Bell>) {
         if !self.waiting.iter().any(|known| Arc::ptr_eq(known, bell)) {
             self.waiting.push(Arc::clone(bell));
@@ -250,6 +309,24 @@ mod tests {
         let giant = pool.open_decoder(500, false, &bell);
         assert!(giant.is_some());
         assert!(pool.open_decoder(1, false, &bell).is_none());
+    }
+
+    #[test]
+    fn lanes_that_wish_too_much_get_the_same_number_of_frames() {
+        let pool = pool();
+        let bells: [Arc<Bell>; 3] = Default::default();
+        let wish = |frames, frame_bytes| Wish {
+            frames,
+            frame_bytes,
+        };
+        assert_eq!(pool.wish(&bells[0], wish(6, 10)), 6);
+        assert_eq!(pool.wish(&bells[1], wish(2, 20)), 6);
+        assert_eq!(pool.wish(&bells[2], wish(6, 10)), 3);
+        bells[0].wait(None);
+        assert_eq!(pool.wish(&bells[0], wish(6, 10)), 3);
+        assert_eq!(pool.wish(&bells[2], wish(1, 500)), 1);
+        pool.unwish(&bells[2]);
+        assert_eq!(pool.wish(&bells[1], wish(2, 20)), 6);
     }
 
     #[test]

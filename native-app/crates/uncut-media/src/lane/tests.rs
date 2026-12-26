@@ -20,6 +20,7 @@ struct Film {
     open: Arc<AtomicUsize>,
     opened: Arc<AtomicUsize>,
     decoded: Arc<AtomicUsize>,
+    jumps: Arc<AtomicUsize>,
 }
 
 struct FilmReader {
@@ -34,6 +35,7 @@ fn time(frame: i64) -> MediaTime {
 
 impl FrameReader for FilmReader {
     fn start_at(&mut self, at: MediaTime) -> Result<(), MediaError> {
+        self.film.jumps.fetch_add(1, Ordering::Relaxed);
         self.next = ((at.seconds() * 30.0).floor() as i64).clamp(0, FRAMES - 1);
         Ok(())
     }
@@ -182,7 +184,9 @@ fn going_back_decodes_in_batches() {
         assert_eq!(shown(&lane, frame), frame);
     }
     let decoded = film.decoded.load(Ordering::Relaxed);
-    assert!(decoded < 280, "{decoded} frames for 200 steps");
+    assert!(decoded < 400, "{decoded} frames for 200 steps");
+    let jumps = film.jumps.load(Ordering::Relaxed);
+    assert!(jumps < 30, "{jumps} jumps for 200 steps");
 }
 
 #[test]

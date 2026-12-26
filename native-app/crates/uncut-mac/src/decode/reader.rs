@@ -15,6 +15,8 @@ use super::{info_of, unsupported};
 
 /// Frames the decoder may work on beyond those it has to hold back for their order.
 const SPARE_FRAMES: usize = 3;
+/// After so many frames without a picture the damage isn't a gap to play over.
+const MOST_LOST: usize = 300;
 const STOP_CHECK: Duration = Duration::from_millis(20);
 const SILENCE: Duration = Duration::from_secs(5);
 
@@ -44,6 +46,8 @@ struct Run {
     first_rank: usize,
     /// What was asked of the decoder: nothing while it works, then the picture or none.
     asked: BTreeMap<usize, Option<Result<NativePicture, i32>>>,
+    /// How many frames in a row had no picture.
+    lost: usize,
     /// Why no more samples can be read.
     broken: Option<MediaError>,
 }
@@ -232,8 +236,16 @@ impl FrameReader for VideoReader {
             if let Some(Some(result)) = self.run.asked.get_mut(&rank).map(Option::take) {
                 self.run.asked.remove(&rank);
                 self.run.next_rank += 1;
-                if let Ok(picture) = result {
-                    return Ok(Read::Frame(self.frame(rank, picture)?));
+                match result {
+                    Ok(picture) => {
+                        self.run.lost = 0;
+                        return Ok(Read::Frame(self.frame(rank, picture)?));
+                    }
+                    Err(_) if self.run.lost < MOST_LOST => self.run.lost += 1,
+                    Err(status) => {
+                        let text = format!("VideoToolbox decodes nothing here: {status}");
+                        return Err(MediaError::Decoder(text));
+                    }
                 }
                 continue;
             }

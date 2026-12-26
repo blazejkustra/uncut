@@ -171,14 +171,23 @@ pub(super) struct Window {
     pub frame: MediaTime,
     /// When the first frame of the file begins.
     pub first: MediaTime,
+    /// The share of the memory: no more frames than this.
+    pub most: usize,
 }
 
 impl Window {
     fn ahead(&self) -> usize {
         match self.direction {
-            Direction::Forward => self.ahead.max(1),
-            Direction::Backward => AHEAD_WHEN_BACKWARD.min(self.ahead.max(1)),
+            Direction::Forward => self.ahead.clamp(1, self.most),
+            Direction::Backward => AHEAD_WHEN_BACKWARD
+                .min(self.ahead)
+                .clamp(1, self.most.div_ceil(2)),
         }
+    }
+
+    /// All frames together.
+    pub fn frames(&self) -> usize {
+        self.ahead() + self.behind()
     }
 
     fn behind(&self) -> usize {
@@ -186,7 +195,8 @@ impl Window {
             Direction::Forward => 0,
             Direction::Backward => {
                 let fitting = BYTES_BEHIND / self.frame_bytes.max(1);
-                (fitting as usize).clamp(2, MOST_BEHIND)
+                let wanted = (fitting as usize).clamp(2, MOST_BEHIND);
+                wanted.min(self.most - self.ahead())
             }
         }
     }

@@ -202,6 +202,12 @@ struct Worker {
     decoder: Option<Decoder>,
 }
 
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.pool.unwish(&self.shared.bell);
+    }
+}
+
 /// The place comes last, so that it is given back when the reader is gone.
 struct Decoder {
     reader: Box<dyn FrameReader>,
@@ -212,6 +218,7 @@ impl Worker {
     fn run(mut self) {
         loop {
             let seen = self.shared.interrupts.load(Ordering::Relaxed);
+            self.ask_for_a_share();
             let order = lock(&self.shared.state).next_order();
             match order {
                 Order::Quit => return,
@@ -222,14 +229,29 @@ impl Worker {
         }
     }
 
+    fn ask_for_a_share(&self) {
+        let wish = lock(&self.shared.state).wish();
+        let Some(wish) = wish else {
+            return;
+        };
+        let share = self.pool.wish(&self.shared.bell, wish);
+        let evicted = lock(&self.shared.state).set_share(share);
+        drop(evicted);
+    }
+
     fn close(&mut self) {
         self.decoder = None;
+        self.pool.unwish(&self.shared.bell);
         let evicted = lock(&self.shared.state).closed();
         drop(evicted);
     }
 
     fn read(&mut self, errand: Errand, seen: u64) {
-        let epoch = errand.epoch;
+        match self.has_decoder(errand.is_on_screen) {
+            Ok(true) => {}
+            Ok(false) => return self.wait_for_room(),
+            Err(error) => return self.fail(errand.epoch, error),
+        }
         let Some(place) =
             self.pool
                 .keep_frame(errand.frame_bytes, errand.is_needed, &self.shared.bell)
@@ -240,53 +262,61 @@ impl Worker {
             }
             return;
         };
-        let outcome = match self.reach(&errand) {
-            Ok(true) => self.next(seen),
-            Ok(false) => return self.wait_for_room(),
-            Err(error) => Err(error),
+        let read = match self.reach(&errand).and_then(|()| self.next(seen)) {
+            Ok(read) => read,
+            Err(error) => return self.fail(errand.epoch, error),
         };
-        let mut state = lock(&self.shared.state);
-        let evicted = match outcome {
-            Ok(Read::Frame(frame)) => state.accept(epoch, frame, place),
-            Ok(Read::Stopped) => Vec::new(),
-            Ok(Read::End) => {
-                state.accept_end(epoch);
-                Vec::new()
-            }
-            Err(error) => {
-                state.failed(epoch, error);
-                drop(state);
-                self.close();
-                state = lock(&self.shared.state);
-                Vec::new()
-            }
+        let (evicted, is_missed) = {
+            let mut state = lock(&self.shared.state);
+            let evicted = match read {
+                Read::Frame(frame) => state.accept(errand.epoch, frame, place),
+                Read::Stopped => Vec::new(),
+                Read::End => {
+                    state.accept_end(errand.epoch);
+                    Vec::new()
+                }
+            };
+            (evicted, state.take_miss())
         };
-        let is_missed = state.take_miss();
-        drop(state);
         drop(evicted);
         self.shared.tell(is_missed);
     }
 
-    /// Opens the decoder if need be and brings it to the frame that is asked. False when there is
-    /// no room for a decoder.
-    fn reach(&mut self, errand: &Errand) -> Result<bool, MediaError> {
-        if self.decoder.is_none() {
-            let bell = &self.shared.bell;
-            let place = self
-                .pool
-                .open_decoder(self.reference_bytes, errand.is_on_screen, bell);
-            let Some(place) = place else {
-                return Ok(false);
-            };
-            let reader = (self.open)()?;
-            self.decoder = Some(Decoder {
-                reader,
-                _place: place,
-            });
-            lock(&self.shared.state).opened();
+    fn fail(&mut self, epoch: u64, error: MediaError) {
+        self.close();
+        let is_missed = {
+            let mut state = lock(&self.shared.state);
+            state.failed(epoch, error);
+            state.take_miss()
+        };
+        self.shared.tell(is_missed);
+    }
+
+    /// Opens the decoder if need be. False when there is no room for one.
+    fn has_decoder(&mut self, is_on_screen: bool) -> Result<bool, MediaError> {
+        if self.decoder.is_some() {
+            return Ok(true);
         }
-        let Some(decoder) = &mut self.decoder else {
+        let bell = &self.shared.bell;
+        let place = self
+            .pool
+            .open_decoder(self.reference_bytes, is_on_screen, bell);
+        let Some(place) = place else {
             return Ok(false);
+        };
+        let reader = (self.open)()?;
+        self.decoder = Some(Decoder {
+            reader,
+            _place: place,
+        });
+        lock(&self.shared.state).opened();
+        Ok(true)
+    }
+
+    /// Brings the decoder to the frame that is asked.
+    fn reach(&mut self, errand: &Errand) -> Result<(), MediaError> {
+        let Some(decoder) = &mut self.decoder else {
+            return Ok(());
         };
         if let Some(size) = errand.new_size {
             decoder.reader.set_size(size);
@@ -296,7 +326,7 @@ impl Worker {
             decoder.reader.start_at(at)?;
             lock(&self.shared.state).started(errand.epoch, at);
         }
-        Ok(true)
+        Ok(())
     }
 
     fn next(&mut self, seen: u64) -> Result<Read, MediaError> {
