@@ -208,6 +208,7 @@ impl Line {
             &self.tools_path,
             &work.order,
             &work.cancel,
+            child::Patience::default(),
             |told| news.tell(told),
         );
         self.exports.open().remove(&work.job);

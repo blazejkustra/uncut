@@ -86,9 +86,8 @@ impl Job<'_> {
             progress(rendering(picture, total, start.elapsed()));
             writer.add(picture)?;
         }
-        let warnings = writer.finish()?;
         progress(rendering(total, total, start.elapsed()));
-        Ok(warnings)
+        writer.finish()
     }
 }
 
