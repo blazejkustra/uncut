@@ -64,6 +64,7 @@ impl<'a> ThemeStyle<'a> {
         let mut fonts = Vec::new();
         if is_family(family) {
             fonts.push(FontName::named(family));
+            fonts.extend(completed_by(family).map(FontName::named));
         }
         if name == MONO {
             fonts.extend([
@@ -82,6 +83,16 @@ impl<'a> ThemeStyle<'a> {
             ]);
         }
         fonts.into()
+    }
+}
+
+/// The bundled font with the letters another bundled one lacks: both have only those of Western
+/// Europe. Without it every system would bring in a font of its own.
+fn completed_by(family: &str) -> Option<&'static str> {
+    match family.to_ascii_lowercase().as_str() {
+        "dm sans" => Some("Inter"),
+        "dm mono" => Some("JetBrains Mono"),
+        _ => None,
     }
 }
 
@@ -168,6 +179,9 @@ mod tests {
             [FontName::named("Avenir"), FontName::System]
         );
         assert_eq!(theme.fonts(Some("mono"))[0], FontName::named("SF Mono"));
-        assert_eq!(theme.fonts(Some("DM Sans"))[0], FontName::named("DM Sans"));
+        assert_eq!(
+            theme.fonts(Some("DM Sans"))[..2],
+            [FontName::named("DM Sans"), FontName::named("Inter")]
+        );
     }
 }

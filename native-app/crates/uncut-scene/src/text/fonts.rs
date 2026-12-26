@@ -7,7 +7,7 @@ use parley::fontique::{Blob, Collection, CollectionOptions, FontInfoOverride, So
 use parley::style::{FontFamilyName, GenericFamily};
 
 macro_rules! bundled {
-    ($family:literal, $file:literal) => {
+    ($family:expr, $file:literal) => {
         (
             $family,
             include_bytes!(concat!("../../../../assets/fonts/", $file)).as_slice(),
@@ -15,7 +15,7 @@ macro_rules! bundled {
     };
 }
 
-const BUNDLED: [(&str, &[u8]); 7] = [
+const BUNDLED: [(&str, &[u8]); 11] = [
     bundled!("Inter", "Inter-Variable.ttf"),
     bundled!("Inter", "Inter-Italic-Variable.ttf"),
     bundled!("JetBrains Mono", "JetBrainsMono-Variable.ttf"),
@@ -23,7 +23,33 @@ const BUNDLED: [(&str, &[u8]); 7] = [
     bundled!("DM Sans", "DMSans-Variable.ttf"),
     bundled!("DM Mono", "DMMono-Regular.ttf"),
     bundled!("DM Mono", "DMMono-Medium.ttf"),
+    bundled!(STAND_IN, "LiberationSans-Regular.ttf"),
+    bundled!(STAND_IN, "LiberationSans-Italic.ttf"),
+    bundled!(STAND_IN, "LiberationSans-Bold.ttf"),
+    bundled!(STAND_IN, "LiberationSans-BoldItalic.ttf"),
 ];
+
+/// As wide as Helvetica, letter by letter. It has the letters that DM Sans lacks, the Polish ones
+/// among them, so that lines break at the same place on every system.
+const STAND_IN: &str = "Liberation Sans";
+const MONO: &str = "JetBrains Mono";
+
+/// The fonts behind a generic name, before those of the system. A server has no interface with
+/// fonts of its own.
+const GENERIC: &[(GenericFamily, &str)] = if cfg!(target_os = "macos") {
+    &[(GenericFamily::SansSerif, STAND_IN)]
+} else {
+    &[
+        (GenericFamily::SansSerif, STAND_IN),
+        (GenericFamily::SystemUi, "Inter"),
+        (GenericFamily::Monospace, MONO),
+    ]
+};
+const SYSTEM_MONO: &str = if cfg!(target_os = "macos") {
+    ".SF NS Mono"
+} else {
+    MONO
+};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum FontName {
@@ -44,7 +70,7 @@ impl FontName {
         match self {
             Self::Named(family) => FontFamilyName::named(family),
             Self::System => FontFamilyName::Generic(GenericFamily::SystemUi),
-            Self::SystemMono => FontFamilyName::named(".SF NS Mono"),
+            Self::SystemMono => FontFamilyName::named(SYSTEM_MONO),
             Self::AnySans => FontFamilyName::Generic(GenericFamily::SansSerif),
             Self::AnyMono => FontFamilyName::Generic(GenericFamily::Monospace),
         }
@@ -73,6 +99,12 @@ impl Fonts {
             };
             collection.register_fonts(Blob::new(Arc::new(bytes)), Some(name));
             (family, bytes.len()).hash(&mut hasher);
+        }
+        for (generic, family) in GENERIC {
+            let bundled = collection.family_id(family);
+            let installed: Vec<_> = collection.generic_families(*generic).collect();
+            let families = bundled.into_iter().chain(installed);
+            collection.set_generic_families(*generic, families);
         }
         for bytes in brand.iter().filter_map(|path| std::fs::read(path).ok()) {
             bytes.hash(&mut hasher);

@@ -74,44 +74,109 @@ fn laid(list: &DrawList) -> &Arc<Laid> {
     &letters(&list.commands)[0].laid
 }
 
-#[test]
-fn lines_break_where_chromium_breaks_them() {
-    let mut resolver = resolver();
-    let mut wrong = Vec::new();
-    let cases = include_str!("data/line-breaks.tsv");
-    for case in cases.lines() {
+struct Case<'a> {
+    content: &'a str,
+    style: TextStyle,
+    lines: &'a str,
+    widths: Vec<f64>,
+}
+
+/// What Chromium made of 40 texts on a Mac.
+fn cases() -> Vec<Case<'static>> {
+    let number = |text: &str| text.parse::<f64>().expect("a number");
+    let cases = include_str!("data/line-breaks.tsv").lines().map(|case| {
         let fields: Vec<&str> = case.split('\t').collect();
         let [family, size, weight, width, content, lines, widths] = fields[..] else {
             panic!("{case}");
         };
-        let number = |text: &str| text.parse::<f64>().expect("a number");
-        let style = style(
-            family,
-            number(size),
-            number(weight),
-            TextWidth::Fixed(number(width)),
-        );
-        let laid = resolver.lay_out(&text(content, style));
-        let own: Vec<&str> = laid
-            .lines
-            .iter()
-            .map(|line| content[line.text.clone()].trim_end())
-            .collect();
-        if own.join("|") != lines {
-            wrong.push(format!("{} for {lines}", own.join("|")));
-            continue;
+        let width = TextWidth::Fixed(number(width));
+        Case {
+            content,
+            style: style(family, number(size), number(weight), width),
+            lines,
+            widths: widths.split('|').map(number).collect(),
         }
-        let is_japanese = content.contains(|c| ('\u{3000}'..'\u{a000}').contains(&c));
-        let most = if is_japanese { 3.0 } else { 1.0 };
-        for (line, expected) in laid.lines.iter().zip(widths.split('|')) {
-            let difference = (line.width - number(expected)).abs();
-            if difference > most {
-                wrong.push(format!("{} pixels in {lines}", difference));
-            }
-        }
+    });
+    cases.collect()
+}
+
+/// Arabic, Japanese and emoji come from the system's fonts, and a Mac has others than a server.
+fn needs_a_font_of_the_system(content: &str) -> bool {
+    content.contains(|c| {
+        ('\u{600}'..'\u{700}').contains(&c)
+            || ('\u{2600}'..'\u{a000}').contains(&c)
+            || c >= '\u{1f000}'
+    })
+}
+
+fn difference(case: &Case, laid: &Laid) -> Option<String> {
+    let own: Vec<&str> = laid
+        .lines
+        .iter()
+        .map(|line| case.content[line.text.clone()].trim_end())
+        .collect();
+    let (own, lines) = (own.join("|"), case.lines);
+    if own != lines {
+        return Some(format!("{own} for {lines}"));
     }
-    assert_eq!(cases.lines().count(), 40);
+    let is_japanese = lines.contains(|c| ('\u{3000}'..'\u{a000}').contains(&c));
+    let most = if is_japanese { 3.0 } else { 1.0 };
+    let widths = laid.lines.iter().zip(&case.widths);
+    let differences = widths.map(|(line, expected)| (line.width - expected).abs());
+    let largest = differences.fold(0.0, f64::max);
+    (largest > most).then(|| format!("{largest} pixels in {lines}"))
+}
+
+#[test]
+fn lines_break_where_chromium_breaks_them() {
+    let mut resolver = resolver();
+    let cases = cases();
+    assert_eq!(cases.len(), 40);
+    let is_mac = cfg!(target_os = "macos");
+    let comparable = cases
+        .iter()
+        .filter(|case| is_mac || !needs_a_font_of_the_system(case.content));
+    let wrong: Vec<_> = comparable
+        .filter_map(|case| {
+            let laid = resolver.lay_out(&text(case.content, case.style.clone()));
+            difference(case, &laid)
+        })
+        .collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Glyph 0 is the box of a font without the letter.
+#[test]
+fn every_letter_finds_a_font() {
+    let mut resolver = resolver();
+    for case in cases() {
+        let laid = resolver.lay_out(&text(case.content, case.style));
+        let glyphs = laid.runs.iter().flat_map(|run| &run.glyphs);
+        let missing = glyphs.filter(|glyph| glyph.id == 0).count();
+        assert_eq!(missing, 0, "in {}", case.content);
+    }
+}
+
+/// The numbers are a Mac's. A server gives the same ones.
+#[test]
+fn bundled_fonts_are_as_wide_on_every_system() {
+    let content = "Zażółć gęślą jaźń, 42% off → Straße";
+    let mut resolver = resolver();
+    let widths = [
+        "Inter",
+        "JetBrains Mono",
+        "DM Sans",
+        "DM Mono",
+        "sans-serif",
+    ]
+    .map(|family| {
+        let style = style(family, 48.0, 700.0, TextWidth::UpTo(4000.0));
+        resolver.lay_out(&text(content, style)).lines[0].width
+    });
+    let expected = [790.969, 1008.0, 761.047, 1002.726, 813.563];
+    for (width, expected) in widths.iter().zip(expected) {
+        assert!((width - expected).abs() < 0.01, "{widths:?}");
+    }
 }
 
 #[test]
