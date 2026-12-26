@@ -104,9 +104,9 @@ function printReveal(shape: MaskShape | "iris") {
   print("reveal", { shape, share, width, height, points }, points.map(distance));
 }
 
-function printTransition(module: string) {
+function printTransition(module: string, asked?: number) {
   const canvas = rng.pick(CANVASES);
-  const share = rng.decimal(0.01, 0.99, 4);
+  const share = asked ?? rng.decimal(0.01, 0.99, 4);
   print("transition", { module, share, canvas }, { incoming: incomingFx(module, share, canvas), outgoing: outgoingFx(module, share, canvas) });
 }
 
@@ -417,3 +417,6 @@ for (let i = 0; i < Math.ceil(COUNT / 5); i++) printDescriptions(asJson(randomPr
 for (let i = 0; i < COUNT; i++) printDrifts(withTakes(asJson(randomProject(core, rng, examples))));
 for (const text of BROKEN_CUBES) printCube(text);
 for (let i = 0; i < COUNT; i++) printCube(cubeText());
+for (const { id } of TRANSITIONS) for (const share of [0, 0.02, 0.25, 0.5, 0.75, 0.98, 1]) printTransition(id, share);
+for (const { id } of LOOKS) printEffects([{ module: "effect.look", params: { look: id, intensity: 0.5 } }], {});
+for (const key of ADJUST_KEYS) for (const value of [-1, 1]) printEffects([{ module: "effect.color", params: { [key]: value } }], {});
