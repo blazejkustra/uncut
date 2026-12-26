@@ -73,16 +73,22 @@ pub fn layout(project: &Value) -> Result<Value> {
     }))
 }
 
-pub fn visuals_at(project: &Value, frames: &Value) -> Result<Value> {
+/// The project as it plays.
+pub fn timeline_of(project: &Value) -> Result<Timeline> {
     let project = Arc::new(Project::from_value(project.clone())?);
-    let timeline = Timeline::new(&project);
+    Ok(Timeline::new(&project))
+}
+
+pub fn visuals_at(project: &Value, frames: &Value) -> Result<Value> {
+    let timeline = timeline_of(project)?;
+    let project = timeline.project();
     let frames = frames.as_array().context("frames is a list")?;
     let answers = frames.iter().map(|frame| {
         let at = frame.as_f64().context("a frame is a number")?;
         let visuals = timeline.visuals_at(at);
         let visuals: Vec<_> = visuals
             .iter()
-            .map(|visual| describe(&project, visual))
+            .map(|visual| describe(project, visual))
             .collect();
         Ok(json!({ "frame": frame, "visuals": visuals }))
     });

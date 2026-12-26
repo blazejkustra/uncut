@@ -10,6 +10,7 @@ mod frames;
 mod generate;
 mod report;
 mod session;
+mod sounds;
 mod tolerance;
 mod worker;
 
