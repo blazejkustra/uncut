@@ -19,9 +19,13 @@ uncut-render.workspace = true
 uncut-store.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+crossbeam-channel.workspace = true
 libc.workspace = true
 objc2.workspace = true
 objc2-app-kit.workspace = true
+objc2-audio-toolbox.workspace = true
+objc2-core-audio.workspace = true
+objc2-core-audio-types.workspace = true
 objc2-core-foundation.workspace = true
 objc2-core-graphics.workspace = true
 objc2-core-media.workspace = true
