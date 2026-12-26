@@ -4063,6 +4063,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "judge-pictures"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "clap",
+ "image",
+ "uncut-core",
+ "uncut-engine",
+ "uncut-mac",
+ "uncut-media",
+ "uncut-model",
+ "uncut-render",
+ "uncut-scene",
+]
+
+[[package]]
 name = "keccak"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
