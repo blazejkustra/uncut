@@ -1,0 +1,18 @@
+# The only place a tolerance may be set. A case names one rule.
+# Two numbers match when they are equal, or when at least one has a fraction and the gap is within
+# `absolute`, or within `relative` times the larger of the two. Two whole numbers must be equal.
+
+[rules.exact]
+absolute = 0
+relative = 0
+reason = "Whole numbers, text, ids, order, refusals and ops."
+
+[rules.float]
+absolute = 1e-9
+relative = 1e-9
+reason = "Gains, boxes, springs and curves: sin, exp and pow may differ in the last bit between Node and Rust."
+
+[rules.float-sum]
+absolute = 1.000001e-6
+relative = 0
+reason = "Values stored rounded to a millionth: a last-bit difference before the rounding can move the stored value by one step."

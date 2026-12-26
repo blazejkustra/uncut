@@ -1,0 +1,66 @@
+import type { Core, ModuleManifest, Project } from "../lib/core.ts";
+import { asJson } from "../lib/core.ts";
+import type { Answer, Case } from "../lib/cases.ts";
+import type { Projects } from "../lib/cases.ts";
+import { audibleAt, duckCurves, flatten, layoutOf, outputGains, visualsAt } from "./frames.ts";
+import { EditingSession, Refused, type SessionStep } from "./session.ts";
+
+type LookStep = { readonly do: "look"; readonly frames: ReadonlyArray<number> };
+export type Step = SessionStep | LookStep;
+
+export function look(core: Core, project: Project, frames: ReadonlyArray<number>) {
+  return { layout: layoutOf(core, project), visualsAt: visualsAt(core, project, frames), audibleAt: audibleAt(core, project, frames) };
+}
+
+export function answerStep(core: Core, session: EditingSession, step: Step): unknown {
+  const { project: before } = session.snapshot;
+  if (step.do === "look") return asJson(look(core, before, step.frames));
+  try {
+    const { project, ...state } = session.run(step);
+    return { ok: { ...state, patch: core.patches.diff(before, project) } };
+  } catch (error) {
+    if (!(error instanceof Refused)) throw error;
+    return { refused: error.refusal };
+  }
+}
+
+function editSession(core: Core, project: Project, input: any) {
+  const session = new EditingSession(core, project, input.agents);
+  return { steps: (input.steps as ReadonlyArray<Step>).map((step) => answerStep(core, session, step)) };
+}
+
+function modulesOf(core: Core, input: { extraModules?: ReadonlyArray<ModuleManifest>; withoutModules?: ReadonlyArray<string> }) {
+  const modules = new Map(core.modules);
+  for (const id of input.withoutModules ?? []) modules.delete(id);
+  for (const manifest of input.extraModules ?? []) modules.set(manifest.id, manifest);
+  return modules;
+}
+
+type Answerer = (core: Core, input: any, project: any) => unknown;
+
+const ANSWERERS: Readonly<Record<string, Answerer>> = {
+  "edit.session": (core, input, project) => editSession(core, project, input),
+  "validate.project": (core, input, project) => core.validation.validateProject(project, modulesOf(core, input)),
+  "validate.ops": (core, input) => core.validation.validateOps(input.ops),
+  "validate.module": (core, input) => core.validation.validateModule(input.manifest),
+  "timeline.layout": (core, _input, project) => layoutOf(core, project),
+  "timeline.flatten": (core, _input, project) => flatten(core, project),
+  "timeline.visualsAt": (core, input, project) => visualsAt(core, project, input.frames),
+  "audio.audibleAt": (core, input, project) => audibleAt(core, project, input.frames, input.envelopes),
+  "audio.outputGains": (core, input, project) => outputGains(core, project, input.at),
+  "audio.duckCurves": (core, input, project) => duckCurves(core, project, input.envelopes, input.frames),
+  "audio.mixNote": (core, _input, project) => core.audio.mixNote(project) ?? null,
+};
+
+export const FUNCTIONS = Object.keys(ANSWERERS);
+
+export function answer(core: Core, projects: Projects, { fn, input }: Pick<Case, "fn" | "input">): Answer {
+  const answerer = ANSWERERS[fn];
+  if (!answerer) return { crash: `No such function: ${fn}` };
+  try {
+    const project = "project" in input ? projects.resolve(input.project) : undefined;
+    return asJson({ ok: answerer(core, input, project) });
+  } catch (error) {
+    return { crash: String((error as Error)?.message ?? error) };
+  }
+}

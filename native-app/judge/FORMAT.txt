@@ -1,0 +1,234 @@
+THE JUDGE'S CASE FORMAT, AND WHAT THE RUST SIDE MUST PROVIDE
+
+The TypeScript core answers every case first; its answer is stored in the case as `expect`.
+The Rust binary `judge` (crates/judge) answers the same cases and compares. Golden answers are
+only ever written by ts/generate.ts, ts/harvest.ts and ts/shrink.ts.
+
+
+1. FILES
+
+  FORMAT.txt              this file
+  tolerances.toml         the only place a tolerance may be set
+  cases/<family>/         committed cases, *.jsonl (families: edit, validate, timeline, audio)
+    random.jsonl            written by generate.ts from low seeds
+    tests.jsonl             calls recorded from the TypeScript app's own tests (test/core)
+  cases/regressions/      one line per bug found by random cases, made small by shrink.ts (may be absent)
+  ts/                     the TypeScript side (Node 24, no build)
+
+Large sets are made from a seed when needed and stay out of git.
+
+
+2. LINES
+
+A file is JSON, one object per line, UTF-8. A line is a definition or a case.
+
+  Definition   {"define": "@name", "project": <project>}
+               It names a project. It always comes before the lines that use it, in the same file.
+               A later definition of the same name replaces the earlier one.
+
+  Case         {"id", "feature", "fn", "input", "tolerance", "source", "covers"?, "expect"?}
+    id           unique in its file
+    feature      a row of FEATURES.tsv; `covers` lists more rows the case touches
+    fn           the function to call, section 4
+    input        its arguments
+    tolerance    a rule of tolerances.toml
+    source       the generator command, or the test file and line it was recorded from
+    expect       {"ok": value} or {"refused": {"kind", "message", "details"}}
+                 A program that answers must never read it.
+
+  <project ref>, wherever an input has "project", is one of
+    "@name"                                 a defined project
+    {"base": "@name", "patch": <patch>}     a defined project with a patch applied
+    {...}                                   the project itself (it may be invalid, or not an object)
+  A project is an object with both "base" and "patch" only in the second form.
+
+  <patch> is the one history.db stores (apps/server/src/project/jsonPatch.ts), applied in order:
+    {"p": path, "v": value}                 set or replace; an empty path replaces everything
+    {"p": path, "d": 1}                     delete an object's key
+    {"p": path, "s": [at, count, items]}    splice a list
+  A path is a list of object keys and list indexes.
+
+
+3. ANSWERS
+
+`answer` writes one line per case, in the order of the cases, and nothing for definitions:
+    {"id", "ok": value}   {"id", "refused": {...}}   {"id", "crash": text}
+A panic is caught and answered as "crash". A crash, a missing line and a timeout (10 s per case)
+are failures.
+
+A number is a JSON number. Where JavaScript has NaN or Infinity, the answer has null.
+
+
+4. FUNCTIONS
+
+A frame may have a fraction (previews ask between frames).
+
+VALIDATE. The answer is the list of problems {"code", "path", "message"} in the order the
+TypeScript core gives them; an empty list means valid.
+  validate.project   {project, extraModules?: [manifest], withoutModules?: [id]}
+                     Against the built-in modules (spec/modules/builtin), with some added or removed.
+  validate.ops       {ops}         any JSON value
+  validate.module    {manifest}    any JSON value
+  Problems of code "schema" and "params" carry the messages of ajv 8 with allErrors: every failing
+  keyword is one problem, in ajv's order, a oneOf reports each branch and then itself. The Rust side
+  needs a small evaluator of the keywords the two schemas and the manifests use, with these texts.
+
+TIMELINE. These work on the project as it plays: sequences flattened first, except `layout`.
+  timeline.layout     {project} -> {starts: {itemId: frame}, duration, end, mainEnd}
+                      duration is layout()'s (at least 1), end projectDuration()'s (0 when empty).
+                      The project's own items, sequences not flattened.
+  timeline.flatten    {project} -> the flattened project
+  timeline.visualsAt  {project, frames} -> [{frame, visuals}], one entry per frame, bottom layer first
+                      A visual is what visualsAt() gives, with `item` and `track` as ids, and `drawn`
+                      (the whole item) when the item isn't stored in the project: a caption card, the
+                      colour layer of a dip or flash ("dip:<item>").
+
+AUDIO, on the flattened project too.
+  audio.audibleAt     {project, frames, envelopes?} -> [{frame, heard: [{item, track, gain, source, muted}]}]
+                      With envelopes, the ducking they cause is in the gain.
+  audio.outputGains   {project, at: [{item, local, duckDb?}]} -> [{left, right}]
+                      local: frames after the item's start.
+  audio.duckCurves    {project, envelopes, frames} -> {media: [id], curves: {trackId: curve}}
+                      curve: {settings, keys: [{frame, db}], keyTracks, missing, note, at: [db at each frame]}
+                      note is duckNote()'s sentence or null.
+  audio.mixNote       {project} -> the sentence or null
+  envelopes           {mediaId: null | {rate, runs: [[count, db], ...]}}
+                      Runs spell out a list of 32-bit floats, `count` times `db` each: round each db to
+                      f32 before comparing it with a threshold. null: analysed, no sound. A media
+                      missing from the object hasn't been analysed.
+
+EDIT.
+  edit.session        {project, agents?: [{id, name}], steps} -> {steps: [answer]}, one per step
+  It is the open project as the server keeps it (apps/server/src/project/projects.ts and
+  projects/edit.ts), without disk and clock. Revision 0 is the given project, both undo stacks are
+  empty, and the default agent is {"id": "ag-main", "name": "Editor"}.
+
+  Steps:
+    {"do": "edit", ops, baseRevision?, summary?, agent?: {turnId, agentId?}, dryRun?}
+        By the user, or by an agent when `agent` is there. A turn belongs to the agent that first used
+        it (ag-main when agentId is absent). dryRun answers with the project the edit would give and
+        changes nothing.
+    {"do": "convertLinks"}       what opening a project does with the old linkedTo links: one user
+                                 edit with legacyLinkOps(), summary "Linked clips and sounds now edit
+                                 together". Nothing to convert: nothing happens.
+    {"do": "undo"} {"do": "redo"}     Cmd-Z and Shift-Cmd-Z. An empty stack: nothing happens.
+    {"do": "undoTurn", turnId, label} {"do": "redoTurn", turnId, label}
+    {"do": "look", frames}       changes nothing; the answer is {layout, visualsAt, audibleAt} as the
+                                 functions above give them (no ducking)
+
+  A step's answer is {"ok": {revision, canUndo, canRedo, patch}} or {"refused": {kind, message, details}}.
+  `patch` leads from the project before the step to the one after it. Any correct patch will do: the
+  comparison applies it. A refusal changes nothing, and the next step runs.
+
+  An edit is checked in this order, and the first failure is the answer:
+    kind "malformed"      validateOps finds problems
+    kind "base-revision"  baseRevision is newer than the project
+    kind "unseen"         an agent's baseRevision is older than an undo, redo, undo turn or redo turn
+                          (a baseRevision of 0 has seen the opening)
+    kind "inert"          an agent sets keys or gainKeys on an item that ignores them
+    kind "linked"         withLinks: a linked item can't follow
+    kind "conflict"       applyEdit: someone else changed what the edit touches after baseRevision
+    kind "edit"           applyEdit refuses; its details are problems, or texts turned into problems
+    kind "malformed-op"   applyEdit throws something else. The text is the JavaScript engine's own, so
+                          any refusal is accepted here, and an acceptance is not.
+    kind "name"           a blank project name, or one longer than 100 UTF-16 units
+    kind "invalid"        the project, after a round trip through JSON, has problems
+  Undo turn and redo turn also use "depends" (a later edit needs the turn), "edit", "conflict", "invalid".
+
+  Things to know:
+  - Edits of one turn in a row are one step of undo.
+  - Undo and redo restore the project AND the log of that revision. The restored log is read back
+    from the history, which keeps ops as they were sent: without the ops withLinks added for linked
+    items. An undo turn after an undo replays those, so linked items then don't follow. The
+    TypeScript app does this today, and the cases expect it.
+  - Undo turn replays the log from revision 0 without the turn. Redo turn applies the turn's ops as
+    one user edit.
+
+
+5. COMPARING
+
+Object keys: any order. Lists: same length, same order. An absent field and null differ. -0 equals 0.
+Texts are equal unit for unit. Two whole numbers must be equal. Two numbers of which at least one has
+a fraction match when they are within the case's rule: gap <= absolute, or gap <= relative * larger.
+
+edit.session is compared step by step. Each side's patch is applied to that side's own project, and
+the two projects are compared with the case's rule, then revision, canUndo and canRedo. The patch of
+a dryRun step is compared the same way and then dropped. A step expected to be refused as
+"malformed-op" matches any refusal. The first difference ends the case.
+
+
+6. THE RUST BINARY
+
+Reads cases from the files and folders given, or from standard input. Every command streams: a file
+can be larger than memory.
+
+  judge answer [paths]                 the answers, for shrink.ts and for a look by hand
+  judge check [paths] [--family f] [--only id] [--stop-after n]
+                                       answers each case and compares it with its expect. Prints
+                                       "DIFFERS <id> <path>: expected ..., got ..." per failure, then
+                                       "<n> of <m> cases agree". Exit 1 on a difference and on 0 cases.
+  judge run --family <f>               check of cases/<f> and of cases/regressions
+  judge diff <expected.jsonl> <actual.jsonl> --cases <paths> --tolerances <file>
+                                       compares two files of answers; a missing answer is a failure
+  judge report [paths] --features <FEATURES.tsv>
+                                       passed, failed, missing and accepted per family and feature, and
+                                       the rows without a case
+
+It calls only the public functions of the crates. Suggested, so the crates and the judge meet:
+
+  uncut_model     Project, Op, Problem { code, path, message }, Modules::load(folder)
+                  validate_project(&Value, &Modules) -> Vec<Problem>
+                  validate_ops(&Value) -> Vec<Problem>, validate_module(&Value) -> Vec<Problem>
+  uncut_core      layout, project_duration, main_end, flatten_sequences, visuals_at
+                  audible_at, output_gains, mix_note, duck_curves, duck_db_at, duck_media_ids, duck_note
+                  apply_edit, undo_turn, redo_turn, with_links, legacy_link_ops, inert_field_problem
+  uncut_store     EditingSession: the open project (stacks, log, turns, refusals) with its clock and
+                  storage passed in, so the judge runs the same code as the server
+
+If the judge has to rebuild a rule itself, that rule is in the wrong crate.
+
+
+7. JAVASCRIPT TRAPS THE CASES REACH
+
+  Math.round rounds halves up: -2.5 gives -2. toFixed, and numbers in texts, print as JavaScript does
+  (59.94, 1e+21, no trailing ".0").
+  Ids sort by UTF-16 units; the project name's limit counts UTF-16 units; maxLength in a schema counts
+  code points.
+  A sort keeps equal elements in their order. Values stored on keys are rounded to a millionth.
+  Object key order shows in a few texts and in the order of problems: keep the file's order.
+
+
+8. COMMANDS OF THE TYPESCRIPT SIDE
+
+Run from anywhere with Node 24. Needs ajv: `pnpm install --frozen-lockfile --filter @uncut/core`.
+
+  node ts/generate.ts --family edit --seed 1 --seeds 200 [--steps 50] [--out file]
+  node ts/answer.ts [paths]            the answers of the TypeScript core
+  node ts/answer.ts --check [paths]    compare them with the stored ones
+  node ts/report.ts [paths]            how often each op, refusal and problem code occurs
+  node ts/faults.ts                    break a copy of the core in many ways; each must be caught
+  node ts/shrink.ts --id <id> --with "<command that answers>" [paths]
+  node ts/harvest.ts --out cases --tests <a checkout of the same commit with every package installed>
+  node ts/server-check.ts --server <the same kind of checkout> [paths]
+                                       run the edit sessions through the real project server
+
+Checkpoint, 100,000 seeds, nothing kept on disk, one line per process and as many as the Mac allows:
+
+  node ts/generate.ts --family edit --seed 1 --seeds 25000 | judge check
+
+The committed random cases are made again with
+  node ts/generate.ts --family edit --seeds 25 --out cases/edit/random.jsonl
+  node ts/generate.ts --family <validate|timeline|audio> --seeds 20 --out cases/<family>/random.jsonl
+
+
+9. WHAT THESE CASES DON'T REACH
+
+  - Texts of the History tab (describeOp, linkLines) and the notes agents get (locksNote, sectionsNote,
+    sequencesNote).
+  - Planners: section marks, slice, link and unlink, move into sync, closing gaps, ramps.
+  - Going back to a revision from History, a project.json changed outside, undoStop, and the history's
+    compaction after 2000 edits.
+  - The text of a "malformed-op" refusal.
+  - The export range of a reversed clip (reverseRange().from); only its source time is judged.
+
+The cases were made from the TypeScript core at commit 2836b840 with Node 24.22.2.
