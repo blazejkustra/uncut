@@ -1,6 +1,6 @@
 //! Speed ramps: how many frames of its media a clip plays.
 
-use uncut_compat::number::pow;
+use uncut_maths::{Ease, mix};
 
 use crate::project::{Item, RampEase, SpeedKey};
 
@@ -12,7 +12,7 @@ pub struct SpeedCurve(Vec<Segment>);
 struct Segment {
     frame: f64,
     speed: f64,
-    ease: RampEase,
+    ease: Ease,
     /// Media frames from the first key to this one.
     played: f64,
 }
@@ -25,7 +25,7 @@ impl SpeedCurve {
             let next = Segment {
                 frame: key.frame,
                 speed: key.speed,
-                ease: key.ease.unwrap_or(RampEase::Linear),
+                ease: key.ease.unwrap_or(RampEase::Linear).into(),
                 played: 0.0,
             };
             let played = segments
@@ -39,6 +39,34 @@ impl SpeedCurve {
     /// Media frames played in the clip's first `local` frames.
     pub fn source_frames(&self, local: f64) -> f64 {
         self.played_to(local) - self.played_to(0.0)
+    }
+
+    /// The clip's frame at which it has played this many media frames: the way back of
+    /// `source_frames`.
+    pub fn local_frame(&self, source_frames: f64) -> f64 {
+        let played = source_frames + self.played_to(0.0);
+        let (first, last) = (&self.0[0], &self.0[self.0.len() - 1]);
+        if played <= first.played {
+            return first.frame + played / first.speed;
+        }
+        if played >= last.played {
+            return last.frame + (played - last.played) / last.speed;
+        }
+        let after = self.0.partition_point(|segment| segment.played < played);
+        let (from, to) = (&self.0[after - 1], &self.0[after]);
+        from.frame + share_at_area(from, to, played) * (to.frame - from.frame)
+    }
+
+    pub fn speed_at(&self, local: f64) -> f64 {
+        let after = self.0.partition_point(|segment| segment.frame <= local);
+        let Some(before) = after.checked_sub(1) else {
+            return self.0[0].speed;
+        };
+        let from = &self.0[before];
+        self.0.get(after).map_or(from.speed, |to| {
+            let share = (local - from.frame) / (to.frame - from.frame);
+            mix(from.speed, to.speed, from.ease.at(share))
+        })
     }
 
     fn played_to(&self, local: f64) -> f64 {
@@ -76,18 +104,31 @@ fn usable_keys(keys: &[SpeedKey]) -> Vec<&SpeedKey> {
 
 /// Media frames played from one key to `share` (0 to 1) of the way to the next.
 fn area(from: &Segment, to: &Segment, share: f64) -> f64 {
-    (to.frame - from.frame)
-        * (from.speed * share + (to.speed - from.speed) * eased_area(from.ease, share))
+    (to.frame - from.frame) * (from.speed * share + (to.speed - from.speed) * from.ease.area(share))
 }
 
-/// The integral of an ease from 0 to `share`.
-fn eased_area(ease: RampEase, share: f64) -> f64 {
-    match ease {
-        RampEase::Linear => pow(share, 2.0) / 2.0,
-        RampEase::In => pow(share, 4.0) / 4.0,
-        RampEase::Out => share - (1.0 - pow(1.0 - share, 4.0)) / 4.0,
-        RampEase::InOut if share < 0.5 => pow(share, 4.0),
-        RampEase::InOut => share - 0.5 + pow(2.0 - 2.0 * share, 4.0) / 16.0,
+/// The share of the way from one key to the next at which `played` media frames have played.
+fn share_at_area(from: &Segment, to: &Segment, played: f64) -> f64 {
+    let (mut low, mut high) = (0.0, 1.0);
+    for _ in 0..f64::MANTISSA_DIGITS - 1 {
+        let middle = (low + high) / 2.0;
+        if from.played + area(from, to, middle) < played {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    (low + high) / 2.0
+}
+
+impl From<RampEase> for Ease {
+    fn from(ease: RampEase) -> Self {
+        match ease {
+            RampEase::Linear => Self::Linear,
+            RampEase::In => Self::In,
+            RampEase::Out => Self::Out,
+            RampEase::InOut => Self::InOut,
+        }
     }
 }
 
@@ -101,6 +142,21 @@ impl Item {
         match self.speed_curve() {
             Some(curve) => curve.source_frames(local),
             None => local * self.speed.unwrap_or(1.0),
+        }
+    }
+
+    /// The item's frame at which it has played this many media frames.
+    pub fn local_frame(&self, source_frames: f64) -> f64 {
+        match self.speed_curve() {
+            Some(curve) => curve.local_frame(source_frames),
+            None => source_frames / self.speed.unwrap_or(1.0),
+        }
+    }
+
+    pub fn speed_at(&self, local: f64) -> f64 {
+        match self.speed_curve() {
+            Some(curve) => curve.speed_at(local),
+            None => self.speed.unwrap_or(1.0),
         }
     }
 
