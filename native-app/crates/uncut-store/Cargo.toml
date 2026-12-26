@@ -11,5 +11,16 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-uncut-core.workspace = true
+uncut-compat.workspace = true
 uncut-model.workspace = true
+indexmap.workspace = true
+rusqlite.workspace = true
+rustix = { workspace = true, features = ["process"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+tempfile.workspace = true
