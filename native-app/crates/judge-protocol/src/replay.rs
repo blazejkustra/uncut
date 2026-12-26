@@ -15,7 +15,8 @@ use crate::server::Server;
 const FIRST: &str = "first";
 const PROJECT_FEED: &str = "project.subscribe";
 const IMPORT_FEED: &str = "media.jobs";
-const FEEDS: [&str; 3] = [PROJECT_FEED, IMPORT_FEED, "export.jobs"];
+const EXPORT_FEED: &str = "export.jobs";
+const FEEDS: [&str; 3] = [PROJECT_FEED, IMPORT_FEED, EXPORT_FEED];
 
 type RequestId<'a> = (&'a str, u64);
 
@@ -74,6 +75,7 @@ impl<'a> Replay<'a> {
             refused: HashSet::new(),
             last_place: 0,
             last_count: 0,
+            last_share: 0.0,
             verdict: Verdict::default(),
         };
         for line in lines {
@@ -136,6 +138,8 @@ struct Session<'a> {
     refused: HashSet<RequestId<'a>>,
     last_place: usize,
     last_count: u64,
+    /// How far the export that runs has come.
+    last_share: f64,
     verdict: Verdict,
 }
 
@@ -155,7 +159,7 @@ impl<'a> Session<'a> {
         if self.replay.accepted.waits(method) {
             return self.expect_refusal(line, method);
         }
-        if method == IMPORT_FEED && is_in_between(expected) {
+        if is_in_between(method, expected) {
             return Ok(());
         }
         let frame = self.next_frame(line, method)?;
@@ -191,17 +195,35 @@ impl<'a> Session<'a> {
         Ok(connection)
     }
 
-    /// Progress of an import that the recording may not have is passed over, if it goes forward.
+    /// Progress of an import or an export that the recording may not have is passed over, if it goes
+    /// forward.
     fn next_frame(&mut self, line: &Line, method: &str) -> Result<Frame> {
         loop {
             let frame = self.connection_of(line)?.next_for(line.id)?;
-            if method != IMPORT_FEED || !is_in_between(&frame.value) {
+            if !is_in_between(method, &frame.value) {
+                self.last_share = 0.0;
                 return Ok(frame);
             }
-            let count = progress_of(&frame.value);
-            ensure!(count > self.last_count, "progress went back to {count}");
-            self.last_count = count;
+            if method == IMPORT_FEED {
+                self.follow_import(&frame.value)?;
+            } else {
+                self.follow_export(&frame.value)?;
+            }
         }
+    }
+
+    fn follow_import(&mut self, jobs: &Value) -> Result<()> {
+        let count = progress_of(jobs);
+        ensure!(count > self.last_count, "progress went back to {count}");
+        self.last_count = count;
+        Ok(())
+    }
+
+    fn follow_export(&mut self, jobs: &Value) -> Result<()> {
+        let share = share_of(jobs).context("an export without progress")?;
+        ensure!(share >= self.last_share, "progress went back to {share}");
+        self.last_share = share;
+        Ok(())
     }
 
     /// Changes of the project come before the answer to the call that made them.
@@ -273,12 +295,17 @@ impl<'a> Session<'a> {
     }
 }
 
-/// How many files are looked at depends on which is ready first, so only the first and the last
-/// count of a phase are always told.
-fn is_in_between(jobs: &Value) -> bool {
-    let Some(job) = last_job(jobs) else {
-        return false;
-    };
+/// Which counts between the first and the last are told depends on the speed of the machine.
+fn is_in_between(method: &str, jobs: &Value) -> bool {
+    let job = last_job(jobs);
+    match method {
+        IMPORT_FEED => job.is_some_and(is_import_in_between),
+        EXPORT_FEED => job.is_some_and(is_export_in_between),
+        _ => false,
+    }
+}
+
+fn is_import_in_between(job: &Value) -> bool {
     let is_between = |count: &str, total: &str| {
         job[count].as_u64() > Some(0) && job[count].as_u64() < job[total].as_u64()
     };
@@ -287,6 +314,19 @@ fn is_in_between(jobs: &Value) -> bool {
         Some("posters") => is_between("postersDone", "postersTotal"),
         _ => false,
     }
+}
+
+/// Drawings are counted while they are made ahead, which only the TypeScript app has to do.
+fn is_export_in_between(job: &Value) -> bool {
+    match job["phase"].as_str() {
+        Some("preparing") => job["step"]["total"].is_u64(),
+        Some("rendering") => job["progress"].as_f64().is_some_and(|share| share > 0.0),
+        _ => false,
+    }
+}
+
+fn share_of(jobs: &Value) -> Option<f64> {
+    last_job(jobs)?["progress"].as_f64()
 }
 
 fn progress_of(jobs: &Value) -> u64 {

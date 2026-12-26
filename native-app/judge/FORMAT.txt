@@ -355,6 +355,9 @@ Only this is different in every run, and it is still checked:
   - A time has the same form and lies between the start of the run and now.
   - Counts of an import between the first and the last of a phase depend on which file is ready first.
     Either side may leave them out, and they only go up.
+  - So does the progress of an export between the start and the end of its rendering, and the count of
+    drawings made ahead, which the native app doesn't do.
+  - "elapsedSeconds" is no longer than the run.
 
 Every stream is compared event by event. Between streams nothing is asked, with one exception: events
 of project.subscribe and answers to calls come in the order of the recording, so a client knows of a

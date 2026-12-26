@@ -3,6 +3,3 @@
 # "waits <lane>": the method is refused as not available until that lane builds it. The line has to go then.
 server.hello	absent node	DESIGN.md section 13, item 7: there is no Node to name.
 server.hello	absent graphicToken	DESIGN.md section 13, item 1: graphics are drawn natively, so no page needs a token.
-export.start	waits B9	No exports yet.
-export.cancel	waits B9	No exports yet.
-export.jobs	waits B9	No exports yet.

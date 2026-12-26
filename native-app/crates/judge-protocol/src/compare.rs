@@ -7,7 +7,8 @@ const CLOCK_SLACK_MS: i64 = 1000;
 const DAY_MS: i64 = 86_400_000;
 
 /// Compares answers. What is different in every run has to be right in its own way: an id stands for
-/// the same thing all through the session, a process id is that of the first server, a time is now.
+/// the same thing all through the session, a process id is that of the first server, a time is now,
+/// and what took time took no longer than the run.
 pub struct Comparer {
     ids: HashMap<String, String>,
     pid: u32,
@@ -71,6 +72,9 @@ impl Comparer {
         match (expected, actual) {
             (Value::Number(expected), Value::Number(actual)) => match key {
                 "pid" | "holderPid" => actual.as_u64() == Some(self.pid.into()),
+                "elapsedSeconds" => actual
+                    .as_f64()
+                    .is_some_and(|taken| self.can_have_taken(taken)),
                 _ => expected.as_f64() == actual.as_f64(),
             },
             (Value::String(expected), Value::String(actual)) if is_uuid(expected) => {
@@ -82,6 +86,11 @@ impl Comparer {
             }
             _ => expected == actual,
         }
+    }
+
+    fn can_have_taken(&self, seconds: f64) -> bool {
+        let longest = (now() - self.started + CLOCK_SLACK_MS) as f64 / 1000.0;
+        (0.0..=longest).contains(&seconds)
     }
 
     fn is_same_id(&mut self, expected: &str, actual: &str) -> bool {
@@ -174,6 +183,19 @@ mod tests {
                 .difference(&json!({ "pid": 1 }), &json!({ "pid": 1 }))
                 .is_some()
         );
+    }
+
+    #[test]
+    fn a_job_took_no_longer_than_the_run() {
+        let mut comparer = Comparer::new(1);
+        let mut differs = |recorded: f64, own: f64| {
+            let taken = |seconds: f64| json!({ "elapsedSeconds": seconds });
+            comparer.difference(&taken(recorded), &taken(own)).is_some()
+        };
+        assert!(!differs(0.8, 0.3));
+        assert!(!differs(0.0, 0.3));
+        assert!(differs(0.8, 60.0));
+        assert!(differs(0.8, -0.1));
     }
 
     #[test]

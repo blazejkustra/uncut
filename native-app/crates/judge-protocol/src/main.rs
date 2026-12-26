@@ -34,6 +34,9 @@ struct Cli {
 }
 
 fn main() -> ExitCode {
+    if let Some(code) = uncut_server::run_as_export_worker() {
+        return code;
+    }
     if server::is_asked_to_serve() {
         return uncut_server::cli::run();
     }
