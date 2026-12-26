@@ -8,7 +8,8 @@ use crate::cargo;
 
 const MAC_MEMBERS: [&str; 3] = ["uncut", "uncut-mac", "uncut-ui"];
 
-const FORBIDDEN_FAMILIES: [&str; 11] = [
+const FORBIDDEN_FAMILIES: [&str; 13] = [
+    "alsa",
     "cocoa",
     "core-foundation",
     "core-graphics",
@@ -17,6 +18,7 @@ const FORBIDDEN_FAMILIES: [&str; 11] = [
     "core-text",
     "core-video",
     "coreaudio",
+    "cpal",
     "gpui",
     "objc2",
     "security-framework",
@@ -56,7 +58,7 @@ pub fn run(manifest: &Path) -> anyhow::Result<()> {
         return Ok(());
     }
     bail!(
-        "macOS-only crates reach the Linux server:\n{}",
+        "crates a server can't use reach the Linux server:\n{}",
         findings.join("\n")
     )
 }
@@ -174,6 +176,8 @@ mod tests {
         assert!(is_forbidden("gpui_platform"));
         assert!(is_forbidden("gpui-kit"));
         assert!(is_forbidden("core-foundation-sys"));
+        assert!(is_forbidden("alsa-sys"));
+        assert!(is_forbidden("cpal"));
         assert!(!is_forbidden("block-buffer"));
         assert!(!is_forbidden("core_maths"));
         assert!(!is_forbidden("metallic"));

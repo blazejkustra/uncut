@@ -14,6 +14,7 @@ workspace = true
 uncut-agent.workspace = true
 uncut-analysis.workspace = true
 uncut-engine.workspace = true
+uncut-media.workspace = true
 uncut-plugins.workspace = true
 uncut-protocol.workspace = true
 uncut-store.workspace = true

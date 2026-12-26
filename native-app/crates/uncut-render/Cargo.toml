@@ -11,7 +11,6 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-uncut-components.workspace = true
 uncut-core.workspace = true
 uncut-media.workspace = true
 uncut-scene.workspace = true

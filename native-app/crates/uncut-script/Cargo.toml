@@ -11,4 +11,5 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+uncut-maths.workspace = true
 uncut-scene.workspace = true

@@ -33,6 +33,7 @@ uncut-components = { path = "crates/uncut-components" }
 uncut-core = { path = "crates/uncut-core" }
 uncut-engine = { path = "crates/uncut-engine" }
 uncut-mac = { path = "crates/uncut-mac" }
+uncut-maths = { path = "crates/uncut-maths" }
 uncut-media = { path = "crates/uncut-media" }
 uncut-model = { path = "crates/uncut-model" }
 uncut-plugins = { path = "crates/uncut-plugins" }
@@ -90,7 +91,6 @@ objc2-video-toolbox = "=0.3.2"
 security-framework = "=3.7.0"
 
 # Sound
-cpal = "=0.18.2"
 ebur128 = "=0.1.11"
 realfft = "=3.5.1"
 rtrb = "=0.4.1"
@@ -100,7 +100,6 @@ symphonia = "=0.6.1"
 
 # Data
 indexmap = "=2.15.0"
-jsonschema = "=0.67.0"
 pulldown-cmark = "=0.13.6"
 quick-xml = "=0.43.0"
 rusqlite = { version = "=0.44.0", features = ["bundled"] }

@@ -12,3 +12,4 @@ workspace = true
 
 [dependencies]
 uncut-core.workspace = true
+uncut-maths.workspace = true

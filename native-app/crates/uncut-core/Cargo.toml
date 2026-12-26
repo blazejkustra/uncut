@@ -12,4 +12,5 @@ workspace = true
 
 [dependencies]
 uncut-compat.workspace = true
+uncut-maths.workspace = true
 uncut-model.workspace = true
