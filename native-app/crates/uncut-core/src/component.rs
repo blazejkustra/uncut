@@ -14,6 +14,7 @@ pub const SOLID: &str = "component.solid";
 
 /// The shorter side of the canvas that sizes in manifests are meant for.
 const DESIGN_SIDE: f64 = 1080.0;
+const END_CARD: &str = "component.end-card";
 const STICKER: &str = "component.sticker";
 const DEFAULT_DEVICE: &str = "phone";
 
@@ -93,6 +94,14 @@ pub fn natural_size(component: &str, props: Option<&Object>, canvas: &Canvas) ->
         width: size.width * scale,
         height: size.height * scale,
     })
+}
+
+/// How large the things on an end card are where they would be small without a number: on a canvas
+/// that is less wide than the card was drawn for, against its shorter side.
+pub fn usual_scale(component: &str, canvas: &Canvas) -> Option<f64> {
+    let is_narrow = canvas.width * 9.0 < canvas.height * 16.0 - 1.0;
+    let is_tall = canvas.height > canvas.width;
+    (component == END_CARD && is_narrow).then_some(if is_tall { 1.25 } else { 1.0 })
 }
 
 /// Whether an item is a component Uncut has a drawing for.

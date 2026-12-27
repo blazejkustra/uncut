@@ -89,9 +89,8 @@ fn size(models: &Models, board: &Board, keeps_places: bool) -> AnyElement {
     let select = Select::new("Canvas", "Canvas", names.collect::<Vec<_>>(), chosen, {
         move |index, window, cx| {
             let (_, width, height) = self::sizes()[index];
-            let planned = |board: &Board, _: f64| {
-                Ok(resize_canvas(&board.project, (width, height), keeps_places))
-            };
+            let planned =
+                |board: &Board, _: f64| Ok(resize_canvas(board, (width, height), keeps_places));
             apply(&models, Keep::Edit, planned, window, cx);
         }
     });
@@ -110,7 +109,7 @@ fn sides(models: &Models, board: &Board, keeps_places: bool) -> AnyElement {
                     true => (now, canvas.height),
                     false => (canvas.width, now),
                 };
-                Ok(resize_canvas(&board.project, size, keeps_places))
+                Ok(resize_canvas(board, size, keeps_places))
             };
             change(&models, to, planned, window, cx);
         };

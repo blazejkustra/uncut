@@ -1,5 +1,7 @@
 //! What a value of an item is now.
 
+use std::sync::Arc;
+
 use serde_json::Value as Json;
 use uncut_core::clip_box::{ClipBox, Size};
 use uncut_core::component::component_box;
@@ -29,6 +31,17 @@ pub fn picture_box(board: &Board, clip: &Clip, frame: f64) -> ClipBox {
     let picture = clip.media.as_ref().and_then(|media| Size::of_media(media));
     let keys = clip.item.keys.as_deref().filter(|_| has_place(&clip.item));
     ClipBox::at(transform, keys, canvas, picture, local)
+}
+
+/// The same without its keys.
+pub fn resting_box(board: &Board, clip: &Clip) -> ClipBox {
+    let mut item = (*clip.item).clone();
+    item.keys = None;
+    let clip = Clip {
+        item: Arc::new(item),
+        ..clip.clone()
+    };
+    picture_box(board, &clip, clip.start)
 }
 
 /// A text as it is drawn: its own numbers, else those of its look.

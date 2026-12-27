@@ -94,6 +94,6 @@ pub fn drop_new(
     let frame = hit.map_or(start, |hit| hit.at);
     let (added, _) = planned(board, new, looks, frame, &Spot::Usual, lengths)?;
     let snapped = hit.filter(|_| added.start == frame).map(|hit| hit.at);
-    let landing = Plan::landing(board, added.plan)?;
+    let landing = with_whole_words(board, Plan::landing(board, added.plan)?);
     Ok(landing.stuck_to(snapped).selecting(vec![added.item]))
 }

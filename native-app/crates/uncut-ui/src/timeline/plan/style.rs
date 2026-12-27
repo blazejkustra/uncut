@@ -49,16 +49,26 @@ pub fn show_text(board: &Board, id: &str, text: &str) -> Planned {
 }
 
 /// Makes the texts that a plan adds or writes smaller where a word would go on in the next line.
-pub fn with_whole_words(board: &Board, mut plan: Plan) -> Plan {
-    let Some(made) = plan.made(board) else {
-        return plan;
-    };
+pub fn with_whole_words(board: &Board, plan: Plan) -> Plan {
     let written = plan.ops.iter().filter_map(|op| match op {
         Op::InsertItem(op) => op.item.get("id")?.as_str().map(str::to_string),
         Op::UpdateItem(op) => op.set.contains_key("text").then(|| op.item.to_string()),
         _ => None,
     });
-    let smaller: Vec<Op> = written
+    let written: Vec<String> = written.collect();
+    with_whole_words_in(board, plan, written)
+}
+
+pub fn with_whole_words_in(
+    board: &Board,
+    mut plan: Plan,
+    texts: impl IntoIterator<Item = String>,
+) -> Plan {
+    let Some(made) = plan.made(board) else {
+        return plan;
+    };
+    let smaller: Vec<Op> = texts
+        .into_iter()
         .filter_map(|id| {
             let size = whole_words_size(&made, &id)?;
             let items = made.project().tracks.iter().flat_map(|track| &track.items);

@@ -47,8 +47,58 @@ fn a_new_format_opens_a_copy_that_everything_fits_into() {
         .into_iter()
         .find(|item| item["type"] == "text")
         .unwrap();
-    assert_eq!(title["style"]["size"], 68);
+    assert_eq!(title["style"]["size"], 120, "as easy to read as before");
     assert_eq!(title["transform"], json!({ "x": 113, "y": 1422 }));
+}
+
+#[test]
+fn captions_and_cards_are_as_easy_to_read_in_a_tall_format() {
+    let place = Place::new();
+    let mut project = place.saved();
+    let tracks = project["tracks"].as_array_mut().unwrap();
+    let text = tracks.iter_mut().find(|it| it["kind"] == "text").unwrap();
+    text["items"] = json!([{
+        "id": "caption", "type": "text", "start": 0, "duration": 90,
+        "text": "However, there are three ways to use it on your own computer",
+        "style": { "size": 46 }, "transform": { "x": 260, "y": 958, "w": 1400 },
+    }]);
+    tracks.insert(
+        1,
+        json!({ "id": "cards", "kind": "video", "name": "Cards", "items": [
+        { "id": "who", "type": "component", "component": "component.lower-third",
+          "start": 0, "duration": 60, "transform": { "x": 72, "y": 700 },
+          "props": { "name": "Ada Lovelace", "title": "Engine room" } },
+        { "id": "end", "type": "component", "component": "component.end-card",
+          "start": 60, "duration": 30, "props": { "title": "Try it today", "background": "bg",
+          "code": "npx @your-company/your-tool init", "url": "your-site.com" } },
+    ] }),
+    );
+    fs::write(place.film().join("project.json"), project.to_string()).unwrap();
+    let mut app = place.with_clip(4);
+    app.press("Inspector");
+    app.key("escape");
+    app.key("escape");
+    app.press("New format 9:16");
+    app.until("the copy", |app| app.state()["canvas"]["width"] == 1080);
+    app.wait();
+    app.key("right");
+    app.key("shift+right");
+    app.wait();
+    app.picture("tall-caption");
+    let at = app.on_lane("V2", 75.0);
+    app.click(at);
+    app.key("shift+right");
+    for _ in 0..14 {
+        app.key("right");
+    }
+    app.wait();
+    app.picture("tall-end-card");
+    assert_eq!(app.state()["item"]["props"]["size"], 1.25);
+    let at = app.on_lane("V3", 30.0);
+    app.click(at);
+    let caption = app.state()["item"].clone();
+    assert_eq!(caption["style"]["size"], 46.0, "{caption}");
+    assert_eq!(caption["transform"]["w"], 936, "{caption}");
 }
 
 #[test]

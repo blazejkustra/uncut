@@ -563,7 +563,7 @@ impl Session {
                     this.take(Some(snapshot), cx);
                     let board = this.kept_board();
                     if let Some(board) = board {
-                        let plan = resize_canvas(&board.project, size, keeps_places);
+                        let plan = resize_canvas(&board, size, keeps_places);
                         this.edit(Ok(plan), window, cx);
                     }
                 }

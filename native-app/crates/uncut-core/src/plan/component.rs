@@ -15,7 +15,7 @@ use super::{Plan, Planned};
 use crate::arrange::{taken_ids, unique_id};
 use crate::builtin::DRAWN_COMPONENTS;
 use crate::clip_box::Size;
-use crate::component::{is_mark, natural_size};
+use crate::component::{is_mark, natural_size, usual_scale};
 use crate::text::safe_margin;
 
 const STICKER: &str = "component.sticker";
@@ -114,6 +114,9 @@ impl Desk {
             .as_object()
             .cloned()
             .unwrap_or_default();
+        if let Some(scale) = usual_scale(&new.component, &project.canvas) {
+            props.insert("size".to_owned(), number(scale));
+        }
         props.extend(new.props.clone());
         let is_full = manifest["component"]["fullFrame"] == true;
         let size = natural_size(&new.component, Some(&props), &project.canvas);
