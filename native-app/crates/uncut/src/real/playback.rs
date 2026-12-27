@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use uncut_audio::Level;
 use uncut_core::Timeline;
 use uncut_engine::{Platform, Player, Program};
+use uncut_model::Media;
 use uncut_protocol::{
     Client, Nothing, ProxyPhase, ProxyState, ProxyStates, Subscription, subscribe,
 };
@@ -85,6 +86,13 @@ impl Playback for Engine {
     fn show(&self, timeline: Option<Arc<Timeline>>) {
         self.player
             .show(timeline.map_or(Program::Nothing, Program::Timeline));
+    }
+
+    fn show_source(&self, media: &Media, fps: f64) {
+        self.player.show(Program::Source {
+            media: media.id.clone(),
+            fps,
+        });
     }
 
     fn play(&self, rate: f64) {
@@ -173,6 +181,8 @@ impl Playback for Engine {
 
 impl Playback for Broken {
     fn show(&self, _: Option<Arc<Timeline>>) {}
+
+    fn show_source(&self, _: &Media, _: f64) {}
 
     fn play(&self, _: f64) {}
 

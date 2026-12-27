@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use uncut_core::Timeline;
 use uncut_media::capture::Recorder;
-use uncut_model::{Id, Item, Modules, Project, Theme};
+use uncut_model::{Id, Item, Media, Modules, Project, Theme};
 use uncut_protocol::Client;
 use uncut_script::FoundElements;
 
@@ -50,6 +50,8 @@ pub struct Levels {
 /// states. Every call returns at once unless it says otherwise.
 pub trait Playback: Send + Sync {
     fn show(&self, timeline: Option<Arc<Timeline>>);
+    /// One media on its own, from its first frame, in place of the timeline.
+    fn show_source(&self, media: &Media, fps: f64);
     /// 1, 2, 4, 8 and their negatives.
     fn play(&self, rate: f64);
     fn pause(&self);

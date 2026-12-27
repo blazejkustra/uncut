@@ -6,6 +6,7 @@ mod framing;
 mod on_picture;
 mod overlay;
 mod pointed;
+mod source;
 mod transport_bar;
 mod volume;
 
@@ -16,14 +17,17 @@ use gpui::{
     IntoElement, NativeView, ParentElement as _, Pixels, Render, Role,
     StatefulInteractiveElement as _, Styled as _, Task, Window, canvas, div, px,
 };
+use uncut_model::Id;
 
 use self::framing::{Framing, PictureArea, Room};
 use self::overlay::Overlay;
+use self::source::{SOURCE_STRIP, SourceBar};
 use self::transport_bar::TransportBar;
 use crate::desk::Models;
 use crate::host::{Rect, View, ViewerView, WindowView};
 use crate::parts::{Toasts, filling, kept, words};
 use crate::theme;
+use crate::transport::Source;
 
 const INSET: f32 = 14.0;
 /// The transport over a full screen, and how long it stays after the pointer moved.
@@ -36,6 +40,9 @@ pub struct Viewer {
     problem: Option<String>,
     overlay: Entity<Overlay>,
     transport: Entity<TransportBar>,
+    source: Entity<SourceBar>,
+    /// The media that shows in place of the timeline.
+    shown: Option<Id>,
     framing: Entity<Framing>,
     height: f32,
     corner: std::cell::Cell<Option<(f64, f64)>>,
@@ -74,6 +81,15 @@ impl Viewer {
             }
         })
         .detach();
+        cx.observe(&models.transport, |this, transport, cx| {
+            let source = transport.read(cx).source();
+            let shown = source.map(|source| source.media.id.clone());
+            if this.shown != shown {
+                this.shown = shown;
+                cx.notify();
+            }
+        })
+        .detach();
         let picture_area = PictureArea::default();
         Self {
             native,
@@ -83,6 +99,8 @@ impl Viewer {
                 Overlay::new(models.clone(), toasts, area, framing.clone(), cx)
             }),
             transport: cx.new(|cx| TransportBar::new(models.clone(), framing.clone(), cx)),
+            source: cx.new(|cx| SourceBar::new(models.clone(), cx)),
+            shown: None,
             models,
             framing,
             height: 44.0,
@@ -112,13 +130,14 @@ impl Viewer {
         let board = self.models.session.read(cx).kept_board()?;
         let canvas = &board.project.canvas;
         let is_full = self.models.desk.read(cx).is_full();
+        let source = self.models.transport.read(cx).source();
         let room = Room {
             size: area,
-            canvas: (canvas.width, canvas.height),
+            canvas: source.map_or((canvas.width, canvas.height), Source::size),
             inset: if is_full { 0.0 } else { f64::from(INSET) },
             density: scale,
         };
-        let framing = match is_full {
+        let framing = match is_full || source.is_some() {
             true => Framing::default(),
             false => *self.framing.read(cx),
         };
@@ -235,9 +254,13 @@ impl Render for Viewer {
 impl Viewer {
     /// Under the picture, or over its lower edge while it fills the screen.
     fn transport_over(&self, is_full: bool, window: &Window) -> Option<AnyElement> {
-        let bar = || kept(&self.transport, filling(), window);
+        let bar = || match self.shown {
+            Some(_) => kept(&self.source, filling(), window).into_any_element(),
+            None => kept(&self.transport, filling(), window).into_any_element(),
+        };
+        let strip = self.shown.as_ref().map_or(0.0, |_| SOURCE_STRIP);
         if !is_full {
-            let under = div().relative().flex_none().h(px(self.height));
+            let under = div().relative().flex_none().h(px(self.height + strip));
             return Some(under.child(bar()).into_any_element());
         }
         self.awake.as_ref()?;
@@ -246,7 +269,7 @@ impl Viewer {
             .left_0()
             .right_0()
             .bottom_0()
-            .h(px(FULL_TRANSPORT))
+            .h(px(FULL_TRANSPORT + strip))
             .occlude()
             .bg(theme::faded(0x000000, 0.72));
         Some(over.child(bar()).into_any_element())

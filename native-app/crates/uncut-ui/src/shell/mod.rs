@@ -556,6 +556,9 @@ impl Shell {
         }
         let is_home = self.models.popups.read(cx).home.is_focused(window);
         go_home(window, cx);
+        if self.models.transport.update(cx, Transport::close_source) {
+            return true;
+        }
         let sizes = self
             .models
             .desk

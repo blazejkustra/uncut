@@ -167,7 +167,7 @@ impl CaptionCards {
             return;
         }
         let transport = self.models.transport.read(cx);
-        let position = transport.player().position();
+        let position = transport.position();
         let frame = position.frame.floor();
         let all = self.cards.as_slice();
         let card = self.cards.at(frame);

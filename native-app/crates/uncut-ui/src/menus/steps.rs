@@ -297,7 +297,7 @@ pub fn play_from_here(on: &On, models: &Models, _: &mut Window, cx: &mut App) {
     models.transport.update(cx, |transport, cx| {
         transport.seek(on.frame, cx);
         if !transport.is_playing() {
-            transport.toggle();
+            transport.toggle(cx);
         }
     });
 }

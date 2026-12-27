@@ -76,6 +76,10 @@ pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value 
         "rate": transport.rate(),
         "waiting": transport.is_waiting(),
         "volume": transport.volume(),
+        "source": transport.source().map(|source| json!({
+            "media": source.media.id, "frame": transport.source_frame(), "end": source.end,
+            "marks": [source.mark_in, source.mark_out], "playing": transport.runs(),
+        })),
         "player": player(transport),
         "notes": shell.notes(cx),
         "onPicture": on_picture,

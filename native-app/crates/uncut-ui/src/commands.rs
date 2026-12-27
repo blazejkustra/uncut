@@ -17,14 +17,18 @@ use crate::timeline::curves::Curve;
 use crate::timeline::element_rows::delete_chosen;
 use crate::timeline::geometry::marks_of;
 use crate::timeline::plan::{Planned, remove_knot, set_transition};
+use crate::transport::Transport;
 
 /// Shown on controls whose feature isn't in this build.
 pub const LATER: &str = "Not in this build yet";
 
 pub fn run(command: Command, models: &Models, window: &mut Window, cx: &mut App) {
     let transport = &models.transport;
+    if transport.update(cx, |transport, cx| transport.take_key(command, cx)) {
+        return;
+    }
     match command {
-        Command::Play => transport.update(cx, |transport, _| transport.toggle()),
+        Command::Play => transport.update(cx, Transport::toggle),
         Command::Pause => transport.read(cx).pause(),
         Command::ShuttleBack => transport.update(cx, |transport, _| transport.shuttle(-1.0)),
         Command::ShuttleForward => transport.update(cx, |transport, _| transport.shuttle(1.0)),

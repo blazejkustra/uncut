@@ -597,7 +597,7 @@ impl Sounds {
         let board = self.session.read(cx).kept_board()?;
         Some(match goes {
             Goes::ToPlayhead => {
-                let playhead = self.transport.read(cx).player().position().frame;
+                let playhead = self.transport.read(cx).position().frame;
                 add_sound(&board, sound, playhead)
             }
             Goes::ToLane { start, drop } => drop_sound(&board, sound, start, drop, None::<&Snap>),

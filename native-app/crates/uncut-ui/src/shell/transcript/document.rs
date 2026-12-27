@@ -302,7 +302,7 @@ impl Transcript {
                 cx.stop_propagation();
                 self.models
                     .transport
-                    .update(cx, |transport, _| transport.toggle());
+                    .update(cx, |transport, cx| transport.toggle(cx));
             }
             "backspace" | "delete" if model.read(cx).has_picked() && !held.modified() => {
                 cx.stop_propagation();

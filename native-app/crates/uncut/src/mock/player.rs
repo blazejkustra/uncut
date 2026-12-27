@@ -4,8 +4,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
+use serde_json::json;
 use uncut_core::Timeline;
 use uncut_core::sound::{gain_of, master_gain, pan_gains, track_pan};
+use uncut_model::{JsonField as _, Media, Project};
 use uncut_ui::host::{
     EngineError, Levels, Pixels, Playback, PlayerEvent, PlayerStats, PlayheadTrack, Position, Rect,
     TellPlayer, View, ViewerView, WindowHost, WindowView,
@@ -265,6 +267,11 @@ impl Playback for Clock {
         });
     }
 
+    fn show_source(&self, media: &Media, fps: f64) {
+        self.show(None);
+        self.show(Some(film_of(media, fps)));
+    }
+
     fn play(&self, rate: f64) {
         self.change(|state| {
             state.frame = state.now();
@@ -368,6 +375,25 @@ impl Playback for Clock {
             bytes: shown.picture.clone(),
         })
     }
+}
+
+/// A project with only this media on its main track.
+fn film_of(media: &Media, fps: f64) -> Arc<Timeline> {
+    let frames = media.probe.as_ref().and_then(|probe| probe.frames);
+    let project = json!({
+        "format": "uncut/0", "name": "Source",
+        "canvas": { "width": 1920, "height": 1080, "fps": fps },
+        "media": [media.to_value()],
+        "tracks": [{
+            "id": "source", "name": "Source", "kind": "video", "role": "main",
+            "items": [{
+                "id": "source", "type": "clip", "media": media.id,
+                "in": 0, "duration": frames.unwrap_or(150.0),
+            }],
+        }],
+    });
+    let project = Project::from_value(project).expect("a project of one clip");
+    Arc::new(Timeline::new(&Arc::new(project)))
 }
 
 fn end_of(timeline: &Arc<Timeline>) -> f64 {

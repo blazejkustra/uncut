@@ -175,7 +175,8 @@ impl Loudness {
         let gain_db = measured.and_then(|it| it.gain_db).unwrap_or(0.0);
         if self.gain_db != gain_db {
             self.gain_db = gain_db;
-            self.transport.read(cx).player().set_loudness_gain(gain_db);
+            self.transport
+                .update(cx, |transport, _| transport.set_loudness_gain(gain_db));
         }
     }
 

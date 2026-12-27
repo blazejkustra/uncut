@@ -4,9 +4,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    App, AppContext as _, Bounds, Context, DispatchPhase, Entity, HitboxBehavior, IntoElement,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Render, Styled as _,
-    Window, canvas, div, fill, point, px, size,
+    App, AppContext as _, Bounds, Context, DispatchPhase, Entity, HitboxBehavior,
+    InteractiveElement as _, IntoElement, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement as _, Pixels, Render, Styled as _, Window, canvas, div, fill, point, px, size,
 };
 
 use super::edit_bar::EditBar;
@@ -143,7 +143,11 @@ impl TimelinePanel {
             .child(kept(&self.lanes, filling(), window))
             .child(kept(&self.pointers, filling(), window))
             .child(kept(&self.scroll, filling().top_auto().h(px(10.0)), window));
+        let transport = self.models.transport.clone();
         let right = div()
+            .capture_any_mouse_down(move |_, _, cx| {
+                transport.update(cx, |transport, cx| transport.close_source(cx));
+            })
             .relative()
             .flex_1()
             .min_w_0()

@@ -49,7 +49,7 @@ impl Listening {
     pub fn new(ear: Arc<dyn Ear>, transport: Entity<Transport>, cx: &mut Context<Self>) -> Self {
         cx.observe(&transport, |this, transport, cx| {
             let has_begun = this.now.as_ref().is_some_and(|now| now.from.is_some());
-            if has_begun && transport.read(cx).player().position().rate == 0.0 {
+            if has_begun && transport.read(cx).position().rate == 0.0 {
                 this.stop(cx);
             }
         })
@@ -141,9 +141,11 @@ impl Listening {
                     }
                 }));
                 if now.is_together {
-                    let player = self.transport.read(cx).player();
-                    now.from = Some(player.position().frame.floor());
-                    player.play(1.0);
+                    now.from = Some(self.transport.update(cx, |transport, cx| {
+                        transport.close_source(cx);
+                        transport.player().play(1.0);
+                        transport.frame()
+                    }));
                 }
                 let sound = now.sound.clone();
                 self.draw_outline(sound, cx);
@@ -183,8 +185,10 @@ impl Listening {
         self.ear.hush();
         if let Some(from) = now.from {
             self.transport.update(cx, |transport, cx| {
-                transport.pause();
-                transport.seek(from, cx);
+                if transport.source().is_none() {
+                    transport.pause();
+                    transport.seek(from, cx);
+                }
             });
         }
         cx.notify();

@@ -143,7 +143,7 @@ impl Transcript {
     fn follow(&mut self, cx: &mut Context<Self>) {
         let page = self.page(cx);
         let transport = self.models.transport.read(cx);
-        let position = transport.player().position();
+        let position = transport.position();
         let spoken = page.heard_at(position.frame.floor());
         self.clock = None;
         if position.rate > 0.0

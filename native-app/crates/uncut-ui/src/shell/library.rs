@@ -9,11 +9,12 @@ use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Bounds, Context, Div, Entity, InteractiveElement as _,
-    IntoElement, KeyDownEvent, Keystroke, MouseButton, ObjectFit, ParentElement as _,
-    PathPromptOptions, Pixels, Point, Render, RenderImage, Role, ScrollStrategy, SharedString,
-    Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
-    UniformListScrollHandle, Window, canvas, div, img, px, relative, uniform_list,
+    AnyElement, App, AppContext as _, Bounds, ClickEvent, Context, Div, Entity,
+    InteractiveElement as _, IntoElement, KeyDownEvent, Keystroke, MouseButton, ObjectFit,
+    ParentElement as _, PathPromptOptions, Pixels, Point, Render, RenderImage, Role,
+    ScrollStrategy, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, UniformListScrollHandle, Window, canvas, div, img, px, relative,
+    uniform_list,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use uncut_core::plan::MediaPart;
@@ -35,6 +36,7 @@ use crate::assets::Icon;
 use crate::commands::LATER;
 use crate::desk::{Models, Section};
 use crate::finder::Question;
+use crate::keymap::Command;
 use crate::menus::{Ask, On, media_menu};
 use crate::number::clock;
 use crate::parts::{Button, Entry, Item, Look as _, Popups, Select, TextField, icon, ring, words};
@@ -609,9 +611,22 @@ impl Library {
             .tab_index(0)
             .cursor_pointer()
             .focus_visible(ring)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.chosen = Some(chosen.clone());
-                cx.notify();
+            .on_hover({
+                let (transport, media) = (self.models.transport.clone(), media.clone());
+                move |is_over, _, cx| {
+                    transport.update(cx, |transport, _| transport.point_at(&media, *is_over));
+                }
+            })
+            .on_click(cx.listener({
+                let media = media.clone();
+                move |this, event: &ClickEvent, _, cx| {
+                    this.chosen = Some(chosen.clone());
+                    cx.notify();
+                    if event.click_count() == 2 {
+                        let transport = this.models.transport.clone();
+                        transport.update(cx, |it, cx| it.open_source(&media, false, cx));
+                    }
+                }
             }))
             .on_mouse_down(MouseButton::Right, move |event, window, cx| {
                 cx.stop_propagation();
@@ -629,6 +644,13 @@ impl Library {
                 } else if event.keystroke.key == "enter" {
                     cx.stop_propagation();
                     add_to_timeline(&models, &added, window, cx);
+                } else if event.keystroke.key == "space" {
+                    cx.stop_propagation();
+                    let transport = models.transport.clone();
+                    transport.update(cx, |transport, cx| {
+                        transport.point_at(&added, true);
+                        transport.take_key(Command::Play, cx);
+                    });
                 }
             })
     }
@@ -740,7 +762,7 @@ pub fn add_to_timeline(models: &Models, media: &Media, window: &mut Window, cx: 
     add_part_to_timeline(models, media, None, window, cx);
 }
 
-fn add_part_to_timeline(
+pub fn add_part_to_timeline(
     models: &Models,
     media: &Media,
     part: Option<MediaPart>,

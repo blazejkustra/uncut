@@ -275,8 +275,8 @@ impl StillPlayhead {
     pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
         cx.observe(&models.popups, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.transport, |this, _, cx| {
-            let is_skimming = this.models.transport.read(cx).skimmed().is_some();
-            if this.is_drawn || is_skimming || this.models.popups.read(cx).is_open() {
+            let is_other = this.models.transport.read(cx).shows_other();
+            if this.is_drawn != is_other || is_other || this.models.popups.read(cx).is_open() {
                 cx.notify();
             }
         })
@@ -292,7 +292,7 @@ impl Render for StillPlayhead {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let transport = self.models.transport.read(cx);
         let skimmed = transport.skimmed();
-        let is_drawn = skimmed.is_some() || self.models.popups.read(cx).is_open();
+        let is_drawn = transport.shows_other() || self.models.popups.read(cx).is_open();
         self.is_drawn = is_drawn;
         let scale = self.models.stage.read(cx).scale();
         let x = scale.x(transport.frame());

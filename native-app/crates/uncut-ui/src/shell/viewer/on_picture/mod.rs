@@ -125,6 +125,7 @@ impl OnPicture {
         let desk = self.models.desk.read(cx);
         desk.is_full()
             || desk.compared.is_some()
+            || self.models.transport.read(cx).source().is_some()
             || self.models.slip.read(cx).is_open()
             || self.models.stills.read(cx).shown().is_some()
             || self.models.session.read(cx).open().is_none()

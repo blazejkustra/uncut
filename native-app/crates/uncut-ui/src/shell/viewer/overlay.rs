@@ -13,6 +13,7 @@ use super::follow::FollowPick;
 use super::framing::{Framing, PictureArea};
 use super::on_picture::OnPicture;
 use super::pointed::Pointed;
+use super::source::SourcePicture;
 use crate::assets::Icon;
 use crate::copies::Copies;
 use crate::desk::Models;
@@ -28,6 +29,7 @@ pub struct Overlay {
     pointed: Pointed,
     area: Entity<AreaPick>,
     follow: Entity<FollowPick>,
+    source: Entity<SourcePicture>,
     pub on_picture: Entity<OnPicture>,
     pub notes: Vec<SharedString>,
 }
@@ -48,11 +50,10 @@ impl Overlay {
         cx.observe(&models.copies, |this, _, cx| this.renew_notes(cx))
             .detach();
         Self {
-            on_picture: cx.new(|cx| {
-                OnPicture::new(models.clone(), picture.clone(), framing, cx)
-            }),
+            on_picture: cx.new(|cx| OnPicture::new(models.clone(), picture.clone(), framing, cx)),
             area: cx.new(|cx| AreaPick::new(models.clone(), picture.clone(), cx)),
             follow: cx.new(|cx| FollowPick::new(models.clone(), picture.clone(), cx)),
+            source: cx.new(|cx| SourcePicture::new(models.clone(), cx)),
             models,
             toasts,
             pointed: Pointed::new(picture),
@@ -88,6 +89,13 @@ impl Overlay {
 
 /// Why the picture at the playhead isn't whole.
 fn notes_of(transport: &Transport, copies: &Copies) -> Vec<SharedString> {
+    if let Some(source) = transport.source() {
+        let trouble = transport.trouble(&source.media.id);
+        return trouble
+            .map(|why| why.to_string().into())
+            .into_iter()
+            .collect();
+    }
     let Some(timeline) = transport.timeline() else {
         return Vec::new();
     };
@@ -187,10 +195,11 @@ impl Render for Overlay {
                 go_home(window, cx);
             }))
             .child(self.on_picture.clone())
-            .child(corner)
             .children(self.frames(cx))
             .child(self.area.clone())
             .child(self.follow.clone())
+            .child(self.source.clone())
+            .child(corner)
             .child(self.toasts.clone());
         takes_files(over, &self.models)
     }

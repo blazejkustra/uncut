@@ -1,6 +1,8 @@
 //! Playback as the window shows it. The player keeps the time and moves the picture and the
 //! playhead; the interface only follows with the numbers.
 
+mod source;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -8,13 +10,15 @@ use std::time::Duration;
 use gpui::{Context, Entity, EventEmitter, Task, Window};
 use tokio::sync::mpsc;
 use uncut_core::Timeline;
-use uncut_model::Id;
+use uncut_model::{Id, Media};
 
 use crate::host::{
     MakePlayer, Playback, PlayerEvent, Playhead, PlayheadTrack, Position, Rect, View,
 };
 use crate::parts::{Popups, Toast};
 use crate::preferences::{on_preferences, preferences};
+
+pub use self::source::Source;
 
 /// How often the time is written while it plays.
 const TICK: Duration = Duration::from_millis(100);
@@ -32,6 +36,11 @@ pub struct Transport {
     volume: f32,
     /// The volume from before it was muted.
     heard_at: f32,
+    /// What brings the timeline's mix to its target.
+    gain_db: f64,
+    source: Option<Source>,
+    /// The media under the pointer in the library.
+    pointed: Option<Arc<Media>>,
     /// Why media can't be shown or heard, by their ids.
     troubles: BTreeMap<Id, String>,
 }
@@ -93,6 +102,9 @@ impl Transport {
             home: None,
             volume: 1.0,
             heard_at: 1.0,
+            gain_db: 0.0,
+            source: None,
+            pointed: None,
             troubles: BTreeMap::new(),
         }
     }
@@ -126,7 +138,7 @@ impl Transport {
         if is_news {
             cx.notify();
         }
-        match self.is_playing() {
+        match self.runs() {
             true => self.tick(cx),
             false => self.ticks = None,
         }
@@ -153,7 +165,10 @@ impl Transport {
         }
         self.end = end;
         self.timeline.clone_from(&timeline);
-        self.player.show(timeline);
+        self.forget_lost_source();
+        if self.source.is_none() {
+            self.player.show(timeline);
+        }
         self.read(cx);
         cx.notify();
     }
@@ -181,9 +196,10 @@ impl Transport {
         cx.notify();
     }
 
-    /// Where the playhead is.
+    /// Where the timeline's playhead is.
     pub fn frame(&self) -> f64 {
-        self.home.unwrap_or(self.position.frame).floor()
+        let waits = self.source.as_ref().map(|source| source.home);
+        waits.or(self.home).unwrap_or(self.position.frame).floor()
     }
 
     /// The frame under the pointer that the preview shows in place of the playhead's.
@@ -194,6 +210,7 @@ impl Transport {
     /// Shows a frame without moving the playhead. None goes back to it.
     pub fn skim(&mut self, frame: Option<f64>, cx: &mut Context<Self>) {
         match (frame, self.home) {
+            _ if self.source.is_some() => return,
             (Some(frame), None) => {
                 self.home = Some(self.position.frame);
                 self.player.set_playhead(None);
@@ -252,8 +269,33 @@ impl Transport {
         self.position.rate
     }
 
+    /// Whether the timeline plays.
     pub fn is_playing(&self) -> bool {
+        self.source.is_none() && self.runs()
+    }
+
+    /// Whether the timeline or the media in the viewer plays.
+    pub fn runs(&self) -> bool {
         self.position.rate != 0.0
+    }
+
+    /// Of the timeline this very moment. `frame` is as old as the last tick.
+    pub fn position(&self) -> Position {
+        match &self.source {
+            None => self.player.position(),
+            Some(source) => Position {
+                frame: source.home,
+                rate: 0.0,
+                waiting: false,
+            },
+        }
+    }
+
+    pub fn set_loudness_gain(&mut self, db: f64) {
+        self.gain_db = db;
+        if self.source.is_none() {
+            self.player.set_loudness_gain(db);
+        }
     }
 
     pub fn is_waiting(&self) -> bool {
@@ -265,9 +307,14 @@ impl Transport {
     }
 
     /// Plays from the frame that shows, or pauses.
-    pub fn toggle(&mut self) {
+    pub fn toggle(&mut self, cx: &mut Context<Self>) {
+        self.close_source(cx);
+        self.play_or_pause();
+    }
+
+    fn play_or_pause(&mut self) {
         self.leave_skimming();
-        match self.is_playing() {
+        match self.runs() {
             true => self.player.pause(),
             false => self.player.play(1.0),
         }
@@ -304,6 +351,7 @@ impl Transport {
     }
 
     fn move_to(&mut self, frame: f64, is_drag: bool, cx: &mut Context<Self>) {
+        self.close_source(cx);
         self.leave_skimming();
         let frame = frame.round().clamp(0.0, self.end);
         match is_drag {
@@ -324,9 +372,14 @@ impl Transport {
             return;
         }
         self.place = place;
-        if self.home.is_none() {
+        if !self.shows_other() {
             self.send_place();
         }
+    }
+
+    /// The viewer shows something else than the frame at the timeline's playhead.
+    pub fn shows_other(&self) -> bool {
+        self.home.is_some() || self.source.is_some()
     }
 
     fn send_place(&self) {
