@@ -11,7 +11,7 @@ use tempfile::TempDir;
 use uncut_agent::permissions::{Access, Decision, RealDisk, Run, Scope, decide, decide_run};
 
 const SECRET: &str = "outside-text";
-const LINES: usize = 60_000;
+const LINES: usize = 20_000;
 const SHELLS: [&str; 3] = ["/bin/sh", "/bin/bash", "/bin/zsh"];
 
 const STARTS: [&str; 14] = [

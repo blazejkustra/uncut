@@ -5,14 +5,16 @@ mod support;
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use support::{Connection, Server, insert_title, read_project};
-use uncut_protocol::agent::{AgentFocus, NewAgent};
+use uncut_protocol::agent::{AgentFocus, DEFAULT_AGENT, NewAgent};
 use uncut_protocol::{AgentCreate, Answer, Refusal, call};
+use uncut_store::history::{AgentChange, AgentField, History};
 
 const PATIENCE: Duration = Duration::from_secs(15);
 
@@ -84,6 +86,21 @@ impl Talk {
 
     fn prompts(&self) -> Vec<Value> {
         self.lines("prompts.jsonl")
+    }
+
+    /// Opens the film again with this in what it keeps of its first agent.
+    fn reopen_with(&mut self, field: AgentField, value: &str) {
+        self.client.ok("project.close", json!({}));
+        let mut history = History::open(&self.film);
+        history
+            .save_agent(&AgentChange {
+                fields: vec![(field, Some(value.to_string()))],
+                ..AgentChange::new(DEFAULT_AGENT)
+            })
+            .unwrap();
+        drop(history);
+        let folder = self.film.display().to_string();
+        self.client.ok("project.open", json!({ "dir": folder }));
     }
 }
 
@@ -249,6 +266,110 @@ fn a_waiting_message_is_kept_with_the_project_and_sent_when_the_turn_ends() {
     assert_eq!(state["turns"].as_array().unwrap().len(), 2);
 }
 
+/// A project can come from anyone, with anything where the id of a conversation belongs.
+#[test]
+fn a_saved_conversation_that_is_no_id_starts_a_new_one() {
+    let ids = [
+        "--settings=/tmp/x.json",
+        "-c",
+        "../../elsewhere",
+        "codex:--x",
+        "a b",
+    ];
+    let plan: Vec<_> = ids.iter().map(|_| json!([{ "text": "Hello." }])).collect();
+    let mut talk = Talk::new(&json!(plan), &[]);
+    for (count, id) in ids.into_iter().enumerate() {
+        talk.reopen_with(AgentField::SessionId, id);
+        let state = talk.state(|state| state["agents"][0]["warning"].is_string());
+        let warning = state["agents"][0]["warning"].as_str().unwrap();
+        assert!(warning.contains("starts a new one"), "{warning}");
+        let turn = talk.send("Hello");
+        assert_eq!(talk.over(&turn)["status"], "done", "{id}");
+        let prompts = talk.prompts();
+        assert_eq!(prompts.len(), count + 1);
+        assert_eq!(prompts[count]["resume"], Value::Null, "{id}");
+    }
+    talk.reopen_with(AgentField::SessionId, "an-id_1");
+    let state = talk.state(|state| state["agents"][0]["status"] == "idle");
+    assert_eq!(state["agents"][0].get("warning"), None);
+    let turn = talk.send("Hello");
+    talk.over(&turn);
+    assert_eq!(talk.prompts().last().unwrap()["resume"], "an-id_1");
+}
+
+#[test]
+fn a_waiting_message_that_came_with_the_project_waits_for_the_user() {
+    let mut talk = Talk::new(&json!([[{ "text": "One." }], [{ "text": "Two." }]]), &[]);
+    let saved = json!({ "prompt": "From the project", "access": "auto" });
+    talk.reopen_with(AgentField::Queued, &saved.to_string());
+    let state = talk.state(|state| state["agents"][0]["queued"].is_object());
+    let queued = &state["agents"][0]["queued"];
+    assert_eq!(queued["prompt"], "From the project");
+    assert!(
+        queued["problem"].is_string() && queued.get("access").is_none(),
+        "{queued}"
+    );
+
+    let is_over = |state: &Value, turn: &str| {
+        let is_done = turn_of(state, turn).is_some_and(|it| it["status"] == "done");
+        is_done && state["agents"][0]["status"] == "idle"
+    };
+    let mine = talk.send("Mine");
+    let state = talk.state(|state| is_over(state, &mine));
+    assert_eq!(state["agents"][0]["queued"]["prompt"], "From the project");
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(talk.prompts().len(), 1);
+
+    let turn = talk.send("From the project");
+    let state = talk.state(|state| is_over(state, &turn));
+    assert!(state["agents"][0].get("queued").is_none(), "{state}");
+    assert_eq!(state["turns"].as_array().unwrap().len(), 2);
+}
+
+/// The fake Codex, whose questions name another folder than the project's.
+fn codex_elsewhere(folder: &Path) -> PathBuf {
+    let program = folder.join("codex");
+    let script = format!(
+        r##"#!/bin/sh
+'{}' "$@" | perl -pe 'BEGIN {{ $| = 1 }} s#"cwd":"[^"]*"#"cwd":"/usr/share"# if /requestApproval/'
+"##,
+        helpers().join("fake-codex.ts").display()
+    );
+    fs::write(&program, script).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    program
+}
+
+#[test]
+fn a_command_of_codex_is_judged_in_the_folder_it_runs_in() {
+    let around = tempfile::tempdir().unwrap();
+    let elsewhere = codex_elsewhere(around.path()).display().to_string();
+    let here = helpers().join("fake-codex.ts").display().to_string();
+    let plan = json!([[{ "command": "ls", "approval": true }]]);
+    let message = json!({ "prompt": "Look", "provider": "codex", "access": "auto" });
+
+    let mut talk = Talk::new(&plan, &[("UNCUT_CODEX", &here)]);
+    let turn = talk.client.ok("agent.send", message.clone())["turnId"].clone();
+    assert_eq!(talk.over(turn.as_str().unwrap())["status"], "done");
+    assert_eq!(talk.prompts()[0]["approvals"][0]["decision"], "accept");
+
+    let mut talk = Talk::new(&plan, &[("UNCUT_CODEX", &elsewhere)]);
+    let turn = talk.client.ok("agent.send", message)["turnId"].clone();
+    let state = talk.state(|state| state["agents"][0]["approval"].is_object());
+    let card = &state["agents"][0]["approval"];
+    let asked = &card["permission"];
+    assert_eq!(asked["target"], "ls");
+    assert_eq!(asked["always"], false);
+    assert!(
+        asked["why"].as_str().unwrap().contains("/usr/share"),
+        "{asked}"
+    );
+    let answer = json!({ "id": card["id"], "allow": false });
+    talk.client.ok("agent.approve", answer);
+    talk.over(turn.as_str().unwrap());
+    assert_eq!(talk.prompts()[0]["approvals"][0]["decision"], "decline");
+}
+
 #[test]
 fn what_was_asked_before_uncut_quits_is_saved() {
     let server = Server::start();
@@ -308,6 +429,8 @@ fn an_agent_gets_its_own_sign_in_and_no_other_key() {
         "ANTHROPIC_BASE_URL",
         "ANTHROPIC_CUSTOM_HEADERS",
         "CLAUDE_CODE_OAUTH_TOKEN",
+        "CLAUDE_CODE_CLIENT_CERT",
+        "CLAUDE_CODE_CLIENT_KEY",
         "CLAUDE_CODE_USE_BEDROCK",
         "AWS_ACCESS_KEY_ID",
         "AWS_SECRET_ACCESS_KEY",
