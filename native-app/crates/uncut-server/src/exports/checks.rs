@@ -185,7 +185,11 @@ impl Checks<'_> {
     ) -> Result<(), Refusal> {
         let own = output.extension().map(|own| own.to_ascii_lowercase());
         if !output.is_absolute() || own.is_none_or(|own| own != extension) {
-            let message = format!("Choose where to save it: a .{extension} file.");
+            let what = match extension {
+                review_page::ENDING => "page",
+                _ => "video",
+            };
+            let message = format!("Choose where to save the {what}: a .{extension} file.");
             return Err(refusal("invalid-path", message));
         }
         let parent = output.parent().unwrap_or(output);

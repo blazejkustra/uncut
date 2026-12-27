@@ -98,6 +98,7 @@ fn another_canvas_takes_things_along_unless_they_stay() {
     choose(&mut app, "Canvas", "Vertical, 1080 × 1920");
     app.until("upright", |_| is_upright(&place));
     assert_ne!(title(&place), there);
+    app.until("known to the window", |app| app.state()["canvas"]["height"] == 1920);
     app.key("cmd+z");
     app.until("as it was", |_| !is_upright(&place));
     assert_eq!(title(&place), there);
