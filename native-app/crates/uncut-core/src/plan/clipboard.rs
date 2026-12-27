@@ -347,3 +347,36 @@ fn shared_links<'a>(desk: &Desk, copied: &'a [Copied]) -> HashMap<&'a str, Strin
     }
     shared
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use serde_json::json;
+    use uncut_model::{JsonField, Project};
+
+    use super::*;
+
+    #[test]
+    fn a_pasted_pair_is_linked_to_itself() {
+        let project = json!({
+            "format": "uncut/0", "name": "Small",
+            "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+            "media": [{ "id": "film", "kind": "video", "name": "film.mp4", "path": "media/film.mp4",
+                "probe": { "frames": 600, "fps": 30, "hasAudio": true } }],
+            "tracks": [
+                { "id": "main", "kind": "video", "role": "main", "name": "Main", "items": [{ "id": "a",
+                    "type": "clip", "media": "film", "in": 50, "duration": 100, "mute": true, "link": "l" }] },
+                { "id": "sound", "kind": "audio", "name": "Audio", "items": [{ "id": "a-sound",
+                    "type": "audio", "media": "film", "in": 50, "start": 0, "duration": 100, "link": "l" }] },
+            ],
+        });
+        let desk = Desk::new(Arc::new(Project::from_value(project).unwrap()));
+        let copied = desk.copy(&["a", "a-sound"].map(str::to_owned));
+        let pasted = desk.paste(&copied, 160.0).unwrap();
+        let after = Desk::new(desk.draft(&pasted.plan.ops).unwrap());
+        let link = |item: &str| after.find(item).unwrap().item.link.clone();
+        assert_eq!(link(&pasted.items[0]), link(&pasted.items[1]));
+        assert_ne!(link(&pasted.items[0]), link("a"));
+    }
+}
