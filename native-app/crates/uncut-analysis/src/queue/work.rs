@@ -22,6 +22,11 @@ use crate::video::study_picture;
 
 /// How often people hear how far a job is.
 const REPORT_EVERY: Duration = Duration::from_millis(250);
+const INSTALL_FFMPEG: &str = if cfg!(target_os = "macos") {
+    "brew install ffmpeg"
+} else {
+    "sudo apt install ffmpeg"
+};
 
 pub(super) struct Work {
     pub id: String,
@@ -99,7 +104,7 @@ impl Work {
         let ffmpeg = shared.surroundings.tools.ffmpeg();
         ffmpeg.map(|_| ()).map_err(|_| {
             AnalysisError::Failed(format!(
-                "ffmpeg isn't installed, and Uncut needs it to {what} (brew install ffmpeg)."
+                "ffmpeg isn't installed, and Uncut needs it to {what} ({INSTALL_FFMPEG})."
             ))
         })
     }

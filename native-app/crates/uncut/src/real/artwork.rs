@@ -5,13 +5,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use image::{ImageFormat, RgbImage};
 use uncut_core::Timeline;
-use uncut_engine::{Inspector, MediaLibrary as _};
+use uncut_engine::Inspector;
 use uncut_media::{Filmstrip, MediaAddress, MediaKind, Poster, StripLayout, find_poster};
 use uncut_model::{Item, JsonField as _, Media, Project, Theme};
 use uncut_script::FoundElements;
-use uncut_server::{Footage, LibraryPictures};
 use uncut_ui::host::{Artwork, Found, Grab, Measure, Peaks, Pixels, ProjectCard};
 
+use super::material::Material;
 use super::{boxes, captions, stills, vector};
 
 /// How much of the strips stays decoded. A strip is needed as a whole for its first frame, and its
@@ -25,17 +25,15 @@ struct Strip {
 }
 
 pub struct Footages {
-    footage: Footage,
-    library: LibraryPictures,
+    material: Arc<dyn Material>,
     /// The last one used is last.
     strips: Mutex<Vec<Arc<Strip>>>,
 }
 
 impl Footages {
-    pub fn new(footage: Footage, library: LibraryPictures) -> Self {
+    pub fn new(material: Arc<dyn Material>) -> Self {
         Self {
-            footage,
-            library,
+            material,
             strips: Mutex::default(),
         }
     }
@@ -92,16 +90,16 @@ fn jpeg(file: &Path) -> Option<RgbImage> {
 
 impl Artwork for Footages {
     fn poster(&self, media: &str) -> Option<Pixels> {
-        if let Some(MediaAddress::File(file)) = self.footage.original(&media.into())
+        if let Some(MediaAddress::File(file)) = self.material.original(&media.into())
             && vector::is_svg(&file)
         {
             return vector::draw(&file);
         }
-        read(&self.footage.poster(media)?)
+        read(&self.material.poster(media)?)
     }
 
     fn frame(&self, media: &str, seconds: f64, _: u32) -> Found {
-        let strip = self.footage.filmstrip(media).and_then(|it| self.strip(it));
+        let strip = self.material.filmstrip(media).and_then(|it| self.strip(it));
         match strip {
             Some(strip) => Found::Here(strip.frame(seconds)),
             None => Found::Meanwhile(self.poster(media)),
@@ -109,11 +107,11 @@ impl Artwork for Footages {
     }
 
     fn make_frames(&self, media: &str) -> bool {
-        self.footage.make_filmstrip(media).is_some()
+        self.material.make_filmstrip(media).is_some()
     }
 
     fn peaks(&self, media: &str) -> Option<Peaks> {
-        let peaks = self.footage.peaks(media)?;
+        let peaks = self.material.peaks(media)?;
         Some(Peaks {
             per_second: peaks.per_second,
             values: Arc::new(peaks.values),
@@ -121,29 +119,29 @@ impl Artwork for Footages {
     }
 
     fn recent(&self, id: &str) -> Option<Pixels> {
-        read(&self.library.recent(id)?)
+        read(&self.material.recent(id)?)
     }
 
     fn moment(&self, fingerprint: &str, second: u32) -> Option<Pixels> {
-        let picture = self.library.moment(fingerprint, second)?;
+        let picture = self.material.moment(fingerprint, second)?;
         let picture = image::load_from_memory_with_format(&picture, ImageFormat::Jpeg).ok()?;
         Some(pixels(&picture.into_rgb8()))
     }
 
     fn elements(&self, project: &Arc<Project>, item: &Item) -> Result<FoundElements, String> {
-        Inspector::new(Arc::new(self.footage.clone())).elements(project, item)
+        Inspector::new(Arc::clone(&self.material) as _).elements(project, item)
     }
 
     fn grab(&self) -> Option<Box<dyn Grab>> {
-        stills::open(&self.footage)
+        stills::open(Arc::clone(&self.material) as _)
     }
 
     fn measure(&self) -> Option<Box<dyn Measure>> {
-        boxes::open(&self.footage)
+        boxes::open(Arc::clone(&self.material) as _)
     }
 
     fn project(&self, dir: &str, _: u32) -> Option<ProjectCard> {
-        let folder = Path::new(dir);
+        let folder = self.material.is_here().then_some(Path::new(dir))?;
         let text = std::fs::read(folder.join("project.json")).ok()?;
         let project = Project::from_value(serde_json::from_slice(&text).ok()?).ok()?;
         let project = Arc::new(project);
@@ -156,7 +154,7 @@ impl Artwork for Footages {
     }
 
     fn caption_styles(&self, theme: Option<&Theme>) -> Vec<(&'static str, Pixels)> {
-        captions::draw_styles(&self.footage, theme)
+        captions::draw_styles(Arc::clone(&self.material) as _, theme)
     }
 }
 

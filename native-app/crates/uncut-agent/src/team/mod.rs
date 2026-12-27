@@ -11,6 +11,7 @@ mod end;
 mod late;
 mod load;
 mod member;
+mod outside;
 mod permits;
 mod prepare;
 mod publish;
@@ -53,6 +54,7 @@ pub(crate) use budgets::{EXPORTS, EXPORTS_OF_A_PART, MOST_SPENT};
 pub use cards::{CardAnswer, Patience, Verdict};
 use member::Member;
 pub use member::Reviewed;
+use outside::Outside;
 pub use reviews::Rounds;
 use times::Times;
 pub use tools::ToolCaller;
@@ -107,6 +109,7 @@ struct Team {
     sessions: HashMap<SessionId, Session>,
     last_session: SessionId,
     alarms: Alarms,
+    outside: Outside,
     windows: KnownWindows,
     /// The installed Claude Code doesn't know these options.
     refuses_thinking: bool,
@@ -158,6 +161,7 @@ impl Agents {
             sessions: HashMap::new(),
             last_session: 0,
             alarms: Alarms::default(),
+            outside: Outside::default(),
             windows: KnownWindows::new(),
             refuses_thinking: false,
             refuses_fresh_prompt: false,
@@ -295,6 +299,7 @@ impl Team {
             Alarm::Handshake(session) => self.give_up_handshake(session),
             Alarm::Interrupt(session) => self.close(session, true),
             Alarm::Card(card) => self.card_timed_out(&card),
+            Alarm::Outside => self.end_outside_turn(),
         }
     }
 

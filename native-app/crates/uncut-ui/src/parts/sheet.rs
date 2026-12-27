@@ -51,7 +51,8 @@ pub struct Popups {
     pub toasts: Entity<Toasts>,
     menu: Option<OpenMenu>,
     panel: Option<OpenPanel>,
-    sheet: Option<OpenSheet>,
+    /// The last one has the keyboard. One lies over another only while it answers it.
+    sheets: Vec<OpenSheet>,
 }
 
 struct OpenMenu {
@@ -84,24 +85,24 @@ impl Popups {
             toasts: cx.new(|_| Toasts::default()),
             menu: None,
             panel: None,
-            sheet: None,
+            sheets: Vec::new(),
         }
     }
 
     pub fn has_sheet(&self) -> bool {
-        self.sheet.is_some()
+        !self.sheets.is_empty()
     }
 
     /// Something lies over the panels.
     pub fn is_open(&self) -> bool {
-        self.menu.is_some() || self.panel.is_some() || self.sheet.is_some()
+        self.menu.is_some() || self.panel.is_some() || !self.sheets.is_empty()
     }
 
     /// What has the keyboard while something lies over the panels.
     pub fn top(&self, cx: &App) -> Option<FocusHandle> {
         let menu = self.menu.as_ref().map(|menu| menu.view.focus_handle(cx));
         let panel = self.panel.as_ref().map(|panel| panel.focus.clone());
-        let sheet = self.sheet.as_ref().map(|sheet| sheet.focus.clone());
+        let sheet = self.sheets.last().map(|sheet| sheet.focus.clone());
         menu.or(panel).or(sheet)
     }
 
@@ -297,14 +298,25 @@ impl Popups {
         popups(window, cx).update(cx, |this, cx| {
             let focus = cx.focus_handle();
             window.focus(&focus, cx);
-            this.sheet = Some(OpenSheet { view, focus, back });
+            this.sheets = vec![OpenSheet { view, focus, back }];
+            cx.notify();
+        });
+    }
+
+    /// Leaves an open sheet as it is, under this one.
+    pub fn open_over(view: AnyView, window: &mut Window, cx: &mut App) {
+        let back = Self::behind_menu(window, cx);
+        popups(window, cx).update(cx, |this, cx| {
+            let focus = cx.focus_handle();
+            window.focus(&focus, cx);
+            this.sheets.push(OpenSheet { view, focus, back });
             cx.notify();
         });
     }
 
     pub fn close_sheet(window: &mut Window, cx: &mut App) {
         popups(window, cx).update(cx, |this, cx| {
-            if let Some(sheet) = this.sheet.take() {
+            if let Some(sheet) = this.sheets.pop() {
                 window.focus(&sheet.back.unwrap_or_else(|| this.home.clone()), cx);
                 cx.notify();
             }
@@ -322,7 +334,9 @@ impl Popups {
     }
 
     fn keep_focus(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(sheet) = &self.sheet else { return };
+        let Some(sheet) = self.sheets.last() else {
+            return;
+        };
         match event.keystroke.key.as_str() {
             "tab" => {
                 let focus = sheet.focus.clone();
@@ -378,7 +392,11 @@ const MOST_CONTROLS: usize = 400;
 
 impl Render for Popups {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let sheet = self.sheet.as_ref().map(|sheet| self.draw_sheet(sheet, cx));
+        let sheets: Vec<_> = self
+            .sheets
+            .iter()
+            .map(|sheet| self.draw_sheet(sheet, cx))
+            .collect();
         let menus = self
             .menu
             .as_ref()
@@ -388,7 +406,7 @@ impl Render for Popups {
         div()
             .absolute()
             .inset_0()
-            .children(sheet)
+            .children(sheets)
             .children(panel)
             .children(menus)
     }

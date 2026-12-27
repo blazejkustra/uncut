@@ -183,7 +183,7 @@ impl Team {
 }
 
 /// Later ones sort after earlier ones.
-fn new_turn_id() -> String {
+pub(super) fn new_turn_id() -> String {
     let mut left = super::end::now_ms() as u64;
     let mut digits = Vec::new();
     while left > 0 {

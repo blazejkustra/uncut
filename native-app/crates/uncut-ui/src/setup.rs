@@ -8,6 +8,8 @@ use gpui::{App, Context, Entity, Global, Task};
 use tokio::sync::mpsc::unbounded_channel;
 use uncut_protocol::ARGENT_INSTALL;
 
+use crate::environments::{EnvironmentOrder, Environments};
+
 /// Orders return at once. What they change comes to the watcher.
 pub trait Setup: Send + Sync {
     /// Calls `tell` with the state now and after every change, from any thread.
@@ -22,6 +24,7 @@ pub struct SetupState {
     pub usage: Usage,
     /// None in a build that agents from outside can't reach.
     pub outside: Option<OutsideAgents>,
+    pub environments: Environments,
     pub plugins: Vec<Plugin>,
     /// The folder of the plugin that was made last.
     pub made_plugin: Option<PathBuf>,
@@ -295,6 +298,7 @@ pub enum SetupOrder {
     SendCrashes(bool),
     LetIn(bool),
     NewToken,
+    Environment(EnvironmentOrder),
     /// Copies one of the catalog here. Nothing of it runs yet.
     GetPlugin(String),
     /// From a folder or the address of a git repository. Nothing of it runs yet.

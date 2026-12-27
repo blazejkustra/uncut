@@ -1,15 +1,12 @@
 //! Begins a turn: what its agent is told, and the session it works in.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Instant;
 
 use serde_json::{Value, json};
-use tokio_util::sync::CancellationToken;
 use uncut_model::Project;
 use uncut_protocol::Refusal;
 use uncut_protocol::agent::{
-    AgentImage, AgentProvider, Mention, MentionLabel, Message, Turn, TurnKind, TurnStatus,
+    AgentImage, AgentProvider, Mention, MentionLabel, Message, Turn, TurnKind,
 };
 use uncut_store::iso_now;
 
@@ -17,7 +14,7 @@ use super::Team;
 use super::alarms::Alarm;
 use super::claude::user_message;
 use super::end::Ended;
-use super::member::{Held, Member, PendingBlocks, Running, WorkDone};
+use super::member::{Held, Member, PendingBlocks, Running};
 use super::prepare::Prepared;
 use super::send::Accepted;
 use crate::focus::{Teammate, team_block};
@@ -298,29 +295,15 @@ impl Team {
         let names = prepared.pictures.iter().filter_map(|file| file.file_name());
         let names = names.map(|name| name.to_string_lossy().into_owned());
         let turn = Turn {
-            id: accepted.turn.clone(),
-            prompt: message.prompt.clone(),
             mentions: Some(labels.collect()).filter(|labels: &Vec<_>| !labels.is_empty()),
             note: Some(composed.note).filter(|note| !note.is_empty()),
             images: Some(names.collect()).filter(|names: &Vec<_>| !names.is_empty()),
             model,
             folders: Some(prepared.folders).filter(|folders| !folders.is_empty()),
-            started_at: iso_now(),
-            finished_at: None,
-            status: TurnStatus::Running,
-            items: Vec::new(),
-            edits: Vec::new(),
-            error: None,
-            seconds: None,
-            undone_at: None,
-            spend: None,
-            graphics: None,
-            cleanup: None,
             kind: accepted.is_compact.then_some(TurnKind::Compact),
-            compacted: None,
-            redone_at: None,
             agent_id: Some(accepted.agent.clone()),
             thread_start: member.thread_start.clone(),
+            ..Turn::begun(accepted.turn.clone(), message.prompt.clone(), iso_now())
         };
         member.rights.said.push(message.prompt.clone());
         member.turns.push(Held::new(turn, revision));
@@ -334,37 +317,16 @@ impl Team {
             member.told.pending = composed.pending;
         }
         member.running = Some(Running {
-            turn: accepted.turn.clone(),
-            session,
-            access: message.access.unwrap_or_default().into(),
-            work: CancellationToken::new(),
-            is_stopped: false,
-            stop_reason: None,
-            failure: None,
-            is_ending: false,
             message: composed.text,
             images: message.images.clone().unwrap_or_default(),
             ranges: message.ranges.unwrap_or_default(),
-            is_delivered: false,
             note_revision: composed.note_revision,
-            writing: Default::default(),
             codex_items: CodexItems::of(shell),
-            trail: Default::default(),
-            limits: Default::default(),
-            tools: HashMap::new(),
-            announced: Vec::new(),
-            bare_calls: Vec::new(),
-            added_tracks: BTreeSet::new(),
-            grants: HashSet::new(),
-            refusals: HashMap::new(),
-            work_done: WorkDone::default(),
-            is_reminded: false,
-            has_gone_on: false,
-            plan_news: Default::default(),
-            is_usage_old: false,
-            shown_uis: 0,
-            used: Default::default(),
-            started: Instant::now(),
+            ..Running::new(
+                accepted.turn.clone(),
+                session,
+                message.access.unwrap_or_default().into(),
+            )
         });
     }
 

@@ -24,6 +24,8 @@ pub(super) struct Times {
     pub publish: Duration,
     /// A tool waits so long for its export, which goes on after that.
     pub export: Duration,
+    /// From an outside agent's last call until its turn ends.
+    pub outside: Duration,
 }
 
 impl Times {
@@ -44,6 +46,7 @@ impl Times {
             permission: answer,
             publish: Duration::from_millis(80),
             export: set("UNCUT_EXPORT_WAIT_MS").unwrap_or(25 * MINUTE),
+            outside: set("UNCUT_EXTERNAL_IDLE_MS").unwrap_or(Duration::from_secs(30)),
         }
     }
 }

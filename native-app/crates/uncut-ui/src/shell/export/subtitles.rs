@@ -4,7 +4,7 @@ use gpui::{Context, Window};
 use uncut_protocol::{ExportSubtitlesFile, SaveSubtitles, SubtitleFormat, call};
 
 use super::{ExportSheet, Problem};
-use crate::exports::{Exports, file_name};
+use crate::exports::file_name;
 use crate::parts::{Popups, Toast};
 
 /// What the user asked to have written.
@@ -40,7 +40,8 @@ impl ExportSheet {
         };
         self.is_asking = true;
         self.problem = None;
-        Exports::remember(&self.folder, cx);
+        let exports = self.models.exports.clone();
+        exports.update(cx, |exports, cx| exports.remember(&self.folder, cx));
         let client = self.models.session.read(cx).client.clone();
         let saved = call::<ExportSubtitlesFile>(&client, asked);
         cx.notify();
@@ -52,9 +53,10 @@ impl ExportSheet {
                     Ok(saved) => {
                         let name = file_name(&saved.path).to_string();
                         let toast = Toast::new(format!("{name} is written"));
-                        let show = std::rc::Rc::new(move |_: &mut Window, cx: &mut gpui::App| {
-                            cx.reveal_path(saved.path.as_ref());
-                        });
+                        let show =
+                            std::rc::Rc::new(move |window: &mut Window, cx: &mut gpui::App| {
+                                crate::away::reveal(saved.path.as_ref(), window, cx);
+                            });
                         Popups::toast(toast.action("Show in Finder", show), window, cx);
                     }
                     Err(refusal) => {

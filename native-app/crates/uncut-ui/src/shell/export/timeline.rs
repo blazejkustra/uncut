@@ -8,7 +8,7 @@ use uncut_protocol::{ExportTimelineFile, SaveTimeline, call};
 
 use super::subtitles::Asked;
 use super::{ExportSheet, Problem};
-use crate::exports::{Exports, file_name};
+use crate::exports::file_name;
 use crate::left_out;
 use crate::parts::{Button, Popups, Toast};
 use crate::theme;
@@ -87,7 +87,8 @@ impl ExportSheet {
         self.is_asking = true;
         self.problem = None;
         self.lossy = None;
-        Exports::remember(&self.folder, cx);
+        let exports = self.models.exports.clone();
+        exports.update(cx, |exports, cx| exports.remember(&self.folder, cx));
         let client = self.models.session.read(cx).client.clone();
         let saved = call::<ExportTimelineFile>(&client, asked);
         cx.notify();
@@ -99,8 +100,8 @@ impl ExportSheet {
                     Ok(saved) => {
                         let name = file_name(&saved.path).to_string();
                         let toast = Toast::new(format!("{name} is written"));
-                        let show = Rc::new(move |_: &mut Window, cx: &mut App| {
-                            cx.reveal_path(saved.path.as_ref());
+                        let show = Rc::new(move |window: &mut Window, cx: &mut App| {
+                            crate::away::reveal(saved.path.as_ref(), window, cx);
                         });
                         Popups::toast(toast.action("Show in Finder", show), window, cx);
                         let lost = saved.warnings;

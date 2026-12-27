@@ -2,7 +2,7 @@
 
 use uncut_agent::environment::Environment;
 use uncut_media::tools::Tools;
-use uncut_protocol::{ARGENT_INSTALL, SetupCheck, SetupStatus};
+use uncut_protocol::{ARGENT_INSTALL, SetupCheck, SetupFix, SetupStatus};
 
 use super::probe::version;
 use super::{Known, fix};
@@ -54,7 +54,7 @@ pub async fn ffmpeg(environment: &Environment, tools: &Tools) -> SetupCheck {
             path: program.or(prober).ok().map(|it| it.display().to_string()),
             ..FFMPEG.missing(
                 format!("{missing} not found. Thumbnails, waveforms and export need both."),
-                fix("Install with Homebrew:", "brew install ffmpeg"),
+                install_ffmpeg(),
             )
         };
     };
@@ -69,12 +69,25 @@ pub async fn ffmpeg(environment: &Environment, tools: &Tools) -> SetupCheck {
     }
 }
 
+fn install_ffmpeg() -> Option<SetupFix> {
+    if cfg!(target_os = "macos") {
+        return fix("Install with Homebrew:", "brew install ffmpeg");
+    }
+    fix("Install on Debian or Ubuntu:", "sudo apt install ffmpeg")
+}
+
 /// The speech models are shown and downloaded elsewhere.
 pub async fn whisper(environment: &Environment, tools: &Tools) -> SetupCheck {
     let Some(program) = tools.find(uncut_analysis::transcript::WHISPER_PROGRAM) else {
+        if cfg!(target_os = "macos") {
+            return WHISPER.missing(
+                "Not installed. Optional: transcribes speech on this Mac, so the agent can cut by what's said.",
+                fix("Install with Homebrew:", "brew install whisper-cpp"),
+            );
+        }
         return WHISPER.missing(
-            "Not installed. Optional: transcribes speech on this Mac, so the agent can cut by what's said.",
-            fix("Install with Homebrew:", "brew install whisper-cpp"),
+            "Not installed. Optional: transcribes speech on this server, so the agent can cut by what's said. Uncut's container has it.",
+            None,
         );
     };
     match version(&program, &["--version"], &environment.of_plugins()).await {
@@ -82,7 +95,11 @@ pub async fn whisper(environment: &Environment, tools: &Tools) -> SetupCheck {
             &program,
             version,
             SetupStatus::Ready,
-            "Transcribes speech on this Mac.",
+            if cfg!(target_os = "macos") {
+                "Transcribes speech on this Mac."
+            } else {
+                "Transcribes speech on this server."
+            },
         ),
         Err(problem) => WHISPER.failed(&program, problem),
     }

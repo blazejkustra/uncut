@@ -150,14 +150,18 @@ impl NewProject {
     }
 
     fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some("Choose".into()),
-        });
+        let chosen = crate::away::choose(
+            PathPromptOptions {
+                files: false,
+                directories: true,
+                multiple: false,
+                prompt: Some("Choose".into()),
+            },
+            window,
+            cx,
+        );
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = chosen.await else {
+            let Some(paths) = chosen.await else {
                 return;
             };
             this.update(cx, |this, cx| {

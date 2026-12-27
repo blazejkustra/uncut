@@ -59,6 +59,37 @@ pub struct Turn {
     pub thread_start: Option<String>,
 }
 
+impl Turn {
+    /// One that runs and has nothing in it yet.
+    pub fn begun(id: String, prompt: String, started_at: String) -> Self {
+        Self {
+            id,
+            prompt,
+            started_at,
+            status: TurnStatus::Running,
+            items: Vec::new(),
+            edits: Vec::new(),
+            mentions: None,
+            note: None,
+            images: None,
+            model: None,
+            folders: None,
+            finished_at: None,
+            error: None,
+            seconds: None,
+            undone_at: None,
+            spend: None,
+            graphics: None,
+            cleanup: None,
+            kind: None,
+            compacted: None,
+            redone_at: None,
+            agent_id: None,
+            thread_start: None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TurnStatus {

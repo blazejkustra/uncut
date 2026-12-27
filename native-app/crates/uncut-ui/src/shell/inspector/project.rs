@@ -15,6 +15,7 @@ use super::rows::{fact, kept, note, row};
 use super::section::Section;
 use super::typed::Target;
 use crate::assets::Icon;
+use crate::away;
 use crate::desk::Models;
 use crate::number;
 use crate::parts::{Button, ColourField, NumberField, Select, Switch};
@@ -186,7 +187,7 @@ fn folder(models: &Models, cx: &App) -> Option<AnyElement> {
     let shown = short_path(&dir, None);
     let button = Button::quiet("project-folder", "Show in Finder")
         .with_icon(Icon::FolderOpen)
-        .on_press(move |_, _, cx| cx.reveal_path(Path::new(&dir)));
+        .on_press(move |_, window, cx| away::reveal(Path::new(&dir), window, cx));
     let rows = div()
         .flex()
         .flex_col()

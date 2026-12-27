@@ -10,6 +10,7 @@ use uncut_model::UpdateProject;
 
 use super::menus;
 use crate::assets::Icon;
+use crate::away;
 use crate::desk::Models;
 use crate::exports::short_words;
 use crate::layout::{Panel, TITLE_BAR, ViewKind};
@@ -210,6 +211,7 @@ impl Render for TitleBar {
             .gap(px(6.0))
             .child(self.panel(Panel::Library, window, cx))
             .child(self.project(cx))
+            .children(away::of(window, cx).and_then(|_| away::switcher(window, cx)))
             .children(self.trouble(cx));
         let waits = self.models.talk.read(cx).is_any_waiting().then(|| {
             div()

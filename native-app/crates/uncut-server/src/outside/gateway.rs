@@ -1,0 +1,129 @@
+//! MCP's Streamable HTTP on this computer alone. A request brings the token. One for another host
+//! name, or from a web page, is refused first, so that no page reaches it with a name of its own.
+
+use std::io;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::pin::Pin;
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::to_bytes;
+use axum::extract::{Request, State};
+use axum::http::header::{ALLOW, AUTHORIZATION, CONTENT_TYPE, HOST, ORIGIN, WWW_AUTHENTICATE};
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use serde_json::Value;
+use tokio::net::TcpListener;
+use tokio::runtime::Handle;
+use tokio::task::JoinHandle;
+
+use crate::http::{are_equal, bearer_token};
+
+pub const ROUTE: &str = "/mcp";
+const LONGEST_BODY: usize = 32 * 1024 * 1024;
+
+/// The answer to a message. None for one that wants none.
+pub type Answering = Pin<Box<dyn Future<Output = Option<Value>> + Send>>;
+pub type Forward = Arc<dyn Fn(Value) -> Answering + Send + Sync>;
+
+/// Listens until it is dropped.
+#[derive(Debug)]
+pub struct Gateway {
+    port: u16,
+    serving: JoinHandle<()>,
+}
+
+struct Door {
+    port: u16,
+    token: String,
+    forward: Forward,
+}
+
+impl Gateway {
+    /// Fails when another program has the port.
+    pub async fn open(port: u16, token: String, forward: Forward) -> io::Result<Self> {
+        let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port))).await?;
+        let port = listener.local_addr()?.port();
+        let door = Arc::new(Door {
+            port,
+            token,
+            forward,
+        });
+        let routes = Router::new().fallback(serve).with_state(door);
+        let serving = Handle::current().spawn(async move {
+            if let Err(error) = axum::serve(listener, routes).await {
+                tracing::error!("outside agents can't connect any more: {error}");
+            }
+        });
+        Ok(Self { port, serving })
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+}
+
+impl Drop for Gateway {
+    fn drop(&mut self) {
+        self.serving.abort();
+    }
+}
+
+async fn serve(State(door): State<Arc<Door>>, request: Request) -> Response {
+    if let Err(refused) = door.check(request.headers(), request.method(), request.uri()) {
+        return refused.into_response();
+    }
+    let Ok(body) = to_bytes(request.into_body(), LONGEST_BODY).await else {
+        return (StatusCode::PAYLOAD_TOO_LARGE, "The message is too long").into_response();
+    };
+    let message = serde_json::from_slice::<Value>(&body);
+    let Ok(message @ Value::Object(_)) = message else {
+        return (StatusCode::BAD_REQUEST, "Send one JSON-RPC message").into_response();
+    };
+    match (door.forward)(message).await {
+        Some(answer) => ([(CONTENT_TYPE, "application/json")], answer.to_string()).into_response(),
+        None => StatusCode::ACCEPTED.into_response(),
+    }
+}
+
+struct Refused(StatusCode, &'static str);
+
+impl IntoResponse for Refused {
+    fn into_response(self) -> Response {
+        let Self(status, why) = self;
+        match status {
+            StatusCode::UNAUTHORIZED => {
+                (status, [(WWW_AUTHENTICATE, "Bearer")], why).into_response()
+            }
+            StatusCode::METHOD_NOT_ALLOWED => (status, [(ALLOW, "POST")], why).into_response(),
+            _ => (status, why).into_response(),
+        }
+    }
+}
+
+impl Door {
+    fn check(&self, headers: &HeaderMap, method: &Method, uri: &Uri) -> Result<(), Refused> {
+        let text = |name| headers.get(name).and_then(|value| value.to_str().ok());
+        let own = ["127.0.0.1", "localhost"].map(|host| format!("{host}:{}", self.port));
+        if !text(HOST).is_some_and(|host| own.iter().any(|own| own == host)) {
+            return Err(Refused(StatusCode::FORBIDDEN, "Forbidden host"));
+        }
+        if headers.contains_key(ORIGIN) {
+            return Err(Refused(StatusCode::FORBIDDEN, "Forbidden origin"));
+        }
+        let given = text(AUTHORIZATION).and_then(bearer_token);
+        if !given.is_some_and(|given| are_equal(given.as_bytes(), self.token.as_bytes())) {
+            return Err(Refused(StatusCode::UNAUTHORIZED, "Unauthorized"));
+        }
+        if uri.path() != ROUTE {
+            return Err(Refused(StatusCode::NOT_FOUND, "Not found"));
+        }
+        if method != Method::POST {
+            return Err(Refused(
+                StatusCode::METHOD_NOT_ALLOWED,
+                "Method not allowed",
+            ));
+        }
+        Ok(())
+    }
+}

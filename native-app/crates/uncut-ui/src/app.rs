@@ -14,10 +14,11 @@ use gpui::{
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::assets::{Assets, load_fonts};
+use crate::environments;
 use crate::host::{Outside, WindowHost, WindowView};
 use crate::leaving;
 use crate::preferences::{self, Keeper};
-use crate::routing;
+use crate::routing::{self, Wishes};
 use crate::setup::{self, Setup};
 use crate::shell::window_tabs::GROUP;
 use crate::shell::{Shell, WELCOME_LEAST, menus};
@@ -35,6 +36,8 @@ pub struct Options {
     pub updates: StartUpdates,
     /// When it looks for the first update, for a rehearsal.
     pub first_check: Option<Duration>,
+    /// Gets the way to ask the windows to open something, from any thread.
+    pub wishes: Box<dyn FnOnce(Wishes)>,
     /// Ends what the windows worked with, when the app quits.
     pub quit: Rc<dyn Fn()>,
     /// The folder of the project the first window opens.
@@ -73,6 +76,7 @@ pub fn run(mut options: Options) {
         .with_assets(Assets)
         .with_quit_mode(QuitMode::LastWindowClosed);
     let asked = routing::listen(&app);
+    std::mem::replace(&mut options.wishes, Box::new(|_| ()))(asked.0);
     app.run(move |cx| {
         gpui_kit::init(cx);
         if let Err(error) = load_fonts(cx) {
@@ -83,6 +87,7 @@ pub fn run(mut options: Options) {
         let driver = options.driver.clone();
         preferences::install(options.keeper.clone(), cx);
         setup::install(options.setup.clone(), cx);
+        environments::follow(cx);
         let quit = options.quit.clone();
         cx.on_app_quit(move |_| {
             quit();
@@ -96,7 +101,7 @@ pub fn run(mut options: Options) {
         cx.set_global(Start(options));
         menus::install(cx);
         leaving::install(cx);
-        routing::install(asked, cx);
+        routing::install(asked.1, cx);
         open_window(cx);
         #[cfg(feature = "driver")]
         if let Some(socket) = driver {
@@ -141,6 +146,11 @@ pub fn host_of_app(cx: &App) -> Rc<dyn WindowHost> {
 }
 
 pub fn open_window(cx: &mut App) {
+    open_window_then(|_| {}, cx);
+}
+
+/// `then` comes when the window is there, or couldn't be opened.
+pub fn open_window_then(then: impl FnOnce(&mut App) + 'static, cx: &mut App) {
     let start = cx.global::<Start>();
     let (is_driven, wanted) = (start.is_driven(), start.0.size);
     let outside = (start.0.connect)();
@@ -163,10 +173,11 @@ pub fn open_window(cx: &mut App) {
         crate::driver::add_window(&shell, view, window, cx);
         shell
     });
-    cx.spawn(async move |_| {
+    cx.spawn(async move |cx| {
         if let Err(error) = opened.await {
             eprintln!("The window did not open: {error}");
         }
+        cx.update(then);
     })
     .detach();
 }

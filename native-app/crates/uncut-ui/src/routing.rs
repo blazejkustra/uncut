@@ -21,8 +21,27 @@ struct Shells(Vec<(AnyWindowHandle, WeakEntity<Shell>)>);
 
 impl Global for Shells {}
 
-/// What Finder asked for before there was a window.
-struct Asked(Option<mpsc::UnboundedReceiver<String>>);
+/// What the app is asked for from outside its windows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Wish {
+    /// A project, by its folder.
+    Open(String),
+    /// A window without a project.
+    Window,
+}
+
+/// Takes wishes from any thread.
+#[derive(Clone)]
+pub struct Wishes(mpsc::UnboundedSender<Wish>);
+
+impl Wishes {
+    pub fn send(&self, wish: Wish) {
+        self.0.send(wish).ok();
+    }
+}
+
+/// What was asked for before there was a window.
+struct Asked(Option<mpsc::UnboundedReceiver<Wish>>);
 
 impl Global for Asked {}
 
@@ -53,6 +72,13 @@ fn has(shell: &Entity<Shell>, dir: &str, cx: &App) -> bool {
 fn is_empty(shell: &Entity<Shell>, cx: &App) -> bool {
     let session = shell.read(cx).models.session.read(cx);
     session.open().is_none() && !session.is_opening_any()
+}
+
+/// The windows without a project.
+pub fn empty_windows(cx: &App) -> Vec<AnyWindowHandle> {
+    let shells = shells(cx).into_iter();
+    let empty = shells.filter(|(_, shell)| is_empty(shell, cx));
+    empty.map(|(window, _)| window).collect()
 }
 
 pub fn is_open_somewhere(dir: &str, cx: &App) -> bool {
@@ -128,11 +154,13 @@ fn path_of(address: &str) -> Option<String> {
 }
 
 /// Listens to what Finder and the Dock ask to open. This can come before the app has started.
-pub fn listen(app: &gpui::Application) -> mpsc::UnboundedReceiver<String> {
+pub fn listen(app: &gpui::Application) -> (Wishes, mpsc::UnboundedReceiver<Wish>) {
     let (send, receive) = mpsc::unbounded_channel();
+    let wishes = Wishes(send);
+    let finder = wishes.clone();
     app.on_open_urls(move |addresses| {
         for path in addresses.iter().filter_map(|address| path_of(address)) {
-            send.send(path).ok();
+            finder.send(Wish::Open(path));
         }
     });
     app.on_reopen(|cx| {
@@ -140,18 +168,21 @@ pub fn listen(app: &gpui::Application) -> mpsc::UnboundedReceiver<String> {
             open_window(cx);
         }
     });
-    receive
+    (wishes, receive)
 }
 
-pub fn install(asked: mpsc::UnboundedReceiver<String>, cx: &mut App) {
+pub fn install(asked: mpsc::UnboundedReceiver<Wish>, cx: &mut App) {
     cx.set_global(Asked(Some(asked)));
     cx.on_action(|recent: &OpenRecent, cx| open(recent.dir.clone(), None, cx));
 }
 
-fn follow(mut asked: mpsc::UnboundedReceiver<String>, cx: &App) {
+fn follow(mut asked: mpsc::UnboundedReceiver<Wish>, cx: &App) {
     cx.spawn(async move |cx| {
-        while let Some(path) = asked.recv().await {
-            cx.update(|cx| open(path, None, cx));
+        while let Some(wish) = asked.recv().await {
+            cx.update(|cx| match wish {
+                Wish::Open(dir) => open(dir, None, cx),
+                Wish::Window => open_window(cx),
+            });
         }
     })
     .detach();

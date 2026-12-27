@@ -11,6 +11,7 @@ use uncut_protocol::MissingMedia;
 
 use super::welcome::short_path;
 use crate::assets::Icon;
+use crate::away;
 use crate::desk::Models;
 use crate::exports::file_name;
 use crate::missing::{Missing, count_words};
@@ -37,23 +38,27 @@ pub fn open(missing: &Entity<Missing>, window: &mut Window, cx: &mut App) {
 /// Asks for the file of one media, or for a folder.
 fn choose(missing: &Entity<Missing>, media: Option<Id>, window: &mut Window, cx: &mut App) {
     let is_file = media.is_some();
-    let chosen = cx.prompt_for_paths(PathPromptOptions {
-        files: is_file,
-        directories: !is_file,
-        multiple: false,
-        prompt: Some(
-            if is_file {
-                "Use this file"
-            } else {
-                "Look here"
-            }
-            .into(),
-        ),
-    });
+    let chosen = away::choose(
+        PathPromptOptions {
+            files: is_file,
+            directories: !is_file,
+            multiple: false,
+            prompt: Some(
+                if is_file {
+                    "Use this file"
+                } else {
+                    "Look here"
+                }
+                .into(),
+            ),
+        },
+        window,
+        cx,
+    );
     let missing = missing.clone();
     window
         .spawn(cx, async move |cx| {
-            let Ok(Ok(Some(paths))) = chosen.await else {
+            let Some(paths) = chosen.await else {
                 return;
             };
             let Some(path) = paths.first().map(|path| path.display().to_string()) else {
@@ -112,8 +117,11 @@ impl MissingSheet {
                     return;
                 };
                 let media = (!path.is_dir()).then(|| taken.clone());
-                let path = path.display().to_string();
-                takes.update(cx, |missing, cx| missing.link(media, path, window, cx));
+                let takes = takes.clone();
+                away::bring(vec![path.clone()], window, cx, move |paths, window, cx| {
+                    let path = paths[0].display().to_string();
+                    takes.update(cx, |missing, cx| missing.link(media, path, window, cx));
+                });
             })
             .child(icon(Icon::Warning, 14.0, theme::WARNING))
             .child(text)
@@ -155,7 +163,10 @@ impl Render for MissingSheet {
             .on_drop(move |paths: &ExternalPaths, window, cx| {
                 cx.stop_propagation();
                 if let Some(path) = paths.paths().first() {
-                    takes.update(cx, |missing, cx| missing.link_any(path, window, cx));
+                    let takes = takes.clone();
+                    away::bring(vec![path.clone()], window, cx, move |paths, window, cx| {
+                        takes.update(cx, |missing, cx| missing.link_any(&paths[0], window, cx));
+                    });
                 }
             })
             .child(words(help, theme::BODY, theme::TEXT_2).whitespace_normal())

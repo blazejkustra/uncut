@@ -5,8 +5,8 @@ use std::sync::Arc;
 use serde_json::json;
 use uncut_core::Timeline;
 use uncut_core::captions::{CAPTION_STYLES, CaptionStyle};
+use uncut_engine::MediaLibrary;
 use uncut_model::{Canvas, JsonField as _, Project, Theme};
-use uncut_server::Footage;
 use uncut_ui::host::Pixels;
 
 use super::stills::{grabber, pixels};
@@ -15,7 +15,10 @@ const SIZE: (u32, u32) = (448, 140);
 /// As the tiles they show in.
 const GROUND: &str = "#1b1b1b";
 
-pub fn draw_styles(footage: &Footage, theme: Option<&Theme>) -> Vec<(&'static str, Pixels)> {
+pub fn draw_styles(
+    footage: Arc<dyn MediaLibrary>,
+    theme: Option<&Theme>,
+) -> Vec<(&'static str, Pixels)> {
     let drawn = grabber(footage).and_then(|mut grabber| {
         let styles = CAPTION_STYLES.iter();
         let drawn = styles.filter_map(|style| {

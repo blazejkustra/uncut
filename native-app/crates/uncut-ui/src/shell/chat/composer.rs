@@ -247,6 +247,25 @@ impl Composer {
         }
     }
 
+    /// Dropped or pasted, so they may have to go where the project is first.
+    fn add_files_of_this_mac(
+        &mut self,
+        paths: &ExternalPaths,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let this = cx.weak_entity();
+        let files = paths.paths().to_vec();
+        window.defer(cx, move |window, cx| {
+            crate::away::bring(files, window, cx, move |files, _, cx| {
+                this.update(cx, |this, cx| {
+                    this.add_files(&ExternalPaths(files.into()), cx)
+                })
+                .ok();
+            });
+        });
+    }
+
     fn add_words(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.draft.read(cx).value();
         let text = match now.trim_end() {
@@ -454,8 +473,8 @@ impl Composer {
                     false => "This moment",
                 };
                 let entries = vec![
-                    Item::new("Files or pictures…", move |_, cx| {
-                        Self::choose_files(&files, cx);
+                    Item::new("Files or pictures…", move |window, cx| {
+                        Self::choose_files(&files, window, cx);
                     })
                     .icon(Icon::Attach)
                     .into(),
@@ -476,16 +495,20 @@ impl Composer {
         )
     }
 
-    fn choose_files(this: &Entity<Self>, cx: &mut App) {
-        let asked = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: true,
-            multiple: true,
-            prompt: Some("Add".into()),
-        });
+    fn choose_files(this: &Entity<Self>, window: &mut Window, cx: &mut App) {
+        let asked = crate::away::choose(
+            PathPromptOptions {
+                files: true,
+                directories: true,
+                multiple: true,
+                prompt: Some("Add".into()),
+            },
+            window,
+            cx,
+        );
         let this = this.downgrade();
         cx.spawn(async move |cx| {
-            let Ok(Ok(Some(paths))) = asked.await else {
+            let Some(paths) = asked.await else {
                 return;
             };
             this.update(cx, |this, cx| {
@@ -795,8 +818,8 @@ impl Render for Composer {
             .appearance(false)
             .bordered(false)
             .aria_label("Message to the agent")
-            .on_paste(move |item, _, cx| {
-                this.update(cx, |this, cx| this.paste(item, cx))
+            .on_paste(move |item, window, cx| {
+                this.update(cx, |this, cx| this.paste(item, window, cx))
                     .unwrap_or(false)
             });
         let field = div().min_h(px(28.0)).pt(px(4.0)).child(field);
@@ -822,7 +845,7 @@ impl Render for Composer {
                 cx.stop_propagation();
                 match link_of(paths) {
                     Some(link) => this.add_words(&link, window, cx),
-                    None => this.add_files(paths, cx),
+                    None => this.add_files_of_this_mac(paths, window, cx),
                 }
                 this.focus(window, cx);
             }));
@@ -847,7 +870,12 @@ impl Composer {
     }
 
     /// Files and pictures become chips. Words go into the text.
-    pub fn paste(&mut self, item: &gpui::ClipboardItem, cx: &mut Context<Self>) -> bool {
+    pub fn paste(
+        &mut self,
+        item: &gpui::ClipboardItem,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let mut took = false;
         for entry in item.entries() {
             match entry {
@@ -865,7 +893,7 @@ impl Composer {
                     took = true;
                 }
                 ClipboardEntry::ExternalPaths(paths) => {
-                    self.add_files(paths, cx);
+                    self.add_files_of_this_mac(paths, window, cx);
                     took = true;
                 }
                 _ => {}

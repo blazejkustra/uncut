@@ -13,7 +13,7 @@ use crate::desk::Models;
 use crate::host::{LinkDrag, WindowView};
 use crate::parts::{Look as _, words};
 use crate::theme;
-use crate::timeline::lanes::{import_files, names_of};
+use crate::timeline::lanes::{import_from_this_mac, names_of};
 
 /// GPUI has drops of files only, so a link comes as the path of one.
 pub fn link_of(paths: &ExternalPaths) -> Option<String> {
@@ -78,7 +78,7 @@ pub fn takes_files<E: gpui::InteractiveElement>(element: E, models: &Models) -> 
             paths: names_of(paths),
             drop: None,
         };
-        import_files(&models, import, window, cx);
+        import_from_this_mac(&models, import, window, cx);
     })
 }
 

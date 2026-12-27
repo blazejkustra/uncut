@@ -138,7 +138,7 @@ fn presented_token(headers: &HeaderMap, uri: &Uri) -> Option<String> {
     })
 }
 
-fn bearer_token(header: &str) -> Option<&str> {
+pub(crate) fn bearer_token(header: &str) -> Option<&str> {
     let mut words = header.split_ascii_whitespace();
     let is_bearer = words.next()?.eq_ignore_ascii_case("bearer");
     let token = words.next()?;
@@ -147,7 +147,7 @@ fn bearer_token(header: &str) -> Option<&str> {
 }
 
 /// Takes the same time wherever the texts differ.
-fn are_equal(one: &[u8], other: &[u8]) -> bool {
+pub(crate) fn are_equal(one: &[u8], other: &[u8]) -> bool {
     let differences = one
         .iter()
         .zip(other)

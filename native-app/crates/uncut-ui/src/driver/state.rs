@@ -7,9 +7,11 @@ use uncut_model::JsonField as _;
 
 use crate::agent::Piece;
 use crate::desk::Section;
+use crate::environments::{Environment, Reach};
 use crate::mixer::Source;
 use crate::preferences::preferences;
 use crate::settings::Settings;
+use crate::setup::machine;
 use crate::shell::Shell;
 use crate::timeline::board::Board;
 use crate::timeline::incoming::Incoming;
@@ -335,7 +337,11 @@ fn tops(shell: &Shell, board: &Board, cx: &App) -> Value {
 }
 
 pub fn of_settings(settings: &Settings, cx: &App) -> Value {
+    let environments = &machine(cx).read(cx).state().environments;
+    let is_reached = |it: &&Environment| matches!(it.reach, Reach::Reachable(_));
+    let reached = environments.known.iter().filter(is_reached);
     json!({
+        "reached": reached.map(|it| &it.name).collect::<Vec<_>>(),
         "page": settings.page().name(),
         "listens": settings.listens(),
         "preferences": preferences(cx),

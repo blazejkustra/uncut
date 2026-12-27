@@ -226,16 +226,20 @@ fn left_out(folder: &SoundFolder) -> String {
 }
 
 fn choose(sounds: &gpui::Entity<crate::sounds::Sounds>, window: &mut Window, cx: &mut App) {
-    let chosen = cx.prompt_for_paths(PathPromptOptions {
-        files: false,
-        directories: true,
-        multiple: false,
-        prompt: Some("Add".into()),
-    });
+    let chosen = crate::away::choose(
+        PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Add".into()),
+        },
+        window,
+        cx,
+    );
     let sounds = sounds.clone();
     window
         .spawn(cx, async move |cx| {
-            let Ok(Ok(Some(paths))) = chosen.await else {
+            let Some(paths) = chosen.await else {
                 return;
             };
             let Some(folder) = paths.first() else { return };

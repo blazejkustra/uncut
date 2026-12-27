@@ -74,6 +74,8 @@ pub fn connect(start: Start, scene: Scene, faults: Vec<Fault>) -> Outside {
         ear: Arc::new(ear::Clock::default()),
         studio: crate::real::recording::studio(&std::env::temp_dir()),
         player: Box::new(move |tell| Arc::new(player::Clock::new(drawings, screen, tell))),
+        elsewhere: None,
+        came_forward: Box::new(|| ()),
         kept: Box::new(()),
     }
 }

@@ -7,6 +7,7 @@ mod skim;
 mod taken;
 
 use std::cell::Cell;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -32,6 +33,7 @@ use super::overlay::Overlay;
 use super::paint::{Scene, signs_of};
 use super::plan::{Snap, blade, move_into_sync, pull};
 use super::sound_line::Part;
+use crate::away;
 use crate::desk::Models;
 use crate::host::Rect;
 use crate::parts::go_home;
@@ -845,8 +847,31 @@ pub fn names_of(paths: &ExternalPaths) -> Vec<String> {
     paths.map(|path| path.display().to_string()).collect()
 }
 
-pub fn import_files(models: &Models, mut import: Import, window: &mut Window, cx: &mut App) {
+/// Files that were dropped or copied on this Mac, which may not be where the project is.
+pub fn import_from_this_mac(
+    models: &Models,
+    mut import: Import,
+    window: &mut Window,
+    cx: &mut App,
+) {
     if crate::shell::take_notes(&mut import.paths, models, window, cx) {
+        return;
+    }
+    let models = models.clone();
+    let files = import.paths.iter().map(PathBuf::from).collect();
+    away::bring(files, window, cx, move |files, window, cx| {
+        let paths = files.iter().map(|path| path.display().to_string());
+        let import = Import {
+            paths: paths.collect(),
+            ..import
+        };
+        import_files(&models, import, window, cx);
+    });
+}
+
+pub fn import_files(models: &Models, mut import: Import, window: &mut Window, cx: &mut App) {
+    let is_here = away::of(window, cx).is_none();
+    if is_here && crate::shell::take_notes(&mut import.paths, models, window, cx) {
         return;
     }
     let paths = import.paths.clone();

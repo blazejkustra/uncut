@@ -168,14 +168,18 @@ pub fn choose_paths<T: 'static>(
         });
         return;
     }
-    let chosen = cx.prompt_for_paths(PathPromptOptions {
-        files: true,
-        directories: folders,
-        multiple: false,
-        prompt: Some(prompt.into()),
-    });
+    let chosen = crate::away::choose(
+        PathPromptOptions {
+            files: true,
+            directories: folders,
+            multiple: false,
+            prompt: Some(prompt.into()),
+        },
+        window,
+        cx,
+    );
     cx.spawn_in(window, async move |this, cx| {
-        let Ok(Ok(Some(paths))) = chosen.await else {
+        let Some(paths) = chosen.await else {
             return;
         };
         this.update_in(cx, |this, window, cx| then(this, paths, window, cx))

@@ -846,16 +846,20 @@ pub fn add_part_to_timeline(
 }
 
 pub fn choose_files(models: &Models, window: &mut Window, cx: &mut App) {
-    let chosen = cx.prompt_for_paths(PathPromptOptions {
-        files: true,
-        directories: true,
-        multiple: true,
-        prompt: Some("Import".into()),
-    });
+    let chosen = crate::away::choose(
+        PathPromptOptions {
+            files: true,
+            directories: true,
+            multiple: true,
+            prompt: Some("Import".into()),
+        },
+        window,
+        cx,
+    );
     let models = models.clone();
     window
         .spawn(cx, async move |cx| {
-            let Ok(Ok(Some(paths))) = chosen.await else {
+            let Some(paths) = chosen.await else {
                 return;
             };
             let paths = paths.iter().map(|path| path.display().to_string());

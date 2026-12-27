@@ -59,12 +59,18 @@ impl Agents {
         group.await.flatten()
     }
 
-    /// What an agent's program may call. None when no session has this token.
-    pub(crate) async fn tools_of(&self, token: String) -> Option<Vec<Value>> {
+    /// Those of the plugins that run too.
+    pub(super) async fn offered_tools(&self) -> Vec<Value> {
         let mut listed = tools::listed();
         if let Some(workshop) = &self.shared.hosts.workshop {
             listed.extend(workshop.plugin_tools().await.unwrap_or_default());
         }
+        listed
+    }
+
+    /// What an agent's program may call. None when no session has this token.
+    pub(crate) async fn tools_of(&self, token: String) -> Option<Vec<Value>> {
+        let listed = self.offered_tools().await;
         let length = utf16_len(&uncut_compat::json::stringify(&Value::Array(
             listed.clone(),
         )));
@@ -92,13 +98,7 @@ impl Agents {
         if self.shared.options.environment.logs_calls() {
             caller.log_unannounced(&name, &arguments).await;
         }
-        let work = caller.work.clone();
-        let answer = tokio::select! {
-            biased;
-            () = work.cancelled() => return ToolAnswer::refused(STOPPED),
-            answer = caller.clone().run(&name, arguments) => answer,
-        };
-        caller.with_note(answer).await
+        caller.work_on(&name, arguments).await
     }
 }
 
@@ -158,6 +158,17 @@ impl ToolCaller {
                 "[uncut] agent call {name} wasn't announced in the stream of turn {turn} (run anyway)"
             );
         }
+    }
+
+    /// Until the turn is stopped.
+    pub(super) async fn work_on(self, name: &str, arguments: Arguments) -> ToolAnswer {
+        let work = self.work.clone();
+        let answer = tokio::select! {
+            biased;
+            () = work.cancelled() => return ToolAnswer::refused(STOPPED),
+            answer = self.clone().run(name, arguments) => answer,
+        };
+        self.with_note(answer).await
     }
 
     async fn run(self, name: &str, arguments: Arguments) -> ToolAnswer {
@@ -455,9 +466,18 @@ impl Team {
         let session = self.sessions.get(&id)?;
         let running = self.member(&session.agent)?.running.as_ref()?;
         let is_its = running.session == id && session.turn.as_ref() == Some(&running.turn);
-        (is_its && !running.is_stopped && !running.is_ending).then(|| ToolCaller {
+        if is_its {
+            self.caller_of(&session.agent)
+        } else {
+            None
+        }
+    }
+
+    pub(super) fn caller_of(&self, agent: &str) -> Option<ToolCaller> {
+        let running = self.member(agent)?.running.as_ref()?;
+        (!running.is_stopped && !running.is_ending).then(|| ToolCaller {
             agents: self.agents.clone(),
-            agent: session.agent.clone(),
+            agent: agent.to_string(),
             turn: running.turn.clone(),
             access: running.access,
             ranges: running.ranges,
@@ -465,7 +485,7 @@ impl Team {
         })
     }
 
-    fn is_open_to(&self, agent: &str, turn: &str) -> bool {
+    pub(super) fn is_open_to(&self, agent: &str, turn: &str) -> bool {
         let running = self
             .member(agent)
             .and_then(|member| member.running.as_ref());

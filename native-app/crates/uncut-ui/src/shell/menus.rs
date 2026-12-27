@@ -418,8 +418,8 @@ pub fn project_entries(models: &Models, cx: &App) -> Vec<Entry> {
             show_project_settings(&shows, window, cx);
         })
         .into(),
-        Item::new("Show in Finder", move |_, cx| {
-            cx.reveal_path(std::path::Path::new(&dir));
+        Item::new("Show in Finder", move |window, cx| {
+            crate::away::reveal(std::path::Path::new(&dir), window, cx);
         })
         .into(),
         Entry::Line,

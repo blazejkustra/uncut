@@ -53,7 +53,7 @@ impl Team {
             .ok_or_else(refusals::no_agent)
     }
 
-    fn create(&mut self, new: &NewAgent) -> Result<AgentInfo, Refusal> {
+    pub(super) fn create(&mut self, new: &NewAgent) -> Result<AgentInfo, Refusal> {
         self.look();
         let loaded = self.loaded.as_ref().ok_or_else(refusals::no_project)?;
         if loaded.members.len() >= COLOURS.len() {

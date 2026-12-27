@@ -8,6 +8,7 @@ mod chat;
 mod divider;
 mod dropping;
 mod effects;
+mod elsewhere;
 mod export;
 mod first_start;
 mod generate;
@@ -75,6 +76,7 @@ use self::window_tabs::WindowTabs;
 use crate::agent::Talk;
 use crate::analyses::Analyses;
 use crate::app::is_driven;
+use crate::away::{Arrived, Away, bring_footage};
 use crate::clipboard::{import_copied, of_system};
 use crate::commands::{act, from_menu_bar};
 use crate::copies::Copies;
@@ -130,6 +132,7 @@ pub struct Shell {
     dividers: Entity<Dividers>,
     pointers: Entity<Pointers>,
     regions: Regions,
+    away: Option<Entity<Away>>,
     /// The view a new project started in.
     arranged: Option<start::Arranged>,
     has_files_over: bool,
@@ -139,6 +142,7 @@ pub struct Shell {
     /// Since 1970, for the launch time.
     #[cfg(feature = "driver")]
     pub first_drawn_ms: Option<f64>,
+    came_forward: Box<dyn Fn()>,
     _kept: Box<dyn Any>,
 }
 
@@ -167,8 +171,18 @@ impl Shell {
             ear,
             studio,
             player,
+            elsewhere,
+            came_forward,
             kept,
         } = outside;
+        let away = elsewhere.map(|place| Away::install(place, client.clone(), window, cx));
+        if let Some(away) = &away {
+            cx.observe(away, |_, _, cx| cx.notify()).detach();
+            cx.subscribe_in(away, window, |this, _, _: &Arrived, window, cx| {
+                this.arrive(window, cx);
+            })
+            .detach();
+        }
         let line = host.open_playhead(view, theme::PLAYHEAD_LINE).ok();
         let session = cx.new(|cx| Session::new(client, window, cx));
         let transport = cx.new(|cx| Transport::new(player, line, window, cx));
@@ -251,12 +265,14 @@ impl Shell {
                 timeline: cx.focus_handle(),
             },
             models,
+            away,
             arranged: None,
             has_files_over: false,
             is_left_in_library: false,
             draws: 0,
             #[cfg(feature = "driver")]
             first_drawn_ms: None,
+            came_forward,
             _kept: kept,
         }
     }
@@ -313,6 +329,7 @@ impl Shell {
         });
         cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
+                (this.came_forward)();
                 this.show_in_menu_bar(window, cx);
                 this.read_recents(window, cx);
             } else {
@@ -385,6 +402,9 @@ impl Shell {
             .update(cx, |desk, cx| desk.show_full(false, window, cx));
         self.name_window(window, cx);
         let is_open = self.is_open(cx);
+        if let Some(away) = &self.away {
+            away.update(cx, |away, _| away.has_project = is_open);
+        }
         let least = if is_open { EDITOR_LEAST } else { WELCOME_LEAST };
         let (host, view) = (self.models.host.clone(), self.view);
         window_size::fit(is_open, least, host, view, window, cx);
@@ -786,22 +806,27 @@ impl Shell {
         ));
         let body = self.body(window, cx);
         let begins = self.models.session.read(cx).begins();
+        let notices = self.notices(cx);
         div()
             .relative()
             .size_full()
             .flex()
             .flex_col()
             .child(title)
+            .children(notices)
             .child(self.tabs.clone())
             .child(body)
             .children((!begins).then(|| kept(&self.pointers, filling(), window)))
             .into_any_element()
     }
 
-    /// Tabs lie under the window's own buttons.
-    fn welcome(&self, window: &Window) -> AnyElement {
+    /// Tabs and notices lie under the window's own buttons.
+    fn welcome(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let transport = &self.models.transport;
+        transport.update(cx, |transport, _| transport.place_playhead(None));
+        let notices = self.notices(cx);
         let under = match window_tabs::count(window) {
-            0 => 0.0,
+            0 if notices.is_empty() => 0.0,
             _ => TITLE_BAR,
         };
         div()
@@ -809,6 +834,7 @@ impl Shell {
             .flex()
             .flex_col()
             .child(drag_area().flex_none().h(px(under)))
+            .children(notices)
             .child(self.tabs.clone())
             .child(div().flex_1().min_h_0().child(self.welcome.clone()))
             .into_any_element()
@@ -866,12 +892,7 @@ impl Render for Shell {
         let is_open = self.is_open(cx);
         let content = match is_open {
             true => self.project(window, cx),
-            false => {
-                self.models
-                    .transport
-                    .update(cx, |transport, _| transport.place_playhead(None));
-                self.welcome(window)
-            }
+            false => self.welcome(window, cx),
         };
         let home = self.models.popups.read(cx).home.clone();
         let root = div()
@@ -924,7 +945,10 @@ impl Render for Shell {
             false => {
                 let welcome = self.welcome.clone();
                 root.on_drop(move |paths: &ExternalPaths, window, cx| {
-                    welcome.update(cx, |welcome, cx| welcome.add_footage(paths, window, cx));
+                    let welcome = welcome.clone();
+                    bring_footage(paths, window, cx, move |paths, window, cx| {
+                        welcome.update(cx, |welcome, cx| welcome.add_footage(paths, window, cx));
+                    });
                 })
             }
         };

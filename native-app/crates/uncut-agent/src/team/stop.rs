@@ -4,6 +4,7 @@ use uncut_protocol::Answer;
 use uncut_protocol::agent::WhichAgent;
 
 use super::alarms::Alarm;
+use super::outside::OUTSIDE;
 use super::{Agents, Team};
 
 impl Agents {
@@ -33,6 +34,9 @@ impl Team {
         running.work.cancel();
         let id = running.session;
         self.drop_cards(agent);
+        if id == OUTSIDE {
+            return self.outside_was_stopped(agent);
+        }
         self.publish();
         let is_asked = match self.sessions.get_mut(&id) {
             None => false,

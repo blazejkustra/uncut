@@ -246,14 +246,14 @@ pub fn open_in_viewer(on: &On, models: &Models, _: &mut Window, cx: &mut App) {
     }
 }
 
-pub fn show_in_finder(on: &On, models: &Models, _: &mut Window, cx: &mut App) {
+pub fn show_in_finder(on: &On, models: &Models, window: &mut Window, cx: &mut App) {
     let session = models.session.read(cx);
     let Some(open) = session.open() else { return };
     let Some(media) = on.media(open.board()) else {
         return;
     };
     let path = Path::new(&open.snapshot.dir).join(&media.path);
-    cx.reveal_path(&path);
+    crate::away::reveal(&path, window, cx);
 }
 
 /// Asks for a word beside the pointer, and makes an edit of it.

@@ -35,7 +35,7 @@ use self::subtitles::Asked;
 use self::timeline::Lossy;
 use crate::assets::Icon;
 use crate::desk::Models;
-use crate::exports::{Exports, is_active};
+use crate::exports::is_active;
 use crate::number::{clock, timecode_text};
 use crate::parts::{Button, Entry, Item, Look as _, Popups, bare_input, icon, sheet_with, words};
 use crate::preferences::{prefer, preferences};
@@ -320,7 +320,8 @@ impl ExportSheet {
         self.lossy = None;
         let kept = KeptExport::of(&self.choices, &self.film);
         prefer(cx, |it| it.export = Some(kept));
-        Exports::remember(&self.folder, cx);
+        let exports = self.models.exports.clone();
+        exports.update(cx, |exports, cx| exports.remember(&self.folder, cx));
         let started = self
             .models
             .exports
@@ -343,14 +344,18 @@ impl ExportSheet {
     }
 
     fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some("Choose".into()),
-        });
+        let chosen = crate::away::choose(
+            PathPromptOptions {
+                files: false,
+                directories: true,
+                multiple: false,
+                prompt: Some("Choose".into()),
+            },
+            window,
+            cx,
+        );
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = chosen.await else {
+            let Some(paths) = chosen.await else {
                 return;
             };
             this.update(cx, |this, cx| {

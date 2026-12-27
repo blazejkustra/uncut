@@ -91,8 +91,9 @@ impl ToolCaller {
     /// In dollars.
     pub async fn spent(&self) -> f64 {
         let spent = self.with_turn(|team, agent| {
-            let turn = team.member(agent)?.running_turn()?;
-            turn.spend
+            let member = team.member(agent)?;
+            let before = member.running.as_ref()?.spent_before;
+            Some(before + member.running_turn()?.spend.unwrap_or_default())
         });
         spent.await.flatten().unwrap_or_default()
     }
@@ -100,9 +101,9 @@ impl ToolCaller {
     /// Books an estimate before anything is sent, unless it goes past what a turn may spend.
     pub async fn reserve(&self, estimate: f64) -> bool {
         let reserved = self.with_turn(move |team, agent| {
-            let is_reserved = team.member_mut(agent)?.change_running(|_, turn| {
+            let is_reserved = team.member_mut(agent)?.change_running(|running, turn| {
                 let spent = turn.spend.unwrap_or_default();
-                if estimate > 0.0 && spent + estimate > MOST_SPENT {
+                if estimate > 0.0 && running.spent_before + spent + estimate > MOST_SPENT {
                     return false;
                 }
                 turn.spend = shown(spent + estimate);

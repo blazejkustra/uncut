@@ -5,9 +5,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
 use uncut_core::Timeline;
-use uncut_engine::{EngineError, Grabber};
+use uncut_engine::{EngineError, Grabber, MediaLibrary};
 use uncut_media::tools::Tools;
-use uncut_server::Footage;
 use uncut_ui::host::{Grab, Pixels};
 
 struct Ask {
@@ -35,12 +34,11 @@ impl Grab for Stills {
 }
 
 /// A grabber stays on the thread that made it.
-pub fn open(footage: &Footage) -> Option<Box<dyn Grab>> {
+pub fn open(footage: Arc<dyn MediaLibrary>) -> Option<Box<dyn Grab>> {
     let (ask, asked) = mpsc::channel();
-    let footage = footage.clone();
     thread::Builder::new()
         .name("stills".to_string())
-        .spawn(move || match grabber(&footage) {
+        .spawn(move || match grabber(footage) {
             Ok(grabber) => draw(grabber, &asked),
             Err(error) => tracing::warn!("frames can't be drawn: {error}"),
         })
@@ -75,7 +73,7 @@ pub fn pixels((width, height): (u32, u32), rgba: Vec<u8>) -> Pixels {
     }
 }
 
-pub fn grabber(footage: &Footage) -> Result<Grabber, EngineError> {
+pub fn grabber(footage: Arc<dyn MediaLibrary>) -> Result<Grabber, EngineError> {
     let platform = uncut_mac::platform(Tools::from_environment())?;
-    Grabber::new(platform, Arc::new(footage.clone()))
+    Grabber::new(platform, footage)
 }

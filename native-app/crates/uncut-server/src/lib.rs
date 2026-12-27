@@ -24,6 +24,7 @@ mod liveness;
 mod methods;
 mod mix_levels;
 mod modules;
+pub mod outside;
 mod pairing;
 mod paths;
 mod plugins;

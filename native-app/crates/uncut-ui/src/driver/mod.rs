@@ -601,7 +601,7 @@ impl Driven {
                     return;
                 }
                 shell.read(cx).composer(cx).update(cx, |composer, cx| {
-                    composer.paste(&item, cx);
+                    composer.paste(&item, window, cx);
                 });
             }
         })

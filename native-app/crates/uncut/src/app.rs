@@ -7,6 +7,7 @@ use clap::Parser;
 use uncut_ui::Options;
 
 use uncut_ui::host::Outside;
+use uncut_ui::routing::Wishes;
 use uncut_ui::setup::Setup;
 use uncut_ui::updates::StartUpdates;
 
@@ -126,6 +127,8 @@ struct World {
     setup: Arc<dyn Setup>,
     updates: StartUpdates,
     quit: Rc<dyn Fn()>,
+    /// Gets the way to ask the windows to open something.
+    wishes: Box<dyn FnOnce(Wishes)>,
 }
 
 fn drawn(arguments: &Arguments) -> World {
@@ -139,6 +142,7 @@ fn drawn(arguments: &Arguments) -> World {
         setup: Arc::new(mock::Mac::new(arguments.setup.unwrap_or_default())),
         updates: mock::updates(arguments.update.clone()),
         quit: Rc::new(|| ()),
+        wishes: Box::new(|_| ()),
     }
 }
 
@@ -150,7 +154,7 @@ fn real(arguments: &Arguments) -> World {
         eprintln!("Uncut can't look at this Mac: {error}");
         std::process::exit(1)
     });
-    let quit = windows.clone();
+    let (quit, wished) = (windows.clone(), windows.clone());
     let connect = move || {
         windows.connect().unwrap_or_else(|error| {
             eprintln!("Uncut can't start its service: {error}");
@@ -162,6 +166,7 @@ fn real(arguments: &Arguments) -> World {
         setup: Arc::new(mac),
         updates: real::updates::start(arguments.is_driven()),
         quit: Rc::new(move || quit.end()),
+        wishes: Box::new(move |wishes| wished.take_wishes(wishes)),
     }
 }
 
@@ -205,6 +210,7 @@ pub fn main() {
         first_check: real::updates::first_check(),
         connect: Rc::new(connect),
         quit: world.quit,
+        wishes: world.wishes,
         project: arguments.project.as_deref().map(whole),
         size: arguments.window(),
         remembers_sizes: arguments.remembers_sizes(),

@@ -7,7 +7,7 @@ use uncut_protocol::Import;
 use crate::app::is_driven;
 use crate::desk::Models;
 use crate::session::Session;
-use crate::timeline::lanes::import_files;
+use crate::timeline::lanes::import_from_this_mac;
 use crate::timeline::plan::{Copied, delete, paste};
 
 #[derive(Default)]
@@ -72,7 +72,7 @@ pub fn import_copied(
     if is_older || paths.is_empty() || models.session.read(cx).open().is_none() {
         return false;
     }
-    import_files(models, Import { paths, drop: None }, window, cx);
+    import_from_this_mac(models, Import { paths, drop: None }, window, cx);
     true
 }
 

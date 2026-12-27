@@ -3,6 +3,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use uncut_ui::environments::Environments;
 use uncut_ui::setup::{
     Adds, OutsideAgents, Plugin, PluginState, Problem, Program, ProgramState, ServiceKey, Setup,
     SetupOrder, SetupState, Terms, Usage,
@@ -179,6 +180,7 @@ impl Mac {
         *mac.lock() = SetupState {
             programs: programs(condition),
             keys: keys(),
+            environments: Environments::default(),
             usage: Usage {
                 is_sent: false,
                 are_crashes_sent: false,
@@ -288,6 +290,7 @@ impl Setup for Mac {
                     outside.are_let_in = on;
                 }
             }),
+            SetupOrder::Environment(_) => {}
             SetupOrder::NewToken => self.change(|state| {
                 if let Some(outside) = &mut state.outside {
                     outside.token = "sample-token-two".to_string();

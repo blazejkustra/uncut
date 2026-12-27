@@ -7,30 +7,49 @@ use uncut_model::Media;
 use uncut_protocol::{
     Client, Nothing, ProxyPhase, ProxyState, ProxyStates, Subscription, subscribe,
 };
-use uncut_server::Footage;
 use uncut_ui::host::{
     EngineError, Levels, Loud, Pixels, Playback, PlayerStats, PlayheadTrack, Position, TellPlayer,
     View, ViewerView, WindowHost, WindowView,
 };
 
+use super::material::Material;
+
 struct Engine {
     player: Player,
-    footage: Footage,
+    footage: Arc<dyn Material>,
     _copies: Mutex<Subscription>,
 }
 
 /// Stands where the player should be, and says in the viewer why there is none.
 struct Broken(EngineError);
 
-/// `follow_levels` gets what to call when the levels of more sounds are known.
+/// What is told to the player from outside. It does nothing once the player is gone.
+pub struct Notified(Weak<Engine>);
+
+impl Notified {
+    /// The levels of more sounds are known.
+    pub fn levels_changed(&self) {
+        if let Some(engine) = self.0.upgrade() {
+            engine.player.levels_changed();
+        }
+    }
+
+    pub fn footage_changed(&self) {
+        if let Some(engine) = self.0.upgrade() {
+            engine.player.footage_changed();
+        }
+    }
+}
+
+/// `follow` gets the player when it has started.
 pub fn start(
     platform: Result<Platform, EngineError>,
     client: &Arc<dyn Client>,
-    footage: Footage,
+    footage: Arc<dyn Material>,
     tell: TellPlayer,
-    follow_levels: impl FnOnce(Box<dyn Fn() + Send + Sync>),
+    follow: impl FnOnce(Notified),
 ) -> Arc<dyn Playback> {
-    let library = Arc::new(footage.clone());
+    let library = Arc::clone(&footage) as _;
     let started = platform.and_then(|platform| Player::start(platform, library, tell));
     match started {
         Ok(player) => {
@@ -39,7 +58,7 @@ pub fn start(
                 footage,
                 _copies: Mutex::new(follow_copies(client, engine.clone())),
             });
-            follow_levels(tells_levels(&engine));
+            follow(Notified(Arc::downgrade(&engine)));
             engine
         }
         Err(error) => {
@@ -71,15 +90,6 @@ fn loud(level: Level) -> Loud {
         peak: level.peak,
         rms: level.rms,
     }
-}
-
-fn tells_levels(engine: &Arc<Engine>) -> Box<dyn Fn() + Send + Sync> {
-    let engine = Arc::downgrade(engine);
-    Box::new(move || {
-        if let Some(engine) = engine.upgrade() {
-            engine.player.levels_changed();
-        }
-    })
 }
 
 impl Playback for Engine {

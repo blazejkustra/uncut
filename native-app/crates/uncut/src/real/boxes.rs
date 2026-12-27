@@ -4,9 +4,8 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
-use uncut_engine::{Inspector, NodeBox};
+use uncut_engine::{Inspector, MediaLibrary, NodeBox};
 use uncut_model::{Item, Project};
-use uncut_server::Footage;
 use uncut_ui::host::Measure;
 
 struct Ask {
@@ -35,12 +34,11 @@ impl Measure for Boxes {
 }
 
 /// Scripts stay on the thread that loaded them.
-pub fn open(footage: &Footage) -> Option<Box<dyn Measure>> {
+pub fn open(footage: Arc<dyn MediaLibrary>) -> Option<Box<dyn Measure>> {
     let (ask, asked) = mpsc::channel();
-    let footage = footage.clone();
     thread::Builder::new()
         .name("boxes".to_string())
-        .spawn(move || measure(Inspector::new(Arc::new(footage)), &asked))
+        .spawn(move || measure(Inspector::new(footage), &asked))
         .ok()?;
     Some(Box::new(Boxes(ask)))
 }

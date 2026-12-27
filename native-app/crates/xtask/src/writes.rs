@@ -154,6 +154,7 @@ const WRITERS: &[(&str, &str)] = &[
         "uncut-server/src/footage_search.rs",
         "the app's data folder",
     ),
+    ("uncut-server/src/outside/kept.rs", "the app's data folder"),
     ("uncut-server/src/pairing.rs", "the app's data folder"),
     (
         "uncut-server/src/plugins/component.rs",

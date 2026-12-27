@@ -54,6 +54,14 @@ pub(crate) fn load_or_make_token(file: &Path) -> io::Result<String> {
     }
 }
 
+/// Another token in the place of the one in `file`.
+pub(crate) fn renew_token(file: &Path) -> io::Result<String> {
+    match fs::remove_file(file) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+        _ => load_or_make_token(file),
+    }
+}
+
 /// Never writes over a file, or through a link, that is there by now.
 fn make_token(file: &Path) -> io::Result<String> {
     let mut bytes = [0; TOKEN_BYTES];
@@ -108,8 +116,7 @@ impl Pairing<'_> {
             .map(|file| format!(" (kept in {})", file.display()));
         lines.push(format!("Token: {}{}", self.token, kept.unwrap_or_default()));
         lines.push(
-            "Pair from Uncut: Settings, Environments, Add environment, then paste this line:"
-                .to_string(),
+            "Pair from Uncut: Settings, Environments, Add, then paste this line:".to_string(),
         );
         lines.push(link);
         lines.join("\n") + "\n"

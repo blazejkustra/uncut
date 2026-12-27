@@ -5,7 +5,6 @@ use uncut_core::captions::CAPTION_STYLES;
 use uncut_core::release::VERSION;
 
 use super::rows::{Group, Row, fact, row};
-use crate::commands::LATER;
 use crate::number;
 use crate::parts::{Button, Change, NumberField, Select, Switch};
 use crate::preferences::{
@@ -151,21 +150,6 @@ pub fn page(cx: &App) -> Vec<Group> {
             vec![caption_style(now.caption_style.as_deref())],
         ),
     ]
-}
-
-pub fn environments() -> Vec<Group> {
-    let pair = Button::secondary("pair", "Pair…")
-        .named("Pair a machine")
-        .disabled(Some(LATER));
-    let rows = vec![
-        fact("This Mac", "In use"),
-        row(
-            "Another machine",
-            "A Mac or a Linux machine that runs the Uncut server.",
-            pair,
-        ),
-    ];
-    vec![Group::untitled(rows).note("Edit on another machine while its files stay where they are.")]
 }
 
 pub fn privacy(cx: &App) -> Vec<Group> {

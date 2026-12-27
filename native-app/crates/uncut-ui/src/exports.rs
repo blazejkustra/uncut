@@ -12,6 +12,7 @@ use uncut_protocol::{
     Nothing, ServerHello, ServerInfo, Subscription, call, subscribe,
 };
 
+use crate::away::{self, Away};
 use crate::dock_progress;
 use crate::parts::{Popups, Toast};
 use crate::preferences::{prefer, preferences};
@@ -26,6 +27,8 @@ pub struct Exports {
     server: Option<ServerInfo>,
     /// What was asked for, by job, to ask for it again.
     asked: HashMap<String, Export>,
+    /// They are written on another computer.
+    are_away: bool,
     _updates: Subscription,
 }
 
@@ -56,21 +59,33 @@ impl Exports {
             }
         })
         .detach();
-        let hello = call::<ServerHello>(&client, Nothing {});
-        cx.spawn(async move |this, cx| {
-            let server = hello.await.ok();
-            this.update(cx, |this, _| this.server = server).ok();
-        })
-        .detach();
-        Self {
+        let mut this = Self {
             client,
             session: session.clone(),
             jobs: Vec::new(),
             cleared: Vec::new(),
             server: None,
             asked: HashMap::new(),
+            are_away: away::of(window, cx).is_some(),
             _updates: updates,
-        }
+        };
+        this.greet(cx);
+        this
+    }
+
+    /// Asks who writes the exports, and where they go.
+    pub fn greet(&mut self, cx: &mut Context<Self>) {
+        let hello = call::<ServerHello>(&self.client, Nothing {});
+        cx.spawn(async move |this, cx| {
+            let server = hello.await.ok();
+            this.update(cx, |this, _| {
+                if server.is_some() {
+                    this.server = server;
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn take(&mut self, jobs: Vec<ExportJob>, window: &mut Window, cx: &mut Context<Self>) {
@@ -90,11 +105,20 @@ impl Exports {
     fn tell(job: &ExportJob, window: &mut Window, cx: &mut Context<Self>) {
         let name = file_name(&job.output);
         let toast = match job.phase {
+            ExportPhase::Done if away::of(window, cx).is_some() => {
+                let done = job.clone();
+                Toast::new(format!("{name} is ready")).action(
+                    "Download…",
+                    std::rc::Rc::new(move |window, cx| download(&done, window, cx)),
+                )
+            }
             ExportPhase::Done => {
                 let output = job.output.clone();
                 Toast::new(format!("{name} is saved")).action(
                     "Show in Finder",
-                    std::rc::Rc::new(move |_, cx| cx.reveal_path(output.as_ref())),
+                    std::rc::Rc::new(move |window, cx| {
+                        crate::away::reveal(output.as_ref(), window, cx);
+                    }),
                 )
             }
             ExportPhase::Failed => Toast::error(format!("{name} wasn't exported. {}", why(job))),
@@ -133,12 +157,14 @@ impl Exports {
     /// Where the last one went, if that is still there.
     pub fn folder(&self, cx: &gpui::App) -> String {
         let last = preferences(cx).export_folder.as_deref();
-        let last = last.filter(|folder| Path::new(folder).is_dir());
+        let last = last.filter(|folder| !self.are_away && Path::new(folder).is_dir());
         last.or(self.usual_folder()).unwrap_or_default().to_string()
     }
 
-    pub fn remember(folder: &str, cx: &mut gpui::App) {
-        prefer(cx, |it| it.export_folder = Some(folder.to_string()));
+    pub fn remember(&self, folder: &str, cx: &mut gpui::App) {
+        if !self.are_away {
+            prefer(cx, |it| it.export_folder = Some(folder.to_string()));
+        }
     }
 
     pub fn all(&self) -> &[ExportJob] {
@@ -207,6 +233,16 @@ impl Exports {
     pub fn clear(&mut self, id: &str, cx: &mut Context<Self>) {
         self.cleared.push(id.to_string());
         cx.notify();
+    }
+}
+
+/// Brings the video from the other computer that the window works on.
+pub fn download(job: &ExportJob, window: &mut Window, cx: &mut gpui::App) {
+    if let Some(away) = away::of(window, cx) {
+        let name = file_name(&job.output);
+        away.update(cx, |away: &mut Away, cx| {
+            away.download(&job.id, name, window, cx)
+        });
     }
 }
 

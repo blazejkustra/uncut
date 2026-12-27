@@ -17,7 +17,11 @@ use crate::job::AnalysisError;
 use crate::messages::{last_lines, pattern};
 
 pub const WHISPER_PROGRAM: &str = "whisper-cli";
-pub const NO_WHISPER: &str = "whisper.cpp isn't installed. Uncut transcribes speech on this Mac with it: brew install whisper-cpp (then ask again).";
+pub const NO_WHISPER: &str = if cfg!(target_os = "macos") {
+    "whisper.cpp isn't installed. Uncut transcribes speech on this Mac with it: brew install whisper-cpp (then ask again)."
+} else {
+    "whisper.cpp isn't installed on this server. Uncut transcribes speech with it: put its whisper-cli where PATH finds it (then ask again). Uncut's container has it."
+};
 
 const MOST_THREADS: usize = 8;
 

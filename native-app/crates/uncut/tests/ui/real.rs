@@ -210,7 +210,7 @@ pub fn named(app: &mut App, start: &str) -> At {
 }
 
 /// Whether the middle of the viewer shows more than one colour.
-fn has_picture(app: &mut App) -> bool {
+pub fn has_picture(app: &mut App) -> bool {
     let at = app.place("Viewer");
     let window = app.state()["window"][0].as_f64().unwrap();
     let pixels = app.pixels();

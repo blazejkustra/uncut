@@ -9,7 +9,8 @@ use uncut_protocol::{ExportJob, ExportPhase};
 
 use super::ExportSheet;
 use crate::assets::Icon;
-use crate::exports::{Exports, file_name, is_active, part_of, status};
+use crate::away;
+use crate::exports::{Exports, download, file_name, is_active, part_of, status};
 use crate::parts::{Button, Entry, Item, Look as _, Popups, words};
 use crate::theme;
 
@@ -63,7 +64,13 @@ fn more_entries(job: &ExportJob, can_repeat: bool, exports: &Entity<Exports>) ->
     entries
 }
 
-fn row(job: &ExportJob, can_repeat: bool, exports: &Entity<Exports>) -> AnyElement {
+fn row(
+    job: &ExportJob,
+    can_repeat: bool,
+    exports: &Entity<Exports>,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
     let name: SharedString = file_name(&job.output).to_string().into();
     let state: SharedString = status(job).into();
     let ink = match job.phase {
@@ -72,6 +79,14 @@ fn row(job: &ExportJob, can_repeat: bool, exports: &Entity<Exports>) -> AnyEleme
     };
     let id = |part: &str| SharedString::from(format!("{part}-{}", job.id));
     let show = (job.phase == ExportPhase::Done).then(|| {
+        if let Some(away) = away::of(window, cx) {
+            let (done, is_fetching) = (job.clone(), away.read(cx).is_fetching(&job.id));
+            return Button::quiet(id("download"), "Download…")
+                .size(theme::SMALL)
+                .height(theme::DENSE)
+                .disabled(is_fetching.then_some("It is on its way"))
+                .on_press(move |_, window, cx| download(&done, window, cx));
+        }
         let output = job.output.clone();
         Button::quiet(id("reveal"), "Show in Finder")
             .size(theme::SMALL)
@@ -137,7 +152,10 @@ impl ExportSheet {
         let exports = self.models.exports.read(cx);
         let mut rows: Vec<_> = exports
             .shown(cx)
-            .map(|job| row(job, exports.can_repeat(&job.id), &self.models.exports))
+            .map(|job| {
+                let can_repeat = exports.can_repeat(&job.id);
+                row(job, can_repeat, &self.models.exports, window, cx)
+            })
             .collect();
         if rows.is_empty() {
             return None;

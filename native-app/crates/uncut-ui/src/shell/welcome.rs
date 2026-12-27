@@ -26,6 +26,7 @@ use super::new_project::{self, PRESETS};
 use super::title_bar::drag_area;
 use crate::agent::{Chip, ChipKind};
 use crate::assets::Icon;
+use crate::away;
 use crate::desk::{Models, Section};
 use crate::number::clock;
 use crate::parts::{
@@ -138,14 +139,18 @@ impl Welcome {
     }
 
     fn choose_footage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: true,
-            multiple: true,
-            prompt: Some("Add".into()),
-        });
+        let chosen = away::choose(
+            PathPromptOptions {
+                files: true,
+                directories: true,
+                multiple: true,
+                prompt: Some("Add".into()),
+            },
+            window,
+            cx,
+        );
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = chosen.await else {
+            let Some(paths) = chosen.await else {
                 return;
             };
             this.update_in(cx, |this, window, cx| {
@@ -324,7 +329,7 @@ impl Welcome {
                 })
             };
         let there = |item: Item| -> Entry { item.disabled(missing).into() };
-        let entries = vec![
+        let mut entries = vec![
             there(entry("Open", |this, project, window, cx| {
                 this.open(&project.dir, window, cx);
             })),
@@ -332,8 +337,8 @@ impl Welcome {
                 let dir = project.dir.clone();
                 cx.defer(move |cx| crate::app::open_in_new_window(dir, cx));
             })),
-            there(entry("Show in Finder", |_, project, _, cx| {
-                cx.reveal_path(std::path::Path::new(&project.dir));
+            there(entry("Show in Finder", |_, project, window, cx| {
+                away::reveal(Path::new(&project.dir), window, cx);
             })),
             Entry::Line,
             there(entry("Duplicate", |this, project, window, cx| {
@@ -347,8 +352,10 @@ impl Welcome {
                 this.change::<RecentsForget>(ProjectAt { dir }, window, cx);
             })
             .into(),
-            there(entry("Move to Bin", Self::throw_away)),
         ];
+        if away::of(window, cx).is_none() {
+            entries.push(there(entry("Move to Bin", Self::throw_away)));
+        }
         Popups::menu_at(event.position, entries, window, cx);
     }
 
@@ -470,14 +477,18 @@ impl Welcome {
     }
 
     fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let chosen = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some("Choose".into()),
-        });
+        let chosen = away::choose(
+            PathPromptOptions {
+                files: false,
+                directories: true,
+                multiple: false,
+                prompt: Some("Choose".into()),
+            },
+            window,
+            cx,
+        );
         cx.spawn_in(window, async move |this, cx| {
-            if let Ok(Ok(Some(paths))) = chosen.await {
+            if let Some(paths) = chosen.await {
                 this.update(cx, |this, cx| {
                     if let Some(path) = paths.first() {
                         this.folder = path.display().to_string().into();
@@ -882,15 +893,19 @@ fn choose_folder_of_project(
     cx: &mut App,
     chosen: impl FnOnce(String, &mut Window, &mut App) + 'static,
 ) {
-    let asked = cx.prompt_for_paths(PathPromptOptions {
-        files: true,
-        directories: true,
-        multiple: false,
-        prompt: Some("Open".into()),
-    });
+    let asked = away::choose(
+        PathPromptOptions {
+            files: true,
+            directories: true,
+            multiple: false,
+            prompt: Some("Open".into()),
+        },
+        window,
+        cx,
+    );
     window
         .spawn(cx, async move |cx| {
-            let Ok(Ok(Some(paths))) = asked.await else {
+            let Some(paths) = asked.await else {
                 return;
             };
             let Some(path) = paths.first().map(|path| path.display().to_string()) else {
@@ -911,11 +926,13 @@ impl Render for Welcome {
             .px(px(14.0))
             .flex()
             .items_center()
-            .justify_between()
+            .gap(px(6.0))
             .child(
                 Button::icon("settings", Icon::Settings, "Settings")
                     .on_press(|_, _, cx| open_settings(Page::General, cx)),
             )
+            .children(away::switcher(window, cx))
+            .child(div().flex_1())
             .children(agent_state(cx));
         div()
             .id("welcome")

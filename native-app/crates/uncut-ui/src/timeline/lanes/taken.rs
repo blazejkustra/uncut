@@ -4,7 +4,7 @@ use gpui::{App, Context, ExternalPaths, MouseMoveEvent, Window};
 use uncut_model::Id;
 use uncut_protocol::{DropPlace, Import};
 
-use super::{Lanes, import_files, names_of};
+use super::{Lanes, import_from_this_mac, names_of};
 use crate::parts::go_home;
 use crate::preferences::new_lengths;
 use crate::shell::{import_this_link, link_of};
@@ -145,7 +145,7 @@ impl Lanes {
                 paths: names_of(paths),
                 drop: place,
             };
-            import_files(&self.models, import, window, cx);
+            import_from_this_mac(&self.models, import, window, cx);
         }
         cx.notify();
     }

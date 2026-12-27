@@ -18,6 +18,8 @@ pub(super) enum Alarm {
     Interrupt(SessionId),
     /// A card that waited long enough.
     Card(String),
+    /// An outside agent that has called nothing for a while.
+    Outside,
 }
 
 #[derive(Debug, Default)]

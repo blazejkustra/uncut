@@ -4,6 +4,7 @@ mod add_plugin;
 mod agent;
 mod allow_plugin;
 mod editing;
+mod environments;
 mod make_plugin;
 mod plugins;
 mod programs;
@@ -88,9 +89,10 @@ impl Page {
         }
     }
 
-    /// Environments shows once it is on in Labs.
+    /// Environments shows once it is on in Labs, and as long as a machine is in use.
     fn shown(cx: &App) -> Vec<Self> {
-        let has_environments = preferences(cx).shows_environments;
+        let is_away = machine(cx).read(cx).state().environments.in_use.is_some();
+        let has_environments = preferences(cx).shows_environments || is_away;
         let is_shown = |page: &Self| *page != Self::Environments || has_environments;
         Self::ALL.into_iter().filter(is_shown).collect()
     }
@@ -191,6 +193,8 @@ pub struct Settings {
     known_plugins: Option<Vec<String>>,
     /// The Plugins page tells how to make one.
     shows_guide: bool,
+    /// The machine that gets another name.
+    renamed: Option<(String, Entity<InputState>)>,
     host: Rc<dyn WindowHost>,
     pub draws: u64,
 }
@@ -239,6 +243,7 @@ impl Settings {
             wanted_plugin: None,
             known_plugins: None,
             shows_guide: false,
+            renamed: None,
             host,
             draws: 0,
         }
@@ -250,9 +255,11 @@ impl Settings {
 
     fn show(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
         self.page = page;
+        self.look_at_environments(cx);
         self.keys = Keys::default();
         self.service = None;
         self.wanted_plugin = None;
+        self.renamed = None;
         self.shows_guide = false;
         self.shows_token = false;
         self.scroll.set_offset(point(px(0.0), px(0.0)));
@@ -269,7 +276,7 @@ impl Settings {
             Page::Plugins if self.shows_guide => make_plugin::guide(cx),
             Page::Plugins => self.plugins(cx),
             Page::Shortcuts => self.shortcuts(cx),
-            Page::Environments => editing::environments(),
+            Page::Environments => self.environments(cx),
             Page::Privacy => editing::privacy(cx),
             Page::Labs => editing::labs(cx),
         }

@@ -1,5 +1,7 @@
 //! What this Mac has for Uncut, through the services of the open windows.
 
+mod environments;
+mod outside;
 mod plugins;
 mod terminal;
 
@@ -16,6 +18,7 @@ use uncut_protocol::{
     SetupCheck, SetupCheckNow, SetupComplete, SetupStatus, TelemetrySource, TelemetryState,
     WhichKey, WhichPlugin, call,
 };
+use uncut_server::outside::{Gateway, OutsideDoor};
 use uncut_server::{Starter, write_starter};
 use uncut_ui::setup::{
     PluginState, Problem, Program, ProgramKind, ProgramState, ServiceKey, Setup, SetupOrder,
@@ -50,6 +53,8 @@ struct Shared {
     state: Mutex<SetupState>,
     tell: Mutex<Option<Tell>>,
     is_known: Mutex<bool>,
+    door: OutsideDoor,
+    gateway: Mutex<Option<Gateway>>,
 }
 
 const LOOKS_AGAIN_AFTER: Duration = Duration::from_secs(4);
@@ -127,17 +132,27 @@ impl Mac {
             usage: usage(windows.telemetry.state()),
             ..SetupState::default()
         };
+        let door = OutsideDoor::in_folder(&windows.data_folder);
         Ok(Self(Arc::new(Shared {
             windows,
             runtime,
             state: Mutex::new(state),
             tell: Mutex::default(),
             is_known: Mutex::default(),
+            door,
+            gateway: Mutex::default(),
         })))
     }
 
     fn state(&self) -> MutexGuard<'_, SetupState> {
         self.0.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn gateway(&self) -> MutexGuard<'_, Option<Gateway>> {
+        self.0
+            .gateway
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     fn change(&self, change: impl FnOnce(&mut SetupState)) {
@@ -196,6 +211,11 @@ impl Mac {
         else {
             return;
         };
+        if let Some(server) = self.0.windows.name_in_use() {
+            let words = format!("Run this on {server}, then check again: {command}");
+            self.change(|setup| setup.problem = Some(Problem::new(words)));
+            return;
+        }
         let opens = !self.0.windows.is_driven;
         let ran = terminal::run(&self.0.windows.data_folder, program.name, command, opens);
         let was_followed = program.is_in_terminal;
@@ -243,7 +263,8 @@ impl Mac {
         let mac = self.clone();
         self.0.runtime.spawn(async move {
             let client = mac.0.windows.clients().pop();
-            let Some(client) = client.filter(|_| is_wanted) else {
+            let is_here = mac.0.windows.in_use().is_none();
+            let Some(client) = client.filter(|_| is_wanted && is_here) else {
                 return;
             };
             let state = call::<uncut_protocol::SetupState>(&client, Nothing {}).await;
@@ -258,6 +279,15 @@ impl Mac {
             return;
         }
         self.once::<SetupComplete>(Nothing {});
+    }
+
+    /// Another computer has other programs.
+    fn look_again(&self) {
+        *self
+            .0
+            .is_known
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = false;
     }
 
     /// Everything, for the first window. The next ones find it known.
@@ -438,7 +468,8 @@ fn not_made(problem: &io::Error, into: &Path) -> String {
 impl Setup for Mac {
     fn watch(&self, tell: Box<dyn Fn(Arc<SetupState>) + Send + Sync>) {
         *self.0.tell.lock().unwrap_or_else(PoisonError::into_inner) = Some(tell.into());
-        self.change(|_| ());
+        self.read_environments();
+        self.open_door_again();
         let mac = Arc::downgrade(&self.0);
         self.0.windows.when_connected(move || {
             if let Some(shared) = mac.upgrade() {
@@ -497,7 +528,9 @@ impl Setup for Mac {
                 crashes: Some(on),
                 ..SetTelemetry::default()
             }),
-            SetupOrder::LetIn(_) | SetupOrder::NewToken => {}
+            SetupOrder::Environment(order) => self.order_environment(order),
+            SetupOrder::LetIn(lets_in) => self.let_in(lets_in),
+            SetupOrder::NewToken => self.renew_token(),
         }
     }
 }

@@ -21,6 +21,7 @@ pub use uncut_engine::{
 };
 
 use crate::agent::Agents;
+use crate::away::Elsewhere;
 
 /// RGBA, row by row without padding.
 #[derive(Clone)]
@@ -133,6 +134,10 @@ pub struct Outside {
     pub ear: Arc<dyn Ear>,
     pub studio: Studio,
     pub player: MakePlayer,
+    /// The other computer that all of it is on.
+    pub elsewhere: Option<Arc<dyn Elsewhere>>,
+    /// Called when the window comes to the front.
+    pub came_forward: Box<dyn Fn()>,
     /// What ends with the window, after everything else of it.
     pub kept: Box<dyn Any>,
 }

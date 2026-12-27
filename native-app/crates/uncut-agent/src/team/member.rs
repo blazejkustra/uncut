@@ -140,6 +140,8 @@ pub(super) struct Running {
     /// Its last count of tokens is from before a compaction.
     pub is_usage_old: bool,
     pub shown_uis: usize,
+    /// In dollars, by turns before it that count for it too.
+    pub spent_before: f64,
     pub used: Used,
     pub started: Instant,
 }
@@ -176,6 +178,45 @@ pub(super) struct Used {
     pub reviews: HashMap<String, Vec<Reviewed>>,
     pub downloads: usize,
     pub downloaded_bytes: u64,
+}
+
+impl Running {
+    pub fn new(turn: String, session: SessionId, access: Access) -> Self {
+        Self {
+            turn,
+            session,
+            access,
+            work: CancellationToken::new(),
+            is_stopped: false,
+            stop_reason: None,
+            failure: None,
+            is_ending: false,
+            message: String::new(),
+            images: Vec::new(),
+            ranges: ExportSpans::default(),
+            is_delivered: false,
+            note_revision: 0,
+            writing: Writing::default(),
+            codex_items: CodexItems::default(),
+            trail: Trail::default(),
+            limits: Limits::default(),
+            tools: HashMap::new(),
+            announced: Vec::new(),
+            bare_calls: Vec::new(),
+            added_tracks: BTreeSet::new(),
+            grants: HashSet::new(),
+            refusals: HashMap::new(),
+            work_done: WorkDone::default(),
+            is_reminded: false,
+            has_gone_on: false,
+            plan_news: Default::default(),
+            is_usage_old: false,
+            shown_uis: 0,
+            spent_before: 0.0,
+            used: Used::default(),
+            started: Instant::now(),
+        }
+    }
 }
 
 impl Held {

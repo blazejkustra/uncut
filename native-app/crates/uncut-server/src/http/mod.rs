@@ -26,7 +26,7 @@ use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-pub(crate) use gate::is_loopback;
+pub(crate) use gate::{are_equal, bearer_token, is_loopback};
 pub(crate) use made::{FILE_NAME, STRIP_LAYOUT};
 
 use crate::Service;

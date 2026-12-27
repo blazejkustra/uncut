@@ -1,5 +1,6 @@
 //! `uncut-server`: the service on its own, for a computer without a window.
 
+use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -49,6 +50,17 @@ pub fn run() -> ExitCode {
     run_with(|options| options)
 }
 
+/// The app is its own server when its first argument is `server`. This is how one is started over
+/// SSH. None: the app was asked for something else.
+pub fn run_in_app() -> Option<ExitCode> {
+    let mut arguments: Vec<_> = env::args_os().collect();
+    if arguments.get(1).is_none_or(|first| first != "server") {
+        return None;
+    }
+    arguments.remove(1);
+    Some(run_as_asked(arguments, |options| options))
+}
+
 /// The same with other options than an installed server has, for programs that check it.
 pub fn run_with(change: impl FnOnce(Options) -> Options) -> ExitCode {
     if let Some(code) = run_as_export_worker()
@@ -57,8 +69,12 @@ pub fn run_with(change: impl FnOnce(Options) -> Options) -> ExitCode {
     {
         return code;
     }
+    run_as_asked(env::args_os().collect(), change)
+}
+
+fn run_as_asked(arguments: Vec<OsString>, change: impl FnOnce(Options) -> Options) -> ExitCode {
     let given_token = take_token();
-    let arguments = Arguments::parse_from(env::args_os());
+    let arguments = Arguments::parse_from(arguments);
     match serve(&arguments, given_token, change) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

@@ -237,19 +237,20 @@ impl CloneForm {
         let name = name.unwrap_or_else(|| "Choose a file".to_string());
         let choose = Button::secondary("choose-voice-file", name)
             .with_icon(Icon::File)
-            .on_press(cx.listener(|_, _, _, cx| Self::choose_file(cx)));
+            .on_press(cx.listener(|_, _, window, cx| Self::choose_file(window, cx)));
         option_row("File", choose)
     }
 
-    fn choose_file(cx: &mut Context<Self>) {
-        let asked = cx.prompt_for_paths(PathPromptOptions {
+    fn choose_file(window: &mut Window, cx: &mut Context<Self>) {
+        let options = PathPromptOptions {
             files: true,
             directories: false,
             multiple: false,
             prompt: Some("Choose".into()),
-        });
+        };
+        let asked = crate::away::choose(options, window, cx);
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = asked.await else {
+            let Some(paths) = asked.await else {
                 return;
             };
             this.update(cx, |this, cx| {

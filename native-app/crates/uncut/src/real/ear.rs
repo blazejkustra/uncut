@@ -14,8 +14,9 @@ use uncut_mac::sound::SystemOutput;
 use uncut_media::tools::Tools;
 use uncut_media::{Cancel, MediaAddress, MediaFile, peaks};
 use uncut_model::{JsonField as _, Project};
-use uncut_server::HeardSounds;
 use uncut_ui::host::{Ear, Hearing, TellHearing};
+
+use super::material::Material;
 
 const FPS: f64 = 30.0;
 /// ffmpeg starts and the first of the sound is mixed.
@@ -26,7 +27,7 @@ const UNREADABLE: &str = "This sound can't be read.";
 pub struct Speaker(Arc<Shared>);
 
 struct Shared {
-    sounds: HeardSounds,
+    sounds: Arc<dyn Material>,
     tools: Tools,
     is_muted: bool,
     mix: OnceLock<LiveMix>,
@@ -101,7 +102,7 @@ impl Shared {
     fn open(&self, sound: &str) -> Result<(Arc<MediaFile>, f64), String> {
         let file = match Path::new(sound).is_absolute() {
             true => PathBuf::from(sound),
-            false => self.sounds.file(sound)?,
+            false => self.sounds.sound(sound)?,
         };
         let address = MediaAddress::File(file);
         let file = MediaFile::open(&address, &self.tools).map_err(|_| UNREADABLE)?;
@@ -167,7 +168,7 @@ impl Shared {
 }
 
 impl Speaker {
-    pub fn new(sounds: HeardSounds, tools: Tools, is_muted: bool) -> Self {
+    pub fn new(sounds: Arc<dyn Material>, tools: Tools, is_muted: bool) -> Self {
         Self(Arc::new(Shared {
             sounds,
             tools,
