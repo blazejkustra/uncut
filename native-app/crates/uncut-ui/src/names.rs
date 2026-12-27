@@ -43,11 +43,22 @@ impl Names {
             let name = self.links.get(link).map_or("linked items", String::as_str);
             return format!("Trim {name}");
         }
+        self.replaced(text, |_| true)
+    }
+
+    /// Like `read`, but an id that is also a word, as "title", stays what the writer meant by it.
+    pub fn read_prose(&self, text: &str) -> String {
+        self.replaced(text, |word| {
+            word.contains(['-', '_']) || word.contains(|it: char| it.is_ascii_digit())
+        })
+    }
+
+    fn replaced(&self, text: &str, is_id: impl Fn(&str) -> bool) -> String {
         let is_around = |letter: char| !letter.is_alphanumeric();
         let mut read = String::with_capacity(text.len());
         for part in text.split_inclusive(char::is_whitespace) {
             let word = part.trim_matches(is_around);
-            match self.name(word) {
+            match self.name(word).filter(|_| is_id(word)) {
                 Some(name) => read.push_str(&part.replacen(word, &name, 1)),
                 None => read.push_str(part),
             }
@@ -116,6 +127,20 @@ mod tests {
         assert_eq!(
             names.read("Import clip-12.mp4 here"),
             "Import clip-12.mp4 here"
+        );
+    }
+
+    #[test]
+    fn a_word_of_the_agent_that_is_also_an_id_stays() {
+        let title = |id: &str| json!({ "id": id, "type": "text", "start": 0, "duration": 50, "text": "Dawn" });
+        let mut names = Names::default();
+        names.learn(&board(json!([
+            { "id": "one", "kind": "text", "name": "Text", "items": [title("title")] },
+            { "id": "two", "kind": "text", "name": "Text", "items": [title("title-2")] },
+        ])));
+        assert_eq!(
+            names.read_prose("The title is title-2."),
+            "The title is Dawn."
         );
     }
 

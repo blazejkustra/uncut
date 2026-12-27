@@ -42,7 +42,7 @@ pub enum Ask {
     EditPrompt(Box<GenerateRequest>),
 }
 
-fn ask_panel(what: Ask, models: &Models, cx: &mut App) {
+pub fn ask_panel(what: Ask, models: &Models, cx: &mut App) {
     models.desk.update(cx, |_, cx| cx.emit(what));
 }
 

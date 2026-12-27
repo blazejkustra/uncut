@@ -14,6 +14,7 @@ use super::framing::{Framing, PictureArea};
 use super::on_picture::OnPicture;
 use super::pointed::Pointed;
 use super::source::SourcePicture;
+use super::spot::NoteSpot;
 use crate::assets::Icon;
 use crate::copies::Copies;
 use crate::desk::Models;
@@ -30,6 +31,7 @@ pub struct Overlay {
     area: Entity<AreaPick>,
     follow: Entity<FollowPick>,
     source: Entity<SourcePicture>,
+    spot: Entity<NoteSpot>,
     pub on_picture: Entity<OnPicture>,
     pub notes: Vec<SharedString>,
 }
@@ -54,6 +56,7 @@ impl Overlay {
             area: cx.new(|cx| AreaPick::new(models.clone(), picture.clone(), cx)),
             follow: cx.new(|cx| FollowPick::new(models.clone(), picture.clone(), cx)),
             source: cx.new(|cx| SourcePicture::new(models.clone(), cx)),
+            spot: cx.new(|cx| NoteSpot::new(models.clone(), picture.clone(), cx)),
             models,
             toasts,
             pointed: Pointed::new(picture),
@@ -246,6 +249,7 @@ impl Render for Overlay {
                 go_home(window, cx);
             }))
             .child(self.on_picture.clone())
+            .child(self.spot.clone())
             .children(self.frames(cx))
             .child(self.area.clone())
             .child(self.follow.clone())

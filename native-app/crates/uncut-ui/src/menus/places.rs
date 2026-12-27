@@ -122,7 +122,9 @@ pub fn note_menu(on: On, models: &Models, cx: &App) -> Vec<Entry> {
     let Some(mut rows) = Rows::new(on, models, cx) else {
         return Vec::new();
     };
-    rows.acts(&[Act::PlayFromHere, Act::ResolveNote]);
+    rows.act(Act::PlayFromHere)
+        .line()
+        .acts(&[Act::NoteToAgent, Act::ResolveNote, Act::RemoveNote]);
     rows.done()
 }
 

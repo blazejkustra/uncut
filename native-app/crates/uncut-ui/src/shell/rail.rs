@@ -7,6 +7,7 @@ use gpui::{
 };
 use serde::{Deserialize, Serialize};
 
+use super::notes::has_notes;
 use crate::desk::{Models, Section};
 use crate::layout::Panel;
 use crate::parts::{Button, Entry, Item, Look as _, Popups, icon};
@@ -87,17 +88,28 @@ fn menu(cx: &App) -> Vec<Entry> {
     sections.chain(last).collect()
 }
 
-/// A hidden section that something else opened stays as long as it is open.
-fn tabs_now(current: Section, cx: &App) -> Vec<Section> {
+/// A hidden section that something else opened stays as long as it is open. Review notes come last,
+/// in a project that has some.
+fn tabs_now(models: &Models, cx: &App) -> Vec<Section> {
+    let current = models.desk.read(cx).section;
     let rail = &preferences(cx).rail;
     let mut all = rail.all();
     all.retain(|it| *it == current || !rail.hidden.contains(it));
+    if current == Section::Notes || has_notes(models, cx) {
+        all.push(Section::Notes);
+    }
     all
 }
 
 pub fn tabs(models: &Models, cx: &App) -> impl IntoElement + use<> {
     let current = models.desk.read(cx).section;
-    let tabs = tabs_now(current, cx).into_iter().enumerate();
+    let sections = tabs_now(models, cx);
+    let gap = if sections.contains(&Section::Notes) {
+        2.0
+    } else {
+        6.0
+    };
+    let tabs = sections.into_iter().enumerate();
     let tabs = tabs.map(|(index, section)| {
         let (icon, name) = section.look();
         let desk = models.desk.clone();
@@ -125,7 +137,7 @@ pub fn tabs(models: &Models, cx: &App) -> impl IntoElement + use<> {
         .flex()
         .flex_none()
         .flex_wrap()
-        .gap(px(6.0))
+        .gap(px(gap))
         .px(px(12.0))
         .pt(px(8.0))
         .on_mouse_down(MouseButton::Right, |event, window, cx| {
@@ -143,7 +155,7 @@ pub fn key(stroke: &Keystroke, models: &Models, window: &mut Window, cx: &mut Ap
         return false;
     }
     let number = stroke.key.parse::<usize>().ok();
-    let tabs = tabs_now(models.desk.read(cx).section, cx);
+    let tabs = tabs_now(models, cx);
     let section = number.and_then(|number| tabs.get(number.checked_sub(1)?).copied());
     let Some(section) = section else {
         return false;

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use rustix::fs::{Access, access};
 use uncut_core::edit::{FrameRange, slice_project};
+use uncut_core::review::manifest;
 use uncut_core::source::media_of;
 use uncut_core::subtitles::{SubtitleFormat, language_tag, without_overlaps, write_subtitles};
 use uncut_core::{Timeline, flatten_sequences};
@@ -20,6 +21,7 @@ use uncut_store::check_chosen_place;
 use uuid::Uuid;
 
 use super::order::{WorkOrder, codec_of, encoder_of};
+use super::review_page;
 use crate::library::ProjectFiles;
 use crate::paths::{name_of, real};
 use crate::refusals::of_export as refusal;
@@ -35,6 +37,7 @@ const BAD_SETTINGS: &str = "Those video settings can't be used: a bitrate of 0.1
                             size of 16 to 8192 px and 1 to 120 fps.";
 const NO_ALPHA: &str =
     "A transparent background needs ProRes 4444. Choose it, or turn transparency off.";
+const REVIEW_CODEC: &str = "A review page needs H.264, which every browser plays.";
 const NO_FFMPEG: &str = "ffmpeg isn't installed, and Uncut needs it to export.";
 
 /// A checked export: the job as clients see it, and the order for the process that does it.
@@ -53,7 +56,6 @@ pub(super) struct Checks<'a> {
 
 impl Checks<'_> {
     pub fn accept(&self, open: &ShownProject, asked: &Export) -> Result<Accepted, Refusal> {
-        refuse_what_is_missing(asked)?;
         let whole = flatten_sequences(&open.project).unwrap_or_else(|_| Arc::clone(&open.project));
         let range = asked.range.as_ref().map(|range| FrameRange {
             from: range.from,
@@ -70,7 +72,12 @@ impl Checks<'_> {
         let codec = video.codec.unwrap_or(ExportCodec::H264);
         let output = PathBuf::from(asked.output.trim());
         let files = ProjectFiles::new(&open.folder, &project);
-        self.check_place(&output, codec_of(codec), &project, &files)?;
+        let is_review = asked.review == Some(true);
+        let ending = match is_review {
+            true => review_page::ENDING,
+            false => codec_of(codec).extension(),
+        };
+        self.check_place(&output, ending, &project, &files)?;
         let overwrite = asked.overwrite.unwrap_or(false);
         if !overwrite && output.symlink_metadata().is_ok() {
             let name = name_of(&output);
@@ -81,6 +88,9 @@ impl Checks<'_> {
         }
         let subtitles = Subtitles::asked(asked, &project, &files, &output)?;
         self.check_video(&video, asked.quality, codec)?;
+        if is_review && codec != ExportCodec::H264 {
+            return Err(refusal("invalid-settings", REVIEW_CODEC));
+        }
         let timeline = Timeline::new(&project);
         check_contents(&timeline, &files)?;
         let motion_blur = asked
@@ -90,6 +100,10 @@ impl Checks<'_> {
         let size = output_size(&project.canvas, asked.quality, video.short_side);
         let fps = video.fps.unwrap_or(project.canvas.fps);
         let frames = timeline.layout().duration;
+        let review = is_review.then(|| {
+            let from = range.map_or(0.0, |range| range.from);
+            manifest(&open.project, &review_id(), from, size)
+        });
         let burn_captions = asked.burn_captions.unwrap_or(true);
         let job = ExportJob {
             id: Uuid::new_v4().to_string(),
@@ -153,6 +167,7 @@ impl Checks<'_> {
             burn_captions,
             subtitles_file: subtitles.file,
             subtitle_track: subtitles.track,
+            review,
         };
         Ok(Accepted {
             job,
@@ -164,14 +179,13 @@ impl Checks<'_> {
     fn check_place(
         &self,
         output: &Path,
-        codec: Codec,
+        extension: &str,
         project: &Project,
         files: &ProjectFiles,
     ) -> Result<(), Refusal> {
-        let extension = codec.extension();
         let own = output.extension().map(|own| own.to_ascii_lowercase());
         if !output.is_absolute() || own.is_none_or(|own| own != extension) {
-            let message = format!("Choose where to save the video: a .{extension} file.");
+            let message = format!("Choose where to save it: a .{extension} file.");
             return Err(refusal("invalid-path", message));
         }
         let parent = output.parent().unwrap_or(output);
@@ -284,15 +298,9 @@ impl Subtitles {
     }
 }
 
-/// What later parts of Uncut bring. Better no file than one that lacks what was asked for.
-fn refuse_what_is_missing(asked: &Export) -> Result<(), Refusal> {
-    if asked.review != Some(true) {
-        return Ok(());
-    }
-    Err(Refusal {
-        message: "Review pages can't be exported in this version of Uncut.".to_owned(),
-        ..Refusal::not_available("export.start")
-    })
+fn review_id() -> String {
+    let id = Uuid::new_v4().simple().to_string();
+    id[..12].to_owned()
 }
 
 fn check_contents(timeline: &Timeline, files: &ProjectFiles) -> Result<(), Refusal> {

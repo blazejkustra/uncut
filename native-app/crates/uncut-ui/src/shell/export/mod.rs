@@ -20,9 +20,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use uncut_core::captions::Cards;
 use uncut_model::ItemType;
 
-use self::choices::{
-    Choices, DEFAULT_LUFS, Film, RangeKind, Span, clean_name, extension, has_captions,
-};
+use self::choices::{Choices, DEFAULT_LUFS, Film, RangeKind, Span, clean_name, has_captions};
 pub use self::kept::KeptExport;
 use self::strip::Held;
 use self::subtitles::Asked;
@@ -255,7 +253,7 @@ impl ExportSheet {
         if self.obstacle(cx).is_some() {
             return;
         }
-        let ending = extension(self.choices.codec());
+        let ending = self.choices.ending();
         let folder = self.folder.trim_end_matches('/');
         let output = format!("{folder}/{}.{ending}", self.file(cx));
         let request = self.choices.request(&self.film, output, replaces);
@@ -435,14 +433,7 @@ impl ExportSheet {
                 let entries = known.chain([Entry::Line, other.into()]);
                 Popups::menu_under_right(press, entries.collect(), window, cx);
             });
-        let ending = match self.choices.review {
-            true => "Folder with a page",
-            false => extension(self.choices.codec()),
-        };
-        let ending = match self.choices.review {
-            true => ending.to_string(),
-            false => format!(".{ending}"),
-        };
+        let ending = format!(".{}", self.choices.ending());
         let is_typing = gpui::Focusable::focus_handle(self.name.read(cx), cx).is_focused(window);
         div()
             .h(px(theme::MAIN))

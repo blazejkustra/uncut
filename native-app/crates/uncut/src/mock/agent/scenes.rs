@@ -4,9 +4,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use uncut_ui::agent::{
-    Beat, Chip, ChipKind, Context, Critic, CriticStatus, EditUndo, Finding, Help, Now, Piece, Plan,
-    ProjectChange, Queued, Request, RequestKind, Round, Status, Trouble, Turn, TurnEdit,
-    TurnStatus, UndoState,
+    Beat, Chip, ChipKind, Context, Critic, CriticStatus, EditUndo, Fact, Finding, Fix, Help, Now,
+    Piece, Plan, ProjectChange, Queued, Request, RequestKind, Round, Status, Still, Topic, Trouble,
+    Turn, TurnEdit, TurnStatus, UndoState,
 };
 
 use super::acting::{passed, step};
@@ -83,22 +83,26 @@ pub fn question() -> Asked {
 }
 
 fn plan() -> Plan {
-    let fact = |name: &str, value: &str| (name.to_string(), value.to_string());
+    let fact = |topic: Topic, value: &str| Fact {
+        topic,
+        value: value.to_string(),
+    };
     let beat = |at: usize, title: &str, what: &str, sound: Option<&str>, media: &str| Beat {
         start: at as f64 * 3.5,
         end: (at + 1) as f64 * 3.5,
         title: title.to_string(),
         what: what.to_string(),
         sound: sound.map(str::to_string),
-        picture: Some((media.to_string(), 8.0)),
+        picture: Some(Still::Shot(media.to_string(), 8.0)),
+        assets: Vec::new(),
     };
     Plan {
         film: "One day on the Croatian coast, from the road to blue hour".to_string(),
         facts: vec![
-            fact("For", "Friends who are planning the same trip"),
-            fact("Length", "21 seconds, landscape"),
-            fact("Look", "Warm to cool as the day goes on, no zooms"),
-            fact("Never", "Invented places or voice-over"),
+            fact(Topic::Audience, "Friends who are planning the same trip"),
+            fact(Topic::Length, "21 seconds, landscape"),
+            fact(Topic::Look, "Warm to cool as the day goes on, no zooms"),
+            fact(Topic::Never, "Invented places or voice-over"),
         ],
         beats: vec![
             beat(
@@ -220,12 +224,24 @@ fn first_cut() -> Turn {
             "It opens on the coast road and runs 21 seconds: six shots, golden hour to blue hour. The music fades in over the road and out from 0:19.",
         ),
         Piece::Critic(Critic {
-            rounds: vec![first_round(), passed().rounds.remove(0)],
+            rounds: vec![first_round(), second_round()],
             ..passed()
         }),
     ];
     let prompt = "Cut it down to about 20 seconds. Open on the road, soft music under it.";
     turn("turn-1", prompt, pieces)
+}
+
+fn second_round() -> Round {
+    let fix = Fix {
+        text: "The title stays until 0:02.".to_string(),
+        is_seen: true,
+    };
+    Round {
+        number: 2,
+        fixes: vec![fix],
+        ..passed().rounds.remove(0)
+    }
 }
 
 fn first_round() -> Round {
@@ -240,11 +256,15 @@ fn first_round() -> Round {
         id: id.to_string(),
         text: text.to_string(),
         seconds: Some(frame / 30.0),
-        picture: Some((media.to_string(), 6.0)),
+        picture: Some(Still::Shot(media.to_string(), 6.0)),
         is_required,
         is_intended: false,
+        is_back: false,
     };
     Round {
+        number: 1,
+        part: None,
+        fixes: Vec::new(),
         scores: scores.map(|(name, score)| (name.to_string(), score)).into(),
         findings: vec![
             finding(
@@ -306,6 +326,7 @@ impl Actors {
                     turn.pieces.pop();
                     turn.pieces.push(Piece::Critic(Critic {
                         status: CriticStatus::ToFix,
+                        line: None,
                         rounds: vec![first_round()],
                     }));
                 });

@@ -5,8 +5,8 @@ use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 use uncut_core::plan::PluginLooks;
 use uncut_core::plan::agent::ShaderDef;
-use uncut_protocol::{Answer, SavedMulti};
 use uncut_protocol::agent::IntendedFinding;
+use uncut_protocol::{Answer, SavedMulti};
 
 use super::{Edit, Picture};
 
@@ -41,6 +41,15 @@ pub struct ChecksAsked {
     pub sound: &'static str,
     /// Findings that the user wants to stay as they are.
     pub intended: Vec<IntendedFinding>,
+}
+
+/// What the critic is told besides what it sees.
+#[derive(Clone, Debug, Default)]
+pub struct Evidence {
+    /// Findings of Uncut's rules, with their ids, keys and frames.
+    pub findings: Vec<Value>,
+    /// The sound in words, line by line.
+    pub sound: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -107,6 +116,8 @@ pub trait Workshop: Send + Sync {
     -> Answer<WrittenShader>;
     /// As `project_check` answers.
     fn check(&self, edit: Edit, asked: ChecksAsked) -> Answer<Value>;
+    /// `sound` is how strict the rules about sound are, by name.
+    fn evidence(&self, edit: Edit, sound: &'static str) -> Answer<Evidence>;
     /// The tools of the allowed plugins, as `tools/list` gives them.
     fn plugin_tools(&self) -> Answer<Vec<Value>>;
     /// None when no plugin has the tool.

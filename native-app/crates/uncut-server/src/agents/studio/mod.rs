@@ -22,7 +22,7 @@ use uncut_media::Cancel;
 use uncut_protocol::{Answer, Refusal};
 
 use self::bench::Bench;
-pub(super) use self::check::{FromPlugins, Known, check};
+pub(super) use self::check::{FromPlugins, Known, check, evidence};
 pub(super) use self::shader::try_on_a_picture;
 use super::client::LateClient;
 use crate::copies::NoCopy;

@@ -22,7 +22,7 @@ patterns_in_any_case! {
 }
 
 /// Whether the prompt or the brief says that nobody will answer questions.
-fn asks_no_questions(prompt: &str, brief: Option<&Brief>) -> bool {
+pub fn asks_no_questions(prompt: &str, brief: Option<&Brief>) -> bool {
     let of_brief = brief.into_iter().flat_map(|brief| {
         let texts = [Some(&brief.film), Some(&brief.visual), brief.notes.as_ref()];
         texts
@@ -48,6 +48,11 @@ fn asks_no_questions(prompt: &str, brief: Option<&Brief>) -> bool {
     std::iter::once(prompt).chain(of_brief).any(says)
 }
 
+/// Whether the message points at a moment of the film: a fix that the user looks at themselves.
+pub fn is_a_fix(prompt: &str) -> bool {
+    AT_A_MOMENT.is_match(prompt)
+}
+
 /// A turn at its end.
 #[derive(Clone, Copy, Debug)]
 pub struct Finished<'a> {
@@ -65,8 +70,7 @@ pub struct Finished<'a> {
 
 /// None when the turn needs no critic.
 pub fn reminder(turn: &Finished<'_>) -> Option<String> {
-    let is_a_fix = AT_A_MOMENT.is_match(turn.prompt);
-    if is_a_fix || turn.access == Access::Look || turn.reviews > 0 {
+    if is_a_fix(turn.prompt) || turn.access == Access::Look || turn.reviews > 0 {
         return None;
     }
     let (graphics, edits) = (turn.graphic_writes, turn.edits);

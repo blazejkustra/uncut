@@ -6,6 +6,7 @@ mod answer;
 mod arguments;
 mod ask;
 mod boot;
+mod brief;
 mod captions;
 mod check;
 mod contact_sheet;
@@ -33,12 +34,16 @@ mod peek;
 mod plan;
 mod project;
 mod reference;
+mod review;
+mod review_evidence;
 mod screen;
 mod sheets;
 mod show;
 mod sights;
 mod skills;
 mod spoken;
+mod stills;
+mod storyboard;
 mod subtitles;
 mod text_cut;
 mod timeline_file;
@@ -95,6 +100,9 @@ const TOOLS: &[Tool] = &[
     tool!("ui_show", show::show),
     tool!("ask_user", ask::ask),
     tool!("plan_read", plan::read),
+    tool!("brief_write", brief::write),
+    tool!("storyboard_propose", storyboard::propose),
+    tool!("review_submit", review::submit),
     tool!("media_analyze", analyses::analyze),
     tool!("media_rank", analyses::rank),
     tool!("beat_grid", analyses::beat_grid),

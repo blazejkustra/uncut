@@ -129,7 +129,7 @@ pub struct Export {
     pub video: Option<ExportVideo>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub motion_blur: Option<bool>,
-    /// A review page: `output` names a folder with the page and the video.
+    /// A review page: `output` is an HTML file with the video in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<bool>,
 }

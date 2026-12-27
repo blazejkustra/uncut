@@ -3,10 +3,10 @@
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
-use uncut_agent::hosts::{ChecksAsked, Edit};
+use uncut_agent::hosts::{self as told, ChecksAsked, Edit};
 use uncut_checks::{
     BrandPalette, Evidence, GraphicFonts, PluginRule, Request, RuleSet, SoundProfile,
-    disabled_rules, run,
+    disabled_rules, run, sound_sheet,
 };
 use uncut_compat::json::number;
 use uncut_compat::number::{parse, round, to_fixed};
@@ -66,6 +66,29 @@ pub fn check(bench: &mut Bench, edit: &Edit, asked: &ChecksAsked, known: Known) 
         notes: plugins.found.notes,
     };
     answer.told(all)
+}
+
+/// What the critic is told: the findings as they are, and the sound in words.
+pub fn evidence(
+    bench: &mut Bench,
+    edit: &Edit,
+    sound: &str,
+    brand: Option<BrandPalette>,
+) -> told::Evidence {
+    let project = &edit.project;
+    let looked = Looked::at(bench, edit, brand);
+    let sound = SoundProfile::parse(sound).unwrap_or_default();
+    let request = Request {
+        rules: RuleSet::Agent,
+        sound,
+        without: &[],
+        plugins: &[],
+    };
+    let findings = run(project, &looked, request).checks;
+    told::Evidence {
+        findings: findings.iter().map(|check| check.to_value()).collect(),
+        sound: sound_sheet(project, None, sound),
+    }
 }
 
 struct Report<'a> {

@@ -5,7 +5,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use tokio_util::sync::CancellationToken;
-use uncut_protocol::agent::{AgentImage, AgentUi, ContextUse, ExportSpans, QueuedMessage, Turn};
+use uncut_protocol::agent::{
+    AgentImage, AgentUi, ContextUse, ExportSpans, QueuedMessage, Review, Turn,
+};
 
 use super::cards::Card;
 use super::takes::Expected;
@@ -141,11 +143,21 @@ pub(super) struct WorkDone {
     pub has_planned: bool,
 }
 
+/// A round of the critic and what the film was then.
+#[derive(Clone, Debug)]
+pub struct Reviewed {
+    pub review: Review,
+    pub revision: i64,
+    pub graphic_writes: usize,
+}
+
 /// What a turn may do only so often.
 #[derive(Debug, Default)]
 pub(super) struct Used {
     /// By the part of the timeline.
     pub exports: HashMap<String, usize>,
+    /// The rounds of the critic, by the part of the timeline.
+    pub reviews: HashMap<String, Vec<Reviewed>>,
     pub downloads: usize,
     pub downloaded_bytes: u64,
 }

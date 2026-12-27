@@ -147,7 +147,7 @@ fn around(one: [usize; 4], other: [usize; 4]) -> [usize; 4] {
     [left, top, right - left, bottom - top]
 }
 
-fn grey_of(picture: &Picture) -> Vec<u8> {
+pub fn grey_of(picture: &Picture) -> Vec<u8> {
     let (pixels, _) = picture.rgba.as_chunks::<4>();
     let grey = |[r, g, b, _]: &[u8; 4]| {
         let sum = 299 * u32::from(*r) + 587 * u32::from(*g) + 114 * u32::from(*b);

@@ -177,6 +177,11 @@ impl Session {
         self.names.read(label)
     }
 
+    /// What an agent wrote, with the names of items in place of their ids.
+    pub fn in_prose(&self, text: &str) -> String {
+        self.names.read_prose(text)
+    }
+
     pub fn take(&mut self, snapshot: Option<ProjectSnapshot>, cx: &mut Context<Self>) {
         let before = self.open.as_ref().map(|open| &open.snapshot);
         let is_same = |next: &ProjectSnapshot| before.is_some_and(|it| it.dir == next.dir);

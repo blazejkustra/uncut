@@ -64,6 +64,7 @@ impl Stage {
             motion_blur: None,
             burn_captions: true,
             soft_subtitles: None,
+            page: None,
         }
     }
 

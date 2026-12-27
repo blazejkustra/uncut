@@ -2,6 +2,7 @@
 
 use gpui::{App, SharedString, Window};
 use uncut_core::plan::{ItemSwitch, LayerStep, drift_label};
+use uncut_core::review::{remove_note, resolve_note};
 use uncut_model::{SectionState, TrackKind};
 
 use super::on::On;
@@ -16,7 +17,7 @@ use crate::timeline::board::Board;
 use crate::timeline::plan::{
     Planned, Switch, add_track_beside, close_gap, delete, delete_track, detach_audio, duplicate,
     fit_to_video, flip, group, link, lock_around_stretch, lock_the_rest, mark_stretch,
-    move_into_sync, move_layer, nest, put_on_main, reset_position, resolve_note, ripple_delete,
+    move_into_sync, move_layer, nest, put_on_main, reset_position, ripple_delete,
     set_keeps_pitch, split, split_all, switch_item, ungroup, unlink, unmark_stretch, unnest,
 };
 
@@ -161,7 +162,14 @@ acts! {
     });
     ResolveNote: "Resolve", None, Edit(|on, board| {
         let id = on.note.as_deref().unwrap_or_default();
-        Ok(resolve_note(id, !steps::is_resolved(board, id)))
+        Ok(resolve_note(id, !steps::is_resolved(board, id)).into())
+    });
+
+    NoteToAgent: "Ask the agent to address it", None, Step(steps::always, |on, models, window, cx| {
+        crate::shell::ask_about_note(on.note.as_deref(), models, window, cx);
+    });
+    RemoveNote: "Remove", None, Edit(|on, board| {
+        Ok(remove_note(&board.project, on.note.as_deref().unwrap_or_default()).into())
     });
 
     ShootAgain: "Shoot again", None, Step(steps::needs_media, steps::shoot_again);
@@ -175,6 +183,9 @@ acts! {
 
     ImportLink: "Import from link…", None, Step(steps::always, |_, models, window, cx| {
         crate::shell::import_from_link(models, window, cx);
+    });
+    ImportNotes: "Import review notes…", None, Step(steps::always, |_, models, window, cx| {
+        crate::shell::choose_notes(models, window, cx);
     });
     Export: "Export…", Menu("⌘E"), Step(steps::always, |_, models, window, cx| {
         crate::shell::export(models, window, cx);

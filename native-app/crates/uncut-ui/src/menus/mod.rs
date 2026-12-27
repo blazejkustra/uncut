@@ -23,7 +23,7 @@ pub use self::on::On;
 pub use self::places::{
     lane_menu, media_menu, note_menu, picture_menu, ruler_menu, section_menu, track_menu,
 };
-pub use self::steps::{Ask, add_chips, open_library, show_media};
+pub use self::steps::{Ask, add_chips, ask_panel, open_library, show_media};
 pub use self::text::{copy_text_or_clips, open_text_menu};
 use crate::desk::Models;
 use crate::keymap::key_for;

@@ -76,7 +76,7 @@ pub use placing::{Placement, put};
 pub use rearrange::{
     add_track_beside, fit_to_video, group, lock_around_stretch, lock_the_rest, mark_stretch,
     move_layer, nest, put_on_main, remove_media, rename_item, rename_media, replace_marked,
-    replace_media, reset_position, resolve_note, switch_item, ungroup, unmark_stretch, unnest,
+    replace_media, reset_position, switch_item, ungroup, unmark_stretch, unnest,
 };
 pub use screen::{align_screen, set_device, set_screen};
 pub use shift::{Drop, move_clips};

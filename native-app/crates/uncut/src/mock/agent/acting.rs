@@ -8,7 +8,7 @@ use uncut_core::Timeline;
 use uncut_model::{InsertItem, Op, Project};
 use uncut_ui::agent::{
     Agent, Context, Critic, CriticStatus, EditUndo, Finding, Message, Now, Piece, Queued, Reply,
-    Request, RequestKind, Round, Status, Step, StepStatus, Turn, TurnEdit, TurnStatus,
+    Request, RequestKind, Round, Status, Step, StepStatus, Still, Turn, TurnEdit, TurnStatus,
 };
 
 use super::{Actors, Scene, in_words};
@@ -233,15 +233,20 @@ pub fn passed() -> Critic {
     ];
     Critic {
         status: CriticStatus::Passed,
+        line: None,
         rounds: vec![Round {
+            number: 1,
+            part: None,
+            fixes: Vec::new(),
             scores: scores.map(|(name, score)| (name.to_string(), score)).into(),
             findings: vec![Finding {
                 id: "finding-1".to_string(),
                 text: "The last shot could hold half a second longer.".to_string(),
                 seconds: Some(20.0),
-                picture: Some(("blue-hour".to_string(), 5.0)),
+                picture: Some(Still::Shot("blue-hour".to_string(), 5.0)),
                 is_required: false,
                 is_intended: false,
+                is_back: false,
             }],
         }],
     }
@@ -368,7 +373,7 @@ impl Actors {
         });
         let Some(turn) = turn else { return };
         self.change_turn(&turn, |turn| turn.pieces.push(outcome(&request, reply)));
-        if matches!(request.kind, RequestKind::Storyboard) && *reply == Reply::Yes {
+        if matches!(request.kind, RequestKind::Storyboard) && is_approval(reply) {
             self.change(|stage| {
                 if let Some(plan) = &mut stage.state.plan {
                     Arc::make_mut(plan).is_approved = true;
@@ -414,6 +419,10 @@ impl Actors {
     }
 }
 
+fn is_approval(reply: &Reply) -> bool {
+    matches!(reply, Reply::Storyboard { is_approved, .. } if *is_approved)
+}
+
 fn outcome(request: &Request, reply: &Reply) -> Piece {
     match &request.kind {
         RequestKind::Question { options, .. } => Piece::Answered {
@@ -423,7 +432,10 @@ fn outcome(request: &Request, reply: &Reply) -> Piece {
         RequestKind::Storyboard => Piece::Answered {
             question: request.text.clone(),
             answer: match reply {
-                Reply::Yes => "Approved".to_string(),
+                _ if is_approval(reply) => "Approved".to_string(),
+                Reply::Storyboard {
+                    note: Some(note), ..
+                } => note.clone(),
                 _ => "Not yet".to_string(),
             },
         },

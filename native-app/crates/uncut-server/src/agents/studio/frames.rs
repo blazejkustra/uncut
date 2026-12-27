@@ -2,12 +2,12 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use uncut_agent::hosts::{
     Edit, FileFrames, FileInfo, FileKind, FrameRenderer, FramesAsked, FramesDrawn, Measuring,
-    Picture as Encoded, ReadFrame, ShownWords,
+    Picture as Encoded, ReadFrame, SamplesAsked, ShownWords,
 };
 use uncut_core::Timeline;
 use uncut_engine::{Inspector, Reading};
@@ -18,7 +18,7 @@ use uncut_protocol::Answer;
 use uncut_render::Picture;
 use uncut_scene::{Color, Node, NodeContent};
 
-use super::measure::Motion;
+use super::measure::{Motion, grey_of};
 use super::one_clip::{file_as_media, film_of};
 use super::pictures::{Filling, jpeg, png};
 use super::{Bench, Studio, measure};
@@ -57,6 +57,12 @@ impl FrameRenderer for Studio {
 
     fn draw_svg(&self, file: PathBuf) -> Answer<Encoded> {
         self.work(move |bench, _| draw_svg(bench, &file))
+    }
+
+    fn sample(&self, asked: SamplesAsked) -> Answer<Vec<(i64, Vec<u8>)>> {
+        self.with_backwards(asked.edit.clone(), move |bench, cancel| {
+            sample(bench, &asked, cancel)
+        })
     }
 
     fn measure(&self, edit: Edit, what: Measuring) -> Answer<Option<Value>> {
@@ -113,6 +119,25 @@ fn draw(bench: &mut Bench, asked: &FramesAsked, cancel: &Cancel) -> Result<Frame
         );
     }
     Ok(drawn)
+}
+
+fn sample(
+    bench: &mut Bench,
+    asked: &SamplesAsked,
+    cancel: &Cancel,
+) -> Result<Vec<(i64, Vec<u8>)>, String> {
+    let timeline = Arc::new(Timeline::new(&asked.edit.project));
+    let start = Instant::now();
+    let mut samples = Vec::new();
+    for frame in &asked.frames {
+        go_on(cancel)?;
+        if start.elapsed() > asked.within {
+            break;
+        }
+        let picture = bench.grab(&asked.edit, &timeline, *frame as f64, asked.size)?;
+        samples.push((*frame, grey_of(&picture)));
+    }
+    Ok(samples)
 }
 
 fn look(

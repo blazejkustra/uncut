@@ -3,12 +3,17 @@
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Role,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
+    Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, Window, div, img, px,
 };
 
+use uncut_model::MediaKind;
+
+use super::brief::BriefForm;
+use super::plan_edit::Editing;
 use super::thread::go_to;
-use crate::agent::{Beat, Plan};
+use crate::agent::{Beat, Plan, RequestKind, Still};
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::number::clock;
@@ -18,36 +23,126 @@ use crate::theme;
 const COLUMN: f32 = 620.0;
 
 pub struct PlanPage {
-    models: Models,
+    pub(super) models: Models,
+    pub(super) editing: Option<Editing>,
+    pub(super) brief: Option<BriefForm>,
     scroll: ScrollHandle,
+}
+
+/// A picture of a shot, or its place until it is there.
+pub(super) fn still(
+    models: &Models,
+    picture: &Still,
+    (width, height): (f32, f32),
+    cx: &mut App,
+) -> AnyElement {
+    let place = div()
+        .w(px(width))
+        .h(px(height))
+        .flex_none()
+        .rounded(theme::RADIUS_CLIP)
+        .overflow_hidden()
+        .bg(theme::RAISED);
+    let (media, at) = match picture {
+        Still::File(path) => {
+            let picture = img(path.clone()).size_full().object_fit(ObjectFit::Contain);
+            return place.child(picture).into_any_element();
+        }
+        Still::Shot(media, at) => (media, *at),
+    };
+    let pixels = (height * 2.0) as u32;
+    let pictures = models.pictures.clone();
+    let shown = pictures.update(cx, |pictures, cx| pictures.frame(media, at, pixels, cx));
+    match shown {
+        Some(shown) => thumbnail(shown, width, height),
+        None => place.into_any_element(),
+    }
+}
+
+/// The drawn picture of a shot, or a moment of the footage it is made of.
+pub(super) fn picture_of(models: &Models, beat: &Beat, cx: &App) -> Option<Still> {
+    beat.picture.clone().or_else(|| {
+        let project = models.session.read(cx).kept_board()?.project.clone();
+        let media = beat.assets.iter().find_map(|asset| {
+            let mut media = project.media.iter();
+            media.find(|it| it.kind != MediaKind::Audio && asset.starts_with(&it.name))
+        })?;
+        Some(Still::Shot(media.id.clone(), 1.0))
+    })
 }
 
 impl PlanPage {
     pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
-        cx.observe(&models.talk, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.talk, |this, _, cx| {
+            this.forget_edits(cx);
+            cx.notify();
+        })
+        .detach();
         cx.observe(&models.pictures, |_, _, cx| cx.notify())
             .detach();
         Self {
             models,
+            editing: None,
+            brief: None,
             scroll: ScrollHandle::new(),
         }
     }
 
+    /// The storyboard request that waits for an answer.
+    fn asked(&self, cx: &App) -> Option<String> {
+        let request = self.models.talk.read(cx).agent()?.requests.first()?;
+        matches!(request.kind, RequestKind::Storyboard).then(|| request.id.clone())
+    }
+
+    fn forget_edits(&mut self, cx: &App) {
+        let asked = self.asked(cx);
+        if self.editing.as_ref().map(|it| &it.request) != asked.as_ref() {
+            self.editing = None;
+        }
+    }
+
+    fn edit_button(&self, plan: &Arc<Plan>, cx: &mut Context<Self>) -> Option<Button> {
+        let request = self.asked(cx)?;
+        let page = cx.entity();
+        if self.editing.is_some() {
+            let button = Button::quiet("plan-as-proposed", "Back to the proposal");
+            return Some(button.on_press(move |_, _, cx| {
+                page.update(cx, |page, cx| {
+                    page.editing = None;
+                    let talk = page.models.talk.clone();
+                    talk.update(cx, |talk, cx| talk.set_plan_edit(None, cx));
+                    cx.notify();
+                });
+            }));
+        }
+        let plan = plan.clone();
+        let button = Button::secondary("edit-plan", "Edit the shots");
+        Some(button.on_press(move |_, window, cx| {
+            page.update(cx, |page, cx| {
+                let editing = Editing::new(request.clone(), &plan.beats, window, cx);
+                page.editing = Some(editing);
+                cx.notify();
+            });
+        }))
+    }
+
+    fn state_of(&self, plan: &Plan, cx: &App) -> String {
+        if self.asked(cx).is_none() {
+            return match plan.is_approved {
+                true => "Approved",
+                false => "Not approved",
+            }
+            .to_string();
+        }
+        match self.edited_length(&plan.beats, cx) {
+            Some(length) => format!("Your version, {}", clock(length)),
+            None => "Waiting for your approval".to_string(),
+        }
+    }
+
     fn beat(&self, index: usize, beat: &Beat, cx: &mut Context<Self>) -> AnyElement {
-        let picture = beat.picture.as_ref().and_then(|(media, at)| {
-            let pictures = self.models.pictures.clone();
-            pictures.update(cx, |pictures, cx| pictures.frame(media, *at, 160, cx))
-        });
-        let still = beat.picture.as_ref().map(|_| match picture {
-            Some(picture) => thumbnail(picture, 128.0, 72.0),
-            None => div()
-                .w(px(128.0))
-                .h(px(72.0))
-                .flex_none()
-                .rounded(theme::RADIUS_CLIP)
-                .bg(theme::RAISED)
-                .into_any_element(),
-        });
+        let picture = picture_of(&self.models, beat, cx);
+        let picture = picture.map(|it| still(&self.models, &it, (128.0, 72.0), cx));
         let models = self.models.clone();
         let start = beat.start;
         let time = format!("{} to {}", clock(beat.start), clock(beat.end));
@@ -92,70 +187,36 @@ impl PlanPage {
                 let fps = models.transport.read(cx).fps();
                 go_to(&models, Some(start * fps), None, cx);
             })
-            .children(still)
+            .children(picture)
             .child(text)
             .into_any_element()
     }
 
-    fn facts(plan: &Arc<Plan>) -> impl IntoElement + use<> {
-        let rows: Vec<_> = plan
-            .facts
-            .iter()
-            .map(|(name, value)| {
-                div()
-                    .flex()
-                    .gap(px(16.0))
-                    .child(
-                        words(name.clone(), theme::BODY, theme::TEXT_3)
-                            .w(px(112.0))
-                            .flex_none(),
-                    )
-                    .child(
-                        words(value.clone(), theme::BODY, theme::TEXT_2)
-                            .whitespace_normal()
-                            .flex_1()
-                            .min_w_0(),
-                    )
-            })
-            .collect();
-        div().flex().flex_col().gap(px(6.0)).children(rows)
-    }
-
     fn page(&self, plan: &Arc<Plan>, cx: &mut Context<Self>) -> AnyElement {
-        let beats = plan.beats.iter().enumerate();
-        let beats: Vec<_> = beats
-            .map(|(index, beat)| self.beat(index, beat, cx))
-            .collect();
-        let state = match plan.is_approved {
-            true => "Approved",
-            false => "Waiting for your approval",
+        let beats: Vec<_> = match self.editing {
+            Some(_) => self.edited_rows(&plan.beats, cx),
+            None => {
+                let beats = plan.beats.iter().enumerate();
+                beats
+                    .map(|(index, beat)| self.beat(index, beat, cx))
+                    .collect()
+            }
         };
-        div()
-            .mx_auto()
-            .max_w(px(COLUMN))
-            .w_full()
-            .px(px(24.0))
-            .pb(px(32.0))
-            .flex()
-            .flex_col()
-            .child(
-                words(plan.film.clone(), theme::DISPLAY, theme::TEXT)
-                    .font_weight(theme::SEMIBOLD)
-                    .whitespace_normal(),
-            )
-            .child(div().h(px(16.0)))
-            .child(Self::facts(plan))
+        let state = self.state_of(plan, cx);
+        let edit = self.edit_button(plan, cx);
+        let storyboard = div()
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .justify_between()
-                    .mt(px(28.0))
+                    .gap(px(12.0))
                     .mb(px(8.0))
                     .child(
                         words("Storyboard", theme::TITLE, theme::TEXT).font_weight(theme::SEMIBOLD),
                     )
-                    .child(words(state, theme::SMALL, theme::TEXT_3)),
+                    .child(div().flex_1())
+                    .child(words(state, theme::SMALL, theme::TEXT_3))
+                    .children(edit.map(|edit| edit.size(theme::SMALL))),
             )
             .child(
                 div()
@@ -168,6 +229,29 @@ impl PlanPage {
                     .gap(px(4.0))
                     .children(beats),
             )
+            .into_any_element();
+        let brief = self.brief(plan, cx);
+        let is_asked = self.asked(cx).is_some();
+        let parts = if is_asked {
+            [storyboard, brief]
+        } else {
+            [brief, storyboard]
+        };
+        div()
+            .mx_auto()
+            .max_w(px(COLUMN))
+            .w_full()
+            .px(px(24.0))
+            .pb(px(32.0))
+            .flex()
+            .flex_col()
+            .gap(px(24.0))
+            .child(
+                words(plan.film.clone(), theme::DISPLAY, theme::TEXT)
+                    .font_weight(theme::SEMIBOLD)
+                    .whitespace_normal(),
+            )
+            .children(parts)
             .into_any_element()
     }
 }

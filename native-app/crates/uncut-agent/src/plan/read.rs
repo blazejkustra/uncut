@@ -11,21 +11,9 @@ use uncut_protocol::agent::{
 };
 use uncut_store::iso_now;
 
+use super::rubric::{CATEGORIES, is_video_type};
 use crate::js::{head, patterns};
 
-const VIDEO_TYPES: [&str; 11] = [
-    "launch-promo",
-    "product-demo",
-    "tutorial",
-    "talk",
-    "vlog",
-    "social",
-    "explainer",
-    "music-video",
-    "meme",
-    "gaming",
-    "other",
-];
 const LONG_AGO: &str = "1970-01-01T00:00:00.000Z";
 
 patterns! {
@@ -93,7 +81,7 @@ pub fn brief(value: &Value) -> Option<Brief> {
         },
         kind: value["type"]
             .as_str()
-            .filter(|kind| VIDEO_TYPES.contains(kind))
+            .filter(|kind| is_video_type(kind))
             .map(str::to_string),
         skills: some(skill_ids(texts(value, "skills", 12, 80))),
     })
@@ -229,7 +217,6 @@ fn scores(value: &Value) -> ReviewScores {
 }
 
 fn rubric(value: &Value) -> Option<IndexMap<String, Weight>> {
-    let categories = ["hook", "readability", "motion", "variety", "sound", "brand"];
     let weights = value.as_object()?.iter().filter_map(|(key, weight)| {
         let weight = match weight.as_str()? {
             "required" => Weight::Required,
@@ -237,7 +224,7 @@ fn rubric(value: &Value) -> Option<IndexMap<String, Weight>> {
             "na" => Weight::Na,
             _ => return None,
         };
-        categories
+        CATEGORIES
             .contains(&key.as_str())
             .then(|| (key.clone(), weight))
     });

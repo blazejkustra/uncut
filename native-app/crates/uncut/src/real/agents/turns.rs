@@ -5,11 +5,12 @@ use std::time::{Duration, Instant};
 
 use uncut_protocol::agent as wire;
 use uncut_ui::agent::{
-    Critic, CriticStatus, EditUndo, Finding, Help, Note, Offer, Piece, ProjectChange, Round, Step,
-    StepStatus, Trouble, Turn, TurnEdit, TurnStatus, UndoState,
+    Critic, CriticStatus, EditUndo, Finding, Fix, Help, Note, Offer, Piece, ProjectChange, Round,
+    Step, StepStatus, Trouble, Turn, TurnEdit, TurnStatus, UndoState,
 };
 
 use super::message::read_back;
+use super::reader::still;
 use crate::models;
 
 /// When each step of a running turn began and how long it took, by its place in the turn.
@@ -48,6 +49,7 @@ impl Times {
 /// What a turn is shown with that isn't in it.
 pub struct Around<'a> {
     pub chat: String,
+    pub folder: &'a str,
     pub undo: &'a wire::TurnUndo,
     pub intended: &'a [wire::IntendedFinding],
 }
@@ -309,7 +311,7 @@ fn card_piece(item: &wire::TurnItem, card: &wire::ItemCard) -> Option<Piece> {
             Some(note(format!("Brief: {film}"), Some(Offer::ShowPlan)))
         }
         wire::CardKind::Storyboard => {
-            let beats = counted(card.storyboard.as_ref()?.beats.len(), "beat");
+            let beats = counted(card.storyboard.as_ref()?.beats.len(), "shot");
             let outcome = card.outcome.as_deref();
             let outcome = outcome.map(|it| format!(", {}", in_words(it).to_lowercase()));
             let text = format!("Storyboard with {beats}{}", outcome.unwrap_or_default());
@@ -391,13 +393,20 @@ fn review(
     let is_running = runs.is_some_and(|run| run.status == wire::CriticStatus::Running)
         && turn.status == wire::TurnStatus::Running;
     if card.review.is_none() && !is_running {
-        let line = runs.map(|run| run.line.clone()).filter(|it| !it.is_empty());
-        return line.map(|line| note(line, None));
+        let line = runs.map(|run| match run.status {
+            wire::CriticStatus::Running => "The critic was stopped.".to_string(),
+            _ => run.line.clone(),
+        });
+        return line
+            .filter(|it| !it.is_empty())
+            .map(|line| note(line, None));
     }
     let critic = critic.get_or_insert_with(|| Critic {
         status: CriticStatus::Running,
         rounds: Vec::new(),
+        line: None,
     });
+    critic.line = runs.map(|run| run.line.clone()).filter(|it| !it.is_empty());
     critic.status = match card.review.as_ref().map(|it| it.passed) {
         None => CriticStatus::Running,
         Some(true) => CriticStatus::Passed,
@@ -430,17 +439,29 @@ fn round(turn: &str, at: usize, review: &wire::Review, around: &Around) -> Round
             None => mark.what.clone(),
         },
         seconds: mark.from,
-        picture: None,
+        picture: mark.still.as_deref().map(|name| still(around.folder, name)),
         is_required: mark.is_required,
         is_intended: around.intended.iter().any(|it| mark.is_covered_by(it)),
+        is_back: mark.is_back,
+    });
+    let fixes = review.fixes.iter().flatten().map(|fix| Fix {
+        text: fix.what.clone(),
+        is_seen: fix.verified,
+    });
+    let part = review.range.as_ref().map(|range| {
+        let named = range.marker.clone();
+        named.unwrap_or_else(|| "a part of the film".to_string())
     });
     Round {
+        number: review.round as usize,
+        part,
+        fixes: fixes.collect(),
         scores: scores.collect(),
         findings: findings.collect(),
     }
 }
 
-fn ended(text: &str) -> String {
+pub fn ended(text: &str) -> String {
     match text.ends_with(['.', '!', '?']) {
         true => text.to_string(),
         false => format!("{text}."),
@@ -455,7 +476,9 @@ pub struct Mark {
     pub from: Option<f64>,
     pub to: Option<f64>,
     fix: Option<String>,
+    still: Option<String>,
     is_required: bool,
+    is_back: bool,
 }
 
 /// How far a finding may move between two rounds and still be the same one.
@@ -482,11 +505,15 @@ fn marks_of(review: &wire::Review) -> Vec<Mark> {
         from,
         to: from.map(|from| to.unwrap_or(from).max(from)),
         fix: None,
+        still: None,
         is_required: false,
+        is_back: false,
     };
     let blockers = review.blockers.iter().flatten().map(|it| Mark {
         fix: it.fix.clone(),
+        still: it.still.clone(),
         is_required: true,
+        is_back: it.unresolved == Some(true),
         ..mark(
             it.rule.clone().unwrap_or(it.kind.clone()),
             &it.what,
@@ -499,6 +526,8 @@ fn marks_of(review: &wire::Review) -> Vec<Mark> {
         let kind = kind.unwrap_or_else(|| "defect".to_string());
         Mark {
             fix: it.fix.clone(),
+            still: it.still.clone(),
+            is_back: it.unresolved == Some(true),
             ..mark(kind, &it.what, Some(it.at), it.to)
         }
     });

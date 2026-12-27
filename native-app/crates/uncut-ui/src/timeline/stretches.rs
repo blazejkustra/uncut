@@ -143,7 +143,7 @@ impl Stretches {
             .rounded(theme::RADIUS_CLIP)
             .bg(theme::PANEL)
             .opacity(if is_resolved { 0.45 } else { 1.0 })
-            .child(icon(Icon::Chat, 12.0, theme::WARNING));
+            .child(icon(Icon::Note, 12.0, theme::WARNING));
         let on = On {
             frame: note.frame,
             note: Some(note.id.clone()),

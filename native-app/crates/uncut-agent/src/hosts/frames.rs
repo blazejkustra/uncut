@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 use serde_json::Value;
 use uncut_model::{Frame, Id};
@@ -154,6 +155,17 @@ pub enum Measuring {
     },
 }
 
+/// Small grey pictures of the edit, to compare frames with each other.
+#[derive(Clone, Debug)]
+pub struct SamplesAsked {
+    pub edit: Edit,
+    /// In the order they are played.
+    pub frames: Vec<i64>,
+    pub size: (u32, u32),
+    /// Frames that aren't drawn by then are left out.
+    pub within: Duration,
+}
+
 /// Draws as the export draws, away from the preview. A refusal's message says why it couldn't.
 pub trait FrameRenderer: Send + Sync {
     fn draw(&self, asked: FramesAsked) -> Answer<FramesDrawn>;
@@ -161,6 +173,8 @@ pub trait FrameRenderer: Send + Sync {
     fn look_at(&self, file: PathBuf) -> Answer<FileInfo>;
     /// An SVG on grey.
     fn draw_svg(&self, file: PathBuf) -> Answer<Picture>;
+    /// Frames with a byte for each pixel.
+    fn sample(&self, asked: SamplesAsked) -> Answer<Vec<(i64, Vec<u8>)>>;
     /// As the tool `measure` answers. None when nothing sounds.
     fn measure(&self, edit: Edit, what: Measuring) -> Answer<Option<Value>>;
 }

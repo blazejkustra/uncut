@@ -12,6 +12,7 @@ use crate::studio::{
     say, timeline_top, turns, until,
 };
 
+const NO_NETWORK: &str = "http://127.0.0.1:9";
 const KEY: &str = "made-up-key-1234567890";
 /// Inside the library also when the window is low.
 const LIBRARY: At = At(150.0, 280.0);
@@ -373,7 +374,8 @@ fn a_description_and_footage_start_a_project() {
 #[test]
 fn an_agent_asks_before_it_spends_more_than_a_dollar() {
     let video = json!({ "generator": "generate.veo", "prompt": "a lake at dawn", "seconds": 4 });
-    let studio = Studio::new(&json!([[{ "tool": "generate_media", "args": video }]]));
+    let turn = json!([{ "tool": "generate_media", "args": video }]);
+    let studio = Studio::new(&json!([turn, turn])).with("HTTPS_PROXY", NO_NETWORK);
     let mut app = studio.open();
     generate(&mut app);
     let video = app.find_role("AXRadioButton", "Video");
@@ -398,6 +400,14 @@ fn an_agent_asks_before_it_spends_more_than_a_dollar() {
     app.press("Don't");
     until(&mut app, "the end", are_over(1));
     assert_eq!(generated(&studio), Vec::<PathBuf>::new());
+    say(&mut app, "Make it after all");
+    until(&mut app, "the second request", asks);
+    app.press("Allow");
+    until(&mut app, "the second end", are_over(2));
+    let results = studio.results();
+    let (refused, allowed) = (results[0].to_string(), results[1].to_string());
+    assert!(refused.contains("didn't allow it"), "{refused}");
+    assert!(!allowed.contains("didn't allow it"), "{allowed}");
 }
 
 const RISING: &str = "import { rect, ellipse, spring } from \"uncut\";

@@ -15,7 +15,7 @@ const DOWNLOADED_BYTES: u64 = 1024 * 1024 * 1024;
 pub const MOST_SPENT: f64 = 10.0;
 
 impl ToolCaller {
-    async fn with_running<T: Send + 'static>(
+    pub(super) async fn with_running<T: Send + 'static>(
         &self,
         work: impl FnOnce(&mut Running) -> T + Send + 'static,
     ) -> Option<T> {

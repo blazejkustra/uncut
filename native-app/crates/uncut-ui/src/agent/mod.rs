@@ -1,18 +1,21 @@
 //! The agents of the open project as the chat needs them. The `agent.*` methods stand behind
 //! `Agents`.
 
+mod brief;
 mod focus;
 mod hand;
 mod strip;
 mod talk;
 mod text;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use uncut_model::{Id, Project};
 
+pub use brief::{Fact, KINDS, Topic, lines};
 pub use focus::Focus;
 pub use hand::{Glide, Hand, Part, Stop, Whereabouts};
 pub use strip::{Block, Strip, strip};
@@ -489,6 +492,8 @@ impl UndoState {
 pub struct Critic {
     pub status: CriticStatus,
     pub rounds: Vec<Round>,
+    /// What it does now, or why it stopped.
+    pub line: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -500,9 +505,21 @@ pub enum CriticStatus {
 
 #[derive(Clone, Debug)]
 pub struct Round {
+    pub number: usize,
+    /// The section it looked at, when it wasn't the whole film.
+    pub part: Option<String>,
+    /// What the agent changed since the round before.
+    pub fixes: Vec<Fix>,
     /// Point and score of 0 to 10.
     pub scores: Vec<(String, f64)>,
     pub findings: Vec<Finding>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fix {
+    pub text: String,
+    /// The critic saw it on the film.
+    pub is_seen: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -511,9 +528,11 @@ pub struct Finding {
     pub text: String,
     /// Where in the film.
     pub seconds: Option<f64>,
-    pub picture: Option<(Id, f64)>,
+    pub picture: Option<Still>,
     pub is_required: bool,
     pub is_intended: bool,
+    /// It came back after the agent said it was fixed.
+    pub is_back: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -570,7 +589,8 @@ pub struct BrandChange {
 #[derive(Clone, Debug, Default)]
 pub struct Plan {
     pub film: String,
-    pub facts: Vec<(String, String)>,
+    /// What the brief says. Empty without one.
+    pub facts: Vec<Fact>,
     pub beats: Vec<Beat>,
     pub is_approved: bool,
 }
@@ -582,7 +602,27 @@ pub struct Beat {
     pub title: String,
     pub what: String,
     pub sound: Option<String>,
-    pub picture: Option<(Id, f64)>,
+    pub picture: Option<Still>,
+    /// What it is made of, as the agent wrote it.
+    pub assets: Vec<String>,
+}
+
+/// A shot as the user wants it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EditedBeat {
+    /// Its place in the storyboard as it was proposed. None for a new one.
+    pub of: Option<usize>,
+    pub start: f64,
+    pub end: f64,
+    pub title: String,
+    pub what: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Still {
+    /// A media and its second.
+    Shot(Id, f64),
+    File(PathBuf),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -593,6 +633,13 @@ pub enum Reply {
     Choices(Vec<usize>),
     Text(String),
     Skip,
+    Storyboard {
+        is_approved: bool,
+        /// None: as they were proposed.
+        beats: Option<Vec<EditedBeat>>,
+        /// What should be different.
+        note: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -645,6 +692,10 @@ pub enum Order {
     },
     Compact {
         agent: String,
+    },
+    /// The brief as the user wrote it.
+    Brief {
+        facts: Vec<Fact>,
     },
     /// The plugins changed, and with them the skills.
     ReadSkills,

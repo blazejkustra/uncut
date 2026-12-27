@@ -6,8 +6,8 @@ use std::sync::{Arc, LazyLock};
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 use uncut_agent::hosts::{
-    ChecksAsked, Edit, Kit, PluginAnswered, PluginCall, PluginRecorded, PluginSaid, TakeAdded,
-    TakeMade, Workshop, WrittenShader,
+    ChecksAsked, Edit, Evidence, Kit, PluginAnswered, PluginCall, PluginRecorded, PluginSaid,
+    TakeAdded, TakeMade, Workshop, WrittenShader,
 };
 use uncut_checks::{PluginRule, RuleSpec, Severity};
 use uncut_core::plan::agent::ShaderDef;
@@ -17,7 +17,7 @@ use uncut_protocol::{Answer, ContributedShader, Refusal};
 use uncut_render::check_effect_shader;
 
 use super::client::LateClient;
-use super::studio::{FromPlugins, Known, Studio, check, try_on_a_picture};
+use super::studio::{FromPlugins, Known, Studio, check, evidence, try_on_a_picture};
 use super::{module_rows, shaders};
 use crate::capture::Declared;
 use crate::service::{Core, OpeningId};
@@ -115,6 +115,16 @@ impl Workshop for Shop {
             let known = Known { plugins, brand };
             studio
                 .work(move |bench, _| Ok(check(bench, &edit, &asked, known)))
+                .await
+        })
+    }
+
+    fn evidence(&self, edit: Edit, sound: &'static str) -> Answer<Evidence> {
+        let studio = self.studio.clone();
+        self.client.with_core(async move |core| {
+            let brand = crate::brand::palette(&core).await?;
+            studio
+                .work(move |bench, _| Ok(evidence(bench, &edit, sound, brand)))
                 .await
         })
     }

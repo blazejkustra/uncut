@@ -1,4 +1,4 @@
-//! The library: eight sections in one header.
+//! The library: its sections in one header.
 
 mod results;
 mod rows;
@@ -30,6 +30,7 @@ use super::link;
 use super::media_analysis;
 use super::media_copies;
 use super::missing;
+use super::notes::NoteList;
 use super::rail;
 use super::sounds::SoundLibrary;
 use super::titles::TitleLibrary;
@@ -86,6 +87,7 @@ pub struct Library {
     titles: Entity<TitleLibrary>,
     effects: Entity<EffectLibrary>,
     brand: Entity<BrandLibrary>,
+    notes: Entity<NoteList>,
     sort: Sort,
     search: Option<Entity<InputState>>,
     /// The search goes through every project.
@@ -127,6 +129,7 @@ impl Library {
             titles: cx.new(|cx| TitleLibrary::new(models.clone(), window, cx)),
             effects: cx.new(|cx| EffectLibrary::new(models.clone(), window, cx)),
             brand: cx.new(|cx| BrandLibrary::new(models.clone(), window, cx)),
+            notes: cx.new(|cx| NoteList::new(models.clone(), cx)),
             models,
             sort: Sort::Added,
             search: None,
@@ -320,6 +323,7 @@ impl Library {
             Section::Sound => Some(self.sounds.read(cx).kinds(cx)),
             Section::Titles => Some(TitleLibrary::groups(&self.titles, cx)),
             Section::Effects => Some(EffectLibrary::groups(&self.effects, cx)),
+            Section::Notes => Some(NoteList::tools(&self.models)),
             _ => None,
         }
     }
@@ -805,6 +809,7 @@ impl Render for Library {
             (Section::Brand, _) => self.brand.clone().into_any_element(),
             (Section::Record, _) => self.record.clone().into_any_element(),
             (Section::Generate, _) => self.generate.clone().into_any_element(),
+            (Section::Notes, _) => self.notes.clone().into_any_element(),
             _ => note(format!("{name}: {}.", LATER.to_lowercase())),
         };
         div()

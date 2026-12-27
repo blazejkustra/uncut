@@ -40,6 +40,28 @@ pub struct Composer {
     scroll: ScrollHandle,
 }
 
+/// Where the user is, for a message.
+pub fn place_of(models: &Models, cx: &App) -> Place {
+    let session = models.session.read(cx);
+    let stage = models.stage.read(cx);
+    let clips = session.kept_board().map(|board| {
+        let clips = session.selected.iter();
+        let clips = clips.filter_map(|id| board.clip(id));
+        clips.map(|clip| (clip.start, clip.end())).collect()
+    });
+    let clips: Vec<(f64, f64)> = clips.unwrap_or_default();
+    let selection = clips.into_iter().reduce(|all, clip| {
+        let (start, end) = clip;
+        (all.0.min(start), all.1.max(end))
+    });
+    Place {
+        frame: models.transport.read(cx).frame(),
+        selected: session.selected.first().cloned(),
+        marks: stage.mark_in.zip(stage.mark_out),
+        selection,
+    }
+}
+
 impl Composer {
     pub fn new(models: Models, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let draft = cx.new(|cx| {
@@ -129,24 +151,7 @@ impl Composer {
     }
 
     pub fn place(&self, cx: &App) -> Place {
-        let session = self.models.session.read(cx);
-        let stage = self.models.stage.read(cx);
-        let clips = session.kept_board().map(|board| {
-            let clips = session.selected.iter();
-            let clips = clips.filter_map(|id| board.clip(id));
-            clips.map(|clip| (clip.start, clip.end())).collect()
-        });
-        let clips: Vec<(f64, f64)> = clips.unwrap_or_default();
-        let selection = clips.into_iter().reduce(|all, clip| {
-            let (start, end) = clip;
-            (all.0.min(start), all.1.max(end))
-        });
-        Place {
-            frame: self.models.transport.read(cx).frame(),
-            selected: session.selected.first().cloned(),
-            marks: stage.mark_in.zip(stage.mark_out),
-            selection,
-        }
+        place_of(&self.models, cx)
     }
 
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {

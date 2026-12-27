@@ -90,7 +90,7 @@ pub(super) async fn prepare(shared: Arc<Shared>, accepted: Accepted) -> Result<P
 }
 
 impl Shared {
-    fn program(&self, provider: AgentProvider) -> Result<PathBuf, Refusal> {
+    pub(super) fn program(&self, provider: AgentProvider) -> Result<PathBuf, Refusal> {
         let (variable, name, missing) = match provider {
             AgentProvider::Claude => ("UNCUT_CLAUDE", "claude", NO_CLAUDE),
             AgentProvider::Codex => ("UNCUT_CODEX", "codex", NO_CODEX),
@@ -177,7 +177,7 @@ impl Shared {
         })
     }
 
-    async fn brand(&self) -> Brand {
+    pub(super) async fn brand(&self) -> Brand {
         let brand = call::<BrandGet>(&self.hosts.client, Nothing {}).await;
         let brand = brand.map_err(|refusal| refusal.message);
         let read = brand.and_then(|brand| {

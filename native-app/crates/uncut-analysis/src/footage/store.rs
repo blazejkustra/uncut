@@ -245,25 +245,22 @@ impl Store {
         })
     }
 
-    /// Adds what is on screen. A note replaces those that it overlaps.
+    /// Adds what is on screen. A note replaces those that it overlaps. One that only begins where
+    /// another ends is the next shot.
     pub fn put_notes(&mut self, fingerprint: &str, notes: &[Note]) -> StoreResult<()> {
         self.change(|db| {
             for note in notes {
+                let (start, end) = (two_places(note.start), two_places(note.end));
                 db.execute(
-                    "DELETE FROM passages
-                     WHERE fingerprint = ? AND source = 'visual' AND start <= ? AND end >= ?",
-                    params![fingerprint, note.end, note.start],
+                    "DELETE FROM passages WHERE fingerprint = ?1 AND source = 'visual'
+                     AND ((start < ?3 AND end > ?2) OR (start = ?2 AND end = ?3))",
+                    params![fingerprint, start, end],
                 )?;
                 let words: Vec<_> = note.text.split_whitespace().collect();
                 db.execute(
                     "INSERT INTO passages (fingerprint, source, start, end, text)
                      VALUES (?, 'visual', ?, ?, ?)",
-                    params![
-                        fingerprint,
-                        two_places(note.start),
-                        two_places(note.end),
-                        words.join(" "),
-                    ],
+                    params![fingerprint, start, end, words.join(" ")],
                 )?;
             }
             Ok(())
@@ -582,6 +579,23 @@ mod tests {
         store.put_notes("a", &[second]).unwrap();
         assert_eq!(found(&store, "bicycle"), []);
         assert_eq!(found(&store, "car").len(), 1);
+    }
+
+    #[test]
+    fn descriptions_of_shots_that_only_touch_are_all_kept() {
+        let mut store = store_with(&[("a", "words")]);
+        let shots = [
+            note(0.0, 2.0, "a bridge"),
+            note(2.0, 4.0, "a harbour"),
+            note(4.0, 6.0, "a market"),
+        ];
+        store.put_notes("a", &shots).unwrap();
+        for shot in ["bridge", "harbour", "market"] {
+            assert_eq!(found(&store, shot).len(), 1, "{shot}");
+        }
+        store.put_notes("a", &[note(2.0, 4.0, "a ferry")]).unwrap();
+        assert_eq!(found(&store, "harbour"), []);
+        assert_eq!(found(&store, "bridge").len(), 1);
     }
 
     #[test]

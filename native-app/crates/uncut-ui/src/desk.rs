@@ -84,9 +84,12 @@ pub enum Section {
     Record,
     Generate,
     Brand,
+    /// Only while the project has review notes.
+    Notes,
 }
 
 impl Section {
+    /// Those that are always there.
     pub const ALL: [Self; 8] = [
         Self::Media,
         Self::Transcript,
@@ -108,6 +111,7 @@ impl Section {
             Self::Record => (Icon::Record, "Record"),
             Self::Generate => (Icon::Generate, "Generate"),
             Self::Brand => (Icon::Brand, "Brand"),
+            Self::Notes => (Icon::Note, "Review notes"),
         }
     }
 }
@@ -135,6 +139,8 @@ pub struct Desk {
     pub compared: Option<String>,
     /// An item to find by eye on the timeline.
     pub marked: Option<Id>,
+    /// The review note whose spot shows on the picture.
+    pub note: Option<Id>,
     moving: Option<(Arrangement, Instant)>,
 }
 
@@ -161,6 +167,7 @@ impl Desk {
             before_chat: ViewKind::Edit,
             shapes,
             section: Section::default(),
+            note: None,
             shows_plan: false,
             is_recording: false,
             full: None,
@@ -345,6 +352,13 @@ impl Desk {
     pub fn mark(&mut self, item: Option<Id>, cx: &mut Context<Self>) {
         if self.marked != item {
             self.marked = item;
+            cx.notify();
+        }
+    }
+
+    pub fn show_note(&mut self, note: Option<Id>, cx: &mut Context<Self>) {
+        if self.note != note {
+            self.note = note;
             cx.notify();
         }
     }

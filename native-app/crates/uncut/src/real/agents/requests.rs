@@ -3,8 +3,12 @@
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
-use uncut_protocol::agent::{Approval, BootAsk, CardReply, Question, QuestionAnswer};
-use uncut_ui::agent::{BrandChange, Reply, Request, RequestKind};
+use uncut_protocol::agent::{
+    Approval, BootAsk, CardReply, Question, QuestionAnswer, StoryboardBeat,
+};
+use uncut_ui::agent::{BrandChange, EditedBeat, Reply, Request, RequestKind};
+
+use super::reader::seen_in;
 
 const PICKS_NEXT: &str = "You choose the screen or window next. Then it counts down from three.";
 const COUNTS_DOWN: &str = "Counts down from three, then records. You can stop it any time.";
@@ -115,14 +119,52 @@ fn question_of(question: &Question) -> RequestKind {
     }
 }
 
+/// The shots as the user has them, with what the agent said of those that were there.
+fn beats_of(asked: &Approval, edited: Vec<EditedBeat>) -> Vec<StoryboardBeat> {
+    let proposed = asked.storyboard.as_ref().map(|it| it.beats.as_slice());
+    let proposed = proposed.unwrap_or_default();
+    let beats = edited.into_iter().map(|beat| {
+        let old = beat.of.and_then(|place| proposed.get(place)).cloned();
+        let old = old.unwrap_or_default();
+        let is_same = seen_in(&old) == beat.what;
+        let (entry, exit) = match is_same {
+            true => (old.entry, old.exit),
+            false => (beat.what, String::new()),
+        };
+        StoryboardBeat {
+            start: beat.start,
+            end: beat.end,
+            title: beat.title,
+            entry,
+            exit,
+            ..old
+        }
+    });
+    beats.collect()
+}
+
 /// The answer to `asked`. Nothing but a yes allows anything.
 pub fn reply(asked: &Approval, reply: Reply) -> CardReply {
+    if let Reply::Storyboard {
+        is_approved,
+        beats,
+        note,
+    } = reply
+    {
+        return CardReply {
+            id: asked.id.clone(),
+            allow: is_approved,
+            beats: beats.map(|beats| beats_of(asked, beats)),
+            note,
+            ..CardReply::default()
+        };
+    }
     let is_question = asked.question.is_some();
     let has_answer = matches!(reply, Reply::Choices(_) | Reply::Text(_));
     let allow = match &reply {
         Reply::Yes | Reply::Always => !is_question,
         Reply::Choices(_) | Reply::Text(_) => is_question,
-        Reply::No | Reply::Skip => false,
+        Reply::No | Reply::Skip | Reply::Storyboard { .. } => false,
     };
     let can_always = asked.permission.as_ref().is_some_and(|it| it.always);
     let always = (reply == Reply::Always && can_always).then_some(true);

@@ -1207,7 +1207,7 @@
  },
  {
   "name": "media_download",
-  "description": "Download a picture, video or sound from the web (a logo, a screenshot, a demo video found with WebSearch or WebFetch) into the project's media/downloads folder and import it into Media. Public https only; image, video and audio files up to 300 MB. Pass the file's own address, not the page it's on. Undo turn removes the import (the file stays in media/downloads). A font file (WOFF2, WOFF, TTF, OTF) goes to the project's fonts folder instead, named after its family (docs_read graphics).",
+  "description": "Download a picture, video or sound from the web (a logo, a screenshot, a demo video found with WebSearch or WebFetch) into the project's media/downloads folder and import it into Media. Public https only; image, video and audio files up to 300 MB. Pass the file's own address, not the page it's on. Undo turn removes the import (the file stays in media/downloads). A font file (TTF or OTF) goes to the project's fonts folder instead, named after its family (docs_read graphics).",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -1232,7 +1232,7 @@
  },
  {
   "name": "generate_media",
-  "description": "Make an image, video or sound with a generator into Media › Generated, as an edit of this turn. generate.svg is free: pass the SVG or HTML you wrote as content (kind image: a still; kind video: an animation up to 12 s). generate.gpt-image, generate.veo, generate.sound and plugins' generators (modules_list kind generator) bill the user's own API key; the user keeps them in Settings › Keys, modules_list says which are set, and without one the result says so. Over $1 asks the user on a card.",
+  "description": "Make an image, video or sound with a generator into Media › Generated, as an edit of this turn. generate.svg is free: pass what you wrote as content (kind image: an SVG document; kind video: a scene script, up to 12 s). generate.gpt-image, generate.veo, generate.sound and plugins' generators (modules_list kind generator) bill the user's own API key; the user keeps them in Settings › Keys, modules_list says which are set, and without one the result says so. Over $1 asks the user on a card.",
   "inputSchema": {
    "type": "object",
    "required": [
@@ -1286,7 +1286,7 @@
     "content": {
      "type": "string",
      "minLength": 1,
-     "description": "generate.svg only: the SVG document or HTML page you wrote (no network, images as data: URLs, system fonts)."
+     "description": "generate.svg only: for an image the SVG document you wrote (no scripts, no network, images as data: URLs, system fonts), for a video a scene script (docs_read graphics)."
     }
    }
   }
@@ -2040,7 +2040,7 @@
  },
  {
   "name": "storyboard_propose",
-  "description": "Record your storyboard / shot list (your plan for the film) and show it in the thread; it returns at once, nobody approves it. Each beat: start and end in seconds, entry and exit states, purpose, real assets, the sound it lands on, and optionally a still shown with it (up to 4; docs_read production). Propose again whenever the plan changes.",
+  "description": "Show the user your storyboard / shot list (your plan for the film) and wait for their answer: they may change the beats, approve it, or say what should be different. Build only what is approved, with the beats as the answer gives them back. Each beat: start and end in seconds, entry and exit states, purpose, real assets, the sound it lands on, and optionally a still shown with it (up to 4; docs_read production). Propose again when beats come, go or change a lot.",
   "inputSchema": {
    "type": "object",
    "required": [
@@ -2334,7 +2334,7 @@
        },
        "file": {
         "type": "string",
-        "description": "The font's file (.woff2, .woff, .ttf, .otf): a file of the kit, a path or an https address. Graphics, texts and components then load it."
+        "description": "The font's file (TTF or OTF): a file of the kit, a path or an https address. Graphics, texts and components then load it."
        }
       }
      }

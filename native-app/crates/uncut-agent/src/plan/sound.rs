@@ -78,8 +78,19 @@ pub fn request_of<'a>(messages: impl Iterator<Item = &'a str>, now: &str) -> Str
     parts.join("\n\n")
 }
 
+/// What a profile allows, for the agents.
+pub fn sound_words(profile: &str) -> &'static str {
+    match profile {
+        "strict" => "strict: effects only on real visual events, few and quiet under the music",
+        "standard" => "standard: a few effects where they help, none on every cut",
+        "loose" => "loose: dense and loud effects are fine",
+        "music" => "music only: no sound effects",
+        _ => "off: the video is silent on purpose",
+    }
+}
+
 /// The name of the profile. Only the user's own words can say that there is nothing but music.
-pub fn sound_profile(brief: Option<&Brief>, request: &str) -> &'static str {
+pub fn sound_profile(brief: Option<&Brief>, skills: &[String], request: &str) -> &'static str {
     let mut words = vec![request];
     if let Some(brief) = brief {
         words.extend([brief.film.as_str(), brief.visual.as_str()]);
@@ -99,6 +110,8 @@ pub fn sound_profile(brief: Option<&Brief>, request: &str) -> &'static str {
         STRICT
     } else if WORDS.dense.is_match(&all) {
         "loose"
+    } else if skills.iter().any(|skill| skill == "sound-design") {
+        STRICT
     } else {
         let kind = brief.and_then(|brief| brief.kind.as_deref());
         let known = BY_TYPE.iter().find(|(name, _)| Some(*name) == kind);
@@ -121,14 +134,23 @@ mod tests {
     #[test]
     fn the_users_words_come_first() {
         let tutorial = brief("A dense tutorial, music only", "tutorial");
-        assert_eq!(sound_profile(Some(&tutorial), ""), "standard");
-        assert_eq!(sound_profile(Some(&tutorial), "The song only"), "music");
-        assert_eq!(sound_profile(None, "no sound effects please"), "music");
-        assert_eq!(sound_profile(None, "no sound at all"), "off");
-        assert_eq!(sound_profile(None, "no music, no sound effects"), "off");
-        assert_eq!(sound_profile(None, "meme sounds"), "loose");
-        assert_eq!(sound_profile(Some(&brief("A meme", "meme")), ""), "loose");
-        assert_eq!(sound_profile(None, "make a video"), "strict");
+        assert_eq!(sound_profile(Some(&tutorial), &[], ""), "standard");
+        assert_eq!(
+            sound_profile(Some(&tutorial), &[], "The song only"),
+            "music"
+        );
+        assert_eq!(sound_profile(None, &[], "no sound effects please"), "music");
+        assert_eq!(sound_profile(None, &[], "no sound at all"), "off");
+        assert_eq!(
+            sound_profile(None, &[], "no music, no sound effects"),
+            "off"
+        );
+        assert_eq!(sound_profile(None, &[], "meme sounds"), "loose");
+        assert_eq!(
+            sound_profile(Some(&brief("A meme", "meme")), &[], ""),
+            "loose"
+        );
+        assert_eq!(sound_profile(None, &[], "make a video"), "strict");
     }
 
     #[test]

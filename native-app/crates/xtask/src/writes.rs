@@ -60,6 +60,10 @@ const WRITERS: &[(&str, &str)] = &[
         "the folder of the export's own files",
     ),
     (
+        "uncut-engine/src/export/page.rs",
+        "a new file in the folder of the export's own files",
+    ),
+    (
         "uncut-engine/src/export/place.rs",
         "a chosen place, which the server checked",
     ),

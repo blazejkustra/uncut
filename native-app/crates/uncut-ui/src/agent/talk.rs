@@ -7,8 +7,8 @@ use gpui::{AppContext as _, Context, EventEmitter, Window};
 use tokio::sync::mpsc;
 
 use super::{
-    Access, Agent, AgentState, Agents, Chip, Effort, Focus, Manner, Message, News, Order, Place,
-    Status, Strip, Turn, strip,
+    Access, Agent, AgentState, Agents, Chip, EditedBeat, Effort, Focus, Manner, Message, News,
+    Order, Place, Status, Strip, Turn, strip,
 };
 use crate::preferences::{AgentChoice, prefer, preferences};
 use crate::setup::machine;
@@ -32,6 +32,8 @@ pub struct Talk {
     refused: Option<String>,
     first: Option<First>,
     films: HashMap<(String, usize), Film>,
+    /// The request, and its shots as the user has them now.
+    plan_edit: Option<(String, Vec<EditedBeat>)>,
 }
 
 enum Film {
@@ -101,6 +103,7 @@ impl Talk {
             refused: None,
             first: None,
             films: HashMap::new(),
+            plan_edit: None,
         }
     }
 
@@ -320,6 +323,23 @@ impl Talk {
         cx.notify();
     }
 
+    pub fn set_plan_edit(
+        &mut self,
+        edit: Option<(String, Vec<EditedBeat>)>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.plan_edit != edit {
+            self.plan_edit = edit;
+            cx.notify();
+        }
+    }
+
+    /// The shots of a storyboard request, once the user changed them.
+    pub fn plan_edit(&self, request: &str) -> Option<&Vec<EditedBeat>> {
+        let edit = self.plan_edit.as_ref();
+        edit.filter(|(id, _)| id == request).map(|(_, beats)| beats)
+    }
+
     pub fn order(&self, order: Order) {
         self.agents.order(order);
     }
@@ -393,14 +413,25 @@ impl Talk {
         true
     }
 
+    /// Sends something else than what is being written, which stays.
+    pub fn send_with(
+        &mut self,
+        text: &str,
+        chips: Vec<Chip>,
+        place: Place,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let written = std::mem::replace(&mut self.chips, chips);
+        let is_sent = self.send(text, place, cx);
+        self.chips = written;
+        is_sent
+    }
+
     /// Sends the message of the last turn once more.
     pub fn send_again(&mut self, place: Place, cx: &mut Context<Self>) {
-        let Some(turn) = self.turns().pop() else {
-            return;
-        };
-        let written = std::mem::replace(&mut self.chips, turn.chips.clone());
-        self.send(&turn.prompt, place, cx);
-        self.chips = written;
+        if let Some(turn) = self.turns().pop() {
+            self.send_with(&turn.prompt, turn.chips.clone(), place, cx);
+        }
     }
 
     pub fn add_chip(&mut self, chip: Chip, cx: &mut Context<Self>) {

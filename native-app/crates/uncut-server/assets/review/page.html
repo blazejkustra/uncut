@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{{policy}}">
+<meta name="referrer" content="no-referrer">
+<title>{{title}}: review</title>
+<style>{{style}}</style>
+</head>
+<body>
+<main>
+  <section class="player">
+    <h1 id="title"></h1>
+    <div id="stage">
+      <video id="video" controls playsinline></video>
+      <div id="spot" class="spot" hidden></div>
+      <div id="draw" hidden></div>
+      <p id="loading">Loading the video…</p>
+    </div>
+    <p id="problem" role="alert" hidden>This browser can't play the video. Try another one.</p>
+    <div id="pins" role="group" aria-label="Notes along the video"></div>
+  </section>
+  <aside>
+    <form id="add">
+      <label for="text">Note at <b id="at"></b></label>
+      <textarea id="text" rows="3" placeholder="What should change here?" required></textarea>
+      <input id="author" autocomplete="name" aria-label="Your name" placeholder="Your name">
+      <div class="row">
+        <button type="button" id="mark" aria-pressed="false">Mark a spot</button>
+        <button type="submit" class="primary">Add note</button>
+      </div>
+    </form>
+    <ol id="notes"></ol>
+    <p id="none">No notes yet. Pause on a moment and write one.</p>
+    <div class="send">
+      <p id="kept">Your notes stay in this browser. Send them to the editor when you're done.</p>
+      <p id="unsaved" role="alert" hidden>This browser can't keep your notes. Send them before you close the page.</p>
+      <div class="row">
+        <button type="button" id="save" class="primary">Save the notes</button>
+        <button type="button" id="copy">Copy the notes</button>
+        <span id="done" role="status"></span>
+      </div>
+      <textarea id="block" rows="4" readonly hidden aria-label="Your notes as text"></textarea>
+    </div>
+  </aside>
+</main>
+<script type="application/json" id="review">{{review}}</script>
+<script>{{script}}</script>

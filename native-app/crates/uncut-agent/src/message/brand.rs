@@ -5,9 +5,14 @@ use serde_json::{Map, Value};
 use uncut_compat::number::to_text;
 use uncut_compat::text::{trim, utf16_len};
 
-use crate::js::head;
+use crate::js::{head, patterns_in_any_case};
 
 const LONGEST_SKILL: usize = 20_000;
+const MOST_POINTS: usize = 12;
+
+patterns_in_any_case! {
+    CHECKLIST = r"^[#\s]*(review checklist|checklist|check before handing it over|before handing it over)\b";
+}
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -108,6 +113,26 @@ impl Brand {
         format!("<brand>\n{}\n</brand>", lines.join("\n"))
     }
 
+    /// The kit of the project in words.
+    pub fn kit_text(&self) -> String {
+        let is_active = |kit: &&Value| self.active.kit.as_deref() == kit["id"].as_str();
+        let kit = self
+            .kits
+            .iter()
+            .filter(|kit| kit["id"].is_string())
+            .find(is_active);
+        kit.map(|kit| self.kit_lines(kit).join("\n"))
+            .unwrap_or_default()
+    }
+
+    /// The lines of the skills in use that a finished film is checked against, by the skills' names.
+    pub fn checklists(&self) -> Vec<(String, Vec<String>)> {
+        let used = self.skills.iter();
+        let used = used.filter(|skill| self.active.skills.contains(&skill.id));
+        used.map(|skill| (skill.name.clone(), checklist(&skill.body)))
+            .collect()
+    }
+
     fn kit_lines(&self, kit: &Value) -> Vec<String> {
         let text = |key: &str| kit[key].as_str().unwrap_or_default();
         let whose = if kit["scope"] == "global" {
@@ -162,6 +187,24 @@ impl Brand {
         ];
         lines.into_iter().flatten().collect()
     }
+}
+
+/// The points under the heading "Review checklist" of a skill.
+fn checklist(body: &str) -> Vec<String> {
+    let mut lines = body
+        .lines()
+        .skip_while(|line| !CHECKLIST.is_match(line))
+        .skip(1);
+    let point = |line: &str| line.trim().strip_prefix("- ").map(str::to_string);
+    let first = lines.find_map(point);
+    let rest = lines
+        .filter(|line| !line.trim().is_empty())
+        .map_while(point);
+    let points = first.into_iter().chain(rest);
+    points
+        .take(MOST_POINTS)
+        .map(|line| head(&line, 240))
+        .collect()
 }
 
 fn style_line(style: &Value) -> String {

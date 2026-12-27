@@ -51,6 +51,8 @@ pub const QUALITIES: [(ExportQuality, &str, &str); 3] = [
 
 pub const DEFAULT_LUFS: f64 = -14.0;
 /// AAC of the sound, in megabits a second.
+/// How much larger a video gets as the text of a page.
+const AS_TEXT: f64 = 4.0 / 3.0;
 const SOUND_MBPS: f64 = 0.256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,7 +129,7 @@ pub fn quality_name(quality: ExportQuality) -> &'static str {
     named.map_or("", |(_, name, _)| name)
 }
 
-pub fn extension(codec: ExportCodec) -> &'static str {
+fn extension(codec: ExportCodec) -> &'static str {
     if is_prores(codec) { "mov" } else { "mp4" }
 }
 
@@ -285,6 +287,14 @@ impl Choices {
         }
     }
 
+    /// Of the file. A review page is one HTML file with the video in it.
+    pub fn ending(&self) -> &'static str {
+        match self.review {
+            true => "html",
+            false => extension(self.codec()),
+        }
+    }
+
     pub fn encoder(&self) -> ExportEncoder {
         let own = self.encoder.filter(|_| self.is_custom);
         own.unwrap_or(usual_encoder(self.quality))
@@ -333,7 +343,11 @@ impl Choices {
         let bitrate = self.own_bitrate().unwrap_or_else(|| {
             preset_bitrate(self.quality, self.codec(), self.size(film), self.fps(film))
         });
-        (bitrate + SOUND_MBPS) * film.seconds(self.span(film).1) / 8.0
+        let megabytes = (bitrate + SOUND_MBPS) * film.seconds(self.span(film).1) / 8.0;
+        match self.review {
+            true => megabytes * AS_TEXT,
+            false => megabytes,
+        }
     }
 
     /// What will be written, in one sentence.
@@ -344,6 +358,10 @@ impl Choices {
         } else {
             ""
         };
+        if self.review {
+            let size = size_words(self.megabytes(film));
+            return format!("A web page with the video in it, {width}×{height}. About {size}.");
+        }
         format!(
             "{width}×{height}, {}, {}{clear}. About {}.",
             rate_words(self.fps(film)),

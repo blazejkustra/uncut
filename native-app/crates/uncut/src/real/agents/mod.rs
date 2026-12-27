@@ -1,5 +1,6 @@
 //! The chat on the agents of the service.
 
+mod brief;
 mod cooling;
 mod hand;
 mod message;
@@ -23,7 +24,7 @@ use uncut_protocol::{
     BrandGet, BrandState, Client, HistoryJump, HistoryPreview, Method, Nothing, Refusal,
     RevisionAt, Subscription, call, subscribe,
 };
-use uncut_ui::agent::{Agents, Focus, Manner, Message, News, Order, Reply, Skill};
+use uncut_ui::agent::{Agents, Fact, Focus, Manner, Message, News, Order, Reply, Skill};
 
 use self::reader::Reader;
 
@@ -247,6 +248,14 @@ impl Team {
         });
     }
 
+    fn save_brief(&self, facts: Vec<Fact>) {
+        let before = self.shared.reader().brief().cloned();
+        self.ask::<AgentPlanSave>(PlanChange {
+            brief: Some(brief::written(facts, before.unwrap_or_default())),
+            ..PlanChange::default()
+        });
+    }
+
     fn show_chat(&self, agent: &str, chat: &str) {
         self.shared.reader().show_chat(agent, chat);
         self.shared.show();
@@ -335,6 +344,7 @@ impl Agents for Team {
                 finding,
                 is_intended,
             } => self.intend(&turn, &finding, is_intended),
+            Order::Brief { facts } => self.save_brief(facts),
             Order::BringBack { turn } => {
                 self.ask::<AgentRestoreCleanup>(TurnAt { turn_id: turn });
             }

@@ -17,7 +17,7 @@ use uncut_media::Cancel;
 use uncut_model::{Canvas, Frame, Id, Item, Media, Project, Track};
 
 use self::colour::Colours;
-pub(super) use self::jitter::Motion;
+pub(super) use self::jitter::{Motion, grey_of};
 use super::Bench;
 use super::frames::go_on;
 use super::one_clip::colours_alone;

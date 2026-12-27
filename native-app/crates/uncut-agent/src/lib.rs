@@ -5,6 +5,7 @@ mod bridge;
 mod chat;
 pub mod claude_skills;
 mod cleanup;
+mod critic;
 mod cursor;
 pub mod environment;
 mod focus;

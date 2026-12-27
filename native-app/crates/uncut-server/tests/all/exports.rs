@@ -6,7 +6,11 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use crate::support::{Connection, Server};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
+use uncut_core::review::{import_notes, read_notes};
+use uncut_model::{JsonField as _, Project};
 
 const PATIENCE: Duration = Duration::from_secs(15);
 
@@ -138,6 +142,33 @@ fn a_job_goes_from_the_queue_to_a_finished_file() {
 }
 
 #[test]
+fn a_review_page_carries_its_video_and_its_notes_come_back() {
+    let mut stage = Stage::with_title(45);
+    let mut asked = stage.asked("Film review.html");
+    asked["review"] = json!(true);
+    asked["range"] = json!({ "from": 15, "to": 45 });
+    let id = stage.start(asked);
+    let ended = stage.follow(&id).pop().unwrap();
+    assert_eq!(ended["phase"], "done", "{ended}");
+    assert_eq!(stage.files(), ["Film review.html"]);
+    let page = fs::read_to_string(stage.out.join("Film review.html")).unwrap();
+    let pieces = page.split("class=\"piece\">").skip(1);
+    let pieces = pieces.map(|piece| piece.split_once("</script>").unwrap().0);
+    let video: Vec<u8> = pieces.flat_map(|it| STANDARD.decode(it).unwrap()).collect();
+    assert_eq!(&video[4..8], b"ftyp");
+    let review = page.split_once("id=\"review\">").unwrap().1;
+    let review = review.split_once("</script>").unwrap().0;
+    let mut handed: Value = serde_json::from_str(review).unwrap();
+    handed["comments"] = json!([{ "id": "a", "seconds": 0.5, "text": "Slower" }]);
+    let project = stage.client.ok("project.get", json!({}))["project"].take();
+    let project = Project::from_value(project).unwrap();
+    let import = import_notes(&project, &read_notes(&handed.to_string()).unwrap()).unwrap();
+    assert!(import.warnings.is_empty(), "{:?}", import.warnings);
+    let ops = import.plan.unwrap().ops;
+    assert_eq!(ops[0].to_value()["set"]["reviewNotes"][0]["frame"], 30);
+}
+
+#[test]
 fn exports_are_made_one_after_another() {
     let mut stage = Stage::with_title(300);
     let first = stage.start(stage.asked("one.mp4"));
@@ -237,7 +268,7 @@ fn everything_wrong_is_told_before_the_job_begins() {
         (video(json!({ "fps": 240 })), "invalid-settings"),
         (video(json!({ "shortSide": 9000 })), "invalid-settings"),
         (video(json!({ "alpha": true })), "invalid-settings"),
-        (with(json!({ "review": true })), "not-available"),
+        (with(json!({ "review": true })), "invalid-path"),
     ];
     for (asked, reason) in cases {
         let refused = stage.client.error("export.start", asked.clone());

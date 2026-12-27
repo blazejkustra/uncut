@@ -7,6 +7,7 @@ mod on_picture;
 mod overlay;
 mod pointed;
 mod source;
+mod spot;
 mod transport_bar;
 mod volume;
 

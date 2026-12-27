@@ -354,6 +354,11 @@ impl Agents for Actors {
                 finding,
                 is_intended,
             } => self.intended(&turn, &finding, is_intended),
+            Order::Brief { facts } => self.with(|stage| {
+                if let Some(plan) = &mut stage.state.plan {
+                    Arc::make_mut(plan).facts = facts;
+                }
+            }),
             Order::NewChat { agent } => self.new_chat(&agent),
             Order::ShowChat { agent, chat } => {
                 self.change_agent(&agent, |agent| agent.chat = chat);
@@ -396,7 +401,7 @@ fn in_words(reply: &Reply, options: &[(String, String)]) -> String {
             chosen.join(", ")
         }
         Reply::Text(text) => text.clone(),
-        Reply::Skip | Reply::No => "Skipped".to_string(),
+        Reply::Skip | Reply::No | Reply::Storyboard { .. } => "Skipped".to_string(),
         Reply::Yes | Reply::Always => "Yes".to_string(),
     }
 }

@@ -3,6 +3,7 @@
 
 mod edit;
 mod loudness;
+mod page;
 mod pictures;
 mod place;
 mod scripts;
@@ -22,6 +23,7 @@ use uncut_media::{
 use uncut_model::Project;
 
 use self::edit::Edit;
+use self::page::into_page;
 use self::place::{WorkFolder, put_in_place, replaces_media};
 use self::times::Times;
 use self::write::Job;
@@ -29,6 +31,7 @@ use crate::files::Files;
 use crate::{EngineError, MediaLibrary, Platform};
 
 pub use loudness::find_loudness_gain;
+pub use page::Page;
 pub use place::{clean_up_after, why_not_writable};
 pub use traces::trace_mix;
 
@@ -61,6 +64,8 @@ pub struct ExportSettings {
     pub burn_captions: bool,
     /// The subtitles as text, and their ISO 639-2 language, for a soft track.
     pub soft_subtitles: Option<(String, String)>,
+    /// The output is this page, with the video in it.
+    pub page: Option<Page>,
 }
 
 #[derive(Clone, Debug)]
@@ -136,7 +141,10 @@ pub fn export(
         warnings.push(NO_SOFTWARE_ENCODER.into());
     }
     let (file, encoder) = encode(&job, encoder, &folder, progress, &mut warnings)?;
-    let file = with_subtitles(platform, settings, &folder, file)?;
+    let mut file = with_subtitles(platform, settings, &folder, file)?;
+    if let Some(page) = &settings.page {
+        file = into_page(page, &file, folder.file("page.html"), cancel)?;
+    }
     if cancel.is_cancelled() {
         return Err(EngineError::Cancelled);
     }

@@ -237,6 +237,7 @@ mod tests {
             burn_captions: true,
             subtitles_file: None,
             subtitle_track: None,
+            review: None,
         }
     }
 

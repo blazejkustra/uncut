@@ -22,6 +22,7 @@ pub mod menus;
 mod missing;
 mod naming;
 mod new_project;
+mod notes;
 mod rail;
 pub mod record;
 mod sounds;
@@ -59,6 +60,8 @@ pub use self::library::add_to_timeline;
 pub use self::link::{open as import_from_link, open_with as import_this_link};
 pub use self::missing::open as find_missing;
 pub use self::rail::Rail;
+use self::notes::paste_notes;
+pub use self::notes::{ask_about_note, choose_notes, take_notes};
 use self::title_bar::TitleBar;
 pub use self::title_bar::drag_area;
 use self::viewer::Viewer;
@@ -813,6 +816,9 @@ impl Shell {
             copy_text_or_clips(&this.models, window, cx);
         }))
         .on_action(cx.listener(|this, _: &Paste, window, cx| {
+            if paste_notes(&this.models, window, cx) {
+                return;
+            }
             let copied = of_system(cx);
             if !import_copied(copied, &this.models, window, cx) {
                 act(Act::Paste, &this.models, window, cx);

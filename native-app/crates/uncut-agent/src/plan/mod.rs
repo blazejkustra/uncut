@@ -2,6 +2,7 @@
 //! `project.json` that people may edit too.
 
 mod read;
+mod rubric;
 mod sound;
 
 use std::fs;
@@ -20,7 +21,8 @@ use uncut_store::{iso_now, write_in_project};
 use crate::hosts::ChecksAsked;
 
 pub use read::{brief, intended, is_image_name, review, storyboard};
-pub use sound::{request_of, sound_profile};
+pub use rubric::{CATEGORIES, Rubric, guessed_type, is_video_type, suggested_skills, video_types};
+pub use sound::{request_of, sound_profile, sound_words};
 
 const BRIEF: &str = "brief.json";
 const STORYBOARD: &str = "storyboard.json";
@@ -45,7 +47,7 @@ pub fn load(folder: &Path) -> AgentPlan {
 pub fn checks_of(folder: &Path) -> ChecksAsked {
     let plan = load(folder);
     ChecksAsked {
-        sound: sound_profile(plan.brief.as_ref(), ""),
+        sound: sound_profile(plan.brief.as_ref(), &[], ""),
         intended: plan.intended.unwrap_or_default(),
         ..ChecksAsked::default()
     }
@@ -54,7 +56,7 @@ pub fn checks_of(folder: &Path) -> ChecksAsked {
 /// Oldest first.
 fn reviews(folder: &Path) -> Vec<Review> {
     let entries = fs::read_dir(folder).into_iter().flatten().flatten();
-    let files = entries.filter(|entry| is_review(&entry.file_name().to_string_lossy()));
+    let files = entries.filter(|entry| number_of(&entry.file_name().to_string_lossy()).is_some());
     let mut reviews: Vec<_> = files
         .filter_map(|entry| review(&json_file(&entry.path())?))
         .collect();
@@ -62,13 +64,11 @@ fn reviews(folder: &Path) -> Vec<Review> {
     reviews
 }
 
-fn is_review(name: &str) -> bool {
-    let number = name
-        .strip_prefix("review-")
-        .and_then(|name| name.strip_suffix(".json"));
-    number.is_some_and(|number| {
-        !number.is_empty() && number.bytes().all(|digit| digit.is_ascii_digit())
-    })
+/// Of "review-3.json".
+fn number_of(name: &str) -> Option<u64> {
+    let number = name.strip_prefix("review-")?.strip_suffix(".json")?;
+    let is_number = number.bytes().all(|digit| digit.is_ascii_digit());
+    is_number.then(|| number.parse().ok()).flatten()
 }
 
 /// Saves what the user changed by hand.
@@ -106,6 +106,18 @@ pub fn save_storyboard(folder: &Path, storyboard: Storyboard) -> io::Result<()> 
         ..storyboard
     });
     write(folder, STORYBOARD, &self::storyboard(&storyboard))
+}
+
+/// Keeps a round of the critic beside those before it, and says where.
+pub fn save_review(folder: &Path, review: &Review) -> io::Result<String> {
+    let entries = fs::read_dir(folder.join(REVIEWS))
+        .into_iter()
+        .flatten()
+        .flatten();
+    let numbers = entries.filter_map(|entry| number_of(&entry.file_name().to_string_lossy()));
+    let name = format!("{REVIEWS}/review-{}.json", numbers.max().unwrap_or(0) + 1);
+    write(folder, &name, &self::review(&as_value(review)))?;
+    Ok(name)
 }
 
 fn write(folder: &Path, name: &str, value: &impl Serialize) -> io::Result<()> {

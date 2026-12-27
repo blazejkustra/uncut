@@ -1,6 +1,7 @@
 //! The state of the service, turned into what the chat shows. Only what changed is made again.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -8,15 +9,15 @@ use jiff::{Timestamp, ZonedDateTime};
 use uncut_protocol::agent as wire;
 use uncut_ui::agent::{
     Agent, AgentState, Beat, ChatInfo, Chip, Context, Now, Plan, Queued, Request, Skill, Status,
-    Trouble, Turn,
+    Still, Trouble, Turn,
 };
 use uncut_ui::when::on_day;
 
 use super::cooling::cooling;
 use super::hand::hand;
 use super::screens::Screens;
-use super::turns::{Around, Times, agent_of, turn};
-use super::{message, requests};
+use super::turns::{Around, Times, agent_of, ended, turn};
+use super::{brief, message, requests};
 use crate::models;
 
 const LONGEST_TITLE: usize = 36;
@@ -85,6 +86,10 @@ impl Reader {
 
     pub fn intended(&self) -> Option<&[wire::IntendedFinding]> {
         intended_of(self.state.as_ref()?.plan.as_ref()?)
+    }
+
+    pub fn brief(&self) -> Option<&wire::Brief> {
+        self.state.as_ref()?.plan.as_ref()?.brief.as_ref()
     }
 
     pub fn close(&mut self) {
@@ -204,7 +209,11 @@ impl Reader {
         let shown = AgentState {
             project: Some(state.dir.clone()),
             agents,
-            plan: state.plan.as_deref().and_then(plan).map(Arc::new),
+            plan: state
+                .plan
+                .as_deref()
+                .and_then(|it| plan(it, &state.dir))
+                .map(Arc::new),
             take: self.screens.allowed(&state),
             turns,
             models: models::all(),
@@ -225,6 +234,7 @@ impl Reader {
             }
             let around = Around {
                 chat: chat_of(&held.turn, state),
+                folder: &state.dir,
                 undo: &held.undo,
                 intended: intended.unwrap_or_default(),
             };
@@ -434,7 +444,7 @@ fn intended_of(plan: &Arc<wire::AgentPlan>) -> Option<&[wire::IntendedFinding]> 
 }
 
 /// None while there is neither a brief nor a storyboard.
-fn plan(plan: &wire::AgentPlan) -> Option<Plan> {
+fn plan(plan: &wire::AgentPlan, folder: &str) -> Option<Plan> {
     if plan.brief.is_none() && plan.storyboard.is_none() {
         return None;
     }
@@ -447,31 +457,32 @@ fn plan(plan: &wire::AgentPlan) -> Option<Plan> {
         start: beat.start,
         end: beat.end,
         title: beat.title.clone(),
-        what: beat.purpose.clone(),
+        what: seen_in(beat),
         sound: beat.sound.clone(),
-        picture: None,
+        picture: beat.still.as_deref().map(|name| still(folder, name)),
+        assets: beat.assets.clone(),
     });
     Some(Plan {
         film: film.unwrap_or_default(),
-        facts: brief.map(facts).unwrap_or_default(),
+        facts: brief.map(brief::facts).unwrap_or_default(),
         beats: beats.collect(),
         is_approved: storyboard.is_some_and(|it| it.status == wire::StoryboardStatus::Approved),
     })
 }
 
-fn facts(brief: &wire::Brief) -> Vec<(String, String)> {
-    let all = [
-        ("For", brief.audience.clone()),
-        ("Length", brief.duration.clone()),
-        ("Shape", brief.formats.join(", ")),
-        ("Look", brief.visual.clone()),
-        ("Made of", brief.assets.join(", ")),
-        ("Never", brief.hard_lines.join(". ")),
-        ("Delivers", brief.deliverables.join(", ")),
-        ("Notes", brief.notes.clone().unwrap_or_default()),
-    ];
-    let known = all.into_iter().filter(|(_, value)| !value.is_empty());
-    known
-        .map(|(name, value)| (name.to_string(), value))
-        .collect()
+/// What a shot shows, from its beginning to its end.
+pub fn seen_in(beat: &wire::StoryboardBeat) -> String {
+    let parts = [&beat.entry, &beat.exit].map(|part| part.trim());
+    let parts = parts.iter().filter(|part| !part.is_empty());
+    let sentences: Vec<_> = parts.map(|part| ended(part)).collect();
+    match sentences.is_empty() {
+        true => beat.purpose.clone(),
+        false => sentences.join(" "),
+    }
+}
+
+/// A picture that the agent's tools drew.
+pub fn still(folder: &str, name: &str) -> Still {
+    let folder = Path::new(folder).join(".cache/agent-images");
+    Still::File(folder.join(name))
 }

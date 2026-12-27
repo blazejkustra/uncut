@@ -3,10 +3,10 @@
 use serde_json::Value;
 use uncut_core::edit::{SectionPlan, lock_around, lock_rest, mark_section, remove_section};
 use uncut_core::plan::{ItemSwitch, LayerStep};
-use uncut_model::{Id, ItemType, JsonField, Object, ResolveReviewNotes, SectionState, TrackKind};
+use uncut_model::{Id, ItemType, JsonField, Object, SectionState, TrackKind};
 
 use super::super::board::Board;
-use super::item::{set_item, single};
+use super::item::set_item;
 use super::{Plan, Planned, placed, reset_box};
 
 pub fn put_on_main(board: &Board, id: &str) -> Planned {
@@ -128,14 +128,4 @@ pub fn lock_the_rest(board: &Board) -> Planned {
 
 pub fn lock_around_stretch(board: &Board, span: (f64, f64)) -> Planned {
     Ok(lock_around(&board.project, span)?.into())
-}
-
-pub fn resolve_note(id: &str, resolved: bool) -> Plan {
-    let mut op = ResolveReviewNotes::new(vec![id.to_string()]);
-    op.resolved = Some(resolved);
-    let summary = match resolved {
-        true => "Resolved a review note",
-        false => "Reopened a review note",
-    };
-    single(op, summary)
 }

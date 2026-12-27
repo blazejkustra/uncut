@@ -840,7 +840,10 @@ pub fn names_of(paths: &ExternalPaths) -> Vec<String> {
     paths.map(|path| path.display().to_string()).collect()
 }
 
-pub fn import_files(models: &Models, import: Import, window: &mut Window, cx: &mut App) {
+pub fn import_files(models: &Models, mut import: Import, window: &mut Window, cx: &mut App) {
+    if crate::shell::take_notes(&mut import.paths, models, window, cx) {
+        return;
+    }
     let paths = import.paths.clone();
     let answer = call::<MediaImport>(&models.session.read(cx).client, import);
     let session = models.session.clone();

@@ -367,6 +367,7 @@ fn menus(shown: &Shown, cx: &App) -> Vec<Menu> {
                 MenuItem::submenu(recent_menu(&shown.recents)),
                 line(),
                 act(Act::ImportLink),
+                act(Act::ImportNotes),
                 act(Act::Export),
                 line(),
                 MenuItem::action(close, CloseProject),

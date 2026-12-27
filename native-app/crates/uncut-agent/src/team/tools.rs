@@ -18,8 +18,10 @@ use super::cards::{Card, CardAnswer, Patience, Purpose, Verdict, new_card};
 use super::{Agents, Team};
 use crate::hosts::{Hosts, ProjectView, on_project};
 use crate::js::head;
+use crate::message::brand::Brand;
 use crate::message::names::{Names, friendly};
 use crate::permissions::Access;
+use crate::plan::request_of;
 use crate::process::GroupId;
 use crate::session::{SessionId, writing::short_name};
 use crate::tools::{
@@ -297,6 +299,37 @@ impl ToolCaller {
             team.publish();
         })
         .await;
+    }
+
+    /// The kits and skills, as they are now.
+    pub async fn brand(&self) -> Brand {
+        self.agents.shared.brand().await
+    }
+
+    /// The turn plans a film. Shows the plan and gives what the user asked for in the chat.
+    pub async fn planned(&self, plan: AgentPlan) -> String {
+        self.with_running(|running| running.work_done.has_planned = true)
+            .await;
+        let turns = self.renew_plan(plan).await;
+        self.with_turn(|team, _| team.publish()).await;
+        self.request_in(&turns)
+    }
+
+    /// The longest message of the chat, and the one of this turn.
+    pub fn request_in(&self, turns: &[Arc<Turn>]) -> String {
+        let now = turns.iter().find(|turn| turn.id == self.turn);
+        let said = turns.iter().map(|turn| turn.prompt.as_str());
+        request_of(said, now.map_or("", |turn| &turn.prompt))
+    }
+
+    /// How many storyboards the turn has shown.
+    pub async fn storyboards(&self) -> usize {
+        let counted = self.with_turn(|team, agent| {
+            let turn = team.member(agent)?.running_turn()?;
+            let cards = turn.items.iter().filter_map(|item| item.card.as_ref());
+            Some(cards.filter(|card| card.storyboard.is_some()).count())
+        });
+        counted.await.flatten().unwrap_or_default()
     }
 
     /// Takes the plan as it is on disk, and gives the turns of the chat.

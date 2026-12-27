@@ -96,6 +96,7 @@ fn the_viewer_shows_what_the_export_has() {
         motion_blur: None,
         burn_captions: true,
         soft_subtitles: None,
+        page: None,
     };
     let platform = uncut_mac::platform(tools()).unwrap();
     let library = Arc::clone(&shelf) as _;

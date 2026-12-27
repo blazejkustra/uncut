@@ -15,6 +15,7 @@ workspace = true
 test-support = ["uncut-media/test-support"]
 
 [dependencies]
+base64.workspace = true
 crossbeam-channel.workspace = true
 rustix = { workspace = true, features = ["fs", "process", "system"] }
 serde_json.workspace = true

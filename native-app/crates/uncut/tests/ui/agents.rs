@@ -316,6 +316,68 @@ fn a_command_runs_only_after_a_yes() {
 }
 
 #[test]
+fn a_big_edit_waits_for_a_yes_in_ask_first() {
+    let removal = json!([
+        read(),
+        edit(
+            "Take the title out",
+            &[json!({ "op": "delete_item", "item": "harbour" })]
+        ),
+    ]);
+    let first = json!([read(), edit("Add a title", &[title("Harbour", 0)])]);
+    let studio = Studio::new(&json!([first, removal, removal]));
+    let mut app = studio.open();
+    ready(&mut app);
+    choose(&mut app, "What the agent may do", "Ask first");
+    say(&mut app, "Give it a title");
+    until(&mut app, "a small edit without a card", are_over(1));
+    say(&mut app, "Take it out");
+    until(&mut app, "the request", asks);
+    assert!(app.says("Take the title out"));
+    app.picture("agent-big-edit");
+    app.press("Don't");
+    until(&mut app, "the no", are_over(2));
+    assert!(studio.film().contains("Harbour"));
+    say(&mut app, "Take it out after all");
+    until(&mut app, "the second request", asks);
+    app.press("Allow");
+    until(&mut app, "the yes", are_over(3));
+    assert!(!studio.film().contains("Harbour"));
+}
+
+#[test]
+fn a_card_that_nobody_answers_ends_as_a_no() {
+    let removal = edit(
+        "Take the title out",
+        &[json!({ "op": "delete_item", "item": "harbour" })],
+    );
+    let plan = json!([[
+        read(),
+        edit("Add a title", &[title("Harbour", 0)]),
+        removal,
+        command(LINE)
+    ]]);
+    let studio = Studio::new(&plan).with("UNCUT_APPROVAL_MS", "1500");
+    let mut app = studio.open();
+    ready(&mut app);
+    choose(&mut app, "What the agent may do", "Ask first");
+    say(&mut app, "Change the title");
+    until(&mut app, "the edit's card", asks);
+    until(&mut app, "the command's card", |state| {
+        state["chat"]["requests"][0]
+            .as_str()
+            .is_some_and(|it| !it.contains("Take the title out"))
+    });
+    let state = until(&mut app, "the end", are_over(1));
+    assert_eq!(state["chat"]["requests"], json!([]));
+    assert!(studio.film().contains("Harbour"));
+    assert_ne!(decisions(&studio)[0]["behavior"], "allow");
+    let told = studio.results()[2].to_string();
+    assert!(told.contains("didn't answer"), "{told}");
+    app.picture("agent-no-answer");
+}
+
+#[test]
 fn an_agent_that_may_only_look_changes_nothing() {
     let turn = json!([
         read(),
@@ -427,7 +489,9 @@ fn chats_and_agents_live_beside_each_other() {
     assert_eq!(app.state_now()["chat"]["agent"], "Graphics");
     say(&mut app, "Make the picture better");
     until(&mut app, "the picture", |state| {
-        last(state)["text"] == "Working on the picture."
+        turns(state)
+            .last()
+            .is_some_and(|turn| turn["text"] == "Working on the picture.")
     });
     let told = studio.prompts().last().unwrap()["prompt"].to_string();
     assert!(

@@ -12,6 +12,8 @@ use uncut_media::{Codec, Encoder, Quality};
 use uncut_model::{JsonField, Project};
 use uncut_protocol::{ExportCodec, ExportEncoder, ExportQuality, ExportStep};
 
+use super::review_page::page_of;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct WorkOrder {
     /// The folder of the project, which its media paths may start from.
@@ -34,6 +36,8 @@ pub(super) struct WorkOrder {
     pub subtitles_file: Option<(PathBuf, String)>,
     /// A track in the video as SRT, and its language.
     pub subtitle_track: Option<(String, String)>,
+    /// The output is a page for a reviewer, which has to know this.
+    pub review: Option<Value>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -78,6 +82,7 @@ impl WorkOrder {
             motion_blur: self.motion_blur,
             burn_captions: self.burn_captions,
             soft_subtitles: self.subtitle_track,
+            page: self.review.as_ref().map(page_of),
         };
         Ok((self.folder, settings))
     }

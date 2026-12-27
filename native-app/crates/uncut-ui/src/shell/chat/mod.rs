@@ -1,6 +1,7 @@
 //! The chat's column: which agent, what was said and done, what waits for an answer, and the
 //! composer.
 
+mod brief;
 mod change;
 mod cold;
 mod composer;
@@ -10,6 +11,7 @@ mod head;
 mod log;
 mod models;
 mod plan;
+mod plan_edit;
 mod suggest;
 mod thread;
 
@@ -26,7 +28,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::text::TextViewState;
 
 use self::composer::Answered;
-pub use self::composer::{Composer, chips_row, composer, file_chip, send_button};
+pub use self::composer::{Composer, chips_row, composer, file_chip, place_of, send_button};
 pub use self::models::model_button;
 pub use self::plan::PlanPage;
 pub use self::suggest::{item_chip, moment_chip, words_chip};
@@ -203,7 +205,7 @@ impl Chat {
         if written.source != source || written.end != end {
             source.clone_into(&mut written.source);
             written.end = end;
-            let shown = self.models.session.read(cx).in_words(source);
+            let shown = self.models.session.read(cx).in_prose(source);
             let shown = linked(&shown, end);
             let state = &written.state;
             state.update(cx, |state, cx| state.set_text(&shown, cx));
@@ -241,9 +243,10 @@ impl Chat {
         let Some(request) = self.request(cx) else {
             return false;
         };
-        let reply = match is_yes {
-            true => self.answer.reply(&request, cx),
-            false => Some(Reply::No),
+        let reply = match (&request.kind, is_yes) {
+            (RequestKind::Storyboard, _) => Some(self.storyboard_reply(&request, is_yes, cx)),
+            (_, true) => self.answer.reply(&request, cx),
+            (_, false) => Some(Reply::No),
         };
         if let Some(reply) = reply {
             self.send_reply(&request, reply, cx);
