@@ -21,3 +21,7 @@ tokio-tungstenite.workspace = true
 uncut-features.workspace = true
 uncut-media = { workspace = true, features = ["test-support"] }
 uncut-server.workspace = true
+
+[dev-dependencies]
+uncut-engine = { workspace = true, features = ["test-support"] }
+uncut-voice = { workspace = true, features = ["test-support"] }

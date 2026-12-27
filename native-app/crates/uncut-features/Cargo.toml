@@ -33,6 +33,7 @@ futures-util = { version = "0.3", default-features = false, features = ["async-a
 getrandom = { version = "0.4", default-features = false, features = ["std", "sys_rng"] }
 half = { version = "2", features = ["bytemuck", "num-traits", "rand_distr", "use-intrinsics", "zerocopy"] }
 hashbrown = "0.17"
+hashbrown-0-16 = { package = "hashbrown", version = "0.16", features = ["serde"] }
 hyper = { version = "1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "client-proxy", "http1", "server", "service"] }
 icu_locale_core = { version = "2", default-features = false, features = ["alloc", "zerovec"] }
@@ -42,6 +43,7 @@ indexmap = { version = "2", features = ["serde"] }
 kurbo = "0.13"
 litemap = { version = "0.8", default-features = false, features = ["alloc"] }
 log = { version = "0.4", default-features = false, features = ["serde", "std"] }
+lyon_path = "1"
 memchr = "2"
 memmap2 = { version = "0.9", features = ["stable_deref_trait"] }
 num-complex = { version = "0.4", features = ["bytemuck"] }
@@ -52,7 +54,7 @@ potential_utf = { version = "0.1", default-features = false, features = ["alloc"
 profiling = "1"
 rand = "0.9"
 rand_distr = "0.5"
-regex-automata = { version = "0.4", default-features = false, features = ["dfa-onepass", "hybrid", "meta", "nfa", "perf", "std", "unicode"] }
+regex-automata = { version = "0.4", default-features = false, features = ["dfa", "dfa-onepass", "hybrid", "meta", "nfa", "perf", "std", "unicode"] }
 regex-syntax = "0.8"
 rust-embed = { version = "8", default-features = false, features = ["debug-embed", "include-exclude"] }
 rust-embed-utils = { version = "8", default-features = false, features = ["debug-embed", "include-exclude"] }

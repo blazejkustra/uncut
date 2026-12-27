@@ -79,7 +79,7 @@ vello_gpu = { version = "=0.5.0", default-features = false, features = ["blurred
 wgpu = { version = "=30.0.2", default-features = false, features = ["metal", "parking_lot", "std", "vulkan", "wgsl"] }
 
 # Script
-rquickjs = "=0.15.0"
+rquickjs = { version = "=0.15.0", features = ["loader"] }
 
 # Images and fonts
 image = { version = "=0.25.10", default-features = false }

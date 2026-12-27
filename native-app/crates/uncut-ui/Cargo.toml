@@ -34,3 +34,8 @@ uncut-media.workspace = true
 uncut-model.workspace = true
 uncut-protocol.workspace = true
 uncut-script.workspace = true
+
+# So that -p uncut-ui builds the same files as the workspace.
+[dev-dependencies]
+uncut-engine = { workspace = true, features = ["test-support"] }
+uncut-ui = { path = ".", features = ["driver"] }

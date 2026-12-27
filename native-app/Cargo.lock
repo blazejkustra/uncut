@@ -4787,9 +4787,11 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio-tungstenite",
+ "uncut-engine",
  "uncut-features",
  "uncut-media",
  "uncut-server",
+ "uncut-voice",
 ]
 
 [[package]]
@@ -9433,6 +9435,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "half",
+ "hashbrown 0.16.1",
  "hashbrown 0.17.2",
  "hyper",
  "hyper-util",
@@ -9443,6 +9446,7 @@ dependencies = [
  "kurbo",
  "litemap",
  "log",
+ "lyon_path",
  "memchr",
  "memmap2",
  "num-complex",
@@ -9795,6 +9799,7 @@ dependencies = [
  "uncut-model",
  "uncut-protocol",
  "uncut-script",
+ "uncut-ui",
 ]
 
 [[package]]
