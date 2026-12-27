@@ -12,7 +12,7 @@ use uncut_core::transition::TransitionEffect;
 use uncut_media::tools::Tools;
 use uncut_media::{
     Codec, Frame, FrameReader, FrameSink, MediaAddress, MediaError, MediaFile, MediaTime,
-    PixelLayout, Read, Rotation, SMALL_COPY_BITS, small_copy_pixels, small_copy_size,
+    PixelLayout, Read, Rotation, SMALL_COPY_BITS, small_copy_scale, small_copy_size,
 };
 use uncut_render::{
     Compositor, Content, FramePlan, FrameSet, Gpu, Layer, LayerId, OutputPool, Planes, RenderError,
@@ -38,7 +38,7 @@ pub struct SmallCopyQuality {
     pub codec: Codec,
     /// From 0 to 1.
     pub share: f32,
-    /// Bits for every pixel. Where the pictures need more, less of them is kept.
+    /// In a second at 1280x720 and 30 pictures. Where they need more, less of them is kept.
     pub most_bits: Option<f64>,
 }
 
@@ -57,12 +57,12 @@ struct Pace {
 }
 
 impl Pace {
-    /// `pixels` are those of a second.
-    fn new(quality: &SmallCopyQuality, pixels: f64) -> Self {
+    /// `scale` is how many times the bits this video may take.
+    fn new(quality: &SmallCopyQuality, scale: f64) -> Self {
         Self {
             best: quality.share,
             share: quality.share,
-            most_bits: quality.most_bits.map(|bits| bits * pixels),
+            most_bits: quality.most_bits.map(|bits| bits * scale),
             seen: Written::default(),
         }
     }
@@ -87,7 +87,7 @@ impl Pace {
 }
 
 pub const SMALL_COPY_QUALITY: SmallCopyQuality = SmallCopyQuality {
-    codec: Codec::H264,
+    codec: Codec::Hevc,
     share: 0.83,
     most_bits: Some(SMALL_COPY_BITS),
 };
@@ -150,7 +150,7 @@ impl Drawer {
             plan: plan_of(size),
             drawing: VecDeque::new(),
             sink: MacSink::timed(to.to_path_buf(), size, index.timescale(), &recipe)?,
-            pace: Pace::new(quality, small_copy_pixels(info)),
+            pace: Pace::new(quality, small_copy_scale(info)),
             gpu,
         })
     }

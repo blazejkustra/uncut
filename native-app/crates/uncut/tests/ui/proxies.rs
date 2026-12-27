@@ -31,6 +31,15 @@ fn light(app: &mut App) -> u8 {
     pixels.get_pixel((x * scale) as u32, (y * scale) as u32).0[1]
 }
 
+/// The green of the small picture on the clip at a frame.
+fn film(app: &mut App, frame: f64) -> u8 {
+    let At(x, y) = app.on_lane("V1", frame);
+    let width = app.number_in("/window/0");
+    let pixels = app.pixels();
+    let scale = f64::from(pixels.width()) / width;
+    pixels.get_pixel((x * scale) as u32, ((y + 8.0) * scale) as u32).0[1]
+}
+
 #[test]
 fn large_footage_gets_a_proxy_and_a_backwards_clip_shows_when_its_copy_is_there() {
     let place = Place::new();
@@ -51,6 +60,10 @@ fn large_footage_gets_a_proxy_and_a_backwards_clip_shows_when_its_copy_is_there(
     app.picture("turned-backwards");
     app.until("the light end", |app| light(app) > 120);
     assert_eq!(app.state()["notes"], json!([]));
+    let end = clips(&mut app, "V1")[0]["duration"].as_f64().unwrap();
+    app.until("the film on the clip runs backwards", |app| {
+        film(app, end * 0.02) > 120 && film(app, end * 0.98) < 60
+    });
     app.picture("proxy-and-backwards");
     at_page(&mut app, "Editing");
     app.press("Use proxies");

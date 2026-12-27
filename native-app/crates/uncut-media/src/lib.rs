@@ -2,10 +2,10 @@
 //! frames, sounds, posters and waveforms through ffmpeg. Decoders of a platform plug in through
 //! `FrameReader`.
 
-pub mod capture;
 mod bytes;
 mod cache;
 mod cancel;
+pub mod capture;
 mod chain;
 pub mod colour;
 mod copies;
@@ -40,7 +40,7 @@ pub use colour::Colour;
 pub use copies::{
     BackwardsCopy, BackwardsSource, CopyFile, CopyFileState, Drawer, Makers, SMALL_COPY_BITS,
     SmallCopy, Weight, copies_in, copy_time_limit, find_backwards_copy, make_backwards_copy,
-    make_small_copy, small_copy_pixels, small_copy_size, weigh,
+    make_small_copy, small_copy_scale, small_copy_size, weigh,
 };
 pub use encode::{Codec, EncodeSettings, Encoder, Encoders, FrameSink, Quality};
 pub use error::MediaError;

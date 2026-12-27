@@ -191,6 +191,8 @@ fn draw(
     let grid = Grid::of(of.seconds);
     let mut filters = vec![
         format!("fps=1/{}", grid.interval),
+        // The last picture may start long before the end, above all when only keyframes are read.
+        format!("tpad=stop_mode=clone:stop={}", COLUMNS * grid.rows),
         format!("scale=-2:{TILE_HEIGHT}:flags=bilinear"),
     ];
     if let Some(transfer) = hdr_transfer.filter(|_| can_tone_map(tools)) {

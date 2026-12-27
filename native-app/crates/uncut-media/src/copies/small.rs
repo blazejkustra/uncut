@@ -1,5 +1,6 @@
-//! Small copies of footage that is heavy to decode: 4K, HEVC, HDR and high bitrates. H.264 with a
-//! keyframe every ten frames, so that any frame is near one.
+//! Small copies of footage that is heavy to decode: 4K, HEVC, HDR and high bitrates. A keyframe comes
+//! every ten frames, so that any frame is near one. The video chips write HEVC: leaves, grass and
+//! water keep far more in it than in as many bits of H.264.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -33,12 +34,14 @@ const CONTAINER: &str = "-movflags +faststart -f mp4";
 /// The share of the work that is done once the pictures are drawn.
 const DRAWN: f64 = 0.95;
 
-/// The most bits a small copy may take for each of its pixels: 12 Mbit/s at 1280x720 and 30 pictures
-/// a second. Only the most detailed footage gets there.
-pub const SMALL_COPY_BITS: f64 = 12e6 / (1280.0 * 720.0 * 30.0);
+/// The most bits a second of a small copy may take at 1280x720 and 30 pictures: with the sound about
+/// 2 GB an hour.
+pub const SMALL_COPY_BITS: f64 = 4.2e6;
+const PIXELS_OF_THAT: f64 = 1280.0 * 720.0 * 30.0;
 
-/// How many pixels a second of a small copy has, on average.
-pub fn small_copy_pixels(info: &SourceInfo) -> f64 {
+/// How many times `SMALL_COPY_BITS` the small copy of a video may take. Twice the pictures need far
+/// less than twice the bits: each is closer to the one before.
+pub fn small_copy_scale(info: &SourceInfo) -> f64 {
     let (width, height) = small_copy_size(info.size);
     let seconds = info.end.minus(info.first).seconds();
     let rate = if seconds > 0.0 {
@@ -46,7 +49,7 @@ pub fn small_copy_pixels(info: &SourceInfo) -> f64 {
     } else {
         30.0
     };
-    f64::from(width) * f64::from(height) * rate
+    (f64::from(width) * f64::from(height) * rate / PIXELS_OF_THAT).sqrt()
 }
 
 /// What small copies are made with.
@@ -104,7 +107,7 @@ pub fn weigh(tools: &Tools, path: &Path) -> Result<Weight, MediaError> {
         is_untagged_hd: hdr.is_none()
             && info.colour.matrix == UNSPECIFIED
             && info.size.1 >= HD_LINES,
-        most_bits: SMALL_COPY_BITS * small_copy_pixels(info),
+        most_bits: SMALL_COPY_BITS * small_copy_scale(info),
     })
 }
 
@@ -326,14 +329,17 @@ fn arguments(
         .arg(weight.filter(tools));
     command.args(
         match encoder {
-            Encoder::VideoToolbox => "-c:v h264_videotoolbox -allow_sw 1 -profile:v high -q:v 80",
+            Encoder::VideoToolbox => "-c:v hevc_videotoolbox -allow_sw 1 -tag:v hvc1",
             Encoder::X264 => "-c:v libx264 -preset veryfast -crf 15 -tune fastdecode",
         }
         .split(' '),
     );
+    let most_bits = format!("{:.0}", weight.most_bits);
     if encoder == Encoder::X264 {
-        command.args(["-maxrate", &format!("{:.0}", weight.most_bits)]);
+        command.args(["-maxrate", &most_bits]);
         command.args(["-bufsize", &format!("{:.0}", weight.most_bits * 2.0)]);
+    } else {
+        command.args(["-b:v", &most_bits]);
     }
     command.args("-threads 2 -g 10 -bf 0 -fps_mode passthrough".split(' '));
     command.args(["-enc_time_base", TIME_STEP]);

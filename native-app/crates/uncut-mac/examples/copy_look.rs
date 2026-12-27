@@ -81,8 +81,7 @@ fn read_options() -> Outcome<Options> {
             "--quality" => options.quality.share = value()?.parse()?,
             "--most" => {
                 let most: f64 = value()?.parse()?;
-                options.quality.most_bits =
-                    (most > 0.0).then_some(most * 1e6 / (1280.0 * 720.0 * 30.0));
+                options.quality.most_bits = (most > 0.0).then_some(most * 1e6);
             }
             "--keep" => options.keep = Some(value()?.into()),
             "--copies" => options.copies = Some(value()?.into()),

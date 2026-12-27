@@ -160,7 +160,7 @@ fn a_copy_stands_upright_in_colours_everybody_knows() {
         let copy = open(watched.make_of_set(name).to_str().unwrap());
         let info = copy.info().unwrap();
         assert_eq!((info.size, info.colour), (size, sdr), "{name}");
-        assert_eq!(copy.probe().video_codec.as_deref(), Some("h264"));
+        assert_eq!(copy.probe().video_codec.as_deref(), Some("hevc"));
     }
 }
 

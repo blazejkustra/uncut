@@ -15,7 +15,7 @@ pub use backwards::{BackwardsCopy, BackwardsSource, find_backwards_copy, make_ba
 pub use leftovers::{CopyFile, CopyFileState, copies_in};
 pub use small::{
     Drawer, Makers, SMALL_COPY_BITS, SmallCopy, Weight, copy_time_limit, make_small_copy,
-    small_copy_pixels, small_copy_size, weigh,
+    small_copy_scale, small_copy_size, weigh,
 };
 
 use crate::MediaError;

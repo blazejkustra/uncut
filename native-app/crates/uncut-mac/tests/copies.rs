@@ -487,11 +487,13 @@ fn a_small_copy_keeps_enough_of_the_pictures() {
     let folder = tempfile::tempdir().unwrap();
     let short = patterns(folder.path()).into_iter();
     let short = short.chain(footage_of_the_set()).map(|path| (path, 7));
-    for (footage, frame) in short.chain([(landscape(folder.path()), 45)]) {
+    let short = short.map(|(path, frame)| (path, frame, 0.98));
+    let hardest = (landscape(folder.path()), 45, 0.93);
+    for (footage, frame, enough) in short.chain([hardest]) {
         for make in [small_copy, small_copy_by_ffmpeg] {
             let copy = make(folder.path(), &footage);
             let same = least_alike(&footage, &copy, frame);
-            assert!(same >= 0.98, "{}: {same}", footage.display());
+            assert!(same >= enough, "{}: {same}", footage.display());
         }
     }
 }
@@ -508,7 +510,7 @@ fn a_small_copy_of_noise_stays_small() {
         .unwrap()
         .len();
     let bits = size as f64 * 8.0 / SECONDS;
-    assert!(bits < 12e6 * 1.5, "{bits} bits a second");
+    assert!(bits < 4.2e6 * 2.5, "{bits} bits a second");
 }
 
 #[test]
