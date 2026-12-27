@@ -21,8 +21,6 @@ const SIZE: u32 = 1280;
 const HEAVY_BITRATE: f64 = 30e6;
 /// Codecs in which most frames need others.
 const LONG_GOP: [&str; 7] = ["h264", "hevc", "mpeg2video", "mpeg4", "vp8", "vp9", "av1"];
-/// From here on a video that doesn't name its colours counts as HD, and its copy no longer would.
-
 /// Without it ffmpeg moves every picture to the nearest whole number of frames.
 const TIME_STEP: &str = "1/90000";
 
