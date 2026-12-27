@@ -112,6 +112,10 @@ fn a_project_is_edited_undone_and_undone_again_after_a_restart() {
     );
     assert_eq!(client.ok("recents.list", json!({}))[0]["name"], "Film");
     again.stop();
+    let log = fs::read_to_string(work.join("data/server.log")).unwrap();
+    assert_eq!(log.matches("started, version").count(), 2, "{log}");
+    assert_eq!(log.matches("asked to stop").count(), 2, "{log}");
+    assert!(!log.contains(&token(&work)), "{log}");
 }
 
 #[test]

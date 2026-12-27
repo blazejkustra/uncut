@@ -5,17 +5,18 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use uncut_analysis::vision::Shelf;
+use uncut_analysis::vision::{SeenFiles, Shelf};
 use uncut_core::Envelope;
 use uncut_core::clip_box::Rect;
 use uncut_core::effects::Cutout;
 use uncut_core::source::ReversedRange;
+use uncut_core::vision::Need;
 use uncut_engine::MediaLibrary;
 use uncut_media::probe::probe_file;
 use uncut_media::tools::Tools;
 use uncut_media::{
-    Filmstrip, Matte, MediaAddress, MediaKind, Peaks, Poster, StripOf, find_filmstrip, find_poster,
-    make_filmstrip, make_poster, waveform_json,
+    Filmstrip, Matte, MediaAddress, MediaKind, Peaks, Poster, StripOf, file_key, find_filmstrip,
+    find_poster, make_filmstrip, make_poster, waveform_json,
 };
 use uncut_model::{Id, Media};
 
@@ -102,6 +103,10 @@ impl Footage {
 
     /// How loud a media is along its length. `None` without sound. Blocks.
     pub fn peaks(&self, media: &str) -> Option<Peaks> {
+        Peaks::from_json(&self.peaks_json(media)?)
+    }
+
+    pub(crate) fn peaks_json(&self, media: &str) -> Option<Vec<u8>> {
         let shown = self.0.shown.media(media)?;
         let text = waveform_json(
             &self.0.tools,
@@ -110,7 +115,34 @@ impl Footage {
             &shown.path(),
             &shown.work,
         );
-        Peaks::from_json(&text.ok()??)
+        text.ok()?
+    }
+
+    pub(crate) fn path(&self, media: &str) -> Option<PathBuf> {
+        self.0.shown.media_file(media)
+    }
+
+    /// The file with the mattes of one step, when somebody has looked there.
+    pub(crate) fn matte_file(&self, media: &str, needs: Need, step: u32) -> Option<PathBuf> {
+        let place = self.seen(media)?.mattes(needs, step);
+        place.is_file().then_some(place)
+    }
+
+    /// The file with the faces of the part of a video that a step is in.
+    pub(crate) fn faces_file(&self, media: &str, step: u32) -> Option<PathBuf> {
+        let known = self.seen(media)?.known_faces();
+        let mut covering = known.into_iter().filter(|(steps, _)| steps.contains(&step));
+        covering.next().map(|(_, place)| place)
+    }
+
+    fn seen(&self, media: &str) -> Option<SeenFiles> {
+        let shown = self.0.shown.media(media)?;
+        let key = file_key(&shown.path()).ok()?;
+        Some(SeenFiles {
+            project: shown.folder,
+            media: media.to_owned(),
+            key,
+        })
     }
 }
 

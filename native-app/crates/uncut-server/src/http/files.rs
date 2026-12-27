@@ -7,7 +7,7 @@ use std::time::SystemTime;
 use axum::body::Body;
 use axum::http::header::{
     ACCEPT_RANGES, ACCESS_CONTROL_ALLOW_ORIGIN, ACCESS_CONTROL_EXPOSE_HEADERS, CACHE_CONTROL,
-    CONTENT_LENGTH, CONTENT_RANGE, CONTENT_SECURITY_POLICY, CONTENT_TYPE, LAST_MODIFIED,
+    CONTENT_LENGTH, CONTENT_RANGE, CONTENT_SECURITY_POLICY, CONTENT_TYPE, ETAG, LAST_MODIFIED,
 };
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -23,7 +23,7 @@ pub(super) const MEDIA_PATH: &str = "/media/file/";
 pub(super) const POSTER_PATH: &str = "/media/thumb/";
 
 const LONGEST_POSTER_ID: usize = 81;
-const EXPOSED: &str = "Content-Range, Accept-Ranges, Content-Length, Last-Modified";
+const EXPOSED: &str = "Content-Range, Accept-Ranges, Content-Length, Last-Modified, ETag";
 /// An SVG opened as a page runs nothing and loads nothing.
 const SVG_POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox";
 const PIECE: usize = 64 * 1024;
@@ -138,6 +138,9 @@ pub(super) async fn serve(path: &Path, asked: Option<&str>) -> std::io::Result<R
     set(CACHE_CONTROL, "no-store");
     let modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
     set(LAST_MODIFIED, &httpdate::fmt_http_date(modified));
+    let changed = modified.duration_since(SystemTime::UNIX_EPOCH);
+    let changed = changed.unwrap_or_default().as_nanos();
+    set(ETAG, &format!("\"{size:x}-{changed:x}\""));
     let kind = content_type(path);
     if kind == "image/svg+xml" {
         set(CONTENT_SECURITY_POLICY, SVG_POLICY);

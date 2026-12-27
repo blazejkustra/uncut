@@ -24,10 +24,10 @@ use uncut_protocol::{
     WhichKey, WhichPlugin,
 };
 use uncut_protocol::{
-    AddedSound, FolderAt, FootageFound, FootageSearch, FootageStatus, LibraryResult, LibrarySearch,
-    LibraryState, LinkAt, LinkJob, LinkRequest, LinkStarted, LinkTool, RecentMediaFound,
-    RecentMediaImported, RecentMediaSearch, SoundFolder, SoundFoldersAsked, WhichFolder,
-    WhichRecentMedia, WhichSound,
+    AddedSound, FolderAsked, FolderAt, FolderListing, FootageFound, FootageSearch, FootageStatus,
+    LibraryResult, LibrarySearch, LibraryState, LinkAt, LinkJob, LinkRequest, LinkStarted,
+    LinkTool, RecentMediaFound, RecentMediaImported, RecentMediaSearch, SoundFolder,
+    SoundFoldersAsked, WhichFolder, WhichRecentMedia, WhichSound,
 };
 use uncut_protocol::{
     AnalysisAt, AnalysisJob, AnalysisResult, AnalysisStarted, Analyze, Answer, AnyModel,
@@ -54,7 +54,7 @@ use crate::refusals;
 use crate::relink;
 use crate::service::{Core, Desk, Events};
 use crate::{
-    agents, analyses, brand, exports, footage_search, generate, link_imports, plugins,
+    agents, analyses, brand, exports, files, footage_search, generate, link_imports, plugins,
     recent_media, setup, sounds, subtitles, templates, timelines, vision,
 };
 
@@ -114,7 +114,7 @@ macro_rules! feed {
     };
 }
 
-static METHODS: [Method; 116] = [
+static METHODS: [Method; 117] = [
     call!("media.missing", Nothing => Vec<MissingMedia>, |core, _| relink::missing(core)),
     call!("media.relink", Relink => Relinked, |core, asked| relink::relink(core, asked)),
     call!("server.hello", Nothing => ServerInfo, |core, _| ready(server_info(core))),
@@ -362,6 +362,9 @@ static METHODS: [Method; 116] = [
     }),
     call!("media.recentImport", WhichRecentMedia => RecentMediaImported, |core, which| {
         recent_media::import(core, which.id)
+    }),
+    call!("files.list", FolderAsked => FolderListing, |core, asked| {
+        core.off_the_loop(move || files::list(asked.dir.as_deref()))
     }),
     call!("library.search", LibrarySearch => LibraryResult, |core, asked| {
         sounds::ask(core, async move |sounds| sounds.search(asked).await)

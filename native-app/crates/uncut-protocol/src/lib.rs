@@ -5,6 +5,7 @@ mod capture;
 mod checks;
 mod client;
 mod copies;
+mod files;
 mod footage;
 mod frames;
 mod generate;
@@ -29,6 +30,7 @@ pub use client::{
     Answer, Client, Feed, Issue, Method, Payload, Refusal, Subscription, Wire, call, subscribe,
 };
 pub use copies::*;
+pub use files::*;
 pub use footage::*;
 pub use frames::{ClientFrame, FIRST_CREDIT, Hello, PROTOCOL, Request, Response, Welcome};
 pub use generate::*;

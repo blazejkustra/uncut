@@ -9140,6 +9140,7 @@ dependencies = [
  "base64 0.23.1",
  "clap",
  "crossbeam-channel",
+ "futures-util",
  "httpdate",
  "image",
  "indexmap",

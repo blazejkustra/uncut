@@ -127,6 +127,7 @@ serde_json = { version = "=1.0.157", features = ["float_roundtrip", "preserve_or
 # Services
 axum = "=0.8.9"
 base64 = "=0.23.1"
+futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }
 httpdate = "=1.0.3"
 lz4_flex = "=1.0.0"
 percent-encoding = "=2.3.2"

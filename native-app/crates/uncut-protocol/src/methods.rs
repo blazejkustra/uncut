@@ -26,6 +26,7 @@ use crate::capture::{
 use crate::checks::ProjectChecks;
 use crate::client::{Feed, Method};
 use crate::copies::ProxyState;
+use crate::files::{FolderAsked, FolderListing};
 use crate::footage::{FootageFound, FootageSearch, FootageStatus};
 use crate::generate::{
     GenerateAt, GenerateJob, GenerateRequest, GenerateStarted, GeneratorChoice, GeneratorInfo,
@@ -148,6 +149,7 @@ methods! {
     KeysRemove = "keys.remove", WhichKey => Vec<KeyInfo>;
     MediaRecent = "media.recent", RecentMediaSearch => RecentMediaFound;
     MediaRecentImport = "media.recentImport", WhichRecentMedia => RecentMediaImported;
+    FilesList = "files.list", FolderAsked => FolderListing;
     LibraryFind = "library.search", LibrarySearch => LibraryResult;
     LibraryAdd = "library.add", WhichSound => AddedSound;
     LibraryStateNow = "library.state", Nothing => LibraryState;

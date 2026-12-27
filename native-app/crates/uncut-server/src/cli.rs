@@ -1,6 +1,6 @@
 //! `uncut-server`: the service on its own, for a computer without a window.
 
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -15,6 +15,7 @@ use crate::http::is_loopback;
 use crate::pairing::{Pairing, TOKEN_FILE, load_or_make_token};
 use crate::{
     Access, Listening, Options, Service, modules, run_as_export_worker, run_as_mcp_bridge,
+    server_log,
 };
 
 const SHORTEST_TOKEN: usize = 24;
@@ -47,7 +48,6 @@ pub fn run_with(change: impl FnOnce(Options) -> Options) -> ExitCode {
     if let Some(code) = run_as_export_worker().or_else(run_as_mcp_bridge) {
         return code;
     }
-    log_to_stderr();
     let given_token = take_token();
     let arguments = Arguments::parse_from(env::args_os());
     match serve(&arguments, given_token, change) {
@@ -57,14 +57,6 @@ pub fn run_with(change: impl FnOnce(Options) -> Options) -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-fn log_to_stderr() {
-    tracing_subscriber::fmt()
-        .with_writer(io::stderr)
-        .with_ansi(io::stderr().is_terminal())
-        .with_max_level(tracing::Level::INFO)
-        .init();
 }
 
 /// Takes the token out of the environment, so that no program this one starts can read it.
@@ -86,6 +78,7 @@ fn serve(
         .or_else(default_data_folder)
         .ok_or("there is no home folder: use --data-dir")?;
     let data_folder = std::path::absolute(data_folder).map_err(|error| error.to_string())?;
+    server_log::start(&data_folder);
     let (token, token_file) = match given_token {
         Some(token) => (token, None),
         None => {
@@ -108,8 +101,15 @@ fn serve(
     let listening = service
         .listen(access.clone())
         .map_err(|error| format!("can't listen on {}: {error}", arguments.host))?;
+    tracing::info!(
+        "started, version {}, port {}",
+        env!("CARGO_PKG_VERSION"),
+        listening.address().port()
+    );
+    service.watch_liveness();
     announce(&access, &listening, token_file.as_deref()).map_err(|error| error.to_string())?;
     stops.wait(&service);
+    tracing::info!("asked to stop");
     stop(service, listening);
     Ok(())
 }

@@ -54,7 +54,7 @@ regex-syntax = "0.8"
 rust-embed = { version = "8", default-features = false, features = ["debug-embed", "include-exclude"] }
 rust-embed-utils = { version = "8", default-features = false, features = ["debug-embed", "include-exclude"] }
 rustc-hash = "2"
-rustix = { version = "1", features = ["event", "fs", "net", "pipe", "process", "system", "time"] }
+rustix = { version = "1", features = ["event", "fs", "net", "param", "pipe", "process", "system", "time"] }
 serde = { version = "1", features = ["alloc", "derive", "rc"] }
 serde_core = { version = "1", features = ["alloc", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value", "unbounded_depth"] }

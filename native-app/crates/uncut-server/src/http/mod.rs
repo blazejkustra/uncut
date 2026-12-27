@@ -4,26 +4,30 @@ mod copies;
 mod files;
 mod gate;
 mod library;
+mod made;
 mod socket;
+mod transfer;
 
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Instant;
 
-use axum::Router;
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{ConnectInfo, Request, State};
 use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_TYPE};
 use axum::http::{HeaderMap, Uri};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post, put};
+use axum::{Extension, Router};
 use serde_json::json;
 use tokio::net::TcpListener;
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 pub(crate) use gate::is_loopback;
+pub(crate) use made::{FILE_NAME, STRIP_LAYOUT};
 
 use crate::Service;
 use crate::methods::host_name;
@@ -46,6 +50,9 @@ pub struct Access {
 pub struct Listening {
     address: SocketAddr,
     serving: JoinHandle<()>,
+    /// The connections end with it, before the project closes: a window that sees the project close
+    /// wouldn't ask for it again.
+    _open: watch::Sender<()>,
 }
 
 impl Listening {
@@ -69,14 +76,19 @@ impl Service {
         let listener = runtime.block_on(TcpListener::bind((host, access.port)))?;
         let address = listener.local_addr()?;
         let gate = Gate::new(access.token, &access.host, access.allowed_origins);
-        let routes = routes(core, Arc::new(gate));
+        let (open, is_open) = watch::channel(());
+        let routes = routes(core, Arc::new(gate)).layer(Extension(is_open));
         let serving = runtime.spawn(async move {
             let routes = routes.into_make_service_with_connect_info::<SocketAddr>();
             if let Err(error) = axum::serve(listener, routes).await {
                 tracing::error!("the server stopped: {error}");
             }
         });
-        Ok(Listening { address, serving })
+        Ok(Listening {
+            address,
+            serving,
+            _open: open,
+        })
     }
 }
 
@@ -84,6 +96,15 @@ fn routes(core: Arc<Core>, gate: Arc<Gate>) -> Router {
     Router::new()
         .route("/ws", get(connect))
         .route("/api/ping", get(ping))
+        .route("/api/upload", post(transfer::upload))
+        .route(
+            "/api/upload/{id}",
+            put(transfer::upload_part)
+                .get(transfer::upload_progress)
+                .delete(transfer::cancel_upload),
+        )
+        .route("/api/export/{id}", get(transfer::export))
+        .route("/media/made/{*what}", get(made::made))
         .route("/media/file/{*id}", get(media))
         .route("/media/thumb/{*id}", get(poster))
         .route("/media/proxy/{*id}", get(copy))
@@ -115,11 +136,19 @@ async fn guard(
     }
 }
 
-async fn connect(State(core): State<Arc<Core>>, upgrade: WebSocketUpgrade) -> Response {
+async fn connect(
+    State(core): State<Arc<Core>>,
+    Extension(is_open): Extension<watch::Receiver<()>>,
+    uri: Uri,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    if let Some(why) = socket::last_drop(&uri) {
+        tracing::info!("a window reconnected; its last connection ended: {why}");
+    }
     upgrade
         .max_message_size(socket::LONGEST_FRAME)
         .max_frame_size(socket::LONGEST_FRAME)
-        .on_upgrade(|socket| socket::talk(core, socket))
+        .on_upgrade(|socket| socket::talk(core, socket, is_open))
 }
 
 async fn ping(State(core): State<Arc<Core>>) -> Response {

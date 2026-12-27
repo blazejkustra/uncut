@@ -40,10 +40,12 @@ use crate::heard_sounds::HeardSounds;
 use crate::imports::Imports;
 use crate::library_pictures::LibraryPictures;
 use crate::link_imports::LinkImports;
+use crate::liveness;
 use crate::plugins::{self, Programs};
 use crate::recent_media::RecentMediaIndex;
 use crate::refusals;
 use crate::sounds::{self, SoundPlaces, Sounds};
+use crate::uploads::Uploads;
 
 const WORKERS: usize = 4;
 const BLOCKING_WORKERS: usize = 8;
@@ -106,6 +108,8 @@ pub(crate) struct Core {
     pub links: Arc<LinkImports>,
     pub programs: Arc<Programs>,
     pub tools: Tools,
+    pub uploads: Uploads,
+    pub material: Footage,
     pub runtime: Handle,
 }
 
@@ -273,6 +277,7 @@ impl Service {
             analyses: &analyses,
             copies: &copies,
         })?;
+        let uploads = Uploads::new(Arc::clone(&shown));
         let core = Arc::new(Core {
             data_folder,
             version: options.version,
@@ -292,6 +297,8 @@ impl Service {
             links,
             programs,
             tools,
+            uploads,
+            material: footage.clone(),
             runtime: runtime.handle().clone(),
         });
         core.agents.connect(&core);
@@ -337,6 +344,13 @@ impl Service {
 
     pub(crate) fn block_on<T>(&self, work: impl Future<Output = T>) -> T {
         self.core.runtime.block_on(work)
+    }
+
+    /// Writes down when the service is slow to answer, and now and then that it lives.
+    pub(crate) fn watch_liveness(&self) {
+        self.core
+            .runtime
+            .spawn(liveness::watch(Arc::downgrade(&self.core)));
     }
 
     pub(crate) fn core(&self) -> &Arc<Core> {

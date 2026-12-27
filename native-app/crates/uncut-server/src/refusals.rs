@@ -87,6 +87,10 @@ pub(crate) fn of_link(reason: &str, message: impl Into<String>) -> Refusal {
     tagged("LinkError", reason, message)
 }
 
+pub(crate) fn of_files(reason: &str, message: impl Into<String>) -> Refusal {
+    tagged("FilesError", reason, message)
+}
+
 pub(crate) fn no_recent_media() -> Refusal {
     let message = "That file isn't in the media index any more.";
     project_refusal("missing", message, json!({ "details": [] }))

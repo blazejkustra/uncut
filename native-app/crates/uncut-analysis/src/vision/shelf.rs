@@ -39,21 +39,16 @@ impl Shelf {
         let mut known = self.known();
         let files = known.files_of(project, media, path)?;
         let step = (seconds / STEP_SECONDS + 1e-6).floor().max(0.0) as u32;
-        let place = files.mattes(needs, step);
-        let file = known.open(&place)?;
-        let frame = file.frame_at(seconds)?;
-        let mut frames = known.frames.iter();
-        if let Some((_, _, matte)) = frames.find(|(at, of, _)| *of == frame && *at == place) {
-            return Some(Arc::clone(matte));
-        }
-        let matte = file.read(frame);
-        let matte = matte.inspect_err(|error| tracing::warn!("{}: {error}", place.display()));
-        let matte = Arc::new(matte.ok()?);
-        known.frames.push_back((place, frame, Arc::clone(&matte)));
-        if known.frames.len() > FRAMES {
-            known.frames.pop_front();
-        }
-        Some(matte)
+        known.matte_in(&files.mattes(needs, step), seconds)
+    }
+
+    /// The matte of a moment from the file with its step.
+    pub fn matte_in(&self, place: &Path, seconds: f64) -> Option<Arc<Matte>> {
+        self.known().matte_in(place, seconds)
+    }
+
+    pub fn faces_in(&self, place: &Path) -> Option<Arc<Faces>> {
+        self.known().faces_in(place)
     }
 
     /// `None` when nobody has looked for faces there.
@@ -77,12 +72,7 @@ impl Shelf {
         let step = (seconds / STEP_SECONDS + 1e-6).floor().max(0.0) as u32;
         let mut covering = files.known_faces().into_iter();
         let (_, place) = covering.find(|(steps, _)| steps.contains(&step))?;
-        if let Some(faces) = known.faces.get(&place) {
-            return Some(Arc::clone(faces));
-        }
-        let faces = Arc::new(read_faces(&place)?);
-        known.faces.insert(place, Arc::clone(&faces));
-        Some(faces)
+        known.faces_in(&place)
     }
 
     fn known(&self) -> MutexGuard<'_, Known> {
@@ -91,6 +81,33 @@ impl Shelf {
 }
 
 impl Known {
+    fn matte_in(&mut self, place: &Path, seconds: f64) -> Option<Arc<Matte>> {
+        let file = self.open(place)?;
+        let frame = file.frame_at(seconds)?;
+        let mut frames = self.frames.iter();
+        if let Some((_, _, matte)) = frames.find(|(at, of, _)| *of == frame && at == place) {
+            return Some(Arc::clone(matte));
+        }
+        let matte = file.read(frame);
+        let matte = matte.inspect_err(|error| tracing::warn!("{}: {error}", place.display()));
+        let matte = Arc::new(matte.ok()?);
+        self.frames
+            .push_back((place.to_path_buf(), frame, Arc::clone(&matte)));
+        if self.frames.len() > FRAMES {
+            self.frames.pop_front();
+        }
+        Some(matte)
+    }
+
+    fn faces_in(&mut self, place: &Path) -> Option<Arc<Faces>> {
+        if let Some(faces) = self.faces.get(place) {
+            return Some(Arc::clone(faces));
+        }
+        let faces = Arc::new(read_faces(place)?);
+        self.faces.insert(place.to_path_buf(), Arc::clone(&faces));
+        Some(faces)
+    }
+
     fn files_of(&mut self, project: &Path, media: &str, path: &Path) -> Option<SeenFiles> {
         let known = self.keys.get(path);
         let key = match known.filter(|(since, _)| since.elapsed() < KEY_LASTS) {

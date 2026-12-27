@@ -107,6 +107,20 @@ const WRITERS: &[(&str, &str)] = &[
     ("uncut-server/src/brand/site.rs", "a temporary folder"),
     ("uncut-server/src/brand/used.rs", "a checked folder"),
     (
+        "uncut-server/src/remote/environments.rs",
+        "the app's data folder",
+    ),
+    ("uncut-server/src/remote/mirror.rs", "a temporary folder"),
+    (
+        "uncut-server/src/remote/transfer.rs",
+        "a chosen place outside of any project",
+    ),
+    ("uncut-server/src/server_log.rs", "the app's data folder"),
+    (
+        "uncut-server/src/uploads.rs",
+        "a new file in a checked folder",
+    ),
+    (
         "uncut-server/src/templates/film.rs",
         "the app's data folder",
     ),

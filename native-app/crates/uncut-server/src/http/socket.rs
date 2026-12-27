@@ -3,23 +3,26 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket, close_code};
+use axum::http::Uri;
 use serde::Serialize;
 use serde_json::Value;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 use uncut_protocol::{
     ClientFrame, FIRST_CREDIT, Hello, PROTOCOL, Refusal, Request, Response, Welcome,
 };
+use url::form_urlencoded;
 
 use crate::methods::{self, Kind, Method};
 use crate::refusals;
 use crate::service::{Core, Events};
 
 pub(super) const LONGEST_FRAME: usize = 16 * 1024 * 1024;
+const LONGEST_NOTE: usize = 64;
 const TIME_FOR_HELLO: Duration = Duration::from_secs(10);
 /// Past these, the client waits or is refused.
 const MOST_CALLS: usize = 64;
@@ -31,6 +34,8 @@ struct Connection {
     streams: BTreeMap<u64, Stream>,
     calls: JoinSet<(u64, Result<Value, Refusal>)>,
     wake: Arc<Notify>,
+    /// Until the server stops listening.
+    is_open: watch::Receiver<()>,
 }
 
 struct Stream {
@@ -47,13 +52,24 @@ enum End {
     Broken(&'static str),
 }
 
-pub(super) async fn talk(core: Arc<Core>, socket: WebSocket) {
+/// What a window that comes back says about how it lost its last connection.
+pub(super) fn last_drop(uri: &Uri) -> Option<String> {
+    let mut fields = form_urlencoded::parse(uri.query()?.as_bytes());
+    let (_, why) = fields.find(|(name, _)| name == "dropped")?;
+    let is_plain = |byte: u8| byte.is_ascii_alphanumeric() || b"_.,=-".contains(&byte);
+    let is_note = (1..=LONGEST_NOTE).contains(&why.len()) && why.bytes().all(is_plain);
+    is_note.then(|| why.into_owned())
+}
+
+pub(super) async fn talk(core: Arc<Core>, socket: WebSocket, is_open: watch::Receiver<()>) {
+    let since = Instant::now();
     let mut connection = Connection {
         core,
         socket,
         streams: BTreeMap::new(),
         calls: JoinSet::new(),
         wake: Arc::default(),
+        is_open,
     };
     if let End::Broken(reason) = connection.run().await {
         let frame = CloseFrame {
@@ -62,6 +78,8 @@ pub(super) async fn talk(core: Arc<Core>, socket: WebSocket) {
         };
         let _ = connection.socket.send(Message::Close(Some(frame))).await;
     }
+    let seconds = since.elapsed().as_secs();
+    tracing::info!("a window's connection closed after {seconds} s");
 }
 
 impl Connection {
@@ -101,6 +119,7 @@ impl Connection {
 
     async fn step(&mut self) -> Result<(), End> {
         tokio::select! {
+            _ = self.is_open.changed() => Err(End::Gone),
             Some(answer) = self.calls.join_next() => {
                 let (id, result) = answer.map_err(|_| End::Broken("a call failed"))?;
                 self.send_events().await?;
@@ -183,6 +202,9 @@ impl Connection {
     /// Sends what waits in the streams, in the order it happened.
     async fn send_events(&mut self) -> Result<(), End> {
         while let Some((id, event)) = self.next_event() {
+            if self.is_open.has_changed().is_err() {
+                return Err(End::Gone);
+            }
             self.send(&Response::Event { id, event }).await?;
         }
         Ok(())
