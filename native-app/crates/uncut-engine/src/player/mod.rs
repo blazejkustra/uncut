@@ -203,6 +203,12 @@ impl Player {
         self.0.moved();
     }
 
+    /// For when the library knows the levels of more sounds than it did. What plays is mixed anew with
+    /// them.
+    pub fn levels_changed(&self) {
+        self.0.order(Order::LevelsChanged);
+    }
+
     pub fn set_loudness_gain(&self, db: f64) {
         self.0.transport.set_loudness_gain(db);
     }

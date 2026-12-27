@@ -42,7 +42,10 @@ pub struct Entry {
 
 /// Files by the id of their media. May change while something plays.
 #[derive(Default)]
-pub struct Shelf(Mutex<HashMap<Id, Entry>>);
+pub struct Shelf {
+    entries: Mutex<HashMap<Id, Entry>>,
+    levels: Mutex<HashMap<Id, Arc<Envelope>>>,
+}
 
 impl Shelf {
     /// The videos of the media set, each under its file name.
@@ -64,11 +67,15 @@ impl Shelf {
     }
 
     pub fn put(&self, media: &str, entry: Entry) {
-        locked(&self.0).insert(media.to_owned(), entry);
+        locked(&self.entries).insert(media.to_owned(), entry);
+    }
+
+    pub fn put_levels(&self, media: &str, levels: Envelope) {
+        locked(&self.levels).insert(media.to_owned(), Arc::new(levels));
     }
 
     fn find(&self, media: &Id, of: impl Fn(&Entry) -> &Option<PathBuf>) -> Option<MediaAddress> {
-        let shelf = locked(&self.0);
+        let shelf = locked(&self.entries);
         of(shelf.get(media)?).clone().map(MediaAddress::File)
     }
 }
@@ -94,8 +101,8 @@ impl MediaLibrary for Shelf {
         None
     }
 
-    fn envelope(&self, _: &Id) -> Option<Arc<Envelope>> {
-        None
+    fn envelope(&self, media: &Id) -> Option<Arc<Envelope>> {
+        locked(&self.levels).get(media).cloned()
     }
 
     fn file(&self, _: &str) -> Option<PathBuf> {

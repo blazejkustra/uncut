@@ -16,6 +16,7 @@ mod levels;
 mod library;
 mod link_imports;
 mod methods;
+mod mix_levels;
 mod modules;
 mod pairing;
 mod paths;

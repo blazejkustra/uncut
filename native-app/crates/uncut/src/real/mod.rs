@@ -44,6 +44,13 @@ impl Running {
         drop(service);
     }
 
+    fn measure_for_the_mix(&self, tell: impl Fn() + Send + Sync + 'static) {
+        let service = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(service) = &*service {
+            service.measure_for_the_mix(tell);
+        }
+    }
+
     fn hold_analyses(&self, is_held: bool) {
         let service = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(service) = &*service {
@@ -122,7 +129,13 @@ impl Windows {
             artwork: Arc::new(artwork::Footages::new(footage)),
             host: Rc::new(MacHost::new(self.is_driven)),
             player: Box::new(move |tell| -> Arc<dyn Playback> {
-                playback::start(platform(), played, with_room_to_play(ours, tell))
+                let heard = ours.clone();
+                let told = with_room_to_play(ours, tell);
+                playback::start(platform(), played, told, |tell_player| {
+                    if let Some(running) = heard.upgrade() {
+                        running.measure_for_the_mix(tell_player);
+                    }
+                })
             }),
             kept: Box::new(EndsWithWindow(running)),
         })

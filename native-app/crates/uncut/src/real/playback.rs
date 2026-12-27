@@ -16,20 +16,35 @@ struct Engine {
 /// Stands where the player should be, and says in the viewer why there is none.
 struct Broken(EngineError);
 
+/// `follow_levels` gets what to call when the levels of more sounds are known.
 pub fn start(
     platform: Result<Platform, EngineError>,
     footage: Footage,
     tell: TellPlayer,
+    follow_levels: impl FnOnce(Box<dyn Fn() + Send + Sync>),
 ) -> Arc<dyn Playback> {
     let library = Arc::new(footage.clone());
     let started = platform.and_then(|platform| Player::start(platform, library, tell));
     match started {
-        Ok(player) => Arc::new(Engine { player, footage }),
+        Ok(player) => {
+            let engine = Arc::new(Engine { player, footage });
+            follow_levels(tells_levels(&engine));
+            engine
+        }
         Err(error) => {
             tracing::error!("the player didn't start: {error}");
             Arc::new(Broken(error))
         }
     }
+}
+
+fn tells_levels(engine: &Arc<Engine>) -> Box<dyn Fn() + Send + Sync> {
+    let engine = Arc::downgrade(engine);
+    Box::new(move || {
+        if let Some(engine) = engine.upgrade() {
+            engine.player.levels_changed();
+        }
+    })
 }
 
 impl Playback for Engine {

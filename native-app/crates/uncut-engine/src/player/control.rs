@@ -38,6 +38,8 @@ pub enum Order {
     Moved,
     View(View),
     Sound(SoundEvent),
+    /// The library knows the levels of more sounds.
+    LevelsChanged,
     /// All pictures of this jump are there.
     PicturesReady(u64),
     Promoted(Id),
@@ -187,6 +189,7 @@ impl Control {
                 Order::Show(..) | Order::FileOpened => {}
                 Order::View(view) => self.view = Some(view),
                 Order::Sound(event) => self.hear(event),
+                Order::LevelsChanged => self.mix_with_new_levels(),
                 Order::PicturesReady(jump) => self.transport.pictures_are_ready(jump),
                 Order::Promoted(item) => self.lanes.promote(&item),
                 Order::LaneFailed(item) => self.lanes.note_failure(&item),
@@ -257,14 +260,24 @@ impl Control {
     }
 
     fn install(&mut self, timeline: Arc<Timeline>) {
-        let envelope = |media: &str| self.library.envelope(&media.to_owned());
-        let measured = Measured::of(&timeline, &envelope);
-        self.transport
-            .set_mix(Arc::clone(&timeline), Arc::new(measured));
+        self.mix(&timeline);
         let media = &timeline.project().media;
         self.drawings.read(media, self.library.as_ref());
         self.close_files_of_others(media);
         self.playing = Playing::Timeline(timeline);
+    }
+
+    fn mix(&self, timeline: &Arc<Timeline>) {
+        let envelope = |media: &str| self.library.envelope(&media.to_owned());
+        let measured = Measured::of(timeline, &envelope);
+        self.transport
+            .set_mix(Arc::clone(timeline), Arc::new(measured));
+    }
+
+    fn mix_with_new_levels(&self) {
+        if let Playing::Timeline(timeline) = &self.playing {
+            self.mix(timeline);
+        }
     }
 
     fn close_files_of_others(&self, media: &[Arc<Media>]) {
