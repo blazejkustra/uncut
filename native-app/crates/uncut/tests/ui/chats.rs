@@ -9,6 +9,7 @@ use uncut_store::history::{AgentChange, DEFAULT_AGENT_ID, TurnRecord};
 
 use crate::agents::{command, decisions};
 use crate::app::{App, At, middle};
+use crate::real::Place;
 use crate::studio::{
     Studio, answered, are_over, asks, choose, draft, edit, field, last, named, read, ready, say,
     title, turns, until,
@@ -298,4 +299,47 @@ fn always_ends_the_asking_and_the_words_of_the_chat_can_be_selected() {
     app.right_click(at);
     assert!(app.find("Copy").is_some());
     app.picture("chat-text-selected");
+}
+
+/// The path on a card that ends with a name.
+fn asked_for(app: &mut App, end: &str) -> String {
+    let tree = app.tree();
+    let mut names = tree.iter().filter_map(|it| it["name"].as_str());
+    let name = names.find(|it| it.starts_with('/') && it.ends_with(end));
+    name.unwrap_or_else(|| panic!("no path ends with {end}"))
+        .to_string()
+}
+
+#[test]
+fn an_agent_asks_before_it_exports_and_before_it_sees_a_file_outside_the_project() {
+    let place = Place::new();
+    let shot = place.clip("reference.mp4", 2);
+    let tool = |name: &str, args: Value| json!({ "tool": name, "args": args });
+    let plan = json!([[
+        read(),
+        edit("Add the harbour", &[title("Harbour", 0)]),
+        tool(
+            "export_video",
+            json!({ "preset": "draft", "name": "teaser" })
+        ),
+        tool("reference_frames", json!({ "path": shot })),
+        text("It is exported."),
+    ]]);
+    let studio = Studio::new(&plan);
+    let mut app = studio.open();
+    ready(&mut app);
+    say(&mut app, "Export it and look at the reference");
+    until(&mut app, "the export", asks);
+    let output = asked_for(&mut app, "teaser.mp4");
+    app.picture("chat-export-asks");
+    app.press("Allow once");
+    until(&mut app, "the reference", |state| {
+        asks(state) && state["chat"]["requests"][0] != "Export the video"
+    });
+    assert!(PathBuf::from(&output).is_file(), "{output}");
+    app.picture("chat-reference-asks");
+    app.press("Deny");
+    until(&mut app, "the end", are_over(1));
+    let told = studio.results().last().unwrap().to_string();
+    assert!(told.contains("the user said no"), "{told}");
 }
