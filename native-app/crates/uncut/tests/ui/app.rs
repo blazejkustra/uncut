@@ -365,8 +365,9 @@ impl App {
         while !is_so(self) {
             if start.elapsed() > PATIENCE {
                 let state = self.state_now();
-                let (toast, words) = (&state["toast"], &state["words"]);
-                panic!("never {what}; the window says {toast}, words {words}");
+                let (toast, notes) = (&state["toast"], &state["notes"]);
+                let words = &state["words"];
+                panic!("never {what}; the window says {toast}, notes {notes}, words {words}");
             }
             std::thread::sleep(LOOK);
         }

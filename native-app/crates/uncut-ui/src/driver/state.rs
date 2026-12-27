@@ -193,6 +193,7 @@ fn analyses(shell: &Shell, cx: &App) -> Value {
         "jobs": analyses.all().iter().map(|job| json!({
             "media": job.media_id, "analyzer": crate::analyses::wire_name(job.analyzer),
             "phase": format!("{:?}", job.phase), "progress": job.progress, "error": job.error,
+            "words": crate::analyses::in_words(job),
         })).collect::<Vec<_>>(),
         "model": models.map(|it| &it.selected),
         "ready": models.map(crate::analyses::is_ready),

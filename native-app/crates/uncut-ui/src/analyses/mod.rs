@@ -58,7 +58,7 @@ pub fn in_words(job: &AnalysisJob) -> String {
     let percent = (job.progress * 100.0).round();
     let is_speech = job.analyzer == AnalyzerName::Transcript;
     match (job.phase, job.waiting, job.stage) {
-        (AnalysisPhase::Queued, Some(WaitsFor::Export), _) => {
+        (_, Some(WaitsFor::Export), None) => {
             "Waiting for the export to finish".to_string()
         }
         (AnalysisPhase::Queued, None, _) if is_speech => "Waiting to transcribe".to_string(),

@@ -17,8 +17,8 @@ const RESTS: &str = "Proxy. The proxy is made. The preview plays the original (S
 /// Goes from dark to light, in 4K.
 fn sunrise(place: &Place) -> PathBuf {
     let path = place.path().join("sunrise.mp4");
-    let picture = "gradients=s=3840x2160:r=30:d=3:c0=black:c1=0x202020:x0=0:x1=3840,\
-                   eq=brightness='t/4':eval=frame";
+    let picture = "gradients=s=3840x2160:r=30:d=1:c0=black:c1=0x202020:x0=0:x1=3840,\
+                   eq=brightness='t*3/4':eval=frame";
     let arguments = ["-f", "lavfi", "-i", picture, "-c:v", "libx264"];
     let quick = ["-preset", "ultrafast", "-pix_fmt", "yuv420p"];
     make(&[&arguments[..], &quick[..]].concat(), &path);

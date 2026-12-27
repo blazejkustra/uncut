@@ -299,3 +299,27 @@ fn the_transcript_fits_a_small_window() {
     assert!(app.find("Remove fillers").is_some());
     app.picture("words-narrow-tools");
 }
+
+#[test]
+fn transcribing_stands_still_during_an_export_and_goes_on_after_it() {
+    let talk = Talk::new();
+    let mut app = talk.open();
+    let slow = talk.tool("slow");
+    fs::write(&slow, "").unwrap();
+    app.press("Transcribe talk.mp4");
+    app.until("the first part", |app| {
+        job(app)["progress"].as_f64() > Some(0.3)
+    });
+    app.key("cmd+e");
+    app.key("cmd+return");
+    app.until("it waits", |app| {
+        job(app)["words"] == "Waiting for the export to finish"
+    });
+    fs::remove_file(&slow).unwrap();
+    app.key("escape");
+    app.picture("words-wait-for-export");
+    while app.state_now()["exports"][0]["phase"] != "done" {
+        assert_eq!(count(&mut app), 0, "it goes on during the export");
+    }
+    app.until("the words", |app| count(app) == 12);
+}

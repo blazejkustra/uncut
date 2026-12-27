@@ -294,11 +294,11 @@ impl Entries {
         })
     }
 
-    /// Whether a job that waits changed.
+    /// Those that run stand still too. Whether a job changed.
     pub fn set_waiting_for_export(&mut self, is_busy: bool) -> bool {
         let mut has_changed = false;
         for entry in self.active() {
-            if entry.job.phase == JobPhase::Queued && entry.job.waits_for_export != is_busy {
+            if entry.job.waits_for_export != is_busy {
                 entry.job.waits_for_export = is_busy;
                 has_changed = true;
             }

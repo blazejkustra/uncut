@@ -10,7 +10,7 @@ use std::thread::{self, Thread};
 use crate::support::sounds::{Source, say};
 use crate::support::{Connection, Server, service};
 use serde_json::{Value, json};
-use uncut_protocol::{BrandGet, Nothing, call};
+use uncut_protocol::{BrandGet, Nothing, PluginsAddComponent, WhichPlugin, call};
 
 const LOGO: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 20"><path fill="#0a7cff" d="M0 0h80v20H0z"/></svg>"##;
 const PAGE: &str = r##"<html><head><title>Acme</title>
@@ -193,4 +193,16 @@ fn the_window_can_ask_for_the_brand_before_anything_else() {
     let client = service.client();
     let state = without_a_runtime(call::<BrandGet>(&client, Nothing {})).unwrap();
     assert!(state.kits.is_empty());
+}
+
+#[test]
+fn the_window_can_ask_for_a_component_before_anything_else() {
+    let folder = tempfile::tempdir().unwrap();
+    let service = service(folder.path());
+    let client = service.client();
+    let which = WhichPlugin {
+        id: "no.such".into(),
+    };
+    let added = without_a_runtime(call::<PluginsAddComponent>(&client, which));
+    assert!(added.is_err());
 }
