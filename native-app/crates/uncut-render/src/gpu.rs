@@ -1,5 +1,5 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use wgpu::{Device, DeviceDescriptor, DeviceType, Features, PollType, Queue, SubmissionIndex};
 
@@ -16,18 +16,33 @@ pub struct Gpu {
 impl Gpu {
     /// Metal on the Mac, Vulkan on Linux, a software adapter when there is nothing else.
     pub fn new() -> Result<Arc<Self>, RenderError> {
+        if cfg!(target_os = "linux") {
+            return Self::kept();
+        }
         pollster::block_on(Self::open())
+    }
+
+    /// The one this process has, until it is lost. Vulkan's loader looks devices up in a list without
+    /// a lock, and crashes when another thread opens or closes one at that moment.
+    fn kept() -> Result<Arc<Self>, RenderError> {
+        static KEPT: Mutex<Option<Arc<Gpu>>> = Mutex::new(None);
+        let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(gpu) = kept.as_ref().filter(|gpu| !gpu.is_lost()) {
+            return Ok(Arc::clone(gpu));
+        }
+        let gpu = pollster::block_on(Self::open())?;
+        *kept = Some(Arc::clone(&gpu));
+        Ok(gpu)
+    }
+
+    fn is_lost(&self) -> bool {
+        self.is_lost.load(Ordering::Relaxed)
     }
 
     async fn open() -> Result<Arc<Self>, RenderError> {
         let no_adapter = |error: &dyn std::fmt::Display| RenderError::NoAdapter(error.to_string());
         let mut wanted = wgpu::InstanceDescriptor::new_without_display_handle();
         wanted.backends = wgpu::Backends::METAL | wgpu::Backends::VULKAN;
-        if cfg!(target_os = "linux") {
-            // It names things, for which Vulkan's loader looks up their device without a lock, and
-            // crashes when another thread opens or closes one at that moment.
-            wanted.flags.remove(wgpu::InstanceFlags::DEBUG);
-        }
         let instance = wgpu::Instance::new(wanted);
         let options = wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
@@ -68,7 +83,7 @@ impl Gpu {
             submission_index: submission,
             timeout: None,
         });
-        if waited.is_err() || self.is_lost.load(Ordering::Relaxed) {
+        if waited.is_err() || self.is_lost() {
             return Err(RenderError::DeviceLost);
         }
         Ok(())
