@@ -145,6 +145,15 @@ impl Making {
         self.choices.entry(key).or_insert(Choices::Asked)
     }
 
+    /// They are asked for again when they are needed.
+    pub fn forget_choices(&mut self, option: &str, cx: &mut Context<Self>) {
+        let generators = self.choices.keys().filter(|(_, it)| it == option);
+        let generators: Vec<_> = generators.cloned().collect();
+        for key in generators {
+            self.ask_choices(key, cx);
+        }
+    }
+
     fn ask_choices(&self, key: (String, String), cx: &Context<Self>) {
         let which = WhichChoices {
             generator: key.0.clone(),

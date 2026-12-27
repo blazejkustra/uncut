@@ -185,7 +185,7 @@ impl Voices {
         Ok((id, cancel))
     }
 
-    fn clone_from(&self, from: &Recording, cancel: &Cancel) -> Result<VoiceInfo, NoVoice> {
+    fn make(&self, from: &Recording, cancel: &Cancel) -> Result<VoiceInfo, NoVoice> {
         let mut status = |status: String| {
             self.change_clone(|job| job.status = Some(status));
         };
@@ -226,7 +226,7 @@ impl Voices {
     ) -> Result<VoiceInfo, Refusal> {
         let from = check(asked, open)?;
         let (_, cancel) = self.begin(&from.name)?;
-        let cloned = on_a_thread(turn, cancel, move |cancel| self.clone_from(&from, cancel));
+        let cloned = on_a_thread(turn, cancel, move |cancel| self.make(&from, cancel));
         cloned.await.map_err(NoVoice::into_refusal)
     }
 }
@@ -243,7 +243,7 @@ pub(crate) fn clone(core: &Arc<Core>, asked: CloneVoice) -> Answer<VoiceStarted>
     core.off_the_loop(move || {
         let from = check(asked, shown.project().as_ref())?;
         let (job_id, cancel) = voices.begin(&from.name)?;
-        std::thread::spawn(move || voices.clone_from(&from, &cancel));
+        std::thread::spawn(move || voices.make(&from, &cancel));
         Ok(VoiceStarted { job_id })
     })
 }

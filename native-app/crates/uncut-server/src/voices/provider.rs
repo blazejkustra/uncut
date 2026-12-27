@@ -41,8 +41,7 @@ impl Provider for ReverbTools {
                     structured: Some(json!({ "model": MODEL_NAME, "seconds": seconds })),
                     ..PluginResult::default()
                 },
-                Err(NoVoice::Cancelled) => PluginResult::error("Cancelled."),
-                Err(NoVoice::Failed(why) | NoVoice::Refused(why)) => PluginResult::error(why),
+                Err(error) => PluginResult::error(error.message()),
             }
         })
     }

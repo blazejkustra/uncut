@@ -54,5 +54,6 @@ mod times;
 mod titles;
 mod together;
 mod troubles;
+mod voices;
 mod welcome;
 mod words;

@@ -42,6 +42,7 @@ uncut-ui.workspace = true
 image = { workspace = true, features = ["png"] }
 uncut-analysis.workspace = true
 tempfile.workspace = true
+uncut-voice = { workspace = true, features = ["test-support"] }
 
 [[test]]
 name = "ui"

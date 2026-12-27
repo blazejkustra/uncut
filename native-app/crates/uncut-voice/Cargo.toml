@@ -12,7 +12,8 @@ repository.workspace = true
 workspace = true
 
 [features]
-test-support = []
+# A model of a few numbers and a server for it.
+test-support = ["dep:tempfile"]
 
 [dependencies]
 candle-core.workspace = true
@@ -21,6 +22,7 @@ regex.workspace = true
 rquickjs.workspace = true
 serde = { workspace = true }
 serde_json.workspace = true
+tempfile = { workspace = true, optional = true }
 thiserror.workspace = true
 tokenizers.workspace = true
 uncut-features.workspace = true

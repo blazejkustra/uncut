@@ -9,6 +9,7 @@ use uncut_protocol::{
 };
 
 use super::Generate;
+use super::voice::{VOICE, has_own_voices};
 use crate::making::{Choices, is_voiceover, length_name, options_of, size_name};
 use crate::parts::{Look as _, Select, Switch, words};
 use crate::theme;
@@ -33,6 +34,9 @@ impl Generate {
                 GeneratorOptionKind::Toggle => self.toggle(generator, option, cx),
                 GeneratorOptionKind::Choice => self.choice(generator, option, cx),
             });
+            if option.id == VOICE && has_own_voices(generator) {
+                rows.push(self.own_voices(generator, cx));
+            }
         }
         if is_voiceover(&generator.id) {
             rows.push(self.place_row(cx));
@@ -80,7 +84,7 @@ impl Generate {
         Some(option_row("Length", select))
     }
 
-    fn set(&mut self, option: &str, value: OptionValue, cx: &mut Context<Self>) {
+    pub(super) fn set(&mut self, option: &str, value: OptionValue, cx: &mut Context<Self>) {
         self.options.insert(option.to_string(), value);
         cx.notify();
     }
@@ -205,7 +209,7 @@ fn own_choice(option: &GeneratorOption, value: &str) -> GeneratorChoice {
     })
 }
 
-fn option_row(name: impl Into<SharedString>, control: impl IntoElement) -> AnyElement {
+pub(super) fn option_row(name: impl Into<SharedString>, control: impl IntoElement) -> AnyElement {
     let name = name.into();
     div()
         .id(SharedString::from(format!("row {name}")))

@@ -1,11 +1,16 @@
 //! Files in the shape of the real model's with a few numbers in them, for tests. What they say is
 //! noise.
 
+use std::collections::HashMap;
 use std::fs;
-use std::io;
+use std::io::{self, BufRead, BufReader, Write};
+use std::net::TcpListener;
 use std::path::Path;
+use std::time::Duration;
 
 use serde_json::{Map, json};
+
+use crate::Voice;
 
 const HIDDEN: usize = 32;
 const LATENT: usize = 8;
@@ -23,6 +28,49 @@ pub fn write_tiny_model(model: &Path, codec: &Path, tokenizer: &Path) -> io::Res
     write(model, &reverb())?;
     write(codec, &higgs())?;
     fs::write(tokenizer, TOKENIZER)
+}
+
+/// Serves the files under the names the app knows the real ones by, each after a pause. Its address
+/// goes into `UNCUT_REVERB_MODEL_URL`.
+pub fn serve_tiny_model(pause: Duration) -> io::Result<String> {
+    let folder = tempfile::tempdir()?;
+    let at = |name: &str| folder.path().join(name);
+    let names = [
+        "reverb-int4.safetensors",
+        "higgs-codec.safetensors",
+        "tokenizer.json",
+    ];
+    write_tiny_model(&at(names[0]), &at(names[1]), &at(names[2]))?;
+    let mut files = HashMap::new();
+    for name in names {
+        files.insert(format!("/{name}"), fs::read(at(name))?);
+    }
+    let preset = Voice {
+        language: "en".into(),
+        transcript: "A voice that comes with the model.".into(),
+        frames: 100,
+        speech_frames: None,
+        codes: vec![0; 800],
+    };
+    let preset = serde_json::to_vec(&preset)?;
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = format!("http://{}", listener.local_addr()?);
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut lines = BufReader::new(&stream).lines().map_while(Result::ok);
+            let asked = lines.next().unwrap_or_default();
+            lines.take_while(|line| !line.is_empty()).for_each(drop);
+            let path = asked.split(' ').nth(1).unwrap_or_default();
+            let body = files.get(path).unwrap_or(&preset);
+            std::thread::sleep(pause);
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            stream.write_all(&[head.as_bytes(), body].concat()).ok();
+        }
+    });
+    Ok(address)
 }
 
 fn reverb() -> Tensors {

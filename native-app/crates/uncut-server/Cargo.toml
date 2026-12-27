@@ -62,3 +62,7 @@ libc.workspace = true
 [dev-dependencies]
 uncut-engine = { workspace = true, features = ["test-support"] }
 uncut-media = { workspace = true, features = ["test-support"] }
+tokio-tungstenite.workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+uncut-voice = { workspace = true, features = ["test-support"] }

@@ -106,6 +106,8 @@ pub trait Ear: Send + Sync {
 pub trait TakeFolders: Send + Sync {
     /// The folder of a take with several files, or the one for all takes.
     fn make(&self, project: &Path, take: Option<&str>) -> Result<PathBuf, String>;
+    /// A file for a recording that a voice is made of. The one before goes.
+    fn voice(&self) -> Result<PathBuf, String>;
     /// A take that isn't kept: its folder or its file.
     fn remove(&self, take: &Path);
 }

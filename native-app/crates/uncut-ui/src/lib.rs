@@ -50,6 +50,7 @@ mod timeline;
 mod tool_keys;
 mod transport;
 mod values;
+mod voices;
 pub mod when;
 mod window_size;
 mod words;

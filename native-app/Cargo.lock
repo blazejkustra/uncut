@@ -9252,6 +9252,7 @@ dependencies = [
  "uncut-server",
  "uncut-store",
  "uncut-ui",
+ "uncut-voice",
 ]
 
 [[package]]
@@ -9442,6 +9443,8 @@ dependencies = [
  "litemap",
  "log",
  "memchr",
+ "memmap2",
+ "num-complex",
  "num-traits",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -9461,6 +9464,7 @@ dependencies = [
  "profiling",
  "quote",
  "rand 0.9.5",
+ "rand_distr",
  "regex",
  "regex-automata",
  "regex-syntax",
@@ -9490,6 +9494,7 @@ dependencies = [
  "writeable",
  "yoke",
  "zerofrom",
+ "zeroize",
  "zerotrie",
  "zerovec",
 ]

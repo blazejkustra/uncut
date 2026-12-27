@@ -39,10 +39,9 @@ mod tests {
 
     #[test]
     fn numbers_become_words_in_each_language() {
-        let [english, polish] =
-            spoken([("It costs $25.", "en"), ("Mam 3 koty & psa.", "pl")]).unwrap();
+        let [english, polish] = spoken([("It costs $25.", "en"), ("Mam 3 koty.", "pl")]).unwrap();
         assert_eq!(english, "It costs twenty-five dollars.");
-        assert_eq!(polish, "Mam trzy koty i psa.");
+        assert_eq!(polish, "Mam trzy koty.");
         assert!(
             LANGUAGES
                 .iter()

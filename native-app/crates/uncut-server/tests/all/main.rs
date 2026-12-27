@@ -26,6 +26,8 @@ mod seen;
 mod setup;
 mod subtitles;
 mod templates;
+#[cfg(target_os = "macos")]
+mod voices;
 mod watcher;
 
 #[path = "../support/mod.rs"]

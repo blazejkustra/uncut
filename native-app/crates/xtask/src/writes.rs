@@ -12,6 +12,10 @@ use syn::{ExprPath, File, Item, ItemUse, Macro, UseTree};
 use crate::sources::{each_file_of_the_app, is_only_for_tests};
 
 const WRITERS: &[(&str, &str)] = &[
+    ("uncut-server/src/voices/store.rs", "the app's data folder"),
+    ("uncut-server/src/voices/worker.rs", "a temporary folder"),
+    ("uncut-voice/src/tiny.rs", "a temporary folder"),
+    ("uncut/src/real/recording.rs", "the app's data folder"),
     (
         "uncut-agent/src/chat/old_file.rs",
         "renames a file at a checked place",

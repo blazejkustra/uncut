@@ -19,5 +19,5 @@ pub use self::place::Place;
 pub use self::sound::wav;
 pub use self::speaker::{ModelFiles, Speaker, VoiceMaker};
 #[cfg(any(test, feature = "test-support"))]
-pub use self::tiny::write_tiny_model;
+pub use self::tiny::{serve_tiny_model, write_tiny_model};
 pub use self::voice::{FRAMES_PER_SECOND, SAMPLE_RATE, Voice};

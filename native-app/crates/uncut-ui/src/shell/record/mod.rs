@@ -18,7 +18,7 @@ use self::devices::Devices;
 #[cfg(feature = "driver")]
 pub use self::floating::Bar;
 pub use self::floating::{open_bar, open_count, where_is};
-use self::meter::meter;
+pub(in crate::shell) use self::meter::meter;
 pub(crate) use self::picker::open_for_agent;
 use crate::assets::Icon;
 use crate::desk::Models;
@@ -448,7 +448,7 @@ fn shortened(text: &str, most: usize) -> String {
 }
 
 /// 1:02:03.4
-pub(super) fn clock(seconds: f64) -> String {
+pub(in crate::shell) fn clock(seconds: f64) -> String {
     let tenths = (seconds * 10.0).floor() as u64;
     let (hours, minutes) = (tenths / 36_000, tenths / 600 % 60);
     let rest = tenths % 600;

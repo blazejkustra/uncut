@@ -16,12 +16,12 @@ aho-corasick = "1"
 arrayvec = { version = "0.7", default-features = false, features = ["std"] }
 axum = { version = "0.8", features = ["ws"] }
 bitflags = { version = "2", default-features = false, features = ["std"] }
-bytemuck = { version = "1", default-features = false, features = ["aarch64_simd", "derive", "extern_crate_alloc", "min_const_generics"] }
+bytemuck = { version = "1", default-features = false, features = ["aarch64_simd", "derive", "extern_crate_alloc", "min_const_generics", "wasm_simd"] }
 clap = { version = "4", features = ["derive", "env"] }
 clap_builder = { version = "4", default-features = false, features = ["color", "env", "help", "std", "suggestions", "usage"] }
 color = { version = "0.3", default-features = false, features = ["bytemuck", "std"] }
 crossbeam-utils = "0.8"
-either = { version = "1", default-features = false, features = ["use_std"] }
+either = { version = "1", features = ["use_std"] }
 errno = "0.3"
 euclid = { version = "0.22", features = ["libm"] }
 foldhash = "0.2"
@@ -31,7 +31,7 @@ futures-io = "0.3"
 futures-sink = "0.3"
 futures-util = { version = "0.3", default-features = false, features = ["async-await-macro", "channel", "io", "sink"] }
 getrandom = { version = "0.4", default-features = false, features = ["std", "sys_rng"] }
-half = { version = "2", features = ["num-traits"] }
+half = { version = "2", features = ["bytemuck", "num-traits", "rand_distr", "use-intrinsics", "zerocopy"] }
 hashbrown = "0.17"
 hyper = { version = "1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1", features = ["client-legacy", "client-proxy", "http1", "server", "service"] }
@@ -43,12 +43,15 @@ kurbo = "0.13"
 litemap = { version = "0.8", default-features = false, features = ["alloc"] }
 log = { version = "0.4", default-features = false, features = ["serde", "std"] }
 memchr = "2"
+memmap2 = { version = "0.9", features = ["stable_deref_trait"] }
+num-complex = { version = "0.4", features = ["bytemuck"] }
 num-traits = { version = "0.2", features = ["i128", "libm"] }
 once_cell = "1"
 peniko = { version = "0.6", features = ["bytemuck"] }
 potential_utf = { version = "0.1", default-features = false, features = ["alloc", "zerovec"] }
 profiling = "1"
 rand = "0.9"
+rand_distr = "0.5"
 regex-automata = { version = "0.4", default-features = false, features = ["dfa-onepass", "hybrid", "meta", "nfa", "perf", "std", "unicode"] }
 regex-syntax = "0.8"
 rust-embed = { version = "8", default-features = false, features = ["debug-embed", "include-exclude"] }
@@ -61,7 +64,7 @@ serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "
 slab = "0.4"
 slotmap = "1"
 smallvec = { version = "1", default-features = false, features = ["const_new", "union"] }
-stable_deref_trait = { version = "1", default-features = false, features = ["alloc"] }
+stable_deref_trait = "1"
 sync_wrapper = { version = "1", default-features = false, features = ["futures"] }
 tinystr = { version = "0.8", default-features = false, features = ["alloc", "zerovec"] }
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
@@ -73,6 +76,7 @@ uuid = { version = "1", features = ["serde", "v4"] }
 writeable = { version = "0.6", default-features = false, features = ["alloc"] }
 yoke = { version = "0.8", features = ["derive"] }
 zerofrom = { version = "0.1", default-features = false, features = ["alloc", "derive"] }
+zeroize = { version = "1", features = ["derive"] }
 zerotrie = { version = "0.2", default-features = false, features = ["alloc", "yoke", "zerofrom"] }
 zerovec = { version = "0.11", default-features = false, features = ["alloc", "derive", "yoke"] }
 

@@ -131,11 +131,11 @@ impl Generate {
     }
 }
 
-fn small(button: Button) -> Button {
+pub(super) fn small(button: Button) -> Button {
     button.size(theme::SMALL).height(theme::DENSE)
 }
 
-fn problem(id: &'static str, why: String, help: Option<Button>) -> AnyElement {
+pub(super) fn problem(id: &'static str, why: String, help: Option<Button>) -> AnyElement {
     div()
         .id(id)
         .role(Role::Alert)

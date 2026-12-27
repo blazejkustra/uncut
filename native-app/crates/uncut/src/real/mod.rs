@@ -162,7 +162,7 @@ impl Windows {
             artwork: Arc::new(artwork::Footages::new(footage, library)),
             host: Rc::new(MacHost::new(self.is_driven)),
             ear: Arc::new(ear),
-            studio: recording::studio(),
+            studio: recording::studio(&self.data_folder),
             player: Box::new(move |tell| -> Arc<dyn Playback> {
                 let heard = ours.clone();
                 let told = with_room_to_play(ours, tell);

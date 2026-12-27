@@ -1,7 +1,10 @@
 //! The library's Generate section: what to make, with what, and what it costs.
 
 mod again;
+mod booth;
+mod cloning;
 mod options;
+mod voice;
 mod work;
 
 use gpui::prelude::FluentBuilder as _;
@@ -14,6 +17,7 @@ use gpui_kit::component::input::{Enter, InputEvent, Textarea, TextareaState};
 use uncut_protocol::{GenerateKind, GenerateOptions, GenerateRequest, GeneratorInfo, KeyProvider};
 
 pub use self::again::draft_of;
+use self::cloning::CloneForm;
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::making::{
@@ -25,6 +29,7 @@ use crate::parts::{
 use crate::setup::machine;
 use crate::shell::key_form::KeyForm;
 use crate::theme;
+use crate::voices::Voices;
 
 const SIDE: f32 = 16.0;
 const KINDS: [(GenerateKind, &str); 3] = [
@@ -36,6 +41,11 @@ const KINDS: [(GenerateKind, &str); 3] = [
 pub struct Generate {
     models: Models,
     making: Entity<Making>,
+    voices: Entity<Voices>,
+    /// The form for a voice of the user, while it is open.
+    cloning: Option<Entity<CloneForm>>,
+    /// The user is asked whether the chosen voice really goes.
+    removing: bool,
     kind: GenerateKind,
     /// The generator the user chose, if any.
     chosen: Option<String>,
@@ -61,6 +71,10 @@ impl Generate {
             cx.notify();
         })
         .detach();
+        let voices = cx.new(|cx| Voices::new(&models.session, window, cx));
+        cx.observe(&voices, |_, _, cx| cx.notify()).detach();
+        cx.subscribe(&voices, |this, _, news, cx| this.hear_of_voices(news, cx))
+            .detach();
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&models.desk, window, |this, _, ask, window, cx| {
             this.answer(ask, window, cx);
@@ -82,6 +96,9 @@ impl Generate {
         Self {
             models,
             making,
+            voices,
+            cloning: None,
+            removing: false,
             kind: GenerateKind::Image,
             chosen: None,
             prompt,
@@ -132,6 +149,7 @@ impl Generate {
         self.size = None;
         self.seconds = None;
         self.options.clear();
+        (self.cloning, self.removing) = (None, false);
     }
 
     fn choose_kind(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -360,6 +378,7 @@ impl Generate {
             .child(button)
             .children(is_news.then(|| {
                 words(price.clone(), theme::SMALL, theme::TEXT_3)
+                    .max_w_full()
                     .id("price")
                     .role(Role::Status)
                     .aria_label(price)

@@ -8,9 +8,14 @@ use uncut_media::capture::Recorder;
 use uncut_protocol::CAPTURE_FOLDER;
 use uncut_ui::host::{Studio, TakeFolders};
 
-struct InProject;
+/// Takes go into the project, and recordings for a voice into the app's folder.
+struct Folders {
+    data: PathBuf,
+}
 
-impl TakeFolders for InProject {
+const VOICE_FOLDER: &str = "voice-takes";
+
+impl TakeFolders for Folders {
     fn make(&self, project: &Path, take: Option<&str>) -> Result<PathBuf, String> {
         let folder = match take {
             Some(take) => Path::new(CAPTURE_FOLDER).join(take),
@@ -18,6 +23,18 @@ impl TakeFolders for InProject {
         };
         uncut_store::folder_in_project(project, folder)
             .map_err(|error| format!("The project's folder can't be written to: {error}"))
+    }
+
+    fn voice(&self) -> Result<PathBuf, String> {
+        let folder = self.data.join(VOICE_FOLDER);
+        let kept = match fs::remove_dir_all(&folder) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => fs::create_dir_all(&folder),
+        };
+        kept.map_err(|error| format!("The recording has no place to go: {error}"))?;
+        let moment = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        let number = moment.unwrap_or_default().as_millis();
+        Ok(folder.join(format!("take-{number}.m4a")))
     }
 
     fn remove(&self, take: &Path) {
@@ -58,9 +75,9 @@ fn drawn() -> Option<Arc<dyn Recorder>> {
     None
 }
 
-pub fn studio() -> Studio {
+pub fn studio(data: &Path) -> Studio {
     Studio {
         recorder: drawn().unwrap_or_else(uncut_mac::capture::recorder),
-        folders: Arc::new(InProject),
+        folders: Arc::new(Folders { data: data.into() }),
     }
 }

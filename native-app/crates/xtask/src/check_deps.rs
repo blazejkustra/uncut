@@ -6,7 +6,7 @@ use cargo_metadata::{Metadata, PackageId};
 
 use crate::cargo;
 
-const MAC_MEMBERS: [&str; 3] = ["uncut", "uncut-mac", "uncut-ui"];
+const MAC_MEMBERS: [&str; 4] = ["uncut", "uncut-mac", "uncut-ui", "uncut-voice"];
 
 const FORBIDDEN_FAMILIES: [&str; 13] = [
     "alsa",

@@ -1,5 +1,6 @@
 //! Plays a sound of the library beside the player, before it is in the project.
 
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
@@ -98,7 +99,11 @@ impl Shared {
     }
 
     fn open(&self, sound: &str) -> Result<(Arc<MediaFile>, f64), String> {
-        let address = MediaAddress::File(self.sounds.file(sound)?);
+        let file = match Path::new(sound).is_absolute() {
+            true => PathBuf::from(sound),
+            false => self.sounds.file(sound)?,
+        };
+        let address = MediaAddress::File(file);
         let file = MediaFile::open(&address, &self.tools).map_err(|_| UNREADABLE)?;
         let seconds = file.probe().duration_seconds;
         let seconds = seconds.filter(|seconds| *seconds > 0.0).ok_or(UNREADABLE)?;
