@@ -178,6 +178,8 @@ pub trait WindowHost: uncut_engine::WindowHost {
     fn listen_for_quit(&self, tell: Box<dyn Fn()>);
     /// False when nobody outside of the app waits.
     fn answer_quit(&self, may_quit: bool) -> bool;
+    /// `tell` hears whether the system asks for less motion, now and after every change.
+    fn listen_for_reduced_motion(&self, tell: Box<dyn Fn(bool)>);
     /// Returns where the folder is in the Bin.
     fn move_to_bin(&self, folder: &Path) -> Result<PathBuf, String>;
     /// Of the system, as "27.2".

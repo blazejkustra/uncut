@@ -31,6 +31,7 @@ mod making;
 mod menus;
 mod missing;
 mod mixer;
+mod motion;
 mod names;
 mod number;
 mod outlines;

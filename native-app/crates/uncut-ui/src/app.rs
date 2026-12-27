@@ -17,6 +17,7 @@ use crate::assets::{Assets, load_fonts};
 use crate::environments;
 use crate::host::{Outside, WindowHost, WindowView};
 use crate::leaving;
+use crate::motion;
 use crate::preferences::{self, Keeper};
 use crate::routing::{self, Wishes};
 use crate::setup::{self, Setup};
@@ -101,6 +102,7 @@ pub fn run(mut options: Options) {
         cx.set_global(Start(options));
         menus::install(cx);
         leaving::install(cx);
+        motion::install(cx);
         routing::install(asked.1, cx);
         open_window(cx);
         #[cfg(feature = "driver")]

@@ -184,6 +184,10 @@ impl WindowHost for MacHost {
         uncut_mac::answer_quit(may_quit)
     }
 
+    fn listen_for_reduced_motion(&self, tell: Box<dyn Fn(bool)>) {
+        uncut_mac::listen_for_reduced_motion(tell);
+    }
+
     fn move_to_bin(&self, folder: &Path) -> Result<PathBuf, String> {
         match std::env::var_os("UNCUT_BIN") {
             Some(bin) => move_into(folder, Path::new(&bin)),
