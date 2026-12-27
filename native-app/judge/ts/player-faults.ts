@@ -13,7 +13,7 @@ const only = process.argv[2] ?? "";
 
 function copyCrates() {
   mkdirSync(copy, { recursive: true });
-  for (const name of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates", "assets", "judge/media", "target/media-set"])
+  for (const name of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo", "c", "crates", "assets", "judge/media", "target/media-set"])
     if (existsSync(join(APP, name))) cpSync(join(APP, name), join(copy, name), { recursive: true });
   cpSync(join(REPOSITORY, "spec"), join(scratch, "spec"), { recursive: true });
 }

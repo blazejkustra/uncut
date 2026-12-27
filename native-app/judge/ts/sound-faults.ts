@@ -12,7 +12,7 @@ const target = join(scratch, "target");
 
 function copyCrates() {
   mkdirSync(join(copy, "native-app"), { recursive: true });
-  for (const name of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates", "assets"])
+  for (const name of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo", "c", "crates", "assets"])
     cpSync(join(APP, name), join(copy, "native-app", name), { recursive: true });
   cpSync(join(REPOSITORY, "spec"), join(copy, "spec"), { recursive: true });
 }
