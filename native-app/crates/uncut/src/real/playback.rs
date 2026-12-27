@@ -1,8 +1,11 @@
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use uncut_audio::Level;
 use uncut_core::Timeline;
 use uncut_engine::{Platform, Player, Program};
+use uncut_protocol::{
+    Client, Nothing, ProxyPhase, ProxyState, ProxyStates, Subscription, subscribe,
+};
 use uncut_server::Footage;
 use uncut_ui::host::{
     EngineError, Levels, Loud, Pixels, Playback, PlayerStats, PlayheadTrack, Position, TellPlayer,
@@ -12,6 +15,7 @@ use uncut_ui::host::{
 struct Engine {
     player: Player,
     footage: Footage,
+    _copies: Mutex<Subscription>,
 }
 
 /// Stands where the player should be, and says in the viewer why there is none.
@@ -20,6 +24,7 @@ struct Broken(EngineError);
 /// `follow_levels` gets what to call when the levels of more sounds are known.
 pub fn start(
     platform: Result<Platform, EngineError>,
+    client: &Arc<dyn Client>,
     footage: Footage,
     tell: TellPlayer,
     follow_levels: impl FnOnce(Box<dyn Fn() + Send + Sync>),
@@ -28,7 +33,11 @@ pub fn start(
     let started = platform.and_then(|platform| Player::start(platform, library, tell));
     match started {
         Ok(player) => {
-            let engine = Arc::new(Engine { player, footage });
+            let engine = Arc::new_cyclic(|engine| Engine {
+                player,
+                footage,
+                _copies: Mutex::new(follow_copies(client, engine.clone())),
+            });
             follow_levels(tells_levels(&engine));
             engine
         }
@@ -37,6 +46,23 @@ pub fn start(
             Arc::new(Broken(error))
         }
     }
+}
+
+/// The player looks again when another copy of the footage is finished.
+fn follow_copies(client: &Arc<dyn Client>, engine: Weak<Engine>) -> Subscription {
+    let known = Mutex::new(Vec::new());
+    subscribe::<ProxyStates>(client, Nothing {}, move |states| {
+        let mut finished: Vec<ProxyState> = states.unwrap_or_default();
+        finished.retain(|copy| copy.phase == ProxyPhase::Done);
+        let mut known = known.lock().unwrap_or_else(PoisonError::into_inner);
+        if *known == finished {
+            return;
+        }
+        *known = finished;
+        if let Some(engine) = engine.upgrade() {
+            engine.player.footage_changed();
+        }
+    })
 }
 
 fn loud(level: Level) -> Loud {

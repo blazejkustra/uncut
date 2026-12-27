@@ -8,6 +8,7 @@ mod generate;
 mod inspector;
 mod library;
 mod media_analysis;
+mod media_copies;
 pub mod menus;
 mod new_project;
 mod sounds;

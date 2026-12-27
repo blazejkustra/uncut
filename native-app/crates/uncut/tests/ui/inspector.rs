@@ -44,7 +44,7 @@ fn press(app: &mut App, name: &str) {
     app.click(middle(&button));
 }
 
-fn flip(app: &mut App, name: &str) {
+pub fn flip(app: &mut App, name: &str) {
     let switch = control(app, "AXCheckBox", name);
     app.click(middle(&switch));
 }

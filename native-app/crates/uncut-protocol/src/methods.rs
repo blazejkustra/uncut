@@ -16,6 +16,7 @@ use crate::analysis::{
     SaveSubtitles, SavedSubtitles, TranscriptionState, WhichModel,
 };
 use crate::client::{Feed, Method};
+use crate::copies::ProxyState;
 use crate::footage::{FootageFound, FootageSearch, FootageStatus};
 use crate::generate::{
     GenerateAt, GenerateJob, GenerateRequest, GenerateStarted, GeneratorChoice, GeneratorInfo,
@@ -156,6 +157,8 @@ feeds! {
     AgentWatch = "agent.watch", Nothing => Option<AgentStateChange>;
     /// The queued, the running and the last finished analyses.
     AnalysisJobs = "analysis.jobs", Nothing => Vec<AnalysisJob>;
+    /// The copies of the footage of the open project, small ones and backwards ones.
+    ProxyStates = "media.proxies", Nothing => Vec<ProxyState>;
     TranscriptionStates = "transcription.state", Nothing => TranscriptionState;
     /// The running and the last finished generations.
     GenerateJobs = "generate.jobs", Nothing => Vec<GenerateJob>;

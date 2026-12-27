@@ -15,7 +15,7 @@ pub struct Place {
     folder: tempfile::TempDir,
 }
 
-fn make(arguments: &[&str], output: &Path) {
+pub fn make(arguments: &[&str], output: &Path) {
     let made = Command::new("ffmpeg")
         .args(["-v", "error", "-y"])
         .args(["-threads", "2", "-filter_threads", "2"])

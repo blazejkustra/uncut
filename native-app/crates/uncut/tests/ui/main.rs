@@ -19,6 +19,7 @@ mod making;
 mod menus;
 mod mixer;
 mod mixing;
+mod proxies;
 mod real;
 mod settings;
 mod shell;

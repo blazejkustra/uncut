@@ -129,6 +129,7 @@ impl Windows {
         let agents = agents::Team::new(client.clone())?;
         let ear = ear::Speaker::new(heard_sounds, Tools::find_in(&tools_path), self.is_muted);
         let (played, is_muted) = (footage.clone(), self.is_muted);
+        let told_of_copies = client.clone();
         let ours = Arc::downgrade(&running);
         let platform = move || {
             let mut platform = uncut_mac::platform(Tools::find_in(&tools_path))?;
@@ -147,7 +148,7 @@ impl Windows {
             player: Box::new(move |tell| -> Arc<dyn Playback> {
                 let heard = ours.clone();
                 let told = with_room_to_play(ours, tell);
-                playback::start(platform(), played, told, |tell_player| {
+                playback::start(platform(), &told_of_copies, played, told, |tell_player| {
                     if let Some(running) = heard.upgrade() {
                         running.measure_for_the_mix(tell_player);
                     }

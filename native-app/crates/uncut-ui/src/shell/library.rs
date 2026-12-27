@@ -16,6 +16,7 @@ use uncut_protocol::Import;
 
 use super::generate::Generate;
 use super::media_analysis;
+use super::media_copies::{self, Copies};
 use super::sounds::SoundLibrary;
 use super::transcript::Transcript;
 use crate::assets::Icon;
@@ -62,6 +63,7 @@ pub struct Library {
     sounds: Entity<SoundLibrary>,
     sort: Sort,
     search: Option<Entity<InputState>>,
+    copies: Entity<Copies>,
     chosen: Option<SharedString>,
     scroll: UniformListScrollHandle,
     width: f32,
@@ -78,6 +80,8 @@ impl Library {
             .detach();
         cx.observe(&models.words, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.sounds, |_, _, cx| cx.notify()).detach();
+        let copies = cx.new(|cx| Copies::new(&models.session, window, cx));
+        cx.observe(&copies, |_, _, cx| cx.notify()).detach();
         Self {
             generate: cx.new(|cx| Generate::new(models.clone(), window, cx)),
             transcript: cx.new(|cx| Transcript::new(models.clone(), window, cx)),
@@ -85,6 +89,7 @@ impl Library {
             models,
             sort: Sort::Added,
             search: None,
+            copies,
             chosen: None,
             scroll: UniformListScrollHandle::new(),
             width: 0.0,
@@ -388,6 +393,7 @@ impl Library {
             })
             .children(length)
             .child(plus)
+            .children(media_copies::badge(&self.copies, media, cx))
             .children(analysed)
             .when(is_chosen, |it| {
                 it.child(

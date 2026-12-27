@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use crate::app::App;
 
-fn at_page(app: &mut App, page: &str) {
+pub fn at_page(app: &mut App, page: &str) {
     app.key("cmd+,");
     app.press(page);
     assert_eq!(app.state()["page"], page);
