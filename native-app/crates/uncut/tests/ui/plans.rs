@@ -168,12 +168,17 @@ fn the_rounds_of_the_critic_say_what_it_found_and_what_was_fixed() {
           "fixes": [{ "defect": "d1", "verified": true }] },
     ]);
     let review = |fixes: Value| json!({ "tool": "review_submit", "args": { "fixes": fixes } });
+    let title = |name: &str, start: u32| {
+        let mut op = title(name, start);
+        op["item"]["duration"] = json!(15);
+        op
+    };
     let steps = json!([[
         read(),
         edit("Added a title", &[title("One", 0)]),
         { "text": "The critic looks at it first." },
         review(json!([])),
-        edit("Made the title larger", &[title("Two", 60)]),
+        edit("Made the title larger", &[title("Two", 15)]),
         review(json!([{ "defect": "d1", "what": "The title is twice as large" }])),
         { "text": "The film is ready." },
     ]]);
@@ -181,13 +186,17 @@ fn the_rounds_of_the_critic_say_what_it_found_and_what_was_fixed() {
     let answers = studio.place.path().join("critic.json");
     fs::write(&answers, critic.to_string()).unwrap();
     let studio = studio.with("FAKE_CRITIC", &answers.display().to_string());
-    let clip = studio.place.clip("shot.mp4", 4);
+    let clip = studio.place.clip("shot.mp4", 1);
     let mut app = studio.open();
     ready(&mut app);
     import(&mut app, &[&clip]);
     app.press("Add shot.mp4 to the end of the main track");
     app.until("on the timeline", |app| clips(app, "V1").len() == 1);
     say(&mut app, "Make a teaser");
+    for tool in 1..=5 {
+        let what = format!("the answer of tool {tool}");
+        app.until(&what, |_| studio.results().len() >= tool);
+    }
     until(&mut app, "the end", |state| {
         is_idle(state) && state["chat"]["turns"][0]["status"] == "Done"
     });
