@@ -236,6 +236,8 @@ pub struct Skill {
     pub id: String,
     pub name: String,
     pub detail: String,
+    /// Of the user's Claude Code.
+    pub is_of_claude: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -314,6 +316,8 @@ pub enum ChipKind {
     },
     /// By its id.
     Skill(String),
+    /// A template, by its id. Picking it writes its brief into the message.
+    Brief(String),
     /// What a message from an earlier start of Uncut pointed at. Only its name is left.
     Earlier,
 }

@@ -10,6 +10,7 @@ pub(crate) mod used;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use tokio::runtime::Handle;
 use uncut_checks::BrandPalette;
 use uncut_protocol::{
     AddBrandFile, Answer, BrandActive, BrandFileAdded, BrandImported, BrandState, ClaudeCodeSkill,
@@ -76,15 +77,18 @@ async fn state(core: &Arc<Core>, shelf: Shelf) -> Result<BrandState, Refusal> {
     Ok(state)
 }
 
+/// Works on the service's own threads: whoever waits for it needn't have a runtime.
 fn answer<T: Send + 'static>(
+    runtime: Handle,
     work: impl Future<Output = Result<T, Refusal>> + Send + 'static,
 ) -> Answer<T> {
-    Box::pin(work)
+    let working = runtime.spawn(work);
+    Box::pin(async move { working.await.map_err(|_| refusals::closing())? })
 }
 
 pub(crate) fn get(core: &Arc<Core>) -> Answer<BrandState> {
     let core = Arc::clone(core);
-    answer(async move {
+    answer(core.runtime.clone(), async move {
         let shelf = shelf(&core).await?;
         state(&core, shelf).await
     })
@@ -96,7 +100,7 @@ fn change<T: Send + 'static>(
     work: impl FnOnce(&Shelf) -> Result<T, String> + Send + 'static,
 ) -> Answer<(T, BrandState)> {
     let core = Arc::clone(core);
-    answer(async move {
+    answer(core.runtime.clone(), async move {
         let shelf = shelf(&core).await?;
         let changed = core.off_the_loop(move || {
             let done = work(&shelf).map_err(refused)?;
@@ -108,7 +112,7 @@ fn change<T: Send + 'static>(
 }
 
 fn then_state<T: Send + 'static>(changed: Answer<(T, BrandState)>) -> Answer<BrandState> {
-    answer(async move { Ok(changed.await?.1) })
+    Box::pin(async move { Ok(changed.await?.1) })
 }
 
 pub(crate) fn save_kit(core: &Arc<Core>, asked: SaveKit) -> Answer<BrandState> {
@@ -133,7 +137,7 @@ pub(crate) fn delete_skill(core: &Arc<Core>, which: WhichBrand) -> Answer<BrandS
 
 pub(crate) fn set_active(core: &Arc<Core>, active: BrandActive) -> Answer<BrandState> {
     let core = Arc::clone(core);
-    answer(async move {
+    answer(core.runtime.clone(), async move {
         let shown = Arc::clone(&core.shown);
         let open = core.project.ask(move |_| Ok(shown.folder())).await?;
         open.ok_or_else(no_project)?;
@@ -143,7 +147,7 @@ pub(crate) fn set_active(core: &Arc<Core>, active: BrandActive) -> Answer<BrandS
 
 pub(crate) fn trust_project_skills(core: &Arc<Core>, asked: TrustSkills) -> Answer<BrandState> {
     let core = Arc::clone(core);
-    answer(async move {
+    answer(core.runtime.clone(), async move {
         let shelf = shelf(&core).await?;
         let project = shelf.project.clone().ok_or_else(no_project)?;
         let agents = &core.agents.agents;
@@ -161,7 +165,7 @@ pub(crate) fn add_file(core: &Arc<Core>, asked: AddBrandFile) -> Answer<BrandFil
     let added = change(core, move |shelf| {
         shelf.add_file(&kit, scope, &expanded(&path))
     });
-    answer(async move {
+    answer(core.runtime.clone(), async move {
         let (name, state) = added.await?;
         Ok(BrandFileAdded { name, state })
     })
@@ -169,7 +173,7 @@ pub(crate) fn add_file(core: &Arc<Core>, asked: AddBrandFile) -> Answer<BrandFil
 
 pub(crate) fn import(core: &Arc<Core>, asked: ImportBrand) -> Answer<BrandImported> {
     let core = Arc::clone(core);
-    answer(async move {
+    answer(core.runtime.clone(), async move {
         let shelf = shelf(&core).await?;
         let (imported, shelf) = bring(&core, shelf, asked).await?;
         let state = state(&core, shelf).await?;

@@ -12,6 +12,7 @@ use gpui::{
 };
 use gpui_kit::component::input::InputState;
 
+use super::super::brand::trust;
 use super::Chat;
 use super::models::models_menu;
 use crate::agent::{
@@ -143,7 +144,10 @@ impl Chat {
         let older = agent.newest_chat().filter(|_| agent.shows_older_chat());
         let older = older.map(|newest| self.older_chat(&agent.id, &newest.id));
         let cold = self.cold(cx);
-        let rows = [older, cold, trouble, refused, first, queued];
+        let kits = self.models.kits.read(cx);
+        let skills = kits.asks_for_skills().then(|| trust::strip(&self.models, cx));
+        let skills = skills.flatten().map(|strip| strip.into_any_element());
+        let rows = [older, cold, trouble, refused, skills, first, queued];
         let rows = rows.into_iter().flatten();
         let rows: Vec<_> = rows.map(|row| div().flex_none().child(row)).collect();
         if rows.is_empty() && request.is_none() {

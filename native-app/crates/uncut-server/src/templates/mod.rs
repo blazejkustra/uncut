@@ -3,6 +3,7 @@
 
 mod facts;
 mod film;
+mod scripts;
 mod text;
 
 use std::fs;

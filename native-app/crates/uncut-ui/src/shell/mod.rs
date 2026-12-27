@@ -52,7 +52,7 @@ use self::title_bar::TitleBar;
 pub use self::title_bar::drag_area;
 use self::viewer::Viewer;
 use self::welcome::Welcome;
-use crate::agent::{Order, Talk};
+use crate::agent::Talk;
 use crate::analyses::Analyses;
 use crate::app::is_driven;
 use crate::commands::{act, from_menu_bar, run};
@@ -64,7 +64,7 @@ use crate::finder::{Finder, Links};
 use crate::host::{Outside, WindowView};
 use crate::imports::Imports;
 use crate::keymap::{Command, command_of, key_of};
-use crate::kits::{Kits, OtherSkills, Repaint};
+use crate::kits::Kits;
 use crate::layout::{Arrangement, Panel, TITLE_BAR};
 use crate::loudness::Loudness;
 use crate::menus::{Act, Ask, copy_text_or_clips};
@@ -284,16 +284,7 @@ impl Shell {
             this.show_timeline(cx);
         })
         .detach();
-        cx.subscribe(&models.kits, |this, _, _: &Repaint, cx| {
-            this.models.transport.update(cx, Transport::show_again);
-        })
-        .detach();
-        cx.subscribe(&models.kits, |this, _, _: &OtherSkills, cx| {
-            this.models
-                .talk
-                .update(cx, |talk, _| talk.order(Order::ReadSkills));
-        })
-        .detach();
+        Self::connect_kits(models, window, cx);
         cx.subscribe(&models.transport, |this, transport, _: &Jumped, cx| {
             let frame = transport.read(cx).frame();
             this.models

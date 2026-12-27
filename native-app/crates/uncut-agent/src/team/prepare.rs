@@ -120,6 +120,7 @@ impl Shared {
         let environment = &self.options.environment;
         let (home, claude) = (environment.home(), environment.claude_folder());
         let is_claude_moved = claude != home.join(".claude");
+        let home = home.canonicalize().unwrap_or(home);
         let data_folder = self.options.data_folder.clone();
         let project = project.unwrap_or(&home);
         let project = project

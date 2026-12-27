@@ -2,6 +2,7 @@
 
 use uncut_core::plan::transition_name;
 use uncut_model::MediaKind;
+use uncut_protocol::TemplateInfo;
 
 use crate::agent::{Chip, ChipKind, Skill};
 use crate::number::{clock, typed_time};
@@ -9,6 +10,9 @@ use crate::timeline::board::{Board, Clip, ClipKind};
 use crate::values::effects::effect;
 
 const MOST: usize = 7;
+const MOST_BRIEFS: usize = 8;
+const MOST_SKILLS: usize = 20;
+const MOST_OF_CLAUDE: usize = 12;
 
 /// The word being typed after `@` or `/`, and where its sign is.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -141,21 +145,45 @@ pub fn points(board: &Board, fps: f64, text: &str) -> Vec<Chip> {
     found.into_iter().map(|(_, chip)| chip).take(MOST).collect()
 }
 
-pub fn skills(all: &[Skill], text: &str) -> Vec<(Chip, String)> {
-    let wanted = text.to_lowercase();
-    let found = all
-        .iter()
-        .filter(|skill| skill.name.to_lowercase().contains(&wanted));
-    let chips = found.map(|skill| {
-        let chip = Chip {
-            kind: ChipKind::Skill(skill.id.clone()),
-            label: skill.name.clone(),
-            frame: None,
-            picture: None,
-        };
-        (chip, skill.detail.clone())
+/// Those that start with the words come first, then those with a word that does.
+fn fitting<T>(all: impl Iterator<Item = (String, T)>, text: &str, most: usize) -> Vec<T> {
+    let wanted = text.trim_end().to_lowercase();
+    let ranked = all.filter_map(|(name, it)| {
+        let name = name.to_lowercase();
+        let mut later = name.split([' ', '-', ':', '_']).skip(1);
+        let is_later = !name.starts_with(&wanted);
+        let fits = !is_later || later.any(|word| word.starts_with(&wanted));
+        fits.then_some((is_later, it))
     });
-    chips.take(MOST).collect()
+    let mut ranked: Vec<_> = ranked.collect();
+    ranked.sort_by_key(|(is_later, _)| *is_later);
+    ranked.into_iter().map(|(_, it)| it).take(most).collect()
+}
+
+/// What `/` offers: briefs, then the skills of Uncut and of the user, then those of Claude Code.
+pub fn commands(briefs: &[TemplateInfo], skills: &[Skill], text: &str) -> Vec<(Chip, String)> {
+    let chip = |kind, label: &str| Chip {
+        kind,
+        label: label.to_string(),
+        frame: None,
+        picture: None,
+    };
+    let briefs = briefs.iter().filter(|brief| brief.film.is_none());
+    let briefs = briefs.map(|brief| {
+        let shown = chip(ChipKind::Brief(brief.id.clone()), &brief.name);
+        (brief.name.clone(), (shown, brief.description.clone()))
+    });
+    let of = |is_of_claude: bool| {
+        let skills = skills.iter().filter(move |it| it.is_of_claude == is_of_claude);
+        skills.map(|skill| {
+            let shown = chip(ChipKind::Skill(skill.id.clone()), &skill.name);
+            (skill.name.clone(), (shown, skill.detail.clone()))
+        })
+    };
+    let mut found = fitting(briefs, text, MOST_BRIEFS);
+    found.extend(fitting(of(false), text, MOST_SKILLS));
+    found.extend(fitting(of(true), text, MOST_OF_CLAUDE));
+    found
 }
 
 /// What kind of thing it is, beside its name.

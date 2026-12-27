@@ -1,6 +1,6 @@
 //! Films kept as templates: the timeline without its footage, and the scripts of its graphics.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -11,14 +11,11 @@ use uncut_compat::json as own_json;
 use uncut_core::plan::{Desk, Film, FilmFill, FilmPart};
 use uncut_model::{Canvas, JsonField as _, Op, Project};
 use uncut_protocol::{FilledPlace, FilmPlace, FilmTemplate, PlaceKind, TemplateInfo};
-use uncut_store::{folder_in_project, write_atomic};
+use uncut_store::write_atomic;
 
-use crate::whole_files::{copy_new, have_same_bytes};
+use super::scripts::{GRAPHICS, bring, copy_all, needed, renamed};
 
 const FILE: &str = "film.json";
-const GRAPHICS: &str = "graphics";
-const LARGEST_FILE: u64 = 40 * 1024 * 1024;
-const MOST_FILES: usize = 200;
 
 /// A film as it lies on the disk.
 pub struct Kept {
@@ -83,65 +80,6 @@ pub fn read(folder: &Path) -> Option<Kept> {
     })
 }
 
-/// Files of a folder, as names from it. Links aren't followed.
-fn files_in(folder: &Path) -> Vec<String> {
-    let mut found = Vec::new();
-    let mut open = vec![PathBuf::new()];
-    while let Some(inner) = open.pop() {
-        let entries = fs::read_dir(folder.join(&inner)).into_iter().flatten();
-        for entry in entries.flatten() {
-            let name = inner.join(entry.file_name());
-            match entry.file_type() {
-                Ok(kind) if kind.is_dir() => open.push(name),
-                Ok(kind) if kind.is_file() => {
-                    found.extend(name.to_str().map(str::to_string));
-                }
-                _ => {}
-            }
-        }
-    }
-    found.sort();
-    found
-}
-
-/// The scripts and whatever they name: other scripts, pictures and models.
-fn needed(folder: &Path, scripts: Vec<String>) -> Vec<String> {
-    let all = files_in(folder);
-    let mut needed = BTreeSet::new();
-    let mut open = scripts;
-    while let Some(name) = open.pop() {
-        if !all.contains(&name) || !needed.insert(name.clone()) {
-            continue;
-        }
-        let Ok(text) = fs::read_to_string(folder.join(&name)) else {
-            continue;
-        };
-        let is_named = |file: &&String| {
-            let last = Path::new(file.as_str()).file_name();
-            let last = last.and_then(|last| last.to_str()).unwrap_or(file);
-            text.contains(last)
-        };
-        open.extend(all.iter().filter(is_named).cloned());
-    }
-    needed.into_iter().take(MOST_FILES).collect()
-}
-
-fn copy_all(from: &Path, names: &[String], into: &Path) -> io::Result<()> {
-    for name in names {
-        let source = from.join(name);
-        if source.symlink_metadata()?.len() > LARGEST_FILE {
-            continue;
-        }
-        let target = into.join(name);
-        let (Some(folder), Some(last)) = (target.parent(), target.file_name()) else {
-            continue;
-        };
-        fs::create_dir_all(folder)?;
-        copy_new(&source, folder, &last.to_string_lossy())?;
-    }
-    Ok(())
-}
-
 /// Keeps the edit of a project in a new folder.
 pub fn save(
     folder: &Path,
@@ -177,34 +115,13 @@ pub fn save(
     })
 }
 
-fn is_same_folder(kept: &Path, names: &[String], there: &Path) -> bool {
-    names.iter().all(|name| {
-        let (one, other) = (kept.join(name), there.join(name));
-        other.is_file() && have_same_bytes(&one, &other).unwrap_or(false)
-    })
-}
-
 impl Kept {
-    /// Brings the scripts into a folder of the project's graphics that is theirs alone.
+    /// Brings the files of its graphics into the project, where they get other names when theirs
+    /// are taken.
     pub fn bring_graphics(&mut self, project: &Path) -> Result<(), String> {
-        let kept = self.folder.join(GRAPHICS);
-        let names = files_in(&kept);
-        if names.is_empty() {
-            return Ok(());
-        }
-        let id = &self.info.id;
-        let numbered = (2..100).map(|number| format!("{id}-{number}"));
-        for folder in std::iter::once(id.clone()).chain(numbered) {
-            let there = project.join(GRAPHICS).join(&folder);
-            if there.symlink_metadata().is_ok() && !is_same_folder(&kept, &names, &there) {
-                continue;
-            }
-            let into = folder_in_project(project, Path::new(GRAPHICS).join(&folder));
-            copy_all(&kept, &names, &into.map_err(said)?).map_err(said)?;
-            self.film.move_graphics(&folder);
-            return Ok(());
-        }
-        Err("Remove some of the old copies of this template from the project first.".to_string())
+        let suffix = bring(&self.folder.join(GRAPHICS), project, &self.info.id)?;
+        self.film.rename_graphics(|name| renamed(name, &suffix));
+        Ok(())
     }
 
     pub fn plan(

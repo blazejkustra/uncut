@@ -102,14 +102,14 @@ impl Film {
         ends.fold(0.0, f64::max)
     }
 
-    /// Its graphics lie in a folder of their own in `graphics/`.
-    pub fn move_graphics(&mut self, folder: &str) {
+    /// `name_of` gives the new name of a script in `graphics/`.
+    pub fn rename_graphics(&mut self, name_of: impl Fn(&str) -> String) {
         for it in &mut self.0 {
             let src = it.copied.item.src.as_deref();
             let Some(name) = src.and_then(|src| src.strip_prefix("graphics/")) else {
                 continue;
             };
-            let src = format!("graphics/{folder}/{name}");
+            let src = format!("graphics/{}", name_of(name));
             Arc::make_mut(&mut it.copied.item).src = Some(src);
         }
     }

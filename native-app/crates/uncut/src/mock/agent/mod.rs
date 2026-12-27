@@ -51,6 +51,7 @@ fn skills() -> Vec<Skill> {
         id: name.to_lowercase().replace(' ', "-"),
         name: name.to_string(),
         detail: detail.to_string(),
+        is_of_claude: false,
     };
     vec![
         skill("Launch film", "A product film with real screens"),

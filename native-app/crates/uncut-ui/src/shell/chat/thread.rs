@@ -70,7 +70,8 @@ pub fn chip_icon(kind: &ChipKind) -> Icon {
         ChipKind::Effect(..) | ChipKind::Transition(_) => Icon::Effects,
         ChipKind::Marker | ChipKind::Moment | ChipKind::Range(..) => Icon::History,
         ChipKind::File(_) | ChipKind::Image { .. } => Icon::File,
-        ChipKind::Skill(_) => Icon::Generate,
+        ChipKind::Skill(_) => Icon::Labs,
+        ChipKind::Brief(_) => Icon::Transcript,
         ChipKind::Area(..) => Icon::Area,
         ChipKind::Earlier => Icon::Select,
     }

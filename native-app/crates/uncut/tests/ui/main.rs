@@ -4,6 +4,7 @@
 mod access;
 mod agents;
 mod app;
+mod brand;
 mod captions;
 mod carry;
 mod chat;

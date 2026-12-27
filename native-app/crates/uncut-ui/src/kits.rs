@@ -11,6 +11,7 @@ use uncut_protocol::{
     Nothing, Refusal, SaveKit, TemplateInfo, TemplatesList, call,
 };
 
+use crate::agent::Chip;
 use crate::desk::Models;
 use crate::parts::{Named, Popups, Toast, parse_hex};
 use crate::session::{Session, Switched};
@@ -20,12 +21,20 @@ pub struct Repaint;
 /// Other skills and templates are there than before.
 pub struct OtherSkills;
 
+/// Something for the message that is being written, which the chat shows.
+pub struct ToChat {
+    pub text: String,
+    pub chips: Vec<Chip>,
+}
+
 pub struct Kits {
     session: Entity<Session>,
     window: WindowId,
     state: Option<BrandState>,
     templates: Vec<TemplateInfo>,
     refused: Option<SharedString>,
+    /// The project's skills that the user looks at later.
+    put_off: Option<String>,
     /// Font files the interface knows already.
     loaded: HashSet<PathBuf>,
     turn: usize,
@@ -33,6 +42,7 @@ pub struct Kits {
 
 impl EventEmitter<Repaint> for Kits {}
 impl EventEmitter<OtherSkills> for Kits {}
+impl EventEmitter<ToChat> for Kits {}
 
 /// The colours and fonts of each window's kit, for the pickers.
 #[derive(Default)]
@@ -113,6 +123,7 @@ impl Kits {
             state: None,
             templates: Vec::new(),
             refused: None,
+            put_off: None,
             loaded: HashSet::new(),
             turn: 0,
         }
@@ -124,6 +135,18 @@ impl Kits {
 
     pub fn templates(&self) -> &[TemplateInfo] {
         &self.templates
+    }
+
+    /// Skills of the project wait for an answer, and the user didn't say "Not now".
+    pub fn asks_for_skills(&self) -> bool {
+        let asked = self.state.as_ref();
+        let asked = asked.and_then(|state| state.project_skills_ask.as_ref());
+        asked.is_some_and(|asked| self.put_off.as_ref() != Some(&asked.key))
+    }
+
+    pub fn put_off(&mut self, key: String, cx: &mut Context<Self>) {
+        self.put_off = Some(key);
+        cx.notify();
     }
 
     pub fn refused(&self) -> Option<&SharedString> {

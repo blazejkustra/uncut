@@ -4,7 +4,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, ClipboardEntry, Context, Entity, ExternalPaths,
     Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, PathBuilder,
-    PathPromptOptions, Pixels, Render, Role, SharedString, StatefulInteractiveElement as _,
+    PathPromptOptions, Pixels, Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
     Styled as _, Window, canvas, div, point, px,
 };
 use gpui_kit::component::input::{
@@ -16,6 +16,7 @@ use super::dock::is_tight;
 use super::models::{model_button, pick_by_key};
 use super::suggest::{self, detail_of, query};
 use super::thread::chip;
+use super::super::brand::piece::brief_to_chat;
 use crate::agent::{Access, Chip, ChipKind, Context as Fill, Order, Place, Returned};
 use crate::assets::Icon;
 use crate::commands::act;
@@ -35,6 +36,7 @@ pub struct Composer {
     recalled: Option<usize>,
     found: Vec<(Chip, String)>,
     lit: usize,
+    scroll: ScrollHandle,
 }
 
 impl Composer {
@@ -71,6 +73,7 @@ impl Composer {
             recalled: None,
             found: Vec::new(),
             lit: 0,
+            scroll: ScrollHandle::new(),
         }
     }
 
@@ -166,6 +169,7 @@ impl Composer {
 
     fn find(&mut self, cx: &mut Context<Self>) {
         self.lit = 0;
+        self.scroll.scroll_to_item(0);
         let draft = self.draft.read(cx);
         let (text, cursor) = (draft.value(), draft.cursor());
         let fps = self.models.transport.read(cx).fps();
@@ -179,7 +183,11 @@ impl Composer {
                     .map(|(a, b)| (b, a))
                     .collect()
             }
-            Some(asked) => suggest::skills(&self.models.talk.read(cx).state().skills, asked.text),
+            Some(asked) => suggest::commands(
+                self.models.kits.read(cx).templates(),
+                &self.models.talk.read(cx).state().skills,
+                asked.text,
+            ),
             None => Vec::new(),
         };
     }
@@ -196,7 +204,10 @@ impl Composer {
             self.write(rest, at, window, cx);
         }
         self.found.clear();
-        self.add(chip, cx);
+        match &chip.kind {
+            ChipKind::Brief(id) => brief_to_chat(&self.models.kits, id, window, cx),
+            _ => self.add(chip, cx),
+        }
     }
 
     pub fn add(&mut self, chip: Chip, cx: &mut Context<Self>) {
@@ -218,6 +229,7 @@ impl Composer {
                 true => (self.lit + 1) % count,
                 false => (self.lit + count - 1) % count,
             };
+            self.scroll.scroll_to_item(self.lit);
             cx.notify();
             return true;
         }
@@ -380,6 +392,9 @@ impl Composer {
             .popover()
             .rounded(theme::RADIUS_BLOCK)
             .p(px(5.0))
+            .max_h(px(300.0))
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
             .children(rows);
         Some(gpui::deferred(list).into_any_element())
     }

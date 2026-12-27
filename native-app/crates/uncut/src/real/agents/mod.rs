@@ -266,6 +266,7 @@ fn skills_in(brand: BrandState) -> Vec<Skill> {
         id: skill.id,
         name: skill.name,
         detail: skill.description,
+        is_of_claude: false,
     });
     let of_claude = brand.claude_skills.into_iter();
     let of_claude = of_claude.filter(|skill| !own.contains(&skill.id));
@@ -273,6 +274,7 @@ fn skills_in(brand: BrandState) -> Vec<Skill> {
         name: skill.id.clone(),
         id: skill.id,
         detail: skill.description,
+        is_of_claude: true,
     });
     skills.chain(of_claude).collect()
 }

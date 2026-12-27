@@ -128,7 +128,11 @@ fn asked(client: &mut Connection) -> Value {
 fn skills_of_a_project_load_after_a_yes_and_ask_again_when_a_file_changes() {
     let server = Server::start();
     let mut client = server.connect();
-    let project = server.film(&mut client);
+    let home = server.work().join("home");
+    fs::create_dir_all(&home).unwrap();
+    let asked_for = json!({ "parentDir": home, "name": "Film" });
+    client.ok("project.create", asked_for);
+    let project = home.join("Film.uncut");
     let skill = project.join(".claude/skills/launch");
     fs::create_dir_all(&skill).unwrap();
     let text = "---\nname: launch\ndescription: How we launch.\n---\nCut it fast.\n";

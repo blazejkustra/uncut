@@ -74,6 +74,7 @@ impl Chat {
         })
         .detach();
         cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.kits, |_, _, cx| cx.notify()).detach();
         cx.observe(&machine(cx), |_, _, cx| cx.notify()).detach();
         cx.observe(&models.pictures, |this, _, cx| {
             if !this.turns.is_empty() {
