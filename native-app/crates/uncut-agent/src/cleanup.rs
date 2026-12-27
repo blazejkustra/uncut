@@ -2,12 +2,13 @@
 //! project's trash, and tracks it made that stayed empty.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::{fs, io};
 
 use uncut_model::{Project, TrackRole};
 
 use crate::js::patterns;
+use crate::project_folder::{is_in_project, project_folder};
 
 /// The states of this many revisions back still count as in use, so that undo finds its graphics.
 pub const REVISIONS_IN_USE: i64 = 50;
@@ -17,8 +18,8 @@ patterns! {
     GRAPHIC = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.js$";
 }
 
-fn trash(project: &Path, turn_id: &str) -> PathBuf {
-    project.join(".cache/trash").join(turn_id).join("graphics")
+fn trash(turn_id: &str) -> String {
+    format!(".cache/trash/{turn_id}/graphics")
 }
 
 /// Those of the agent's own graphics that no state and no other graphic names, in order.
@@ -65,18 +66,19 @@ pub fn to_trash(project: &Path, turn_id: &str, names: Vec<String>) -> io::Result
     if names.is_empty() {
         return Ok(names);
     }
-    let trash = trash(project, turn_id);
-    fs::create_dir_all(&trash)?;
-    let graphics = project.join("graphics");
+    let trash = project_folder(project, &trash(turn_id))?;
+    let graphics = project_folder(project, "graphics")?;
     let move_one = |name: &String| fs::rename(graphics.join(name), trash.join(name)).is_ok();
     Ok(names.into_iter().filter(move_one).collect())
 }
 
 /// Puts graphics back, never over a file written since. The names that are back.
 pub fn restore(project: &Path, turn_id: &str, names: &[String]) -> Vec<String> {
-    let trash = trash(project, turn_id);
-    let graphics = project.join("graphics");
-    if fs::create_dir_all(&graphics).is_err() {
+    let trash = project.join(trash(turn_id));
+    let Ok(graphics) = project_folder(project, "graphics") else {
+        return Vec::new();
+    };
+    if !is_in_project(project, &trash) {
         return Vec::new();
     }
     let names = names.iter().filter(|name| GRAPHIC.is_match(name));
@@ -134,5 +136,16 @@ mod tests {
         fs::write(graphics.join("b.js"), "new b").unwrap();
         assert_eq!(restore(project.path(), "turn-1", &moved), ["a.js"]);
         assert_eq!(fs::read_to_string(graphics.join("b.js")).unwrap(), "new b");
+    }
+
+    #[test]
+    fn graphics_come_back_from_the_trash_of_the_project_only() {
+        let folder = project_with(&[]);
+        let project = folder.path().join("project");
+        fs::create_dir_all(project.join(".cache/trash")).unwrap();
+        fs::write(folder.path().join("graphics/a.js"), "of something else").unwrap();
+        let names = ["a.js".to_string()];
+        assert!(restore(&project, "../../..", &names).is_empty());
+        assert!(folder.path().join("graphics/a.js").exists());
     }
 }

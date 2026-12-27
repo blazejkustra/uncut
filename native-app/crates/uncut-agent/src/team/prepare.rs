@@ -18,6 +18,7 @@ use crate::js::head;
 use crate::message::brand::Brand;
 use crate::message::folders;
 use crate::permissions::{NamedFolder, RealDisk, named_folders};
+use crate::project_folder::project_folder;
 use crate::{plan, refusals};
 
 const MOST_IMAGES: usize = 4;
@@ -197,8 +198,7 @@ fn keep_pictures(project: &Path, turn: &str, pictures: Vec<Picture>) -> io::Resu
     if pictures.is_empty() {
         return Ok(Vec::new());
     }
-    let folder = project.join(".cache/agent-images");
-    fs::create_dir_all(&folder)?;
+    let folder = project_folder(project, ".cache/agent-images")?;
     let kept = pictures.iter().enumerate().map(|(index, picture)| {
         let file = folder.join(format!("{turn}-{index}.{}", picture.extension));
         fs::write(&file, &picture.bytes)?;
