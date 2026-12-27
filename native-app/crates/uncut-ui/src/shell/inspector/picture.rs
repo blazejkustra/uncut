@@ -2,7 +2,7 @@
 
 use gpui::{AnyElement, App, IntoElement as _, ParentElement as _, Styled as _, div, px};
 use serde_json::Value as Json;
-use uncut_model::{Fit, ItemType};
+use uncut_model::{Fit, ItemType, ModuleUse};
 
 use super::rows::{Items, row};
 use super::section::Section;
@@ -26,6 +26,27 @@ const FITS: [(Fit, &str); 3] = [
     (Fit::Cover, "Fill"),
     (Fit::Fill, "Stretch"),
 ];
+
+fn look_of(effects: &[ModuleUse]) -> Option<&str> {
+    used(effects, LOOK)?.params.as_ref()?.get("look")?.as_str()
+}
+
+/// The look of a plugin, whose name isn't kept in the clip.
+fn foreign_look(look: &str) -> Option<String> {
+    if LOOKS.iter().any(|(it, _)| *it == look) {
+        return None;
+    }
+    let name = look.rsplit(['.', '/', ':']).next().unwrap_or(look);
+    let mut letters = name.chars();
+    let first = letters.next()?;
+    Some(
+        first
+            .to_uppercase()
+            .chain(letters)
+            .collect::<String>()
+            .replace('-', " "),
+    )
+}
 
 impl Items<'_> {
     fn has_effect(&self, module: &str) -> bool {
@@ -204,22 +225,37 @@ impl Items<'_> {
             .map(|(id, name)| (id.to_string(), name.to_string()));
         let own = self.board.project.luts.iter().flatten();
         let own = own.map(|lut| (lut.id.to_string(), lut.name.clone()));
-        let (ids, names): (Vec<_>, Vec<_>) = built_in.chain(own).unzip();
+        let effects = self.item().effects.as_deref().unwrap_or_default();
+        let of_plugin = look_of(effects).and_then(|look| {
+            let is_own = self
+                .board
+                .project
+                .luts
+                .iter()
+                .flatten()
+                .any(|lut| lut.id == look);
+            let name = foreign_look(look).filter(|_| !is_own)?;
+            Some((look.to_string(), name))
+        });
+        let foreign = of_plugin.as_ref().map(|(id, _)| id.clone());
+        let (ids, names): (Vec<_>, Vec<_>) = built_in.chain(own).chain(of_plugin).unzip();
         let known = ids.clone();
         let look = self.select(
             "Look",
             std::iter::once("None".to_string()).chain(names),
             |clip| {
                 let effects = clip.item.effects.as_deref().unwrap_or_default();
-                let look = used(effects, LOOK).and_then(|it| it.params.as_ref()?.get("look"));
-                match look.and_then(Json::as_str) {
+                match look_of(effects) {
                     None => Some(0),
                     Some(look) => known.iter().position(|id| id == look).map(|at| at + 1),
                 }
             },
             move |board, id, index| {
-                let look = index.checked_sub(1).map(|index| ids[index].as_str());
-                set_look(board, id, look)
+                let look = index.checked_sub(1).map(|index| &ids[index]);
+                match look.is_some() && look == foreign.as_ref() {
+                    true => Ok(plan::Plan::default()),
+                    false => set_look(board, id, look.map(String::as_str)),
+                }
             },
         );
         let mut rows = vec![look];

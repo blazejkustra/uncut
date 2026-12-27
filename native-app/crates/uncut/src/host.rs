@@ -150,6 +150,10 @@ impl WindowHost for MacHost {
         }
     }
 
+    fn system_version(&self) -> Option<String> {
+        Some(uncut_mac::window::system_version())
+    }
+
     #[cfg(feature = "driver")]
     fn hands(&self, window: WindowView) -> Box<dyn uncut_ui::driver::Hands> {
         let view = gpui_view(window).expect("a driven window has a view");

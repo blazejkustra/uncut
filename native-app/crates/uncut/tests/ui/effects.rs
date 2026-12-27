@@ -8,7 +8,7 @@ use crate::app::{App, At, middle};
 use crate::real::{clips, import};
 use crate::studio::{NARROW, Studio};
 
-fn effects(studio: &Studio) -> Vec<Value> {
+pub fn effects(studio: &Studio) -> Vec<Value> {
     let saved = studio.place.saved();
     let tracks = saved["tracks"].as_array().cloned().unwrap_or_default();
     let items = tracks.iter().flat_map(|track| track["items"].as_array());
@@ -19,7 +19,7 @@ fn effects(studio: &Studio) -> Vec<Value> {
 }
 
 /// The menu lies over headings of the same names.
-fn show_group(app: &mut App, shown: &str, group: &str) {
+pub fn show_group(app: &mut App, shown: &str, group: &str) {
     app.press(&format!("Section, {shown}"));
     let tree = app.tree();
     let named = |node: &&Value| {

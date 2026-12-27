@@ -150,6 +150,15 @@ impl Samples {
         kept.cloned()
     }
 
+    /// Other tiles stand there now, from this one on.
+    pub fn forget_from(&mut self, tile: usize, cx: &mut Context<Self>) {
+        self.kept.retain(|(at, _), _| *at < tile);
+        self.asked.retain(|(at, _)| *at < tile);
+        self.waiting.retain(|((at, _), _)| *at < tile);
+        self.drawing = None;
+        self.draw_next(None, cx);
+    }
+
     fn draw_next(&mut self, open: Option<Box<dyn Grab>>, cx: &mut Context<Self>) {
         if self.drawing.is_some() {
             return;

@@ -15,6 +15,7 @@ mod methods;
 mod names;
 mod plugins;
 mod recent_media;
+mod setup;
 mod templates;
 mod vision;
 
@@ -36,5 +37,6 @@ pub use methods::*;
 pub use names::ALL_METHODS;
 pub use plugins::*;
 pub use recent_media::*;
+pub use setup::*;
 pub use templates::*;
 pub use vision::*;

@@ -106,22 +106,42 @@ pub fn set_effect_choice(board: &Board, id: &str, module: &str, key: &str, value
     set_item(board, id, field(effects), format!("Change {}", clip.name))
 }
 
+/// A colour look of a plugin.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwnLook {
+    pub id: String,
+    pub name: String,
+    pub numbers: Json,
+}
+
 /// None takes the look away.
 pub fn set_look(board: &Board, id: &str, look: Option<&str>) -> Planned {
     let clip = board.at(placed(board, id)?);
     let Some(look) = look else {
         return remove_effect(board, id, LOOK);
     };
+    let summary = format!("Look of {}", clip.name);
+    put_look(board, id, one("look", look), summary)
+}
+
+/// A look with its numbers, which stay in the clip when its plugin is gone.
+pub fn set_own_look(board: &Board, id: &str, look: &OwnLook) -> Planned {
+    let mut params = one("look", look.id.as_str());
+    params.insert("custom".to_string(), look.numbers.clone());
+    put_look(board, id, params, format!("Look {}", look.name))
+}
+
+fn put_look(board: &Board, id: &str, mut look: Object, summary: String) -> Planned {
+    let clip = board.at(placed(board, id)?);
     let effects = on_item(&clip.item);
     let mut others: Vec<ModuleUse> = effects.to_vec();
     others.retain(|it| it.module != LOOK);
     let before = used(effects, LOOK).and_then(|it| it.params.as_ref()?.get("intensity").cloned());
-    let mut look = one("look", look);
     look.extend(before.map(|strength| ("intensity".to_string(), strength)));
     let mut with = ModuleUse::new(LOOK.to_string());
     with.params = Some(look);
     others.insert(0, with);
-    set_item(board, id, field(others), format!("Look of {}", clip.name))
+    set_item(board, id, field(others), summary)
 }
 
 pub fn add_effect(board: &Board, id: &str, effect: &Effect) -> Planned {

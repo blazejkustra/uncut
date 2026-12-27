@@ -24,6 +24,7 @@ use crate::refusals::{closing, of_capture};
 use crate::service::{Core, OpeningId, ProjectThread};
 use argent::{Argent, ArgentTools, Asked, MODULE, Manner, Prepare};
 
+pub(crate) use argent::find_argent;
 pub(crate) use declared::{Applied, Declared};
 
 const NO_PROJECT: &str = "Open a project first: recordings go into its media folder.";

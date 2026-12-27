@@ -10,6 +10,7 @@ use std::ffi::{OsStr, OsString};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 pub use environment::tool_environment;
@@ -31,21 +32,60 @@ const LIST_BYTES: usize = 1 << 20;
 /// Where people install tools, for an app whose `PATH` is the system's.
 const USUAL_FOLDERS: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
 
-/// Where the media tools are. Either may be missing.
+/// Where the media tools are. Either may be missing, and is looked for again each time it is
+/// needed: people install them while the app runs. Clones find them together.
 #[derive(Clone, Debug, Default)]
-pub struct Tools {
-    ffmpeg: Option<PathBuf>,
-    ffprobe: Option<PathBuf>,
+pub struct Tools(Arc<Places>);
+
+#[derive(Debug, Default)]
+struct Places {
+    path: OsString,
+    more: OnceLock<OsString>,
+    ffmpeg: OnceLock<PathBuf>,
+    ffprobe: OnceLock<PathBuf>,
 }
 
 impl Tools {
     pub fn new(ffmpeg: Option<PathBuf>, ffprobe: Option<PathBuf>) -> Self {
-        Self { ffmpeg, ffprobe }
+        let known = |tool: Option<PathBuf>| tool.map(OnceLock::from).unwrap_or_default();
+        Self(Arc::new(Places {
+            ffmpeg: known(ffmpeg),
+            ffprobe: known(ffprobe),
+            ..Places::default()
+        }))
     }
 
     /// The first ones in the folders of `path`, a list like `PATH`.
     pub fn find_in(path: &OsStr) -> Self {
-        Self::new(find(path, "ffmpeg"), find(path, "ffprobe"))
+        Self(Arc::new(Places {
+            path: path.to_owned(),
+            ..Places::default()
+        }))
+    }
+
+    /// Looks in the folders of another list too, after the first. Only the first call counts.
+    pub fn look_in_too(&self, path: OsString) {
+        let _ = self.0.more.set(path);
+    }
+
+    /// Every folder they are looked for in, for the `PATH` of our other programs.
+    pub fn path(&self) -> OsString {
+        let more = self.0.more.get().map(OsString::as_os_str);
+        let lists = [Some(self.0.path.as_os_str()), more];
+        let folders = lists.into_iter().flatten().flat_map(env::split_paths);
+        env::join_paths(folders.filter(|folder| folder.is_absolute())).unwrap_or_default()
+    }
+
+    /// Another program of those folders.
+    pub fn find(&self, name: &str) -> Option<PathBuf> {
+        find(&self.path(), name)
+    }
+
+    fn known<'a>(&self, tool: &'a OnceLock<PathBuf>, name: &str) -> Option<&'a Path> {
+        if tool.get().is_none() {
+            tool.set(self.find(name)?).ok();
+        }
+        tool.get().map(PathBuf::as_path)
     }
 
     pub fn from_environment() -> Self {
@@ -53,14 +93,12 @@ impl Tools {
     }
 
     pub fn ffmpeg(&self) -> Result<&Path, MediaError> {
-        self.ffmpeg
-            .as_deref()
+        self.known(&self.0.ffmpeg, "ffmpeg")
             .ok_or(MediaError::MissingTool("ffmpeg"))
     }
 
     pub fn ffprobe(&self) -> Result<&Path, MediaError> {
-        self.ffprobe
-            .as_deref()
+        self.known(&self.0.ffprobe, "ffprobe")
             .ok_or(MediaError::MissingTool("ffprobe"))
     }
 
@@ -88,7 +126,7 @@ impl Tools {
 
     /// Another program, which finds these same tools.
     pub fn other_program(&self, program: &Path) -> Result<Command, MediaError> {
-        let folders = [&self.ffmpeg, &self.ffprobe].map(|tool| tool.as_deref()?.parent());
+        let folders = [self.ffmpeg(), self.ffprobe()].map(|tool| tool.ok()?.parent());
         let path = env::join_paths(folders.into_iter().flatten());
         let path = path.map_err(|error| MediaError::unsupported(error.to_string()))?;
         let mut command = tool(program);
@@ -145,7 +183,13 @@ impl Tools {
         let folders = env::split_paths(&folders).chain(USUAL_FOLDERS.map(PathBuf::from));
         let others = folders.filter_map(|folder| find(folder.as_os_str(), "ffmpeg"));
         let mut all: Vec<PathBuf> = Vec::new();
-        for path in self.ffmpeg.iter().cloned().chain(others) {
+        for path in self
+            .ffmpeg()
+            .ok()
+            .map(Path::to_path_buf)
+            .into_iter()
+            .chain(others)
+        {
             if !all.contains(&path) {
                 all.push(path);
             }
@@ -237,5 +281,18 @@ mod tests {
         let tools = Tools::find_in(OsStr::new("/nowhere:relative"));
         assert_eq!(tools.ffmpeg(), Err(MediaError::MissingTool("ffmpeg")));
         assert_eq!(tools.ffprobe(), Err(MediaError::MissingTool("ffprobe")));
+    }
+
+    #[test]
+    fn a_tool_that_is_installed_later_is_found() {
+        let folder = tempfile::tempdir().unwrap();
+        let tools = Tools::find_in(OsStr::new("/nowhere"));
+        let clone = tools.clone();
+        tools.look_in_too(folder.path().into());
+        assert!(clone.ffmpeg().is_err());
+        let program = folder.path().join("ffmpeg");
+        std::fs::write(&program, "").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(clone.ffmpeg(), Ok(program.as_path()));
     }
 }

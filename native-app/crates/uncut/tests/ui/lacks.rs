@@ -85,7 +85,9 @@ fn signed_out_it_says_how_to_sign_in() {
     app.picture("lack-signed-out-sent");
     app.press("Sign in");
     assert_eq!(app.state()["page"], "Agent");
-    assert!(app.says("Run this in Terminal: claude auth login"));
+    app.until("the command", |app| {
+        app.says("Run this in Terminal: claude auth login")
+    });
     app.picture("lack-sign-in-page");
 }
 

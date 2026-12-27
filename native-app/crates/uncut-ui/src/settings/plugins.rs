@@ -2,17 +2,15 @@
 
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, point, px,
 };
 
 use super::rows::{Group, Row, free, row, strip};
 use super::{Settings, add_plugin, allow_plugin};
 use crate::assets::Icon;
 use crate::parts::{Button, Switch, words};
-use crate::setup::{Plugin, PluginState, SetupOrder, SetupState, machine, order};
+use crate::setup::{Adds, Plugin, PluginState, SetupOrder, SetupState, Terms, machine, order};
 use crate::theme;
-
-const GUIDE: &str = "https://github.com/blazejkustra/uncut/blob/main/CONTRIBUTING.md#plugins";
 
 /// Why the last order wasn't done, and the way to have it done all the same.
 pub fn problem_of(state: &SetupState) -> Option<Group> {
@@ -79,6 +77,22 @@ fn controls(plugin: &Plugin, cx: &Context<Settings>) -> AnyElement {
     }
 }
 
+/// "Adds 2 text looks, 1 effect".
+fn added(terms: &Terms) -> String {
+    let counted = |(kind, names): &(Adds, Vec<String>)| {
+        let (one, more) = kind.counted();
+        match names.len() {
+            1 => format!("1 {one}"),
+            count => format!("{count} {more}"),
+        }
+    };
+    let adds: Vec<String> = terms.adds.iter().map(counted).collect();
+    match adds.is_empty() {
+        true => String::new(),
+        false => format!("Adds {}", adds.join(", ")),
+    }
+}
+
 fn plugin(plugin: &Plugin, cx: &Context<Settings>) -> Row {
     let made = [plugin.author.as_str(), plugin.version.as_str()];
     let made: Vec<&str> = made.into_iter().filter(|it| !it.is_empty()).collect();
@@ -99,6 +113,15 @@ fn plugin(plugin: &Plugin, cx: &Context<Settings>) -> Row {
             .aria_label(about)
             .whitespace_normal(),
     );
+    let added = added(&plugin.terms);
+    let added = (!added.is_empty()).then(|| {
+        words(added.clone(), theme::SMALL, theme::TEXT_3)
+            .id(SharedString::from(format!("{} adds", plugin.id)))
+            .role(Role::Note)
+            .aria_label(added)
+            .whitespace_normal()
+    });
+    let text = text.children(added);
     let line = div()
         .flex()
         .items_center()
@@ -148,6 +171,12 @@ impl Settings {
         }
     }
 
+    pub(super) fn show_guide(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.shows_guide = on;
+        self.scroll.set_offset(point(px(0.0), px(0.0)));
+        cx.notify();
+    }
+
     pub(super) fn plugins(&self, cx: &Context<Self>) -> Vec<Group> {
         let state = machine(cx).read(cx).state().clone();
         let is_offered =
@@ -175,7 +204,7 @@ impl Settings {
             .on_press(move |_, window, cx| add_plugin::open(&view, window, cx));
         let guide = Button::quiet("plugin-guide", "Read the guide")
             .named("Read how to make a plugin")
-            .on_press(|_, _, cx| cx.open_url(GUIDE));
+            .on_press(cx.listener(|this, _, _, cx| this.show_guide(true, cx)));
         groups.push(Group::new(
             "Your own",
             vec![

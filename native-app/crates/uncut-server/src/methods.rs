@@ -14,8 +14,8 @@ use uncut_protocol::agent::{
     WhichAgent,
 };
 use uncut_protocol::{
-    BootedDevice, CaptureStarted, CaptureState, RecordFlow, SaveMulti, SaveTake, SavedMulti,
-    SavedTake, StartCapture, WhichDevice,
+    AddBrandFile, BrandActive, BrandFileAdded, BrandImported, BrandState, ImportBrand, SaveKit,
+    SaveSkill, TrustSkills, WhichBrand,
 };
 use uncut_protocol::{
     AddedComponent, ApprovePlugin, Catalog, GenerateAt, GenerateJob, GenerateRequest,
@@ -37,13 +37,14 @@ use uncut_protocol::{
     WhichModel,
 };
 use uncut_protocol::{
-    AddBrandFile, BrandActive, BrandFileAdded, BrandImported, BrandState, ImportBrand, SaveKit,
-    SaveSkill, TrustSkills, WhichBrand,
+    BootedDevice, CaptureStarted, CaptureState, RecordFlow, SaveMulti, SaveTake, SavedMulti,
+    SavedTake, StartCapture, WhichDevice,
 };
 use uncut_protocol::{Reframe, TrackObject, TrackedItem, VisionEdited};
 use uncut_protocol::{
     SaveFilm, SaveTemplate, TemplateFilled, TemplateInfo, UseFilm, WhichTemplate,
 };
+use uncut_protocol::{SetupAsked, SetupCheck, SetupDone};
 use uncut_store::CopyFormat;
 
 use crate::capture;
@@ -51,7 +52,7 @@ use crate::refusals;
 use crate::service::{Core, Desk, Events};
 use crate::{
     agents, analyses, brand, exports, footage_search, generate, link_imports, plugins,
-    recent_media, sounds, subtitles, templates, timelines, vision,
+    recent_media, setup, sounds, subtitles, templates, timelines, vision,
 };
 
 pub(crate) struct Method {
@@ -110,7 +111,7 @@ macro_rules! feed {
     };
 }
 
-static METHODS: [Method; 110] = [
+static METHODS: [Method; 113] = [
     call!("server.hello", Nothing => ServerInfo, |core, _| ready(server_info(core))),
     call!("project.create", NewProject => ProjectSnapshot, |core, new| {
         core.project.ask(move |desk| desk.create(&new_project(new)))
@@ -275,6 +276,9 @@ static METHODS: [Method; 110] = [
     call!("brand.import", ImportBrand => BrandImported, |core, asked| {
         brand::import(core, asked)
     }),
+    call!("setup.check", SetupAsked => Vec<SetupCheck>, |core, asked| setup::check(core, asked)),
+    call!("setup.state", Nothing => SetupDone, |core, _| setup::state(core)),
+    call!("setup.complete", Nothing => SetupDone, |core, _| setup::complete(core)),
     call!("templates.list", Nothing => Vec<TemplateInfo>, |core, _| templates::list(core)),
     call!("templates.save", SaveTemplate => Vec<TemplateInfo>, |core, asked| {
         templates::save(core, asked)

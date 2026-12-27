@@ -1,10 +1,12 @@
 //! What this Mac has for Uncut: the agents' programs, the keys of services, plugins, and who may
 //! work on a project from outside. The service layer stands behind `Setup`.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{App, Context, Entity, Global, Task};
 use tokio::sync::mpsc::unbounded_channel;
+use uncut_protocol::ARGENT_INSTALL;
 
 /// Orders return at once. What they change comes to the watcher.
 pub trait Setup: Send + Sync {
@@ -21,8 +23,12 @@ pub struct SetupState {
     /// None in a build that agents from outside can't reach.
     pub outside: Option<OutsideAgents>,
     pub plugins: Vec<Plugin>,
+    /// The folder of the plugin that was made last.
+    pub made_plugin: Option<PathBuf>,
     /// Why the last order wasn't done.
     pub problem: Option<Problem>,
+    /// Nobody has been through the first start on this Mac.
+    pub is_first_start: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -46,6 +52,8 @@ pub enum ProgramKind {
     /// One of these is enough.
     Agent,
     Tool,
+    /// Uncut does without it.
+    Extra,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -63,26 +71,87 @@ pub struct Program {
     pub id: &'static str,
     pub name: &'static str,
     pub kind: ProgramKind,
+    /// What it is for.
+    pub about: &'static str,
     pub state: ProgramState,
+    /// Its command runs in a window of Terminal.
+    pub is_in_terminal: bool,
     /// Where it can be had.
     pub page: &'static str,
-    /// What to run in a terminal to have it, and to sign in to it.
-    pub commands: Option<Commands>,
+    /// What to run in a terminal to have it.
+    install: &'static str,
+    sign_in: Option<&'static str>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Commands {
-    pub install: &'static str,
-    pub sign_in: &'static str,
-}
+const PROGRAMS: [Program; 5] = [
+    Program {
+        id: "claude",
+        name: "Claude Code",
+        kind: ProgramKind::Agent,
+        about: "Works with a Claude plan, an API key or a cloud provider.",
+        state: ProgramState::Checking,
+        is_in_terminal: false,
+        page: "https://claude.com/claude-code",
+        install: "curl -fsSL https://claude.ai/install.sh | bash",
+        sign_in: Some("claude auth login"),
+    },
+    Program {
+        id: "codex",
+        name: "Codex",
+        kind: ProgramKind::Agent,
+        about: "Works with a ChatGPT plan or an OpenAI key.",
+        state: ProgramState::Checking,
+        is_in_terminal: false,
+        page: "https://developers.openai.com/codex",
+        install: "npm install -g @openai/codex",
+        sign_in: Some("codex login"),
+    },
+    Program {
+        id: "ffmpeg",
+        name: "FFmpeg",
+        kind: ProgramKind::Tool,
+        about: "Reads footage, draws its pictures and helps with exports.",
+        state: ProgramState::Checking,
+        is_in_terminal: false,
+        page: "https://ffmpeg.org/download.html",
+        install: "brew install ffmpeg",
+        sign_in: None,
+    },
+    Program {
+        id: "whisper",
+        name: "whisper.cpp",
+        kind: ProgramKind::Extra,
+        about: "Writes down what is said, so that you and the agent can cut by words.",
+        state: ProgramState::Checking,
+        is_in_terminal: false,
+        page: "https://github.com/ggml-org/whisper.cpp",
+        install: "brew install whisper-cpp",
+        sign_in: None,
+    },
+    Program {
+        id: "argent",
+        name: "Argent",
+        kind: ProgramKind::Extra,
+        about: "Records apps in simulators and on phones.",
+        state: ProgramState::Checking,
+        is_in_terminal: false,
+        page: "https://github.com/software-mansion/argent",
+        install: ARGENT_INSTALL,
+        sign_in: None,
+    },
+];
 
 impl Program {
+    /// All that Uncut works with, before anybody has looked for them.
+    pub fn all() -> Vec<Self> {
+        PROGRAMS.to_vec()
+    }
+
     /// The command that helps now.
     pub fn command(&self) -> Option<&'static str> {
-        let commands = self.commands?;
         match self.state {
-            ProgramState::Missing => Some(commands.install),
-            ProgramState::SignedOut => Some(commands.sign_in),
+            ProgramState::Missing => Some(self.install),
+            ProgramState::SignedOut => self.sign_in,
             _ => None,
         }
     }
@@ -148,6 +217,44 @@ pub struct Plugin {
     pub terms: Terms,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Adds {
+    TextLooks,
+    Components,
+    ColourLooks,
+    Effects,
+    Checks,
+    Skills,
+    Tools,
+}
+
+impl Adds {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::TextLooks => "Text looks",
+            Self::Components => "Components",
+            Self::ColourLooks => "Colour looks",
+            Self::Effects => "Effects",
+            Self::Checks => "Checks",
+            Self::Skills => "Teaches",
+            Self::Tools => "Tools",
+        }
+    }
+
+    /// As one of them and as more.
+    pub fn counted(self) -> (&'static str, &'static str) {
+        match self {
+            Self::TextLooks => ("text look", "text looks"),
+            Self::Components => ("component", "components"),
+            Self::ColourLooks => ("colour look", "colour looks"),
+            Self::Effects => ("effect", "effects"),
+            Self::Checks => ("check", "checks"),
+            Self::Skills => ("skill", "skills"),
+            Self::Tools => ("tool for the agent", "tools for the agent"),
+        }
+    }
+}
+
 /// All that a yes to a plugin is for, as it is shown. It goes back with the yes, and the yes counts
 /// for nothing else.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -157,9 +264,8 @@ pub struct Terms {
     /// The program it starts, then its arguments.
     pub command: Vec<String>,
     pub capabilities: Vec<String>,
-    /// What it teaches the agents.
-    pub skills: Vec<String>,
-    pub tools: Vec<String>,
+    /// The names of what it adds, never without one.
+    pub adds: Vec<(Adds, Vec<String>)>,
     pub warnings: Vec<String>,
     pub folder: String,
     /// Where Uncut got it, with the branch and the commit.
@@ -173,6 +279,10 @@ pub struct Terms {
 #[derive(Clone, Debug, PartialEq)]
 pub enum SetupOrder {
     CheckPrograms,
+    /// Runs the command that helps a program now, in a window of Terminal.
+    RunInTerminal(&'static str),
+    /// The first start is behind the user.
+    FinishFirstStart,
     StoreKey {
         service: &'static str,
         key: Secret,
@@ -195,6 +305,13 @@ pub enum SetupOrder {
         id: String,
         terms: Box<Terms>,
     },
+    /// Writes one to change into a new folder. It isn't added yet.
+    MakePlugin {
+        name: String,
+        author: String,
+        has_tool: bool,
+        into: PathBuf,
+    },
     StopPlugin(String),
     RemovePlugin(String),
 }
@@ -203,6 +320,8 @@ pub enum SetupOrder {
 pub struct Machine {
     setup: Arc<dyn Setup>,
     state: Arc<SetupState>,
+    /// Another window shows the first start.
+    was_offered: bool,
     _news: Task<()>,
 }
 
@@ -243,6 +362,7 @@ impl Machine {
         Self {
             setup,
             state: Arc::default(),
+            was_offered: false,
             _news: task,
         }
     }
@@ -253,6 +373,11 @@ impl Machine {
 
     fn order(&self, order: SetupOrder) {
         self.setup.order(order);
+    }
+
+    /// Whether this is the first start and no window has shown it yet. It says so once.
+    pub fn take_first_start(&mut self) -> bool {
+        self.state.is_first_start && !std::mem::replace(&mut self.was_offered, true)
     }
 
     /// The agent's program that is ready, or what is missing.

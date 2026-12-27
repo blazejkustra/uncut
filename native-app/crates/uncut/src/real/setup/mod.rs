@@ -1,21 +1,24 @@
 //! What this Mac has for Uncut, through the services of the open windows.
 
 mod plugins;
-mod programs;
-mod tools;
+mod terminal;
 
+use std::io;
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use tokio::runtime::Runtime;
-use uncut_agent::environment::{Environment, Variables};
 use uncut_protocol::{
     Client, InstallPlugin, KeyInfo, KeyProvider, KeyStorage, KeysList, KeysRemove, KeysSet, Method,
     Nothing, PluginsApprove, PluginsCatalog, PluginsDisable, PluginsEnable, PluginsInstall,
-    PluginsList, PluginsRevoke, PluginsUninstall, Refusal, SetKey, WhichKey, WhichPlugin, call,
+    PluginsList, PluginsRevoke, PluginsUninstall, Refusal, SetKey, SetupAsked, SetupCheck,
+    SetupCheckNow, SetupComplete, SetupStatus, WhichKey, WhichPlugin, call,
 };
+use uncut_server::{Starter, write_starter};
 use uncut_ui::setup::{
-    Commands, PluginState, Problem, Program, ProgramKind, ProgramState, ServiceKey, Setup,
-    SetupOrder, SetupState,
+    PluginState, Problem, Program, ProgramKind, ProgramState, ServiceKey, Setup, SetupOrder,
+    SetupState,
 };
 
 use super::Windows;
@@ -42,46 +45,24 @@ pub struct Mac(Arc<Shared>);
 
 struct Shared {
     windows: Arc<Windows>,
-    environment: Environment,
     runtime: Runtime,
     state: Mutex<SetupState>,
     tell: Mutex<Option<Tell>>,
+    is_known: Mutex<bool>,
 }
 
-fn program(id: &'static str) -> Program {
-    let (name, kind, page, commands) = match id {
-        "claude" => (
-            "Claude Code",
-            ProgramKind::Agent,
-            "https://claude.com/claude-code",
-            Some(Commands {
-                install: "curl -fsSL https://claude.ai/install.sh | bash",
-                sign_in: "claude auth login",
-            }),
-        ),
-        "codex" => (
-            "Codex",
-            ProgramKind::Agent,
-            "https://developers.openai.com/codex",
-            Some(Commands {
-                install: "npm install -g @openai/codex",
-                sign_in: "codex login",
-            }),
-        ),
-        _ => (
-            "FFmpeg",
-            ProgramKind::Tool,
-            "https://ffmpeg.org/download.html",
-            None,
-        ),
-    };
-    Program {
-        id,
-        name,
-        kind,
-        state: ProgramState::Checking,
-        page,
-        commands,
+const LOOKS_AGAIN_AFTER: Duration = Duration::from_secs(4);
+/// Ten minutes, for a slow download.
+const LOOKS_AT_MOST: usize = 150;
+
+fn state_of(check: SetupCheck, kind: ProgramKind) -> ProgramState {
+    let version = || check.version.map(|version| format!("Version {version}"));
+    match check.status {
+        SetupStatus::Ready if kind == ProgramKind::Agent => ProgramState::Ready(check.detail),
+        SetupStatus::Ready => ProgramState::Ready(version().unwrap_or("Ready".to_string())),
+        SetupStatus::NeedsLogin => ProgramState::SignedOut,
+        SetupStatus::Missing => ProgramState::Missing,
+        SetupStatus::Warning | SetupStatus::Error => ProgramState::Unsure(check.detail),
     }
 }
 
@@ -122,15 +103,15 @@ impl Mac {
             .enable_all()
             .build()?;
         let state = SetupState {
-            programs: ["claude", "codex", "ffmpeg"].map(program).into(),
+            programs: Program::all(),
             ..SetupState::default()
         };
         Ok(Self(Arc::new(Shared {
             windows,
-            environment: Environment::new(Variables::of_this_process(), env!("CARGO_PKG_VERSION")),
             runtime,
             state: Mutex::new(state),
             tell: Mutex::default(),
+            is_known: Mutex::default(),
         })))
     }
 
@@ -147,6 +128,19 @@ impl Mac {
         }
     }
 
+    /// Asks the newest window's service about one program. None without a window.
+    async fn look_at(&self, id: &str) -> Option<ProgramState> {
+        let client = self.0.windows.clients().pop()?;
+        let only = Some(vec![id.to_string()]);
+        let rows = call::<SetupCheckNow>(&client, SetupAsked { only }).await;
+        let found = match rows {
+            Ok(rows) => rows.into_iter().next(),
+            Err(refusal) => return Some(ProgramState::Unsure(refusal.message)),
+        }?;
+        let kind = self.state().programs.iter().find(|it| it.id == id)?.kind;
+        Some(state_of(found, kind))
+    }
+
     fn found(&self, id: &str, state: ProgramState) {
         self.change(|setup| {
             if let Some(program) = setup.programs.iter_mut().find(|it| it.id == id) {
@@ -157,28 +151,109 @@ impl Mac {
 
     /// Each program shows as soon as it answers.
     fn check(&self) {
+        let mut ids = Vec::new();
         self.change(|setup| {
             for program in &mut setup.programs {
                 program.state = ProgramState::Checking;
+                ids.push(program.id);
             }
         });
-        let mac = self.clone();
-        self.0.runtime.spawn_blocking(move || {
-            mac.found("ffmpeg", tools::ffmpeg());
+        for id in ids {
+            let mac = self.clone();
+            self.0.runtime.spawn(async move {
+                if let Some(state) = mac.look_at(id).await {
+                    mac.found(id, state);
+                }
+            });
+        }
+    }
+
+    /// Runs the command that helps a program, and looks until it has helped.
+    fn run_in_terminal(&self, id: &'static str) {
+        let program = self.state().programs.iter().find(|it| it.id == id).cloned();
+        let Some((program, command)) = program.and_then(|it| Some((it.clone(), it.command()?)))
+        else {
+            return;
+        };
+        let opens = !self.0.windows.is_driven;
+        let ran = terminal::run(&self.0.windows.data_folder, program.name, command, opens);
+        let was_followed = program.is_in_terminal;
+        self.change(|setup| {
+            setup.problem = ran.as_ref().err().map(|error| {
+                Problem::new(format!("The command couldn't be run in Terminal: {error}."))
+            });
+            if let Some(program) = setup.programs.iter_mut().find(|it| it.id == id) {
+                program.is_in_terminal = ran.is_ok();
+            }
         });
+        if ran.is_ok() && !was_followed {
+            let mac = self.clone();
+            let before = program.state;
+            self.0
+                .runtime
+                .spawn(async move { mac.follow(id, &before).await });
+        }
+    }
+
+    async fn follow(&self, id: &'static str, before: &ProgramState) {
+        for _ in 0..LOOKS_AT_MOST {
+            tokio::time::sleep(LOOKS_AGAIN_AFTER).await;
+            match self.look_at(id).await {
+                Some(state) if state == *before => {}
+                Some(state) => {
+                    self.found(id, state);
+                    break;
+                }
+                None => break,
+            }
+        }
+        self.change(|setup| {
+            let mut programs = setup.programs.iter_mut();
+            if let Some(program) = programs.find(|it| it.id == id) {
+                program.is_in_terminal = false;
+            }
+        });
+    }
+
+    /// A driven app shows the first start only to a test that asks for it.
+    fn look_for_first_start(&self) {
+        let is_wanted =
+            !self.0.windows.is_driven || std::env::var_os("UNCUT_FIRST_START").is_some();
         let mac = self.clone();
         self.0.runtime.spawn(async move {
-            mac.0.environment.ask_shell().await;
-            let claude = async {
-                let state = programs::claude(&mac.0.environment).await;
-                mac.found("claude", state);
+            let client = mac.0.windows.clients().pop();
+            let Some(client) = client.filter(|_| is_wanted) else {
+                return;
             };
-            let codex = async {
-                let state = programs::codex(&mac.0.environment).await;
-                mac.found("codex", state);
-            };
-            tokio::join!(claude, codex);
+            let state = call::<uncut_protocol::SetupState>(&client, Nothing {}).await;
+            if state.is_ok_and(|state| !state.onboarded) {
+                mac.change(|setup| setup.is_first_start = true);
+            }
         });
+    }
+
+    fn finish_first_start(&self) {
+        if !std::mem::take(&mut self.state().is_first_start) {
+            return;
+        }
+        self.once::<SetupComplete>(Nothing {});
+    }
+
+    /// Everything, for the first window. The next ones find it known.
+    fn look_once(&self) {
+        let is_known = std::mem::replace(
+            &mut *self
+                .0
+                .is_known
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+            true,
+        );
+        if !is_known {
+            self.check();
+            self.look_for_first_start();
+        }
+        self.read();
     }
 
     /// The keys and plugins as the newest window has them.
@@ -281,6 +356,17 @@ impl Mac {
         });
     }
 
+    fn make(&self, starter: Starter, author: &str, name: &str, into: &Path) {
+        let made = write_starter(starter, author, name, into);
+        self.change(|state| match made {
+            Ok(folder) => {
+                state.problem = None;
+                state.made_plugin = Some(folder);
+            }
+            Err(problem) => state.problem = Some(Problem::new(not_made(&problem, into))),
+        });
+    }
+
     fn get(&self, id: String) {
         self.change(|state| {
             if let Some(plugin) = state.plugins.iter_mut().find(|it| it.id == id) {
@@ -308,14 +394,24 @@ impl Mac {
     }
 }
 
+fn not_made(problem: &io::Error, into: &Path) -> String {
+    let into = into.display();
+    match problem.kind() {
+        io::ErrorKind::AlreadyExists => format!("{into} has a folder for that plugin already."),
+        io::ErrorKind::NotFound => format!("There is no folder {into}."),
+        io::ErrorKind::InvalidInput => "Its name and its maker need letters in them.".to_string(),
+        _ => format!("The plugin wasn't made: {problem}."),
+    }
+}
+
 impl Setup for Mac {
     fn watch(&self, tell: Box<dyn Fn(Arc<SetupState>) + Send + Sync>) {
         *self.0.tell.lock().unwrap_or_else(PoisonError::into_inner) = Some(tell.into());
-        self.check();
+        self.change(|_| ());
         let mac = Arc::downgrade(&self.0);
         self.0.windows.when_connected(move || {
             if let Some(shared) = mac.upgrade() {
-                Self(shared).read();
+                Self(shared).look_once();
             }
         });
     }
@@ -323,6 +419,8 @@ impl Setup for Mac {
     fn order(&self, order: SetupOrder) {
         match order {
             SetupOrder::CheckPrograms => self.check(),
+            SetupOrder::RunInTerminal(id) => self.run_in_terminal(id),
+            SetupOrder::FinishFirstStart => self.finish_first_start(),
             SetupOrder::StoreKey { service, key } => {
                 let Some(provider) = provider(service) else {
                     return;
@@ -343,6 +441,18 @@ impl Setup for Mac {
                 branch,
                 replaces,
             } => self.install(source, branch, replaces),
+            SetupOrder::MakePlugin {
+                name,
+                author,
+                has_tool,
+                into,
+            } => {
+                let starter = match has_tool {
+                    true => Starter::Tool,
+                    false => Starter::Pack,
+                };
+                self.make(starter, &author, &name, &into);
+            }
             SetupOrder::AllowPlugin { id, terms } => {
                 self.once::<PluginsApprove>(plugins::approval(id, *terms));
             }

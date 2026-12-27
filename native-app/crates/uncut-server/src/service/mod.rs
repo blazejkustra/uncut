@@ -104,6 +104,8 @@ pub(crate) struct Core {
     pub footage: Arc<FootageIndex>,
     pub captures: Arc<Captures>,
     pub links: Arc<LinkImports>,
+    pub programs: Arc<Programs>,
+    pub tools: Tools,
     pub runtime: Handle,
 }
 
@@ -204,19 +206,17 @@ impl Service {
         })?;
         let drawer = Drawer {
             program: options.export_worker.clone(),
-            tools_path: options.tools_path.clone(),
+            tools: tools.clone(),
         };
         let (exports, export_thread) = Exports::start(
             Arc::clone(&copies),
             tools.clone(),
-            &options.tools_path,
             options.export_worker,
             &order,
         )?;
         let analyses = Analyses::start(analyses::Start {
             data_folder: &options.data_folder,
             tools: tools.clone(),
-            tools_path: options.tools_path,
             model_address: options.speech_model_address,
             exports: Arc::clone(exports.jobs()),
             shown: Arc::clone(&shown),
@@ -252,7 +252,7 @@ impl Service {
         });
         let making = Making::start(generate::Start {
             plugins: Arc::clone(&plugins),
-            programs,
+            programs: Arc::clone(&programs),
             addresses: options.service_addresses,
             keys,
             tools: tools.clone(),
@@ -260,7 +260,7 @@ impl Service {
             project: project.clone(),
             order: &order,
         });
-        let (imports, import_thread) = Imports::start(tools, &order, project.clone())?;
+        let (imports, import_thread) = Imports::start(tools.clone(), &order, project.clone())?;
         let (agents, agent_thread) = AgentDesk::start(agents::Start {
             data_folder: options.data_folder,
             version: &options.version,
@@ -290,6 +290,8 @@ impl Service {
             footage: index,
             captures,
             links,
+            programs,
+            tools,
             runtime: runtime.handle().clone(),
         });
         core.agents.connect(&core);

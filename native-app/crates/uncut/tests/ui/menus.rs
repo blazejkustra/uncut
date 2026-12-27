@@ -38,6 +38,18 @@ fn entries_follow_what_is_on_screen() {
     ] {
         item(&menus, "Uncut", name);
     }
+    for name in [
+        "Set Up Uncut",
+        "Keyboard Shortcuts",
+        "Uncut on GitHub",
+        "Send Feedback",
+        "Report an Issue",
+        "Privacy",
+        "Licence",
+        "Third-Party Notices",
+    ] {
+        assert_eq!(item(&menus, "Help", name)["on"], true, "{name}");
+    }
     assert_eq!(item(&menus, "Uncut", "Check for Updates")["on"], false);
     assert_eq!(item(&menus, "File", "Export")["on"], false);
     assert_eq!(item(&menus, "File", "Close Window")["on"], true);

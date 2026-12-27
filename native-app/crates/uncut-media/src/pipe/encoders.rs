@@ -24,7 +24,7 @@ const SPARE_CORES: usize = 2;
 /// comes with the app has neither libx264 nor libx265.
 pub fn pipe_encoders(tools: &Tools) -> Arc<dyn Encoders> {
     Arc::new(PipeEncoders {
-        candidates: tools.every_ffmpeg(),
+        tools: tools.clone(),
         known: OnceLock::new(),
     })
 }
@@ -37,29 +37,35 @@ pub(crate) fn with_libx264(tools: &Tools) -> Option<Tools> {
 }
 
 struct PipeEncoders {
-    candidates: Vec<PathBuf>,
+    tools: Tools,
     known: OnceLock<Vec<(Codec, PathBuf)>>,
 }
 
 impl PipeEncoders {
     fn known(&self) -> &[(Codec, PathBuf)] {
-        self.known.get_or_init(|| self.look())
+        if let Some(known) = self.known.get() {
+            return known;
+        }
+        let candidates = self.tools.every_ffmpeg();
+        if candidates.is_empty() {
+            return &[];
+        }
+        self.known.get_or_init(|| look(&candidates))
     }
+}
 
-    fn look(&self) -> Vec<(Codec, PathBuf)> {
-        let mut found: Vec<(Codec, PathBuf)> = Vec::new();
-        for ffmpeg in &self.candidates {
-            let names = names_of_encoders(ffmpeg);
-            for codec in Codec::ALL {
-                let is_known = found.iter().any(|(known, _)| *known == codec);
-                if !is_known && names.contains(library_of(codec)) && names.contains(sound_of(codec))
-                {
-                    found.push((codec, ffmpeg.clone()));
-                }
+fn look(candidates: &[PathBuf]) -> Vec<(Codec, PathBuf)> {
+    let mut found: Vec<(Codec, PathBuf)> = Vec::new();
+    for ffmpeg in candidates {
+        let names = names_of_encoders(ffmpeg);
+        for codec in Codec::ALL {
+            let is_known = found.iter().any(|(known, _)| *known == codec);
+            if !is_known && names.contains(library_of(codec)) && names.contains(sound_of(codec)) {
+                found.push((codec, ffmpeg.clone()));
             }
         }
-        found
     }
+    found
 }
 
 impl Encoders for PipeEncoders {

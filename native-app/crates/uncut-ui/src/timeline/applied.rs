@@ -10,7 +10,8 @@ use uncut_model::{Id, Item, ItemType, Op, ProjectLut};
 use super::board::{Board, Clip};
 use super::cuts::{drop_transition, put_transition};
 use super::plan::{
-    Drop, Ghost, Planned, add_effect, for_all, is_active, remove_effect, set_look, set_shader, used,
+    Drop, Ghost, OwnLook, Planned, add_effect, for_all, is_active, remove_effect, set_look,
+    set_own_look, set_shader, used,
 };
 use crate::values::effects::{Effect, LOOK, LOOKS};
 use crate::values::shaders::usual;
@@ -20,6 +21,8 @@ pub enum Applied {
     Transition(&'static str),
     Look(&'static str),
     Lut(Arc<ProjectLut>),
+    /// Of a plugin.
+    OwnLook(&'static OwnLook),
     Effect(&'static Effect),
     Shader(&'static ShaderDef),
 }
@@ -39,6 +42,7 @@ impl Applied {
                 known.map_or(look, |(_, name)| *name)
             }
             Self::Lut(lut) => &lut.name,
+            Self::OwnLook(look) => &look.name,
             Self::Effect(effect) => effect.name,
             Self::Shader(shader) => &shader.name,
         }
@@ -58,6 +62,7 @@ impl Applied {
             }
             Self::Look(look) => param(LOOK, "look", look),
             Self::Lut(lut) => param(LOOK, "look", &lut.id),
+            Self::OwnLook(look) => param(LOOK, "look", &look.id),
             Self::Effect(effect) => is_active(effects, effect.module),
             Self::Shader(shader) => param(SHADER_EFFECT, "shader", &shader.id),
         }
@@ -68,6 +73,7 @@ impl Applied {
             Self::Transition(module) => put_transition(board, id, module, None),
             Self::Look(look) => set_look(board, id, Some(look)),
             Self::Lut(lut) => set_look(board, id, Some(&lut.id)),
+            Self::OwnLook(look) => set_own_look(board, id, look),
             Self::Effect(effect) => add_effect(board, id, effect),
             Self::Shader(shader) => set_shader(board, id, usual(shader), &shader.name),
         }
@@ -76,7 +82,7 @@ impl Applied {
     fn take_off(&self, board: &Board, id: &str) -> Planned {
         match self {
             Self::Transition(_) => super::plan::set_transition(board, id, None),
-            Self::Look(_) | Self::Lut(_) => set_look(board, id, None),
+            Self::Look(_) | Self::OwnLook(_) | Self::Lut(_) => set_look(board, id, None),
             Self::Effect(effect) => remove_effect(board, id, effect.module),
             Self::Shader(shader) => set_shader(board, id, None, &shader.name),
         }

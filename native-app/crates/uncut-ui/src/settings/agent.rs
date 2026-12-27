@@ -1,20 +1,18 @@
 //! The Agent page: the programs agents run in, the keys of services, and agents from outside.
 
 use gpui::{
-    AnyElement, App, AppContext as _, ClipboardItem, Context, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AppContext as _, ClipboardItem, Context, Focusable as _, InteractiveElement as _, IntoElement,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, px,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 
 use super::Settings;
 use super::plugins::problem_of;
+use super::programs::{agents, tools};
 use super::rows::{Group, Row, free, row};
-use crate::assets::Icon;
-use crate::parts::{Button, Segments, Switch, TextField, icon, words};
-use crate::setup::{
-    OutsideAgents, Program, ProgramState, Secret, ServiceKey, SetupOrder, machine, order,
-};
+use crate::parts::{Button, Segments, Switch, TextField, words};
+use crate::setup::{OutsideAgents, Secret, ServiceKey, SetupOrder, machine, order};
 use crate::theme;
 
 struct Client {
@@ -70,101 +68,6 @@ const HIDDEN: &str = "••••••••";
 
 fn pretty(value: &serde_json::Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_default()
-}
-
-fn program(program: &Program) -> Row {
-    let (words_of, ink) = match &program.state {
-        ProgramState::Ready(how) => (how.clone(), theme::OK),
-        ProgramState::SignedOut => ("Not signed in".to_string(), theme::WARNING),
-        ProgramState::Missing => ("Not on this Mac".to_string(), theme::TEXT_3),
-        ProgramState::Checking => ("Looking for it".to_string(), theme::TEXT_3),
-        ProgramState::Unsure(why) => (why.clone(), theme::TEXT_3),
-    };
-    let page = program.page;
-    let action = match program.state {
-        ProgramState::SignedOut => Some("How to sign in"),
-        ProgramState::Missing => Some("How to get it"),
-        _ => None,
-    };
-    let action = action.map(|label| {
-        Button::secondary(SharedString::from(format!("{} page", program.id)), label)
-            .named(format!("{label}: {}", program.name))
-            .on_press(move |_, _, cx| cx.open_url(page))
-    });
-    let mark = match program.state {
-        ProgramState::Ready(_) => Some(icon(Icon::Check, 14.0, ink)),
-        _ => None,
-    };
-    let state = div()
-        .id(SharedString::from(format!("{} state", program.id)))
-        .role(Role::Status)
-        .aria_label(format!("{}, {words_of}", program.name))
-        .flex()
-        .items_center()
-        .gap(px(6.0))
-        .children(mark)
-        .child(words(words_of, theme::SMALL, theme::TEXT_2));
-    let controls = div()
-        .flex()
-        .items_center()
-        .gap(px(12.0))
-        .child(state)
-        .children(action);
-    let line = row(program.name, "", controls);
-    match program.command() {
-        Some(command) => line.under(to_run(program.name, command)),
-        None => line,
-    }
-}
-
-/// A command for a terminal, to copy.
-fn to_run(program: &str, command: &'static str) -> AnyElement {
-    let copy = Button::icon(
-        SharedString::from(format!("copy {command}")),
-        Icon::Copy,
-        "Copy the command",
-    )
-    .named(format!("Copy the command for {program}"))
-    .icon_size(14.0)
-    .on_press(move |_, _, cx| {
-        cx.write_to_clipboard(ClipboardItem::new_string(command.to_string()));
-    });
-    let code = words(command, theme::SMALL, theme::TEXT)
-        .id(command)
-        .role(Role::Label)
-        .aria_label(format!("Run this in Terminal: {command}"))
-        .font_family(theme::MONO)
-        .whitespace_normal()
-        .flex_1()
-        .min_w_0();
-    div()
-        .flex()
-        .items_center()
-        .gap(px(8.0))
-        .mb(px(6.0))
-        .pl(px(10.0))
-        .pr(px(4.0))
-        .py(px(3.0))
-        .rounded(theme::RADIUS_CONTROL)
-        .bg(theme::LANE)
-        .child(code)
-        .child(copy)
-        .into_any_element()
-}
-
-/// The programs with what is missing of them.
-pub fn programs(cx: &App) -> Group {
-    let state = machine(cx).read(cx).state().clone();
-    let again = Button::quiet("check-again", "Check again")
-        .on_press(|_, _, cx| order(SetupOrder::CheckPrograms, cx));
-    let mut programs: Vec<Row> = state.programs.iter().map(program).collect();
-    programs.push(free(
-        "Check again",
-        "programs",
-        div().ml(px(-8.0)).flex().child(again).into_any_element(),
-    ));
-    Group::new("Programs", programs)
-        .note("Claude Code or Codex does the work, with the sign-in it has.")
 }
 
 impl Settings {
@@ -323,7 +226,7 @@ impl Settings {
     pub(super) fn agent(&self, cx: &Context<Self>) -> Vec<Group> {
         let state = machine(cx).read(cx).state().clone();
         let keys: Vec<Row> = state.keys.iter().map(|key| self.service(key, cx)).collect();
-        let mut groups = vec![programs(cx)];
+        let mut groups = vec![agents(cx)];
         groups.extend(problem_of(&state));
         if !keys.is_empty() {
             let is_forgotten = state.keys.iter().any(|key| key.is_only_kept_open);
@@ -334,6 +237,7 @@ impl Settings {
                 }
             }));
         }
+        groups.push(tools(cx));
         groups.extend(state.outside.as_ref().map(|it| self.outside(it, cx)));
         groups
     }

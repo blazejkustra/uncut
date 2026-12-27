@@ -4,7 +4,9 @@ mod add_plugin;
 mod agent;
 mod allow_plugin;
 mod editing;
+mod make_plugin;
 mod plugins;
+mod programs;
 mod rows;
 mod shortcuts;
 
@@ -18,8 +20,9 @@ use gpui::{
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 
-pub use self::agent::programs;
+pub use self::programs::{programs, rows_of};
 use self::rows::Group;
+pub use self::rows::{Row, strip};
 use self::shortcuts::Keys;
 use crate::app::{host_of_app, is_driven, view_of};
 use crate::assets::Icon;
@@ -183,6 +186,8 @@ pub struct Settings {
     wanted_plugin: Option<String>,
     /// The plugins from before one was added, whose id isn't known yet.
     known_plugins: Option<Vec<String>>,
+    /// The Plugins page tells how to make one.
+    shows_guide: bool,
     host: Rc<dyn WindowHost>,
     pub draws: u64,
 }
@@ -228,6 +233,7 @@ impl Settings {
             shows_token: false,
             wanted_plugin: None,
             known_plugins: None,
+            shows_guide: false,
             host,
             draws: 0,
         }
@@ -242,6 +248,7 @@ impl Settings {
         self.keys = Keys::default();
         self.service = None;
         self.wanted_plugin = None;
+        self.shows_guide = false;
         self.shows_token = false;
         self.scroll.set_offset(point(px(0.0), px(0.0)));
         self.search
@@ -254,6 +261,7 @@ impl Settings {
             Page::General => editing::general(),
             Page::Editing => editing::page(cx),
             Page::Agent => self.agent(cx),
+            Page::Plugins if self.shows_guide => make_plugin::guide(cx),
             Page::Plugins => self.plugins(cx),
             Page::Shortcuts => self.shortcuts(cx),
             Page::Environments => editing::environments(),

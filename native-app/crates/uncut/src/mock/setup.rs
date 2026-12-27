@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use uncut_ui::setup::{
-    Commands, OutsideAgents, Plugin, PluginState, Problem, Program, ProgramKind, ProgramState,
-    ServiceKey, Setup, SetupOrder, SetupState, Terms, Usage,
+    Adds, OutsideAgents, Plugin, PluginState, Problem, Program, ProgramState, ServiceKey, Setup,
+    SetupOrder, SetupState, Terms, Usage,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -15,6 +15,8 @@ pub enum Condition {
     SignedOut,
     /// No agent's program and no FFmpeg.
     Bare,
+    /// The same, and nobody has been through the first start.
+    First,
 }
 
 impl Condition {
@@ -23,6 +25,7 @@ impl Condition {
             "ready" => Some(Self::Ready),
             "signed-out" => Some(Self::SignedOut),
             "bare" => Some(Self::Bare),
+            "first" => Some(Self::First),
             _ => None,
         }
     }
@@ -42,63 +45,28 @@ pub struct Mac(Arc<Shared>);
 const TAKES: Duration = Duration::from_millis(400);
 
 fn programs(condition: Condition) -> Vec<Program> {
-    let program = |id, name, kind, state, page| Program {
-        id,
-        name,
-        kind,
-        state,
-        page,
-        commands: match id {
-            "claude" => Some(Commands {
-                install: "curl -fsSL https://claude.ai/install.sh | bash",
-                sign_in: "claude auth login",
-            }),
-            "codex" => Some(Commands {
-                install: "npm install -g @openai/codex",
-                sign_in: "codex login",
-            }),
-            _ => None,
-        },
+    let is_bare = matches!(condition, Condition::Bare | Condition::First);
+    let state = |id: &str| match id {
+        "claude" if condition == Condition::SignedOut => ProgramState::SignedOut,
+        "codex" | "argent" => ProgramState::Missing,
+        _ if is_bare => ProgramState::Missing,
+        _ => ready(id),
     };
-    let is_bare = condition == Condition::Bare;
-    let has = |words: &str| match is_bare {
-        true => ProgramState::Missing,
-        false => ProgramState::Ready(words.to_string()),
+    let mut programs = Program::all();
+    for program in &mut programs {
+        program.state = state(program.id);
+    }
+    programs
+}
+
+fn ready(id: &str) -> ProgramState {
+    let how = match id {
+        "claude" => "Signed in with a Claude account, Max plan",
+        "codex" => "Signed in with ChatGPT, Plus plan",
+        "ffmpeg" => "Version 8.0",
+        _ => "Version 1.9.5",
     };
-    let claude = match condition {
-        Condition::SignedOut => ProgramState::SignedOut,
-        _ => has("2.4.1, signed in"),
-    };
-    vec![
-        program(
-            "claude",
-            "Claude Code",
-            ProgramKind::Agent,
-            claude,
-            "https://claude.com/claude-code",
-        ),
-        program(
-            "codex",
-            "Codex",
-            ProgramKind::Agent,
-            ProgramState::Missing,
-            "https://developers.openai.com/codex",
-        ),
-        program(
-            "ffmpeg",
-            "FFmpeg",
-            ProgramKind::Tool,
-            has("8.0"),
-            "https://ffmpeg.org/download.html",
-        ),
-        program(
-            "speech",
-            "Speech model",
-            ProgramKind::Tool,
-            has("Whisper large v3 turbo"),
-            "https://github.com/ggml-org/whisper.cpp",
-        ),
-    ]
+    ProgramState::Ready(how.to_string())
 }
 
 fn keys() -> Vec<ServiceKey> {
@@ -142,10 +110,17 @@ fn plugin(id: &str, name: &str, about: &str, asks: &[&str], state: PluginState) 
     }
 }
 
+fn adds(plugins: &mut [Plugin], id: &str, kind: Adds, names: &[&str]) {
+    let names = names.iter().map(|it| it.to_string()).collect();
+    if let Some(plugin) = plugins.iter_mut().find(|it| it.id == id) {
+        plugin.terms.adds.push((kind, names));
+    }
+}
+
 fn plugins() -> Vec<Plugin> {
     use PluginState::{Broken, BuiltIn, Off, Offered, On};
     let runs = "Runs a program on this Mac.";
-    vec![
+    let mut all = vec![
         plugin(
             "apple-vision",
             "Apple Vision",
@@ -178,7 +153,7 @@ fn plugins() -> Vec<Plugin> {
         plugin(
             "typegpu-effects",
             "TypeGPU effects",
-            "Eight effects that run on the graphics processor.",
+            "Four effects that run on the graphics processor.",
             &["Runs shaders on the graphics processor."],
             Offered,
         ),
@@ -189,7 +164,12 @@ fn plugins() -> Vec<Plugin> {
             &["Reads the project when an agent finishes."],
             Offered,
         ),
-    ]
+    ];
+    let effects = ["Ripple", "Split colours", "Printed dots", "Old TV"];
+    adds(&mut all, "typegpu-effects", Adds::Effects, &effects);
+    let checks = ["A proper ending", "No empty marketing words"];
+    adds(&mut all, "taste-extra", Adds::Checks, &checks);
+    all
 }
 
 impl Mac {
@@ -208,7 +188,9 @@ impl Mac {
                 token: "sample-token-one".to_string(),
             }),
             plugins: plugins(),
+            made_plugin: None,
             problem: None,
+            is_first_start: condition == Condition::First,
         };
         mac
     }
@@ -249,6 +231,19 @@ impl Mac {
         self.later(|state| state.programs = found);
     }
 
+    fn run_in_terminal(&self, id: &'static str) {
+        let change = move |state: &mut SetupState, is_there: bool| {
+            if let Some(program) = state.programs.iter_mut().find(|it| it.id == id) {
+                program.is_in_terminal = !is_there;
+                if is_there {
+                    program.state = ready(id);
+                }
+            }
+        };
+        self.change(|state| change(state, false));
+        self.later(move |state| change(state, true));
+    }
+
     fn get(&self, id: String) {
         self.change(|state| set_plugin(state, &id, PluginState::Installing));
         self.later(move |state| set_plugin(state, &id, PluginState::Off));
@@ -276,6 +271,8 @@ impl Setup for Mac {
     fn order(&self, order: SetupOrder) {
         match order {
             SetupOrder::CheckPrograms => self.check(),
+            SetupOrder::RunInTerminal(id) => self.run_in_terminal(id),
+            SetupOrder::FinishFirstStart => self.change(|state| state.is_first_start = false),
             SetupOrder::StoreKey { service, .. } => {
                 self.change(|state| store_key(state, service, true));
             }
@@ -296,6 +293,9 @@ impl Setup for Mac {
             SetupOrder::GetPlugin(id) => self.get(id),
             SetupOrder::InstallPlugin { source, .. } => self.change(|state| {
                 state.problem = Some(Problem::new(format!("There is no plugin at {source}.")));
+            }),
+            SetupOrder::MakePlugin { into, .. } => self.change(|state| {
+                state.made_plugin = Some(into.join("you-titles"));
             }),
             SetupOrder::AllowPlugin { id, .. } => {
                 self.change(|state| set_plugin(state, &id, PluginState::On));

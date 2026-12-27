@@ -144,6 +144,8 @@ pub trait WindowHost: uncut_engine::WindowHost {
     fn window_number(&self, window: WindowView) -> Option<u32>;
     /// Returns where the folder is in the Bin.
     fn move_to_bin(&self, folder: &Path) -> Result<PathBuf, String>;
+    /// Of the system, as "27.2".
+    fn system_version(&self) -> Option<String>;
     #[cfg(feature = "driver")]
     fn hands(&self, window: WindowView) -> Box<dyn crate::driver::Hands>;
 }

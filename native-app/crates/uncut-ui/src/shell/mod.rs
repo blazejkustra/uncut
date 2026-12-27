@@ -6,7 +6,9 @@ mod chat;
 mod divider;
 mod effects;
 mod export;
+mod first_start;
 mod generate;
+mod help;
 mod inspector;
 mod key_form;
 mod library;
@@ -75,6 +77,7 @@ use crate::pictures::Pictures;
 use crate::preferences::on_preferences;
 use crate::seen::SeenThings;
 use crate::session::{Drafted, Edited, Session, Switched};
+use crate::setup::machine;
 use crate::slip::Slip;
 use crate::sounds::{Listening, Sounds};
 use crate::stage::Stage;
@@ -233,6 +236,13 @@ impl Shell {
             }
         })
         .detach();
+        cx.observe_in(&machine(cx), window, |this, _, window, cx| {
+            first_start::offer(&this.models, window, cx);
+        })
+        .detach();
+        cx.defer_in(window, |this, window, cx| {
+            first_start::offer(&this.models, window, cx);
+        });
         cx.on_focus_lost(window, |_, window, cx| {
             cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(FIELD_SHOWS_WITHIN).await;
@@ -340,6 +350,7 @@ impl Shell {
                 welcome.refresh(window, cx);
                 welcome.take_focus(window, cx);
             });
+            first_start::offer(&self.models, window, cx);
         }
         cx.notify();
     }
@@ -998,6 +1009,9 @@ impl Render for Shell {
             .on_key_down(cx.listener(Self::key))
             .on_key_up(cx.listener(Self::key_up))
             .on_action(cx.listener(|_, _: &menus::About, window, cx| about(window, cx)))
+            .on_action(cx.listener(|this, _: &menus::SetUp, window, cx| {
+                first_start::open(&this.models, window, cx);
+            }))
             .on_action(cx.listener(|this, _: &menus::NewProject, window, cx| {
                 let welcome = this.welcome.clone();
                 welcome.update(cx, |welcome, cx| welcome.new_project(window, cx));

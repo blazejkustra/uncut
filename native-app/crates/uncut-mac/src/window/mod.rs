@@ -13,7 +13,7 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, msg_send};
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEventType, NSScreen, NSView};
-use objc2_foundation::{NSSize, NSUserDefaults, ns_string};
+use objc2_foundation::{NSProcessInfo, NSSize, NSUserDefaults, ns_string};
 
 pub use access::AccessNode;
 pub use hands::{Hands, MouseKind};
@@ -120,6 +120,12 @@ pub fn processor_time() -> Duration {
         time.tv_sec.unsigned_abs(),
         time.tv_nsec.unsigned_abs() as u32,
     )
+}
+
+/// Of macOS, as "27.2".
+pub fn system_version() -> String {
+    let version = NSProcessInfo::processInfo().operatingSystemVersion();
+    format!("{}.{}", version.majorVersion, version.minorVersion)
 }
 
 /// Whether a display is attached and awake.

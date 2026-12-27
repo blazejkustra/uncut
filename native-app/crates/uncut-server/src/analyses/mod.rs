@@ -4,12 +4,10 @@
 mod agents;
 mod wire;
 
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::{env, thread};
 
-use rustix::fs::{Access, access};
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
 use tokio::sync::Notify;
@@ -52,8 +50,6 @@ struct Holds {
 pub(crate) struct Start<'a> {
     pub data_folder: &'a Path,
     pub tools: Tools,
-    /// Where `whisper-cli` is looked for.
-    pub tools_path: OsString,
     /// Where the speech models come from, when it isn't their usual place.
     pub model_address: Option<String>,
     pub exports: Arc<Hub<Vec<ExportJob>>>,
@@ -76,11 +72,11 @@ impl Analyses {
         speech.set(wire::speech_state(&models.state()));
         let jobs = Hub::new(start.order, Vec::new());
         let told = Arc::clone(&jobs);
-        let (exports, shown, tools_path) = (start.exports, start.shown, start.tools_path);
+        let (exports, shown, tools) = (start.exports, start.shown, start.tools.clone());
         let queue = Queue::new(Surroundings {
             tools: start.tools,
             models: models.clone(),
-            find_whisper: Box::new(move || find_program(&tools_path, WHISPER_PROGRAM)),
+            find_whisper: Box::new(move || tools.find(WHISPER_PROGRAM)),
             on_change: Box::new(move |jobs| told.set(jobs.iter().map(wire::job).collect())),
             is_export_busy: Box::new(move || is_busy(&exports.now())),
             is_open: Box::new(move |folder| shown.folder().as_deref() == Some(folder)),
@@ -268,12 +264,6 @@ fn media_of<'a>(open: &'a ShownProject, id: &str) -> Result<&'a Media, Refusal> 
         )
     };
     media.map(AsRef::as_ref).ok_or_else(unknown)
-}
-
-fn find_program(path: &OsString, name: &str) -> Option<PathBuf> {
-    let programs = env::split_paths(path).map(|folder| folder.join(name));
-    let mut programs = programs.filter(|program| program.is_file());
-    programs.find(|program| access(program, Access::EXEC_OK).is_ok())
 }
 
 fn refusal(reason: &str, message: impl Into<String>) -> Refusal {

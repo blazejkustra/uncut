@@ -13,6 +13,7 @@ pub mod install;
 mod manifest;
 mod service;
 mod shipped;
+mod starter;
 
 pub use approval::{approval_of, asks, infos, is_approved, refusal, skills_hash};
 pub use contributions::{
@@ -33,3 +34,4 @@ pub use service::{
     AskVariables, Called, OwnCall, Places, PluginError, PluginReason, Plugins, Provider, Start,
 };
 pub use shipped::{bundled, catalog};
+pub use starter::{Starter, starter_id, write_starter};

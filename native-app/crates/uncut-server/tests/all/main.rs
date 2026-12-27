@@ -20,6 +20,7 @@ mod mix_levels;
 mod plugins;
 mod recent_media;
 mod seen;
+mod setup;
 mod subtitles;
 mod templates;
 mod watcher;

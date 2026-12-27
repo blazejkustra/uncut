@@ -1,11 +1,11 @@
 //! Videos that Uncut draws for itself, of a project that is nowhere on the timeline. They wait for
 //! no export and are no job of their own.
 
-use std::ffi::OsString;
 use std::path::PathBuf;
 
 use serde_json::Value;
 use uncut_media::Cancel;
+use uncut_media::tools::Tools;
 use uncut_protocol::{ExportCodec, ExportEncoder, ExportQuality};
 
 use super::child::{self, Patience};
@@ -15,7 +15,7 @@ use super::order::{Told, WorkOrder};
 #[derive(Clone)]
 pub(crate) struct Drawer {
     pub program: PathBuf,
-    pub tools_path: OsString,
+    pub tools: Tools,
 }
 
 pub(crate) struct Movie {
@@ -57,10 +57,9 @@ impl Drawer {
                 drawn(progress);
             }
         };
-        let path = &self.tools_path;
         match child::run(
             &self.program,
-            path,
+            &self.tools.path(),
             &order,
             cancel,
             Patience::default(),

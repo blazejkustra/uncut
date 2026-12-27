@@ -38,7 +38,7 @@ struct Arguments {
     /// What goes wrong: export, import, save, file, open, recents or slow.
     #[arg(long, value_parser = fault)]
     fault: Option<Fault>,
-    /// What this Mac has for the agents: ready, signed-out or bare.
+    /// What this Mac has for the agents: ready, signed-out, bare or first, for the first start.
     #[arg(long, value_parser = condition)]
     setup: Option<Condition>,
     /// The file with the preferences. A driven app has none of its own.

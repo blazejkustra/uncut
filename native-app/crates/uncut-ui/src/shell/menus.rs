@@ -24,6 +24,7 @@ actions!(
         CheckForUpdates,
         Settings,
         AgentsAndSetup,
+        SetUp,
         Hide,
         HideOthers,
         ShowAll,
@@ -171,6 +172,7 @@ pub fn install(cx: &mut App) {
                 .ok();
         }
     });
+    super::help::install(cx);
     cx.set_global(Shown::default());
     draw(cx);
 }
@@ -401,7 +403,10 @@ fn menus(shown: &Shown, cx: &App) -> Vec<Menu> {
             ],
         ),
         menu("Window", window_menu(shown)),
-        menu("Help", vec![act(Act::Shortcuts).disabled(false)]),
+        menu(
+            "Help",
+            super::help::items(act(Act::Shortcuts).disabled(false), cx),
+        ),
     ]
 }
 

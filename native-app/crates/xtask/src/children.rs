@@ -18,7 +18,7 @@ const AGENT_STARTS: [&str; 5] = [
     "uncut-agent/src/environment/shell.rs",
     "uncut-agent/src/team/start.rs",
     "uncut-server/src/generate/claude.rs",
-    "uncut/src/real/setup/programs.rs",
+    "uncut-server/src/setup/probe.rs",
 ];
 const STARTS: [&str; 3] = ["spawn", "output", "status"];
 const OTHER_WAYS: [&str; 7] = [
@@ -325,12 +325,12 @@ mod tests {
             "uncut-agent/src/lib.rs",
             "mod claude_skills { mod find; } mod environment { mod shell; } mod team { mod start; }",
         );
-        write("uncut-server/src/lib.rs", "mod generate;");
-        write("uncut-server/src/generate/mod.rs", "mod claude;");
         write(
-            "uncut/src/lib.rs",
-            "mod real { mod setup { mod programs; } }",
+            "uncut-server/src/lib.rs",
+            "mod generate; mod setup { mod probe; }",
         );
+        write("uncut-server/src/generate/mod.rs", "mod claude;");
+        write("uncut/src/lib.rs", "");
         write(
             "judge/src/main.rs",
             r#"fn a() { Command::new("a").output(); }"#,

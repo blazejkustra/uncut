@@ -1,5 +1,6 @@
 //! The library's Effects: transitions for the cuts, and looks, effects and shaders for the clips.
 
+mod of_plugins;
 mod samples;
 mod tile;
 
@@ -14,11 +15,13 @@ use gpui::{
 use gpui_kit::component::input::{InputEvent, InputState};
 use uncut_core::plan::TRANSITIONS;
 
+use self::of_plugins::OfPlugins;
 use self::samples::{Base, STEPS, Samples, chosen_clips, luts_of};
 use crate::assets::Icon;
 use crate::desk::{Models, Section};
 use crate::parts::{Button, Scrollbar, Select, TextField, words};
 use crate::preferences::{TRANSITION_SECONDS, on_preferences, prefer, preferences};
+use crate::setup::machine;
 use crate::shell::library::choose_files;
 use crate::theme;
 use crate::timeline::applied::Applied;
@@ -77,6 +80,7 @@ pub struct EffectLibrary {
     samples: Entity<Samples>,
     /// Every tile with its group. Their places are what the pictures are kept by.
     tiles: Vec<(Group, Applied)>,
+    of_plugins: OfPlugins,
     only: Option<Group>,
     playing: Option<Playing>,
     width: f32,
@@ -97,6 +101,8 @@ impl EffectLibrary {
         })
         .detach();
         on_preferences(cx, |_, cx| cx.notify());
+        cx.observe(&machine(cx), |this, _, cx| this.read_plugins_again(cx))
+            .detach();
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search effects"));
         cx.subscribe(&input, |this, _, event, cx| {
             if matches!(event, InputEvent::Change) {
@@ -111,6 +117,7 @@ impl EffectLibrary {
             input,
             samples,
             tiles: Group::ALL.into_iter().flat_map(of_group).collect(),
+            of_plugins: OfPlugins::default(),
             only: None,
             playing: None,
             width: 0.0,
@@ -127,7 +134,7 @@ impl EffectLibrary {
 
     #[cfg(feature = "driver")]
     pub fn is_waiting(&self, cx: &App) -> bool {
-        self.samples.read(cx).is_waiting()
+        self.samples.read(cx).is_waiting() || self.of_plugins.is_reading()
     }
 
     /// Which group shows, beside the name of the section.
@@ -292,6 +299,9 @@ impl Render for EffectLibrary {
         let is_shown = self.models.desk.read(cx).section == Section::Effects;
         let board = self.models.session.read(cx).kept_board();
         let mut body = Vec::new();
+        if is_shown {
+            self.read_plugins_once(cx);
+        }
         if let Some(board) = board.filter(|_| is_shown) {
             if !self.models.transport.read(cx).is_playing() {
                 self.follow(&board, cx);

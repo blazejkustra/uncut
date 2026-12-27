@@ -8618,7 +8618,6 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
- "uncut-agent",
  "uncut-analysis",
  "uncut-audio",
  "uncut-core",

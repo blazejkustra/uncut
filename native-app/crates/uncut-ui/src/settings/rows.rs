@@ -16,6 +16,10 @@ pub struct Row {
 }
 
 impl Row {
+    pub fn draw(self) -> AnyElement {
+        self.view
+    }
+
     /// Something of the row on a line of its own.
     pub fn under(mut self, more: AnyElement) -> Self {
         let line = std::mem::replace(&mut self.view, div().into_any_element());
@@ -82,7 +86,7 @@ impl Group {
             .flex_col()
             .children(title)
             .children(note)
-            .children(self.rows.into_iter().map(|row| row.view))
+            .children(self.rows.into_iter().map(Row::draw))
             .into_any_element()
     }
 }

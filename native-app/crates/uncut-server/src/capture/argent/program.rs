@@ -12,7 +12,7 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::{Child, Command};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
-use uncut_agent::environment::{Variables, give};
+use uncut_agent::environment::{Environment, Variables, give};
 use uncut_compat::text::first_units;
 use uncut_protocol::ARGENT_INSTALL;
 
@@ -188,13 +188,7 @@ impl Program {
 
     fn find_now(&self) -> Option<Found> {
         let environment = self.programs.known_environment();
-        let named = environment.own().get("ARGENT_BIN");
-        let file = match named.filter(|file| !file.is_empty()) {
-            Some(file) => Some(PathBuf::from(file)).filter(|file| file.is_file()),
-            None => environment
-                .find_program("argent")
-                .or_else(|| beside_a_node(&environment.home())),
-        }?;
+        let file = find_argent(environment)?;
         let mut variables = environment.of_plugins();
         for (name, value) in environment.own().iter() {
             if name.starts_with("ARGENT_") || name.starts_with("FAKE_ARGENT_") {
@@ -208,6 +202,16 @@ impl Program {
             variables.set("PATH", path);
         }
         Some(Found { file, variables })
+    }
+}
+
+pub(crate) fn find_argent(environment: &Environment) -> Option<PathBuf> {
+    let named = environment.own().get("ARGENT_BIN");
+    match named.filter(|file| !file.is_empty()) {
+        Some(file) => Some(PathBuf::from(file)).filter(|file| file.is_file()),
+        None => environment
+            .find_program("argent")
+            .or_else(|| beside_a_node(&environment.home())),
     }
 }
 

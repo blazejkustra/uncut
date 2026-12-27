@@ -49,14 +49,15 @@ pub use captions::{edit_captions, highlight_captions, set_caption_lines, style_c
 pub use cut::{blade, close_gap, delete, ripple_delete, split, split_all};
 pub use detach::{detach_audio, has_own_sound};
 pub use effects::{
-    add_effect, bypass_effect, ducks_under, is_active, on_track, remove_effect, set_ducks_under,
-    set_effect_choice, set_effect_number, set_look, set_shader, set_track_number, switch_track_effect, used,
+    OwnLook, add_effect, bypass_effect, ducks_under, is_active, on_track, remove_effect,
+    set_ducks_under, set_effect_choice, set_effect_number, set_look, set_own_look, set_shader,
+    set_track_number, switch_track_effect, used,
 };
 pub use elements::{New, Spot, add_new, drop_new};
 pub use item::{
-    entries_of, for_all, one, rename_project, set_entries, set_entry, set_item, set_project, set_prop, set_transition, track,
+    entries_of, for_all, one, rename_project, set_entries, set_entry, set_item, set_project,
+    set_prop, set_transition, track,
 };
-pub use screen::{align_screen, set_device, set_screen};
 pub use keys::{add_knot, ease_knot, move_knot, remove_knot};
 pub use link::{link, move_into_sync, unlink};
 pub use marks::{
@@ -77,6 +78,7 @@ pub use rearrange::{
     put_on_main, remove_media, rename_item, rename_media, replace_marked, replace_media,
     reset_position, resolve_note, switch_item, ungroup, unmark_stretch, unnest,
 };
+pub use screen::{align_screen, set_device, set_screen};
 pub use shift::{Drop, move_clips};
 pub use slide::{roll, slip, slip_by_drag};
 pub use sounds::{add_sound, drop_sound};
@@ -87,9 +89,7 @@ pub use style::{
 };
 pub use trim::{Along, set_length, trim};
 pub use uncut_core::plan::{Copied, Snap, TrackSwitch as Switch};
-pub use value::{
-    Fade, delete_track, flip, rename_track, set_fade, set_volume, sound_of,
-};
+pub use value::{Fade, delete_track, flip, rename_track, set_fade, set_volume, sound_of};
 
 /// How near an edge must come to stick, in frames.
 pub fn pull(points_per_frame: f64) -> f64 {

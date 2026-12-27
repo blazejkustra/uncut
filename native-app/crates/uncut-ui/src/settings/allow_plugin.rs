@@ -201,11 +201,13 @@ impl AllowPlugin {
 
     fn facts(&self) -> impl IntoElement + use<> {
         let terms = &self.shown.terms;
-        let facts = [
+        let adds = terms.adds.iter();
+        let adds = adds.map(|(kind, names)| text_fact(kind.title(), &list(names)));
+        let runs = [
             Some(runs(&terms.command)),
             text_fact("May", &list(&terms.capabilities)),
-            text_fact("Teaches", &list(&terms.skills)),
-            text_fact("Tools", &list(&terms.tools)),
+        ];
+        let made = [
             text_fact("Version", &self.shown.version),
             text_fact("By", &self.shown.author),
             text_fact("From", terms.from.as_deref().unwrap_or_default()),
@@ -219,7 +221,7 @@ impl AllowPlugin {
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .children(facts.into_iter().flatten())
+            .children(runs.into_iter().chain(adds).chain(made).flatten())
     }
 
     fn changed_line(cx: &Context<Self>) -> AnyElement {

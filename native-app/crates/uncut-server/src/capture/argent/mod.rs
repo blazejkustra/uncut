@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 use uncut_protocol::{ARGENT_INSTALL, BootedDevice, CaptureState, DeviceRecording};
 
 pub(crate) use devices::Prepare;
+pub(crate) use program::find_argent;
 pub(crate) use recordings::{DeviceTake, Length, MOST_SECONDS, Manner};
 pub(crate) use tools::{ArgentTools, source_of};
 

@@ -4,7 +4,7 @@ use uncut_protocol::{
     ApprovePlugin, Catalog, CatalogEntry, Contributes, PluginInfo, PluginOrigin, PluginSource,
     PluginStatus,
 };
-use uncut_ui::setup::{Plugin, PluginState, Terms};
+use uncut_ui::setup::{Adds, Plugin, PluginState, Terms};
 
 pub fn all(here: &[PluginInfo], catalog: &Catalog) -> Vec<Plugin> {
     let is_here = |id: &str| here.iter().any(|it| it.id == id && !is_bundled(it));
@@ -43,8 +43,7 @@ fn plugin(plugin: &PluginInfo) -> Plugin {
             asks: plugin.asks.clone(),
             command: plugin.command.clone().unwrap_or_default(),
             capabilities: plugin.capabilities.clone(),
-            skills: skills(plugin.contributes.as_ref()),
-            tools: plugin.tools.clone(),
+            adds: adds(plugin.contributes.as_ref(), &plugin.tools),
             warnings: plugin.warnings.clone(),
             folder: plugin.dir.clone(),
             from: plugin.origin.as_ref().map(origin),
@@ -54,9 +53,21 @@ fn plugin(plugin: &PluginInfo) -> Plugin {
     }
 }
 
-fn skills(contributes: Option<&Contributes>) -> Vec<String> {
-    let skills = contributes.and_then(|it| it.skills.clone());
-    skills.unwrap_or_default()
+fn adds(contributes: Option<&Contributes>, tools: &[String]) -> Vec<(Adds, Vec<String>)> {
+    let data = contributes.cloned().map(|it| {
+        [
+            (Adds::TextLooks, it.looks),
+            (Adds::Components, it.components),
+            (Adds::ColourLooks, it.filters.unwrap_or_default()),
+            (Adds::Effects, it.shaders.unwrap_or_default()),
+            (Adds::Checks, it.rules),
+            (Adds::Skills, it.skills.unwrap_or_default()),
+        ]
+    });
+    let all = data.into_iter().flatten();
+    all.chain([(Adds::Tools, tools.to_vec())])
+        .filter(|(_, names)| !names.is_empty())
+        .collect()
 }
 
 fn origin(origin: &PluginOrigin) -> String {
@@ -99,8 +110,7 @@ fn offer(entry: &CatalogEntry) -> Plugin {
         terms: Terms {
             asks: entry.asks.clone().unwrap_or_default(),
             capabilities: entry.capabilities.clone(),
-            skills: skills(entry.contributes.as_ref()),
-            tools: entry.tools.clone(),
+            adds: adds(entry.contributes.as_ref(), &entry.tools),
             ..Terms::default()
         },
     }

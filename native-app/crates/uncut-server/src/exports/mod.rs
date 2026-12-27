@@ -10,7 +10,6 @@ mod system;
 mod worker;
 
 use std::collections::HashMap;
-use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -105,7 +104,6 @@ impl Exports {
     pub fn start(
         copies: Arc<Copies>,
         tools: Tools,
-        tools_path: &OsStr,
         program: PathBuf,
         order: &Arc<Order>,
     ) -> io::Result<(Arc<Self>, JoinHandle<()>)> {
@@ -113,7 +111,7 @@ impl Exports {
         let exports = Arc::new(Self {
             jobs: Hub::new(order, Vec::new()),
             encoders: system::encoders(&tools),
-            tools,
+            tools: tools.clone(),
             queue,
             open: Mutex::default(),
             loudness: Questions::default(),
@@ -122,7 +120,7 @@ impl Exports {
             exports: Arc::clone(&exports),
             copies,
             program,
-            tools_path: tools_path.to_owned(),
+            tools,
         };
         let thread = thread::Builder::new()
             .name("uncut-export".to_string())
@@ -219,7 +217,7 @@ struct Line {
     exports: Arc<Exports>,
     copies: Arc<Copies>,
     program: PathBuf,
-    tools_path: OsString,
+    tools: Tools,
 }
 
 impl Line {
@@ -260,7 +258,7 @@ impl Line {
         }
         child::run(
             &self.program,
-            &self.tools_path,
+            &self.tools.path(),
             &work.order,
             &work.cancel,
             child::Patience::default(),

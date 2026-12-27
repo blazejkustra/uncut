@@ -9,11 +9,11 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use support::{
-    Home, allow, call, call_own, is_alive, is_gone, repository, tool, until, write_manifest,
-    write_program,
+    Home, allow, call, call_own, is_alive, is_gone, tool, until, write_manifest, write_program,
 };
 use tokio_util::sync::CancellationToken;
-use uncut_plugins::{Call, Content, Plugins};
+use uncut_plugins::{Call, Content, Plugins, Starter, write_starter};
+use uncut_protocol::InstallPlugin;
 
 const FAKE: &str = "fake.capture";
 /// The role of this test program when it plays an Uncut that is killed.
@@ -345,29 +345,20 @@ async fn the_plugins_of_the_repository_run_on_the_node_of_the_user() {
     let mut start = home.start();
     (start.places.bundled, start.places.catalog) = (None, None);
     start.places.extra = vec![home.root.join("dev")];
-    let template = home.root.join("dev/template");
-    fs::create_dir_all(&template).unwrap();
-    for file in ["server.ts", support::MANIFEST, "icon.svg"] {
-        fs::copy(
-            repository("plugins/catalog/_template").join(file),
-            template.join(file),
-        )
-        .unwrap();
-    }
+    let own = home.root.join("dev");
+    fs::create_dir_all(&own).unwrap();
+    write_starter(Starter::Tool, "Me", "Word counter", &own).unwrap();
     let plugins = Plugins::new(start);
     let enabled = plugins.enable("uncut.link-import").await.unwrap();
     allow(&plugins, &enabled.id).await;
-    let manifest = fs::read_to_string(template.join(support::MANIFEST)).unwrap();
-    let manifest: Value = serde_json::from_str(&manifest).unwrap();
-    let id = manifest["id"].as_str().unwrap();
-    allow(&plugins, id).await;
+    allow(&plugins, "me.word-counter").await;
 
     let project = home.root.join("Film.uncut");
     fs::create_dir(&project).unwrap();
     let film = json!({ "tracks": [{ "items": [{ "id": "t", "text": "One [[two]] three" }] }] });
     fs::write(project.join("project.json"), film.to_string()).unwrap();
     let counting = Call {
-        tool: "example_template_word_count".into(),
+        tool: "me_word_counter_word_count".into(),
         ..Call::default()
     };
     let called = plugins.call_tool(counting, Some(&project)).await.unwrap();
@@ -520,4 +511,40 @@ async fn plays_an_uncut_that_is_killed() {
     });
     call(&plugins, "stubborn_start", json!({})).await;
     tokio::time::sleep(Duration::from_secs(60)).await;
+}
+
+#[tokio::test]
+async fn a_new_plugin_adds_one_of_each_and_never_replaces_a_folder() {
+    let home = Home::new();
+    let own = home.root.join("own");
+    fs::create_dir(&own).unwrap();
+    let folder = write_starter(Starter::Pack, "Me", "Late \"night\" kit", &own).unwrap();
+    assert_eq!(folder, own.join("me-late-night-kit"));
+    assert!(write_starter(Starter::Pack, "Me", "Late night kit", &own).is_err());
+    let plugins = home.plugins();
+    let source = folder.display().to_string();
+    let asked = InstallPlugin {
+        source,
+        git_ref: None,
+        replace_bundled: None,
+    };
+    let there = plugins.install(asked).await.unwrap();
+    allow(&plugins, "me.late-night-kit").await;
+    let kit = there.plugins.iter().find(|it| it.id == "me.late-night-kit");
+    let kit = kit.unwrap();
+    assert_eq!(kit.name, "Late \"night\" kit");
+    assert!(kit.warnings.is_empty(), "{:?}", kit.warnings);
+    let added = plugins.contributions().await;
+    let shown = added.shown();
+    let counts = [
+        shown.looks.len(),
+        shown.components.len(),
+        shown.filters.unwrap_or_default().len(),
+        shown.shaders.unwrap_or_default().len(),
+        shown.rules.len(),
+    ];
+    assert_eq!(counts, [1; 5]);
+    let skills = plugins.skills().await;
+    assert_eq!(skills.last().unwrap().name, "me-late-night-kit-titles");
+    plugins.stop().await;
 }

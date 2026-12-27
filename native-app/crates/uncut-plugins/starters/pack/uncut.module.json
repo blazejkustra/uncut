@@ -1,0 +1,90 @@
+{
+  "manifest": "uncut.module/0",
+  "apiVersion": "uncut.module/1",
+  "id": "%id%",
+  "kind": "pack",
+  "name": %name%,
+  "icon": "icon.svg",
+  "version": "0.1.0",
+  "description": "A text look, a component, a filter, an effect, a check and a skill.",
+  "author": %author%,
+  "license": "MIT",
+  "runtime": { "type": "data" },
+  "contributes": {
+    "looks": [
+      {
+        "id": "%id%.headline",
+        "name": "Headline",
+        "description": "A big bold line, centred, fading in.",
+        "look": {
+          "size": 0.08,
+          "weight": 800,
+          "tracking": -0.02,
+          "lineHeight": 1.05,
+          "color": "#FFFFFF",
+          "align": "center",
+          "w": 0.8,
+          "x": 0.1,
+          "y": 0.42,
+          "text": "Headline",
+          "animation": { "in": { "module": "move.fade", "seconds": 0.3 } }
+        }
+      }
+    ],
+    "components": [
+      {
+        "id": "%id%.badge",
+        "name": "Badge",
+        "description": "A short word in a pill, in the top left corner. %id%.badge.js draws it.",
+        "params": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "label": { "type": "string", "maxLength": 24, "default": "New" },
+            "color": { "type": "string", "maxLength": 40, "default": "#4D7CFF" }
+          }
+        },
+        "template": "<div>{{label}}</div>"
+      }
+    ],
+    "filters": [
+      {
+        "id": "%id%.late-sun",
+        "name": "Late sun",
+        "description": "Warmer, with a little more contrast.",
+        "look": { "adjust": { "temperature": 0.25, "contrast": 0.12, "saturation": 0.05 } }
+      }
+    ],
+    "shaders": [
+      {
+        "id": "%id%.soft-edges",
+        "name": "Soft edges",
+        "description": "Darkens the picture towards its corners.",
+        "source": "effect.ts",
+        "export": "effect",
+        "params": [
+          { "key": "strength", "label": "Strength", "type": "number", "min": 0, "max": 1, "step": 0.05, "default": 0.5 }
+        ],
+        "wgsl": "struct Params {\n  strength: f32,\n}\n\nfn effect(uv: vec2f, t: f32, size: vec2f, p: Params) -> vec4f {\n  let c = frame(uv).rgb;\n  let dist = length((uv - vec2f(0.5)) * vec2f(size.x / size.y, 1.0));\n  let edge = smoothstep(0.35, 1.0, dist);\n  return vec4f(c * (1.0 - edge * p.strength), 1.0);\n}"
+      }
+    ],
+    "rules": [
+      {
+        "id": "%id%.short-titles",
+        "title": "Titles stay short",
+        "description": "At most ten words on the screen at once.",
+        "severity": "warn",
+        "hint": "Say it in fewer words, or split it in two.",
+        "rule": { "type": "max-words", "max": 10 }
+      }
+    ],
+    "skills": [
+      {
+        "name": "%slug%-titles",
+        "title": "Titles",
+        "description": "How titles look and read in our videos.",
+        "instructions": "Use this when the video needs a title.\n\n- Insert it with insert_text and the look %id%.headline.\n- At most six words. Never invent a name or a number.\n- Keep it on screen for two to three seconds."
+      }
+    ]
+  }
+}

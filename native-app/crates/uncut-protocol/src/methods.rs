@@ -19,9 +19,6 @@ use crate::brand::{
     AddBrandFile, BrandActive, BrandFileAdded, BrandImported, BrandState, ImportBrand, SaveKit,
     SaveSkill, TrustSkills, WhichBrand,
 };
-use crate::templates::{
-    SaveFilm, SaveTemplate, TemplateFilled, TemplateInfo, UseFilm, WhichTemplate,
-};
 use crate::capture::{
     BootedDevice, CaptureStarted, CaptureState, RecordFlow, SaveMulti, SaveTake, SavedMulti,
     SavedTake, StartCapture, WhichDevice,
@@ -49,6 +46,10 @@ use crate::plugins::{
 };
 use crate::recent_media::{
     RecentMediaFound, RecentMediaImported, RecentMediaSearch, WhichRecentMedia,
+};
+use crate::setup::{SetupAsked, SetupCheck, SetupDone};
+use crate::templates::{
+    SaveFilm, SaveTemplate, TemplateFilled, TemplateInfo, UseFilm, WhichTemplate,
 };
 use crate::vision::{Reframe, TrackObject, TrackedItem, VisionEdited};
 
@@ -157,6 +158,9 @@ methods! {
     VisionReframe = "vision.reframe", Reframe => VisionEdited;
     VisionTrack = "vision.track", TrackObject => VisionEdited;
     VisionTrackCancel = "vision.trackCancel", TrackedItem => ();
+    SetupCheckNow = "setup.check", SetupAsked => Vec<SetupCheck>;
+    SetupState = "setup.state", Nothing => SetupDone;
+    SetupComplete = "setup.complete", Nothing => SetupDone;
     CaptureDevices = "capture.devices", Nothing => CaptureState;
     CaptureStart = "capture.start", StartCapture => CaptureStarted;
     CaptureStop = "capture.stop", WhichDevice => SavedTake;

@@ -18,6 +18,7 @@ const WIDTH: f32 = 340.0;
 pub struct SpeechModels {
     analyses: Entity<Analyses>,
     is_panel: bool,
+    shows_all: bool,
 }
 
 /// What stands under the name of a model.
@@ -60,6 +61,15 @@ impl SpeechModels {
         Self {
             analyses: analyses.clone(),
             is_panel: false,
+            shows_all: true,
+        }
+    }
+
+    /// Only the one that transcripts use, in a list of other things.
+    pub fn only_the_used(analyses: &Entity<Analyses>, cx: &mut Context<Self>) -> Self {
+        Self {
+            shows_all: false,
+            ..Self::new(analyses, cx)
         }
     }
 
@@ -166,19 +176,28 @@ impl Render for SpeechModels {
         let analyses = self.analyses.read(cx);
         let state = analyses.speech_models();
         let shown = state.map(|state| {
-            let is_shown = |it: &&WhisperModel| it.offered || it.id == state.selected;
+            let is_shown =
+                |it: &&WhisperModel| it.id == state.selected || (it.offered && self.shows_all);
             let models = state.models.iter().filter(is_shown);
             models.map(|it| self.row(state, it)).collect::<Vec<_>>()
         });
         let loading = shown
             .is_none()
             .then(|| words("Loading…", theme::SMALL, theme::TEXT_3).py(px(8.0)));
-        let problem = analyses.problem.clone().filter(|_| self.is_panel);
+        let problem = analyses
+            .problem
+            .clone()
+            .filter(|_| self.is_panel || !self.shows_all);
         let head = self
             .is_panel
             .then(|| words("Speech model", theme::BODY, theme::TEXT).font_weight(theme::SEMIBOLD));
         let about =
             "Uncut writes down speech on this Mac. A larger model hears more, and takes longer.";
+        let about = self.shows_all.then(|| {
+            words(about, theme::SMALL, theme::TEXT_3)
+                .whitespace_normal()
+                .py(px(4.0))
+        });
         div()
             .id("speech-models")
             .role(Role::List)
@@ -192,11 +211,7 @@ impl Render for SpeechModels {
                     .p(px(16.0))
             })
             .children(head)
-            .child(
-                words(about, theme::SMALL, theme::TEXT_3)
-                    .whitespace_normal()
-                    .py(px(4.0)),
-            )
+            .children(about)
             .children(shown.into_iter().flatten())
             .children(loading)
             .children(problem.map(|why| words(why, theme::SMALL, theme::ERROR).whitespace_normal()))

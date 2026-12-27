@@ -29,6 +29,7 @@ const WRITERS: &[(&str, &str)] = &[
         "moves files between two checked folders",
     ),
     ("uncut-agent/src/session/folder.rs", "a temporary folder"),
+    ("uncut/src/real/setup/terminal.rs", "the app's data folder"),
     (
         "uncut-analysis/src/footage/schema.rs",
         "the app's data folder",
@@ -82,6 +83,10 @@ const WRITERS: &[(&str, &str)] = &[
     ),
     ("uncut-plugins/src/install/mod.rs", "the app's data folder"),
     ("uncut-plugins/src/shipped.rs", "the app's data folder"),
+    (
+        "uncut-plugins/src/starter.rs",
+        "a new folder at a place the user chose",
+    ),
     (
         "uncut-server/src/exports/worker.rs",
         "a chosen place, checked before the export",
