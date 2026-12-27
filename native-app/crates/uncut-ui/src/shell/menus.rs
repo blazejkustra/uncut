@@ -274,11 +274,19 @@ fn recent_menu(recents: &[RecentProject]) -> Menu {
     }
 }
 
-fn app_menu(has_environments: bool, has_updates: bool) -> Vec<MenuItem> {
+fn check_for_updates(locked: Option<SharedString>) -> MenuItem {
+    let name = match &locked {
+        Some(reason) => format!("Check for Updates ({reason})"),
+        None => "Check for Updates…".to_string(),
+    };
+    MenuItem::action(name, CheckForUpdates).disabled(locked.is_some())
+}
+
+fn app_menu(has_environments: bool, no_updates: Option<SharedString>) -> Vec<MenuItem> {
     let line = MenuItem::separator;
     let mut items = vec![
         MenuItem::action("About Uncut", About),
-        MenuItem::action("Check for Updates…", CheckForUpdates).disabled(!has_updates),
+        check_for_updates(no_updates),
         line(),
         MenuItem::action("Settings…", Settings),
         MenuItem::action("Agents and Setup…", AgentsAndSetup),
@@ -328,7 +336,7 @@ fn menus(shown: &Shown, cx: &App) -> Vec<Menu> {
             "Uncut",
             app_menu(
                 preferences(cx).shows_environments,
-                updates::updates(cx).read(cx).locked().is_none(),
+                updates::updates(cx).read(cx).locked(),
             ),
         ),
         menu(

@@ -5,6 +5,7 @@ use std::process::Command;
 use serde_json::{Value, json};
 
 use crate::app::App;
+use crate::real::Place;
 use crate::studio::{Studio, helper, ready, say, until};
 
 fn item(menus: &Value, menu: &str, name: &str) -> Value {
@@ -53,7 +54,7 @@ fn entries_follow_what_is_on_screen() {
     ] {
         assert_eq!(item(&menus, "Help", name)["on"], true, "{name}");
     }
-    assert_eq!(item(&menus, "Uncut", "Check for Updates")["on"], false);
+    assert_eq!(item(&menus, "Uncut", "Check for Updates…")["on"], true);
     assert_eq!(item(&menus, "File", "Export")["on"], false);
     assert_eq!(item(&menus, "File", "Close Window")["on"], true);
     let recents = item(&menus, "File", "Open Recent");
@@ -65,6 +66,19 @@ fn entries_follow_what_is_on_screen() {
     assert_eq!(item(&menus, "File", "Import from Link")["on"], true);
     choose(&mut app, "File", "Close Project");
     assert!(app.state()["project"].is_null());
+}
+
+#[test]
+fn a_build_that_gets_no_updates_says_why_and_cannot_ask() {
+    let place = Place::new();
+    let mut app = place.open();
+    let menus = app.tell(json!({ "do": "menus" }));
+    let check = item(&menus, "Uncut", "Check for Updates");
+    assert_eq!(check["on"], false);
+    assert_eq!(
+        check["name"],
+        "Check for Updates (Only in released versions)"
+    );
 }
 
 #[test]
