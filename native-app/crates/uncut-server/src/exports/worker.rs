@@ -262,9 +262,7 @@ fn trouble_with(media: &Id, error: &MediaError, project: &Project, files: &Proje
     let name = known.map_or(media.as_str(), |known| known.name.as_str());
     let path = files.path(media);
     match (error, path) {
-        (MediaError::NotFound(_), Some(path)) => {
-            super::checks::missing(&[format!("{name} ({})", path.display())])
-        }
+        (MediaError::NotFound(_), Some(path)) => super::checks::missing(&[(name, path)]),
         _ => format!("{name} couldn't be read: {error}."),
     }
 }

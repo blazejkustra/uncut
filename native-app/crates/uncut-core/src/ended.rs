@@ -5,6 +5,7 @@ use std::sync::Arc;
 use uncut_model::{Frame, Id, Item, ItemType, Project};
 
 use crate::edit::FrameRange;
+use crate::few::first_few;
 use crate::{Layout, flatten_sequences};
 
 const MOST_PLACES: usize = 3;
@@ -45,22 +46,17 @@ pub fn ended_graphics(project: &Arc<Project>, part: Option<FrameRange>) -> Vec<E
 
 /// "1 graphic from an older version of Uncut can't be drawn, 0:12 to 0:18."
 pub fn ended_sentence(ended: &[EndedGraphic], fps: f64) -> Option<String> {
-    let places = ended.iter().take(MOST_PLACES);
+    let places = ended.iter();
     let places = places.map(|it| format!("{} to {}", clock(it.from / fps), clock(it.to / fps)));
-    let places = places.collect::<Vec<_>>().join(", ");
+    let places = first_few(&places.collect::<Vec<_>>(), MOST_PLACES);
     match ended.len() {
         0 => None,
         1 => Some(format!(
             "1 graphic from an older version of Uncut can't be drawn, {places}."
         )),
-        count => {
-            let more = count.saturating_sub(MOST_PLACES);
-            let more = (more > 0).then(|| format!(" and {more} more"));
-            let more = more.unwrap_or_default();
-            Some(format!(
-                "{count} graphics from an older version of Uncut can't be drawn: {places}{more}."
-            ))
-        }
+        count => Some(format!(
+            "{count} graphics from an older version of Uncut can't be drawn: {places}."
+        )),
     }
 }
 

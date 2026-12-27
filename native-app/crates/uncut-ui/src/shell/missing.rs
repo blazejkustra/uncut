@@ -2,9 +2,9 @@
 //! the sheet that finds them.
 
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _,
-    IntoElement, ParentElement as _, PathPromptOptions, Render, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, AnyView, App, AppContext as _, Context, Entity, ExternalPaths,
+    InteractiveElement as _, IntoElement, ParentElement as _, PathPromptOptions, Render, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use uncut_model::{Id, Media};
 use uncut_protocol::MissingMedia;
@@ -26,13 +26,24 @@ struct MissingSheet {
 }
 
 pub fn open(missing: &Entity<Missing>, window: &mut Window, cx: &mut App) {
+    let view = view(missing, cx);
+    Popups::open_sheet(view, window, cx);
+}
+
+/// Goes back to the sheet it was asked for in.
+pub fn open_over(missing: &Entity<Missing>, window: &mut Window, cx: &mut App) {
+    let view = view(missing, cx);
+    Popups::open_over(view, window, cx);
+}
+
+fn view(missing: &Entity<Missing>, cx: &mut App) -> AnyView {
     missing.update(cx, |missing, _| missing.forget_search());
     let missing = missing.clone();
     let view = cx.new(|cx| {
         cx.observe(&missing, |_, _, cx| cx.notify()).detach();
         MissingSheet { missing }
     });
-    Popups::open_sheet(view.into(), window, cx);
+    view.into()
 }
 
 /// Asks for the file of one media, or for a folder.

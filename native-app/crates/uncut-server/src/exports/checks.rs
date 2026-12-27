@@ -7,6 +7,7 @@ use rustix::fs::{Access, access};
 use uncut_compat::trouble;
 use uncut_core::edit::{FrameRange, slice_project};
 use uncut_core::ended::{ended_graphics, ended_sentence};
+use uncut_core::few::first_few;
 use uncut_core::review::manifest;
 use uncut_core::source::media_of;
 use uncut_core::subtitles::{SubtitleFormat, language_tag, without_overlaps, write_subtitles};
@@ -30,6 +31,7 @@ use crate::refusals::of_export as refusal;
 use crate::service::ShownProject;
 use crate::subtitles::{check_place, cues_to_save, format_of};
 
+const MOST_NAMED: usize = 3;
 const USUAL_LUFS: f64 = -14.0;
 const BLUR_SAMPLES: f64 = 4.0;
 /// In degrees.
@@ -317,12 +319,12 @@ fn check_contents(timeline: &Timeline, files: &ProjectFiles) -> Result<(), Refus
         return Err(refusal("empty", EMPTY));
     }
     let playing = timeline.items_in(0.0..f64::INFINITY);
-    let mut gone: Vec<String> = Vec::new();
+    let mut gone: Vec<(&str, &Path)> = Vec::new();
     for media in playing.iter().filter_map(|it| media_of(project, &it.item)) {
         let path = files.path(&media.id).unwrap_or(Path::new(&media.path));
-        let line = format!("{} ({})", media.name, path.display());
-        if !path.exists() && !gone.contains(&line) {
-            gone.push(line);
+        let file = (media.name.as_str(), path);
+        if !path.exists() && !gone.contains(&file) {
+            gone.push(file);
         }
     }
     if gone.is_empty() {
@@ -331,17 +333,21 @@ fn check_contents(timeline: &Timeline, files: &ProjectFiles) -> Result<(), Refus
     Err(refusal("missing-media", missing(&gone)))
 }
 
-/// That files are gone, each with its name and path.
-pub(super) fn missing(files: &[String]) -> String {
-    if let [file] = files {
+/// That files are gone: one with its name and path, of several the first names.
+pub(super) fn missing(files: &[(&str, &Path)]) -> String {
+    if let [(name, path)] = files {
         return format!(
-            "Can't export: {file} is missing. Put it back or remove its clips, then export again."
+            "Can't export: {name} ({}) is missing. Put it back or remove its clips, then export \
+             again.",
+            path.display()
         );
     }
+    let names: Vec<_> = files.iter().map(|(name, _)| name).collect();
     format!(
-        "Can't export: these files are missing: {}. Put them back or remove their clips, then \
+        "Can't export: {} files are missing: {}. Put them back or remove their clips, then \
          export again.",
-        files.join(", ")
+        files.len(),
+        first_few(&names, MOST_NAMED),
     )
 }
 
@@ -427,13 +433,14 @@ mod tests {
 
     #[test]
     fn missing_files_are_named() {
-        let one = ["A (/a.mp4)".to_owned()];
+        let one = [("A", Path::new("/a.mp4"))];
         assert_eq!(
             missing(&one),
             "Can't export: A (/a.mp4) is missing. Put it back or remove its clips, then export \
              again."
         );
-        let two = [one[0].clone(), "B (/b.mp4)".to_owned()];
-        assert!(missing(&two).starts_with("Can't export: these files are missing: A (/a.mp4), B"));
+        let two = [one[0], ("B", Path::new("/b.mp4"))];
+        let sentence = missing(&two);
+        assert!(sentence.starts_with("Can't export: 2 files are missing: A, B."));
     }
 }

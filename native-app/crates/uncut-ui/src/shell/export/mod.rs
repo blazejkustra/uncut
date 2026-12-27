@@ -2,6 +2,7 @@
 //! and go on when it is closed.
 
 mod choices;
+mod gone;
 mod kept;
 mod queue;
 mod settings;
@@ -25,6 +26,7 @@ use uncut_core::captions::Cards;
 use uncut_core::edit::FrameRange;
 use uncut_core::ended::{EndedGraphic, ended_graphics, ended_sentence};
 use uncut_model::{ItemType, Project};
+use uncut_protocol::MissingMedia;
 
 use self::choices::{
     Captions, Choices, DEFAULT_LUFS, Film, QUALITIES, RangeKind, Span, clean_name, has_captions,
@@ -66,6 +68,8 @@ struct ExportSheet {
     sizes: Entity<Sizes>,
     /// Graphics in the chosen part that nothing draws.
     ended: Vec<EndedGraphic>,
+    /// Files that the chosen part needs.
+    gone: Vec<MissingMedia>,
     /// What the sizes were measured of.
     project: Option<Arc<Project>>,
     held: Option<Held>,
@@ -210,6 +214,11 @@ impl ExportSheet {
         cx.observe(&models.pictures, |_, _, cx| cx.notify())
             .detach();
         cx.observe(&models.exports, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.missing, |this, _, cx| {
+            this.refresh(cx);
+            cx.notify();
+        })
+        .detach();
         cx.observe_in(&models.session, window, |this, _, window, cx| {
             this.follow(window, cx);
         })
@@ -234,6 +243,7 @@ impl ExportSheet {
             still,
             sizes,
             ended: Vec::new(),
+            gone: Vec::new(),
             project: None,
             held: None,
             shows_settings: false,
@@ -280,6 +290,7 @@ impl ExportSheet {
         }
         let (from, to) = self.choices.span(&self.film).1;
         self.ended = ended_graphics(project, Some(FrameRange { from, to }));
+        self.gone = gone::gone_in(project, (from, to), self.models.missing.read(cx).gone());
         if self.film.end <= 0.0 {
             return;
         }
@@ -315,6 +326,9 @@ impl ExportSheet {
         }
         if self.file(cx).is_empty() {
             return Some("Give the file a name");
+        }
+        if !self.gone.is_empty() {
+            return Some("Files are missing");
         }
         self.is_asking.then_some("Starting")
     }
@@ -554,6 +568,10 @@ impl ExportSheet {
                 })
             });
             return Some(note(problem.words.clone(), replace));
+        }
+        if !self.gone.is_empty() {
+            let find = gone::find_button(self.gone.len(), &self.models);
+            return Some(note(gone::words_of(&self.gone), Some(find)));
         }
         if let Some(lossy) = &self.lossy {
             return Some(note(lossy.words(), Some(lossy.see_all())));

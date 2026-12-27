@@ -34,6 +34,58 @@ fn files_that_were_moved_are_found_in_the_folder_they_are_in_now() {
     app.until("missing again", |app| app.says("1 file is missing"));
 }
 
+/// The clip of the film again for each of these files, which aren't there yet.
+fn with_missing(place: &Place, names: &[&str]) {
+    let mut project = place.saved();
+    let mut media = project["media"][0].clone();
+    let tracks = project["tracks"].as_array_mut().unwrap();
+    let main = tracks.iter_mut().find(|track| track["role"] == "main");
+    let items = main.unwrap()["items"].as_array_mut().unwrap();
+    let mut item = items[0].clone();
+    item.as_object_mut().unwrap().remove("link");
+    for index in 0..names.len() {
+        item["id"] = json!(format!("item-{index}"));
+        item["media"] = json!(format!("gone-{index}"));
+        items.push(item.clone());
+    }
+    for (index, name) in names.iter().enumerate() {
+        media["id"] = json!(format!("gone-{index}"));
+        media["name"] = json!(name);
+        media["path"] = json!(place.path().join("gone").join(name));
+        project["media"].as_array_mut().unwrap().push(media.clone());
+    }
+    fs::write(place.film().join("project.json"), project.to_string()).unwrap();
+}
+
+#[test]
+fn an_export_says_which_files_are_missing_and_goes_on_once_they_are_found() {
+    let place = Place::new();
+    assert!(place.with_clip(1).quit());
+    let long = "Interview with everybody who was on the boat that day, second camera.mp4";
+    let names = ["a.mp4", long, "c.mp4", "d.mp4", "e.mp4"];
+    with_missing(&place, &names);
+    let mut app = place.open();
+    app.press("Export");
+    app.until("said", |app| {
+        app.says("5 files are missing: a.mp4, Interview")
+    });
+    app.picture("export-missing");
+    app.press("Show all");
+    app.until("the list", |app| app.says(long));
+    app.picture("export-missing-list");
+    let found = place.path().join("card");
+    fs::create_dir(&found).unwrap();
+    for name in names {
+        fs::copy(place.path().join("shot.mp4"), found.join(name)).unwrap();
+    }
+    let at = app.place("Missing files");
+    app.tell(json!({ "do": "drop", "x": at.0, "y": at.1, "paths": [found] }));
+    app.until("back in the export", |app| {
+        app.says("Whole timeline") && !app.says("files are missing")
+    });
+    app.picture("export-found");
+}
+
 #[test]
 fn a_change_by_another_app_is_told_with_what_it_did() {
     let place = Place::new();
