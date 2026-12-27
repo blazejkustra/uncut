@@ -353,6 +353,12 @@ Run from anywhere with Node 24. Needs the packages of the app: `pnpm install --f
                                        equal but for the times. Also damaged and locked files.
                                        The probe: cargo build --release -p uncut-store --example store_probe
 
+  node ts/footage-check.ts --native <footage> [--files 5000]
+                                       index the same made-up projects with both apps and search in them:
+                                       the same hits in the same order, in the index each made and in one
+                                       that both read. Prints the times, the memory and the idle CPU.
+                                       The program: cargo build --release -p uncut-analysis --example footage
+
   node ts/sounds.ts                    the projects, media and mixes of sounds/ (section 10). With
                                        --compare <folder of recorded mixes> it changes nothing and shows
                                        how far the same graph is from what the app exported

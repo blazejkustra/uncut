@@ -3,11 +3,12 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symli
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PLUGIN_FAULTS } from "./faults/plugins.ts";
+import { SOUND_FAULTS } from "./faults/sounds.ts";
 import type { SourceFault, TestName } from "./lib/broken-copy.ts";
 import { REPOSITORY } from "./lib/core.ts";
 
 /**
- * Breaks the plugins, the services and the media on servers in a scratch copy, one fault at a time;
+ * Breaks the plugins, the services, the media on servers and the sound library in a scratch copy, one fault at a time;
  * their tests must notice. The tests use plugins of the repository, so the copy stands beside links
  * to it. Holds nothing: take one of the machine's locks. Arguments choose faults by a part of their
  * name or by their place in the list.
@@ -15,6 +16,7 @@ import { REPOSITORY } from "./lib/core.ts";
 const COPIED = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo", "c", "crates", "assets", "judge"];
 const LINKED = ["apps", "assets", "packages", "plugins", "test", "spec", "node_modules", "package.json"];
 const LONGEST_TEST_MS = 240_000;
+const FAULTS = [...PLUGIN_FAULTS, ...SOUND_FAULTS];
 
 const scratch = mkdtempSync(join(tmpdir(), "plugin-faults-"));
 const app = join(scratch, "native-app");
@@ -73,8 +75,8 @@ function attempt(fault: SourceFault): string | undefined {
 
 function chosen(): ReadonlyArray<SourceFault> {
   const wanted = process.argv.slice(2);
-  if (!wanted.length) return PLUGIN_FAULTS;
-  return PLUGIN_FAULTS.filter((fault, place) => wanted.some((one) => one === String(place) || (!/^\d+$/.test(one) && fault.name.includes(one))));
+  if (!wanted.length) return FAULTS;
+  return FAULTS.filter((fault, place) => wanted.some((one) => one === String(place) || (!/^\d+$/.test(one) && fault.name.includes(one))));
 }
 
 function requireClean(faults: ReadonlyArray<SourceFault>, when: string) {
