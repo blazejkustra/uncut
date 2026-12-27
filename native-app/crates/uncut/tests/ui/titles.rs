@@ -211,6 +211,9 @@ fn a_plugin_adds_its_text_style_and_its_component() {
     app.wait();
     app.key("cmd+shift+z");
     app.until("the redo", |_| items(&studio).len() == 2);
+    for _ in 0..2 {
+        app.key("shift+right");
+    }
     app.wait();
     app.picture("titles-plugin");
     assert!(app.quit());
