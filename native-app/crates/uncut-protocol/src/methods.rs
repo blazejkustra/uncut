@@ -286,7 +286,10 @@ pub struct CanvasSize {
 #[serde(rename_all = "camelCase")]
 pub struct NewProject {
     pub parent_dir: String,
+    /// Of its folder, and of the project when it has no title.
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub canvas: Option<CanvasSize>,
     /// The first clip placed sets the canvas.

@@ -158,6 +158,7 @@ async fn make(
                 1 => name.clone(),
                 count => format!("{name} {count}"),
             },
+            title: None,
             canvas: Some(wish.size.clone()),
             match_first_clip: Some(wish.matches_first_clip),
         };

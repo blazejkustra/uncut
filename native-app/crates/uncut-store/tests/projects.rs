@@ -73,6 +73,13 @@ fn a_project_is_not_created_over_something_or_with_a_bad_name() {
     ] {
         assert_eq!(reason(&place.path(), name), Reason::InvalidName, "{name:?}");
     }
+    let mut titled = NewProject::new(place.path(), "3-4");
+    titled.title = Some(" ".into());
+    let refused = place.projects.create(&titled).unwrap_err();
+    assert_eq!(refused.reason, Reason::InvalidName);
+    titled.title = Some("3/4".into());
+    let made = place.projects.create(&titled).unwrap();
+    assert_eq!(made.project().name, "3/4");
     assert_eq!(reason(&place.path().join("no"), "X"), Reason::Missing);
     assert_eq!(reason(Path::new("here"), "X"), Reason::InvalidPath);
 }

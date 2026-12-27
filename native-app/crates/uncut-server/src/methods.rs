@@ -489,6 +489,7 @@ fn new_project(new: NewProject) -> uncut_store::NewProject {
         ..Canvas::new(canvas.width, canvas.height, canvas.fps)
     });
     uncut_store::NewProject {
+        title: new.title,
         canvas: canvas.unwrap_or_else(|| made.canvas.clone()),
         matches_first_clip: new.match_first_clip.unwrap_or_default(),
         ..made

@@ -402,7 +402,8 @@ fn create(state: &mut State, new: &NewProject) -> Result<(), Refusal> {
         .canvas
         .as_ref()
         .map_or((1920.0, 1080.0, 30.0), |it| (it.width, it.height, it.fps));
-    let project = sample::empty(name, width, height, fps)
+    let title = new.title.as_deref().unwrap_or(name);
+    let project = sample::empty(title, width, height, fps)
         .ok_or_else(|| Refusal::new("invalid", "That size doesn't work."))?;
     state.open = Some(Open::new(dir, project));
     Ok(())

@@ -86,6 +86,7 @@ async fn make(core: &Arc<Core>, name: &str) -> Result<String, String> {
     let new = NewProject {
         name: free_name(&parent, name),
         parent_dir: parent.display().to_string(),
+        title: None,
         canvas: None,
         match_first_clip: None,
     };

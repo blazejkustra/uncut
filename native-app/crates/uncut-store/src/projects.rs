@@ -34,7 +34,9 @@ pub struct Projects {
 #[derive(Clone, Debug)]
 pub struct NewProject {
     pub parent: PathBuf,
+    /// Of its folder, and of the project when it has no title.
     pub name: String,
+    pub title: Option<String>,
     pub canvas: Canvas,
     pub matches_first_clip: bool,
 }
@@ -44,6 +46,7 @@ impl NewProject {
         Self {
             parent: parent.into(),
             name: name.into(),
+            title: None,
             canvas: Canvas::new(1920.0, 1080.0, 30.0),
             matches_first_clip: false,
         }
@@ -83,7 +86,12 @@ impl Projects {
         }
         let parent = real_folder(&new.parent, "The parent folder")?;
         let folder = parent.join(format!("{}.uncut", new.name));
-        let project = empty_project(&new.name, &new.canvas);
+        let title = new.title.as_ref().unwrap_or(&new.name);
+        if !is_title(title) {
+            let message = format!("\"{title}\" can't be used as the name of a project");
+            return Err(ProjectError::new(Reason::InvalidName, message));
+        }
+        let project = empty_project(title, &new.canvas);
         let problems = validate_project(&project, &self.modules);
         if !problems.is_empty() {
             let error = ProjectError::new(Reason::Invalid, "The new project would be invalid");
@@ -244,6 +252,10 @@ fn fill(folder: &Path, project: &str, new: &NewProject) -> std::io::Result<()> {
     }
     fs::write(folder.join(".gitignore"), GITIGNORE)?;
     write_in_project(folder, PROJECT_FILE, project)
+}
+
+fn is_title(title: &str) -> bool {
+    !text::trim(title).is_empty() && text::utf16_len(title) <= MAX_NAME_LENGTH
 }
 
 fn is_folder_name(name: &str) -> bool {

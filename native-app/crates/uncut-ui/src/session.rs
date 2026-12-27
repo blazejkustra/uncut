@@ -5,15 +5,15 @@ mod ahead;
 
 use std::sync::Arc;
 
-use gpui::{Context, SharedString, Window};
+use gpui::{App, Context, SharedString, Window};
 use tokio::sync::mpsc;
 use uncut_core::Timeline;
 use uncut_model::{Id, Project};
 use uncut_protocol::{
-    CanvasSize, Client, CopyFor, Edit, HistoryJump, Method, NewProject, Nothing, ProjectAt,
-    ProjectClose, ProjectCopy, ProjectCreate, ProjectEdit, ProjectOpen, ProjectOpenLastGood,
-    ProjectRedo, ProjectReload, ProjectSnapshot, ProjectSubscribe, ProjectUndo, Refusal,
-    RevisionAt, Subscription, call, subscribe,
+    Client, CopyFor, Edit, HistoryJump, Method, NewProject, Nothing, ProjectAt, ProjectClose,
+    ProjectCopy, ProjectCreate, ProjectEdit, ProjectOpen, ProjectOpenLastGood, ProjectRedo,
+    ProjectReload, ProjectSnapshot, ProjectSubscribe, ProjectUndo, Refusal, RevisionAt,
+    Subscription, call, subscribe,
 };
 
 use self::ahead::{Kind, State, Step, Versions, undo_of_first};
@@ -527,23 +527,25 @@ impl Session {
         self.complain(&refusal, window, cx);
     }
 
+    /// Whoever asked hears whether it is made, and says why if it isn't.
     pub fn create(
         &mut self,
-        parent_dir: String,
-        name: String,
-        canvas: CanvasSize,
-        match_first_clip: bool,
+        project: NewProject,
+        answered: impl FnOnce(Result<(), Refusal>, &mut Window, &mut App) + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let project = NewProject {
-            parent_dir,
-            name,
-            canvas: Some(canvas),
-            match_first_clip: Some(match_first_clip),
+        let then = |this: &mut Self,
+                    answer: Result<ProjectSnapshot, Refusal>,
+                    window: &mut Window,
+                    cx: &mut Context<Self>| {
+            let made = answer.map(|snapshot| {
+                this.begins = true;
+                this.take(Some(snapshot), cx);
+            });
+            window.defer(cx, move |window, cx| answered(made, window, cx));
         };
-        self.begins = true;
-        self.ask::<ProjectCreate>(project, window, cx);
+        self.ask_then::<ProjectCreate>(project, then, window, cx);
     }
 
     /// Goes on in a copy with another shape. What is in it goes along unless every place is to stay.

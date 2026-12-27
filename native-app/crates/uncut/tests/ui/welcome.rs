@@ -1,6 +1,11 @@
 //! The welcome screen and the form of a new project.
 
+use std::fs;
+
+use serde_json::Value;
+
 use crate::app::App;
+use crate::real::Place;
 
 #[test]
 fn a_recent_project_opens_and_closing_comes_back() {
@@ -52,9 +57,40 @@ fn a_name_that_exists_is_refused_with_a_reason() {
     let state = app.state();
     assert!(state["project"].is_null());
     let tree = app.tree();
-    let says = |node: &serde_json::Value| {
+    let says = |node: &Value| {
         let text = |field: &str| node[field].as_str().unwrap_or_default().to_string();
         (text("name") + &text("value") + &text("help")).contains("already a project")
     };
     assert!(tree.iter().any(says));
+}
+
+#[test]
+fn a_name_that_no_folder_can_have_is_kept_and_a_refusal_keeps_the_sheet() {
+    let place = Place::new();
+    let mut app = place.open();
+    app.key("cmd+n");
+    app.until("the sheet", |app| app.find("Create project").is_some());
+    app.key("cmd+a");
+    app.write(&"long ".repeat(30));
+    app.press("Create project");
+    assert!(app.says("at most 100 characters"));
+    app.picture("new-project-long-name");
+    app.key("cmd+a");
+    app.write("Trip 3/4: Oslo");
+    app.until("the folder", |app| app.says("Trip 3-4- Oslo.uncut"));
+    app.picture("new-project-other-folder");
+    let taken = app.home().join("Movies/Trip 3-4- Oslo.uncut");
+    fs::create_dir_all(&taken).unwrap();
+    app.press("Vertical, 1080 × 1920, 30 fps");
+    app.press("Create project");
+    app.until("taken", |app| app.says("already"));
+    app.picture("new-project-taken");
+    fs::remove_dir(&taken).unwrap();
+    app.press("Create project");
+    app.until("made", |app| {
+        app.state()["project"]["name"] == "Trip 3/4: Oslo"
+    });
+    let saved = fs::read_to_string(taken.join("project.json")).unwrap();
+    let project: Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(project["canvas"]["height"], 1920);
 }

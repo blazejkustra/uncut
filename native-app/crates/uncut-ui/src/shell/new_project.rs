@@ -6,10 +6,12 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
-use uncut_protocol::CanvasSize;
+use uncut_core::edit::name_problem;
+use uncut_protocol::{self as protocol, CanvasSize, Refusal};
 
 use crate::assets::Icon;
 use crate::desk::Models;
+use crate::exports::file_name;
 use crate::parts::{
     Button, Change, ColourField, Item, Look as _, Named, NumberField, Paint, Popups, TextField,
     parse_hex, ring, sheet, words,
@@ -61,6 +63,7 @@ pub struct NewProject {
     /// Only until a format is chosen.
     matches_first_clip: bool,
     problem: Option<SharedString>,
+    is_asking: bool,
 }
 
 pub fn open(
@@ -131,28 +134,72 @@ impl NewProject {
             preset: Some(preset),
             matches_first_clip: true,
             problem: None,
+            is_asking: false,
         }
     }
 
     fn create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let name = self.name.read(cx).value().trim().to_string();
-        if name.is_empty() {
-            self.problem = Some("Give the project a name.".into());
-            cx.notify();
+        if self.is_asking {
             return;
         }
-        let (folder, size, matches) = (
-            self.folder.to_string(),
-            self.size.clone(),
-            self.matches_first_clip,
-        );
-        let session = self.models.session.clone();
-        window.defer(cx, move |window, cx| {
-            Popups::close_sheet(window, cx);
-            session.update(cx, |session, cx| {
-                session.create(folder, name, size, matches, window, cx);
-            });
+        let title = self.title(cx);
+        self.problem = name_problem(&title).map(|problem| problem.message.into());
+        cx.notify();
+        if self.problem.is_some() {
+            self.name.update(cx, |name, cx| name.focus(window, cx));
+            return;
+        }
+        let project = protocol::NewProject {
+            parent_dir: self.folder.to_string(),
+            name: folder_name(&title),
+            title: Some(title),
+            canvas: Some(self.size.clone()),
+            match_first_clip: Some(self.matches_first_clip),
+        };
+        self.is_asking = true;
+        let this = cx.weak_entity();
+        self.models.session.update(cx, |session, cx| {
+            let answered = move |made: Result<(), Refusal>, window: &mut Window, cx: &mut App| {
+                this.update(cx, |this, cx| this.take(made, window, cx)).ok();
+            };
+            session.create(project, answered, window, cx);
         });
+    }
+
+    /// The sheet stays as it was filled in until the project is there.
+    fn take(&mut self, made: Result<(), Refusal>, window: &mut Window, cx: &mut Context<Self>) {
+        self.is_asking = false;
+        cx.notify();
+        match made {
+            Ok(()) => window.defer(cx, Popups::close_sheet),
+            Err(refusal) if refusal.reason == "exists" => {
+                self.name.update(cx, |name, cx| name.focus(window, cx));
+                let name = folder_name(&self.title(cx));
+                let place = file_name(&self.folder);
+                self.problem =
+                    Some(format!("There is already a project called {name} in {place}.").into());
+            }
+            Err(refusal) => self.problem = Some(refusal.message.into()),
+        }
+    }
+
+    fn title(&self, cx: &App) -> String {
+        self.name.read(cx).value().trim().to_string()
+    }
+
+    /// What the folder is called when it can't have the name of the project.
+    fn other_folder(&self, cx: &App) -> Option<impl IntoElement + use<>> {
+        let title = self.title(cx);
+        let name = folder_name(&title);
+        let is_other = self.problem.is_none() && !title.is_empty() && name != title;
+        let text = SharedString::from(format!("Its folder is called {name}.uncut"));
+        is_other.then(|| {
+            words(text.clone(), theme::SMALL, theme::TEXT_2)
+                .id("other-folder")
+                .role(Role::Status)
+                .aria_label(text)
+                .truncate()
+        })
     }
 
     fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -393,6 +440,16 @@ impl NewProject {
     }
 }
 
+/// The nearest name that a folder can have.
+fn folder_name(title: &str) -> String {
+    let is_refused = |it: char| it.is_control() || matches!(it, '/' | '\\' | ':');
+    let name = title.replace(is_refused, "-");
+    match name.trim_matches(|it: char| it == '.' || it.is_whitespace()) {
+        "" => "Untitled".to_string(),
+        name => name.to_string(),
+    }
+}
+
 fn labelled(name: &'static str, content: impl IntoElement) -> AnyElement {
     div()
         .flex()
@@ -445,7 +502,12 @@ impl Render for NewProject {
                 this.update(cx, |this, cx| this.choose_folder(window, cx));
             }
         });
-        let name = TextField::new("Name", &self.name).error(self.problem.clone());
+        let name = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(TextField::new("Name", &self.name).error(self.problem.clone()))
+            .children(self.other_folder(cx));
         let content = div()
             .flex()
             .flex_col()
@@ -457,7 +519,7 @@ impl Render for NewProject {
                 div()
                     .flex()
                     .gap(px(12.0))
-                    .child(div().flex_1().child(labelled("Name", name)))
+                    .child(div().flex_1().min_w_0().child(labelled("Name", name)))
                     .child(labelled("Folder", folder)),
             );
         let cancel = Button::secondary("cancel", "Cancel")
@@ -465,6 +527,7 @@ impl Render for NewProject {
         let this = cx.entity();
         let create = Button::primary("create", "Create project")
             .key("↩")
+            .disabled(self.is_asking.then_some("Making it"))
             .on_press(move |_, window, cx| {
                 this.update(cx, |this, cx| this.create(window, cx));
             });
@@ -474,5 +537,24 @@ impl Render for NewProject {
             content,
             vec![cancel.into_any_element(), create.into_any_element()],
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::folder_name;
+
+    #[test]
+    fn a_folder_gets_the_nearest_name_it_can_have() {
+        let cases = [
+            ("Trip 3/4: Oslo", "Trip 3-4- Oslo"),
+            (".hidden.", "hidden"),
+            ("a\\b\tc", "a-b-c"),
+            ("...", "Untitled"),
+            ("Żółw 🎬", "Żółw 🎬"),
+        ];
+        for (title, name) in cases {
+            assert_eq!(folder_name(title), name, "{title:?}");
+        }
     }
 }
