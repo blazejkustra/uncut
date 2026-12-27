@@ -595,6 +595,14 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_that_stands_still_for_long_is_found() {
+        let stops = |after: usize| film(180, move |at| moving(at.min(after)));
+        assert_eq!(found(&stops(20), Intent::default()), ["motion:hold 0.67"]);
+        assert_eq!(found(&stops(100), Intent::default()), [""; 0]);
+        assert_eq!(found(&stops(100), ONE_TAKE), ["motion:hold 3.33"]);
+    }
+
+    #[test]
     fn a_fast_move_of_a_graphic_has_its_frames() {
         let frames = film(90, |at| match (30..35).contains(&at) {
             true => block([(at - 30) * 17, 0, 30, HEIGHT], 20, 0),
