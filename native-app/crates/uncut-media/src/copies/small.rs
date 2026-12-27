@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+use super::leftovers::remove_unfinished;
 use super::{keep_on_disk, run_telling};
 use crate::cache::{Cached, file_key, tone_mapped};
 use crate::colour::{Hdr, UNSPECIFIED};
@@ -205,7 +206,7 @@ pub fn make_small_copy(
         .and_then(|()| Ok(keep_on_disk(&temporary)?))
         .and_then(|()| Ok(cached.publish(&temporary)?));
     if let Err(error) = made {
-        let _ = fs::remove_file(&temporary);
+        remove_unfinished(&temporary);
         return Err(error);
     }
     Ok(cached.path())
@@ -277,7 +278,7 @@ fn draw_on_gpu(
                 &mut |_| {},
             )
         });
-    let _ = fs::remove_file(&pictures);
+    remove_unfinished(&pictures);
     drawn
 }
 

@@ -48,6 +48,19 @@ impl CopyFile {
     }
 }
 
+/// Removes an unfinished file, with the hidden one that the video writer of macOS has beside it and
+/// that stays when its process is killed.
+pub(super) fn remove_unfinished(file: &Path) {
+    let (Some(folder), Some(name)) = (file.parent(), file.file_name()) else {
+        return;
+    };
+    let name = name.as_encoded_bytes();
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    for entry in entries.filter(|it| it.file_name().as_encoded_bytes().starts_with(name)) {
+        let _ = fs::remove_file(entry.path());
+    }
+}
+
 /// Everything in a folder of copies. Empty when the project has no such folder, or one that a link
 /// leads out of it.
 pub fn copies_in(project: &Path, folder: &Path) -> Vec<CopyFile> {
@@ -94,6 +107,23 @@ mod tests {
 
     /// No process has a number this high.
     const NOBODY: i32 = 99_999_999;
+
+    #[test]
+    fn an_unfinished_file_goes_with_the_one_beside_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let unfinished = folder.path().join(".a.mp4.tmp-1-1.mp4");
+        for name in [
+            ".a.mp4.tmp-1-1.mp4",
+            ".a.mp4.tmp-1-1.mp4.sb-62f6a522-sMJbtg",
+            "a.mp4",
+        ] {
+            fs::write(folder.path().join(name), "").unwrap();
+        }
+        remove_unfinished(&unfinished);
+        let left = fs::read_dir(folder.path()).unwrap().flatten();
+        let left: Vec<_> = left.map(|entry| entry.file_name()).collect();
+        assert_eq!(left, ["a.mp4"]);
+    }
 
     #[test]
     fn a_folder_tells_finished_copies_from_others() {
