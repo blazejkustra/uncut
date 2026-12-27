@@ -80,7 +80,10 @@ fn a_missing_font_of_the_theme_and_of_captions_goes_to_its_words() {
     app.press("Checks");
     app.until("checked", |app| finding(app, "Theme Gone").is_some());
     app.picture("checks-fonts");
-    let places = [("Theme Gone", 90.0, "themed"), ("Captions Gone", 200.0, "said")];
+    let places = [
+        ("Theme Gone", 90.0, "themed"),
+        ("Captions Gone", 200.0, "said"),
+    ];
     for (font, frame, words) in places {
         let found = finding(&mut app, font).expect("the font that isn't there");
         app.click(found);

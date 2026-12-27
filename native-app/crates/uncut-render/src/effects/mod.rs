@@ -565,7 +565,11 @@ pub(crate) fn lay_blended(
     cover: Cover,
     mode: BlendMode,
 ) {
-    let mode = if ground.is_opaque { mode } else { BlendMode::Normal };
+    let mode = if ground.is_opaque {
+        mode
+    } else {
+        BlendMode::Normal
+    };
     let mix = Mixing::of(mode, Part::Picture);
     lay_mixed(shop, ground, picture, cover, mix);
 }

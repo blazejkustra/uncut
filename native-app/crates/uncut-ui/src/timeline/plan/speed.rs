@@ -55,7 +55,11 @@ pub fn set_keeps_pitch(board: &Board, id: &str, keeps: bool) -> Planned {
         .chain(sound.filter(|it| *it != *id))
         .collect();
     let plan = for_all(board, &ids, |board, id| keep_pitch(board, id, keeps))?;
-    let summary = if keeps { "Keep pitch" } else { "Pitch follows speed" };
+    let summary = if keeps {
+        "Keep pitch"
+    } else {
+        "Pitch follows speed"
+    };
     Ok(Plan {
         summary: summary.to_string(),
         ..plan

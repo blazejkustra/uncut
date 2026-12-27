@@ -7,7 +7,8 @@ use std::time::Duration;
 use gpui::{App, Context, Entity, Window};
 use tokio::sync::mpsc;
 use uncut_protocol::{
-    ImportJob, ImportPhase, ImportResult, ImportedTimeline, MediaJobs, Nothing, Subscription, subscribe,
+    ImportJob, ImportPhase, ImportResult, ImportedTimeline, MediaJobs, Nothing, Subscription,
+    subscribe,
 };
 
 use crate::exports::file_name;

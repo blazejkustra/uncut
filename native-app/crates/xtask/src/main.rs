@@ -1,10 +1,10 @@
 mod cargo;
 mod check_deps;
 mod children;
-mod packing;
 mod gate;
 mod licences;
 mod lock;
+mod packing;
 mod size;
 mod sources;
 mod tests;

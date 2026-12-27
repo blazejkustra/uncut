@@ -2,7 +2,9 @@
 
 use serde_json::{Value, json};
 use uncut_protocol::agent::BootAsk;
-use uncut_protocol::{CaptureBoot, CaptureDevice, CaptureDevices, Nothing, WhichDevice, call as ask};
+use uncut_protocol::{
+    CaptureBoot, CaptureDevice, CaptureDevices, Nothing, WhichDevice, call as ask,
+};
 
 use super::{Call, ToolAnswer, arguments};
 use crate::js::head;

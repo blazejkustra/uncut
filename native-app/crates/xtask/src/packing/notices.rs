@@ -24,7 +24,10 @@ const OF_THE_OLD_APP: [&str; 5] = [
 /// Where the list says that something lies, and where this app has it.
 const PLACES: [(&str, &str); 2] = [
     (", licence in Resources/fonts/OFL.txt)", ")"),
-    ("Shipped in Resources/sfx", "Shipped inside the app's program"),
+    (
+        "Shipped in Resources/sfx",
+        "Shipped inside the app's program",
+    ),
 ];
 const TEXTS: [&str; 6] = [
     "LICENSE",

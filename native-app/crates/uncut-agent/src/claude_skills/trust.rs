@@ -148,9 +148,7 @@ mod tests {
         fs::create_dir(folder.path().join("scripts")).unwrap();
         fs::write(&script, "echo one").unwrap();
         let project = Path::new("/p");
-        let all = || {
-            vec![skill(OF_PROJECT, "text", folder.path())]
-        };
+        let all = || vec![skill(OF_PROJECT, "text", folder.path())];
         let asked = trusted(all(), data.path(), project).1.unwrap();
         answer(data.path(), project, &asked.key, true).unwrap();
         assert_eq!(trusted(all(), data.path(), project), (all(), None));

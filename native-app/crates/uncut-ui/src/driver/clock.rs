@@ -63,7 +63,9 @@ impl Driven {
     fn seen(&self, cx: &mut AsyncApp) -> Result<Seen, String> {
         self.see(cx, |shown, _, cx| match shown {
             Shown::Project(shell) => Ok(seen(shell.read(cx), cx)),
-            Shown::Settings(_) | Shown::Recorder(_) => Err("This window has no project".to_string()),
+            Shown::Settings(_) | Shown::Recorder(_) => {
+                Err("This window has no project".to_string())
+            }
         })?
     }
 

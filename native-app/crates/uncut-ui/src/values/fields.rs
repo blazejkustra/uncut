@@ -212,7 +212,10 @@ fn crop_shape(board: &Board, ids: &[Id], param: &'static Param, frame: f64) -> S
         let whole = whole.round().max(2.0);
         ((1.0, whole), Some(whole))
     };
-    let most = param.range.1.min((area.w.min(area.h) / 2.0).round().max(1.0));
+    let most = param
+        .range
+        .1
+        .min((area.w.min(area.h) / 2.0).round().max(1.0));
     let (ends, default) = match param.key {
         "w" => side(area.w),
         "h" => side(area.h),

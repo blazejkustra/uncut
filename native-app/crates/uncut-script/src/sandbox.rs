@@ -202,7 +202,8 @@ mod tests {
         let after_a_pause = |source: &'static str| {
             sandbox.within(most, |ctx| {
                 std::thread::sleep(most * 2);
-                ctx.eval::<i32, _>(source).map_err(|error| error.to_string())
+                ctx.eval::<i32, _>(source)
+                    .map_err(|error| error.to_string())
             })
         };
         let some = "let sum = 0; for (let i = 0; i < 30000; i++) sum += 1; sum";

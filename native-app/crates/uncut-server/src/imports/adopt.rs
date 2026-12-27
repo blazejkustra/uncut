@@ -158,7 +158,11 @@ pub(super) fn make_poster_of(tools: &Tools, project: &Path, media: &Media, probe
     }
 }
 
-pub(super) fn matched(project: &Arc<Project>, folder: &Path, probe: &Probe) -> Option<uncut_model::Canvas> {
+pub(super) fn matched(
+    project: &Arc<Project>,
+    folder: &Path,
+    probe: &Probe,
+) -> Option<uncut_model::Canvas> {
     let is_pending = canvas::marker(folder).exists();
     is_pending
         .then(|| canvas::matched(project, [probe]))

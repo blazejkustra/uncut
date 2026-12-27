@@ -74,7 +74,10 @@ pub fn entries_of(item: &Item, key: &str) -> Vec<Value> {
         manifests.find(|manifest| manifest["id"].as_str() == item.component.as_deref())
     };
     let entries = own.or_else(|| manifest()?["component"]["defaults"].get(key));
-    entries.and_then(Value::as_array).cloned().unwrap_or_default()
+    entries
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
 }
 
 /// A list of a component with a change of its entries.
@@ -146,7 +149,11 @@ pub fn rename_project(board: &Board, name: &str) -> Planned {
         return Err("A project needs a name.".into());
     }
     let name: String = name.chars().take(LONGEST_NAME).collect();
-    Ok(set_project(&board.project, one("name", name), "Rename the project"))
+    Ok(set_project(
+        &board.project,
+        one("name", name),
+        "Rename the project",
+    ))
 }
 
 /// The transition from the item before, with its module and its length, or none. The core keeps the

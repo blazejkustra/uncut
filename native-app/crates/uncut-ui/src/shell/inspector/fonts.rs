@@ -118,7 +118,9 @@ fn lines(
             .map(Line::Font)
             .collect();
     }
-    let recent = recent.iter().filter(|name| has(families, name) || has(brand, name));
+    let recent = recent
+        .iter()
+        .filter(|name| has(families, name) || has(brand, name));
     let recent: Vec<Line> = recent
         .map(|name| Line::Font(Font::family(&name.clone().into())))
         .collect();

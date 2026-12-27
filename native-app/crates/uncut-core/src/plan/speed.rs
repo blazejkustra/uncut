@@ -282,11 +282,7 @@ impl Desk {
     }
 
     /// A change that a linked sound can't play along with: in the same edit the clip leaves its link.
-    pub fn apart(
-        &self,
-        item: &str,
-        change: impl Fn(&Self) -> Planned<Retime>,
-    ) -> Planned<Retime> {
+    pub fn apart(&self, item: &str, change: impl Fn(&Self) -> Planned<Retime>) -> Planned<Retime> {
         if !self.is_linked(item) {
             return change(self);
         }

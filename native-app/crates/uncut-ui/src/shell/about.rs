@@ -28,6 +28,11 @@ impl Render for About {
             ));
         let done = Button::secondary("done", "Done")
             .on_press(|_, window, cx| Popups::close_sheet(window, cx));
-        sheet(Channel::own().product(), 320.0, text, vec![done.into_any_element()])
+        sheet(
+            Channel::own().product(),
+            320.0,
+            text,
+            vec![done.into_any_element()],
+        )
     }
 }
