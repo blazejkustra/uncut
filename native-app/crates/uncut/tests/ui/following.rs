@@ -114,5 +114,13 @@ fn a_clip_says_on_its_picture_how_far_its_cutout_is() {
         app.says_now("Removing the background…")
     });
     app.picture_now("cutout-progress");
-    app.until("the end", |app| !app.says_now("Removing the background"));
+    let told = |app: &mut App| {
+        let tree = app.tree_now();
+        let mut names = tree.iter().filter_map(|node| node["name"].as_str());
+        let line = names.find(|name| name.starts_with("Removing the background"));
+        line.map(str::to_owned)
+    };
+    while let Some(before) = told(&mut app) {
+        app.until("more of it", |app| told(app).as_ref() != Some(&before));
+    }
 }
