@@ -28,7 +28,7 @@ pub use job::{AnalysisError, Job};
 pub use levels::{cached_envelope, measured_envelope};
 pub use loudness::{LEAST_SILENCE, SILENCE_DB, measure_loudness};
 pub use queue::{
-    AnalysisJob, JobPhase, Outcome, Queue, Requested, Stage, Surroundings, Target, TargetKind,
+    AnalysisJob, JobPhase, Outcome, Queue, Requested, Stage, Surroundings, Target, TargetKind, Wish,
 };
 pub use speaking::Speaking;
 pub use video::study_picture;

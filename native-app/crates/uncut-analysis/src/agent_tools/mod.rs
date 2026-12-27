@@ -25,7 +25,8 @@ pub use self::shots::Shots;
 pub use self::speech::Heard;
 use crate::analyzer::Analyzer;
 use crate::cache::cached_result;
-use crate::queue::{JobPhase, Outcome, Queue, Stage, Target};
+use crate::queue::{JobPhase, Outcome, Queue, Stage, Target, Wish};
+use crate::transcript::has_old_times;
 
 const STOPPED: &str = "The analysis was stopped (by the user, or the project closed) before it finished. Ask again to run it.";
 const NO_BEAT: &str = "No steady beat in this sound (speech, ambience or silence): cut on the picture and the words instead.";
@@ -52,6 +53,7 @@ struct Wanted {
     target: Target,
     analyzer: Analyzer,
     language: Option<String>,
+    is_placed: bool,
 }
 
 struct Answered {
@@ -77,6 +79,7 @@ impl Asked {
             target: self.target(media),
             analyzer,
             language: None,
+            is_placed: false,
         }
     }
 }
@@ -195,6 +198,7 @@ impl AgentTools {
         }
         let wanted = Wanted {
             language,
+            is_placed: arguments::again(&asked)?,
             ..asked.wants(media, Analyzer::Transcript)
         };
         let answers = self.ask(vec![wanted]).await?;
@@ -222,6 +226,7 @@ impl AgentTools {
         let notes = [
             note,
             has_sound.then_some(words::NOTE),
+            has_old_times(result).then_some(words::OLD_TIMES_NOTE),
             result.get("phrases").map(|_| words::PHRASES_NOTE),
         ];
         let notes: Vec<_> = notes.into_iter().flatten().collect();
@@ -254,8 +259,13 @@ impl AgentTools {
         let queue = self.queue.clone();
         let requested = off_the_loop(move || {
             let wanted = wanted.iter();
-            let requested =
-                wanted.map(|it| queue.request(&it.target, it.analyzer, it.language.as_deref()));
+            let requested = wanted.map(|it| {
+                let wish = Wish {
+                    language: it.language.as_deref(),
+                    is_placed: it.is_placed,
+                };
+                queue.request(&it.target, it.analyzer, wish)
+            });
             requested.collect::<Vec<_>>()
         });
         let requested = requested.await?;

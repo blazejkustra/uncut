@@ -5,10 +5,11 @@ use gpui::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use uncut_model::ItemType;
+use uncut_protocol::AnalyzerName;
 
 use super::captions::MakeCaptions;
 use super::{SIDE, SpeechModels, Transcript, has_words};
-use crate::analyses::wanted_model;
+use crate::analyses::{in_words, wanted_model};
 use crate::assets::Icon;
 use crate::commands::run;
 use crate::keymap::Command;
@@ -87,7 +88,10 @@ impl Transcript {
             }
             _ => None,
         };
-        let why = model.read(cx).obstacle(cx).or(nothing);
+        let is_inexact = what == Sweep::Fillers && !model.read(cx).with_old_times(cx).is_empty();
+        let old_times =
+            is_inexact.then_some("Read the speech again first: these times are inexact");
+        let why = model.read(cx).obstacle(cx).or(old_times).or(nothing);
         Button::secondary(name, "Remove")
             .named(name)
             .height(theme::DENSE)
@@ -103,6 +107,7 @@ impl Transcript {
         let is_ready = has_words(&self.models, &page, cx);
         let sweeps = is_ready.then(|| self.sweeps(cx)).into_iter().flatten();
         let captions = is_ready.then(|| self.captions_row(cx));
+        let old_times = is_ready.then(|| self.old_times_row(cx)).flatten();
         div()
             .id("transcript-tools")
             .role(Role::Toolbar)
@@ -113,10 +118,44 @@ impl Transcript {
             .pl(px(SIDE))
             .pr(px(12.0))
             .pb(px(8.0))
+            .children(old_times)
             .children(sweeps)
             .children(captions)
             .child(self.model_row(cx))
             .into_any_element()
+    }
+
+    /// Words with the times an older Uncut gave them can be read again.
+    fn old_times_row(&self, cx: &App) -> Option<AnyElement> {
+        let old = self.models.words.read(cx).with_old_times(cx);
+        if old.is_empty() {
+            return None;
+        }
+        let analyses = self.models.analyses.clone();
+        let job = old.iter().find_map(|media| {
+            let mut active = analyses.read(cx).active(media, cx);
+            active.find(|job| job.analyzer == AnalyzerName::Transcript)
+        });
+        let state = job.map_or_else(|| "Old and inexact".to_string(), in_words);
+        let again = Button::secondary("read-speech-again", "Read again")
+            .named("Read the speech again for exact word times")
+            .height(theme::DENSE)
+            .size(theme::SMALL)
+            .disabled(job.map(|_| "The speech is being read"))
+            .on_press(move |_, _, cx| {
+                analyses.update(cx, |it, cx| {
+                    for media in &old {
+                        it.start(media, &[AnalyzerName::Transcript], cx);
+                    }
+                });
+            });
+        let state = SharedString::from(state);
+        let state = words(state.clone(), theme::SMALL, theme::TEXT_2)
+            .id("old-times")
+            .role(Role::Status)
+            .aria_label(state)
+            .truncate();
+        Some(row("Times", state, again))
     }
 
     fn sweeps(&self, cx: &App) -> [AnyElement; 2] {

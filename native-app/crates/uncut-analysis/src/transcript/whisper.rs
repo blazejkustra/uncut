@@ -10,12 +10,13 @@ use std::thread::available_parallelism;
 use regex::Regex;
 use uncut_compat::text::first_units;
 use uncut_compat::trouble;
-use uncut_media::tools::{FollowError, Reins, follow, tool_environment};
+use uncut_media::tools::{Ended, FollowError, Reins, follow, tool_environment};
 
 use super::answer::read_answer;
 use super::speech::Heard;
 use crate::job::AnalysisError;
 use crate::messages::{last_lines, pattern};
+use crate::models::model_named;
 
 pub const WHISPER_PROGRAM: &str = "whisper-cli";
 pub const NO_WHISPER: &str = if cfg!(target_os = "macos") {
@@ -26,8 +27,12 @@ pub const NO_WHISPER: &str = if cfg!(target_os = "macos") {
 
 const NO_ANSWER: &str =
     "The speech model stopped before it was done. Try again, or choose a smaller model.";
+/// whisper leaves hesitations out, as subtitles do, unless the text before has some.
+const HESITATIONS: &str = "Um, uh, hmm, er... Eee, yyy, äh, ähm, euh, eh...";
 
 const MOST_THREADS: usize = 8;
+/// What a whisper-cli says that is too old for one of the arguments.
+const UNKNOWN_ARGUMENT: &str = "unknown argument";
 
 static PROGRESS: LazyLock<Regex> = pattern!(r"progress\s*=\s*([0-9]+)%");
 static COMPLAINT: LazyLock<Regex> =
@@ -69,7 +74,34 @@ impl Whisper {
         for sound in sounds {
             remove_if_there(&sound.answer())?;
         }
-        let command = self.command(sounds, language);
+        let attention = model_named(&self.model_id).map(|model| model.attention);
+        let ended = self.run(sounds, language, attention, reins, on_progress)?;
+        let ended = if ended.code != 0 && ended.messages.contains(UNKNOWN_ARGUMENT) {
+            self.run(sounds, language, None, reins, on_progress)?
+        } else {
+            ended
+        };
+        let read = |sound: &Sound| {
+            let answer =
+                fs::read(sound.answer()).map_err(|_| no_answer(ended.code, &ended.messages))?;
+            read_answer(&answer, sound.seconds)
+        };
+        sounds.iter().map(read).collect()
+    }
+
+    /// With `attention`, the answers tell a moment inside each word.
+    fn run(
+        &self,
+        sounds: &[Sound],
+        language: &str,
+        attention: Option<&str>,
+        reins: &Reins,
+        on_progress: &mut dyn FnMut(f64),
+    ) -> Result<Ended, AnalysisError> {
+        let mut command = self.command(sounds, language);
+        if let Some(attention) = attention {
+            command.args(["-dtw", attention, "-nfa"]);
+        }
         let mut begun = 0_usize;
         let ended = follow(command, reins, &mut |_| {}, &mut |line| {
             if line.starts_with("read_audio_data: reading audio data from") {
@@ -82,18 +114,12 @@ impl Whisper {
                 on_progress((done / sounds.len() as f64).min(1.0));
             }
         });
-        let ended = ended.map_err(|error| match error {
+        ended.map_err(|error| match error {
             FollowError::TooLong => {
                 AnalysisError::failed("The transcription took too long and was stopped.")
             }
             error => error.into(),
-        })?;
-        let read = |sound: &Sound| {
-            let answer =
-                fs::read(sound.answer()).map_err(|_| no_answer(ended.code, &ended.messages))?;
-            read_answer(&answer, sound.seconds)
-        };
-        sounds.iter().map(read).collect()
+        })
     }
 
     fn command(&self, sounds: &[Sound], language: &str) -> Command {
@@ -106,6 +132,7 @@ impl Whisper {
             command.arg("-of").arg(sound.path.with_extension("whisper"));
         }
         command.args(["-ojf", "-l", language, "-pp", "-np"]);
+        command.args(["--prompt", HESITATIONS]);
         command.args(["-t", &threads.min(MOST_THREADS).to_string()]);
         command
     }

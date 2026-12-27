@@ -165,6 +165,43 @@ fn fillers_and_pauses_go_at_once() {
     app.picture("words-swept");
 }
 
+/// Makes the stored transcript one of an older Uncut, whose words weren't put on their sound.
+fn age_the_transcript(talk: &Talk) {
+    let folders = fs::read_dir(talk.place.film().join(".cache/analysis")).unwrap();
+    let stored = folders.map(|folder| folder.unwrap().path().join("transcript.json"));
+    for path in stored.filter(|path| path.exists()) {
+        let mut stored: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let result = stored["result"].as_object_mut().unwrap();
+        result.remove("placed");
+        for word in result["words"].as_array_mut().unwrap() {
+            word.as_object_mut().unwrap().remove("q");
+        }
+        fs::write(&path, stored.to_string()).unwrap();
+    }
+}
+
+#[test]
+fn an_old_transcript_is_read_again_before_its_fillers_go() {
+    let talk = Talk::new();
+    talk.read().quit();
+    age_the_transcript(&talk);
+    let mut app = talk.open_at(WIDE);
+    app.press("Transcript");
+    app.until("the old words", |app| count(app) == 12);
+    app.until("counted", |app| !app.state()["words"]["fillers"].is_null());
+    assert!(app.says("Old and inexact"));
+    app.picture("words-old");
+    app.press("Remove fillers");
+    app.wait();
+    assert_eq!(count(&mut app), 12, "a cut by inexact times");
+    app.press("Read the speech again for exact word times");
+    app.until("exact words", |app| {
+        !app.says("Read the speech again") && count(app) == 12
+    });
+    app.press("Remove fillers");
+    app.until("no filler", |app| count(app) == 11);
+}
+
 #[test]
 fn a_locked_main_track_says_why_nothing_can_be_cut() {
     let talk = Talk::new();

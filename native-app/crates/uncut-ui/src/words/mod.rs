@@ -273,6 +273,21 @@ impl Words {
         }
     }
 
+    /// The media read here whose words have the times of an older Uncut.
+    pub fn with_old_times(&self, cx: &gpui::App) -> Vec<Id> {
+        let Some(board) = find_board(self.session.read(cx)) else {
+            return Vec::new();
+        };
+        let transcribed = self.analyses.read(cx).transcribed();
+        let is_old = |media: &Id| {
+            let speech = transcribed.get(media);
+            speech.is_some_and(|speech| speech.transcript.has_old_times)
+        };
+        let mut media = self.media(board.desk());
+        media.retain(is_old);
+        media
+    }
+
     pub fn page(&self) -> &Arc<Page> {
         &self.page
     }

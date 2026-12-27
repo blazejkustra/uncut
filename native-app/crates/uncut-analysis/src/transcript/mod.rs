@@ -4,6 +4,7 @@ mod answer;
 mod guard;
 mod names;
 mod phrases;
+mod placing;
 mod retakes;
 mod speech;
 mod whisper;
@@ -24,6 +25,7 @@ use self::guard::believed;
 pub(crate) use self::names::names_of_brief;
 use self::names::{correct_text, correct_words};
 use self::phrases::{PHRASES_FROM, Span, phrases_in};
+use self::placing::place;
 pub use self::retakes::retakes_of;
 pub use self::speech::{Heard, Segment, Word};
 use self::speech::{segment_value, words_value};
@@ -69,6 +71,8 @@ struct Transcript {
     heard: Heard,
     /// None for a short recording, which is heard whole.
     phrases: Option<Vec<Phrase>>,
+    /// Whether the words were put where the sound has them.
+    are_placed: bool,
 }
 
 /// 16 kHz mono sound of 16 bit samples.
@@ -106,6 +110,7 @@ pub fn transcribe(
     } else {
         ear.hear_whole(&recording, &mut on_progress)?
     };
+    transcript.place(&recording.samples);
     transcript.correct(&listening.names);
     Ok(transcript.into_value(listening, recording.seconds))
 }
@@ -231,6 +236,7 @@ impl Ear<'_> {
         Ok(Transcript {
             heard: heard.pop().unwrap_or_default(),
             phrases: None,
+            are_placed: false,
         })
     }
 
@@ -328,6 +334,7 @@ fn merged(spans: &[Span], answers: Vec<Heard>) -> Transcript {
             all.words.push(Word {
                 start: last_start,
                 end: at(word.end).max(last_start),
+                moments: word.moments.map(|(first, last)| (at(first), at(last))),
                 ..word
             });
         }
@@ -349,10 +356,25 @@ fn merged(spans: &[Span], answers: Vec<Heard>) -> Transcript {
     Transcript {
         heard: all,
         phrases: Some(phrases),
+        are_placed: false,
     }
 }
 
 impl Transcript {
+    /// Puts the words, and the edges of the lines, where the sound has them.
+    fn place(&mut self, samples: &[u8]) {
+        self.are_placed = place(&mut self.heard.words, samples);
+        if !self.are_placed {
+            return;
+        }
+        for segment in &mut self.heard.segments {
+            let words = &self.heard.words[segment.words.0..segment.words.1];
+            if let (Some(first), Some(last)) = (words.first(), words.last()) {
+                (segment.start, segment.end) = (first.start, last.end);
+            }
+        }
+    }
+
     fn correct(&mut self, names: &[String]) {
         let corrections = correct_words(&mut self.heard.words, names);
         for segment in &mut self.heard.segments {
@@ -379,7 +401,8 @@ impl Transcript {
         insert("model", listening.whisper.model_id.clone().into());
         let segments = self.heard.segments.iter().map(segment_value);
         insert("segments", segments.collect());
-        insert("words", words_value(&self.heard.words));
+        insert("placed", self.are_placed.into());
+        insert("words", words_value(&self.heard.words, self.are_placed));
         if let Some(phrases) = self.phrases {
             insert("phrases", phrases.into_iter().map(phrase_value).collect());
         }
@@ -398,6 +421,12 @@ fn phrase_value(phrase: Phrase) -> Value {
         value.insert("dropped".to_owned(), doubt.name().into());
     }
     value.into()
+}
+
+/// Whether the words of a cached transcript have the times an older Uncut gave them, which can be
+/// half a second off. Reading the sound again places them.
+pub fn has_old_times(result: &Value) -> bool {
+    result["hasAudio"] == true && result.get("placed").is_none()
 }
 
 /// Whether a cached value is what this analysis finds. A long recording that was heard whole, by an
@@ -499,6 +528,7 @@ pub fn retakes_in(transcript: &Value) -> BTreeMap<usize, usize> {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    use uncut_core::transcript::Quiet;
 
     use super::*;
 
@@ -508,6 +538,8 @@ mod tests {
             start,
             end: start + 0.4,
             sureness: 0.9,
+            moments: None,
+            quiet: Quiet::default(),
         }
     }
 
@@ -559,7 +591,10 @@ mod tests {
             value["phrases"][0],
             json!({ "start": 1, "end": 3, "text": "Claude Code", "words": [0, 2] })
         );
-        assert!(is_transcript(&value));
+        assert!(is_transcript(&value) && !has_old_times(&value));
+        let mut old = value.clone();
+        old.as_object_mut().unwrap().remove("placed");
+        assert!(is_transcript(&old) && has_old_times(&old));
         let mut whole = value.clone();
         whole.as_object_mut().unwrap().remove("phrases");
         assert!(!is_transcript(&whole));

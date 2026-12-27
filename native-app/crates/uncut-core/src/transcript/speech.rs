@@ -21,10 +21,22 @@ pub struct SpeechSegment {
     pub words: (usize, usize),
 }
 
+/// Whether the sound is quiet right before and right after a word.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Quiet {
+    pub before: bool,
+    pub after: bool,
+}
+
 /// The words of a file.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Transcript {
     pub words: Vec<CaptionWord>,
+    /// Of each word, when the analysis placed the words by their sound. A transcript of an older
+    /// Uncut only has the times the speech model guessed.
+    pub quiets: Option<Vec<Quiet>>,
+    /// Whether an older Uncut made it, so that reading the sound again places the words.
+    pub has_old_times: bool,
     /// `en`, `pl`.
     pub language: Option<String>,
     /// The length of the file.
@@ -60,6 +72,21 @@ impl Stretch {
     }
 }
 
+impl Quiet {
+    /// As the analysis keeps it: 1 for quiet before the word, 2 for after it, 3 for both.
+    pub fn to_stored(self) -> u8 {
+        u8::from(self.before) + 2 * u8::from(self.after)
+    }
+
+    fn from_stored(stored: &Value) -> Option<Self> {
+        let sides = stored.as_u64()?;
+        Some(Self {
+            before: sides & 1 != 0,
+            after: sides & 2 != 0,
+        })
+    }
+}
+
 impl SpeechSegment {
     fn from_value(value: &Value) -> Option<Self> {
         let at = |place: usize| value["words"][place].as_u64().map(|index| index as usize);
@@ -79,8 +106,14 @@ impl Transcript {
         }
         let list = |key: &str| result[key].as_array().into_iter().flatten();
         let words = list("words").filter_map(|word| CaptionWord::from_value(word.clone()).ok());
+        let quiets = list("words").map(|word| Quiet::from_stored(&word["q"]));
+        let words: Vec<_> = words.collect();
         Some(Self {
-            words: words.collect(),
+            quiets: quiets
+                .collect::<Option<Vec<_>>>()
+                .filter(|quiets| quiets.len() == words.len()),
+            has_old_times: result.get("placed").is_none(),
+            words,
             language: result["language"].as_str().map(str::to_owned),
             seconds: result["seconds"].as_f64(),
             segments: list("segments")

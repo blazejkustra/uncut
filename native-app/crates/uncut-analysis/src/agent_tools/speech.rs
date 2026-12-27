@@ -16,7 +16,7 @@ use super::arguments::Problem;
 use super::{AgentTools, STOPPED, Wanted, cached_loudness, off_the_loop};
 use crate::analyzer::Analyzer;
 use crate::cache::cached_result;
-use crate::queue::{Outcome, Target};
+use crate::queue::{Outcome, Target, Wish};
 
 /// A call waits no longer for the loudness, which only makes a cut finer.
 const LOUDNESS_PATIENCE: Duration = Duration::from_secs(20);
@@ -51,6 +51,7 @@ impl AgentTools {
             target: target.clone(),
             analyzer: Analyzer::Transcript,
             language: None,
+            is_placed: false,
         };
         let answers = self.ask(vec![wanted]).await?;
         let Some(answer) = answers.first() else {
@@ -89,7 +90,8 @@ impl AgentTools {
             return Ok(Some(cached));
         }
         let queue = self.queue.clone();
-        let requested = off_the_loop(move || queue.request(&target, Analyzer::Loudness, None));
+        let requested =
+            off_the_loop(move || queue.request(&target, Analyzer::Loudness, Wish::default()));
         let requested = requested.await?;
         let outcome = timeout_at(self.loudness_deadline(), requested.outcome()).await;
         Ok(match outcome {
@@ -112,8 +114,12 @@ impl AgentTools {
         let queue = self.queue.clone();
         let requested = off_the_loop(move || {
             let unmeasured = unmeasured_keys(&folder, &project).into_iter();
-            let requested = unmeasured
-                .map(|(name, target)| (name, queue.request(&target, Analyzer::Loudness, None)));
+            let requested = unmeasured.map(|(name, target)| {
+                (
+                    name,
+                    queue.request(&target, Analyzer::Loudness, Wish::default()),
+                )
+            });
             requested.collect::<Vec<_>>()
         });
         let requested = requested.await?;

@@ -19,5 +19,5 @@ pub use heard::{HeardWord, Transcripts, words_in, words_on_main};
 pub use pauses::{LEAST_PAUSE, Pause, PauseEdge, USUAL_PAUSE, head_frames, pauses_of, tail_frames};
 pub use scope::TranscriptScope;
 pub(crate) use spans::word_ids;
-pub use speech::{Speech, SpeechSegment, Stretch, Transcript};
+pub use speech::{Quiet, Speech, SpeechSegment, Stretch, Transcript};
 pub use whole::{Captioned, CaptionsAsked, HeardWords, SourceChoice, Transcribed, TranscriptCut};

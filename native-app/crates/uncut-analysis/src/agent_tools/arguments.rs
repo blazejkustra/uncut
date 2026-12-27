@@ -197,3 +197,13 @@ pub(super) fn language(asked: &Asked) -> Result<Option<String>, Problem> {
         "language must be a language code like \"en\" or \"pl\", or \"auto\" (detect it).";
     Ok(Some(known.ok_or(problem)?.to_owned()))
 }
+
+/// Whether a transcript with the times of an older Uncut is made anew.
+pub(super) fn again(asked: &Asked) -> Result<bool, Problem> {
+    match given(asked, "again") {
+        None => Ok(false),
+        Some(again) => again
+            .as_bool()
+            .ok_or_else(|| "again must be true or false.".to_owned()),
+    }
+}

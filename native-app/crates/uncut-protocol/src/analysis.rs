@@ -13,6 +13,9 @@ pub struct Analyze {
     /// None for the loudness alone, which is quick.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub analyzers: Option<Vec<String>>,
+    /// Makes a transcript anew when its words have the times of an older Uncut.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub again: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

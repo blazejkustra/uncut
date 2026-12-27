@@ -6,6 +6,10 @@ use crate::{BLOCK, RATE};
 
 /// Longer loops are decoded again for each pass, shorter ones stay in memory. In seconds.
 const LONGEST_KEPT_LOOP: f64 = 30.0;
+/// Samples between two moments that count as the same. Frames don't begin on whole samples.
+const SAME_MOMENT: f64 = 2.0;
+/// A cut in a sound is a click without this short fade, of 3 ms.
+const CUT_FADE: u64 = 3 * RATE as u64 / 1000;
 
 /// Which moment of its media an item plays when. Moments of the media are in samples at 48 kHz.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -20,6 +24,8 @@ pub struct Passage {
     pub keeps_pitch: bool,
     /// The length of a pass of a looped item.
     pub pass: Option<f64>,
+    /// Whether the sound was cut where it starts and where it ends.
+    pub is_cut: (bool, bool),
 }
 
 impl Passage {
@@ -30,6 +36,30 @@ impl Passage {
     pub fn keeps_its_loop(&self) -> bool {
         let longest = LONGEST_KEPT_LOOP * f64::from(RATE);
         self.pass.is_some_and(|pass| pass <= longest)
+    }
+
+    /// Whether the next one plays on where this one ends, as after a split.
+    pub fn goes_on_as(&self, next: &Self) -> bool {
+        let last = self.origin + (self.end - self.start) as f64 * self.speed;
+        self.end == next.start
+            && self.speed == next.speed
+            && (last - next.origin).abs() < SAME_MOMENT * self.speed
+    }
+
+    /// How loud a cut lets a sample of the project be.
+    fn cut_gain(&self, sample: u64) -> f32 {
+        let (is_start_cut, is_end_cut) = self.is_cut;
+        let risen = if is_start_cut {
+            sample - self.start + 1
+        } else {
+            CUT_FADE
+        };
+        let left = if is_end_cut {
+            self.end.saturating_sub(sample)
+        } else {
+            CUT_FADE
+        };
+        risen.min(left).min(CUT_FADE) as f32 / CUT_FADE as f32
     }
 
     /// Its sound as it is read from the file: at its speed, or as recorded when a stretch makes
@@ -105,10 +135,10 @@ impl Voice {
             }
             None => self.line.read(played, sound)?,
         }
-        for (k, (out, sample)) in into.iter_mut().zip(sound).enumerate() {
-            let gain = gain.at(k);
-            out[0] += sample[0] * gain;
-            out[1] += sample[1] * gain;
+        for (k, (out, heard)) in into.iter_mut().zip(sound).enumerate() {
+            let gain = gain.at(k) * self.passage.cut_gain(sample + k as u64);
+            out[0] += heard[0] * gain;
+            out[1] += heard[1] * gain;
         }
         Ok(())
     }

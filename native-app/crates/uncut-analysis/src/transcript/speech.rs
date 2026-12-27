@@ -2,6 +2,7 @@
 
 use serde_json::{Map, Value, json};
 use uncut_compat::json::number;
+use uncut_core::transcript::Quiet;
 
 use crate::loudness::to_millisecond;
 
@@ -13,6 +14,9 @@ pub struct Word {
     pub end: f64,
     /// How sure the model is, from 0 to 1: of the least sure piece of the word.
     pub sureness: f64,
+    /// Moments inside its first and its last letters, when the model tells them.
+    pub moments: Option<(f64, f64)>,
+    pub quiet: Quiet,
 }
 
 /// A sentence, or a part of one.
@@ -48,14 +52,19 @@ pub(super) fn words_text(words: &[Word]) -> String {
     texts.join(" ")
 }
 
-pub(super) fn words_value(words: &[Word]) -> Value {
+/// The words as they are stored. Those that were placed by the sound say so with `q`.
+pub(super) fn words_value(words: &[Word], are_placed: bool) -> Value {
     let word = |word: &Word| {
-        json!({
+        let mut value = json!({
             "text": word.text,
             "start": number(word.start),
             "end": number(word.end),
             "p": number(word.sureness),
-        })
+        });
+        if are_placed {
+            value["q"] = word.quiet.to_stored().into();
+        }
+        value
     };
     words.iter().map(word).collect()
 }

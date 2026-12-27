@@ -251,6 +251,7 @@ impl Analyses {
                     .map(|it| wire_name(*it).to_string())
                     .collect(),
             ),
+            again: Some(true),
         };
         let started = call::<AnalysisStart>(&self.client, asked);
         let (media, wanted) = (media.to_string(), analyzers.to_vec());

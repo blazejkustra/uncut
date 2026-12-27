@@ -66,7 +66,14 @@ pub struct Talk {
 }
 
 pub fn answer(words: &[(String, u32, u32)]) -> Value {
-    let token = |(text, from, to): &(String, u32, u32)| json!({ "text": format!(" {text}"), "offsets": { "from": from, "to": to }, "p": 0.9 });
+    let token = |(text, from, to): &(String, u32, u32)| {
+        json!({
+            "text": format!(" {text}"),
+            "offsets": { "from": from, "to": to },
+            "p": 0.9,
+            "t_dtw": u32::midpoint(*from, *to) / 10,
+        })
+    };
     let parts = words.chunks(12).map(|words| {
         let text: Vec<&str> = words.iter().map(|word| word.0.as_str()).collect();
         json!({

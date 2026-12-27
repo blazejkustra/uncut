@@ -15,7 +15,7 @@ use uncut_compat::trouble;
 use uncut_media::tools::{Hold, Tools};
 use uuid::Uuid;
 
-pub use self::entry::{AnalysisJob, JobPhase, Outcome, Requested, Stage, Target, TargetKind};
+pub use self::entry::{AnalysisJob, JobPhase, Outcome, Requested, Stage, Target, TargetKind, Wish};
 use self::entry::{Entries, Entry, Wanted};
 use self::work::Work;
 use crate::analyzer::Analyzer;
@@ -72,13 +72,8 @@ impl Queue {
 
     /// Asks for a result. It's there at once when it's cached or when there is nothing to analyse,
     /// joins a job that makes the same one, or gets a job of its own. Reads the file, so it isn't
-    /// for a thread that mustn't wait. `language` is for a transcript: without one, any will do.
-    pub fn request(
-        &self,
-        target: &Target,
-        analyzer: Analyzer,
-        language: Option<&str>,
-    ) -> Requested {
+    /// for a thread that mustn't wait.
+    pub fn request(&self, target: &Target, analyzer: Analyzer, wish: Wish) -> Requested {
         if let Some(result) = nothing_in(target, analyzer) {
             return Requested::settled(Outcome::Done {
                 result: Arc::new(result),
@@ -88,7 +83,10 @@ impl Queue {
         let mut wanted = Wanted {
             target,
             analyzer,
-            language: language.filter(|language| *language != ANY_LANGUAGE),
+            wish: Wish {
+                language: wish.language.filter(|language| *language != ANY_LANGUAGE),
+                ..wish
+            },
             fingerprint: None,
         };
         {
@@ -125,7 +123,7 @@ impl Queue {
         if let Some(joined) = self.join(&mut entries, &wanted) {
             return joined;
         }
-        let entry = self.new_entry(target, analyzer, language, cache.clone());
+        let entry = self.new_entry(target, analyzer, wish.language, cache.clone());
         let requested = entry.requested();
         entries.add(entry, FINISHED_KEPT);
         self.shared.tell(&entries);

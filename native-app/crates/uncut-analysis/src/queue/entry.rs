@@ -10,6 +10,7 @@ use uncut_model::{Media, MediaKind, Project};
 
 use crate::analyzer::Analyzer;
 use crate::cache::{Cache, Fingerprint, now};
+use crate::transcript::has_old_times;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TargetKind {
@@ -131,24 +132,31 @@ impl Requested {
     }
 }
 
+/// What a transcript has to be. Any will do by default.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Wish<'a> {
+    pub language: Option<&'a str>,
+    /// Its words lie on their sound, so one of an older Uncut is made again.
+    pub is_placed: bool,
+}
+
 /// What someone asks for.
 pub(super) struct Wanted<'a> {
     pub target: &'a Target,
     pub analyzer: Analyzer,
-    /// None when any will do.
-    pub language: Option<&'a str>,
+    pub wish: Wish<'a>,
     pub fingerprint: Option<&'a Fingerprint>,
 }
 
 impl Wanted<'_> {
-    /// Whether a cached result is in the language that was asked for.
+    /// Whether a cached result is what was wished for.
     pub fn is_answered_by(&self, result: &Value) -> bool {
-        let Some(language) = self.language else {
+        if self.analyzer != Analyzer::Transcript || result["hasAudio"] != true {
             return true;
-        };
-        self.analyzer != Analyzer::Transcript
-            || result["hasAudio"] != true
-            || result["language"] == language
+        }
+        let is_in_language = |language| result["language"] == language;
+        self.wish.language.is_none_or(is_in_language)
+            && !(self.wish.is_placed && has_old_times(result))
     }
 
     fn is_made_by(&self, entry: &Entry) -> bool {
@@ -157,7 +165,7 @@ impl Wanted<'_> {
         let is_same_content = self.fingerprint == Some(entry.cache.fingerprint());
         entry.target.project == target.project
             && entry.job.analyzer == self.analyzer
-            && (self.language.is_none() || self.language == entry.language.as_deref())
+            && (self.wish.language.is_none() || self.wish.language == entry.language.as_deref())
             && (is_same_media || is_same_content)
     }
 }

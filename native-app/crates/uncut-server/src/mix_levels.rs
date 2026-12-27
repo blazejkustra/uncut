@@ -7,7 +7,7 @@ use std::sync::{Arc, Weak};
 
 use tokio::sync::Notify;
 use tokio::task::spawn_blocking;
-use uncut_analysis::{Analyzer, Target};
+use uncut_analysis::{Analyzer, Target, Wish};
 use uncut_core::Timeline;
 use uncut_core::sound::measured_media;
 use uncut_engine::MediaLibrary;
@@ -111,7 +111,9 @@ impl MixLevels {
         let media = open.project.media.iter().find(|media| media.id == id);
         if let (Some(media), Some(analyses)) = (media, self.analyses.upgrade()) {
             let target = Target::of(&open.folder, &open.project, media);
-            analyses.queue.request(&target, Analyzer::Loudness, None);
+            analyses
+                .queue
+                .request(&target, Analyzer::Loudness, Wish::default());
         }
     }
 

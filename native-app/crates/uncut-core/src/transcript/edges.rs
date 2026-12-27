@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use uncut_compat::number::round;
 use uncut_model::CaptionWord;
 
-use super::speech::{Speech, SpeechSegment, Stretch};
+use super::speech::{Quiet, Speech, SpeechSegment, Stretch};
 use crate::Envelope;
 
 /// The edge of a segment counts when it's at least this far from the word next to it.
@@ -17,11 +17,15 @@ const SHORT_WORD: f64 = 0.05;
 /// How long such a word is taken to be, and how far from it its sound is looked for.
 const SHORT_WORD_SPAN: f64 = 0.2;
 const SHORT_WORD_MOST: f64 = 1.0;
+/// Quiet this long isn't inside a word.
+const LONG_QUIET: f64 = 0.4;
 
 /// What else is known of a sound than its words.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SpeechSounds<'a> {
     pub segments: &'a [SpeechSegment],
+    /// Of each word, when the words already lie on their sound.
+    pub quiets: Option<&'a [Quiet]>,
     /// None when nobody has looked for silences.
     pub silences: Option<&'a [Stretch]>,
     /// The length of the file.
@@ -33,15 +37,25 @@ pub struct SpeechSounds<'a> {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HeardSpeech {
     pub words: Vec<CaptionWord>,
+    /// Whether the analysis placed them by their sound.
+    pub is_placed: bool,
     /// Whether the sound stops where each word ends. A cut there needs no margin.
     pub is_end_measured: Vec<bool>,
     pub is_start_measured: Vec<bool>,
+}
+
+impl<'a> SpeechSounds<'a> {
+    /// The quiet around each of the words, when they already lie on their sound.
+    pub(super) fn placed(&self, words: &[CaptionWord]) -> Option<&'a [Quiet]> {
+        self.quiets.filter(|quiets| quiets.len() == words.len())
+    }
 }
 
 impl Speech {
     pub fn sounds(&self) -> SpeechSounds<'_> {
         SpeechSounds {
             segments: &self.transcript.segments,
+            quiets: self.transcript.quiets.as_deref(),
             silences: self.silences.as_deref(),
             seconds: self.transcript.seconds,
             envelope: self.envelope.as_deref(),
@@ -53,10 +67,64 @@ impl Speech {
     }
 }
 
+impl HeardSpeech {
+    /// No word lasts through a long quiet: it's where most of its sound is.
+    fn leave_long_quiet(&mut self, voices: &[(f64, f64)]) {
+        for (index, word) in self.words.iter_mut().enumerate() {
+            if word.end - word.start < LONG_QUIET {
+                continue;
+            }
+            let first = voices.partition_point(|voice| voice.1 <= word.start);
+            let inside = voices[first..]
+                .iter()
+                .take_while(|voice| voice.0 < word.end);
+            let mut parts: Vec<(f64, f64)> = Vec::new();
+            for (from, to) in inside {
+                let (from, to) = (from.max(word.start), to.min(word.end));
+                match parts.last_mut() {
+                    Some(last) if from - last.1 < LONG_QUIET => last.1 = to,
+                    _ => parts.push((from, to)),
+                }
+            }
+            let longest = parts
+                .iter()
+                .max_by(|a, b| (a.1 - a.0).total_cmp(&(b.1 - b.0)));
+            let Some((start, end)) = longest else {
+                continue;
+            };
+            if start - word.start >= LONG_QUIET {
+                word.start = to_millisecond(*start);
+                self.is_start_measured[index] = true;
+            }
+            if word.end - end >= LONG_QUIET {
+                word.end = to_millisecond(*end);
+                self.is_end_measured[index] = true;
+            }
+        }
+    }
+}
+
 /// Where each word is heard, as best the transcript and the sound tell. The speech model ends the
 /// last word of a sentence too early, and gives some words no length at all. Doing it again to its
 /// own words changes nothing.
 pub fn speech_edges(words: &[CaptionWord], sounds: &SpeechSounds) -> HeardSpeech {
+    let mut heard = match sounds.placed(words) {
+        Some(quiets) => HeardSpeech {
+            words: words.to_vec(),
+            is_placed: true,
+            is_end_measured: quiets.iter().map(|quiet| quiet.after).collect(),
+            is_start_measured: quiets.iter().map(|quiet| quiet.before).collect(),
+        },
+        None => guessed_edges(words, sounds),
+    };
+    if let Some(envelope) = sounds.envelope.filter(|envelope| envelope.tells_speech()) {
+        heard.leave_long_quiet(envelope.voices());
+    }
+    heard
+}
+
+/// The edges of words that only have the times the speech model guessed.
+fn guessed_edges(words: &[CaptionWord], sounds: &SpeechSounds) -> HeardSpeech {
     let mut edges = Edges::new(words, sounds);
     if !edges.words.is_empty() {
         edges.leave_silences();
@@ -70,6 +138,7 @@ pub fn speech_edges(words: &[CaptionWord], sounds: &SpeechSounds) -> HeardSpeech
     }
     HeardSpeech {
         words: edges.words,
+        is_placed: false,
         is_end_measured: edges.is_end_measured,
         is_start_measured: edges.is_start_measured,
     }
@@ -226,20 +295,24 @@ impl<'a> Edges<'a> {
             if to < from || !to.is_finite() {
                 continue;
             }
-            let Some(silence) = silence_in(self.silences, from, to) else {
+            // Clicks may split the quiet of a gap into several silences.
+            let is_in_gap = |silence: &&Stretch| silence.end.min(to) > silence.start.max(from);
+            let mut inside = self.silences.iter().filter(is_in_gap);
+            let Some(first) = inside.next() else {
                 continue;
             };
+            let last = inside.next_back().unwrap_or(first);
             if let Some(before) = next.checked_sub(1) {
                 let word = &mut self.words[before];
-                if silence.start > word.end {
-                    word.end = silence.start.min(to);
+                if first.start > word.end {
+                    word.end = first.start.min(to);
                 }
                 self.is_end_measured[before] = true;
             }
             let from = self.end_before(next);
             if let Some(word) = self.words.get_mut(next) {
-                if silence.end < word.start {
-                    word.start = silence.end.max(from);
+                if last.end < word.start {
+                    word.start = last.end.max(from);
                 }
                 self.is_start_measured[next] = true;
             }

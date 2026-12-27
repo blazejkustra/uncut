@@ -6,12 +6,16 @@ use uncut_compat::text::{first_units, trim, utf16_len};
 use uncut_model::{CaptionWord, Frame, GainKey, Item, JsonField, Op};
 
 use super::edges::HeardSpeech;
-use super::pauses::{Pause, PauseEdge, head_frames, tail_frames};
+use super::pauses::{Pause, PauseEdge, head_frames, soft_head_frames, tail_frames};
 use crate::plan::fields::Fields;
 use crate::sound::GainCurve;
 
 /// No cut leaves a piece shorter than this between itself and an earlier one.
 const LEAST_PIECE: Frame = 3.0;
+/// How far a cut goes into the quiet around the words it takes.
+const INTO_QUIET: Frame = 2.0;
+/// Seconds between two edges that are the same one.
+const SAME_SECOND: f64 = 0.05;
 const FRAME_SLACK: f64 = 1e-6;
 const LOCAL_SLACK: f64 = 1e-9;
 
@@ -149,7 +153,7 @@ impl Cutting<'_> {
                 range = (self.start_frame(first), self.end_frame(last));
             }
             let (from, to) = range;
-            if to - from < 1.0 {
+            if to - from < 1.0 || (!is_picked && self.runs_into_words(first, last)) {
                 tight.extend(run);
                 continue;
             }
@@ -218,6 +222,15 @@ impl Cutting<'_> {
         (first, last)
     }
 
+    /// Whether the sound goes on from a word that stays into these, or from these into one.
+    fn runs_into_words(&self, first: usize, last: usize) -> bool {
+        let before = first.checked_sub(1).filter(|before| self.stays(*before));
+        let after = self.word_after(last).filter(|after| self.stays(*after));
+        self.heard.is_placed
+            && (before.is_some_and(|_| !self.heard.is_start_measured[first])
+                || after.is_some_and(|_| !self.heard.is_end_measured[last]))
+    }
+
     /// The frames of the words from `first` to `last`, less the margins of the words around them.
     fn range_between(&self, first: usize, last: usize) -> Range {
         let mut from = self.start_frame(first);
@@ -235,6 +248,9 @@ impl Cutting<'_> {
             if gap_end - to < LEAST_PIECE {
                 to = to.max(gap_end);
             }
+        }
+        if self.heard.is_placed {
+            return self.in_the_quiet(from, to, before, after);
         }
         // Where the sound says a word ends, nothing of it is lost right after it.
         if let Some(kept) = before.filter(|before| self.stays(*before)) {
@@ -258,6 +274,26 @@ impl Cutting<'_> {
         (self.within(from), self.within(to))
     }
 
+    /// A cut between words that lie on their sound. It goes a little into the quiet around it, and
+    /// leaves a frame of that to the words that stay.
+    fn in_the_quiet(
+        &self,
+        mut from: Frame,
+        mut to: Frame,
+        before: Option<usize>,
+        after: Option<usize>,
+    ) -> Range {
+        if let Some(kept) = before.filter(|before| self.stays(*before)) {
+            let end = self.end_frame(kept);
+            from = (from - INTO_QUIET).max(from.min(end + 1.0)).max(end);
+        }
+        if let Some(kept) = after.filter(|after| self.stays(*after)) {
+            let start = self.start_frame(kept);
+            to = (to + INTO_QUIET).min(to.max(start - 1.0)).min(start);
+        }
+        (self.within(from), self.within(to))
+    }
+
     fn within(&self, frame: Frame) -> Frame {
         frame.max(0.0).min(self.length)
     }
@@ -268,10 +304,21 @@ impl Cutting<'_> {
             self.stays(index) || (!went && self.touches(index))
         };
         let next = pause.after.map_or(0, |after| after + 1);
-        let before = pause.after.filter(|index| has_margin(*index));
-        let after = Some(next).filter(|index| *index < self.words().len() && has_margin(*index));
-        let tail = before.map_or(0.0, |_| tail_frames(self.fps));
-        let head = after.map_or(0.0, |_| head_frames(self.fps));
+        let words = self.words();
+        let lies_beside = |edge: f64, at: f64| (edge - at).abs() < SAME_SECOND;
+        // Beside a word, unless that goes too, and beside a sound that no word names.
+        let has_tail = pause
+            .after
+            .is_some_and(|index| has_margin(index) || !lies_beside(words[index].end, pause.start));
+        let has_head = words
+            .get(next)
+            .is_some_and(|word| has_margin(next) || !lies_beside(word.start, pause.end));
+        let tail = if has_tail { tail_frames(self.fps) } else { 0.0 };
+        let head = match has_head {
+            true if self.heard.is_placed => soft_head_frames(self.fps),
+            true => head_frames(self.fps),
+            false => 0.0,
+        };
         let from = match pause.edge {
             Some(PauseEdge::Start) => 0.0,
             _ => ceil(pause.start * self.fps) + tail,

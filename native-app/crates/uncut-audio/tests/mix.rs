@@ -12,13 +12,15 @@ use common::{engine, finished, noise, open, read, sound, timeline, track, unmeas
 const FRAME: usize = 1600;
 
 #[test]
-fn a_clip_begins_and_ends_at_its_sample() {
+fn a_clip_begins_at_its_sample_and_fades_where_it_is_cut() {
     let mut mix = engine(&[track("a", &[sound("one", "noise", 1, 2)])]);
     let sound = read(20, |block| mix.read(block));
     assert!(sound[..FRAME].iter().all(|sample| *sample == [0.0; 2]));
-    for (k, sample) in sound[FRAME..3 * FRAME].iter().enumerate() {
+    let faded = 2 * FRAME - 144;
+    for (k, sample) in sound[FRAME..FRAME + faded].iter().enumerate() {
         assert_eq!(*sample, [noise(k as u64), noise(k as u64) / 2.0], "{k}");
     }
+    assert!(sound[3 * FRAME - 1][0].abs() <= 1.0 / 144.0);
     assert!(sound[3 * FRAME..].iter().all(|sample| *sample == [0.0; 2]));
 }
 
@@ -30,6 +32,17 @@ fn a_cut_clip_sounds_like_the_whole_one() {
     let mut whole = engine(&[track("a", &[sound("one", "noise", 0, 57)])]);
     let blocks = 57 * FRAME / BLOCK;
     assert!(read(blocks, |block| cut.read(block)) == read(blocks, |block| whole.read(block)));
+}
+
+#[test]
+fn a_part_taken_out_leaves_no_click() {
+    let mut second = sound("two", "steady", 7, 50);
+    second["in"] = json!(20);
+    let mut cut = engine(&[track("a", &[sound("one", "steady", 0, 7), second])]);
+    let sound = read(20 * FRAME / BLOCK, |block| cut.read(block));
+    let steps = sound.windows(2).map(|pair| (pair[1][0] - pair[0][0]).abs());
+    assert!(steps.fold(0.0, f32::max) < 0.005);
+    assert!(sound[7 * FRAME][0].abs() < 0.005);
 }
 
 #[test]

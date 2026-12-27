@@ -899,6 +899,10 @@
      "type": "string",
      "pattern": "^(auto|[a-z]{2,3})$",
      "description": "The spoken language as a code (en, pl, ...), or auto (default: detect). A cached transcript in another language is redone."
+    },
+    "again": {
+     "type": "boolean",
+     "description": "true reads the sound anew when an older Uncut made the transcript, whose times can be half a second off. The answer says when that is so."
     }
    },
    "$defs": {
@@ -925,7 +929,7 @@
  },
  {
   "name": "transcript_edit",
-  "description": "Cut by text: remove words (ranges of transcript_read's word ids), pauses (at least min seconds) and/or hesitation fillers (um, uh, yyy, eee; never the 'maybe' ones) of a media file from every main-track clip that uses it (or whose linked microphone does), as one edit on your turn (Undo turn reverts it). Respects each clip's in, length and speed; the main track closes up, items on other tracks don't move. item: docs_read footage. Cuts snap to frames and keep a couple of frames next to the words that stay; adjacent cuts merge; words no longer in the edit are skipped with a note. dryRun returns the plan. Makes the transcript if needed (if it answers running, call again).",
+  "description": "Cut by text: remove words (ranges of transcript_read's word ids), pauses (at least min seconds) and/or hesitation fillers (um, uh, yyy, eee; never the 'maybe' ones) of a media file from every main-track clip that uses it (or whose linked microphone does), as one edit on your turn (Undo turn reverts it). Respects each clip's in, length and speed; the main track closes up, items on other tracks don't move. item: docs_read footage. Cuts snap to frames and keep a couple of frames next to the words that stay; adjacent cuts merge; words no longer in the edit are skipped with a note. dryRun returns the plan. Makes the transcript if needed (if it answers running, call again). When transcript_read says that an older Uncut made the transcript, read it with again: true before you cut.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

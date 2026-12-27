@@ -25,6 +25,8 @@ pub(super) const NOTE: &str = "Frames are project frames of the media (use them 
 
 pub(super) const PHRASES_NOTE: &str = "This take was transcribed phrase by phrase (split at its silences, each phrase on its own, so a misheard stretch can't spread): each text line is one phrase, a retake is a line of its own. A line marked (said again at w37) opens like the later line starting at w37: the speaker started over, so for one take keep that later line and cut the marked one whole (read both first: similar sentences in a row can look alike). Pick the take to keep by its lines and cut whole phrases; caption timing follows the same words.";
 
+pub(super) const OLD_TIMES_NOTE: &str = "An older Uncut made this transcript: its times can be half a second off, most of all at fillers. Before you cut by words, call transcript_read with again: true once, which reads the sound anew (the words may be numbered differently after that).";
+
 const NO_SOUND: &str = "This media has no sound, so there's nothing to transcribe.";
 
 /// Which words to list.
@@ -339,11 +341,11 @@ impl<'a> Page<'a> {
         if filler.is_some_and(|filler| filler.index + filler.words == word + 1) {
             text.push('}');
         }
-        let mut pauses = self.pauses.iter();
-        match pauses.find(|pause| pause.after == Some(word)) {
-            Some(pause) => format!("{text} ({})", length_of(pause)),
-            None => text,
+        let pauses = self.pauses.iter();
+        for pause in pauses.filter(|pause| pause.after == Some(word)) {
+            text = format!("{text} ({})", length_of(pause));
         }
+        text
     }
 
     fn told_fillers(&self) -> Value {

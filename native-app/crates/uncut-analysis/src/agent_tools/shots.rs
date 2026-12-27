@@ -26,6 +26,7 @@ impl AgentTools {
             target,
             analyzer: Analyzer::Video,
             language: None,
+            is_placed: false,
         };
         let answers = self.ask(vec![wanted]).await?;
         let Some(answer) = answers.first() else {

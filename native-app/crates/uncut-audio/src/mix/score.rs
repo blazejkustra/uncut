@@ -112,6 +112,22 @@ impl Score {
 
     /// Which moments of its media an item plays.
     pub fn passage(&self, item: &Item) -> Option<Passage> {
+        let passage = self.passage_alone(item)?;
+        let tape = self.tape(item);
+        let mut tracks = self.project().tracks.iter();
+        let track = tracks.find(|track| track.items.iter().any(|other| other.id == item.id))?;
+        let others = track.items.iter().filter(|other| self.tape(other) == tape);
+        let others: Vec<_> = others.filter_map(|it| self.passage_alone(it)).collect();
+        Some(Passage {
+            is_cut: (
+                passage.origin > 0.0 && !others.iter().any(|other| other.goes_on_as(&passage)),
+                !others.iter().any(|other| passage.goes_on_as(other)),
+            ),
+            ..passage
+        })
+    }
+
+    fn passage_alone(&self, item: &Item) -> Option<Passage> {
         let (_, span) = self.items.iter().find(|(id, _)| *id == item.id)?;
         let first = self.heard(span.start);
         let first = first.iter().find(|audible| audible.item.id == item.id)?;
@@ -125,6 +141,7 @@ impl Score {
             speed,
             keeps_pitch: item.keep_pitch != Some(false),
             pass: pass.flatten(),
+            is_cut: (false, false),
         })
     }
 

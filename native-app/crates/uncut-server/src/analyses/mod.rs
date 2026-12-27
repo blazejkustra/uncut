@@ -15,7 +15,7 @@ use tokio::sync::Notify;
 use uncut_analysis::models::{ModelInfo, Models, Source, model_named};
 use uncut_analysis::transcript::{WHISPER_PROGRAM, sweep_forgotten_folders};
 use uncut_analysis::{
-    Analyzer, JobPhase, Outcome, Queue, Requested, Surroundings, Target, cached_result,
+    Analyzer, JobPhase, Outcome, Queue, Requested, Surroundings, Target, Wish, cached_result,
 };
 use uncut_media::tools::Tools;
 use uncut_model::Media;
@@ -171,8 +171,12 @@ pub(crate) fn start(core: &Arc<Core>, asked: Analyze) -> Answer<Vec<AnalysisStar
         let analyzers = Analyzer::asked(names);
         let analyzers = analyzers.map_err(|why| refusal("unknown-analyzer", why))?;
         let target = Target::of(&open.folder, &open.project, media);
+        let wish = Wish {
+            is_placed: asked.again == Some(true),
+            ..Wish::default()
+        };
         let requests = analyzers.into_iter().map(|analyzer| {
-            let requested = analyses.queue.request(&target, analyzer, None);
+            let requested = analyses.queue.request(&target, analyzer, wish);
             (analyzer, requested)
         });
         let requests: Vec<_> = requests.collect();

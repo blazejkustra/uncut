@@ -212,6 +212,8 @@ fn kept_within(mut heard: Heard, seconds: f64) -> Heard {
 
 #[cfg(test)]
 mod tests {
+    use uncut_core::transcript::Quiet;
+
     use super::*;
 
     /// One word every half second, and a segment for every line.
@@ -226,6 +228,8 @@ mod tests {
                     start,
                     end: start + 0.4,
                     sureness,
+                    moments: None,
+                    quiet: Quiet::default(),
                 });
             }
             let end = heard.words.len();

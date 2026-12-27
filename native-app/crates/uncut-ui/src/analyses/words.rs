@@ -27,12 +27,15 @@ impl Marks {
             (filler.index..filler.index + filler.words).map(|index| (index, filler.kind))
         });
         let pauses = pauses_of(words, &speech.sounds(), LEAST_PAUSE);
-        let inside = pauses.iter().filter(|pause| pause.edge.is_none());
+        let mut quiet = HashMap::new();
+        for pause in pauses.iter().filter(|pause| pause.edge.is_none()) {
+            if let Some(word) = pause.after {
+                *quiet.entry(word).or_default() += pause.end - pause.start;
+            }
+        }
         Self {
             fillers: fillers.collect(),
-            pauses: inside
-                .filter_map(|pause| Some((pause.after?, pause.end - pause.start)))
-                .collect(),
+            pauses: quiet,
         }
     }
 }

@@ -11,7 +11,7 @@ use tokio::sync::{Notify, Semaphore};
 use uncut_analysis::footage::{
     Hit, Indexer, ProjectFootage, SCAN_DELAY, Source, Status, Store, Surroundings, WaitsFor,
 };
-use uncut_analysis::{Analyzer, TargetKind};
+use uncut_analysis::{Analyzer, TargetKind, Wish};
 use uncut_media::jpeg_filter;
 use uncut_media::tools::{Limits, Outcome, Tools, run};
 use uncut_protocol::{
@@ -62,7 +62,9 @@ impl FootageIndex {
                 recents.map(|recent| (recent.folder, recent.name)).collect()
             }),
             request: Box::new(move |target| {
-                let requested = asking.queue.request(target, Analyzer::Transcript, None);
+                let requested = asking
+                    .queue
+                    .request(target, Analyzer::Transcript, Wish::default());
                 requested.into()
             }),
             cancel_job: Box::new(move |job| cancelling.queue.cancel(job)),

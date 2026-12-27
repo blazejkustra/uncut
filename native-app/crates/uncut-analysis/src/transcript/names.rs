@@ -157,6 +157,8 @@ pub(super) fn correct_text(text: &mut String, corrections: &[Correction]) {
 
 #[cfg(test)]
 mod tests {
+    use uncut_core::transcript::Quiet;
+
     use super::*;
 
     fn words(text: &str) -> Vec<Word> {
@@ -166,6 +168,8 @@ mod tests {
                 start: 0.0,
                 end: 0.0,
                 sureness: 1.0,
+                moments: None,
+                quiet: Quiet::default(),
             })
             .collect()
     }

@@ -14,7 +14,7 @@ use uncut_analysis::agent_tools::{AgentTools, Asked};
 use uncut_analysis::models::{Models, Source};
 use uncut_analysis::{
     AnalysisJob, Analyzer, JobPhase, Outcome, Queue, Requested, Surroundings, Target, TargetKind,
-    cached_result,
+    Wish, cached_result,
 };
 use uncut_media::tools::Tools;
 use uncut_model::{JsonField, Project};
@@ -111,7 +111,8 @@ impl Room {
     }
 
     fn ask(&self, name: &str, analyzer: Analyzer) -> Requested {
-        self.queue.request(&self.media(name), analyzer, None)
+        self.queue
+            .request(&self.media(name), analyzer, Wish::default())
     }
 
     fn go(&self) {
@@ -299,9 +300,14 @@ fn a_transcript_has_the_words_whisper_wrote() {
         .unwrap();
     assert!(!Path::new(sound).parent().unwrap().exists());
 
-    let polish = room
-        .queue
-        .request(&room.media("talk.mp4"), Analyzer::Transcript, Some("pl"));
+    let polish = room.queue.request(
+        &room.media("talk.mp4"),
+        Analyzer::Transcript,
+        Wish {
+            language: Some("pl"),
+            ..Wish::default()
+        },
+    );
     assert!(polish.job.is_some());
     outcome(polish);
 }
@@ -396,7 +402,7 @@ fn what_has_no_sound_or_picture_needs_no_job() {
         (&silent, Analyzer::Transcript, json!({ "hasAudio": false })),
         (&song, Analyzer::Video, json!({ "hasVideo": false })),
     ] {
-        let requested = room.queue.request(target, analyzer, None);
+        let requested = room.queue.request(target, analyzer, Wish::default());
         assert!(requested.job.is_none());
         let expected = Outcome::Done {
             result: Arc::new(answer),
@@ -425,7 +431,9 @@ fn failures_are_sentences() {
     let mut gone = room.media("gone.mp4");
     fs::remove_file(&gone.path).unwrap();
     gone.media = "m-gone".to_owned();
-    let why_gone = why(room.queue.request(&gone, Analyzer::Loudness, None));
+    let why_gone = why(room
+        .queue
+        .request(&gone, Analyzer::Loudness, Wish::default()));
     assert!(why_gone.starts_with("The file isn't there any more:"));
     fs::remove_file(room.path().join("whisper-cli")).unwrap();
     let no_whisper = why(room.ask("talk.mp4", Analyzer::Transcript));

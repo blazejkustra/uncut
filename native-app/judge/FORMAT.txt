@@ -231,6 +231,9 @@ TRANSCRIPT and CAPTIONS. What is said in the media, cuts by words, captions and 
   transcript.fillers      {speech} -> [{i, n, kind: "hesitation" | "maybe"}]
   transcript.pauses       {speech, min} -> [{start, end, after, edge?, silent?}], after -1: before the
                           first word
+                          Where the envelope is known, a pause is a quiet stretch of the sound outside the
+                          words, and several can follow one word. No word lasts through a long quiet, and
+                          clicks don't hide the quiet beside a word. Ours on purpose, as the source says.
   transcript.margins      {fps: [n]} -> [[frames kept before a word, frames kept after one]]
   transcript.envelope     {stored} -> {rate, db, stored} or null: read from the cache and written again
   transcript.cut          {project, media, speech, request: {remove?: [{from, to, clip?}], pauses?: {min},

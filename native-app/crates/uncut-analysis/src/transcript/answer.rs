@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 use uncut_compat::{json, text};
+use uncut_core::transcript::Quiet;
 
 use super::speech::{Heard, Segment, Word};
 use crate::job::AnalysisError;
@@ -86,6 +87,7 @@ struct Pieces {
     start: f64,
     end: Option<f64>,
     sureness: f64,
+    moments: Option<(f64, f64)>,
 }
 
 fn pieces_of(segment: &Value) -> Vec<Pieces> {
@@ -105,17 +107,24 @@ fn pieces_of(segment: &Value) -> Vec<Pieces> {
         let has_letters = !is_punctuation(piece);
         let sureness = token["p"].as_f64().filter(|_| has_letters).unwrap_or(1.0);
         let end = has_letters.then_some(to / 1000.0);
+        let moment = token["t_dtw"].as_f64().map(|moment| moment / 100.0);
+        let moment = moment.filter(|moment| has_letters && *moment >= 0.0);
         match words.last_mut() {
             Some(word) if !piece.starts_with(' ') => {
                 word.bytes.push_str(piece);
                 word.end = end.or(word.end);
                 word.sureness = word.sureness.min(sureness);
+                if let Some(moment) = moment {
+                    let first = word.moments.map_or(moment, |(first, _)| first);
+                    word.moments = Some((first, moment));
+                }
             }
             _ => words.push(Pieces {
                 bytes: piece.to_owned(),
                 start: from / 1000.0,
                 end,
                 sureness,
+                moments: moment.map(|moment| (moment, moment)),
             }),
         }
     }
@@ -175,6 +184,8 @@ impl Reader {
             start: to_millisecond(start),
             end: to_millisecond(end),
             sureness: to_millisecond(pieces.sureness),
+            moments: pieces.moments,
+            quiet: Quiet::default(),
         });
     }
 }
@@ -226,6 +237,8 @@ mod tests {
             start,
             end,
             sureness,
+            moments: None,
+            quiet: Quiet::default(),
         };
         let expected = [
             word("zaż,", 0.1, 0.4, 0.5),

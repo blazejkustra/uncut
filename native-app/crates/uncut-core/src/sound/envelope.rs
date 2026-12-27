@@ -12,6 +12,12 @@ const SPEECH_RANGE_DB: f64 = 25.0;
 /// And at least this far over its quiet parts.
 const ABOVE_FLOOR_DB: f64 = 10.0;
 
+/// A voice in a recording, with its breaths left out, lies within this many dB of the loud parts.
+const VOICE_RANGE_DB: f64 = 28.0;
+/// A shorter quiet is a stop inside a word, and a shorter sound a click.
+const STOP_SECONDS: f64 = 0.1;
+const CLICK_SECONDS: f64 = 0.06;
+
 /// The loudness of a file over time, from the analysis.
 #[derive(Clone, Debug)]
 pub struct Envelope {
@@ -20,6 +26,7 @@ pub struct Envelope {
     /// The level of each window in dBFS. Empty for a file without sound.
     pub db: Vec<f32>,
     speech_threshold: OnceLock<f64>,
+    voices: OnceLock<Vec<(f64, f64)>>,
 }
 
 impl Envelope {
@@ -28,6 +35,7 @@ impl Envelope {
             rate,
             db,
             speech_threshold: OnceLock::new(),
+            voices: OnceLock::new(),
         }
     }
 
@@ -47,6 +55,52 @@ impl Envelope {
                 level_above(0.1) + ABOVE_FLOOR_DB,
             )
         })
+    }
+
+    /// What is quieter than this is a pause, by the quiet and the loud parts of this recording.
+    fn quiet_level(&self) -> f64 {
+        let mut sorted = self.db.clone();
+        sorted.sort_by(f32::total_cmp);
+        let at = |share: f64| f64::from(sorted[((sorted.len() - 1) as f64 * share) as usize]);
+        let (floor, peak) = (at(0.1), at(0.95));
+        let above_floor = ABOVE_FLOOR_DB.min((peak - floor) / 2.0);
+        (peak - VOICE_RANGE_DB).max(floor + above_floor)
+    }
+
+    /// The stretches in which something sounds, in seconds, with the stops inside words. A click
+    /// isn't one.
+    pub(crate) fn voices(&self) -> &[(f64, f64)] {
+        self.voices.get_or_init(|| self.find_voices())
+    }
+
+    fn find_voices(&self) -> Vec<(f64, f64)> {
+        if self.db.is_empty() {
+            return Vec::new();
+        }
+        let level = self.quiet_level();
+        let windows = |seconds: f64| (seconds * self.rate).round() as usize;
+        let mut voices: Vec<(usize, usize)> = Vec::new();
+        let mut at = 0;
+        for run in self
+            .db
+            .chunk_by(|a, b| (f64::from(*a) < level) == (f64::from(*b) < level))
+        {
+            let (from, to) = (at, at + run.len());
+            at = to;
+            if f64::from(run[0]) < level {
+                continue;
+            }
+            match voices.last_mut() {
+                Some(last) if from - last.1 < windows(STOP_SECONDS) => last.1 = to,
+                _ => voices.push((from, to)),
+            }
+        }
+        voices.retain(|(from, to)| to - from >= windows(CLICK_SECONDS));
+        let seconds = |window: usize| window as f64 / self.rate;
+        let voices = voices.into_iter();
+        voices
+            .map(|(from, to)| (seconds(from), seconds(to)))
+            .collect()
     }
 
     /// The level at a moment of the file. None outside it.
