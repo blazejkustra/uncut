@@ -116,7 +116,7 @@ export const RUST_FAULTS: ReadonlyArray<RustFault> = [
     ["volume keys count from the next key", "partition_point(|(frame, _)| *frame < local)", "partition_point(|(frame, _)| *frame <= local)"],
   ]),
   ...faults("audio", "uncut-core/src/sound/mixer.rs", [
-    ["a ramped clip keeps its sound", "&& item.speed_curve().is_none();", ";"],
+    ["a ramped clip is silent", "ItemType::Audio) && item.mute != Some(true);", "ItemType::Audio) && item.mute != Some(true) && item.speed_curve().is_none();"],
     ["solo undoes a mute", "!is_muted(track) && (!is_solo || is_soloed(track))", "is_soloed(track) || (!is_muted(track) && !is_solo)"],
     ["a solo on a silent track counts", "*has_sound && is_soloed(track)", "is_soloed(track)"],
     ["the soloed tracks are named when all are muted", "let are = if names.len() == 1", "let are = if names.is_empty()"],
@@ -219,7 +219,7 @@ export const RUST_FAULTS: ReadonlyArray<RustFault> = [
     ["a mate grows past the end of its media", "f64::min(to, end + after)", "to"],
     ["the mates of what a moved main item moves stay", "const ROUNDS: usize = 4;", "const ROUNDS: usize = 1;"],
     ["a mate slips by the frames of the media", "by / speed_of(self.driver)", "by"],
-    ["a mate keeps its distance when the speed changes", "number::round(offset * ratio)", "offset"],
+    ["a mate keeps its distance when the speed changes", "let lead = (offset * old - cut) / new;", "let lead = (offset * new - cut) / new;"],
     ["an edge that was trimmed alone jumps to the clip's", "if start == driver_start {", "if true {"],
   ]),
   ...faults("edit", "uncut-core/src/arrange/round.rs", [

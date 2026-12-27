@@ -11,7 +11,7 @@ const RECIPE = "uncut-render/src/effects/recipe.rs";
 export const EFFECT_FAULTS: ReadonlyArray<PictureFault> = [
   { name: "a wipe from the wrong side", file: COVER, find: "case 1u: { return share * size.x - at.x; }", replace: "case 1u: { return at.x - (1.0 - share) * size.x; }", caughtBy: "transition-wipe-early" },
   { name: "a clock that turns the other way", file: COVER, find: "let turned = atan2(from_middle.x, up);", replace: "let turned = atan2(-from_middle.x, up);", caughtBy: "transition-clock-early" },
-  { name: "bars that let the picture through", file: FINISH_SHADER, find: "return vec4f(0.0, 0.0, 0.0, 1.0);\n  }\n  var above", replace: "return vec4f(0.0, 0.0, 0.0, 0.5);\n  }\n  var above", caughtBy: "effect-letterbox" },
+  { name: "bars that let the picture through", file: FINISH_SHADER, find: "return vec4f(0.0, 0.0, 0.0, 1.0);\n  }\n  if finish.vignette", replace: "return vec4f(0.0, 0.0, 0.0, 0.5);\n  }\n  if finish.vignette", caughtBy: "effect-letterbox" },
   { name: "a mask that isn't inverted", file: FINISH, find: "mask_inverts: u32::from(mask.invert),", replace: "mask_inverts: 0,", caughtBy: "effect-mask-inverted" },
   { name: "screen instead of multiply", file: LAYING, find: "BlendMode::Multiply => Self::Blend(Blend::Multiply),", replace: "BlendMode::Multiply => Self::Blend(Blend::Screen),", caughtBy: "effect-blend-multiply" },
   { name: "lighten that darkens", file: FINISH_SHADER, find: "case 3u: { return max(below, above); }", replace: "case 3u: { return min(below, above); }", caughtBy: "effect-blend-lighten" },

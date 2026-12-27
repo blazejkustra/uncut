@@ -8,7 +8,7 @@ export const CHECK_FAULTS: ReadonlyArray<RustFault> = [
     ["text-read-time: a second and a half is enough", "f64::max(2.0, word_count", "f64::max(1.5, word_count"],
     ["text-read-time: a longer text may run into the next", "next - end < extra ||", "false && next < extra ||"],
     ["font of the theme isn't looked up", "themed.map_or(token, String::as_str)", "token"],
-    ["music-ducking: captions say nothing about speech", "item.source.as_deref())", "item.source.as_deref().filter(|_| false))"],
+    ["music-ducking: captions say nothing about speech", "speech: speech.chain(captioned).collect(),", "speech: speech.chain(captioned.filter(|_| false)).collect(),"],
   ]),
   ...inChecks("rules/text.rs", [
     ["last-text-hold: two seconds are enough", "let needed = 3.0 * context.fps;", "let needed = 2.0 * context.fps;"],

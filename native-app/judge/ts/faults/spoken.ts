@@ -12,7 +12,7 @@ export const SPOKEN_FAULTS: ReadonlyArray<RustFault> = [
     ["the last word of a sentence is cut short", "&& next - end >= SEGMENT_EDGE_GAP", "&& next - end >= 3.0 * SEGMENT_EDGE_GAP"],
   ]),
   ...inTranscript("pauses.rs", [
-    ["a pause exactly as long as asked isn't one", "if end - start < least - 1e-9 {", "if end - start <= least {"],
+    ["a pause exactly as long as asked isn't one", "pause.end - pause.start >= least - 1e-9", "pause.end - pause.start > least"],
     ["a word loses its first frame at a cut", "(HEAD_SECONDS * fps - 1e-6).ceil().max(2.0)", "(HEAD_SECONDS * fps - 1e-6).floor().max(2.0)"],
   ]),
   ...inTranscript("fillers.rs", [
@@ -32,7 +32,7 @@ export const SPOKEN_FAULTS: ReadonlyArray<RustFault> = [
     ["a locked clip is cut", "target.item.locked == Some(true) || target.track.locked == Some(true)", "target.track.locked == Some(true)"],
   ]),
   ...inTranscript("whole.rs", [["the words of a selection are cut one short", "let last = words.iter().map(|word| word.index).max();", "let last = words.iter().map(|word| word.index).min();"]]),
-  ...inCaptions("captions/make.rs", [["captions of a locked track are made again", "if own.track.locked == Some(true) || item.locked == Some(true) {", "if item.locked == Some(true) {"]]),
+  ...inCaptions("captions/make.rs", [["captions of a locked track are made again", "own.find(|spot| spot.is_locked())", "own.find(|spot| spot.item.locked == Some(true))"]]),
   ...inCaptions("captions/edit.rs", [["a word past the last can be fixed", "index < self.words().len() as f64", "index <= self.words().len() as f64"]]),
   ...inCaptions("captions/cards.rs", [
     ["a card goes on through a pause", "let is_paused = silence >= self.settings.pause - SECONDS_SLACK;", "let is_paused = silence > self.settings.pause + 0.2;"],

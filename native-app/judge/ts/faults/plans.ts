@@ -40,7 +40,7 @@ export const PLAN_FAULTS: ReadonlyArray<RustFault> = [
   ...inPlan("replace.rs", [["the piece starts at the media's first frame", "|fields| fields.number(\"in\", with.media_from)", "|fields| fields.number(\"in\", 0.0)"]]),
   ...inSpeed("speed.rs", [
     ["speed is kept to a hundredth", "round(speed * 1000.0) / 1000.0", "round(speed * 100.0) / 100.0"],
-    ["a sound runs past its media", "Some(length) if from + duration * speed > length => {", "Some(length) if false && from + duration * speed > length => {"],
+    ["a sound runs past its media", "stock.fit(from, new, round(wanted).max(1.0));", "(from, round(wanted).max(1.0));"],
     ["a ramp keeps the clip's length", "let duration = f64::max(1.0, round(local_frame(keys, span)));", "let duration = item.duration;"],
     ["a reversed clip starts where it did", "let from = f64::max(0.0, (from_end + ROUNDING).floor());", "let from = item.in_frame.unwrap_or(0.0);"],
     ["a transition that no longer fits stops a new speed", "if spot.is_main() {\n            let around", "if false && spot.is_main() {\n            let around"],

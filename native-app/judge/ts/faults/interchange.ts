@@ -15,7 +15,7 @@ export const INTERCHANGE_FAULTS: ReadonlyArray<RustFault> = [
   ]),
   ...inInterchange("part.rs", [["a slowed clip plays past the end of its file", "end.floor()\n        }", "self.item.duration\n        }"]]),
   ...inInterchange("read.rs", [
-    ["footage with a timecode of its own plays another part", "(seconds(start) - seconds(asset_start)).max(0.0)", "seconds(start).max(0.0)"],
+    ["footage with a timecode of its own plays another part", "(from - seconds(asset_start)).max(0.0)", "(from - 0.0 * seconds(asset_start)).max(0.0)"],
     ["a sequence that starts at one hour begins with a gap of an hour", "(seconds(Some(offset)) - timecode_start).max(0.0)", "seconds(Some(offset)).max(0.0)"],
   ]),
   ...inInterchange("xml.rs", [["a name with & breaks the file", "'&' => written.push_str(\"&amp;\"),", "'&' => written.push('&'),"]]),
