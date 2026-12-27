@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 use crate::app::App;
 use crate::studio::{Studio, are_over, edit, named, read, ready, say, title, until};
 
+const AGENT: [u8; 4] = [0xe6, 0xb8, 0x4a, 0xff];
+
 fn show(what: Value) -> Value {
     json!({ "tool": "ui_show", "args": what })
 }
@@ -56,6 +58,48 @@ fn a_pill_leads_to_what_the_agent_changed_and_follow_agent_goes_there_by_itself(
     until(&mut app, "the second end", are_over(2));
     app.until("the boats", |app| is_at(app, 420.0, &json!(["boats"])));
     assert!(!app.says("Agent changed 0:14 to 0:16. Go there"));
+}
+
+/// How much of the upper edge of the first title on the timeline has the agent's colour.
+fn outlined(app: &mut App) -> f64 {
+    let state = app.state_now();
+    let read = |value: &Value| value.as_f64().unwrap();
+    let Some(clip) = state["lanes"][0]["clips"][0].as_object() else {
+        return 0.0;
+    };
+    let pixels = app.pixels();
+    let density = f64::from(pixels.width()) / read(&state["window"][0]);
+    let left = read(&state["lanesAt"][0]) + read(&clip["start"]) * read(&state["perFrame"]);
+    let wide = read(&clip["duration"]) * read(&state["perFrame"]);
+    let top = read(&state["lanesAt"][1]) + read(&state["lanesTop"][0][0]);
+    let across = (1..20).map(|step| left + wide * f64::from(step) / 20.0);
+    let has_line = |x: f64| {
+        (0..16).any(|down| {
+            let y = top + f64::from(down) / 2.0;
+            let pixel = pixels.get_pixel((x * density) as u32, (y * density) as u32);
+            let away = pixel.0.iter().zip(AGENT).map(|(a, b)| a.abs_diff(b));
+            away.max() < Some(24)
+        })
+    };
+    across.filter(|x| has_line(*x)).count() as f64 / 19.0
+}
+
+#[test]
+fn what_an_agent_changed_is_outlined_for_a_moment() {
+    let turn = [
+        read(),
+        edit("Add a title", &[title("Harbour", 0)]),
+        json!({ "sleep": 2500 }),
+        json!({ "text": "There." }),
+    ];
+    let studio = Studio::new(&json!([turn]));
+    let mut app = studio.open();
+    ready(&mut app);
+    say(&mut app, "Name the place");
+    app.until("the outline", |app| outlined(app) > 0.8);
+    app.picture_now("agent-outline");
+    app.until("no outline", |app| outlined(app) < 0.3);
+    assert_eq!(app.state_now()["lanes"][0]["clips"][0]["id"], "harbour");
 }
 
 #[test]

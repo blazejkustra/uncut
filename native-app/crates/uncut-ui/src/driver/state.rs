@@ -33,7 +33,7 @@ pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value 
             "revision": open.snapshot.revision,
             "canUndo": open.snapshot.can_undo,
             "canRedo": open.snapshot.can_redo,
-            "end": open.board.end,
+            "end": open.board().end,
         })
     });
     let chosen = |board: Option<&Board>| {

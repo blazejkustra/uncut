@@ -89,7 +89,7 @@ impl AgentChange {
         let session = self.models.session.read(cx);
         let Some(open) = session.open() else { return };
         let is_here = |it: &mut Showing| open.snapshot.revision >= it.revision;
-        let board = open.board.clone();
+        let board = open.board().clone();
         let Some(showing) = self.waiting.take_if(is_here) else {
             return;
         };

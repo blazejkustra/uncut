@@ -144,6 +144,22 @@ fn an_undo_waits_for_the_edits_that_are_on_their_way() {
 }
 
 #[test]
+fn a_refused_edit_takes_the_undo_meant_for_it_along() {
+    let mut app = faulty("film", "slow,save");
+    let state = app.state();
+    let clips = state["lanes"][0]["clips"].as_array().unwrap();
+    let starts = [0, 1].map(|at| clips[at]["start"].as_f64().unwrap());
+    delete_at_once(&mut app, &starts[..1]);
+    app.key("cmd+z");
+    delete_at_once(&mut app, &starts[1..]);
+    let state = app.state();
+    let left = state["lanes"][0]["clips"].as_array().unwrap();
+    assert_eq!((left.len(), &left[0]), (clips.len() - 1, &clips[0]));
+    let toast = state["toast"].as_str().unwrap();
+    assert!(toast.contains("The disk is full"), "{toast}");
+}
+
+#[test]
 fn a_broken_project_file_is_told_until_it_is_mended() {
     let mut app = faulty("film", "file");
     delete(&mut app);

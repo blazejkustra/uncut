@@ -61,10 +61,10 @@ impl Fault {
 use crate::host::{MacHost, Screen};
 
 /// What one window works with.
-pub fn connect(start: Start, scene: Scene, fault: Option<Fault>) -> Outside {
+pub fn connect(start: Start, scene: Scene, faults: Vec<Fault>) -> Outside {
     let drawings = Arc::new(artwork::Drawings::default());
     let screen = Screen::default();
-    let memory = client::Memory::new(start, fault);
+    let memory = client::Memory::new(start, faults);
     Outside {
         agents: Arc::new(agent::Actors::new(scene, memory.clone())),
         client: Arc::new(memory),

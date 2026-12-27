@@ -41,6 +41,7 @@ mod packaged;
 mod projects;
 mod properties;
 mod proxies;
+mod quick;
 mod reach;
 mod real;
 mod recording;

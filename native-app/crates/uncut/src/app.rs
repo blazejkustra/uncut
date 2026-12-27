@@ -36,9 +36,9 @@ struct Arguments {
     /// limit or long.
     #[arg(long, value_parser = scene)]
     chat: Option<Scene>,
-    /// What goes wrong: export, import, save, file, open, recents or slow.
-    #[arg(long, value_parser = fault)]
-    fault: Option<Fault>,
+    /// What goes wrong: export, import, save, file, open, recents or slow. Several with commas.
+    #[arg(long, value_parser = fault, value_delimiter = ',')]
+    fault: Vec<Fault>,
     /// What this Mac has for the agents: ready, signed-out, bare or first, for the first start.
     #[arg(long, value_parser = condition)]
     setup: Option<Condition>,
@@ -86,7 +86,10 @@ const EDITOR: (f32, f32) = (1440.0, 900.0);
 
 impl Arguments {
     fn is_drawn(&self) -> bool {
-        self.sample.is_some() || self.chat.is_some() || self.fault.is_some() || self.setup.is_some()
+        self.sample.is_some()
+            || self.chat.is_some()
+            || !self.fault.is_empty()
+            || self.setup.is_some()
     }
 
     fn is_driven(&self) -> bool {
@@ -128,8 +131,9 @@ struct World {
 fn drawn(arguments: &Arguments) -> World {
     let start = Cell::new(arguments.sample.unwrap_or_default());
     let scene = Cell::new(arguments.chat.unwrap_or_default());
-    let fault = arguments.fault;
-    let connect = move || mock::connect(start.replace(Start::Welcome), scene.take(), fault);
+    let faults = arguments.fault.clone();
+    let connect =
+        move || mock::connect(start.replace(Start::Welcome), scene.take(), faults.clone());
     World {
         connect: Rc::new(connect),
         setup: Arc::new(mock::Mac::new(arguments.setup.unwrap_or_default())),

@@ -34,8 +34,8 @@ pub struct Memory {
     exports: Exports,
     imports: Imports,
     late: Late,
-    /// Goes wrong once, except for `Fault::Open`.
-    fault: Arc<Mutex<Option<Fault>>>,
+    /// Each goes wrong once, except for `Fault::Open` and `Fault::Slow`.
+    faults: Arc<Mutex<Vec<Fault>>>,
     has_projects: bool,
 }
 
@@ -106,7 +106,7 @@ pub fn modules() -> Modules {
 }
 
 impl Memory {
-    pub fn new(start: Start, fault: Option<Fault>) -> Self {
+    pub fn new(start: Start, faults: Vec<Fault>) -> Self {
         let first = sample::first(start);
         let open = first.and_then(|dir| Some(Open::new(dir.to_string(), sample::open(dir)?)));
         let state = State {
@@ -117,10 +117,10 @@ impl Memory {
         };
         Self {
             state: Arc::new(Mutex::new(state)),
-            exports: Exports::new(fault == Some(Fault::Export)),
+            exports: Exports::new(faults.contains(&Fault::Export)),
             imports: Imports::default(),
             late: Late::default(),
-            fault: Arc::new(Mutex::new(fault)),
+            faults: Arc::new(Mutex::new(faults)),
             has_projects: start != Start::New,
         }
     }
@@ -198,13 +198,16 @@ impl Memory {
     }
 
     fn is_faulty(&self, fault: Fault) -> bool {
-        *self.fault.lock().unwrap_or_else(PoisonError::into_inner) == Some(fault)
+        let faults = self.faults.lock().unwrap_or_else(PoisonError::into_inner);
+        faults.contains(&fault)
     }
 
-    /// True the first time for the fault this app was started with.
+    /// True the first time for a fault this app was started with.
     fn goes_wrong(&self, fault: Fault) -> bool {
-        let mut now = self.fault.lock().unwrap_or_else(PoisonError::into_inner);
-        now.take_if(|it| *it == fault).is_some()
+        let mut faults = self.faults.lock().unwrap_or_else(PoisonError::into_inner);
+        let before = faults.len();
+        faults.retain(|it| *it != fault);
+        faults.len() < before
     }
 
     fn bring_in(&self, import: &Import) -> Result<ImportResult, String> {
@@ -529,7 +532,7 @@ mod tests {
     use uncut_model::{DeleteItem, Edge, SplitItem, TrimItem};
 
     fn film() -> Memory {
-        Memory::new(Start::Film, None)
+        Memory::new(Start::Film, Vec::new())
     }
 
     fn edit(memory: &Memory, op: impl Into<Op>) -> Arc<Project> {

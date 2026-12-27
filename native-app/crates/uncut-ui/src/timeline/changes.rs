@@ -70,7 +70,7 @@ impl Changes {
         let now = Seen {
             dir: open.snapshot.dir.clone(),
             revision: open.snapshot.revision,
-            board: open.board.clone(),
+            board: open.board().clone(),
         };
         let before = self.seen.replace(now);
         let now = self.seen.as_ref().filter(|now| {
