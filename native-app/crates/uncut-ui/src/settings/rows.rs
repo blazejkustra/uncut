@@ -15,6 +15,20 @@ pub struct Row {
     view: AnyElement,
 }
 
+impl Row {
+    /// Something of the row on a line of its own.
+    pub fn under(mut self, more: AnyElement) -> Self {
+        let line = std::mem::replace(&mut self.view, div().into_any_element());
+        self.view = div()
+            .flex()
+            .flex_col()
+            .child(line)
+            .child(more)
+            .into_any_element();
+        self
+    }
+}
+
 pub struct Group {
     title: Option<SharedString>,
     note: Option<SharedString>,
@@ -56,7 +70,10 @@ impl Group {
     pub fn draw(self) -> AnyElement {
         let title = self.title.map(heading);
         let note = self.note.map(|note| {
-            words(note, theme::SMALL, theme::TEXT_3)
+            words(note.clone(), theme::SMALL, theme::TEXT_3)
+                .id(note.clone())
+                .role(Role::Note)
+                .aria_label(note)
                 .whitespace_normal()
                 .pb(px(6.0))
         });

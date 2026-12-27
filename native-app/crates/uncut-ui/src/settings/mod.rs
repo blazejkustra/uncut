@@ -1,6 +1,8 @@
 //! The Settings window. What it changes applies at once in every window.
 
+mod add_plugin;
 mod agent;
+mod allow_plugin;
 mod editing;
 mod plugins;
 mod rows;
@@ -177,8 +179,10 @@ pub struct Settings {
     /// The outside program whose setup shows.
     client: usize,
     shows_token: bool,
-    /// The plugin that waits for a yes to what it asks for.
-    asking: Option<String>,
+    /// The plugin that is on its way here. What it asks for opens when it is.
+    wanted_plugin: Option<String>,
+    /// The plugins from before one was added, whose id isn't known yet.
+    known_plugins: Option<Vec<String>>,
     host: Rc<dyn WindowHost>,
     pub draws: u64,
 }
@@ -204,7 +208,12 @@ impl Settings {
             }
             cx.notify();
         });
-        cx.observe(&machine(cx), |_, _, cx| cx.notify()).detach();
+        cx.observe_in(&machine(cx), window, |this, _, window, cx| {
+            this.find_new_plugin(cx);
+            this.ask_for_wanted(window, cx);
+            cx.notify();
+        })
+        .detach();
         let popups = popups(window, cx);
         let home = popups.read(cx).home.clone();
         window.focus(&home, cx);
@@ -217,7 +226,8 @@ impl Settings {
             service: None,
             client: 0,
             shows_token: false,
-            asking: None,
+            wanted_plugin: None,
+            known_plugins: None,
             host,
             draws: 0,
         }
@@ -231,7 +241,7 @@ impl Settings {
         self.page = page;
         self.keys = Keys::default();
         self.service = None;
-        self.asking = None;
+        self.wanted_plugin = None;
         self.shows_token = false;
         self.scroll.set_offset(point(px(0.0), px(0.0)));
         self.search
@@ -381,7 +391,7 @@ impl Settings {
         if give_up_hold(window, cx) {
             return;
         }
-        if self.service.take().is_some() || self.asking.take().is_some() {
+        if self.service.take().is_some() {
             let home = self.popups.read(cx).home.clone();
             window.focus(&home, cx);
             cx.notify();

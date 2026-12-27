@@ -1,8 +1,10 @@
 //! A window: the welcome screen, or an open project with its panels.
 
+mod beginning;
 mod chat;
 mod divider;
 mod export;
+mod generate;
 mod inspector;
 mod library;
 pub mod menus;
@@ -125,7 +127,7 @@ impl Shell {
         Self {
             view,
             title: cx.new(|cx| TitleBar::new(models.clone(), cx)),
-            library: cx.new(|cx| Library::new(models.clone(), cx)),
+            library: cx.new(|cx| Library::new(models.clone(), window, cx)),
             viewer: cx.new(|cx| Viewer::new(models.clone(), toasts, window, cx)),
             inspector: cx.new(|cx| Inspector::new(models.clone(), cx)),
             chat: cx.new(|cx| Chat::new(models.clone(), window, cx)),
@@ -754,22 +756,24 @@ fn hover_again(moved: &MouseMoveEvent, window: &mut Window, cx: &mut Context<She
 }
 
 /// Shows while files are held over the window.
-fn drop_hint() -> impl IntoElement {
+fn drop_hint(is_open: bool) -> impl IntoElement {
+    let (what, more) = match is_open {
+        true => (
+            "Drop to add to the project",
+            "On the timeline it also goes where you let go",
+        ),
+        false => (
+            "Drop to start with this footage",
+            "Then say what to make of it, or leave that for later",
+        ),
+    };
     let plate = div()
         .popover()
         .rounded(theme::RADIUS_BLOCK)
         .px(px(16.0))
         .py(px(10.0))
-        .child(words(
-            "Drop to add to the project",
-            theme::BODY,
-            theme::TEXT,
-        ))
-        .child(words(
-            "On the timeline it also goes where you let go",
-            theme::SMALL,
-            theme::TEXT_2,
-        ));
+        .child(words(what, theme::BODY, theme::TEXT))
+        .child(words(more, theme::SMALL, theme::TEXT_2));
     div()
         .absolute()
         .inset_0()
@@ -884,12 +888,17 @@ impl Render for Shell {
         ));
         let root = match is_open {
             true => takes_files(root, &self.models),
-            false => root,
+            false => {
+                let welcome = self.welcome.clone();
+                root.on_drop(move |paths: &ExternalPaths, window, cx| {
+                    welcome.update(cx, |welcome, cx| welcome.add_footage(paths, window, cx));
+                })
+            }
         };
         let root = self.with_view_actions(root, cx);
         self.with_edit_actions(root, cx)
             .child(content)
-            .children((is_open && self.has_files_over).then(drop_hint))
+            .children(self.has_files_over.then(|| drop_hint(is_open)))
             .child(self.models.popups.clone())
     }
 }

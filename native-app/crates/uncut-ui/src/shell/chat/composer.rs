@@ -12,9 +12,12 @@ use gpui_kit::component::input::{
     TextareaState,
 };
 
+use super::dock::is_tight;
 use super::suggest::{self, detail_of, item_chip, moment_chip, query};
 use super::thread::chip;
-use crate::agent::{Access, Chip, ChipKind, Context as Fill, Effort, Order, Provider};
+use crate::agent::{
+    Access, Chip, ChipKind, Context as Fill, Effort, Order, Place, Provider, Returned,
+};
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::parts::{Button, Entry, Item, Look as _, Popups, Press, Tip, go_home, icon, words};
@@ -53,6 +56,14 @@ impl Composer {
         })
         .detach();
         cx.observe(&models.talk, |_, _, cx| cx.notify()).detach();
+        cx.subscribe_in(
+            &models.talk,
+            window,
+            |this, _, Returned(message), window, cx| {
+                this.restore(&message.text, &message.chips, window, cx);
+            },
+        )
+        .detach();
         Self {
             models,
             draft,
@@ -88,8 +99,8 @@ impl Composer {
         self.focus(window, cx);
     }
 
-    /// A waiting message comes back in front of what is written.
-    pub fn take_back(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+    /// The words come back in front of what is written.
+    fn take_back(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let now = self.draft.read(cx).value();
         let text = match now.trim() {
             "" => text.to_string(),
@@ -99,14 +110,52 @@ impl Composer {
         self.focus(window, cx);
     }
 
+    /// Words and chips come back to be changed or sent again.
+    pub fn restore(
+        &mut self,
+        text: &str,
+        chips: &[Chip],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for chip in chips {
+            self.add(chip.clone(), cx);
+        }
+        self.take_back(text, window, cx);
+    }
+
+    pub fn place(&self, cx: &App) -> Place {
+        let session = self.models.session.read(cx);
+        let stage = self.models.stage.read(cx);
+        let clips = session.kept_board().map(|board| {
+            let clips = session.selected.iter();
+            let clips = clips.filter_map(|id| board.clip(id));
+            clips.map(|clip| (clip.start, clip.end())).collect()
+        });
+        let clips: Vec<(f64, f64)> = clips.unwrap_or_default();
+        let selection = clips.into_iter().reduce(|all, clip| {
+            let (start, end) = clip;
+            (all.0.min(start), all.1.max(end))
+        });
+        Place {
+            frame: self.models.transport.read(cx).frame(),
+            selected: session.selected.first().cloned(),
+            marks: stage.mark_in.zip(stage.mark_out),
+            selection,
+        }
+    }
+
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.found.is_empty() {
             self.pick(self.lit, window, cx);
             return;
         }
         let text = self.draft.read(cx).value().to_string();
-        let sent = self.models.talk.update(cx, |talk, cx| talk.send(&text, cx));
+        let place = self.place(cx);
+        let talk = self.models.talk.clone();
+        let sent = talk.update(cx, |talk, cx| talk.send(&text, place, cx));
         if sent {
+            self.models.transport.read(cx).pause();
             if !text.trim().is_empty() {
                 self.sent.push(text.trim().to_string());
             }
@@ -158,14 +207,7 @@ impl Composer {
 
     pub fn add_files(&mut self, paths: &ExternalPaths, cx: &mut Context<Self>) {
         for path in paths.paths() {
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            let file = Chip {
-                kind: ChipKind::File(path.to_string_lossy().into_owned()),
-                label: name.into_owned(),
-                frame: None,
-                picture: None,
-            };
-            self.add(file, cx);
+            self.add(file_chip(path), cx);
         }
     }
 
@@ -178,7 +220,7 @@ impl Composer {
             let board = session.kept_board()?;
             Some(item_chip(board.clip(id)?, fps))
         });
-        self.add(selected.unwrap_or_else(|| moment_chip(frame)), cx);
+        self.add(selected.unwrap_or_else(|| moment_chip(frame, fps)), cx);
         self.focus(window, cx);
     }
 
@@ -352,39 +394,11 @@ impl Composer {
 
     fn chips(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let chips = self.models.talk.read(cx).chips.clone();
-        if chips.is_empty() {
-            return None;
-        }
-        let row: Vec<_> = chips
-            .iter()
-            .enumerate()
-            .map(|(index, it)| {
-                let talk = self.models.talk.clone();
-                let remove = Button::icon(
-                    ("remove", index),
-                    Icon::Close,
-                    format!("Remove {}", it.label),
-                )
-                .icon_size(12.0)
-                .height(18.0)
-                .on_press(move |_, _, cx| {
-                    talk.update(cx, |talk, cx| talk.remove_chip(index, cx));
-                });
-                chip(("chip", index), it, &self.models, cx)
-                    .role(Role::Group)
-                    .aria_label(it.label.clone())
-                    .pr(px(3.0))
-                    .child(remove)
-            })
-            .collect();
-        Some(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap(px(4.0))
-                .children(row)
-                .into_any_element(),
-        )
+        let talk = self.models.talk.clone();
+        let remove = move |index: usize, cx: &mut App| {
+            talk.update(cx, |talk, cx| talk.remove_chip(index, cx));
+        };
+        chips_row(&chips, &self.models, remove, cx)
     }
 
     fn add_menu(&self, cx: &mut Context<Self>) -> Button {
@@ -435,23 +449,8 @@ impl Composer {
         .detach();
     }
 
-    fn model_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        let talk = self.models.talk.read(cx);
-        let model = talk.model().map(|it| it.name.clone()).unwrap_or_default();
-        let effort = talk.effort.name();
-        let models = self.models.clone();
-        Button::quiet("model", model.clone())
-            .named(format!("Model, {model}, {effort} effort"))
-            .size(theme::SMALL)
-            .padding(6.0)
-            .second(effort)
-            .chevron()
-            .on_press(move |press, window, cx| models_menu(&models, press, window, cx))
-            .into_any_element()
-    }
-
     fn access_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        let access = self.models.talk.read(cx).access;
+        let access = self.models.talk.read(cx).access();
         let talk = self.models.talk.clone();
         Button::quiet("access", access.name())
             .named(format!("What the agent may do, {}", access.name()))
@@ -463,10 +462,7 @@ impl Composer {
                 let entries = Access::ALL.map(|choice| {
                     let talk = talk.clone();
                     let item = Item::new(choice.name(), move |_, cx| {
-                        talk.update(cx, |talk, cx| {
-                            talk.access = choice;
-                            cx.notify();
-                        });
+                        talk.update(cx, |talk, cx| talk.set_access(choice, cx));
                     });
                     Entry::from(item.key(meaning(choice)).checked(choice == access))
                 });
@@ -485,7 +481,8 @@ impl Composer {
             _ => theme::TEXT_2,
         };
         let models = self.models.clone();
-        let name = format!("Context {} % full", (part * 100.0).round());
+        let full = format!("{} % full", (part * 100.0).round());
+        let name = format!("Context {full}");
         let ring = canvas(
             |_, _, _| (),
             move |bounds, (), window, _| {
@@ -523,7 +520,9 @@ impl Composer {
                     talk.read(cx).order_agent(|agent| Order::Compact { agent });
                 });
                 let busy = models.talk.read(cx).is_working();
-                let compact = compact.disabled(busy.then_some("The agent is working"));
+                let compact = compact
+                    .key(full.clone())
+                    .disabled(busy.then_some("The agent is working"));
                 Popups::menu_above(&press, vec![compact.into()], window, cx);
             })
             .child(ring);
@@ -564,10 +563,22 @@ impl Composer {
 }
 
 /// Which model works on the next message, and how hard.
+pub fn model_button(models: &Models, cx: &App) -> Button {
+    let talk = models.talk.read(cx);
+    let model = talk.model().map(|it| it.name.clone()).unwrap_or_default();
+    let effort = talk.effort().name();
+    let models = models.clone();
+    Button::quiet("model", model.clone())
+        .named(format!("Model, {model}, {effort} effort"))
+        .second(effort)
+        .chevron()
+        .on_press(move |press, window, cx| models_menu(&models, press, window, cx))
+}
+
 pub fn models_menu(models: &Models, press: &Press, window: &mut Window, cx: &mut App) {
     let talk = models.talk.read(cx);
     let current = talk.model().map(|it| it.id.clone());
-    let effort = talk.effort;
+    let effort = talk.effort();
     let mut entries: Vec<Entry> = Vec::new();
     for provider in [Provider::Claude, Provider::Codex] {
         let own = talk
@@ -588,15 +599,22 @@ pub fn models_menu(models: &Models, press: &Press, window: &mut Window, cx: &mut
     for choice in Effort::ALL {
         let talk = models.talk.clone();
         let item = Item::new(format!("{} effort", choice.name()), move |_, cx| {
-            talk.update(cx, |talk, cx| {
-                talk.effort = choice;
-                cx.notify();
-            });
+            talk.update(cx, |talk, cx| talk.set_effort(choice, cx));
         });
         entries.push(item.checked(choice == effort).into());
     }
     entries.push(Entry::Note(NOTICE.into()));
     Popups::menu_above(press, entries, window, cx);
+}
+
+pub fn file_chip(path: &std::path::Path) -> Chip {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    Chip {
+        kind: ChipKind::File(path.to_string_lossy().into_owned()),
+        label: name.into_owned(),
+        frame: None,
+        picture: None,
+    }
 }
 
 /// The keys of the request above were pressed in an empty composer.
@@ -645,11 +663,46 @@ fn paint_arc(bounds: Bounds<Pixels>, part: f32, colour: gpui::Rgba, window: &mut
     }
 }
 
+/// Chips that can be taken away again. Nothing when there are none.
+pub fn chips_row(
+    chips: &[Chip],
+    models: &Models,
+    remove: impl Fn(usize, &mut App) + Clone + 'static,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    if chips.is_empty() {
+        return None;
+    }
+    let row: Vec<_> = chips
+        .iter()
+        .enumerate()
+        .map(|(index, it)| {
+            let remove = remove.clone();
+            let remove = Button::icon(
+                ("remove", index),
+                Icon::Close,
+                format!("Remove {}", it.label),
+            )
+            .icon_size(12.0)
+            .height(18.0)
+            .on_press(move |_, _, cx| remove(index, cx));
+            chip(("chip", index), it, models, cx)
+                .role(Role::Group)
+                .aria_label(it.label.clone())
+                .pr(px(3.0))
+                .child(remove)
+        })
+        .collect();
+    let row = div().flex().flex_wrap().gap(px(4.0)).children(row);
+    Some(row.into_any_element())
+}
+
 /// The field with its rows, as in the chat and on Welcome.
 pub fn composer(
     name: &'static str,
     draft: &Entity<TextareaState>,
     lines: f32,
+    chips: Option<AnyElement>,
     left: Vec<AnyElement>,
     right: Vec<AnyElement>,
 ) -> impl IntoElement {
@@ -659,7 +712,7 @@ pub fn composer(
         .aria_label(name);
     frame(
         div().min_h(px(lines)).pt(px(4.0)).child(field),
-        None,
+        chips,
         left,
         right,
     )
@@ -672,19 +725,9 @@ fn frame(
     right: Vec<AnyElement>,
 ) -> gpui::Stateful<gpui::Div> {
     let row = |items: Vec<AnyElement>| div().flex().items_center().gap(px(2.0)).children(items);
-    div()
-        .id("composer")
-        .role(Role::Group)
-        .aria_label("Composer")
+    ground()
         .flex()
         .flex_col()
-        .rounded(theme::RADIUS_SHEET)
-        .bg(theme::RAISED)
-        .border_1()
-        .border_color(theme::BORDER_STRONG)
-        .p(px(8.0))
-        .gap(px(6.0))
-        .type_size(theme::CHAT)
         .child(field)
         .children(chips.map(|chips| div().px(px(4.0)).child(chips)))
         .child(
@@ -695,6 +738,29 @@ fn frame(
                 .child(row(left))
                 .child(row(right)),
         )
+}
+
+fn in_one_row(field: gpui::Div, add: AnyElement, act: AnyElement) -> gpui::Stateful<gpui::Div> {
+    ground()
+        .flex()
+        .items_center()
+        .child(add)
+        .child(field.flex_1().min_w_0())
+        .child(act)
+}
+
+fn ground() -> gpui::Stateful<gpui::Div> {
+    div()
+        .id("composer")
+        .role(Role::Group)
+        .aria_label("Composer")
+        .rounded(theme::RADIUS_SHEET)
+        .bg(theme::RAISED)
+        .border_1()
+        .border_color(theme::BORDER_STRONG)
+        .p(px(8.0))
+        .gap(px(6.0))
+        .type_size(theme::CHAT)
 }
 
 pub fn send_button() -> Button {
@@ -717,16 +783,23 @@ impl Render for Composer {
             });
         let field = div().min_h(px(28.0)).pt(px(4.0)).child(field);
         let field = self.with_keys(field, cx);
-        let left = vec![
-            self.add_menu(cx).into_any_element(),
-            self.model_button(cx),
-            self.access_button(cx),
-        ];
-        let mut right: Vec<AnyElement> = self.context_ring(cx).into_iter().collect();
-        right.push(self.send_or_stop(cx).into_any_element());
+        let add = self.add_menu(cx).into_any_element();
+        let act = self.send_or_stop(cx).into_any_element();
+        let framed = if self.gives_way(window, cx) {
+            in_one_row(field, add, act)
+        } else {
+            let model = model_button(&self.models, cx)
+                .size(theme::SMALL)
+                .padding(6.0);
+            let left = vec![add, model.into_any_element(), self.access_button(cx)];
+            let mut right: Vec<AnyElement> = self.context_ring(cx).into_iter().collect();
+            right.push(act);
+            frame(field, self.chips(cx), left, right)
+        };
         let is_focused = self.draft.read(cx).focus_handle(cx).is_focused(window);
-        let frame = frame(field, self.chips(cx), left, right)
+        let frame = framed
             .when(is_focused, |it| it.border_color(theme::CONTROL_OUTLINE))
+            .when(is_tight(window), |it| it.py(px(6.0)).gap(px(2.0)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 cx.stop_propagation();
                 this.add_files(paths, cx);
@@ -736,12 +809,21 @@ impl Render for Composer {
             .relative()
             .flex_none()
             .p(px(12.0))
+            .when(is_tight(window), |it| it.pt(px(8.0)))
             .children(self.suggestions(cx))
             .child(frame)
     }
 }
 
 impl Composer {
+    /// An empty composer leaves a low window to the request above it.
+    fn gives_way(&self, window: &Window, cx: &App) -> bool {
+        let talk = self.models.talk.read(cx);
+        let is_asked = talk.agent().is_some_and(|it| !it.requests.is_empty());
+        let is_empty = talk.chips.is_empty() && self.draft.read(cx).value().is_empty();
+        is_tight(window) && is_asked && is_empty
+    }
+
     /// Files and pictures become chips. Words go into the text.
     fn paste(&mut self, item: &gpui::ClipboardItem, cx: &mut Context<Self>) -> bool {
         let mut took = false;

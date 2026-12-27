@@ -7,8 +7,8 @@ use serde_json::json;
 use uncut_core::Timeline;
 use uncut_model::{InsertItem, Op, Project};
 use uncut_ui::agent::{
-    Agent, Context, Critic, CriticStatus, Finding, Message, Now, Piece, Reply, Request,
-    RequestKind, Round, Status, Step, StepStatus, Turn, TurnEdit, TurnStatus,
+    Agent, Context, Critic, CriticStatus, EditUndo, Finding, Message, Now, Piece, Queued, Reply,
+    Request, RequestKind, Round, Status, Step, StepStatus, Turn, TurnEdit, TurnStatus,
 };
 
 use super::{Actors, Scene, in_words};
@@ -21,7 +21,7 @@ pub fn step(done: &str, seconds: f64, input: &str, result: &str) -> Step {
     Step {
         done: done.to_string(),
         status: StepStatus::Done,
-        seconds,
+        seconds: Some(seconds),
         input: input.to_string(),
         result: result.to_string(),
         is_thinking: false,
@@ -158,7 +158,7 @@ impl Part<'_> {
             frame: Some(at),
             item: Some(id),
             is_undone: false,
-            stays: None,
+            undo: EditUndo::Alone,
         };
         self.actors.edit(&self.turn, &[op], edit).then_some(())?;
         self.did(step("Added a title", 1.0, "project_edit", "Added 1 item"));
@@ -190,9 +190,9 @@ impl Part<'_> {
             turn.status = TurnStatus::Done;
             turn.seconds = turn.pieces.iter().map(seconds_of).sum::<f64>().max(1.0);
         });
-        if let Some(text) = queued {
+        if let Some(queued) = queued {
             let message = Message {
-                text,
+                text: queued.text,
                 ..Message::default()
             };
             self.actors.receive(&self.agent, message);
@@ -202,7 +202,7 @@ impl Part<'_> {
 
 fn seconds_of(piece: &Piece) -> f64 {
     match piece {
-        Piece::Step(step) => step.seconds,
+        Piece::Step(step) => step.seconds.unwrap_or_default(),
         _ => 1.0,
     }
 }
@@ -237,7 +237,7 @@ pub fn passed() -> Critic {
             findings: vec![Finding {
                 id: "finding-1".to_string(),
                 text: "The last shot could hold half a second longer.".to_string(),
-                frame: Some(600.0),
+                seconds: Some(20.0),
                 picture: Some(("blue-hour".to_string(), 5.0)),
                 is_required: false,
                 is_intended: false,
@@ -254,9 +254,13 @@ impl Actors {
         });
         if is_busy {
             self.change_agent(agent, |agent| {
-                agent.queued = Some(match agent.queued.take() {
-                    Some(before) => format!("{before}\n{}", message.text),
+                let text = match agent.queued.take() {
+                    Some(before) => format!("{}\n\n{}", before.text, message.text),
                     None => message.text,
+                };
+                agent.queued = Some(Queued {
+                    text,
+                    ..Queued::default()
                 });
             });
             return;
@@ -301,6 +305,9 @@ impl Actors {
             };
             agent.status = Status::Working;
             agent.trouble = None;
+            if let Some(newest) = agent.newest_chat() {
+                agent.chat = newest.id.clone();
+            }
             name_chat(agent, &message.text);
             stage.state.turns.push(Arc::new(Turn {
                 id: turn,
@@ -308,7 +315,7 @@ impl Actors {
                 chat: agent.chat.clone(),
                 prompt: message.text,
                 chips: message.chips,
-                by_user: by_user as usize,
+                by_user: vec!["Trimmed a shot".to_string(); by_user as usize],
                 status: TurnStatus::Running,
                 pieces: Vec::new(),
                 change: None,
@@ -395,10 +402,10 @@ impl Actors {
             let agent = agents.iter_mut().find(|it| it.id == id)?;
             agent.queued.take()
         });
-        if let Some(text) = text {
+        if let Some(queued) = text {
             self.stop(id);
             let message = Message {
-                text,
+                text: queued.text,
                 ..Message::default()
             };
             self.receive(id, message);

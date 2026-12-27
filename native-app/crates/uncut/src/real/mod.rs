@@ -5,6 +5,7 @@ mod agents;
 mod artwork;
 mod playback;
 mod setup;
+mod vector;
 
 use std::ffi::OsString;
 use std::io;
@@ -15,6 +16,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use uncut_mac::sound::SystemOutput;
 use uncut_media::tools::{Tools, end_all_tools};
 use uncut_model::Modules;
+use uncut_protocol::Client;
 use uncut_server::Service;
 use uncut_ui::host::{Outside, Playback, PlayerEvent, TellPlayer};
 
@@ -33,6 +35,7 @@ pub struct Windows {
     pub is_driven: bool,
     modules: Arc<Modules>,
     services: Mutex<Vec<Weak<Running>>>,
+    connected: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
 /// The service of a window. It ends once, with the window or with the app.
@@ -42,6 +45,11 @@ impl Running {
     fn end(&self) {
         let service = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
         drop(service);
+    }
+
+    fn client(&self) -> Option<Arc<dyn Client>> {
+        let service = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        service.as_ref().map(Service::client)
     }
 
     fn measure_for_the_mix(&self, tell: impl Fn() + Send + Sync + 'static) {
@@ -100,6 +108,7 @@ impl Windows {
             is_driven,
             modules: Arc::new(modules),
             services: Mutex::default(),
+            connected: Mutex::default(),
         }
     }
 
@@ -113,6 +122,7 @@ impl Windows {
         let (client, footage) = (service.client(), service.footage());
         let running = Arc::new(Running(Mutex::new(Some(service))));
         self.keep(&running);
+        let agents = agents::Team::new(client.clone())?;
         let (played, is_muted) = (footage.clone(), self.is_muted);
         let ours = Arc::downgrade(&running);
         let platform = move || {
@@ -125,7 +135,7 @@ impl Windows {
         Ok(Outside {
             client,
             modules: self.modules.clone(),
-            agents: Arc::new(agents::NotYet),
+            agents: Arc::new(agents),
             artwork: Arc::new(artwork::Footages::new(footage)),
             host: Rc::new(MacHost::new(self.is_driven)),
             player: Box::new(move |tell| -> Arc<dyn Playback> {
@@ -145,6 +155,30 @@ impl Windows {
         let mut services = self.services.lock().unwrap_or_else(PoisonError::into_inner);
         services.retain(|service| service.strong_count() > 0);
         services.push(Arc::downgrade(running));
+        drop(services);
+        let connected = self
+            .connected
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(tell) = connected.as_ref() {
+            tell();
+        }
+    }
+
+    /// Calls `tell` after each window that gets its service.
+    pub fn when_connected(&self, tell: impl Fn() + Send + Sync + 'static) {
+        let mut connected = self
+            .connected
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *connected = Some(Box::new(tell));
+    }
+
+    /// Of the open windows, the newest last.
+    pub fn clients(&self) -> Vec<Arc<dyn Client>> {
+        let services = self.services.lock().unwrap_or_else(PoisonError::into_inner);
+        let running = services.iter().filter_map(Weak::upgrade);
+        running.filter_map(|it| it.client()).collect()
     }
 
     /// Closes the projects of all windows, and ends the programs that work for them.

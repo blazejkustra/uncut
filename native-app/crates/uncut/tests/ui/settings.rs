@@ -257,21 +257,22 @@ fn usage_that_goes_nowhere_cannot_be_turned_on() {
 fn a_plugin_runs_after_a_yes_to_what_it_asks() {
     let mut app = App::film();
     at_page(&mut app, "Plugins");
-    app.press("Install TypeGPU effects");
+    app.press("Get TypeGPU effects");
+    let title = "Allow TypeGPU effects?";
+    app.until("what it asks", |app| app.find(title).is_some());
     app.picture("settings-plugin-asks");
     assert!(app.says("Runs shaders on the graphics processor."));
-    app.press("Cancel");
-    assert!(app.find("Install TypeGPU effects").is_some());
-    app.press("Install TypeGPU effects");
+    app.press("Not now");
+    assert!(app.find(title).is_none());
+    assert!(!is_on(&mut app, "TypeGPU effects"));
+    app.press("TypeGPU effects");
+    app.key("return");
     app.press("Allow");
-    app.until("installed", |app| {
-        app.find("Remove TypeGPU effects").is_some()
-    });
-    assert!(is_on(&mut app, "TypeGPU effects"));
+    app.until("on", |app| is_on(app, "TypeGPU effects"));
     app.press("TypeGPU effects");
     assert!(!is_on(&mut app, "TypeGPU effects"));
     app.press("Remove TypeGPU effects");
-    assert!(app.find("Install TypeGPU effects").is_some());
+    assert!(app.find("Get TypeGPU effects").is_some());
 }
 
 #[test]

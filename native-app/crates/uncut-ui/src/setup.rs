@@ -1,5 +1,5 @@
 //! What this Mac has for Uncut: the agents' programs, the keys of services, plugins, and who may
-//! work on a project from outside. The service layer will stand behind `Setup`.
+//! work on a project from outside. The service layer stands behind `Setup`.
 
 use std::sync::Arc;
 
@@ -18,10 +18,27 @@ pub struct SetupState {
     pub programs: Vec<Program>,
     pub keys: Vec<ServiceKey>,
     pub usage: Usage,
-    pub outside: OutsideAgents,
+    /// None in a build that agents from outside can't reach.
+    pub outside: Option<OutsideAgents>,
     pub plugins: Vec<Plugin>,
     /// Why the last order wasn't done.
-    pub problem: Option<String>,
+    pub problem: Option<Problem>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Problem {
+    pub text: String,
+    /// The order that would be done if the user says it once more.
+    pub anyway: Option<SetupOrder>,
+}
+
+impl Problem {
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            anyway: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +54,8 @@ pub enum ProgramState {
     SignedOut,
     Missing,
     Checking,
+    /// It is here, and why nobody knows more.
+    Unsure(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -47,6 +66,26 @@ pub struct Program {
     pub state: ProgramState,
     /// Where it can be had.
     pub page: &'static str,
+    /// What to run in a terminal to have it, and to sign in to it.
+    pub commands: Option<Commands>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Commands {
+    pub install: &'static str,
+    pub sign_in: &'static str,
+}
+
+impl Program {
+    /// The command that helps now.
+    pub fn command(&self) -> Option<&'static str> {
+        let commands = self.commands?;
+        match self.state {
+            ProgramState::Missing => Some(commands.install),
+            ProgramState::SignedOut => Some(commands.sign_in),
+            _ => None,
+        }
+    }
 }
 
 /// The key itself never comes back.
@@ -56,6 +95,20 @@ pub struct ServiceKey {
     pub name: &'static str,
     pub gives: &'static str,
     pub is_stored: bool,
+    /// It is gone when Uncut quits.
+    pub is_only_kept_open: bool,
+    /// About the service's terms.
+    pub note: Option<String>,
+}
+
+/// `Debug` leaves it out.
+#[derive(Clone, PartialEq)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, to: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        to.write_str("Secret")
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -91,20 +144,57 @@ pub struct Plugin {
     pub author: String,
     pub version: String,
     pub about: String,
+    pub state: PluginState,
+    pub terms: Terms,
+}
+
+/// All that a yes to a plugin is for, as it is shown. It goes back with the yes, and the yes counts
+/// for nothing else.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Terms {
     /// What it may do, a sentence each.
     pub asks: Vec<String>,
-    pub state: PluginState,
+    /// The program it starts, then its arguments.
+    pub command: Vec<String>,
+    pub capabilities: Vec<String>,
+    /// What it teaches the agents.
+    pub skills: Vec<String>,
+    pub tools: Vec<String>,
+    pub warnings: Vec<String>,
+    pub folder: String,
+    /// Where Uncut got it, with the branch and the commit.
+    pub from: Option<String>,
+    /// Of the texts of the skills.
+    pub skills_hash: Option<String>,
+    /// Of everything together.
+    pub fingerprint: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SetupOrder {
     CheckPrograms,
-    StoreKey { service: &'static str, key: String },
+    StoreKey {
+        service: &'static str,
+        key: Secret,
+    },
     ForgetKey(&'static str),
     SendUsage(bool),
     LetIn(bool),
     NewToken,
-    AllowPlugin(String),
+    /// Copies one of the catalog here. Nothing of it runs yet.
+    GetPlugin(String),
+    /// From a folder or the address of a git repository. Nothing of it runs yet.
+    InstallPlugin {
+        source: String,
+        branch: Option<String>,
+        /// It may take the place of one that is part of Uncut.
+        replaces: bool,
+    },
+    /// The user said yes to exactly these terms.
+    AllowPlugin {
+        id: String,
+        terms: Box<Terms>,
+    },
     StopPlugin(String),
     RemovePlugin(String),
 }
@@ -127,6 +217,10 @@ pub fn install(setup: Arc<dyn Setup>, cx: &mut App) {
 
 pub fn machine(cx: &App) -> Entity<Machine> {
     cx.global::<Shared>().0.clone()
+}
+
+pub fn order(what: SetupOrder, cx: &App) {
+    machine(cx).read(cx).order(what);
 }
 
 impl Machine {
@@ -157,7 +251,7 @@ impl Machine {
         &self.state
     }
 
-    pub fn order(&self, order: SetupOrder) {
+    fn order(&self, order: SetupOrder) {
         self.setup.order(order);
     }
 
@@ -174,10 +268,14 @@ impl Machine {
         let signed_out = agents().find(|it| it.state == ProgramState::SignedOut);
         Err(match signed_out {
             Some(program) => Lack::SignIn(program.name),
-            None if agents().any(|it| it.state == ProgramState::Checking) => Lack::Unknown,
+            None if agents().any(|it| is_open(&it.state)) => Lack::Unknown,
             None => Lack::Program,
         })
     }
+}
+
+fn is_open(state: &ProgramState) -> bool {
+    matches!(state, ProgramState::Checking | ProgramState::Unsure(_))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

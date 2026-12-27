@@ -1,28 +1,45 @@
-//! The agents of the open project as the chat needs them. Names and rules are those of the
-//! `agent.*` methods, which will stand behind `Agents` when they exist.
+//! The agents of the open project as the chat needs them. The `agent.*` methods stand behind
+//! `Agents`.
 
+mod strip;
 mod talk;
 mod text;
 
 use std::sync::Arc;
 use std::time::Instant;
 
+use serde::{Deserialize, Serialize};
 use uncut_model::{Id, Project};
 
-pub use talk::Talk;
+pub use strip::{Block, Strip, strip};
+pub use talk::{Returned, Talk};
 pub use text::{linked, whole_words};
 
 /// Orders return at once. What they change comes to the watcher.
 pub trait Agents: Send + Sync {
     /// Calls `tell` with the state now and after every change, from any thread.
-    fn watch(&self, tell: Box<dyn Fn(Arc<AgentState>) + Send + Sync>);
+    fn watch(&self, tell: Box<dyn Fn(News) + Send + Sync>);
     fn order(&self, order: Order);
     /// The project as it was before a turn. Blocks and runs on a worker.
     fn before(&self, turn: &str) -> Option<Arc<Project>>;
+    /// As the turn left it. Blocks and runs on a worker.
+    fn after(&self, turn: &str) -> Option<Arc<Project>>;
+}
+
+pub enum News {
+    State(Arc<AgentState>),
+    /// An order wasn't done.
+    Refused {
+        why: String,
+        /// What was to be sent.
+        message: Option<Message>,
+    },
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct AgentState {
+    /// The folder of the project they work on.
+    pub project: Option<String>,
     pub agents: Vec<Agent>,
     /// Of every agent, oldest first. A turn that didn't change stays the same `Arc`.
     pub turns: Vec<Arc<Turn>>,
@@ -49,11 +66,31 @@ pub struct Agent {
     pub chats: Vec<ChatInfo>,
     /// The newest that blocks work is first.
     pub requests: Vec<Arc<Request>>,
-    /// Goes out when the turn ends.
-    pub queued: Option<String>,
+    pub queued: Option<Queued>,
     pub context: Option<Context>,
+    pub cooling: Option<Cooling>,
     pub trouble: Option<Trouble>,
     pub now: Option<Now>,
+}
+
+impl Agent {
+    /// The chat that a message goes to.
+    pub fn newest_chat(&self) -> Option<&ChatInfo> {
+        self.chats.last()
+    }
+
+    pub fn shows_older_chat(&self) -> bool {
+        self.newest_chat().is_some_and(|it| it.id != self.chat)
+    }
+}
+
+/// A message that goes out when the turn ends, or when the user says so.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Queued {
+    pub text: String,
+    pub chips: Vec<Chip>,
+    /// Why it didn't go out by itself.
+    pub problem: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -68,6 +105,17 @@ pub struct Now {
     /// In the present tense, as "Placing a title at 0:17".
     pub doing: String,
     pub since: Instant,
+}
+
+/// A long chat that its service soon forgets, so that the next message reads all of it again.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cooling {
+    /// The answer that was the last one.
+    pub answer: String,
+    pub forgotten_at: Instant,
+    pub tokens: f64,
+    /// When a key pays for it.
+    pub dollars: Option<f64>,
 }
 
 /// What fills the context window, in tokens.
@@ -92,10 +140,21 @@ pub struct Trouble {
     pub help: Option<Help>,
 }
 
+impl Trouble {
+    pub fn new(text: impl Into<String>, help: Option<Help>) -> Self {
+        Self {
+            text: text.into(),
+            help,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Help {
     SwitchModel,
     SignIn,
+    /// The program isn't here.
+    SetUp,
     TryAgain,
 }
 
@@ -104,6 +163,16 @@ pub enum Provider {
     #[default]
     Claude,
     Codex,
+}
+
+impl Provider {
+    /// Its program, as `Setup` calls it.
+    pub fn program(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -117,11 +186,13 @@ pub struct Model {
 /// What `/` finds.
 #[derive(Clone, Debug)]
 pub struct Skill {
+    /// What the agent knows it by.
+    pub id: String,
     pub name: String,
     pub detail: String,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Effort {
     Low,
     Medium,
@@ -143,7 +214,7 @@ impl Effort {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Access {
     Look,
     Ask,
@@ -187,13 +258,36 @@ pub enum ChipKind {
         format: String,
         bytes: Arc<Vec<u8>>,
     },
-    Skill,
+    /// By its id.
+    Skill(String),
+    /// What a message from an earlier start of Uncut pointed at. Only its name is left.
+    Earlier,
+}
+
+/// What the user had in front of them when they sent it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Place {
+    pub frame: f64,
+    pub selected: Option<Id>,
+    /// From In to Out.
+    pub marks: Option<(f64, f64)>,
+    /// From the start of the first selected item to the end of the last.
+    pub selection: Option<(f64, f64)>,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Message {
     pub text: String,
     pub chips: Vec<Chip>,
+    pub model: String,
+    pub effort: Effort,
+    pub access: Access,
+    pub place: Place,
+}
+
+/// How the agent works on a message.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Manner {
     pub model: String,
     pub effort: Effort,
     pub access: Access,
@@ -205,7 +299,7 @@ pub enum TurnStatus {
     Done,
     Stopped,
     /// What happened and what to do.
-    Failed(String),
+    Failed(Trouble),
 }
 
 #[derive(Clone, Debug)]
@@ -215,8 +309,8 @@ pub struct Turn {
     pub chat: String,
     pub prompt: String,
     pub chips: Vec<Chip>,
-    /// Edits the user made since the turn before.
-    pub by_user: usize,
+    /// Edits the user made since the turn before, a line each. The agent was told of them.
+    pub by_user: Vec<String>,
     pub status: TurnStatus,
     pub pieces: Vec<Piece>,
     pub change: Option<ProjectChange>,
@@ -240,6 +334,21 @@ pub enum Piece {
         question: String,
         answer: String,
     },
+    Note(Note),
+}
+
+/// Something that happened beside the answer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Note {
+    pub text: String,
+    pub offer: Option<Offer>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Offer {
+    ShowPlan,
+    /// Brings back the graphics that were cleaned away.
+    BringBack,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -254,7 +363,8 @@ pub struct Step {
     /// What was done, in plain words.
     pub done: String,
     pub status: StepStatus,
-    pub seconds: f64,
+    /// Nobody knows it of a step from an earlier start of Uncut.
+    pub seconds: Option<f64>,
     pub input: String,
     pub result: String,
     pub is_thinking: bool,
@@ -268,23 +378,7 @@ pub struct Step {
 #[derive(Clone, Debug)]
 pub struct ProjectChange {
     pub edits: Vec<TurnEdit>,
-    pub before: Strip,
-    pub after: Strip,
     pub undo: UndoState,
-}
-
-/// The main track as blocks, in seconds.
-#[derive(Clone, Debug, Default)]
-pub struct Strip {
-    pub length: f64,
-    pub blocks: Vec<Block>,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct Block {
-    pub start: f64,
-    pub end: f64,
-    pub is_changed: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -294,8 +388,16 @@ pub struct TurnEdit {
     pub frame: Option<f64>,
     pub item: Option<Id>,
     pub is_undone: bool,
-    /// Why it can't be undone alone, if so.
-    pub stays: Option<String>,
+    pub undo: EditUndo,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum EditUndo {
+    Alone,
+    /// The text says why it can't be undone alone.
+    Stays(String),
+    /// Only with its turn.
+    WithTurn,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -303,7 +405,17 @@ pub enum UndoState {
     Available,
     /// Later edits depend on it. The text says which.
     Blocked(String),
+    /// It can't come back any more. The text says why.
+    Gone(String),
     Undone,
+    /// It was undone, and later edits keep it from being done again.
+    RedoBlocked(String),
+}
+
+impl UndoState {
+    pub fn is_undone(&self) -> bool {
+        matches!(self, Self::Undone | Self::RedoBlocked(_))
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -330,7 +442,8 @@ pub struct Round {
 pub struct Finding {
     pub id: String,
     pub text: String,
-    pub frame: Option<f64>,
+    /// Where in the film.
+    pub seconds: Option<f64>,
     pub picture: Option<(Id, f64)>,
     pub is_required: bool,
     pub is_intended: bool,
@@ -355,21 +468,36 @@ pub enum RequestKind {
         /// Deleting, spending and publishing never offer it.
         can_always: bool,
     },
-    Spend {
-        dollars: f64,
-        service: String,
-    },
+    /// On the user's own keys.
+    Spend { dollars: f64 },
     /// A screen recording or a simulator.
     Start {
         verb: String,
         detail: String,
+        /// Why it can only be refused here.
+        cannot: Option<String>,
+    },
+    /// A large edit or a removal, a line for each change.
+    Edit { lines: Vec<String> },
+    /// Changes of the brand kit.
+    Brand {
+        kit: String,
+        changes: Vec<BrandChange>,
     },
     Question {
         options: Vec<(String, String)>,
+        can_choose_many: bool,
         can_write: bool,
     },
     /// The storyboard in the plan waits for a yes.
     Storyboard,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct BrandChange {
+    pub field: String,
+    pub before: String,
+    pub after: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -395,7 +523,7 @@ pub enum Reply {
     No,
     Yes,
     Always,
-    Choice(usize),
+    Choices(Vec<usize>),
     Text(String),
     Skip,
 }
@@ -411,8 +539,10 @@ pub enum Order {
         agent: String,
         text: Option<String>,
     },
+    /// As the choices beside the message stand now, whatever it was written with.
     SendQueued {
         agent: String,
+        manner: Manner,
     },
     Stop {
         agent: String,
@@ -436,6 +566,7 @@ pub enum Order {
     Intended {
         turn: String,
         finding: String,
+        is_intended: bool,
     },
     NewChat {
         agent: String,
@@ -447,12 +578,11 @@ pub enum Order {
     Compact {
         agent: String,
     },
+    /// The plugins changed, and with them the skills.
+    ReadSkills,
     NewAgent,
-    SignIn {
-        agent: String,
-    },
-    TryAgain {
-        agent: String,
+    BringBack {
+        turn: String,
     },
     RemoveAgent {
         agent: String,

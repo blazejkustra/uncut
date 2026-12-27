@@ -107,7 +107,7 @@ impl Chat {
             pictures.update(cx, |pictures, cx| pictures.frame(media, *at, 90, cx))
         });
         let models = self.models.clone();
-        let frame = finding.frame;
+        let frame = finding.seconds.map(|seconds| (seconds * fps).round());
         let time = frame.map(|frame| {
             div()
                 .id("time")
@@ -128,24 +128,27 @@ impl Chat {
         let order = Order::Intended {
             turn: turn.id.clone(),
             finding: finding.id.clone(),
+            is_intended: !finding.is_intended,
         };
         let talk = self.models.talk.clone();
-        let intended = (!finding.is_intended).then(|| {
-            Button::quiet("intended", "Intended")
-                .named("Intended, the critic leaves it")
-                .size(theme::SMALL)
-                .height(20.0)
-                .padding(4.0)
-                .colour(theme::TEXT_3)
-                .on_press(move |_, _, cx| talk.read(cx).order(order.clone()))
-        });
+        let (name, spoken) = match finding.is_intended {
+            false => ("Intended", "Intended, the critic leaves it"),
+            true => ("Take back", "The critic looks at it again"),
+        };
+        let intended = Button::quiet("intended", name)
+            .named(spoken)
+            .size(theme::SMALL)
+            .height(20.0)
+            .padding(4.0)
+            .colour(theme::TEXT_3)
+            .on_press(move |_, _, cx| talk.read(cx).order(order.clone()));
         let facts = div()
             .flex()
             .items_center()
             .gap(px(8.0))
             .children(time)
             .child(words(kind, theme::SMALL, theme::TEXT_3))
-            .children(intended);
+            .child(intended);
         div()
             .id(SharedString::from(format!("finding-{}", finding.id)))
             .flex()

@@ -238,14 +238,14 @@ fn a_message_points_at_things() {
     assert_eq!(app.state()["chat"]["chips"], json!(["The lighthouse"]));
     app.write("and hold @0:12");
     app.key("return");
-    let chips = json!(["The lighthouse", "Moment"]);
+    let chips = json!(["The lighthouse", "0:12"]);
     assert_eq!(app.state()["chat"]["chips"], chips);
     app.key("escape");
     let clip = app.on_lane("V1", 550.0);
     app.click(clip);
     app.key("cmd+l");
     let chips = app.state()["chat"]["chips"].clone();
-    assert_eq!(chips, json!(["The lighthouse", "Moment", "Blue hour"]));
+    assert_eq!(chips, json!(["The lighthouse", "0:12", "Blue hour"]));
     app.picture("chat-chips");
     app.key("return");
     let state = app.state();
@@ -286,13 +286,14 @@ fn there_can_be_several_agents_and_chats() {
     assert_eq!(last_turn(&state)["prompt"], "Sort the footage by place");
     app.press("Agent, Editor");
     app.press("New agent");
-    assert_eq!(app.state()["chat"]["agents"], 2);
-    app.press("Agent, Editor");
-    app.picture("chat-agents");
-    app.press("Editor 2");
     let state = app.state();
+    assert_eq!(state["chat"]["agents"], 2);
     assert_eq!(state["chat"]["agent"], "Editor 2");
     assert_eq!(state["chat"]["turns"], json!([]));
+    app.press("Agent, Editor 2");
+    app.picture("chat-agents");
+    app.press("Editor");
+    assert_eq!(app.state()["chat"]["agent"], "Editor");
 }
 
 #[test]

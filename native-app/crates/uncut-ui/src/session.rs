@@ -164,7 +164,7 @@ impl Session {
         self.names.read(label)
     }
 
-    fn take(&mut self, snapshot: Option<ProjectSnapshot>, cx: &mut Context<Self>) {
+    pub fn take(&mut self, snapshot: Option<ProjectSnapshot>, cx: &mut Context<Self>) {
         let before = self.open.as_ref().map(|open| &open.snapshot);
         let is_same = |next: &ProjectSnapshot| before.is_some_and(|it| it.dir == next.dir);
         let Some(snapshot) = snapshot else {

@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use uncut_ui::setup::{
-    OutsideAgents, Plugin, PluginState, Program, ProgramKind, ProgramState, ServiceKey, Setup,
-    SetupOrder, SetupState, Usage,
+    Commands, OutsideAgents, Plugin, PluginState, Problem, Program, ProgramKind, ProgramState,
+    ServiceKey, Setup, SetupOrder, SetupState, Terms, Usage,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -48,6 +48,17 @@ fn programs(condition: Condition) -> Vec<Program> {
         kind,
         state,
         page,
+        commands: match id {
+            "claude" => Some(Commands {
+                install: "curl -fsSL https://claude.ai/install.sh | bash",
+                sign_in: "claude auth login",
+            }),
+            "codex" => Some(Commands {
+                install: "npm install -g @openai/codex",
+                sign_in: "codex login",
+            }),
+            _ => None,
+        },
     };
     let is_bare = condition == Condition::Bare;
     let has = |words: &str| match is_bare {
@@ -96,6 +107,8 @@ fn keys() -> Vec<ServiceKey> {
         name,
         gives,
         is_stored,
+        is_only_kept_open: false,
+        note: None,
     };
     vec![
         key("openai", "OpenAI", "Pictures", true),
@@ -117,8 +130,15 @@ fn plugin(id: &str, name: &str, about: &str, asks: &[&str], state: PluginState) 
         author: "Uncut".to_string(),
         version: "1.0.0".to_string(),
         about: about.to_string(),
-        asks: asks.iter().map(|it| it.to_string()).collect(),
         state,
+        terms: Terms {
+            asks: asks.iter().map(|it| it.to_string()).collect(),
+            command: vec!["node".to_string(), "server.mjs".to_string()],
+            capabilities: vec!["tools".to_string()],
+            folder: format!("~/Library/Application Support/Uncut/plugins/{id}"),
+            fingerprint: Some(format!("{id}-1")),
+            ..Terms::default()
+        },
     }
 }
 
@@ -182,11 +202,11 @@ impl Mac {
                 is_sent: false,
                 locked: Some("This build has nowhere to send it to.".to_string()),
             },
-            outside: OutsideAgents {
+            outside: Some(OutsideAgents {
                 are_let_in: false,
                 url: "http://127.0.0.1:47310/mcp".to_string(),
                 token: "sample-token-one".to_string(),
-            },
+            }),
             plugins: plugins(),
             problem: None,
         };
@@ -229,14 +249,9 @@ impl Mac {
         self.later(|state| state.programs = found);
     }
 
-    fn allow(&self, id: String) {
-        let is_offered = |plugin: &&Plugin| plugin.id == id && plugin.state == PluginState::Offered;
-        if self.lock().plugins.iter().find(is_offered).is_none() {
-            self.change(|state| set_plugin(state, &id, PluginState::On));
-            return;
-        }
+    fn get(&self, id: String) {
         self.change(|state| set_plugin(state, &id, PluginState::Installing));
-        self.later(move |state| set_plugin(state, &id, PluginState::On));
+        self.later(move |state| set_plugin(state, &id, PluginState::Off));
     }
 }
 
@@ -268,11 +283,23 @@ impl Setup for Mac {
                 self.change(|state| store_key(state, service, false));
             }
             SetupOrder::SendUsage(on) => self.change(|state| state.usage.is_sent = on),
-            SetupOrder::LetIn(on) => self.change(|state| state.outside.are_let_in = on),
-            SetupOrder::NewToken => self.change(|state| {
-                state.outside.token = "sample-token-two".to_string();
+            SetupOrder::LetIn(on) => self.change(|state| {
+                if let Some(outside) = &mut state.outside {
+                    outside.are_let_in = on;
+                }
             }),
-            SetupOrder::AllowPlugin(id) => self.allow(id),
+            SetupOrder::NewToken => self.change(|state| {
+                if let Some(outside) = &mut state.outside {
+                    outside.token = "sample-token-two".to_string();
+                }
+            }),
+            SetupOrder::GetPlugin(id) => self.get(id),
+            SetupOrder::InstallPlugin { source, .. } => self.change(|state| {
+                state.problem = Some(Problem::new(format!("There is no plugin at {source}.")));
+            }),
+            SetupOrder::AllowPlugin { id, .. } => {
+                self.change(|state| set_plugin(state, &id, PluginState::On));
+            }
             SetupOrder::StopPlugin(id) => {
                 self.change(|state| set_plugin(state, &id, PluginState::Off));
             }

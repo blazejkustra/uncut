@@ -49,10 +49,11 @@ pub fn item_chip(clip: &Clip, fps: f64) -> Chip {
     }
 }
 
-pub fn moment_chip(frame: f64) -> Chip {
+/// Its name is its time, so that two moments in one message have two names.
+pub fn moment_chip(frame: f64, fps: f64) -> Chip {
     Chip {
         kind: ChipKind::Moment,
-        label: "Moment".to_string(),
+        label: clock(frame / fps),
         frame: Some(frame),
         picture: None,
     }
@@ -86,7 +87,7 @@ fn all_of(board: &Board, fps: f64) -> Vec<Chip> {
 pub fn points(board: &Board, fps: f64, text: &str) -> Vec<Chip> {
     let wanted = text.to_lowercase();
     if let Some(frame) = typed_time(text, fps).filter(|_| text.contains(':')) {
-        return vec![moment_chip(frame.min(board.end))];
+        return vec![moment_chip(frame.min(board.end), fps)];
     }
     let mut found: Vec<(bool, Chip)> = Vec::new();
     for chip in all_of(board, fps) {
@@ -107,7 +108,7 @@ pub fn skills(all: &[Skill], text: &str) -> Vec<(Chip, String)> {
         .filter(|skill| skill.name.to_lowercase().contains(&wanted));
     let chips = found.map(|skill| {
         let chip = Chip {
-            kind: ChipKind::Skill,
+            kind: ChipKind::Skill(skill.id.clone()),
             label: skill.name.clone(),
             frame: None,
             picture: None,
@@ -123,6 +124,7 @@ pub fn detail_of(chip: &Chip, fps: f64) -> String {
     match (&chip.kind, time) {
         (ChipKind::Media(_), _) => "Media".to_string(),
         (ChipKind::Track(_), _) => "Track".to_string(),
+        (ChipKind::Moment, _) => "Moment".to_string(),
         (_, Some(time)) => time,
         _ => String::new(),
     }
@@ -148,7 +150,7 @@ mod tests {
     fn a_time_is_a_moment_and_names_are_found_by_their_words() {
         let board = sample();
         let found = points(&board, 30.0, "0:01");
-        assert_eq!(found, vec![moment_chip(30.0)]);
+        assert_eq!(found, vec![moment_chip(30.0, 30.0)]);
         let lane = board.lanes[0].track.name.clone();
         let found = points(&board, 30.0, &lane.to_lowercase());
         assert!(found.iter().any(|chip| chip.label == lane));

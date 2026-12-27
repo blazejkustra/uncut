@@ -133,13 +133,19 @@ impl Chat {
 
     fn step(&self, id: String, step: &Step, cx: &mut Context<Self>) -> AnyElement {
         let is_open = self.models.talk.read(cx).is_open(&id);
-        let head = self.fold(
-            id.clone(),
-            step.done.clone(),
-            theme::BODY,
-            theme::TEXT_2,
-            cx,
-        );
+        let has_inside = !(step.input.is_empty()
+            && step.result.is_empty()
+            && step.frames.is_empty()
+            && step.steps.is_empty());
+        let text = self.models.session.read(cx).in_words(&step.done);
+        let head = match has_inside {
+            true => self.fold(id.clone(), text, theme::BODY, theme::TEXT_2, cx),
+            false => words(text.clone(), theme::BODY, theme::TEXT_2)
+                .id(SharedString::from(id.clone()))
+                .role(Role::ListItem)
+                .aria_label(text)
+                .truncate(),
+        };
         let failed =
             (step.status == StepStatus::Failed).then(|| icon(Icon::Warning, 13.0, theme::WARNING));
         let row = div()
@@ -152,7 +158,7 @@ impl Chat {
             .child(head.min_w_0())
             .child(div().flex_1())
             .child(words(step_time(step), theme::SMALL, theme::TEXT_3).figures());
-        let inside = is_open.then(|| self.inside(&id, step, cx));
+        let inside = (is_open && has_inside).then(|| self.inside(&id, step, cx));
         div()
             .w_full()
             .flex()

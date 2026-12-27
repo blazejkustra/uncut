@@ -100,6 +100,12 @@ impl Imports {
         }
     }
 
+    /// Whether an import is done or has failed.
+    pub fn is_over(&self, job: &str) -> bool {
+        let mut jobs = self.jobs.iter();
+        jobs.any(|it| it.id == job && !is_active(it))
+    }
+
     fn is_running(&self, job: &str) -> bool {
         self.jobs.iter().any(|it| it.id == job && is_active(it))
     }

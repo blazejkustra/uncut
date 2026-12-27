@@ -120,13 +120,15 @@ enum Order {
         #[serde(default)]
         now: bool,
     },
-    /// Scrolls the timeline and times each frame.
+    /// Scrolls there and back again and times each frame.
     Frames {
         count: usize,
         x: f64,
         y: f64,
         #[serde(default)]
         across: i32,
+        #[serde(default)]
+        down: i32,
         #[serde(default)]
         held: Held,
     },
@@ -323,8 +325,12 @@ impl Driven {
                 x,
                 y,
                 across,
+                down,
                 held,
-            } => return self.time_frames(count, (x, y), across, held, cx).await,
+            } => {
+                let step = (across, down);
+                return self.time_frames(count, (x, y), step, held, cx).await;
+            }
             Order::Rest { seconds } => return self.rest(seconds, cx).await,
             Order::Time { what } => return self.time(what, cx).await,
             Order::WatchPlay => return self.watch_play(cx).await,
@@ -411,15 +417,15 @@ impl Driven {
         &self,
         count: usize,
         at: (f64, f64),
-        across: i32,
+        (across, down): (i32, i32),
         held: Held,
         cx: &mut AsyncApp,
     ) -> Reply {
         let mut times = Vec::with_capacity(count);
         let before = self.see(cx, |shown, _, cx| shown.draws(cx))?;
         for index in 0..count {
-            let across = if index < count / 2 { across } else { -across };
-            self.hands.scroll(at, (across, 0), held);
+            let way = if index < count / 2 { 1 } else { -1 };
+            self.hands.scroll(at, (across * way, down * way), held);
             cx.background_executor().timer(FRAME / 2).await;
             let start = Instant::now();
             self.host.draw_now(self.view);

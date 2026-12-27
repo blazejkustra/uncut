@@ -13,6 +13,24 @@ use serde_json::{Value, json};
 /// One window at a time, as they share the screen and the keyboard's focus.
 static ONE_APP: Mutex<()> = Mutex::new(());
 
+const OF_THE_PERSON: [&str; 8] = [
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "CLAUDE_CONFIG_DIR",
+    "CODEX_HOME",
+    "OPENAI_API_KEY",
+    "GEMINI_API_KEY",
+    "ELEVENLABS_API_KEY",
+];
+
+const NOTHING_THERE: [(&str, &str); 4] = [
+    ("UNCUT_KEYS", "memory"),
+    ("UNCUT_SHELL_ENV", "off"),
+    ("UNCUT_CLAUDE", "/nowhere/claude"),
+    ("UNCUT_CODEX", "/nowhere/codex"),
+];
+
 pub struct App {
     child: Child,
     orders: UnixStream,
@@ -52,6 +70,7 @@ fn physical(stroke: &str) -> (u16, Value) {
         "1" => 18,
         "2" => 19,
         "3" => 20,
+        "7" => 26,
         "=" => 24,
         "[" => 33,
         "]" => 30,
@@ -87,15 +106,26 @@ impl App {
     }
 
     pub fn start(arguments: &[&str]) -> Self {
+        Self::start_with(arguments, &[])
+    }
+
+    /// The app sees no program, key or setting of the person at this computer but what is given.
+    pub fn start_with(arguments: &[&str], variables: &[(&str, &str)]) -> Self {
         let turn = ONE_APP.lock().unwrap_or_else(PoisonError::into_inner);
         let folder = tempfile::tempdir().unwrap();
         std::fs::create_dir(folder.path().join("Movies")).unwrap();
         let socket = folder.path().join("driver");
-        let mut child = Command::new(env!("CARGO_BIN_EXE_uncut"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_uncut"));
+        for name in OF_THE_PERSON {
+            command.env_remove(name);
+        }
+        let mut child = command
             .args(arguments)
             .arg("--driver")
             .arg(&socket)
             .env("HOME", folder.path())
+            .envs(NOTHING_THERE)
+            .envs(variables.iter().copied())
             .stdin(Stdio::null())
             .spawn()
             .unwrap();
@@ -139,6 +169,11 @@ impl App {
 
     pub fn wait(&mut self) {
         self.tell(json!({ "do": "waitIdle" }));
+    }
+
+    /// The state with things still on their way.
+    pub fn state_now(&mut self) -> Value {
+        self.tell(json!({ "do": "state" }))
     }
 
     pub fn state(&mut self) -> Value {

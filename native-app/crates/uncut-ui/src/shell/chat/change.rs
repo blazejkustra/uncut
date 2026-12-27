@@ -11,7 +11,7 @@ use gpui::{
 
 use super::Chat;
 use super::thread::go_to;
-use crate::agent::{Order, ProjectChange, Strip, Turn, TurnEdit, UndoState};
+use crate::agent::{EditUndo, Order, ProjectChange, Strip, Turn, TurnEdit, UndoState};
 use crate::number::clock;
 use crate::parts::{Button, Look as _, ring, words};
 use crate::theme;
@@ -60,10 +60,14 @@ impl Chat {
         change: &ProjectChange,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let is_undone = change.undo == UndoState::Undone;
-        let (before, after) = (&change.before, &change.after);
+        let is_undone = change.undo.is_undone();
+        let talk = self.models.talk.clone();
+        let film = talk.update(cx, |talk, cx| talk.film(turn, cx));
+        let film = film.unwrap_or_default();
+        let (before, after) = &*film;
         let longest = before.length.max(after.length);
         let length = match clock(before.length) == clock(after.length) {
+            _ if longest <= 0.0 => String::new(),
             true => clock(after.length),
             false => format!("{} to {}", clock(before.length), clock(after.length)),
         };
@@ -92,7 +96,7 @@ impl Chat {
             .gap(px(12.0))
             .when(is_undone, |it| it.opacity(0.5))
             .child(head)
-            .child(bars)
+            .children((longest > 0.0).then_some(bars))
             .children(list);
         div()
             .id(SharedString::from(format!("change-{}", turn.id)))
@@ -111,6 +115,11 @@ impl Chat {
             .into_any_element()
     }
 
+    /// The text with the names of items in place of their ids.
+    fn named(&self, text: &str, cx: &Context<Self>) -> String {
+        self.models.session.read(cx).in_words(text)
+    }
+
     fn change_buttons(
         &self,
         turn: &Arc<Turn>,
@@ -118,7 +127,7 @@ impl Chat {
         shows_edits: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let is_undone = change.undo == UndoState::Undone;
+        let is_undone = change.undo.is_undone();
         let compared = self.models.desk.read(cx).compared.as_ref() == Some(&turn.id);
         let compare = Button::quiet("compare", "Compare")
             .named("Compare with before this turn")
@@ -144,6 +153,10 @@ impl Chat {
         .colour(theme::TEXT_2)
         .on_press(move |_, _, cx| talk.update(cx, |talk, cx| talk.toggle(&id, cx)));
         let talk = self.models.talk.clone();
+        let gone = match &change.undo {
+            UndoState::Gone(why) => Some(why.clone()),
+            _ => None,
+        };
         let (turn, blocked) = (turn.id.clone(), format!("{}-blocked", turn.id));
         let undo = change.undo.clone();
         let back = Button::secondary("undo-turn", if is_undone { "Redo" } else { "Undo" })
@@ -153,16 +166,21 @@ impl Chat {
                 "Undo this turn's edits"
             })
             .size(theme::SMALL)
+            .disabled(gone)
             .on_press(move |_, _, cx| {
                 let turn = turn.clone();
                 match undo {
+                    UndoState::Gone(_) => {}
                     UndoState::Undone => talk.read(cx).order(Order::RedoTurn { turn }),
-                    UndoState::Blocked(_) => {
+                    UndoState::Blocked(_) | UndoState::RedoBlocked(_) => {
                         talk.update(cx, |talk, cx| talk.toggle(&blocked, cx));
                     }
-                    UndoState::Available => talk.read(cx).order(Order::UndoTurn {
-                        turn,
-                        with_later: false,
+                    UndoState::Available => talk.update(cx, |talk, cx| {
+                        talk.open(&blocked, cx);
+                        talk.order(Order::UndoTurn {
+                            turn,
+                            with_later: false,
+                        });
                     }),
                 }
             });
@@ -183,9 +201,11 @@ impl Chat {
         change: &ProjectChange,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let UndoState::Blocked(why) = &change.undo else {
+        let (UndoState::Blocked(why) | UndoState::RedoBlocked(why)) = &change.undo else {
             return None;
         };
+        let can_undo_all = !change.undo.is_undone();
+        let why = self.named(why, cx);
         let id = format!("{}-blocked", turn.id);
         if !self.models.talk.read(cx).is_open(&id) {
             return None;
@@ -204,8 +224,14 @@ impl Chat {
             .flex_col()
             .items_start()
             .gap(px(8.0))
-            .child(words(why.clone(), theme::SMALL, theme::TEXT_2).whitespace_normal())
-            .child(all);
+            .child(
+                words(why.clone(), theme::SMALL, theme::TEXT_2)
+                    .id("why-blocked")
+                    .role(Role::Alert)
+                    .aria_label(why)
+                    .whitespace_normal(),
+            )
+            .children(can_undo_all.then_some(all));
         Some(block.into_any_element())
     }
 
@@ -215,7 +241,7 @@ impl Chat {
         change: &ProjectChange,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let is_undone = change.undo == UndoState::Undone;
+        let is_undone = change.undo.is_undone();
         let rows = change.edits.iter();
         let rows: Vec<_> = rows
             .map(|edit| self.edit_row(turn, edit, is_undone, cx))
@@ -249,11 +275,11 @@ impl Chat {
             .frame
             .map(|frame| words(clock(frame / fps), theme::SMALL, theme::TEXT_3).figures());
         let (models, frame, item) = (self.models.clone(), edit.frame, edit.item.clone());
+        let leads_somewhere = frame.is_some() || item.is_some();
+        let text = self.named(&edit.line, cx);
         let line = div()
             .id("line")
-            .role(Role::Button)
-            .aria_label(edit.line.clone())
-            .tab_index(0)
+            .aria_label(text.clone())
             .flex()
             .flex_1()
             .min_w_0()
@@ -261,12 +287,18 @@ impl Chat {
             .gap(px(8.0))
             .py(px(5.0))
             .rounded(theme::RADIUS_CONTROL)
-            .cursor_pointer()
-            .focus_visible(ring)
-            .on_click(move |_, _, cx| go_to(&models, frame, item.as_deref(), cx))
-            .child(div().w(px(30.0)).flex_none().children(time))
+            .map(|it| match leads_somewhere {
+                false => it.role(Role::Label),
+                true => it
+                    .role(Role::Button)
+                    .tab_index(0)
+                    .cursor_pointer()
+                    .focus_visible(ring)
+                    .on_click(move |_, _, cx| go_to(&models, frame, item.as_deref(), cx)),
+            })
+            .children(time.map(|time| div().w(px(30.0)).flex_none().child(time)))
             .child(
-                words(edit.line.clone(), theme::SMALL, ink)
+                words(text, theme::SMALL, ink)
                     .whitespace_normal()
                     .min_w_0()
                     .flex_1()
@@ -279,7 +311,12 @@ impl Chat {
                 edit: edit.id.clone(),
             },
         );
-        let undo = (!is_gone).then(|| {
+        let stays = match &edit.undo {
+            EditUndo::Stays(why) => Some(why.clone()),
+            _ => None,
+        };
+        let has_button = !is_gone && edit.undo != EditUndo::WithTurn;
+        let undo = has_button.then(|| {
             Button::icon(
                 "undo-edit",
                 crate::assets::Icon::Undo,
@@ -287,7 +324,7 @@ impl Chat {
             )
             .icon_size(13.0)
             .height(theme::DENSE)
-            .disabled(edit.stays.clone())
+            .disabled(stays)
             .on_press(move |_, _, cx| talk.read(cx).order(order.clone()))
         });
         let (desk, marked) = (self.models.desk.clone(), edit.item.clone());

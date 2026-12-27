@@ -51,11 +51,11 @@ fn agents_menu(models: &Models, cx: &App) -> Vec<Entry> {
     }
     let is_alone = state.agents.len() < 2;
     entries.push(Entry::Line);
-    entries.push(
-        Item::new("New agent", give(models, |_| Order::NewAgent))
-            .icon(Icon::Plus)
-            .into(),
-    );
+    let talk = models.talk.clone();
+    let new = Item::new("New agent", move |_, cx| {
+        talk.update(cx, |talk, _| talk.order_new_agent());
+    });
+    entries.push(new.icon(Icon::Plus).into());
     let removal = Item::new(
         "Remove this agent",
         give(models, |agent| Order::RemoveAgent { agent }),

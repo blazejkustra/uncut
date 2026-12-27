@@ -2,19 +2,32 @@
 
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
-use super::Settings;
 use super::rows::{Group, Row, free, row, strip};
+use super::{Settings, add_plugin, allow_plugin};
+use crate::assets::Icon;
 use crate::parts::{Button, Switch, words};
-use crate::setup::{Plugin, PluginState, SetupOrder, machine};
+use crate::setup::{Plugin, PluginState, SetupOrder, SetupState, machine, order};
 use crate::theme;
 
 const GUIDE: &str = "https://github.com/blazejkustra/uncut/blob/main/CONTRIBUTING.md#plugins";
 
-fn order(what: SetupOrder, cx: &gpui::App) {
-    machine(cx).read(cx).order(what);
+/// Why the last order wasn't done, and the way to have it done all the same.
+pub fn problem_of(state: &SetupState) -> Option<Group> {
+    let problem = state.problem.as_ref()?;
+    let answers = problem.anyway.clone().map(|wanted| {
+        Button::secondary("anyway", "Do it anyway")
+            .on_press(move |_, _, cx| order(wanted.clone(), cx))
+            .into_any_element()
+    });
+    let shown = strip(
+        "problem",
+        problem.text.clone(),
+        answers.into_iter().collect(),
+    );
+    Some(Group::untitled(vec![free("Problem", "", shown)]))
 }
 
 fn said(plugin: &Plugin, text: &'static str) -> AnyElement {
@@ -25,107 +38,114 @@ fn said(plugin: &Plugin, text: &'static str) -> AnyElement {
         .into_any_element()
 }
 
-impl Settings {
-    /// Nothing of a plugin runs before the user said yes to what it asks for.
-    fn ask(&mut self, id: String, cx: &mut Context<Self>) {
-        self.asking = Some(id);
-        cx.notify();
+fn controls(plugin: &Plugin, cx: &Context<Settings>) -> AnyElement {
+    let id = plugin.id.clone();
+    let named = |what: &str| SharedString::from(format!("{id} {what}"));
+    let remove = {
+        let id = id.clone();
+        Button::quiet(named("remove"), "Remove")
+            .named(format!("Remove {}", plugin.name))
+            .colour(theme::TEXT_2)
+            .on_press(move |_, _, cx| order(SetupOrder::RemovePlugin(id.clone()), cx))
+    };
+    match &plugin.state {
+        PluginState::BuiltIn => said(plugin, "Built in"),
+        PluginState::Installing => said(plugin, "Getting it"),
+        PluginState::Offered => Button::secondary(named("get"), "Get")
+            .named(format!("Get {}", plugin.name))
+            .on_press(cx.listener(move |this, _, _, cx| {
+                this.wanted_plugin = Some(id.clone());
+                order(SetupOrder::GetPlugin(id.clone()), cx);
+                cx.notify();
+            }))
+            .into_any_element(),
+        PluginState::Broken(_) => remove.into_any_element(),
+        PluginState::On | PluginState::Off => {
+            let is_on = plugin.state == PluginState::On;
+            let switch = Switch::new(named("on"), plugin.name.clone(), is_on, {
+                move |on, window, cx| match on {
+                    true => allow_plugin::open(&id, window, cx),
+                    false => order(SetupOrder::StopPlugin(id.clone()), cx),
+                }
+            });
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(remove)
+                .child(switch)
+                .into_any_element()
+        }
     }
+}
 
-    fn controls(&self, plugin: &Plugin, cx: &Context<Self>) -> AnyElement {
-        let id = plugin.id.clone();
-        let named = |what: &str| SharedString::from(format!("{id} {what}"));
-        let asks = {
-            let id = id.clone();
-            cx.listener(move |this, _: &crate::parts::Press, _, cx| this.ask(id.clone(), cx))
+fn plugin(plugin: &Plugin, cx: &Context<Settings>) -> Row {
+    let made = [plugin.author.as_str(), plugin.version.as_str()];
+    let made: Vec<&str> = made.into_iter().filter(|it| !it.is_empty()).collect();
+    let name = div()
+        .flex()
+        .items_baseline()
+        .gap(px(8.0))
+        .child(words(plugin.name.clone(), theme::BODY, theme::TEXT))
+        .child(words(made.join(", "), theme::SMALL, theme::TEXT_3).truncate());
+    let (about, ink) = match &plugin.state {
+        PluginState::Broken(problem) => (problem.clone(), theme::ERROR),
+        _ => (plugin.about.clone(), theme::TEXT_2),
+    };
+    let text = div().flex_1().min_w_0().child(name).child(
+        words(about.clone(), theme::SMALL, ink)
+            .id(SharedString::from(format!("{} about", plugin.id)))
+            .role(Role::Note)
+            .aria_label(about)
+            .whitespace_normal(),
+    );
+    let line = div()
+        .flex()
+        .items_center()
+        .gap(px(16.0))
+        .py(px(7.0))
+        .child(text)
+        .child(controls(plugin, cx));
+    let words = format!("{} {}", plugin.author, plugin.about);
+    free(plugin.name.clone(), words, line.into_any_element())
+}
+
+impl Settings {
+    /// A plugin that was just brought here says at once what it asks for.
+    pub(super) fn ask_for_wanted(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(wanted) = &self.wanted_plugin else {
+            return;
         };
-        let remove = {
-            let id = id.clone();
-            Button::quiet(named("remove"), "Remove")
-                .named(format!("Remove {}", plugin.name))
-                .colour(theme::TEXT_2)
-                .on_press(move |_, _, cx| order(SetupOrder::RemovePlugin(id.clone()), cx))
-        };
-        match &plugin.state {
-            PluginState::BuiltIn => said(plugin, "Built in"),
-            PluginState::Installing => said(plugin, "Installing"),
-            PluginState::Offered => Button::secondary(named("install"), "Install")
-                .named(format!("Install {}", plugin.name))
-                .on_press(asks)
-                .into_any_element(),
-            PluginState::Broken(_) => remove.into_any_element(),
-            PluginState::On | PluginState::Off => {
-                let is_on = plugin.state == PluginState::On;
-                let view = cx.entity();
-                let switch = Switch::new(named("on"), plugin.name.clone(), is_on, {
-                    move |on, _, cx| match on {
-                        true => view.update(cx, |this, cx| this.ask(id.clone(), cx)),
-                        false => order(SetupOrder::StopPlugin(id.clone()), cx),
-                    }
-                });
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(remove)
-                    .child(switch)
-                    .into_any_element()
+        let state = machine(cx).read(cx).state().clone();
+        let mut plugins = state.plugins.iter();
+        let found = plugins.find(|it| it.id == *wanted).map(|it| &it.state);
+        match found {
+            Some(PluginState::Off) => {
+                let id = std::mem::take(&mut self.wanted_plugin).unwrap_or_default();
+                window.defer(cx, move |window, cx| allow_plugin::open(&id, window, cx));
             }
+            _ if state.problem.is_some() => self.wanted_plugin = None,
+            _ => {}
         }
     }
 
-    fn plugin(&self, plugin: &Plugin, cx: &Context<Self>) -> Row {
-        let by = format!("{}, {}", plugin.author, plugin.version);
-        let name = div()
-            .flex()
-            .items_baseline()
-            .gap(px(8.0))
-            .child(words(plugin.name.clone(), theme::BODY, theme::TEXT))
-            .child(words(by, theme::SMALL, theme::TEXT_3));
-        let (about, ink) = match &plugin.state {
-            PluginState::Broken(problem) => (problem.clone(), theme::ERROR),
-            _ => (plugin.about.clone(), theme::TEXT_2),
-        };
-        let text = div()
-            .flex_1()
-            .min_w_0()
-            .child(name)
-            .child(words(about, theme::SMALL, ink).whitespace_normal());
-        let line = div()
-            .flex()
-            .items_center()
-            .gap(px(16.0))
-            .py(px(7.0))
-            .child(text)
-            .child(self.controls(plugin, cx));
-        let is_asking = self.asking.as_ref() == Some(&plugin.id);
-        let view = div()
-            .child(line)
-            .children(is_asking.then(|| self.question(plugin, cx)));
-        let words = format!("{} {}", plugin.author, plugin.about);
-        free(plugin.name.clone(), words, view.into_any_element())
+    /// One is being added from a folder or from git.
+    pub(super) fn await_new_plugin(&mut self, cx: &mut Context<Self>) {
+        let state = machine(cx).read(cx).state().clone();
+        let known = state.plugins.iter().map(|it| it.id.clone());
+        self.known_plugins = Some(known.collect());
     }
 
-    fn question(&self, plugin: &Plugin, cx: &Context<Self>) -> AnyElement {
-        let asks = match plugin.asks.is_empty() {
-            true => "It asks for nothing.".to_string(),
-            false => plugin.asks.join(" "),
+    pub(super) fn find_new_plugin(&mut self, cx: &mut Context<Self>) {
+        let Some(known) = &self.known_plugins else {
+            return;
         };
-        let id = plugin.id.clone();
-        let allow = Button::primary("allow-plugin", "Allow").on_press(cx.listener(
-            move |this, _, _, cx| {
-                this.asking = None;
-                order(SetupOrder::AllowPlugin(id.clone()), cx);
-                cx.notify();
-            },
-        ));
-        let cancel =
-            Button::quiet("deny-plugin", "Cancel").on_press(cx.listener(|this, _, _, cx| {
-                this.asking = None;
-                cx.notify();
-            }));
-        let answers = vec![allow.into_any_element(), cancel.into_any_element()];
-        strip("plugin-asks", asks, answers)
+        let state = machine(cx).read(cx).state().clone();
+        let new = state.plugins.iter().find(|it| !known.contains(&it.id));
+        if let Some(new) = new {
+            self.wanted_plugin = Some(new.id.clone());
+            self.known_plugins = None;
+        }
     }
 
     pub(super) fn plugins(&self, cx: &Context<Self>) -> Vec<Group> {
@@ -133,29 +153,47 @@ impl Settings {
         let is_offered =
             |it: &&Plugin| matches!(it.state, PluginState::Offered | PluginState::Installing);
         let rows = |plugins: Vec<&Plugin>| {
-            let rows = plugins.into_iter().map(|it| self.plugin(it, cx));
+            let rows = plugins.into_iter().map(|it| plugin(it, cx));
             rows.collect::<Vec<Row>>()
         };
         let (offered, here): (Vec<_>, Vec<_>) = state.plugins.iter().partition(is_offered);
+        let (built_in, added): (Vec<_>, Vec<_>) = here
+            .into_iter()
+            .partition(|it| it.state == PluginState::BuiltIn);
+        let mut groups: Vec<Group> = problem_of(&state).into_iter().collect();
+        if !added.is_empty() {
+            groups.push(Group::new("Added", rows(added)));
+        }
+        if !offered.is_empty() {
+            let catalog = Group::new("Catalog", rows(offered));
+            groups.push(catalog.note("You see what one asks for before anything of it runs."));
+        }
+        let view = cx.entity();
+        let add = Button::secondary("add-plugin", "Add")
+            .with_icon(Icon::Plus)
+            .named("Add a plugin from a folder or from git")
+            .on_press(move |_, window, cx| add_plugin::open(&view, window, cx));
         let guide = Button::quiet("plugin-guide", "Read the guide")
             .named("Read how to make a plugin")
             .on_press(|_, _, cx| cx.open_url(GUIDE));
-        let mut groups = Vec::new();
-        if let Some(problem) = &state.problem {
-            let problem = strip("plugin-problem", problem.clone(), Vec::new());
-            groups.push(Group::untitled(vec![free("Problem", "", problem)]));
+        groups.push(Group::new(
+            "Your own",
+            vec![
+                row(
+                    "From a folder or git",
+                    "One that isn't in the catalog.",
+                    add,
+                ),
+                row(
+                    "Make one",
+                    "Looks, components, effects, checks and tools for agents.",
+                    guide,
+                ),
+            ],
+        ));
+        if !built_in.is_empty() {
+            groups.push(Group::new("Part of Uncut", rows(built_in)));
         }
-        groups.push(Group::new("Here", rows(here)));
-        if !offered.is_empty() {
-            let catalog = Group::new("In the catalog", rows(offered));
-            groups.push(catalog.note("You see what one asks for before anything of it runs."));
-        }
-        let own = row(
-            "Make one",
-            "Looks, components, effects, checks and tools for agents.",
-            guide,
-        );
-        groups.push(Group::new("Your own", vec![own]));
         groups
     }
 }

@@ -131,7 +131,11 @@ fn drawn(arguments: &Arguments) -> World {
 fn real(arguments: &Arguments) -> World {
     let data = arguments.data.clone().unwrap_or_else(data_folder);
     let is_muted = arguments.is_driven() && !arguments.sound;
-    let windows = Rc::new(real::Windows::new(data, is_muted, arguments.is_driven()));
+    let windows = Arc::new(real::Windows::new(data, is_muted, arguments.is_driven()));
+    let mac = real::Mac::new(windows.clone()).unwrap_or_else(|error| {
+        eprintln!("Uncut can't look at this Mac: {error}");
+        std::process::exit(1)
+    });
     let quit = windows.clone();
     let connect = move || {
         windows.connect().unwrap_or_else(|error| {
@@ -141,7 +145,7 @@ fn real(arguments: &Arguments) -> World {
     };
     World {
         connect: Rc::new(connect),
-        setup: Arc::new(real::Mac::default()),
+        setup: Arc::new(mac),
         quit: Rc::new(move || quit.end()),
     }
 }

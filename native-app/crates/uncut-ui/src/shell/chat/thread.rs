@@ -10,7 +10,9 @@ use gpui_kit::component::text::TextView;
 
 use super::head::dot;
 use super::{Chat, LONG_STEP, SIDE};
-use crate::agent::{Chip, ChipKind, Piece, Step, StepStatus, Turn, TurnStatus, whole_words};
+use crate::agent::{
+    Chip, ChipKind, Note, Offer, Order, Piece, Step, StepStatus, Turn, TurnStatus, whole_words,
+};
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::number::clock;
@@ -35,8 +37,10 @@ pub fn chip(
         Some(picture) => crate::parts::thumbnail(picture, PICTURE * 1.5, PICTURE),
         None => icon(chip_icon(&chip.kind), 13.0, theme::TEXT_2).into_any_element(),
     };
+    let shows_time = !matches!(chip.kind, ChipKind::Moment);
     let time = chip
         .frame
+        .filter(|_| shows_time)
         .map(|frame| words(clock(frame / fps), theme::SMALL, theme::TEXT_2).figures());
     div()
         .id(id)
@@ -61,7 +65,8 @@ pub fn chip_icon(kind: &ChipKind) -> Icon {
         ChipKind::Track(_) => Icon::Lanes,
         ChipKind::Marker | ChipKind::Moment => Icon::History,
         ChipKind::File(_) | ChipKind::Image { .. } => Icon::File,
-        ChipKind::Skill => Icon::Generate,
+        ChipKind::Skill(_) => Icon::Generate,
+        ChipKind::Earlier => Icon::Select,
     }
 }
 
@@ -118,13 +123,10 @@ impl Chat {
             false => Some(self.foot(&turn, cx)),
         };
         let failure = match &turn.status {
-            TurnStatus::Failed(why) => Some(
-                words(why.clone(), theme::BODY, theme::ERROR)
-                    .whitespace_normal()
-                    .into_any_element(),
-            ),
+            TurnStatus::Failed(trouble) => Some(self.trouble("failure", trouble, is_last)),
             _ => None,
         };
+        let by_user = self.by_user(&turn, cx);
         div()
             .id(SharedString::from(turn.id.clone()))
             .group("turn")
@@ -135,7 +137,7 @@ impl Chat {
             .px(px(SIDE))
             .pt(px(if index == 0 { 8.0 } else { 20.0 }))
             .when(is_last, |it| it.pb(px(12.0)))
-            .children(by_user(turn.by_user))
+            .children(by_user)
             .children(self.bubble(&turn, cx))
             .children(pieces)
             .children(change)
@@ -156,14 +158,18 @@ impl Chat {
             .map(|(index, it)| {
                 let models = self.models.clone();
                 let own = it.clone();
-                chip(index, it, &self.models, cx)
-                    .role(Role::Button)
-                    .aria_label(it.label.clone())
-                    .tab_index(0)
-                    .cursor_pointer()
-                    .hover(|style| style.bg(theme::SEGMENT))
-                    .focus_visible(ring)
-                    .on_click(move |_: &ClickEvent, _, cx| open_chip(&models, &own, cx))
+                let leads_somewhere = it.frame.is_some() || matches!(it.kind, ChipKind::Item(_));
+                let shown = chip(index, it, &self.models, cx).aria_label(it.label.clone());
+                match leads_somewhere {
+                    false => shown.role(Role::Label),
+                    true => shown
+                        .role(Role::Button)
+                        .tab_index(0)
+                        .cursor_pointer()
+                        .hover(|style| style.bg(theme::SEGMENT))
+                        .focus_visible(ring)
+                        .on_click(move |_: &ClickEvent, _, cx| open_chip(&models, &own, cx)),
+                }
             })
             .collect();
         let row = (!chips.is_empty()).then(|| {
@@ -217,11 +223,12 @@ impl Chat {
                     let has_words = !*live || !whole_words(text).trim().is_empty();
                     rows.extend(
                         has_words
-                            .then(|| self.reply_text(turn, at, *live))
+                            .then(|| self.reply_text(turn, at, *live, cx))
                             .flatten(),
                     );
                 }
                 Piece::Answered { question, answer } => rows.push(answered(at, question, answer)),
+                Piece::Note(note) => rows.push(self.note(turn, at, note)),
                 Piece::Critic(_) => {}
             }
             at += 1;
@@ -229,8 +236,14 @@ impl Chat {
         rows
     }
 
-    fn reply_text(&self, turn: &Turn, at: usize, is_live: bool) -> Option<AnyElement> {
-        let state = self.texts.get(&(turn.id.clone(), at))?;
+    fn reply_text(
+        &mut self,
+        turn: &Turn,
+        at: usize,
+        is_live: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let state = &self.text(turn, at, cx)?;
         let transport = self.models.transport.clone();
         let text = TextView::new(state)
             .selectable(true)
@@ -252,6 +265,72 @@ impl Chat {
             .text_color(theme::TEXT)
             .child(text);
         Some(row.into_any_element())
+    }
+
+    /// The edits you made since the turn before. They unfold.
+    fn by_user(&self, turn: &Turn, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let text = match turn.by_user.len() {
+            0 => return None,
+            1 => "You made 1 edit".to_string(),
+            many => format!("You made {many} edits"),
+        };
+        let id = format!("{}-yours", turn.id);
+        let is_open = self.models.talk.read(cx).is_open(&id);
+        let lines = is_open.then(|| {
+            let session = self.models.session.read(cx);
+            let lines = turn.by_user.iter().map(|line| {
+                words(session.in_words(line), theme::SMALL, theme::TEXT_3).whitespace_normal()
+            });
+            let lines: Vec<_> = lines.collect();
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .pb(px(4.0))
+                .children(lines)
+        });
+        let head = self.fold(id, text, theme::SMALL, theme::TEXT_3, cx);
+        let block = div()
+            .flex()
+            .flex_col()
+            .items_start()
+            .child(head)
+            .children(lines);
+        Some(block.into_any_element())
+    }
+
+    fn note(&self, turn: &Turn, at: usize, note: &Note) -> AnyElement {
+        let offer = note.offer.map(|offer| {
+            let small = |button: Button| button.size(theme::SMALL).height(theme::DENSE);
+            match offer {
+                Offer::ShowPlan => {
+                    let desk = self.models.desk.clone();
+                    small(Button::quiet("show-plan", "Open the plan"))
+                        .on_press(move |_, _, cx| desk.update(cx, |it, cx| it.show_plan(true, cx)))
+                }
+                Offer::BringBack => {
+                    let (talk, turn) = (self.models.talk.clone(), turn.id.clone());
+                    small(Button::quiet("bring-back", "Bring back")).on_press(move |_, _, cx| {
+                        let turn = turn.clone();
+                        talk.read(cx).order(Order::BringBack { turn });
+                    })
+                }
+            }
+        });
+        div()
+            .id(("note", at))
+            .role(Role::Note)
+            .aria_label(note.text.clone())
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .child(
+                words(note.text.clone(), theme::BODY, theme::TEXT_3)
+                    .whitespace_normal()
+                    .min_w_0(),
+            )
+            .children(offer)
+            .into_any_element()
     }
 
     /// The one line that says what is happening.
@@ -289,17 +368,16 @@ impl Chat {
     }
 
     fn foot(&self, turn: &Turn, _: &mut Context<Self>) -> AnyElement {
-        let mut facts = match &turn.status {
+        let first = match &turn.status {
             TurnStatus::Stopped => "Stopped".to_string(),
             TurnStatus::Failed(_) => "Didn't finish".to_string(),
             _ => turn.model.clone(),
         };
-        if turn.seconds >= 1.0 {
-            facts += &format!(", {} s", turn.seconds.round());
-        }
-        if turn.spend > 0.0 {
-            facts += &format!(", about ${:.2} on your keys", turn.spend);
-        }
+        let took = (turn.seconds >= 1.0).then(|| in_words(turn.seconds));
+        let spent = turn.spend;
+        let spent = (spent > 0.0).then(|| format!("about ${spent:.2} on your keys"));
+        let facts = [Some(first).filter(|it| !it.is_empty()), took, spent];
+        let facts = facts.into_iter().flatten().collect::<Vec<_>>().join(", ");
         let reply = turn.pieces.iter().rev().find_map(|piece| match piece {
             Piece::Text { text, .. } => Some(text.clone()),
             _ => None,
@@ -327,15 +405,6 @@ impl Chat {
     }
 }
 
-fn by_user(edits: usize) -> Option<AnyElement> {
-    let text = match edits {
-        0 => return None,
-        1 => "You made 1 edit".to_string(),
-        many => format!("You made {many} edits"),
-    };
-    Some(words(text, theme::SMALL, theme::TEXT_3).into_any_element())
-}
-
 fn answered(at: usize, question: &str, answer: &str) -> AnyElement {
     div()
         .id(("answered", at))
@@ -349,24 +418,30 @@ fn answered(at: usize, question: &str, answer: &str) -> AnyElement {
         .into_any_element()
 }
 
+fn in_words(seconds: f64) -> String {
+    match seconds.round() {
+        took if took < 60.0 => format!("{took} s"),
+        took => format!("{} min {} s", (took / 60.0).floor(), took % 60.0),
+    }
+}
+
 /// The words over a folded log.
 pub fn worked_for(steps: &[&Step]) -> String {
-    let took: f64 = steps.iter().map(|step| step.seconds).sum();
     let failed = steps.iter().any(|step| step.status == StepStatus::Failed);
-    let time = match took {
-        took if took < 1.0 => "a moment".to_string(),
-        took if took < 60.0 => format!("{} s", took.round()),
-        took => format!("{} min {} s", (took / 60.0).floor(), (took % 60.0).floor()),
+    let times = steps.iter().map(|step| step.seconds);
+    let work = match (times.sum::<Option<f64>>(), steps.len()) {
+        (Some(took), _) if took < 1.0 => "Worked for a moment".to_string(),
+        (Some(took), _) => format!("Worked for {}", in_words(took)),
+        (None, 1) => "1 step".to_string(),
+        (None, many) => format!("{many} steps"),
     };
     match failed {
-        true => format!("Worked for {time}, with a step that failed"),
-        false => format!("Worked for {time}"),
+        true => format!("{work}, with a step that failed"),
+        false => work,
     }
 }
 
 pub fn step_time(step: &Step) -> String {
-    match step.seconds {
-        time if time < 1.0 => String::new(),
-        time => format!("{} s", time.round()),
-    }
+    let long = step.seconds.filter(|time| *time >= 1.0);
+    long.map(in_words).unwrap_or_default()
 }

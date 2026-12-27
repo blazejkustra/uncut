@@ -7,7 +7,7 @@ use crate::commands::LATER;
 use crate::number;
 use crate::parts::{Button, Change, NumberField, Select, Switch};
 use crate::preferences::{PHOTO_SECONDS, Preferences, prefer, preferences};
-use crate::setup::{SetupOrder, machine};
+use crate::setup::{SetupOrder, machine, order};
 
 const PRIVACY: &str = "https://github.com/blazejkustra/uncut#privacy";
 
@@ -124,7 +124,7 @@ pub fn privacy(cx: &App) -> Vec<Group> {
     let usage = machine(cx).read(cx).state().usage.clone();
     let name = "Send anonymous usage data and crash reports";
     let switch = Switch::new("usage", name, usage.is_sent, |on, _, cx| {
-        machine(cx).read(cx).order(SetupOrder::SendUsage(on));
+        order(SetupOrder::SendUsage(on), cx);
     })
     .disabled(usage.locked.clone());
     let about = match &usage.locked {

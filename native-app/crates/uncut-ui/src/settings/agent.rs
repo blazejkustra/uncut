@@ -1,17 +1,20 @@
 //! The Agent page: the programs agents run in, the keys of services, and agents from outside.
 
 use gpui::{
-    App, AppContext as _, ClipboardItem, Context, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px,
+    AnyElement, App, AppContext as _, ClipboardItem, Context, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 
 use super::Settings;
+use super::plugins::problem_of;
 use super::rows::{Group, Row, free, row};
 use crate::assets::Icon;
 use crate::parts::{Button, Segments, Switch, TextField, icon, words};
-use crate::setup::{Program, ProgramState, ServiceKey, SetupOrder, machine};
+use crate::setup::{
+    OutsideAgents, Program, ProgramState, Secret, ServiceKey, SetupOrder, machine, order,
+};
 use crate::theme;
 
 struct Client {
@@ -69,22 +72,19 @@ fn pretty(value: &serde_json::Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_default()
 }
 
-fn order(what: SetupOrder, cx: &App) {
-    machine(cx).read(cx).order(what);
-}
-
 fn program(program: &Program) -> Row {
     let (words_of, ink) = match &program.state {
         ProgramState::Ready(how) => (how.clone(), theme::OK),
         ProgramState::SignedOut => ("Not signed in".to_string(), theme::WARNING),
         ProgramState::Missing => ("Not on this Mac".to_string(), theme::TEXT_3),
         ProgramState::Checking => ("Looking for it".to_string(), theme::TEXT_3),
+        ProgramState::Unsure(why) => (why.clone(), theme::TEXT_3),
     };
     let page = program.page;
     let action = match program.state {
         ProgramState::SignedOut => Some("How to sign in"),
         ProgramState::Missing => Some("How to get it"),
-        ProgramState::Ready(_) | ProgramState::Checking => None,
+        _ => None,
     };
     let action = action.map(|label| {
         Button::secondary(SharedString::from(format!("{} page", program.id)), label)
@@ -110,7 +110,46 @@ fn program(program: &Program) -> Row {
         .gap(px(12.0))
         .child(state)
         .children(action);
-    row(program.name, "", controls)
+    let line = row(program.name, "", controls);
+    match program.command() {
+        Some(command) => line.under(to_run(program.name, command)),
+        None => line,
+    }
+}
+
+/// A command for a terminal, to copy.
+fn to_run(program: &str, command: &'static str) -> AnyElement {
+    let copy = Button::icon(
+        SharedString::from(format!("copy {command}")),
+        Icon::Copy,
+        "Copy the command",
+    )
+    .named(format!("Copy the command for {program}"))
+    .icon_size(14.0)
+    .on_press(move |_, _, cx| {
+        cx.write_to_clipboard(ClipboardItem::new_string(command.to_string()));
+    });
+    let code = words(command, theme::SMALL, theme::TEXT)
+        .id(command)
+        .role(Role::Label)
+        .aria_label(format!("Run this in Terminal: {command}"))
+        .font_family(theme::MONO)
+        .whitespace_normal()
+        .flex_1()
+        .min_w_0();
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .mb(px(6.0))
+        .pl(px(10.0))
+        .pr(px(4.0))
+        .py(px(3.0))
+        .rounded(theme::RADIUS_CONTROL)
+        .bg(theme::LANE)
+        .child(code)
+        .child(copy)
+        .into_any_element()
 }
 
 /// The programs with what is missing of them.
@@ -153,6 +192,7 @@ impl Settings {
         };
         let key = input.read(cx).value().trim().to_string();
         if !key.is_empty() {
+            let key = Secret(key);
             order(SetupOrder::StoreKey { service, key }, cx);
         }
         cx.notify();
@@ -194,16 +234,19 @@ impl Settings {
                 forget.into_iter().chain([add]).collect()
             }
         };
-        let about = match key.is_stored {
-            true => format!("{}. Stored in the Keychain.", key.gives),
-            false => format!("{}.", key.gives),
+        let place = match (key.is_stored, key.is_only_kept_open) {
+            (false, _) => "",
+            (true, false) => " Stored in the Keychain.",
+            (true, true) => " Kept until Uncut quits.",
         };
+        let note = key.note.iter().map(|note| format!(" {note}"));
+        let note: String = note.collect();
+        let about = format!("{}.{place}{note}", key.gives);
         let controls = div().flex().items_center().gap(px(8.0)).children(controls);
         row(key.name, about, controls)
     }
 
-    fn setup_text(&self, cx: &Context<Self>) -> Row {
-        let outside = machine(cx).read(cx).state().outside.clone();
+    fn setup_text(&self, outside: &OutsideAgents, cx: &Context<Self>) -> Row {
         let client = &CLIENTS[self.client];
         let view = cx.entity();
         let names = CLIENTS
@@ -279,23 +322,33 @@ impl Settings {
 
     pub(super) fn agent(&self, cx: &Context<Self>) -> Vec<Group> {
         let state = machine(cx).read(cx).state().clone();
-        let keys = state.keys.iter().map(|key| self.service(key, cx));
+        let keys: Vec<Row> = state.keys.iter().map(|key| self.service(key, cx)).collect();
+        let mut groups = vec![programs(cx)];
+        groups.extend(problem_of(&state));
+        if !keys.is_empty() {
+            let is_forgotten = state.keys.iter().any(|key| key.is_only_kept_open);
+            groups.push(Group::new("Keys", keys).note(match is_forgotten {
+                true => "Uncut can't reach the Keychain, so keys are gone when it quits.",
+                false => {
+                    "Only for what makes sounds and pictures. Each key goes to its service alone."
+                }
+            }));
+        }
+        groups.extend(state.outside.as_ref().map(|it| self.outside(it, cx)));
+        groups
+    }
+
+    fn outside(&self, outside: &OutsideAgents, cx: &Context<Self>) -> Group {
         let name = "Let agents outside Uncut work on the open project";
-        let lets_in = Switch::new("let-in", name, state.outside.are_let_in, |on, _, cx| {
+        let lets_in = Switch::new("let-in", name, outside.are_let_in, |on, _, cx| {
             order(SetupOrder::LetIn(on), cx);
         });
         let about = "Over MCP, from this Mac alone and with the token below. Large changes still \
                      wait for your yes in the chat.";
-        let mut outside = vec![row(name, about, lets_in)];
-        if state.outside.are_let_in {
-            outside.push(self.setup_text(cx));
+        let mut rows = vec![row(name, about, lets_in)];
+        if outside.are_let_in {
+            rows.push(self.setup_text(outside, cx));
         }
-        vec![
-            programs(cx),
-            Group::new("Keys", keys.collect()).note(
-                "Only for what makes sounds and pictures. Each key goes to its service alone.",
-            ),
-            Group::new("Outside agents", outside),
-        ]
+        Group::new("Outside agents", rows)
     }
 }

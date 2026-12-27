@@ -5,10 +5,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use image::RgbImage;
 use uncut_core::Timeline;
-use uncut_media::{Filmstrip, MediaKind, Poster, StripLayout, find_poster};
+use uncut_engine::MediaLibrary as _;
+use uncut_media::{Filmstrip, MediaAddress, MediaKind, Poster, StripLayout, find_poster};
 use uncut_model::{JsonField as _, Media, Project};
 use uncut_server::Footage;
 use uncut_ui::host::{Artwork, Found, Peaks, Pixels, ProjectCard};
+
+use super::vector;
 
 /// How much of the strips stays decoded. A strip is needed as a whole for its first frame, and its
 /// other frames are asked for right after.
@@ -80,6 +83,11 @@ fn read(file: &Path) -> Option<Pixels> {
 
 impl Artwork for Footages {
     fn poster(&self, media: &str) -> Option<Pixels> {
+        if let Some(MediaAddress::File(file)) = self.footage.original(&media.into())
+            && vector::is_svg(&file)
+        {
+            return vector::draw(&file);
+        }
         read(&self.footage.poster(media)?)
     }
 
@@ -112,7 +120,7 @@ impl Artwork for Footages {
         let first = first_picture(&project);
         Some(ProjectCard {
             seconds: timeline.layout().duration / project.canvas.fps,
-            picture: first.and_then(|media| read(&poster_in(folder, media)?)),
+            picture: first.and_then(|media| picture_in(folder, media)),
         })
     }
 }
@@ -126,13 +134,18 @@ fn first_picture(project: &Project) -> Option<&Media> {
     picture.map(Arc::as_ref)
 }
 
-fn poster_in(folder: &Path, media: &Media) -> Option<PathBuf> {
-    find_poster(&Poster {
+fn picture_in(folder: &Path, media: &Media) -> Option<Pixels> {
+    let path = folder.join(&media.path);
+    if vector::is_svg(&path) {
+        return vector::draw(&path);
+    }
+    let poster = find_poster(&Poster {
         project: folder,
         media_id: &media.id,
-        path: &folder.join(&media.path),
+        path: &path,
         kind: media.kind,
         seconds: None,
         colour: None,
-    })
+    });
+    read(&poster?)
 }

@@ -4,13 +4,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use uncut_ui::agent::{
-    Beat, Chip, ChipKind, Context, Critic, CriticStatus, Finding, Help, Now, Piece, Plan,
-    ProjectChange, Request, RequestKind, Round, Status, Trouble, Turn, TurnEdit, TurnStatus,
-    UndoState,
+    Beat, Chip, ChipKind, Context, Critic, CriticStatus, EditUndo, Finding, Help, Now, Piece, Plan,
+    ProjectChange, Queued, Request, RequestKind, Round, Status, Trouble, Turn, TurnEdit,
+    TurnStatus, UndoState,
 };
 
 use super::acting::{passed, step};
-use super::{Actors, Mark, fresh_chat, strip};
+use super::{Actors, Mark, fresh_chat};
 
 /// What the chat holds at the start. `Permission` and `Question` ask in their first turn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -76,6 +76,7 @@ pub fn question() -> Asked {
                 "The strongest colours, but it ends the day",
             ),
         ],
+        can_choose_many: false,
         can_write: true,
     };
     ("Which shot should open the film?".to_string(), kind, None)
@@ -149,7 +150,7 @@ fn plan() -> Plan {
 
 fn turn(id: &str, prompt: &str, pieces: Vec<Piece>) -> Turn {
     let seconds = pieces.iter().map(|piece| match piece {
-        Piece::Step(step) => step.seconds,
+        Piece::Step(step) => step.seconds.unwrap_or_default(),
         _ => 0.0,
     });
     Turn {
@@ -158,7 +159,7 @@ fn turn(id: &str, prompt: &str, pieces: Vec<Piece>) -> Turn {
         chat: "chat-1-1".to_string(),
         prompt: prompt.to_string(),
         chips: Vec::new(),
-        by_user: 0,
+        by_user: Vec::new(),
         status: TurnStatus::Done,
         seconds: seconds.sum(),
         pieces,
@@ -238,7 +239,7 @@ fn first_round() -> Round {
     let finding = |id: &str, text: &str, frame: f64, media: &str, is_required: bool| Finding {
         id: id.to_string(),
         text: text.to_string(),
-        frame: Some(frame),
+        seconds: Some(frame / 30.0),
         picture: Some((media.to_string(), 6.0)),
         is_required,
         is_intended: false,
@@ -288,7 +289,7 @@ fn edits() -> Vec<TurnEdit> {
         frame: Some(frame),
         item: Some(item.to_string()),
         is_undone: false,
-        stays: Some("The edits after it build on this one".to_string()),
+        undo: EditUndo::Stays("The edits after it build on this one".to_string()),
     };
     lines.into_iter().enumerate().map(edit).collect()
 }
@@ -322,8 +323,6 @@ impl Actors {
         let mut first = first_cut();
         first.change = Some(ProjectChange {
             edits: edits(),
-            before: strip(&before, None),
-            after: strip(&after, Some(&before)),
             undo: UndoState::Available,
         });
         let revision = self.memory.revision();
@@ -332,6 +331,7 @@ impl Actors {
             stage.marks.push(Mark {
                 turn: first.id.clone(),
                 before,
+                after,
                 revision,
             });
             stage.state.turns.push(Arc::new(first));
@@ -401,7 +401,10 @@ impl Actors {
             stage.state.turns.push(Arc::new(paused));
             let agent = &mut stage.state.agents[0];
             agent.status = Status::Working;
-            agent.queued = Some("Then add captions in the same font".to_string());
+            agent.queued = Some(Queued {
+                text: "Then add captions in the same font".to_string(),
+                ..Queued::default()
+            });
             agent.now = Some(Now {
                 doing: "Paused until the limit resets".to_string(),
                 since: Instant::now(),
@@ -445,7 +448,9 @@ impl Actors {
                 .then(|| chip.clone())
                 .into_iter()
                 .collect();
-            turn.by_user = usize::from(number % 7 == 0);
+            if number % 7 == 0 {
+                turn.by_user = vec!["Trimmed The lighthouse to 3.5 s".to_string()];
+            }
             Arc::new(turn)
         });
         let turns: Vec<_> = turns.collect();

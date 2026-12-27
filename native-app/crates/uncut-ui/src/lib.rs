@@ -14,6 +14,7 @@ pub mod host;
 mod imports;
 mod keymap;
 mod layout;
+mod making;
 mod mixer;
 mod names;
 mod number;
@@ -29,6 +30,6 @@ mod theme;
 mod timeline;
 mod transport;
 mod values;
-mod when;
+pub mod when;
 
 pub use app::{Options, run};

@@ -6,18 +6,17 @@ mod scenes;
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use uncut_core::Timeline;
 use uncut_model::{Op, Project};
 use uncut_ui::agent::{
-    Agent, AgentState, Agents, Block, ChatInfo, Model, Order, Piece, ProjectChange, Provider,
-    Reply, Skill, Status, Strip, Turn, TurnEdit, TurnStatus, UndoState,
+    Agent, AgentState, Agents, ChatInfo, Model, News, Order, Piece, ProjectChange, Provider,
+    Queued, Reply, Skill, Status, Turn, TurnEdit, TurnStatus, UndoState,
 };
 
 use super::client::Memory;
 
 pub use scenes::Scene;
 
-type Tell = Arc<dyn Fn(Arc<AgentState>) + Send + Sync>;
+type Tell = Arc<dyn Fn(News) + Send + Sync>;
 
 /// Clones share one stage.
 #[derive(Clone)]
@@ -42,6 +41,7 @@ struct Stage {
 struct Mark {
     turn: String,
     before: Arc<Project>,
+    after: Arc<Project>,
     /// The project's revision after it.
     revision: u64,
 }
@@ -90,6 +90,7 @@ fn models() -> Vec<Model> {
 
 fn skills() -> Vec<Skill> {
     let skill = |name: &str, detail: &str| Skill {
+        id: name.to_lowercase().replace(' ', "-"),
         name: name.to_string(),
         detail: detail.to_string(),
     };
@@ -133,31 +134,6 @@ fn fresh_chat(id: &str) -> ChatInfo {
     }
 }
 
-/// The main track in seconds. Blocks that weren't there before count as changed.
-pub fn strip(project: &Arc<Project>, before: Option<&Arc<Project>>) -> Strip {
-    let fps = project.canvas.fps;
-    let timeline = Timeline::new(project);
-    let Some(main) = project.tracks.iter().position(|track| track.is_main()) else {
-        return Strip::default();
-    };
-    let old = before.and_then(|before| before.main_track());
-    let is_same = |item: &uncut_model::Item| {
-        old.is_some_and(|track| track.items.iter().any(|it| it.as_ref() == item))
-    };
-    let starts = timeline.layout().starts(main);
-    let blocks = project.tracks[main].items.iter().zip(starts);
-    let blocks = blocks.map(|(item, start)| Block {
-        start: start / fps,
-        end: (start + item.duration) / fps,
-        is_changed: before.is_some() && !is_same(item),
-    });
-    let blocks: Vec<Block> = blocks.collect();
-    Strip {
-        length: blocks.last().map_or(0.0, |block| block.end),
-        blocks,
-    }
-}
-
 impl Actors {
     pub fn new(scene: Scene, memory: Memory) -> Self {
         let actors = Self {
@@ -186,7 +162,7 @@ impl Actors {
             (stage.tell.clone(), Arc::new(stage.state.clone()))
         });
         if let Some(tell) = tell {
-            tell(state);
+            tell(News::State(state));
         }
     }
 
@@ -220,15 +196,14 @@ impl Actors {
         self.with(|stage| {
             stage.marks.push(Mark {
                 turn: turn.to_string(),
-                before: before.clone(),
+                before,
+                after,
                 revision,
             });
         });
         self.change_turn(turn, |turn| {
             turn.change = Some(ProjectChange {
                 edits: vec![edit],
-                before: strip(&before, None),
-                after: strip(&after, Some(&before)),
                 undo: UndoState::Available,
             });
         });
@@ -359,7 +334,7 @@ impl Actors {
         });
     }
 
-    fn intended(&self, turn: &str, finding: &str) {
+    fn intended(&self, turn: &str, finding: &str, is_intended: bool) {
         self.change_turn(turn, |turn| {
             for piece in &mut turn.pieces {
                 let Piece::Critic(critic) = piece else {
@@ -367,7 +342,7 @@ impl Actors {
                 };
                 let findings = critic.rounds.iter_mut().flat_map(|it| &mut it.findings);
                 for it in findings.filter(|it| it.id == finding) {
-                    it.is_intended = true;
+                    it.is_intended = is_intended;
                 }
             }
         });
@@ -386,7 +361,7 @@ impl Actors {
 }
 
 impl Agents for Actors {
-    fn watch(&self, tell: Box<dyn Fn(Arc<AgentState>) + Send + Sync>) {
+    fn watch(&self, tell: Box<dyn Fn(News) + Send + Sync>) {
         self.change(|stage| stage.tell = Some(tell.into()));
         let own = self.clone();
         self.memory.watch(move || own.project_changed());
@@ -396,9 +371,13 @@ impl Agents for Actors {
         match order {
             Order::Send { agent, message } => self.receive(&agent, message),
             Order::Queue { agent, text } => {
-                self.change_agent(&agent, |agent| agent.queued = text);
+                let queued = text.map(|text| Queued {
+                    text,
+                    ..Queued::default()
+                });
+                self.change_agent(&agent, |agent| agent.queued = queued);
             }
-            Order::SendQueued { agent } => self.send_queued(&agent),
+            Order::SendQueued { agent, .. } => self.send_queued(&agent),
             Order::Stop { agent } => self.stop(&agent),
             Order::StopAll => {
                 let all = self.with(|stage| stage.state.agents.clone());
@@ -410,7 +389,11 @@ impl Agents for Actors {
             Order::UndoTurn { turn, with_later } => self.undo(&turn, with_later),
             Order::RedoTurn { turn } => self.redo(&turn),
             Order::UndoEdit { turn, .. } => self.undo_edit(&turn),
-            Order::Intended { turn, finding } => self.intended(&turn, &finding),
+            Order::Intended {
+                turn,
+                finding,
+                is_intended,
+            } => self.intended(&turn, &finding, is_intended),
             Order::NewChat { agent } => self.new_chat(&agent),
             Order::ShowChat { agent, chat } => {
                 self.change_agent(&agent, |agent| agent.chat = chat);
@@ -425,9 +408,7 @@ impl Agents for Actors {
                 stage.state.agents.push(new_agent(count));
             }),
             Order::RemoveAgent { agent } => self.remove(&agent),
-            Order::SignIn { agent } | Order::TryAgain { agent } => {
-                self.change_agent(&agent, |agent| agent.trouble = None);
-            }
+            Order::BringBack { .. } | Order::ReadSkills => {}
         }
     }
 
@@ -437,12 +418,23 @@ impl Agents for Actors {
             Some(mark.before.clone())
         })
     }
+
+    fn after(&self, turn: &str) -> Option<Arc<Project>> {
+        self.with(|stage| {
+            let mark = stage.marks.iter().find(|mark| mark.turn == turn)?;
+            Some(mark.after.clone())
+        })
+    }
 }
 
 /// How an answer reads in the chat.
 fn in_words(reply: &Reply, options: &[(String, String)]) -> String {
     match reply {
-        Reply::Choice(at) => options.get(*at).map(|it| it.0.clone()).unwrap_or_default(),
+        Reply::Choices(chosen) => {
+            let chosen = chosen.iter().filter_map(|at| options.get(*at));
+            let chosen: Vec<&str> = chosen.map(|it| it.0.as_str()).collect();
+            chosen.join(", ")
+        }
         Reply::Text(text) => text.clone(),
         Reply::Skip | Reply::No => "Skipped".to_string(),
         Reply::Yes | Reply::Always => "Yes".to_string(),

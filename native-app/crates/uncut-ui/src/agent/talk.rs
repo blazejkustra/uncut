@@ -1,37 +1,79 @@
 //! The chat of one window: which agent it shows and what the next message carries.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use gpui::{Context, Window};
+use gpui::{AppContext as _, Context, EventEmitter, Window};
 use tokio::sync::mpsc;
 
-use super::{Access, Agent, AgentState, Agents, Chip, Effort, Message, Order, Status, Turn};
+use super::{
+    Access, Agent, AgentState, Agents, Chip, Effort, Manner, Message, News, Order, Place, Status,
+    Strip, Turn, strip,
+};
+use crate::preferences::{AgentChoice, prefer, preferences};
+use crate::setup::machine;
 
 pub struct Talk {
     agents: Arc<dyn Agents>,
     state: Arc<AgentState>,
     shown: Option<String>,
+    /// The user asked for one more, which shows as soon as it is there.
+    awaits_agent: bool,
     pub chips: Vec<Chip>,
     model: Option<String>,
-    pub effort: Effort,
-    pub access: Access,
+    effort: Effort,
+    access: Access,
     opened: HashSet<String>,
+    /// Why the last order wasn't done.
+    refused: Option<String>,
+    first: Option<First>,
+    films: HashMap<(String, usize), Film>,
 }
+
+enum Film {
+    Asked,
+    Missing,
+    Here(Arc<(Strip, Strip)>),
+}
+
+/// The words a project began with, until its agent is there.
+struct First {
+    project: String,
+    text: String,
+    /// The footage they are about is still being read.
+    waits: bool,
+}
+
+/// A message that wasn't taken comes back to be sent again.
+pub struct Returned(pub Message);
+
+impl EventEmitter<Returned> for Talk {}
 
 impl Talk {
     pub fn new(agents: Arc<dyn Agents>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (send, mut receive) = mpsc::unbounded_channel();
-        agents.watch(Box::new(move |state| {
-            send.send(state).ok();
+        let mut plugins = Vec::new();
+        cx.observe(&machine(cx), move |this, machine, cx| {
+            let now = &machine.read(cx).state().plugins;
+            if *now != plugins {
+                plugins.clone_from(now);
+                this.order(Order::ReadSkills);
+            }
+        })
+        .detach();
+        agents.watch(Box::new(move |news| {
+            send.send(news).ok();
         }));
         cx.spawn_in(window, async move |this, cx| {
-            while let Some(mut state) = receive.recv().await {
+            while let Some(first) = receive.recv().await {
+                let mut all = vec![first];
                 while let Ok(newer) = receive.try_recv() {
-                    state = newer;
+                    all.push(newer);
                 }
                 let taken = this.update(cx, |this, cx| {
-                    this.state = state;
+                    for news in all {
+                        this.take(news, cx);
+                    }
                     cx.notify();
                 });
                 if taken.is_err() {
@@ -44,12 +86,142 @@ impl Talk {
             agents,
             state: Arc::default(),
             shown: None,
+            awaits_agent: false,
             chips: Vec::new(),
             model: None,
             effort: Effort::default(),
             access: Access::default(),
             opened: HashSet::new(),
+            refused: None,
+            first: None,
+            films: HashMap::new(),
         }
+    }
+
+    fn take(&mut self, news: News, cx: &mut Context<Self>) {
+        match news {
+            News::State(state) => {
+                let is_other = state.project != self.state.project;
+                self.look_for_new(&state);
+                self.state = state;
+                if is_other {
+                    self.start_over(cx);
+                }
+                self.try_first(cx);
+            }
+            News::Refused { why, message } => {
+                self.refused = Some(why);
+                if let Some(message) = message {
+                    cx.emit(Returned(message));
+                }
+            }
+        }
+    }
+
+    fn look_for_new(&mut self, state: &AgentState) {
+        if !self.awaits_agent {
+            return;
+        }
+        let is_new = |agent: &&Agent| self.state.agents.iter().all(|it| it.id != agent.id);
+        if let Some(new) = state.agents.iter().rev().find(is_new) {
+            self.shown = Some(new.id.clone());
+            self.awaits_agent = false;
+        }
+    }
+
+    pub fn order_new_agent(&mut self) {
+        self.awaits_agent = true;
+        self.order(Order::NewAgent);
+    }
+
+    /// Another project is open. It has its own choices.
+    fn start_over(&mut self, cx: &mut Context<Self>) {
+        self.shown = None;
+        self.awaits_agent = false;
+        self.refused = None;
+        self.chips.clear();
+        self.opened.clear();
+        self.films.clear();
+        let project = self.state.project.as_ref();
+        self.first.take_if(|first| Some(&first.project) != project);
+        self.read_choices(cx);
+    }
+
+    fn read_choices(&mut self, cx: &Context<Self>) {
+        let kept = preferences(cx).agent_choices.iter();
+        let mut kept = kept.filter(|it| Some(&it.project) == self.state.project.as_ref());
+        let kept = kept.next().cloned().unwrap_or_default();
+        self.model = kept.model;
+        self.effort = kept.effort;
+        self.access = kept.access;
+    }
+
+    /// How the agent works on the next message.
+    pub fn choice(&self) -> AgentChoice {
+        AgentChoice {
+            project: self.state.project.clone().unwrap_or_default(),
+            model: self.model.clone(),
+            effort: self.effort,
+            access: self.access,
+        }
+    }
+
+    fn keep_choices(&self, cx: &mut Context<Self>) {
+        if self.state.project.is_some() {
+            let choice = self.choice();
+            prefer(cx, |preferences| preferences.keep_agent_choice(choice));
+        }
+    }
+
+    /// The words that a new project was made with. They go out once its agent is there, and after
+    /// `send_first` when they wait for footage.
+    pub fn begin(
+        &mut self,
+        text: String,
+        choice: AgentChoice,
+        waits: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let project = choice.project.clone();
+        prefer(cx, |preferences| preferences.keep_agent_choice(choice));
+        if self.state.project.as_ref() == Some(&project) {
+            self.read_choices(cx);
+        }
+        self.first = (!text.trim().is_empty()).then_some(First {
+            project,
+            text,
+            waits,
+        });
+        self.try_first(cx);
+        cx.notify();
+    }
+
+    pub fn send_first(&mut self, cx: &mut Context<Self>) {
+        if let Some(first) = &mut self.first {
+            first.waits = false;
+        }
+        self.try_first(cx);
+        cx.notify();
+    }
+
+    fn try_first(&mut self, cx: &mut Context<Self>) {
+        let project = self.state.project.clone();
+        let is_here = |first: &mut First| !first.waits && project.as_ref() == Some(&first.project);
+        if self.agent().is_some()
+            && let Some(first) = self.first.take_if(is_here)
+        {
+            self.send(&first.text, Place::default(), cx);
+        }
+    }
+
+    /// The words that wait for the footage.
+    pub fn first(&self) -> Option<&String> {
+        self.first.as_ref().map(|first| &first.text)
+    }
+
+    pub fn take_first(&mut self, cx: &mut Context<Self>) -> Option<String> {
+        cx.notify();
+        self.first.take().map(|first| first.text)
     }
 
     pub fn agents(&self) -> &Arc<dyn Agents> {
@@ -74,6 +246,15 @@ impl Talk {
         let id = self.agent().map(|agent| &agent.id);
         let place = self.state.agents.iter().position(|it| Some(&it.id) == id);
         place.unwrap_or(0)
+    }
+
+    pub fn refused(&self) -> Option<&String> {
+        self.refused.as_ref()
+    }
+
+    pub fn forget_refusal(&mut self, cx: &mut Context<Self>) {
+        self.refused = None;
+        cx.notify();
     }
 
     pub fn show(&mut self, agent: &str, cx: &mut Context<Self>) {
@@ -109,11 +290,61 @@ impl Talk {
 
     pub fn set_model(&mut self, id: &str, cx: &mut Context<Self>) {
         self.model = Some(id.to_string());
+        self.keep_choices(cx);
+        cx.notify();
+    }
+
+    pub fn effort(&self) -> Effort {
+        self.effort
+    }
+
+    pub fn set_effort(&mut self, effort: Effort, cx: &mut Context<Self>) {
+        self.effort = effort;
+        self.keep_choices(cx);
+        cx.notify();
+    }
+
+    pub fn access(&self) -> Access {
+        self.access
+    }
+
+    pub fn set_access(&mut self, access: Access, cx: &mut Context<Self>) {
+        self.access = access;
+        self.keep_choices(cx);
         cx.notify();
     }
 
     pub fn order(&self, order: Order) {
         self.agents.order(order);
+    }
+
+    /// The film before and after a turn. It is worked out when it is first asked for.
+    pub fn film(&mut self, turn: &Turn, cx: &mut Context<Self>) -> Option<Arc<(Strip, Strip)>> {
+        let edits = turn.change.as_ref()?.edits.len();
+        let key = (turn.id.clone(), edits);
+        match self.films.get(&key) {
+            Some(Film::Here(film)) => return Some(film.clone()),
+            Some(_) => return None,
+            None => {}
+        }
+        self.films.insert(key.clone(), Film::Asked);
+        let agents = self.agents.clone();
+        let asked = key.0.clone();
+        let film = cx.background_spawn(async move {
+            let (before, after) = (agents.before(&asked)?, agents.after(&asked)?);
+            Some((strip(&before, None), strip(&after, Some(&before))))
+        });
+        cx.spawn(async move |this, cx| {
+            let film = film.await;
+            this.update(cx, |this, cx| {
+                let film = film.map_or(Film::Missing, |film| Film::Here(Arc::new(film)));
+                this.films.insert(key, film);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        None
     }
 
     /// An order for the agent that shows.
@@ -123,8 +354,21 @@ impl Talk {
         }
     }
 
+    pub fn send_queued(&self) {
+        let manner = Manner {
+            model: self.model_id(),
+            effort: self.effort,
+            access: self.access,
+        };
+        self.order_agent(|agent| Order::SendQueued { agent, manner });
+    }
+
+    fn model_id(&self) -> String {
+        self.model().map(|it| it.id.clone()).unwrap_or_default()
+    }
+
     /// Whether there was something to send.
-    pub fn send(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+    pub fn send(&mut self, text: &str, place: Place, cx: &mut Context<Self>) -> bool {
         let text = text.trim();
         if (text.is_empty() && self.chips.is_empty()) || self.agent().is_none() {
             return false;
@@ -132,13 +376,25 @@ impl Talk {
         let message = Message {
             text: text.to_string(),
             chips: std::mem::take(&mut self.chips),
-            model: self.model().map(|it| it.id.clone()).unwrap_or_default(),
+            model: self.model_id(),
             effort: self.effort,
             access: self.access,
+            place,
         };
+        self.refused = None;
         self.order_agent(|agent| Order::Send { agent, message });
         cx.notify();
         true
+    }
+
+    /// Sends the message of the last turn once more.
+    pub fn send_again(&mut self, place: Place, cx: &mut Context<Self>) {
+        let Some(turn) = self.turns().pop() else {
+            return;
+        };
+        let written = std::mem::replace(&mut self.chips, turn.chips.clone());
+        self.send(&turn.prompt, place, cx);
+        self.chips = written;
     }
 
     pub fn add_chip(&mut self, chip: Chip, cx: &mut Context<Self>) {
@@ -157,6 +413,12 @@ impl Talk {
 
     pub fn is_open(&self, id: &str) -> bool {
         self.opened.contains(id)
+    }
+
+    pub fn open(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.opened.insert(id.to_string()) {
+            cx.notify();
+        }
     }
 
     /// Opens or folds a log, a step or a list of edits.

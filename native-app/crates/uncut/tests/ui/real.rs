@@ -11,7 +11,7 @@ use uncut_store::{NewProject, Projects, Recents};
 use crate::app::{App, At, middle};
 
 /// The folder of a test: the app's data, one project "Film" and the files it is made of.
-struct Place {
+pub struct Place {
     folder: tempfile::TempDir,
 }
 
@@ -26,7 +26,7 @@ fn make(arguments: &[&str], output: &Path) {
 }
 
 impl Place {
-    fn new() -> Self {
+    pub fn new() -> Self {
         let place = Self {
             folder: tempfile::tempdir().unwrap(),
         };
@@ -39,20 +39,20 @@ impl Place {
         place
     }
 
-    fn path(&self) -> PathBuf {
+    pub fn path(&self) -> PathBuf {
         self.folder.path().canonicalize().unwrap()
     }
 
-    fn data(&self) -> PathBuf {
+    pub fn data(&self) -> PathBuf {
         self.path().join("data")
     }
 
-    fn film(&self) -> PathBuf {
+    pub fn film(&self) -> PathBuf {
         self.path().join("Film.uncut")
     }
 
     /// Moving bars with a tone.
-    fn clip(&self, name: &str, seconds: u32) -> PathBuf {
+    pub fn clip(&self, name: &str, seconds: u32) -> PathBuf {
         let path = self.path().join(name);
         let picture = format!("testsrc2=s=640x360:r=30:d={seconds}");
         let sound = format!("sine=f=440:r=48000:d={seconds}");
@@ -81,7 +81,7 @@ impl Place {
         path
     }
 
-    fn open(&self) -> App {
+    pub fn open(&self) -> App {
         App::start(&[
             self.film().to_str().unwrap(),
             "--data",
@@ -94,7 +94,7 @@ impl Place {
     }
 
     /// The project with a video of so many seconds on the main track.
-    fn with_clip(&self, seconds: u32) -> App {
+    pub fn with_clip(&self, seconds: u32) -> App {
         let clip = self.clip("shot.mp4", seconds);
         let mut app = self.open();
         import(&mut app, &[&clip]);
@@ -103,7 +103,7 @@ impl Place {
         app
     }
 
-    fn saved(&self) -> Value {
+    pub fn saved(&self) -> Value {
         let text = fs::read_to_string(self.film().join("project.json")).unwrap();
         serde_json::from_str(&text).unwrap()
     }
@@ -113,7 +113,7 @@ impl Place {
     }
 }
 
-fn import(app: &mut App, files: &[&Path]) {
+pub fn import(app: &mut App, files: &[&Path]) {
     let at = app.place("Viewer");
     app.tell(json!({ "do": "drop", "x": at.0, "y": at.1, "paths": files }));
     let last = files.last().unwrap().file_stem().unwrap();
@@ -123,7 +123,7 @@ fn import(app: &mut App, files: &[&Path]) {
     });
 }
 
-fn clips(app: &mut App, number: &str) -> Vec<Value> {
+pub fn clips(app: &mut App, number: &str) -> Vec<Value> {
     let state = app.state();
     let lanes = state["lanes"].as_array().cloned().unwrap_or_default();
     let lane = lanes.iter().find(|lane| lane["number"] == number);

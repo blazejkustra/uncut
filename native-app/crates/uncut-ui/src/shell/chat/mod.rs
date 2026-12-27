@@ -2,6 +2,7 @@
 //! composer.
 
 mod change;
+mod cold;
 mod composer;
 mod critic;
 mod dock;
@@ -24,12 +25,13 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::text::TextViewState;
 
 use self::composer::Answered;
-pub use self::composer::{Composer, composer, send_button};
+pub use self::composer::{Composer, chips_row, composer, file_chip, model_button, send_button};
 pub use self::plan::PlanPage;
 use crate::agent::{Agent, Piece, Reply, Request, RequestKind, Turn, linked, whole_words};
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::parts::{Button, Look as _, Scrollbar, nothing};
+use crate::setup::machine;
 use crate::theme;
 
 const SIDE: f32 = 16.0;
@@ -42,12 +44,23 @@ pub struct Chat {
     pub composer: Entity<Composer>,
     turns: Vec<Arc<Turn>>,
     list: ListState,
-    /// The agent's texts by turn and piece. They keep their selection while they grow.
-    texts: HashMap<(String, usize), Entity<TextViewState>>,
+    /// The agent's texts by turn and piece, of the turns that were on screen. They keep their
+    /// selection while they grow.
+    texts: HashMap<(String, usize), Written>,
     answer: dock::Draft,
     clock: Option<Task<()>>,
     /// The storyboard request that opened the plan.
     plan_asked: Option<String>,
+    /// The answer after which the user doesn't want to hear of a forgotten chat.
+    is_told: Option<String>,
+}
+
+struct Written {
+    state: Entity<TextViewState>,
+    /// What it was made from.
+    source: String,
+    /// How long the film was, since times inside it are links.
+    end: f64,
 }
 
 impl Chat {
@@ -57,6 +70,7 @@ impl Chat {
         })
         .detach();
         cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
+        cx.observe(&machine(cx), |_, _, cx| cx.notify()).detach();
         cx.observe(&models.pictures, |this, _, cx| {
             if !this.turns.is_empty() {
                 cx.notify();
@@ -85,6 +99,7 @@ impl Chat {
             answer: dock::Draft::new(words),
             clock: None,
             plan_asked: None,
+            is_told: None,
         }
     }
 
@@ -105,8 +120,9 @@ impl Chat {
         } else {
             self.follow(&turns);
         }
+        let changed = self.changed(&turns);
         self.turns = turns;
-        self.write_texts(cx);
+        self.write_again(&changed, cx);
         let top = self.request(cx);
         self.answer.switch(top.as_deref(), window, cx);
         self.tick(window, cx);
@@ -141,24 +157,53 @@ impl Chat {
         }
     }
 
-    fn write_texts(&mut self, cx: &mut Context<Self>) {
-        let transport = self.models.transport.read(cx);
-        let end = transport.end() / transport.fps();
-        let turns = self.turns.clone();
-        for turn in &turns {
-            for (index, piece) in turn.pieces.iter().enumerate() {
-                let Piece::Text { text, live } = piece else {
-                    continue;
-                };
-                let shown = if *live { whole_words(text) } else { text };
-                let shown = linked(shown, end.max(1.0));
-                let state = self
-                    .texts
-                    .entry((turn.id.clone(), index))
-                    .or_insert_with(|| cx.new(|cx| TextViewState::markdown("", cx)));
-                state.update(cx, |state, cx| state.set_text(&shown, cx));
+    fn changed(&self, turns: &[Arc<Turn>]) -> Vec<Arc<Turn>> {
+        let pairs = turns.iter().zip(&self.turns);
+        let changed = pairs.filter(|(new, old)| !Arc::ptr_eq(new, old));
+        changed.map(|(new, _)| new.clone()).collect()
+    }
+
+    /// Texts that were on screen take their new words before they are drawn again.
+    fn write_again(&mut self, turns: &[Arc<Turn>], cx: &mut Context<Self>) {
+        for turn in turns {
+            for at in 0..turn.pieces.len() {
+                if self.texts.contains_key(&(turn.id.clone(), at)) {
+                    self.text(turn, at, cx);
+                }
             }
         }
+    }
+
+    /// The text of a piece as Markdown, made when it is first drawn.
+    fn text(
+        &mut self,
+        turn: &Turn,
+        at: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<TextViewState>> {
+        let Piece::Text { text, live } = turn.pieces.get(at)? else {
+            return None;
+        };
+        let transport = self.models.transport.read(cx);
+        let end = (transport.end() / transport.fps()).max(1.0);
+        let source = if *live { whole_words(text) } else { text };
+        let written = self
+            .texts
+            .entry((turn.id.clone(), at))
+            .or_insert_with(|| Written {
+                state: cx.new(|cx| TextViewState::markdown("", cx)),
+                source: String::new(),
+                end: 0.0,
+            });
+        if written.source != source || written.end != end {
+            source.clone_into(&mut written.source);
+            written.end = end;
+            let shown = self.models.session.read(cx).in_words(source);
+            let shown = linked(&shown, end);
+            let state = &written.state;
+            state.update(cx, |state, cx| state.set_text(&shown, cx));
+        }
+        Some(written.state.clone())
     }
 
     /// Draws again once a second, only while a time that shows is running.
@@ -167,9 +212,11 @@ impl Chat {
         let agent = self.agent(cx);
         let ends = agent.and_then(|agent| agent.requests.first()?.until);
         let since = agent.and_then(|agent| Some(agent.now.as_ref()?.since));
-        let wait = match (ends, since) {
-            (Some(until), _) if until > now => Some(SECOND),
-            (_, Some(since)) => Some(LONG_STEP.saturating_sub(now - since).max(SECOND)),
+        let cools = agent.and_then(|agent| Some(agent.cooling.as_ref()?.forgotten_at));
+        let wait = match (ends, since, cools) {
+            (Some(until), _, _) if until > now => Some(SECOND),
+            (_, Some(since), _) => Some(LONG_STEP.saturating_sub(now - since).max(SECOND)),
+            (_, _, Some(until)) if until > now => Some(until - now),
             _ => None,
         };
         self.clock = wait.map(|wait| {
@@ -242,6 +289,10 @@ impl Chat {
     }
 
     fn empty(&self, cx: &Context<Self>) -> AnyElement {
+        let is_queued = self.agent(cx).is_some_and(|agent| agent.queued.is_some());
+        if is_queued || self.models.talk.read(cx).first().is_some() {
+            return div().flex_1().into_any_element();
+        }
         let session = self.models.session.read(cx);
         let has_media = session
             .open()

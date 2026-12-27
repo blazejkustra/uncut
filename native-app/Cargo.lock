@@ -8553,6 +8553,7 @@ checksum = "eaea85b334db583fe3274d12b4cd1880032beab409c0d774be044d4480ab9a94"
 name = "uncut"
 version = "0.0.1"
 dependencies = [
+ "base64 0.23.1",
  "clap",
  "image",
  "jiff 1.1.1",
@@ -8561,6 +8562,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "uncut-agent",
  "uncut-core",
  "uncut-engine",
  "uncut-mac",

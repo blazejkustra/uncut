@@ -5,20 +5,23 @@ use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ObjectFit, ParentElement as _, PathPromptOptions, Render, Role, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, img, px,
+    AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _,
+    IntoElement, ObjectFit, ParentElement as _, PathPromptOptions, Render, Role, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, img,
+    px,
 };
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use jiff::ZonedDateTime;
 use uncut_protocol::{
-    Method, Nothing, ProjectAt, ProjectDuplicate, ProjectRename, RecentProject, RecentsForget,
-    RecentsList, Rename, ServerHello, call,
+    CanvasSize, Method, Nothing, ProjectAt, ProjectDuplicate, ProjectRename, RecentProject,
+    RecentsForget, RecentsList, Rename, ServerHello, call,
 };
 
-use super::chat::{composer, send_button};
+use super::beginning::{Beginning, Begun, Wish};
+use super::chat::{chips_row, composer, file_chip, model_button, send_button};
 use super::new_project::{self, PRESETS};
 use super::title_bar::drag_area;
+use crate::agent::{Chip, ChipKind};
 use crate::assets::Icon;
 use crate::commands::LATER;
 use crate::desk::Models;
@@ -48,10 +51,15 @@ pub struct Welcome {
     models: Models,
     toasts: Entity<Toasts>,
     draft: Entity<TextareaState>,
+    /// What the new project starts with.
+    footage: Vec<Chip>,
+    beginning: Entity<Beginning>,
     recents: Recents,
     home: Option<String>,
     folder: SharedString,
     preset: usize,
+    /// Until a shape is chosen, the footage decides.
+    is_shape_chosen: bool,
     /// The folder of a project whose name is being typed.
     renaming: Option<(String, Entity<InputState>)>,
     scroll: ScrollHandle,
@@ -71,21 +79,111 @@ impl Welcome {
         let draft = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(1, 6)
+                .submit_on_enter(true)
                 .placeholder("Describe the video, or drop footage here")
         });
+        cx.subscribe_in(&draft, window, |this, _, event, window, cx| match event {
+            InputEvent::Change => cx.notify(),
+            InputEvent::PressEnter { shift: false, .. } => this.begin(window, cx),
+            _ => {}
+        })
+        .detach();
+        cx.observe(&models.talk, |_, _, cx| cx.notify()).detach();
+        let beginning = cx.new(|cx| Beginning::new(models.clone(), cx));
+        cx.observe(&beginning, |_, _, cx| cx.notify()).detach();
+        cx.subscribe_in(&beginning, window, |this, _, _: &Begun, window, cx| {
+            this.footage.clear();
+            this.draft
+                .update(cx, |draft, cx| draft.set_value("", window, cx));
+        })
+        .detach();
         let mut this = Self {
             models,
             toasts,
             draft,
+            footage: Vec::new(),
+            beginning,
             recents: Recents::Loading(false),
             home: None,
             folder: SharedString::default(),
             preset: 0,
+            is_shape_chosen: false,
             renaming: None,
             scroll: ScrollHandle::new(),
         };
         this.refresh(window, cx);
         this
+    }
+
+    pub fn add_footage(
+        &mut self,
+        paths: &ExternalPaths,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for path in paths.paths() {
+            let file = file_chip(path);
+            if !self.footage.contains(&file) {
+                self.footage.push(file);
+            }
+        }
+        self.take_focus(window, cx);
+        cx.notify();
+    }
+
+    fn choose_footage(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let chosen = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: true,
+            multiple: true,
+            prompt: Some("Add".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = chosen.await else {
+                return;
+            };
+            this.update_in(cx, |this, window, cx| {
+                this.add_footage(&ExternalPaths(paths.into()), window, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Why the box can't start a project now.
+    fn obstacle(&self, cx: &App) -> Option<&'static str> {
+        let is_empty = self.draft.read(cx).value().trim().is_empty();
+        match () {
+            () if self.beginning.read(cx).is_making() => Some("Making the project"),
+            () if self.folder.is_empty() => Some("Choose a folder for it first"),
+            () if is_empty && self.footage.is_empty() => Some("Describe the video first"),
+            () => None,
+        }
+    }
+
+    /// Makes a project from the words and the footage in the box.
+    fn begin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.obstacle(cx).is_some() {
+            return;
+        }
+        let files = self.footage.iter().filter_map(|chip| match &chip.kind {
+            ChipKind::File(path) => Some(path.clone()),
+            _ => None,
+        });
+        let shape = &PRESETS[self.preset];
+        let wish = Wish {
+            text: self.draft.read(cx).value().trim().to_string(),
+            files: files.collect(),
+            folder: self.folder.to_string(),
+            size: CanvasSize {
+                width: shape.width,
+                height: shape.height,
+                fps: shape.fps,
+            },
+            matches_first_clip: !self.is_shape_chosen,
+        };
+        self.beginning
+            .update(cx, |beginning, cx| beginning.start(wish, window, cx));
     }
 
     pub fn take_focus(&self, window: &mut Window, cx: &mut App) {
@@ -277,6 +375,7 @@ impl Welcome {
                     Item::new(shape.name, move |_, cx| {
                         this.update(cx, |this, cx| {
                             this.preset = index;
+                            this.is_shape_chosen = true;
                             cx.notify();
                         });
                     })
@@ -546,16 +645,38 @@ impl Welcome {
     }
 
     fn column(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let add = Button::icon("attach", Icon::Plus, "Add footage").disabled(Some(LATER));
+        let add = Button::icon("attach", Icon::Plus, "Add footage")
+            .on_press(cx.listener(|this, _, window, cx| this.choose_footage(window, cx)));
         let folder = (!self.folder.is_empty()).then(|| self.folder_menu(cx).into_any_element());
         let left = [
             add.into_any_element(),
             self.shape_menu(cx).into_any_element(),
         ];
         let left = left.into_iter().chain(folder).collect();
-        let send = send_button().height(theme::MAIN).disabled(Some(LATER));
-        let right = vec![send.into_any_element()];
-        let field = composer("Describe the video", &self.draft, 72.0, left, right);
+        let send = send_button()
+            .named("Start the project")
+            .key("↩")
+            .height(theme::MAIN)
+            .disabled(self.obstacle(cx))
+            .on_press(cx.listener(|this, _, window, cx| this.begin(window, cx)));
+        let model = model_button(&self.models, cx).colour(theme::TEXT_2);
+        let right = vec![model.into_any_element(), send.into_any_element()];
+        let view = cx.entity();
+        let remove = move |index: usize, cx: &mut App| {
+            view.update(cx, |this, cx| {
+                this.footage.remove(index);
+                cx.notify();
+            });
+        };
+        let footage = chips_row(&self.footage, &self.models, remove, cx);
+        let field = composer(
+            "Describe the video",
+            &self.draft,
+            72.0,
+            footage,
+            left,
+            right,
+        );
         let projects = self.projects(cx);
         div()
             .w_full()
@@ -616,7 +737,7 @@ fn first_run(cx: &App) -> AnyElement {
     match machine(cx).read(cx).agent() {
         Err(Lack::Program | Lack::SignIn(_)) => programs(cx).draw(),
         Ok(_) | Err(Lack::Unknown) => {
-            let next = "Press New project to start one, or open one from this Mac.";
+            let next = "Describe one above, or open one from this Mac.";
             nothing("No projects yet", next).into_any_element()
         }
     }

@@ -7,6 +7,7 @@ use std::time::Duration;
 use gpui::{App, AppContext as _, Global, Task};
 use serde::{Deserialize, Serialize};
 
+use crate::agent::{Access, Effort};
 use crate::keymap::Choice;
 use crate::layout::{Shape, ViewKind};
 
@@ -28,7 +29,22 @@ pub struct Preferences {
     pub keymap: Choice,
     /// The view and the panels a new window starts with. None after a reset.
     pub panels: Option<Panels>,
+    /// The newest first.
+    pub agent_choices: Vec<AgentChoice>,
 }
+
+/// How the agent works on a project.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentChoice {
+    /// The project's folder.
+    pub project: String,
+    pub model: Option<String>,
+    pub effort: Effort,
+    pub access: Access,
+}
+
+const MOST_CHOICES: usize = 50;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Panels {
@@ -47,11 +63,19 @@ impl Default for Preferences {
             shows_environments: false,
             keymap: Choice::default(),
             panels: None,
+            agent_choices: Vec::new(),
         }
     }
 }
 
 impl Preferences {
+    pub fn keep_agent_choice(&mut self, choice: AgentChoice) {
+        self.agent_choices
+            .retain(|kept| kept.project != choice.project);
+        self.agent_choices.insert(0, choice);
+        self.agent_choices.truncate(MOST_CHOICES);
+    }
+
     /// A field that doesn't fit is as if it wasn't there.
     fn from_text(text: &str) -> Self {
         let read = serde_json::from_str::<serde_json::Value>(text);

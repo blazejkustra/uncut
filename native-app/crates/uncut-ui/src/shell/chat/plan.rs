@@ -38,7 +38,7 @@ impl PlanPage {
             let pictures = self.models.pictures.clone();
             pictures.update(cx, |pictures, cx| pictures.frame(media, *at, 160, cx))
         });
-        let still = match picture {
+        let still = beat.picture.as_ref().map(|_| match picture {
             Some(picture) => thumbnail(picture, 128.0, 72.0),
             None => div()
                 .w(px(128.0))
@@ -47,7 +47,7 @@ impl PlanPage {
                 .rounded(theme::RADIUS_CLIP)
                 .bg(theme::RAISED)
                 .into_any_element(),
-        };
+        });
         let models = self.models.clone();
         let start = beat.start;
         let time = format!("{} to {}", clock(beat.start), clock(beat.end));
@@ -92,7 +92,7 @@ impl PlanPage {
                 let fps = models.transport.read(cx).fps();
                 go_to(&models, Some(start * fps), None, cx);
             })
-            .child(still)
+            .children(still)
             .child(text)
             .into_any_element()
     }

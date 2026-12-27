@@ -1,54 +1,15 @@
+//! FFmpeg on this Mac.
+
 use std::ffi::OsString;
 use std::path::Path;
 use std::process::Command;
-use std::sync::{Arc, Mutex, PoisonError};
 
 use uncut_media::tools::{Tools, tool_environment};
-use uncut_ui::setup::{Program, ProgramKind, ProgramState, Setup, SetupOrder, SetupState};
-
-type Tell = Arc<dyn Fn(Arc<SetupState>) + Send + Sync>;
-
-/// What is installed here. Agents, keys and plugins aren't looked for in this build.
-#[derive(Default)]
-pub struct Mac(Mutex<Option<Tell>>);
-
-impl Mac {
-    /// Looks on a thread of its own, since it starts a program.
-    fn look(&self) {
-        let tell = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(tell) = tell.clone() {
-            std::thread::spawn(move || tell(Arc::new(state(ffmpeg()))));
-        }
-    }
-}
-
-fn state(ffmpeg: ProgramState) -> SetupState {
-    let agent = |id, name, page| Program {
-        id,
-        name,
-        kind: ProgramKind::Agent,
-        state: ProgramState::Checking,
-        page,
-    };
-    SetupState {
-        programs: vec![
-            agent("claude", "Claude Code", "https://claude.com/claude-code"),
-            agent("codex", "Codex", "https://developers.openai.com/codex"),
-            Program {
-                id: "ffmpeg",
-                name: "FFmpeg",
-                kind: ProgramKind::Tool,
-                state: ffmpeg,
-                page: "https://ffmpeg.org/download.html",
-            },
-        ],
-        ..SetupState::default()
-    }
-}
+use uncut_ui::setup::ProgramState;
 
 /// "8.0" from "ffmpeg version 8.0 Copyright…".
-fn ffmpeg() -> ProgramState {
-    let tools = Tools::find_in(&super::program_path());
+pub fn ffmpeg() -> ProgramState {
+    let tools = Tools::find_in(&super::super::program_path());
     let Ok(program) = tools.ffmpeg() else {
         return ProgramState::Missing;
     };
@@ -71,21 +32,6 @@ fn version_of(
         .envs(tool_environment(variables))
         .arg("-version");
     command
-}
-
-impl Setup for Mac {
-    fn watch(&self, tell: Box<dyn Fn(Arc<SetupState>) + Send + Sync>) {
-        let tell: Tell = tell.into();
-        tell(Arc::new(state(ProgramState::Checking)));
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(tell);
-        self.look();
-    }
-
-    fn order(&self, order: SetupOrder) {
-        if order == SetupOrder::CheckPrograms {
-            self.look();
-        }
-    }
 }
 
 #[cfg(test)]

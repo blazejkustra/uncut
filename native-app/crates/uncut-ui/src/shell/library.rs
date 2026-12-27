@@ -14,6 +14,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use uncut_model::{Media, MediaKind};
 use uncut_protocol::Import;
 
+use super::generate::Generate;
 use crate::assets::Icon;
 use crate::commands::LATER;
 use crate::desk::{Models, Section};
@@ -53,6 +54,7 @@ impl Sort {
 
 pub struct Library {
     models: Models,
+    generate: Entity<Generate>,
     sort: Sort,
     search: Option<Entity<InputState>>,
     chosen: Option<SharedString>,
@@ -61,13 +63,14 @@ pub struct Library {
 }
 
 impl Library {
-    pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
+    pub fn new(models: Models, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.imports, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.pictures, |_, _, cx| cx.notify())
             .detach();
         Self {
+            generate: cx.new(|cx| Generate::new(models.clone(), window, cx)),
             models,
             sort: Sort::Added,
             search: None,
@@ -316,10 +319,14 @@ impl Library {
             .overflow_hidden()
             .bg(theme::RAISED)
             .when_some(picture, |it, picture: Arc<gpui::RenderImage>| {
-                it.child(
+                let is_wide = media.kind == MediaKind::Image && is_wide(&picture);
+                it.when(is_wide, |it| it.px(px(8.0))).child(
                     img(picture)
                         .size_full()
-                        .object_fit(ObjectFit::Cover)
+                        .object_fit(match is_wide {
+                            true => ObjectFit::Contain,
+                            false => ObjectFit::Cover,
+                        })
                         .rounded(theme::RADIUS_CLIP),
                 )
             })
@@ -461,7 +468,13 @@ fn note(text: impl Into<SharedString>) -> AnyElement {
         .into_any_element()
 }
 
-fn add_to_timeline(models: &Models, media: &Media, window: &mut Window, cx: &mut App) {
+/// A logo or a banner, of which a tile would cut most away.
+fn is_wide(picture: &gpui::RenderImage) -> bool {
+    let size = picture.size(0);
+    f64::from(size.width.0) > 2.4 * f64::from(size.height.0)
+}
+
+pub fn add_to_timeline(models: &Models, media: &Media, window: &mut Window, cx: &mut App) {
     let playhead = models.transport.read(cx).frame();
     let photo = preferences(cx).photo_seconds;
     models.session.update(cx, |session, cx| {
@@ -508,9 +521,10 @@ impl Render for Library {
         });
         let progress = self.models.imports.read(cx).progress(cx).map(reading);
         let board = self.models.session.read(cx).kept_board();
-        let body = match board.filter(|_| is_media) {
-            Some(board) => self.grid(board, cx),
-            None => note(format!("{name}: {}.", LATER.to_lowercase())),
+        let body = match (section, board) {
+            (Section::Media, Some(board)) => self.grid(board, cx),
+            (Section::Generate, _) => self.generate.clone().into_any_element(),
+            _ => note(format!("{name}: {}.", LATER.to_lowercase())),
         };
         div()
             .id("library")
