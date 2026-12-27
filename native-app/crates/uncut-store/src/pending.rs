@@ -14,6 +14,7 @@ use uncut_model::{JsonField, Op};
 
 use crate::history::{Author, Cursor, NewRow, RowKind};
 use crate::projects::CACHE;
+use crate::sync::sync_before_later_writes;
 
 const PENDING_FILE: &str = "pending-revision.json";
 
@@ -37,11 +38,11 @@ impl PendingRow {
         }
     }
 
-    /// Returns when the disk has it.
+    /// The disk gets it before anything that is written later.
     pub fn write(&self, folder: &Path) -> io::Result<()> {
         let mut file = File::create(file_in(folder))?;
         file.write_all(json::stringify(&self.to_json()).as_bytes())?;
-        file.sync_all()
+        sync_before_later_writes(&file)
     }
 
     /// None as well when a crash left only a part of it.

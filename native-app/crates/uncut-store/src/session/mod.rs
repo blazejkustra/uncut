@@ -120,8 +120,7 @@ impl EditingSession<History> {
     ) -> Self {
         let label = "Created the project";
         let row = NewRow::new(0, RowKind::Initial, Author::User, label);
-        let state = Arc::new(project.to_value());
-        let cursor = history.record_or_forget(&row, &state, &Cursor::default());
+        let cursor = history.record_or_forget(&row, &project, &Cursor::default());
         Self {
             modules,
             storage: history,

@@ -1,12 +1,10 @@
 use std::mem;
-use std::sync::Arc;
 
 use rusqlite::{Connection, TransactionBehavior, params};
-use serde_json::Value;
-use uncut_compat::json;
 
 use super::problem::When;
-use super::{Author, History, HistoryError, RowKind, SET_META, schema};
+use super::states::RecentStates;
+use super::{Author, History, HistoryError, RowKind, SET_META, State, schema};
 use crate::clock::iso_now;
 
 const COPY_ALL: &str = "BEGIN;
@@ -76,7 +74,7 @@ impl History {
     /// Keeps every revision that can still be read, or else the newest state.
     fn continue_in_memory(&mut self, error: &HistoryError) {
         self.leave_file(error, When::Writing);
-        let states = mem::take(&mut self.states);
+        let states = mem::replace(&mut self.states, RecentStates::of(0));
         let newest = self.head().and_then(|head| Some((head, states.get(head)?)));
         let is_forked = matches!(error, HistoryError::Forked);
         let copied = self.copy_file(is_forked).and_then(|()| self.load());
@@ -123,7 +121,7 @@ impl History {
         Ok(())
     }
 
-    fn restart_from(&mut self, newest: Option<(i64, Arc<Value>)>) {
+    fn restart_from(&mut self, newest: Option<(i64, State)>) {
         self.db = schema::open_in_memory();
         self.rows.clear();
         self.meta.clear();
@@ -134,7 +132,7 @@ impl History {
         }
     }
 
-    fn insert_restart(&mut self, head: i64, state: &Value) -> Result<(), HistoryError> {
+    fn insert_restart(&mut self, head: i64, state: &State) -> Result<(), HistoryError> {
         let transaction = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -146,7 +144,7 @@ impl History {
                 RowKind::Initial,
                 Author::Import,
                 "History restarted (history.db stopped saving)",
-                json::stringify(state),
+                state.text(),
             ],
         )?;
         transaction.execute(SET_META, ["head", &head.to_string()])?;

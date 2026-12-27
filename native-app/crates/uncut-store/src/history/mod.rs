@@ -23,12 +23,13 @@ use rusqlite::{Connection, OptionalExtension, named_params};
 use serde_json::Value;
 use uncut_compat::json;
 use uncut_model::patch::Patch;
-use uncut_model::{JsonField, Op};
+use uncut_model::{JsonField, Op, Project};
 
 pub use agents::{AgentChange, AgentField, AgentRecord, DEFAULT_AGENT_ID, TurnRecord};
 pub use problem::HistoryError;
 pub use row::{Author, Cursor, Log, NewRow, Row, RowKind};
 pub use schema::SCHEMA_VERSION;
+pub use states::State;
 pub use uncut_core::edit::LoggedEdit;
 
 use crate::clock::iso_now;
@@ -38,6 +39,9 @@ use row::ROW_COLUMNS;
 use states::RecentStates;
 
 pub const HISTORY_FILE: &str = "history.db";
+
+const RECENT_STATES: usize = 8;
+const REBUILT_STATES: usize = 4;
 
 const SET_META: &str = "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value";
 
@@ -69,6 +73,8 @@ pub struct History {
     rows: BTreeMap<i64, Row>,
     meta: IndexMap<String, String>,
     states: RecentStates,
+    /// Older states that were read from the file.
+    rebuilt: RecentStates,
     problem: Option<String>,
 }
 
@@ -123,13 +129,15 @@ impl History {
             limits,
             rows: BTreeMap::new(),
             meta: IndexMap::new(),
-            states: RecentStates::default(),
+            states: RecentStates::of(RECENT_STATES),
+            rebuilt: RecentStates::of(REBUILT_STATES),
             problem: None,
         }
     }
 
     fn load(&mut self) -> Result<(), HistoryError> {
         self.states.clear();
+        self.rebuilt.clear();
         self.rows = self
             .db
             .prepare(&format!(
@@ -212,16 +220,60 @@ impl History {
         Err(HistoryError::AliasCycle)
     }
 
-    /// The project as it was at a revision.
+    /// The project's JSON as it was at a revision.
     pub fn state_at(&mut self, revision: i64) -> Result<Arc<Value>, HistoryError> {
+        Ok(self.find_state(revision)?.json())
+    }
+
+    /// The project as it was at a revision.
+    pub fn project_at(&mut self, revision: i64) -> Result<Arc<Project>, HistoryError> {
+        self.find_state(revision)?.project()
+    }
+
+    fn find_state(&mut self, revision: i64) -> Result<State, HistoryError> {
         if let Some(state) = self.states.get(revision) {
             return Ok(state);
         }
+        let stored = self.resolve(revision)?;
+        let is_only_on_disk = self.is_only_on_disk(stored)?;
+        let known = match self.states.get(stored) {
+            None if is_only_on_disk => self.rebuilt.get(stored),
+            known => known,
+        };
+        let state = match known {
+            Some(state) => state,
+            None => self.rebuild(stored)?,
+        };
+        if is_only_on_disk && !self.rebuilt.has(stored) {
+            self.rebuilt.remember(stored, state.clone());
+        }
+        self.states.remember(revision, state.clone());
+        Ok(state)
+    }
+
+    /// Whether a state is read from the file alone. One that builds on a recent state can have its
+    /// fields in another order, which a locked section compares as the TypeScript app does.
+    fn is_only_on_disk(&self, stored: i64) -> Result<bool, HistoryError> {
+        let mut at = stored;
+        for _ in 0..=self.rows.len() {
+            if self.states.has(at) {
+                return Ok(false);
+            }
+            let row = self.row(at)?;
+            match row.parent {
+                Some(parent) if row.depth > 0 => at = self.resolve(parent)?,
+                _ => return Ok(true),
+            }
+        }
+        Err(HistoryError::ParentCycle)
+    }
+
+    fn rebuild(&self, stored: i64) -> Result<State, HistoryError> {
         let mut patches = Vec::new();
-        let mut at = self.resolve(revision)?;
+        let mut at = stored;
         let base = loop {
             if let Some(state) = self.states.get(at) {
-                break Value::clone(&state);
+                break Arc::unwrap_or_clone(state.json());
             }
             let (patch, snapshot) = self.stored_state(at)?;
             if let Some(snapshot) = snapshot {
@@ -241,9 +293,7 @@ impl History {
             .iter()
             .rev()
             .try_fold(base, |state, patch| apply_patch(state, patch))?;
-        let state = Arc::new(state);
-        self.states.remember(revision, Arc::clone(&state));
-        Ok(state)
+        Ok(State::from(&Arc::new(state)))
     }
 
     fn stored_state(
@@ -352,17 +402,18 @@ impl History {
     pub fn record(
         &mut self,
         row: &NewRow,
-        state: &Arc<Value>,
+        state: impl Into<State>,
         cursor: &Cursor,
     ) -> Result<Cursor, HistoryError> {
-        let recorded = self.write(|history| history.insert(row, state, cursor))?;
+        let state = state.into();
+        let recorded = self.write(|history| history.insert(row, &state, cursor))?;
         let revision = recorded.row.revision;
         self.rows.insert(revision, recorded.row);
         if let Some(compaction) = recorded.compaction {
             self.drop_compacted(compaction);
         }
         self.remember_cursor(revision, &recorded.cursor);
-        self.states.remember(revision, Arc::clone(state));
+        self.states.remember(revision, state);
         Ok(recorded.cursor)
     }
 
@@ -371,7 +422,7 @@ impl History {
     pub(crate) fn record_or_forget(
         &mut self,
         row: &NewRow,
-        state: &Arc<Value>,
+        state: impl Into<State>,
         cursor: &Cursor,
     ) -> Cursor {
         self.record(row, state, cursor).unwrap_or_else(|error| {
@@ -384,7 +435,7 @@ impl History {
     fn insert(
         &mut self,
         new: &NewRow,
-        state: &Arc<Value>,
+        state: &State,
         cursor: &Cursor,
     ) -> Result<Recorded, HistoryError> {
         let revision = new.revision;
@@ -428,7 +479,7 @@ impl History {
         })
     }
 
-    fn how_to_store(&mut self, new: &NewRow, state: &Value) -> Result<Stored, HistoryError> {
+    fn how_to_store(&mut self, new: &NewRow, state: &State) -> Result<Stored, HistoryError> {
         if new.kind.is_alias() {
             let target = new
                 .target
@@ -447,7 +498,7 @@ impl History {
             is_boundary,
             depth: 0,
             patch: None,
-            snapshot: Some(json::stringify(state)),
+            snapshot: Some(state.text()),
         };
         let head = match (new.kind, self.head()) {
             (RowKind::External, head) => return Ok(snapshot(head, true)),
@@ -458,8 +509,7 @@ impl History {
         if depth >= self.limits.patches {
             return Ok(snapshot(Some(head), false));
         }
-        let before = self.state_at(head)?;
-        let patch = Patch::between(&before, state).to_value();
+        let patch = self.find_state(head)?.patch_to(state).to_value();
         Ok(Stored {
             parent: Some(head),
             is_boundary: false,

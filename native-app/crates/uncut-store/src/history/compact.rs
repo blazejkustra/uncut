@@ -1,11 +1,8 @@
 use std::collections::HashSet;
-use std::sync::Arc;
 
 use rusqlite::params;
-use serde_json::Value;
-use uncut_compat::json;
 
-use super::{History, HistoryError, Row, RowKind};
+use super::{History, HistoryError, Row, RowKind, State};
 
 /// Rows over the limit before a compaction runs, so that it isn't a cost of every edit.
 const SLACK: usize = 100;
@@ -14,7 +11,7 @@ const SLACK: usize = 100;
 pub(super) struct Compaction {
     /// The oldest revision that stays.
     pub cut: i64,
-    new_boundaries: Vec<(i64, Arc<Value>)>,
+    new_boundaries: Vec<(i64, State)>,
 }
 
 impl History {
@@ -22,7 +19,7 @@ impl History {
     pub(super) fn plan_compaction(
         &mut self,
         added: &Row,
-        added_state: &Arc<Value>,
+        added_state: &State,
     ) -> Result<Option<Compaction>, HistoryError> {
         let Some(cut) = self.oldest_to_keep(added) else {
             return Ok(None);
@@ -32,9 +29,9 @@ impl History {
             .into_iter()
             .map(|revision| {
                 let state = if revision == added.revision {
-                    Arc::clone(added_state)
+                    added_state.clone()
                 } else {
-                    self.state_at(revision)?
+                    self.find_state(revision)?
                 };
                 Ok((revision, state))
             })
@@ -87,7 +84,7 @@ impl History {
         for (revision, state) in &compaction.new_boundaries {
             self.db
                 .prepare_cached("UPDATE revisions SET snapshot = ?, patch = NULL, parent = NULL, boundary = 1, depth = 0 WHERE revision = ?")?
-                .execute(params![json::stringify(state), revision])?;
+                .execute(params![state.text(), revision])?;
         }
         self.db
             .prepare_cached("DELETE FROM revisions WHERE revision < ?")?
@@ -108,6 +105,7 @@ impl History {
         }
         self.rows = self.rows.split_off(&compaction.cut);
         self.states.keep(|revision| revision >= compaction.cut);
+        self.rebuilt.clear();
         if self.is_saved()
             && let Err(error) = self.give_pages_back()
         {

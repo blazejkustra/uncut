@@ -1,5 +1,7 @@
 //! The patches `history.db` stores: how one state of a project becomes the next.
 
+pub(crate) mod projects;
+
 use serde_json::{Value, json};
 use uncut_compat::json::{self, Object};
 
@@ -271,6 +273,17 @@ fn compare_objects(
     path: &mut Vec<Step>,
     changes: &mut Vec<Change>,
 ) {
+    compare_objects_with(before, after, path, changes, |_, _, _| false);
+}
+
+/// `compares` says whether it has compared what is at a key.
+fn compare_objects_with(
+    before: &Object,
+    after: &Object,
+    path: &mut Vec<Step>,
+    changes: &mut Vec<Change>,
+    mut compares: impl FnMut(&str, &mut Vec<Step>, &mut Vec<Change>) -> bool,
+) {
     let step = |key: &String| Step::Key(key.clone());
     for key in before.keys().filter(|key| !after.contains_key(*key)) {
         changes.push(Change {
@@ -281,6 +294,7 @@ fn compare_objects(
     for (key, value) in after {
         path.push(step(key));
         match before.get(key) {
+            Some(_) if compares(key, path, changes) => {}
             Some(old) => compare(old, value, path, changes),
             None => changes.push(Change {
                 path: path.clone(),

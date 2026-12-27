@@ -2,9 +2,8 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde_json::Value;
 use uncut_compat::json;
-use uncut_model::{JsonField, Modules, Project, file_text};
+use uncut_model::{FileWriter, JsonField, Modules, Project};
 
 use crate::atomic::write_atomic;
 use crate::clock::iso_now;
@@ -78,6 +77,7 @@ pub struct OpenProject {
     projects: Projects,
     folder: PathBuf,
     contents: Contents,
+    writer: FileWriter,
     history: History,
     _lock: Option<FileLock>,
 }
@@ -121,6 +121,7 @@ impl OpenProject {
             projects,
             folder,
             contents,
+            writer: FileWriter::default(),
             history,
             _lock: lock,
         };
@@ -247,8 +248,7 @@ impl OpenProject {
             let message = "project.json was changed outside Uncut; reload it before editing";
             return Err(ProjectError::new(Reason::ChangedOnDisk, message).at(&self.folder));
         }
-        let state = Arc::new(project.to_value());
-        let text = file_text(&state);
+        let text = self.writer.text_of(&project);
         let row = NewRow {
             at: Some(row.at.clone().unwrap_or_else(iso_now)),
             ..row.clone()
@@ -260,8 +260,8 @@ impl OpenProject {
         }
         let is_renamed = project.name != self.contents.project.name;
         self.contents.text = text;
-        self.contents.project = project;
-        self.record(&row, &state, cursor);
+        self.contents.project = Arc::clone(&project);
+        self.record(&row, &project, cursor);
         PendingRow::remove(&self.folder);
         self.after_change(is_renamed);
         Ok(())
@@ -301,7 +301,8 @@ impl OpenProject {
             text: file.text,
         };
         let row = outside_row(revision, lines);
-        self.record(&row, &file.value, Cursor::default());
+        let project = Arc::clone(&self.contents.project);
+        self.record(&row, &project, Cursor::default());
         self.after_change(self.contents.project.name != before.name);
         Ok(true)
     }
@@ -311,9 +312,9 @@ impl OpenProject {
         restore(&mut self.history, revision).map_err(|error| error.at(&self.folder))
     }
 
-    fn record(&mut self, row: &NewRow, state: &Arc<Value>, cursor: Cursor) {
+    fn record(&mut self, row: &NewRow, project: &Arc<Project>, cursor: Cursor) {
         self.contents.revision = row.revision;
-        self.contents.cursor = self.history.record_or_forget(row, state, &cursor);
+        self.contents.cursor = self.history.record_or_forget(row, project, &cursor);
     }
 
     fn after_change(&self, is_renamed: bool) {
@@ -340,18 +341,13 @@ pub(crate) fn restore(history: &mut History, revision: i64) -> Result<Restored, 
 }
 
 fn read_revision(history: &mut History, revision: i64) -> Result<Restored, HistoryError> {
-    let project = project_at(history, revision)?;
+    let project = history.project_at(revision)?;
     let log = history.log_at(revision)?;
     Ok(Restored {
         project,
-        initial: project_at(history, log.initial)?,
+        initial: history.project_at(log.initial)?,
         log: log.edits,
     })
-}
-
-fn project_at(history: &mut History, revision: i64) -> Result<Arc<Project>, HistoryError> {
-    let state = history.state_at(revision)?;
-    Ok(Arc::new(Project::from_value(Value::clone(&state))?))
 }
 
 fn outside_row(revision: i64, lines: Vec<String>) -> NewRow {
@@ -385,7 +381,7 @@ impl Start<'_> {
                 ..self.at(head, Loaded::Unchanged)
             });
         }
-        let lines = outside_lines(&*project_at(history, head)?, &self.file.project);
+        let lines = outside_lines(&*history.project_at(head)?, &self.file.project);
         let row = outside_row(head + 1, lines.clone());
         history.record(&row, &self.file.value, &Cursor::default())?;
         Ok(self.at(head + 1, Loaded::Changed(lines)))

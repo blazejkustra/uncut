@@ -77,21 +77,39 @@ pub fn stringify(value: &Value) -> String {
 /// `JSON.stringify(value, null, indent)`.
 pub fn stringify_pretty(value: &Value, indent: usize) -> String {
     let mut text = String::new();
-    Writer {
-        text: &mut text,
-        indent: Some(indent),
-    }
-    .value(value, 0);
+    Writer::pretty(&mut text, indent).value(value, 0);
     text
 }
 
-struct Writer<'a> {
+/// Writes JSON into a text, piece by piece where some of it is written already.
+pub struct Writer<'a> {
     text: &'a mut String,
     indent: Option<usize>,
 }
 
-impl Writer<'_> {
-    fn value(&mut self, value: &Value, depth: usize) {
+impl<'a> Writer<'a> {
+    pub fn pretty(text: &'a mut String, indent: usize) -> Self {
+        Self {
+            text,
+            indent: Some(indent),
+        }
+    }
+
+    /// Where the next piece begins.
+    pub fn len(&self) -> usize {
+        self.text.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+
+    /// A piece that was written before, at the same depth.
+    pub fn written(&mut self, piece: &str) {
+        self.text.push_str(piece);
+    }
+
+    pub fn value(&mut self, value: &Value, depth: usize) {
         match value {
             Value::Null => self.text.push_str("null"),
             Value::Bool(value) => self.text.push_str(if *value { "true" } else { "false" }),
@@ -108,26 +126,56 @@ impl Writer<'_> {
     }
 
     fn string(&mut self, value: &str) {
-        self.text.push_str(&Value::from(value).to_string());
+        if value.bytes().any(needs_escape) {
+            self.text.push_str(&Value::from(value).to_string());
+            return;
+        }
+        self.text.push('"');
+        self.text.push_str(value);
+        self.text.push('"');
     }
 
     fn list(&mut self, items: &[Value], depth: usize) {
+        self.list_of(items, depth, |writer, item, depth| {
+            writer.value(item, depth);
+        });
+    }
+
+    /// `write` gets each item and the depth it is at.
+    pub fn list_of<T>(
+        &mut self,
+        items: &[T],
+        depth: usize,
+        mut write: impl FnMut(&mut Self, &T, usize),
+    ) {
         self.text.push('[');
         for (index, item) in items.iter().enumerate() {
             self.separate(index, depth + 1);
-            self.value(item, depth + 1);
+            write(self, item, depth + 1);
         }
         self.close(']', items.is_empty(), depth);
     }
 
     fn object(&mut self, object: &Object, depth: usize) {
+        self.object_with(object, depth, |writer, _, value, depth| {
+            writer.value(value, depth);
+        });
+    }
+
+    /// `write` gets each key with its value, and the depth it is at.
+    pub fn object_with(
+        &mut self,
+        object: &Object,
+        depth: usize,
+        mut write: impl FnMut(&mut Self, &str, &Value, usize),
+    ) {
         self.text.push('{');
         for (index, (key, value)) in object.iter().enumerate() {
             self.separate(index, depth + 1);
             self.string(key);
             self.text
                 .push_str(if self.indent.is_some() { ": " } else { ":" });
-            self.value(value, depth + 1);
+            write(self, key, value, depth + 1);
         }
         self.close('}', object.is_empty(), depth);
     }
@@ -149,8 +197,12 @@ impl Writer<'_> {
     fn new_line(&mut self, depth: usize) {
         let Some(indent) = self.indent else { return };
         self.text.push('\n');
-        self.text.push_str(&" ".repeat(indent * depth));
+        self.text.extend(std::iter::repeat_n(' ', indent * depth));
     }
+}
+
+fn needs_escape(byte: u8) -> bool {
+    byte < 0x20 || matches!(byte, b'"' | b'\\')
 }
 
 /// Whether two values are the same JSON, whatever the order of their keys.

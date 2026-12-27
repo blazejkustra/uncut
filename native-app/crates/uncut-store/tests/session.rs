@@ -1,5 +1,7 @@
 mod common;
 
+use std::sync::Arc;
+
 use common::{Place, title};
 use serde_json::{Value, json};
 use uncut_store::history::RowKind;
@@ -173,4 +175,24 @@ fn undo_stops_at_a_change_from_outside() {
         ..by_agent(insert("three", 60))
     };
     assert_eq!(refusal(session.edit(&stale)), RefusalKind::Unseen);
+}
+
+#[test]
+fn undo_and_redo_share_the_items_that_stayed() {
+    let place = Place::new();
+    let mut session = new_session(&place);
+    session.edit(&Edit::new(insert("one", 0))).unwrap();
+    session.edit(&Edit::new(insert("two", 30))).unwrap();
+    let before = session.project().clone();
+    session.edit(&Edit::new(change_text("two", "2"))).unwrap();
+    let item = |session: &EditingSession, index: usize| {
+        Arc::clone(&session.project().tracks[0].items[index])
+    };
+    let changed = item(&session, 1);
+
+    session.undo().unwrap();
+    assert!(Arc::ptr_eq(session.project(), &before));
+    session.redo().unwrap();
+    assert!(Arc::ptr_eq(&item(&session, 0), &before.tracks[0].items[0]));
+    assert!(Arc::ptr_eq(&item(&session, 1), &changed));
 }

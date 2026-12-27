@@ -4,6 +4,8 @@ use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use crate::sync::sync_before_later_writes;
+
 static WRITES: AtomicU64 = AtomicU64::new(0);
 
 /// Replaces a file whole: readers see the old text or the new one, and once this returns a crash
@@ -38,5 +40,5 @@ fn temporary_name(name: &OsStr) -> OsString {
 fn write_synced(path: &Path, text: &str) -> io::Result<()> {
     let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
     file.write_all(text.as_bytes())?;
-    file.sync_all()
+    sync_before_later_writes(&file)
 }

@@ -2,6 +2,7 @@
 //! agents and the TypeScript app know.
 
 mod fields;
+mod file_writer;
 mod module;
 mod nesting;
 mod op;
@@ -16,6 +17,7 @@ pub mod transition;
 mod validate;
 
 pub use fields::{FieldError, JsonField, KeyOrder};
+pub use file_writer::FileWriter;
 pub use module::{Module, ModuleError, Modules, TransitionLimits};
 pub use nesting::{sequence_length, sequence_timeline};
 pub use op::*;

@@ -15,6 +15,7 @@ mod recents;
 mod secrets;
 pub mod session;
 mod settings;
+mod sync;
 
 pub use atomic::write_atomic;
 pub use clock::{iso, iso_now};

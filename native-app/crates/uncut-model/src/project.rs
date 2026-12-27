@@ -468,6 +468,8 @@ json_struct! { Project {
     checks: Checks = "checks",
 } }
 
+pub(crate) const FILE_INDENT: usize = 2;
+
 #[derive(Debug, thiserror::Error)]
 pub enum ProjectFileError {
     #[error("not JSON: {0}")]
@@ -501,7 +503,7 @@ impl Project {
 
 /// A JSON file of the project folder: two spaces of indent and a line end.
 pub fn file_text(value: &Value) -> String {
-    let mut text = json::stringify_pretty(value, 2);
+    let mut text = json::stringify_pretty(value, FILE_INDENT);
     text.push('\n');
     text
 }

@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use uncut_model::{JsonField, Project};
+use uncut_model::Project;
 
 use crate::history::{Cursor, History, NewRow};
 use crate::open_project::restore;
@@ -65,7 +65,7 @@ impl Storage for History {
         row: &NewRow,
         cursor: Cursor,
     ) -> Result<Cursor, ProjectError> {
-        Ok(self.record_or_forget(row, &Arc::new(project.to_value()), &cursor))
+        Ok(self.record_or_forget(row, project, &cursor))
     }
 
     fn restore(&mut self, revision: i64) -> Result<Restored, ProjectError> {
