@@ -61,7 +61,7 @@ fn wait_until(app: &mut App, index: usize, is_so: impl Fn(&Value) -> bool) -> Va
             return job;
         }
         assert!(begun.elapsed() < Duration::from_secs(20), "{job}");
-        std::thread::sleep(Duration::from_millis(30));
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 

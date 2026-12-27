@@ -4,10 +4,11 @@
 mod clock;
 mod focus;
 mod picture;
+mod requests;
 mod server;
 mod state;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -24,6 +25,9 @@ use crate::app::host_of_app;
 use crate::host::{WindowHost, WindowView};
 use crate::settings::Settings;
 use crate::shell::Shell;
+
+
+pub use requests::Watched;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -108,6 +112,12 @@ enum Order {
         width: f64,
         height: f64,
     },
+    /// Whether panels, sheets and toasts move, or are at their end at once.
+    Motion {
+        on: bool,
+    },
+    /// Takes the focus from the field that is typed in, and with it the blinking caret.
+    LeaveField,
     Menus,
     Menu {
         menu: String,
@@ -198,6 +208,7 @@ struct Driven {
     view: WindowView,
     host: Rc<dyn WindowHost>,
     hands: Rc<dyn Hands>,
+    has_tree: Cell<bool>,
 }
 
 #[derive(Default)]
@@ -222,14 +233,17 @@ fn add(shown: Shown, host: Rc<dyn WindowHost>, view: WindowView, window: &Window
         view,
         hands: host.hands(view).into(),
         host,
+        has_tree: Cell::new(false),
     };
     let windows = cx.default_global::<Windows>().0.clone();
     windows.borrow_mut().push(Rc::new(driven));
 }
 
 const FRAME: Duration = Duration::from_micros(16_667);
-/// Frames without work after which nothing is on its way.
-const QUIET_FRAMES: usize = 6;
+/// Long enough for what a step started to come back to the main thread.
+const TURN: Duration = Duration::from_millis(2);
+/// Turns without work after which nothing is on its way.
+const QUIET_TURNS: usize = 6;
 const LONGEST_WAIT: Duration = Duration::from_secs(10);
 
 pub fn listen(socket: &Path, cx: &mut App) {
@@ -274,10 +288,8 @@ impl Driven {
         let hands = &self.hands;
         match order {
             Order::Tree => {
-                // GPUI makes the tree once someone asked for it.
-                self.hands.tree();
-                self.draw(cx).await;
-                self.draw(cx).await;
+                self.turn_tree_on(cx).await;
+                self.turn(cx).await;
                 let mut tree = self.hands.tree();
                 let known = self.see(cx, |_, window, _| window.debug_a11y_tree_json())?;
                 if let Some(known) = known {
@@ -316,6 +328,8 @@ impl Driven {
                 hovers,
             } => self.drop_files((x, y), &paths, hovers, cx)?,
             Order::Resize { width, height } => hands.resize(width, height),
+            Order::Motion { on } => cx.update(|cx| cx.set_reduce_motion(!on)),
+            Order::LeaveField => self.see(cx, |_, window, cx| window.blur(cx))?,
             Order::Menus => return self.menus(cx),
             Order::Menu { menu, item } => self.choose(&menu, &item, cx)?,
             Order::WaitIdle => return self.wait_idle(cx).await,
@@ -337,9 +351,21 @@ impl Driven {
             Order::Call { method, payload } => return self.call(&method, payload, cx).await,
             Order::Windows | Order::Quit => {}
         }
-        self.draw(cx).await;
-        self.draw(cx).await;
+        self.turn(cx).await;
+        self.turn(cx).await;
         Ok(Value::Null)
+    }
+
+    /// GPUI makes the tree with the first frames after someone asked for it.
+    async fn turn_tree_on(&self, cx: &mut AsyncApp) {
+        if self.has_tree.replace(true) {
+            return;
+        }
+        self.hands.tree();
+        for _ in 0..2 {
+            cx.background_executor().timer(FRAME).await;
+            self.host.draw_now(self.view);
+        }
     }
 
     fn see<T>(
@@ -353,11 +379,15 @@ impl Driven {
     }
 
     /// GPUI draws outside of any update of the app, so this never runs inside `see`.
-    async fn draw(&self, cx: &mut AsyncApp) {
-        cx.background_executor().timer(FRAME).await;
-        if self.is_alive(cx) {
+    ///
+    /// Draws what the step before changed. False when that was nothing.
+    async fn turn(&self, cx: &mut AsyncApp) -> bool {
+        cx.background_executor().timer(TURN).await;
+        let is_dirty = self.is_dirty(cx);
+        if is_dirty {
             self.host.draw_now(self.view);
         }
+        is_dirty
     }
 
     fn draw_at_once(&self, start: Instant, cx: &mut AsyncApp) -> Value {
@@ -385,14 +415,21 @@ impl Driven {
     async fn wait_idle(&self, cx: &mut AsyncApp) -> Reply {
         let start = Instant::now();
         let mut quiet = 0;
-        while quiet < QUIET_FRAMES {
+        while quiet < QUIET_TURNS {
             if start.elapsed() > LONGEST_WAIT {
                 return Err("The window never came to rest".into());
             }
-            let is_waiting = self.see(cx, |shown, _, cx| shown.is_waiting(cx))?;
-            let is_busy = is_waiting || self.is_dirty(cx);
-            quiet = if is_busy { 0 } else { quiet + 1 };
-            self.draw(cx).await;
+            let has_drawn = self.turn(cx).await;
+            let is_waiting = requests::are_on_their_way()
+                || self.see(cx, |shown, _, cx| shown.is_waiting(cx))?;
+            quiet = if has_drawn || is_waiting {
+                0
+            } else {
+                quiet + 1
+            };
+            if has_drawn && self.is_dirty(cx) {
+                cx.background_executor().timer(FRAME).await;
+            }
         }
         Ok(json!({ "after_ms": start.elapsed().as_millis() as u64 }))
     }

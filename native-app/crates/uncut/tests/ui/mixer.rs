@@ -179,17 +179,18 @@ fn the_master_has_a_ceiling_and_a_target() {
 fn the_meters_move_while_it_plays_and_rest_after() {
     let mut app = mixer();
     app.key("space");
-    std::thread::sleep(std::time::Duration::from_millis(1500));
-    let state = app.tell(json!({ "do": "state" }));
-    let level = |of: &str| state["mixer"]["levels"][of][0].as_f64().unwrap();
-    assert!(level("music") > -30.0 && level("master") > -30.0, "{state}");
+    let is_loud = |state: &Value, of: &str| {
+        let level = state["mixer"]["levels"][of][0].as_f64();
+        level.is_some_and(|level| level > -30.0)
+    };
+    app.until("loud", |app| {
+        let state = app.state_now();
+        is_loud(&state, "music") && is_loud(&state, "master")
+    });
     app.picture("mixer-plays");
     app.key("space");
-    std::thread::sleep(std::time::Duration::from_millis(2500));
-    assert_eq!(app.state()["mixer"]["levels"], json!({}));
-    let rest = app.tell(json!({ "do": "rest", "seconds": 3.0 }));
-    assert_eq!(rest["before"], rest["after"], "{rest}");
-    assert_eq!(rest["seconds_with_a_wanted_frame"], 0, "{rest}");
+    app.until("silent", |app| app.state()["mixer"]["levels"] == json!({}));
+    app.rests(3.0);
 }
 
 #[test]

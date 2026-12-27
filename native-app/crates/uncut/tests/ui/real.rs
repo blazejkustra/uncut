@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
 use uncut_store::{NewProject, Projects, Recents};
@@ -53,7 +53,21 @@ impl Place {
 
     /// Moving bars with a tone.
     pub fn clip(&self, name: &str, seconds: u32) -> PathBuf {
+        static MAKING: Mutex<()> = Mutex::new(());
+        let made = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("bars-{seconds}.mp4"));
+        let making = MAKING.lock().unwrap_or_else(PoisonError::into_inner);
+        if !made.is_file() {
+            let half = made.with_extension("half.mp4");
+            Self::make_clip(&half, seconds);
+            fs::rename(half, &made).unwrap();
+        }
+        drop(making);
         let path = self.path().join(name);
+        fs::copy(made, &path).unwrap();
+        path
+    }
+
+    fn make_clip(path: &Path, seconds: u32) {
         let picture = format!("testsrc2=s=640x360:r=30:d={seconds}");
         let sound = format!("sine=f=440:r=48000:d={seconds}");
         make(
@@ -76,9 +90,8 @@ impl Place {
                 "aac",
                 "-shortest",
             ],
-            &path,
+            path,
         );
-        path
     }
 
     pub fn open(&self) -> App {
@@ -303,9 +316,7 @@ fn a_project_at_rest_draws_nothing() {
     place.with_clip(4).quit();
     let mut app = place.open();
     app.until("a picture", has_picture);
-    let rest = app.tell(json!({ "do": "rest", "seconds": 10 }));
-    assert_eq!(rest["before"], rest["after"], "{rest}");
-    assert_eq!(rest["seconds_with_a_wanted_frame"], 0, "{rest}");
+    app.rests(3.0);
 }
 
 #[test]

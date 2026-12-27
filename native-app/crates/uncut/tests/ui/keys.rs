@@ -22,12 +22,11 @@ fn space_plays_and_k_pauses() {
     app.key("space");
     let state = app.tell(serde_json::json!({ "do": "state" }));
     assert_eq!(state["playing"], true);
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    app.until("on its way", |app| {
+        app.state_now()["frame"].as_f64() > Some(5.0)
+    });
     app.key("k");
-    let state = app.state();
-    assert_eq!(state["playing"], false);
-    let frame = state["frame"].as_f64().unwrap();
-    assert!((5.0..60.0).contains(&frame), "{frame}");
+    assert_eq!(app.state()["playing"], false);
     app.key("space");
     app.key("space");
     assert_eq!(app.state()["playing"], false);

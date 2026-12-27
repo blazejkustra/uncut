@@ -4,14 +4,38 @@ use std::io::{BufRead as _, BufReader, Write as _};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use image::RgbaImage;
 use serde_json::{Value, json};
 
-/// One window at a time, as they share the screen and the keyboard's focus.
-static ONE_APP: Mutex<()> = Mutex::new(());
+use crate::times::Times;
+
+/// Each app is a process of its own that never takes the focus, so several run side by side. More
+/// than these only wait for each other's processor time.
+const SIDE_BY_SIDE: usize = 6;
+
+static FREE: Mutex<usize> = Mutex::new(SIDE_BY_SIDE);
+static SOME_ARE_FREE: Condvar = Condvar::new();
+
+struct Places(usize);
+
+impl Places {
+    fn take(count: usize) -> Self {
+        let free = FREE.lock().unwrap_or_else(PoisonError::into_inner);
+        let enough = SOME_ARE_FREE.wait_while(free, |free| *free < count);
+        *enough.unwrap_or_else(PoisonError::into_inner) -= count;
+        Self(count)
+    }
+}
+
+impl Drop for Places {
+    fn drop(&mut self) {
+        *FREE.lock().unwrap_or_else(PoisonError::into_inner) += self.0;
+        SOME_ARE_FREE.notify_all();
+    }
+}
 
 const OF_THE_PERSON: [&str; 8] = [
     "ANTHROPIC_API_KEY",
@@ -31,12 +55,17 @@ const NOTHING_THERE: [(&str, &str); 4] = [
     ("UNCUT_CODEX", "/nowhere/codex"),
 ];
 
+const SETTLES_IN: Duration = Duration::from_secs(12);
+/// How often a scenario looks for what happens outside the window.
+const LOOK: Duration = Duration::from_millis(5);
+
 pub struct App {
     child: Child,
     orders: UnixStream,
     answers: BufReader<UnixStream>,
     folder: tempfile::TempDir,
-    _turn: MutexGuard<'static, ()>,
+    times: Times,
+    _places: Places,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -101,6 +130,12 @@ fn physical(stroke: &str) -> (u16, Value) {
     (code, held)
 }
 
+/// The app that was built with the tests, or another build of it that `UNCUT_APP` names.
+fn program() -> PathBuf {
+    let other = std::env::var_os("UNCUT_APP");
+    other.map_or_else(|| env!("CARGO_BIN_EXE_uncut").into(), PathBuf::from)
+}
+
 impl App {
     pub fn film() -> Self {
         Self::start(&["--sample", "film"])
@@ -110,13 +145,33 @@ impl App {
         Self::start_with(arguments, &[])
     }
 
+    /// With no other app of this run beside it, to measure what it costs.
+    pub fn start_alone(arguments: &[&str]) -> Self {
+        Self::start_in(Places::take(SIDE_BY_SIDE), arguments, &[]).at_rest()
+    }
+
     /// The app sees no program, key or setting of the person at this computer but what is given.
     pub fn start_with(arguments: &[&str], variables: &[(&str, &str)]) -> Self {
-        let turn = ONE_APP.lock().unwrap_or_else(PoisonError::into_inner);
+        Self::start_in(Places::take(1), arguments, variables).at_rest()
+    }
+
+    /// With what it reads at its start still on its way.
+    pub fn start_now(arguments: &[&str]) -> Self {
+        Self::start_in(Places::take(1), arguments, &[])
+    }
+
+    fn at_rest(mut self) -> Self {
+        self.wait();
+        self.times.has_started();
+        self
+    }
+
+    fn start_in(places: Places, arguments: &[&str], variables: &[(&str, &str)]) -> Self {
+        let times = Times::new();
         let folder = tempfile::tempdir().unwrap();
         std::fs::create_dir(folder.path().join("Movies")).unwrap();
         let socket = folder.path().join("driver");
-        let mut command = Command::new(env!("CARGO_BIN_EXE_uncut"));
+        let mut command = Command::new(program());
         for name in OF_THE_PERSON {
             command.env_remove(name);
         }
@@ -137,7 +192,7 @@ impl App {
                 Err(error) => assert!(start.elapsed() < Duration::from_secs(20), "{error}"),
             }
             assert!(child.try_wait().unwrap().is_none(), "the app ended");
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(LOOK);
         };
         let answers = BufReader::new(orders.try_clone().unwrap());
         let mut app = Self {
@@ -145,16 +200,25 @@ impl App {
             orders,
             answers,
             folder,
-            _turn: turn,
+            times,
+            _places: places,
         };
-        app.wait();
+        app.move_things(false);
         app
     }
 
+    /// Panels, sheets and toasts are at their end at once unless a scenario wants to see them move.
+    pub fn move_things(&mut self, on: bool) {
+        self.tell(json!({ "do": "motion", "on": on }));
+    }
+
     pub fn ask(&mut self, order: Value) -> Result<Value, String> {
+        let asked = Instant::now();
         writeln!(self.orders, "{order}").unwrap();
         let mut line = String::new();
         self.answers.read_line(&mut line).unwrap();
+        let name = order["do"].as_str().unwrap_or_default();
+        self.times.add(name, asked.elapsed());
         let mut answer: Value = serde_json::from_str(&line).unwrap();
         match answer.get("error") {
             Some(error) => Err(error.to_string()),
@@ -255,6 +319,11 @@ impl App {
 
     pub fn tree(&mut self) -> Vec<Value> {
         self.wait();
+        self.tree_now()
+    }
+
+    /// The tree with things still on their way.
+    pub fn tree_now(&mut self) -> Vec<Value> {
         let tree = self.tell(json!({ "do": "tree" }));
         tree.as_array().cloned().unwrap_or_default()
     }
@@ -294,13 +363,18 @@ impl App {
                 let (toast, words) = (&state["toast"], &state["words"]);
                 panic!("never {what}; the window says {toast}, words {words}");
             }
-            std::thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(LOOK);
         }
     }
 
     /// Whether a control says these words in its name.
     pub fn says(&mut self, words: &str) -> bool {
-        let tree = self.tree();
+        self.wait();
+        self.says_now(words)
+    }
+
+    pub fn says_now(&mut self, words: &str) -> bool {
+        let tree = self.tree_now();
         tree.iter()
             .any(|node| node["name"].as_str().is_some_and(|it| it.contains(words)))
     }
@@ -405,13 +479,28 @@ impl App {
     pub fn pixels(&mut self) -> RgbaImage {
         let path = self.folder.path().join("window.png");
         self.tell(json!({ "do": "screenshot", "path": path }));
-        image::open(path).unwrap().into_rgba8()
+        let bytes = std::fs::read(path).unwrap();
+        let picture = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png);
+        picture.unwrap().into_rgba8()
     }
 
     /// Scrolls the panel under a point.
     pub fn scroll(&mut self, at: At, down: i32) {
         self.tell(json!({ "do": "scroll", "x": at.0, "y": at.1, "down": down }));
         self.wait();
+    }
+
+    /// Nothing is drawn and nothing is wanted for so long. A hint, a toast or a scrollbar may end
+    /// before that.
+    pub fn rests(&mut self, seconds: f64) -> Value {
+        let start = Instant::now();
+        loop {
+            let rest = self.tell(json!({ "do": "rest", "seconds": seconds }));
+            if rest["before"] == rest["after"] && rest["seconds_with_a_wanted_frame"] == 0 {
+                return rest;
+            }
+            assert!(start.elapsed() < SETTLES_IN, "it goes on drawing: {rest}");
+        }
     }
 
     pub fn home(&self) -> &std::path::Path {

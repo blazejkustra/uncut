@@ -333,7 +333,7 @@ fn an_agent_that_may_only_look_changes_nothing() {
     assert_eq!(state["chat"]["access"], "Look only");
     assert_eq!(last(&state)["edits"], 0);
     assert_eq!(studio.film(), before);
-    drop(app);
+    assert!(app.quit());
     let mut app = studio.open();
     ready(&mut app);
     assert_eq!(app.state()["chat"]["access"], "Look only", "forgotten");
@@ -542,7 +542,11 @@ fn a_new_message_takes_no_saved_one_along() {
         state["chat"]["queued"] == "From the project"
     });
     say(&mut app, "Mine");
-    until(&mut app, "mine", |state| !turns(state).is_empty());
+    until(&mut app, "mine", |state| {
+        turns(state)
+            .last()
+            .is_some_and(|turn| turn["text"] == "Mine.")
+    });
     say(&mut app, "One more");
     let state = until(&mut app, "the reason", |state| {
         state["chat"]["refused"].is_string()
@@ -636,7 +640,6 @@ fn two_thousand_messages_scroll_and_rest() {
     }
     app.scroll(at, 600);
     assert_eq!(app.state()["chat"]["follows"], false);
-    std::thread::sleep(std::time::Duration::from_secs(1));
     rests(&mut app);
 }
 

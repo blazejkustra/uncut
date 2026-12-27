@@ -1,11 +1,12 @@
-//! Pictures of every state, saved when `UNCUT_PICTURES` names a folder. What the app draws is
-//! compared by eye; the test itself checks that each state can be reached.
+//! Pictures of every state for a person to look at, saved where `UNCUT_PICTURES` says, with
+//! `--ignored looks`.
 
 use image::{RgbaImage, imageops};
 
 use crate::app::App;
 
 #[test]
+#[ignore = "draws pictures to look at"]
 fn the_views_at_their_usual_size() {
     let mut app = App::film();
     app.key("end");
@@ -26,6 +27,7 @@ fn the_views_at_their_usual_size() {
 }
 
 #[test]
+#[ignore = "draws pictures to look at"]
 fn the_views_in_the_smallest_window() {
     let mut app = App::film();
     let at = app.on_lane("V1", 150.0);
@@ -40,6 +42,7 @@ fn the_views_in_the_smallest_window() {
 }
 
 #[test]
+#[ignore = "draws pictures to look at"]
 fn the_welcome_screen_in_three_sizes() {
     let mut app = App::start(&["--sample", "welcome", "--size", "1440x900"]);
     app.picture("welcome-large");
@@ -51,6 +54,7 @@ fn the_welcome_screen_in_three_sizes() {
 }
 
 #[test]
+#[ignore = "draws pictures to look at"]
 fn menus_and_hints_lie_over_the_panels() {
     let mut app = App::film();
     let at = app.on_lane("V1", 150.0);

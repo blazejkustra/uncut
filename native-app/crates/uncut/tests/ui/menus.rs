@@ -58,8 +58,7 @@ fn a_new_window_has_its_own_project() {
     app.wait();
     assert_eq!(app.tell(json!({ "do": "windows" })), 2);
     choose(&mut app, "File", "Close Window");
-    std::thread::sleep(std::time::Duration::from_millis(200));
-    assert_eq!(app.tell(json!({ "do": "windows" })), 1);
+    app.until("closed", |app| app.tell(json!({ "do": "windows" })) == 1);
     assert_eq!(app.state()["project"]["name"], "Croatia, day four");
 }
 

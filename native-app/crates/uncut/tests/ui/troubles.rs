@@ -95,8 +95,12 @@ fn an_edit_that_is_not_saved_can_be_tried_again() {
 fn a_broken_project_file_is_told_until_it_is_mended() {
     let mut app = faulty("film", "file");
     delete(&mut app);
-    let trouble = app.state()["trouble"].clone();
-    assert!(trouble.as_str().unwrap().contains("changed outside Uncut"));
+    app.until("the trouble", |app| {
+        let trouble = app.state()["trouble"].clone();
+        trouble
+            .as_str()
+            .is_some_and(|why| why.contains("changed outside Uncut"))
+    });
     assert!(app.find("Try to save again").is_none());
     delete(&mut app);
     app.until("mended", |app| app.state()["trouble"].is_null());
@@ -131,8 +135,8 @@ fn a_list_that_cannot_be_read_is_read_again() {
 
 #[test]
 fn slow_projects_say_that_they_are_on_their_way() {
-    let mut app = App::start(&["--fault", "slow"]);
-    app.until("looking", |app| app.says("Looking for your projects"));
+    let mut app = App::start_now(&["--fault", "slow"]);
+    app.until("looking", |app| app.says_now("Looking for your projects"));
     app.picture_now("welcome-loading");
     app.until("the list", |app| app.find("Continue").is_some());
     let at = app.place("Continue");

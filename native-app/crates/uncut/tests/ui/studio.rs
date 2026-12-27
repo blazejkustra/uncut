@@ -11,7 +11,6 @@ use uncut_store::history::{AgentChange, History};
 use crate::app::{App, At, middle};
 use crate::real::Place;
 
-const CARET_BLINKS: Duration = Duration::from_secs(9);
 const PATIENCE: Duration = Duration::from_secs(20);
 const WIDE: &str = "1440x900";
 pub const NARROW: &str = "960x640";
@@ -157,7 +156,7 @@ pub fn until(app: &mut App, what: &str, holds: impl Fn(&Value) -> bool) -> Value
         }
         let chat = &state["chat"];
         assert!(start.elapsed() < PATIENCE, "{what} never came: {chat}");
-        std::thread::sleep(Duration::from_millis(30));
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
@@ -261,14 +260,12 @@ pub fn named(app: &mut App, start: &str) -> At {
     middle(&node.unwrap_or_else(|| panic!("nothing begins with {start:?}")))
 }
 
-/// Nothing is drawn and nothing is wanted for so long. A caret blinks on for some seconds first.
+/// Nothing is drawn and nothing is wanted for so long, once no caret blinks any more.
 pub fn rests(app: &mut App) {
     app.wait();
-    std::thread::sleep(CARET_BLINKS);
+    app.tell(json!({ "do": "leaveField" }));
     app.wait();
-    let rest = app.tell(json!({ "do": "rest", "seconds": 3.0 }));
-    assert_eq!(rest["before"], rest["after"], "{rest}");
-    assert_eq!(rest["seconds_with_a_wanted_frame"], 0, "{rest}");
+    app.rests(3.0);
 }
 
 pub fn path_text(path: &Path) -> String {

@@ -25,7 +25,7 @@ fn until(app: &mut App, what: &str, holds: impl Fn(&Value) -> bool) -> Value {
             start.elapsed() < Duration::from_secs(15),
             "{what} never came: {chat}"
         );
-        std::thread::sleep(Duration::from_millis(30));
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
@@ -323,8 +323,15 @@ fn a_chat_at_rest_draws_nothing() {
     let mut app = open("talk");
     app.press("Worked for 24 s");
     app.key("escape");
-    app.wait();
-    let rest = app.tell(json!({ "do": "rest", "seconds": 3.0 }));
-    assert_eq!(rest["before"], rest["after"], "{rest}");
-    assert_eq!(rest["seconds_with_a_wanted_frame"], 0, "{rest}");
+    app.rests(3.0);
+}
+
+#[test]
+fn a_caret_nobody_types_at_stops_blinking() {
+    const BLINKS_FOR: Duration = Duration::from_secs(9);
+    let mut app = open("fresh");
+    let field = app.find_role("AXTextArea", "Message to the agent");
+    app.click(middle(&field));
+    std::thread::sleep(BLINKS_FOR);
+    app.rests(3.0);
 }

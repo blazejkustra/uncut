@@ -155,6 +155,18 @@ fn whole(path: &Path) -> String {
     path.display().to_string()
 }
 
+/// The driver knows when the answers are there.
+#[cfg(feature = "driver")]
+fn watched(mut outside: Outside) -> Outside {
+    outside.client = Arc::new(uncut_ui::driver::Watched(outside.client));
+    outside
+}
+
+#[cfg(not(feature = "driver"))]
+fn watched(outside: Outside) -> Outside {
+    outside
+}
+
 pub fn main() {
     let arguments = Arguments::parse();
     let world = match arguments.is_drawn() {
@@ -165,6 +177,7 @@ pub fn main() {
     let connect = move || {
         if is_driven {
             uncut_mac::window::stay_in_background();
+            return watched(connect());
         }
         connect()
     };

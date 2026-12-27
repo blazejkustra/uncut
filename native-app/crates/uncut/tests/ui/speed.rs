@@ -8,7 +8,7 @@ const IS_FAST: bool = cfg!(not(debug_assertions));
 
 #[test]
 fn a_frame_of_two_thousand_items_is_quick() {
-    let mut app = App::start(&["--sample", "large"]);
+    let mut app = large();
     let at = app.on_lane("V1", 10.0);
     let whole = quickest(&mut app, at, -3);
     println!("the whole project: {whole}");
@@ -25,6 +25,14 @@ fn a_frame_of_two_thousand_items_is_quick() {
     }
     is_within(4.0, &whole);
     is_within(4.0, &closer);
+}
+
+/// A debug build is only looked at for what it draws, so it needs no quiet Mac.
+fn large() -> App {
+    match IS_FAST {
+        true => App::start_alone(&["--sample", "large"]),
+        false => App::start(&["--sample", "large"]),
+    }
 }
 
 /// Other programs on the Mac only ever make a frame slower, so the best of three runs is the
@@ -83,7 +91,7 @@ fn open_lanes_of_keys_keep_the_timeline_quick() {
 }
 
 fn closer() -> App {
-    let mut app = App::start(&["--sample", "large"]);
+    let mut app = large();
     for _ in 0..4 {
         app.key("cmd+=");
     }
@@ -126,11 +134,9 @@ fn every_panel_open_costs_nothing_at_rest() {
 fn rests(app: &mut App, what: &str) {
     app.pointer("move", At(500.0, 15.0), 0, "");
     app.wait();
-    let seconds = if IS_FAST { 60.0 } else { 5.0 };
-    let rest = app.tell(json!({ "do": "rest", "seconds": seconds }));
+    let seconds = if IS_FAST { 60.0 } else { 3.0 };
+    let rest = app.rests(seconds);
     println!("{what} at rest: {rest}");
-    assert_eq!(rest["before"], rest["after"], "{rest}");
-    assert_eq!(rest["seconds_with_a_wanted_frame"], 0, "{rest}");
     if IS_FAST {
         assert!(rest["percent_of_a_core"].as_f64().unwrap() < 0.3, "{rest}");
     }

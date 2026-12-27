@@ -29,6 +29,7 @@ mod speed;
 mod studio;
 mod talk;
 mod timeline;
+mod times;
 mod together;
 mod troubles;
 mod welcome;
