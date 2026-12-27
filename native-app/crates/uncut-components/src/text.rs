@@ -85,12 +85,14 @@ pub fn text_node(visual: &Visual, project: &Project, theme: &ThemeStyle) -> Node
     };
     let x = visual.motion.keyed_x.unwrap_or(placement.x);
     // A resting text is sharpest on whole pixels. One that keys move would jump from one to the next.
+    let is_resting = visual.motion.keyed_x.is_none() && visual.motion.keyed_y.is_none();
     let y = visual.motion.keyed_y.unwrap_or(placement.y.round());
     let is_at_bottom = item.anchor.as_deref() == Some("bottom");
     Node {
         x,
         y,
         anchor: [0.0, if is_at_bottom { 1.0 } else { 0.0 }],
+        is_on_pixels: is_resting,
         ..Node::new(NodeContent::Text(Box::new(node)))
     }
 }

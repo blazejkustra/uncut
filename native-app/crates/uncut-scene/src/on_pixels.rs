@@ -2,7 +2,7 @@
 
 use kurbo::{Affine, Point, Rect, Vec2};
 
-use crate::node::Node;
+use crate::node::{Node, NodeContent};
 use crate::text::{Line, PanelRect};
 
 /// Places that differ by less than this are the same.
@@ -14,6 +14,9 @@ const LARGEST: f64 = 128.0;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Grid {
     is_kept: bool,
+    /// A text that keeps to them on its own has its top on a whole pixel, and its lines on the
+    /// nearest. In a drawing a line stands on the pixel above.
+    is_own_text: bool,
     /// Where they lie on the canvas. A node that is shifted, scaled or turned takes them along.
     pixels: Affine,
 }
@@ -21,6 +24,7 @@ pub(crate) struct Grid {
 impl Grid {
     pub(crate) const NONE: Self = Self {
         is_kept: false,
+        is_own_text: false,
         pixels: Affine::IDENTITY,
     };
 
@@ -41,14 +45,20 @@ impl Grid {
         parent: Affine,
         place: Affine,
     ) -> (Self, Affine) {
-        let is_kept = self.is_kept || node.is_on_pixels;
+        let is_own_text = node.is_on_pixels && matches!(node.content, NodeContent::Text(_));
+        let grid = Self {
+            is_kept: self.is_kept || node.is_on_pixels,
+            is_own_text,
+            ..self
+        };
         if node.tilt.is_some() {
             let pixels = Affine::IDENTITY;
-            return (Self { is_kept, pixels }, place);
+            return (Self { pixels, ..grid }, place);
         }
         let is_posed = node.scale != [1.0; 2] || node.rotate != 0.0 || node.skew_x != 0.0;
-        if !is_kept || !(is_posed || node.shift != [0.0; 2]) {
-            return (Self { is_kept, ..self }, place);
+        let is_shifted = node.shift != [0.0; 2];
+        if !grid.is_kept || !(is_posed || is_shifted || is_own_text) {
+            return (grid, place);
         }
         let corner = Vec2::new(
             at[0] - node.anchor[0] * size[0],
@@ -56,14 +66,15 @@ impl Grid {
         );
         let corner = self.pixels.inverse() * parent * corner.to_point();
         let whole = Vec2::new(nearest(corner.x), nearest(corner.y));
-        let rest = if is_posed {
-            Vec2::ZERO
-        } else {
-            corner.to_vec2() - whole
+        let between = corner.to_vec2() - whole;
+        let rest = match (is_posed, is_own_text) {
+            (true, _) => Vec2::ZERO,
+            (false, true) => Vec2::new(between.x, 0.0),
+            (false, false) => between,
         };
         let around = self.pixels * Affine::translate(corner.to_vec2());
         let pixels = self.pixels * Affine::translate(whole) * around.inverse() * place;
-        let within = Self { is_kept, pixels };
+        let within = Self { pixels, ..grid };
         (within, pixels * Affine::translate(rest))
     }
 
@@ -75,7 +86,11 @@ impl Grid {
         }
         let place = self.offset(place).map_or(place, |offset| {
             let block = nearest(offset.y) - offset.y;
-            let baseline = (line.exact_baseline + EXACT).floor();
+            let baseline = if self.is_own_text {
+                nearest(line.exact_baseline)
+            } else {
+                (line.exact_baseline + EXACT).floor()
+            };
             place * Affine::translate((0.0, block + baseline - line.baseline))
         });
         let [across, down_across, across_down, down, _, top] = place.as_coeffs();
@@ -85,7 +100,7 @@ impl Grid {
         }
         let stands_at = down * line.baseline + top;
         let up = Vec2::new(0.0, nearest(stands_at) - stands_at);
-        (place.then_translate(up), true)
+        (place.then_translate(up), !self.is_own_text)
     }
 
     pub(crate) fn panel(self, panel: &PanelRect, place: Affine) -> PanelRect {

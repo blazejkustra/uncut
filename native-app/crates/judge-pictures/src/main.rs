@@ -33,7 +33,7 @@ struct Set {
     made_by: &'static str,
 }
 
-const SETS: [Set; 4] = [
+const SETS: [Set; 5] = [
     Set {
         list: "pictures.tsv",
         folder: "frames-sited",
@@ -53,6 +53,11 @@ const SETS: [Set; 4] = [
         list: "shaders.tsv",
         folder: "shaders",
         made_by: "judge/load/shader-exports.ts",
+    },
+    Set {
+        list: "captions.tsv",
+        folder: "captions",
+        made_by: "judge/load/caption-exports.ts",
     },
 ];
 const REFERENCES: &str = "uncut-reference/native-reference";

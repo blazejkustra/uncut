@@ -1,0 +1,17 @@
+# name, frame, rule of tolerances.toml, project, why it is open when it is. judge/load/caption-exports.ts writes them.
+captions-box-10	10	text
+captions-box-34	34	text
+captions-outline-10	10	text
+captions-outline-34	34	text
+captions-karaoke-10	10	text
+captions-karaoke-34	34	text	captions-karaoke-34	the edge between a filled letter and its thick outline is smoothed 0.2 levels more than the rule allows
+captions-highlight-10	10	text
+captions-highlight-34	34	text
+captions-word-box-10	10	text
+captions-word-box-34	34	text
+captions-big-yellow-10	10	text	captions-big-yellow-10	the edge between a filled letter and its thick outline is smoothed 0.3 levels more than the rule allows
+captions-big-yellow-34	34	text	captions-big-yellow-34	as big-yellow-10, and Chromium leaves a black speck of the outline 80 pixels to the right of the word
+captions-minimal-10	10	text
+captions-minimal-34	34	text
+captions-card-10	10	text
+captions-card-34	34	text
