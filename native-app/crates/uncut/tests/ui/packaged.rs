@@ -93,5 +93,5 @@ fn it_gets_a_newer_version_and_restarts_into_it() {
     let mut app = App::start_with(&arguments, &variables);
     app.until("the news", |app| app.says_now("is ready"));
     app.picture_now("packaged-update");
-    assert!(app.press_to_end("Restart to update"));
+    assert!(app.press_and_quit("Restart to update"));
 }
