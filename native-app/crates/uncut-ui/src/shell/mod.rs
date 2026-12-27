@@ -10,6 +10,7 @@ mod divider;
 mod dropping;
 mod effects;
 mod elsewhere;
+mod ended;
 mod export;
 mod first_start;
 mod generate;

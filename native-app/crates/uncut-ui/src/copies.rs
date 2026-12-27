@@ -4,7 +4,7 @@ use gpui::{Context, Entity, SharedString, Window};
 use tokio::sync::mpsc;
 use uncut_core::Playing;
 use uncut_core::source::reversed_range;
-use uncut_model::Project;
+use uncut_model::{Id, Project};
 use uncut_protocol::{
     Nothing, ProxyPhase, ProxyState, ProxyStates, ProxyWait, ReversedPart, Subscription, subscribe,
 };
@@ -17,6 +17,8 @@ use crate::session::Session;
 pub struct Note {
     pub text: SharedString,
     pub is_trouble: bool,
+    /// The graphic it is about, which can be made again.
+    pub ended: Option<Id>,
 }
 
 impl Note {
@@ -24,6 +26,7 @@ impl Note {
         Self {
             text: text.into(),
             is_trouble: true,
+            ended: None,
         }
     }
 
@@ -31,6 +34,7 @@ impl Note {
         Self {
             text: text.into(),
             is_trouble: false,
+            ended: None,
         }
     }
 }

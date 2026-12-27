@@ -176,19 +176,13 @@ fn a_graphic_without_its_file_is_left_out_with_a_warning() {
     ];
     let report = studio.export(&studio.settings(&film(30), &over));
     let report = report.expect("a video");
-    let expected = [
-        "\"Title\": graphics/gone.js isn't drawn: it can't be read: ",
-        "old.html isn't in the video: HTML graphics are no longer supported.",
-    ];
-    assert_eq!(report.warnings.len(), 2, "{:?}", report.warnings);
-    for words in expected {
-        let mut told = report.warnings.iter();
-        assert!(
-            told.any(|told| told.starts_with(words)),
-            "{:?}",
-            report.warnings
-        );
-    }
+    let told = "\"Title\": graphics/gone.js isn't drawn: it can't be read: ";
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].starts_with(told),
+        "{:?}",
+        report.warnings
+    );
     let numbers: Vec<u32> = (0..30).collect();
     assert_eq!(Finished::new(studio.output()).numbers(), numbers);
 }

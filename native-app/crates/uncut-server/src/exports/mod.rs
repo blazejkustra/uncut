@@ -349,7 +349,9 @@ fn finish(job: &mut ExportJob, told: Told) {
             job.progress = 1.0;
             job.eta_seconds = Some(0.0);
             job.encoder = Some(encoder);
-            job.warnings = (!warnings.is_empty()).then_some(warnings);
+            if !warnings.is_empty() {
+                job.warnings.get_or_insert_default().extend(warnings);
+            }
         }
         Told::Cancelled => job.phase = ExportPhase::Cancelled,
         Told::Failed { message, .. } => {

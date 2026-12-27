@@ -6,6 +6,7 @@ use std::sync::Arc;
 use rustix::fs::{Access, access};
 use uncut_compat::trouble;
 use uncut_core::edit::{FrameRange, slice_project};
+use uncut_core::ended::{ended_graphics, ended_sentence};
 use uncut_core::review::manifest;
 use uncut_core::source::media_of;
 use uncut_core::subtitles::{SubtitleFormat, language_tag, without_overlaps, write_subtitles};
@@ -94,6 +95,7 @@ impl Checks<'_> {
         }
         let timeline = Timeline::new(&project);
         check_contents(&timeline, &files)?;
+        let left_out = ended_sentence(&ended_graphics(&whole, range), project.canvas.fps);
         let motion_blur = asked
             .motion_blur
             .unwrap_or_else(|| blurs_by_itself(&project, asked.quality));
@@ -130,7 +132,7 @@ impl Checks<'_> {
             finished_at: None,
             elapsed_seconds: None,
             error: None,
-            warnings: None,
+            warnings: left_out.map(|sentence| vec![sentence]),
             subtitles_file: subtitles
                 .file
                 .as_ref()

@@ -5,8 +5,9 @@ use gpui::{
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, Render, Role,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
+use uncut_core::ended::is_ended;
 use uncut_core::source::media_of;
-use uncut_model::{Item, ItemType};
+use uncut_model::{Id, Item};
 
 use super::agent_change::AgentChange;
 use super::area::AreaPick;
@@ -19,8 +20,8 @@ use super::spot::NoteSpot;
 use crate::assets::Icon;
 use crate::copies::{Copies, Note};
 use crate::desk::Models;
-use crate::parts::{Toasts, go_home, icon, words};
-use crate::shell::takes_files;
+use crate::parts::{Button, Notice, Toasts, go_home, icon, words};
+use crate::shell::{ended, takes_files};
 use crate::theme;
 use crate::timeline::incoming::{EffectDrag, NewDrag};
 use crate::transport::Transport;
@@ -140,8 +141,9 @@ fn notes_of(transport: &Transport, copies: &Copies) -> Vec<Note> {
             let why = transport.trouble(&item.id)?;
             Some(why.to_string())
         });
-        let trouble = trouble.or_else(|| ended_format(item)).map(Note::trouble);
-        let note = trouble.or_else(|| copies.lacks_backwards(project, &playing));
+        let ended = is_ended(item).then(|| ended_note(item));
+        let note = ended.or_else(|| trouble.map(Note::trouble));
+        let note = note.or_else(|| copies.lacks_backwards(project, &playing));
         if let Some(note) = note
             && !notes.contains(&note)
         {
@@ -151,16 +153,31 @@ fn notes_of(transport: &Transport, copies: &Copies) -> Vec<Note> {
     notes
 }
 
-/// Graphics from the time when the preview was a web page.
-fn ended_format(item: &Item) -> Option<String> {
+fn ended_note(item: &Item) -> Note {
     let source = item.src.as_deref().unwrap_or_default();
-    if item.item_type != ItemType::Graphic || source.ends_with(".js") {
-        return None;
-    }
     let file = source.rsplit('/').next().unwrap_or_default();
-    Some(format!(
-        "{file}: HTML graphics are no longer supported. Ask the agent to make it again."
-    ))
+    Note {
+        ended: Some(item.id.clone()),
+        ..Note::trouble(format!(
+            "{file} is from an older version of Uncut and can't be drawn."
+        ))
+    }
+}
+
+/// With the graphic's two ways out.
+fn ended_plate(note: &Note, item: &Id, models: &Models) -> AnyElement {
+    let (asks, asked) = (models.clone(), item.clone());
+    let ask = Button::secondary("remake", "Ask the agent to remake it")
+        .on_press(move |_, _, cx| ended::ask_to_remake(&asked, &asks, cx));
+    let (removes, removed) = (models.clone(), item.clone());
+    let remove = Button::secondary("remove-ended", "Remove")
+        .size(theme::SMALL)
+        .height(theme::DENSE)
+        .on_press(move |_, window, cx| ended::remove(&removed, &removes, window, cx));
+    let notice = Notice::new(item.clone(), note.text.clone())
+        .help(ask)
+        .beside();
+    plate(notice).child(remove).into_any_element()
 }
 
 fn plate(text: impl IntoElement) -> gpui::Div {
@@ -207,7 +224,10 @@ impl Render for Overlay {
             .items_start()
             .gap(px(6.0))
             .children(before)
-            .children(self.notes.iter().map(note));
+            .children(self.notes.iter().map(|it| match &it.ended {
+                Some(item) => ended_plate(it, item, &self.models),
+                None => note(it),
+            }));
         let over = div()
             .id("viewer-overlay")
             .size_full()
@@ -266,28 +286,5 @@ impl Render for Overlay {
             .child(self.change.clone())
             .child(self.toasts.clone());
         takes_files(over, &self.models)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-    use uncut_model::JsonField;
-
-    use super::*;
-
-    fn note_of_graphic(source: &str) -> Option<String> {
-        let item =
-            json!({ "id": "g", "type": "graphic", "src": source, "start": 0, "duration": 30 });
-        ended_format(&Item::from_value(item).unwrap())
-    }
-
-    #[test]
-    fn a_graphic_of_the_ended_format_is_named() {
-        assert_eq!(
-            note_of_graphic("graphics/panel.html").unwrap(),
-            "panel.html: HTML graphics are no longer supported. Ask the agent to make it again."
-        );
-        assert_eq!(note_of_graphic("graphics/panel.js"), None);
     }
 }

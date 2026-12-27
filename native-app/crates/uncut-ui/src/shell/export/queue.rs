@@ -5,12 +5,15 @@ use gpui::{
     ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
     div, px,
 };
+use uncut_core::edit::FrameRange;
+use uncut_core::ended::{EndedGraphic, ended_graphics, ended_sentence};
 use uncut_protocol::{ExportJob, ExportPhase};
 
 use super::ExportSheet;
 use crate::assets::Icon;
 use crate::away;
 use crate::exports::{Exports, download, file_name, is_active, part_of, status};
+use crate::left_out;
 use crate::parts::{Button, Entry, Item, Look as _, Popups, notice_line, words};
 use crate::theme;
 
@@ -50,6 +53,17 @@ fn more_entries(job: &ExportJob, can_repeat: bool, exports: &Entity<Exports>) ->
         });
         entries.push(copy.into());
     }
+    if let Some(warnings) = job
+        .warnings
+        .clone()
+        .filter(|_| job.phase == ExportPhase::Done)
+    {
+        let name = file_name(&job.output).to_string();
+        let about = Item::new("What isn't as in the project", move |window, cx| {
+            left_out::list(format!("What to know about {name}"), &warnings, window, cx);
+        });
+        entries.push(about.into());
+    }
     if can_repeat && job.phase != ExportPhase::Failed && !is_active(job) {
         let (exports, id) = (exports.clone(), job.id.clone());
         let again = Item::new("Export again", move |window, cx| {
@@ -64,6 +78,7 @@ fn row(
     job: &ExportJob,
     can_repeat: bool,
     exports: &Entity<Exports>,
+    show_ended: Option<Button>,
     window: &Window,
     cx: &App,
 ) -> AnyElement {
@@ -118,6 +133,12 @@ fn row(
                 false => exports.clear(&wanted, cx),
             });
         });
+    let warnings = job.warnings.as_deref().unwrap_or_default();
+    let warning = match warnings {
+        [] => None,
+        [one] => Some(one.clone()),
+        [first, rest @ ..] => Some(format!("{first} And {} more.", rest.len())),
+    };
     let text = div()
         .flex()
         .gap(px(8.0))
@@ -128,7 +149,8 @@ fn row(
                 .figures()
                 .truncate()
                 .into_any_element(),
-        });
+        })
+        .children(warning.map(|warning| notice_line(warning).flex_1()));
     div()
         .id(id("export"))
         .role(Role::ProgressIndicator)
@@ -148,6 +170,7 @@ fn row(
                 .child(text)
                 .child(progress_line(job)),
         )
+        .children(show_ended)
         .children(show)
         .children(repeat)
         .children(more)
@@ -156,6 +179,18 @@ fn row(
 }
 
 impl ExportSheet {
+    /// The first graphic that a video lacks, as long as the project still has it there.
+    fn ended_in(&self, job: &ExportJob) -> Option<EndedGraphic> {
+        let warnings = job.warnings.as_ref()?;
+        let part = job.range.as_ref().map(|range| FrameRange {
+            from: range.from,
+            to: range.to,
+        });
+        let ended = ended_graphics(self.project.as_ref()?, part);
+        let told = ended_sentence(&ended, self.film.fps)?;
+        warnings.contains(&told).then(|| ended.into_iter().next())?
+    }
+
     /// As many rows as the window has room for; the others are scrolled to.
     pub fn queue(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let exports = self.models.exports.read(cx);
@@ -163,7 +198,9 @@ impl ExportSheet {
             .shown(cx)
             .map(|job| {
                 let can_repeat = exports.can_repeat(&job.id);
-                row(job, can_repeat, &self.models.exports, window, cx)
+                let ended = self.ended_in(job);
+                let show = ended.map(|it| self.show_ended(format!("ended-{}", job.id), &it));
+                row(job, can_repeat, &self.models.exports, show, window, cx)
             })
             .collect();
         if rows.is_empty() {

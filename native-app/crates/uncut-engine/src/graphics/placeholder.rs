@@ -1,7 +1,8 @@
-//! What the preview shows for a graphic of the HTML kind, which older versions of Uncut drew.
+//! What the preview shows for a graphic that only older versions of Uncut drew.
 
 use std::sync::Arc;
 
+use uncut_core::ended::is_ended;
 use uncut_model::Item;
 use uncut_scene::{
     Color, Fill, FontName, Node, NodeContent, Panel, TextAlign, TextNode, TextStyle, TextWidth,
@@ -18,8 +19,7 @@ const WIDEST: f64 = 0.7;
 
 /// The file of a graphic whose format has ended.
 pub(crate) fn ended(item: &Item) -> Option<&str> {
-    let source = item.src.as_deref()?;
-    (!source.ends_with(".js")).then_some(source)
+    item.src.as_deref().filter(|_| is_ended(item))
 }
 
 pub(crate) fn placeholder(item: &Item, (width, height): (u32, u32)) -> Option<Node> {
@@ -27,7 +27,7 @@ pub(crate) fn placeholder(item: &Item, (width, height): (u32, u32)) -> Option<No
     let (width, height) = (f64::from(width), f64::from(height));
     let side = width.min(height);
     let text = TextNode {
-        text: format!("{file}\nHTML graphics are no longer supported").into(),
+        text: format!("{file}\nFrom an older version of Uncut").into(),
         style: TextStyle {
             fonts: Arc::new([FontName::System]),
             size: SIZE * side,

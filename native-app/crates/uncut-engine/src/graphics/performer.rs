@@ -295,7 +295,7 @@ fn graphic_of(item: &Item, project: &Project) -> Result<Graphic, Trouble> {
     let source = item.src.as_deref().unwrap_or_default();
     let file = source.strip_prefix(FOLDER).unwrap_or(source);
     if ended(item).is_some() {
-        let message = "HTML graphics are no longer supported".to_owned();
+        let message = "it is from an older version of Uncut".to_owned();
         return Err(Trouble::Unreadable(message));
     }
     let canvas = &project.canvas;

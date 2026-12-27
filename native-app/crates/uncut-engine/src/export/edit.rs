@@ -1,15 +1,15 @@
 //! What of the edit goes into the video.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use uncut_core::edit::{FrameRange, slice_project};
+use uncut_core::ended::is_ended;
 use uncut_core::sound::{Measured, mix_note};
 use uncut_core::{DuckCurve, Timeline};
-use uncut_model::{Id, Item, ItemType, Project, Track, TrackKind};
+use uncut_model::{Id, ItemType, Project, Track, TrackKind};
 
 use super::ExportSettings;
-use crate::graphics::ended;
 use crate::{EngineError, MediaLibrary};
 
 const EMPTY: &str = "The timeline is empty: there's nothing to export yet.";
@@ -39,7 +39,6 @@ impl Edit {
         let envelope = |media: &str| library.envelope(&media.to_owned());
         let measured = Measured::of(&heard, &envelope);
         warnings.extend(duck_notes(project, &measured.ducking));
-        warnings.extend(html_graphics(project));
         let seen = if settings.burn_captions {
             Arc::clone(&heard)
         } else {
@@ -73,10 +72,8 @@ pub fn shown_in_video(project: &Project, has_captions: bool) -> Project {
         false => without_captions(project),
     };
     for track in &mut shown.tracks {
-        if track.items.iter().any(|item| is_html_graphic(item)) {
-            Arc::make_mut(track)
-                .items
-                .retain(|item| !is_html_graphic(item));
+        if track.items.iter().any(|item| is_ended(item)) {
+            Arc::make_mut(track).items.retain(|item| !is_ended(item));
         }
     }
     shown
@@ -100,26 +97,6 @@ fn is_for_subtitles(track: &Track) -> bool {
         next.is_none_or(|next| !next.is_ascii_alphanumeric() && next != '_')
     };
     track.kind == TrackKind::Text && rest.is_some_and(ends_there)
-}
-
-/// From the time when Uncut drew graphics as web pages.
-fn is_html_graphic(item: &Item) -> bool {
-    item.item_type == ItemType::Graphic && ended(item).is_some()
-}
-
-fn html_graphics(project: &Project) -> Vec<String> {
-    let items = project.tracks.iter().flat_map(|track| &track.items);
-    let sources = items
-        .filter(|item| is_html_graphic(item))
-        .filter_map(|item| item.src.as_deref());
-    let names = sources.map(|source| source.rsplit('/').next().unwrap_or(source));
-    let unique: BTreeSet<_> = names.collect();
-    let note = |file| {
-        format!(
-            "{file} isn't in the video: HTML graphics are no longer supported. Ask the agent to make it again."
-        )
-    };
-    unique.into_iter().map(note).collect()
 }
 
 fn duck_notes(project: &Project, ducking: &HashMap<Id, DuckCurve>) -> Vec<String> {
@@ -174,9 +151,6 @@ mod tests {
             ] }],
         });
         let project = Project::from_value(project).unwrap();
-        let notes = html_graphics(&project);
-        assert_eq!(notes.len(), 1, "{notes:?}");
-        assert!(notes[0].starts_with("panel.html isn't in the video"));
         let shown = shown_in_video(&project, true);
         let shown: Vec<_> = shown.tracks[0].items.iter().map(|item| &*item.id).collect();
         assert_eq!(shown, ["c"]);

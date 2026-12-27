@@ -15,13 +15,15 @@ use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement, KeyDownEvent, ObjectFit, ParentElement as _, PathPromptOptions, Render, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, img,
-    px,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
+    InteractiveElement as _, IntoElement, KeyDownEvent, ObjectFit, ParentElement as _,
+    PathPromptOptions, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, Window, div, img, px,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use uncut_core::captions::Cards;
+use uncut_core::edit::FrameRange;
+use uncut_core::ended::{EndedGraphic, ended_graphics, ended_sentence};
 use uncut_model::{ItemType, Project};
 
 use self::choices::{
@@ -39,6 +41,7 @@ use crate::exports::is_active;
 use crate::number::{clock, timecode_text};
 use crate::parts::{Button, Entry, Item, Look as _, Notice, Popups, bare_input, sheet_with, words};
 use crate::preferences::{prefer, preferences};
+use crate::shell::ended;
 use crate::theme;
 use crate::timeline::board::Board;
 
@@ -61,6 +64,8 @@ struct ExportSheet {
     shown: f64,
     still: Entity<Still>,
     sizes: Entity<Sizes>,
+    /// Graphics in the chosen part that nothing draws.
+    ended: Vec<EndedGraphic>,
     /// What the sizes were measured of.
     project: Option<Arc<Project>>,
     held: Option<Held>,
@@ -224,6 +229,7 @@ impl ExportSheet {
             shown,
             still,
             sizes,
+            ended: Vec::new(),
             project: None,
             held: None,
             shows_settings: false,
@@ -268,6 +274,8 @@ impl ExportSheet {
             self.project = Some(project.clone());
             self.sizes.update(cx, |sizes, _| sizes.forget());
         }
+        let (from, to) = self.choices.span(&self.film).1;
+        self.ended = ended_graphics(project, Some(FrameRange { from, to }));
         if self.film.end <= 0.0 {
             return;
         }
@@ -539,8 +547,27 @@ impl ExportSheet {
         if let Some(lossy) = &self.lossy {
             return Some(note(lossy.words(), Some(lossy.see_all())));
         }
-        let notes = self.choices.notes(&self.film);
-        (!notes.is_empty()).then(|| note(notes.join(" "), None))
+        let ended = ended_sentence(&self.ended, self.film.fps);
+        let notes: Vec<String> = { ended.into_iter() }
+            .chain(self.choices.notes(&self.film))
+            .collect();
+        let show = self.ended.first();
+        let show = show.map(|graphic| self.show_ended("show-ended", graphic));
+        (!notes.is_empty()).then(|| note(notes.join(" "), show))
+    }
+
+    /// Leaves the sheet for the timeline.
+    fn show_ended(&self, id: impl Into<ElementId>, graphic: &EndedGraphic) -> Button {
+        let (models, graphic) = (self.models.clone(), graphic.clone());
+        let at = clock(graphic.from / self.film.fps);
+        Button::secondary(id, "Show it")
+            .named(format!("Show the graphic at {at}"))
+            .size(theme::SMALL)
+            .height(theme::DENSE)
+            .on_press(move |_, window, cx| {
+                Popups::close_sheet(window, cx);
+                ended::show(&graphic, &models, cx);
+            })
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
