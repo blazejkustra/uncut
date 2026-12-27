@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use indexmap::IndexMap;
+use serde_json::Value;
 use uncut_compat::text::trim;
 use uncut_model::{Frame, Item, ItemType};
 
@@ -11,6 +12,7 @@ use crate::evidence::{Evidence, Missing};
 use crate::text::single_spaced;
 
 const HINT: &str = "Use DM Sans, DM Mono, a font of the brand kit or one installed on this Mac, or add the font's file to the kit (brand_write fonts with file).";
+const EMOJI_HINT: &str = "Tell the user to install an emoji font on the computer that Uncut runs on (fonts-noto-color-emoji on Debian and Ubuntu) and to start Uncut again, or leave the emoji out.";
 const LONGEST_NAME: usize = 80;
 /// What CSS always draws, and the names every Mac knows for its own fonts.
 const GENERIC: [&str; 20] = [
@@ -65,6 +67,54 @@ pub(crate) fn missing_fonts(context: &Context, evidence: &dyn Evidence, findings
     in_theme(context, &mut shelf, findings);
     in_texts(context, &mut shelf, findings);
     in_graphics(context, &mut shelf, findings);
+    in_emoji(context, evidence, findings);
+}
+
+fn in_emoji(context: &Context, evidence: &dyn Evidence, findings: &mut Findings) {
+    let shown = shown_items(context);
+    let lacking = shown.filter(|(item, _)| evidence.lacks_emoji(&words_of(item)));
+    let (items, starts): (Vec<_>, Vec<_>) = lacking
+        .map(|(item, start)| (item.id.clone(), start))
+        .unzip();
+    if items.is_empty() {
+        return;
+    }
+    let message = "No emoji font is installed here, so emoji come out as empty boxes or without their colours.";
+    findings.add(
+        Finding::new("font-missing:emoji".to_owned(), message.to_owned())
+            .items(items)
+            .at(first_of(starts.into_iter()))
+            .hint(EMOJI_HINT),
+    );
+}
+
+/// What a text or captions say, and what a component is given to say.
+fn words_of(item: &Item) -> String {
+    let captions = item.words.iter().flatten().map(|word| word.text.as_str());
+    let edits = item.edits.iter().flatten().map(|edit| edit.text.as_str());
+    let mut words: Vec<_> = item
+        .text
+        .as_deref()
+        .into_iter()
+        .chain(captions)
+        .chain(edits)
+        .collect();
+    let mut props: Vec<_> = item.props.iter().flat_map(|props| props.values()).collect();
+    while let Some(value) = props.pop() {
+        match value {
+            Value::String(text) => words.push(text),
+            Value::Array(list) => props.extend(list),
+            Value::Object(fields) => props.extend(fields.values()),
+            _ => {}
+        }
+    }
+    words.join(" ")
+}
+
+fn shown_items<'a>(context: &Context<'a>) -> impl Iterator<Item = (&'a Item, Frame)> {
+    let lanes = context.lanes.iter();
+    let shown = lanes.filter(|lane| lane.track.hidden != Some(true));
+    shown.flat_map(|lane| lane.placed().map(|(_, item, start)| (item, start)))
 }
 
 fn in_theme(context: &Context, shelf: &mut Shelf, findings: &mut Findings) {
@@ -165,11 +215,7 @@ fn in_graphics(context: &Context, shelf: &mut Shelf, findings: &mut Findings) {
 /// The shown graphics by their file.
 fn graphics<'a>(context: &Context<'a>) -> IndexMap<&'a str, Vec<(&'a Item, Frame)>> {
     let mut graphics: IndexMap<_, Vec<_>> = IndexMap::new();
-    let shown = context
-        .lanes
-        .iter()
-        .filter(|lane| lane.track.hidden != Some(true));
-    for (_, item, start) in shown.flat_map(|lane| lane.placed()) {
+    for (item, start) in shown_items(context) {
         if item.item_type != ItemType::Graphic {
             continue;
         }

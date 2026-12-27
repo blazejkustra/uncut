@@ -8,6 +8,7 @@ use parley::style::{FontFamilyName, FontStyle, GenericFamily};
 use skrifa::FontRef;
 use skrifa::raw::TableProvider as _;
 
+use super::emoji;
 use super::font_files::{family_by_name, read_font};
 
 macro_rules! bundled {
@@ -200,6 +201,11 @@ impl Fonts {
     /// Whether a family is there under this name.
     pub fn has(&self, family: &str) -> bool {
         self.collection.clone().family_id(family).is_some()
+    }
+
+    /// Whether emoji are drawn in colour.
+    pub fn has_emoji(&self) -> bool {
+        emoji::has_font(&mut self.context())
     }
 
     pub(super) fn context(&self) -> FontContext {

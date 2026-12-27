@@ -134,6 +134,64 @@ fn everything_known_leaves_no_gap() {
     assert!(messages[1].contains("asks for \"Papyrus\", which isn't"));
 }
 
+struct NoEmojiFont;
+
+impl Evidence for NoEmojiFont {
+    fn speech_media(&self) -> Option<&HashSet<Id>> {
+        None
+    }
+
+    fn brand(&self) -> Option<Option<&BrandPalette>> {
+        None
+    }
+
+    fn has_font(&self, _family: &str) -> Option<bool> {
+        Some(true)
+    }
+
+    fn lacks_emoji(&self, words: &str) -> bool {
+        words.contains('🔥')
+    }
+
+    fn graphic_fonts(&self, _src: &str) -> Option<GraphicFonts> {
+        None
+    }
+}
+
+#[test]
+fn emoji_without_a_font_are_one_finding_with_every_item() {
+    let title = |id: &str, text: &str, start: i32| json!({ "id": id, "type": "text", "text": text, "start": start, "duration": 60 });
+    let sticker = json!({
+        "id": "fire", "type": "component", "component": "component.sticker",
+        "props": { "emoji": "🔥" }, "start": 90, "duration": 60,
+    });
+    let titles = [title("hot", "Hot 🔥", 30), title("cold", "Cold", 120)];
+    let film = json!({
+        "format": "uncut/0",
+        "name": "Film",
+        "canvas": { "width": 1080, "height": 1350, "fps": 30 },
+        "media": [],
+        "tracks": [
+            { "id": "over", "kind": "video", "name": "Over", "items": [sticker] },
+            { "id": "words", "kind": "text", "name": "Words", "items": titles },
+        ],
+    });
+    let film = Project::from_value(film).expect("a project");
+    let request = Request {
+        rules: RuleSet::Agent,
+        ..Request::default()
+    };
+    let report = run(&film, &NoEmojiFont, request);
+    let mut fonts = report
+        .checks
+        .iter()
+        .filter(|check| check.rule == "font-missing");
+    let finding = &fonts.next().unwrap().finding;
+    assert_eq!(finding.items.as_deref().unwrap(), ["fire", "hot"]);
+    assert_eq!(finding.frame, Some(30.0));
+    assert!(fonts.next().is_none());
+}
+
 #[test]
 fn the_editor_asks_only_about_speech() {
     let report = run(&film(), &NoEvidence, Request::default());

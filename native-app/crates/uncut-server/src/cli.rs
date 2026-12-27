@@ -12,6 +12,7 @@ use uncut_core::release::{Channel, VERSION};
 use clap::Parser;
 use serde_json::json;
 use tokio::signal::unix::{Signal, SignalKind, signal};
+use uncut_scene::Fonts;
 
 use crate::http::is_loopback;
 use crate::pairing::{Pairing, TOKEN_FILE, load_or_make_token};
@@ -29,7 +30,10 @@ const TIME_TO_STOP: Duration = Duration::from_secs(1);
     name = "uncut-server",
     version,
     args_override_self = true,
-    after_help = "uncut-server check-plugin FOLDER says what is wrong with a plugin."
+    after_help = "uncut-server check-plugin FOLDER says what is wrong with a plugin.
+
+Emoji in titles and stickers need an emoji font on this computer. On Debian and Ubuntu it is in the \
+package fonts-noto-color-emoji."
 )]
 struct Arguments {
     /// The address to listen on; 0.0.0.0 lets other computers in
@@ -133,6 +137,13 @@ fn serve(
         VERSION,
         listening.address().port()
     );
+    if !Fonts::load(&[]).has_emoji() {
+        tracing::warn!(
+            "no emoji font is installed: emoji in titles and stickers come out as empty boxes or \
+             without their colours. On Debian and Ubuntu it is in the package \
+             fonts-noto-color-emoji; start again after that"
+        );
+    }
     service.watch_liveness();
     announce(&access, &listening, token_file.as_deref()).map_err(|error| error.to_string())?;
     stops.wait(&service);

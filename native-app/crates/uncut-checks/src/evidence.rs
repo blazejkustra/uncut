@@ -18,6 +18,10 @@ pub trait Evidence {
     fn brand(&self) -> Option<Option<&BrandPalette>>;
     /// Whether a font family is bundled, in the brand kit or installed.
     fn has_font(&self, family: &str) -> Option<bool>;
+    /// Whether these words have emoji and no font here draws them in colour.
+    fn lacks_emoji(&self, _words: &str) -> bool {
+        false
+    }
     /// The fonts the graphic of a file asks for.
     fn graphic_fonts(&self, src: &str) -> Option<GraphicFonts>;
 }

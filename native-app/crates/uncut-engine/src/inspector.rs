@@ -64,6 +64,10 @@ impl Inspector {
         self.fonts.has(family)
     }
 
+    pub fn has_emoji_font(&self) -> bool {
+        self.fonts.has_emoji()
+    }
+
     /// Draws a file of `graphics/` at several moments. An error says what to change.
     pub fn try_out(&mut self, project: &Arc<Project>, file: &str) -> Result<Study, String> {
         self.performer.try_out(project, file)

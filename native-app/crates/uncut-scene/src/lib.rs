@@ -42,7 +42,7 @@ pub use svg::Drawing;
 pub use text::{
     FONT_ENDINGS, FontName, FontProblem, Fonts, Laid, LetterHeights, Line, Marker, Panel,
     PanelRect, PlacedGlyph, Run, STEM_ROOM, TextAlign, TextNode, TextPart, TextSpan, TextStyle,
-    TextWidth, family_in, has_names, is_family, is_font_file, read_font, stem_growth,
+    TextWidth, family_in, has_emoji, has_names, is_family, is_font_file, read_font, stem_growth,
 };
 
 /// The versions this crate's types are made of.

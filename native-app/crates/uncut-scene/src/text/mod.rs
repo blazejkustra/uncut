@@ -14,6 +14,7 @@ mod shape;
 use std::ops::Range;
 use std::sync::Arc;
 
+pub use emoji::has_emoji;
 pub use font_files::{
     FONT_ENDINGS, FontProblem, family_in, has_names, is_family, is_font_file, read_font,
 };

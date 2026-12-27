@@ -14,6 +14,7 @@ use uncut_engine::Inspector;
 use uncut_model::{Id, ItemType};
 use uncut_protocol::PluginChecks;
 use uncut_protocol::agent::IntendedFinding;
+use uncut_scene::has_emoji;
 
 use super::Bench;
 
@@ -223,6 +224,7 @@ fn row(check: &Value, fps: f64) -> Value {
 
 struct Looked<'a> {
     inspector: &'a Inspector,
+    has_emoji_font: bool,
     /// The fonts that graphics ask for, by their files. One that can't be drawn isn't there.
     graphics: HashMap<String, GraphicFonts>,
     brand: Option<BrandPalette>,
@@ -248,6 +250,7 @@ impl<'a> Looked<'a> {
             }
         }
         Self {
+            has_emoji_font: inspector.has_emoji_font(),
             inspector,
             graphics,
             brand,
@@ -266,6 +269,10 @@ impl Evidence for Looked<'_> {
 
     fn has_font(&self, family: &str) -> Option<bool> {
         Some(self.inspector.has_font(family))
+    }
+
+    fn lacks_emoji(&self, words: &str) -> bool {
+        has_emoji(words) && !self.has_emoji_font
     }
 
     fn graphic_fonts(&self, src: &str) -> Option<GraphicFonts> {

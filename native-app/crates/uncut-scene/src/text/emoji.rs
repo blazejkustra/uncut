@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use image::ImageFormat;
 use kurbo::Rect;
+use parley::FontContext;
 use parley::style::{FontFamily, FontFamilyName, GenericFamily};
 use peniko::FontData;
 use skrifa::bitmap::{BitmapData, BitmapFormat, BitmapGlyph, BitmapStrikes, Origin};
@@ -35,6 +36,31 @@ pub(super) fn family() -> FontFamily<'static> {
         ]
         .into(),
     )
+}
+
+/// Whether a font here has pictures for them.
+pub(super) fn has_font(fonts: &mut FontContext) -> bool {
+    let FontContext {
+        collection,
+        source_cache,
+    } = fonts;
+    let named = collection.family_id(FAMILY);
+    let generic: Vec<_> = collection.generic_families(GenericFamily::Emoji).collect();
+    named.into_iter().chain(generic).any(|family| {
+        let family = collection.family(family);
+        family.is_some_and(|family| {
+            let font = family.default_font();
+            font.is_some_and(|font| {
+                let data = font.load(Some(source_cache));
+                data.is_some_and(|data| has_pictures(&FontData::new(data, font.index())))
+            })
+        })
+    })
+}
+
+/// Whether a text has letters that need an emoji font.
+pub fn has_emoji(text: &str) -> bool {
+    !ranges(text).is_empty()
 }
 
 pub(super) fn ranges(text: &str) -> Vec<Range<usize>> {
