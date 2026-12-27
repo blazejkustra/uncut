@@ -15,7 +15,7 @@ use anyhow::{Context, Result, bail};
 use clap::Parser;
 use serde_json::{Value, json};
 
-use crate::cases::{Case, Waiting};
+use crate::cases::{Accepted, Case, Waiting};
 use crate::compare::compare;
 use crate::faults::Fault;
 use crate::mix::{Mixed, Mixer, Sound};
@@ -69,6 +69,7 @@ fn run(cli: &Cli) -> Result<bool> {
     let waiting = Waiting::read(&folder.join("waiting.tsv"))?;
     let judge = Judge {
         mixer: Mixer::new(&folder.join("media.json"))?,
+        accepted: Accepted::read(&folder.join("accepted.tsv"))?,
         folder: &folder,
         out: cli.out.as_deref(),
         tolerance,
@@ -102,6 +103,7 @@ fn read_raw(path: &Path) -> Result<Vec<[f32; 2]>> {
 
 struct Judge<'a> {
     mixer: Mixer,
+    accepted: Accepted,
     folder: &'a Path,
     out: Option<&'a Path>,
     tolerance: Tolerance,
@@ -119,7 +121,7 @@ impl Judge<'_> {
         println!(
             "loudest difference of a 100 ms window in dB, offset in samples, level of what is left when one is taken from the other"
         );
-        let (mut passed, mut waited) = (0, 0);
+        let (mut passed, mut waited, mut accepted) = (0, 0, 0);
         for case in cases {
             let Verdict {
                 likeness,
@@ -136,6 +138,14 @@ impl Judge<'_> {
                     "FAIL nothing is missing any more: take it out of waiting.tsv".to_owned()
                 }
                 (None, [_, ..]) => format!("FAIL the mix leaves out {}", missing.join(", ")),
+                (None, []) if self.accepted.of(&case.name) == Some(&faults.join(", ")) => {
+                    accepted += 1;
+                    format!("ok   accepted: {}", faults.join(", "))
+                }
+                (None, []) if self.accepted.of(&case.name).is_some() => format!(
+                    "FAIL not the difference in accepted.tsv: {}",
+                    faults.join(", ")
+                ),
                 (None, []) if faults.is_empty() => {
                     passed += 1;
                     format!("ok   {}", case.note(mixed.gain))
@@ -145,17 +155,18 @@ impl Judge<'_> {
             println!("{:<30} {likeness}  {verdict}", case.name);
         }
         println!(
-            "{passed} of {} within their tolerances, {waited} waiting for effects that aren't there yet",
+            "{passed} of {} within their tolerances, {accepted} accepted, {waited} waiting for effects that aren't there yet",
             cases.len()
         );
-        Ok(passed + waited == cases.len() && passed > 0)
+        Ok(passed + accepted + waited == cases.len() && passed > 0)
     }
 
-    /// Each fault must be caught by a case that isn't waiting.
+    /// Each fault must be caught by a case that is neither waiting nor accepted.
     fn catches_all_faults(&self, cases: &[Case], waiting: &Waiting) -> Result<bool> {
         let judged: Vec<_> = cases
             .iter()
             .filter(|case| waiting.lane_of(&case.name).is_none())
+            .filter(|case| self.accepted.of(&case.name).is_none())
             .collect();
         let mut missed = 0;
         for fault in Fault::ALL {

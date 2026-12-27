@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_json::Value;
 use uncut_audio::LoudnessGain;
@@ -74,6 +74,25 @@ impl Waiting {
     }
 
     pub fn lane_of(&self, name: &str) -> Option<&str> {
+        self.0.get(name).map(String::as_str)
+    }
+}
+
+/// Meant differences: lines of a name, what the judge says of the case, and why.
+pub struct Accepted(HashMap<String, String>);
+
+impl Accepted {
+    pub fn read(path: &Path) -> Result<Self> {
+        let text = text_of(path)?;
+        let lines = text.lines().filter(|line| !line.starts_with('#'));
+        let pairs = lines.map(|line| match line.split('\t').collect::<Vec<_>>()[..] {
+            [name, said, _why] => Ok((name.to_owned(), said.to_owned())),
+            _ => bail!("expected a name, a difference and a reason: {line}"),
+        });
+        Ok(Self(pairs.collect::<Result<_>>()?))
+    }
+
+    pub fn of(&self, name: &str) -> Option<&str> {
         self.0.get(name).map(String::as_str)
     }
 }

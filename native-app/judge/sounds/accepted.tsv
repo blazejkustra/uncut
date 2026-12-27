@@ -1,0 +1,3 @@
+# Meant differences from the TypeScript app: the case, what the judge says of it, and why. Anything else it says stays a failure.
+pitch-quarter	-3.1 dB more of some frequencies	Accepted on 27 December 2026: the pitch is kept, and a 1:1 match with atempo is not wanted.
+pitch-of-44100	-75.0 cents higher	Accepted on 27 December 2026: the pitch is kept, and a 1:1 match with atempo is not wanted.
