@@ -37,3 +37,15 @@ asking before a big change	card.edit.lines.*	the card says what will be done onc
 every change when the user says no	card.edit.lines.*	the card says what will be done once the user agrees
 exports that aren't made	card.permission.why	a folder that any message of the chat names counts
 exports for the user	card.permission.why	a folder that any message of the chat names counts
+captions of what is said, film 3	last state.turns.0.edits.2.lines.0	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	last state.turns.0.edits.3.lines.0	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	results.1.result.content.0.text	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	results.2.result.content.0.text	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	results.3.result.content.0.text	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	results.4.result.content.0.text	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	results.5.result.content.0.text	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	results.6.result.content.0.text	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	results.7.result.content.0.text	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	results.8.result.content.0.text	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	results.9.result.content.0.text	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	results.11.result.content.0.text	captions share out the words of a sentence evenly over their cards
