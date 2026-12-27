@@ -169,6 +169,65 @@ fn copy_project(from: &std::path::Path, to: &std::path::Path) {
 }
 
 #[test]
+fn a_paste_into_another_project_takes_what_it_can_and_says_what_stays() {
+    let place = Place::new();
+    assert!(place.with_clip(3).quit());
+    let mut project = place.saved();
+    let other = place.path().join("Other.uncut");
+    fs::create_dir(&other).unwrap();
+    let mut empty = project.clone();
+    empty["name"] = json!("Other");
+    empty["media"] = json!([]);
+    empty["tracks"] = json!([
+        { "id": "main", "kind": "video", "role": "main", "name": "Main", "items": [] },
+    ]);
+    fs::write(other.join("project.json"), empty.to_string()).unwrap();
+    let tracks = project["tracks"].as_array_mut().unwrap();
+    let above = json!([
+        { "id": "over", "kind": "text", "name": "Over", "items": [
+            { "id": "words", "type": "text", "text": "Day four", "start": 0, "duration": 60 },
+        ] },
+        { "id": "drawn", "kind": "video", "name": "Drawn", "items": [
+            { "id": "old", "type": "graphic", "src": "graphics/panel.html", "start": 30, "duration": 30 },
+        ] },
+    ]);
+    tracks.splice(0..0, above.as_array().unwrap().clone());
+    fs::write(place.film().join("project.json"), project.to_string()).unwrap();
+
+    let mut app = place.open();
+    let title = app.on_lane("V3", 20.0);
+    app.click(title);
+    app.key("cmd+a");
+    app.key("cmd+c");
+    app.tell(json!({ "do": "open", "path": other }));
+    app.until("the other project", |app| {
+        app.state()["project"]["dir"] == json!(other)
+    });
+    app.key("cmd+v");
+    app.until("said", |app| {
+        app.says(
+            "Pasted without “Graphic: panel.html”. It works only in the project it comes from.",
+        )
+    });
+    app.until("the picture", crate::real::has_picture);
+    app.until("no trouble", |app| !app.says("the file is missing"));
+    app.picture("pasted-across");
+    let saved = || {
+        let text = fs::read_to_string(other.join("project.json")).unwrap();
+        serde_json::from_str::<Value>(&text).unwrap()
+    };
+    app.until("saved", |_| saved()["media"][0].is_object());
+    let film = place.film();
+    let path = saved()["media"][0]["path"].as_str().unwrap().to_owned();
+    assert!(
+        film.join(&path).is_file() && path.starts_with('/'),
+        "{path}"
+    );
+    app.key("cmd+z");
+    app.until("one step back", |_| saved()["media"] == json!([]));
+}
+
+#[test]
 fn a_name_has_at_most_a_hundred_letters() {
     let place = Place::new();
     let mut app = place.open();

@@ -34,6 +34,7 @@ mod value;
 
 use std::collections::HashMap;
 
+use gpui::SharedString;
 use uncut_core::Timeline;
 use uncut_core::plan as core;
 use uncut_model::{Id, Op, Project};
@@ -73,7 +74,7 @@ pub use mixer::{
 };
 pub use moves::{move_option, set_move_option};
 pub use parts::{change_element, moved_span, reset_element};
-pub use paste::{duplicate, paste};
+pub use paste::{duplicate, paste, paste_from};
 pub use placing::{Placement, put};
 pub use rearrange::{
     add_track_beside, fit_to_video, group, lock_around_stretch, lock_the_rest, mark_stretch,
@@ -90,7 +91,7 @@ pub use style::{
     set_look_of_text, set_style, set_text, set_text_number, show_text, switch_around,
 };
 pub use trim::{Along, set_length, trim, trim_to_fit};
-pub use uncut_core::plan::{Copied, Snap, TrackSwitch as Switch};
+pub use uncut_core::plan::{Copied, Origin, Snap, TrackSwitch as Switch};
 pub use value::{Fade, delete_track, flip, rename_track, set_fade, set_volume, sound_of};
 
 /// How near an edge must come to stick, in frames.
@@ -116,7 +117,7 @@ pub struct Plan {
     /// Footage of the main track plays elsewhere after it, and what lies over it can follow.
     pub moves_footage: bool,
     /// What else it does, said once it is sent.
-    pub note: Option<&'static str>,
+    pub note: Option<SharedString>,
 }
 
 /// Where an item will be, drawn as an outline.
@@ -186,7 +187,7 @@ impl Plan {
             |moved| Self {
                 snapped: self.snapped,
                 select: self.select.clone(),
-                note: self.note,
+                note: self.note.clone(),
                 ..moved
             },
         )
@@ -200,7 +201,7 @@ impl Plan {
     }
 
     fn noting(self, is_so: bool, note: &'static str) -> Self {
-        let note = (is_so && !self.ops.is_empty()).then_some(note);
+        let note = (is_so && !self.ops.is_empty()).then_some(note.into());
         Self { note, ..self }
     }
 

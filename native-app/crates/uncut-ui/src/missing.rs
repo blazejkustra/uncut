@@ -53,6 +53,8 @@ impl Missing {
         .detach();
         cx.subscribe_in(session, window, |this, _, _: &Edited, window, cx| {
             if this.has_other_files(cx) {
+                let transport = this.transport.clone();
+                transport.update(cx, |transport, cx| transport.forget_troubles(cx));
                 this.look(window, cx);
             }
         })

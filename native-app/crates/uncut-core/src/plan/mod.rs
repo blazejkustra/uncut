@@ -28,6 +28,7 @@ mod media;
 mod nest;
 mod overlays;
 mod pairs;
+mod paste_across;
 mod place;
 mod place_multi;
 mod place_take;
@@ -75,6 +76,7 @@ pub use look::{Look, Sighted, ToSee};
 pub use many::{ManyPlan, plan_for_all};
 pub use media::{FitMode, Fitted, MediaRemoval, fitting_fade, used_media};
 pub use pairs::{inserted_clips, is_empty_for_clip_sounds, with_sound_pairs};
+pub use paste_across::{Origin, PastedAcross};
 pub use place::{
     IMAGE_SECONDS, MediaPart, MediaPlacement, PlaceAt, PlacedItem, item_type_for, place_media,
     placed_length,

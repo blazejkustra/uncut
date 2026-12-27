@@ -1,6 +1,8 @@
 //! Copies of items at another place: paste, duplicate and a drag that copies.
 
-use uncut_core::plan::{Copied, Pasted};
+use std::path::Path;
+
+use uncut_core::plan::{Copied, Origin, Pasted};
 use uncut_model::Id;
 
 use super::super::board::Board;
@@ -14,6 +16,39 @@ fn put(board: &Board, pasted: Pasted) -> Planned {
 /// one. A clip of the main track goes in after the clip under the frame and the rest moves along.
 pub fn paste(board: &Board, copied: &[Copied], frame: f64) -> Planned {
     put(board, board.desk().paste(copied, frame)?)
+}
+
+/// The same for items of another project. `folder` is this one's own.
+pub fn paste_from(
+    board: &Board,
+    origin: &Origin,
+    copied: &[Copied],
+    folder: &Path,
+    frame: f64,
+) -> Planned {
+    let across = board.desk().paste_from(origin, copied, folder, frame)?;
+    let names = listed(&across.left_out);
+    let why = match origin.folder == folder {
+        true => "What it plays was deleted.",
+        false => "It works only in the project it comes from.",
+    };
+    if across.pasted.items.is_empty() {
+        return Err(format!("{names} can't be pasted. {why}"));
+    }
+    let mut plan = put(board, across.pasted)?;
+    if !names.is_empty() {
+        plan.note = Some(format!("Pasted without {names}. {why}").into());
+    }
+    Ok(plan)
+}
+
+/// "Panel", or "Panel and 3 more".
+fn listed(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [only] => format!("“{only}”"),
+        [first, rest @ ..] => format!("“{first}” and {} more", rest.len()),
+    }
 }
 
 /// Copies right after the items themselves.

@@ -1,18 +1,22 @@
 //! The items that were cut or copied. All windows share them; macOS's own clipboard keeps its
 //! text, as items are no text.
 
+use std::path::Path;
+use std::sync::Arc;
+
 use gpui::{App, ClipboardEntry, ClipboardItem, Global, Window};
 use uncut_protocol::Import;
 
 use crate::app::is_driven;
 use crate::desk::Models;
-use crate::session::Session;
 use crate::timeline::lanes::import_from_this_mac;
-use crate::timeline::plan::{Copied, delete, paste};
+use crate::timeline::plan::{Copied, Origin, delete, paste_from};
 
 #[derive(Default)]
 pub struct Clipboard {
     copied: Vec<Copied>,
+    /// Where they come from.
+    origin: Option<Origin>,
     /// What macOS's clipboard had then. Files that were copied later are newer than the items.
     system: Option<ClipboardItem>,
 }
@@ -33,14 +37,22 @@ pub fn count(cx: &App) -> usize {
 /// Keeps the selection. False if nothing in it can be copied.
 pub fn copy_selected(models: &Models, cx: &mut App) -> bool {
     let session = models.session.read(cx);
-    let Some(board) = session.kept_board() else {
+    let (Some(board), Some(open)) = (session.kept_board(), session.open()) else {
         return false;
     };
     let copied = board.desk().copy(&session.selected);
+    let origin = Some(Origin {
+        project: Arc::clone(board.desk().project()),
+        folder: open.snapshot.dir.clone().into(),
+    });
     let has_any = !copied.is_empty();
     if has_any {
         let system = of_system(cx);
-        *cx.default_global::<Clipboard>() = Clipboard { copied, system };
+        *cx.default_global::<Clipboard>() = Clipboard {
+            copied,
+            origin,
+            system,
+        };
     }
     has_any
 }
@@ -92,24 +104,18 @@ pub fn cut_selected(models: &Models, window: &mut Window, cx: &mut App) {
 }
 
 pub fn paste_at(frame: f64, models: &Models, window: &mut Window, cx: &mut App) {
-    let copied = match cx.try_global::<Clipboard>() {
-        Some(clipboard) => clipboard.copied.clone(),
-        None => Vec::new(),
+    let clipboard = cx.try_global::<Clipboard>();
+    let Some((copied, origin)) =
+        clipboard.and_then(|it| Some((it.copied.clone(), it.origin.clone()?)))
+    else {
+        return;
     };
     models.session.update(cx, |session, cx| {
-        let Some(board) = session.kept_board() else {
+        let (Some(board), Some(open)) = (session.kept_board(), session.open()) else {
             return;
         };
-        let is_known = |media: &str| board.project.media.iter().any(|it| it.id == media);
-        let mut media = copied.iter().filter_map(|one| one.item.media.as_deref());
-        let has_all = media.all(is_known);
-        match has_all {
-            true => session.edit(paste(&board, &copied, frame), window, cx),
-            false => Session::say(
-                "What you copied uses media that isn't in this project.",
-                window,
-                cx,
-            ),
-        }
+        let folder = Path::new(&open.snapshot.dir);
+        let plan = paste_from(&board, &origin, &copied, folder, frame);
+        session.edit(plan, window, cx);
     });
 }
