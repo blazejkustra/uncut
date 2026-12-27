@@ -50,8 +50,11 @@ fn a_kit_a_template_and_a_skill_are_used_from_the_window() {
     app.write(press.to_str().unwrap());
     app.press("Make a kit");
     app.until("the kit's colours", |app| app.says("#FF5A1F"));
+    let before = app.state()["project"]["revision"].clone();
     app.press("Apply to the edit");
-    app.until("the kit on the title", |_| colour(place) != "#2288ff");
+    app.until("the kit on the title", |app| {
+        app.state()["project"]["revision"] != before && colour(place) != "#2288ff"
+    });
     app.key("cmd+z");
     app.until("the old colour", |_| colour(place) == "#2288ff");
 
