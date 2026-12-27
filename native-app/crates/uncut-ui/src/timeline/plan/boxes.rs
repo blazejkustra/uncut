@@ -45,9 +45,14 @@ pub fn keys_of(item: &Item) -> &[Keyframe] {
     item.keys.as_deref().unwrap_or_default()
 }
 
+/// A graphic fills the picture and has no keys, whatever its file says. Its elements move instead.
+pub fn has_place(item: &Item) -> bool {
+    item.item_type != ItemType::Graphic
+}
+
 pub fn is_keyed(item: &Item, property: KeyProperty) -> bool {
     let mut keys = keys_of(item).iter();
-    keys.any(|key| key_value(key, property).is_some())
+    has_place(item) && keys.any(|key| key_value(key, property).is_some())
 }
 
 pub(super) fn with_key(
@@ -211,7 +216,8 @@ pub fn property_of(value: Value) -> Option<KeyProperty> {
 /// A key at the playhead with the value it has there, or none if there is one.
 pub fn toggle_key(board: &Board, id: &str, value: Value, frame: f64) -> Planned {
     let clip = board.at(placed(board, id)?);
-    let property = property_of(value).ok_or("That value has no keys.")?;
+    let property = property_of(value).filter(|_| has_place(&clip.item));
+    let property = property.ok_or("That value has no keys.")?;
     if !is_text(clip) {
         return board.desk().toggle_key(id, property, frame).map(Plan::from);
     }

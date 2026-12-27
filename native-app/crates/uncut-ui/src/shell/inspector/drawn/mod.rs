@@ -272,15 +272,17 @@ impl Items<'_> {
     }
 
     pub fn graphic_layout(&self, cx: &App) -> Section {
-        let mut rows = vec![
-            self.pair(Value::X, Value::Y, cx),
-            self.pair(Value::Width, Value::Height, cx),
-            self.value(Value::Rotation, cx),
-            self.value(Value::Opacity, cx),
-            self.alignment(),
-        ];
+        let placed = self.placed();
+        let mut rows = Vec::new();
+        if let Some(placed) = &placed {
+            rows.push(placed.pair(Value::X, Value::Y, cx));
+            rows.push(placed.pair(Value::Width, Value::Height, cx));
+            rows.push(placed.value(Value::Rotation, cx));
+        }
+        rows.push(self.value(Value::Opacity, cx));
+        rows.extend(placed.as_ref().map(Items::alignment));
         rows.extend(self.layer());
-        rows.extend(self.keys(cx));
+        rows.extend(placed.and_then(|placed| placed.keys(cx)));
         Section::new("Layout", rows)
     }
 }

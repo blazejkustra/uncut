@@ -5,6 +5,7 @@ use std::fs;
 use serde_json::{Value, json};
 
 use crate::app::{App, At, middle};
+use crate::inspector::typed;
 use crate::real::import;
 use crate::studio::{NARROW, Studio};
 
@@ -386,6 +387,40 @@ fn elements_of_a_graphic_are_picked_and_moved_in_the_picture() {
     app.click(corner);
     assert_eq!(chosen_element(&mut app), Value::Null, "nothing is there");
     assert_eq!(app.selected(), ["headline"]);
+    assert!(app.quit());
+}
+
+#[test]
+fn a_whole_graphic_offers_only_what_changes_it() {
+    let studio = Studio::new(&json!([]));
+    with_graphic(&studio);
+    let mut saved = studio.place.saved();
+    let kept = json!({ "x": 40, "w": 600, "rotate": 10 });
+    saved["tracks"][0]["items"][0]["transform"] = kept.clone();
+    fs::write(studio.place.film().join("project.json"), saved.to_string()).unwrap();
+    let mut app = studio.open();
+    app.until("the elements", |app| {
+        app.says("Headline, element, 1.5 to 3.0 seconds")
+    });
+    let inside = block(&mut app, "Headline", 1.5, 3.0);
+    app.click(inside);
+    app.key("escape");
+    app.press("Inspector");
+    app.wait();
+    assert_eq!(app.selected(), ["headline"]);
+    assert_eq!(app.state()["onPicture"]["boxes"][0]["id"], "headline");
+    for name in ["X", "Y", "W", "H", "Rotation", "To the left edge"] {
+        assert!(app.find(name).is_none(), "{name} changes nothing");
+    }
+    assert_eq!(app.state()["onPicture"]["handles"], json!({}));
+    app.picture("graphic-layout");
+    typed(&mut app, "Opacity", "50");
+    let faded = saved_as(&mut app, &studio, "the opacity", |it| {
+        it["transform"]["opacity"] == 0.5
+    });
+    for (name, value) in kept.as_object().unwrap() {
+        assert_eq!(faded["transform"][name], *value, "the file keeps {name}");
+    }
     assert!(app.quit());
 }
 

@@ -42,7 +42,7 @@ use super::board::{At, Board, Place, name_of};
 pub use aligning::{Side, align_in_picture};
 pub use arrange::{add_media, drop_media, is_generated, place_of_added};
 pub use boxes::{
-    is_keyed, key_value, keys_of, property_of, reset_box, set_box, set_fit, toggle_key,
+    has_place, is_keyed, key_value, keys_of, property_of, reset_box, set_box, set_fit, toggle_key,
 };
 pub use canvas::{SIDES, resize_canvas};
 pub use captions::{edit_captions, highlight_captions, set_caption_lines, style_captions};

@@ -15,7 +15,9 @@ use crate::menus::add_chips;
 use crate::parts::{Button, ColourField, Diamond, Keyed, Look as _, Paint, Select, Switch, words};
 use crate::theme;
 use crate::timeline::board::{Board, Clip};
-use crate::timeline::plan::{self, Planned, for_all, is_keyed, key_value, keys_of, property_of};
+use crate::timeline::plan::{
+    self, Planned, for_all, has_place, is_keyed, key_value, keys_of, property_of,
+};
 use crate::values::effects::Param;
 use crate::values::{
     Keep, Shared, Value, apply, is_sound, local_frame, named, offered, shared, value_field,
@@ -130,7 +132,7 @@ impl<'a> Items<'a> {
     }
 
     fn keyed(&self, value: Value, cx: &App) -> Option<Keyed> {
-        let property = property_of(value)?;
+        let property = property_of(value).filter(|_| has_place(self.item()))?;
         let frame = self.models.transport.read(cx).frame();
         let is_here = |clip: &Clip| {
             let local = local_frame(clip, frame);

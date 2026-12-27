@@ -42,7 +42,7 @@ use crate::session::Pick;
 use crate::stage::Tool;
 use crate::theme;
 use crate::timeline::board::Board;
-use crate::timeline::plan::{Placement, put};
+use crate::timeline::plan::{Placement, has_place, put};
 use crate::transport::redraw_when_still;
 use crate::values::{Keep, apply};
 
@@ -641,7 +641,10 @@ impl OnPicture {
         let selected = &self.models.session.read(cx).selected;
         match &self.hover {
             Some(Hover::Handle(pull)) => cursor_of(*pull, turn),
-            Some(Hover::Item(id)) if selected.contains(id) => CursorStyle::OpenHand,
+            Some(Hover::Item(id)) if selected.contains(id) => match self.selected_graphic(cx) {
+                Some(_) => CursorStyle::Arrow,
+                None => CursorStyle::OpenHand,
+            },
             Some(Hover::Item(_)) => CursorStyle::PointingHand,
             Some(Hover::Element(_)) | None => CursorStyle::Arrow,
         }
@@ -811,7 +814,13 @@ impl OnPicture {
             .as_ref()
             .and_then(|board| board.clip(session.selected.first()?));
         clip.map_or("Items in the picture".to_string(), |clip| {
-            format!("{} in the picture, the arrow keys move it", clip.name)
+            match has_place(&clip.item) {
+                true => format!("{} in the picture, the arrow keys move it", clip.name),
+                false => format!(
+                    "{} fills the picture, a click picks its elements",
+                    clip.name
+                ),
+            }
         })
     }
 }

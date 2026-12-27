@@ -10,7 +10,7 @@ use uncut_model::{Item, ItemType, ModuleUse, TimedModule, Track, Transform};
 use super::effects::{CROP, MASK, Param};
 use super::{Slot, Value};
 use crate::timeline::board::{Board, Clip};
-use crate::timeline::plan::{move_option, sound_of};
+use crate::timeline::plan::{has_place, move_option, sound_of};
 
 /// The frame of the item under the playhead, or the nearest it has.
 pub fn local_frame(clip: &Clip, frame: f64) -> f64 {
@@ -27,7 +27,8 @@ pub fn picture_box(board: &Board, clip: &Clip, frame: f64) -> ClipBox {
     let rest = Transform::new();
     let transform = clip.item.transform.as_ref().unwrap_or(&rest);
     let picture = clip.media.as_ref().and_then(|media| Size::of_media(media));
-    ClipBox::at(transform, clip.item.keys.as_deref(), canvas, picture, local)
+    let keys = clip.item.keys.as_deref().filter(|_| has_place(&clip.item));
+    ClipBox::at(transform, keys, canvas, picture, local)
 }
 
 /// A text as it is drawn: its own numbers, else those of its look.

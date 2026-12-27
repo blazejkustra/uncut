@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use uncut_compat::json::{is_truthy, number};
 use uncut_compat::text::{trim, utf16_len};
 use uncut_core::arrange::{link_lines, with_links};
+use uncut_core::edit::ignored_places;
 use uncut_core::plan::agent::{
     expand_ops, expand_shaders, expand_subjects, project_diff, refusal_fixes, shape_hint,
     unknown_op,
@@ -261,6 +262,8 @@ struct Planned {
     followed: Vec<String>,
     /// Lines about objects that were lost on the way.
     tracked: Vec<String>,
+    /// Lines about fields that change nothing.
+    ignored: Vec<String>,
 }
 
 impl Planned {
@@ -270,6 +273,7 @@ impl Planned {
             ("graphicsRetimed", self.retimed.clone().into()),
             ("linkedFollowed", self.followed.clone().into()),
             ("tracked", self.tracked.clone().into()),
+            ("ignored", self.ignored.clone().into()),
         ] {
             if notes.as_array().is_some_and(|notes| !notes.is_empty()) {
                 answer[key] = notes;
@@ -317,6 +321,7 @@ fn plan(
         retimed: retime_notes(&retimed.graphics, project.canvas.fps),
         followed,
         tracked,
+        ignored: ignored_places(project, &retimed.ops),
     })
 }
 
@@ -349,5 +354,37 @@ fn add_length(answer: &mut Value, project: &Project) {
 fn put(answer: &mut Value, key: &str, value: Value) {
     if is_truthy(&value) {
         answer[key] = value;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_answer_says_which_fields_a_graphic_ignores() {
+        let project = json!({
+            "format": "uncut/0",
+            "name": "Ignored",
+            "media": [],
+            "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+            "tracks": [{ "id": "over", "kind": "video", "name": "Over", "items": [{
+                "id": "chart", "type": "graphic", "src": "graphics/chart.js", "start": 0,
+                "duration": 60, "transform": { "x": 40 },
+            }] }],
+        });
+        let project = Arc::new(Project::from_value(project).unwrap());
+        let told = |transform: Value| {
+            let set = json!({ "transform": transform });
+            let op = json!({ "op": "update_item", "item": "chart", "set": set });
+            let planned = plan(&project, &[op], &Kit::default(), &Sights::default()).unwrap();
+            let mut answer = json!({});
+            planned.add_notes(&mut answer);
+            answer["ignored"][0].as_str().map(str::to_owned)
+        };
+        let line = told(json!({ "x": 40, "y": 200, "scale": 0.5, "opacity": 0.5 })).unwrap();
+        assert!(line.contains("transform y, scale has no effect"), "{line}");
+        assert!(line.contains("graphic_elements"), "{line}");
+        assert_eq!(told(json!({ "x": 40, "opacity": 0.5 })), None);
     }
 }

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::Value;
-use uncut_model::{ItemType, Object, Op, Problem, Project, Track};
+use uncut_model::{ItemType, JsonField, Object, Op, Problem, Project, Track};
 
 /// Keys an item can have and its type may ignore.
 #[derive(Clone, Copy)]
@@ -140,4 +140,63 @@ fn known_items(tracks: &[Arc<Track>]) -> HashMap<String, Known> {
         (item.id.clone(), known)
     });
     known.collect()
+}
+
+/// Lines for an agent about the places and sizes that its ops give to graphics, which always fill the
+/// canvas. What an item had before is no news: a transform is sent whole.
+pub fn ignored_places(project: &Project, ops: &[Op]) -> Vec<String> {
+    ignored_in(project, &project.tracks, ops)
+}
+
+fn ignored_in(project: &Project, tracks: &[Arc<Track>], ops: &[Op]) -> Vec<String> {
+    let mut graphics = graphics_in(tracks);
+    let mut lines = Vec::new();
+    for op in ops {
+        match op {
+            Op::InsertItem(op) => {
+                let field = |name| op.item.get(name).and_then(Value::as_str);
+                if let (Some("graphic"), Some(id)) = (field("type"), field("id")) {
+                    lines.extend(ignored_place(id, &op.item, &Object::new()));
+                    graphics.insert(id.to_owned(), Object::new());
+                }
+            }
+            Op::UpdateItem(op) => {
+                let before = graphics.get(&*op.item);
+                lines.extend(before.and_then(|before| ignored_place(&op.item, &op.set, before)));
+            }
+            Op::EditSequence(op) => {
+                let sequence = project.sequence(&op.sequence);
+                let tracks = sequence.map_or(&[][..], |sequence| &sequence.tracks);
+                lines.extend(ignored_in(project, tracks, &op.ops));
+            }
+            _ => {}
+        }
+    }
+    lines
+}
+
+/// The transforms of the graphics.
+fn graphics_in(tracks: &[Arc<Track>]) -> HashMap<String, Object> {
+    let items = tracks.iter().flat_map(|track| &track.items);
+    let graphics = items.filter(|item| item.item_type == ItemType::Graphic);
+    let transforms = graphics.map(|item| {
+        let transform = item.transform.as_ref().map(JsonField::to_value);
+        let transform = transform.and_then(|it| it.as_object().cloned());
+        (item.id.to_string(), transform.unwrap_or_default())
+    });
+    transforms.collect()
+}
+
+fn ignored_place(id: &str, fields: &Object, before: &Object) -> Option<String> {
+    let transform = fields.get("transform")?.as_object()?;
+    let new = transform.iter().filter(|(name, value)| {
+        *name != "opacity" && !value.is_null() && before.get(name.as_str()) != Some(value)
+    });
+    let names: Vec<&str> = new.map(|(name, _)| name.as_str()).collect();
+    (!names.is_empty()).then(|| {
+        let names = names.join(", ");
+        format!(
+            "\"{id}\" is a graphic item, which fills the canvas: transform {names} has no effect on it. Move or scale its parts with graphic_elements (x, y, scale per element), or change its script."
+        )
+    })
 }

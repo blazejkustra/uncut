@@ -12,7 +12,7 @@ use crate::parts::Button;
 use crate::shell::item_chip;
 use crate::theme;
 use crate::timeline::board::{Board, Clip};
-use crate::timeline::plan::{Plan, sound_of};
+use crate::timeline::plan::{Plan, has_place, sound_of};
 use crate::values::{Keep, Value, apply, is_sound};
 
 impl<'a> Items<'a> {
@@ -25,6 +25,10 @@ impl<'a> Items<'a> {
             .collect();
         let lead = self.board.clip(ids.first()?)?;
         Some(Items::new(self.models, self.board, ids, lead))
+    }
+
+    pub fn placed(&self) -> Option<Items<'a>> {
+        self.only(|clip| has_place(&clip.item))
     }
 
     /// The sounds among them, and those of their clips.
@@ -44,7 +48,8 @@ pub fn sections(items: &Items, cx: &App) -> Vec<Section> {
     let is_footage = |clip: &Clip| is_seen(clip) && clip.item.item_type == ItemType::Clip;
     let mut sections = Vec::new();
     if let Some(pictures) = items.only(is_seen) {
-        let rows = vec![pictures.value(Value::Opacity, cx), pictures.alignment()];
+        let mut rows = vec![pictures.value(Value::Opacity, cx)];
+        rows.extend(pictures.placed().map(|placed| placed.alignment()));
         sections.push(Section::new("Picture", rows));
     }
     if let Some(timed) = items.only(Clip::is_timed) {

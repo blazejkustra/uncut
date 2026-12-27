@@ -141,7 +141,7 @@ impl HeldElement {
 }
 
 impl OnPicture {
-    fn selected_graphic(&self, cx: &App) -> Option<(Arc<Board>, Id)> {
+    pub(super) fn selected_graphic(&self, cx: &App) -> Option<(Arc<Board>, Id)> {
         let session = self.models.session.read(cx);
         let [only] = &session.selected[..] else {
             return None;
