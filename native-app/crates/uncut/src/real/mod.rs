@@ -30,6 +30,10 @@ pub use setup::Mac;
 
 /// Where Homebrew and MacPorts put programs. An app that Finder starts isn't told of them.
 const PROGRAM_FOLDERS: [&str; 3] = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"];
+/// The same, in the home folder.
+const OWN_FOLDERS: [&str; 3] = [".local/bin", "bin", ".nix-profile/bin"];
+/// The programs that come with the app, seen from the folder of the app's own program.
+const SHIPPED: &str = "../Resources/tools/bin";
 
 /// Makes what new windows work with, and ends it all when the app quits.
 pub struct Windows {
@@ -92,12 +96,20 @@ impl Drop for EndsWithWindow {
     }
 }
 
+/// The shipped programs come last: an installed ffmpeg can do more than they.
 fn program_path() -> OsString {
     let own = std::env::var_os("PATH").unwrap_or_default();
-    let known: Vec<_> = std::env::split_paths(&own).collect();
+    let mut all: Vec<PathBuf> = std::env::split_paths(&own).collect();
+    let home = std::env::home_dir().unwrap_or_default();
+    let program = std::env::current_exe().ok();
+    let shipped = program.and_then(|program| Some(program.parent()?.join(SHIPPED)));
     let usual = PROGRAM_FOLDERS.iter().map(PathBuf::from);
-    let more = usual.filter(|folder| !known.contains(folder));
-    let all: Vec<_> = known.iter().cloned().chain(more).collect();
+    let usual = usual.chain(OWN_FOLDERS.iter().map(|folder| home.join(folder)));
+    for folder in usual.chain(shipped) {
+        if !all.contains(&folder) {
+            all.push(folder);
+        }
+    }
     std::env::join_paths(all).unwrap_or(own)
 }
 

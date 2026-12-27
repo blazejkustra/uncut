@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Animation, AnimationExt as _, Context, InteractiveElement as _, IntoElement,
@@ -38,6 +40,13 @@ impl Toast {
     }
 }
 
+/// As long as it takes to read.
+fn time_for(text: &str) -> Duration {
+    const PER_LETTER: Duration = Duration::from_millis(80);
+    let time = PER_LETTER * text.chars().count() as u32;
+    time.clamp(theme::TOAST_FOR, theme::TOAST_MOST)
+}
+
 /// One toast at a time.
 #[derive(Default)]
 pub struct Toasts {
@@ -52,14 +61,30 @@ impl Toasts {
         let stays = toast.is_error;
         self.shown = Some(toast);
         self.count += 1;
-        self._leaves = (!stays).then(|| {
-            cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(theme::TOAST_FOR).await;
-                this.update(cx, Self::close).ok();
-            })
-        });
+        self._leaves = None;
+        if !stays {
+            self.leave_later(cx);
+        }
         cx.notify();
         self.count
+    }
+
+    fn leave_later(&mut self, cx: &mut Context<Self>) {
+        let Some(toast) = &self.shown else { return };
+        let time = time_for(&toast.text);
+        self._leaves = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(time).await;
+            this.update(cx, Self::close).ok();
+        }));
+    }
+
+    /// It stays as long as the pointer is on it.
+    fn hover(&mut self, is_over: bool, cx: &mut Context<Self>) {
+        self._leaves = None;
+        let stays = self.shown.as_ref().is_some_and(|toast| toast.is_error);
+        if !is_over && !stays {
+            self.leave_later(cx);
+        }
     }
 
     /// Closes that toast, if it's still the one that shows.
@@ -104,6 +129,7 @@ impl Render for Toasts {
             })
             .aria_label(toast.text.clone())
             .occlude()
+            .on_hover(cx.listener(|this, is_over: &bool, _, cx| this.hover(*is_over, cx)))
             .popover()
             .flex()
             .items_center()

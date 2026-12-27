@@ -12,7 +12,7 @@ use uncut_model::Id;
 use crate::agent::{Access, Effort};
 use crate::keymap::Choice;
 use crate::layout::{Shape, ViewKind};
-use crate::shell::KeptExport;
+use crate::shell::{KeptExport, Rail};
 use crate::timeline::geometry::LaneSize;
 use crate::window_size::WindowSizes;
 
@@ -56,6 +56,9 @@ pub struct Preferences {
     /// The view and the panels a new window starts with. None after a reset.
     pub panels: Option<Panels>,
     pub window_sizes: WindowSizes,
+    pub rail: Rail,
+    /// The folders of projects whose History was open last, the newest first.
+    pub shows_history: Vec<String>,
     /// As the last export was made.
     pub export: Option<KeptExport>,
     pub export_folder: Option<String>,
@@ -132,6 +135,8 @@ impl Default for Preferences {
             keymap: Choice::default(),
             panels: None,
             window_sizes: WindowSizes::default(),
+            rail: Rail::default(),
+            shows_history: Vec::new(),
             export: None,
             export_folder: None,
             agent_choices: Vec::new(),
@@ -147,6 +152,14 @@ impl Preferences {
             .retain(|kept| kept.project != choice.project);
         self.agent_choices.insert(0, choice);
         self.agent_choices.truncate(MOST_CHOICES);
+    }
+
+    pub fn keep_history_open(&mut self, project: String, is_open: bool) {
+        self.shows_history.retain(|kept| *kept != project);
+        if is_open {
+            self.shows_history.insert(0, project);
+            self.shows_history.truncate(MOST_CHOICES);
+        }
     }
 
     pub fn keep_lane_heights(&mut self, heights: LaneHeights) {

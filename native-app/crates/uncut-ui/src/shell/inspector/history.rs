@@ -152,7 +152,8 @@ impl History {
                 words(label, theme::BODY, theme::TEXT)
                     .flex_1()
                     .min_w_0()
-                    .truncate(),
+                    .truncate()
+                    .when(!entry.current, |label| label.line_through()),
             )
             .child(
                 words(when, theme::SMALL, theme::TEXT_3)

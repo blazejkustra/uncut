@@ -1,5 +1,6 @@
 //! A window: the welcome screen, or an open project with its panels.
 
+mod about;
 mod beginning;
 mod brand;
 mod chat;
@@ -18,7 +19,9 @@ mod media_analysis;
 mod media_copies;
 pub mod menus;
 mod missing;
+mod naming;
 mod new_project;
+mod rail;
 pub mod record;
 mod sounds;
 mod start;
@@ -53,6 +56,7 @@ use self::inspector::Inspector;
 use self::library::Library;
 pub use self::library::add_to_timeline;
 pub use self::link::{open as import_from_link, open_with as import_this_link};
+pub use self::rail::Rail;
 pub use self::missing::open as find_missing;
 use self::title_bar::TitleBar;
 pub use self::title_bar::drag_area;
@@ -77,7 +81,7 @@ use crate::loudness::Loudness;
 use crate::menus::{Act, Ask, copy_text_or_clips};
 use crate::missing::Missing;
 use crate::outside_change::OutsideChanges;
-use crate::parts::{Popups, filling, give_up_hold, go_home, kept, popups, shadow, words};
+use crate::parts::{filling, give_up_hold, go_home, kept, popups, shadow};
 use crate::pictures::Pictures;
 use crate::preferences::on_preferences;
 use crate::seen::SeenThings;
@@ -435,7 +439,7 @@ impl Shell {
             lanes.update(cx, |lanes, cx| lanes.open_selection_menu(window, cx));
             return;
         }
-        if self.answers_agent(stroke, cx) {
+        if self.answers_agent(stroke, cx) || rail::key(stroke, &self.models, window, cx) {
             cx.stop_propagation();
             return;
         }
@@ -927,32 +931,6 @@ pub fn is_typing(window: &Window) -> bool {
     contexts.iter().any(|context| context.contains("Input"))
 }
 
-fn about(window: &mut Window, cx: &mut gpui::App) {
-    let view = cx.new(|_| About);
-    Popups::open_sheet(view.into(), window, cx);
-}
-
-struct About;
-
-impl Render for About {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let version = format!("Version {}", env!("CARGO_PKG_VERSION"));
-        let text = div()
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
-            .child(words(version, theme::BODY, theme::TEXT_2))
-            .child(words(
-                "Set in Inter, under the SIL Open Font License.",
-                theme::SMALL,
-                theme::TEXT_3,
-            ));
-        let done = crate::parts::Button::secondary("done", "Done")
-            .on_press(|_, window, cx| Popups::close_sheet(window, cx));
-        crate::parts::sheet("Uncut", 320.0, text, vec![done.into_any_element()])
-    }
-}
-
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.draws += 1;
@@ -981,7 +959,7 @@ impl Render for Shell {
             .font_family(theme::FONT)
             .on_key_down(cx.listener(Self::key))
             .on_key_up(cx.listener(Self::key_up))
-            .on_action(cx.listener(|_, _: &menus::About, window, cx| about(window, cx)))
+            .on_action(cx.listener(|_, _: &menus::About, window, cx| about::open(window, cx)))
             .on_action(cx.listener(|this, _: &menus::SetUp, window, cx| {
                 first_start::open(&this.models, window, cx);
             }))

@@ -40,6 +40,7 @@ use self::typed::{Target, Typed};
 use crate::desk::Models;
 use crate::parts::{Button, Scrollbar};
 use crate::preferences::{prefer, preferences};
+use crate::session::Switched;
 use crate::theme;
 use crate::timeline::board::{Board, Clip};
 use crate::timeline::plan::sound_of;
@@ -93,6 +94,8 @@ impl Inspector {
         cx.observe(&models.elements, |_, _, cx| cx.notify())
             .detach();
         cx.observe(&models.seen, |_, _, cx| cx.notify()).detach();
+        cx.subscribe(&models.session, |this, _, _: &Switched, cx| this.switch(cx))
+            .detach();
         redraw_when_still(&models.transport, cx);
         Self {
             captions: cx.new(|cx| CaptionCards::new(models.clone(), cx)),
@@ -113,6 +116,23 @@ impl Inspector {
             (false, Some(_)) => Tab::History,
             (false, None) => Tab::Values,
         }
+    }
+
+    /// History comes back in a project that was left with it.
+    fn switch(&mut self, cx: &mut Context<Self>) {
+        let open = self.models.session.read(cx).open();
+        let dir = open.map(|open| &open.snapshot.dir);
+        let kept = dir.is_some_and(|dir| preferences(cx).shows_history.contains(dir));
+        let tab = if kept { Tab::History } else { Tab::Values };
+        self.show(tab, cx);
+    }
+
+    fn choose_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        let open = self.models.session.read(cx).open();
+        if let Some(dir) = open.map(|open| open.snapshot.dir.clone()) {
+            prefer(cx, |it| it.keep_history_open(dir, tab == Tab::History));
+        }
+        self.show(tab, cx);
     }
 
     fn show(&mut self, tab: Tab, cx: &mut Context<Self>) {
@@ -141,7 +161,7 @@ impl Inspector {
                 .colour(colour)
                 .without_fill()
                 .selected(is_chosen)
-                .on_press(cx.listener(move |this, _, _, cx| this.show(tab, cx)))
+                .on_press(cx.listener(move |this, _, _, cx| this.choose_tab(tab, cx)))
         };
         div()
             .id("inspector-tabs")

@@ -37,6 +37,7 @@ mod properties;
 mod proxies;
 mod reach;
 mod real;
+mod remembered;
 mod recording;
 mod sections;
 mod settings;

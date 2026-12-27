@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui::{App, AppContext as _, Context, Entity, Window};
+use serde::{Deserialize, Serialize};
 use uncut_model::{Id, Modules};
 
 use crate::agent::Talk;
@@ -71,7 +72,8 @@ pub struct Models {
     pub kits: Entity<Kits>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Section {
     #[default]
     Media,

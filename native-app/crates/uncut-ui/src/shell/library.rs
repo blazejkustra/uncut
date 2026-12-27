@@ -28,6 +28,7 @@ use super::effects::EffectLibrary;
 use super::generate::Generate;
 use super::link;
 use super::missing;
+use super::rail;
 use super::media_analysis;
 use super::media_copies;
 use super::sounds::SoundLibrary;
@@ -192,33 +193,6 @@ impl Library {
                 .update(cx, |effects, cx| effects.set_width(width, cx));
             cx.notify();
         }
-    }
-
-    fn tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let current = self.models.desk.read(cx).section;
-        let tabs = Section::ALL
-            .into_iter()
-            .enumerate()
-            .map(|(index, section)| {
-                let (icon, name) = section.look();
-                let desk = self.models.desk.clone();
-                Button::icon(name, icon, name)
-                    .key(format!("⌥{}", index + 1))
-                    .selected(section == current)
-                    .on_press(move |_, _, cx| {
-                        desk.update(cx, |desk, cx| desk.open_section(section, cx));
-                    })
-            });
-        div()
-            .id("sections")
-            .role(Role::Toolbar)
-            .aria_label("Library sections")
-            .flex()
-            .flex_none()
-            .gap(px(6.0))
-            .px(px(12.0))
-            .pt(px(8.0))
-            .children(tabs)
     }
 
     fn toggle_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -841,7 +815,7 @@ impl Render for Library {
             .flex()
             .flex_col()
             .bg(theme::PANEL)
-            .child(self.tabs(cx))
+            .child(rail::tabs(&self.models, cx))
             .child(Self::heading(name, self.beside(section, window, cx)))
             .children(progress.filter(|_| is_media))
             .children(missing::notice(&self.models, cx).filter(|_| is_media))
