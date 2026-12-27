@@ -5,6 +5,7 @@ mod analyses;
 mod answer;
 mod arguments;
 mod ask;
+mod boot;
 mod captions;
 mod check;
 mod contact_sheet;
@@ -119,6 +120,7 @@ const TOOLS: &[Tool] = &[
     tool!("graphic_elements", graphic::elements),
     tool!("graphic_element_edit", graphic::edit_elements),
     tool!("screen_record", screen::record),
+    tool!("argent_boot", boot::boot),
     tool!("docs_read", docs::read),
 ];
 

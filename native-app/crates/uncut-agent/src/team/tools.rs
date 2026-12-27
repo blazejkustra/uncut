@@ -232,6 +232,25 @@ impl ToolCaller {
         }
     }
 
+    /// Whether the user allowed it in this chat before.
+    pub async fn is_granted(&self, grant: &str) -> bool {
+        let grant = grant.to_owned();
+        let known = self.with_turn(move |team, agent| {
+            let member = team.member(agent)?;
+            Some(member.rights.grants.contains(&grant))
+        });
+        known.await.flatten() == Some(true)
+    }
+
+    pub async fn grant(&self, grant: String) {
+        self.with_turn(move |team, agent| {
+            if let Some(member) = team.member_mut(agent) {
+                member.rights.grants.insert(grant);
+            }
+        })
+        .await;
+    }
+
     /// The agent was shown the project at a revision.
     pub async fn saw(&self, revision: i64) {
         self.with_turn(move |team, agent| {

@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
-use uncut_protocol::agent::{Approval, CardReply, Question, QuestionAnswer};
+use uncut_protocol::agent::{Approval, BootAsk, CardReply, Question, QuestionAnswer};
 use uncut_ui::agent::{BrandChange, Reply, Request, RequestKind};
 
 const PICKS_NEXT: &str = "You choose the screen or window next. Then it counts down from three.";
@@ -75,7 +75,7 @@ fn kind_of(asked: &Approval) -> RequestKind {
     if let Some(boot) = &asked.boot {
         return RequestKind::Start {
             verb: "Start it".to_string(),
-            detail: format!("{} on this Mac", boot.name),
+            detail: starting(boot),
             cannot: None,
         };
     }
@@ -85,6 +85,17 @@ fn kind_of(asked: &Approval) -> RequestKind {
         },
         false => RequestKind::Edit { lines: Vec::new() },
     }
+}
+
+fn starting(boot: &BootAsk) -> String {
+    let then = match &boot.bundle_id {
+        Some(app) => format!("opens {app} and records it"),
+        None => "records it".to_string(),
+    };
+    format!(
+        "{} on this Mac. It can take a minute, then the agent {then}.",
+        boot.kind
+    )
 }
 
 fn listed(values: &[String]) -> String {

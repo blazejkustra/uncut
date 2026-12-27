@@ -206,3 +206,33 @@ fn an_agent_records_the_window_that_the_user_allows() {
     let project = studio.place.saved();
     assert_eq!(project["media"].as_array().unwrap().len(), 1);
 }
+
+#[test]
+fn an_agent_starts_the_simulator_that_the_user_allows() {
+    let asked = json!({ "device": "iPad Air", "bundleId": "com.example.cook" });
+    let boot = || json!({ "tool": "argent_boot", "args": asked });
+    let studio = Studio::new(&json!([[boot(), boot(), boot()]]));
+    let log = studio.place.path().join("argent.log");
+    let studio = studio
+        .with("ARGENT_BIN", &crate::studio::helper("fake-argent/argent"))
+        .with("FAKE_ARGENT_LOG", log.to_str().unwrap());
+    let mut app = studio.open();
+    ready(&mut app);
+    say(&mut app, "Record the app on an iPad");
+    app.until("the card", |app| app.says("Start iPad Air?"));
+    app.press("Don't");
+    app.until("another card", |app| {
+        studio.results().len() == 1 && app.says("Start iPad Air?")
+    });
+    app.picture("record-agent-boots");
+    app.press("Start it");
+    app.until("the answers", |_| studio.results().len() == 3);
+    let answers = studio.results();
+    let said = |at: usize| answers[at]["result"].to_string();
+    assert!(
+        said(0).contains("didn't want iPad Air started"),
+        "{answers:?}"
+    );
+    assert!(said(1).contains("SIM-IPAD-OFF") && !said(1).contains("already"));
+    assert!(said(2).contains("already"), "{answers:?}");
+}
