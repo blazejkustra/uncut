@@ -2,34 +2,24 @@
 
 use crate::js::{patterns, patterns_in_any_case};
 
-/// Claude Code's documented sign-in variables: a login token, an Anthropic API key or gateway, and
-/// the settings of the cloud providers on Anthropic's side.
-const SIGN_IN: [&str; 25] = [
-    "ANTHROPIC_API_KEY",
-    "ANTHROPIC_AUTH_TOKEN",
-    "ANTHROPIC_BASE_URL",
-    "ANTHROPIC_CUSTOM_HEADERS",
-    "ANTHROPIC_MODEL",
-    "ANTHROPIC_DEFAULT_MODEL",
-    "ANTHROPIC_DEFAULT_OPUS_MODEL",
-    "ANTHROPIC_DEFAULT_SONNET_MODEL",
-    "ANTHROPIC_DEFAULT_HAIKU_MODEL",
-    "ANTHROPIC_SMALL_FAST_MODEL",
-    "ANTHROPIC_SMALL_FAST_MODEL_AWS_REGION",
-    "ANTHROPIC_BEDROCK_BASE_URL",
-    "ANTHROPIC_BEDROCK_MANTLE_BASE_URL",
-    "ANTHROPIC_BEDROCK_REGION_PREFIX",
-    "ANTHROPIC_BEDROCK_SERVICE_TIER",
-    "ANTHROPIC_VERTEX_PROJECT_ID",
-    "ANTHROPIC_VERTEX_BASE_URL",
-    "ANTHROPIC_FOUNDRY_API_KEY",
-    "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
-    "ANTHROPIC_FOUNDRY_RESOURCE",
-    "ANTHROPIC_FOUNDRY_BASE_URL",
+/// Claude Code's documented variables for a login token, a client certificate, a gateway and the
+/// cloud providers. Everything named `ANTHROPIC_` is for it too.
+const SIGN_IN: [&str; 15] = [
     "CLAUDE_CODE_OAUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
+    "CLAUDE_CODE_OAUTH_SCOPES",
+    "CLAUDE_CODE_CLIENT_CERT",
+    "CLAUDE_CODE_CLIENT_KEY",
+    "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE",
+    "CLAUDE_CODE_CERT_STORE",
     "CLAUDE_CODE_SKIP_AWS_CRED_CACHE",
     "CLAUDE_CODE_AWS_CHAIN_RESOLVE_TIMEOUT_MS",
     "CLAUDE_CODE_API_KEY_HELPER_TTL_MS",
+    "CLAUDE_CODE_CUSTOM_HEADERS_HELPER_TTL_MS",
+    "CLAUDE_CODE_DISABLE_AUTH_REFRESH_LOCK",
+    "CLAUDE_CODE_GOOGLE_CREDENTIAL_HOSTS",
+    "CLAUDE_CODE_PROXY_RESOLVES_HOSTS",
+    "CLAUDE_GATEWAY_KEY_EXCHANGES",
 ];
 
 /// Keys of paid services.
@@ -46,27 +36,20 @@ const SERVICE_KEYS: [&str; 10] = [
     "HF_TOKEN",
 ];
 
-const GOOGLE_CLOUD: [&str; 4] = [
+const GOOGLE_CLOUD: [&str; 5] = [
     "CLOUD_ML_REGION",
     "GOOGLE_APPLICATION_CREDENTIALS",
     "GOOGLE_CLOUD_PROJECT",
+    "GOOGLE_CLOUD_QUOTA_PROJECT",
     "GCLOUD_PROJECT",
 ];
 
-/// What Codex signs in and finds its settings with.
-pub(super) const CODEX: [&str; 4] = [
-    "CODEX_HOME",
-    "CODEX_API_KEY",
-    "OPENAI_API_KEY",
-    "OPENAI_BASE_URL",
-];
-
 patterns! {
-    PROVIDER_SWITCH = r"^CLAUDE_CODE_(USE|SKIP)_(BEDROCK|VERTEX|FOUNDRY|MANTLE)(_AUTH)?$";
+    PROVIDER_SWITCH = r"^CLAUDE_CODE_(USE|SKIP)_(BEDROCK|VERTEX|FOUNDRY|MANTLE|ANTHROPIC_AWS|ANTHROPIC_GOOGLE_CLOUD)(_AUTH)?$";
 }
 
 patterns_in_any_case! {
-    SECRET = r"(_KEY|_TOKEN|_SECRET|_PASSWORD)$";
+    SECRET = r"(_KEY|_TOKEN|_SECRET|_PASSWORD|_PASSPHRASE)$";
     CLOUD_SECRET = r"^(AWS|AZURE|GOOGLE_APPLICATION)_";
 }
 
@@ -92,7 +75,7 @@ pub(super) fn cloud(name: &str) -> Option<Cloud> {
 }
 
 pub(super) fn is_sign_in(name: &str) -> bool {
-    SIGN_IN.contains(&name) || PROVIDER_SWITCH.is_match(name)
+    name.starts_with("ANTHROPIC_") || SIGN_IN.contains(&name) || PROVIDER_SWITCH.is_match(name)
 }
 
 /// A sign-in variable, or one of a cloud, which is one when Claude Code uses that cloud.
@@ -100,11 +83,11 @@ pub(super) fn may_sign_in(name: &str) -> bool {
     is_sign_in(name) || cloud(name).is_some()
 }
 
-pub(super) fn is_service_key(name: &str) -> bool {
-    SERVICE_KEYS.contains(&name)
+pub(super) fn is_a_key(name: &str) -> bool {
+    SERVICE_KEYS.contains(&name) || looks_secret(name)
 }
 
-pub(super) fn looks_secret(name: &str) -> bool {
+fn looks_secret(name: &str) -> bool {
     SECRET.is_match(name) || CLOUD_SECRET.is_match(name)
 }
 

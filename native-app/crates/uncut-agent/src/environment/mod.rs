@@ -4,6 +4,7 @@
 //! Values are kept in memory for the program they are for. Nothing here writes them anywhere, and
 //! `Debug` shows names only.
 
+mod codex;
 mod names;
 mod path;
 mod settings;
@@ -20,9 +21,7 @@ use tokio::sync::watch;
 
 pub use settings::SignInSettings;
 
-use names::{
-    Cloud, cloud, is_of_claude_code, is_service_key, is_sign_in, looks_secret, may_sign_in,
-};
+use names::{Cloud, cloud, is_a_key, is_of_claude_code, is_sign_in, may_sign_in};
 use settings::UserSettings;
 
 /// The shell itself is given up after 4 seconds.
@@ -56,6 +55,7 @@ struct Shell {
     /// The PATH to use instead of our own.
     path: Option<String>,
     sign_in: Variables,
+    codex: Variables,
 }
 
 impl Variables {
@@ -200,9 +200,13 @@ impl Environment {
 
     /// Without keys and other secrets.
     fn of_agent(&self) -> Variables {
-        let mut kept = self
-            .own
-            .only(|name| !is_service_key(name) && !looks_secret(name) && !is_of_claude_code(name));
+        let of_codex = codex::named(&self.own);
+        let mut kept = self.own.only(|name| {
+            !is_a_key(name)
+                && !is_sign_in(name)
+                && !is_of_claude_code(name)
+                && !of_codex.iter().any(|known| known == name)
+        });
         if kept.get("PATH").is_some_and(|path| !path.is_empty())
             || self.shell.borrow().path.is_some()
         {
@@ -249,20 +253,14 @@ impl Environment {
 
     pub fn of_codex(&self) -> Variables {
         let mut all = self.of_agent().only(|name| name != "NODE_OPTIONS");
-        for name in names::CODEX {
-            if let Some(value) = self.own.get(name).filter(|value| !value.is_empty()) {
-                all.set(name, value);
-            }
-        }
+        all.add(self.shell.borrow().codex.clone());
+        all.add(codex::sign_in(&self.own));
         all
     }
 
     pub fn of_plugins(&self) -> Variables {
-        self.of_agent().only(|name| {
-            !name.starts_with("ANTHROPIC_")
-                && !name.starts_with("UNCUT_")
-                && name != "ELECTRON_RUN_AS_NODE"
-        })
+        self.of_agent()
+            .only(|name| !name.starts_with("UNCUT_") && name != "ELECTRON_RUN_AS_NODE")
     }
 
     /// Only whether there is a key, never which.
@@ -298,14 +296,19 @@ impl fmt::Debug for Environment {
 /// A cloud's credentials reach Claude Code only when it is set to use that cloud: many have those
 /// of their day job in the shell.
 fn of_the_clouds_in_use(sign_in: &Variables) -> Variables {
-    let is_on = |name: &str| {
-        let value = sign_in.text(name).unwrap_or("0");
+    let uses = |cloud: &str| {
+        let switch = format!("CLAUDE_CODE_USE_{cloud}");
+        let value = sign_in.text(&switch).unwrap_or("0");
         value != "0" && !value.eq_ignore_ascii_case("false")
     };
     let is_used = |cloud| match cloud {
-        Cloud::Amazon => is_on("CLAUDE_CODE_USE_BEDROCK") || is_on("CLAUDE_CODE_USE_MANTLE"),
-        Cloud::Google => is_on("CLAUDE_CODE_USE_VERTEX"),
-        Cloud::Microsoft => is_on("CLAUDE_CODE_USE_FOUNDRY"),
+        Cloud::Amazon => ["BEDROCK", "MANTLE", "ANTHROPIC_AWS"]
+            .iter()
+            .any(|it| uses(it)),
+        Cloud::Google => ["VERTEX", "ANTHROPIC_GOOGLE_CLOUD"]
+            .iter()
+            .any(|it| uses(it)),
+        Cloud::Microsoft => uses("FOUNDRY"),
     };
     sign_in.only(|name| is_sign_in(name) || cloud(name).is_some_and(is_used))
 }

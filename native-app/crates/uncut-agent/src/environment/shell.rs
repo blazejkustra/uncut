@@ -7,7 +7,7 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 use tokio::time::{Instant, timeout_at};
 
-use super::{Shell, Variables, give, path};
+use super::{Shell, Variables, codex, give, path};
 use crate::process::Group;
 
 const LONGEST: Duration = Duration::from_secs(4);
@@ -24,6 +24,8 @@ const VARIABLES_END: &str = "__UNCUT_AUTH_END__";
 pub(super) async fn ask(own: &Variables) -> Shell {
     let output = run(own).await.unwrap_or_default();
     let known = path_in(&output);
+    let mut said = own.only(|name| name == "HOME" || name == "CODEX_HOME");
+    said.add(variables_in(&output));
     let home = own.home();
     let nvm = own.get("NVM_DIR").filter(|folder| !folder.is_empty());
     let nvm = nvm.map_or_else(|| home.join(".nvm"), Into::into);
@@ -32,7 +34,8 @@ pub(super) async fn ask(own: &Variables) -> Shell {
     Shell {
         is_done: true,
         path: Some(path::merge([known.unwrap_or_default(), own_path, &usual])),
-        sign_in: variables_in(&output).sign_in(),
+        sign_in: said.sign_in(),
+        codex: codex::sign_in(&said),
     }
 }
 
@@ -75,9 +78,7 @@ async fn read(pipe: &mut (impl AsyncRead + Unpin), output: &mut Vec<u8>, until: 
 }
 
 fn without_keys(own: &Variables) -> Variables {
-    own.only(|name| {
-        !super::may_sign_in(name) && !super::looks_secret(name) && !name.starts_with("ANTHROPIC_")
-    })
+    own.only(|name| !super::may_sign_in(name) && !super::is_a_key(name))
 }
 
 fn between<'a>(output: &'a str, start: &str, end: &str) -> Option<&'a str> {

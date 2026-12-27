@@ -10,8 +10,9 @@ use serde_json::{Map, Value};
 use super::Variables;
 
 const LARGEST: u64 = 1024 * 1024;
-const COMMANDS: [&str; 4] = [
+const COMMANDS: [&str; 5] = [
     "apiKeyHelper",
+    "customHeadersHelper",
     "awsAuthRefresh",
     "awsCredentialExport",
     "gcpAuthRefresh",
