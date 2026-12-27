@@ -60,6 +60,7 @@ pub use self::export::KeptExport;
 pub use self::export::{open as export, open_marked as export_marked};
 pub use self::generate::draft_of;
 use self::inspector::Inspector;
+pub use self::keyboard::catch_keys;
 pub use self::keys::is_typing;
 use self::library::Library;
 pub use self::library::add_to_timeline;

@@ -200,6 +200,26 @@ fn a_preset_changes_the_keys_of_the_editor() {
     assert_eq!(app.state()["tool"], "Blade");
 }
 
+#[test]
+fn a_key_right_after_a_control_goes_away_is_heard() {
+    let mut app = App::film();
+    at_page(&mut app, "Shortcuts");
+    give(&mut app, "Space, change the key for play or pause", "x");
+    app.focus("AXButton", "Back to Space for play or pause");
+    app.key("return");
+    app.key("cmd+f");
+    app.write("photo length");
+    assert!(app.find("Photo length").is_some());
+    app.key("escape");
+    app.focus("AXButton", "Preset, Uncut");
+    for key in ["return", "down", "return", "escape"] {
+        app.key(key);
+    }
+    assert_eq!(app.tell(json!({ "do": "windows" })), 1);
+    app.key("cmd+,");
+    assert_ne!(kept(&mut app)["keymap"]["preset"], "uncut");
+}
+
 fn give(app: &mut App, button: &str, key: &str) {
     app.press(button);
     assert_eq!(app.state()["listens"], true);

@@ -2,11 +2,53 @@
 
 use std::time::Duration;
 
-use gpui::{Context, FocusHandle, Keystroke, Window};
+use gpui::{App, Context, FocusHandle, Keystroke, Window};
 
 use super::Shell;
 
 const FIELD_SHOWS_WITHIN: Duration = Duration::from_millis(150);
+
+/// GPUI sends the keys of a window without a focused control past everything in it. Such a key goes
+/// to who gets the keyboard next. A field that is about to show gets the keys after it.
+pub fn catch_keys<T: 'static>(
+    window: &Window,
+    cx: &mut Context<T>,
+    next: fn(&T, &Window, &Context<T>) -> FocusHandle,
+) {
+    let (this, here) = (cx.weak_entity(), window.window_handle());
+    let keys = cx.intercept_keystrokes(move |event, window, cx| {
+        let focused = window.focused(cx);
+        let has_it = focused.as_ref().is_some_and(|it| it.is_rendered(window));
+        if window.window_handle() != here || has_it || event.keystroke.is_modifier_key() {
+            return;
+        }
+        let Ok(next) = this.update(cx, |this, cx| next(this, window, cx)) else {
+            return;
+        };
+        if next.is_rendered(window) {
+            cx.stop_propagation();
+            hand_over(&event.keystroke, next, focused, window, cx);
+        }
+    });
+    cx.on_release(move |_, _| drop(keys)).detach();
+}
+
+fn hand_over(
+    key: &Keystroke,
+    next: FocusHandle,
+    field: Option<FocusHandle>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    window.focus(&next, cx);
+    let key = key.clone();
+    window.defer(cx, move |window, cx| {
+        window.dispatch_keystroke(key, cx);
+        if let Some(field) = field.filter(|_| next.is_focused(window)) {
+            window.focus(&field, cx);
+        }
+    });
+}
 
 impl Shell {
     pub(super) fn keep_keyboard(window: &mut Window, cx: &mut Context<Self>) {
@@ -21,37 +63,7 @@ impl Shell {
             .detach();
         })
         .detach();
-        let (this, here) = (cx.weak_entity(), window.window_handle());
-        let keys = cx.intercept_keystrokes(move |event, window, cx| {
-            if window.window_handle() == here {
-                this.update(cx, |this, cx| this.catch_key(&event.keystroke, window, cx))
-                    .ok();
-            }
-        });
-        cx.on_release(move |_, _| drop(keys)).detach();
-    }
-
-    /// GPUI sends the keys of a window without a focused control past everything in it. This one
-    /// goes to who gets the keyboard next. A field that is about to show gets the keys after it.
-    fn catch_key(&mut self, key: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
-        let focused = window.focused(cx);
-        let has_it = focused.as_ref().is_some_and(|it| it.is_rendered(window));
-        if has_it || key.is_modifier_key() {
-            return;
-        }
-        let next = self.next_with_keyboard(window, cx);
-        if !next.is_rendered(window) {
-            return;
-        }
-        cx.stop_propagation();
-        window.focus(&next, cx);
-        let key = key.clone();
-        window.defer(cx, move |window, cx| {
-            window.dispatch_keystroke(key, cx);
-            if let Some(field) = focused.filter(|_| next.is_focused(window)) {
-                window.focus(&field, cx);
-            }
-        });
+        catch_keys(window, cx, Self::next_with_keyboard);
     }
 
     /// What lies over the panels, or the library for what was pressed in it, or the window.

@@ -34,7 +34,7 @@ use crate::parts::{
 use crate::preferences::{on_preferences, preferences};
 use crate::setup::machine;
 use crate::shell::window_tabs::keep_apart;
-use crate::shell::{drag_area, menus};
+use crate::shell::{catch_keys, drag_area, menus};
 use crate::theme;
 use crate::updates;
 
@@ -231,6 +231,10 @@ impl Settings {
         let popups = popups(window, cx);
         let home = popups.read(cx).home.clone();
         window.focus(&home, cx);
+        catch_keys(window, cx, |this, _, cx| {
+            let popups = this.popups.read(cx);
+            popups.top(cx).unwrap_or_else(|| popups.home.clone())
+        });
         Self {
             page,
             search,
