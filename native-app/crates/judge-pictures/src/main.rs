@@ -1,6 +1,7 @@
 //! Draws frames of projects with the Rust compositor and compares them with what the TypeScript app
 //! exports, and scripts with their approved pictures. Cases are in judge/pictures.tsv,
-//! judge/components.tsv and judge/scenes.tsv, how far a picture may be off in judge/tolerances.toml.
+//! judge/components.tsv, judge/effects.tsv and judge/scenes.tsv, how far a picture may be off in
+//! judge/tolerances.toml.
 
 mod cases;
 mod compare;
@@ -32,7 +33,7 @@ struct Set {
     made_by: &'static str,
 }
 
-const SETS: [Set; 2] = [
+const SETS: [Set; 3] = [
     Set {
         list: "pictures.tsv",
         folder: "frames-sited",
@@ -42,6 +43,11 @@ const SETS: [Set; 2] = [
         list: "components.tsv",
         folder: "components",
         made_by: "judge/load/component-exports.ts",
+    },
+    Set {
+        list: "effects.tsv",
+        folder: "effects",
+        made_by: "judge/load/effect-exports.ts",
     },
 ];
 const REFERENCES: &str = "uncut-reference/native-reference";
@@ -68,7 +74,7 @@ struct Cli {
     /// Take what the scripts in judge/scenes draw now as right. Look at the pictures afterwards.
     #[arg(long)]
     approve: bool,
-    /// Measure how long frames of the scenes and components take instead of judging them
+    /// Measure how long frames of the scenes, components and effects take instead of judging them
     #[arg(long)]
     speed: bool,
 }
@@ -147,6 +153,7 @@ fn judge_films(cli: &Cli, tolerances: &Tolerances, set: &Set) -> Result<Option<b
     let cases = cases::read(&cli.judge.join(set.list))?;
     let folders = Folders::of(cli, set);
     let mut artist = Artist::new(cli.native)?;
+    let others = [artist.twin(cli.native)?, artist.twin(cli.native)?];
     let mut results = Vec::new();
     let mut skipped = 0;
     for case in cases.iter().filter(|case| case.name.contains(&cli.only)) {
@@ -199,7 +206,7 @@ fn judge_films(cli: &Cli, tolerances: &Tolerances, set: &Set) -> Result<Option<b
             set.made_by
         );
     }
-    let changed = drawn_in_another_order(&cases, &folders, cli)?;
+    let changed = drawn_in_another_order(&cases, &folders, cli, others)?;
     for name in &changed {
         println!("FAIL {name}: another picture when drawn in another order");
     }
@@ -235,22 +242,25 @@ impl Verdict {
 }
 
 /// The cases whose picture depends on what was drawn before them.
-fn drawn_in_another_order(cases: &[Case], folders: &Folders, cli: &Cli) -> Result<Vec<String>> {
+fn drawn_in_another_order(
+    cases: &[Case],
+    folders: &Folders,
+    cli: &Cli,
+    [mut artist, mut other]: [Artist; 2],
+) -> Result<Vec<String>> {
     let wanted = cases.iter().filter(|case| case.name.contains(&cli.only));
     let wanted: Vec<_> = wanted
         .filter_map(|case| Some((case, folders.of_case(case)?.join(&case.project))))
         .collect();
-    let mut artist = Artist::new(cli.native)?;
     let in_order: Result<Vec<_>> = wanted
         .iter()
         .map(|(case, folder)| artist.sketch(folder, case))
         .collect();
     let in_order = in_order?;
-    let mut artist = Artist::new(cli.native)?;
     let mut changed = Vec::new();
     for index in shuffled(wanted.len()) {
         let (case, folder) = &wanted[index];
-        if artist.sketch(folder, case)? != in_order[index] {
+        if other.sketch(folder, case)? != in_order[index] {
             changed.push(case.name.clone());
         }
     }

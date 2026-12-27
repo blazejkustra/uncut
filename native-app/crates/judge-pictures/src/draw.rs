@@ -1,6 +1,9 @@
 //! A frame of a project folder, decoded and composed.
 
-use std::path::Path;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
@@ -20,11 +23,16 @@ use crate::cases::Case;
 
 const SKETCH: (u32, u32) = (480, 270);
 
+/// Frames that were decoded, by their file and the bits of their time.
+type Decoded = Rc<RefCell<HashMap<(PathBuf, u64), Arc<Frame>>>>;
+
 pub struct Artist {
     tools: Tools,
     decoders: Arc<dyn Decoders>,
     pub compositor: Compositor,
     planner: Planner,
+    /// Kept only when the same frames are drawn again and again.
+    decoded: Option<Decoded>,
 }
 
 /// A frame of a project, ready to be composed.
@@ -60,6 +68,16 @@ impl Artist {
             decoders,
             compositor: Compositor::new(gpu, importer)?,
             planner: Planner::new(Fonts::load(&[])),
+            decoded: None,
+        })
+    }
+
+    /// Another one that has drawn nothing yet. Both remember the frames they decode.
+    pub fn twin(&mut self, native: bool) -> Result<Self> {
+        let decoded = self.decoded.get_or_insert_default();
+        Ok(Self {
+            decoded: Some(Rc::clone(decoded)),
+            ..Self::new(native)?
         })
     }
 
@@ -133,10 +151,19 @@ impl Artist {
         let media = media
             .find(|media| media.id == *id)
             .with_context(|| format!("no media {id}"))?;
-        let address = MediaAddress::File(folder.join(&media.path));
-        let file = MediaFile::open(&address, &self.tools)?;
+        let path = folder.join(&media.path);
+        let key = (path.clone(), seconds.to_bits());
+        let known = self.decoded.as_ref();
+        if let Some(frame) = known.and_then(|known| known.borrow().get(&key).cloned()) {
+            return Ok(frame);
+        }
+        let file = MediaFile::open(&MediaAddress::File(path), &self.tools)?;
         let at = MediaTime::from_seconds(seconds);
-        Ok(self.decoders.picture(&file, at, None)?)
+        let frame = self.decoders.picture(&file, at, None)?;
+        if let Some(known) = known {
+            known.borrow_mut().insert(key, Arc::clone(&frame));
+        }
+        Ok(frame)
     }
 }
 

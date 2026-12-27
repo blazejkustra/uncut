@@ -5,8 +5,11 @@ import type { Media } from "../../../packages/core/src/timeline/types.ts";
 import { ffmpeg, makeOnce } from "./media.ts";
 
 const SECONDS = 10;
-const TO_BT709 = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p";
-const BT709 = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"];
+const videoIn = (matrix: string) => `scale=out_color_matrix=${matrix}:out_range=tv,format=yuv420p`;
+const taggedAs = (matrix: string) => ["-colorspace", matrix, "-color_primaries", matrix, "-color_trc", matrix];
+const BT709 = { filter: videoIn("bt709"), tags: taggedAs("bt709") };
+const BT601 = { filter: videoIn("smpte170m"), tags: taggedAs("smpte170m") };
+const UNTAGGED = { filter: `${videoIn("bt709")},setparams=colorspace=unknown:color_primaries=unknown:color_trc=unknown`, tags: [] };
 const HLG = "arib-std-b67";
 const PQ = "smpte2084";
 /** A display of 1,000 nits with the colours of P3. */
@@ -21,7 +24,7 @@ const GREEN_SCREEN =
   "color=c=0x00ff00:s=1280x720:r=30,drawbox=x=440:y=160:w=400:h=480:color=0xc04040:t=fill,drawbox=x=540:y=220:w=200:h=120:color=white:t=fill";
 
 const picture =
-  (file: string, source: string, extra: ReadonlyArray<string> = []) =>
+  (file: string, source: string, colours: { readonly filter: string; readonly tags: ReadonlyArray<string> } = BT709) =>
   (folder: string) =>
     makeOnce(join(folder, file), (out) =>
       ffmpeg([
@@ -32,8 +35,8 @@ const picture =
         "-t",
         String(SECONDS),
         "-vf",
-        TO_BT709,
-        ...BT709,
+        colours.filter,
+        ...colours.tags,
         "-c:v",
         "libx264",
         "-crf",
@@ -42,7 +45,6 @@ const picture =
         "60",
         "-threads",
         "2",
-        ...extra,
         out,
       ]),
     );
@@ -69,6 +71,8 @@ const MAKERS = {
   square: picture("square.mp4", "testsrc=size=720x720:rate=30"),
   portrait: picture("portrait.mp4", "testsrc2=size=540x960:rate=30"),
   green: picture("green.mp4", GREEN_SCREEN),
+  bt601: picture("bt601-hues.mp4", `${HUES},scale=720:480`, BT601),
+  untagged: picture("untagged.mp4", `${HUES},${PATCHES}`, UNTAGGED),
   hlg: hdr("hlg-tagged.mp4", HLG),
   pq: hdr("pq.mp4", PQ),
   "pq-mastered": hdr("pq-mastered.mp4", PQ, { encoder: [MASTERED], level: MASTERED_LEVEL }),
@@ -88,6 +92,8 @@ const PROBES: Record<MediaId, { kind: Media["kind"]; probe: NonNullable<Media["p
   square: { kind: "video", probe: probe(720, 720) },
   portrait: { kind: "video", probe: probe(540, 960) },
   green: { kind: "video", probe: probe(1280, 720) },
+  bt601: { kind: "video", probe: probe(720, 480) },
+  untagged: { kind: "video", probe: probe(1280, 720) },
   hlg: { kind: "video", probe: hdrProbe(HLG) },
   pq: { kind: "video", probe: hdrProbe(PQ) },
   "pq-mastered": { kind: "video", probe: hdrProbe(PQ) },

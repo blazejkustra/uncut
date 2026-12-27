@@ -53,8 +53,10 @@ function inject(fault: PictureFault): string | undefined {
 
 function requireClean(when: string) {
   build();
-  const failed = judge("");
-  if (failed) throw new Error(`A picture is off ${when}: ${failed}`);
+  for (const cases of new Set(faults.map((fault) => fault.caughtBy))) {
+    const failed = judge(cases);
+    if (failed) throw new Error(`A picture is off ${when}: ${failed}`);
+  }
 }
 
 let missed = 0;

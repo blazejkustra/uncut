@@ -1,8 +1,8 @@
-//! What frames of the fixed scenes and the components cost, while they move and while they stand still.
+//! What frames of the fixed scenes, components, effects and transitions cost, while they move and while they stand still.
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -14,7 +14,7 @@ use wgpu::{Extent3d, Texture, TextureDescriptor, TextureDimension, TextureFormat
 
 use crate::draw::{Artist, project_in};
 use crate::scenes::{self, FPS, Stage};
-use crate::{Cli, Folders, SETS, cases};
+use crate::{Cli, Folders, SETS, Set, cases};
 
 const SIZES: [(&str, (u32, u32)); 2] = [("1080p", (1920, 1080)), ("4K", (3840, 2160))];
 const FORMAT: TextureFormat = TextureFormat::Bgra8Unorm;
@@ -22,7 +22,12 @@ const FORMAT: TextureFormat = TextureFormat::Bgra8Unorm;
 const MOST_FRAMES: usize = 60;
 /// Frames that show the same as the one before.
 const STILL_FRAMES: usize = 20;
+/// The first of the sets that are measured.
 const COMPONENTS: usize = 1;
+const EFFECT: &str = "effect";
+/// Frames of its clip before and after the case of an effect.
+const AROUND_AN_EFFECT: f64 = 2.0;
+const FEWEST_FRAMES: usize = 12;
 const WORST: usize = 5;
 
 /// What frames of one thing took, by the size they were drawn at.
@@ -77,7 +82,7 @@ pub fn measure(cli: &Cli) -> Result<bool> {
     let mut costs = Vec::new();
     for (name, size) in SIZES {
         measure_scenes(cli, name, size, &mut costs)?;
-        measure_components(cli, name, size, &mut costs)?;
+        measure_films(cli, name, size, &mut costs)?;
     }
     println!(
         "ms per frame: median and slowest of planning, composing and the GPU; moving, then still"
@@ -132,40 +137,72 @@ fn measure_scenes(
     Ok(())
 }
 
-fn measure_components(
+fn measure_films(
     cli: &Cli,
     size_name: &'static str,
     size: (u32, u32),
     costs: &mut Vec<Cost>,
 ) -> Result<()> {
-    let set = &SETS[COMPONENTS];
-    let folders = Folders::of(cli, set);
     let mut artist = Artist::new(cli.native)?;
     let screen = Screen::new(&artist.compositor, size);
-    let mut looks = BTreeMap::new();
-    for case in cases::read(&cli.judge.join(set.list))? {
-        let look = case.name.rsplit_once('-').map(|(look, _)| look.to_owned());
-        let (Some(look), Some(folder)) = (look, folders.of_case(&case)) else {
-            continue;
-        };
-        if look.contains(&cli.only) {
-            let folder = folder.join(&case.project);
-            let frames = looks.entry(look).or_insert((folder, Vec::new()));
-            frames.1.push(case.frame);
+    for set in &SETS[COMPONENTS..] {
+        for (look, stretch) in stretches(cli, set)? {
+            let mut cost = Cost::of(&look, size_name);
+            let still = std::iter::repeat_n(stretch.last, STILL_FRAMES + 1);
+            let folder = &stretch.folder;
+            let moving = stretch.frames().into_iter();
+            run(&mut artist, &screen, folder, moving, &mut cost.moving)?;
+            run(&mut artist, &screen, folder, still, &mut cost.still)?;
+            costs.push(cost);
         }
     }
-    for (look, (folder, frames)) in looks {
-        let first = frames.iter().copied().fold(f64::MAX, f64::min);
-        let last = frames.iter().copied().fold(0.0, f64::max);
-        let mut cost = Cost::of(&look, size_name);
-        let count = ((last - first) as usize).max(1);
-        let moving = spread(count).map(|frame| first + frame as f64);
-        let still = std::iter::repeat_n(last, STILL_FRAMES + 1);
-        run(&mut artist, &screen, &folder, moving, &mut cost.moving)?;
-        run(&mut artist, &screen, &folder, still, &mut cost.still)?;
-        costs.push(cost);
-    }
     Ok(())
+}
+
+/// The part of a film that shows one thing.
+struct Stretch {
+    folder: PathBuf,
+    first: f64,
+    last: f64,
+}
+
+impl Stretch {
+    fn frames(&self) -> Vec<f64> {
+        let count = ((self.last - self.first) as usize).max(1);
+        let once = spread(count).map(|frame| self.first + frame as f64);
+        let once: Vec<_> = once.collect();
+        let rounds = FEWEST_FRAMES.div_ceil(once.len());
+        once.repeat(rounds)
+    }
+}
+
+/// From the first to the last case of one thing. An effect has one case in the middle of its clip.
+fn stretches(cli: &Cli, set: &Set) -> Result<BTreeMap<String, Stretch>> {
+    let folders = Folders::of(cli, set);
+    let mut looks = BTreeMap::new();
+    for case in cases::read(&cli.judge.join(set.list))? {
+        let is_effect = case.rule == EFFECT;
+        let look = match case.name.rsplit_once('-') {
+            Some((look, _)) if !is_effect => look,
+            _ => &case.name,
+        };
+        let Some(folder) = folders.of_case(&case) else {
+            continue;
+        };
+        if !look.contains(&cli.only) {
+            continue;
+        }
+        let around = if is_effect { AROUND_AN_EFFECT } else { 0.0 };
+        let (first, last) = (case.frame - around, case.frame + around);
+        let stretch = looks.entry(look.to_owned()).or_insert_with(|| Stretch {
+            folder: folder.join(&case.project),
+            first,
+            last,
+        });
+        stretch.first = stretch.first.min(first);
+        stretch.last = stretch.last.max(last);
+    }
+    Ok(looks)
 }
 
 fn run(
