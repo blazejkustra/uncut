@@ -1,8 +1,11 @@
 //! The menu bar: what is in it, and that it goes to the focused field first.
 
+use std::process::Command;
+
 use serde_json::{Value, json};
 
 use crate::app::App;
+use crate::studio::{Studio, helper, ready, say, until};
 
 fn item(menus: &Value, menu: &str, name: &str) -> Value {
     let menus = menus.as_array().unwrap();
@@ -147,4 +150,48 @@ fn windows_become_tabs_and_part_again() {
     app.press("Close Croatia, day four");
     app.until("one window", |app| count(app) == 1);
     app.until("no strip", |app| !app.says("Close Uncut"));
+}
+
+/// The programs that were started with this path.
+fn runs(path: &str) -> bool {
+    let all = Command::new("ps")
+        .args(["-A", "-ww", "-o", "command="])
+        .output();
+    String::from_utf8_lossy(&all.unwrap().stdout).contains(path)
+}
+
+#[test]
+fn a_closed_tab_asks_and_ends_the_work_of_its_project() {
+    let studio = Studio::new(&json!([[{ "sleep": 60_000 }]]));
+    let claude = helper("fake-claude.ts");
+    let claude = studio.program("claude", &format!("{claude} \"$@\"; exit $?"));
+    let studio = studio.with("UNCUT_CLAUDE", &claude);
+    let mut app = studio.open();
+    ready(&mut app);
+    say(&mut app, "Take your time");
+    until(&mut app, "its work", |state| {
+        state["chat"]["status"] != "Idle"
+    });
+    app.until("its program", |_| runs(&claude));
+
+    app.key("shift+cmd+n");
+    app.until("a second window", |app| {
+        app.tell(json!({ "do": "windows" })) == 2
+    });
+    perform(&mut app, "mergeAllWindows:");
+    app.until("the tabs", |app| app.says("Close Film"));
+    app.picture("tab-works");
+    let is_film = |app: &mut App| app.state()["project"]["name"] == "Film";
+    let was_film = is_film(&mut app);
+    app.key("ctrl+tab");
+    app.until("the other tab", |app| is_film(app) != was_film);
+
+    app.press("Close Film");
+    app.until("the question", |app| app.says("Close this window?"));
+    app.picture("tab-asks");
+    app.press("Stop and close");
+    app.until("one window", |app| {
+        app.tell(json!({ "do": "windows" })) == 1
+    });
+    app.until("no program", |_| !runs(&claude));
 }

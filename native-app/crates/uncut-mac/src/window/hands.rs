@@ -158,6 +158,16 @@ impl Hands {
         shown.map(|item| item.title().to_string()).collect()
     }
 
+    /// Whether another tab of its group covers the window.
+    pub fn is_covered(view: &GpuiView) -> bool {
+        let Some(window) = view.0.window() else {
+            return false;
+        };
+        let group = window.tabbedWindows().and_then(|_| window.tabGroup());
+        let front = group.and_then(|group| group.selectedWindow());
+        front.is_some_and(|front| front != window)
+    }
+
     /// An action of an entry that macOS adds to the menu bar, such as "mergeAllWindows:". False
     /// when nothing in the window takes it.
     pub fn perform(view: &GpuiView, action: &str) -> bool {

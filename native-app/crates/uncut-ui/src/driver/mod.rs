@@ -64,6 +64,8 @@ pub trait Hands {
     fn resize(&self, width: f64, height: f64);
     /// With the windows, which macOS adds.
     fn window_menu(&self) -> Vec<String>;
+    /// By another tab.
+    fn is_covered(&self) -> bool;
     /// What macOS does itself, as "mergeAllWindows:". False when nothing here takes it.
     fn perform(&self, action: &str) -> bool;
     /// JSON objects with depth, role, name, value and place.
@@ -317,7 +319,8 @@ async fn obey(order: Order, windows: &RefCell<Vec<Rc<Driven>>>, cx: &mut AsyncAp
         }
         _ => {}
     }
-    let newest = windows.borrow().last().cloned();
+    let is_in_sight = |driven: &&Rc<Driven>| !driven.hands.is_covered();
+    let newest = windows.borrow().iter().rev().find(is_in_sight).cloned();
     let driven = newest.ok_or("No window is open")?;
     driven.obey(order, cx).await
 }

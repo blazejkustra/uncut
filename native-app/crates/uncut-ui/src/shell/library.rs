@@ -170,7 +170,6 @@ impl Library {
             .update(cx, |pictures, cx| pictures.poster(&media.id, cx))
     }
 
-    #[cfg(feature = "driver")]
     pub fn transcript(&self) -> &Entity<Transcript> {
         &self.transcript
     }

@@ -61,6 +61,10 @@ impl Hands for MacHands {
         uncut_mac::window::Hands::window_menu()
     }
 
+    fn is_covered(&self) -> bool {
+        uncut_mac::window::Hands::is_covered(&self.0)
+    }
+
     fn perform(&self, action: &str) -> bool {
         uncut_mac::window::Hands::perform(&self.0, action)
     }
