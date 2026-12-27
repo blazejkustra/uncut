@@ -251,7 +251,7 @@ impl Shell {
             .detach();
         })
         .detach();
-        on_preferences(cx, |_, cx| menus::show_keys(cx));
+        on_preferences(cx, |_, cx| menus::show_preferences(cx));
         let id = window.window_handle().window_id();
         cx.on_release(move |_, cx| menus::show_window(id, None, cx))
             .detach();

@@ -266,7 +266,7 @@ fn environments_show_with_their_lab() {
             .all(|it| it["role"] != "AXRadioButton" || it["name"] != "Environments")
     );
     app.press("Environments");
-    app.press("Environments");
+    app.tell(json!({ "do": "menu", "menu": "Uncut", "item": "Environments…" }));
     assert_eq!(app.state()["page"], "Environments");
     app.picture("settings-environments");
 }

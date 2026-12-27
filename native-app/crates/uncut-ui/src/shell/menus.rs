@@ -25,6 +25,7 @@ actions!(
         Settings,
         AgentsAndSetup,
         SetUp,
+        Environments,
         Hide,
         HideOthers,
         ShowAll,
@@ -80,6 +81,7 @@ struct Shown {
     windows: Vec<(u64, SharedString)>,
     active: Option<u64>,
     keymap: Choice,
+    has_environments: bool,
     /// Keys the menu bar knows, though the window runs them.
     taught: BTreeSet<SharedString>,
 }
@@ -165,6 +167,7 @@ pub fn install(cx: &mut App) {
     cx.on_action(|_: &NewWindow, cx| crate::app::open_window(cx));
     cx.on_action(|_: &Settings, cx| open_settings(Page::General, cx));
     cx.on_action(|_: &AgentsAndSetup, cx| open_settings(Page::Agent, cx));
+    cx.on_action(|_: &Environments, cx| open_settings(Page::Environments, cx));
     cx.on_action(|window: &ShowWindow, cx| {
         if let Some(handle) = handle_of(window.id, cx) {
             handle
@@ -221,11 +224,14 @@ pub fn show_window(id: WindowId, name: Option<SharedString>, cx: &mut App) {
     draw(cx);
 }
 
-/// Shows the keys the user chose.
-pub fn show_keys(cx: &mut App) {
-    let keymap = preferences(cx).keymap.clone();
-    if cx.global::<Shown>().keymap != keymap {
-        cx.global_mut::<Shown>().keymap = keymap;
+/// Shows the keys the user chose, and Environments once it is on in Labs.
+pub fn show_preferences(cx: &mut App) {
+    let preferences = preferences(cx);
+    let (keymap, environments) = (preferences.keymap.clone(), preferences.shows_environments);
+    let shown = cx.global_mut::<Shown>();
+    if shown.keymap != keymap || shown.has_environments != environments {
+        shown.keymap = keymap;
+        shown.has_environments = environments;
         draw(cx);
     }
 }
@@ -287,9 +293,9 @@ fn recent_menu(recents: &[RecentProject]) -> Menu {
     }
 }
 
-fn app_menu() -> Vec<MenuItem> {
+fn app_menu(has_environments: bool) -> Vec<MenuItem> {
     let line = MenuItem::separator;
-    vec![
+    let mut items = vec![
         MenuItem::action("About Uncut", About),
         MenuItem::action(
             "Check for Updates… (not in this build yet)",
@@ -299,6 +305,9 @@ fn app_menu() -> Vec<MenuItem> {
         line(),
         MenuItem::action("Settings…", Settings),
         MenuItem::action("Agents and Setup…", AgentsAndSetup),
+    ];
+    items.extend(has_environments.then(|| MenuItem::action("Environments…", Environments)));
+    items.extend([
         line(),
         MenuItem::os_submenu("Services", SystemMenuType::Services),
         line(),
@@ -307,7 +316,8 @@ fn app_menu() -> Vec<MenuItem> {
         MenuItem::action("Show All", ShowAll),
         line(),
         MenuItem::action("Quit Uncut", Quit),
-    ]
+    ]);
+    items
 }
 
 fn window_menu(shown: &Shown) -> Vec<MenuItem> {
@@ -344,7 +354,7 @@ fn menus(shown: &Shown, cx: &App) -> Vec<Menu> {
         false => "Close Window",
     };
     vec![
-        menu("Uncut", app_menu()),
+        menu("Uncut", app_menu(preferences(cx).shows_environments)),
         menu(
             "File",
             vec![
