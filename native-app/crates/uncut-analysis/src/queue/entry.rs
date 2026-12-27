@@ -1,11 +1,12 @@
 //! The jobs the queue knows, and what they answer.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::Value;
 use tokio::sync::watch;
 use uncut_media::Cancel;
+use uncut_model::{Media, MediaKind, Project};
 
 use crate::analyzer::Analyzer;
 use crate::cache::{Cache, Fingerprint, now};
@@ -28,6 +29,25 @@ pub struct Target {
     /// As its probe said.
     pub has_sound: Option<bool>,
     pub seconds: Option<f64>,
+}
+
+impl Target {
+    pub fn of(folder: &Path, project: &Project, media: &Media) -> Self {
+        let probe = media.probe.as_ref();
+        let frames = probe.and_then(|probe| probe.frames);
+        Self {
+            project: folder.to_owned(),
+            media: media.id.clone(),
+            path: folder.join(&media.path),
+            kind: match media.kind {
+                MediaKind::Video => TargetKind::Video,
+                MediaKind::Audio => TargetKind::Audio,
+                MediaKind::Image => TargetKind::Image,
+            },
+            has_sound: probe.and_then(|probe| probe.has_audio),
+            seconds: frames.map(|frames| frames / project.canvas.fps),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

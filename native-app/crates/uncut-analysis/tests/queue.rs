@@ -10,12 +10,14 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use uncut_analysis::agent_tools::{AgentTools, Asked};
 use uncut_analysis::models::{Models, Source};
 use uncut_analysis::{
     AnalysisJob, Analyzer, JobPhase, Outcome, Queue, Requested, Surroundings, Target, TargetKind,
     cached_result,
 };
 use uncut_media::tools::Tools;
+use uncut_model::{JsonField, Project};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -432,4 +434,68 @@ fn failures_are_sentences() {
     let silent = outcome(room.ask("silent.mp4", Analyzer::Loudness));
     let nothing = Arc::new(json!({ "hasAudio": false }));
     assert!(matches!(silent, Outcome::Done { result, .. } if result == nothing));
+}
+
+/// What an agent is told of a media whose job isn't over.
+fn told(room: &Room, tool: &str, arguments: Value) -> Value {
+    let media = ["a.mp4", "b.mp4"].map(|name| {
+        let target = room.media(name);
+        json!({ "id": target.media, "kind": "video", "name": name, "path": target.path })
+    });
+    let project = json!({
+        "format": "uncut/0", "name": "Film", "media": media, "tracks": [],
+        "canvas": { "width": 1080, "height": 1080, "fps": 30 },
+    });
+    let Value::Object(arguments) = arguments else {
+        panic!("{arguments}");
+    };
+    let asked = Asked {
+        folder: room.project(),
+        project: Arc::new(Project::from_value(project).unwrap()),
+        arguments,
+    };
+    let tools = AgentTools::new(room.queue.clone(), Duration::from_millis(20));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build();
+    let told = runtime.unwrap().block_on(async {
+        match tool {
+            "media_analyze" => tools.media_analyze(asked).await,
+            _ => tools.transcript_read(asked).await,
+        }
+    });
+    told.unwrap()
+}
+
+#[test]
+fn an_agent_is_told_what_its_analysis_waits_for() {
+    let room = Room::new();
+    let sound = |media: &str| json!({ "media": media, "analyzers": ["loudness"] });
+    room.is_exporting.store(true, Ordering::SeqCst);
+    let behind_export = told(&room, "media_analyze", sound("m-a.mp4"));
+    let expected = json!({ "state": "queued", "waitingFor": "an export to finish" });
+    assert_eq!(behind_export["loudness"], expected);
+    let note = behind_export["note"].as_str().unwrap();
+    assert!(
+        note.starts_with("Still analysing after 0 s. Call media_analyze again"),
+        "{note}"
+    );
+    room.is_exporting.store(false, Ordering::SeqCst);
+    room.queue.exports_changed();
+    room.wait_for_programs(1);
+    let running = json!({ "state": "running", "progress": 0.0 });
+    assert_eq!(
+        told(&room, "media_analyze", sound("m-a.mp4"))["loudness"],
+        running
+    );
+    assert_eq!(room.queue.jobs().len(), 1);
+
+    let words = |media: &str| told(&room, "transcript_read", json!({ "media": media }));
+    let first = words("m-a.mp4");
+    assert_eq!(first["transcript"]["state"], "running");
+    let second = words("m-b.mp4");
+    let expected = json!({ "state": "queued", "waitingFor": "another transcript to finish" });
+    assert_eq!(second["transcript"], expected);
+    let expected = "The transcript is waiting its turn after 0 s. Call transcript_read again with the same arguments; it joins the running job.";
+    assert_eq!(second["note"], expected);
 }

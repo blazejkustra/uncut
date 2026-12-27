@@ -100,13 +100,13 @@ pub trait GraphicChecker: Send + Sync {
     fn check(&self, folder: PathBuf, source: GraphicSource) -> Answer<GraphicReport>;
 }
 
-/// Answers have the shape of the tool with that name.
+/// Arguments and answers are those of the tools `media_analyze`, `media_rank`, `beat_grid` and
+/// `transcript_read`. A refusal's message is for the agent.
 pub trait Analyzer: Send + Sync {
     fn analyze(&self, edit: Edit, arguments: Value) -> Answer<Value>;
     fn rank(&self, edit: Edit, arguments: Value) -> Answer<Value>;
     fn beat_grid(&self, edit: Edit, arguments: Value) -> Answer<Value>;
-    /// None while there is none yet.
-    fn transcript(&self, edit: Edit, media: String) -> Answer<Option<Value>>;
+    fn transcript(&self, edit: Edit, arguments: Value) -> Answer<Value>;
     /// Faces and subjects of a media, for the ops that follow them.
     fn vision(&self, edit: Edit, media: String) -> Answer<Value>;
 }

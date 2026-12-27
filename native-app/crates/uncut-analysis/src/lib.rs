@@ -3,12 +3,13 @@
 //!
 //! Everything heavy is done by ffmpeg and whisper.cpp in programs of their own.
 
+pub mod agent_tools;
 mod analyzer;
 mod beats;
 mod cache;
 mod fft;
-mod job;
 pub mod footage;
+mod job;
 mod levels;
 mod loudness;
 mod messages;

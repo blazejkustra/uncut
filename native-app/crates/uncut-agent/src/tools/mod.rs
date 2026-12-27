@@ -1,6 +1,7 @@
 //! Uncut's own tools, which the agents call over MCP. A tool reads the project as it is at the
 //! call and never waits for the interface.
 
+mod analyses;
 mod answer;
 mod ask;
 mod credits;
@@ -42,7 +43,7 @@ struct Tool {
     run: fn(Call) -> Answering,
 }
 
-const TOOLS: [Tool; 5] = [
+const TOOLS: [Tool; 9] = [
     Tool {
         name: "project_read",
         run: |call| Box::pin(project::read(call)),
@@ -62,6 +63,22 @@ const TOOLS: [Tool; 5] = [
     Tool {
         name: "plan_read",
         run: |call| Box::pin(plan::read(call)),
+    },
+    Tool {
+        name: "media_analyze",
+        run: |call| Box::pin(analyses::analyze(call)),
+    },
+    Tool {
+        name: "media_rank",
+        run: |call| Box::pin(analyses::rank(call)),
+    },
+    Tool {
+        name: "beat_grid",
+        run: |call| Box::pin(analyses::beat_grid(call)),
+    },
+    Tool {
+        name: "transcript_read",
+        run: |call| Box::pin(analyses::read_transcript(call)),
     },
 ];
 

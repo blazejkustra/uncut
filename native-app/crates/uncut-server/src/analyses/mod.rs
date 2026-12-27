@@ -1,6 +1,7 @@
 //! What there is to know of the open project's media, made when somebody asks for it, and the
 //! speech models that transcripts need.
 
+mod agents;
 mod wire;
 
 use std::ffi::OsString;
@@ -15,16 +16,17 @@ use tokio::sync::Notify;
 use uncut_analysis::models::{ModelInfo, Models, Source, model_named};
 use uncut_analysis::transcript::{WHISPER_PROGRAM, sweep_forgotten_folders};
 use uncut_analysis::{
-    Analyzer, JobPhase, Outcome, Queue, Requested, Surroundings, Target, TargetKind, cached_result,
+    Analyzer, JobPhase, Outcome, Queue, Requested, Surroundings, Target, cached_result,
 };
 use uncut_media::tools::Tools;
-use uncut_model::{Media, MediaKind};
+use uncut_model::Media;
 use uncut_protocol::{
     AnalysisJob, AnalysisProgress, AnalysisResult, AnalysisStarted, Analyze, Answer, AnyModel,
     CachedAnalysis, ExportJob, Refusal, TranscriptionState, WhichModel,
 };
 use uncut_store::Settings;
 
+pub(crate) use self::agents::ForAgents;
 use crate::exports::is_busy;
 use crate::service::{Core, Hub, Order, Shown, ShownProject};
 
@@ -168,7 +170,7 @@ pub(crate) fn start(core: &Arc<Core>, asked: Analyze) -> Answer<Vec<AnalysisStar
         let names = names.map(|names| names.iter().map(String::as_str));
         let analyzers = Analyzer::asked(names);
         let analyzers = analyzers.map_err(|why| refusal("unknown-analyzer", why))?;
-        let target = target_of(&open, media);
+        let target = Target::of(&open.folder, &open.project, media);
         let requests = analyzers.into_iter().map(|analyzer| {
             let requested = analyses.queue.request(&target, analyzer, None);
             (analyzer, requested)
@@ -266,23 +268,6 @@ fn media_of<'a>(open: &'a ShownProject, id: &str) -> Result<&'a Media, Refusal> 
         )
     };
     media.map(AsRef::as_ref).ok_or_else(unknown)
-}
-
-fn target_of(open: &ShownProject, media: &Media) -> Target {
-    let probe = media.probe.as_ref();
-    let frames = probe.and_then(|probe| probe.frames);
-    Target {
-        project: open.folder.clone(),
-        media: media.id.clone(),
-        path: open.folder.join(&media.path),
-        kind: match media.kind {
-            MediaKind::Video => TargetKind::Video,
-            MediaKind::Audio => TargetKind::Audio,
-            MediaKind::Image => TargetKind::Image,
-        },
-        has_sound: probe.and_then(|probe| probe.has_audio),
-        seconds: frames.map(|frames| frames / open.project.canvas.fps),
-    }
 }
 
 fn find_program(path: &OsString, name: &str) -> Option<PathBuf> {

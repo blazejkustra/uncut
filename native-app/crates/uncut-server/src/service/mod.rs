@@ -209,6 +209,7 @@ impl Service {
             shown: Arc::clone(&shown),
             order: &order,
             runtime: runtime.handle(),
+            analyses: &analyses,
         })?;
         let core = Arc::new(Core {
             version: options.version,

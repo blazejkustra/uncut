@@ -21,6 +21,7 @@ use uncut_store::session::Snapshot;
 use self::client::LateClient;
 use self::desk::OpenProject;
 use self::watch::Watch;
+use crate::analyses::{Analyses, ForAgents};
 use crate::refusals;
 use crate::service::{Core, Desk, Events, Hub, Order, ProjectThread, Shown};
 
@@ -34,6 +35,7 @@ pub(crate) struct Start<'a> {
     pub shown: Arc<Shown>,
     pub order: &'a Arc<Order>,
     pub runtime: &'a Handle,
+    pub analyses: &'a Arc<Analyses>,
 }
 
 pub(crate) struct AgentDesk {
@@ -47,6 +49,7 @@ impl AgentDesk {
     pub fn start(start: Start<'_>) -> io::Result<(Self, JoinHandle<()>)> {
         let states = Hub::new(start.order, None);
         let client = Arc::<LateClient>::default();
+        let analyzer = ForAgents::new(start.analyses, &start.variables);
         let desk = OpenProject::new(Arc::clone(&start.shown), start.project);
         let options = Options {
             data_folder: start.data_folder,
@@ -59,6 +62,7 @@ impl AgentDesk {
         };
         let told = Arc::clone(&states);
         let hosts = Hosts {
+            analyzer: Some(Arc::new(analyzer)),
             skills: Some(client.clone()),
             ..Hosts::new(Arc::new(desk), client.clone())
         };
