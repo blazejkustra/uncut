@@ -20,4 +20,4 @@ pub use pauses::{LEAST_PAUSE, Pause, PauseEdge, USUAL_PAUSE, head_frames, pauses
 pub use scope::TranscriptScope;
 pub(crate) use spans::word_ids;
 pub use speech::{Quiet, Speech, SpeechSegment, Stretch, Transcript};
-pub use whole::{Captioned, CaptionsAsked, HeardWords, SourceChoice, Transcribed, TranscriptCut};
+pub use whole::{CaptionsAsked, HeardWords, SourceChoice, Transcribed, TranscriptCut};

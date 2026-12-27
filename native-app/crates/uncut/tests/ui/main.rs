@@ -61,6 +61,7 @@ mod sounds;
 mod source;
 mod speed;
 mod studio;
+mod takes;
 mod talk;
 mod tiles;
 mod timeline;

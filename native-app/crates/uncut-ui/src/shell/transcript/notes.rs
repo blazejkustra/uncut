@@ -4,6 +4,7 @@ use gpui::{
     AnyElement, App, InteractiveElement as _, IntoElement, ParentElement as _, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, div, px, relative,
 };
+use uncut_model::Id;
 use uncut_protocol::{AnalysisJob, AnalyzerName};
 
 use super::Transcript;
@@ -66,19 +67,37 @@ impl Transcript {
         }
     }
 
-    /// Starts to transcribe a media, and says first how much has to be downloaded for it.
     fn transcribe(&self, block: &Block, label: &'static str) -> Button {
-        let analyses = self.models.analyses.clone();
-        let media = block.media.clone();
-        Button::secondary(SharedString::from(format!("transcribe-{media}")), label)
+        let id = format!("transcribe-{}", block.media);
+        self.transcribe_media(id, label.to_string(), vec![block.media.clone()])
             .named(format!("{label} {}", block.media_name))
+    }
+
+    fn transcribe_media(&self, id: String, label: String, media: Vec<Id>) -> Button {
+        let analyses = self.models.analyses.clone();
+        Button::secondary(SharedString::from(id), label)
             .height(theme::DENSE)
             .size(theme::SMALL)
             .on_press(move |_, _, cx| {
                 analyses.update(cx, |it, cx| {
-                    it.start(&media, &[AnalyzerName::Transcript], cx);
+                    for media in &media {
+                        it.start(media, &[AnalyzerName::Transcript], cx);
+                    }
                 });
             })
+    }
+
+    /// Beside the first of several that aren't transcribed.
+    fn transcribe_all(&self, block: &Block, cx: &App) -> Option<Button> {
+        let page = self.page(cx);
+        let unread = page.blocks.iter();
+        let unread = unread.filter(|block| matches!(self.state(block, cx), State::Untranscribed));
+        let unread: Vec<Id> = unread.map(|block| block.media.clone()).collect();
+        let is_first = unread.first() == Some(&block.media);
+        (is_first && unread.len() > 1).then(|| {
+            let label = format!("Transcribe all {}", unread.len());
+            self.transcribe_media("transcribe-all".to_string(), label, unread)
+        })
     }
 
     fn untranscribed(&self, cx: &App) -> SharedString {
@@ -116,7 +135,13 @@ impl Transcript {
             }
             State::Untranscribed => stack
                 .child(small(self.untranscribed(cx), theme::TEXT_2))
-                .child(self.transcribe(block, "Transcribe"))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(8.0))
+                        .child(self.transcribe(block, "Transcribe"))
+                        .children(self.transcribe_all(block, cx)),
+                )
                 .into_any_element(),
             State::Failed(why) => Notice::new("not-transcribed", why)
                 .help(self.transcribe(block, "Try again"))

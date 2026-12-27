@@ -7,7 +7,8 @@ use gpui::{
 use uncut_model::{Id, ModuleUse, Track};
 
 use super::panel::{PANEL, SlotPanel};
-use super::{Source, Strips, sounds};
+use super::{Source, Strips, ducking};
+use crate::analyses::Analyses;
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::number::{decibels, percent};
@@ -226,7 +227,7 @@ pub fn opening(
 }
 
 /// What can be added to a track.
-fn offers(models: &Models, board: &Board, track: &Track) -> Vec<Entry> {
+fn offers(models: &Models, board: &Board, track: &Track, analyses: &Analyses) -> Vec<Entry> {
     let add = |name: &'static str, added: Added| {
         let (models, id) = (models.clone(), track.id.clone());
         Entry::from(Item::new(name, move |window, cx| {
@@ -234,7 +235,7 @@ fn offers(models: &Models, board: &Board, track: &Track) -> Vec<Entry> {
             with_track(&models, &id, Keep::Edit, planned, window, cx);
         }))
     };
-    let other = first_other(board, track);
+    let other = ducking::speech_beside(board, track, analyses);
     let is_ducked = on_track(track).iter().any(|it| it.module == DUCK);
     let reason = match (is_ducked, &other) {
         (true, _) => Some("This track has it already"),
@@ -256,22 +257,6 @@ fn offers(models: &Models, board: &Board, track: &Track) -> Vec<Entry> {
         Entry::Line,
         add("Voice preset, EQ and compressor", Added::VoicePreset),
     ]
-}
-
-/// Speech is what music mostly goes down under, so a voice track is the first choice.
-fn first_other(board: &Board, track: &Track) -> Option<Id> {
-    let others = || {
-        let lanes = board.lanes.iter().filter(|lane| sounds(lane));
-        lanes.filter(|lane| lane.track.id != track.id)
-    };
-    let is_voice = |lane: &&Lane| {
-        let name = lane.track.name.to_lowercase();
-        ["voice", "speech", "talk"]
-            .iter()
-            .any(|it| name.contains(it))
-    };
-    let chosen = others().find(is_voice).or_else(|| others().next());
-    chosen.map(|lane| lane.track.id.clone())
 }
 
 impl Strips {
@@ -348,7 +333,7 @@ impl Strips {
                     return;
                 };
                 if let Ok(track) = plan::track(&board, id) {
-                    let entries = offers(models, &board, track);
+                    let entries = offers(models, &board, track, models.analyses.read(cx));
                     Popups::menu_above(press, entries, window, cx);
                 }
             });

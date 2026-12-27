@@ -53,7 +53,7 @@ pub use detach::{detach_audio, has_own_sound};
 pub use effects::{
     OwnLook, ShaderSetting, add_effect, bypass_effect, ducks_under, is_active, on_track,
     remove_effect, set_ducks_under, set_effect_choice, set_effect_number, set_look, set_own_look,
-    set_shader, set_shader_value, set_track_number, switch_track_effect, used,
+    set_shader, set_shader_value, set_track_number, switch_ducking, switch_track_effect, used,
 };
 pub use elements::{New, Spot, add_new, drop_new};
 pub use item::{

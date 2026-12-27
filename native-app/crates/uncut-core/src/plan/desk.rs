@@ -153,7 +153,7 @@ impl Desk {
         media_of(&self.project, item)
     }
 
-    pub(super) fn media(&self, id: &str) -> Option<&Arc<Media>> {
+    pub(crate) fn media(&self, id: &str) -> Option<&Arc<Media>> {
         self.project.media.iter().find(|media| media.id == id)
     }
 
@@ -220,7 +220,7 @@ impl<'a> Spot<'a> {
         items.find(|other| other.start == Some(end))
     }
 
-    pub(super) fn is_locked(&self) -> bool {
+    pub(crate) fn is_locked(&self) -> bool {
         self.item.locked == Some(true) || self.track.locked == Some(true)
     }
 

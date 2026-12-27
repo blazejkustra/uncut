@@ -245,6 +245,9 @@ TRANSCRIPT and CAPTIONS. What is said in the media, cuts by words, captions and 
                           Words that touch others go too, and notes have no ids: ours on purpose.
   transcript.removePauses, transcript.removeFillers   the same for all that is read
   transcript.makeCaptions {project, transcribed, source?, mode, look, captionStyle?} -> a plan
+                          One captions item for all media of a track, also when they had one each
+                          before, and a media made alone joins the others of its track. A word of
+                          another media than the item's first says so in its own source. Ours on purpose.
   captions.cards          {project, item} -> {list, extent, coversMain} or null
                           The native app balances the cards and lines of a sentence and leaves no single
                           word behind a short pause, on purpose. Cases whose source says so expect that

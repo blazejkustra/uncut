@@ -71,7 +71,10 @@ pub fn item_name(project: &Project, item: &Item) -> String {
     }
     if item.item_type == ItemType::Captions {
         return match media_of(project, item.source.as_deref()) {
-            Some(source) => format!("Captions of {}", source.name),
+            Some(source) => match item.captioned_media().len() {
+                0 | 1 => format!("Captions of {}", source.name),
+                count => format!("Captions of {} and {} more", source.name, count - 1),
+            },
             None => "Captions".to_string(),
         };
     }

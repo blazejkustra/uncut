@@ -181,6 +181,12 @@ impl Rules<'_> {
     }
 
     fn check_media(&mut self, item: &Item, path: ItemPath) {
+        for source in item.captioned_media() {
+            if item.source.as_deref() != Some(source) && !self.media.contains_key(source) {
+                let problem = format!("media \"{source}\" does not exist");
+                self.add("unknown-media", path, problem);
+            }
+        }
         let id = match item.item_type {
             ItemType::Captions => &item.source,
             _ => &item.media,

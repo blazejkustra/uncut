@@ -453,7 +453,7 @@ fn frames_change(from: f64, to: f64, fps: f64) -> String {
 
 /// Whether an item plays a media, captions it, or shows it in an element.
 fn uses_media(item: &Item, id: &str) -> bool {
-    let is_captioned = item.item_type == ItemType::Captions && item.source.as_deref() == Some(id);
+    let is_captioned = item.captioned_media().contains(&id);
     is_captioned
         || item.media.as_deref() == Some(id)
         || item

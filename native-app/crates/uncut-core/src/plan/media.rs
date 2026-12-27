@@ -12,6 +12,7 @@ use super::desk::{Desk, Spot};
 use super::fields::Fields;
 use super::{GONE, Plan, Planned, drop_transitions};
 use crate::arrange::pass_on_gaps;
+use crate::captions::without_media;
 use crate::edit::uses_media;
 use crate::source::known_length;
 
@@ -51,10 +52,9 @@ pub struct Fitted {
 pub fn used_media(project: &Project) -> HashSet<Id> {
     let mut used = HashSet::new();
     for item in project.tracks.iter().flat_map(|track| &track.items) {
-        let captioned = item.source.as_ref();
-        let captioned = captioned.filter(|_| item.item_type == ItemType::Captions);
-        let named = [item.media.as_ref(), captioned].into_iter().flatten();
-        used.extend(named.filter(|id| !id.is_empty()).cloned());
+        let shown = item.media.as_deref().filter(|id| !id.is_empty());
+        let named = shown.into_iter().chain(item.captioned_media());
+        used.extend(named.map(str::to_owned));
         if let Some(props) = &item.props {
             collect_references(props, &mut used);
         }
@@ -104,6 +104,12 @@ impl Desk {
                 media.name
             ));
         }
+        let shortened = |spot: &Spot| without_media(spot.item, &media.id);
+        let shorter: Vec<_> = uses.iter().filter_map(shortened).collect();
+        let uses: Vec<_> = uses
+            .into_iter()
+            .filter(|spot| shortened(spot).is_none())
+            .collect();
         let gone: HashSet<_> = uses.iter().map(|spot| spot.item.id.as_str()).collect();
         let after = uses.iter().filter(|spot| spot.is_main());
         let after = after.filter_map(Spot::next);
@@ -111,6 +117,7 @@ impl Desk {
         let mut ops = drop_transitions(after.map(|item| &**item));
         let delete = |spot: &Spot| DeleteItem::new(spot.item.id.clone()).into();
         ops.extend(uses.iter().map(delete));
+        ops.extend(shorter);
         if let Some(main) = self.project().main_track() {
             ops.extend(pass_on_gaps(main, &gone));
         }

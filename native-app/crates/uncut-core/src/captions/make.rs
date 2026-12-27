@@ -2,12 +2,13 @@ use serde_json::Value;
 use uncut_compat::text::trim;
 use uncut_model::timeline::{main_end, project_duration};
 use uncut_model::{
-    CaptionMode, CaptionWord, Frame, Id, Item, ItemType, JsonField, Media, MediaKind, Object, Op,
-    TrackKind,
+    CaptionMode, CaptionWord, DeleteItem, DeleteTrack, Frame, Id, Item, ItemType, JsonField, Media,
+    MediaKind, Object, Op, TrackKind,
 };
 
 use super::DEFAULT_LOOK;
 use super::lines::{checked_lines, with_lines};
+use super::sources::{Section, joined_words, sections_of, with_fixes, words_set};
 use super::styles::{CaptionStyle, no_style};
 use crate::arrange::{taken_ids, unique_id};
 use crate::links::SoundParts;
@@ -49,9 +50,6 @@ pub struct MadeCaptions {
 struct Material<'a> {
     media: &'a Media,
     words: Vec<CaptionWord>,
-    duration: Frame,
-    /// Its media isn't heard through the main track.
-    any_track: bool,
     lines: Object,
 }
 
@@ -69,40 +67,59 @@ impl CaptionsRequest {
 }
 
 impl Desk {
-    /// Makes captions for a media over all it's heard in, on a track of their own. When it has some
-    /// they are made again in place, and keep their fixes when the words are the same.
+    /// Makes captions for a media over all it's heard in. They join the captions of other media on
+    /// its track, else they get a track of their own. When it has some they are made again in
+    /// place, and keep their fixes when the words are the same.
     pub fn make_captions(
         &self,
         speech: &Speech,
         request: &CaptionsRequest,
     ) -> Planned<MadeCaptions> {
-        let material = self.caption_material(speech, request)?;
-        let is_captions = |spot: &Spot| {
-            spot.item.item_type == ItemType::Captions
-                && spot.item.source.as_ref() == Some(&material.media.id)
+        self.make_one_lane(&[(&request.media, speech)], request)
+    }
+
+    /// Makes one captions item for several media. It replaces all captions they had.
+    pub fn make_one_lane(
+        &self,
+        spoken: &[(&Id, &Speech)],
+        request: &CaptionsRequest,
+    ) -> Planned<MadeCaptions> {
+        let materials = spoken.iter();
+        let materials = materials
+            .map(|(media, speech)| self.caption_material(media, speech, request))
+            .collect::<Planned<Vec<_>>>()?;
+        let is_of = |spot: &Spot, material: &Material| {
+            let captioned = spot.item.captioned_media();
+            captioned.contains(&material.media.id.as_str())
         };
-        match self.spots().find(is_captions) {
-            Some(own) => self.remake_captions(&own, material, request),
-            None => self.new_captions(material, request),
+        let own = self.spots();
+        let own: Vec<_> = own
+            .filter(|spot| materials.iter().any(|material| is_of(spot, material)))
+            .collect();
+        if let Some((lane, others)) = own.split_first() {
+            return self.remake_captions(lane, others, materials, request);
+        }
+        match self.lane_to_join(&materials, request) {
+            Some(lane) => self.join_captions(&lane, materials, request),
+            None => self.new_captions(materials, request),
         }
     }
 
     fn caption_material(
         &self,
+        media: &str,
         speech: &Speech,
         request: &CaptionsRequest,
     ) -> Planned<Material<'_>> {
-        let project = self.project();
-        let media = project.media.iter().find(|media| media.id == request.media);
-        let media = media.ok_or_else(|| format!("There's no media \"{}\".", request.media))?;
+        let known = self.media(media);
+        let media = known.ok_or_else(|| format!("There's no media \"{media}\"."))?;
         let name = &media.name;
         if !has_sound(media) {
             return Err(format!(
                 "{name} has no sound, so there's nothing to caption."
             ));
         }
-        let any_track = !self.is_heard_on_main(media);
-        if any_track && !self.is_played(media) {
+        if !self.is_heard_on_main(&media.id) && !self.is_played(&media.id) {
             return Err(format!(
                 "{name} isn't on the timeline: captions follow the items that play it."
             ));
@@ -120,26 +137,75 @@ impl Desk {
         if speech.transcript.words.is_empty() {
             return Err(format!("{name}'s transcript has no words."));
         }
-        let duration = if any_track {
-            project_duration(&project.tracks)
-        } else {
-            main_end(project)
-        };
         let lines = request.lines.as_ref();
         Ok(Material {
             media,
             words: caption_words(speech),
-            duration: duration.max(1.0),
-            any_track,
             lines: lines.map_or(Ok(Object::new()), |lines| checked_lines(lines, false))?,
         })
     }
 
+    /// The frames that captions cover.
+    fn covered(&self, any_track: bool) -> Frame {
+        let project = self.project();
+        let end = if any_track {
+            project_duration(&project.tracks)
+        } else {
+            main_end(project)
+        };
+        end.max(1.0)
+    }
+
+    fn needs_any_track(&self, sections: &[Section]) -> bool {
+        let mut sections = sections.iter();
+        sections.any(|section| !self.is_heard_on_main(&section.source))
+    }
+
+    /// Captions of other media on the same track that look as asked.
+    fn lane_to_join(&self, materials: &[Material], request: &CaptionsRequest) -> Option<Spot<'_>> {
+        if request.id.is_some() || request.style.is_some() {
+            return None;
+        }
+        let wanted: Vec<_> = materials
+            .iter()
+            .map(|material| &*material.media.id)
+            .collect();
+        let looks_alike = |item: &Item| {
+            let own_mode = item.mode.unwrap_or(CaptionMode::Line).to_string();
+            let mode = request.mode.as_ref();
+            let look = request.look.as_deref();
+            mode.is_none_or(|mode| *mode == own_mode)
+                && look.is_none_or(|look| own_look(item) == Some(look))
+        };
+        self.spots().find(|spot| {
+            let captioned = spot.item.captioned_media();
+            !captioned.is_empty()
+                && !spot.is_locked()
+                && looks_alike(spot.item)
+                && self.share_a_track(&wanted, &captioned)
+        })
+    }
+
+    /// Whether all of these media are heard on one track together with one of the others.
+    fn share_a_track(&self, wanted: &[&str], others: &[&str]) -> bool {
+        let is_on_main = |media: &&str| self.is_heard_on_main(media);
+        if wanted.iter().all(is_on_main) {
+            return others.iter().any(is_on_main);
+        }
+        self.project().tracks.iter().any(|track| {
+            let plays = |media: &&str| {
+                let mut items = track.items.iter();
+                items.any(|item| plays_media(item, media))
+            };
+            wanted.iter().all(plays) && others.iter().any(plays)
+        })
+    }
+
     /// Whether a main clip or the microphone under it plays the media.
-    fn is_heard_on_main(&self, media: &Media) -> bool {
+    fn is_heard_on_main(&self, media: &str) -> bool {
         let parts = SoundParts::new(&self.project().tracks);
         let is_heard_in = |clip: &Item| {
-            let plays = |item: &Item| item.media.as_ref() == Some(&media.id);
+            let plays = |item: &Item| item.media.as_deref() == Some(media);
             let mut parts = parts.of(clip).into_iter();
             plays(clip) || parts.any(|part| plays(part) && part.mute != Some(true))
         };
@@ -147,87 +213,150 @@ impl Desk {
         clips.any(|spot| spot.item.item_type == ItemType::Clip && is_heard_in(spot.item))
     }
 
-    fn is_played(&self, media: &Media) -> bool {
-        self.spots().any(|spot| {
-            matches!(spot.item.item_type, ItemType::Clip | ItemType::Audio)
-                && spot.item.media.as_ref() == Some(&media.id)
+    fn is_played(&self, media: &str) -> bool {
+        self.spots().any(|spot| plays_media(spot.item, media))
+    }
+
+    /// Makes captions again, and takes the others away: their words go into the first.
+    fn remake_captions(
+        &self,
+        lane: &Spot,
+        others: &[Spot],
+        materials: Vec<Material>,
+        request: &CaptionsRequest,
+    ) -> Planned<MadeCaptions> {
+        let mut own = std::iter::once(lane).chain(others);
+        if let Some(locked) = own.find(|spot| spot.is_locked()) {
+            let captioned = locked.item.captioned_media();
+            let mut made_of = materials.iter().map(|material| material.media);
+            let media = made_of.find(|media| captioned.contains(&media.id.as_str()));
+            return Err(format!(
+                "{}'s captions are locked: unlock them to remake them.",
+                media.map_or("The media", |media| &media.name)
+            ));
+        }
+        let old = std::iter::once(lane).chain(others);
+        let old: Vec<_> = old.flat_map(|spot| sections_of(spot.item)).collect();
+        let words = materials.iter().map(|material| material.words.len()).sum();
+        let lines = materials[0].lines.clone();
+        let (sections, fixes_dropped) = self.remade_sections(old, materials);
+        let summary = match fixes_dropped {
+            0 => "Remake captions".to_owned(),
+            1 => "Remake captions (1 fix dropped)".to_owned(),
+            count => format!("Remake captions ({count} fixes dropped)"),
+        };
+        let mut ops = vec![self.lane_update(lane.item, &sections, lines, request)];
+        for other in others {
+            ops.push(DeleteItem::new(other.item.id.clone()).into());
+            if other.track.items.len() == 1 {
+                ops.push(DeleteTrack::new(other.track.id.clone()).into());
+            }
+        }
+        Ok(MadeCaptions {
+            plan: Plan::new(ops, summary),
+            item: lane.item.id.clone(),
+            is_remade: true,
+            words,
+            fixes_dropped,
         })
     }
 
-    fn remake_captions(
+    /// The new words in the place of the old ones, with their fixes where the words are the same,
+    /// and how many fixes were lost. Media that isn't heard any more goes.
+    fn remade_sections(
         &self,
-        own: &Spot,
-        material: Material,
+        old: Vec<Section>,
+        materials: Vec<Material>,
+    ) -> (Vec<Section>, usize) {
+        let mut new: Vec<_> = materials.into_iter().map(Section::from).collect();
+        let mut sections: Vec<Section> = Vec::new();
+        let mut fixes_dropped = 0;
+        for section in old {
+            if sections.iter().any(|known| known.source == section.source) {
+                continue;
+            }
+            let own = new.iter().position(|fresh| fresh.source == section.source);
+            match own.map(|index| new.remove(index)) {
+                Some(fresh) if fresh.says_the_same(&section) => sections.push(Section {
+                    words: fresh.words,
+                    ..section
+                }),
+                Some(fresh) => {
+                    fixes_dropped += section.fixes();
+                    sections.push(fresh);
+                }
+                None if self.is_played(&section.source) => sections.push(section),
+                None => {}
+            }
+        }
+        sections.extend(new);
+        (sections, fixes_dropped)
+    }
+
+    fn join_captions(
+        &self,
+        lane: &Spot,
+        materials: Vec<Material>,
         request: &CaptionsRequest,
     ) -> Planned<MadeCaptions> {
-        let item = own.item;
-        if own.track.locked == Some(true) || item.locked == Some(true) {
-            return Err(format!(
-                "{}'s captions are locked: unlock them to remake them.",
-                material.media.name
-            ));
-        }
-        let old_words = item.words.as_deref().unwrap_or_default();
-        let has_same_words = old_words.len() == material.words.len()
-            && old_words
-                .iter()
-                .zip(&material.words)
-                .all(|(old, new)| old.text == new.text);
+        let words = materials.iter().map(|material| material.words.len()).sum();
+        let lines = materials[0].lines.clone();
+        let mut sections = sections_of(lane.item);
+        sections.extend(materials.into_iter().map(Section::from));
+        let update = self.lane_update(lane.item, &sections, lines, request);
+        Ok(MadeCaptions {
+            plan: Plan::new(vec![update], "Make captions"),
+            item: lane.item.id.clone(),
+            is_remade: false,
+            words,
+            fixes_dropped: 0,
+        })
+    }
+
+    fn lane_update(
+        &self,
+        item: &Item,
+        sections: &[Section],
+        lines: Object,
+        request: &CaptionsRequest,
+    ) -> Op {
+        let any_track = self.needs_any_track(sections);
+        let duration = self.covered(any_track);
         let had_any_track = item.any_track == Some(true);
-        let mut set = Fields::new()
-            .value("words", to_list(&material.words))
+        let mut set = words_set(item, sections)
             .number("start", 0.0)
-            .number("duration", material.duration)
+            .number("duration", duration)
             .flag("coversMain", true)
-            .when(material.any_track, |set| set.flag("anyTrack", true))
-            .when(!material.any_track && had_any_track, |set| {
-                set.null("anyTrack")
-            });
+            .when(any_track, |set| set.flag("anyTrack", true))
+            .when(!any_track && had_any_track, |set| set.null("anyTrack"));
         if let Some(mode) = &request.mode {
             set = set.text("mode", mode);
         }
-        let own_look = item.style.as_ref().and_then(|style| style.get("preset"));
-        let own_look = own_look.and_then(Value::as_str);
         if let Some(look) = &request.look
-            && Some(look.as_str()) != own_look
-            && let Some(fields) = self.look_item(look, material.duration)
+            && Some(look.as_str()) != own_look(item)
+            && let Some(fields) = self.look_item(look, duration)
         {
             set = set
                 .value("style", Value::Object(fields.style))
                 .value("transform", Value::Object(fields.transform));
         }
         if request.lines.is_some() {
-            let lines = with_lines(own_lines(item), material.lines);
+            let lines = with_lines(own_lines(item), lines);
             set = set.value("lines", Value::Object(lines));
         }
-        set = match request.hide_fillers {
+        let set = match request.hide_fillers {
             Some(true) => set.flag("hideFillers", true),
             Some(false) => set.null("hideFillers"),
             None => set,
         };
-        let mut fixes_dropped = 0;
-        if !has_same_words {
-            fixes_dropped = item.edits.as_ref().map_or(0, Vec::len);
-            fixes_dropped += item.breaks.as_ref().map_or(0, Vec::len);
-            set = set
-                .when(item.edits.is_some(), |set| set.null("edits"))
-                .when(item.breaks.is_some(), |set| set.null("breaks"));
-        }
-        let summary = match fixes_dropped {
-            0 => "Remake captions".to_owned(),
-            1 => "Remake captions (1 fix dropped)".to_owned(),
-            count => format!("Remake captions ({count} fixes dropped)"),
-        };
-        Ok(MadeCaptions {
-            plan: Plan::new(vec![set.update(&item.id)], summary),
-            item: item.id.clone(),
-            is_remade: true,
-            words: material.words.len(),
-            fixes_dropped,
-        })
+        with_fixes(set, item, sections).update(&item.id)
     }
 
-    fn new_captions(&self, material: Material, request: &CaptionsRequest) -> Planned<MadeCaptions> {
+    fn new_captions(
+        &self,
+        materials: Vec<Material>,
+        request: &CaptionsRequest,
+    ) -> Planned<MadeCaptions> {
         let mut taken = taken_ids(self.project());
         if let Some(id) = &request.id {
             if self.is_used(id) {
@@ -242,8 +371,10 @@ impl Desk {
         let style = style
             .map(|style| CaptionStyle::find(style).ok_or_else(|| no_style(style)))
             .transpose()?;
-        let words = material.words.len();
-        let item = self.captions_item(&id, material, style, request);
+        let lines = materials[0].lines.clone();
+        let sections: Vec<_> = materials.into_iter().map(Section::from).collect();
+        let words = sections.iter().map(|section| section.words.len()).sum();
+        let item = self.captions_item(&id, &sections, lines, style, request);
         Ok(MadeCaptions {
             plan: Plan::new(self.insert_captions(track, item), "Make captions"),
             item: id,
@@ -263,42 +394,45 @@ impl Desk {
     fn captions_item(
         &self,
         id: &str,
-        material: Material,
+        sections: &[Section],
+        lines: Object,
         style: Option<&CaptionStyle>,
         request: &CaptionsRequest,
     ) -> Fields {
+        let any_track = self.needs_any_track(sections);
+        let duration = self.covered(any_track);
         let look = if style.is_some() {
             DEFAULT_LOOK
         } else {
             request.look()
         };
-        let look = self.look_item(look, material.duration);
+        let look = self.look_item(look, duration);
         let look = look.expect("the look was found before");
         let own_mode = style.and_then(|style| style.mode);
         let own_mode = own_mode.map(|mode| mode.to_string());
         let mode = own_mode.or_else(|| request.mode.clone());
         let mode = mode.unwrap_or_else(|| CaptionMode::Line.to_string());
         let height = self.project().canvas.height;
-        let lines = Fields::new().number("maxLines", 1.0).into_object();
+        let own_lines = Fields::new().number("maxLines", 1.0).into_object();
         Fields::new()
             .text("id", id)
             .text("type", "captions")
-            .text("source", &material.media.id)
+            .text("source", &sections[0].source)
             .number("start", 0.0)
-            .number("duration", material.duration)
+            .number("duration", duration)
             .flag("coversMain", true)
-            .when(material.any_track, |item| item.flag("anyTrack", true))
+            .when(any_track, |item| item.flag("anyTrack", true))
             .text("mode", &mode)
             .value("transform", Value::Object(look.transform))
             .value(
                 "style",
                 Value::Object(style.map_or(look.style, |style| style.fields(height))),
             )
-            .value("lines", Value::Object(with_lines(lines, material.lines)))
+            .value("lines", Value::Object(with_lines(own_lines, lines)))
             .when(request.hide_fillers == Some(true), |item| {
                 item.flag("hideFillers", true)
             })
-            .value("words", to_list(&material.words))
+            .value("words", to_list(&joined_words(sections)))
     }
 
     /// Onto a captions track that was left empty, or a new one over everything.
@@ -323,6 +457,21 @@ impl Desk {
         };
         vec![track.at(0), item.insert_on(&track.id)]
     }
+}
+
+impl From<Material<'_>> for Section {
+    fn from(material: Material) -> Self {
+        Self::new(material.media.id.clone(), material.words)
+    }
+}
+
+fn plays_media(item: &Item, media: &str) -> bool {
+    matches!(item.item_type, ItemType::Clip | ItemType::Audio)
+        && item.media.as_deref() == Some(media)
+}
+
+fn own_look(item: &Item) -> Option<&str> {
+    item.style.as_ref()?.get("preset")?.as_str()
 }
 
 fn has_sound(media: &Media) -> bool {

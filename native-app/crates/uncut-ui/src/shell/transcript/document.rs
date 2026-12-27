@@ -62,11 +62,7 @@ impl Transcript {
     pub(super) fn document(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let page = self.page(cx);
         let rows = self.rows(&page, window, cx);
-        let shown = f32::from(self.scroll.bounds().size.height);
-        let shown = match shown > 0.0 {
-            true => shown,
-            false => f32::from(window.viewport_size().height),
-        };
+        let shown = f32::from(window.viewport_size().height - self.scroll.bounds().top());
         let top = -f32::from(self.scroll.offset().y);
         let seen = rows.between(top - BEYOND, top + shown + BEYOND);
         let drawn: Vec<AnyElement> = seen

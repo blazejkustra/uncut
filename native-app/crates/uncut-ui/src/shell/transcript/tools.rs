@@ -36,14 +36,17 @@ fn row(name: &'static str, middle: impl IntoElement, end: impl IntoElement) -> A
         .into_any_element()
 }
 
-/// "12, 3.4 s", or "1, too close to cut", and nothing until they are counted.
+/// "12, 3.4 s", or "12, 1 too close to cut", and nothing until they are counted. The first number is
+/// that of the words marked in the text.
 fn found(find: Option<Find>) -> SharedString {
     match find {
         None => SharedString::default(),
-        Some(find) if find.count == 0 && find.stuck > 0 => {
-            format!("{}, too close to cut", find.stuck).into()
+        Some(find) if find.count + find.stuck == 0 => "None found".into(),
+        Some(find) if find.count == 0 => format!("{}, too close to cut", find.stuck).into(),
+        Some(find) if find.stuck > 0 => {
+            let all = find.count + find.stuck;
+            format!("{all}, {} too close to cut", find.stuck).into()
         }
-        Some(find) if find.count == 0 => "None found".into(),
         Some(find) => format!("{}, {:.1} s", find.count, find.seconds).into(),
     }
 }

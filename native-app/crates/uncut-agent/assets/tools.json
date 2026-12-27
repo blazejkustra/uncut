@@ -995,7 +995,7 @@
  },
  {
   "name": "captions_make",
-  "description": "Captions from a media file's transcript: a captions item on its own text track that follows the main-track clips using the media (or their linked microphone; item: docs_read footage): later cuts, trims and transcript_edit removals keep it in sync. Existing captions are remade (same words keep their corrections). If it answers running, call again. Fix words, force card starts or change settings afterwards with timeline_edit's edit_captions op; restyle with update_item style (as on text).",
+  "description": "Captions from a media file's transcript: a captions item on its own text track that follows the main-track clips using the media (or their linked microphone; item: docs_read footage): later cuts, trims and transcript_edit removals keep it in sync. Existing captions are remade (same words keep their corrections). Media on one track share one captions item: another media joins it, unless a look, a mode or an id of its own is asked for. If it answers running, call again. Fix words, force card starts or change settings afterwards with timeline_edit's edit_captions op; restyle with update_item style (as on text).",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

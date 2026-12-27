@@ -479,12 +479,12 @@
             "mode": { "enum": ["line", "word", "single"], "description": "line: a card of 1-2 lines at a time; word: the card with the speaking word accented (karaoke); single: one word at a time. Default line." },
             "words": {
               "type": "array",
-              "description": "D82: a snapshot of the source's transcript taken when the captions were made: each word's text and where it's heard, in seconds of the media file. Index = transcript_read's word id. Without it nothing is drawn.",
+              "description": "D82: a snapshot of the source's transcript taken when the captions were made: each word's text and where it's heard, in seconds of the media file. Index = transcript_read's word id. Captions of several media hold the words of each one after the other, those of the item's source first. Without it nothing is drawn.",
               "items": {
                 "type": "object",
                 "required": ["text", "start", "end"],
                 "additionalProperties": false,
-                "properties": { "text": { "type": "string" }, "start": { "type": "number", "minimum": 0 }, "end": { "type": "number", "minimum": 0 }, "filler": { "type": "boolean", "description": "A hesitation (um, uh); hidden with hideFillers." } }
+                "properties": { "text": { "type": "string" }, "start": { "type": "number", "minimum": 0 }, "end": { "type": "number", "minimum": 0 }, "filler": { "type": "boolean", "description": "A hesitation (um, uh); hidden with hideFillers." }, "source": { "$ref": "#/$defs/id", "description": "The media the word is from, in captions of several media. Without it, the item's source." } }
               }
             },
             "edits": {

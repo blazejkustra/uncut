@@ -103,7 +103,7 @@ impl Words {
                 };
                 let made = desk.make_all_captions(transcribed, &asked, this.scope.as_ref())?;
                 Ok(Plan {
-                    select: made.items.into_iter().take(1).collect(),
+                    select: vec![made.item],
                     ..Plan::from(made.plan)
                 })
             },

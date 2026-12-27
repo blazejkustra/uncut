@@ -230,6 +230,8 @@ json_struct! {
         end: f64 = "end",
         ;
         filler: bool = "filler",
+        /// The media it's from, when captions hold the words of several and it isn't the first.
+        source: String = "source",
     }
 }
 
@@ -506,4 +508,22 @@ pub fn file_text(value: &Value) -> String {
     let mut text = json::stringify_pretty(value, FILE_INDENT);
     text.push('\n');
     text
+}
+
+impl Item {
+    /// The media whose words captions show, each once. None for other items.
+    pub fn captioned_media(&self) -> Vec<&str> {
+        if self.item_type != ItemType::Captions {
+            return Vec::new();
+        }
+        let words = self.words.iter().flatten();
+        let others = words.filter_map(|word| word.source.as_deref());
+        let mut media = Vec::new();
+        for id in self.source.as_deref().into_iter().chain(others) {
+            if !id.is_empty() && !media.contains(&id) {
+                media.push(id);
+            }
+        }
+        media
+    }
 }

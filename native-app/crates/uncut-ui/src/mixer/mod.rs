@@ -1,5 +1,6 @@
 //! The Mixer, in the place of the lanes: a strip for each track that sounds, and the master.
 
+pub mod ducking;
 mod gauge;
 mod graph;
 mod master;

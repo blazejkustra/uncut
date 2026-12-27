@@ -92,9 +92,7 @@ impl<'a> Context<'a> {
         });
         let speech = speech_media.into_iter().flatten().map(Id::as_str);
         let captioned = project.tracks.iter().flat_map(|track| &track.items);
-        let captioned = captioned
-            .filter(|item| item.item_type == ItemType::Captions)
-            .filter_map(|item| item.source.as_deref());
+        let captioned = captioned.flat_map(|item| item.captioned_media());
         let canvas = &project.canvas;
         let mut context = Self {
             project,
@@ -106,9 +104,7 @@ impl<'a> Context<'a> {
             texts: Vec::new(),
             media: known.collect(),
             links: Links::new(&project.tracks),
-            speech: speech
-                .chain(captioned.filter(|id| !id.is_empty()))
-                .collect(),
+            speech: speech.chain(captioned).collect(),
             knows_speech: speech_media.is_some(),
         };
         context.lanes = context.lanes_of(&layout);

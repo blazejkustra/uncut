@@ -156,7 +156,7 @@ impl Words {
     }
 
     /// One selection at a time, so that Delete means one thing. An item that is selected off the
-    /// main track is read, and one on it leads back to the main track.
+    /// main track is read when it speaks, and one on it leads back to the main track.
     fn follow_selection(&mut self, cx: &mut Context<Self>) {
         if !self.is_shown {
             return;
@@ -170,13 +170,14 @@ impl Words {
         if self.followed != first {
             self.followed.clone_from(&first);
             if let Some((board, item)) = find_board(self.session.read(cx)).zip(first) {
-                self.read_with(board.desk(), &item);
+                let analyses = self.analyses.clone();
+                self.read_with(board.desk(), &item, analyses.read(cx));
             }
         }
         self.refresh(cx);
     }
 
-    fn read_with(&mut self, desk: &Desk, item: &str) {
+    fn read_with(&mut self, desk: &Desk, item: &str, analyses: &Analyses) {
         let Some(spot) = desk.find(item) else { return };
         if matches!(spot.item.item_type, ItemType::Text | ItemType::Captions) {
             return;
@@ -185,9 +186,18 @@ impl Words {
         if is_on_main && self.reading != Reading::Main {
             self.reading = Reading::Found;
             self.scope = None;
-        } else if !is_on_main && desk.transcript_scope(item).is_some() {
+        } else if !is_on_main && self.may_read(desk, item, analyses) {
             self.reading = Reading::Item(item.to_string());
         }
+    }
+
+    /// Music that is selected doesn't take the place of the speech.
+    fn may_read(&self, desk: &Desk, item: &str, analyses: &Analyses) -> bool {
+        desk.transcript_scope(item).is_some_and(|scope| {
+            let speech = analyses.transcribed().get(&scope.media);
+            speech.is_some_and(|speech| !speech.transcript.words.is_empty())
+                || (self.page.words.is_empty() && desk.speaking_on_main().is_empty())
+        })
     }
 
     /// What is read: what was chosen, or where the speech is. Main comes first, and what was found

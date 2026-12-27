@@ -11,8 +11,10 @@ use uncut_core::plan::agent::expand_ops;
 use uncut_core::subtitles::{
     SubtitleFormat, cues_of, read_subtitles, without_overlaps, write_subtitles,
 };
-use uncut_core::transcript::{CutWords, Speech, TextCutRequest, Transcribed, Transcript};
-use uncut_model::{JsonField, Project};
+use uncut_core::transcript::{
+    CaptionsAsked, CutWords, Speech, TextCutRequest, Transcribed, Transcript,
+};
+use uncut_model::{CaptionMode, Item, ItemType, JsonField, Modules, Project, validate_project};
 
 /// Two takes on Main, with an animation on the first and the same words in both files.
 fn desk() -> Desk {
@@ -203,4 +205,111 @@ fn subtitles_come_back_from_their_file() {
         assert_eq!(cues_of(&alone), cues);
         assert_eq!(write_subtitles(&cues_of(&alone), 30.0, format), file);
     }
+}
+
+fn transcribed() -> Transcribed {
+    [("one", speech()), ("two", speech())]
+        .map(|(media, speech)| (media.to_owned(), speech))
+        .into()
+}
+
+fn asked() -> CaptionsAsked {
+    CaptionsAsked {
+        mode: CaptionMode::Line,
+        look: "text.caption".to_owned(),
+        style: None,
+    }
+}
+
+fn captions(desk: &Desk) -> Vec<Item> {
+    let tracks = desk.project().tracks.iter();
+    let items = tracks.flat_map(|track| &track.items);
+    let items = items.filter(|item| item.item_type == ItemType::Captions);
+    items.map(|item| (**item).clone()).collect()
+}
+
+fn texts(desk: &Desk, item: &Item) -> Vec<(f64, String)> {
+    let cards = Cards::new(desk.project(), item).list();
+    cards
+        .into_iter()
+        .map(|card| (card.from, card.text))
+        .collect()
+}
+
+#[test]
+fn several_takes_share_one_lane_of_captions() {
+    let desk = desk();
+    let made = desk
+        .make_all_captions(&transcribed(), &asked(), None)
+        .unwrap();
+    let desk = after(&desk, &made.plan.ops);
+    let [lane] = &captions(&desk)[..] else {
+        panic!("one captions item");
+    };
+    let cards = texts(&desk, lane);
+    let of_the_second = cards.iter().filter(|(from, _)| *from >= 150.0).count();
+    assert_eq!(of_the_second * 2, cards.len(), "{cards:?}");
+
+    let problems = validate_project(&desk.project().to_value(), &Modules::default());
+    let problems = problems.iter().filter(|it| it.code != "unknown-module");
+    assert_eq!(problems.count(), 0);
+
+    let without = desk.remove_media("one").unwrap();
+    let desk = after(&desk, &without.plan.ops);
+    assert_eq!(captions(&desk)[0].captioned_media(), ["two"]);
+    assert_eq!(texts(&desk, &captions(&desk)[0])[0].1, "Hello um");
+}
+
+/// Uncut made a lane for each take before.
+#[test]
+fn remade_captions_of_several_lanes_become_one_and_keep_the_fixes() {
+    let desk = desk();
+    let old = |id: &str, start: f64| {
+        let request = CaptionsRequest::new(id.to_owned());
+        let made = desk.make_captions(&speech(), &request).unwrap();
+        let mut item = captions(&after(&desk, &made.plan.ops)).remove(0).to_value();
+        item["id"] = json!(format!("captions-{id}"));
+        item["edits"] = json!([{ "word": start, "text": id }]);
+        json!({ "id": format!("lane-{id}"), "kind": "text", "name": "Captions", "items": [item] })
+    };
+    let mut project = desk.project().to_value();
+    let tracks = project["tracks"].as_array_mut().unwrap();
+    tracks.splice(0..0, [old("one", 0.0), old("two", 3.0)]);
+    let desk = Desk::new(Arc::new(Project::from_value(project).unwrap()));
+    assert_eq!(captions(&desk).len(), 2);
+
+    let made = desk
+        .make_all_captions(&transcribed(), &asked(), None)
+        .unwrap();
+    assert!(made.is_remade);
+    let desk = after(&desk, &made.plan.ops);
+    let [lane] = &captions(&desk)[..] else {
+        panic!("one captions item");
+    };
+    let edits: Value = lane
+        .edits
+        .iter()
+        .flatten()
+        .map(JsonField::to_value)
+        .collect();
+    assert_eq!(
+        edits,
+        json!([{ "word": 0, "text": "one" }, { "word": 7, "text": "two" }])
+    );
+    assert_eq!(desk.project().tracks.len(), 2);
+}
+
+#[test]
+fn a_sentence_without_its_first_filler_starts_with_a_capital() {
+    let said = [("Um,", 0.2, 0.6), ("today", 1.0, 1.4), ("we", 1.4, 1.6)];
+    let words = said.map(|(text, start, end)| json!({ "text": text, "start": start, "end": end }));
+    let found = json!({ "hasAudio": true, "language": "en", "seconds": 10, "words": words });
+    let speech = Speech::of(Transcript::from_analysis(&found).unwrap());
+    let request = CaptionsRequest {
+        hide_fillers: Some(true),
+        ..CaptionsRequest::new("one".to_owned())
+    };
+    let made = desk().make_captions(&speech, &request).unwrap();
+    let desk = after(&desk(), &made.plan.ops);
+    assert_eq!(texts(&desk, &captions(&desk)[0])[0].1, "Today we");
 }

@@ -7,18 +7,16 @@ use gpui::{
 };
 use uncut_model::{Id, ModuleUse, Track};
 
+use super::ducking;
 use super::graph::{HeldKnob, compressor, equaliser};
 use super::response::number_of;
-use super::sounds;
 use super::strip::with_track;
 use super::waits;
 use crate::desk::Models;
 use crate::parts::{Button, Change, NumberField, Popups, Slider, Switch, words};
 use crate::theme;
-use crate::timeline::board::Board;
 use crate::timeline::plan::{
-    self, Slot, ducks_under, move_slot, neighbour, remove_slot, set_ducks_under, set_slot_numbers,
-    switch_slot,
+    self, Slot, move_slot, neighbour, remove_slot, set_slot_numbers, switch_slot,
 };
 use crate::values::effects::{COMPRESS, DENOISE, DUCK, EQUALISER, Param, VOICE, effect};
 use crate::values::{Keep, Value};
@@ -129,42 +127,6 @@ impl SlotPanel {
             view.update(cx, |this, cx| this.change(numbers, keep, window, cx));
         });
         Some(graph.into_any_element())
-    }
-
-    /// The tracks that push this one down while they sound.
-    fn ducks(&self, board: &Board, track: &Track) -> Vec<AnyElement> {
-        let under = ducks_under(track);
-        let lanes = board.lanes.iter();
-        let others = lanes.filter(|lane| sounds(lane) && lane.track.id != track.id);
-        let rows = others.map(|lane| {
-            let other = &lane.track;
-            let is_in = under.contains(&other.id);
-            let mut next = under.clone();
-            match is_in {
-                true => next.retain(|it| *it != other.id),
-                false => next.push(other.id.clone()),
-            }
-            let (models, id) = (self.models.clone(), self.track.clone());
-            let name = format!("Under {}", other.name);
-            let switch = Switch::new(
-                SharedString::from(name.clone()),
-                name.clone(),
-                is_in,
-                move |_, window, cx| {
-                    let planned = |track: &Track| Ok(set_ducks_under(track, next.clone()));
-                    with_track(&models, &id, Keep::Edit, planned, window, cx);
-                },
-            );
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .h(px(28.0))
-                .child(words(name, theme::SMALL, theme::TEXT_2))
-                .child(switch)
-                .into_any_element()
-        });
-        rows.collect()
     }
 
     fn head(&self, track: &Track, used: &ModuleUse) -> impl IntoElement + use<> {
@@ -284,13 +246,13 @@ impl Render for SlotPanel {
         let numbers = known.into_iter().flat_map(|it| it.params);
         let numbers: Vec<AnyElement> = numbers.map(|it| self.number(&used, it)).collect();
         let ducks = match used.module == DUCK {
-            true => self.ducks(&board, &track),
+            true => ducking::switches(&self.models, &board, &track),
             false => Vec::new(),
         };
         let analyses = self.models.analyses.read(cx);
         let note = match used.module.as_str() {
             DUCK => Some(quiet(
-                waits::of_ducking(&board, &track, analyses).unwrap_or_else(|| {
+                ducking::obstacle(&board, &track, analyses).unwrap_or_else(|| {
                     "Goes down shortly before the other track speaks and comes back after it."
                         .into()
                 }),

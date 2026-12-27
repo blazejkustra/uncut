@@ -34,7 +34,11 @@ pub fn item_name(project: &Project, item: &Item) -> String {
             let source = project.media.iter();
             let mut source = source.filter(|media| Some(&media.id) == item.source.as_ref());
             let source = source.next();
-            let name = source.map(|source| format!("Captions of {}", source.name));
+            let others = match item.captioned_media().len() {
+                0 | 1 => String::new(),
+                count => format!(" and {} more", count - 1),
+            };
+            let name = source.map(|source| format!("Captions of {}{others}", source.name));
             Some(name.unwrap_or_else(|| "Captions".to_owned()))
         }
         _ => None,

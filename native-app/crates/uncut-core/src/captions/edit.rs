@@ -137,7 +137,7 @@ impl Changes<'_> {
             return Ok(());
         }
         let label = self.fix_label(fixes);
-        self.change(|set| list_or_null(set, "edits", edits), label);
+        self.change(|set| set.list_or_null("edits", edits), label);
         Ok(())
     }
 
@@ -189,7 +189,7 @@ impl Changes<'_> {
             _ => "Change caption cards",
         };
         let starts = to_list(&starts);
-        self.change(|set| list_or_null(set, "breaks", starts), label.to_owned());
+        self.change(|set| set.list_or_null("breaks", starts), label.to_owned());
         Ok(())
     }
 
@@ -256,11 +256,6 @@ impl Changes<'_> {
             _ => Plan::new(vec![self.set.update(item)], "Edit captions"),
         }
     }
-}
-
-fn list_or_null(set: Fields, key: &str, list: Value) -> Fields {
-    let is_empty = list.as_array().is_none_or(Vec::is_empty);
-    set.value(key, if is_empty { Value::Null } else { list })
 }
 
 fn quote(text: &str) -> String {

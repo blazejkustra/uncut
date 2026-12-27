@@ -236,16 +236,30 @@ pub fn switch_track_effect(track: &Track, effect: &Effect, is_on: bool) -> Plan 
     let mut effects = on_track(track).to_vec();
     match effects.iter_mut().find(|it| it.module == effect.module) {
         Some(known) => known.bypass = (!is_on).then_some(true),
-        None if is_on => {
-            let mut added = ModuleUse::new(effect.module.to_string());
-            added.params = (effect.module == DUCK).then(|| one("under", Json::Array(Vec::new())));
-            effects.push(added);
-        }
+        None if is_on => effects.push(ModuleUse::new(effect.module.to_string())),
         None => {}
     }
     let state = if is_on { "on" } else { "off" };
     let summary = format!("{} {state} for {}", effect.name, track.name);
     set_track_effects(track, effects, summary)
+}
+
+/// Turning ducking on needs a track to go down under: `usual` is taken when none was chosen.
+pub fn switch_ducking(track: &Track, usual: Option<String>, is_on: bool) -> Plan {
+    let mut under = ducks_under(track);
+    if under.is_empty() && is_on {
+        under.extend(usual);
+    }
+    let mut effects = with_param(on_track(track), DUCK, "under", Json::from(under));
+    for effect in effects.iter_mut().filter(|it| it.module == DUCK) {
+        effect.bypass = (!is_on).then_some(true);
+    }
+    let state = if is_on { "on" } else { "off" };
+    set_track_effects(
+        track,
+        effects,
+        format!("Ducking {state} for {}", track.name),
+    )
 }
 
 /// The tracks a track goes down under.

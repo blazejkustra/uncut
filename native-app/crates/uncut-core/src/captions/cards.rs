@@ -8,6 +8,7 @@ use uncut_model::{Frame, Item, ItemType, Project};
 
 use super::on_one_line;
 use super::settings::CaptionSettings;
+use super::sources::sources_in;
 use crate::transcript::{HeardWord, Transcripts, words_in, words_on_main};
 
 /// How long a card stays after its last word, in seconds.
@@ -65,7 +66,7 @@ impl Cards {
             return Self::default();
         }
         let settings = CaptionSettings::new(item, &project.canvas, project.theme.as_ref());
-        let texts = Texts::new(item);
+        let texts = Texts::new(item, &heard);
         let cards: Vec<_> = heard
             .chunk_by(|a, b| a.clip == b.clip)
             .flat_map(|words| Grouping::new(&settings, project.canvas.fps, &texts).cards_of(words))
@@ -113,16 +114,30 @@ fn whole(frame: Frame) -> Frame {
 /// The words of the captions' source that the timeline plays.
 fn heard_words<'a>(project: &'a Project, item: &'a Item) -> Vec<HeardWord<'a>> {
     let words = item.words.as_deref().unwrap_or_default();
-    let source = item.source.as_deref().filter(|source| !source.is_empty());
-    let Some(source) = source.filter(|_| !words.is_empty()) else {
+    let sources = sources_in(item);
+    if sources.is_empty() {
         return Vec::new();
-    };
-    let transcripts = Transcripts::from([(source, words)]);
-    if item.any_track == Some(true) {
-        words_in(project, &transcripts, &followed(project, source))
+    }
+    let transcripts = sources.iter();
+    let transcripts: Transcripts = transcripts
+        .map(|(source, places)| (*source, &words[places.clone()]))
+        .collect();
+    let mut heard = if item.any_track == Some(true) {
+        let followed = sources
+            .iter()
+            .flat_map(|(source, _)| followed(project, source));
+        words_in(project, &transcripts, &followed.collect())
     } else {
         words_on_main(project, &transcripts)
+    };
+    let firsts: HashMap<_, _> = sources
+        .iter()
+        .map(|(source, places)| (*source, places.start))
+        .collect();
+    for word in &mut heard {
+        word.index += firsts[word.media];
     }
+    heard
 }
 
 /// What captions that follow every track follow: all that sounds of their source.
@@ -140,16 +155,19 @@ struct Texts<'a> {
     item: &'a Item,
     /// The last correction of each word.
     corrections: HashMap<usize, &'a str>,
+    heard: HashSet<usize>,
 }
 
 impl<'a> Texts<'a> {
-    fn new(item: &'a Item) -> Self {
+    fn new(item: &'a Item, heard: &[HeardWord]) -> Self {
         let corrections = item.edits.iter().flatten();
+        let heard = heard.iter().map(|word| word.index);
         Self {
             item,
             corrections: corrections
                 .map(|edit| (edit.word as usize, edit.text.as_str()))
                 .collect(),
+            heard: heard.collect(),
         }
     }
 
@@ -162,8 +180,37 @@ impl<'a> Texts<'a> {
             return None;
         }
         let text = on_one_line(&without_marks(correction.unwrap_or(&word.text)));
+        let text = if correction.is_none() && self.lost_its_capital(index) {
+            with_capital(&text)
+        } else {
+            text
+        };
         (!text.is_empty()).then_some(text)
     }
+
+    /// Whether the fillers before a word began its sentence and don't show any more.
+    fn lost_its_capital(&self, index: usize) -> bool {
+        let words = self.item.words.as_deref().unwrap_or_default();
+        let hides_fillers = self.item.hide_fillers == Some(true);
+        let is_gone = |place: &usize| {
+            words[*place].filler == Some(true)
+                && !self.corrections.contains_key(place)
+                && (hides_fillers || !self.heard.contains(place))
+        };
+        let mut gone = (0..index).rev().take_while(is_gone);
+        gone.any(|place| {
+            words[place]
+                .text
+                .trim_start()
+                .starts_with(char::is_uppercase)
+        })
+    }
+}
+
+fn with_capital(text: &str) -> String {
+    let mut letters = text.chars();
+    let first = letters.next().into_iter().flat_map(char::to_uppercase);
+    first.chain(letters).collect()
 }
 
 /// The text without anything that would be read as markup.
@@ -183,6 +230,7 @@ pub(crate) fn without_marks(text: &str) -> String {
 /// A card before it has its frames.
 struct Draft<'a> {
     clip: &'a str,
+    source: &'a str,
     words: Vec<CardWord>,
     /// How many of the words each line has.
     lines: Vec<usize>,
@@ -221,7 +269,6 @@ impl<'a> Grouping<'a> {
     }
 
     fn cards_of(&self, words: &[HeardWord<'a>]) -> Vec<Draft<'a>> {
-        let clip = words.first().map_or("", |word| word.clip);
         let mut whole: Vec<Phrase> = Vec::new();
         for phrase in self.phrases(words) {
             match whole.last_mut() {
@@ -233,7 +280,7 @@ impl<'a> Grouping<'a> {
         }
         let cards = whole.into_iter();
         cards
-            .flat_map(|phrase| self.cards_in(clip, phrase.words))
+            .flat_map(|phrase| self.cards_in(&words[0], phrase.words))
             .collect()
     }
 
@@ -270,7 +317,7 @@ impl<'a> Grouping<'a> {
     }
 
     /// As few cards as hold the words, each about as long as the others.
-    fn cards_in(&self, clip: &'a str, words: Vec<CardWord>) -> Vec<Draft<'a>> {
+    fn cards_in(&self, heard: &HeardWord<'a>, words: Vec<CardWord>) -> Vec<Draft<'a>> {
         let text = PhraseText::new(&words);
         let cards = evenly(words.len(), |from, to| {
             let seconds = (words[to - 1].to - words[from].from) / self.fps;
@@ -282,7 +329,8 @@ impl<'a> Grouping<'a> {
         });
         let mut words = words.into_iter();
         let cards = cards.into_iter().map(|card| Draft {
-            clip,
+            clip: heard.clip,
+            source: heard.media,
             lines: self.lines_in(&text, &card),
             words: words.by_ref().take(card.len()).collect(),
         });
@@ -413,7 +461,7 @@ fn timed(drafts: Vec<Draft>, project: &Project, item: &Item) -> Vec<Card> {
         {
             to = next.max(from + 1.0);
         }
-        if let Some(limit) = limits.get(draft.clip) {
+        if let Some(limit) = limits.get(&(draft.source, draft.clip)) {
             to = to.min(*limit).max(from + 1.0);
         }
         let (from, to) = (from.max(window.start), to.min(window.end));
@@ -431,13 +479,18 @@ fn timed(drafts: Vec<Draft>, project: &Project, item: &Item) -> Vec<Card> {
 }
 
 /// Where the cards of a clip end at the latest. No limit where the same source plays on.
-fn limits<'a>(project: &'a Project, item: &Item) -> HashMap<&'a str, Frame> {
-    let source = item.source.as_deref().unwrap_or_default();
-    if item.any_track == Some(true) {
-        limits_of_followed(project, source)
-    } else {
-        limits_on_main(project, source)
+fn limits<'a>(project: &'a Project, item: &'a Item) -> HashMap<(&'a str, &'a str), Frame> {
+    let mut all = HashMap::new();
+    for source in item.captioned_media() {
+        let limits = if item.any_track == Some(true) {
+            limits_of_followed(project, source)
+        } else {
+            limits_on_main(project, source)
+        };
+        let limits = limits.into_iter();
+        all.extend(limits.map(|(clip, end)| ((source, clip), end)));
     }
+    all
 }
 
 fn limits_of_followed<'a>(project: &'a Project, source: &str) -> HashMap<&'a str, Frame> {

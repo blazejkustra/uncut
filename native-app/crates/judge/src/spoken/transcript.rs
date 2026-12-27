@@ -64,7 +64,7 @@ pub const ANSWERS: &[(&str, Planner)] = &[
             .desk
             .make_all_captions(&talk::transcribed(g)?, &asked, scope.as_ref());
         show(g, made, |made| {
-            let fields = json!({ "items": made.items, "remade": made.is_remade });
+            let fields = json!({ "items": [made.item], "remade": made.is_remade });
             (made.plan, fields)
         })
     }),

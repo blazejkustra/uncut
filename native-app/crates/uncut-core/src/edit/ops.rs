@@ -1,6 +1,6 @@
 use serde_json::Value;
 use uncut_compat::json;
-use uncut_model::{Item, ItemType, Object, Op, ResolveReviewNotes, UpdateMedia, UpdateProject};
+use uncut_model::{Item, Object, Op, ResolveReviewNotes, UpdateMedia, UpdateProject};
 
 use super::draft::{Draft, Halt, Part, merge_into, refuse, refuse_unsafe_keys};
 use super::stage::Stage;
@@ -123,7 +123,7 @@ impl Draft {
 
 /// Whether an item plays a media, captions it, or shows it in an element.
 pub(crate) fn uses_media(item: &Item, id: &str) -> bool {
-    let is_captioned = item.item_type == ItemType::Captions && item.source.as_deref() == Some(id);
+    let is_captioned = item.captioned_media().contains(&id);
     let mut props = item.props.iter();
     is_captioned || item.media.as_deref() == Some(id) || props.any(|props| refers_to(props, id))
 }

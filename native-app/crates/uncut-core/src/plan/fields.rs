@@ -24,6 +24,12 @@ impl Fields {
         self.value(key, Value::from(text))
     }
 
+    /// An empty list takes the field away.
+    pub fn list_or_null(self, key: &str, list: Value) -> Self {
+        let is_empty = list.as_array().is_none_or(Vec::is_empty);
+        self.value(key, if is_empty { Value::Null } else { list })
+    }
+
     pub fn flag(self, key: &str, flag: bool) -> Self {
         self.value(key, Value::from(flag))
     }

@@ -9,7 +9,7 @@ use super::heard::{HeardWord, words_in, words_on_main};
 use super::scope::{Speakers, TranscriptScope};
 use super::spans::count;
 use super::speech::Speech;
-use crate::captions::CaptionsRequest;
+use crate::captions::{CaptionsRequest, MadeCaptions};
 use crate::plan::{Desk, Plan, Planned, with_graphic_retime};
 use crate::source::media_of;
 
@@ -46,15 +46,6 @@ pub struct CaptionsAsked {
     pub look: String,
     /// One of the caption styles, over the look.
     pub style: Option<String>,
-}
-
-/// An edit that makes captions.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Captioned {
-    pub plan: Plan,
-    /// The captions, in the order of their media.
-    pub items: Vec<Id>,
-    pub is_remade: bool,
 }
 
 struct Step<'a> {
@@ -299,38 +290,20 @@ impl Desk {
         Ok(whole)
     }
 
-    /// Makes captions for every media that is read and transcribed, or makes them again.
+    /// Makes one captions item for every media that is read and transcribed, or makes it again.
     pub fn make_all_captions(
         &self,
         transcribed: &Transcribed,
         asked: &CaptionsAsked,
         scope: Option<&TranscriptScope>,
-    ) -> Planned<Captioned> {
-        let mut made = Captioned {
-            plan: Plan::default(),
-            items: Vec::new(),
-            is_remade: false,
-        };
-        let mut current = Arc::clone(self.project());
-        for media in self.media_read(scope) {
-            let speech = transcribed.get(&media);
-            let Some(speech) = speech.filter(|speech| !speech.transcript.words.is_empty()) else {
-                continue;
-            };
-            let request = CaptionsRequest {
-                mode: Some(asked.mode.to_string()),
-                look: Some(asked.look.clone()),
-                style: asked.style.clone(),
-                ..CaptionsRequest::new(media)
-            };
-            let desk = Desk::new(current);
-            let captions = desk.make_captions(speech, &request)?;
-            current = desk.draft(&captions.plan.ops)?;
-            made.plan.ops.extend(captions.plan.ops);
-            made.items.push(captions.item);
-            made.is_remade |= captions.is_remade;
-        }
-        if made.plan.is_empty() {
+    ) -> Planned<MadeCaptions> {
+        let media = self.media_read(scope);
+        let spoken = media.iter();
+        let spoken = spoken.filter_map(|media| Some((media, transcribed.get(media)?)));
+        let spoken: Vec<_> = spoken
+            .filter(|(_, speech)| !speech.transcript.words.is_empty())
+            .collect();
+        let Some((first, _)) = spoken.first() else {
             return Err(match scope {
                 Some(_) => "Transcribe it first: captions are made from the transcript.",
                 None => {
@@ -339,14 +312,18 @@ impl Desk {
                 }
             }
             .to_owned());
-        }
-        let is_one_remade = made.is_remade && made.items.len() == 1;
-        let summary = if is_one_remade {
-            "Remake captions"
-        } else {
-            "Make captions"
         };
-        made.plan.summary = summary.to_owned();
+        let request = CaptionsRequest {
+            mode: Some(asked.mode.to_string()),
+            look: Some(asked.look.clone()),
+            style: asked.style.clone(),
+            ..CaptionsRequest::new((*first).clone())
+        };
+        let mut made = self.make_one_lane(&spoken, &request)?;
+        self.draft(&made.plan.ops)?;
+        if made.is_remade {
+            made.plan.summary = "Remake captions".to_owned();
+        }
         Ok(made)
     }
 }

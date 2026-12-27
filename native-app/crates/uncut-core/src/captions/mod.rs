@@ -7,6 +7,7 @@ mod edit;
 mod lines;
 mod make;
 mod settings;
+mod sources;
 mod styles;
 
 pub use agent::expand_captions;
@@ -17,6 +18,7 @@ pub(crate) use edit::on_one_line;
 pub use edit::{CaptionsEdit, CardBreak, ListedCard, WordFix};
 pub use make::{CaptionsRequest, MadeCaptions};
 pub use settings::{CaptionSettings, automatic_line_length};
+pub(crate) use sources::without_media;
 pub use styles::{CAPTION_STYLES, CaptionStyle, Highlight};
 
 use serde_json::Value;
