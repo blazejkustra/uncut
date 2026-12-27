@@ -9,7 +9,7 @@ use std::thread::sleep;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use support::talk::{Talk, call};
+use support::talk::{Talk, call, helpers};
 use support::{Connection, Server, read_project};
 
 const PHONE: &str = "SIM-IPHONE-16";
@@ -239,4 +239,58 @@ fn an_agent_gets_the_screen_that_the_user_let_it_record() {
     assert_eq!(count(&talk), 2);
     talk.client.ok("agent.undoTurn", json!({ "turnId": turn }));
     assert_eq!(count(&talk), 0);
+}
+
+#[test]
+fn an_agent_shoots_a_flow_again_and_its_clip_follows() {
+    let folder = tempfile::tempdir().unwrap();
+    let log = folder.path().join("argent.log").display().to_string();
+    let program = helpers().join("fake-argent/argent").display().to_string();
+    let variables = [("ARGENT_BIN", &*program), ("FAKE_ARGENT_LOG", &*log)];
+    let mut talk = Talk::new(&json!([]), &variables);
+    fs::create_dir_all(talk.film.join("flows")).unwrap();
+    let flow = |talk: &Talk, seconds: u32| {
+        let text = format!("# fake-seconds: {seconds}\nsteps: []\n");
+        fs::write(talk.film.join("flows/login.yaml"), text).unwrap();
+    };
+    flow(&talk, 3);
+    let asked = json!({ "device": PHONE, "flow": "login" });
+    let take = talk.client.ok("capture.record", asked);
+    let media = take["mediaId"].as_str().unwrap().to_owned();
+    let now = |talk: &Talk| {
+        let project = read_project(&talk.film);
+        let tracks = project["tracks"].as_array().unwrap().iter();
+        let mut items = tracks.flat_map(|track| track["items"].as_array().unwrap().clone());
+        let length = items.next().unwrap()["duration"].as_f64().unwrap();
+        (project["media"][0].clone(), length)
+    };
+    let item = json!({
+        "id": "take", "type": "clip", "media": media, "duration": 75, "in": 0,
+    });
+    let place = json!({ "op": "insert_item", "track": "main", "item": item });
+    talk.client.ok("project.edit", json!({ "ops": [place] }));
+    let (first, length) = now(&talk);
+    assert_eq!(length, 75.0);
+
+    flow(&talk, 1);
+    let plan = json!([[call("argent_reshoot", json!({ "mediaId": media }))]]);
+    fs::write(
+        talk.server.folder.path().join("plan.json"),
+        plan.to_string(),
+    )
+    .unwrap();
+    let turn = talk.turn(
+        &json!({ "prompt": "Shoot it again", "access": "auto" }),
+        true,
+    );
+    let answer = talk.answers().remove(0);
+    assert!(!answer.is_refused, "{answer:?}");
+    let (second, length) = now(&talk);
+    assert_eq!(second["id"], first["id"]);
+    assert_ne!(second["path"], first["path"]);
+    assert!(length < 75.0, "{length}");
+    assert_eq!(second["probe"]["frames"], length);
+    let undo = json!({ "turnId": turn["id"] });
+    talk.client.ok("agent.undoTurn", undo);
+    assert_eq!(now(&talk), (first, 75.0));
 }
