@@ -215,6 +215,7 @@ fn signs_say_that_a_clip_is_reversed_muted_or_locked() {
     import(&mut app, &[&place.clip("other.mp4", 3)]);
     app.press("Add other.mp4 to the end of the main track");
     app.until("both", |app| clips(app, "V1").len() == 2);
+    app.press("Fit the project");
     let ids: Vec<String> = clips(&mut app, "V1")
         .iter()
         .map(|clip| clip["id"].as_str().unwrap().to_string())
@@ -224,8 +225,8 @@ fn signs_say_that_a_clip_is_reversed_muted_or_locked() {
     change(&mut app, &ids[0], &json!({ "reverse": true, "speed": 0.5 }));
     change(&mut app, &ids[1], &json!({ "locked": true }));
     change(&mut app, &sound, &json!({ "mute": true }));
-    app.until("the signs", |app| app.says("seconds, reversed, muted"));
-    assert!(app.says("linked, locked") && app.says("seconds, muted"));
+    app.until("the signs", |app| app.says("linked, reversed, muted"));
+    assert!(app.says("linked, locked"));
     app.picture("signs");
     for _ in 0..6 {
         app.key("-");

@@ -12,6 +12,8 @@ use uncut_model::SpeedKey;
 use uncut_model::speed::SpeedCurve;
 
 const FRAME: usize = 1600;
+/// A cut fades for as long, 3 ms.
+const CUT_FADE: usize = 144;
 
 #[test]
 fn a_clip_begins_at_its_sample_and_fades_where_it_is_cut() {
@@ -204,7 +206,8 @@ fn a_backwards_sound_plays_its_file_from_the_end() {
         let from = FRAME + 48_000 * second;
         mix.seek(from as u64);
         let sound = read(90, |block| mix.read(block));
-        for (k, sample) in sound.iter().enumerate() {
+        let faded = if second == 0 { CUT_FADE } else { 0 };
+        for (k, sample) in sound.iter().enumerate().skip(faded) {
             let place = last - (48_000 * second + k) as u64;
             assert_eq!(*sample, [noise(place), noise(place) / 2.0], "{second} {k}");
         }
@@ -228,7 +231,8 @@ fn a_ramp_takes_the_sound_through_the_same_curve() {
         let heard = read(150 * FRAME / BLOCK, |block| mix.read(block));
 
         let curve = SpeedCurve::new(&ramp.map(|(at, speed)| SpeedKey::new(at, speed))).unwrap();
-        for (k, sample) in heard.iter().enumerate() {
+        let whole = CUT_FADE..heard.len() - CUT_FADE;
+        for (k, sample) in heard.iter().enumerate().filter(|(k, _)| whole.contains(k)) {
             let shown = 60.0 + curve.source_frames(k as f64 / FRAME as f64);
             let played = f64::from(sample[0] * MINUTE) / FRAME as f64;
             assert!(

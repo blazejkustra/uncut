@@ -9,6 +9,8 @@ use crate::{BLOCK, RATE};
 const LONGEST_KEPT_LOOP: f64 = 30.0;
 /// Samples between two moments that count as the same. Frames don't begin on whole samples.
 const SAME_MOMENT: f64 = 2.0;
+/// Two speeds that count as the same. A ramp is cut at a whole frame of the media.
+const SAME_SPEED: f64 = 0.01;
 /// A cut in a sound is a click without this short fade, of 3 ms.
 const CUT_FADE: u64 = 3 * RATE as u64 / 1000;
 
@@ -43,10 +45,12 @@ impl Passage {
 
     /// Whether the next one plays on where this one ends, as after a split.
     pub fn goes_on_as(&self, next: &Self) -> bool {
-        let last = self.origin + (self.end - self.start) as f64 * self.speed;
+        let count = (self.end - self.start) as f64;
+        let last = self.origin + self.pace.at(count);
+        let (speed, next_speed) = (self.pace.speed_at(count), next.pace.speed_at(0.0));
         self.end == next.start
-            && self.speed == next.speed
-            && (last - next.origin).abs() < SAME_MOMENT * self.speed
+            && (speed - next_speed).abs() < SAME_SPEED
+            && (last - next.origin).abs() < SAME_MOMENT * speed
     }
 
     /// How loud a cut lets a sample of the project be.

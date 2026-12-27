@@ -47,6 +47,7 @@ fn effects_go_on_by_a_click_and_by_a_drag() {
     app.wait();
     app.picture("effects");
 
+    app.press("Fit the project");
     let clip = app.on_lane("V1", 30.0);
     app.click(clip);
     show_group(&mut app, "All effects", "Looks");

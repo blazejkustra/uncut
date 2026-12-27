@@ -158,6 +158,7 @@ fn a_transition_dropped_where_footage_is_missing_offers_to_trim_that_cut() {
     import(&mut app, &[&place.clip("other.mp4", 3)]);
     app.press("Add other.mp4 to the end of the main track");
     app.until("both", |app| clips(app, "V1").len() == 2);
+    app.press("Fit the project");
     app.key("c");
     let middle = app.on_lane("V1", 90.0);
     app.click(middle);

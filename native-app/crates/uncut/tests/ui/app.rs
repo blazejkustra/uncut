@@ -408,8 +408,20 @@ impl App {
         self.click(at);
     }
 
-    /// Where a frame of a lane is in the window. Lanes go by their number, as "V1".
+    /// Where a frame of a lane is in the window. Lanes go by their number, as "V1". All of the project
+    /// is shown first when the frame is out of sight.
     pub fn on_lane(&mut self, number: &str, frame: f64) -> At {
+        let state = self.state();
+        let read = |field: &str| state[field].as_f64().unwrap();
+        let across = frame * read("perFrame") - read("scroll");
+        let width = state["lanesAt"][2].as_f64().unwrap();
+        if !(0.0..=width).contains(&across) {
+            self.press("Fit the project");
+        }
+        self.place_on_lane(number, frame)
+    }
+
+    fn place_on_lane(&mut self, number: &str, frame: f64) -> At {
         let state = self.state();
         let lanes = state["lanes"].as_array().unwrap();
         let index = lanes

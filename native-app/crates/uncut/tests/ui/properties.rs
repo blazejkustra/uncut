@@ -182,6 +182,7 @@ fn an_adjustment_is_seen_has_keys_and_goes_back() {
     flip(&mut app, "Add a key for w");
     seek(&mut app, "2");
     typed(&mut app, "Crop, w", "200");
+    app.press("Done");
     app.until("the edge cut away", |app| edge(app) < 30.0);
     seek(&mut app, "0.5");
     app.until("still wide between the keys", |app| edge(app) > grey - 5.0);

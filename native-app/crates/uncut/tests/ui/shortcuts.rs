@@ -90,6 +90,8 @@ fn keys_edit_the_selection_and_every_track() {
     app.key("cmd+v");
     assert_eq!(counts(&mut app)[0], 5);
     app.key("cmd+z");
+    app.press("Fit the project");
+    let title = app.on_lane("V2", 40.0);
     app.click(title);
     app.key("cmd+x");
     assert_eq!(app.clip("title-1"), None);

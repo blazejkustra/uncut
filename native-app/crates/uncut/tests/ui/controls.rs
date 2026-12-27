@@ -202,6 +202,7 @@ fn every_value_of_a_clip_is_seen_and_undone() {
 
     table.keep("Crop to half", |app| {
         flip(app, "Crop");
+        app.press("Done");
         let width = slider(app, "Crop, w");
         assert_eq!(width["value"], "1920 px", "{width}");
         app.drag(at(&width, 1.0), at(&width, 0.5), "");
