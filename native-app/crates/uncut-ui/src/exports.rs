@@ -138,9 +138,16 @@ impl Exports {
         })
     }
 
-    /// The one that is being written.
+    /// The one of the open project that is being written.
     pub fn current<'a>(&'a self, cx: &'a gpui::App) -> Option<&'a ExportJob> {
-        let active = || self.shown(cx).filter(|job| is_active(job));
+        let open = self.session.read(cx).open()?;
+        self.running_in(&open.snapshot.dir)
+    }
+
+    /// Goes on after the project was closed.
+    pub fn running_in(&self, dir: &str) -> Option<&ExportJob> {
+        let of_project = self.jobs.iter().filter(move |job| job.project_dir == dir);
+        let active = || of_project.clone().filter(|job| is_active(job));
         let writing = active().find(|job| job.phase != ExportPhase::Queued);
         writing.or_else(|| active().next())
     }
@@ -273,6 +280,22 @@ pub fn short_words(job: &ExportJob) -> SharedString {
     }
 }
 
+/// "Exporting 43 %", for a row in a list of projects.
+pub fn exporting(job: &ExportJob) -> String {
+    match job.phase {
+        ExportPhase::Rendering => format!("Exporting {}", crate::number::percent(job.progress)),
+        _ => "Exporting".to_string(),
+    }
+}
+
+/// For a place that doesn't say that this is an export.
+pub fn status_alone(job: &ExportJob) -> String {
+    match job.phase {
+        ExportPhase::Rendering => format!("Exporting, {}", status(job)),
+        _ => status(job),
+    }
+}
+
 pub fn status(job: &ExportJob) -> String {
     match job.phase {
         ExportPhase::Queued => "Waits for the export before it".to_string(),
@@ -307,6 +330,7 @@ fn preparing(job: &ExportJob) -> String {
     let counted = step.done.zip(step.total).filter(|(_, total)| *total > 0.0);
     let frame = counted.map(|(done, total)| format!(", frame {} of {total}", done.min(total)));
     let next = counted.map(|(done, total)| format!(", {} of {total}", (done + 1.0).min(total)));
+    let share = part_of(job).map(|part| format!(", {}", crate::number::percent(part)));
     match step.kind {
         ExportStepKind::Sound => "Measuring the sound".to_string(),
         ExportStepKind::Loudness => "Measuring the loudness".to_string(),
@@ -315,7 +339,8 @@ fn preparing(job: &ExportJob) -> String {
             format!("Drawing the shader effects{}", frame.unwrap_or_default())
         }
         ExportStepKind::Reverse => format!("Reversing clips{}", next.unwrap_or_default()),
-        ExportStepKind::Vision => format!("Removing backgrounds{}", next.unwrap_or_default()),
+        ExportStepKind::Vision => format!("Removing backgrounds{}", share.unwrap_or_default()),
+        ExportStepKind::Faces => format!("Finding faces{}", share.unwrap_or_default()),
     }
 }
 
@@ -346,6 +371,9 @@ mod tests {
         let drawing = job(json!({ "phase": "preparing", "step": step }));
         assert_eq!(status(&drawing), "Drawing the graphics, frame 30 of 120");
         assert_eq!(part_of(&drawing), Some(0.25));
+        let step = json!({ "kind": "faces", "done": 140, "total": 200 });
+        let looking = job(json!({ "phase": "preparing", "step": step }));
+        assert_eq!(status(&looking), "Finding faces, 70 %");
         let saved = job(json!({ "phase": "done", "elapsedSeconds": 9 }));
         assert_eq!(status(&saved), "Saved in 9 s");
         let failed = job(json!({ "phase": "failed", "error": "The disk is full." }));

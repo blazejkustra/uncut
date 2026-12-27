@@ -25,7 +25,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use uncut_core::captions::Cards;
 use uncut_core::edit::FrameRange;
 use uncut_core::ended::{EndedGraphic, ended_graphics, ended_sentence};
-use uncut_model::{ItemType, Project};
+use uncut_model::{ItemType, Project, TrackKind};
 use uncut_protocol::MissingMedia;
 
 use self::choices::{
@@ -39,7 +39,6 @@ use self::subtitles::Asked;
 use self::timeline::Lossy;
 use crate::assets::Icon;
 use crate::desk::Models;
-use crate::exports::is_active;
 use crate::number::{clock, timecode_text};
 use crate::parts::{Button, Entry, Item, Look as _, Notice, Popups, bare_input, sheet_with, words};
 use crate::preferences::{ProjectExport, prefer, preferences};
@@ -135,6 +134,9 @@ fn film_of(models: &Models, cx: &App) -> Option<Film> {
         has_captions: has_captions(project, spoken),
         has_graphics: board.clips().any(|(lane, clip)| {
             lane.track.hidden != Some(true) && clip.item.item_type == ItemType::Graphic
+        }),
+        has_pictures: board.clips().any(|(lane, _)| {
+            lane.track.hidden != Some(true) && lane.track.kind != TrackKind::Audio
         }),
         target_lufs: loudness.unwrap_or(DEFAULT_LUFS),
         motion_blur: project.motion_blur.as_ref().and_then(|it| it.on),
@@ -306,9 +308,16 @@ impl ExportSheet {
     }
 
     fn megabytes(&self, choices: &Choices, cx: &App) -> f64 {
-        let sample = choices.sample(&self.film);
-        let measured = sample.and_then(|sample| self.sizes.read(cx).of(&sample));
-        choices.megabytes(&self.film, measured)
+        let (sizes, film) = (self.sizes.read(cx), &self.film);
+        let measured = |choices: &Choices| sizes.of(&choices.sample(film)?);
+        let like_another = || {
+            choices.sample(film)?;
+            let presets = QUALITIES.map(|(quality, ..)| self.choices.preset(quality));
+            let mut others = [&self.choices].into_iter().chain(&presets);
+            let ratio = others.find_map(|it| Some(measured(it)? / it.guessed_megabytes(film)))?;
+            Some(ratio * choices.guessed_megabytes(film))
+        };
+        choices.megabytes(film, measured(choices).or_else(like_another))
     }
 
     fn file(&self, cx: &App) -> String {
@@ -654,8 +663,8 @@ impl Render for ExportSheet {
             .children(queue)
             .children(line);
         let exports = self.models.exports.read(cx);
-        let is_exporting = exports.shown(cx).any(is_active);
-        let leave = if is_exporting { "Close" } else { "Cancel" };
+        let has_exported = exports.shown(cx).next().is_some();
+        let leave = if has_exported { "Close" } else { "Cancel" };
         let cancel = Button::secondary("cancel", leave)
             .key("Esc")
             .on_press(|_, window, cx| Popups::close_sheet(window, cx));

@@ -28,6 +28,7 @@ use crate::agent::{Chip, ChipKind};
 use crate::assets::Icon;
 use crate::away;
 use crate::desk::{Models, Section};
+use crate::exports::{exporting, status_alone};
 use crate::number::clock;
 use crate::parts::{
     Button, Entry, Item, Look as _, Notice, Popups, Scrollbar, TextField, Toast, Toasts,
@@ -81,6 +82,7 @@ impl Welcome {
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.pictures, |_, _, cx| cx.notify())
             .detach();
+        cx.observe(&models.exports, |_, _, cx| cx.notify()).detach();
         cx.observe(&machine(cx), |_, _, cx| cx.notify()).detach();
         let draft = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -551,10 +553,13 @@ impl Welcome {
             ago(&project.opened_at, &ZonedDateTime::now()).map(|when| format!("opened {when}"));
         let length = card.as_ref().map(|card| clock(card.seconds));
         let state = self.state_of(project, cx);
-        let facts: Vec<String> = match state {
-            State::Lost => vec![LOST.to_string()],
+        let export = self.models.exports.read(cx).running_in(&project.dir);
+        let facts: Vec<String> = match (state, export) {
+            (State::Lost, _) => vec![LOST.to_string()],
+            (_, Some(job)) => vec![status_alone(job)],
             _ => length.into_iter().chain(when).collect(),
         };
+        let facts = SharedString::from(facts.join(", "));
         let (this, dir) = (cx.entity(), project.dir.clone());
         let (located, lost) = (this.clone(), dir.clone());
         let button = match state {
@@ -591,7 +596,10 @@ impl Welcome {
                     .pt(px(6.0))
                     .child(self.name_of(project, theme::DISPLAY, theme::SEMIBOLD))
                     .child(
-                        words(facts.join(", "), theme::BODY, theme::TEXT_2)
+                        words(facts.clone(), theme::BODY, theme::TEXT_2)
+                            .id("facts")
+                            .role(Role::Status)
+                            .aria_label(facts)
                             .figures()
                             .pt(px(4.0)),
                     )
@@ -656,10 +664,14 @@ impl Welcome {
         let card = self.card(&project.dir, 72, cx);
         let length = card.as_ref().map(|card| clock(card.seconds));
         let state = self.state_of(project, cx);
-        let when = match state {
-            State::Opening => "Opening".to_string(),
-            State::Lost => LOST.to_string(),
-            State::There => on_day(&project.opened_at, &ZonedDateTime::now()).unwrap_or_default(),
+        let export = self.models.exports.read(cx).running_in(&project.dir);
+        let when = match (state, export) {
+            (State::Opening, _) => "Opening".to_string(),
+            (State::Lost, _) => LOST.to_string(),
+            (State::There, Some(job)) => exporting(job),
+            (State::There, None) => {
+                on_day(&project.opened_at, &ZonedDateTime::now()).unwrap_or_default()
+            }
         };
         let dir = project.dir.clone();
         let known = project.clone();

@@ -314,9 +314,9 @@ impl Line {
 
     /// Has people and faces found that the preview hasn't got to yet.
     fn ready_vision(&self, work: &Work, news: &mut News) -> Result<(), NoCopy> {
-        let mut on_next = |done: usize, all: usize| {
+        let mut on_next = |kind: ExportStepKind, done: usize, all: usize| {
             let step = ExportStep {
-                kind: ExportStepKind::Vision,
+                kind,
                 done: Some(done as f64),
                 total: Some(all as f64),
             };

@@ -131,6 +131,10 @@ fn an_export_runs_on_when_the_sheet_is_closed_and_waits_for_the_one_before() {
     assert_eq!(app.state()["sheet"], false);
     assert_eq!(names(&mut app, "Export, ").len(), 1);
     app.picture("export-in-title-bar");
+    app.key("cmd+w");
+    app.until("in the list", |app| app.says("Exporting, "));
+    app.picture("export-of-a-closed-project");
+    app.press("Continue");
     press_last(&mut app, "Export, ");
     app.press("Stop Croatia, day four.mp4");
     wait_for(&mut app, 0, "cancelled");
@@ -138,6 +142,7 @@ fn an_export_runs_on_when_the_sheet_is_closed_and_waits_for_the_one_before() {
     assert_eq!(rough["output"], "/Users/you/Movies/Rough.mp4");
     assert_eq!(app.state()["toast"], "Rough.mp4 is saved");
     app.picture("export-saved");
+    assert!(app.find("Cancel").is_none() && app.find("Close").is_some());
     app.press("Clear Rough.mp4");
     assert!(names(&mut app, "Rough.mp4, ").is_empty());
 }

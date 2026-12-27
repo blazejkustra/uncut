@@ -21,7 +21,7 @@ use uncut_core::source::ReversedRange;
 use uncut_media::tools::{Hold, Tools};
 use uncut_media::{BackwardsCopy, Cancel, CopyFile, Drawer, Makers};
 use uncut_model::Project;
-use uncut_protocol::{ExportJob, ProxyState};
+use uncut_protocol::{ExportJob, ExportStepKind, ProxyState};
 
 use self::runs::{Asker, Runs};
 pub(crate) use self::runs::{NoCopy, Pins};
@@ -236,13 +236,18 @@ impl Copies {
         folder: &Path,
         project: &Arc<Project>,
         cancel: &Cancel,
-        on_next: &mut dyn FnMut(usize, usize),
+        on_next: &mut dyn FnMut(ExportStepKind, usize, usize),
     ) -> Result<(), NoCopy> {
         let needed = seen::needed(folder, project).into_iter();
         let missing: Vec<_> = needed.filter(|needed| !needed.is_there).collect();
         for (index, Needed { copy, .. }) in missing.iter().enumerate() {
+            let kind = match copy.is_matte() {
+                true => ExportStepKind::Vision,
+                false => ExportStepKind::Faces,
+            };
             let mut on_progress = |share: f64| {
-                on_next(index * 100 + (share * 100.0) as usize, missing.len() * 100);
+                let done = index * 100 + (share * 100.0) as usize;
+                on_next(kind, done, missing.len() * 100);
             };
             on_progress(0.0);
             match copy.make(&self.looker(), cancel, &Hold::default(), &mut on_progress) {

@@ -84,6 +84,7 @@ mod tests {
             end: 300.0,
             has_captions: false,
             has_graphics: false,
+            has_pictures: true,
             target_lufs: -14.0,
             motion_blur: None,
             marks: None,

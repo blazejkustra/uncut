@@ -82,6 +82,8 @@ pub struct Film {
     pub end: f64,
     pub has_captions: bool,
     pub has_graphics: bool,
+    /// Without any, nearly all of the file is sound.
+    pub has_pictures: bool,
     pub target_lufs: f64,
     pub motion_blur: Option<bool>,
     /// The marks, where one that is missing is the start or the end.
@@ -358,9 +360,11 @@ impl Choices {
         }
     }
 
-    fn guessed_megabytes(&self, film: &Film) -> f64 {
+    pub fn guessed_megabytes(&self, film: &Film) -> f64 {
         let bitrate = self.own_bitrate().unwrap_or_else(|| {
-            preset_bitrate(self.quality, self.codec(), self.size(film), self.fps(film))
+            let whole = preset_bitrate(self.quality, self.codec(), self.size(film), self.fps(film));
+            let is_empty = !film.has_pictures && !is_prores(self.codec());
+            if is_empty { 0.0 } else { whole }
         });
         (bitrate + SOUND_MBPS) * film.seconds(self.span(film).1) / 8.0
     }
@@ -486,6 +490,7 @@ mod tests {
             end: 600.0,
             has_captions: true,
             has_graphics: true,
+            has_pictures: true,
             target_lufs: DEFAULT_LUFS,
             motion_blur: None,
             marks: Some((30.0, 90.0)),
@@ -510,6 +515,11 @@ mod tests {
             plain.sentence(&film(), plain.megabytes(&film(), None)),
             "1920×1080, 30 fps, H.264. About 16 MB."
         );
+        let only_sound = Film {
+            has_pictures: false,
+            ..film()
+        };
+        assert_eq!(plain.guessed_megabytes(&only_sound), 0.64);
     }
 
     #[test]

@@ -361,7 +361,10 @@ pub enum ExportStepKind {
     Shaders,
     Loudness,
     Reverse,
+    /// Cutting people and things out.
     Vision,
+    /// Finding faces.
+    Faces,
 }
 
 #[cfg(test)]
