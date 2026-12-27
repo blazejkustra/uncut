@@ -82,6 +82,8 @@ pub struct Laid {
     /// With the ellipsis of one that was cut.
     pub text: Arc<str>,
     pub size: [f64; 2],
+    /// A word is wider than its box and goes on in the next line.
+    pub is_torn: bool,
     pub lines: Vec<Line>,
     pub runs: Vec<Run>,
     pub panels: Vec<PanelRect>,
@@ -282,6 +284,9 @@ impl<'a> Setter<'a> {
         let mut laid = Laid {
             text: Arc::clone(&self.node.text),
             size: [width, 0.0],
+            is_torn: layout
+                .lines()
+                .any(|line| line.break_reason() == BreakReason::Emergency),
             lines: Vec::with_capacity(widths.len()),
             runs: Vec::new(),
             panels: Vec::new(),

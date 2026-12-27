@@ -10,7 +10,7 @@ use uncut_core::source::media_of;
 use uncut_core::{Timeline, Visual};
 use uncut_model::{Frame, Id, Item, ItemType, Media, MediaKind, Project, Transform};
 use uncut_render::{Content, FramePlan, Layer, LayerId, Slot};
-use uncut_scene::{Fonts, Node, NodeContent, Resolver};
+use uncut_scene::{Fonts, Laid, Node, NodeContent, Resolver, TextNode};
 
 use crate::MediaLibrary;
 use crate::graphics::{Insert, Lists, is_graphic, placeholder};
@@ -74,6 +74,10 @@ impl Planner {
             treatments: Treatments::default(),
             library: None,
         }
+    }
+
+    pub(crate) fn lay_out(&mut self, text: &TextNode) -> Arc<Laid> {
+        self.resolver.lay_out(text)
     }
 
     /// Cutouts and blurred faces come from what the library knows of the footage.

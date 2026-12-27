@@ -85,7 +85,7 @@ pub use sounds::{add_sound, drop_sound};
 pub use speed::{SPEEDS, is_ramped, set_keeps_pitch, set_ramp, set_reverse, set_speed};
 pub use style::{
     Around, Letters, set_align, set_animation, set_animation_length, set_around, set_letters,
-    set_look_of_text, set_style, set_text, set_text_number, switch_around,
+    set_look_of_text, set_style, set_text, set_text_number, show_text, switch_around,
 };
 pub use trim::{Along, set_length, trim, trim_to_fit};
 pub use uncut_core::plan::{Copied, Snap, TrackSwitch as Switch};

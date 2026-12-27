@@ -23,6 +23,7 @@ use uncut_scene::{Node, PictureRef};
 use crate::parts::{Draw, Props, Shown, Source, clipped};
 
 pub use glyphs::platform_name;
+pub use markup::places;
 pub use source::Components;
 pub use stickers::{STICKER_GROUPS, Sticker, StickerLook, search_stickers, stickers};
 pub use text::{text_opacity, text_rotation};

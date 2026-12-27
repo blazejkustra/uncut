@@ -7,6 +7,7 @@ use uncut_core::plan::{
 use uncut_model::{Id, Object};
 
 use super::super::board::Board;
+use super::style::with_whole_words;
 use super::{Plan, Planned};
 
 /// What a tile of the Titles section adds.
@@ -76,7 +77,7 @@ pub fn add_new(
 ) -> Shown {
     let (added, show) = planned(board, new, looks, frame, spot, lengths)?;
     let plan = Plan::from(added.plan).selecting(vec![added.item]);
-    Ok((plan, show))
+    Ok((with_whole_words(board, plan), show))
 }
 
 /// Where a dragged one lands. The planner chooses the lane, since some draw over others.

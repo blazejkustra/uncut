@@ -141,6 +141,33 @@ pub fn paint_box(sight: &Sight, shape: &Shape, colour: Rgba, width: f32, window:
     paint_line(&corners, width, colour, window);
 }
 
+/// Fills an area of a box, counted from its corner along its sides.
+pub fn paint_area(
+    sight: &Sight,
+    shape: &Shape,
+    area: &uncut_core::clip_box::Rect,
+    colour: Rgba,
+    window: &mut Window,
+) {
+    let (right, bottom) = (area.x + area.w, area.y + area.h);
+    let corners = [
+        (area.x, area.y),
+        (right, area.y),
+        (right, bottom),
+        (area.x, bottom),
+    ];
+    let [first, rest @ ..] = corners.map(|at| sight.in_window(shape.outside(at)));
+    let mut path = PathBuilder::fill();
+    path.move_to(first);
+    for next in rest {
+        path.line_to(next);
+    }
+    path.close();
+    if let Ok(path) = path.build() {
+        window.paint_path(path, colour);
+    }
+}
+
 pub fn paint_handles(handles: &[(Pull, Point<Pixels>)], window: &mut Window) {
     for (pull, at) in handles {
         match pull {

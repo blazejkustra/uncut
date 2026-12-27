@@ -2,12 +2,13 @@
 
 use serde_json::{Value as Json, json};
 use uncut_core::text::{Align, look_of_preset};
-use uncut_model::{JsonField as _, Object, TimedModule};
+use uncut_model::{JsonField as _, Object, Op, TimedModule, UpdateItem};
 
 use super::super::board::Board;
 use super::boxes::set_box;
 use super::item::{one, set_item};
-use super::{Planned, placed};
+use super::{Plan, Planned, placed};
+use crate::outlines::whole_words_size;
 use crate::values::{Slot, TextNow, Value, animation, text_look};
 
 /// A null takes a field away, and the look's shows again.
@@ -27,14 +28,48 @@ pub fn set_style(board: &Board, id: &str, change: Object, summary: &str) -> Plan
     set_item(board, id, one("style", style), summary)
 }
 
+/// In letters small enough that its words stay whole.
 pub fn set_text(board: &Board, id: &str, text: &str) -> Planned {
     let clip = board.at(placed(board, id)?);
-    set_item(
+    let plan = set_item(
         board,
         id,
         one("text", text),
         format!("Text of {}", clip.name),
-    )
+    )?;
+    Ok(with_whole_words(board, plan))
+}
+
+/// The same while it is typed: at rest, and there even without a letter.
+pub fn show_text(board: &Board, id: &str, text: &str) -> Planned {
+    let text = if text.is_empty() { " " } else { text };
+    let mut set = one("text", text);
+    set.insert("animation".to_string(), Json::Null);
+    Ok(with_whole_words(board, set_item(board, id, set, "")?))
+}
+
+/// Makes the texts that a plan adds or writes smaller where a word would go on in the next line.
+pub fn with_whole_words(board: &Board, mut plan: Plan) -> Plan {
+    let Some(made) = plan.made(board) else {
+        return plan;
+    };
+    let written = plan.ops.iter().filter_map(|op| match op {
+        Op::InsertItem(op) => op.item.get("id")?.as_str().map(str::to_string),
+        Op::UpdateItem(op) => op.set.contains_key("text").then(|| op.item.to_string()),
+        _ => None,
+    });
+    let smaller: Vec<Op> = written
+        .filter_map(|id| {
+            let size = whole_words_size(&made, &id)?;
+            let items = made.project().tracks.iter().flat_map(|track| &track.items);
+            let item = items.into_iter().find(|item| item.id == *id)?;
+            let mut style = item.style.clone().unwrap_or_default();
+            style.insert("size".to_string(), size.to_value());
+            Some(UpdateItem::new(id, one("style", style)).into())
+        })
+        .collect();
+    plan.ops.extend(smaller);
+    plan
 }
 
 /// What a look decides, taken off so that another one shows.

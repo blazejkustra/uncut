@@ -50,10 +50,15 @@ const MARKS: [Mark; 3] = [
     },
 ];
 
-pub fn pieces(text: &str) -> Vec<Piece> {
+/// The text with one letter for each start and end of a mark.
+fn with_ends(text: &str) -> String {
     let is_end = |letter: char| ('\u{fdd0}'..='\u{fdd5}').contains(&letter);
     let plain = text.replace(is_end, "");
-    let ended = MARKS.iter().fold(plain, |text, mark| mark.replace(&text));
+    MARKS.iter().fold(plain, |text, mark| mark.replace(&text))
+}
+
+pub fn pieces(text: &str) -> Vec<Piece> {
+    let ended = with_ends(text);
     let mut pieces: Vec<Piece> = Vec::new();
     let mut marks = Marks::default();
     for letter in ended.chars() {
@@ -70,6 +75,25 @@ pub fn pieces(text: &str) -> Vec<Piece> {
         }
     }
     pieces
+}
+
+/// The bytes at which the letters that show start, and the end of the text.
+pub fn places(text: &str) -> Vec<usize> {
+    let ended = with_ends(text);
+    let mut at = 0;
+    let mut places = Vec::new();
+    for letter in ended.chars() {
+        match end_of(letter) {
+            Some((mark, true)) => at += mark.open.len(),
+            Some((mark, false)) => at += mark.close.len(),
+            None => {
+                places.push(at);
+                at += letter.len_utf8();
+            }
+        }
+    }
+    places.push(text.len());
+    places
 }
 
 fn end_of(letter: char) -> Option<(&'static Mark, bool)> {

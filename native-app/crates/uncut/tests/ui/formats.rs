@@ -52,6 +52,46 @@ fn a_new_format_opens_a_copy_that_everything_fits_into() {
 }
 
 #[test]
+fn a_big_title_is_typed_where_it_stands_and_keeps_its_words_whole() {
+    let place = Place::new();
+    let mut project = place.saved();
+    project["canvas"] = json!({ "width": 1080, "height": 1920, "fps": 30 });
+    let tracks = project["tracks"].as_array_mut().unwrap();
+    let text = tracks.iter_mut().find(|it| it["kind"] == "text").unwrap();
+    text["items"] = json!([{
+        "id": "day", "type": "text", "text": "Your title", "start": 0, "duration": 90,
+        "style": { "preset": "text.big-title" },
+        "animation": { "in": { "module": "move.word-by-word", "duration": 40 } },
+    }]);
+    fs::write(place.film().join("project.json"), project.to_string()).unwrap();
+    let mut app = place.open();
+    app.press("Inspector");
+    let on_lane = app.on_lane("V2", 3.0);
+    app.click(on_lane);
+    let at = app.state()["onPicture"]["boxes"][0]["at"].clone();
+    app.double_click(crate::app::At(
+        at[0].as_f64().unwrap(),
+        at[1].as_f64().unwrap(),
+    ));
+    app.write("INCREDIBLE [[HOUR]]");
+    app.key("shift+alt+left");
+    app.wait();
+    app.picture("title-typed");
+    app.key("return");
+    let title = |place: &Place| {
+        let project = place.saved();
+        let tracks = project["tracks"].as_array().unwrap();
+        let text = tracks.iter().find(|it| it["kind"] == "text").unwrap();
+        text["items"][0].clone()
+    };
+    app.until("typed", |_| title(&place)["text"] == "INCREDIBLE [[HOUR]]");
+    let title = title(&place);
+    let size = title["style"]["size"].as_f64().expect("a size of its own");
+    assert!((90.0..200.0).contains(&size), "{size}");
+    assert!(title["animation"].is_object(), "the moves stay");
+}
+
+#[test]
 fn a_clip_turned_in_the_picture_is_drawn_turned() {
     let place = Place::new();
     let mut app = place.with_clip(4);

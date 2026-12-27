@@ -141,10 +141,23 @@ fn a_text_is_typed_and_sized_where_it_is_seen() {
     app.key("shift+return");
     app.write("there");
     app.picture("on-picture-typing");
+    let caret = |app: &mut App| {
+        let at = app.state()["onPicture"]["typed"]["caret"].clone();
+        [0, 1].map(|axis| at[axis].as_f64().expect("a caret"))
+    };
+    let end = caret(&mut app);
+    app.key("up");
+    let above = caret(&mut app);
+    assert!(above[1] < end[1] - 5.0, "{above:?} is over {end:?}");
+    app.key("left");
+    let before_o = caret(&mut app);
+    assert!(before_o[0] < above[0], "{before_o:?} is left of {above:?}");
+    app.click(At(end[0], end[1]));
+    app.write("!");
     app.key("return");
     let state = app.state();
     assert_eq!(state["onPicture"]["typing"], false);
-    assert_eq!(state["item"]["text"], "Hello\nthere");
+    assert_eq!(state["item"]["text"], "Hello\nthere!");
 
     let corner = handle(&mut app, "Size(Grip(1, 1))");
     app.drag(corner, by(corner, 80.0, 40.0), "");
@@ -155,7 +168,7 @@ fn a_text_is_typed_and_sized_where_it_is_seen() {
     app.double_click(middle);
     app.write("Gone");
     app.key("escape");
-    assert_eq!(app.state()["item"]["text"], "Hello\nthere");
+    assert_eq!(app.state()["item"]["text"], "Hello\nthere!");
     app.key("cmd+z");
     assert_eq!(app.state()["item"]["text"], before["text"]);
 }

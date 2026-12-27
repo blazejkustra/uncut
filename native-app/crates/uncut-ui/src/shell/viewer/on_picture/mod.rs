@@ -274,6 +274,9 @@ impl OnPicture {
         else {
             return;
         };
+        if self.point_into_typed(event, &sight, cx) {
+            return;
+        }
         self.models.transport.read(cx).pause();
         window.focus(&self.focus, cx);
         let handles = self.handles(cx);
@@ -370,6 +373,9 @@ impl OnPicture {
             return;
         }
         let Some(sight) = self.sight(cx) else { return };
+        if self.point_while_typing(at, &sight, cx) {
+            return;
+        }
         if self.element.is_some() {
             self.carry_element(at, keys, &sight, window, cx);
             return;
@@ -407,7 +413,7 @@ impl OnPicture {
     fn look_at(&mut self, at: Point<Pixels>, sight: &Sight, cx: &mut Context<Self>) {
         let is_playing = self.models.transport.read(cx).is_playing();
         let is_inside = self.viewer.get().contains(&at);
-        let hover = if is_playing || !is_inside || self.typing.is_some() {
+        let hover = if is_playing || !is_inside {
             None
         } else {
             let handle = near(&self.handles(cx), at).map(Hover::Handle);
@@ -427,6 +433,7 @@ impl OnPicture {
         if self.pans.take().is_some() {
             cx.notify();
         }
+        self.let_go_of_typed();
         if self.drop_element(window, cx) {
             return;
         }
@@ -627,6 +634,12 @@ impl OnPicture {
         if is_hand {
             return CursorStyle::OpenHand;
         }
+        if let Some(typing) = &self.typing {
+            return match typing.is_under_pointer {
+                true => CursorStyle::IBeam,
+                false => CursorStyle::Arrow,
+            };
+        }
         if let Some(cursor) = self.element_cursor(cx) {
             return cursor;
         }
@@ -653,7 +666,11 @@ impl OnPicture {
     fn paint(&mut self, window: &mut Window, cx: &App) {
         let Some(sight) = self.sight(cx) else { return };
         self.paint_guides(&sight, window, cx);
-        if self.models.transport.read(cx).is_playing() || self.typing.is_some() {
+        if self.typing.is_some() {
+            self.paint_typing(&sight, window, cx);
+            return;
+        }
+        if self.models.transport.read(cx).is_playing() {
             return;
         }
         if let Some(Hover::Item(id)) = self.hover.clone()
@@ -743,6 +760,7 @@ impl OnPicture {
             "guides": self.guides().len(),
             "elements": self.told_elements(cx),
             "typing": self.typing.is_some(),
+            "typed": self.told_typing(cx),
             "scale": sight.map(|sight| sight.scale),
             "picture": sight.map(|sight| {
                 let picture = sight.picture;

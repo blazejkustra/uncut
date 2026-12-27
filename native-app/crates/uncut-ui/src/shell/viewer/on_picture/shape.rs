@@ -89,6 +89,21 @@ impl Shape {
         across.abs() <= self.area.w / 2.0 && down.abs() <= self.area.h / 2.0
     }
 
+    /// A point of the canvas, counted from the corner of the box along its sides.
+    pub fn within(&self, (x, y): Point) -> Point {
+        let middle = self.middle();
+        let (across, down) = turned((x - middle.0, y - middle.1), -self.turn);
+        (across + self.area.w / 2.0, down + self.area.h / 2.0)
+    }
+
+    /// The other way round.
+    pub fn outside(&self, (x, y): Point) -> Point {
+        let middle = self.middle();
+        let from_middle = (x - self.area.w / 2.0, y - self.area.h / 2.0);
+        let (across, down) = turned(from_middle, self.turn);
+        (middle.0 + across, middle.1 + down)
+    }
+
     /// The upright box around it.
     pub fn bounds(&self) -> Rect {
         let corners = self.corners();
