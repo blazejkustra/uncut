@@ -87,7 +87,7 @@ fn a_storyboard_and_a_brief_are_changed_by_hand_while_the_agent_works() {
     app.picture("plan-edited");
     reach(&mut app, "Add a shot", 570.0);
     app.press("Add a shot");
-    reach(&mut app, "Save the shots", 640.0);
+    reach(&mut app, "Save the shots", 585.0);
     rewrite(&mut app, "AXTextField", "Name of the shot", 3, "Home");
     let wish = "What should be different";
     rewrite(&mut app, "AXTextArea", wish, 0, "Start with the sea");

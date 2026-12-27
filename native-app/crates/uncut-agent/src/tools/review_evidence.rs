@@ -1,21 +1,23 @@
 //! What the critic looks at: pictures of the film as it is now, and what Uncut measured in it.
 
 use std::ops::Range;
-use std::time::Duration;
+use std::path::PathBuf;
 
 use serde_json::Value;
 use uncut_compat::json::stringify;
 use uncut_compat::number::round;
+use uncut_core::Timeline;
 use uncut_model::{Canvas, Frame};
 
 use super::Call;
 use super::frames::{NOT_HERE, captions, size_of};
-use super::legible;
+use super::legible::Floor;
 use super::sheets::{frames_of, grid_of};
 use crate::critic::{
-    Claim, Facts, Intent, Measured, Sample, Shown, anchors, scan, scan_frames, strips,
+    Cast, Claim, Intent, Measured, Shown, about_typing, anchors, promised_words, strips,
 };
-use crate::hosts::{Edit, FrameRenderer, FramesAsked, FramesDrawn, Measuring, SamplesAsked, Sheet};
+use crate::hosts::{Broken, Edit, FrameRenderer, FramesAsked, FramesDrawn, Measuring, Sheet};
+use crate::js::cut;
 use crate::plan::Rubric;
 use uncut_protocol::agent::{AgentPlan, StoryboardBeat};
 
@@ -24,8 +26,8 @@ const PHONE: f64 = 360.0;
 const MOST_PHONE: usize = 8;
 const FIXED: f64 = 720.0;
 const MOST_FIXED: usize = 6;
-const SAMPLE: f64 = 160.0;
-const TIME_TO_SCAN: Duration = Duration::from_secs(40);
+const LONGEST_NAME: usize = 60;
+const LARGEST_SCRIPT: u64 = 1024 * 1024;
 
 #[derive(Default)]
 pub(super) struct Gathered {
@@ -33,7 +35,9 @@ pub(super) struct Gathered {
     pub measured: Vec<Measured>,
     pub sound: Vec<String>,
     pub motion: Vec<String>,
-    pub sizes: Option<String>,
+    pub sizes: Vec<String>,
+    /// About the prompt that the film shows being typed.
+    pub typed: Option<String>,
 }
 
 pub(super) struct Wanted<'a> {
@@ -43,15 +47,26 @@ pub(super) struct Wanted<'a> {
     pub rubric: &'a Rubric,
     pub claims: &'a [Claim],
     pub intent: Intent,
+    pub request: &'a str,
+    /// What the user wrote in the chat, the newest last.
+    pub messages: &'a [String],
 }
 
 impl Wanted<'_> {
-    fn canvas(&self) -> &Canvas {
+    pub fn canvas(&self) -> &Canvas {
         &self.call.view.project.canvas
     }
 
-    fn fps(&self) -> f64 {
+    pub fn fps(&self) -> f64 {
         self.canvas().fps
+    }
+
+    /// Where the export would stop at a graphic.
+    pub async fn broken(&self) -> Result<Option<Broken>, String> {
+        let host = self.call.caller.hosts().frames.clone().ok_or(NOT_HERE)?;
+        let edit = Edit::of(&self.call.view);
+        let broken = host.rehearse(edit, Some(self.part.clone())).await;
+        broken.map_err(|refusal| refusal.message)
     }
 
     pub async fn pictures(&self, gathered: &mut Gathered) -> Result<(), String> {
@@ -65,9 +80,15 @@ impl Wanted<'_> {
 
         let phone = self.phone_frames();
         let drawn = self.loose(host, &phone, PHONE).await?;
-        gathered.sizes = legible::note(&phone, &drawn.read, self.canvas().height);
+        let floor = Floor::of(self.request, self.canvas().height);
+        let sizes = [floor.note(&phone, &drawn.read), floor.wish()];
+        gathered.sizes = sizes.into_iter().flatten().collect();
         for (frame, picture) in phone.iter().zip(drawn.pictures) {
-            let label = format!("f {frame} ({} s) as wide as on a phone", at(*frame, fps));
+            let label = format!(
+                "f {frame} ({} s) as wide as on a phone{}",
+                at(*frame, fps),
+                self.shot_at(*frame)
+            );
             gathered.shown.push(Shown { label, picture });
         }
 
@@ -125,6 +146,28 @@ impl Wanted<'_> {
         frames
     }
 
+    /// The shot that a frame is in, with the words that the storyboard promises there.
+    fn shot_at(&self, frame: i64) -> String {
+        let beats = self.plan.storyboard.iter().flat_map(|it| &it.beats);
+        let at = (frame - self.part.start) as f64 / self.fps();
+        let mut beats = beats.enumerate();
+        let Some((number, beat)) = beats.find(|(_, beat)| (beat.start..beat.end).contains(&at))
+        else {
+            return String::new();
+        };
+        let name = format!(
+            ", in shot {} {}",
+            number + 1,
+            cut(&beat.title, LONGEST_NAME)
+        );
+        let words = promised_words(beat);
+        let words: Vec<_> = words.iter().map(|words| format!("\"{words}\"")).collect();
+        match words.is_empty() {
+            true => name,
+            false => format!("{name}, whose words are {}", words.join(", ")),
+        }
+    }
+
     async fn loose(
         &self,
         host: &dyn FrameRenderer,
@@ -165,6 +208,7 @@ impl Wanted<'_> {
             is_look: sheet.is_none(),
             sheet,
             is_run: false,
+            is_blurred: false,
         });
         drawn.await.map_err(|refusal| refusal.message)
     }
@@ -191,25 +235,29 @@ impl Wanted<'_> {
             Ok(None) => gathered.sound.push("The mix is silent.".to_string()),
             Err(refusal) => tracing::warn!("the critic has no loudness: {}", refusal.message),
         }
-        let fps = self.fps();
-        let anchors = anchors(self.plan.storyboard.as_ref(), &self.part, fps);
-        let canvas = self.canvas();
-        let size = size_of(canvas, SAMPLE.min(canvas.width));
-        let samples = frames.sample(SamplesAsked {
-            edit,
-            frames: scan_frames(&anchors, &self.part, fps),
-            size,
-            within: TIME_TO_SCAN,
+        let timeline = Timeline::new(&self.call.view.project);
+        let cast = Cast::of(&timeline);
+        let scripts = self.scripts(&cast).await;
+        let typed = about_typing(self.messages, &scripts);
+        gathered.typed = typed.fact;
+        gathered.measured.extend(typed.found);
+        self.motion(&**frames, &timeline, &cast, gathered).await
+    }
+
+    async fn scripts(&self, cast: &Cast) -> Vec<String> {
+        let folder = &self.call.view.folder;
+        let files: Vec<_> = cast.scripts.iter().map(|src| folder.join(src)).collect();
+        let read = tokio::task::spawn_blocking(move || {
+            let is_small = |file: &PathBuf| {
+                let known = std::fs::metadata(file);
+                known.is_ok_and(|known| known.len() <= LARGEST_SCRIPT)
+            };
+            let files = files.into_iter().filter(is_small);
+            files
+                .filter_map(|file| std::fs::read_to_string(file).ok())
+                .collect()
         });
-        let samples = samples.await.map_err(|refusal| refusal.message)?;
-        let samples = samples.into_iter();
-        let samples: Vec<_> = samples
-            .map(|(frame, grey)| Sample { frame, grey })
-            .collect();
-        let Facts { lines, found } = scan(&samples, size.0 as usize, &self.part, fps, self.intent);
-        gathered.motion = lines;
-        gathered.measured.extend(found);
-        Ok(())
+        read.await.unwrap_or_default()
     }
 
     /// None for what lies outside the part and for matters of taste.
@@ -255,7 +303,7 @@ fn at(frame: i64, fps: f64) -> String {
     uncut_compat::number::to_fixed(frame as f64 / fps, 2)
 }
 
-fn named(label: String, drawn: FramesDrawn) -> impl Iterator<Item = Shown> {
+pub(super) fn named(label: String, drawn: FramesDrawn) -> impl Iterator<Item = Shown> {
     drawn.pictures.into_iter().map(move |picture| Shown {
         label: label.clone(),
         picture,

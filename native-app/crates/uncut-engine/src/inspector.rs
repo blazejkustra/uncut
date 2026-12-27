@@ -2,6 +2,7 @@
 //! drawings without a GPU.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -118,21 +119,22 @@ impl Inspector {
         reading
     }
 
-    /// Runs every graphic over all of its frames in order, until the time is over. Gives what would
-    /// stop the export.
+    /// Runs every graphic over all of its frames in the range in order, until the time is over. Gives
+    /// the frame where the export would stop, and why.
     pub fn rehearse(
         &mut self,
         timeline: &Timeline,
+        range: Range<f64>,
         limit: Duration,
         stop: &Cancel,
-    ) -> Option<String> {
+    ) -> Option<(f64, String)> {
         let begun = Instant::now();
         let project = timeline.project();
         let blur = blur_of(project);
-        let playing = timeline.items_in(0.0..f64::INFINITY);
+        let playing = timeline.items_in(range.clone());
         for graphic in playing.iter().filter(|playing| is_graphic(&playing.item)) {
-            let mut frame = graphic.frames.start.max(0.0).ceil();
-            while frame < graphic.frames.end {
+            let mut frame = graphic.frames.start.max(range.start).ceil();
+            while frame < graphic.frames.end.min(range.end) {
                 if begun.elapsed() >= limit || stop.is_cancelled() {
                     return None;
                 }
@@ -142,7 +144,7 @@ impl Inspector {
                     match self.performer.draw(project, &cue, blur) {
                         Ok(_) => {}
                         Err(Trouble::Unreadable(_)) => break,
-                        Err(trouble) => return Some(told(project, frame, &cue, &trouble)),
+                        Err(trouble) => return Some((frame, told(project, frame, &cue, &trouble))),
                     }
                 }
                 frame += 1.0;
@@ -153,7 +155,7 @@ impl Inspector {
 }
 
 /// As an export has it unless its quality is that of a draft.
-fn blur_of(project: &Project) -> Option<Blur> {
+pub(crate) fn blur_of(project: &Project) -> Option<Blur> {
     let blur = project.motion_blur.as_ref();
     let is_on = blur.and_then(|blur| blur.on) != Some(false);
     let samples = blur.and_then(|blur| blur.samples);

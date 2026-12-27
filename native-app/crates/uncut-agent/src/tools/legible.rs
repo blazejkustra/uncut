@@ -5,7 +5,7 @@ use uncut_compat::number::{round, to_text};
 use uncut_compat::text::utf16_len;
 
 use crate::hosts::{ReadFrame, ShownWords};
-use crate::js::head;
+use crate::js::{head, patterns_in_any_case};
 
 /// Letters of words to read stand at least this share of the picture's height.
 const SMALL: f64 = 0.03;
@@ -22,8 +22,53 @@ const MOST_SOFT: usize = 8;
 const MOST_FRAMES: usize = 6;
 const MOST_SOFT_FRAMES: usize = 3;
 
+/// Sizes in a message that can be meant for text, and how rough the measure of letters is.
+const SIZES: std::ops::RangeInclusive<f64> = 8.0..=400.0;
+const ROUGH: f64 = 0.9;
+
+patterns_in_any_case! {
+    OF_TEXT = r"\b(?:text|font|fonts|type|typeface|letters?|words?|copy|titles?|headlines?|captions?|labels?|prompt|sized?|rows?|lines?)\b";
+    PIXELS = r"\b(\d{2,3}(?:\.\d+)?)\s*px\b";
+}
+
 const UNREAD: &str =
     "text in an image, a video, footage or a shader isn't measured: judge it by eye";
+
+/// How small the words of a film may be.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Floor {
+    /// Of the letters, as a share of the picture's height.
+    share: f64,
+    height: f64,
+    /// The smallest size that the user asked for, in pixels.
+    asked: Option<f64>,
+}
+
+impl Floor {
+    pub fn of(request: &str, height: f64) -> Self {
+        let sentences = request.split(['.', ';', '!', '?', '\n']);
+        let sizes = sentences.filter(|sentence| OF_TEXT.is_match(sentence));
+        let sizes = sizes.flat_map(|sentence| PIXELS.captures_iter(sentence));
+        let sizes = sizes.filter_map(|found| found[1].parse().ok());
+        let asked = sizes
+            .filter(|size| SIZES.contains(size))
+            .min_by(f64::total_cmp);
+        let share = asked.map_or(SMALL, |size| size * LETTER / height * ROUGH);
+        Self {
+            share: share.min(SMALL),
+            height,
+            asked,
+        }
+    }
+
+    /// For the critic: what the user decided isn't too small.
+    pub fn wish(&self) -> Option<String> {
+        let size = to_text(self.asked?);
+        Some(format!(
+            "The user asked for text of {size} px: words of that size are as they want them. Never call them too small and never ask for larger ones."
+        ))
+    }
+}
 
 struct Words {
     text: String,
@@ -43,7 +88,7 @@ fn is_word(text: &str) -> bool {
     utf16_len(text) >= 2 && text.chars().any(char::is_alphanumeric)
 }
 
-fn census_of(read: &ReadFrame, height: f64) -> Census {
+fn census_of(read: &ReadFrame, floor: &Floor) -> Census {
     let mut census = Census::default();
     for shown in &read.words {
         let ShownWords {
@@ -53,7 +98,7 @@ fn census_of(read: &ReadFrame, height: f64) -> Census {
             blur,
         } = shown;
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        let share = font_size * LETTER / height;
+        let share = font_size * LETTER / floor.height;
         if !is_word(&text) || *opacity < HIDDEN_UNDER || !share.is_finite() || share <= 0.0 {
             continue;
         }
@@ -64,10 +109,10 @@ fn census_of(read: &ReadFrame, height: f64) -> Census {
             blur: *blur,
         };
         if *opacity < FADED_UNDER || *blur > BLURRED_OVER {
-            if share >= SMALL * SOFT_FROM {
+            if share >= floor.share * SOFT_FROM {
                 put(&mut census.soft, words);
             }
-        } else if share < SMALL {
+        } else if share < floor.share {
             put(&mut census.small, words);
         }
     }
@@ -167,38 +212,40 @@ fn unread_note(frames: &[i64]) -> Option<String> {
     ))
 }
 
-/// None when there is nothing to say about the words.
-pub(super) fn note(frames: &[i64], read: &[ReadFrame], height: f64) -> Option<String> {
-    let read_frames = || frames.iter().copied().zip(read);
-    let censuses: Vec<_> = read_frames()
-        .map(|(frame, read)| (frame, census_of(read, height)))
-        .collect();
-    let small: Vec<_> = censuses
-        .iter()
-        .filter(|(_, census)| !census.small.is_empty())
-        .collect();
-    let unread: Vec<_> = read_frames()
-        .filter(|(_, read)| read.has_unread)
-        .map(|(frame, _)| frame)
-        .collect();
-    let mut notes = Vec::new();
-    if !small.is_empty() {
-        let shown = small.iter().take(MOST_FRAMES);
-        let shown: Vec<_> = shown
-            .map(|(frame, census)| format!("frame {frame}: {}", list_small(&census.small)))
+impl Floor {
+    /// None when there is nothing to say about the words.
+    pub fn note(&self, frames: &[i64], read: &[ReadFrame]) -> Option<String> {
+        let read_frames = || frames.iter().copied().zip(read);
+        let censuses: Vec<_> = read_frames()
+            .map(|(frame, read)| (frame, census_of(read, self)))
             .collect();
-        let floor = to_text(SMALL * 100.0);
-        let least = (SMALL / LETTER * height).ceil();
-        notes.push(format!(
-            "Small text, measured on the graphics' words (letters' height as % of the frame's height; words a viewer must read need {floor} %): {}{}. Set the line the moment is about in type of at least {least} px on this {} px tall canvas, or bring it closer until it is that tall. Labels around it may stay small.",
-            shown.join("; "),
-            more_frames(small.len(), MOST_FRAMES),
-            to_text(height),
-        ));
+        let small: Vec<_> = censuses
+            .iter()
+            .filter(|(_, census)| !census.small.is_empty())
+            .collect();
+        let unread: Vec<_> = read_frames()
+            .filter(|(_, read)| read.has_unread)
+            .map(|(frame, _)| frame)
+            .collect();
+        let mut notes = Vec::new();
+        if !small.is_empty() {
+            let shown = small.iter().take(MOST_FRAMES);
+            let shown: Vec<_> = shown
+                .map(|(frame, census)| format!("frame {frame}: {}", list_small(&census.small)))
+                .collect();
+            let floor = to_text(round(self.share * 1000.0) / 10.0);
+            let least = (self.share / LETTER * self.height).ceil();
+            notes.push(format!(
+                "Small text, measured on the graphics' words (letters' height as % of the frame's height; words a viewer must read need {floor} %): {}{}. Set the line the moment is about in type of at least {least} px on this {} px tall canvas, or bring it closer until it is that tall. Labels around it may stay small.",
+                shown.join("; "),
+                more_frames(small.len(), MOST_FRAMES),
+                to_text(self.height),
+            ));
+        }
+        notes.extend(unread_note(&unread));
+        notes.extend(soft_note(&censuses));
+        (!notes.is_empty()).then(|| notes.join(" "))
     }
-    notes.extend(unread_note(&unread));
-    notes.extend(soft_note(&censuses));
-    (!notes.is_empty()).then(|| notes.join(" "))
 }
 
 #[cfg(test)]
@@ -229,7 +276,8 @@ mod tests {
             words("•", 10.0, 1.0, 0.0),
             words("gone", 10.0, 0.01, 0.0),
         ]);
-        let note = note(&[12], &[read], 1080.0).unwrap();
+        let usual = Floor::of("Make a film", 1080.0);
+        let note = usual.note(&[12], &[read]).unwrap();
         assert!(
             note.contains("frame 12: \"a small label\" 1.3 %. Set"),
             "{note}"
@@ -237,7 +285,7 @@ mod tests {
         assert!(note.contains("at least 45 px on this 1080 px"), "{note}");
         assert!(!note.contains("title") && !note.contains("gone"), "{note}");
         let large = frame(vec![words("A title", 90.0, 1.0, 0.0)]);
-        assert_eq!(super::note(&[0], &[large], 1080.0), None);
+        assert_eq!(usual.note(&[0], &[large]), None);
     }
 
     #[test]
@@ -248,10 +296,21 @@ mod tests {
             words("texture", 12.0, 0.2, 0.0),
         ]);
         read.has_unread = true;
-        let note = note(&[3], &[read], 1080.0).unwrap();
+        let note = Floor::of("", 1080.0).note(&[3], &[read]).unwrap();
         assert!(note.starts_with("On frame 3, text in an image"), "{note}");
         assert!(note.contains("\"Export\" 6 % (at 20 % opacity)"), "{note}");
         assert!(note.contains("(blurred 6 px)"), "{note}");
         assert!(!note.contains("texture"), "{note}");
+    }
+
+    #[test]
+    fn a_size_that_the_user_asked_for_is_large_enough() {
+        let read = [frame(vec![words("a small label", 24.0, 1.0, 0.0)])];
+        let is_small = |request: &str| Floor::of(request, 1080.0).note(&[0], &read).is_some();
+        assert!(is_small("Labels, please"));
+        assert!(!is_small("Set the labels in 24 px. Use a 12 px gap."));
+        assert!(is_small("Set the text in 60px"));
+        let wish = Floor::of("24px text", 1080.0).wish().unwrap();
+        assert!(wish.contains("text of 24 px"), "{wish}");
     }
 }

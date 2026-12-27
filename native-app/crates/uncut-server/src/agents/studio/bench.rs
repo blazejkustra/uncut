@@ -85,6 +85,18 @@ impl Bench {
         drawn.map_err(|error| sentence(&error, edit))
     }
 
+    /// The same with the motion blur of the export.
+    pub fn grab_blurred(
+        &mut self,
+        edit: &Edit,
+        timeline: &Arc<Timeline>,
+        frame: f64,
+        size: (u32, u32),
+    ) -> Result<Picture, String> {
+        let drawn = self.grabber(edit)?.grab_blurred(timeline, frame, size);
+        drawn.map_err(|error| sentence(&error, edit))
+    }
+
     fn platform(&mut self) -> Result<Platform, String> {
         if let Some(platform) = &self.platform {
             return Ok(platform.clone());

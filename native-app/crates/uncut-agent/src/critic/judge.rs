@@ -353,7 +353,7 @@ fn scores_of(said: &Said, blockers: &[Blocker]) -> ReviewScores {
     }
 }
 
-pub(super) fn score_of(scores: &ReviewScores, category: &str) -> Option<f64> {
+pub fn score_of(scores: &ReviewScores, category: &str) -> Option<f64> {
     match category {
         "hook" => scores.hook,
         "readability" => scores.readability,

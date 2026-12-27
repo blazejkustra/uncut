@@ -1,20 +1,22 @@
 //! The frames that agents see: of the edit as its export draws them, and of single files.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use uncut_agent::hosts::{
-    Edit, FileFrames, FileInfo, FileKind, FrameRenderer, FramesAsked, FramesDrawn, Measuring,
-    Picture as Encoded, ReadFrame, SamplesAsked, ShownWords,
+    Broken, Edit, FileFrames, FileInfo, FileKind, FrameRenderer, FramesAsked, FramesDrawn,
+    Measuring, Picture as Encoded, ReadFrame, Sample, SamplesAsked, ShownWords,
 };
 use uncut_core::Timeline;
-use uncut_engine::{Inspector, Reading};
+use uncut_engine::Reading;
 use uncut_media::probe::{describe_failure, probe_file, project_probe};
 use uncut_media::{Cancel, MediaError};
 use uncut_model::MediaKind;
 use uncut_protocol::{Answer, LogoSlot};
+use uncut_render::Picture;
 
 use super::logo::draw_logo;
 use super::measure::{Motion, grey_of};
@@ -47,9 +49,22 @@ impl FrameRenderer for Studio {
         self.work(move |bench, _| draw_logo(bench, &file, slot))
     }
 
-    fn sample(&self, asked: SamplesAsked) -> Answer<Vec<(i64, Vec<u8>)>> {
+    fn sample(&self, asked: SamplesAsked) -> Answer<Vec<Sample>> {
         self.with_backwards(asked.edit.clone(), move |bench, cancel| {
             sample(bench, &asked, cancel)
+        })
+    }
+
+    fn rehearse(&self, edit: Edit, frames: Option<Range<i64>>) -> Answer<Option<Broken>> {
+        self.work(move |bench, cancel| {
+            let timeline = Timeline::new(&edit.project);
+            let range = frames.map_or(0.0..f64::INFINITY, |it| it.start as f64..it.end as f64);
+            let inspector = bench.inspector(&edit);
+            let stopped = inspector.rehearse(&timeline, range, REHEARSAL, cancel);
+            Ok(stopped.map(|(frame, why)| Broken {
+                frame: frame as i64,
+                why,
+            }))
         })
     }
 
@@ -82,9 +97,13 @@ fn draw(bench: &mut Bench, asked: &FramesAsked, cancel: &Cancel) -> Result<Frame
             motion.add(*frame as i64, &picture);
         }
         match &mut filling {
+            Some((cell, filling)) if asked.is_blurred => {
+                filling.add(&bench.grab_blurred(&asked.edit, &timeline, *frame, *cell)?);
+            }
             Some((cell, filling)) => {
                 filling.add(&bench.grab(&asked.edit, &timeline, *frame, *cell)?);
             }
+            None if asked.is_run => {}
             None => {
                 let picture = bench.grab(&asked.edit, &timeline, *frame, asked.size)?;
                 drawn.pictures.push(jpeg(&picture)?);
@@ -98,22 +117,16 @@ fn draw(bench: &mut Bench, asked: &FramesAsked, cancel: &Cancel) -> Result<Frame
         (drawn.shakes, drawn.slivers) = motion.finish();
     }
     if asked.is_look {
-        look(
-            bench.inspector(&asked.edit),
-            &timeline,
-            asked,
-            &mut drawn,
-            cancel,
-        );
+        let inspector = bench.inspector(&asked.edit);
+        let read = asked.frames.iter();
+        drawn.read = read
+            .map(|frame| read_frame(inspector.read(&timeline, *frame)))
+            .collect();
     }
     Ok(drawn)
 }
 
-fn sample(
-    bench: &mut Bench,
-    asked: &SamplesAsked,
-    cancel: &Cancel,
-) -> Result<Vec<(i64, Vec<u8>)>, String> {
+fn sample(bench: &mut Bench, asked: &SamplesAsked, cancel: &Cancel) -> Result<Vec<Sample>, String> {
     let timeline = Arc::new(Timeline::new(&asked.edit.project));
     let start = Instant::now();
     let mut samples = Vec::new();
@@ -123,23 +136,19 @@ fn sample(
             break;
         }
         let picture = bench.grab(&asked.edit, &timeline, *frame as f64, asked.size)?;
-        samples.push((*frame, grey_of(&picture)));
+        samples.push(Sample {
+            frame: *frame,
+            grey: grey_of(&picture),
+            colour: colour_of(&picture),
+        });
     }
     Ok(samples)
 }
 
-fn look(
-    inspector: &mut Inspector,
-    timeline: &Timeline,
-    asked: &FramesAsked,
-    drawn: &mut FramesDrawn,
-    cancel: &Cancel,
-) {
-    let read = asked.frames.iter();
-    drawn.read = read
-        .map(|frame| read_frame(inspector.read(timeline, *frame)))
-        .collect();
-    drawn.broken = inspector.rehearse(timeline, REHEARSAL, cancel);
+fn colour_of(picture: &Picture) -> Vec<u8> {
+    let (pixels, _) = picture.rgba.as_chunks::<4>();
+    let colour = |[r, g, b, _]: &[u8; 4]| r.max(g).max(b) - r.min(g).min(b);
+    pixels.iter().map(colour).collect()
 }
 
 fn read_frame(reading: Reading) -> ReadFrame {

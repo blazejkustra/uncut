@@ -89,6 +89,10 @@ async fn draw(call: &Call, host: &dyn FrameRenderer, moment: &Moment) -> Result<
             frame
         }
     };
+    let broken = host.rehearse(edit.clone(), None).await;
+    if let Some(broken) = broken.map_err(|refusal| refusal.message)? {
+        return Err(broken.why);
+    }
     let drawn = host.draw(FramesAsked {
         edit,
         frames: vec![frame],
@@ -96,11 +100,9 @@ async fn draw(call: &Call, host: &dyn FrameRenderer, moment: &Moment) -> Result<
         sheet: None,
         is_look: true,
         is_run: false,
+        is_blurred: false,
     });
     let mut drawn = drawn.await.map_err(|refusal| refusal.message)?;
-    if let Some(broken) = drawn.broken {
-        return Err(broken);
-    }
     let left_out = drawn.read.iter().flat_map(|read| &read.left_out).next();
     if let Some(why) = left_out {
         return Err(why.clone());

@@ -317,6 +317,16 @@ impl ToolCaller {
         self.request_in(&turns)
     }
 
+    /// What the user asked for in the chat.
+    pub async fn request(&self) -> String {
+        let turns = self.with_turn(|team, agent| {
+            let member = team.member(agent)?;
+            let turns = member.turns.iter().map(|held| Arc::clone(&held.turn));
+            Some(turns.collect::<Vec<_>>())
+        });
+        self.request_in(&turns.await.flatten().unwrap_or_default())
+    }
+
     /// The longest message of the chat, and the one of this turn.
     pub fn request_in(&self, turns: &[Arc<Turn>]) -> String {
         let now = turns.iter().find(|turn| turn.id == self.turn);

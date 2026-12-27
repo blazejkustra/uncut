@@ -16,7 +16,8 @@ use uncut_script::Patience;
 
 use crate::drawings::Drawings;
 use crate::files::Files;
-use crate::graphics::{Cue, Inserts, Performer, Trouble, sentence_of};
+use crate::graphics::{Blur, Cue, Inserts, Performer, Trouble, sentence_of};
+use crate::inspector::blur_of;
 use crate::player::cast::{Part, on_screen};
 use crate::{EngineError, MediaLibrary, Performance, Planner, Platform};
 
@@ -78,12 +79,32 @@ impl Grabber {
         })
     }
 
-    /// Blocks.
+    /// Blocks. Its graphics have no motion blur.
     pub fn grab(
         &mut self,
         timeline: &Arc<Timeline>,
         frame: f64,
         size: (u32, u32),
+    ) -> Result<Picture, EngineError> {
+        self.draw(timeline, frame, size, None)
+    }
+
+    /// The same with the motion blur of an export.
+    pub fn grab_blurred(
+        &mut self,
+        timeline: &Arc<Timeline>,
+        frame: f64,
+        size: (u32, u32),
+    ) -> Result<Picture, EngineError> {
+        self.draw(timeline, frame, size, blur_of(timeline.project()))
+    }
+
+    fn draw(
+        &mut self,
+        timeline: &Arc<Timeline>,
+        frame: f64,
+        size: (u32, u32),
+        blur: Option<Blur>,
     ) -> Result<Picture, EngineError> {
         self.open_project(timeline.project());
         let texts = self.drawings.by_media();
@@ -96,7 +117,7 @@ impl Grabber {
             .planner
             .plan_with(timeline, frame, &markup, &mut |visual| {
                 let cue = Cue::of(visual);
-                match performer.draw(project, &cue, None) {
+                match performer.draw(project, &cue, blur) {
                     Ok(lists) => Performance::Drawn(lists),
                     Err(trouble) => {
                         if matches!(trouble, Trouble::Unreadable(_)) {

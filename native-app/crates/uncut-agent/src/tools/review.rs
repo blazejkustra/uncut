@@ -1,24 +1,24 @@
 //! `review_submit`: a round of Uncut's critic over the film as it is now.
 
 use serde_json::{Value, json};
-use uncut_compat::number::round;
+use uncut_compat::number::{round, to_text};
 use uncut_model::Frame;
 use uncut_protocol::agent::{
-    AgentPlan, CardKind, CriticRun, CriticStatus, ItemCard, Review, ReviewRange,
+    AgentPlan, CardKind, CriticRun, CriticStatus, ItemCard, Review, ReviewRange, Weight,
 };
 use uncut_store::iso_now;
 
 use super::arguments::words;
-use super::frames::size_of;
+use super::frames::{FIX_GRAPHIC, size_of};
 use super::outline::end_of;
 use super::review_evidence::{Gathered, Wanted};
 use super::timeline_range::{TimelineRange, asked};
 use super::{Call, ToolAnswer, stills};
 use crate::critic::{
-    Asked, Claim, Intent, Judging, Outlook, ROUNDS, TURN_ROUNDS, judge, message, next_steps,
-    outlook, read, run,
+    Asked, Claim, Intent, Judging, Measured, Outlook, ROUNDS, Said, TURN_ROUNDS, judge, message,
+    next_steps, outlook, read, run, score_of,
 };
-use crate::hosts::{Edit, FramesAsked};
+use crate::hosts::{Broken, Edit, FramesAsked};
 use crate::js::{cut, head};
 use crate::message::brand::Brand;
 use crate::message::nudge::is_a_fix;
@@ -43,6 +43,8 @@ struct Task {
     plan: AgentPlan,
     brand: Brand,
     request: String,
+    /// What the user wrote in the chat, the newest last.
+    messages: Vec<String>,
     rubric: Rubric,
     previous: Option<Review>,
     claims: Vec<Claim>,
@@ -102,6 +104,7 @@ async fn prepared(call: &Call) -> Result<Task, String> {
     let plan = plan.map_err(|error| error.to_string())?;
     let turns = call.caller.renew_plan(plan.clone()).await;
     let request = call.caller.request_in(&turns);
+    let messages = turns.iter().map(|turn| turn.prompt.clone()).collect();
     let brand = call.caller.brand().await;
     let skills = &brand.active.skills;
     let rubric = Rubric::of(
@@ -132,6 +135,7 @@ async fn prepared(call: &Call) -> Result<Task, String> {
         plan,
         brand,
         request,
+        messages,
         rubric,
         previous,
     })
@@ -242,8 +246,18 @@ async fn judged(call: &Call, task: &Task, row: &Row<'_>) -> Result<Review, Strin
         plan: &task.plan,
         rubric: &task.rubric,
         claims: &task.claims,
-        intent: Intent::of(task.plan.brief.as_ref(), skills, &task.request),
+        intent: Intent::of(
+            task.plan.brief.as_ref(),
+            skills,
+            &task.request,
+            task.rubric.weight("hook") == Weight::Required,
+        ),
+        request: &task.request,
+        messages: &task.messages,
     };
+    if let Some(broken) = wanted.broken().await? {
+        return Ok(broken_film(call, task, row.number, &broken));
+    }
     let mut gathered = Gathered::default();
     wanted.pictures(&mut gathered).await?;
     row.show(
@@ -271,32 +285,107 @@ async fn judged(call: &Call, task: &Task, row: &Row<'_>) -> Result<Review, Strin
         sound: gathered.sound,
         motion: gathered.motion,
         sizes: gathered.sizes,
+        typed: gathered.typed,
+        making: of_making(task, row.number),
         shown: &gathered.shown,
     });
     let (answer, usage) = run(program, &asked).await?;
     tracing::info!("critic round {}: {usage:?}", row.number);
     let said = read(&answer, &task.rubric)?;
-    let mut review = judge(
-        &said,
-        &Judging {
-            rubric: &task.rubric,
-            claims: &task.claims,
-            measured: &gathered.measured,
-            intended: task.plan.intended.as_deref().unwrap_or_default(),
-            previous: task.previous.as_ref(),
-            round: row.number,
-            revision: call.view.revision,
-            turn: call.caller.turn(),
-            range: range.map(|range| ReviewRange {
-                from: range.from,
-                to: range.to,
-                marker: range.marker.clone(),
-            }),
-        },
-    );
+    let judging = Judging {
+        claims: &task.claims,
+        measured: &gathered.measured,
+        ..judging(call, task, row.number)
+    };
+    let mut review = judge(&said, &judging);
     review.usage = Some(usage);
     add_stills(call, &mut review, task.rounds.in_all + 1).await;
     Ok(review)
+}
+
+fn judging<'a>(call: &'a Call, task: &'a Task, round: usize) -> Judging<'a> {
+    let range = task.range.as_ref();
+    Judging {
+        rubric: &task.rubric,
+        claims: &[],
+        measured: &[],
+        intended: task.plan.intended.as_deref().unwrap_or_default(),
+        previous: task.previous.as_ref(),
+        round,
+        revision: call.view.revision,
+        turn: call.caller.turn(),
+        range: range.map(|range| ReviewRange {
+            from: range.from,
+            to: range.to,
+            marker: range.marker.clone(),
+        }),
+    }
+}
+
+/// The round over a film that can't be exported. Nobody has to look at it for that.
+fn broken_film(call: &Call, task: &Task, round_of_part: usize, broken: &Broken) -> Review {
+    let Broken { frame, why } = broken;
+    let at = *frame as f64 / call.view.project.canvas.fps;
+    let measured = [Measured {
+        kind: "blank".to_string(),
+        rule: "motion:export".to_string(),
+        what: format!("{why} (frame {frame}). {FIX_GRAPHIC}"),
+        at: Some(round(at * 100.0) / 100.0),
+        is_hard: true,
+        is_finding: true,
+        ..Measured::default()
+    }];
+    let said = Said {
+        summary: "The critic looks at the film once it can be exported.".to_string(),
+        ..Said::default()
+    };
+    let judging = Judging {
+        measured: &measured,
+        intended: &[],
+        ..judging(call, task, round_of_part)
+    };
+    let mut review = judge(&said, &judging);
+    let blockers = review.blockers.iter_mut().flatten();
+    blockers.for_each(|blocker| blocker.frame = Some(*frame as Frame));
+    review
+}
+
+/// What is true about the making of the film, for one that shows it.
+fn of_making(task: &Task, round_of_part: usize) -> String {
+    let beats = task.plan.storyboard.as_ref().map(|it| it.beats.len());
+    let board = match beats {
+        Some(1) => "the storyboard has 1 shot".to_string(),
+        Some(count) => format!("the storyboard has {count} shots"),
+        None => "there is no storyboard".to_string(),
+    };
+    let before = task.rounds.of_part.iter().map(|round| {
+        let review = &round.review;
+        let result = if review.passed {
+            "passed"
+        } else {
+            "not passed"
+        };
+        let count = review.blockers.as_ref().map_or(0, Vec::len);
+        let scores = task.rubric.scored();
+        let scores = scores.filter_map(|name| {
+            let score = score_of(&review.scores, name)?;
+            Some(format!("{name} {}", to_text(score)))
+        });
+        let scores: Vec<_> = scores.collect();
+        format!(
+            "round {}: {result}, blockers: {count}, scores: {}",
+            to_text(review.round),
+            scores.join(", ")
+        )
+    });
+    let before: Vec<_> = before.collect();
+    let before = match before.is_empty() {
+        true => ", the first".to_string(),
+        false => format!(" (before it, {})", before.join("; ")),
+    };
+    format!(
+        "What is true about the making of this film, in case it shows it: {board}; this is review round {round_of_part}{before}, and nobody knows its result yet. A count, score, result or round on screen that says something else is invented. So are the scores of a round that didn't pass when its result isn't shown with them. When the brief asks for such a number, say what the brief asks for and what is true."
+    )
 }
 
 /// A picture of the moment for the worst findings. A finding is as good without one.
@@ -321,6 +410,7 @@ async fn add_stills(call: &Call, review: &mut Review, round_of_turn: usize) {
             sheet: None,
             is_look: false,
             is_run: false,
+            is_blurred: false,
         });
         let picture = drawn.await.ok().and_then(|mut drawn| drawn.pictures.pop());
         let name = format!("{}-c{round_of_turn}-{shown}.jpg", call.caller.turn());

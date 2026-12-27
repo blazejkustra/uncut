@@ -7,10 +7,11 @@ use uncut_core::Layout;
 use uncut_model::{Canvas, Frame, Project};
 
 use super::arguments::{count, given};
+use super::legible::Floor;
 use super::sheets::{clock, frame_grid, grid_of};
-use super::{Arguments, Call, ToolAnswer, ToolPart, legible};
+use super::{Arguments, Call, ToolAnswer, ToolPart};
 use crate::hosts::{
-    Edit, FrameRenderer, FramesAsked, FramesDrawn, Grid, ReadFrame, Shake, Sheet, Sliver,
+    Broken, Edit, FrameRenderer, FramesAsked, FramesDrawn, Grid, ReadFrame, Shake, Sheet, Sliver,
 };
 
 pub(super) const NOT_HERE: &str = "This build of Uncut can't draw frames.";
@@ -22,7 +23,7 @@ const LONGEST_EDGE: f64 = 768.0;
 /// As in a feed on a phone.
 const PHONE: f64 = 360.0;
 const MOST_FINDINGS: usize = 4;
-const FIX_GRAPHIC: &str = "Fix the graphic: the export calls render(t) for every frame in order (and each motion-blur sub-frame), so whatever throws on any frame stops it.";
+pub(super) const FIX_GRAPHIC: &str = "Fix the graphic: the export calls render(t) for every frame in order (and each motion-blur sub-frame), so whatever throws on any frame stops it.";
 const BAD_RUN: &str = "run must be { start, count }: a frame from 0 and 2 to 48 frames.";
 
 pub async fn render(call: Call) -> ToolAnswer {
@@ -126,9 +127,13 @@ async fn draw_frames(call: &Call, host: &dyn FrameRenderer) -> Result<ToolAnswer
         sheet,
         is_look: true,
         is_run: false,
+        is_blurred: false,
     });
     let drawn = drawn.await.map_err(couldnt_draw)?;
-    let notes = notes_of(&asked, &frames, &drawn, canvas.height);
+    let broken = host.rehearse(Edit::of(&call.view), None).await;
+    let broken = broken.map_err(couldnt_draw)?;
+    let floor = Floor::of(&call.caller.request().await, canvas.height);
+    let notes = notes_of(&asked, &frames, &drawn, broken.as_ref(), floor);
     let revision = call.view.revision;
     let text = match grid {
         Some(grid) => {
@@ -165,7 +170,13 @@ fn sheet_line(grid: &Grid, count: usize, revision: i64) -> String {
     )
 }
 
-fn notes_of(asked: &[i64], frames: &[i64], drawn: &FramesDrawn, height: f64) -> String {
+fn notes_of(
+    asked: &[i64],
+    frames: &[i64],
+    drawn: &FramesDrawn,
+    broken: Option<&Broken>,
+    floor: Floor,
+) -> String {
     let moved = asked
         .iter()
         .zip(frames)
@@ -188,10 +199,10 @@ fn notes_of(asked: &[i64], frames: &[i64], drawn: &FramesDrawn, height: f64) -> 
         true => String::new(),
         false => format!(" Note: {}.", notes.join("; ")),
     };
-    if let Some(broken) = &drawn.broken {
-        text += &format!(" {broken}. {FIX_GRAPHIC}");
+    if let Some(Broken { why, .. }) = broken {
+        text += &format!(" {why}. {FIX_GRAPHIC}");
     }
-    if let Some(note) = legible::note(frames, &drawn.read, height) {
+    if let Some(note) = floor.note(frames, &drawn.read) {
         text += &format!(" {note}");
     }
     text
@@ -233,6 +244,7 @@ async fn draw_run(
         }),
         is_look: false,
         is_run: true,
+        is_blurred: false,
     });
     let drawn = drawn.await.map_err(couldnt_draw)?;
     let last = frames.last().copied().unwrap_or(start);
@@ -269,7 +281,7 @@ fn seconds(frame: i64, fps: f64) -> String {
     format!("{} s", to_fixed(frame as f64 / fps, 2))
 }
 
-fn about_shake(shake: &Shake, fps: f64) -> String {
+pub(super) fn about_shake(shake: &Shake, fps: f64) -> String {
     let [x, y, width, height] = shake.area;
     format!(
         "Shaking by a pixel at f {} to f {} ({}): the picture at x {x} to {}, y {y} to {} moves 1 px {} and straight back while it otherwise holds still, which reads as text vibrating. Usually a move whose last fraction of a pixel lands on text. End the move exactly on its value (or round it to whole pixels) once it is under a pixel away.",
@@ -282,7 +294,7 @@ fn about_shake(shake: &Shake, fps: f64) -> String {
     )
 }
 
-fn about_sliver(sliver: &Sliver, fps: f64) -> String {
+pub(super) fn about_sliver(sliver: &Sliver, fps: f64) -> String {
     let Sliver { edge, start, end } = sliver;
     format!(
         "A 1 px line along the {edge} edge from f {start} to f {end} ({} to {}): the outermost pixels differ from the picture right inside them, like a full-screen layer stopping a fraction of a pixel short and showing what is under it. Make the layer cover the frame past that edge (a few px of bleed) or end its move on a whole pixel.",

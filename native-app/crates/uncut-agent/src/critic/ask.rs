@@ -29,7 +29,11 @@ pub struct Asked<'a> {
     pub sound: Vec<String>,
     pub motion: Vec<String>,
     /// About words that are too small to read.
-    pub sizes: Option<String>,
+    pub sizes: Vec<String>,
+    /// About the prompt that the film shows being typed.
+    pub typed: Option<String>,
+    /// What is true about the making of the film.
+    pub making: String,
     pub shown: &'a [Shown],
 }
 
@@ -69,7 +73,9 @@ fn text(asked: &Asked) -> String {
         asked.previous.map(last_round),
         section("claimed-fixes", &of_claims(asked.claims)),
         section("motion", &with_checks(asked, "motion", &asked.motion)),
-        section("sizes", asked.sizes.as_slice()),
+        section("sizes", &asked.sizes),
+        section("typed-prompt", asked.typed.as_slice()),
+        section("making", std::slice::from_ref(&asked.making)),
         section("layout-checks", &with_checks(asked, "layout", &[])),
         Some(of_pictures(asked.shown)),
         Some("Answer with the JSON object only.".to_string()),

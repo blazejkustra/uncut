@@ -3,17 +3,27 @@
 
 mod answer;
 mod ask;
+mod cast;
+mod intent;
 mod judge;
+mod moments;
 mod motion;
 mod outlook;
+mod picture;
 mod run;
+mod typed;
 
-pub use answer::read;
+pub use answer::{Said, read};
 pub use ask::{Asked, message};
-pub use judge::{Judging, judge};
-pub use motion::{Facts, Intent, Sample, anchors, scan, scan_frames, strips};
+pub use cast::{Cast, footage_share};
+pub use intent::Intent;
+pub use judge::{Judging, judge, score_of};
+pub use moments::{anchors, closer_frames, drop_of, promised_words, runs, scan_frames, strips};
+pub use motion::{Facts, Film, scan};
 pub use outlook::{Outlook, ROUNDS, TURN_ROUNDS, next_steps, outlook};
+pub use picture::flat_share;
 pub use run::{Program, run};
+pub use typed::about_typing;
 
 /// What the agent says it fixed.
 #[derive(Clone, Debug, PartialEq)]

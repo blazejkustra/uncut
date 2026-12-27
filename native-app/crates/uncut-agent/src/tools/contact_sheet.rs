@@ -159,6 +159,7 @@ async fn of_edit(
         }),
         is_look: false,
         is_run: false,
+        is_blurred: false,
     });
     let drawn = drawn.await.map_err(couldnt_make)?;
     let text = format!(

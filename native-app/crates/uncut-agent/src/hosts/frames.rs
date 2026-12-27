@@ -1,3 +1,4 @@
+use std::ops::Range;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -47,10 +48,12 @@ pub struct FramesAsked {
     pub size: (u32, u32),
     /// All of them in one picture.
     pub sheet: Option<Sheet>,
-    /// Whether to read the words of the graphics, and to run all of them as an export would.
+    /// Whether to read the words of the graphics.
     pub is_look: bool,
     /// Whether to look for shakes and slivers between frames that follow each other.
     pub is_run: bool,
+    /// Whether the graphics of a sheet are drawn with the motion blur of the export.
+    pub is_blurred: bool,
 }
 
 /// A line of a graphic's text on a frame.
@@ -101,10 +104,15 @@ pub struct FramesDrawn {
     pub pictures: Vec<Picture>,
     /// One for each frame of a look.
     pub read: Vec<ReadFrame>,
-    /// Why an export would stop at a graphic.
-    pub broken: Option<String>,
     pub shakes: Vec<Shake>,
     pub slivers: Vec<Sliver>,
+}
+
+/// Where an export would stop at a graphic.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Broken {
+    pub frame: i64,
+    pub why: String,
 }
 
 /// Moments of a video or a picture on disk.
@@ -155,7 +163,7 @@ pub enum Measuring {
     },
 }
 
-/// Small grey pictures of the edit, to compare frames with each other.
+/// Small pictures of the edit, to compare frames with each other.
 #[derive(Clone, Debug)]
 pub struct SamplesAsked {
     pub edit: Edit,
@@ -166,6 +174,15 @@ pub struct SamplesAsked {
     pub within: Duration,
 }
 
+/// A small picture of a frame.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Sample {
+    pub frame: i64,
+    pub grey: Vec<u8>,
+    /// How far the channels of each pixel are apart.
+    pub colour: Vec<u8>,
+}
+
 /// Draws as the export draws, away from the preview. A refusal's message says why it couldn't.
 pub trait FrameRenderer: Send + Sync {
     fn draw(&self, asked: FramesAsked) -> Answer<FramesDrawn>;
@@ -173,8 +190,9 @@ pub trait FrameRenderer: Send + Sync {
     fn look_at(&self, file: PathBuf) -> Answer<FileInfo>;
     /// An SVG, PNG, JPEG, WebP or GIF, alone on the backdrop that the slot is for. The mark's is grey.
     fn draw_logo(&self, file: PathBuf, slot: LogoSlot) -> Answer<Picture>;
-    /// Frames with a byte for each pixel.
-    fn sample(&self, asked: SamplesAsked) -> Answer<Vec<(i64, Vec<u8>)>>;
+    fn sample(&self, asked: SamplesAsked) -> Answer<Vec<Sample>>;
+    /// Runs the graphics over these frames as an export would, or over as many as it has time for.
+    fn rehearse(&self, edit: Edit, frames: Option<Range<i64>>) -> Answer<Option<Broken>>;
     /// As the tool `measure` answers. None when nothing sounds.
     fn measure(&self, edit: Edit, what: Measuring) -> Answer<Option<Value>>;
 }
