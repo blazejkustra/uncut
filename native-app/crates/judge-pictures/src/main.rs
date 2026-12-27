@@ -1,7 +1,7 @@
 //! Draws frames of projects with the Rust compositor and compares them with what the TypeScript app
 //! exports, and scripts with their approved pictures. Cases are in judge/pictures.tsv,
-//! judge/components.tsv, judge/effects.tsv and judge/scenes.tsv, how far a picture may be off in
-//! judge/tolerances.toml.
+//! judge/components.tsv, judge/effects.tsv, judge/shaders.tsv and judge/scenes.tsv, how far a picture may
+//! be off in judge/tolerances.toml.
 
 mod cases;
 mod compare;
@@ -33,7 +33,7 @@ struct Set {
     made_by: &'static str,
 }
 
-const SETS: [Set; 3] = [
+const SETS: [Set; 4] = [
     Set {
         list: "pictures.tsv",
         folder: "frames-sited",
@@ -48,6 +48,11 @@ const SETS: [Set; 3] = [
         list: "effects.tsv",
         folder: "effects",
         made_by: "judge/load/effect-exports.ts",
+    },
+    Set {
+        list: "shaders.tsv",
+        folder: "shaders",
+        made_by: "judge/load/shader-exports.ts",
     },
 ];
 const REFERENCES: &str = "uncut-reference/native-reference";
