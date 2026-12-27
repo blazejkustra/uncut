@@ -90,6 +90,16 @@ impl EncodeSettings {
         (tenths as u64 * 100_000).max(1_000_000)
     }
 
+    /// How many pictures the Mac's encoder makes from one that can be decoded on its own to the
+    /// next. In a calm video those are nearly all of the file, so Standard has as few as x264.
+    pub fn group_on_the_mac(&self) -> u32 {
+        let is_standard = self.codec == Codec::H264 && self.quality == Quality::Standard;
+        match self.bitrate {
+            None if is_standard => 250,
+            _ => 12,
+        }
+    }
+
     /// Of AAC.
     pub fn sound_bitrate(&self) -> u32 {
         match self.quality {

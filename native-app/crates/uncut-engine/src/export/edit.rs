@@ -6,9 +6,10 @@ use std::sync::Arc;
 use uncut_core::edit::{FrameRange, slice_project};
 use uncut_core::sound::{Measured, mix_note};
 use uncut_core::{DuckCurve, Timeline};
-use uncut_model::{Id, ItemType, Project, Track, TrackKind};
+use uncut_model::{Id, Item, ItemType, Project, Track, TrackKind};
 
 use super::ExportSettings;
+use crate::graphics::ended;
 use crate::{EngineError, MediaLibrary};
 
 const EMPTY: &str = "The timeline is empty: there's nothing to export yet.";
@@ -65,8 +66,23 @@ fn part_of(settings: &ExportSettings) -> Result<Arc<Project>, EngineError> {
     Ok(Arc::new(part))
 }
 
-/// What is drawn when the captions stay out of the picture.
-pub fn without_captions(project: &Project) -> Project {
+/// What a video of the project shows, to be drawn like the preview.
+pub fn shown_in_video(project: &Project, has_captions: bool) -> Project {
+    let mut shown = match has_captions {
+        true => project.clone(),
+        false => without_captions(project),
+    };
+    for track in &mut shown.tracks {
+        if track.items.iter().any(|item| is_html_graphic(item)) {
+            Arc::make_mut(track)
+                .items
+                .retain(|item| !is_html_graphic(item));
+        }
+    }
+    shown
+}
+
+fn without_captions(project: &Project) -> Project {
     let mut project = project.clone();
     for track in &mut project.tracks {
         let is_for_subtitles = is_for_subtitles(track);
@@ -86,13 +102,16 @@ fn is_for_subtitles(track: &Track) -> bool {
     track.kind == TrackKind::Text && rest.is_some_and(ends_there)
 }
 
-/// Graphics from the time when Uncut drew them as web pages.
+/// From the time when Uncut drew graphics as web pages.
+fn is_html_graphic(item: &Item) -> bool {
+    item.item_type == ItemType::Graphic && ended(item).is_some()
+}
+
 fn html_graphics(project: &Project) -> Vec<String> {
     let items = project.tracks.iter().flat_map(|track| &track.items);
     let sources = items
-        .filter(|item| item.item_type == ItemType::Graphic)
-        .filter_map(|item| item.src.as_deref())
-        .filter(|source| !source.ends_with(".js"));
+        .filter(|item| is_html_graphic(item))
+        .filter_map(|item| item.src.as_deref());
     let names = sources.map(|source| source.rsplit('/').next().unwrap_or(source));
     let unique: BTreeSet<_> = names.collect();
     let note = |file| {
@@ -154,9 +173,13 @@ mod tests {
                 graphic("c", "graphics/chart.js", 60),
             ] }],
         });
-        let notes = html_graphics(&Project::from_value(project).unwrap());
+        let project = Project::from_value(project).unwrap();
+        let notes = html_graphics(&project);
         assert_eq!(notes.len(), 1, "{notes:?}");
         assert!(notes[0].starts_with("panel.html isn't in the video"));
+        let shown = shown_in_video(&project, true);
+        let shown: Vec<_> = shown.tracks[0].items.iter().map(|item| &*item.id).collect();
+        assert_eq!(shown, ["c"]);
     }
 
     #[test]

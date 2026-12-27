@@ -56,8 +56,7 @@ impl Recipe {
         };
         Self {
             codec: settings.codec,
-            // As ffmpeg sets it.
-            key_frame_every: 12,
+            key_frame_every: settings.group_on_the_mac().cast_signed(),
             is_fast: settings.quality == Quality::Draft && settings.codec == Codec::H264,
             amount,
         }
@@ -248,11 +247,11 @@ pub(super) fn failed(status: i32) -> MediaError {
     MediaError::Encoder(format!("VideoToolbox stopped with {status}"))
 }
 
-/// ffmpeg's `-q:v` of the TypeScript app, as a share.
+/// Standard stays under the size of High, which x264 makes. VMAF is 89 to 97.
 fn constant_quality(quality: Quality) -> f32 {
     match quality {
         Quality::Draft => 0.55,
-        Quality::Standard => 0.72,
+        Quality::Standard => 0.62,
         Quality::High => 0.74,
     }
 }

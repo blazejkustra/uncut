@@ -23,7 +23,7 @@ use uncut_media::{
 use uncut_model::Project;
 
 use self::edit::Edit;
-pub use self::edit::without_captions;
+pub use self::edit::shown_in_video;
 use self::page::into_page;
 use self::place::{WorkFolder, put_in_place, replaces_media};
 use self::write::Job;

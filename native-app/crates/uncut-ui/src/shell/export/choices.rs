@@ -365,11 +365,10 @@ impl Choices {
         (bitrate + SOUND_MBPS) * film.seconds(self.span(film).1) / 8.0
     }
 
-    /// The export that tells how large the file becomes. None when it aims at a bitrate, which
+    /// The export that tells how large the file becomes. None with a bitrate of its own, which
     /// tells it already.
     pub fn sample(&self, film: &Film) -> Option<Export> {
-        let aims_at_bitrate = self.own_bitrate().is_some() || self.codec() == ExportCodec::Hevc;
-        (!aims_at_bitrate).then(|| Export {
+        self.own_bitrate().is_none().then(|| Export {
             loudness: ExportLoudness::Off,
             target_lufs: None,
             subtitles: None,

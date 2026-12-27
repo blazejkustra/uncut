@@ -3,11 +3,13 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::iter;
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::{io, iter};
 
-use uncut_media::{Cancel, Codec, Encoder};
+use uncut_media::index::VideoIndex;
+use uncut_media::{Cancel, Codec, Encoder, FileBytes, MediaError};
 
 use super::ExportSettings;
 use super::edit::Edit;
@@ -30,7 +32,6 @@ struct Pieces {
     fewest: u64,
 }
 
-/// The Mac's encoder starts a new group with every twelfth picture, so these are whole groups.
 const USUAL: Pieces = Pieces {
     length: 24,
     fewest: 16,
@@ -54,16 +55,26 @@ pub fn measure_size(
     let folder = WorkFolder::beside(&settings.output)?;
     let job = Job::new(platform, library, settings, edit, cancel);
     let encoder = job.encoder()?;
+    let pictures = job.times.pictures;
     let pieces = match (settings.codec, encoder) {
         (Codec::H264, Encoder::Software) => OF_X264,
         _ => USUAL,
     };
-    let pieces = pieces.of(job.times.pictures, job.times.rate.per_second());
-    let bytes = write_pieces(&job, &folder, encoder, &pieces)? as f64;
-    let made: u64 = pieces.iter().map(|piece| piece.end - piece.start).sum();
-    let pictures = bytes / made as f64 * job.times.pictures as f64;
-    let seconds = job.times.pictures as f64 / job.times.rate.per_second();
-    Ok((pictures + seconds * sound_bits(&job) / 8.0) as u64)
+    let pieces = pieces.of(pictures, job.times.rate.per_second());
+    let files = write_pieces(&job, &folder, encoder, &pieces)?;
+    let bytes = if (settings.codec, encoder) == (Codec::H264, Encoder::Hardware) {
+        let group = job.encode_settings("".into(), encoder).group_on_the_mac();
+        let pieces = files.iter().map(|file| sizes_of_pictures(file));
+        let pieces = pieces.collect::<Result<Vec<_>, _>>().map_err(unread)?;
+        in_groups(&pieces, u64::from(group), pictures)
+    } else {
+        let made: u64 = pieces.iter().map(|piece| piece.end - piece.start).sum();
+        let sizes = files.iter().map(|file| Ok(fs::metadata(file)?.len()));
+        let bytes: u64 = sizes.sum::<Result<_, _>>().map_err(unread)?;
+        bytes as f64 / made as f64 * pictures as f64
+    };
+    let seconds = pictures as f64 / job.times.rate.per_second();
+    Ok((bytes + seconds * sound_bits(&job) / 8.0) as u64)
 }
 
 /// Bits a second. Silence takes next to none, but for ProRes, whose sound isn't made smaller.
@@ -108,39 +119,63 @@ impl Pieces {
     }
 }
 
-/// Each into a file of its own, so that none leans on the one before. Returns their bytes.
+/// Each into a file of its own, so that none leans on the one before. HEVC aims at a bitrate and
+/// needs a while to get there, so all of its pieces go into one.
 fn write_pieces(
     job: &Job,
     folder: &WorkFolder,
     encoder: Encoder,
     pieces: &[Range<u64>],
-) -> Result<u64, EngineError> {
-    let file = |number: usize| folder.file(&format!("{number}.{}", job.settings.codec.extension()));
-    let open = |number| {
-        let mut settings = job.encode_settings(file(number), encoder);
+) -> Result<Vec<PathBuf>, EngineError> {
+    let extension = job.settings.codec.extension();
+    let is_one = job.settings.codec == Codec::Hevc;
+    let mut files = vec![folder.file(&format!("0.{extension}"))];
+    let open = |file: &Path| {
+        let mut settings = job.encode_settings(file.to_path_buf(), encoder);
         settings.sound = false;
         job.open(&settings)
     };
-    let mut writer = Writer::new(job, open(0)?)?;
+    let mut writer = Writer::new(job, open(&files[0])?)?;
+    let mut index = 0;
     for (number, piece) in pieces.iter().enumerate() {
-        if number > 0 {
-            writer.change_file(open(number)?)?;
+        if number > 0 && !is_one {
+            let next = folder.file(&format!("{number}.{extension}"));
+            writer.change_file(open(&next)?)?;
+            files.push(next);
+            index = 0;
         }
-        for (index, picture) in (0..).zip(piece.clone()) {
+        for picture in piece.clone() {
             if job.cancel.is_cancelled() {
                 return Err(EngineError::Cancelled);
             }
             writer.draw(picture, index)?;
+            index += 1;
         }
     }
     writer.finish()?;
-    let sizes = (0..pieces.len()).map(|number| fs::metadata(file(number)).map(|file| file.len()));
-    sizes
-        .sum::<io::Result<u64>>()
-        .map_err(|error| EngineError::Media {
-            media: None,
-            error: error.into(),
-        })
+    Ok(files)
+}
+
+fn sizes_of_pictures(file: &Path) -> Result<Vec<u32>, MediaError> {
+    let index = VideoIndex::read(&FileBytes::open(file)?)?;
+    Ok(index.samples().iter().map(|sample| sample.size).collect())
+}
+
+/// The bytes of a video whose groups start with a picture that stands on its own. A piece may be
+/// shorter than a group, and has more of those pictures than its share.
+fn in_groups(pieces: &[Vec<u32>], group: u64, pictures: u64) -> f64 {
+    let mean = |is_first: bool| {
+        let sizes = pieces.iter().flat_map(|sizes| (0..).zip(sizes));
+        let sizes = sizes.filter(|(place, _)| (place % group == 0) == is_first);
+        let sizes: Vec<_> = sizes.map(|(_, size)| f64::from(*size)).collect();
+        sizes.iter().sum::<f64>() / sizes.len().max(1) as f64
+    };
+    let groups = pictures.div_ceil(group);
+    groups as f64 * mean(true) + (pictures - groups) as f64 * mean(false)
+}
+
+fn unread(error: MediaError) -> EngineError {
+    EngineError::Media { media: None, error }
 }
 
 #[cfg(test)]
@@ -156,5 +191,11 @@ mod tests {
         let ends = (of_a_minute[0].clone(), of_a_minute[9].clone());
         assert_eq!(ends, (66..114, 1686..1734));
         assert_eq!(USUAL.of(1_000_000, 30.0).len(), 32);
+    }
+    #[test]
+    fn a_picture_that_stands_on_its_own_counts_once_a_group() {
+        let piece = [&[1000_u32][..], &[10; 23][..]].concat();
+        let pieces = [piece.clone(), piece];
+        assert_eq!(in_groups(&pieces, 250, 500), 2.0 * 1000.0 + 498.0 * 10.0);
     }
 }

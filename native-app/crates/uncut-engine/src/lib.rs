@@ -27,7 +27,8 @@ mod treatments;
 pub use error::EngineError;
 pub use export::{
     ExportProgress, ExportReport, ExportSettings, ExportStep, Page, clean_up_after, encoder_for,
-    export, find_loudness_gain, measure_size, trace_mix, why_not_writable, without_captions, would_replace_footage,
+    export, find_loudness_gain, measure_size, shown_in_video, trace_mix, why_not_writable,
+    would_replace_footage,
 };
 pub use grabber::Grabber;
 pub use graphics::{Insert, Lists, Study};

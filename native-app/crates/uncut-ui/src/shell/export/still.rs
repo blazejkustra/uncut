@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use gpui::{AppContext as _, Context, RenderImage, Task};
 use uncut_core::Timeline;
-use uncut_engine::without_captions;
+use uncut_engine::shown_in_video;
 use uncut_model::Project;
 
 use crate::host::{Artwork, Grab};
@@ -20,14 +20,11 @@ struct Film {
 
 impl Film {
     fn new(project: &Arc<Project>, has_captions: bool) -> Self {
-        let drawn = match has_captions {
-            true => project.clone(),
-            false => Arc::new(without_captions(project)),
-        };
+        let shown = Arc::new(shown_in_video(project, has_captions));
         Self {
             project: project.clone(),
             has_captions,
-            timeline: Arc::new(Timeline::new(&drawn)),
+            timeline: Arc::new(Timeline::new(&shown)),
         }
     }
 
