@@ -2,7 +2,7 @@ import type { SourceFault, TestName } from "../lib/broken-copy.ts";
 
 const engine = (test: string): TestName => ["uncut-engine", "export", test];
 const mac: TestName = ["uncut-mac", "export", "the_hardware_makes_videos_with_everything_in_its_place"];
-const inStep: TestName = ["uncut-mac", "all", "encode::neither_track_has_to_wait_for_the_other_in_4k60"];
+const inStep: TestName = ["uncut-mac", "all", "encode::neither_track_has_to_wait_for_the_other"];
 const server = (test: string): TestName => ["uncut-server", "all", `exports::${test}`];
 
 export const EXPORT_FAULTS: ReadonlyArray<SourceFault> = [

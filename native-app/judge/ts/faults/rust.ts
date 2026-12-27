@@ -85,7 +85,7 @@ export const RUST_FAULTS: ReadonlyArray<RustFault> = [
   ...faults("timeline", "uncut-core/src/effects/motion.rs", [
     ["a pulse runs backwards", "0.5 - 0.5 * libm::cos", "0.5 + 0.5 * libm::cos"],
   ]),
-  ...faults("timeline", "uncut-core/src/transcript.rs", [
+  ...faults("timeline", "uncut-core/src/transcript/heard.rs", [
     ["a word belongs to the clip that plays its start", "(word.start + word.end) / 2.0", "word.start"],
     ["words are heard in a reversed clip", "filter(|_| item.reverse != Some(true))", "filter(|_| true)"],
   ]),

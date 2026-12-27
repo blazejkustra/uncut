@@ -20,7 +20,7 @@ export const COPY_FAULTS: ReadonlyArray<SourceFault> = [
     ],
     [
       "a copy that was stopped stays under its temporary name",
-      "        let _ = fs::remove_file(&temporary);\n",
+      "        remove_unfinished(&temporary);\n",
       "",
       inMedia("a_copy_that_is_cancelled_or_out_of_date_leaves_nothing"),
     ],

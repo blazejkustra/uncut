@@ -82,8 +82,8 @@ export const AGENT_FAULTS: ReadonlyArray<SourceFault> = [
   {
     name: "a way to sign in is taken from Claude Code",
     file: "uncut-agent/src/environment/names.rs",
-    find: 'const SIGN_IN: [&str; 18] = [\n    "CLAUDE_CODE_OAUTH_TOKEN",\n',
-    replace: "const SIGN_IN: [&str; 17] = [\n",
+    find: 'const SIGN_IN: [&str; 20] = [\n    "CLAUDE_CODE_OAUTH_TOKEN",\n',
+    replace: "const SIGN_IN: [&str; 19] = [\n",
     caughtBy: signIn,
   },
   {
@@ -159,20 +159,18 @@ export const AGENT_FAULTS: ReadonlyArray<SourceFault> = [
   {
     name: "the undo of a turn leaves its first edit",
     file: "uncut-core/src/edit/turns.rs",
-    find: "    let kept = log.iter().filter(|edit| !edit.is_of(turn_id));\n",
+    find: "    let is_out = |edit: &LoggedEdit| edit.is_of(turn_id);\n",
     replace:
-      "    let first = log.iter().position(|edit| edit.is_of(turn_id));\n" +
-      "    let kept = log.iter().enumerate();\n" +
-      "    let kept = kept.filter(move |(at, edit)| !edit.is_of(turn_id) || Some(*at) == first);\n" +
-      "    let kept = kept.map(|(_, edit)| edit);\n",
+      "    let first = log.iter().find(|edit| edit.is_of(turn_id)).map(|edit| edit.revision);\n" +
+      "    let is_out = |edit: &LoggedEdit| edit.is_of(turn_id) && Some(edit.revision) != first;\n",
     caughtBy: undo,
   },
   {
     name: "a turn is undone though a later edit needs it",
     file: "uncut-core/src/edit/turns.rs",
-    find: "        project = applied.map_err(|error| TurnError::Depends(dependency(edit, &error)))?;\n",
+    find: "        project = applied.map_err(|error| TurnError::Depends(dependency(edit, what, &error)))?;\n",
     replace:
-      "        let applied = applied.map_err(|error| TurnError::Depends(dependency(edit, &error)));\n" + "        project = applied.unwrap_or(project);\n",
+      "        let applied = applied.map_err(|error| TurnError::Depends(dependency(edit, what, &error)));\n" + "        project = applied.unwrap_or(project);\n",
     caughtBy: talk("a_turn_that_a_later_edit_builds_on_is_undone_as_a_whole_or_not_at_all"),
   },
   {
@@ -339,8 +337,8 @@ export const AGENT_FAULTS: ReadonlyArray<SourceFault> = [
   {
     name: "a skill's scripts change unseen",
     file: "uncut-agent/src/claude_skills/trust.rs",
-    find: "{}:{}:{files}",
-    replace: "{}:{}:{files:.0}",
+    find: "hash(&skill.text), files.digest)",
+    replace: "hash(&skill.text), files.digest.len())",
     caughtBy: ["uncut-agent", "lib", "claude_skills::trust::tests::a_changed_file_beside_a_skill_asks_again"],
   },
   {
