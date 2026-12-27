@@ -538,8 +538,7 @@ fn a_small_copy_keeps_enough_of_the_pictures() {
     let short = patterns(folder.path()).into_iter();
     let short = short.chain(footage_of_the_set()).map(|path| (path, 7));
     let short = short.map(|(path, frame)| (path, frame, 0.98));
-    // Between 0.929 and 0.968, by how late the encoder hands its pictures back to the pace.
-    let hardest = (landscape(folder.path()), 45, 0.92);
+    let hardest = (landscape(folder.path()), 45, 0.96);
     for (footage, frame, enough) in short.chain([hardest]) {
         for make in [small_copy, small_copy_by_ffmpeg] {
             let copy = make(folder.path(), &footage);

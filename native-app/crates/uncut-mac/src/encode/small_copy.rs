@@ -27,7 +27,7 @@ use crate::import::native_importer;
 use crate::output::surface_pool;
 
 /// Any picture is near one that can be decoded on its own.
-const KEY_FRAME_EVERY: i32 = 10;
+const KEY_FRAME_EVERY: u8 = 10;
 /// Pictures the GPU works on while the next one is decoded.
 const IN_FLIGHT: usize = 2;
 const FOOTAGE: &str = "footage";
@@ -47,13 +47,18 @@ pub struct SmallCopyQuality {
 const BITS_FOR_QUALITY: f64 = 8.0;
 const LEAST_SHARE: f32 = 0.0;
 
-/// Keeps an encoder within its bits: VideoToolbox can hold either a quality or a rate.
+/// Keeps an encoder within its bits: VideoToolbox can hold either a quality or a rate. Every group of
+/// pictures has one quality, and says when it is written which one the bits would have been right
+/// for. A busy encoder writes a group long after it got it.
 struct Pace {
     best: f32,
     share: f32,
     /// In a second.
     most_bits: Option<f64>,
-    seen: Written,
+    given: usize,
+    /// Of the groups that aren't written yet, the oldest first.
+    shares: VecDeque<f32>,
+    group: Vec<Written>,
 }
 
 impl Pace {
@@ -63,26 +68,44 @@ impl Pace {
             best: quality.share,
             share: quality.share,
             most_bits: quality.most_bits.map(|bits| bits * scale),
-            seen: Written::default(),
+            given: 0,
+            shares: VecDeque::new(),
+            group: Vec::new(),
         }
     }
 
-    /// The quality for what comes next, when it is another one.
-    fn follow(&mut self, written: Written) -> Option<f32> {
-        let most = self.most_bits?;
-        let seconds = written.seconds - self.seen.seconds;
-        let has_whole_group =
-            written.pictures - self.seen.pictures >= u64::from(KEY_FRAME_EVERY.unsigned_abs());
-        if !has_whole_group || seconds <= 0.0 {
-            return None;
+    /// The first group is over, whose quality nobody measured. Noise takes 40 times its bits there,
+    /// so a second one like it isn't worth the time that waiting saves.
+    fn has_only_guessed(&self) -> bool {
+        self.given == usize::from(KEY_FRAME_EVERY)
+    }
+
+    /// The quality of the picture that comes next, when it is the first of a group.
+    fn next(&mut self) -> Option<f32> {
+        let is_first = self.given.is_multiple_of(KEY_FRAME_EVERY.into());
+        self.given += 1;
+        is_first.then(|| {
+            self.shares.push_back(self.share);
+            self.share
+        })
+    }
+
+    fn take(&mut self, picture: Written) {
+        self.group.push(picture);
+        if self.group.len() < usize::from(KEY_FRAME_EVERY) {
+            return;
         }
-        let bits = (written.bytes - self.seen.bytes) as f64 * 8.0 / seconds;
-        self.seen = written;
-        let too_much = (bits.max(1.0) / most).ln() / BITS_FOR_QUALITY;
-        let share = (self.share - too_much as f32).clamp(LEAST_SHARE, self.best);
-        let has_changed = share != self.share;
-        self.share = share;
-        has_changed.then_some(share)
+        let bytes: usize = self.group.iter().map(|it| it.bytes).sum();
+        let seconds: f64 = self.group.iter().map(|it| it.seconds).sum();
+        self.group.clear();
+        let (Some(share), Some(most)) = (self.shares.pop_front(), self.most_bits) else {
+            return;
+        };
+        if seconds > 0.0 {
+            let bits = bytes as f64 * 8.0 / seconds;
+            let too_much = (bits.max(1.0) / most).ln() / BITS_FOR_QUALITY;
+            self.share = (share - too_much as f32).clamp(LEAST_SHARE, self.best);
+        }
     }
 }
 
@@ -138,7 +161,7 @@ impl Drawer {
         let size = small_copy_size(upright(info.size, info.rotation));
         let recipe = Recipe {
             codec: quality.codec,
-            key_frame_every: KEY_FRAME_EVERY,
+            key_frame_every: KEY_FRAME_EVERY.into(),
             is_fast: false,
             amount: Amount::Quality(quality.share),
         };
@@ -182,7 +205,13 @@ impl Drawer {
         };
         let finished = self.output.finish(&self.gpu, oldest.planes, oldest.drawn);
         let shows = (time(oldest.from), time(oldest.to));
-        if let Some(share) = self.pace.follow(self.sink.written()) {
+        if self.pace.has_only_guessed() {
+            self.sink.wait_for_pictures()?;
+        }
+        for picture in self.sink.take_written() {
+            self.pace.take(picture);
+        }
+        if let Some(share) = self.pace.next() {
             self.sink.set_amount(Amount::Quality(share))?;
         }
         self.sink.add(&finished.map_err(not_drawn)?, shows)
@@ -235,4 +264,45 @@ fn plan_of(size: (u32, u32)) -> FramePlan {
 
 fn not_drawn(error: RenderError) -> MediaError {
     MediaError::Encoder(error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Writes as an encoder does that needs four times the bits at the best quality, and gives
+    /// each group back so many groups later.
+    fn shares(late: usize) -> Vec<f32> {
+        let mut pace = Pace::new(&SMALL_COPY_QUALITY, 1.0);
+        let mut shares = Vec::new();
+        for group in 0..12_usize {
+            let next = (0..KEY_FRAME_EVERY).filter_map(|_| pace.next()).last();
+            shares.push(next.expect("a group begins"));
+            let Some(share) = group.checked_sub(late).map(|written| shares[written]) else {
+                continue;
+            };
+            let more = f64::from(share - SMALL_COPY_QUALITY.share) * BITS_FOR_QUALITY;
+            let bits = SMALL_COPY_BITS * 4.0 * more.exp();
+            for _ in 0..KEY_FRAME_EVERY {
+                pace.take(Written {
+                    bytes: (bits / 30.0 / 8.0) as usize,
+                    seconds: 1.0 / 30.0,
+                });
+            }
+        }
+        shares
+    }
+
+    #[test]
+    fn a_late_encoder_gets_no_lower_quality_than_a_quick_one() {
+        for late in 0..4 {
+            let shares = shares(late);
+            let (first, rest) = shares.split_at(late + 1);
+            assert!(first.iter().all(|share| *share == SMALL_COPY_QUALITY.share));
+            assert!(
+                rest.iter().all(|share| (share - 0.657).abs() < 0.001),
+                "{shares:?}"
+            );
+        }
+    }
 }

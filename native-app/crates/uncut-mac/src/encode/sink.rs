@@ -35,15 +35,14 @@ pub(super) struct MacSink {
     /// Pictures that have come, and when the last one ends.
     seen: u64,
     end: CMTime,
-    written: Written,
+    written: Vec<Written>,
     is_finished: bool,
 }
 
-/// What has come out of the encoder.
-#[derive(Clone, Copy, Debug, Default)]
+/// A picture that has come out of the encoder.
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Written {
-    pub pictures: u64,
-    pub bytes: u64,
+    pub bytes: usize,
     pub seconds: f64,
 }
 
@@ -90,13 +89,20 @@ impl MacSink {
             seen: 0,
             // SAFETY: a constant.
             end: unsafe { kCMTimeZero },
-            written: Written::default(),
+            written: Vec::new(),
             is_finished: false,
         })
     }
 
-    pub fn written(&self) -> Written {
-        self.written
+    /// Until the encoder has given back all it got.
+    pub fn wait_for_pictures(&mut self) -> Result<(), MediaError> {
+        self.compressor.complete()?;
+        self.collect()
+    }
+
+    /// The pictures that the encoder gave back since the last call.
+    pub fn take_written(&mut self) -> Vec<Written> {
+        std::mem::take(&mut self.written)
     }
 
     /// Holds from the next picture on.
@@ -139,9 +145,10 @@ impl MacSink {
             // SAFETY: the sample is alive.
             let (bytes, lasts) =
                 unsafe { (encoded.total_sample_size(), encoded.duration().seconds()) };
-            self.written.pictures += 1;
-            self.written.bytes += bytes as u64;
-            self.written.seconds += lasts;
+            self.written.push(Written {
+                bytes,
+                seconds: lasts,
+            });
             self.pictures.push_back(Piece(encoded));
         }
         Ok(())
