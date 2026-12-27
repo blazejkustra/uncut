@@ -11,7 +11,7 @@ only ever written by ts/generate.ts, ts/harvest.ts and ts/shrink.ts.
   tolerances.toml         the only place a tolerance may be set
   cases/<family>/         committed cases, *.jsonl (families: edit, apply, validate, timeline, audio,
                           checks, plan, speed, transcript, captions, library,
-                          interchange)
+                          interchange, keymap)
     random.jsonl            written by generate.ts from low seeds
     tests.jsonl             calls recorded from the TypeScript app's own tests (test/core)
   cases/regressions/      one line per bug found by random cases, made small by shrink.ts (may be absent)
@@ -274,6 +274,17 @@ INTERCHANGE. Timelines as files of other editors.
   A file nested deeper than 200 elements, or with more than 400,000 of them or 10,000 clips, is refused by
   the native app only. No case has one.
 
+KEYMAP. The keys of the shortcuts and what the editor of Settings does with them.
+  keymap.changes     {preset, asked: [key], steps: [{do: "assign" | "remove" | "reset", ...}]} -> what every
+                     action has, which action each key belongs to, and what an assignment ran into, after
+                     each step
+  keymap.stored      {preset, changes} -> the keys after reading preferences that somebody wrote by hand
+  keymap.reserved    {keys} -> why a key can't be chosen, for each
+  keymap.written     {presses: [{web, native}]} -> how each press is written. web is what a browser reports
+                     of it and native what macOS does, on US, German, Polish and French keyboards
+  On those three keyboards no case has ⇧⌘ with a key that isn't a letter: the browser reports the character
+  without ⇧, the native app writes the place of the key.
+
 
 5. COMPARING
 
@@ -392,6 +403,7 @@ The committed random cases are made again with
   node ts/generate.ts --family plan --seeds 100 --out cases/plan/random.jsonl
   node ts/generate.ts --family speed --seeds 40 --out cases/speed/random.jsonl
   node ts/generate.ts --family interchange --seeds 25 --out cases/interchange/random.jsonl
+  node ts/generate.ts --family keymap --seeds 16 --out cases/keymap/random.jsonl
 
 
 9. WHAT THESE CASES DON'T REACH

@@ -1,6 +1,7 @@
 import type { SessionStep } from "../answer/session.ts";
 import type { Step } from "../answer/index.ts";
 import { FEATURE_OF_INTERCHANGE } from "./interchange.ts";
+import { FEATURE_OF_KEYMAP } from "./keymap.ts";
 import { FEATURE_OF_LIBRARY } from "./library.ts";
 import { FEATURE_OF_PLAN } from "./planFeatures.ts";
 import { FEATURE_OF_SPOKEN } from "./spokenFeatures.ts";
@@ -30,6 +31,7 @@ export const FEATURE_OF: Readonly<Record<string, string>> = {
   ...FEATURE_OF_PLAN,
   ...FEATURE_OF_SPOKEN,
   ...FEATURE_OF_LIBRARY,
+  ...FEATURE_OF_KEYMAP,
   ...FEATURE_OF_INTERCHANGE,
 };
 

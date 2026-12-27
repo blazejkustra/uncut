@@ -4322,6 +4322,7 @@ dependencies = [
  "uncut-checks",
  "uncut-compat",
  "uncut-core",
+ "uncut-keymap",
  "uncut-model",
  "uncut-store",
 ]
@@ -8714,6 +8715,14 @@ dependencies = [
  "uncut-scene",
  "uncut-script",
  "wgpu 30.0.2",
+]
+
+[[package]]
+name = "uncut-keymap"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

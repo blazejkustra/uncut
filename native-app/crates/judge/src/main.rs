@@ -12,6 +12,7 @@ mod files;
 mod frames;
 mod generate;
 mod interchange;
+mod keymap;
 mod library;
 mod plans;
 mod report;

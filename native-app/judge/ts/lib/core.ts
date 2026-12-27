@@ -32,6 +32,7 @@ export interface Core {
   readonly fonts: typeof import("../../../../packages/core/src/visual/fonts.ts");
   readonly contributions: typeof import("../../../../packages/core/src/plugins/contributions.ts");
   readonly library: typeof import("../../../../packages/core/src/audio/library.ts");
+  readonly keymap: typeof import("../../../../apps/web/src/editor/keymap.ts");
   readonly interchange: Interchange;
   readonly pluginAnswers: Pick<typeof import("../../../../apps/server/src/plugins/contributions.ts"), "parseFindings">;
   readonly patches: typeof import("../../../../apps/server/src/project/jsonPatch.ts");
@@ -67,6 +68,7 @@ export async function loadCore(root: string = REPOSITORY): Promise<Core> {
     fonts: await source("visual/fonts.ts"),
     contributions: await source("plugins/contributions.ts"),
     library: await source("audio/library.ts"),
+    keymap: await load("apps/web/src/editor/keymap.ts"),
     interchange: {
       ...(await source("timeline/interchange/edl.ts")),
       ...(await source("timeline/interchange/fcpxml.ts")),

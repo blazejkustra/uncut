@@ -6,6 +6,7 @@ import { pluginFindings, ruleTexts, runChecks, soundRoles, soundSheet, switchRul
 import { responsesOf, stagesOf } from "./effects.ts";
 import { audibleAt, duckCurves, flatten, layoutOf, outputGains, visualsAt } from "./frames.ts";
 import { INTERCHANGE_ANSWERERS } from "./interchange.ts";
+import { KEYMAP_ANSWERERS } from "./keymap.ts";
 import { LIBRARY_ANSWERERS } from "./library.ts";
 import { PLAN_ANSWERERS } from "./plans.ts";
 import { SPOKEN_ANSWERERS } from "./spoken.ts";
@@ -68,6 +69,7 @@ const ANSWERERS: Readonly<Record<string, Answerer>> = {
   ...PLAN_ANSWERERS,
   ...SPOKEN_ANSWERERS,
   ...LIBRARY_ANSWERERS,
+  ...KEYMAP_ANSWERERS,
   ...INTERCHANGE_ANSWERERS,
 };
 

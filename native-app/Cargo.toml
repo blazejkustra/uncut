@@ -32,6 +32,7 @@ uncut-compat = { path = "crates/uncut-compat" }
 uncut-components = { path = "crates/uncut-components" }
 uncut-core = { path = "crates/uncut-core" }
 uncut-engine = { path = "crates/uncut-engine" }
+uncut-keymap = { path = "crates/uncut-keymap" }
 uncut-mac = { path = "crates/uncut-mac" }
 uncut-maths = { path = "crates/uncut-maths" }
 uncut-media = { path = "crates/uncut-media" }
