@@ -199,24 +199,26 @@ impl Items<'_> {
     }
 
     pub fn adjust(&self, cx: &App) -> Section {
-        let names = std::iter::once("None").chain(LOOKS.iter().map(|(_, name)| *name));
+        let built_in = LOOKS
+            .iter()
+            .map(|(id, name)| (id.to_string(), name.to_string()));
+        let own = self.board.project.luts.iter().flatten();
+        let own = own.map(|lut| (lut.id.to_string(), lut.name.clone()));
+        let (ids, names): (Vec<_>, Vec<_>) = built_in.chain(own).unzip();
+        let known = ids.clone();
         let look = self.select(
             "Look",
-            names,
+            std::iter::once("None".to_string()).chain(names),
             |clip| {
                 let effects = clip.item.effects.as_deref().unwrap_or_default();
                 let look = used(effects, LOOK).and_then(|it| it.params.as_ref()?.get("look"));
-                let look = look.and_then(Json::as_str);
-                match look {
+                match look.and_then(Json::as_str) {
                     None => Some(0),
-                    Some(look) => LOOKS
-                        .iter()
-                        .position(|(it, _)| *it == look)
-                        .map(|it| it + 1),
+                    Some(look) => known.iter().position(|id| id == look).map(|at| at + 1),
                 }
             },
-            |board, id, index| {
-                let look = index.checked_sub(1).map(|index| LOOKS[index].0);
+            move |board, id, index| {
+                let look = index.checked_sub(1).map(|index| ids[index].as_str());
                 set_look(board, id, look)
             },
         );

@@ -1,5 +1,7 @@
 //! The Effects section: tiles from the user's own clips, put on by a click or a drag.
 
+use std::path::{Path, PathBuf};
+
 use serde_json::{Value, json};
 
 use crate::app::{App, At, middle};
@@ -89,4 +91,38 @@ fn effects_go_on_by_a_click_and_by_a_drag() {
     let (width, height) = NARROW.split_once('x').unwrap();
     app.resize(width.parse().unwrap(), height.parse().unwrap());
     app.picture("effects-narrow");
+}
+
+/// Red and green change places.
+fn swapping(folder: &Path) -> PathBuf {
+    let mut lines = vec!["LUT_3D_SIZE 2".to_string()];
+    for place in 0..8 {
+        let (red, green, blue) = (place & 1, place >> 1 & 1, place >> 2);
+        lines.push(format!("{green} {red} {blue}"));
+    }
+    let file = folder.join("Swapped.cube");
+    std::fs::write(&file, lines.join("\n")).unwrap();
+    file
+}
+
+#[test]
+fn a_cube_file_becomes_a_look() {
+    let studio = Studio::new(&json!([]));
+    let mut app = studio.open();
+    let clip = studio.place.clip("first.mp4", 3);
+    import(&mut app, &[&clip]);
+    app.press("Add first.mp4 at the playhead");
+    app.press("Effects");
+    let folder = tempfile::tempdir().unwrap();
+    let viewer = app.place("Viewer");
+    let files = [swapping(folder.path())];
+    app.tell(json!({ "do": "drop", "x": viewer.0, "y": viewer.1, "paths": files }));
+    app.until("the look", |app| app.says_now("Swapped"));
+    show_group(&mut app, "All effects", "Looks");
+    app.press("Swapped");
+    app.until("the look on the clip", |_| {
+        let id = studio.place.saved()["luts"][0]["id"].clone();
+        !id.is_null() && effects(&studio).iter().any(|it| it["params"]["look"] == id)
+    });
+    app.picture("effects-lut");
 }

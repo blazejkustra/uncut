@@ -9,7 +9,7 @@ use gpui::{AppContext as _, Context, RenderImage, Task};
 use serde_json::{Value, json};
 use uncut_core::Timeline;
 use uncut_core::plan::transition_info;
-use uncut_model::{Id, Item, JsonField as _, MediaKind, Project};
+use uncut_model::{Id, Item, JsonField as _, MediaKind, Project, ProjectLut};
 
 use crate::host::{Artwork, Grab};
 use crate::pictures::picture;
@@ -39,6 +39,7 @@ pub struct Base {
     project: Option<Arc<Project>>,
     pub clip: Option<Shot>,
     pub cut: Option<(Shot, Shot)>,
+    luts: Vec<Id>,
 }
 
 impl Base {
@@ -51,12 +52,17 @@ impl Base {
             project: Some(board.project.clone()),
             cut: cut.or_else(|| Some((clip.clone()?, clip.clone()?))),
             clip,
+            luts: luts_of(&board.project).map(|lut| lut.id.clone()).collect(),
         }
     }
 
     fn is_like(&self, other: &Self) -> bool {
-        self.clip == other.clip && self.cut == other.cut
+        self.clip == other.clip && self.cut == other.cut && self.luts == other.luts
     }
+}
+
+pub fn luts_of(project: &Project) -> impl Iterator<Item = &Arc<ProjectLut>> {
+    project.luts.iter().flatten()
 }
 
 fn shot(clip: &Clip, local: f64) -> Option<Shot> {
@@ -128,15 +134,15 @@ impl Samples {
         &mut self,
         tile: usize,
         step: usize,
-        applied: Applied,
+        applied: &Applied,
         cx: &mut Context<Self>,
     ) -> Option<Arc<RenderImage>> {
         let key = (tile, step);
         let can_draw = self.settling.is_none() && self.base.clip.is_some();
         if can_draw && self.asked.insert(key) {
             match step {
-                0 => self.waiting.push_back((key, applied)),
-                _ => self.waiting.push_front((key, applied)),
+                0 => self.waiting.push_back((key, applied.clone())),
+                _ => self.waiting.push_front((key, applied.clone())),
             }
             self.draw_next(None, cx);
         }
@@ -154,7 +160,7 @@ impl Samples {
         let (artwork, base) = (self.artwork.clone(), self.base.clone());
         let drawn = cx.background_spawn(async move {
             let mut grab = open.or_else(|| artwork.grab())?;
-            let drawn = draw(&base, applied, key.1, &mut *grab);
+            let drawn = draw(&base, &applied, key.1, &mut *grab);
             Some((grab, drawn))
         });
         self.drawing = Some(cx.spawn(async move |this, cx| {
@@ -182,7 +188,7 @@ impl Samples {
 /// Blocks.
 fn draw(
     base: &Base,
-    applied: Applied,
+    applied: &Applied,
     step: usize,
     grab: &mut dyn Grab,
 ) -> Option<Arc<RenderImage>> {
@@ -227,10 +233,17 @@ fn clip_of(id: &str, shot: &Shot, from: f64, length: f64) -> Value {
     })
 }
 
-fn with_effect(base: &Base, applied: Applied, fps: f64) -> Option<(Arc<Project>, f64, f64)> {
+fn with_effect(base: &Base, applied: &Applied, fps: f64) -> Option<(Arc<Project>, f64, f64)> {
     let (project, shot) = (base.project.as_ref()?, base.clip.as_ref()?);
     let length = (PLAYS * fps).round();
     let made = sample(project, vec![clip_of("shot", shot, shot.from, length)])?;
+    let made = match applied {
+        Applied::Lut(lut) => Arc::new(Project {
+            luts: Some(vec![lut.clone()]),
+            ..Project::clone(&made)
+        }),
+        _ => made,
+    };
     let board = Board::new(&Timeline::new(&made));
     let plan = applied.put_on(&board, "shot").ok()?;
     let made = board.desk().draft(&plan.ops).ok()?;

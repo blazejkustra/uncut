@@ -904,7 +904,7 @@ impl Render for Lanes {
             .on_drop(cx.listener(|this, _: &NewDrag, window, cx| this.take_planned(window, cx)))
             .on_drag_move(
                 cx.listener(|this, moved: &DragMoveEvent<EffectDrag>, _, cx| {
-                    let applied = moved.drag(cx).applied;
+                    let applied = moved.drag(cx).applied.clone();
                     let seconds = preferences(cx).transition_seconds;
                     this.bring(What::Effect(applied, seconds), &moved.event, cx);
                 }),

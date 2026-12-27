@@ -103,7 +103,7 @@ impl Carried {
 
     pub fn effect(drag: &EffectDrag, grip: Point<Pixels>) -> Self {
         Self {
-            name: drag.applied.name().into(),
+            name: drag.applied.name().to_string().into(),
             picture: drag.picture.clone(),
             icon: Icon::Effects,
             grip,

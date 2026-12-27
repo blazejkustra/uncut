@@ -1,9 +1,11 @@
 //! What the Effects section puts on a clip or a cut, by a click or by dragging it there.
 
+use std::sync::Arc;
+
 use uncut_core::plan::agent::ShaderDef;
 use uncut_core::plan::transition_name;
 use uncut_model::shader::SHADER_EFFECT;
-use uncut_model::{Id, Item, ItemType, Op};
+use uncut_model::{Id, Item, ItemType, Op, ProjectLut};
 
 use super::board::{Board, Clip};
 use super::cuts::{drop_transition, put_transition};
@@ -13,10 +15,11 @@ use super::plan::{
 use crate::values::effects::{Effect, LOOK, LOOKS};
 use crate::values::shaders::usual;
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub enum Applied {
     Transition(&'static str),
     Look(&'static str),
+    Lut(Arc<ProjectLut>),
     Effect(&'static Effect),
     Shader(&'static ShaderDef),
 }
@@ -28,19 +31,20 @@ pub fn has_picture(clip: &Clip) -> bool {
 }
 
 impl Applied {
-    pub fn name(self) -> &'static str {
+    pub fn name(&self) -> &str {
         match self {
             Self::Transition(module) => transition_name(module),
             Self::Look(look) => {
-                let known = LOOKS.iter().find(|(id, _)| *id == look);
+                let known = LOOKS.iter().find(|(id, _)| id == look);
                 known.map_or(look, |(_, name)| *name)
             }
+            Self::Lut(lut) => &lut.name,
             Self::Effect(effect) => effect.name,
             Self::Shader(shader) => &shader.name,
         }
     }
 
-    pub fn is_on(self, item: &Item) -> bool {
+    pub fn is_on(&self, item: &Item) -> bool {
         let effects = item.effects.as_deref().unwrap_or_default();
         let param = |module: &str, key: &str, value: &str| {
             let params = used(effects, module).and_then(|it| it.params.as_ref());
@@ -50,34 +54,36 @@ impl Applied {
         match self {
             Self::Transition(module) => {
                 let now = item.transition_in.as_ref();
-                now.is_some_and(|now| now.module == module)
+                now.is_some_and(|now| now.module == *module)
             }
             Self::Look(look) => param(LOOK, "look", look),
+            Self::Lut(lut) => param(LOOK, "look", &lut.id),
             Self::Effect(effect) => is_active(effects, effect.module),
             Self::Shader(shader) => param(SHADER_EFFECT, "shader", &shader.id),
         }
     }
 
-    pub fn put_on(self, board: &Board, id: &str) -> Planned {
+    pub fn put_on(&self, board: &Board, id: &str) -> Planned {
         match self {
             Self::Transition(module) => put_transition(board, id, module, None),
             Self::Look(look) => set_look(board, id, Some(look)),
+            Self::Lut(lut) => set_look(board, id, Some(&lut.id)),
             Self::Effect(effect) => add_effect(board, id, effect),
             Self::Shader(shader) => set_shader(board, id, usual(shader), &shader.name),
         }
     }
 
-    fn take_off(self, board: &Board, id: &str) -> Planned {
+    fn take_off(&self, board: &Board, id: &str) -> Planned {
         match self {
             Self::Transition(_) => super::plan::set_transition(board, id, None),
-            Self::Look(_) => set_look(board, id, None),
+            Self::Look(_) | Self::Lut(_) => set_look(board, id, None),
             Self::Effect(effect) => remove_effect(board, id, effect.module),
             Self::Shader(shader) => set_shader(board, id, None, &shader.name),
         }
     }
 
     /// On all of them, or off when all of them have it.
-    pub fn switch(self, board: &Board, ids: &[Id]) -> Planned {
+    pub fn switch(&self, board: &Board, ids: &[Id]) -> Planned {
         let has_it = |id: &Id| board.clip(id).is_some_and(|clip| self.is_on(&clip.item));
         let is_everywhere = ids.iter().all(has_it);
         for_all(board, ids, |board, id| match is_everywhere {
@@ -87,7 +93,7 @@ impl Applied {
     }
 
     /// Where it would go when it is let go over a lane, with an outline there.
-    pub fn drop_on(self, board: &Board, drop: Drop, frame: f64, seconds: Option<f64>) -> Planned {
+    pub fn drop_on(&self, board: &Board, drop: Drop, frame: f64, seconds: Option<f64>) -> Planned {
         if let Self::Transition(module) = self {
             return on_cut(board, module, seconds, frame);
         }

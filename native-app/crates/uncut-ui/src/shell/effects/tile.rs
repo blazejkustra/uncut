@@ -27,7 +27,7 @@ const LEAST: f32 = 88.0;
 const NO_CLIP: &str = "Select a clip, or put the playhead on one.";
 
 /// Puts it on the chosen cut or clips, else on what is nearest to the playhead.
-fn apply(applied: Applied, models: &Models, window: &mut Window, cx: &mut App) {
+fn apply(applied: &Applied, models: &Models, window: &mut Window, cx: &mut App) {
     let playhead = models.transport.read(cx).frame();
     let seconds = preferences(cx).transition_seconds;
     models.session.update(cx, |session, cx| {
@@ -45,7 +45,7 @@ fn apply(applied: Applied, models: &Models, window: &mut Window, cx: &mut App) {
     });
 }
 
-fn on_clips(applied: Applied, board: &Board, selected: &[Id], playhead: f64) -> Planned {
+fn on_clips(applied: &Applied, board: &Board, selected: &[Id], playhead: f64) -> Planned {
     let clips = chosen_clips(board, selected, playhead).into_iter();
     let ids: Vec<Id> = clips.map(|clip| clip.item.id.clone()).collect();
     match ids.is_empty() {
@@ -70,7 +70,7 @@ impl EffectLibrary {
             .map(|(place, applied)| {
                 let mut target = target.iter();
                 let is_on = target.len() > 0 && target.all(|clip| applied.is_on(&clip.item));
-                self.tile(*place, *applied, is_on, width, cx)
+                self.tile(*place, applied, is_on, width, cx)
             })
             .collect();
         div()
@@ -88,7 +88,7 @@ impl EffectLibrary {
     fn tile(
         &self,
         place: usize,
-        applied: Applied,
+        applied: &Applied,
         is_on: bool,
         width: f32,
         cx: &mut Context<Self>,
@@ -99,15 +99,16 @@ impl EffectLibrary {
             .samples
             .update(cx, |samples, cx| samples.of(place, step, applied, cx));
         let carried = EffectDrag {
-            applied,
+            applied: applied.clone(),
             picture: picture.clone(),
         };
-        let name = applied.name();
+        let name = SharedString::from(applied.name().to_string());
+        let applied = applied.clone();
         let models = self.models.clone();
         div()
             .id(("effect", place))
             .role(Role::Button)
-            .aria_label(name)
+            .aria_label(name.clone())
             .aria_selected(is_on)
             .tab_index(0)
             .cursor_pointer()
@@ -118,7 +119,7 @@ impl EffectLibrary {
                 true => this.play(place, cx),
                 false => this.stop(place, cx),
             }))
-            .on_click(move |_, window, cx| apply(applied, &models, window, cx))
+            .on_click(move |_, window, cx| apply(&applied, &models, window, cx))
             .on_drag(carried, |drag, grip, _, cx| {
                 cx.new(|_| Carried::effect(drag, grip))
             })

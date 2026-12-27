@@ -14,11 +14,12 @@ use gpui::{
 use gpui_kit::component::input::{InputEvent, InputState};
 use uncut_core::plan::TRANSITIONS;
 
-use self::samples::{Base, STEPS, Samples, chosen_clips};
+use self::samples::{Base, STEPS, Samples, chosen_clips, luts_of};
 use crate::assets::Icon;
 use crate::desk::{Models, Section};
-use crate::parts::{Scrollbar, Select, TextField, words};
+use crate::parts::{Button, Scrollbar, Select, TextField, words};
 use crate::preferences::{TRANSITION_SECONDS, on_preferences, prefer, preferences};
+use crate::shell::library::choose_files;
 use crate::theme;
 use crate::timeline::applied::Applied;
 use crate::timeline::board::{Board, Clip};
@@ -206,7 +207,15 @@ impl EffectLibrary {
         }
     }
 
-    fn heading(group: Group, cx: &App) -> AnyElement {
+    /// A `.cube` file becomes one of the looks.
+    fn import(&self) -> AnyElement {
+        let models = self.models.clone();
+        Button::icon("import-lut", Icon::Plus, "Import a LUT")
+            .on_press(move |_, window, cx| choose_files(&models, window, cx))
+            .into_any_element()
+    }
+
+    fn heading(&self, group: Group, cx: &App) -> AnyElement {
         let name = group.name();
         let title = words(name, theme::BODY, theme::TEXT_2)
             .id(name)
@@ -220,6 +229,7 @@ impl EffectLibrary {
             .h(px(36.0))
             .child(title)
             .when(group == Group::Transitions, |it| it.child(length(cx)))
+            .when(group == Group::Looks, |it| it.child(self.import()))
             .into_any_element()
     }
 
@@ -227,18 +237,24 @@ impl EffectLibrary {
         &self,
         group: Group,
         query: &str,
+        board: &Board,
         target: &[&Clip],
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        let own = luts_of(&board.project).filter(|_| group == Group::Looks);
+        let own = own.map(|lut| Applied::Lut(lut.clone())).enumerate();
+        let own = own.map(|(at, lut)| (self.tiles.len() + at, lut));
         let tiles = self.tiles.iter().enumerate();
-        let is_found = |applied: Applied| applied.name().to_lowercase().contains(query);
-        let shown = tiles.filter(|(_, (of, applied))| *of == group && is_found(*applied));
-        let shown: Vec<(usize, Applied)> = shown.map(|(at, (_, it))| (at, *it)).collect();
+        let tiles = tiles.filter(|(_, (of, _))| *of == group);
+        let tiles = tiles.map(|(at, (_, applied))| (at, applied.clone()));
+        let is_found = |applied: &Applied| applied.name().to_lowercase().contains(query);
+        let shown = own.chain(tiles).filter(|(_, applied)| is_found(applied));
+        let shown: Vec<(usize, Applied)> = shown.collect();
         if shown.is_empty() {
             return Vec::new();
         }
         vec![
-            Self::heading(group, cx),
+            self.heading(group, cx),
             self.sheet(group.name(), &shown, target, cx),
         ]
     }
@@ -292,7 +308,7 @@ impl Render for EffectLibrary {
                         Group::Transitions => &cut,
                         _ => &clips,
                     };
-                    body.extend(self.group(group, &query, target, cx));
+                    body.extend(self.group(group, &query, &board, target, cx));
                 }
             }
             if body.is_empty() {
