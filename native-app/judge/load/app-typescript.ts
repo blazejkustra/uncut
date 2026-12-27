@@ -48,6 +48,7 @@ const pressKey = (key: string, code: string, command = false) =>
 
 const PICTURE_SHOWN = `(() => {
   const frame = document.querySelector("[data-testid=preview-frame]");
+  if (frame?.querySelector(".pv-graphic[data-time]")) return true;
   if (!frame || Number(frame.dataset.gpuLayers ?? 0) === 0) return false;
   const videos = [...frame.querySelectorAll(".pv-box > video")];
   return videos.length > 0 && videos.some((video) => video.readyState >= 2);
