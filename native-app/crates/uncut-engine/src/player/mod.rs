@@ -21,7 +21,7 @@ use crossbeam_channel::{Sender, bounded, unbounded};
 use uncut_audio::{HostTime, Level, LiveMix, Meters, OpenSound, SoundEvent};
 use uncut_core::Timeline;
 use uncut_core::clip_box::Rect;
-use uncut_media::{LanePool, MediaError};
+use uncut_media::{LanePool, MediaError, SoundShelf};
 use uncut_model::Id;
 use uncut_render::{Picture, Presenter};
 
@@ -274,13 +274,14 @@ impl Drop for Handle {
 }
 
 pub(crate) fn open_sounds(files: Arc<Files>, library: Arc<dyn MediaLibrary>) -> OpenSound {
+    let shelf = SoundShelf::default();
     Arc::new(move |media, reversed| {
         let address = match reversed {
             Some(part) => library.reversed(media, part),
             None => library.original(media),
         };
         match address {
-            Some(address) => files.open(&address)?.sound(),
+            Some(address) => shelf.sound(&files.open(&address)?),
             None if reversed.is_some() => Ok(None),
             None => Err(MediaError::NotFound("its file isn't known".into())),
         }

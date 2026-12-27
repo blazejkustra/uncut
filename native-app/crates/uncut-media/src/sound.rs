@@ -8,6 +8,10 @@ use serde_json::Value;
 use crate::tools::{Input, Piece, ToolStream, Tools};
 use crate::{MediaError, MediaTime, probe};
 
+mod shelf;
+
+pub use shelf::SoundShelf;
+
 /// How far before the asked sample a decode starts. The first packet after a jump lacks the one
 /// it overlaps with, and would sound wrong.
 const PREROLL_SECONDS: f64 = 0.15;

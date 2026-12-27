@@ -5,8 +5,8 @@ use std::process::Command;
 
 use uncut_media::test_support::{Random, is_missing, media_set, open, tools};
 use uncut_media::{
-    Cancel, MediaKind, Poster, SoundSource, Waveform, make_poster, make_waveform, peaks,
-    waveform_json,
+    Cancel, MediaKind, Poster, SoundShelf, SoundSource, Waveform, make_poster, make_waveform,
+    peaks, waveform_json,
 };
 
 /// Everything ffmpeg decodes from the beginning, as interleaved floats.
@@ -208,4 +208,28 @@ fn posters_are_made_for_pictures_only() {
     assert_eq!(make("stereo.wav", MediaKind::Audio, "m-b").unwrap(), None);
     assert_eq!(make("drawing.svg", MediaKind::Image, "m-c").unwrap(), None);
     assert!(make("text.mp4", MediaKind::Video, "m-d").is_err());
+}
+
+#[test]
+fn a_kept_sound_is_the_decoded_one() {
+    for (name, channels) in SOUNDS {
+        let (file, shelf) = (open(name), SoundShelf::default());
+        let mut decoder = shelf.sound(&file).unwrap().unwrap();
+        let mut kept = shelf.sound(&file).unwrap().unwrap();
+        assert_eq!(kept.info(), decoder.info(), "{name}");
+        let all = read_all(&mut *kept);
+        assert_eq!(all, read_all(&mut *decoder), "{name}");
+
+        let channels = usize::from(channels);
+        let samples = all.len() / channels;
+        let mut random = Random::new(5);
+        for _ in 0..6 {
+            let at = random.below(samples - 1000);
+            let mut piece = vec![0.0; 1000 * channels];
+            assert_eq!(kept.read(at as u64, &mut piece).unwrap(), 1000, "{name}");
+            assert_eq!(piece, all[at * channels..][..piece.len()], "{name}");
+        }
+        let past = kept.read(samples as u64 + 9, &mut vec![0.0; channels]);
+        assert_eq!(past.unwrap(), 0, "{name}");
+    }
 }

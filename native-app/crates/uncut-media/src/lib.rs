@@ -44,7 +44,7 @@ pub use pipe::{SoftSubtitles, add_subtitles, one_picture, pipe_decoders, pipe_en
 pub use pool::{LanePool, PoolUse};
 pub use poster::{Poster, find_poster, make_poster};
 pub use rate::Rate;
-pub use sound::{SoundInfo, SoundSource};
+pub use sound::{SoundInfo, SoundShelf, SoundSource};
 pub use source::{
     Decoders, FrameReader, FrameSource, LaneOptions, LaneState, Read, SourceInfo, Taken, Wake,
     fitted,
