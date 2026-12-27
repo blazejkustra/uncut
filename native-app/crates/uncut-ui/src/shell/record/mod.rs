@@ -261,7 +261,7 @@ impl Record {
         let recording = self.recording.clone();
         let select = Select::new(
             "record-layout",
-            "Where the camera is",
+            "Camera position",
             names,
             chosen,
             move |index, _, cx| {
@@ -270,7 +270,7 @@ impl Record {
                 });
             },
         );
-        Some(row("Where the camera is", select))
+        Some(row("Camera position", select))
     }
 
     fn sources(&self, cx: &mut Context<Self>) -> AnyElement {

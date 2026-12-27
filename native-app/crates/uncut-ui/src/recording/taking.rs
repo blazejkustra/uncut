@@ -101,6 +101,11 @@ impl Recording {
         self.taking.as_ref().map_or(0.0, |taking| taking.seconds)
     }
 
+    #[cfg(feature = "driver")]
+    pub fn volume(&self, cx: &gpui::App) -> f32 {
+        self.models.transport.read(cx).volume()
+    }
+
     pub fn is_busy(&self) -> bool {
         self.phase != Phase::Idle
     }

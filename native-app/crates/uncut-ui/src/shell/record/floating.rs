@@ -220,6 +220,7 @@ impl Bar {
         serde_json::json!({
             "recorder": format!("{:?}", recording.phase()),
             "seconds": recording.seconds(),
+            "volume": recording.volume(cx),
         })
     }
 }

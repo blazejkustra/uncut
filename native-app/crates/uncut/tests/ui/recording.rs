@@ -78,7 +78,8 @@ fn a_window_a_camera_and_a_voice_land_on_the_timeline_together() {
     record(&mut app);
     choose_window(&mut app);
     pick(&mut app, "Camera", "Drawn camera");
-    app.until("the camera", |app| app.says("Where the camera is"));
+    app.until("the camera", |app| app.says("Camera position"));
+    pick(&mut app, "Camera position", "Beside the screen");
     std::thread::sleep(Duration::from_millis(700));
     app.picture_now("record-panel");
     press_start(&mut app);
@@ -113,6 +114,14 @@ fn a_window_a_camera_and_a_voice_land_on_the_timeline_together() {
             .all(|it| (&it["start"], &it["duration"]) == first)
     );
     assert!(first.1.as_f64().unwrap() > 85.0, "{}", first.1);
+    let boxes = items.iter().map(|it| &it["transform"]);
+    let boxes: Vec<_> = boxes.filter(|it| it.is_object()).collect();
+    let [camera, screen] = boxes[..] else {
+        panic!("{items:?}");
+    };
+    assert_eq!((&screen["x"], &screen["w"]), (&json!(0), &camera["x"]));
+    let width = camera["x"].as_f64().unwrap() + camera["w"].as_f64().unwrap();
+    assert_eq!(width, 1920.0);
     app.key("cmd+z");
     app.until("undone", |app| app.selected().is_empty());
 }
@@ -137,9 +146,12 @@ fn a_voice_is_recorded_while_the_project_plays_and_a_cancelled_one_leaves_nothin
     assert!(!app.state()["playing"].as_bool().unwrap());
 
     app.key("home");
+    let volume = app.state()["volume"].clone();
+    app.press("Mute it meanwhile");
     press_start(&mut app);
     until_recorder(&mut app, "Recording");
     app.until("two seconds", |app| seconds(app) > 2.0);
+    assert_eq!(app.state_now()["volume"], 0.0);
     app.press("Stop and keep it");
     app.until("the voice", |app| {
         let state = app.state_now();
@@ -148,6 +160,7 @@ fn a_voice_is_recorded_while_the_project_plays_and_a_cancelled_one_leaves_nothin
     app.picture("record-voice");
     let state = app.state();
     assert_eq!(state["playing"], false);
+    assert_eq!(state["volume"], volume);
     let start = state["item"]["start"].as_f64().unwrap();
     let length = state["item"]["duration"].as_f64().unwrap();
     let frame = state["frame"].as_f64().unwrap();
@@ -208,7 +221,7 @@ fn takes_that_a_crash_cut_off_are_offered_until_the_user_chose() {
     let mut app = after_a_crash(&studio, |app| {
         choose_window(app);
         pick(app, "Camera", "Drawn camera");
-        app.until("the camera", |app| app.says("Where the camera is"));
+        app.until("the camera", |app| app.says("Camera position"));
     });
     app.picture("record-unfinished");
     assert_eq!(studio.place.saved()["media"], json!([]));
@@ -349,10 +362,29 @@ fn an_agent_records_the_window_that_the_user_allows() {
 }
 
 #[test]
+fn the_user_picks_what_an_agent_records() {
+    let asked = json!({ "tool": "screen_record", "args": { "source": "Keynote", "seconds": 1 } });
+    let studio = Studio::new(&json!([[asked]])).with("UNCUT_DRAWN_CAPTURE", "allowed");
+    let mut app = studio.open();
+    ready(&mut app);
+    say(&mut app, "Record my slides");
+    app.until("the card", |app| app.find("Record it").is_some());
+    app.press("Record it");
+    app.until("the windows", |app| app.says("Simulator, Cook in Buddy"));
+    app.picture("record-agent-picker");
+    app.press("Simulator, Cook in Buddy");
+    until_recorder(&mut app, "Recording");
+    app.until("the answer", |_| !studio.results().is_empty());
+    let answer = studio.results()[0]["result"].to_string();
+    assert!(answer.contains("Cook in Buddy"), "{answer}");
+}
+
+#[test]
 fn an_agent_starts_the_simulator_that_the_user_allows() {
     let asked = json!({ "device": "iPad Air", "bundleId": "com.example.cook" });
     let boot = || json!({ "tool": "argent_boot", "args": asked });
-    let studio = Studio::new(&json!([[boot(), boot(), boot()]]));
+    let list = json!({ "tool": "argent_boot", "args": {} });
+    let studio = Studio::new(&json!([[list, boot(), boot(), boot()]]));
     let log = studio.place.path().join("argent.log");
     let studio = studio
         .with("ARGENT_BIN", &crate::studio::helper("fake-argent/argent"))
@@ -363,17 +395,18 @@ fn an_agent_starts_the_simulator_that_the_user_allows() {
     app.until("the card", |app| app.says("Start iPad Air?"));
     app.press("Don't");
     app.until("another card", |app| {
-        studio.results().len() == 1 && app.says("Start iPad Air?")
+        studio.results().len() == 2 && app.says("Start iPad Air?")
     });
     app.picture("record-agent-boots");
     app.press("Start it");
-    app.until("the answers", |_| studio.results().len() == 3);
+    app.until("the answers", |_| studio.results().len() == 4);
     let answers = studio.results();
     let said = |at: usize| answers[at]["result"].to_string();
+    assert!(said(0).contains("SIM-IPAD-OFF"), "{answers:?}");
     assert!(
-        said(0).contains("didn't want iPad Air started"),
+        said(1).contains("didn't want iPad Air started"),
         "{answers:?}"
     );
-    assert!(said(1).contains("SIM-IPAD-OFF") && !said(1).contains("already"));
-    assert!(said(2).contains("already"), "{answers:?}");
+    assert!(said(2).contains("SIM-IPAD-OFF") && !said(2).contains("already"));
+    assert!(said(3).contains("already"), "{answers:?}");
 }

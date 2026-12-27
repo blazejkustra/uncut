@@ -178,9 +178,17 @@ fn argent_lists_starts_and_records_devices() {
         .client
         .ok("capture.boot", json!({ "device": "SIM-IPAD-OFF" }));
     assert_eq!(booted["device"], "SIM-IPAD-OFF");
+    let tablet = json!({ "device": "avd:Pixel_Tablet_API_35" });
+    let booted = bench.client.ok("capture.boot", tablet);
+    assert!(
+        booted["device"].as_str().unwrap().starts_with("emulator-"),
+        "{booted}"
+    );
 
-    let options =
-        json!({ "showTouches": true, "maxSeconds": 20.0, "orientation": "LandscapeLeft" });
+    let options = json!({
+        "showTouches": true, "trimStatic": true, "maxSeconds": 20.0,
+        "orientation": "LandscapeLeft", "bundleId": "com.example.cook",
+    });
     let asked = json!({ "device": PHONE, "options": options });
     bench.client.ok("capture.start", asked.clone());
     assert_eq!(
@@ -203,7 +211,16 @@ fn argent_lists_starts_and_records_devices() {
     assert!(path.starts_with("media/captures/"), "{path}");
     assert!(bench.film.join(path).is_file());
     let did = bench.argent_did();
-    assert!(did.contains("LandscapeLeft"));
+    let did = did.replace('\\', "");
+    for asked in [
+        r#""orientation":"LandscapeLeft""#,
+        r#""bundleId":"com.example.cook""#,
+        r#""showTouches":true"#,
+        r#""trimStatic":true"#,
+        r#""timeLimitSeconds":20"#,
+    ] {
+        assert!(did.contains(asked), "{asked}: {did}");
+    }
     assert!(!did.contains("forbidden"), "{did}");
 }
 
@@ -293,4 +310,52 @@ fn an_agent_shoots_a_flow_again_and_its_clip_follows() {
     let undo = json!({ "turnId": turn["id"] });
     talk.client.ok("agent.undoTurn", undo);
     assert_eq!(now(&talk), (first, 75.0));
+}
+
+#[test]
+fn an_agent_lists_the_devices_and_records_one_for_a_time_and_by_a_flow() {
+    let folder = tempfile::tempdir().unwrap();
+    let log = folder.path().join("argent.log").display().to_string();
+    let program = helpers().join("fake-argent/argent").display().to_string();
+    let variables = [("ARGENT_BIN", &*program), ("FAKE_ARGENT_LOG", &*log)];
+    let record = |more: Value| {
+        let mut asked = json!({ "device": PHONE, "bundleId": "com.example.cook" });
+        asked
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        call("argent_record", asked)
+    };
+    let plan = json!([[
+        call("argent_list_devices", json!({})),
+        record(json!({ "seconds": 1, "name": "Home" })),
+        record(json!({ "flow": "login" })),
+    ]]);
+    let mut talk = Talk::new(&plan, &variables);
+    fs::create_dir_all(talk.film.join("flows")).unwrap();
+    let flow = talk.film.join("flows/login.yaml");
+    fs::write(flow, "# fake-seconds: 2\nsteps: []\n").unwrap();
+    let turn = talk.turn(
+        &json!({ "prompt": "Record the app", "access": "auto" }),
+        true,
+    );
+
+    let answers = talk.answers();
+    assert!(answers.iter().all(|it| !it.is_refused), "{answers:?}");
+    let listed: Value = serde_json::from_str(&answers[0].text).unwrap();
+    let devices = listed["devices"].as_array().unwrap().iter();
+    let can_record = |id: &str| {
+        let mut devices = devices.clone();
+        devices.find(|it| it["id"] == id).unwrap()["recordable"].clone()
+    };
+    assert_eq!(can_record(PHONE), true);
+    assert_eq!(can_record("SIM-IPAD-OFF"), false);
+    let project = read_project(&talk.film);
+    let media = project["media"].as_array().unwrap();
+    assert_eq!(media.len(), 2);
+    assert_eq!(media[0]["name"], "Home");
+    assert_eq!(media[1]["source"]["flow"], "flows/login.yaml");
+    talk.client
+        .ok("agent.undoTurn", json!({ "turnId": turn["id"] }));
+    assert_eq!(read_project(&talk.film)["media"], json!([]));
 }
