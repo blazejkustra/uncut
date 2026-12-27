@@ -7,16 +7,19 @@ const MEGABYTE: u64 = 1024 * 1024;
 /// What the Mac's decoder process may be expected to hold while something plays.
 pub const PLAYBACK_LIMIT: u64 = 600 * MEGABYTE;
 /// Measured while lanes of 720p to 4K came and went: this much for the process, this much for every
-/// decoder, and three quarters more than the pictures we know of.
+/// decoder, and so many quarters of the pictures we know of. A decoder that was closed holds on to
+/// its memory for a moment, so it takes more while others come.
 const BYTES_FOR_ITSELF: u64 = 18 * MEGABYTE;
 const BYTES_PER_DECODER: u64 = 8 * MEGABYTE;
+const QUARTERS_IN_A_SHOT: u64 = 7;
+const QUARTERS_WHILE_LANES_CHANGE: u64 = 9;
 /// Frames ready for a lane on screen and for a coming one, with the one shown.
 pub const AHEAD_ON_SCREEN: usize = 6;
 pub const AHEAD_FOR_COMING: usize = 2;
 /// From two sources with a longer side than this on, they are decoded smaller.
 const LARGE_SIDE: u32 = 1920;
 /// A decoder for a proxy and its frames, at 1280×720.
-const PROXY_BYTES: u64 = 30 * MEGABYTE;
+pub const PROXY_BYTES: u64 = 30 * MEGABYTE;
 
 /// What a lane would cost.
 #[derive(Clone, Copy, Debug)]
@@ -110,25 +113,46 @@ pub fn share_out(loads: &[Load], limit: u64) -> Vec<Share> {
 
 /// What the decoders are expected to hold.
 pub fn expected(loads: &[Load], shares: &[Share]) -> u64 {
-    let costs = loads.iter().zip(shares);
-    let lanes: u64 = costs.map(|(load, share)| cost(load, share)).sum();
-    BYTES_FOR_ITSELF + lanes
+    let open = || loads.iter().zip(shares).filter(|it| !it.1.has_to_wait);
+    let quarters = if open().any(|(load, _)| !load.is_on_screen) {
+        QUARTERS_WHILE_LANES_CHANGE
+    } else {
+        QUARTERS_IN_A_SHOT
+    };
+    let lanes = open().map(|(load, share)| cost(load, share, quarters));
+    BYTES_FOR_ITSELF + lanes.sum::<u64>()
 }
 
-fn cost(load: &Load, share: &Share) -> u64 {
-    if share.has_to_wait {
-        return 0;
-    }
+fn cost(load: &Load, share: &Share, quarters: u64) -> u64 {
     if share.plays_proxy {
         return PROXY_BYTES;
     }
     let size = share.size.unwrap_or(load.source);
-    let pictures = load.reference_bytes + share.ahead as u64 * load.layout.frame_bytes(size);
-    held_for(1, pictures)
+    let frames = share.ahead as u64 * load.layout.frame_bytes(size);
+    held_for(1, load.reference_bytes + frames, quarters)
 }
 
-fn held_for(decoders: u64, picture_bytes: u64) -> u64 {
-    decoders * BYTES_PER_DECODER + picture_bytes * 7 / 4
+fn held_for(decoders: u64, picture_bytes: u64, quarters: u64) -> u64 {
+    decoders * BYTES_PER_DECODER + picture_bytes * quarters / 4
+}
+
+/// What the lane of an original is expected to hold while others come and go.
+pub fn held_by(reference_bytes: u64, frame_bytes: u64) -> u64 {
+    held_for(
+        1,
+        reference_bytes + frame_bytes,
+        QUARTERS_WHILE_LANES_CHANGE,
+    )
+}
+
+/// How many lanes nobody needs now may stay open beside those in use, from what each holds.
+pub fn spare_that_fit(in_use: u64, spare: impl IntoIterator<Item = u64>) -> usize {
+    let mut held = BYTES_FOR_ITSELF + in_use;
+    let fitting = spare.into_iter().take_while(|bytes| {
+        held += bytes;
+        held <= PLAYBACK_LIMIT
+    });
+    fitting.count()
 }
 
 fn sized(load: &Load, times: u32) -> Option<(u32, u32)> {
@@ -138,16 +162,17 @@ fn sized(load: &Load, times: u32) -> Option<(u32, u32)> {
 
 /// Among equals the one drawn smallest.
 fn largest_with_proxy(loads: &[Load], shares: &[Share]) -> Option<usize> {
+    let cost = |index: usize| cost(&loads[index], &shares[index], QUARTERS_IN_A_SHOT);
     let area = |(width, height): (u32, u32)| u64::from(width) * u64::from(height);
     let candidates = (0..loads.len()).filter(|index| {
         let (load, share) = (&loads[*index], &shares[*index]);
-        let would_help = cost(load, share) > PROXY_BYTES;
+        let would_help = cost(*index) > PROXY_BYTES;
         load.has_proxy && load.may_switch && !share.plays_proxy && would_help
     });
     candidates.max_by_key(|index| {
         let load = &loads[*index];
         let is_small = std::cmp::Reverse(area(load.drawn));
-        (cost(load, &shares[*index]), is_small)
+        (cost(*index), is_small)
     })
 }
 
@@ -192,6 +217,15 @@ mod tests {
     }
 
     #[test]
+    fn spare_lanes_stay_while_there_is_room_for_them() {
+        let large = held_by(6 * PixelLayout::Nv12.frame_bytes(UHD), 0);
+        assert_eq!(spare_that_fit(0, [large; 4]), 3);
+        assert_eq!(spare_that_fit(2 * large, [large; 4]), 1);
+        assert_eq!(spare_that_fit(PLAYBACK_LIMIT, [PROXY_BYTES; 4]), 0);
+        assert_eq!(spare_that_fit(0, [PROXY_BYTES; 4]), 4);
+    }
+
+    #[test]
     fn in_the_middle_of_a_shot_the_size_stays() {
         let mut loads = [load(true, UHD, (960, 540)), load(true, UHD, (480, 270))];
         loads[0].may_switch = false;
@@ -206,7 +240,7 @@ mod tests {
         let half = PixelLayout::P010.frame_bytes((960, 540));
         let room_for = |lanes: u64, frames: u64| {
             let pictures = lanes * loads[0].reference_bytes + frames * half;
-            BYTES_FOR_ITSELF + held_for(lanes, pictures)
+            BYTES_FOR_ITSELF + held_for(lanes, pictures, QUARTERS_WHILE_LANES_CHANGE)
         };
 
         let shares = share_out(&loads, room_for(5, 18));

@@ -11,7 +11,9 @@ use uncut_media::{
 };
 use uncut_model::Id;
 
-use super::budget::{AHEAD_ON_SCREEN, Load, PLAYBACK_LIMIT, Share, share_out};
+use super::budget::{
+    AHEAD_ON_SCREEN, Load, PLAYBACK_LIMIT, PROXY_BYTES, Share, held_by, share_out, spare_that_fit,
+};
 use super::cast::{Part, cast};
 use super::link::{Feed, Slot};
 use super::transport::Moment;
@@ -58,6 +60,8 @@ struct Open {
     is_proxy: bool,
     size: Option<(u32, u32)>,
     ahead: usize,
+    reference_bytes: u64,
+    layout: PixelLayout,
 }
 
 /// A file that is open.
@@ -204,10 +208,21 @@ impl Lanes {
         for (index, (original, proxy)) in tapes.into_iter().enumerate() {
             self.serve(index, original, proxy);
         }
-        self.spare.truncate(match mode {
-            Mode::Play => 0,
-            Mode::Rest | Mode::Drag => MOST_SPARE,
-        });
+        self.close_most_spare(mode);
+    }
+
+    /// The newest stay, as many as there is room for beside the lanes in use.
+    fn close_most_spare(&mut self, mode: Mode) {
+        if mode == Mode::Play {
+            return self.spare.clear();
+        }
+        let lanes = |role: &Role| -> u64 {
+            let open = role.lane.iter().chain(&role.successor);
+            open.map(Open::held).sum()
+        };
+        let in_use = self.roles.iter().map(lanes).sum();
+        let count = spare_that_fit(in_use, self.spare.iter().map(Open::held)).min(MOST_SPARE);
+        self.spare.truncate(count);
     }
 
     fn recast(&mut self, parts: Vec<Part>) {
@@ -445,6 +460,8 @@ impl Lanes {
             is_proxy,
             size: share.size,
             ahead: share.ahead,
+            reference_bytes: tape.file.reference_bytes(),
+            layout: layout_of(&tape.file),
         })
     }
 
@@ -518,6 +535,15 @@ impl Role {
 }
 
 impl Open {
+    fn held(&self) -> u64 {
+        if self.is_proxy {
+            return PROXY_BYTES;
+        }
+        let size = self.size.unwrap_or(self.source.info().size);
+        let frames = self.ahead as u64 * self.layout.frame_bytes(size);
+        held_by(self.reference_bytes, frames)
+    }
+
     fn adjust(&mut self, share: &Share) {
         if self.size != share.size {
             self.size = share.size;

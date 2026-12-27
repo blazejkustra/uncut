@@ -4,15 +4,15 @@
 //!
 //! Scenarios: `play` plays the whole project, `memory` does too and asks for the memory (each answer goes to
 //! the error output), `pause` plays 5 seconds and rests, `idle` only opens,
-//! `scrub` and `seek` measure how long pictures and playback take to come, `sync` compares clicks and
-//! pictures of a film it makes itself. It prints `process <pid>` when `judge/load/usage.py` may
-//! begin, and one line of JSON at the end.
+//! `scrub` and `seek` measure how long pictures and playback take to come, `sweep` drags the playhead
+//! to and fro over the whole project, `sync` compares clicks and pictures of a film it makes itself.
+//! It prints `process <pid>` when `judge/load/usage.py` may begin, and one line of JSON at the end.
 #![cfg(target_os = "macos")]
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -49,6 +49,7 @@ struct Options {
 
 fn main() -> Result<(), Failure> {
     let options = read_options()?;
+    let of_others = decoder_services();
     let main = MainThreadMarker::new().ok_or("not the main thread")?;
     let app = NSApplication::sharedApplication(main);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
@@ -61,6 +62,7 @@ fn main() -> Result<(), Failure> {
     let window = open_window(main, &options);
     let view = VideoView::open(window.backingScaleFactor())?;
     let run = Run {
+        of_others,
         player: player.clone(),
         reel: Reel::default(),
         clicks,
@@ -227,6 +229,8 @@ fn attach(run: &Run, view: &VideoView, window: &NSWindow, options: &Options) -> 
 }
 
 struct Run {
+    /// The decoder services that other programs had when this one began.
+    of_others: Vec<String>,
     player: Player,
     reel: Reel,
     clicks: Clicks,
@@ -242,6 +246,7 @@ impl Run {
         let frames = timeline.layout().duration;
         self.player.show(Program::Timeline(Arc::clone(&timeline)));
         self.player.last_picture();
+        self.find_own_decoder_service();
         let length = Duration::from_secs_f64(options.seconds);
         Ok(match options.scenario.as_str() {
             "idle" => self.idle(length),
@@ -250,8 +255,16 @@ impl Run {
             "pause" => self.pause(length),
             "scrub" => self.scrub(frames),
             "seek" => self.seek(&timeline),
+            "sweep" => self.sweep(frames),
             other => return Err(format!("no scenario {other}").into()),
         })
+    }
+
+    /// Every program gets a service of its own with its first decoder.
+    fn find_own_decoder_service(&self) {
+        let mut services = decoder_services();
+        services.retain(|service| !self.of_others.contains(service));
+        OWN.get_or_init(|| services);
     }
 
     fn idle(&self, length: Duration) -> Value {
@@ -319,6 +332,24 @@ impl Run {
         }
         self.player.end_scrub();
         json!({ "scrub": spread(waits), "arrows": self.arrows(place) })
+    }
+
+    /// As a hand does it: 60 moves a second, one way in four seconds.
+    fn sweep(&self, frames: f64) -> Value {
+        const LENGTH: Duration = Duration::from_secs(15);
+        let before = self.player.stats();
+        let started = Instant::now();
+        while started.elapsed() < LENGTH {
+            let way = started.elapsed().as_secs_f64() / 4.0 % 2.0;
+            let share = if way < 1.0 { way } else { 2.0 - way };
+            self.player.scrub((0.05 + 0.9 * share) * frames);
+            thread::sleep(Duration::from_millis(16));
+        }
+        let drawn = self.player.stats().drawn - before.drawn;
+        let asked = Instant::now();
+        self.player.end_scrub();
+        self.player.last_picture();
+        json!({ "drawn": drawn, "lastMs": millis(asked.elapsed()), "memory": memory() })
     }
 
     /// One frame after another, read back from the GPU as well.
@@ -451,6 +482,7 @@ fn report(before: &PlayerStats, now: &PlayerStats) -> Value {
 struct Memory {
     process: f64,
     decoder: f64,
+    decoder_peak: f64,
     frames: u64,
     references: u64,
     decoders: usize,
@@ -460,12 +492,12 @@ impl Memory {
     fn now() -> Self {
         const MEGABYTE: u64 = 1024 * 1024;
         let used = LanePool::shared().used();
-        let found = Command::new("pgrep").arg("VTDecoderXPC").output();
-        let list = found.map_or_else(|_| Vec::new(), |output| output.stdout);
-        let decoders = String::from_utf8_lossy(&list);
+        let own = OWN.get().into_iter().flatten();
+        let held: Vec<_> = own.map(|service| footprint(service)).collect();
         Self {
-            process: footprint(&std::process::id().to_string()),
-            decoder: decoders.split_whitespace().map(footprint).sum(),
+            process: footprint(&std::process::id().to_string()).0,
+            decoder: held.iter().map(|(now, _)| now).sum(),
+            decoder_peak: held.iter().map(|(_, peak)| peak).sum(),
             frames: used.frame_bytes / MEGABYTE,
             references: used.reference_bytes / MEGABYTE,
             decoders: used.decoders,
@@ -476,6 +508,7 @@ impl Memory {
         Self {
             process: self.process.max(other.process),
             decoder: self.decoder.max(other.decoder),
+            decoder_peak: self.decoder_peak.max(other.decoder_peak),
             frames: self.frames.max(other.frames),
             references: self.references.max(other.references),
             decoders: self.decoders.max(other.decoders),
@@ -486,6 +519,7 @@ impl Memory {
         json!({
             "processMb": self.process,
             "decoderServiceMb": self.decoder,
+            "decoderServicePeakMb": self.decoder_peak,
             "framesMb": self.frames,
             "referencesMb": self.references,
             "decoders": self.decoders,
@@ -497,13 +531,26 @@ fn memory() -> Value {
     Memory::now().json()
 }
 
-fn footprint(process: &str) -> f64 {
+/// The Mac's decoder service that works for this program.
+static OWN: OnceLock<Vec<String>> = OnceLock::new();
+
+fn decoder_services() -> Vec<String> {
+    let found = Command::new("pgrep").arg("VTDecoderXPC").output();
+    let list = found.map_or_else(|_| Vec::new(), |output| output.stdout);
+    let list = String::from_utf8_lossy(&list);
+    list.split_whitespace().map(str::to_owned).collect()
+}
+
+/// What a process holds now, and the most it ever held.
+fn footprint(process: &str) -> (f64, f64) {
     let output = Command::new("footprint").arg(process).output();
     let text = output.map_or_else(|_| Vec::new(), |output| output.stdout);
     let text = String::from_utf8_lossy(&text);
-    let line = text.lines().find_map(|line| line.split_once("Footprint: "));
-    let size = line.and_then(|(_, rest)| rest.split_once(" ("));
-    size.map_or(0.0, |(size, _)| megabytes(size))
+    let after = |name: &str| {
+        let found = text.lines().find_map(|line| line.split_once(name));
+        found.map_or(0.0, |(_, size)| megabytes(size.trim()))
+    };
+    (after("phys_footprint: "), after("phys_footprint_peak: "))
 }
 
 fn megabytes(size: &str) -> f64 {
