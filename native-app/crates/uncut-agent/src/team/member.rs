@@ -72,6 +72,9 @@ pub(super) struct Rights {
     pub folders: Vec<String>,
     /// Folders the user named and hasn't given yet.
     pub named: Vec<String>,
+    /// What the user wrote since the chat was opened, the newest last. Older messages are read from
+    /// a file of the project, so they allow nothing.
+    pub said: Vec<String>,
     pub is_web_used: bool,
     /// Texts like secrets that came from files.
     pub secrets: BTreeSet<String>,

@@ -1103,7 +1103,7 @@
  },
  {
   "name": "export_video",
-  "description": "Export the video (.mov if ProRes), only when the user asks: the Export dialog's job (progress, cancel). Waits until saved; one at a time; a taken name gets \" 2\". Asks on a card unless Auto and the message named the folder.",
+  "description": "Export the video (.mov if ProRes), only when the user asks: the Export dialog's job (progress, cancel). Waits until saved; one at a time; a taken name gets \" 2\". Asks on a card unless Auto and the user named the folder, or asked for an export and it goes to the usual one.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

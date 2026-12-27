@@ -416,7 +416,7 @@ fn an_agent_asks_before_it_exports_and_before_it_sees_a_file_outside_the_project
     let studio = Studio::new(&plan);
     let mut app = studio.open();
     ready(&mut app);
-    say(&mut app, "Export it and look at the reference");
+    say(&mut app, "Look at the reference");
     until(&mut app, "the export", asks);
     let output = asked_for(&mut app, "teaser.mp4");
     app.picture("chat-export-asks");
@@ -430,6 +430,50 @@ fn an_agent_asks_before_it_exports_and_before_it_sees_a_file_outside_the_project
     until(&mut app, "the end", are_over(1));
     let told = studio.results().last().unwrap().to_string();
     assert!(told.contains("the user said no"), "{told}");
+}
+
+#[test]
+fn an_export_the_user_wants_needs_no_card_in_a_folder_they_named_or_the_usual_one() {
+    let export = |args: Value| json!([{ "tool": "export_video", "args": args }, text("Saved.")]);
+    let place = Place::new();
+    let home = place.path().join("home");
+    let [movies, named, private] = ["Movies", "look-film", "Private"].map(|it| home.join(it));
+    for folder in [&movies, &named, &private] {
+        fs::create_dir_all(folder).unwrap();
+    }
+    let plan = json!([
+        [
+            read(),
+            edit("Add the harbour", &[title("Harbour", 0)]),
+            { "tool": "export_video", "args": { "preset": "draft", "name": "first" } },
+            text("Saved."),
+        ],
+        export(json!({ "preset": "draft", "folder": named, "name": "coast.mp4" })),
+        export(json!({ "preset": "draft", "folder": private, "name": "secret" })),
+        export(json!({ "preset": "draft", "folder": "Movies", "name": "unasked" })),
+    ]);
+    let studio = Studio::at(place, &plan).with("HOME", home.to_str().unwrap());
+    let mut app = studio.open();
+    ready(&mut app);
+    say(&mut app, "Add a title, then export it");
+    until(&mut app, "the first export", are_over(1));
+    assert!(movies.join("first.mp4").is_file());
+    let wish = format!("Export it to {}/coast.mp4", named.display());
+    say(&mut app, &wish);
+    until(&mut app, "the second export", are_over(2));
+    assert!(named.join("coast.mp4").is_file());
+    app.picture("chat-exports-without-a-card");
+
+    say(&mut app, "Export one more");
+    until(&mut app, "a card for the folder nobody named", asks);
+    app.picture("chat-export-to-an-unnamed-folder-asks");
+    app.press("Deny");
+    until(&mut app, "the third end", are_over(3));
+    say(&mut app, "Is it any good?");
+    until(&mut app, "a card for the export nobody wanted", asks);
+    app.press("Deny");
+    until(&mut app, "the last end", are_over(4));
+    assert!(!private.join("secret.mp4").exists() && !movies.join("unasked.mp4").exists());
 }
 
 #[test]

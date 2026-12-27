@@ -27,6 +27,11 @@ const MOST_NUMBERED: usize = 999;
 
 patterns_in_any_case! {
     VIDEO_ENDING = r"\.(?:mp4|mov)$";
+    PATH_TO_VIDEO = r"^~?\/[^\n]*?\.(?:mp4|mov)\b";
+    PATH_START = r#"(?:^|[\s"'`(<\[])~?\/"#;
+    EXPORT = r"\bexport(?:ing)?\b";
+    NOT_WISHED = r"(?:\b(?:not|never|dont|without|before)|n['’]t)(?:\s+[\w'’]+){0,2}\s+$";
+    ONE_MADE = r"\b(?:the|last|previous|old|first|your|that|this)(?:\s+\w+)?\s+$";
 }
 
 pub(super) struct Ground<'a> {
@@ -145,7 +150,26 @@ pub(super) fn free_path(folder: &str, file: &str, in_use: &[String]) -> Option<S
     })
 }
 
-/// Whether the message says this folder, as a word after "to" or "in", or with its path.
+/// Whether the user writes that they want an export: "then export it", and neither "don't export
+/// yet" nor "the last export".
+pub(super) fn wants_export(message: &str) -> bool {
+    let is_wish = |before: &str| !NOT_WISHED.is_match(before) && !ONE_MADE.is_match(before);
+    let mut mentions = EXPORT.find_iter(message);
+    mentions.any(|mention| is_wish(&message[..mention.start()]))
+}
+
+/// The folders of the videos whose paths the message has. The videos needn't be there yet.
+fn folders_of_videos<'a>(message: &'a str, home: &'a str) -> impl Iterator<Item = String> + 'a {
+    PATH_START.find_iter(message).filter_map(move |start| {
+        let path = message[start.start()..].trim_start_matches(|letter| !"~/".contains(letter));
+        let path = PATH_TO_VIDEO.find(path)?.as_str().replace("\\ ", " ");
+        let path = expand_home(&path, home);
+        Some(real(posix::dirname(&path), "/", home, &RealDisk))
+    })
+}
+
+/// Whether the message says this folder: as a word after "to" or "in", with its path, or with the
+/// path of a video in it.
 pub(super) fn is_named_in(message: &str, folder: &str, project: &str, home: &str) -> bool {
     let is_said = |word: &str| {
         let place = format!(r"\b(?:to|in|into|on|onto)\s+(?:(?:my|the)\s+)?(?:~/)?{word}\b");
@@ -158,6 +182,7 @@ pub(super) fn is_named_in(message: &str, folder: &str, project: &str, home: &str
     }
     let named = named_folders(message, &at(project), home, &RealDisk);
     named.iter().any(|named| named.folder == folder)
+        || folders_of_videos(message, home).any(|named| named == folder)
 }
 
 #[cfg(test)]
@@ -229,6 +254,53 @@ mod tests {
             &project,
             &home
         ));
+    }
+
+    #[test]
+    fn a_video_to_come_names_its_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().canonicalize().unwrap();
+        fs::create_dir_all(home.join("films/old")).unwrap();
+        let home = home.to_string_lossy().into_owned();
+        let films = posix::join(&home, "films");
+        let names = |message: &str| is_named_in(message, &films, "/p", &home);
+        assert!(names(&format!("Export it to {films}/coast.mp4")));
+        assert!(names(&format!(
+            "Export it to \"{films}/Coast morning.mov\"."
+        )));
+        assert!(names(
+            "Take /tmp/a.txt, then write ~/films/coast.mp4, please"
+        ));
+        for other in [
+            format!("Export it to {films}/old/coast.mp4"),
+            format!("Export it to {films}/new/coast.mp4"),
+            format!("Export it to {films}2/coast.mp4"),
+            "Export coast.mp4".to_string(),
+        ] {
+            assert!(!names(&other), "{other}");
+        }
+    }
+
+    #[test]
+    fn an_export_is_wanted_when_the_user_writes_so() {
+        for wish in [
+            "Export it",
+            "Make a film of ten seconds, then export it",
+            "Fix the title and export",
+            "can you export this in 4K?",
+        ] {
+            assert!(wants_export(wish), "{wish}");
+        }
+        for other in [
+            "Make a film",
+            "Don't export it yet",
+            "Don’t you export",
+            "Trim it without exporting",
+            "The last export was too long",
+            "the exported file is dark",
+        ] {
+            assert!(!wants_export(other), "{other}");
+        }
     }
 
     #[test]

@@ -55,7 +55,10 @@ pub fn pointer(app: &mut App) -> Option<At> {
 impl Studio {
     /// Each part of the plan is what the agent does with one message.
     pub fn new(plan: &Value) -> Self {
-        let place = Place::new();
+        Self::at(Place::new(), plan)
+    }
+
+    pub fn at(place: Place, plan: &Value) -> Self {
         Self {
             variables: agents_of(&place, plan),
             place,

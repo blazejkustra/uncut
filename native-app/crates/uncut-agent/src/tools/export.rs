@@ -17,7 +17,7 @@ use uncut_protocol::{
 };
 
 use super::arguments::{check_flag, given, is_on, text};
-use super::export_place::{Ground, file_name, folder, free_path, is_named_in};
+use super::export_place::{Ground, file_name, folder, free_path, is_named_in, wants_export};
 use super::timeline_range::{self, TimelineRange};
 use super::{Arguments, Call, ToolAnswer};
 use crate::hosts::ExportDesk;
@@ -79,10 +79,12 @@ pub async fn export(call: Call) -> ToolAnswer {
         data_folder: &call.caller.data_folder().to_string_lossy(),
         home: &home,
     };
-    let folder = match folder(asked, &usual_folder(&*desk, &jobs), &ground) {
+    let place = |asked, usual: &str| folder(asked, usual, &ground);
+    let folder = match place(asked, &usual_folder(&*desk, &jobs)) {
         Ok(folder) => folder,
         Err(problem) => return refusal(problem),
     };
+    let app_folder = place(None, &desk.usual_folder().to_string_lossy());
     let named = text(&call.arguments, "name").map(|name| posix::basename(trim(name)));
     let of_marker = || wanted.part.as_ref()?.marker.as_deref();
     let name = named.or_else(of_marker).unwrap_or(&project.name);
@@ -93,9 +95,14 @@ pub async fn export(call: Call) -> ToolAnswer {
         return refusal(format!("{folder} already has too many files named {file}."));
     };
     let is_auto = call.caller.access() == Access::Auto;
-    let is_free = is_auto
-        && asked.is_some_and(|asked| !trim(asked).is_empty())
-        && is_named_in(&call.caller.prompt().await, &folder, &project_folder, &home);
+    let said = call.caller.said().await;
+    let is_named = || {
+        let mut said = said.iter();
+        said.any(|message| is_named_in(message, &folder, &project_folder, &home))
+    };
+    let is_usual =
+        || app_folder.as_ref() == Ok(&folder) && said.last().is_some_and(|now| wants_export(now));
+    let is_free = is_auto && (is_named() || is_usual());
     if !is_free && let Some(refusal) = ask(&call, &output, is_auto).await {
         return ToolAnswer::refused(refusal);
     }
@@ -195,7 +202,7 @@ fn usual_folder(desk: &dyn ExportDesk, jobs: &[ExportJob]) -> String {
 /// None when the user lets it.
 async fn ask(call: &Call, output: &str, is_auto: bool) -> Option<String> {
     let why = match is_auto {
-        true => "You didn't name this folder in your message, so Uncut asks before writing there.",
+        true => "You didn't name this folder in this chat, so Uncut asks before writing there.",
         false => "This chat asks before writing files.",
     };
     let permission = PermissionAsk {

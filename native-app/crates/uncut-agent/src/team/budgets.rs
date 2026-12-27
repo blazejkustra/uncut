@@ -77,13 +77,15 @@ impl ToolCaller {
         used.await.unwrap_or(true)
     }
 
-    /// What the user wrote.
+    /// What the user wrote for this turn.
     pub async fn prompt(&self) -> String {
-        let prompt = self.with_turn(|team, agent| {
-            let turn = team.member(agent)?.running_turn()?;
-            Some(turn.prompt.clone())
-        });
-        prompt.await.flatten().unwrap_or_default()
+        self.said().await.pop().unwrap_or_default()
+    }
+
+    /// What the user wrote in this chat since it was opened, the newest last.
+    pub async fn said(&self) -> Vec<String> {
+        let said = self.with_turn(|team, agent| Some(team.member(agent)?.rights.said.clone()));
+        said.await.flatten().unwrap_or_default()
     }
 
     /// In dollars.
