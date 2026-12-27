@@ -26,6 +26,11 @@ struct Plugins;
 #[folder = "scenes"]
 struct Scenes;
 
+/// Manifests that tell this app something else than the TypeScript app, in place of those above.
+#[derive(RustEmbed)]
+#[folder = "native"]
+struct Native;
+
 #[derive(RustEmbed)]
 #[folder = "../../../packages/plugin-sdk/src"]
 #[include = "*.ts"]
@@ -42,7 +47,8 @@ struct List {
 }
 
 pub(crate) fn file(path: &str) -> Option<Cow<'static, [u8]>> {
-    Plugins::get(path)
+    Native::get(path)
+        .or_else(|| Plugins::get(path))
         .or_else(|| Scenes::get(path))
         .map(|file| file.data)
 }
