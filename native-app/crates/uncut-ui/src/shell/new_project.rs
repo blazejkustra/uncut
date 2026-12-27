@@ -58,6 +58,7 @@ pub struct NewProject {
     ratio: Option<f64>,
     /// `None` is a size of one's own.
     preset: Option<usize>,
+    /// Only until a format is chosen.
     matches_first_clip: bool,
     problem: Option<SharedString>,
 }
@@ -67,11 +68,16 @@ pub fn open(
     folder: SharedString,
     home: Option<String>,
     preset: usize,
+    is_chosen: bool,
     window: &mut Window,
     cx: &mut App,
 ) {
     let models = models.clone();
-    let view = cx.new(|cx| NewProject::new(models, folder, home, preset, window, cx));
+    let view = cx.new(|cx| {
+        let mut sheet = NewProject::new(models, folder, home, preset, window, cx);
+        sheet.matches_first_clip = !is_chosen;
+        sheet
+    });
     let name = view.read(cx).name.clone();
     Popups::open_sheet(view.into(), window, cx);
     name.update(cx, |name, cx| {
@@ -177,7 +183,7 @@ impl NewProject {
 
     fn shape(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement {
         let shape = &PRESETS[index];
-        let is_chosen = self.preset == Some(index);
+        let is_chosen = self.preset == Some(index) && !self.matches_first_clip;
         let longest = shape.width.max(shape.height);
         let (w, h) = (shape.width / longest * 34.0, shape.height / longest * 34.0);
         let ink = match is_chosen {
@@ -213,6 +219,7 @@ impl NewProject {
             .on_click(cx.listener(move |this, _, _, cx| {
                 let shape = &PRESETS[index];
                 this.preset = Some(index);
+                this.matches_first_clip = false;
                 this.ratio = this.ratio.map(|_| shape.width / shape.height);
                 this.size = CanvasSize {
                     background: this.size.background.take(),
@@ -247,6 +254,7 @@ impl NewProject {
             }
         }
         self.preset = None;
+        self.matches_first_clip = false;
     }
 
     fn lock(&self, cx: &Context<Self>) -> Button {
@@ -330,6 +338,7 @@ impl NewProject {
                     Item::new(format!("{rate} fps"), move |_, cx| {
                         this.update(cx, |this, cx| {
                             this.size.fps = rate;
+                            this.matches_first_clip = false;
                             cx.notify();
                         });
                     })

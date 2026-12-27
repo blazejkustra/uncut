@@ -31,7 +31,7 @@ pub use in_project::{
 };
 pub use open_project::{HistoryEntry, Loaded, OpenProject, Restored};
 pub use outside::outside_lines;
-pub use projects::{NewProject, Projects};
+pub use projects::{NewProject, Projects, format_note};
 pub use recents::{RecentProject, Recents};
 pub use recovery::{Broken, explain};
 pub use secrets::{Secret, SecretPlace, SecretProblem, SecretStore, SecretsInMemory};

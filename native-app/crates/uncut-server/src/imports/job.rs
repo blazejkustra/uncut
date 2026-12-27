@@ -14,8 +14,8 @@ use uncut_media::tools::Tools;
 use uncut_media::{MediaKind, Poster, make_poster};
 use uncut_model::{Canvas, JsonField, Media, Op, Project, ProjectLut};
 use uncut_protocol::{
-    DropPlace, FailedFile, ImportJob, ImportPhase, ImportResult, ImportedFile, ImportedSubtitles,
-    ImportedTimeline, Refusal, SkippedFile,
+    CanvasSize, DropPlace, FailedFile, ImportJob, ImportPhase, ImportResult, ImportedFile,
+    ImportedSubtitles, ImportedTimeline, Refusal, SkippedFile,
 };
 
 use super::luts::{self, Lut};
@@ -73,6 +73,8 @@ struct Imported {
     subtitles: Vec<(usize, ImportedSubtitles)>,
     luts: Vec<Arc<ProjectLut>>,
     timeline: Option<ImportedTimeline>,
+    /// Taken from the first video.
+    canvas: Option<CanvasSize>,
 }
 
 /// What didn't come in, with the places in the list.
@@ -171,6 +173,7 @@ impl Importer {
                 imported: files,
                 subtitles: (!subtitles.is_empty()).then_some(subtitles),
                 timeline: imported.timeline,
+                canvas: imported.canvas,
                 skipped: in_order(left.skipped),
                 failed: in_order(left.failed),
             });
@@ -230,6 +233,8 @@ impl Importer {
                 let plan = Plan::new(project, folder, found, &wishes, &mut left);
                 let edit = (plan.ops(project), plan.summary());
                 has_matched = plan.canvas.is_some();
+                let canvas = plan.canvas.as_ref().filter(|_| plan.timeline.is_none());
+                imported.canvas = canvas.map(size_of);
                 imported.media = plan.added;
                 imported.subtitles = plan.subtitles.added;
                 imported.luts = plan.luts;
@@ -283,6 +288,15 @@ impl Importer {
         };
         let made = make_poster(&self.tools, &poster);
         made.is_ok_and(|poster| poster.is_some())
+    }
+}
+
+fn size_of(canvas: &Canvas) -> CanvasSize {
+    CanvasSize {
+        width: canvas.width,
+        height: canvas.height,
+        fps: canvas.fps,
+        background: None,
     }
 }
 
@@ -369,13 +383,12 @@ impl Plan {
         wishes: &Wishes,
         left: &mut Left,
     ) -> Self {
-        let is_pending = canvas::marker(folder).exists();
         let probes = found.media.iter().map(|it| &it.probe);
         let timeline = found.timeline;
         let is_fitting = timeline.is_some() && timelines::has_room(project);
         let canvas = match &timeline {
             Some(timeline) if is_fitting => timeline.canvas(project),
-            _ if is_pending => canvas::matched(project, probes),
+            _ if canvas::is_pending(folder, project) => canvas::matched(project, probes),
             _ => None,
         };
         let fps = canvas.as_ref().unwrap_or(&project.canvas).fps;

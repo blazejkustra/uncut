@@ -4,6 +4,8 @@
 use serde::{Deserialize, Serialize};
 use uncut_model::{Frame, Id};
 
+use crate::CanvasSize;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Import {
@@ -67,6 +69,9 @@ pub struct ImportResult {
     /// The timeline that was built. What it lost on the way is in `failed`, under its path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeline: Option<ImportedTimeline>,
+    /// The format that the project took from its first video.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas: Option<CanvasSize>,
     pub skipped: Vec<SkippedFile>,
     pub failed: Vec<FailedFile>,
 }

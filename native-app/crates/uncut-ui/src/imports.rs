@@ -7,8 +7,8 @@ use std::time::Duration;
 use gpui::{App, Context, Entity, Window};
 use tokio::sync::mpsc;
 use uncut_protocol::{
-    ImportJob, ImportPhase, ImportResult, ImportedTimeline, MediaJobs, Nothing, Subscription,
-    subscribe,
+    CanvasSize, ImportJob, ImportPhase, ImportResult, ImportedTimeline, MediaJobs, Nothing,
+    Subscription, subscribe,
 };
 
 use crate::exports::file_name;
@@ -83,6 +83,18 @@ fn announce_timeline(name: String, lost: Vec<String>, window: &mut Window, cx: &
     Popups::toast(toast, window, cx);
 }
 
+/// "The project is 1280 × 720 at 30 fps now, like shot.mp4"
+fn new_format(result: &ImportResult) -> Option<String> {
+    let CanvasSize {
+        width, height, fps, ..
+    } = result.canvas.as_ref()?;
+    let first = result.imported.first();
+    let like = first.map_or("its first clip", |first| file_name(&first.path));
+    Some(format!(
+        "The project is {width} × {height} at {fps} fps now, like {like}"
+    ))
+}
+
 fn is_table(path: &str) -> bool {
     let ending = Path::new(path).extension();
     ending.is_some_and(|ending| ending.eq_ignore_ascii_case("cube"))
@@ -145,7 +157,13 @@ impl Imports {
             }
             if let Some((name, lost)) = built(job) {
                 announce_timeline(name, lost, window, cx);
-            } else if let Some(trouble) = trouble(job) {
+                continue;
+            }
+            let format = job.result.as_ref().and_then(new_format);
+            if let Some(format) = format {
+                Popups::toast(Toast::new(format), window, cx);
+            }
+            if let Some(trouble) = trouble(job) {
                 Popups::toast(Toast::error(trouble), window, cx);
             }
         }

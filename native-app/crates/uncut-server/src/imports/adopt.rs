@@ -164,8 +164,7 @@ pub(super) fn matched(
     folder: &Path,
     probe: &Probe,
 ) -> Option<uncut_model::Canvas> {
-    let is_pending = canvas::marker(folder).exists();
-    is_pending
+    canvas::is_pending(folder, project)
         .then(|| canvas::matched(project, [probe]))
         .flatten()
 }

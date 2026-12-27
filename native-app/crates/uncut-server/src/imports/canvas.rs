@@ -1,16 +1,24 @@
 //! A project made with "Match first clip" takes the size and the rate of its first video.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use uncut_media::MediaKind;
 use uncut_media::probe::Probe;
 use uncut_model::{Canvas, Project};
+use uncut_store::format_note;
 
 const RATES: [f64; 8] = [23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0];
 const SAME_RATE: f64 = 0.05;
 
 pub(super) fn marker(folder: &Path) -> PathBuf {
     folder.join(".cache").join("match-first-clip")
+}
+
+/// Whether nobody chose a format for the project yet. The note of older versions is empty.
+pub(super) fn is_pending(folder: &Path, project: &Project) -> bool {
+    let note = fs::read_to_string(marker(folder));
+    note.is_ok_and(|note| note.is_empty() || note == format_note(&project.canvas))
 }
 
 /// The canvas the first of these videos asks for. Nothing when the project has a video already,

@@ -261,6 +261,7 @@ impl Welcome {
             self.folder.clone(),
             home,
             self.preset,
+            self.is_shape_chosen,
             window,
             cx,
         );

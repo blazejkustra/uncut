@@ -1,6 +1,7 @@
 //! What the app remembers for the next time.
 
 use std::fs;
+use std::path::Path;
 
 use serde_json::{Value, json};
 
@@ -138,7 +139,6 @@ fn a_size_of_ones_own_keeps_its_shape_and_has_a_background() {
     app.picture("new-project-own-size");
     app.press("Keep the shape");
     type_in(&mut app, "Height", "800");
-    app.press("Match the first clip");
     app.press("Create project");
     app.until("made", |app| app.state()["project"]["name"] == "Own size");
     let saved = app.home().join("Movies/Own size.uncut/project.json");
@@ -150,24 +150,44 @@ fn a_size_of_ones_own_keeps_its_shape_and_has_a_background() {
     );
 }
 
+/// Makes a project, drops a clip into it and gives its size when the clip is there.
+fn size_with_a_clip(app: &mut App, name: &str, clip: &Path) -> (Value, Value) {
+    app.press("Create project");
+    app.until("made", |app| app.state()["project"]["name"] == name);
+    app.tell(json!({ "do": "drop", "x": 600, "y": 400, "paths": [clip] }));
+    let saved = app.home().join(format!("Movies/{name}.uncut/project.json"));
+    let read = || -> Value {
+        let project = fs::read_to_string(&saved).unwrap_or_default();
+        serde_json::from_str(&project).unwrap_or_default()
+    };
+    app.until("the clip", |_| read()["media"][0]["probe"].is_object());
+    let canvas = read()["canvas"].take();
+    (canvas["width"].clone(), canvas["height"].clone())
+}
+
 #[test]
-fn the_first_clip_gives_a_new_project_its_shape() {
+fn the_first_clip_gives_its_shape_to_a_project_for_which_none_was_chosen() {
     let place = Place::new();
+    let clip = place.clip("shot.mp4", 1);
     let mut app = place.open();
     app.key("cmd+w");
     app.until("closed", |app| app.state()["project"].is_null());
     app.key("cmd+n");
     app.write("From a clip");
-    app.press("Create project");
-    app.until("made", |app| {
-        app.state()["project"]["name"] == "From a clip"
+    app.picture("new-project-matching");
+    let size = size_with_a_clip(&mut app, "From a clip", &clip);
+    assert_eq!(size, (json!(640), json!(360)));
+    app.until("told", |app| {
+        app.says("The project is 640 × 360 at 30 fps now, like shot.mp4")
     });
-    let clip = place.clip("shot.mp4", 1);
-    app.tell(json!({ "do": "drop", "x": 600, "y": 400, "paths": [clip] }));
-    let saved = app.home().join("Movies/From a clip.uncut/project.json");
-    app.until("the shape of the clip", |_| {
-        let project = fs::read_to_string(&saved).unwrap_or_default();
-        let project: Value = serde_json::from_str(&project).unwrap_or_default();
-        project["canvas"]["width"] == 640 && project["canvas"]["height"] == 360
-    });
+    app.picture("new-project-matched");
+
+    app.key("cmd+n");
+    let upright = "Vertical, 1080 × 1920, 30 fps";
+    app.until("the sheet", |app| app.find(upright).is_some());
+    app.write("Upright");
+    app.press(upright);
+    app.picture("new-project-vertical");
+    let size = size_with_a_clip(&mut app, "Upright", &clip);
+    assert_eq!(size, (json!(1080), json!(1920)));
 }

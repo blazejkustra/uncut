@@ -97,7 +97,7 @@ impl Projects {
             }
             _ => ProjectError::io(&folder, error),
         })?;
-        if let Err(error) = fill(&folder, &file.text, new.matches_first_clip) {
+        if let Err(error) = fill(&folder, &file.text, new) {
             let _ = fs::remove_dir_all(&folder);
             return Err(ProjectError::io(&folder, error));
         }
@@ -228,12 +228,19 @@ pub(crate) fn take_lock(folder: &Path) -> Result<Option<FileLock>, ProjectError>
     }
 }
 
-fn fill(folder: &Path, project: &str, matches_first_clip: bool) -> std::io::Result<()> {
+/// What the note of a project that waits for its first clip says: the format it was made with.
+/// Another one was chosen since.
+pub fn format_note(canvas: &Canvas) -> String {
+    format!("{} {} {}", canvas.width, canvas.height, canvas.fps)
+}
+
+fn fill(folder: &Path, project: &str, new: &NewProject) -> std::io::Result<()> {
     for name in ["graphics", "media", CACHE] {
         fs::create_dir(folder.join(name))?;
     }
-    if matches_first_clip {
-        fs::write(folder.join(CACHE).join(MATCH_FIRST_CLIP), "")?;
+    if new.matches_first_clip {
+        let note = folder.join(CACHE).join(MATCH_FIRST_CLIP);
+        fs::write(note, format_note(&new.canvas))?;
     }
     fs::write(folder.join(".gitignore"), GITIGNORE)?;
     write_in_project(folder, PROJECT_FILE, project)
