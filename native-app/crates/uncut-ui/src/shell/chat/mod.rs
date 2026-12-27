@@ -29,7 +29,9 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::text::TextViewState;
 
 use self::composer::Answered;
-pub use self::composer::{Composer, chips_row, composer, file_chip, place_of, send_button};
+pub use self::composer::{
+    COMPOSER, Composer, chips_row, composer, file_chip, place_of, send_button,
+};
 pub use self::models::model_button;
 pub use self::plan::PlanPage;
 pub use self::suggest::{item_chip, moment_chip, words_chip};

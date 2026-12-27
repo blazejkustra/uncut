@@ -38,6 +38,7 @@ use self::section::Section;
 pub use self::text::LOOKS;
 use self::typed::{Target, Typed};
 use crate::desk::Models;
+use crate::menus::Ask;
 use crate::parts::{Button, Scrollbar};
 use crate::preferences::{prefer, preferences};
 use crate::session::Switched;
@@ -96,6 +97,17 @@ impl Inspector {
         cx.observe(&models.seen, |_, _, cx| cx.notify()).detach();
         cx.subscribe(&models.session, |this, _, _: &Switched, cx| this.switch(cx))
             .detach();
+        cx.subscribe(&models.desk, |this, _, ask: &Ask, cx| {
+            if let Ask::Inspect { shows_checks } = ask {
+                let tab = if *shows_checks {
+                    Tab::Checks
+                } else {
+                    Tab::Values
+                };
+                this.show(tab, cx);
+            }
+        })
+        .detach();
         redraw_when_still(&models.transport, cx);
         Self {
             captions: cx.new(|cx| CaptionCards::new(models.clone(), cx)),

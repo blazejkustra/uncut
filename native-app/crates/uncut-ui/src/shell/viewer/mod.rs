@@ -1,5 +1,6 @@
 //! The viewer: a place for the player's own view, with GPUI's layer over it, and the transport.
 
+mod agent_change;
 mod area;
 mod follow;
 mod framing;
@@ -98,7 +99,7 @@ impl Viewer {
             problem,
             overlay: cx.new(|cx| {
                 let area = picture_area.clone();
-                Overlay::new(models.clone(), toasts, area, framing.clone(), cx)
+                Overlay::new(models.clone(), toasts, area, framing.clone(), window, cx)
             }),
             transport: cx.new(|cx| TransportBar::new(models.clone(), framing.clone(), cx)),
             source: cx.new(|cx| SourceBar::new(models.clone(), cx)),

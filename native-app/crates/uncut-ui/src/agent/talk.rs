@@ -17,6 +17,8 @@ pub struct Talk {
     agents: Arc<dyn Agents>,
     state: Arc<AgentState>,
     shown: Option<String>,
+    /// Agents that finished while another one was shown.
+    unread: HashSet<String>,
     /// The user asked for one more, which shows as soon as it is there.
     awaits_agent: bool,
     pub chips: Vec<Chip>,
@@ -92,6 +94,7 @@ impl Talk {
             agents,
             state: Arc::default(),
             shown: None,
+            unread: HashSet::new(),
             awaits_agent: false,
             chips: Vec::new(),
             points_at_picture: false,
@@ -112,7 +115,9 @@ impl Talk {
             News::State(state) => {
                 let is_other = state.project != self.state.project;
                 self.look_for_new(&state);
+                self.note_finished(&state);
                 self.state = state;
+                self.read_shown();
                 if is_other {
                     self.start_over(cx);
                 }
@@ -138,6 +143,27 @@ impl Talk {
         }
     }
 
+    fn note_finished(&mut self, next: &AgentState) {
+        let works = |id: &str, state: &AgentState| {
+            let mut agents = state.agents.iter();
+            agents.any(|it| it.id == id && it.status != Status::Idle)
+        };
+        self.unread.retain(|id| !works(id, next));
+        let ids = next.agents.iter().map(|it| &it.id);
+        let finished = ids.filter(|id| works(id, &self.state) && !works(id, next));
+        self.unread.extend(finished.cloned());
+    }
+
+    fn read_shown(&mut self) {
+        if let Some(id) = self.agent().map(|it| it.id.clone()) {
+            self.unread.remove(&id);
+        }
+    }
+
+    pub fn is_unread(&self, agent: &str) -> bool {
+        self.unread.contains(agent)
+    }
+
     pub fn order_new_agent(&mut self, name: Option<String>, focus: Focus) {
         self.awaits_agent = true;
         self.order(Order::NewAgent { name, focus });
@@ -146,6 +172,7 @@ impl Talk {
     /// Another project is open. It has its own choices.
     fn start_over(&mut self, cx: &mut Context<Self>) {
         self.shown = None;
+        self.unread.clear();
         self.awaits_agent = false;
         self.refused = None;
         self.chips.clear();
@@ -268,6 +295,7 @@ impl Talk {
 
     pub fn show(&mut self, agent: &str, cx: &mut Context<Self>) {
         self.shown = Some(agent.to_string());
+        self.read_shown();
         cx.notify();
     }
 

@@ -14,6 +14,7 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use uncut_model::{Id, Project};
+use uncut_protocol::agent::UiPanel;
 
 pub use brief::{Fact, KINDS, Topic, lines};
 pub use focus::Focus;
@@ -73,6 +74,19 @@ pub struct AgentState {
     pub take: Option<TakeAsked>,
     pub models: Vec<Model>,
     pub skills: Vec<Skill>,
+    pub showing: Option<Showing>,
+}
+
+/// What an agent points the user at. A window takes each one once.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Showing {
+    pub id: String,
+    pub agent: String,
+    /// Of the project that has it.
+    pub revision: u64,
+    pub frame: Option<f64>,
+    pub item: Option<Id>,
+    pub panel: Option<UiPanel>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

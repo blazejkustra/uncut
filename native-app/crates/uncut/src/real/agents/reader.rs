@@ -8,8 +8,8 @@ use std::time::Instant;
 use jiff::{Timestamp, ZonedDateTime};
 use uncut_protocol::agent as wire;
 use uncut_ui::agent::{
-    Agent, AgentState, Beat, ChatInfo, Chip, Context, Now, Plan, Queued, Request, Skill, Status,
-    Still, Trouble, Turn,
+    Agent, AgentState, Beat, ChatInfo, Chip, Context, Now, Plan, Queued, Request, Showing, Skill,
+    Status, Still, Trouble, Turn,
 };
 use uncut_ui::when::on_day;
 
@@ -218,6 +218,7 @@ impl Reader {
             turns,
             models: models::all(),
             skills: self.skills.clone(),
+            showing: state.ui.as_ref().map(|ui| showing(ui, &state.turns)),
         };
         self.state = Some(state);
         shown
@@ -441,6 +442,23 @@ fn cards(agent: &wire::AgentInfo) -> impl Iterator<Item = &wire::Approval> {
 
 fn intended_of(plan: &Arc<wire::AgentPlan>) -> Option<&[wire::IntendedFinding]> {
     plan.intended.as_deref()
+}
+
+/// Its id begins with that of its turn.
+fn showing(ui: &wire::AgentUi, turns: &[wire::AgentTurn]) -> Showing {
+    let of = ui.id.rsplit_once('-').map(|(turn, _)| turn);
+    let turn = turns
+        .iter()
+        .rev()
+        .find(|it| Some(it.turn.id.as_str()) == of);
+    Showing {
+        id: ui.id.clone(),
+        agent: turn.map_or("", |it| agent_of(&it.turn)).to_string(),
+        revision: u64::try_from(ui.revision).unwrap_or_default(),
+        frame: ui.frame,
+        item: ui.select.clone(),
+        panel: ui.panel,
+    }
 }
 
 /// None while there is neither a brief nor a storyboard.

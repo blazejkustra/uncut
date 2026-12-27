@@ -267,6 +267,8 @@ impl ToolCaller {
 
     pub async fn show(&self, shown: Shown, revision: i64) {
         self.with_turn(move |team, agent| {
+            let members = team.loaded.iter_mut().flat_map(|it| &mut it.members);
+            members.for_each(|member| member.ui = None);
             if let Some(member) = team.member_mut(agent)
                 && let Some(running) = &mut member.running
             {

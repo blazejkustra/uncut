@@ -40,6 +40,9 @@ pub struct Composer {
     scroll: ScrollHandle,
 }
 
+/// The key context while a message is written.
+pub const COMPOSER: &str = "Composer";
+
 /// Where the user is, for a message.
 pub fn place_of(models: &Models, cx: &App) -> Place {
     let session = models.session.read(cx);
@@ -808,6 +811,7 @@ impl Render for Composer {
                 this.focus(window, cx);
             }));
         div()
+            .key_context(COMPOSER)
             .relative()
             .flex_none()
             .p(px(12.0))

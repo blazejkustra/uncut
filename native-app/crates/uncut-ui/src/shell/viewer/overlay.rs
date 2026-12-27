@@ -8,6 +8,7 @@ use gpui::{
 use uncut_core::source::media_of;
 use uncut_model::{Item, ItemType};
 
+use super::agent_change::AgentChange;
 use super::area::AreaPick;
 use super::follow::FollowPick;
 use super::framing::{Framing, PictureArea};
@@ -32,6 +33,7 @@ pub struct Overlay {
     follow: Entity<FollowPick>,
     source: Entity<SourcePicture>,
     spot: Entity<NoteSpot>,
+    change: Entity<AgentChange>,
     pub on_picture: Entity<OnPicture>,
     pub notes: Vec<SharedString>,
 }
@@ -42,6 +44,7 @@ impl Overlay {
         toasts: Entity<Toasts>,
         picture: PictureArea,
         framing: Entity<Framing>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
@@ -55,6 +58,7 @@ impl Overlay {
             on_picture: cx.new(|cx| OnPicture::new(models.clone(), picture.clone(), framing, cx)),
             area: cx.new(|cx| AreaPick::new(models.clone(), picture.clone(), cx)),
             follow: cx.new(|cx| FollowPick::new(models.clone(), picture.clone(), cx)),
+            change: cx.new(|cx| AgentChange::new(models.clone(), window, cx)),
             source: cx.new(|cx| SourcePicture::new(models.clone(), cx)),
             spot: cx.new(|cx| NoteSpot::new(models.clone(), picture.clone(), cx)),
             models,
@@ -255,6 +259,7 @@ impl Render for Overlay {
             .child(self.follow.clone())
             .child(self.source.clone())
             .child(corner)
+            .child(self.change.clone())
             .child(self.toasts.clone());
         takes_files(over, &self.models)
     }

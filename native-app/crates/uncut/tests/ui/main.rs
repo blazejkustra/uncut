@@ -47,6 +47,7 @@ mod sections;
 mod settings;
 mod shell;
 mod shortcuts;
+mod shown;
 mod slides;
 mod sounds;
 mod source;

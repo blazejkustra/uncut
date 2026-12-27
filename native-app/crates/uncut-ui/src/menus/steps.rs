@@ -34,6 +34,8 @@ pub enum Ask {
     WriteMessage,
     /// The chat of an agent shows the turn it does now.
     ShowWork(Id),
+    /// The Inspector shows what is selected, or what the checks found.
+    Inspect { shows_checks: bool },
     /// The track's name is typed in its head.
     RenameTrack(Id),
     /// The media is chosen and in sight in the library.
@@ -170,11 +172,17 @@ pub fn show_keys(on: &On, models: &Models, _: &mut Window, cx: &mut App) {
 }
 
 pub fn open_library(section: Section, models: &Models, window: &mut Window, cx: &mut App) {
+    models
+        .desk
+        .update(cx, |desk, cx| desk.open_section(section, cx));
+    open_panel(Panel::Library, models, window, cx);
+}
+
+pub fn open_panel(panel: Panel, models: &Models, window: &mut Window, cx: &mut App) {
     let still = models.is_still(cx);
     models.desk.update(cx, |desk, cx| {
-        desk.open_section(section, cx);
-        if !desk.is_open(Panel::Library, window) {
-            desk.toggle(Panel::Library, still, window, cx);
+        if !desk.is_open(panel, window) {
+            desk.toggle(panel, still, window, cx);
         }
     });
 }

@@ -47,8 +47,8 @@ use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 
 #[cfg(feature = "driver")]
 use self::chat::Composer;
+pub use self::chat::{COMPOSER, item_chip, moment_chip, words_chip};
 use self::chat::{Chat, PlanPage};
-pub use self::chat::{item_chip, moment_chip, words_chip};
 use self::divider::Dividers;
 use self::dropping::{drop_hint, hear_links, hover_again};
 pub use self::dropping::{link_of, takes_files};
@@ -61,10 +61,10 @@ use self::library::Library;
 pub use self::library::add_to_timeline;
 pub use self::link::{open as import_from_link, open_with as import_this_link};
 pub use self::missing::open as find_missing;
-use self::pointers::Pointers;
-pub use self::rail::Rail;
 use self::notes::paste_notes;
 pub use self::notes::{ask_about_note, choose_notes, take_notes};
+use self::pointers::Pointers;
+pub use self::rail::Rail;
 use self::title_bar::TitleBar;
 pub use self::title_bar::drag_area;
 use self::viewer::Viewer;
@@ -261,13 +261,15 @@ impl Shell {
             cx.defer(move |cx| keep_panels(&desk, cx));
         })
         .detach();
-        cx.subscribe_in(&models.desk, window, |this, _, ask: &Ask, window, cx| {
-            match ask {
+        cx.subscribe_in(
+            &models.desk,
+            window,
+            |this, _, ask: &Ask, window, cx| match ask {
                 Ask::WriteMessage => this.write_message(window, cx),
                 Ask::ShowWork(agent) => this.show_work(agent, window, cx),
                 _ => {}
-            }
-        })
+            },
+        )
         .detach();
         cx.observe_in(&machine(cx), window, |this, _, window, cx| {
             first_start::offer(&this.models, window, cx);
@@ -523,8 +525,7 @@ impl Shell {
         }
         let lanes = self.timeline.read(cx).lanes.clone();
         let was_carrying = cx.stop_active_drag(window);
-        self.viewer
-            .update(cx, |viewer, cx| viewer.give_up_drag(cx));
+        self.viewer.update(cx, |viewer, cx| viewer.give_up_drag(cx));
         if lanes.update(cx, |lanes, cx| lanes.cancel(cx)) || was_carrying {
             return true;
         }

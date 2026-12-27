@@ -1,6 +1,7 @@
 use gpui::{
-    App, Context, IntoElement, ParentElement as _, Pixels, Point, Rgba, SharedString, Styled as _,
-    Window, div, point, px,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
+    Point, Rgba, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
+    point, px,
 };
 
 use super::Chat;
@@ -8,7 +9,7 @@ use crate::agent::{Agent, Focus, Order, Status};
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::menus::ask_name_of_new;
-use crate::parts::{Button, Entry, Item, Look as _, Popups};
+use crate::parts::{Button, Entry, Item, Look as _, Popups, Tip, icon, ring};
 use crate::theme;
 
 pub fn dot(colour: Rgba) -> impl IntoElement {
@@ -22,12 +23,40 @@ fn colour_of(agent: &Agent, place: usize) -> Rgba {
     }
 }
 
-fn state_of(agent: &Agent) -> &'static str {
+fn state_of(agent: &Agent, is_unread: bool) -> &'static str {
     match agent.status {
+        Status::Idle if is_unread => "Finished",
         Status::Idle => "",
         Status::Working => "Working",
         Status::Waiting => "Waiting for you",
     }
+}
+
+/// One that works has a dot. One that finished has a tick, which opens it.
+fn mark_of(place: usize, agent: &Agent, models: &Models, cx: &App) -> Option<AnyElement> {
+    if agent.status != Status::Idle {
+        return Some(dot(theme::agent(place)).into_any_element());
+    }
+    if !models.talk.read(cx).is_unread(&agent.id) {
+        return None;
+    }
+    let (talk, id) = (models.talk.clone(), agent.id.clone());
+    let name = SharedString::from(format!("{} has finished", agent.name));
+    let mark = div()
+        .id(("finished-agent", place))
+        .role(Role::Button)
+        .aria_label(name.clone())
+        .tooltip(Tip::view(name, SharedString::default(), None))
+        .tooltip_show_delay(theme::TOOLTIP_AFTER)
+        .tab_index(0)
+        .focus_visible(ring)
+        .p(px(4.0))
+        .rounded(theme::RADIUS_CONTROL)
+        .cursor_pointer()
+        .hover(|style| style.bg(theme::HOVER))
+        .on_click(move |_, _, cx| talk.update(cx, |talk, cx| talk.show(&id, cx)))
+        .child(icon(Icon::Check, 13.0, theme::agent(place)));
+    Some(mark.into_any_element())
 }
 
 type Give = fn(String) -> Order;
@@ -44,12 +73,13 @@ fn agents_menu(models: &Models, at: Point<Pixels>, cx: &App) -> Vec<Entry> {
     let shown = talk.agent().map(|agent| agent.id.clone());
     let mut entries: Vec<Entry> = Vec::new();
     for agent in &state.agents {
+        let doing = state_of(agent, talk.is_unread(&agent.id));
         let (talk, id) = (models.talk.clone(), agent.id.clone());
         let item = Item::new(agent.name.clone(), move |_, cx| {
             talk.update(cx, |talk, cx| talk.show(&id, cx));
         });
         let is_shown = Some(&agent.id) == shown.as_ref();
-        entries.push(item.key(state_of(agent)).checked(is_shown).into());
+        entries.push(item.key(doing).checked(is_shown).into());
     }
     let is_alone = state.agents.len() < 2;
     entries.push(Entry::Line);
@@ -131,8 +161,10 @@ impl Chat {
         let place = talk.place();
         let agent = talk.agent().cloned().unwrap_or_default();
         let others = talk.state().agents.iter().enumerate();
-        let others = others.filter(|(index, it)| *index != place && it.status != Status::Idle);
-        let others: Vec<_> = others.map(|(index, _)| dot(theme::agent(index))).collect();
+        let others = others.filter(|(index, _)| *index != place);
+        let others: Vec<_> = others
+            .filter_map(|(index, it)| mark_of(index, it, &self.models, cx))
+            .collect();
         let has_plan = talk.state().plan.is_some();
         let models = self.models.clone();
         let agents = Button::quiet("agent", SharedString::from(agent.name.clone()))
@@ -174,7 +206,7 @@ impl Chat {
             .pr(px(8.0))
             .child(dot(colour_of(&agent, place)))
             .child(agents)
-            .child(div().flex().gap(px(4.0)).children(others))
+            .child(div().flex().items_center().gap(px(4.0)).children(others))
             .child(div().flex_1())
             .child(plan)
             .child(start)
