@@ -117,6 +117,7 @@ fn player(transport: &Transport) -> Value {
         "skipped": stats.skipped,
         "late": stats.late,
         "stalledMs": stats.stalled.as_secs_f64() * 1000.0,
+        "slowestMs": stats.slowest.as_secs_f64() * 1000.0,
         "lanes": stats.lanes,
     })
 }

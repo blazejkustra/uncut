@@ -25,28 +25,36 @@ interface Pointer {
   /** Of the ruler. */
   readonly place: Place;
   readonly down: (x: number, y: number) => Promise<unknown>;
-  readonly drag: (x: number, y: number) => Promise<unknown>;
+  /** Milliseconds the window took for the move, where the app says. */
+  readonly drag: (x: number, y: number) => Promise<number | undefined>;
   readonly up: (x: number, y: number) => Promise<unknown>;
+  /** Pictures shown so far, where the app says. */
+  readonly drawn?: () => Promise<number>;
   readonly close: () => Promise<void>;
 }
 
 /** Holds the playhead and moves it to and fro over the ruler, one way in four seconds. */
-async function scrub({ place, down, drag, up }: Pointer) {
+async function scrub({ place, down, drag, up, drawn }: Pointer) {
   const y = place.y;
   const at = (seconds: number) => {
     const way = (seconds / 4) % 2;
     return place.x + place.width * (0.05 + 0.9 * (way < 1 ? way : 2 - way));
   };
   await down(at(0), y);
+  const drawnBefore = await drawn?.();
   const started = performance.now();
+  const times: Array<number> = [];
   let moves = 0;
   while (performance.now() - started < SECONDS * 1000) {
-    await drag(at((performance.now() - started) / 1000), y);
+    times.push((await drag(at((performance.now() - started) / 1000), y)) ?? 0);
     moves += 1;
     await wait(Math.max(0, started + (moves * 1000) / MOVES_PER_SECOND - performance.now()));
   }
+  const pictures = drawnBefore === undefined ? undefined : (await drawn!()) - drawnBefore;
   await up(at(SECONDS), y);
-  return moves;
+  times.sort((a, b) => a - b);
+  const windowMs = pictures === undefined ? undefined : { median: times[times.length >> 1], p99: times[Math.floor(times.length * 0.99)], worst: times.at(-1) };
+  return { moves, pictures, windowMs };
 }
 
 async function nativePointer(dataDir: string, project: string): Promise<Pointer> {
@@ -58,12 +66,14 @@ async function nativePointer(dataDir: string, project: string): Promise<Pointer>
   const { lanesAt } = await ask<{ lanesAt: ReadonlyArray<number> }>({ do: "state" });
   const [x = 0, top = 0, width = 0] = lanesAt;
   const pointer = (kind: string) => (x: number, y: number) => ask({ do: "pointer", kind, x, y, clicks: 1, held: {} });
+  const drag = async (x: number, y: number) => (await ask<{ ms: number }>({ do: "pointer", kind: "drag", x, y, clicks: 1, held: {}, at_once: true })).ms;
   return {
     pid: app.pid,
     place: { x, y: top - 10, width },
     down: pointer("down"),
-    drag: pointer("drag"),
+    drag,
     up: pointer("up"),
+    drawn: async () => (await ask<{ player: { drawn: number } }>({ do: "state" })).player.drawn,
     close: async () => {
       await ask({ do: "quit" }).catch(() => undefined);
       close();
@@ -93,7 +103,10 @@ async function typescriptPointer(dataDir: string, project: string): Promise<Poin
       await page.mouse.move(x, y);
       await page.mouse.down();
     },
-    drag: (x, y) => page.mouse.move(x, y),
+    drag: async (x, y) => {
+      await page.mouse.move(x, y);
+      return undefined;
+    },
     up: () => page.mouse.up(),
     close: () => app.close(),
   };
@@ -110,8 +123,8 @@ for (let run = 0; run < Number(values.runs); run++) {
     const pointer = await open(join(folder, "data"), project);
     try {
       await wait(SETTLE_MS);
-      const { value: moves, usage } = await usageDuring(pointer.pid, () => scrub(pointer));
-      samples.push({ moves, ...usage });
+      const { value, usage } = await usageDuring(pointer.pid, () => scrub(pointer));
+      samples.push({ ...value, ...usage });
       console.log(JSON.stringify(samples.at(-1)));
     } finally {
       await pointer.close();

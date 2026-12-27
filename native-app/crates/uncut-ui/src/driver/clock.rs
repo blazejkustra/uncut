@@ -32,6 +32,8 @@ pub enum Timed {
         #[serde(default)]
         held: Held,
     },
+    /// From the press of Space until the playhead moves.
+    Play,
 }
 
 /// What the window shows of the project.
@@ -40,7 +42,10 @@ struct Seen {
     dir: Option<String>,
     clips: usize,
     pictures: u64,
+    frame: f64,
 }
+
+const SPACE: u16 = 49;
 
 fn seen(shell: &Shell, cx: &gpui::App) -> Seen {
     let models = &shell.models;
@@ -50,6 +55,7 @@ fn seen(shell: &Shell, cx: &gpui::App) -> Seen {
         dir: session.open().map(|open| open.snapshot.dir.clone()),
         clips: board.map_or(0, |board| board.clips().count()),
         pictures: models.transport.read(cx).player().stats().drawn,
+        frame: models.transport.read(cx).player().position().frame,
     }
 }
 
@@ -75,6 +81,10 @@ impl Driven {
             Timed::Key { code, held } => {
                 self.hands.key(code, held);
                 Box::new(move |now| now.clips != before.clips)
+            }
+            Timed::Play => {
+                self.hands.key(SPACE, Held::default());
+                Box::new(move |now| now.frame > before.frame)
             }
         };
         loop {
@@ -135,16 +145,22 @@ impl Driven {
             Shown::Settings(_) => None,
         })?;
         let client = client.ok_or("This window has no project")?;
-        match method {
-            ProjectEdit::NAME => ask::<ProjectEdit>(&client, payload).await,
-            ProjectUndo::NAME => ask::<ProjectUndo>(&client, payload).await,
-            ProjectRedo::NAME => ask::<ProjectRedo>(&client, payload).await,
-            ProjectGet::NAME => ask::<ProjectGet>(&client, payload).await,
-            HistoryJump::NAME => ask::<HistoryJump>(&client, payload).await,
-            MediaImport::NAME => ask::<MediaImport>(&client, payload).await,
-            ExportStart::NAME => ask::<ExportStart>(&client, payload).await,
-            _ => Err(format!("The driver can't call {method}")),
-        }
+        // On the main thread the answer would wait for the window to draw what it changed.
+        let asked = ask_by_name(client, method.to_string(), payload);
+        cx.background_executor().spawn(asked).await
+    }
+}
+
+async fn ask_by_name(client: Arc<dyn Client>, method: String, payload: Value) -> Reply {
+    match method.as_str() {
+        ProjectEdit::NAME => ask::<ProjectEdit>(&client, payload).await,
+        ProjectUndo::NAME => ask::<ProjectUndo>(&client, payload).await,
+        ProjectRedo::NAME => ask::<ProjectRedo>(&client, payload).await,
+        ProjectGet::NAME => ask::<ProjectGet>(&client, payload).await,
+        HistoryJump::NAME => ask::<HistoryJump>(&client, payload).await,
+        MediaImport::NAME => ask::<MediaImport>(&client, payload).await,
+        ExportStart::NAME => ask::<ExportStart>(&client, payload).await,
+        _ => Err(format!("The driver can't call {method}")),
     }
 }
 

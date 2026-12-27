@@ -74,6 +74,9 @@ enum Order {
         clicks: isize,
         #[serde(default)]
         held: Held,
+        /// Draws once and answers with the milliseconds that took, for moves in quick succession.
+        #[serde(default)]
+        at_once: bool,
     },
     Scroll {
         x: f64,
@@ -287,7 +290,14 @@ impl Driven {
                 y,
                 clicks,
                 held,
-            } => hands.pointer(kind, (x, y), clicks, held),
+                at_once,
+            } => {
+                let start = Instant::now();
+                hands.pointer(kind, (x, y), clicks, held);
+                if at_once {
+                    return Ok(self.draw_at_once(start, cx));
+                }
+            }
             Order::Scroll {
                 x,
                 y,
@@ -342,6 +352,13 @@ impl Driven {
         if self.is_alive(cx) {
             self.host.draw_now(self.view);
         }
+    }
+
+    fn draw_at_once(&self, start: Instant, cx: &mut AsyncApp) -> Value {
+        if self.is_dirty(cx) {
+            self.host.draw_now(self.view);
+        }
+        json!({ "ms": start.elapsed().as_secs_f64() * 1000.0 })
     }
 
     fn is_alive(&self, cx: &mut AsyncApp) -> bool {

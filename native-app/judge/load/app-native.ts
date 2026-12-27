@@ -17,7 +17,7 @@ interface State {
   readonly frame: number;
   readonly playing: boolean;
   readonly firstDrawnAt: number | null;
-  readonly player: { readonly drawn: number; readonly skipped: number; readonly late: number };
+  readonly player: { readonly drawn: number; readonly skipped: number; readonly late: number; readonly stalledMs: number; readonly slowestMs: number };
   readonly exports: ReadonlyArray<ExportJob>;
 }
 
@@ -78,7 +78,8 @@ async function launch(dataDir: string, projects: ReadonlyArray<string>): Promise
     if (!(await state()).playing) throw new Error("it doesn't play");
     const played = await ask<object>({ do: "watchPlay" });
     const { player } = await state();
-    const pictures = { drawn: player.drawn - before.player.drawn, skipped: player.skipped - before.player.skipped };
+    const grown = (key: "drawn" | "skipped" | "late" | "stalledMs") => player[key] - before.player[key];
+    const pictures = { drawn: grown("drawn"), skipped: grown("skipped"), late: grown("late"), stalledMs: grown("stalledMs"), slowestMs: player.slowestMs };
     console.log(`played: ${JSON.stringify({ ...played, pictures })}`);
   };
 

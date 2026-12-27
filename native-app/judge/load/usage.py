@@ -25,6 +25,8 @@ FIELDS = (
     "pinstructions pcycles energy_nj penergy_nj"
 ).split()
 SHARED_PROCESSES = ("WindowServer", "VTDecoderXPCService", "VTEncoderXPCService", "coreaudiod")
+DECODER = "VTDecoderXPCService"
+IDLE_DECODER_SECONDS = 0.1
 GPU_POLL_SECONDS = 1.0
 
 
@@ -60,6 +62,7 @@ def counters(info):
         "idle_wakeups": info.pkg_idle_wkups,
         "interrupt_wakeups": info.interrupt_wkups,
         "energy_j": info.energy_nj / 1e9,
+        "megacycles": info.cycles / 1e6,
     }
 
 
@@ -125,13 +128,14 @@ class Watch:
     def __init__(self, root):
         self.root = root
         self.members = set()
-        self.growth = {name: Growth() for name in ("cpu", "idle_wakeups", "interrupt_wakeups", "energy_j")}
+        self.growth = {name: Growth() for name in ("cpu", "idle_wakeups", "interrupt_wakeups", "energy_j", "megacycles")}
         self.gpu = Growth()
         self.gpu_owner = {}
         self.everyone = Growth()
         self.commands = {}
         self.peak_rss = 0
         self.peak_footprint = 0
+        self.decoders = {}
         self.samples = 0
 
     def sample_processes(self):
@@ -152,9 +156,26 @@ class Watch:
         for pid, row in rows.items():
             self.everyone.see(pid, row["cpu"])
             self.commands[pid] = os.path.basename(row["command"])
+        self.sample_decoders(rows)
         self.peak_rss = max(self.peak_rss, rss)
         self.peak_footprint = max(self.peak_footprint, footprint)
         self.samples += 1
+
+    def sample_decoders(self, rows):
+        for pid, row in rows.items():
+            info = rusage(pid) if row["command"].endswith("/" + DECODER) else None
+            if info is None:
+                continue
+            decoder = self.decoders.setdefault(pid, {"first": info, "peak": 0})
+            decoder["last"] = info
+            decoder["peak"] = max(decoder["peak"], info.phys_footprint)
+
+    def busy_decoders(self):
+        """Every app has a decoder service of its own; the one we watch is among those at work."""
+        for decoder in self.decoders.values():
+            spent = {name: value - counters(decoder["first"])[name] for name, value in counters(decoder["last"]).items()}
+            if spent["cpu"] > IDLE_DECODER_SECONDS:
+                yield spent["megacycles"], decoder["peak"]
 
     def sample_gpu(self):
         first_sample = not self.gpu.last
@@ -177,6 +198,7 @@ class Watch:
 
     def report(self, wall):
         per_second = lambda name: round(self.growth[name].total() / wall, 2)
+        decoders = list(self.busy_decoders())
         by_command = {}
         for pid in self.members:
             spent = self.growth["cpu"].last[pid] - self.growth["cpu"].first[pid]
@@ -191,6 +213,9 @@ class Watch:
             "idleWakeupsPerSecond": per_second("idle_wakeups"),
             "interruptWakeupsPerSecond": per_second("interrupt_wakeups"),
             "watts": per_second("energy_j"),
+            "megacyclesPerSecond": per_second("megacycles"),
+            "decoderMegacyclesPerSecond": round(sum(cycles for cycles, _ in decoders) / wall, 2),
+            "decoderPeakFootprintMb": round(sum(peak for _, peak in decoders) / 2**20),
             "peakRssMb": round(self.peak_rss / 2**20),
             "peakFootprintMb": round(self.peak_footprint / 2**20),
             "processes": len(self.members),
