@@ -41,7 +41,7 @@ fn apply(applied: &Applied, models: &Models, window: &mut Window, cx: &mut App) 
             return session.edit(plan, window, cx);
         };
         let chosen = session.cut.clone();
-        match chosen.map_or_else(|| cut_near(&board, module, playhead), Ok) {
+        match chosen.map_or_else(|| cut_near(&board, playhead), Ok) {
             Ok(cut) => put_on_cut(session, (&cut, module), seconds, window, cx),
             Err(problem) => session.edit(Err(problem), window, cx),
         }

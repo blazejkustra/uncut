@@ -387,6 +387,10 @@ fn is_on_drift(board: &Board, clip: &Clip, place: &Box, (x, y): (f32, f32)) -> b
 /// How far a trim handle reaches into a clip and out of it.
 const GRAB: (f32, f32) = (8.0, 4.0);
 
+fn reach_into(place: &Box) -> f32 {
+    GRAB.0.min(place.w / 3.0)
+}
+
 /// What lies under a point. Between two touching clips the nearer edge wins, and a clip keeps at
 /// least a third of its width for moving it.
 pub fn target_at(board: &Board, rows: &Rows, scale: &Scale, x: f32, y: f32) -> Target {
@@ -430,14 +434,18 @@ pub fn target_at(board: &Board, rows: &Rows, scale: &Scale, x: f32, y: f32) -> T
         }
     }
     let edges = near.iter().flat_map(|(clip, there)| {
-        let reach = GRAB.0.min(there.w / 3.0);
+        let reach = reach_into(there);
         [
             (*clip, Edge::Start, x - there.x, reach),
             (*clip, Edge::End, there.x + there.w - x, reach),
         ]
     });
+    let is_middle = near.iter().any(|(_, there)| {
+        let reach = reach_into(there);
+        there.x + reach < x && x < there.x + there.w - reach
+    });
     let edge = edges
-        .filter(|(_, _, inside, reach)| -GRAB.1 <= *inside && inside <= reach)
+        .filter(|(_, _, inside, reach)| !is_middle && -GRAB.1 <= *inside && inside <= reach)
         .min_by(|a, b| a.2.abs().total_cmp(&b.2.abs()));
     if let Some((clip, edge, ..)) = edge {
         return Target::Trim { lane, clip, edge };

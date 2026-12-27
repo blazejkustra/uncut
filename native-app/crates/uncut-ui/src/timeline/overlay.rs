@@ -172,13 +172,17 @@ impl Overlay<'_> {
             self.ghost(ghost, window, cx);
         }
         if let Some(frame) = plan.snapped {
-            let x = self.area.left() + px(self.scale.x(frame));
-            let line = Bounds::new(
-                point(x, self.area.top()),
-                size(px(1.0), self.area.size.height),
-            );
-            window.paint_quad(fill(line, theme::ACCENT));
+            self.stuck(frame, window);
         }
+    }
+
+    pub fn stuck(&self, frame: f64, window: &mut Window) {
+        let x = self.area.left() + px(self.scale.x(frame));
+        let line = Bounds::new(
+            point(x, self.area.top()),
+            size(px(1.0), self.area.size.height),
+        );
+        window.paint_quad(fill(line, theme::ACCENT));
     }
 
     fn row_of(&self, ghost: &Ghost) -> (f32, f32) {

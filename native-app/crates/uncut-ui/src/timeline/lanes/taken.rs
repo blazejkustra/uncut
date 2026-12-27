@@ -83,7 +83,7 @@ impl Lanes {
         };
         incoming.plan.as_ref().filter(|plan| plan.is_err())?;
         let frame = self.scale(cx).frame(self.local(incoming.pointer, cx).0);
-        let cut = cut_near(&*self.board(cx)?, module, frame).ok()?;
+        let cut = cut_near(&*self.board(cx)?, frame).ok()?;
         Some((cut, module, seconds))
     }
 

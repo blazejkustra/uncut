@@ -1,5 +1,6 @@
 //! The lanes with the clips, and everything the pointer does on them.
 
+mod blade;
 mod holds;
 mod keys;
 mod menus;
@@ -31,7 +32,7 @@ use super::incoming::{EffectDrag, Incoming, MediaDrag, NewDrag, SoundDrag, What}
 use super::key_lanes::KeyLanes;
 use super::overlay::Overlay;
 use super::paint::{Scene, signs_of};
-use super::plan::{Snap, blade, move_into_sync, pull};
+use super::plan::{Snap, move_into_sync, pull};
 use super::sound_line::Part;
 use crate::away;
 use crate::desk::Models;
@@ -43,6 +44,7 @@ use crate::shell::link_of;
 use crate::stage::{PickedKey, Tool};
 use crate::stills::Stills;
 use crate::theme;
+use blade::Cut;
 
 /// Within this distance of an edge a drag scrolls the lanes.
 const SCROLL_ZONE: f32 = 28.0;
@@ -62,6 +64,7 @@ pub struct Lanes {
     pressed_at: Option<Point<Pixels>>,
     incoming: Option<Incoming>,
     hover: Option<Target>,
+    blade: Option<Cut>,
     is_scrolling: bool,
     /// The playhead's frame while it is on a key.
     lit: Option<f64>,
@@ -102,6 +105,7 @@ impl Lanes {
             pressed_at: None,
             incoming: None,
             hover: None,
+            blade: None,
             is_scrolling: false,
             lit: None,
             focus: cx.focus_handle().tab_stop(true),
@@ -218,22 +222,15 @@ impl Lanes {
             Target::Sound { lane, clip, part } if tool == Tool::Select && !modifiers.modified() => {
                 self.press_sound(&board, (lane, clip), part, event, cx);
             }
-            Target::Clip { lane, clip }
-            | Target::Trim { lane, clip, .. }
-            | Target::Sound { lane, clip, .. }
-            | Target::Drift { lane, clip }
-            | Target::Transition { lane, clip, .. }
+            Target::Clip { .. }
+            | Target::Trim { .. }
+            | Target::Sound { .. }
+            | Target::Drift { .. }
+            | Target::Transition { .. }
                 if tool == Tool::Blade =>
             {
-                let clip = &board.lanes[lane].clips[clip];
-                let frame = self
-                    .scale(cx)
-                    .frame(self.local(event.position, cx).0)
-                    .round();
-                let plan = blade(&board, clip.id(), frame, solo);
-                self.models
-                    .session
-                    .update(cx, |session, cx| session.edit(plan, window, cx));
+                let hand = self.hand(event.position, &modifiers, cx);
+                self.press_blade(&board, hand, window, cx);
             }
             Target::Clip { lane, clip }
             | Target::Trim { lane, clip, .. }
@@ -694,6 +691,13 @@ impl Lanes {
         over.cuts(&board, cut.as_ref(), hover, window, cx);
         over.sound_handles(&board, hover, window);
         over.edge(&board, self.drag.as_ref(), self.hover.as_ref(), window);
+        let blade = self.blade.as_ref().filter(|cut| {
+            let is_out = self.models.stage.read(cx).tool == Tool::Blade;
+            is_out && cut.lane < board.lanes.len()
+        });
+        if let Some(cut) = blade {
+            over.blade(cut, window);
+        }
         if let Some(drag) = self.drag.as_ref().filter(|drag| drag.is_real) {
             over.drag(&kept, drag, window, cx);
         }
@@ -734,6 +738,8 @@ impl Lanes {
                 true => this.drag_to(event, window, cx),
                 false => {
                     this.hover(inside, cx);
+                    let hand = inside.map(|at| this.hand(at, &event.modifiers, cx));
+                    this.hover_blade(hand, cx);
                     this.skim(inside, cx);
                 }
             });

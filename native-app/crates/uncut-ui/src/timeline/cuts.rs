@@ -22,8 +22,8 @@ use crate::theme;
 const LEAST_WIDTH: f32 = 14.0;
 /// How far the edges of a transition reach into it and out of it.
 const EDGE: (f32, f32) = (5.0, 4.0);
-/// A click this near to a cut means the cut.
-const NEAR_CUT: f32 = 4.0;
+/// A click this near to a cut means the cut, or this part of a narrow clip.
+const NEAR_CUT: (f32, f32) = (4.0, 0.2);
 
 /// Where a transition lies: under the names of the clips it joins.
 pub fn transition_box(row: (f32, f32), scale: &Scale, clip: &Clip) -> Option<Box> {
@@ -82,7 +82,8 @@ pub fn is_near_cut(scale: &Scale, clip: &Clip, edge: Edge, x: f32) -> bool {
         Edge::Start => clip.start,
         Edge::End => clip.end(),
     };
-    (scale.x(frame) - x).abs() <= NEAR_CUT
+    let width = (clip.duration * scale.per_frame) as f32;
+    (scale.x(frame) - x).abs() <= NEAR_CUT.0.min(width * NEAR_CUT.1)
 }
 
 /// "Crossfade, 0.5 s"
@@ -187,24 +188,15 @@ fn trimmed(board: &Board, id: &str, module: &str, seconds: Option<f64>) -> Plann
     trim_to_fit(board, id, module, length_on(board, id, module, seconds))
 }
 
-/// The cut nearest to a frame that can take a transition, else the nearest one.
-pub fn cut_near(board: &Board, module: &str, frame: f64) -> Result<Id, String> {
-    let desk = board.desk();
-    let nearest = desk
-        .nearest_cut(frame)
-        .ok_or("Transitions go between two clips on the main track.")?;
-    let fits = |item: &str| matches!(desk.cut_fit(item, module, None), CutFit::Fits { .. });
-    let away = |at: f64| (at - frame).abs();
-    let mut fitting = desk.cuts();
-    fitting.retain(|cut| fits(&cut.item));
-    let cut = fitting
-        .into_iter()
-        .min_by(|a, b| away(a.frame).total_cmp(&away(b.frame)));
-    Ok(cut.unwrap_or(nearest).item)
+/// The cut a transition goes to, whether the clips there have footage for it or not.
+pub fn cut_near(board: &Board, frame: f64) -> Result<Id, String> {
+    let cut = board.desk().nearest_cut(frame);
+    let cut = cut.ok_or("Transitions go between two clips on the main track.")?;
+    Ok(cut.item)
 }
 
 pub fn drop_transition(board: &Board, module: &str, seconds: Option<f64>, frame: f64) -> Planned {
-    let cut = cut_near(board, module, frame)?;
+    let cut = cut_near(board, frame)?;
     let length = usual_length(module, board.fps, seconds);
     let plan = board.desk().set_transition(&cut, module, length);
     let plan = plan.map_err(|problem| with_names(board, &problem))?;
@@ -317,14 +309,12 @@ mod tests {
     }
 
     #[test]
-    fn a_dragged_transition_goes_to_the_nearest_cut_that_can_take_it() {
+    fn a_dragged_transition_goes_to_the_nearest_cut_or_nowhere() {
         let board = three_clips();
-        let on = |plan: Plan| plan.made(&board).map(|it| Board::new(&it)).unwrap();
-        let near_the_second = drop_transition(&board, "transition.crossfade", None, 118.0).unwrap();
-        let after = on(near_the_second);
-        assert!(after.clip("b").unwrap().item.transition_in.is_some());
+        let refused = drop_transition(&board, "transition.crossfade", None, 118.0);
+        assert!(refused.is_err());
         let dip = drop_transition(&board, "transition.dip-to-black", Some(0.4), 118.0).unwrap();
-        let after = on(dip);
+        let after = dip.made(&board).map(|it| Board::new(&it)).unwrap();
         let transition = after.clip("c").unwrap().item.transition_in.clone().unwrap();
         assert_eq!(transition.duration, 12.0);
     }

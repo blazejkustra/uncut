@@ -3,7 +3,8 @@
 use serde_json::{Value, json};
 
 use crate::app::{App, At, middle};
-use crate::real::clips;
+use crate::effects::show_group;
+use crate::real::{Place, clips, import};
 
 fn transition(app: &mut App, clip: usize) -> Value {
     clips(app, "V1")[clip]["transition"].clone()
@@ -148,4 +149,82 @@ fn a_sound_that_slid_comes_back_into_sync_and_a_clip_goes_faster() {
     app.press("2×");
     app.wait();
     assert_eq!(length(&mut app), (before / 2.0).round());
+}
+
+#[test]
+fn a_transition_dropped_where_footage_is_missing_offers_to_trim_that_cut() {
+    let place = Place::new();
+    let mut app = place.with_clip(6);
+    import(&mut app, &[&place.clip("other.mp4", 3)]);
+    app.press("Add other.mp4 to the end of the main track");
+    app.until("both", |app| clips(app, "V1").len() == 2);
+    app.key("c");
+    let middle = app.on_lane("V1", 90.0);
+    app.click(middle);
+    app.until("the cut", |app| clips(app, "V1").len() == 3);
+    app.key("v");
+    app.click(middle);
+    app.press("Effects");
+    show_group(&mut app, "All effects", "Transitions");
+    app.press("Dip to black");
+    app.until("the first one", |app| !transition(app, 1).is_null());
+    let first = transition(&mut app, 1);
+
+    let bare = clips(&mut app, "V1")[2]["start"].as_f64().unwrap();
+    let bare = app.on_lane("V1", bare);
+    let tile = app.place("Crossfade");
+    app.pull(tile, bare, "");
+    app.picture_now("cut-bare-drag");
+    app.pointer("up", bare, 1, "");
+    app.until("the offer", |app| app.find("Trim to fit").is_some());
+    app.picture("cut-bare");
+    assert_eq!(transition(&mut app, 1), first);
+    assert!(transition(&mut app, 2).is_null());
+    app.press("Trim to fit");
+    app.until("the transition", |app| {
+        transition(app, 2)[0] == "transition.crossfade"
+    });
+    assert_eq!(transition(&mut app, 1), first);
+}
+
+#[test]
+fn a_clip_a_few_pixels_wide_can_be_chosen_and_removed() {
+    let mut app = App::film();
+    app.key("c");
+    for frame in [150.0, 153.0, 156.0] {
+        let at = app.on_lane("V1", frame);
+        app.click_with(at, "cmd");
+    }
+    app.key("v");
+    let before = clips(&mut app, "V1");
+    let narrow = before[2].clone();
+    let width = narrow["duration"].as_f64().unwrap() * app.number("perFrame");
+    assert!(width < 8.0, "{width}");
+    let at = app.on_lane("V1", narrow["start"].as_f64().unwrap() + 1.5);
+    app.click(at);
+    app.picture("cut-narrow");
+    assert_eq!(
+        app.selected().first().map(String::as_str),
+        narrow["id"].as_str()
+    );
+    app.key("shift+delete");
+    assert_eq!(clips(&mut app, "V1").len(), before.len() - 1);
+}
+
+#[test]
+fn the_blade_sticks_to_the_playhead_while_snapping_is_on() {
+    let mut app = App::film();
+    let ruler = app.state()["lanesAt"][1].as_f64().unwrap() - 6.0;
+    let playhead = app.on_lane("V1", 150.0);
+    app.click(At(playhead.0, ruler));
+    let playhead = app.number("frame").floor();
+    app.key("c");
+    let near = app.on_lane("V1", playhead + 2.0);
+    app.pointer("move", near, 0, "");
+    app.picture("blade-snaps");
+    app.click_with(near, "cmd");
+    assert_eq!(clips(&mut app, "V1")[2]["start"], playhead + 2.0);
+    app.key("cmd+z");
+    app.click(near);
+    assert_eq!(clips(&mut app, "V1")[2]["start"], playhead);
 }
