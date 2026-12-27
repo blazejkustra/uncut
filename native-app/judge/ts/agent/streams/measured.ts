@@ -179,8 +179,15 @@ function timelineOf(rng: Random): Array<Json> {
   ];
 }
 
+/** Any file is a model to the server. Without one it downloads 574 MB before it finds that there is nothing to hear. */
+function installSpeechModel(play: Play) {
+  mkdirSync(play.path("data/models"), { recursive: true });
+  writeFileSync(play.path("data/models/ggml-large-v3-turbo-q5_0.bin"), "no model");
+}
+
 /** Fills the open film with footage that was measured already. */
 export async function fillFilm(play: Play, seed: number) {
+  installSpeechModel(play);
   const rng = new Random(seed);
   const footage = footageOf(rng);
   for (const one of footage) await store(play, one);

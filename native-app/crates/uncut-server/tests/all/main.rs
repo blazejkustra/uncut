@@ -36,3 +36,13 @@ mod watcher;
 
 #[path = "../support/mod.rs"]
 mod support;
+
+/// `.cargo/local-only.sh` sees to it, so no test sends a key or a file away. The address is one for
+/// documentation that nobody has.
+#[test]
+fn a_test_reaches_only_this_computer() {
+    let address = std::net::SocketAddr::from(([192, 0, 2, 1], 443));
+    let tried = std::net::TcpStream::connect_timeout(&address, std::time::Duration::from_secs(1));
+    let refused = tried.unwrap_err().kind();
+    assert_eq!(refused, std::io::ErrorKind::PermissionDenied);
+}

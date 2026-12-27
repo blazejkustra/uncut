@@ -15,6 +15,7 @@ use cargo_metadata::Message;
 
 use crate::cargo;
 
+const LOCAL_ONLY: &str = ".cargo/local-only.sh";
 const SIDE_BY_SIDE: usize = 4;
 /// They begin first, as nothing else takes as long.
 const LONG: [&str; 3] = ["uncut ui", "uncut-server all", "uncut-mac all"];
@@ -41,7 +42,8 @@ impl TestFile {
         let started = Instant::now();
         let said = self.program.with_extension("log");
         let writer = File::create(&said)?;
-        let status = Command::new(&self.program)
+        let status = Command::new(cargo::workspace_root().join(LOCAL_ONLY))
+            .arg(&self.program)
             .arg("--quiet")
             .current_dir(&self.folder)
             .env("CARGO_MANIFEST_DIR", &self.folder)
