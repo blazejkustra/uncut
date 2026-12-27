@@ -42,9 +42,14 @@ pub(super) async fn media(core: &Core, path: &str, request: &HeaderMap) -> Respo
     let Some(file) = file else {
         return with_cors(not_found());
     };
+    send(&file, request).await
+}
+
+/// The file or the part of it that is asked for.
+pub(super) async fn send(file: &Path, request: &HeaderMap) -> Response {
     let asked = request.get(header::RANGE);
     let asked = asked.and_then(|range| range.to_str().ok());
-    with_cors(serve(&file, asked).await.unwrap_or_else(|error| {
+    with_cors(serve(file, asked).await.unwrap_or_else(|error| {
         if error.kind() == ErrorKind::PermissionDenied {
             (StatusCode::FORBIDDEN, "Forbidden").into_response()
         } else {
@@ -90,7 +95,7 @@ pub(super) fn with_cors(mut response: Response) -> Response {
 }
 
 /// Ids have no dots and no slashes, so none of them is a way to another file.
-fn id_in(path: &str, route: &str) -> Option<String> {
+pub(super) fn id_in(path: &str, route: &str) -> Option<String> {
     let id = percent_decode_str(path.strip_prefix(route)?)
         .decode_utf8()
         .ok()?;

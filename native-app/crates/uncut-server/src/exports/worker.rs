@@ -17,6 +17,8 @@ use uncut_store::write_atomic;
 
 use super::order::{Told, WorkOrder, name_of};
 use super::system;
+#[cfg(target_os = "macos")]
+use crate::copies::run_as_copy_worker;
 use crate::library::ProjectFiles;
 
 pub(super) const ARGUMENT: &str = "export-worker";
@@ -32,7 +34,12 @@ const TELL_EVERY: Duration = Duration::from_millis(100);
 /// runs a service calls this first.
 pub fn run_as_export_worker() -> Option<ExitCode> {
     let is_asked = env::args_os().nth(1).is_some_and(|first| first == ARGUMENT);
-    is_asked.then(run)
+    is_asked.then(run).or_else(run_as_copy_worker)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn run_as_copy_worker() -> Option<ExitCode> {
+    None
 }
 
 fn run() -> ExitCode {

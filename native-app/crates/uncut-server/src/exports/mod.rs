@@ -19,13 +19,16 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use uncut_media::tools::Tools;
 use uncut_media::{Cancel, Encoders};
+use uncut_model::Project;
 use uncut_protocol::{
-    Answer, Export, ExportEncoder, ExportJob, ExportPhase, ExportStarted, Refusal,
+    Answer, Export, ExportEncoder, ExportJob, ExportPhase, ExportStarted, ExportStep,
+    ExportStepKind, Refusal,
 };
 
 use self::checks::{Accepted, Checks};
 use self::loudness::Questions;
 use self::order::{Told, WorkOrder, codec_of, encoder_of, name_of};
+use crate::copies::{Copies, NoCopy, Pins};
 use crate::refusals;
 use crate::service::{Core, Hub, Order, ShownProject};
 
@@ -69,6 +72,7 @@ enum Message {
 struct Work {
     job: String,
     order: WorkOrder,
+    project: Arc<Project>,
     encoder: Option<ExportEncoder>,
     cancel: Cancel,
 }
@@ -86,6 +90,7 @@ pub(crate) fn is_busy(jobs: &[ExportJob]) -> bool {
 
 impl Exports {
     pub fn start(
+        copies: Arc<Copies>,
         tools: Tools,
         tools_path: &OsStr,
         program: PathBuf,
@@ -102,6 +107,7 @@ impl Exports {
         });
         let line = Line {
             exports: Arc::clone(&exports),
+            copies,
             program,
             tools_path: tools_path.to_owned(),
         };
@@ -125,7 +131,11 @@ impl Exports {
             tools: &self.tools,
             in_use: open.values().map(|open| open.output.clone()).collect(),
         };
-        let Accepted { job, order } = checks.accept(project, asked)?;
+        let Accepted {
+            job,
+            order,
+            project,
+        } = checks.accept(project, asked)?;
         let encoder = checks.encoder_for(codec_of(order.codec), encoder_of(order.encoder));
         let (id, cancel) = (job.id.clone(), Cancel::default());
         let work = Work {
@@ -133,6 +143,7 @@ impl Exports {
             encoder: encoder.map(name_of),
             cancel: cancel.clone(),
             order,
+            project,
         };
         let output = work.order.output.clone();
         let waiting = Open {
@@ -189,6 +200,7 @@ impl Exports {
 /// The thread that lets the exports through one after another.
 struct Line {
     exports: Arc<Exports>,
+    copies: Arc<Copies>,
     program: PathBuf,
     tools_path: OsString,
 }
@@ -209,20 +221,44 @@ impl Line {
         }
         let begun = Instant::now();
         let mut news = News::new(&self.exports, work);
-        let told = child::run(
-            &self.program,
-            &self.tools_path,
-            &work.order,
-            &work.cancel,
-            child::Patience::default(),
-            |told| news.tell(told),
-        );
+        let told = self.make(work, &mut news);
         self.exports.open().remove(&work.job);
         self.exports.update(&work.job, |job| {
             finish(job, told);
             job.finished_at = Some(now());
             job.elapsed_seconds = Some((begun.elapsed().as_secs_f64() * 10.0).round() / 10.0);
         });
+    }
+
+    fn make(&self, work: &Work, news: &mut News) -> Told {
+        let _backwards = match self.ready_backwards(work, news) {
+            Ok(pins) => pins,
+            Err(NoCopy::Cancelled) => return Told::Cancelled,
+            Err(NoCopy::Failed(message)) => return Told::Failed { message },
+        };
+        child::run(
+            &self.program,
+            &self.tools_path,
+            &work.order,
+            &work.cancel,
+            child::Patience::default(),
+            |told| news.tell(told),
+        )
+    }
+
+    /// Makes what reversed clips read and the preview has no copy of yet.
+    fn ready_backwards(&self, work: &Work, news: &mut News) -> Result<Pins, NoCopy> {
+        let mut on_next = |done: usize, all: usize| {
+            let step = ExportStep {
+                kind: ExportStepKind::Reverse,
+                done: Some(done as f64),
+                total: Some(all as f64),
+            };
+            news.tell(Told::Preparing { step });
+        };
+        let folder = &work.order.folder;
+        self.copies
+            .ready_backwards(folder, &work.project, &work.cancel, &mut on_next)
     }
 
     /// False for a job that was cancelled while it waited.

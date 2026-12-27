@@ -6,6 +6,7 @@ mod agents;
 mod analyses;
 mod brand;
 pub mod cli;
+mod copies;
 mod exports;
 mod footage;
 mod footage_search;

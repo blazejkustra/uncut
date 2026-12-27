@@ -1,6 +1,7 @@
 pub mod agent;
 mod analysis;
 mod client;
+mod copies;
 mod footage;
 mod frames;
 mod generate;
@@ -17,6 +18,7 @@ pub use analysis::*;
 pub use client::{
     Answer, Client, Feed, Issue, Method, Payload, Refusal, Subscription, Wire, call, subscribe,
 };
+pub use copies::*;
 pub use footage::*;
 pub use frames::{ClientFrame, FIRST_CREDIT, Hello, PROTOCOL, Request, Response, Welcome};
 pub use generate::*;

@@ -13,11 +13,12 @@ use uncut_engine::MediaLibrary;
 use uncut_media::probe::probe_file;
 use uncut_media::tools::Tools;
 use uncut_media::{
-    Filmstrip, MediaAddress, MediaKind, Peaks, Poster, StripOf, file_key, find_filmstrip,
-    find_poster, make_filmstrip, make_poster, waveform_json,
+    Filmstrip, MediaAddress, MediaKind, Peaks, Poster, StripOf, find_filmstrip, find_poster,
+    make_filmstrip, make_poster, waveform_json,
 };
 use uncut_model::{Id, Media};
 
+use crate::copies::Copies;
 use crate::levels::Levels;
 use crate::library::graphics_file;
 use crate::service::{Shown, ShownMedia};
@@ -28,6 +29,7 @@ pub struct Footage(Arc<Inner>);
 
 struct Inner {
     shown: Arc<Shown>,
+    copies: Arc<Copies>,
     tools: Tools,
     /// One strip at a time: each decodes a whole file.
     strips: Mutex<()>,
@@ -36,9 +38,10 @@ struct Inner {
 }
 
 impl Footage {
-    pub(crate) fn new(shown: Arc<Shown>, tools: Tools) -> Self {
+    pub(crate) fn new(shown: Arc<Shown>, copies: Arc<Copies>, tools: Tools) -> Self {
         Self(Arc::new(Inner {
             shown,
+            copies,
             tools,
             strips: Mutex::default(),
             uses_proxies: AtomicBool::new(true),
@@ -106,14 +109,6 @@ impl Footage {
         );
         Peaks::from_json(&text.ok()??)
     }
-
-    fn cached(&self, media: &str, kind: &str, ending: &str) -> Option<MediaAddress> {
-        let shown = self.0.shown.media(media)?;
-        let key = file_key(&shown.path()).ok()?;
-        let folder = shown.folder.join(".cache").join(kind);
-        let file = folder.join(format!("{media}--{key}{ending}.mp4"));
-        file.is_file().then_some(MediaAddress::File(file))
-    }
 }
 
 impl ShownMedia {
@@ -146,11 +141,13 @@ impl MediaLibrary for Footage {
 
     fn proxy(&self, media: &Id) -> Option<MediaAddress> {
         let uses = self.0.uses_proxies.load(Ordering::Relaxed);
-        uses.then(|| self.cached(media, "proxies", "")).flatten()
+        let copy = uses.then(|| self.0.copies.small(media)).flatten();
+        copy.map(MediaAddress::File)
     }
 
     fn reversed(&self, media: &Id, part: ReversedRange) -> Option<MediaAddress> {
-        self.cached(media, "reversed", &format!("--{}-{}", part.from, part.to))
+        let copy = self.0.copies.backwards(media, part);
+        copy.map(MediaAddress::File)
     }
 
     fn matte(&self, _: &Id, _: &Cutout) -> Option<MediaAddress> {

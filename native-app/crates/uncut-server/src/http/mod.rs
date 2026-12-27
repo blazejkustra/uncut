@@ -1,5 +1,6 @@
 //! The service over the network: one WebSocket for the methods, and the files of the open project.
 
+mod copies;
 mod files;
 mod gate;
 mod library;
@@ -85,6 +86,7 @@ fn routes(core: Arc<Core>, gate: Arc<Gate>) -> Router {
         .route("/api/ping", get(ping))
         .route("/media/file/{*id}", get(media))
         .route("/media/thumb/{*id}", get(poster))
+        .route("/media/proxy/{*id}", get(copy))
         .route("/media/sfx/{*file}", get(effect))
         .route("/media/recent-thumb/{*id}", get(recent_picture))
         .route("/media/footage-thumb/{*at}", get(footage_picture))
@@ -131,6 +133,10 @@ async fn ping(State(core): State<Arc<Core>>) -> Response {
 
 async fn media(State(core): State<Arc<Core>>, uri: Uri, headers: HeaderMap) -> Response {
     files::media(&core, uri.path(), &headers).await
+}
+
+async fn copy(State(core): State<Arc<Core>>, uri: Uri, headers: HeaderMap) -> Response {
+    copies::copy(&core, uri.path(), &headers).await
 }
 
 async fn poster(State(core): State<Arc<Core>>, uri: Uri) -> Response {

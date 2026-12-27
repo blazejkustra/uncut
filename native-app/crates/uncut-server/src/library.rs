@@ -10,7 +10,7 @@ use uncut_core::effects::Cutout;
 use uncut_core::source::ReversedRange;
 use uncut_engine::MediaLibrary;
 use uncut_media::tools::Tools;
-use uncut_media::{Cancel, MediaAddress};
+use uncut_media::{Cancel, MediaAddress, find_backwards_copy};
 use uncut_model::{Id, Project};
 
 use crate::levels::Levels;
@@ -66,8 +66,10 @@ impl MediaLibrary for ProjectFiles {
         None
     }
 
-    fn reversed(&self, _: &Id, _: ReversedRange) -> Option<MediaAddress> {
-        None
+    fn reversed(&self, media: &Id, part: ReversedRange) -> Option<MediaAddress> {
+        let (from, to) = (part.from as u64, part.to as u64);
+        let copy = find_backwards_copy(&self.folder, media, self.path(media)?, from, to);
+        copy.map(MediaAddress::File)
     }
 
     fn matte(&self, _: &Id, _: &Cutout) -> Option<MediaAddress> {

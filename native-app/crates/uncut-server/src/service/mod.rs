@@ -30,6 +30,7 @@ pub(crate) use project_thread::ProjectThread;
 
 use crate::agents::{self, AgentDesk};
 use crate::analyses::{self, Analyses};
+use crate::copies::{self, Copies};
 use crate::exports::Exports;
 use crate::footage::Footage;
 use crate::footage_search::FootageIndex;
@@ -54,8 +55,11 @@ pub struct Options {
     pub version: String,
     /// Where ffmpeg and ffprobe are looked for.
     pub tools_path: OsString,
-    /// The program that makes exports: one that calls `run_as_export_worker` first.
+    /// The program that makes exports and draws small copies: one that calls `run_as_export_worker`
+    /// first.
     pub export_worker: PathBuf,
+    /// Whether heavy footage gets small copies for playback.
+    pub makes_small_copies: bool,
     /// Another server for the speech models, with the same file names.
     pub speech_model_address: Option<String>,
     /// The program between an agent and Uncut's tools: one that calls `run_as_mcp_bridge` first.
@@ -87,6 +91,7 @@ pub(crate) struct Core {
     pub imports: Imports,
     pub exports: Arc<Exports>,
     pub analyses: Arc<Analyses>,
+    pub copies: Arc<Copies>,
     pub agents: AgentDesk,
     pub plugins: Arc<Plugins>,
     pub making: Arc<Making>,
@@ -132,6 +137,8 @@ impl Options {
             version: env!("CARGO_PKG_VERSION").to_string(),
             tools_path: std::env::var_os("PATH").unwrap_or_default(),
             export_worker: std::env::current_exe().unwrap_or_default(),
+            makes_small_copies: std::env::var_os("UNCUT_PROXIES")
+                .is_none_or(|asked| asked != "off"),
             speech_model_address: std::env::var("UNCUT_WHISPER_MODEL_URL")
                 .ok()
                 .filter(|address| !address.is_empty()),
@@ -182,7 +189,15 @@ impl Service {
         );
         let (project, project_thread) = ProjectThread::start(projects, Arc::clone(&shown))?;
         let tools = Tools::find_in(&options.tools_path);
+        let (copies, copy_threads) = Copies::start(copies::Start {
+            tools: tools.clone(),
+            worker: options.export_worker.clone(),
+            shown: Arc::clone(&shown),
+            order: &order,
+            makes_small: options.makes_small_copies,
+        })?;
         let (exports, export_thread) = Exports::start(
+            Arc::clone(&copies),
             tools.clone(),
             &options.tools_path,
             options.export_worker,
@@ -198,7 +213,8 @@ impl Service {
             order: &order,
         });
         analyses.follow(&shown, exports.jobs(), runtime.handle());
-        let footage = Footage::new(Arc::clone(&shown), tools.clone());
+        copies.follow(exports.jobs(), runtime.handle());
+        let footage = Footage::new(Arc::clone(&shown), Arc::clone(&copies), tools.clone());
         let index = FootageIndex::start(
             &options.data_folder,
             &analyses,
@@ -246,6 +262,7 @@ impl Service {
             imports,
             exports,
             analyses,
+            copies,
             agents,
             plugins,
             making,
@@ -256,12 +273,14 @@ impl Service {
             runtime: runtime.handle().clone(),
         });
         core.agents.connect(&core);
+        let mut threads = vec![project_thread, import_thread, export_thread];
+        threads.extend(copy_threads);
         Ok(Self {
             core,
             footage,
             runtime: Some(runtime),
             agents: Some(agent_thread),
-            threads: vec![project_thread, import_thread, export_thread],
+            threads,
         })
     }
 
@@ -275,9 +294,11 @@ impl Service {
         self.footage.clone()
     }
 
-    /// Makes the analyses that run stand still while playback needs the computer.
+    /// Makes the analyses that run and the copies that are made stand still while playback needs the
+    /// computer.
     pub fn hold_analyses(&self, is_held: bool) {
         self.core.analyses.hold_for_playback(is_held);
+        self.core.copies.hold_for_playback(is_held);
     }
 
     pub(crate) fn block_on<T>(&self, work: impl Future<Output = T>) -> T {
@@ -307,6 +328,7 @@ impl Drop for Service {
         self.core.footage.indexer.close();
         self.core.analyses.stop();
         self.core.exports.stop();
+        self.core.copies.stop();
         self.core.imports.stop();
         self.core.project.stop();
         self.threads.drain(..).for_each(join);

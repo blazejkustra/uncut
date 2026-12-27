@@ -40,6 +40,7 @@ const NO_FFMPEG: &str = "ffmpeg isn't installed, and Uncut needs it to export.";
 pub(super) struct Accepted {
     pub job: ExportJob,
     pub order: WorkOrder,
+    pub project: Arc<Project>,
 }
 
 pub(super) struct Checks<'a> {
@@ -151,7 +152,11 @@ impl Checks<'_> {
             subtitles_file: subtitles.file,
             subtitle_track: subtitles.track,
         };
-        Ok(Accepted { job, order })
+        Ok(Accepted {
+            job,
+            order,
+            project,
+        })
     }
 
     fn check_place(
