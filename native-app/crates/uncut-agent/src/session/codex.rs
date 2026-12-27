@@ -2,20 +2,17 @@
 //! in it.
 
 use std::collections::HashMap;
+use std::str::Chars;
 
 use serde_json::{Map, Value, json};
 use uncut_compat::text::trim;
 use uncut_protocol::agent::AgentImage;
 
-use crate::js::{patterns, text_at};
+use crate::js::{head, text_at};
 use crate::permissions::Access;
 
 /// Marks a conversation of Codex among the saved ones.
 pub const CONVERSATION: &str = "codex:";
-
-patterns! {
-    SHELL_CALL = r"(?s)^(?:\S*/)?(?:ba|z)?sh\s+-l?c\s+(.+)$";
-}
 
 /// Uncut's side of the connection.
 #[derive(Debug, Default)]
@@ -99,29 +96,112 @@ pub fn message(text: &str, images: &[AgentImage]) -> Value {
     images.chain([text]).collect()
 }
 
-/// Without the login shell that Codex puts around it.
+/// Without the login shell that Codex puts around it. A line that is more than such a call stays whole.
 pub fn command(command: &Value) -> String {
     let command = trim(command.as_str().unwrap_or_default());
-    let Some(inner) = SHELL_CALL.captures(command) else {
-        return command.to_string();
-    };
-    let inner = trim(&inner[1]);
-    let is_quoted =
-        |quote: char| inner.len() > 1 && inner.starts_with(quote) && inner.ends_with(quote);
-    match is_quoted('\'') || is_quoted('"') {
-        true => inner[1..inner.len() - 1].to_string(),
-        false => inner.to_string(),
+    let words = plain_words(command).unwrap_or_default();
+    match words.as_slice() {
+        [shell, option, line] if is_shell(shell) && ["-c", "-lc"].contains(&option.as_str()) => {
+            line.clone()
+        }
+        _ => command.to_string(),
     }
 }
 
-/// The files a change of Codex touches, each once.
+fn is_shell(program: &str) -> bool {
+    let name = program.rsplit('/').next();
+    name.is_some_and(|name| ["sh", "bash", "zsh"].contains(&name))
+}
+
+/// The words of a line in which quotes and `\` are the only signs that mean something to a shell.
+fn plain_words(line: &str) -> Option<Vec<String>> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut signs = line.chars();
+    while let Some(sign) = signs.next() {
+        match sign {
+            ' ' | '\t' => words.extend(word.take()),
+            '\'' => {
+                let word = word.get_or_insert_default();
+                until_quote(&mut signs, word)?;
+            }
+            '"' => {
+                let word = word.get_or_insert_default();
+                until_double_quote(&mut signs, word)?;
+            }
+            '\\' => {
+                let next = signs.next().filter(|next| *next != '\n')?;
+                word.get_or_insert_default().push(next);
+            }
+            sign if is_plain_sign(sign) => word.get_or_insert_default().push(sign),
+            _ => return None,
+        }
+    }
+    words.extend(word);
+    Some(words)
+}
+
+fn is_plain_sign(sign: char) -> bool {
+    sign.is_ascii_alphanumeric() || "-_./,:=+@%".contains(sign)
+}
+
+fn until_quote(signs: &mut Chars, word: &mut String) -> Option<()> {
+    loop {
+        match signs.next()? {
+            '\'' => return Some(()),
+            sign => word.push(sign),
+        }
+    }
+}
+
+fn until_double_quote(signs: &mut Chars, word: &mut String) -> Option<()> {
+    loop {
+        match signs.next()? {
+            '"' => return Some(()),
+            '$' | '`' => return None,
+            '\\' => match signs.next()? {
+                '\n' => {}
+                next @ ('$' | '`' | '"' | '\\') => word.push(next),
+                next => word.extend(['\\', next]),
+            },
+            sign => word.push(sign),
+        }
+    }
+}
+
+/// The folder a command runs in, as Codex says it with the question or with the step.
+pub fn folder(question: &Value, item: Option<&Value>) -> Option<String> {
+    let cwd_of = |value: &Value| value["cwd"].as_str().map(str::to_string);
+    cwd_of(question).or_else(|| item.and_then(cwd_of))
+}
+
+/// What Codex asks for beside running a command.
+pub fn wants(question: &Value) -> Option<String> {
+    let network = &question["networkApprovalContext"];
+    let more = &question["additionalPermissions"];
+    let network = (!network.is_null()).then(|| match network["host"].as_str() {
+        Some(host) => format!("It asks to reach {host} over the network."),
+        None => "It asks for the network.".to_string(),
+    });
+    let more = (!more.is_null())
+        .then(|| format!("It asks for more rights: {}.", head(&more.to_string(), 500)));
+    let wants: Vec<String> = network.into_iter().chain(more).collect();
+    (!wants.is_empty()).then(|| wants.join(" "))
+}
+
+/// The files a change of Codex touches, each once: those it changes and where it moves them.
 pub fn changed_files(change: &Value) -> Vec<String> {
     let mut files: Vec<String> = Vec::new();
     for file in change["changes"].as_array().into_iter().flatten() {
-        if let Some(path) = file["path"].as_str()
-            && !files.iter().any(|known| known == path)
-        {
-            files.push(path.to_string());
+        let paths = [
+            &file["path"],
+            &file["kind"]["move_path"],
+            &file["move_path"],
+        ];
+        for path in paths.into_iter().filter_map(Value::as_str) {
+            if !files.iter().any(|known| known == path) {
+                files.push(path.to_string());
+            }
         }
     }
     files
@@ -171,6 +251,46 @@ mod tests {
         assert_eq!(inner("bash -c \"rm -rf x\""), "rm -rf x");
         assert_eq!(inner("sh -c ls"), "ls");
         assert_eq!(inner("ls -c 'x'"), "ls -c 'x'");
+        assert_eq!(inner(r#"zsh -lc "cat \"a b\" 'c'""#), r#"cat "a b" 'c'"#);
+        assert_eq!(inner(r#"zsh -lc 'cat '"'"'a'"'"''"#), "cat 'a'");
+    }
+
+    #[test]
+    fn a_line_that_is_more_than_a_shells_call_stays_whole() {
+        for line in [
+            "/bin/zsh -lc ls; rm x",
+            "sh -c 'ls' 'rm x'",
+            "sh -c 'ls' && sh -c 'rm x'",
+            "sh -c 'ls",
+            "sh -c \"ls $(rm x)\"",
+            "sh -c ls\nrm x",
+            "sh -c ls # 'x'",
+            "sh -xc 'ls'",
+        ] {
+            assert_eq!(command(&line.into()), line);
+        }
+    }
+
+    #[test]
+    fn a_change_touches_the_place_it_moves_a_file_to() {
+        let moved = json!({ "changes": [
+            { "path": "a", "kind": { "type": "update", "move_path": "b" } },
+            { "path": "a", "move_path": "c" },
+            { "path": "d", "kind": { "type": "add" } },
+        ] });
+        assert_eq!(changed_files(&moved), ["a", "b", "c", "d"]);
+    }
+
+    #[test]
+    fn what_a_command_asks_for_beside_running_is_told() {
+        assert_eq!(wants(&json!({ "networkApprovalContext": null })), None);
+        let network = json!({ "networkApprovalContext": { "host": "x.test" } });
+        assert_eq!(
+            wants(&network).unwrap(),
+            "It asks to reach x.test over the network."
+        );
+        let more = json!({ "additionalPermissions": { "network": true } });
+        assert!(wants(&more).unwrap().contains("network"));
     }
 
     #[test]

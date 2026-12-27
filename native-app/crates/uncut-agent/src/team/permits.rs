@@ -10,8 +10,10 @@ use uncut_protocol::agent::PermissionAsk;
 use super::Team;
 use super::cards::{Card, CardAnswer, PermitAsked, Purpose, Verdict, new_card};
 use super::member::Member;
-use crate::js::head;
-use crate::permissions::{self, Decision, RealDisk, Scope, claude_folders, hide_secrets, real};
+use crate::js::{head, text_at};
+use crate::permissions::{
+    self, Decision, RealDisk, Run, Scope, claude_folders, decide_run, hide_secrets, real,
+};
 use crate::session::SessionId;
 
 pub(super) const STOPPED: &str = "Not done: the turn was stopped.";
@@ -38,6 +40,9 @@ pub(super) enum Question {
     },
     CodexCommand {
         id: Value,
+        folder: Option<String>,
+        /// What it asks for beside running.
+        wants: Option<String>,
     },
     /// One file of a change. The others are asked after it, and all of them have to be allowed.
     CodexFiles {
@@ -114,7 +119,19 @@ impl Team {
             data_folder: options.data_folder.to_str(),
             disk: &RealDisk,
         };
-        permissions::decide(&permit.tool, &permit.input, &scope)
+        match &permit.question {
+            Question::CodexCommand { folder, wants, .. } => {
+                let run = Run {
+                    command: text_at(&permit.input, "command"),
+                    folder: folder.as_deref(),
+                    wants: wants.as_deref(),
+                };
+                decide_run(&run, &scope)
+            }
+            Question::Claude { .. } | Question::CodexFiles { .. } => {
+                permissions::decide(&permit.tool, &permit.input, &scope)
+            }
+        }
     }
 
     fn ask_for(&mut self, agent: &str, permit: Permit, card: permissions::Card) {
@@ -245,7 +262,7 @@ impl Team {
                 let answer = json!({ "behavior": "allow", "updatedInput": input });
                 self.answer_claude(session, &key, call.as_deref(), answer);
             }
-            Question::CodexCommand { id } => self.answer_codex(session, &id, "accept"),
+            Question::CodexCommand { id, .. } => self.answer_codex(session, &id, "accept"),
             Question::CodexFiles { id, mut others } => match others.pop() {
                 None => self.answer_codex(session, &id, "accept"),
                 Some(next) => self.permit(Permit {
@@ -265,7 +282,7 @@ impl Team {
                 let answer = json!({ "behavior": "deny", "message": message });
                 self.answer_claude(permit.session, &permit.key, call.as_deref(), answer);
             }
-            Question::CodexCommand { id } | Question::CodexFiles { id, .. } => {
+            Question::CodexCommand { id, .. } | Question::CodexFiles { id, .. } => {
                 self.answer_codex(permit.session, id, "decline");
             }
         }

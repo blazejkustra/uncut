@@ -1,7 +1,7 @@
 //! Where a path leads: written out, with links followed, and which of Uncut's own files it is.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use uncut_compat::text::trim;
 
@@ -19,6 +19,9 @@ patterns_in_any_case! {
 }
 
 const USABLE_FOLDERS: usize = 8;
+const MOST_LINKS: usize = 40;
+/// Stands for a path that can't be followed. No folder of the rules has it.
+const NOWHERE: &str = "/(a link that can't be followed)";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileKind {
@@ -30,6 +33,8 @@ pub enum FileKind {
 pub trait Disk {
     /// The path without links, if there is something at it.
     fn real(&self, path: &str) -> Option<String>;
+    /// What a link at the path says, whether or not there is something at that.
+    fn link(&self, path: &str) -> Option<String>;
     /// The names in a folder.
     fn names(&self, folder: &str) -> Option<Vec<String>>;
     fn kind(&self, path: &str) -> Option<FileKind>;
@@ -40,16 +45,18 @@ pub struct RealDisk;
 impl Disk for RealDisk {
     fn real(&self, path: &str) -> Option<String> {
         let real = fs::canonicalize(path).ok()?;
-        real.into_os_string().into_string().ok()
+        Some(text_or_nowhere(real))
+    }
+
+    fn link(&self, path: &str) -> Option<String> {
+        let to = fs::read_link(path).ok()?;
+        Some(text_or_nowhere(to))
     }
 
     fn names(&self, folder: &str) -> Option<Vec<String>> {
         let entries = fs::read_dir(folder).ok()?;
-        let name = |entry: std::io::Result<fs::DirEntry>| {
-            entry
-                .ok()
-                .map(|it| it.file_name().to_string_lossy().into_owned())
-        };
+        let name =
+            |entry: std::io::Result<fs::DirEntry>| entry.ok()?.file_name().into_string().ok();
         entries.map(name).collect()
     }
 
@@ -60,6 +67,12 @@ impl Disk for RealDisk {
             false => Some(FileKind::File),
         }
     }
+}
+
+/// A name that is no text can't be judged.
+fn text_or_nowhere(path: PathBuf) -> String {
+    let text = path.into_os_string().into_string();
+    text.unwrap_or_else(|_| NOWHERE.to_string())
 }
 
 /// `~`, `$HOME` and `${HOME}` at the start written out. Anything else only loses white space.
@@ -100,21 +113,77 @@ pub fn shown(path: &str, project: &str, home: &str) -> String {
     path
 }
 
-/// The path with links followed as far as it exists. The rest of it is kept as it is.
+/// The path with links followed, also those to something that isn't there. The rest of it is kept as
+/// it is.
 pub fn real(path: &str, base: &str, home: &str, disk: &dyn Disk) -> String {
-    let path = absolute(path, base, home);
-    let mut existing = path.as_str();
+    followed(absolute(path, base, home), disk)
+}
+
+/// The same for a path that is used letter by letter: no home folder is put in, no blanks go, and
+/// after a link `..` leads up from what it points at.
+pub fn real_as_written(path: &str, base: &str, disk: &dyn Disk) -> String {
+    let start = match path.starts_with('/') {
+        true => "/".to_string(),
+        false => followed(posix::resolve("/", base), disk),
+    };
+    let parts = path.split('/').filter(|part| !["", "."].contains(part));
+    parts.fold(start, |folder, part| match part {
+        ".." => posix::dirname(&folder).to_string(),
+        part => followed(posix::join(&folder, part), disk),
+    })
+}
+
+fn followed(path: String, disk: &dyn Disk) -> String {
+    let mut seen = Vec::new();
+    let mut to_follow = path.clone();
+    while seen.len() < MOST_LINKS {
+        let Some((folder, rest)) = existing(&to_follow, disk) else {
+            return to_follow;
+        };
+        let (first, others) = rest.split_once('/').unwrap_or((rest, ""));
+        let at = posix::join(&folder, first);
+        let Some(to) = disk.link(&at).filter(|_| !first.is_empty()) else {
+            return posix::join(&folder, rest);
+        };
+        if goes_up_from_a_name(&to) {
+            return NOWHERE.to_string();
+        }
+        if seen.contains(&at) {
+            return without_following(path, disk);
+        }
+        to_follow = posix::join(&posix::resolve(&folder, &to), others);
+        seen.push(at);
+    }
+    NOWHERE.to_string()
+}
+
+/// For links that lead to each other: nothing can be read or written there.
+fn without_following(path: String, disk: &dyn Disk) -> String {
+    match existing(&path, disk) {
+        Some((folder, rest)) => posix::join(&folder, rest),
+        None => path,
+    }
+}
+
+/// The part of a path that is there, without links, and the rest.
+fn existing<'p>(path: &'p str, disk: &dyn Disk) -> Option<(String, &'p str)> {
+    let mut existing = path;
     loop {
-        let rest = posix::below(&path, existing).unwrap_or_default();
         if let Some(found) = disk.real(existing) {
-            return posix::join(&found, rest);
+            return Some((found, posix::below(path, existing).unwrap_or_default()));
         }
         let parent = posix::dirname(existing);
         if parent == existing {
-            return path.clone();
+            return None;
         }
         existing = parent;
     }
+}
+
+/// Such a name may be a link itself, and then `..` leads from what it points at.
+fn goes_up_from_a_name(path: &str) -> bool {
+    let mut parts = path.split('/').filter(|part| !["", "."].contains(part));
+    parts.any(|part| part != "..") && parts.any(|part| part == "..")
 }
 
 /// Claude Code's folder when CLAUDE_CONFIG_DIR moved it: as set, and without links.
@@ -143,6 +212,11 @@ pub fn is_owned(path: &str, project: &str) -> bool {
         || rest == "agent"
         || rest.starts_with("agent/")
         || rest.starts_with("history.db")
+}
+
+/// Claude Code reads skills, hooks and settings from such folders.
+pub fn has_claude_folder(path: &str) -> bool {
+    path.to_lowercase().split('/').any(|part| part == ".claude")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

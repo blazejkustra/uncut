@@ -4,7 +4,8 @@ use uncut_compat::text::{is_white_space, trim};
 
 use super::copy;
 use super::filters::is_pure_filter;
-use super::words::{blanked, segments, simple_with_quotes, unquoted};
+use super::plain::is_plain_text;
+use super::words::{blanked, segments, simple_with_quotes, unquoted, words};
 use crate::js::patterns;
 use crate::permissions::paths::{inside, is_owned};
 
@@ -35,15 +36,21 @@ const WC_OPTIONS: [&str; 11] = [
 /// Where a command may read without asking. All paths are without links.
 pub struct Zones<'a> {
     pub project: &'a str,
+    /// The folder the line starts in.
+    pub start: &'a str,
+    /// The line runs as `pinned_to_project` writes it.
+    pub is_pinned: bool,
     /// Brand kits, graphic libraries and skills: read, never written.
     pub sanctioned: &'a [String],
     pub is_readable: &'a dyn Fn(&str) -> bool,
     /// Another project's folder and media, which are only listed.
     pub is_listable: &'a dyn Fn(&str) -> bool,
+    /// Where a copy or a new folder may land, of the places in the project.
+    pub is_writable: &'a dyn Fn(&str) -> bool,
     pub names: &'a dyn Fn(&str) -> Option<Vec<String>>,
 }
 
-/// A path without links, given where it is read from.
+/// A path without links, given where it is read from. Nothing in the path is for the shell to change.
 type Real<'a> = &'a dyn Fn(&str, &str) -> String;
 
 /// Signs the shell turns into names of files.
@@ -59,7 +66,8 @@ pub(super) fn is_plain(path: &str) -> bool {
 }
 
 /// The pieces of a line that aren't plain reads, in order. `the line` stands for syntax around them.
-/// Relative paths are judged from the project: run the line with `pinned_to_project`.
+/// Relative paths are judged from the folder it starts in. Only a pinned line surely starts there and
+/// ends when a `cd` fails.
 pub fn not_reads(line: &str, real: Real, zones: &Zones) -> Vec<String> {
     let judged = escaped_spaces(trim(line)).map(|line| without_harmless_redirects(&line));
     let judged = judged.filter(|line| !trim(line).is_empty() && !has_syntax(line));
@@ -70,16 +78,30 @@ pub fn not_reads(line: &str, real: Real, zones: &Zones) -> Vec<String> {
         return vec![WHOLE_LINE.to_string()];
     };
     let mut found = Vec::new();
-    let mut folder = zones.project.to_string();
+    let mut folder = zones.start.to_string();
     for stages in &commands {
         match judge(stages, &folder, real, zones) {
             Verdict::Read => {}
+            Verdict::Enters(_) if !zones.is_pinned && !is_sure_to_enter(stages, &judged) => {
+                found.push(stages.join(" | "));
+            }
             Verdict::Enters(entered) => folder = entered,
             Verdict::NotRead(pieces) => found.extend(pieces),
         }
     }
+    let has_odd_ends = !zones.is_pinned && trim(line) != line.trim_matches([' ', '\t', '\n']);
+    if found.is_empty() && (has_odd_ends || !is_plain_text(&judged)) {
+        return vec![WHOLE_LINE.to_string()];
+    }
     let as_typed = |piece: String| piece.replace(ESCAPED_SPACE, "\\ ");
     found.into_iter().map(as_typed).collect()
+}
+
+/// CDPATH can lead a relative `cd` elsewhere, and after one that fails only `&&` ends the line.
+fn is_sure_to_enter(cd: &[String], line: &str) -> bool {
+    let words = cd.first().map(|cd| words(cd)).unwrap_or_default();
+    let is_absolute = words.get(1).is_some_and(|to| to.starts_with('/'));
+    is_absolute && !blanked(line).contains([';', '\n'])
 }
 
 fn has_syntax(line: &str) -> bool {
@@ -304,6 +326,7 @@ fn judge(stages: &[String], folder: &str, real: Real, zones: &Zones) -> Verdict 
 fn entered(args: &[String], real: &dyn Fn(&str) -> String, zones: &Zones) -> Option<String> {
     let [to] = args else { return None };
     let is_odd = to.starts_with(['-', '+', '~'])
+        || to.starts_with("$HOME")
         || to.contains(['*', '?', '[', ']', '{', '}', '='])
         || to.split('/').any(|part| part == "..");
     if is_odd {
@@ -318,6 +341,10 @@ impl Zones<'_> {
         inside(path, self.project)
             || self.sanctioned.iter().any(|folder| inside(path, folder))
             || (self.is_readable)(path)
+    }
+
+    pub(super) fn may_write(&self, path: &str) -> bool {
+        inside(path, self.project) && !is_owned(path, self.project) && (self.is_writable)(path)
     }
 }
 
@@ -356,7 +383,7 @@ fn may_make(path: &str, real: &dyn Fn(&str) -> String, zones: &Zones) -> bool {
         return false;
     }
     let path = real(path);
-    inside(&path, zones.project) && path != zones.project && !is_owned(&path, zones.project)
+    path != zones.project && zones.may_write(&path)
 }
 
 /// The words that are no options, or none when an option isn't among the given ones. A count

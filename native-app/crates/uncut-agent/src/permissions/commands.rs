@@ -5,10 +5,11 @@ use serde_json::{Value, json};
 use uncut_compat::text::{is_white_space, trim};
 
 use super::access::Access;
-use super::paths::{Reference, inside};
+use super::paths::{Reference, has_claude_folder, inside, real_as_written};
 use super::shell::{Zones, destructive, not_reads, pinned_to_project, segments, simple, words};
-use super::{Card, Decision, Judge, SPEECH_REFUSAL};
+use super::{Card, Decision, Judge, Run, SPEECH_REFUSAL};
 use crate::js::{cut, head, patterns, patterns_in_any_case, text_at};
+use crate::posix;
 
 patterns! {
     CLAUDE_NAMED = r#"(?:^|[\s"'=\/~])\.claude(?:\/|[\s"';|&)]|$)"#;
@@ -177,8 +178,63 @@ fn with_command(input: &Value, command: String) -> Value {
     input
 }
 
+/// Where a line runs.
+struct Place<'a> {
+    folder: &'a str,
+    /// The line runs as `pinned_to_project` writes it.
+    is_pinned: bool,
+}
+
 impl Judge<'_> {
     pub(super) fn command(&self, tool: &str, input: &Value) -> Decision {
+        let place = Place {
+            folder: self.scope.project,
+            is_pinned: true,
+        };
+        self.command_in(&place, tool, input)
+    }
+
+    pub(super) fn run(&self, run: &Run) -> Decision {
+        let folder = run.folder.filter(|folder| folder.starts_with('/'));
+        let real = folder.map(|folder| real_as_written(folder, "/", self.scope.disk));
+        let place = Place {
+            folder: real.as_deref().unwrap_or(self.scope.project),
+            is_pinned: false,
+        };
+        let input = json!({ "command": run.command });
+        let decision = self.command_in(&place, "Bash", &input);
+        let why = match (&real, run.wants) {
+            (_, Some(wants)) => wants.to_string(),
+            (None, _) => "The agent didn't say in which folder it runs.".to_string(),
+            (Some(folder), _) if !inside(folder, self.scope.project) => {
+                format!(
+                    "It runs in {}, outside the project folder.",
+                    self.shown(folder)
+                )
+            }
+            _ => return decision,
+        };
+        match decision {
+            Decision::Deny(_) => decision,
+            Decision::Allow { .. } => Decision::Ask(Card {
+                why: Some(why),
+                ..Decision::ask(RUN, cut(run.command, SHOWN_COMMAND))
+            }),
+            Decision::Ask(card) => Decision::Ask(Card {
+                why: Some(
+                    [Some(why), card.why]
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                ),
+                grant: None,
+                ..card
+            }),
+        }
+    }
+
+    fn command_in(&self, place: &Place, tool: &str, input: &Value) -> Decision {
         let command = text_at(input, "command");
         if self.scope.access == Access::Look {
             return Decision::Deny(format!(
@@ -187,20 +243,20 @@ impl Judge<'_> {
             ));
         }
         let pieces = match tool {
-            "Bash" => self.not_reads(command),
+            "Bash" => self.not_reads(command, place),
             _ => vec!["the line".to_string()],
         };
         if pieces.is_empty() {
-            return self.plain_read(command, input);
+            return self.plain_read(command, place, input);
         }
         let offending = offending(&pieces);
         self.names_claude(command, input, &offending)
             .or_else(|| self.names_data(command, &offending))
             .or_else(|| self.names_own_file(command, &offending))
-            .unwrap_or_else(|| self.any_other(command))
+            .unwrap_or_else(|| self.any_other(command, place))
     }
 
-    fn not_reads(&self, command: &str) -> Vec<String> {
+    fn not_reads(&self, command: &str, place: &Place) -> Vec<String> {
         let is_readable = |path: &str| {
             let is_reference = || self.reference(path) == Some(Reference::Read);
             let is_ours = !self.is_in_claude(path) && (self.is_given(path) || is_reference());
@@ -208,34 +264,46 @@ impl Judge<'_> {
         };
         let is_listable =
             |path: &str| !self.is_in_claude(path) && self.reference(path) == Some(Reference::List);
+        let names_claude = self.names_a_claude_folder(command);
         let zones = Zones {
             project: self.scope.project,
+            start: place.folder,
+            is_pinned: place.is_pinned,
             sanctioned: match self.is_web_used {
                 true => &[],
                 false => self.scope.sanctioned,
             },
             is_readable: &is_readable,
             is_listable: &is_listable,
+            is_writable: &|path| {
+                let rest = posix::below(path, self.scope.project);
+                names_claude || !has_claude_folder(rest.unwrap_or(path))
+            },
             names: &|folder| self.scope.disk.names(folder),
         };
-        not_reads(command, &|path, base| self.real(path, base), &zones)
+        let real = |path: &str, base: &str| real_as_written(path, base, self.scope.disk);
+        not_reads(command, &real, &zones)
     }
 
-    fn plain_read(&self, command: &str, input: &Value) -> Decision {
+    /// Writes there are asked about with a reason of their own.
+    fn names_a_claude_folder(&self, command: &str) -> bool {
+        ANY_CLAUDE.is_match(&without_home_claude(command, self.scope.home))
+    }
+
+    fn plain_read(&self, command: &str, place: &Place, input: &Value) -> Decision {
         let pinned = with_command(input, pinned_to_project(command, self.scope.project));
         let card = Card {
             input: Some(pinned.clone()),
             ..Decision::ask(RUN, cut(command, SHOWN_COMMAND))
         };
-        let names_claude = ANY_CLAUDE.is_match(&without_home_claude(command, self.scope.home));
-        if names_claude && COPY_OR_FOLDER.is_match(command) {
+        if self.names_a_claude_folder(command) && COPY_OR_FOLDER.is_match(command) {
             let why = "It writes into a .claude folder, where Claude Code reads skills, hooks and settings from.";
             return Decision::Ask(Card {
                 why: Some(why.to_string()),
                 ..card
             });
         }
-        let grant = grant_of(command);
+        let grant = self.grant_of(command, place);
         if self.scope.access == Access::Auto || self.is_granted(&grant) {
             return Decision::Allow {
                 input: Some(pinned),
@@ -322,7 +390,7 @@ impl Judge<'_> {
         )))
     }
 
-    fn any_other(&self, command: &str) -> Decision {
+    fn any_other(&self, command: &str, place: &Place) -> Decision {
         let card = Decision::ask(RUN, cut(command, SHOWN_COMMAND));
         let hint = destructive(command, self.scope.project, self.scope.home);
         let hint = hint.map(|hint| format!("It {hint}."));
@@ -350,7 +418,7 @@ impl Judge<'_> {
                 ..card
             });
         }
-        let grant = grant_of(command);
+        let grant = self.grant_of(command, place);
         if self.is_granted(&grant) {
             return Decision::ALLOW;
         }
@@ -359,8 +427,12 @@ impl Judge<'_> {
             ..card
         })
     }
-}
 
-fn grant_of(command: &str) -> String {
-    format!("Bash:{}", trim(command))
+    /// A yes for the project's folder is none for another one.
+    fn grant_of(&self, command: &str, place: &Place) -> String {
+        match place.folder == self.scope.project {
+            true => format!("Bash:{}", trim(command)),
+            false => format!("Bash in {}:{}", place.folder, trim(command)),
+        }
+    }
 }

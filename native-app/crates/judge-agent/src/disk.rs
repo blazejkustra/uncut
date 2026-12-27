@@ -90,6 +90,10 @@ impl Disk for FakeDisk {
         self.follow(path, 0).map(|entry| entry.path.clone())
     }
 
+    fn link(&self, path: &str) -> Option<String> {
+        self.at(path)?.link.clone()
+    }
+
     fn names(&self, folder: &str) -> Option<Vec<String>> {
         let folder = self
             .follow(folder, 0)

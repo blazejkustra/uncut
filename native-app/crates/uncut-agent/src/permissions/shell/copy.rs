@@ -2,7 +2,7 @@ use regex::Regex;
 
 use super::reads::{Zones, is_plain};
 use crate::js::patterns;
-use crate::permissions::paths::{inside, is_owned};
+use crate::permissions::paths::inside;
 use crate::posix::{basename, join};
 
 patterns! {
@@ -29,10 +29,7 @@ pub(super) fn is_into_project(
     else {
         return false;
     };
-    let may_land = |path: &str| {
-        let path = real(path);
-        inside(&path, zones.project) && !is_owned(&path, zones.project)
-    };
+    let may_land = |path: &str| zones.may_write(&real(path));
     let may_read = |path: &str| {
         let path = real(path);
         inside(&path, zones.project) || (zones.is_readable)(&path)
@@ -73,9 +70,10 @@ fn files_of(source: &str, real: &dyn Fn(&str) -> String, zones: &Zones) -> Optio
     Some(matching.iter().map(|name| join(&folder, name)).collect())
 }
 
-/// A `?` is judged as a `*`: how much of a name it stands for depends on the shell's language.
+/// A `?` is judged as a `*`: how much of a name it stands for depends on the shell's language. Some
+/// shells don't tell upper from lower case.
 fn matches(glob: &str, name: &str) -> bool {
     let parts: Vec<String> = glob.split(['*', '?']).map(regex::escape).collect();
-    let glob = Regex::new(&format!("(?s)^{}$", parts.join(".*")));
+    let glob = Regex::new(&format!("(?si)^{}$", parts.join(".*")));
     glob.is_ok_and(|glob| glob.is_match(name))
 }

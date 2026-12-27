@@ -3,11 +3,12 @@
 use std::collections::HashSet;
 use std::fs;
 use std::os::unix::fs::symlink;
+use std::path::Path;
 use std::process::Command;
 
 use serde_json::json;
 use tempfile::TempDir;
-use uncut_agent::permissions::{Access, Card, Decision, RealDisk, Scope, decide};
+use uncut_agent::permissions::{Access, Card, Decision, RealDisk, Run, Scope, decide, decide_run};
 
 struct Place {
     _folder: TempDir,
@@ -37,6 +38,12 @@ impl Place {
     }
 
     fn decide(&self, tool: &str, field: &str, value: &str, grants: &[&str]) -> Decision {
+        self.with_scope(grants, |scope| {
+            decide(tool, &json!({ field: value }), scope)
+        })
+    }
+
+    fn with_scope(&self, grants: &[&str], ask: impl FnOnce(&Scope) -> Decision) -> Decision {
         let grants: HashSet<String> = grants.iter().map(|it| it.to_string()).collect();
         let scope = Scope {
             access: Access::Auto,
@@ -52,7 +59,17 @@ impl Place {
             data_folder: None,
             disk: &RealDisk,
         };
-        decide(tool, &json!({ field: value }), &scope)
+        ask(&scope)
+    }
+
+    /// The command as it is, in a folder of its own.
+    fn run_in(&self, folder: Option<&str>, command: &str, grants: &[&str]) -> Decision {
+        let run = Run {
+            command,
+            folder,
+            wants: None,
+        };
+        self.with_scope(grants, |scope| decide_run(&run, scope))
     }
 
     /// The command, with a grant for it from before.
@@ -211,4 +228,200 @@ fn lines_in_lines_are_judged_without_a_crash() {
     }
     assert!(!runs(&place.run(&line)));
     assert!(!runs(&place.run(&"eval ".repeat(20_000))));
+}
+
+#[test]
+fn a_line_that_shells_may_read_in_another_way_is_asked_about() {
+    let place = Place::new();
+    for command in [
+        "cat notes.md # it's\nrm -rf ~ # '",
+        "cat notes.md #\"\nrm -rf ~ #\"",
+        "# '\nrm -rf ~\n'",
+        "ls #",
+        "cat notes.md\u{a0}rm",
+        "cat notes.md\rrm -rf ~",
+        "cat notes.md\u{b}link/key.txt",
+        "cat not^x",
+        "cat link/key.txt~x",
+        "cat notes#",
+        "cat $'notes.md'",
+        "cat <(rm -rf ~)",
+        "cat notes.md >(rm -rf ~)",
+        "cat {notes.md,link/key.txt}",
+        "cat \\\nlink/key.txt",
+        "X=1 cat notes.md",
+        "PATH=media cat notes.md",
+        "command cat link/key.txt",
+        "ls 'media\u{1b}'",
+        "coproc cat notes.md",
+        "time cat notes.md",
+        "! cat notes.md",
+    ] {
+        assert!(
+            !runs(&place.decide("Bash", "command", command, &[])),
+            "{command:?} ran"
+        );
+        assert!(
+            !runs(&place.run_in(Some(&place.project), command, &[])),
+            "{command:?} ran"
+        );
+    }
+}
+
+fn link_out(place: &Place, from: &str, to: &str) {
+    symlink(to, Path::new(&place.project).join(from)).unwrap();
+}
+
+#[test]
+fn a_link_to_what_is_not_there_yet_leads_outside() {
+    let place = Place::new();
+    let secrets = format!("{}/Secrets", place.home);
+    link_out(&place, "gone", &format!("{secrets}/new.txt"));
+    link_out(&place, "media/chained", "../gone");
+    link_out(&place, "gone-folder", &format!("{secrets}/new"));
+    link_out(&place, "up", "../../Secrets/other");
+    link_out(&place, "through", "link/deep/../../key.txt");
+    link_out(&place, " blank", &format!("{secrets}/new.txt"));
+    link_out(&place, "media/notes.md", &format!("{secrets}/notes.md"));
+    for path in [
+        "gone",
+        "media/chained",
+        "gone-folder/deep/a.txt",
+        "up",
+        "through",
+        " blank",
+        "media/notes.md",
+        "link/../key.txt",
+    ] {
+        let decision = place.decide("Write", "file_path", path, &[]);
+        assert!(!runs(&decision), "{path} was written");
+        let copy = format!("cp project.json '{path}'");
+        assert!(
+            !runs(&place.decide("Bash", "command", &copy, &[])),
+            "{copy} ran"
+        );
+    }
+    for command in [
+        "cp notes.md media/",
+        "mkdir gone-folder/a",
+        "mkdir -p up/a",
+        "cp *.md media",
+    ] {
+        assert!(
+            !runs(&place.decide("Bash", "command", command, &[])),
+            "{command} ran"
+        );
+    }
+}
+
+#[test]
+fn a_link_to_a_new_file_of_the_project_stays_inside() {
+    let place = Place::new();
+    link_out(&place, "latest", "media/new.txt");
+    link_out(&place, "own", "agent/new.json");
+    assert!(runs(&place.decide("Write", "file_path", "latest", &[])));
+    let own = place.decide("Write", "file_path", "own", &[]);
+    assert!(matches!(own, Decision::Deny(_)), "{own:?}");
+}
+
+#[test]
+fn links_that_lead_to_each_other_are_judged_by_their_name() {
+    let place = Place::new();
+    link_out(&place, "round", "media/about");
+    link_out(&place, "media/about", "../round");
+    fs::create_dir_all(format!("{}/Secrets", place.home)).unwrap();
+    symlink("round", format!("{}/Secrets/round", place.home)).unwrap();
+    link_out(&place, "secrets", &format!("{}/Secrets", place.home));
+    assert!(runs(&place.decide("Read", "file_path", "round", &[])));
+    let outside = place.decide("Read", "file_path", "secrets/round", &[]);
+    assert!(!runs(&outside), "{outside:?}");
+}
+
+#[test]
+fn a_copy_into_a_claude_folder_is_asked_about_by_every_name() {
+    let place = Place::new();
+    link_out(&place, "tools", ".claude");
+    for command in [
+        "cp notes.md tools/settings.json",
+        "mkdir tools/hooks",
+        "cd tools && mkdir hooks",
+        "cp notes.md .claude/x",
+    ] {
+        assert!(
+            !runs(&place.decide("Bash", "command", command, &[])),
+            "{command} ran"
+        );
+    }
+}
+
+#[test]
+fn a_command_is_judged_in_the_folder_it_runs_in() {
+    let place = Place::new();
+    let secrets = format!("{}/Secrets", place.home);
+    let link = format!("{}/link", place.project);
+    let up = format!("{}/media/../../../Secrets", place.project);
+    for folder in [secrets.as_str(), &link, &up, "media", "", "/"] {
+        for command in ["cat key.txt", "ls", "make"] {
+            let decision = place.run_in(Some(folder), command, &[&format!("Bash:{command}")]);
+            let Decision::Ask(card) = decision else {
+                panic!("{command} ran in {folder:?}");
+            };
+            assert_eq!(card.grant, None);
+            assert_eq!(card.target, command);
+        }
+    }
+    let shown = place.run_in(Some(&secrets), "cat key.txt", &[]);
+    let Decision::Ask(Card { why: Some(why), .. }) = shown else {
+        panic!("{shown:?}");
+    };
+    assert_eq!(why, "It runs in ~/Secrets, outside the project folder.");
+    assert!(!runs(&place.run_in(None, "ls", &["Bash:ls"])));
+    let wants = Run {
+        command: "ls",
+        folder: Some(&place.project),
+        wants: Some("It asks to reach x.test over the network."),
+    };
+    assert!(!runs(
+        &place.with_scope(&["Bash:ls"], |scope| decide_run(&wants, scope))
+    ));
+}
+
+#[test]
+fn a_command_in_a_folder_of_the_project_reads_from_there() {
+    let place = Place::new();
+    let media = format!("{}/media", place.project);
+    link_out(
+        &place,
+        "media/key.txt",
+        &format!("{}/Secrets/key.txt", place.home),
+    );
+    fs::write(Path::new(&place.project).join("key.txt"), "x").unwrap();
+    assert!(runs(&place.run_in(
+        Some(&place.project),
+        "cat key.txt",
+        &[]
+    )));
+    assert!(!runs(&place.run_in(Some(&media), "cat key.txt", &[])));
+    let entered = format!("cd {media} && ls");
+    assert!(runs(&place.run_in(Some(&place.project), &entered, &[])));
+    for command in ["cd media && ls".to_string(), format!("cd {media}; ls")] {
+        assert!(
+            !runs(&place.run_in(Some(&place.project), &command, &[])),
+            "{command} ran"
+        );
+    }
+    let grants = ["Bash:touch x"];
+    assert!(runs(&place.run_in(
+        Some(&place.project),
+        "touch x",
+        &grants
+    )));
+    let Decision::Ask(Card {
+        grant: Some(grant), ..
+    }) = place.run_in(Some(&media), "touch x", &grants)
+    else {
+        panic!("a yes for one folder counted for another");
+    };
+    assert_eq!(grant, format!("Bash in {media}:touch x"));
+    assert!(runs(&place.run_in(Some(&media), "touch x", &[&grant])));
 }

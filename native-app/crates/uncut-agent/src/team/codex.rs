@@ -10,7 +10,7 @@ use super::permits::{Permit, Question};
 use super::sessions::last_words;
 use crate::js::{head, patterns, text_at};
 use crate::limits::{codex_limit, why_codex_failed};
-use crate::session::codex::{Asked, CONVERSATION, changed_files, command};
+use crate::session::codex::{Asked, CONVERSATION, changed_files, command, folder, wants};
 use crate::session::{Ending, Session, SessionId};
 use crate::usage::{split, system_and_tools};
 
@@ -180,7 +180,11 @@ impl Team {
                     key,
                     tool: "Bash".to_string(),
                     input,
-                    question: Question::CodexCommand { id: question },
+                    question: Question::CodexCommand {
+                        folder: folder(params, self.item_of(id, params)),
+                        wants: wants(params),
+                        id: question,
+                    },
                 });
             }
             "item/fileChange/requestApproval" => {
@@ -224,11 +228,15 @@ impl Team {
 
     /// Every file a change touches, and the folder it asks for.
     fn files_of(&self, id: SessionId, params: &Value) -> Vec<String> {
-        let session = self.sessions.get(&id);
-        let item = session.and_then(|it| it.codex.items.get(text_at(params, "itemId")));
+        let item = self.item_of(id, params);
         let mut files = item.map(changed_files).unwrap_or_default();
         files.extend(params["grantRoot"].as_str().map(str::to_string));
         files
+    }
+
+    fn item_of(&self, id: SessionId, params: &Value) -> Option<&Value> {
+        let items = &self.sessions.get(&id)?.codex.items;
+        items.get(text_at(params, "itemId"))
     }
 
     fn on_codex_news(&mut self, id: SessionId, method: &str, params: &Value) {

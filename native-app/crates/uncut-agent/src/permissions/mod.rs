@@ -12,12 +12,13 @@ use std::collections::HashSet;
 
 use serde_json::{Map, Value};
 use uncut_compat::json::stringify;
-use uncut_compat::text::utf16_len;
+use uncut_compat::text::{trim, utf16_len};
 
 pub use access::Access;
+use paths::has_claude_folder;
 pub use paths::{
     Disk, FileKind, NamedFolder, RealDisk, Reference, absolute, claude_folders, expand_home,
-    inside, is_owned, named_folders, real, reference, root_problem, shown,
+    inside, is_owned, named_folders, real, real_as_written, reference, root_problem, shown,
 };
 pub use settings::{Folders, NEVER_ALLOWED, NOT_IN_LOOK, session_settings};
 pub use web::{address_problem, hide_secrets, secretish};
@@ -102,6 +103,20 @@ pub struct Scope<'a> {
     pub claude_folders: &'a [String],
     pub data_folder: Option<&'a str>,
     pub disk: &'a dyn Disk,
+}
+
+/// A command that runs exactly as it was asked, in a folder of its own.
+pub struct Run<'a> {
+    pub command: &'a str,
+    /// None: the agent didn't say.
+    pub folder: Option<&'a str>,
+    /// What it asks for beside running, for people.
+    pub wants: Option<&'a str>,
+}
+
+/// What may happen to a command of an agent that can't be given a changed one.
+pub fn decide_run(run: &Run, scope: &Scope) -> Decision {
+    Judge::new(scope).run(run)
 }
 
 /// What may happen to a call of a tool that isn't Uncut's.
@@ -310,15 +325,19 @@ impl<'a> Judge<'a> {
 
     fn read(&self, tool: &str, input: &Value) -> Decision {
         let path = tool_path(input);
-        let base = match path.is_empty() {
-            true => self.scope.project.to_string(),
-            false => self.real(path, self.scope.project),
-        };
+        if path.is_empty() {
+            return self.read_from(tool, input, self.scope.project);
+        }
+        self.strictest(path, |base| self.read_from(tool, input, base))
+    }
+
+    fn read_from(&self, tool: &str, input: &Value, base: &str) -> Decision {
+        let path = tool_path(input);
         let folders = fixed_folders(tool, input);
-        let mut targets = vec![base.clone()];
+        let mut targets = vec![base.to_string()];
         for folder in folders {
             let is_own = folder == path || folder == ".";
-            let from = if is_own { self.scope.project } else { &base };
+            let from = if is_own { self.scope.project } else { base };
             targets.push(self.real(&folder, from));
         }
         let mut cards = targets.iter().map(|path| self.read_one(tool, path));
@@ -376,9 +395,24 @@ impl<'a> Judge<'a> {
         if path.is_empty() {
             return Decision::Deny("Not done: no file path.".to_string());
         }
-        let path = self.real(path, self.scope.project);
-        let shown = self.shown(&path);
-        if let Some(refusal) = self.never_written(&path, &shown) {
+        self.strictest(path, |path| self.write_one(tool, path))
+    }
+
+    /// Tools differ in what they do with blanks around a path and with `..` after a link, so both
+    /// files count.
+    fn strictest(&self, path: &str, decide: impl Fn(&str) -> Decision) -> Decision {
+        let project = self.scope.project;
+        let decision = decide(&self.real(path, project));
+        let is_plain = trim(path) == path && !path.contains("..");
+        if decision != Decision::ALLOW || is_plain {
+            return decision;
+        }
+        decide(&real_as_written(path, project, self.scope.disk))
+    }
+
+    fn write_one(&self, tool: &str, path: &str) -> Decision {
+        let shown = self.shown(path);
+        if let Some(refusal) = self.never_written(path, &shown) {
             return Decision::Deny(refusal);
         }
         let title = match tool {
@@ -386,14 +420,14 @@ impl<'a> Judge<'a> {
             _ => "Edit a file",
         };
         let card = Decision::ask(title, shown.clone());
-        if path.to_lowercase().split('/').any(|part| part == ".claude") {
+        if has_claude_folder(path) {
             let why = "It's in a .claude folder, where Claude Code reads skills, hooks and settings from.";
             return Decision::Ask(Card {
                 why: Some(why.to_string()),
                 ..card
             });
         }
-        match self.zone(&path) {
+        match self.zone(path) {
             Zone::Cache => return Decision::ALLOW,
             Zone::Sanctioned => {
                 return Decision::Deny(format!(
@@ -412,9 +446,9 @@ impl<'a> Judge<'a> {
             }
             Zone::Root | Zone::Outside => {}
         }
-        match self.scope.roots.iter().find(|root| inside(&path, root)) {
-            Some(root) => write_in_root(&path, root, card),
-            None => self.outside(title, &path, None),
+        match self.scope.roots.iter().find(|root| inside(path, root)) {
+            Some(root) => write_in_root(path, root, card),
+            None => self.outside(title, path, None),
         }
     }
 

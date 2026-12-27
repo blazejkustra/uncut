@@ -3,6 +3,7 @@
 mod copy;
 mod destructive;
 mod filters;
+mod plain;
 mod reads;
 mod words;
 
