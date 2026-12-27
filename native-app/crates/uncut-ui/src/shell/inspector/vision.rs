@@ -142,7 +142,6 @@ impl Items<'_> {
 
     fn tracking(&self, cx: &App) -> Vec<AnyElement> {
         let desk = self.board.desk();
-        let id = self.lead.id().to_owned();
         let mut rows = Vec::new();
         if desk.may_follow(self.item()) {
             rows.extend(self.object(cx));
@@ -155,13 +154,7 @@ impl Items<'_> {
             rows.push(placed(button));
         }
         if self.item().item_type == ItemType::Text {
-            let why = desk.put_texts_behind(std::slice::from_ref(&id)).err();
-            let edit = self
-                .edit(|board, id| Ok(Plan::from(board.desk().put_texts_behind(&[id.to_owned()])?)));
-            let button = Button::secondary("behind-subject", "Put behind the person")
-                .disabled(self.locked.clone().or(why))
-                .on_press(move |_, window, cx| edit(window, cx));
-            rows.push(placed(button));
+            rows.extend(self.behind_person());
         }
         rows
     }
@@ -251,7 +244,7 @@ impl Items<'_> {
     }
 }
 
-fn placed(button: Button) -> AnyElement {
+pub fn placed(button: Button) -> AnyElement {
     div()
         .flex()
         .py(px(4.0))

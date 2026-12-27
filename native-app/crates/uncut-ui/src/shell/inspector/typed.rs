@@ -13,11 +13,14 @@ use uncut_model::{Id, Object};
 use uncut_script::FoundElements;
 
 use super::Inspector;
+use crate::accent::accent_button;
 use crate::desk::Models;
-use crate::parts::{Look as _, go_home};
+use crate::parts::{Button, Look as _, go_home};
 use crate::theme;
 use crate::timeline::board::Board;
-use crate::timeline::plan::{Planned, change_element, rename_project, set_entry, set_prop, set_text};
+use crate::timeline::plan::{
+    Planned, change_element, rename_project, set_entry, set_prop, set_text,
+};
 use crate::values::{Keep, apply};
 
 /// What the words belong to.
@@ -211,6 +214,32 @@ impl Inspector {
         };
         typed.kept.clone_from(&words);
         write(&self.models, keep, target.clone(), words, window, cx);
+    }
+
+    fn input_of(&self, target: &Target) -> Option<Entity<TextareaState>> {
+        let typed = self.typed.iter().find(|it| it.target == *target)?;
+        Some(typed.input.clone())
+    }
+
+    pub fn accent(&self, target: &Target, cx: &mut Context<Self>) -> Option<Button> {
+        let (this, own) = (cx.weak_entity(), target.clone());
+        let keep = move |window: &mut Window, cx: &mut App| {
+            this.update(cx, |this, cx| this.finish_typing(&own, window, cx))
+                .ok();
+        };
+        Some(accent_button(&self.input_of(target)?, keep))
+    }
+
+    /// Selects the words of a field that is about to show.
+    pub fn write_in(&mut self, target: &Target, window: &mut Window, cx: &mut Context<Self>) {
+        let input = self.input_of(target);
+        window.defer(cx, move |window, cx| {
+            let Some(input) = input else { return };
+            input.update(cx, |input, cx| {
+                input.focus(window, cx);
+                input.select_all(window, cx);
+            });
+        });
     }
 
     fn leave_words(&mut self, target: &Target, window: &mut Window, cx: &mut Context<Self>) {

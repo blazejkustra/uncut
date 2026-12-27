@@ -1,14 +1,17 @@
 //! A text typed where it stands in the picture.
 
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Styled as _, Subscription, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Div, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Pixels, Styled as _, Subscription, Window, div, px,
 };
 use gpui_kit::component::input::{Enter, Escape, InputEvent, Textarea, TextareaState};
 use uncut_core::text::Align;
 use uncut_model::{Id, ItemType};
 
 use super::OnPicture;
+use crate::accent::accent_button;
+use crate::menus::{Ask, ask_panel};
+use crate::session::Pick;
 use crate::theme;
 use crate::timeline::plan::set_text;
 use crate::values::{Keep, apply, text_look};
@@ -25,7 +28,14 @@ pub struct Typing {
 }
 
 impl OnPicture {
-    /// Opens the field over a text. False for anything else.
+    /// A component has several fields, which are in the Inspector.
+    fn write_component(&self, id: &Id, cx: &mut Context<Self>) {
+        let session = self.models.session.clone();
+        session.update(cx, |session, cx| session.select(id, Pick::Only, false, cx));
+        ask_panel(Ask::WriteComponent(id.clone()), &self.models, cx);
+    }
+
+    /// Opens the field over a text, or those of a component. False for anything else.
     pub(super) fn type_into(
         &mut self,
         id: &Id,
@@ -37,8 +47,13 @@ impl OnPicture {
         let Some(clip) = board.clip(id) else {
             return false;
         };
-        if clip.item.item_type != ItemType::Text {
-            return false;
+        match clip.item.item_type {
+            ItemType::Text => {}
+            ItemType::Component => {
+                self.write_component(id, cx);
+                return true;
+            }
+            _ => return false,
         }
         let kept = clip.item.text.clone().unwrap_or_default();
         let shown = kept.clone();
@@ -159,13 +174,35 @@ impl OnPicture {
                     this.leave_typing(true, window, cx);
                 }
             }))
-            .child(field);
+            .child(field)
+            .child(self.accent(corner.y, cx)?);
         let field = match align {
             Some("center") => field.text_center(),
             Some("right") => field.text_right(),
             _ => field,
         };
         Some(field.into_any_element())
+    }
+
+    /// Above the field, or under it where there is no room.
+    fn accent(&self, top: Pixels, cx: &mut Context<Self>) -> Option<Div> {
+        let this = cx.weak_entity();
+        let show = move |window: &mut Window, cx: &mut App| {
+            this.update(cx, |this, cx| this.show_typed(window, cx)).ok();
+        };
+        let button = accent_button(&self.typing.as_ref()?.input, show);
+        let plate = div()
+            .absolute()
+            .left_0()
+            .my(px(4.0))
+            .rounded(theme::RADIUS_CONTROL)
+            .bg(theme::RAISED)
+            .line_height(px(16.0))
+            .child(button);
+        Some(match top < px(36.0) {
+            true => plate.top_full(),
+            false => plate.bottom_full(),
+        })
     }
 }
 

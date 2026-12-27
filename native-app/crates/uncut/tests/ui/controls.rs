@@ -12,13 +12,13 @@ use crate::properties::{open_at, seek, select};
 use crate::real::{Place, footage, import};
 
 /// Soft colours on the left and sharp shapes on the right, with bars above and below.
-const STILL: &str = "color=black:s=320x480:r=30,format=rgb24,\
+pub const STILL: &str = "color=black:s=320x480:r=30,format=rgb24,\
     geq=r='40+X*0.55':g='60+Y*0.33':b='200-X*0.5',trim=end_frame=1[soft];\
     testsrc2=s=320x480:r=30,format=rgb24,trim=end_frame=1[sharp];\
     [soft][sharp]hstack,loop=-1:1:0,setpts=N/30/TB,trim=duration=4";
 /// The share of the picture that a change is seen in, and that an undo may leave.
 const SEEN: f64 = 0.004;
-const GONE: f64 = 0.0005;
+pub const GONE: f64 = 0.0005;
 
 /// The outlines and handles of what is selected.
 fn is_outline(pixel: &image::Rgba<u8>) -> bool {
@@ -26,7 +26,7 @@ fn is_outline(pixel: &image::Rgba<u8>) -> bool {
     blue > 200 && blue - red > 100 && (110..200).contains(&green)
 }
 
-fn difference(a: &RgbaImage, b: &RgbaImage) -> f64 {
+pub fn difference(a: &RgbaImage, b: &RgbaImage) -> f64 {
     if a.dimensions() != b.dimensions() {
         return 1.0;
     }
@@ -38,15 +38,15 @@ fn difference(a: &RgbaImage, b: &RgbaImage) -> f64 {
     count as f64 / f64::from(a.width() * a.height())
 }
 
-struct Table {
-    app: App,
+pub struct Table {
+    pub app: App,
     /// What the picture shows, unless something else was done since.
     now: Option<RgbaImage>,
     shots: Vec<RgbaImage>,
 }
 
 impl Table {
-    fn new(app: App) -> Self {
+    pub fn new(app: App) -> Self {
         Self {
             app,
             now: None,
@@ -55,12 +55,12 @@ impl Table {
     }
 
     /// Something that isn't looked at.
-    fn quiet(&mut self, change: impl FnOnce(&mut App)) {
+    pub fn quiet(&mut self, change: impl FnOnce(&mut App)) {
         change(&mut self.app);
         self.now = None;
     }
 
-    fn view(&mut self) -> RgbaImage {
+    pub fn view(&mut self) -> RgbaImage {
         let state = self.app.state();
         let place = [0, 1, 2, 3].map(|index| state["onPicture"]["picture"][index].as_f64());
         let window = state["window"][0].as_f64().unwrap();
@@ -70,7 +70,7 @@ impl Table {
         imageops::crop_imm(&shot, x, y, w, h).to_image()
     }
 
-    fn until(&mut self, what: &str, from: &RgbaImage, fits: impl Fn(f64) -> bool) -> RgbaImage {
+    pub fn until(&mut self, what: &str, from: &RgbaImage, fits: impl Fn(f64) -> bool) -> RgbaImage {
         let mut last = 0.0;
         for _ in 0..40 {
             let now = self.view();
@@ -86,7 +86,7 @@ impl Table {
     }
 
     /// A change that stays for the ones after it.
-    fn keep(&mut self, name: &str, change: impl FnOnce(&mut App)) -> RgbaImage {
+    pub fn keep(&mut self, name: &str, change: impl FnOnce(&mut App)) -> RgbaImage {
         let before = match self.now.take() {
             Some(now) => now,
             None => self.view(),
@@ -97,28 +97,28 @@ impl Table {
         before
     }
 
-    fn see(&mut self, name: &str, change: impl FnOnce(&mut App)) {
+    pub fn see(&mut self, name: &str, change: impl FnOnce(&mut App)) {
         let before = self.keep(name, change);
         self.app.key("cmd+z");
         self.until(&format!("{name}, undone"), &before, |share| share < GONE);
     }
 
-    fn see_number(&mut self, name: &str, words: &str) {
+    pub fn see_number(&mut self, name: &str, words: &str) {
         self.see(name, |app| typed(app, name, words));
     }
 
-    fn see_choice(&mut self, name: &str, choice: &str) {
+    pub fn see_choice(&mut self, name: &str, choice: &str) {
         self.see(&format!("{name}, {choice}"), |app| {
             choose(app, name, choice)
         });
     }
 
-    fn see_colour(&mut self, name: &str) {
+    pub fn see_colour(&mut self, name: &str) {
         self.see(name, |app| paint(app, name));
     }
 
     /// All shots in rows of six, in the order of the table.
-    fn sheet(self, name: &str) {
+    pub fn sheet(self, name: &str) {
         let Some(folder) = std::env::var_os("UNCUT_PICTURES") else {
             return;
         };
@@ -151,13 +151,13 @@ pub fn choose(app: &mut App, name: &str, choice: &str) {
     pick_entry(app, choice);
 }
 
-fn pick_entry(app: &mut App, choice: &str) {
+pub fn pick_entry(app: &mut App, choice: &str) {
     let entry = app.find_role("AXMenuItem", choice);
     app.click(middle(&entry));
 }
 
 /// Another colour from the field of the picker.
-fn paint(app: &mut App, name: &str) {
+pub fn paint(app: &mut App, name: &str) {
     let button = chooser(app, name);
     press(app, &button);
     let field = app.find_role("AXSlider", "Saturation and brightness");
@@ -171,7 +171,7 @@ fn paint(app: &mut App, name: &str) {
     app.key("escape");
 }
 
-fn write_tracks(place: &Place, change: impl FnOnce(&mut Vec<Value>)) {
+pub fn write_tracks(place: &Place, change: impl FnOnce(&mut Vec<Value>)) {
     let mut project = place.saved();
     change(project["tracks"].as_array_mut().unwrap());
     fs::write(place.film().join("project.json"), project.to_string()).unwrap();
@@ -318,6 +318,7 @@ fn every_value_of_a_text_is_seen_and_undone() {
         table.see_choice(name, choice);
     }
     table.see("Italic", |app| flip(app, "Italic"));
+    table.see("Accent", |app| press(app, "Accent the selected words"));
     for (name, words) in [
         ("Size", "300"),
         ("Letter spacing", "0.2"),

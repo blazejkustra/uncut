@@ -5,6 +5,7 @@ mod background;
 mod captions;
 mod checks;
 mod drawn;
+mod effects;
 mod fonts;
 mod graphic;
 mod history;
@@ -15,6 +16,7 @@ mod project;
 mod rows;
 mod section;
 mod several;
+mod shader;
 mod sound;
 mod text;
 mod transition;
@@ -60,6 +62,8 @@ pub struct Inspector {
     checks: Entity<Checks>,
     /// What lies on the canvas stays where it is when the canvas gets another shape.
     keeps_places: bool,
+    /// The component whose words get the keyboard when they are drawn.
+    writes: Option<Id>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -119,6 +123,7 @@ impl Inspector {
             history: None,
             shows_checks: false,
             keeps_places: false,
+            writes: None,
         }
     }
 
@@ -157,6 +162,21 @@ impl Inspector {
         let is_shown = self.shows_checks;
         self.checks
             .update(cx, |checks, cx| checks.set_shown(is_shown, cx));
+        cx.notify();
+    }
+
+    /// The keyboard goes to the first words of a component, in sight.
+    pub fn write_words(&mut self, id: Id, cx: &mut Context<Self>) {
+        let board = self.models.session.read(cx).kept_board();
+        let component = board.and_then(|board| board.clip(&id)?.item.component.clone());
+        let module = component.and_then(|it| self.models.modules.get(&it));
+        if let Some(name) = module.and_then(|it| it.manifest["name"].as_str()) {
+            prefer(cx, |preferences| {
+                preferences.closed_sections.remove(name);
+            });
+        }
+        self.writes = Some(id);
+        self.show(Tab::Values, cx);
         cx.notify();
     }
 
@@ -261,10 +281,9 @@ impl Inspector {
         });
         let models = self.models.clone();
         let items = Items::new(&models, board, ids, lead);
-        if !is_one_kind {
-            return several::sections(&items, cx);
-        }
-        match kind {
+        let count = (items.ids.len() > 1).then(|| items.count());
+        let sections = match kind {
+            _ if !is_one_kind => several::sections(&items, cx),
             Kind::Clip => clip_sections(&items, cx),
             Kind::Sound => sound_sections(&items, cx),
             Kind::Text => self.text_sections(&items, window, cx),
@@ -284,7 +303,8 @@ impl Inspector {
                     .chain(items.track())
                     .collect()
             }
-        }
+        };
+        count.into_iter().chain(sections).collect()
     }
 
     fn text_sections(
@@ -297,8 +317,10 @@ impl Inspector {
         if items.ids.len() == 1 {
             let now = items.item().text.clone().unwrap_or_default();
             let target = Target::Text(items.lead.item.id.clone());
-            let field = self.typed(target, "Text".into(), &now, window, cx);
-            sections.push(text::content(field));
+            let field = self.typed(target.clone(), "Text".into(), &now, window, cx);
+            let accent = self.accent(&target, cx);
+            let accent = accent.map(|button| button.disabled(items.locked.clone()));
+            sections.push(text::content(field, accent));
         }
         sections.push(items.look_of_text());
         sections.push(items.typography(window, cx));

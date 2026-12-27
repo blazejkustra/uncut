@@ -183,6 +183,31 @@ pub fn set_shader(board: &Board, id: &str, shader: Option<ModuleUse>, name: &str
     set_item(board, id, field(effects), summary)
 }
 
+/// One of the settings a shader has of its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShaderSetting {
+    pub shader: Json,
+    pub key: String,
+    pub label: String,
+}
+
+/// Leaves a clip alone that has another shader by now.
+pub fn set_shader_value(board: &Board, id: &str, to: &ShaderSetting, value: Json) -> Planned {
+    let clip = board.at(placed(board, id)?);
+    let mut effects = on_item(&clip.item).to_vec();
+    let is_meant = |params: &&mut Object| params.get("shader") == Some(&to.shader);
+    let shader = effects.iter_mut().find(|it| it.module == SHADER_EFFECT);
+    let params = shader.and_then(|it| it.params.as_mut()).filter(is_meant);
+    let Some(params) = params else {
+        return Ok(Plan::default());
+    };
+    let mut values = params.get("values").and_then(Json::as_object).cloned();
+    values.get_or_insert_default().insert(to.key.clone(), value);
+    params.insert("values".to_string(), values.into());
+    let summary = format!("{} of {}", to.label, clip.name);
+    set_item(board, id, field(effects), summary)
+}
+
 /// Turns an effect off and keeps its settings, or on again.
 pub fn bypass_effect(board: &Board, id: &str, module: &str, is_off: bool) -> Planned {
     let clip = board.at(placed(board, id)?);

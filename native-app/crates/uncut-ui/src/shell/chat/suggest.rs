@@ -1,7 +1,8 @@
 //! What `@` and `/` find while you type.
 
 use uncut_core::plan::transition_name;
-use uncut_model::MediaKind;
+use uncut_model::shader::SHADER_EFFECT;
+use uncut_model::{MediaKind, ModuleUse};
 use uncut_protocol::TemplateInfo;
 
 use crate::agent::{Chip, ChipKind, Skill};
@@ -55,24 +56,33 @@ pub fn item_chip(clip: &Clip, fps: f64) -> Chip {
     }
 }
 
+pub fn effect_chip(clip: &Clip, used: &ModuleUse, fps: f64) -> Option<Chip> {
+    let of_shader = || used.params.as_ref()?.get("name")?.as_str();
+    let name = match used.module == SHADER_EFFECT {
+        true => of_shader()?,
+        false => effect(&used.module)?.name,
+    };
+    Some(Chip {
+        kind: ChipKind::Effect(clip.id().to_string(), used.module.clone()),
+        label: format!("{name} on {}", clip.name),
+        ..item_chip(clip, fps)
+    })
+}
+
+pub fn transition_chip(clip: &Clip, fps: f64) -> Option<Chip> {
+    let name = transition_name(&clip.item.transition_in.as_ref()?.module);
+    Some(Chip {
+        kind: ChipKind::Transition(clip.id().to_string()),
+        label: format!("{name} into {}", clip.name),
+        ..item_chip(clip, fps)
+    })
+}
+
 /// The effects of a clip and how it comes in.
 fn made_to(clip: &Clip, fps: f64) -> Vec<Chip> {
-    let chip = |kind, label| Chip {
-        kind,
-        label,
-        ..item_chip(clip, fps)
-    };
-    let effects = clip.item.effects.iter().flatten().filter_map(|used| {
-        let name = effect(&used.module)?.name;
-        let kind = ChipKind::Effect(clip.id().to_string(), used.module.clone());
-        Some(chip(kind, format!("{name} on {}", clip.name)))
-    });
-    let transition = clip.item.transition_in.as_ref().map(|used| {
-        let name = transition_name(&used.module);
-        let kind = ChipKind::Transition(clip.id().to_string());
-        chip(kind, format!("{name} into {}", clip.name))
-    });
-    effects.chain(transition).collect()
+    let effects = clip.item.effects.iter().flatten();
+    let effects = effects.filter_map(|used| effect_chip(clip, used, fps));
+    effects.chain(transition_chip(clip, fps)).collect()
 }
 
 const MOST_QUOTED: usize = 80;
@@ -174,7 +184,9 @@ pub fn commands(briefs: &[TemplateInfo], skills: &[Skill], text: &str) -> Vec<(C
         (brief.name.clone(), (shown, brief.description.clone()))
     });
     let of = |is_of_claude: bool| {
-        let skills = skills.iter().filter(move |it| it.is_of_claude == is_of_claude);
+        let skills = skills
+            .iter()
+            .filter(move |it| it.is_of_claude == is_of_claude);
         skills.map(|skill| {
             let shown = chip(ChipKind::Skill(skill.id.clone()), &skill.name);
             (skill.name.clone(), (shown, skill.detail.clone()))

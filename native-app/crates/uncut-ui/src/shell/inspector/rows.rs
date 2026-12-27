@@ -8,8 +8,11 @@ use gpui::{
 };
 use uncut_model::{Id, Item};
 
+use crate::agent::Chip;
+use crate::assets::Icon;
 use crate::desk::Models;
-use crate::parts::{ColourField, Diamond, Keyed, Look as _, Paint, Select, Switch, words};
+use crate::menus::add_chips;
+use crate::parts::{Button, ColourField, Diamond, Keyed, Look as _, Paint, Select, Switch, words};
 use crate::theme;
 use crate::timeline::board::{Board, Clip};
 use crate::timeline::plan::{self, Planned, for_all, is_keyed, key_value, keys_of, property_of};
@@ -25,13 +28,13 @@ pub struct Items<'a> {
     pub board: &'a Arc<Board>,
     pub ids: Vec<Id>,
     pub lead: &'a Clip,
-    /// Why nothing about them can change.
+    /// Why nothing about them can change. Those that are locked are left out of an edit.
     pub locked: Option<String>,
 }
 
-const NAME: f32 = 84.0;
-const FIELD: f32 = 58.0;
-const KEY: f32 = 16.0;
+pub const NAME: f32 = 84.0;
+pub const FIELD: f32 = 58.0;
+pub const KEY: f32 = 16.0;
 
 pub fn row(name: impl Into<SharedString>, control: impl IntoElement) -> AnyElement {
     div()
@@ -81,8 +84,9 @@ pub fn note(text: impl Into<SharedString>) -> AnyElement {
 
 impl<'a> Items<'a> {
     pub fn new(models: &'a Models, board: &'a Arc<Board>, ids: Vec<Id>, lead: &'a Clip) -> Self {
-        let mut places = ids.iter().filter_map(|id| board.find(id));
-        let locked = places.find_map(|at| board.lock_of(at));
+        let places = ids.iter().filter_map(|id| board.find(id));
+        let locks: Option<Vec<_>> = places.map(|at| board.lock_of(at)).collect();
+        let locked = locks.and_then(|locks| locks.into_iter().next());
         Self {
             models,
             board,
@@ -114,6 +118,15 @@ impl<'a> Items<'a> {
             let planned = |board: &Board, _| for_all(board, &ids, &plan);
             apply(&models, Keep::Edit, planned, window, cx);
         }
+    }
+
+    pub fn to_chat(&self, id: SharedString, what: &str, chips: Vec<Chip>) -> Button {
+        let models = self.models.clone();
+        Button::icon(id, Icon::Mention, format!("Add {what} to the chat"))
+            .icon_size(12.0)
+            .height(theme::DENSE)
+            .icon_colour(theme::TEXT_3)
+            .on_press(move |_, _, cx| add_chips(chips.clone(), &models, cx))
     }
 
     fn keyed(&self, value: Value, cx: &App) -> Option<Keyed> {

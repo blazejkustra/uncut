@@ -361,7 +361,10 @@ impl Inspector {
             ),
         };
         let name = SharedString::from(property.name.clone());
-        let field = self.typed(target, name.clone(), &now, window, cx);
+        let field = self.typed(target.clone(), name.clone(), &now, window, cx);
+        if self.writes.take_if(|id| *id == items.item().id).is_some() {
+            self.write_in(&target, window, cx);
+        }
         let head = div()
             .flex()
             .items_center()

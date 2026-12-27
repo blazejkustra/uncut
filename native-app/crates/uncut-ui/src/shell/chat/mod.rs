@@ -34,7 +34,7 @@ pub use self::composer::{
 };
 pub use self::models::model_button;
 pub use self::plan::PlanPage;
-pub use self::suggest::{item_chip, moment_chip, words_chip};
+pub use self::suggest::{effect_chip, item_chip, moment_chip, transition_chip, words_chip};
 use crate::agent::{Agent, Piece, Reply, Request, Turn, linked, whole_words};
 use crate::assets::Icon;
 use crate::desk::Models;

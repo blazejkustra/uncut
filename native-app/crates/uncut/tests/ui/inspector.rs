@@ -346,6 +346,92 @@ fn clips_and_texts_change_together() {
 }
 
 #[test]
+fn several_items_are_counted_and_share_their_effects() {
+    let mut app = open_on("V1", 50.0);
+    press(&mut app, "Add an effect");
+    app.press("Blur");
+    for (lane, frame) in [("V1", 150.0), ("V2", 40.0)] {
+        let place = app.on_lane(lane, frame);
+        app.click_with(place, "cmd");
+    }
+    assert!(app.says("2 clips, 1 text"));
+    assert!(app.says("Blur is on 1 of 2 clips"));
+    app.picture("inspector-counts");
+    let before = app.number_in("/project/revision");
+    typed(&mut app, "Blur, amount", "30");
+    let effects = |app: &mut App, frame: f64| {
+        let place = app.on_lane("V1", frame);
+        app.click(place);
+        app.state()["item"]["effects"].clone()
+    };
+    assert_eq!(effects(&mut app, 50.0)[0]["params"]["amount"], 30);
+    assert_eq!(effects(&mut app, 150.0), Value::Null);
+    let first = app.on_lane("V1", 50.0);
+    app.click_with(first, "cmd");
+    press(&mut app, "Add an effect");
+    app.press("Blur");
+    press(&mut app, "Remove blur");
+    assert_eq!(app.number_in("/project/revision"), before + 3.0);
+    press(&mut app, "Add these 2 items to the chat");
+    let chips = app.state()["chat"]["chips"].clone();
+    assert_eq!(chips.as_array().unwrap().len(), 2, "{chips}");
+    assert_eq!(effects(&mut app, 50.0), Value::Null);
+    app.picture("inspector-in-chat");
+}
+
+#[test]
+fn an_effect_and_a_transition_go_to_the_chat() {
+    let mut app = open_on("V1", 300.0);
+    press(&mut app, "Add an effect");
+    app.press("Glow");
+    press(&mut app, "Add glow to the chat");
+    press(&mut app, "Add the transition to the chat");
+    let chips = app.state()["chat"]["chips"].clone();
+    let clip = app.state()["item"]["id"].clone();
+    assert!(
+        chips[0].as_str().unwrap().starts_with("Glow on "),
+        "{clip}: {chips}"
+    );
+    assert!(
+        chips[1].as_str().unwrap().starts_with("Crossfade into "),
+        "{chips}"
+    );
+    app.picture("inspector-effect-chip");
+}
+
+#[test]
+fn the_selected_words_get_the_accent_and_lose_it() {
+    let mut app = open_on("V2", 40.0);
+    let text = |app: &mut App| app.state()["item"]["text"].as_str().unwrap().to_string();
+    app.focus("AXTextArea", "Text");
+    app.key("cmd+a");
+    app.write("Fly the cliffs");
+    app.key("shift+alt+left");
+    press(&mut app, "Accent the selected words");
+    assert_eq!(text(&mut app), "Fly the [[cliffs]]");
+    app.picture("inspector-accent");
+    press(&mut app, "Accent the selected words");
+    assert_eq!(text(&mut app), "Fly the cliffs");
+    app.key("escape");
+
+    let state = app.state();
+    let place = &state["onPicture"]["boxes"][0]["at"];
+    let place = At(place[0].as_f64().unwrap(), place[1].as_f64().unwrap());
+    app.double_click(place);
+    app.key("right");
+    app.key("shift+alt+left");
+    let buttons = app.tree();
+    let named = |node: &&Value| node["name"] == "Accent the selected words";
+    let in_picture = |node: &&Value| node["x"].as_f64().unwrap() < 700.0;
+    let button = buttons.iter().filter(named).find(in_picture).unwrap();
+    app.click(middle(button));
+    app.picture("accent-in-picture");
+    assert_eq!(app.state()["onPicture"]["typing"], true);
+    app.key("return");
+    assert_eq!(text(&mut app), "Fly the [[cliffs]]");
+}
+
+#[test]
 fn a_locked_item_shows_its_values_but_none_changes() {
     let mut app = open_on("V1", 150.0);
     let before = app.state()["item"].clone();

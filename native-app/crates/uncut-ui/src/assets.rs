@@ -146,6 +146,8 @@ icons! {
     Reset = "rotate-ccw",
     Area = "square-dashed-mouse-pointer",
     Follow = "locate-fixed",
+    Mention = "at-sign",
+    Accent = "highlighter",
 }
 
 #[cfg(test)]

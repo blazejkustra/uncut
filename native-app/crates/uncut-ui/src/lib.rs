@@ -1,6 +1,7 @@
 //! The interface. GPUI's types stay inside this crate.
 #![recursion_limit = "256"]
 
+mod accent;
 pub mod agent;
 mod analyses;
 mod app;

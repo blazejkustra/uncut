@@ -1,12 +1,13 @@
 //! The transition into a clip: its kind, which way it goes and how long it is.
 
-use gpui::{App, Window};
+use gpui::{App, ParentElement as _, Styled as _, Window, div};
 use uncut_model::Item;
 
 use super::rows::{Items, row};
 use super::section::Section;
 use crate::parts::Button;
 use crate::preferences::preferences;
+use crate::shell::chat::transition_chip;
 use crate::timeline::board::Board;
 use crate::timeline::cuts::{put_on_cut, put_transition};
 use crate::timeline::plan::{for_all, set_transition};
@@ -159,7 +160,18 @@ impl Items<'_> {
             .named("Remove the transition")
             .disabled(self.locked.clone())
             .on_press(move |_, window, cx| remove(window, cx));
-        Some(Section::new("Transition", rows).beside(button))
+        let clips = self.ids.iter().filter_map(|id| self.board.clip(id));
+        let chips = clips.filter_map(|clip| transition_chip(clip, self.board.fps));
+        let ends = div()
+            .flex()
+            .items_center()
+            .child(self.to_chat(
+                "transition to chat".into(),
+                "the transition",
+                chips.collect(),
+            ))
+            .child(button);
+        Some(Section::new("Transition", rows).beside(ends))
     }
 }
 

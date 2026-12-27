@@ -36,6 +36,8 @@ pub enum Ask {
     ShowWork(Id),
     /// The Inspector shows what is selected, or what the checks found.
     Inspect { shows_checks: bool },
+    /// The Inspector shows, with the first words of the component ready to be typed over.
+    WriteComponent(Id),
     /// The track's name is typed in its head.
     RenameTrack(Id),
     /// The media is chosen and in sight in the library.

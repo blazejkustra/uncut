@@ -1,24 +1,18 @@
 //! The sections of a clip's picture.
 
-use gpui::{AnyElement, App, IntoElement as _, ParentElement as _, Styled as _, div, px};
-use serde_json::Value as Json;
+use gpui::{AnyElement, App, IntoElement as _};
 use uncut_model::{Fit, ItemType, ModuleUse};
 
+use super::effects::has_effect;
 use super::rows::{Items, row};
 use super::section::Section;
 use crate::assets::Icon;
 use crate::number;
-use crate::parts::{Button, Entry, Item, Popups, Switch, words};
+use crate::parts::{Button, Entry, Item, Popups, Switch};
 use crate::theme;
-use crate::timeline::board::Board;
-use crate::timeline::plan::{
-    self, SPEEDS, add_effect, bypass_effect, is_active, is_ramped, remove_effect,
-    set_effect_choice, set_look, used,
-};
+use crate::timeline::plan::{self, SPEEDS, add_effect, is_ramped, remove_effect, set_look, used};
 use crate::values::Value;
-use crate::values::effects::{
-    ADJUSTMENTS, CROP, Choice, EFFECTS, Effect, LOOK, LOOK_STRENGTH, LOOKS,
-};
+use crate::values::effects::{ADJUSTMENTS, CROP, LOOK, LOOK_STRENGTH, LOOKS};
 use uncut_core::plan::{RAMP_PRESETS, RampPreset};
 
 const FITS: [(Fit, &str); 3] = [
@@ -49,11 +43,6 @@ fn foreign_look(look: &str) -> Option<String> {
 }
 
 impl Items<'_> {
-    fn has_effect(&self, module: &str) -> bool {
-        let effects = self.item().effects.as_deref().unwrap_or_default();
-        used(effects, module).is_some()
-    }
-
     pub fn transform(&self, cx: &App) -> Section {
         let is_clip = self.item().item_type == ItemType::Clip;
         let mut rows = vec![
@@ -93,7 +82,7 @@ impl Items<'_> {
     }
 
     pub fn crop(&self, cx: &App) -> Section {
-        let is_on = self.has_effect(CROP.module);
+        let is_on = has_effect(self.lead, CROP.module);
         let edit = self.edit(move |board, id| match is_on {
             true => remove_effect(board, id, CROP.module),
             false => add_effect(board, id, &CROP),
@@ -102,56 +91,13 @@ impl Items<'_> {
             edit(window, cx)
         });
         let rows = match is_on {
-            true => self.effect_rows(&CROP, cx),
+            true => {
+                let cropped = self.only(|clip| has_effect(clip, CROP.module));
+                cropped.map_or(Vec::new(), |clips| clips.effect_rows(&CROP, cx))
+            }
             false => Vec::new(),
         };
         Section::new("Crop", rows).beside(switch)
-    }
-
-    fn effect_rows(&self, effect: &'static Effect, cx: &App) -> Vec<AnyElement> {
-        let choices = effect.choices.iter();
-        let choices = choices.map(|choice| self.effect_choice(effect.module, choice));
-        choices.chain(self.numbers(effect.params, cx)).collect()
-    }
-
-    fn effect_choice(&self, module: &'static str, choice: &'static Choice) -> AnyElement {
-        let param = move |clip: &crate::timeline::board::Clip, key: &str| -> Option<Json> {
-            let effects = clip.item.effects.as_deref()?;
-            used(effects, module)?.params.as_ref()?.get(key).cloned()
-        };
-        match choice {
-            Choice::One { key, name, of } => self.select(
-                *name,
-                of.iter().map(|(_, name)| *name),
-                move |clip| {
-                    let now = param(clip, key);
-                    let now = now.as_ref().and_then(Json::as_str).unwrap_or(of[0].0);
-                    of.iter().position(|(it, _)| *it == now)
-                },
-                move |board, id, index| {
-                    set_effect_choice(board, id, module, key, of[index].0.into())
-                },
-            ),
-            Choice::Switch { key, name } => self.switch(
-                name,
-                move |clip| param(clip, key) == Some(Json::Bool(true)),
-                move |board, id, is_on| {
-                    let value = if is_on { Json::Bool(true) } else { Json::Null };
-                    set_effect_choice(board, id, module, key, value)
-                },
-            ),
-            Choice::Colour { key, name, default } => self.colour(
-                *name,
-                move |clip| {
-                    let now = param(clip, key);
-                    now.as_ref()
-                        .and_then(Json::as_str)
-                        .unwrap_or(default)
-                        .to_string()
-                },
-                move |board, id, colour| set_effect_choice(board, id, module, key, colour.into()),
-            ),
-        }
     }
 
     pub fn speed(&self, cx: &App) -> Section {
@@ -259,96 +205,11 @@ impl Items<'_> {
             },
         );
         let mut rows = vec![look];
-        if self.has_effect(LOOK) {
-            rows.push(self.value(Value::Effect(&LOOK_STRENGTH), cx));
+        if let Some(clips) = self.only(|clip| has_effect(clip, LOOK)) {
+            rows.push(clips.value(Value::Effect(&LOOK_STRENGTH), cx));
         }
         rows.extend(self.numbers(&ADJUSTMENTS, cx));
         Section::new("Adjust", rows)
-    }
-
-    pub fn effects(&self, cx: &App) -> Section {
-        let used_ones = EFFECTS
-            .iter()
-            .filter(|effect| self.has_effect(effect.module));
-        let mut rows: Vec<AnyElement> = Vec::new();
-        for effect in used_ones {
-            rows.push(self.effect_title(effect));
-            if is_active(
-                self.item().effects.as_deref().unwrap_or_default(),
-                effect.module,
-            ) {
-                rows.extend(self.effect_rows(effect, cx));
-                rows.extend(self.seen_for(effect.module, cx));
-            }
-        }
-        rows.push(self.add_effect());
-        Section::new("Effects", rows)
-    }
-
-    fn effect_title(&self, effect: &'static Effect) -> AnyElement {
-        let effects = self.item().effects.as_deref().unwrap_or_default();
-        let is_on = is_active(effects, effect.module);
-        let flip = self.edit(move |board, id| bypass_effect(board, id, effect.module, is_on));
-        let remove = self.edit(move |board, id| remove_effect(board, id, effect.module));
-        div()
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .h(px(28.0))
-            .mt(px(4.0))
-            .child(
-                words(effect.name, theme::SMALL, theme::TEXT)
-                    .font_weight(theme::MEDIUM)
-                    .flex_1(),
-            )
-            .child(
-                Button::icon(
-                    (effect.name, 1usize),
-                    Icon::Close,
-                    format!("Remove {}", effect.name.to_lowercase()),
-                )
-                .icon_size(12.0)
-                .height(20.0)
-                .on_press(move |_, window, cx| remove(window, cx)),
-            )
-            .child(Switch::new(
-                effect.name,
-                effect.name,
-                is_on,
-                move |_, window, cx| flip(window, cx),
-            ))
-            .into_any_element()
-    }
-
-    fn add_effect(&self) -> AnyElement {
-        let free = EFFECTS
-            .iter()
-            .filter(|effect| !self.has_effect(effect.module));
-        let free: Vec<_> = free
-            .map(|effect| {
-                let add = self.edit(move |board: &Board, id: &str| add_effect(board, id, effect));
-                (effect.name, std::rc::Rc::new(add))
-            })
-            .collect();
-        let button = Button::quiet("add-effect", "Add an effect")
-            .with_icon(Icon::Plus)
-            .size(theme::SMALL)
-            .height(theme::DENSE)
-            .colour(theme::TEXT_2)
-            .on_press(move |press, window, cx| {
-                let entries = free.iter().map(|(name, add)| {
-                    let add = add.clone();
-                    Entry::from(Item::new(*name, move |window, cx| add(window, cx)))
-                });
-                Popups::menu_under(press, entries.collect(), window, cx);
-            });
-        div()
-            .flex()
-            .h(px(28.0))
-            .items_center()
-            .ml(px(-8.0))
-            .child(button)
-            .into_any_element()
     }
 
     /// None where nothing lies right before the clip.

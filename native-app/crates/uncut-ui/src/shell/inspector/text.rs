@@ -321,8 +321,12 @@ impl Items<'_> {
 }
 
 /// Names the section of what a text says.
-pub fn content(field: AnyElement) -> Section {
-    Section::new("Content", vec![div().child(field).into_any_element()])
+pub fn content(field: AnyElement, accent: Option<Button>) -> Section {
+    let content = Section::new("Content", vec![div().child(field).into_any_element()]);
+    match accent {
+        Some(accent) => content.beside(accent),
+        None => content,
+    }
 }
 
 #[cfg(test)]

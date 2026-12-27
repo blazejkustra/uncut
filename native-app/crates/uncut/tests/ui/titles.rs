@@ -324,6 +324,40 @@ fn titles_in_the_smallest_window() {
     assert!(app.find("Add callout at the playhead").is_some());
 }
 
+#[test]
+fn a_double_click_on_a_component_leads_to_its_words() {
+    let studio = Studio::new(&json!([]));
+    let mut app = studio.open();
+    app.press("Titles");
+    search(&mut app, "speaker");
+    app.press("Add lower third at the playhead");
+    let is_third = |item: &Value| is_component(item, "lower-third");
+    saved_as(&mut app, &studio, "the lower third", is_third);
+    app.key("escape");
+    app.key("escape");
+    if app.find("History").is_some() {
+        app.key("cmd+shift+i");
+    }
+    assert!(app.find("History").is_none());
+    let clip = app.on_lane("V2", 10.0);
+    app.click(clip);
+    let state = app.state();
+    let place = |index: usize| {
+        state["onPicture"]["boxes"][0]["at"][index]
+            .as_f64()
+            .unwrap()
+    };
+    app.double_click(At(place(0), place(1)));
+    app.until("the Inspector", |app| app.find("History").is_some());
+    app.write("Ada Moss");
+    app.picture("component-words");
+    app.key("cmd+return");
+    let named = saved_as(&mut app, &studio, "the name", |it| {
+        is_third(it) && it["props"]["name"] == "Ada Moss"
+    });
+    assert!(named["props"]["role"] != "Ada Moss");
+}
+
 /// How different the picture is from another around a point of the window.
 fn change_around(app: &mut App, before: &image::RgbaImage, at: At) -> f64 {
     let now = app.pixels();
