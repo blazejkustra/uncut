@@ -181,6 +181,25 @@ fn keep_layout(cached: &Cached, layout: &StripLayout) -> io::Result<()> {
     cached.publish(&temporary)
 }
 
+struct Reading {
+    with_hardware: bool,
+    only_keyframes: bool,
+}
+
+impl Reading {
+    /// The fastest first. ffmpeg draws nothing of footage with a single keyframe when it reads no others.
+    fn ways(is_heavy: bool) -> impl Iterator<Item = Self> {
+        let ways = [(true, true), (false, true), (true, false), (false, false)];
+        ways.into_iter()
+            .filter(move |(_, only_keyframes)| is_heavy || !only_keyframes)
+            .filter(|(with_hardware, _)| cfg!(target_os = "macos") || !with_hardware)
+            .map(|(with_hardware, only_keyframes)| Self {
+                with_hardware,
+                only_keyframes,
+            })
+    }
+}
+
 fn draw(
     tools: &Tools,
     of: &StripOf,
@@ -200,17 +219,17 @@ fn draw(
     }
     filters.push(format!("tile={COLUMNS}x{}", grid.rows));
     let filters = filters.join(",");
-    let is_heavy = is_heavy(tools, of);
-    let with_hardware = [true, false]
-        .into_iter()
-        .skip(usize::from(!cfg!(target_os = "macos")));
     let mut drawn = Err(MediaError::unreadable("no strip could be made of it"));
-    for hardware in with_hardware {
+    for Reading {
+        with_hardware,
+        only_keyframes,
+    } in Reading::ways(is_heavy(tools, of))
+    {
         let mut options: Vec<&str> = Vec::new();
-        if hardware {
+        if with_hardware {
             options.extend(["-hwaccel", "videotoolbox"]);
         }
-        if is_heavy {
+        if only_keyframes {
             options.extend(["-skip_frame", "nokey"]);
         }
         options.extend(["-an", "-sn", "-dn"]);
