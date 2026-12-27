@@ -26,7 +26,7 @@ use vello_gpu::{
     Image, ImageSource, RenderOptions, RenderTarget, RenderTargetConfig, Renderer, ResetOptions,
     Resources, Scene, TargetInit, TextureBindings, TextureId, TextureRegion,
 };
-use wgpu::TextureView;
+use wgpu::{Device, TextureView};
 
 use crate::space::Stage;
 use crate::textures::WORKING;
@@ -116,12 +116,19 @@ impl Painter {
         }
     }
 
-    pub fn clear(&mut self) {
+    pub fn clear(&mut self, device: &Device) {
         self.rasters.clear();
         self.outlines.clear();
         self.spare.clear();
-        self.stage = None;
+        if let Some(stage) = &mut self.stage {
+            stage.clear(device);
+        }
         self.renderer.reset_and_shrink(&mut self.resources);
+    }
+
+    #[cfg(test)]
+    pub fn has_ready_solids(&self) -> bool {
+        self.stage.is_some()
     }
 
     /// None when nothing of it is seen.

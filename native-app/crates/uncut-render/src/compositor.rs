@@ -77,6 +77,11 @@ impl Compositor {
         self.shop.passes.has_ready(program)
     }
 
+    #[cfg(test)]
+    pub(crate) fn has_ready_solids(&self) -> bool {
+        self.painter.has_ready_solids()
+    }
+
     /// Submits and returns. Never presents. Frames are held until the GPU is done with them.
     pub fn compose(
         &mut self,
@@ -140,7 +145,7 @@ impl Compositor {
         let _ = self.shop.gpu.wait(None);
         self.kept.clear();
         self.clips.clear();
-        self.painter.clear();
+        self.painter.clear(&self.shop.gpu.device);
         self.shop.textures.clear();
         let gpu = Arc::clone(&self.shop.gpu);
         self.shop.imports.clear(&gpu);

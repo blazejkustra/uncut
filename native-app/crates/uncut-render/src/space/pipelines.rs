@@ -261,6 +261,7 @@ fn pipeline(
 /// What the solids are drawn into on their way to a picture.
 pub(super) struct Targets {
     pub shadow_map: TextureView,
+    has_shadows: bool,
     /// For surfaces without a map.
     pub blank: TextureView,
     /// The colours and depths of every sample, for the sizes used last.
@@ -272,9 +273,19 @@ impl Targets {
         let bound = TextureUsages::TEXTURE_BINDING;
         let drawn = TextureUsages::RENDER_ATTACHMENT | bound;
         Self {
-            shadow_map: view(device, (SHADOW_SIDE, SHADOW_SIDE), DEPTH, 1, drawn),
+            shadow_map: view(device, (1, 1), DEPTH, 1, drawn),
+            has_shadows: false,
             blank: view(device, (1, 1), WORKING, 1, bound),
             sampled: Vec::new(),
+        }
+    }
+
+    /// Most spaces have no shadows, and the map for them takes 16 MB.
+    pub fn ready_shadows(&mut self, device: &Device) {
+        if !self.has_shadows {
+            let drawn = TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING;
+            self.shadow_map = view(device, (SHADOW_SIDE, SHADOW_SIDE), DEPTH, 1, drawn);
+            self.has_shadows = true;
         }
     }
 

@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use uncut_scene::kurbo::{Affine, Rect, Vec2};
 use uncut_scene::{
-    Backdrop, Bitmap, Blend, Cap, Color, Command, DrawList, Fill, Geometry, Homography, ItemFrame,
-    Layer, Light, Paint, PictureSource, Piece, Shade, StrokeLine,
+    Backdrop, Bitmap, Blend, Camera, Cap, Color, Command, Corner, DrawList, Environment, Fill,
+    Geometry, Homography, ItemFrame, Layer, Light, Matrix, Paint, Part, PictureSource, Piece,
+    Shade, SpaceDrawing, StrokeLine, Triangles,
 };
 
 const WHITE: Color = Color([1.0; 4]);
@@ -20,7 +21,7 @@ pub(crate) fn drawings(side: f64) -> impl Iterator<Item = DrawList> {
         size: [side; 2],
         place: Affine::IDENTITY,
     };
-    [shapes(area), pictures(area), layers(area)]
+    [shapes(area), pictures(area), layers(area), solids(side)]
         .into_iter()
         .zip(0..)
         .map(move |(commands, digest)| DrawList {
@@ -123,6 +124,44 @@ fn layers(area: Rect) -> Vec<Command> {
     [masked, raised, mixed(Blend::Screen), mixed(Blend::Add)]
         .map(|layer| Command::Layer(Box::new(layer)))
         .into()
+}
+
+fn solids(side: f64) -> Vec<Command> {
+    let corner = |x: f32, y: f32| Corner {
+        position: [x, y, 0.0],
+        normal: [0.0, 0.0, 1.0],
+        uv: [0.0; 2],
+    };
+    let mesh = Triangles {
+        corners: vec![corner(-1.0, -1.0), corner(1.0, -1.0), corner(0.0, 1.0)],
+        indices: vec![0, 1, 2],
+        low: [-1.0, -1.0, 0.0],
+        high: [1.0, 1.0, 0.0],
+        ..Triangles::default()
+    };
+    let part = Part {
+        mesh: Arc::new(mesh),
+        place: Matrix::IDENTITY,
+        color: WHITE,
+        emissive: None,
+        metalness: 0.5,
+        roughness: 0.5,
+        is_unlit: false,
+        map: None,
+    };
+    let space = SpaceDrawing {
+        camera: Camera::default(),
+        environment: Environment::Studio,
+        lamps: Vec::new(),
+        parts: vec![part],
+        maps: Vec::new(),
+    };
+    vec![Command::Space {
+        space: Arc::new(space),
+        size: [side; 2],
+        place: Affine::IDENTITY,
+        opacity: 1.0,
+    }]
 }
 
 fn filled(area: Rect, fill: Fill) -> Command {

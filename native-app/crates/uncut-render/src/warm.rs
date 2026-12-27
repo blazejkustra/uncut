@@ -177,5 +177,6 @@ mod tests {
         .into_iter()
         .filter(|program| !compositor.has_ready(*program));
         assert_eq!(missing.collect::<Vec<_>>(), []);
+        assert!(compositor.has_ready_solids());
     }
 }

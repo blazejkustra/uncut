@@ -128,6 +128,12 @@ impl Stage {
         }
     }
 
+    /// Lets go of all but its programs, which take long to compile.
+    pub fn clear(&mut self, device: &Device) {
+        self.targets = Targets::new(device);
+        self.meshes.clear();
+    }
+
     pub fn draw(&mut self, shop: &mut Workshop, sight: &Sight, to: &Sheet) {
         let device = &shop.gpu.device;
         let parts = &sight.space.parts;
@@ -144,6 +150,9 @@ impl Stage {
             .collect();
         placed.sort_by_cached_key(|one| (one.is_clear(), nearness(one, sight.space)));
         let sun = Sun::of(sight.space);
+        if sun.is_some() {
+            self.targets.ready_shadows(device);
+        }
         let groups = self.groups(device, sight, &world_values(sight, &view, &sun), &placed);
         let encoder = &mut shop.encoder;
         if sun.is_some() {
