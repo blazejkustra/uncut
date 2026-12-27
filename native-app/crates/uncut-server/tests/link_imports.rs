@@ -33,23 +33,21 @@ impl Bench {
         let fake = tempfile::tempdir().unwrap();
         clip(&fake.path().join("video.mp4"), "red");
         tone(fake.path(), "audio.m4a");
-        let programs = fake_yt_dlp(fake.path());
         let server = Server::start_with(|_, mut options| {
             let in_fake = |name: &str| fake.path().join(name).display().to_string();
-            let path = std::env::var("PATH").unwrap();
-            for (name, value) in [
-                ("PATH", format!("{}:{path}", programs.display())),
+            let mut given = vec![
                 ("FAKE_YTDLP_VIDEO", in_fake("video.mp4")),
                 ("FAKE_YTDLP_AUDIO", in_fake("audio.m4a")),
                 ("FAKE_YTDLP_LOG", in_fake("log")),
                 ("FAKE_YTDLP_PID_FILE", in_fake("pid")),
                 ("FAKE_YTDLP_TITLE", TITLE.to_owned()),
-            ] {
-                options.agent_variables.set(name, value);
-            }
-            for (name, value) in variables {
-                options.agent_variables.set(name, *value);
-            }
+            ];
+            let more = variables.iter();
+            given.extend(more.map(|(name, value)| (*name, value.to_string())));
+            let programs = fake_yt_dlp(fake.path(), &given);
+            let path = std::env::var("PATH").unwrap();
+            let path = format!("{}:{path}", programs.display());
+            options.agent_variables.set("PATH", path);
             options
         });
         let mut client = server.connect();
@@ -129,13 +127,21 @@ impl Bench {
     }
 }
 
-/// The folder of a "yt-dlp" that is the stand-in of the TypeScript app's tests.
-fn fake_yt_dlp(folder: &Path) -> PathBuf {
+/// The folder of a "yt-dlp" that is the stand-in of the TypeScript app's tests. What it is told is in
+/// its script, since plugins get no variables of others.
+fn fake_yt_dlp(folder: &Path, variables: &[(&str, String)]) -> PathBuf {
     let programs = folder.join("bin");
     fs::create_dir(&programs).unwrap();
     let native = Path::new(env!("CARGO_MANIFEST_DIR"));
     let stand_in = native.join("../../../test/helpers/fake-yt-dlp.ts");
-    let script = format!("#!/bin/sh\nexec node \"{}\" \"$@\"\n", stand_in.display());
+    let variables = variables.iter();
+    let variables: String = variables
+        .map(|(name, value)| format!("export {name}='{value}'\n"))
+        .collect();
+    let script = format!(
+        "#!/bin/sh\n{variables}exec node \"{}\" \"$@\"\n",
+        stand_in.display()
+    );
     let program = programs.join("yt-dlp");
     fs::write(&program, script).unwrap();
     fs::set_permissions(&program, Permissions::from_mode(0o755)).unwrap();

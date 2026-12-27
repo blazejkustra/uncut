@@ -21,7 +21,9 @@ use tokio::sync::watch;
 
 pub use settings::SignInSettings;
 
-use names::{Cloud, cloud, is_a_key, is_of_claude_code, is_sign_in, may_sign_in};
+use names::{
+    Cloud, cloud, is_a_key, is_for_plugins, is_of_claude_code, is_proxy, is_sign_in, may_sign_in,
+};
 use settings::UserSettings;
 
 /// The shell itself is given up after 4 seconds.
@@ -258,9 +260,12 @@ impl Environment {
         all
     }
 
+    /// A proxy's address stays behind when it has a user in it, who comes with a password.
     pub fn of_plugins(&self) -> Variables {
-        self.of_agent()
-            .only(|name| !name.starts_with("UNCUT_") && name != "ELECTRON_RUN_AS_NODE")
+        let mut all = self.of_agent().only(is_for_plugins);
+        all.0
+            .retain(|name, value| !is_proxy(name) || !value.as_encoded_bytes().contains(&b'@'));
+        all
     }
 
     /// Only whether there is a key, never which.

@@ -4,7 +4,7 @@ use crate::js::{patterns, patterns_in_any_case};
 
 /// Claude Code's documented variables for a login token, a client certificate, a gateway and the
 /// cloud providers. Everything named `ANTHROPIC_` is for it too.
-const SIGN_IN: [&str; 15] = [
+const SIGN_IN: [&str; 18] = [
     "CLAUDE_CODE_OAUTH_TOKEN",
     "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
     "CLAUDE_CODE_OAUTH_SCOPES",
@@ -20,6 +20,9 @@ const SIGN_IN: [&str; 15] = [
     "CLAUDE_CODE_GOOGLE_CREDENTIAL_HOSTS",
     "CLAUDE_CODE_PROXY_RESOLVES_HOSTS",
     "CLAUDE_GATEWAY_KEY_EXCHANGES",
+    "CLAUDE_CODE_USE_GATEWAY",
+    "CLAUDE_CODE_CUSTOM_OAUTH_URL",
+    "CLAUDE_CODE_SKIP_GOOGLE_CREDENTIAL_CHECK",
 ];
 
 /// Keys of paid services.
@@ -89,6 +92,34 @@ pub(super) fn is_a_key(name: &str) -> bool {
 
 fn looks_secret(name: &str) -> bool {
     SECRET.is_match(name) || CLOUD_SECRET.is_match(name)
+}
+
+/// What a plugin's program needs to run at all: where things are, the user's language, and which
+/// certificates to believe.
+const OF_PLUGINS: [&str; 13] = [
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TZ",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NODE_EXTRA_CA_CERTS",
+];
+const PROXIES: [&str; 4] = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"];
+
+pub(super) fn is_for_plugins(name: &str) -> bool {
+    OF_PLUGINS.contains(&name) || is_proxy(name)
+}
+
+/// Programs read them in capitals and in small letters.
+pub(super) fn is_proxy(name: &str) -> bool {
+    PROXIES.contains(&name.to_ascii_uppercase().as_str())
 }
 
 /// Makes a `claude` believe that it runs inside another one.

@@ -8,7 +8,7 @@ use tempfile::TempDir;
 use uncut_agent::environment::{Environment, Variables};
 
 /// Every way to sign Claude Code in, with the clouds switched on.
-const CLAUDE: [&str; 30] = [
+const CLAUDE: [&str; 33] = [
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
     "ANTHROPIC_BASE_URL",
@@ -20,6 +20,9 @@ const CLAUDE: [&str; 30] = [
     "ANTHROPIC_FOUNDRY_API_KEY",
     "ANTHROPIC_VERTEX_PROJECT_ID",
     "ANTHROPIC_GOOGLE_CLOUD_PROJECT",
+    "CLAUDE_CODE_USE_GATEWAY",
+    "CLAUDE_CODE_CUSTOM_OAUTH_URL",
+    "CLAUDE_CODE_SKIP_GOOGLE_CREDENTIAL_CHECK",
     "CLAUDE_CODE_OAUTH_TOKEN",
     "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
     "CLAUDE_CODE_OAUTH_SCOPES",
@@ -139,4 +142,42 @@ fn a_cloud_that_claude_code_is_not_set_to_use_keeps_its_keys() {
     let given = computer.environment(&own).of_claude();
     let names: Vec<_> = given.names().filter(|name| own.contains(name)).collect();
     assert_eq!(names, ["ANTHROPIC_API_KEY"]);
+}
+
+#[test]
+fn a_plugin_gets_what_a_program_needs_and_nothing_else() {
+    let needed = ["LANG", "TMPDIR", "USER", "HTTPS_PROXY", "no_proxy"];
+    let kept = [
+        "PGPASSWORD",
+        "GITHUB_PAT",
+        "DATABASE_URL",
+        "MY_CREDENTIALS",
+        "MYAPIKEY",
+        "SENTRY_DSN",
+        "SLACK_WEBHOOK_URL",
+        "SSH_AUTH_SOCK",
+        "NODE_OPTIONS",
+        "UNCUT_HOME",
+    ];
+    let everything = [&needed[..], &kept].concat();
+    let given = Computer::new(&kept).environment(&everything).of_plugins();
+    let given: BTreeSet<&str> = given.names().collect();
+    let all = needed.iter().chain(&["HOME", "PATH", "SHELL"]).copied();
+    assert_eq!(given, all.collect());
+}
+
+#[test]
+fn a_proxy_with_a_password_stays_away_from_plugins() {
+    let given = |address: &str| {
+        let mut own: Variables = [("HOME", "/"), ("SHELL", "/bin/sh")].into_iter().collect();
+        own.set("https_proxy", address);
+        let environment = Environment::new(own, "1.0.0");
+        environment
+            .of_plugins()
+            .text("https_proxy")
+            .map(str::to_string)
+    };
+    assert!(given("http://proxy.test:8080").is_some());
+    assert_eq!(given("http://me:word@proxy.test:8080"), None);
+    assert_eq!(given("me:word@proxy.test:8080"), None);
 }
