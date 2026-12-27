@@ -78,3 +78,20 @@ fn it_imports_transcribes_and_exports_with_its_own_programs() {
     assert!(fs::metadata(Path::new(video)).unwrap().len() > 100_000);
     app.picture("packaged-export");
 }
+
+#[test]
+#[ignore = "needs a packaged app, and UNCUT_UPDATE_FEED with a list that has a newer one"]
+fn it_gets_a_newer_version_and_restarts_into_it() {
+    let feed = std::env::var("UNCUT_UPDATE_FEED").unwrap();
+    let place = Place::new();
+    let (film, data) = (place.film(), place.data());
+    let arguments = [film.to_str().unwrap(), "--data", data.to_str().unwrap()];
+    let variables = [
+        ("UNCUT_UPDATE_FEED", feed.as_str()),
+        ("UNCUT_UPDATE_FIRST_CHECK_MS", "500"),
+    ];
+    let mut app = App::start_with(&arguments, &variables);
+    app.until("the news", |app| app.says_now("is ready"));
+    app.picture_now("packaged-update");
+    assert!(app.press_to_end("Restart to update"));
+}

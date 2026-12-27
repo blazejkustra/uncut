@@ -116,7 +116,7 @@ macro_rules! feed {
     };
 }
 
-static METHODS: [Method; 124] = [
+static METHODS: [Method; 127] = [
     call!("media.missing", Nothing => Vec<MissingMedia>, |core, _| relink::missing(core)),
     call!("media.relink", Relink => Relinked, |core, asked| relink::relink(core, asked)),
     call!("server.hello", Nothing => ServerInfo, |core, _| ready(server_info(core))),
