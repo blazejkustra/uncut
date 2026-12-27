@@ -19,6 +19,27 @@ const redirects = remote("redirects_are_checked_like_the_first_address");
 
 export const PLUGIN_FAULTS: ReadonlyArray<SourceFault> = [
   {
+    name: "a program that wasn't shown is allowed",
+    file: "uncut-plugins/src/service.rs",
+    find: "shown.fingerprint != Some(fingerprint(&plugin))",
+    replace: "shown.fingerprint.is_none()",
+    caughtBy: approvals("an_approval_is_for_the_program_that_was_shown"),
+  },
+  {
+    name: "a fingerprint leaves out the arguments",
+    file: "uncut-plugins/src/approval.rs",
+    find: "        approval.args,\n",
+    replace: "        approval.args.len(),\n",
+    caughtBy: approvals("an_approval_is_for_the_program_that_was_shown"),
+  },
+  {
+    name: "a drawing in the making outlives an Uncut that was killed",
+    file: "uncut-server/src/generate/claude.rs",
+    find: "    let _guard = Guard::over(group.id()).map_err(couldnt_start)?;\n",
+    replace: "    let _ = Guard::over(group.id()).map_err(couldnt_start)?;\n",
+    caughtBy: ["uncut-server", "agent_processes", "a_drawing_in_the_making_ends_when_uncut_is_killed"],
+  },
+  {
     name: "an approval survives another command",
     file: "uncut-plugins/src/approval.rs",
     find: "        && approval.command == command\n",

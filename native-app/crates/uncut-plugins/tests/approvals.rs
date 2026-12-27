@@ -208,6 +208,10 @@ async fn an_approval_is_for_the_program_that_was_shown() {
             "runtime",
             json!({ "type": "process", "command": command[0], "args": ["other.ts"] }),
         ),
+        (
+            "runtime",
+            json!({ "type": "process", "command": command[0], "args": ["third.ts"] }),
+        ),
         ("version", json!("9.9.9")),
     ] {
         let shown = as_shown(find(&plugins.list().await, "fake.capture"));

@@ -8,6 +8,9 @@ const recorded = talk("conversations_agree_with_the_typescript_app");
 const wayOut = rules("a_way_out_of_the_project_is_never_taken_and_never_remembered");
 const cards = talk("cards_wait_behind_each_other_and_each_gets_its_own_answer");
 const undo = talk("a_message_edits_the_project_and_its_undo_takes_everything_back");
+const shells: TestName = ["uncut-agent", "shell_reader", "a_line_that_runs_without_a_question_only_reads_the_project"];
+const variables: TestName = ["uncut-agent", "environment", "each_agent_gets_all_of_its_own_sign_ins_and_no_one_else_gets_any"];
+const lostLink = rules("a_link_to_what_is_not_there_yet_leads_outside");
 const signIn = talk("an_agent_gets_its_own_sign_in_and_no_other_key");
 
 export const AGENT_FAULTS: ReadonlyArray<SourceFault> = [
@@ -42,8 +45,8 @@ export const AGENT_FAULTS: ReadonlyArray<SourceFault> = [
   {
     name: "links aren't followed",
     file: "uncut-agent/src/permissions/paths.rs",
-    find: "            return posix::join(&found, rest);\n",
-    replace: "            return if found.is_empty() { found } else { path.clone() };\n",
+    find: "            return Some((found, posix::below(path, existing).unwrap_or_default()));\n",
+    replace: "            return Some((found, \"\")).map(|(_, rest)| (path.to_string(), rest));\n",
     caughtBy: rules("a_link_out_is_outside_for_files_too"),
   },
   {
@@ -63,23 +66,93 @@ export const AGENT_FAULTS: ReadonlyArray<SourceFault> = [
   {
     name: "the login shell gets the names of keys",
     file: "uncut-agent/src/environment/shell.rs",
-    find: "!super::may_sign_in(name) && !super::looks_secret(name) &&",
-    replace: "!super::may_sign_in(name) &&",
+    find: "!super::may_sign_in(name) && !super::is_a_key(name)",
+    replace: "!super::may_sign_in(name)",
     caughtBy: programs("programs_that_arent_agents_get_no_key"),
   },
   {
     name: "Claude Code gets the keys of other services",
-    file: "uncut-agent/src/environment/mod.rs",
-    find: "!is_service_key(name) && !looks_secret(name) && !is_of_claude_code(name)",
-    replace: "!is_service_key(name) && !is_of_claude_code(name)",
+    file: "uncut-agent/src/environment/names.rs",
+    find: "SERVICE_KEYS.contains(&name) || looks_secret(name)",
+    replace: "SERVICE_KEYS.contains(&name) || (looks_secret(name) && name.is_empty())",
     caughtBy: signIn,
   },
   {
     name: "a way to sign in is taken from Claude Code",
     file: "uncut-agent/src/environment/names.rs",
-    find: 'const SIGN_IN: [&str; 25] = [\n    "ANTHROPIC_API_KEY",\n    "ANTHROPIC_AUTH_TOKEN",\n',
-    replace: 'const SIGN_IN: [&str; 24] = [\n    "ANTHROPIC_API_KEY",\n',
+    find: 'const SIGN_IN: [&str; 15] = [\n    "CLAUDE_CODE_OAUTH_TOKEN",\n',
+    replace: "const SIGN_IN: [&str; 14] = [\n",
     caughtBy: signIn,
+  },
+  {
+    name: "a client certificate is taken from Claude Code",
+    file: "uncut-agent/src/environment/names.rs",
+    find: '    "CLAUDE_CODE_CERT_STORE",\n',
+    replace: '    "CLAUDE_CODE_OAUTH_TOKEN",\n',
+    caughtBy: variables,
+  },
+  {
+    name: "Codex doesn't hear of the login shell's sign-ins",
+    file: "uncut-agent/src/environment/mod.rs",
+    find: "        all.add(self.shell.borrow().codex.clone());\n",
+    replace: "",
+    caughtBy: variables,
+  },
+  {
+    name: "a saved conversation is taken as it is",
+    file: "uncut-agent/src/session/conversation.rs",
+    find: "is_id.then(|| Self(saved.to_string()))",
+    replace: "(is_id || !saved.is_empty()).then(|| Self(saved.to_string()))",
+    caughtBy: talk("a_saved_conversation_that_is_no_id_starts_a_new_one"),
+  },
+  {
+    name: "a queue that came with the project goes out by itself",
+    file: "uncut-agent/src/team/load.rs",
+    find: "    member.waits_for_user = chat.queued.is_some();\n",
+    replace: "",
+    caughtBy: talk("a_waiting_message_that_came_with_the_project_waits_for_the_user"),
+  },
+  {
+    name: "a comment sign is a letter",
+    file: "uncut-agent/src/permissions/shell/plain.rs",
+    find: "'#' | '^' => false,",
+    replace: "'^' => false,",
+    caughtBy: rules("a_line_that_shells_may_read_in_another_way_is_asked_about"),
+  },
+  {
+    name: "a comment sign is a letter, against real shells",
+    file: "uncut-agent/src/permissions/shell/plain.rs",
+    find: "'#' | '^' => false,",
+    replace: "'^' => false,",
+    caughtBy: shells,
+  },
+  {
+    name: "a backslash means nothing, against real shells",
+    file: "uncut-agent/src/permissions/shell/reads.rs",
+    find: "                if signs.next() != Some(' ') {\n                    return None;\n                }\n",
+    replace: "                signs.next();\n",
+    caughtBy: shells,
+  },
+  {
+    name: "a command of Codex is judged in the project",
+    file: "uncut-agent/src/team/permits.rs",
+    find: "folder: folder.as_deref(),",
+    replace: "folder: folder.as_ref().and(Some(scope.project)),",
+    caughtBy: talk("a_command_of_codex_is_judged_in_the_folder_it_runs_in"),
+  },
+  {
+    name: "a yes for one folder counts for another",
+    file: "uncut-agent/src/permissions/commands.rs",
+    find: "match place.folder == self.scope.project {",
+    replace: "match place.folder.starts_with('/') {",
+    caughtBy: rules("a_command_in_a_folder_of_the_project_reads_from_there"),
+  },
+  {
+    name: "a link to nothing stays where it is",
+    file: "uncut-agent/src/permissions/paths.rs",
+    find: "disk.link(&at).filter(|_| !first.is_empty())",
+    replace: "disk.link(&at).filter(|_| first.is_empty())",
+    caughtBy: lostLink,
   },
   {
     name: "the undo of a turn leaves its first edit",
