@@ -125,7 +125,7 @@ impl Away {
             if self.was_connected {
                 let text = format!("Connected to {} again", self.name);
                 window.defer(cx, move |window, cx| {
-                    Popups::toast(Toast::new(text), window, cx);
+                    Popups::toast(Toast::new(text).of_window(), window, cx);
                 });
             }
             self.was_connected = true;

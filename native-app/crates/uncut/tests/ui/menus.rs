@@ -64,6 +64,8 @@ fn entries_follow_what_is_on_screen() {
     let menus = app.tell(json!({ "do": "menus" }));
     assert_eq!(item(&menus, "File", "Export")["on"], true);
     assert_eq!(item(&menus, "File", "Import from Link")["on"], true);
+    assert_eq!(item(&menus, "File", "Import…")["on"], true);
+    assert_eq!(item(&menus, "View", "Zoom In")["on"], true);
     choose(&mut app, "File", "Close Project");
     assert!(app.state()["project"].is_null());
 }

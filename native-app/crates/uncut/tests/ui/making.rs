@@ -339,7 +339,10 @@ fn a_plugin_of_the_catalog_asks_and_goes_back() {
 fn a_description_and_footage_start_a_project() {
     let studio = Studio::new(&json!([[{ "text": "I see your shot." }]]));
     let shot = studio.place.clip("harbour.mp4", 2);
-    let mut app = studio.welcome();
+    let mut app = studio.open();
+    app.press("Titles");
+    app.key("cmd+w");
+    app.until("Welcome", |app| app.state()["project"].is_null());
     app.until("an agent", |app| app.says("is ready"));
     let field = app.find_role("AXTextArea", "Describe the video");
     let at = middle(&field);

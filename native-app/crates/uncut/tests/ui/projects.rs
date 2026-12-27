@@ -5,7 +5,7 @@ use std::fs;
 use serde_json::{Value, json};
 
 use crate::app::App;
-use crate::real::{Place, clips, import};
+use crate::real::{Place, clips, import, make};
 use crate::studio::field;
 
 #[test]
@@ -84,6 +84,91 @@ fn an_export_says_which_files_are_missing_and_goes_on_once_they_are_found() {
         app.says("Whole timeline") && !app.says("files are missing")
     });
     app.picture("export-found");
+}
+
+fn drop_on_the_viewer(app: &mut App, files: &[&std::path::Path]) {
+    let at = app.place("Viewer");
+    app.tell(json!({ "do": "drop", "x": at.0, "y": at.1, "paths": files }));
+}
+
+fn toast(app: &mut App) -> String {
+    app.state()["toast"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn go_to_welcome(app: &mut App) {
+    app.key("cmd+w");
+    app.until("closed", |app| app.state()["project"].is_null());
+}
+
+#[test]
+fn a_message_goes_with_its_project_and_with_its_cause() {
+    let place = Place::new();
+    let mut app = place.with_clip(2);
+    let broken = place.path().join("broken.mp4");
+    fs::write(&broken, "no film at all").unwrap();
+    let empty = place.path().join("empty.mov");
+    fs::write(&empty, "").unwrap();
+
+    drop_on_the_viewer(&mut app, &[&broken]);
+    app.until("the message", |app| toast(app).starts_with("broken.mp4"));
+    assert_eq!(
+        toast(&mut app),
+        "broken.mp4 wasn't added. The file couldn't be read: it may be damaged or not finished."
+    );
+    go_to_welcome(&mut app);
+    assert_eq!(toast(&mut app), "");
+    app.press("Continue");
+    app.until("open again", |app| app.state()["project"]["name"] == "Film");
+    assert_eq!(toast(&mut app), "");
+
+    drop_on_the_viewer(&mut app, &[&empty]);
+    app.until("the next message", |app| {
+        toast(app) == "empty.mov wasn't added. The file couldn't be read: it's empty."
+    });
+    let good = place.clip("other.mp4", 1);
+    import(&mut app, &[&good]);
+    app.until("no message", |app| toast(app).is_empty());
+}
+
+#[test]
+fn photos_of_a_phone_have_pictures_and_names_that_differ() {
+    let place = Place::new();
+    let photo = place.path().join("IMG_0042.jpg");
+    let picture = [
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=s=2016x1512",
+        "-frames:v",
+        "1",
+    ];
+    make(&picture, &photo);
+    let of_phone = place.path().join("IMG_0042.HEIC");
+    let made = std::process::Command::new("sips")
+        .args(["-s", "format", "heic"])
+        .arg(&photo)
+        .arg("--out")
+        .arg(&of_phone)
+        .output();
+    assert!(made.unwrap().status.success());
+
+    let mut app = place.open();
+    drop_on_the_viewer(&mut app, &[&photo, &of_phone]);
+    app.until("both", |_| {
+        place.saved()["media"].as_array().map(Vec::len) == Some(2)
+    });
+    let saved = place.saved();
+    let names = [0, 1].map(|at| saved["media"][at]["name"].clone());
+    assert_eq!(names, [json!("IMG 0042"), json!("IMG_0042.HEIC")]);
+    let posters = place.film().join(".cache/thumbs");
+    app.until("their pictures", |_| {
+        fs::read_dir(&posters).is_ok_and(|made| made.count() == 2)
+    });
+    app.wait();
+    app.picture("photos-of-a-phone");
 }
 
 #[test]

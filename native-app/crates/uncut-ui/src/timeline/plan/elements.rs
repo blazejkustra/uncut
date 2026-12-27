@@ -28,8 +28,14 @@ pub enum Spot {
     Behind(Id),
 }
 
-/// With where the playhead goes to show a text that has moved in.
+/// With where the playhead goes to show what has moved in.
 type Shown = Result<(Plan, Option<f64>), String>;
+
+/// Every component that moves in is there after a second.
+fn moved_in(board: &Board, new: &NewComponent, start: f64) -> Option<f64> {
+    let is_still = new.component == "component.device-frame";
+    (!is_still).then(|| start + board.fps.round())
+}
 
 fn background() -> Object {
     let props = json!({ "color": "#0B1D3A" });
@@ -58,7 +64,11 @@ fn planned(
             let text = desk.add_text(preset, frame, at, looks, lengths)?;
             Ok((text.added, text.show))
         }
-        New::Component(new) => Ok((desk.add_component(new, frame, at)?, None)),
+        New::Component(new) => {
+            let added = desk.add_component(new, frame, at)?;
+            let show = moved_in(board, new, added.start);
+            Ok((added, show))
+        }
         New::Graphic(new) => Ok((desk.add_graphic(new, frame)?, None)),
         New::Background => {
             let added = desk.add_background(&background(), frame, behind, lengths)?;

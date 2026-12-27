@@ -241,10 +241,11 @@ fn in_capitals(name: &str) -> String {
     const SMALL: [&str; 10] = [
         "a", "and", "at", "from", "in", "of", "on", "the", "to", "with",
     ];
+    let last = name.split(' ').count() - 1;
     let word = |(index, word): (usize, &str)| {
         let mut letters = word.chars();
         match letters.next() {
-            Some(first) if index == 0 || !SMALL.contains(&word) => {
+            Some(first) if index == 0 || index == last || !SMALL.contains(&word) => {
                 first.to_uppercase().chain(letters).collect()
             }
             _ => word.to_string(),
@@ -348,6 +349,7 @@ fn menus(shown: &Shown, cx: &App) -> Vec<Menu> {
                 MenuItem::action("Open…", OpenProject),
                 MenuItem::submenu(recent_menu(&shown.recents)),
                 line(),
+                act(Act::Import),
                 act(Act::ImportLink),
                 act(Act::ImportNotes),
                 act(Act::Export),

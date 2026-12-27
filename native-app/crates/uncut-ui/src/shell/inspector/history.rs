@@ -16,7 +16,7 @@ use uncut_protocol::{
 use crate::agent::{Order, Turn, UndoState};
 use crate::desk::Models;
 use crate::parts::{Button, Look as _, Notice, Scrollbar, nothing, ring, words};
-use crate::session::{Edited, Switched};
+use crate::session::{Drafted, Edited, Session, Switched};
 use crate::theme;
 use crate::when::at_time;
 
@@ -24,6 +24,7 @@ pub struct History {
     models: Models,
     state: Option<HistoryState>,
     chosen: Option<u64>,
+    shows_past: bool,
     problem: Option<SharedString>,
     scroll: ScrollHandle,
     _updates: Subscription,
@@ -49,10 +50,12 @@ impl History {
             .detach();
         cx.subscribe(&models.session, |this, _, _: &Switched, cx| this.settle(cx))
             .detach();
+        cx.subscribe(&models.session, |this, _, _: &Drafted, cx| this.follow(cx))
+            .detach();
         cx.on_release(|this, cx| {
             if this.chosen.is_some() {
                 let session = this.models.session.clone();
-                session.update(cx, |session, cx| session.show_past(None, cx));
+                session.update(cx, Session::show_now);
             }
         })
         .detach();
@@ -60,6 +63,7 @@ impl History {
             models,
             state: None,
             chosen: None,
+            shows_past: false,
             problem: None,
             scroll: ScrollHandle::new(),
             _updates: updates,
@@ -81,6 +85,15 @@ impl History {
         cx.notify();
     }
 
+    /// The viewer went back to the project from the version that is open here.
+    fn follow(&mut self, cx: &mut Context<Self>) {
+        let was_past = self.shows_past;
+        self.shows_past = self.models.session.read(cx).shown_version().is_some();
+        if was_past && !self.shows_past {
+            self.settle(cx);
+        }
+    }
+
     /// The newest version whose change is in the project.
     fn now(&self) -> Option<u64> {
         let entries = &self.state.as_ref()?.entries;
@@ -95,7 +108,7 @@ impl History {
         let session = self.models.session.clone();
         match chosen.filter(|chosen| Some(*chosen) != self.now()) {
             Some(revision) => self.show(revision, window, cx),
-            None => session.update(cx, |session, cx| session.show_past(None, cx)),
+            None => session.update(cx, Session::show_now),
         }
         cx.notify();
     }
@@ -108,7 +121,7 @@ impl History {
             let answer = asked.await;
             this.update(cx, |this, cx| {
                 if this.chosen == Some(revision) {
-                    this.show_past(answer, cx);
+                    this.show_past(revision, answer, cx);
                 }
             })
             .ok();
@@ -116,14 +129,32 @@ impl History {
         .detach();
     }
 
-    fn show_past(&mut self, answer: Result<PastProject, Refusal>, cx: &mut Context<Self>) {
+    fn show_past(
+        &mut self,
+        revision: u64,
+        answer: Result<PastProject, Refusal>,
+        cx: &mut Context<Self>,
+    ) {
+        let name = self.name_of(revision, cx);
         match answer {
             Ok(past) => self.models.session.update(cx, |session, cx| {
-                session.show_past(Some(&past.project), cx);
+                session.show_past(&past.project, name, cx);
             }),
             Err(refusal) => self.problem = Some(refusal.message.into()),
         }
         cx.notify();
+    }
+
+    fn name_of(&self, revision: u64, cx: &Context<Self>) -> String {
+        let mut entries = self.state.iter().flat_map(|state| &state.entries);
+        let Some(entry) = entries.find(|entry| entry.revision == revision) else {
+            return "Earlier version".to_string();
+        };
+        let label = self.models.session.read(cx).in_words(&entry.label);
+        match at_time(&entry.at, &ZonedDateTime::now()) {
+            Some(when) => format!("Version of {when}: {label}"),
+            None => format!("Version: {label}"),
+        }
     }
 
     fn restore(&self, revision: u64, window: &mut Window, cx: &mut Context<Self>) {
@@ -187,12 +218,15 @@ impl History {
     fn details(&self, entry: &HistoryEntry, is_now: bool, cx: &mut Context<Self>) -> AnyElement {
         let revision = entry.revision;
         let session = self.models.session.read(cx);
-        let lines: Vec<_> = entry
+        let mut lines: Vec<_> = entry
             .lines
             .iter()
             .map(|line| session.in_words(line))
-            .map(|line| words(line, theme::SMALL, theme::TEXT_2).whitespace_normal())
             .collect();
+        lines.dedup();
+        let lines = lines
+            .into_iter()
+            .map(|line| words(line, theme::SMALL, theme::TEXT_2).whitespace_normal());
         let restore = Button::secondary("restore", "Restore this version")
             .disabled(is_now.then_some("This is the project as it is now"))
             .on_press(cx.listener(move |this, _, window, cx| {

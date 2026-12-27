@@ -66,6 +66,19 @@ fn files_that_cannot_be_read_are_named() {
 }
 
 #[test]
+fn a_message_of_a_project_that_was_left_waits_there() {
+    let mut app = App::film();
+    drop_files(&mut app, &["/tmp/a.mov", "/tmp/notes.xyz"]);
+    let open = |app: &mut App, name: &str| {
+        app.tell(json!({ "do": "menu", "menu": "File", "item": name }));
+        app.until("the project", |app| app.state()["project"]["name"] == name);
+    };
+    open(&mut app, "Night harbour");
+    thread::sleep(Duration::from_secs(2));
+    assert_eq!(app.state()["toast"], Value::Null);
+}
+
+#[test]
 fn an_import_that_fails_says_why_and_works_the_next_time() {
     let mut app = faulty("film", "import");
     drop_files(&mut app, &["/tmp/a.mov"]);

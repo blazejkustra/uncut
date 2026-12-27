@@ -16,6 +16,8 @@ use crate::session::{Edited, Session, Switched};
 use crate::shell::find_missing;
 use crate::transport::Transport;
 
+const CAUSE: &str = "missing files";
+
 /// A drive that was away may come back.
 const LOOK_AGAIN: Duration = Duration::from_secs(4);
 
@@ -151,7 +153,9 @@ impl Missing {
             self.transport
                 .update(cx, |transport, cx| transport.forget_troubles(cx));
         }
-        if !self.gone.is_empty() && !self.has_told {
+        if self.gone.is_empty() {
+            window.defer(cx, |window, cx| Popups::settle(CAUSE, window, cx));
+        } else if !self.has_told {
             self.has_told = true;
             self.tell(window, cx);
         }
@@ -163,7 +167,9 @@ impl Missing {
         let find = Rc::new(move |window: &mut Window, cx: &mut App| {
             find_missing(&this, window, cx);
         });
-        let toast = Toast::new(count_words(self.gone.len())).action("Find", find);
+        let toast = Toast::new(count_words(self.gone.len()))
+            .action("Find", find)
+            .about(CAUSE);
         window.defer(cx, move |window, cx| {
             Popups::toast(toast, window, cx);
         });

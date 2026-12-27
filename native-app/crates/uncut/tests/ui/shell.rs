@@ -258,3 +258,12 @@ fn control_tab_walks_through_the_panels() {
     }
     assert_eq!(seen, ["Library", "Viewer", "Chat", "Timeline"]);
 }
+
+#[test]
+fn the_words_of_an_empty_chat_leave_room_for_what_is_missing() {
+    let place = crate::real::Place::new();
+    let mut app = place.with_clip(1);
+    app.resize(800, 500);
+    app.until("a small window", |app| app.says("Say what should change"));
+    app.picture("chat-in-a-small-window");
+}

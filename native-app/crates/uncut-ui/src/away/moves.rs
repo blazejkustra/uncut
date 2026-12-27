@@ -143,6 +143,7 @@ impl Away {
             }
             let show = Rc::new(move |_: &mut Window, cx: &mut App| cx.reveal_path(&to));
             let toast = Toast::new(format!("{name} is on this Mac")).action("Show in Finder", show);
+            let toast = toast.of_window();
             cx.update(|window, cx| Popups::toast(toast, window, cx))
                 .ok();
         })
@@ -231,6 +232,6 @@ impl Away {
 
 fn say(toast: Toast, window: &mut Window, cx: &mut Context<Away>) {
     window.defer(cx, move |window, cx| {
-        Popups::toast(toast, window, cx);
+        Popups::toast(toast.of_window(), window, cx);
     });
 }

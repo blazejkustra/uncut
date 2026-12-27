@@ -347,6 +347,12 @@ impl Popups {
         toasts.update(cx, |toasts, cx| toasts.withdraw(number, cx));
     }
 
+    /// Closes the toast about something that is no longer so.
+    pub fn settle(cause: &str, window: &mut Window, cx: &mut App) {
+        let toasts = popups(window, cx).read(cx).toasts.clone();
+        toasts.update(cx, |toasts, cx| toasts.settle(cause, cx));
+    }
+
     fn key_in_sheet(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if event.keystroke.key == "escape" && !self.sheets.is_empty() {
             cx.stop_propagation();

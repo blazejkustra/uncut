@@ -9,7 +9,7 @@ use super::on::On;
 use super::steps::{self, Why};
 use crate::clipboard::{has_items, paste_at};
 use crate::commands::{run, select_all};
-use crate::desk::Models;
+use crate::desk::{Models, Section};
 use crate::keymap::Command;
 use crate::layout::{Panel, ViewKind};
 use crate::number::clock;
@@ -184,6 +184,10 @@ acts! {
     MakeAgain: "Make again", None, Step(steps::needs_prompt, steps::make_again);
     EditPrompt: "Edit the prompt", None, Step(steps::always, steps::edit_prompt);
 
+    Import: "Import…", None, Step(steps::always, |_, models, window, cx| {
+        steps::open_library(Section::Media, models, window, cx);
+        crate::shell::choose_files(models, window, cx);
+    });
     ImportLink: "Import from link…", None, Step(steps::always, |_, models, window, cx| {
         crate::shell::import_from_link(models, window, cx);
     });

@@ -6,7 +6,8 @@ use uncut_protocol::{
     CanvasSize, Import, MediaImport, NewProject, ProjectCreate, ProjectSnapshot, Refusal, call,
 };
 
-use crate::desk::Models;
+use crate::desk::{Models, Section};
+use crate::menus::open_library;
 use crate::parts::{Popups, Toast};
 use crate::preferences::AgentChoice;
 
@@ -99,6 +100,7 @@ impl Beginning {
             talk.begin(wish.text, choice, waits, cx);
         });
         if waits {
+            open_library(Section::Media, &self.models, window, cx);
             self.bring_in(wish.files, window, cx);
         }
     }

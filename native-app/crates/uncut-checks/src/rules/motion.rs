@@ -106,7 +106,7 @@ pub(crate) fn one_speed(context: &Context, findings: &mut Findings) {
         .map(|(speed, ..)| *speed);
     let odd = clips.values().filter(|(speed, ..)| Some(*speed) != base);
     let message = format!(
-        "Clips play at {}; mixed speeds in one demo read as dishonest.",
+        "Clips play at {}. In a demo, viewers can't tell what runs at its real speed.",
         last_with_and(&names)
     );
     let items = odd.clone().flat_map(|(_, items, _)| items);
@@ -114,7 +114,7 @@ pub(crate) fn one_speed(context: &Context, findings: &mut Findings) {
         Finding::new("one-speed", message)
             .items(items.map(|item| item.id.clone()).collect())
             .at(first_of(odd.map(|(.., first)| *first)))
-            .hint("Use one speed for all footage and say it once in the post (for example \"sped up 3×\")."),
+            .hint("If this is a demo, use one speed for all footage and say it once in the post (for example \"sped up 3×\"). In other videos this is fine."),
     );
 }
 

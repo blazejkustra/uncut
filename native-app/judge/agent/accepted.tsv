@@ -24,6 +24,8 @@ where subtitles may not go	results.16.result.*	stricter: subtitles go neither in
 where subtitles may not go	last state.turns.0.items.19.*	stricter: subtitles go neither into the agent's own folder nor over a link that leads to another file of the project
 where subtitles may not go	results.19.result.*	stricter: subtitles go neither into the agent's own folder nor over a link that leads to another file of the project
 every change when the user says no	prompts.1.args.9	the prompt asks for a drawing only, since a page of HTML is no picture any more
+files that an agent brings in	results.3.result.content.0.text	a file of a known kind that can't be read is called damaged
+files that can't be brought in	results.10.result.content.0.text	a file of a known kind that can't be read is called damaged
 a reference that the user points at	last state.turns.0.items.3.error	the core of the TypeScript app doesn't know WAV files here, so it takes a sound for no media at all
 a reference that the user points at	results.3.result.content.0.text	the core of the TypeScript app doesn't know WAV files here, so it takes a sound for no media at all
 measured sound, colour and place	results.11.result.content.0.measured.levels	the voice comes out of another AAC decoder, 0.1 LU louder

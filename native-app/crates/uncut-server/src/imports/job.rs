@@ -57,6 +57,12 @@ struct Added {
     probe: Probe,
 }
 
+fn is_name_taken(name: &str, project: &Project, added: &[Added]) -> bool {
+    let known = project.media.iter().map(|media| &media.name);
+    let new = added.iter().map(|added| &added.media.name);
+    known.chain(new).any(|it| it == name)
+}
+
 /// What the files turned out to be.
 struct Found {
     media: Vec<Probed>,
@@ -418,7 +424,9 @@ impl Plan {
             let base = base.to_string_lossy();
             let name = match wishes.name() {
                 Some(name) => name.clone(),
-                None => camera_name(&base).unwrap_or_else(|| base.into_owned()),
+                None => camera_name(&base)
+                    .filter(|name| !is_name_taken(name, project, &added))
+                    .unwrap_or_else(|| base.into_owned()),
             };
             let id = media_id(&name, &mut taken);
             let path = if wishes.is_relative {

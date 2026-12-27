@@ -38,9 +38,9 @@ use super::sound_line::Part;
 use crate::away;
 use crate::desk::Models;
 use crate::host::Rect;
-use crate::parts::go_home;
+use crate::parts::{Popups, Toast, go_home};
 use crate::preferences::preferences;
-use crate::session::{Pick, Session};
+use crate::session::Pick;
 use crate::shell::link_of;
 use crate::stage::{PickedKey, Tool};
 use crate::stills::Stills;
@@ -887,7 +887,8 @@ pub fn import_files(models: &Models, mut import: Import, window: &mut Window, cx
     }
     let paths = import.paths.clone();
     let answer = call::<MediaImport>(&models.session.read(cx).client, import);
-    let session = models.session.clone();
+    let open = models.session.read(cx).open();
+    let project = open.map_or(String::new(), |open| open.snapshot.dir.clone());
     models.imports.update(cx, |_, cx| {
         cx.spawn_in(window, async move |this, cx| {
             let answer = answer.await;
@@ -896,9 +897,9 @@ pub fn import_files(models: &Models, mut import: Import, window: &mut Window, cx
                     this.expect_tables(&started.job_id, &paths, window, cx);
                     this.announce(started.job_id, paths.len(), window, cx);
                 }
-                Err(refusal) => session.update(cx, |_, cx| {
-                    Session::say(refusal.message, window, cx);
-                }),
+                Err(refusal) => {
+                    Popups::toast(Toast::error(refusal.message).of(project), window, cx);
+                }
             })
             .ok();
         })

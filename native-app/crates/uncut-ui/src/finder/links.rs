@@ -32,7 +32,7 @@ pub fn title_of(job: &LinkJob) -> &str {
 }
 
 fn outcome(job: &LinkJob) -> Option<Toast> {
-    match job.phase {
+    let toast = match job.phase {
         LinkPhase::Done => Some(Toast::new(format!("{} is in this project", title_of(job)))),
         LinkPhase::Failed => {
             let why = job.error.as_deref().unwrap_or("Try again.");
@@ -42,7 +42,8 @@ fn outcome(job: &LinkJob) -> Option<Toast> {
             )))
         }
         _ => None,
-    }
+    };
+    toast.map(|it| it.of(&job.project_dir).about(job.url.clone()))
 }
 
 impl Links {
@@ -71,6 +72,9 @@ impl Links {
     }
 
     fn take(&mut self, jobs: Vec<LinkJob>, window: &mut Window, cx: &mut Context<Self>) {
+        for job in jobs.iter().filter(|job| is_active(job)) {
+            Popups::settle(&job.url, window, cx);
+        }
         for job in &jobs {
             let was_active = self.jobs.iter().any(|it| it.id == job.id && is_active(it));
             let is_watched = self.watched.as_ref() == Some(&job.id);

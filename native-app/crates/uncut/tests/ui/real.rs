@@ -333,6 +333,14 @@ fn an_older_version_is_looked_at_and_restored() {
     app.click(row);
     app.until("shown", |app| app.state()["shownEnd"] == 120.0);
     assert!(saved_lengths(&place.saved()).is_empty());
+    assert!(app.says("Add shot.mp4 to the timeline"));
+    app.picture("history-earlier-version");
+    app.press("Back to now");
+    app.until("now", |app| app.state()["shownEnd"] != 120.0);
+    assert!(app.find("Back to now").is_none());
+    let row = named(&mut app, "Add shot.mp4 to the timeline");
+    app.click(row);
+    app.until("shown again", |app| app.state()["shownEnd"] == 120.0);
     app.press("Restore this version");
     app.until("restored", |_| saved_lengths(&place.saved()) == [120.0]);
     app.key("cmd+z");

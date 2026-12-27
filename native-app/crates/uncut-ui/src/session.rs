@@ -38,6 +38,8 @@ struct Draft {
     board: Arc<Board>,
     /// None when only the lanes show it.
     timeline: Option<Arc<Timeline>>,
+    /// What the viewer calls the earlier version that it shows.
+    version: Option<SharedString>,
 }
 
 pub struct Session {
@@ -82,6 +84,7 @@ impl Draft {
         Self {
             board: Arc::new(board),
             timeline,
+            version: None,
         }
     }
 }
@@ -96,6 +99,9 @@ pub struct Trouble {
     pub why: SharedString,
     pub can_retry: bool,
 }
+
+/// What a message about a refused step is about. A later step that works settles it.
+const REFUSED: &str = "a refused step";
 
 /// A refusal that is about the file and says nothing against the edit.
 fn is_about_the_file(refusal: &Refusal) -> bool {
@@ -484,11 +490,13 @@ impl Session {
         let step = &mut self.steps[at];
         step.is_sent = true;
         let (id, kind) = (step.id, step.kind.clone());
+        let open = self.open.as_ref();
+        let project = open.map_or(String::new(), |open| open.snapshot.dir.clone());
         let then = move |this: &mut Self,
                          answer: Result<_, Refusal>,
                          window: &mut Window,
                          cx: &mut Context<Self>| {
-            this.end_step(id, answer, window, cx);
+            this.end_step(id, project, answer, window, cx);
         };
         match kind {
             Kind::Undo => self.ask_then::<ProjectUndo>(Nothing {}, then, window, cx),
@@ -500,6 +508,7 @@ impl Session {
     fn end_step(
         &mut self,
         id: u64,
+        project: String,
         answer: Result<ProjectSnapshot, Refusal>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -509,6 +518,7 @@ impl Session {
         let refusal = match answer {
             Ok(snapshot) => {
                 self.take_after(step.as_ref(), snapshot, cx);
+                window.defer(cx, |window, cx| Popups::settle(REFUSED, window, cx));
                 return;
             }
             Err(refusal) => refusal,
@@ -524,7 +534,11 @@ impl Session {
         }
         self.set_draft(None, cx);
         self.look_ahead(cx);
-        self.complain(&refusal, window, cx);
+        let text = self.names.read_prose(&refusal.message);
+        let toast = Toast::error(text).of(project).about(REFUSED);
+        window.defer(cx, move |window, cx| {
+            Popups::toast(toast, window, cx);
+        });
     }
 
     /// Whoever asked hears whether it is made, and says why if it isn't.
@@ -710,22 +724,31 @@ impl Session {
             Draft {
                 board: Arc::new(Board::new(&timeline)),
                 timeline: Some(timeline),
+                version: None,
             }
         });
         self.set_draft(draft, cx);
     }
 
     /// Shows another state of the project in the viewer, while the timeline stays as it is.
-    pub fn show_past(&mut self, project: Option<&Arc<Project>>, cx: &mut Context<Self>) {
-        let past = project.map(|project| Arc::new(Timeline::new(project)));
-        if let Some(past) = &past {
-            self.names.learn(&Board::new(past));
-        }
-        let draft = past.zip(self.kept_board()).map(|(past, board)| Draft {
+    pub fn show_past(&mut self, project: &Arc<Project>, name: String, cx: &mut Context<Self>) {
+        let past = Arc::new(Timeline::new(project));
+        self.names.learn(&Board::new(&past));
+        let draft = self.kept_board().map(|board| Draft {
             board,
             timeline: Some(past),
+            version: Some(name.into()),
         });
         self.set_draft(draft, cx);
+    }
+
+    pub fn show_now(&mut self, cx: &mut Context<Self>) {
+        self.set_draft(None, cx);
+    }
+
+    /// The earlier version that the viewer shows in place of the project.
+    pub fn shown_version(&self) -> Option<SharedString> {
+        self.draft.as_ref()?.version.clone()
     }
 
     /// Makes an earlier version the newest one. One undo takes it back.

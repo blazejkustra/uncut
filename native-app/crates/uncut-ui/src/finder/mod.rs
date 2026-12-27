@@ -210,6 +210,8 @@ impl Finder {
         }
         self.adding = Some(id.to_string());
         let answer = call::<MediaRecentImport>(&self.client, WhichRecentMedia { id: id.into() });
+        let open = self.session.read(cx).open();
+        let project = open.map_or(String::new(), |open| open.snapshot.dir.clone());
         cx.spawn_in(window, async move |this, cx| {
             let answer = answer.await;
             this.update_in(cx, |this, window, cx| {
@@ -221,7 +223,7 @@ impl Finder {
                     Ok(added) => Toast::new(format!("{} is in this project", added.name)),
                     Err(refusal) => Toast::error(refusal.message),
                 };
-                Popups::toast(toast, window, cx);
+                Popups::toast(toast.of(project), window, cx);
                 cx.notify();
             })
             .ok();

@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -21,6 +21,9 @@ pub struct Toast {
     is_error: bool,
     stays: bool,
     action: Option<(SharedString, Run)>,
+    project: Option<String>,
+    is_of_window: bool,
+    about: Option<SharedString>,
 }
 
 impl Toast {
@@ -30,6 +33,9 @@ impl Toast {
             is_error: false,
             stays: false,
             action: None,
+            project: None,
+            is_of_window: false,
+            about: None,
         }
     }
 
@@ -52,6 +58,24 @@ impl Toast {
         self.action = Some((name.into(), run));
         self
     }
+
+    /// Waits until this project is open in the window. Without it a toast is of the open project.
+    pub fn of(mut self, project: impl Into<String>) -> Self {
+        self.project = Some(project.into());
+        self
+    }
+
+    /// Stays when another project is opened.
+    pub fn of_window(mut self) -> Self {
+        self.is_of_window = true;
+        self
+    }
+
+    /// What it is about, for `Popups::settle` once that is no longer so.
+    pub fn about(mut self, cause: impl Into<SharedString>) -> Self {
+        self.about = Some(cause.into());
+        self
+    }
 }
 
 /// As long as it takes to read.
@@ -61,20 +85,32 @@ fn time_for(text: &str) -> Duration {
     time.clamp(theme::TOAST_FOR, theme::TOAST_MOST)
 }
 
+/// The number of a toast that waits.
+const NONE: usize = 0;
+
 /// One toast at a time.
 #[derive(Default)]
 pub struct Toasts {
     shown: Option<Toast>,
+    waiting: Vec<Toast>,
+    project: Option<String>,
     count: usize,
+    since: Option<Instant>,
     _leaves: Option<Task<()>>,
 }
 
 impl Toasts {
     /// Returns the toast's number.
     pub fn show(&mut self, toast: Toast, cx: &mut Context<Self>) -> usize {
+        if toast.project.is_some() && toast.project != self.project {
+            self.waiting.retain(|it| it.project != toast.project);
+            self.waiting.push(toast);
+            return NONE;
+        }
+        self.count += 1;
         let stays = toast.stays;
         self.shown = Some(toast);
-        self.count += 1;
+        self.since = Some(Instant::now());
         self._leaves = None;
         if !stays {
             self.leave_later(cx);
@@ -85,7 +121,10 @@ impl Toasts {
 
     fn leave_later(&mut self, cx: &mut Context<Self>) {
         let Some(toast) = &self.shown else { return };
-        let time = time_for(&toast.text);
+        self.leave_after(time_for(&toast.text), cx);
+    }
+
+    fn leave_after(&mut self, time: Duration, cx: &mut Context<Self>) {
         self._leaves = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(time).await;
             this.update(cx, Self::close).ok();
@@ -98,6 +137,30 @@ impl Toasts {
         let stays = self.shown.as_ref().is_some_and(|toast| toast.is_error);
         if !is_over && !stays {
             self.leave_later(cx);
+        }
+    }
+
+    /// The window has another project now, or none.
+    pub fn go_to(&mut self, project: Option<String>, cx: &mut Context<Self>) {
+        self.project = project;
+        if self.shown.as_ref().is_some_and(|it| !it.is_of_window) {
+            self.close(cx);
+        }
+        let here = |it: &Toast| it.project == self.project;
+        if let Some(at) = self.waiting.iter().position(here) {
+            let toast = self.waiting.remove(at);
+            self.show(toast, cx);
+        }
+    }
+
+    /// What this is about is no longer so. The toast goes once there was time to read it.
+    pub fn settle(&mut self, cause: &str, cx: &mut Context<Self>) {
+        let is_about = |it: &Toast| it.about.as_ref().is_some_and(|about| about == cause);
+        self.waiting
+            .retain(|it| it.project != self.project || !is_about(it));
+        if let Some(toast) = self.shown.as_ref().filter(|it| is_about(it)) {
+            let seen = self.since.map_or(Duration::ZERO, |since| since.elapsed());
+            self.leave_after(time_for(&toast.text).saturating_sub(seen), cx);
         }
     }
 

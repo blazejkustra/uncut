@@ -1,5 +1,6 @@
 //! What people read in place of the ids of items, media and tracks.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use gpui::SharedString;
@@ -49,7 +50,7 @@ impl Names {
             let name = self.links.get(link).map_or("linked items", String::as_str);
             return format!("Trim {name}");
         }
-        self.replaced(text, |_| true)
+        self.replaced(&with_plain_fields(text), |_| true)
     }
 
     /// Like `read`, but an id that is also a word, as "title", stays what the writer meant by it.
@@ -65,6 +66,11 @@ impl Names {
         for part in text.split_inclusive(char::is_whitespace) {
             let word = part.trim_matches(is_around);
             match self.name(word).filter(|_| is_id(word)) {
+                Some(name) if part.starts_with('(') && says_last(&read, &name) => {
+                    let after = part.split_once(')').map_or("", |(_, after)| after);
+                    read.truncate(read.trim_end().len());
+                    read.push_str(after);
+                }
                 Some(name) => read.push_str(&part.replacen(word, &name, 1)),
                 None => read.push_str(part),
             }
@@ -78,6 +84,42 @@ impl Names {
             None => a_kind(word).map(str::to_string),
         }
     }
+}
+
+/// "Changed gainDb, fadeIn on clip-1" names fields of the file: "Changed volume, fade in on clip-1".
+fn with_plain_fields(text: &str) -> Cow<'_, str> {
+    let is_field = |word: &str| word.bytes().all(|letter| letter.is_ascii_alphabetic());
+    let parts = text.strip_prefix("Changed ");
+    let parts = parts.and_then(|rest| rest.split_once(" on "));
+    match parts.filter(|(fields, _)| fields.split(", ").all(is_field)) {
+        Some((fields, item)) => {
+            let fields: Vec<_> = fields.split(", ").map(plain_field).collect();
+            format!("Changed {} on {item}", fields.join(", ")).into()
+        }
+        None => text.into(),
+    }
+}
+
+fn plain_field(field: &str) -> String {
+    match field {
+        "gainDb" => return "volume".to_string(),
+        "gainKeys" => return "volume over time".to_string(),
+        _ => {}
+    }
+    let mut plain = String::new();
+    for letter in field.chars() {
+        if letter.is_ascii_uppercase() {
+            plain.push(' ');
+        }
+        plain.push(letter.to_ascii_lowercase());
+    }
+    plain
+}
+
+/// "Dawn (title-2)" has the name before the id already.
+fn says_last(read: &str, name: &str) -> bool {
+    let read = read.trim_end().trim_end_matches('"');
+    read.ends_with(name.trim_end_matches('…'))
 }
 
 /// A clip with its sound goes by the name of the clip.
@@ -130,6 +172,12 @@ mod tests {
         assert_eq!(names.read("Trim a"), format!("Trim {name}"));
         assert_eq!(names.read("Split \"a\"."), format!("Split \"{name}\"."));
         assert_eq!(names.read("Split clip-12"), "Split a clip");
+        assert_eq!(
+            names.read("Changed mute, gainDb, fadeIn on clip-12"),
+            "Changed mute, volume, fade in on a clip"
+        );
+        let twice = format!("Unlinked {name} (a): it is alone");
+        assert_eq!(names.read(&twice), format!("Unlinked {name}: it is alone"));
         assert_eq!(
             names.read("Import clip-12.mp4 here"),
             "Import clip-12.mp4 here"

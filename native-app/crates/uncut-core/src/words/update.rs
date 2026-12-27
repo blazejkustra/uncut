@@ -39,6 +39,12 @@ pub fn update_line(project: &Project, id: &str, set: &Object) -> String {
     if let Some(("text", Value::String(text))) = only {
         return format!("Changed the text of {id} to {}", quote(text, QUOTE_LENGTH));
     }
+    if let Some(("link", link)) = only {
+        return match link {
+            Value::Null => format!("Unlinked {label}"),
+            _ => format!("Linked {label}"),
+        };
+    }
     if let Some(("gap", gap)) = only {
         return match gap.as_f64().filter(|gap| *gap > 0.0) {
             Some(_) => {

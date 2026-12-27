@@ -21,6 +21,7 @@ use crate::assets::Icon;
 use crate::copies::{Copies, Note};
 use crate::desk::Models;
 use crate::parts::{Button, Notice, Toasts, go_home, icon, words};
+use crate::session::{Drafted, Session};
 use crate::shell::{ended, takes_files};
 use crate::theme;
 use crate::timeline::incoming::{EffectDrag, NewDrag};
@@ -51,6 +52,8 @@ impl Overlay {
         cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.stills, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.slip, |_, _, cx| cx.notify()).detach();
+        cx.subscribe(&models.session, |_, _, _: &Drafted, cx| cx.notify())
+            .detach();
         cx.observe(&models.transport, |this, _, cx| this.renew_notes(cx))
             .detach();
         cx.observe(&models.copies, |this, _, cx| this.renew_notes(cx))
@@ -210,6 +213,28 @@ fn note(note: &Note) -> AnyElement {
         .into_any_element()
 }
 
+impl Overlay {
+    /// Names the earlier version in the picture, with the way back.
+    fn version(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let name = self.models.session.read(cx).shown_version()?;
+        let session = self.models.session.clone();
+        let back = Button::quiet("version-back", "Back to now")
+            .size(theme::SMALL)
+            .height(theme::DENSE)
+            .on_press(move |_, _, cx| session.update(cx, Session::show_now));
+        let line = words(name.clone(), theme::SMALL, theme::TEXT)
+            .min_w_0()
+            .truncate();
+        let plate = plate(icon(Icon::History, 13.0, theme::TEXT_2))
+            .id("shown-version")
+            .role(Role::Status)
+            .aria_label(name)
+            .child(line)
+            .child(back);
+        Some(plate.into_any_element())
+    }
+}
+
 impl Render for Overlay {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let is_compared = self.models.desk.read(cx).compared.is_some();
@@ -224,6 +249,7 @@ impl Render for Overlay {
             .items_start()
             .gap(px(6.0))
             .children(before)
+            .children(self.version(cx))
             .children(self.notes.iter().map(|it| match &it.ended {
                 Some(item) => ended_plate(it, item, &self.models),
                 None => note(it),

@@ -65,7 +65,7 @@ use self::inspector::Inspector;
 pub use self::keyboard::catch_keys;
 pub use self::keys::is_typing;
 use self::library::Library;
-pub use self::library::add_to_timeline;
+pub use self::library::{add_to_timeline, choose_files};
 pub use self::link::{open as import_from_link, open_with as import_this_link};
 pub use self::missing::open as find_missing;
 use self::notes::paste_notes;
@@ -406,7 +406,9 @@ impl Shell {
         let project = open.map(|open| open.snapshot.dir.clone());
         self.models
             .stage
-            .update(cx, |stage, cx| stage.switch(project, end, cx));
+            .update(cx, |stage, cx| stage.switch(project.clone(), end, cx));
+        let toasts = self.models.popups.read(cx).toasts.clone();
+        toasts.update(cx, |toasts, cx| toasts.go_to(project, cx));
         self.models.elements.update(cx, Elements::switch);
         self.models.pictures.update(cx, Pictures::switch);
         self.models

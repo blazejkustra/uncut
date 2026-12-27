@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
@@ -87,12 +88,32 @@ fn draw(tools: &Tools, poster: &Poster, to: &Path) -> Result<(), MediaError> {
         }
         Input::new(poster.path).with(options)
     };
+    let extension = poster.path.extension();
+    let is_heic = extension.is_some_and(|extension| extension.eq_ignore_ascii_case("heic"));
+    if is_heic && draw_of_tiles(tools, poster.path, to).is_ok() {
+        return Ok(());
+    }
     let filter = jpeg_filter(tools, poster.path, SMALLER);
     let mut command = tools.ffmpeg_reading(input)?;
     command
         .args(["-v", "error", "-frames:v", "1", "-vf", &filter])
         .args(["-q:v", "4"])
         .arg(to);
+    run_to(command, to)
+}
+
+/// The photos of an iPhone are a grid of tiles. ffmpeg takes no `-vf` for one.
+fn draw_of_tiles(tools: &Tools, photo: &Path, to: &Path) -> Result<(), MediaError> {
+    let mut command = tools.ffmpeg_reading(image_input(photo))?;
+    let filter = format!("[0:g:0]{SMALLER}:{AS_JPEG}[small]");
+    command
+        .args(["-v", "error", "-filter_complex", &filter])
+        .args(["-map", "[small]", "-frames:v", "1", "-q:v", "4"])
+        .arg(to);
+    run_to(command, to)
+}
+
+fn run_to(command: Command, to: &Path) -> Result<(), MediaError> {
     match run(command, &Limits::new(TIME_LIMIT, 0)) {
         Outcome::Done { code: 0, .. } if to.is_file() => Ok(()),
         Outcome::TimedOut => Err(MediaError::Stalled("ffmpeg")),

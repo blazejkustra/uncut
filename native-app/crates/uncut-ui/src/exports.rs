@@ -91,7 +91,10 @@ impl Exports {
     fn take(&mut self, jobs: Vec<ExportJob>, window: &mut Window, cx: &mut Context<Self>) {
         for job in &jobs {
             let before = self.jobs.iter().find(|it| it.id == job.id);
-            if before.is_some_and(is_active) && !is_active(job) {
+            if is_active(job) && before.is_none_or(|it| !is_active(it)) {
+                Popups::settle(&job.output, window, cx);
+            }
+            if before.is_some_and(is_active) && !is_active(job) && self.is_from_here(job, cx) {
                 Self::tell(job, window, cx);
             }
         }
@@ -124,7 +127,13 @@ impl Exports {
             ExportPhase::Failed => Toast::error(format!("{name} wasn't exported. {}", why(job))),
             _ => return,
         };
+        let toast = toast.of_window().about(job.output.clone());
         Popups::toast(toast, window, cx);
+    }
+
+    /// Whether this window asked for it, or has its project open.
+    fn is_from_here(&self, job: &ExportJob, cx: &gpui::App) -> bool {
+        self.asked.contains_key(&job.id) || self.session.read(cx).is_open_at(&job.project_dir)
     }
 
     /// Those of the open project, oldest first.

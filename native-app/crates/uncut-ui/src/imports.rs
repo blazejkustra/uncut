@@ -16,6 +16,8 @@ use crate::left_out;
 use crate::parts::{Popups, Toast};
 use crate::session::Session;
 
+const CAUSE: &str = "imports";
+
 /// An import that is done sooner isn't worth a toast.
 const QUIET_FOR: Duration = Duration::from_millis(400);
 
@@ -69,18 +71,24 @@ fn built(job: &ImportJob) -> Option<(String, Vec<String>)> {
     Some((name, lost(timeline, result)))
 }
 
-fn announce_timeline(name: String, lost: Vec<String>, window: &mut Window, cx: &mut App) {
+fn timeline_toast(name: String, lost: Vec<String>) -> Toast {
     let done = format!("{name} is on the timeline.");
     let toast = Toast::new(left_out::summary(&done, &lost));
-    let toast = if lost.is_empty() {
-        toast
-    } else {
-        let see = Rc::new(move |window: &mut Window, cx: &mut App| {
-            left_out::open(&name, &lost, window, cx);
-        });
-        toast.action("See all", see)
+    if lost.is_empty() {
+        return toast;
+    }
+    let see = Rc::new(move |window: &mut Window, cx: &mut App| {
+        left_out::open(&name, &lost, window, cx);
+    });
+    toast.action("See all", see)
+}
+
+fn outcome(job: &ImportJob) -> Option<Toast> {
+    let toast = match built(job) {
+        Some((name, lost)) => timeline_toast(name, lost),
+        None => Toast::error(trouble(job)?).about(CAUSE),
     };
-    Popups::toast(toast, window, cx);
+    Some(toast.of(&job.project_dir))
 }
 
 /// "The project is 1280 × 720 at 30 fps now, like shot.mp4"
@@ -150,21 +158,21 @@ impl Imports {
     }
 
     fn take(&mut self, jobs: Vec<ImportJob>, window: &mut Window, cx: &mut Context<Self>) {
+        if jobs.iter().any(|job| self.is_new_here(job, cx)) {
+            Popups::settle(CAUSE, window, cx);
+        }
         for job in &jobs {
             let was_active = self.jobs.iter().any(|it| it.id == job.id && is_active(it));
             if !was_active || job.agent == Some(true) {
                 continue;
             }
-            if let Some((name, lost)) = built(job) {
-                announce_timeline(name, lost, window, cx);
-                continue;
-            }
             let format = job.result.as_ref().and_then(new_format);
             if let Some(format) = format {
-                Popups::toast(Toast::new(format), window, cx);
+                let toast = Toast::new(format).of(&job.project_dir);
+                Popups::toast(toast, window, cx);
             }
-            if let Some(trouble) = trouble(job) {
-                Popups::toast(Toast::error(trouble), window, cx);
+            if let Some(toast) = outcome(job) {
+                Popups::toast(toast, window, cx);
             }
         }
         if self.jobs != jobs {
@@ -177,6 +185,11 @@ impl Imports {
         if is_over && let Some(over) = self.announced.take() {
             Popups::withdraw_toast(over.toast, window, cx);
         }
+    }
+
+    fn is_new_here(&self, job: &ImportJob, cx: &App) -> bool {
+        let is_known = self.jobs.iter().any(|it| it.id == job.id);
+        !is_known && self.session.read(cx).is_open_at(&job.project_dir)
     }
 
     /// Says when the `.cube` files among these are looks of the project.
@@ -201,9 +214,11 @@ impl Imports {
         });
         for (job, tables) in over.collect::<Vec<_>>() {
             let done = self.jobs.iter().find(|it| it.id == job);
-            let result = done.and_then(|job| job.result.as_ref());
+            let Some(done) = done else { continue };
+            let result = done.result.as_ref();
             if let Some(news) = result.and_then(|result| new_tables(&tables, result)) {
-                Popups::toast(Toast::new(news), window, cx);
+                let toast = Toast::new(news).of(&done.project_dir);
+                Popups::toast(toast, window, cx);
             }
         }
     }

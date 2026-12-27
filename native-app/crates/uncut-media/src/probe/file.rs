@@ -76,7 +76,7 @@ pub fn probe_file(tools: &Tools, path: &Path) -> Result<Probe, MediaError> {
 fn probe_with_length(tools: &Tools, path: &Path) -> Result<Probe, MediaError> {
     let probe = match probe_natively(path) {
         Err(MediaError::Unsupported(reason)) => {
-            ffprobe::probe(tools, path).ok_or(MediaError::Unsupported(reason))?
+            ffprobe::probe(tools, path).ok_or_else(|| why_not_read(path, reason))?
         }
         probe => probe?,
     };
@@ -86,6 +86,16 @@ fn probe_with_length(tools: &Tools, path: &Path) -> Result<Probe, MediaError> {
     ffprobe::probe(tools, path)
         .filter(Probe::has_length)
         .ok_or_else(|| MediaError::unreadable("its length couldn't be read"))
+}
+
+fn why_not_read(path: &Path, reason: String) -> MediaError {
+    if fs::metadata(path).is_ok_and(|file| file.len() == 0) {
+        MediaError::unreadable("it's empty")
+    } else if is_media_path(path) {
+        MediaError::unreadable("it may be damaged or not finished")
+    } else {
+        MediaError::Unsupported(reason)
+    }
 }
 
 fn probe_natively(path: &Path) -> Result<Probe, MediaError> {
