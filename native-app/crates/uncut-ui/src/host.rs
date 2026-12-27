@@ -279,13 +279,13 @@ mod tests {
     fn quiet_sounds_are_drawn_taller_and_loud_ones_as_they_are() {
         let loud = Peaks::new(10.0, vec![200; 50]);
         assert_eq!((loud.boost(1.0), loud.boost(0.5)), (1.0, 1.0));
-        let mut values = vec![5; 200];
+        let mut values = vec![10; 200];
         values[7] = 250;
         let quiet = Peaks::new(10.0, values);
-        assert!((quiet.boost(1.0) * 5.0 / 255.0 - READABLE).abs() < 0.01);
+        assert!((quiet.boost(1.0) * 10.0 / 255.0 - READABLE).abs() < 0.01);
         assert_eq!(quiet.boost(0.5), quiet.boost(1.0));
-        assert!((quiet.boost(10.0) * 10.0 * 5.0 / 255.0 - READABLE).abs() < 0.01);
-        assert_eq!(quiet.boost(40.0), 1.0);
+        assert!((quiet.boost(10.0) * 10.0 * 10.0 / 255.0 - READABLE).abs() < 0.01);
+        assert_eq!(quiet.boost(20.0), 1.0);
         assert_eq!(Peaks::new(10.0, vec![0; 9]).boost(1.0), 32.0);
     }
 }
