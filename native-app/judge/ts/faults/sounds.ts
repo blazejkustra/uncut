@@ -71,9 +71,9 @@ export const SOUND_FAULTS: ReadonlyArray<SourceFault> = [
   },
   {
     name: "a sound is saved through a media folder that leads out of the project",
-    file: "uncut-server/src/sounds/saving.rs",
-    find: "if folder == project || !folder.starts_with(&project) {",
-    replace: "if folder == project {",
+    file: "uncut-store/src/in_project.rs",
+    find: "if place != real_project && place.starts_with(&real_project) =>",
+    replace: "if place != real_project =>",
     caughtBy: library("a_media_folder_that_leads_out_of_the_project_gets_nothing"),
   },
   {
@@ -113,9 +113,9 @@ export const SOUND_FAULTS: ReadonlyArray<SourceFault> = [
   },
   {
     name: "a download lands outside the project",
-    file: "uncut-server/src/link_imports/files.rs",
-    find: "if folder == project || !folder.starts_with(&project) {",
-    replace: "if folder == project {",
+    file: "uncut-store/src/in_project.rs",
+    find: "if place != real_project && place.starts_with(&real_project) =>",
+    replace: "if place != real_project =>",
     caughtBy: links("a_download_never_lands_outside_the_project"),
   },
   {

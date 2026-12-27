@@ -26,7 +26,8 @@ function makeCopy() {
 }
 
 function cargo([crate, file]: TestName, ...more: ReadonlyArray<string>) {
-  return spawnSync("cargo", ["test", "--quiet", "--package", crate, "--test", file, ...more], {
+  const tests = file === "lib" ? ["--lib"] : ["--test", file];
+  return spawnSync("cargo", ["test", "--quiet", "--package", crate, ...tests, ...more], {
     cwd: app,
     env: { ...process.env, CARGO_TARGET_DIR: join(scratch, "target"), CARGO_PROFILE_DEV_DEBUG: "0" },
     encoding: "utf8",

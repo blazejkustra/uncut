@@ -11,6 +11,8 @@ const undo = talk("a_message_edits_the_project_and_its_undo_takes_everything_bac
 const shells: TestName = ["uncut-agent", "shell_reader", "a_line_that_runs_without_a_question_only_reads_the_project"];
 const variables: TestName = ["uncut-agent", "environment", "each_agent_gets_all_of_its_own_sign_ins_and_no_one_else_gets_any"];
 const lostLink = rules("a_link_to_what_is_not_there_yet_leads_outside");
+const dots = rules("a_file_that_starts_with_a_dot_is_asked_about");
+const outOfProject: TestName = ["uncut-server", "attacks", "nothing_of_a_project_is_written_through_a_link_that_leads_out"];
 const signIn = talk("an_agent_gets_its_own_sign_in_and_no_other_key");
 
 export const AGENT_FAULTS: ReadonlyArray<SourceFault> = [
@@ -80,8 +82,8 @@ export const AGENT_FAULTS: ReadonlyArray<SourceFault> = [
   {
     name: "a way to sign in is taken from Claude Code",
     file: "uncut-agent/src/environment/names.rs",
-    find: 'const SIGN_IN: [&str; 15] = [\n    "CLAUDE_CODE_OAUTH_TOKEN",\n',
-    replace: "const SIGN_IN: [&str; 14] = [\n",
+    find: 'const SIGN_IN: [&str; 18] = [\n    "CLAUDE_CODE_OAUTH_TOKEN",\n',
+    replace: "const SIGN_IN: [&str; 17] = [\n",
     caughtBy: signIn,
   },
   {
@@ -277,5 +279,75 @@ export const AGENT_FAULTS: ReadonlyArray<SourceFault> = [
     find: "            analyzer: Some(Arc::new(analyzer)),\n",
     replace: "",
     caughtBy: recorded,
+  },
+  {
+    name: "Codex is told to trust the project",
+    file: "uncut-agent/src/session/codex.rs",
+    find: "\"{}={{trust_level=\\\"untrusted\\\"}}\"",
+    replace: "\"{}={{trust_level=\\\"trusted\\\"}}\"",
+    caughtBy: talk("codex_is_told_never_to_trust_a_project"),
+  },
+  {
+    name: "a program of the project counts as the user's shell",
+    file: "uncut-agent/src/session/codex.rs",
+    find: "SHELLS.contains(&program) || ",
+    replace: "program.ends_with(\"sh\") || ",
+    caughtBy: ["uncut-agent", "lib", "session::codex::tests::only_a_shell_of_the_system_or_of_the_user_is_one"],
+  },
+  {
+    name: "a write follows a link out of the project",
+    file: "uncut-store/src/in_project.rs",
+    find: "if place != real_project && place.starts_with(&real_project) =>",
+    replace: "if place != real_project =>",
+    caughtBy: outOfProject,
+  },
+  {
+    name: "Auto writes a file that starts with a dot",
+    file: "uncut-agent/src/permissions/mod.rs",
+    find: "is_auto && !is_hidden(path, self.scope.project)",
+    replace: "is_auto",
+    caughtBy: dots,
+  },
+  {
+    name: "a read runs with the user's aliases",
+    file: "uncut-agent/src/permissions/shell/reads.rs",
+    find: "format!(\"/bin/sh -c {}\", quoted(&script))",
+    replace: "format!(\"eval {}\", quoted(&script))",
+    caughtBy: rules("a_read_runs_without_the_users_aliases_and_functions"),
+  },
+  {
+    name: "a letter that the disk takes for another isn't folded",
+    file: "uncut-agent/src/permissions/paths.rs",
+    find: "('ﬆ', \"st\")",
+    replace: "('ﬆ', \"ﬆ\")",
+    caughtBy: rules("uncuts_own_files_are_never_written_by_hand"),
+  },
+  {
+    name: "plugins get every variable that doesn't look like a key",
+    file: "uncut-agent/src/environment/mod.rs",
+    find: "self.of_agent().only(is_for_plugins)",
+    replace: "self.of_agent()",
+    caughtBy: ["uncut-agent", "environment", "a_plugin_gets_what_a_program_needs_and_nothing_else"],
+  },
+  {
+    name: "a sign-in through a gateway is lost",
+    file: "uncut-agent/src/environment/names.rs",
+    find: "\"CLAUDE_CODE_USE_GATEWAY\",",
+    replace: "\"CLAUDE_CODE_USE_GATEWAYS\",",
+    caughtBy: variables,
+  },
+  {
+    name: "a skill's scripts change unseen",
+    file: "uncut-agent/src/claude_skills/trust.rs",
+    find: "{}:{}:{files}",
+    replace: "{}:{}:{files:.0}",
+    caughtBy: ["uncut-agent", "lib", "claude_skills::trust::tests::a_changed_file_beside_a_skill_asks_again"],
+  },
+  {
+    name: "files behind a link are swept as old copies",
+    file: "uncut-media/src/copies/leftovers.rs",
+    find: "place_in_project(project, folder)",
+    replace: "place_in_project(Path::new(\"/\"), folder)",
+    caughtBy: ["uncut-media", "lib", "copies::leftovers::tests::files_behind_a_link_out_of_the_project_are_no_copies"],
   },
 ];
