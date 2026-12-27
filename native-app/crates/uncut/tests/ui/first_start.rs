@@ -13,6 +13,11 @@ const SIGNED_IN: &str = r#"case "$1 $2" in
   "auth status") echo '{"loggedIn": true, "authMethod": "claude.ai", "subscriptionType": "max"}';;
 esac"#;
 
+const BY_KEY: &str = r#"case "$1 $2" in
+  "--version "*) echo "2.1.0 (Claude Code)";;
+  "auth status") [ "$ANTHROPIC_API_KEY" = made-up ] && echo '{"loggedIn": true, "authMethod": "api_key"}';;
+esac"#;
+
 fn set_up(app: &mut App) {
     app.tell(json!({ "do": "menu", "menu": "Help", "item": "Set Up Uncut…" }));
     app.wait();
@@ -76,6 +81,30 @@ fn it_shows_once_on_a_new_mac_and_says_what_is_really_there() {
     let mut app = studio.welcome();
     app.until("the agent", |app| app.says("is ready"));
     assert_eq!(app.state()["sheet"], false);
+}
+
+/// The Dock gives an app neither the user's `PATH` nor their variables.
+#[test]
+fn opened_from_the_dock_it_finds_what_the_login_shell_finds() {
+    let studio = Studio::new(&json!([]));
+    let home = studio.place.path().join("home");
+    fs::create_dir_all(home.join("Movies")).unwrap();
+    let shell = "export PATH=$HOME/..:$PATH\nexport ANTHROPIC_API_KEY=made-up\n";
+    fs::write(home.join(".zshrc"), shell).unwrap();
+    studio.program("claude", BY_KEY);
+    let studio = studio
+        .with("HOME", &path_text(&home))
+        .with("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+        .with("SHELL", "/bin/zsh")
+        .with("UNCUT_SHELL_ENV", "")
+        .with("UNCUT_CLAUDE", "")
+        .with("UNCUT_CODEX", "/nowhere/codex");
+    let mut app = studio.welcome();
+    at_page(&mut app, "Agent");
+    app.until("the key of the shell", |app| {
+        app.says("Claude Code, Signed in with ANTHROPIC_API_KEY from your shell")
+    });
+    app.picture("agent-from-the-dock");
 }
 
 #[test]
