@@ -5,8 +5,8 @@ type Change = readonly [name: string, find: string, replace: string, caughtBy: T
 const faults = (file: string, changes: ReadonlyArray<Change>): Array<SourceFault> =>
   changes.map(([name, find, replace, caughtBy]) => ({ name, file, find, replace, caughtBy }));
 
-const inMedia = (test: string): TestName => ["uncut-media", "copies", test];
-const inWorker = (test: string): TestName => ["uncut-server", "drawn_copies", test];
+const inMedia = (test: string): TestName => ["uncut-media", "all", `copies::${test}`];
+const inWorker = (test: string): TestName => ["uncut-server", "all", `drawn_copies::${test}`];
 const inPlayer = (test: string): TestName => ["uncut-mac", "copies", test];
 
 /** Small copies. A run builds the whole server, so there are only ten. */

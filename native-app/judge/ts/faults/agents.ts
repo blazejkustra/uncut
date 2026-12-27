@@ -1,18 +1,18 @@
 import type { SourceFault, TestName } from "../lib/broken-copy.ts";
 
-const rules = (test: string): TestName => ["uncut-agent", "permissions", test];
+const rules = (test: string): TestName => ["uncut-agent", "all", `permissions::${test}`];
 const talk = (test: string): TestName => ["uncut-server", "agents", test];
-const programs = (test: string): TestName => ["uncut-server", "agent_processes", test];
+const programs = (test: string): TestName => ["uncut-server", "all", `agent_processes::${test}`];
 
 const recorded = talk("conversations_agree_with_the_typescript_app");
 const wayOut = rules("a_way_out_of_the_project_is_never_taken_and_never_remembered");
 const cards = talk("cards_wait_behind_each_other_and_each_gets_its_own_answer");
 const undo = talk("a_message_edits_the_project_and_its_undo_takes_everything_back");
-const shells: TestName = ["uncut-agent", "shell_reader", "a_line_that_runs_without_a_question_only_reads_the_project"];
-const variables: TestName = ["uncut-agent", "environment", "each_agent_gets_all_of_its_own_sign_ins_and_no_one_else_gets_any"];
+const shells: TestName = ["uncut-agent", "all", "shell_reader::a_line_that_runs_without_a_question_only_reads_the_project"];
+const variables: TestName = ["uncut-agent", "all", "environment::each_agent_gets_all_of_its_own_sign_ins_and_no_one_else_gets_any"];
 const lostLink = rules("a_link_to_what_is_not_there_yet_leads_outside");
 const dots = rules("a_file_that_starts_with_a_dot_is_asked_about");
-const outOfProject: TestName = ["uncut-server", "attacks", "nothing_of_a_project_is_written_through_a_link_that_leads_out"];
+const outOfProject: TestName = ["uncut-server", "all", "attacks::nothing_of_a_project_is_written_through_a_link_that_leads_out"];
 const signIn = talk("an_agent_gets_its_own_sign_in_and_no_other_key");
 
 export const AGENT_FAULTS: ReadonlyArray<SourceFault> = [
@@ -327,7 +327,7 @@ export const AGENT_FAULTS: ReadonlyArray<SourceFault> = [
     file: "uncut-agent/src/environment/mod.rs",
     find: "self.of_agent().only(is_for_plugins)",
     replace: "self.of_agent()",
-    caughtBy: ["uncut-agent", "environment", "a_plugin_gets_what_a_program_needs_and_nothing_else"],
+    caughtBy: ["uncut-agent", "all", "environment::a_plugin_gets_what_a_program_needs_and_nothing_else"],
   },
   {
     name: "a sign-in through a gateway is lost",

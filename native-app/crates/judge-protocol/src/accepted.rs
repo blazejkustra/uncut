@@ -47,8 +47,13 @@ impl Accepted {
     }
 
     /// Takes what may differ in the items of a list from the recording into the answer, where it does
-    /// differ.
+    /// differ. The list is the answer or a field of it.
     pub fn settle_items(&self, method: &str, expected: &Value, answer: &mut Value) {
+        if let (Some(expected), Some(answer)) = (expected.as_object(), answer.as_object_mut()) {
+            for (key, field) in answer.iter_mut() {
+                self.settle_items(method, expected.get(key).unwrap_or(&Value::Null), field);
+            }
+        }
         let (Some(expected), Some(answer)) = (expected.as_array(), answer.as_array_mut()) else {
             return;
         };

@@ -21,5 +21,12 @@ plugins.enable	adds command	An approval is for the program as it was shown, so t
 plugins.enable	adds fingerprint	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
 plugins.disable	adds command	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
 plugins.disable	adds fingerprint	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.list	differs uncut.skills skillsHash	The bundled skills teach the native graphics, so their text has another fingerprint.
+plugins.approve	differs uncut.skills skillsHash	The bundled skills teach the native graphics, so their text has another fingerprint.
+plugins.revoke	differs uncut.skills skillsHash	The bundled skills teach the native graphics, so their text has another fingerprint.
+plugins.install	differs uncut.skills skillsHash	The bundled skills teach the native graphics, so their text has another fingerprint.
+plugins.uninstall	differs uncut.skills skillsHash	The bundled skills teach the native graphics, so their text has another fingerprint.
+plugins.enable	differs uncut.skills skillsHash	The bundled skills teach the native graphics, so their text has another fingerprint.
+plugins.disable	differs uncut.skills skillsHash	The bundled skills teach the native graphics, so their text has another fingerprint.
 generate.list	differs generate.svg name kinds seconds	Drawings are made as SVG only, and never as videos.
 generate.list	not ready	Local plugins whose program isn't there for the native app yet are listed with that reason.

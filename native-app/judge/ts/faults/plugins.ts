@@ -6,7 +6,7 @@ const programs = of("programs");
 const installs = of("installs");
 const services = of("services");
 const generators = of("plugin_generators");
-const remote = (test: string): TestName => ["uncut-media", "remote", test];
+const remote = (test: string): TestName => ["uncut-media", "all", `remote::${test}`];
 
 const changed = approvals("a_changed_plugin_has_to_be_allowed_again");
 const variables = programs("a_program_gets_the_variables_it_is_given_and_no_others");
@@ -44,7 +44,7 @@ export const PLUGIN_FAULTS: ReadonlyArray<SourceFault> = [
     file: "uncut-server/src/generate/claude.rs",
     find: "    let _guard = Guard::over(group.id()).map_err(couldnt_start)?;\n",
     replace: "    let _ = Guard::over(group.id()).map_err(couldnt_start)?;\n",
-    caughtBy: ["uncut-server", "agent_processes", "a_drawing_in_the_making_ends_when_uncut_is_killed"],
+    caughtBy: ["uncut-server", "all", "agent_processes::a_drawing_in_the_making_ends_when_uncut_is_killed"],
   },
   {
     name: "an approval survives another command",

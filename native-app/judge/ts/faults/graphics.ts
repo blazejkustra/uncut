@@ -7,7 +7,7 @@ const REHEARSAL = "uncut-engine/src/player/rehearsal.rs";
 const DRAWINGS = "uncut-engine/src/player/drawings.rs";
 
 const still = (test: string): TestName => ["uncut-engine", "graphics", test];
-const played = (test: string): TestName => ["uncut-engine", "player_graphics", test];
+const played = (test: string): TestName => ["uncut-engine", "all", `player_graphics::${test}`];
 
 export const GRAPHICS_FAULTS: ReadonlyArray<SourceFault> = [
   {
