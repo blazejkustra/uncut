@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use uncut_compat::json;
 use uncut_store::write_atomic;
 
-use super::{ClaudeSkill, OF_PROJECT};
+use super::{ClaudeSkill, OF_PROJECT, files};
 
 const FILE: &str = "claude-skill-trust.json";
 
@@ -27,10 +27,13 @@ fn hash(text: &str) -> String {
         .collect()
 }
 
-/// Changes with the name or the text of any of the skills.
+/// Changes with the name of any of the skills, with its text and with every file beside it.
 fn key_of<'a>(skills: impl Iterator<Item = &'a ClaudeSkill>) -> String {
     let mut lines: Vec<_> = skills
-        .map(|skill| format!("{}:{}", skill.name, hash(&skill.text)))
+        .map(|skill| {
+            let files = files::digest(&skill.folder);
+            format!("{}:{}:{files}", skill.name, hash(&skill.text))
+        })
         .collect();
     lines.sort_by(|a, b| uncut_compat::text::compare(a, b));
     hash(&lines.join("\n"))[..32].to_string()
@@ -98,6 +101,28 @@ mod tests {
             folder: "/s".into(),
             text: text.to_string(),
         }
+    }
+
+    #[test]
+    fn a_changed_file_beside_a_skill_asks_again() {
+        let data = tempfile::tempdir().unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let script = folder.path().join("scripts/run.sh");
+        fs::create_dir(folder.path().join("scripts")).unwrap();
+        fs::write(&script, "echo one").unwrap();
+        let project = Path::new("/p");
+        let all = || {
+            vec![ClaudeSkill {
+                folder: folder.path().into(),
+                ..skill(OF_PROJECT, "text")
+            }]
+        };
+        let asked = trusted(all(), data.path(), project).1.unwrap();
+        answer(data.path(), project, &asked.key, true).unwrap();
+        assert_eq!(trusted(all(), data.path(), project), (all(), None));
+        fs::write(&script, "echo two").unwrap();
+        let (loaded, asked) = trusted(all(), data.path(), project);
+        assert!(loaded.is_empty() && asked.is_some());
     }
 
     #[test]

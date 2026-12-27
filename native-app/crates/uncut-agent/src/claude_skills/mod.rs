@@ -2,6 +2,7 @@
 //! small plugins with nothing but skills in them. Settings, hooks and permission rules that come
 //! with a skill never reach the agent.
 
+mod files;
 mod find;
 mod text;
 mod trust;
