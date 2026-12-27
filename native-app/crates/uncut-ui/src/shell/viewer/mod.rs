@@ -52,7 +52,8 @@ pub struct Viewer {
 }
 
 impl Viewer {
-    pub fn set_transport_height(&mut self, height: f32, cx: &mut Context<Self>) {
+    pub fn make_room(&mut self, width: f32, height: f32, cx: &mut Context<Self>) {
+        self.transport.update(cx, |bar, cx| bar.fit(width, cx));
         if self.height != height {
             self.height = height;
             cx.notify();
@@ -108,6 +109,10 @@ impl Viewer {
             picture_area,
             awake: None,
         }
+    }
+
+    pub fn give_up_drag(&self, cx: &mut Context<Self>) {
+        self.overlay.update(cx, |overlay, cx| overlay.leave(cx));
     }
 
     /// The pointer moved over a full screen.

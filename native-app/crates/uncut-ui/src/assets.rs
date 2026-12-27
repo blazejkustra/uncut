@@ -82,6 +82,8 @@ icons! {
     FolderOpen = "folder-open",
     Play = "play-fill",
     Pause = "pause-fill",
+    ToStart = "chevron-first",
+    ToEnd = "chevron-last",
     PreviousEdit = "skip-back",
     NextEdit = "skip-forward",
     FullScreen = "maximize",

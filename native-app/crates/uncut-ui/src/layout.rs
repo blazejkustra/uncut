@@ -47,13 +47,16 @@ pub struct Shape {
 pub const TITLE_BAR: f32 = 44.0;
 pub const STRIP: f32 = 56.0;
 pub const EDIT_BAR: f32 = 40.0;
-const LIBRARY: (f32, f32, f32) = (240.0, 296.0, 480.0);
-const INSPECTOR: (f32, f32, f32) = (264.0, 296.0, 420.0);
-const CHAT: (f32, f32, f32) = (320.0, 360.0, 560.0);
+/// The least, the usual and the most.
+const LIBRARY: (f32, f32, f32) = (180.0, 296.0, 560.0);
+const INSPECTOR: (f32, f32, f32) = (240.0, 296.0, 560.0);
+const CHAT: (f32, f32, f32) = (240.0, 360.0, 560.0);
+const CHAT_IN_SMALL: f32 = 320.0;
 const CHAT_IN_CHAT: f32 = 440.0;
 const TIMELINE: f32 = 308.0;
 const TIMELINE_TALL: f32 = 544.0;
-const TIMELINE_LEAST: f32 = 200.0;
+const TIMELINE_LEAST: f32 = 120.0;
+const TIMELINE_MOST: f32 = 900.0;
 /// The viewer is never narrower, and a third side panel needs a little more.
 const VIEWER_LEAST: f32 = 400.0;
 const VIEWER_BESIDE_THREE: f32 = 480.0;
@@ -144,7 +147,9 @@ impl Shape {
             Divider::Library => self.library_width = clamp(LIBRARY),
             Divider::Inspector => self.inspector_width = clamp(INSPECTOR),
             Divider::Chat => self.chat_width = clamp(CHAT),
-            Divider::Timeline => self.timeline_height = size.max(TIMELINE_LEAST),
+            Divider::Timeline => {
+                self.timeline_height = size.clamp(TIMELINE_LEAST, TIMELINE_MOST);
+            }
         }
     }
 
@@ -197,12 +202,12 @@ impl Arrangement {
         let (width, height) = window;
         let mut open = shape.shown(width);
         if width < ONE_PANEL_UNDER {
-            open.chat_width = CHAT.0;
+            open.chat_width = open.chat_width.min(CHAT_IN_SMALL);
         }
         let drawer = open.library && (ONE_PANEL_UNDER..1200.0).contains(&width);
         let is_chat = view == ViewKind::Chat;
         let size = |open: bool, size: f32| if open { size } else { 0.0 };
-        let library = size(open.library, open.library_width);
+        let mut library = size(open.library, open.library_width);
         let mut inspector = size(open.inspector, open.inspector_width);
         let mut chat = size(open.chat, open.chat_width);
         let beside = if drawer { 0.0 } else { library };
@@ -211,6 +216,9 @@ impl Arrangement {
             let given = missing.min(*panel - least).max(0.0);
             *panel -= given;
             missing -= given;
+        }
+        if !drawer {
+            library -= missing.min(library - LIBRARY.0).max(0.0);
         }
         let tallest = (height - TITLE_BAR - VIEWER_LEAST_HEIGHT).max(TIMELINE_LEAST);
         Self {
@@ -227,6 +235,11 @@ impl Arrangement {
             transport: if height < 720.0 { 36.0 } else { 44.0 },
             is_low: height < 720.0,
         }
+    }
+
+    pub fn viewer_width(&self, window: f32) -> f32 {
+        let library = if self.drawer { 0.0 } else { self.library };
+        window - library - self.inspector - self.chat
     }
 
     /// Part of the way from one arrangement to another.
@@ -278,10 +291,26 @@ mod tests {
         for width in [960.0, 999.0, 1000.0, 1100.0, 1199.0, 1200.0, 1440.0, 1720.0] {
             for view in ViewKind::ALL {
                 let it = arranged(width, 600.0, view);
-                let library = if it.drawer { 0.0 } else { it.library };
-                let viewer = width - library - it.inspector - it.chat;
+                let viewer = it.viewer_width(width);
                 assert!(viewer >= VIEWER_LEAST, "{width} {view:?} {viewer}");
                 assert!(600.0 - TITLE_BAR - it.timeline >= VIEWER_LEAST_HEIGHT);
+            }
+        }
+    }
+
+    #[test]
+    fn the_widest_panels_leave_a_usable_viewer() {
+        for view in ViewKind::ALL {
+            let mut shape = Shape::of(view);
+            for divider in [Divider::Library, Divider::Inspector, Divider::Chat] {
+                shape.resize(divider, 9000.0);
+            }
+            for panel in [Panel::Library, Panel::Inspector, Panel::Chat] {
+                shape.set_open(panel, true);
+            }
+            for width in [960.0, 1000.0, 1200.0, 1440.0] {
+                let viewer = Arrangement::new((width, 640.0), view, &shape).viewer_width(width);
+                assert!(viewer >= VIEWER_LEAST, "{width} {view:?} {viewer}");
             }
         }
     }

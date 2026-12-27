@@ -3,8 +3,9 @@
 use std::sync::Arc;
 
 use gpui::{
-    Context, IntoElement, ObjectFit, ParentElement as _, Pixels, Point, Render, RenderImage,
-    SharedString, Styled as _, StyledImage as _, Window, div, img, prelude::FluentBuilder as _, px,
+    Context, Global, IntoElement, ObjectFit, ParentElement as _, Pixels, Point, Render,
+    RenderImage, SharedString, Styled as _, StyledImage as _, Window, div, img,
+    prelude::FluentBuilder as _, px,
 };
 use uncut_core::plan::{DefaultLengths, LibrarySound, MediaPart, PluginLooks};
 use uncut_model::Media;
@@ -39,6 +40,8 @@ pub struct SoundDrag {
 pub struct NewDrag {
     pub new: Arc<New>,
     pub looks: Arc<PluginLooks>,
+    /// Seconds after which it has moved in.
+    pub shows_after: f64,
     pub name: SharedString,
     pub picture: Option<Arc<RenderImage>>,
 }
@@ -49,6 +52,11 @@ pub struct EffectDrag {
     pub applied: Applied,
     pub picture: Option<Arc<RenderImage>>,
 }
+
+/// The picture shows what is dragged, so nothing hides it there.
+pub struct InPicture(pub bool);
+
+impl Global for InPicture {}
 
 /// The sound under the pointer while it is dragged.
 pub struct CarriedSound {
@@ -123,7 +131,10 @@ impl Carried {
 const CARRIED: (f32, f32) = (96.0, 54.0);
 
 impl Render for Carried {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if cx.try_global::<InPicture>().is_some_and(|it| it.0) {
+            return div();
+        }
         let frame = div()
             .w(px(CARRIED.0))
             .h(px(CARRIED.1))

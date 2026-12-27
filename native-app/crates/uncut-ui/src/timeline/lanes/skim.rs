@@ -17,7 +17,8 @@ impl Lanes {
             self.scale(cx).frame(x).floor()
         });
         let frame = frame.filter(|frame| *frame <= last);
-        if frame.is_some() || transport.skimmed().is_some() {
+        let was_skimming = std::mem::replace(&mut self.skims, frame.is_some());
+        if frame.is_some() || was_skimming {
             self.models
                 .transport
                 .update(cx, |transport, cx| transport.skim(frame, cx));

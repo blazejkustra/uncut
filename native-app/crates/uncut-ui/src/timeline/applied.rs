@@ -28,6 +28,7 @@ pub enum Applied {
 }
 
 const NO_CLIP: &str = "Drop it on a clip with a picture.";
+const NO_CUT: &str = "Drop it on a cut in the timeline.";
 
 pub fn has_picture(clip: &Clip) -> bool {
     matches!(clip.item.item_type, ItemType::Clip | ItemType::Sequence)
@@ -96,6 +97,14 @@ impl Applied {
             true => self.take_off(board, id),
             false => self.put_on(board, id),
         })
+    }
+
+    /// When it is let go over the picture, where this clip is the topmost.
+    pub fn drop_on_picture(&self, board: &Board, clip: Option<&Id>) -> Planned {
+        if matches!(self, Self::Transition(_)) {
+            return Err(NO_CUT.to_string());
+        }
+        self.put_on(board, clip.ok_or(NO_CLIP)?)
     }
 
     /// Where it would go when it is let go over a lane, with an outline there.

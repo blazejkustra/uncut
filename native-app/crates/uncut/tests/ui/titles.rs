@@ -323,3 +323,118 @@ fn titles_in_the_smallest_window() {
     app.picture("titles-found");
     assert!(app.find("Add callout at the playhead").is_some());
 }
+
+/// How different the picture is from another around a point of the window.
+fn change_around(app: &mut App, before: &image::RgbaImage, at: At) -> f64 {
+    let now = app.pixels();
+    let scale = f64::from(now.width()) / app.number_in("/window/0");
+    let across = -90..=90;
+    let around = across.flat_map(|x| (-20..=20).map(move |y| (x, y)));
+    let places = around.map(|(x, y)| {
+        let place = |middle: f64, by: i32| ((middle + f64::from(by)) * scale) as u32;
+        (place(at.0, x), place(at.1, y))
+    });
+    let changes = places.map(|(x, y)| {
+        let pair = now
+            .get_pixel(x, y)
+            .0
+            .into_iter()
+            .zip(before.get_pixel(x, y).0);
+        pair.map(|(a, b)| f64::from(a.abs_diff(b)))
+            .fold(0.0, f64::max)
+    });
+    let (sum, count) = changes.fold((0.0, 0.0), |(sum, count), it| (sum + it, count + 1.0));
+    sum / count
+}
+
+#[test]
+fn a_tile_over_the_picture_shows_what_it_adds_and_lands_there() {
+    let studio = Studio::new(&json!([]));
+    let mut app = studio.open();
+    let shot = studio.place.clip("shot.mp4", 4);
+    import(&mut app, &[&shot]);
+    app.press("Add shot.mp4 at the playhead");
+    app.until("the shot", |_| {
+        items(&studio).iter().any(|it| it["type"] == "clip")
+    });
+    app.press("Titles");
+    let viewer = app.place("Viewer");
+    let left = At(viewer.0 - 180.0, viewer.1 - 90.0);
+    let right = At(viewer.0 + 120.0, viewer.1 + 110.0);
+    let count = items(&studio).len();
+    let before = app.pixels();
+
+    let tile = app.place("Add title at the playhead");
+    app.pull(tile, left, "");
+    app.picture("ghost-title-left");
+    assert!(
+        change_around(&mut app, &before, left) > 8.0,
+        "it shows there"
+    );
+    assert_eq!(app.number("frame"), 0.0);
+    app.pointer("move", right, 1, "");
+    assert!(change_around(&mut app, &before, right) > 8.0, "it follows");
+    app.picture("ghost-title-right");
+    let away = At(viewer.0, 20.0);
+    app.pointer("move", away, 1, "");
+    assert_eq!(app.state()["skimmed"], Value::Null);
+    app.pointer("move", right, 1, "");
+    app.key("escape");
+    assert_eq!(app.state()["skimmed"], Value::Null);
+    app.pointer("up", right, 1, "");
+    assert_eq!(items(&studio).len(), count, "it was given up");
+
+    app.pull(tile, right, "");
+    let shown = app.pixels();
+    app.pointer("up", right, 1, "");
+    let title = saved_as(&mut app, &studio, "the title", |it| it["type"] == "text");
+    assert!(
+        title["transform"]["x"].as_f64().unwrap() > 1000.0,
+        "{title}"
+    );
+    app.picture("ghost-title-dropped");
+    let handles = change_around(&mut app, &shown, right);
+    assert!(handles < 12.0, "it lands as it was shown: {handles}");
+
+    search(&mut app, "speaker");
+    let third = app.place("Add lower third at the playhead");
+    app.pull(third, left, "");
+    app.picture("ghost-lower-third");
+    app.pointer("up", left, 1, "");
+    let third = saved_as(&mut app, &studio, "the lower third", |it| {
+        is_component(it, "lower-third")
+    });
+    let area = &third["transform"];
+    let middle = area["x"].as_f64().unwrap() + area["w"].as_f64().unwrap() / 2.0;
+    assert!(middle < 700.0, "{third}");
+}
+
+#[test]
+fn an_effect_dropped_on_the_picture_goes_on_the_clip_there() {
+    let studio = Studio::new(&json!([]));
+    let mut app = studio.open();
+    let shot = studio.place.clip("shot.mp4", 4);
+    import(&mut app, &[&shot]);
+    app.press("Add shot.mp4 at the playhead");
+    app.until("the shot", |_| {
+        items(&studio).iter().any(|it| it["type"] == "clip")
+    });
+    app.press("Effects");
+    crate::effects::show_group(&mut app, "All effects", "Looks");
+    let viewer = app.place("Viewer");
+    let before = app.pixels();
+    let look = app.place("Noir");
+    app.pull(look, viewer, "");
+    app.picture("ghost-look");
+    assert!(
+        change_around(&mut app, &before, viewer) > 8.0,
+        "the look shows"
+    );
+    assert_eq!(items(&studio)[0]["effects"], Value::Null);
+    app.pointer("up", viewer, 1, "");
+    saved_as(&mut app, &studio, "the look", |it| it["effects"].is_array());
+    crate::effects::show_group(&mut app, "Looks", "Transitions");
+    let fade = app.place("Crossfade");
+    app.drag(fade, viewer, "");
+    assert_eq!(app.state()["toast"], "Drop it on a cut in the timeline.");
+}

@@ -14,6 +14,7 @@ use uncut_core::plan::{NewGraphic, PluginLooks};
 use uncut_protocol::{PluginsAddComponent, WhichPlugin, call};
 
 use super::catalogue::{Adds, Tile};
+use super::samples::FPS;
 use super::{GAP, PAGE, SIDE, TitleLibrary, place};
 use crate::assets::Icon;
 use crate::desk::Models;
@@ -177,6 +178,10 @@ impl TitleLibrary {
             Adds::New(new) => Some(NewDrag {
                 new: new.clone(),
                 looks,
+                shows_after: match **new {
+                    New::Text(_) | New::Background => 0.0,
+                    New::Component(_) | New::Graphic(_) => tile.sample().0 / FPS,
+                },
                 name: tile.name.clone(),
                 picture: picture.cloned(),
             }),

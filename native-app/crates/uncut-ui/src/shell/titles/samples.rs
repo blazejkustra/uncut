@@ -21,7 +21,7 @@ use crate::timeline::plan::{Spot, add_new};
 const CANVAS: (u32, u32) = (1920, 1080);
 /// A sticker is a third of the canvas, which is plenty for its small tile at half the size.
 const STICKER_CANVAS: u32 = CANVAS.1 / 2;
-const FPS: f64 = 30.0;
+pub const FPS: f64 = 30.0;
 /// How long a sample lasts, so that what moves has come to rest.
 const LENGTH: f64 = 300.0;
 /// As the tiles.

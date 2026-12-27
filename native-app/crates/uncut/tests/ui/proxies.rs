@@ -1,7 +1,9 @@
 //! Copies of footage that stand in for it in the viewer, on the real service.
 
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 
+use image::RgbaImage;
 use serde_json::json;
 
 use crate::app::{App, At};
@@ -69,4 +71,146 @@ fn large_footage_gets_a_proxy_and_a_backwards_clip_shows_when_its_copy_is_there(
     app.press("Use proxies");
     app.key("escape");
     app.until("the original", |app| app.find(RESTS).is_some());
+}
+
+type Bars = [[u8; 3]; 7];
+
+/// Where the picture of a film in 16:9 is: left, top, width and height, as parts of the whole.
+const WHOLE: [f64; 4] = [0.0, 0.0, 1.0, 1.0];
+
+/// The colours of the upper row of the bars.
+fn bars_of(picture: &RgbaImage, area: [f64; 4]) -> Bars {
+    let size = [picture.width(), picture.height()].map(f64::from);
+    std::array::from_fn(|bar| {
+        let across = 0.125 + 0.75 * (bar as f64 + 0.5) / 7.0;
+        let x = (area[0] + area[2] * across) * size[0];
+        let y = (area[1] + area[3] * 0.3) * size[1];
+        let [r, g, b, _] = picture.get_pixel(x as u32, y as u32).0;
+        [r, g, b]
+    })
+}
+
+fn bars_in(film: &Path, filters: &str) -> Bars {
+    let shot = film.with_extension("shot.png");
+    let filters =
+        format!("{filters}scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24");
+    let input = film.to_str().unwrap();
+    make(&["-i", input, "-vf", &filters, "-frames:v", "1"], &shot);
+    let picture = image::load_from_memory(&fs::read(shot).unwrap());
+    bars_of(&picture.unwrap().into_rgba8(), WHOLE)
+}
+
+/// Of the viewer, also while it plays.
+fn bars_seen(app: &mut App) -> Bars {
+    let path = app.home().join("seen.png");
+    app.tell(json!({ "do": "screenshot", "path": path, "now": true }));
+    let picture = image::load_from_memory(&fs::read(path).unwrap());
+    let viewer = app
+        .tree_now()
+        .into_iter()
+        .find(|it| it["name"] == "Preview");
+    let viewer = viewer.expect("a viewer");
+    let part = |name: &str| viewer[name].as_f64().unwrap();
+    let state = app.state_now();
+    let [width, height] = [0, 1].map(|side| state["window"][side].as_f64().unwrap());
+    let wide = (part("width") - 28.0).min((part("height") - 28.0) * 16.0 / 9.0);
+    let high = wide * 9.0 / 16.0;
+    let left = part("x") + (part("width") - wide) / 2.0;
+    let top = part("y") + (part("height") - high) / 2.0;
+    let area = [left / width, top / height, wide / width, high / height];
+    bars_of(&picture.unwrap().into_rgba8(), area)
+}
+
+fn apart(a: &Bars, b: &Bars) -> u8 {
+    let pairs = a.iter().flatten().zip(b.iter().flatten());
+    pairs.map(|(a, b)| a.abs_diff(*b)).max().unwrap()
+}
+
+fn copies_in(folder: &Path) -> Vec<PathBuf> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .map(|entry| entry.path())
+        .flat_map(|path| match path.is_dir() {
+            true => copies_in(&path),
+            false => vec![path],
+        })
+        .filter(|path| path.extension().is_some_and(|it| it == "mp4"))
+        .collect()
+}
+
+fn hdr_looks_alike_everywhere(name: &str, transfer: &str) {
+    let place = Place::new();
+    let film = place.path().join(format!("{name}.mp4"));
+    let tags = format!("color_primaries=bt2020:color_trc={transfer}:colorspace=bt2020nc");
+    let bars = format!(
+        "smptehdbars=s=1280x720:r=30:d=3,scale=out_color_matrix=bt2020,format=yuv420p10le,setparams={tags}"
+    );
+    let coded = [
+        "-c:v",
+        "libx265",
+        "-preset",
+        "ultrafast",
+        "-crf",
+        "8",
+        "-tag:v",
+        "hvc1",
+    ];
+    let quiet = ["-x265-params", "log-level=none:pools=2"];
+    make(
+        &[&["-f", "lavfi", "-i", &bars][..], &coded, &quiet].concat(),
+        &film,
+    );
+    let mapped = format!(
+        "scale=in_transfer={transfer}:in_primaries=bt2020:out_transfer=bt709:\
+         out_primaries=bt709:out_color_matrix=bt709:out_range=tv:intent=perceptual,"
+    );
+    let wanted = bars_in(&film, &mapped);
+    let raw = bars_in(&film, "");
+    assert!(
+        apart(&wanted, &raw) > 16,
+        "{name} says little: {wanted:?} {raw:?}"
+    );
+
+    let mut app = place.open();
+    import(&mut app, &[&film]);
+    app.until("a proxy", |app| app.find(PLAYS).is_some());
+    app.press(&format!("Add {name}.mp4 at the playhead"));
+    app.until("on the timeline", |app| clips(app, "V1").len() == 1);
+    app.until("the still picture", |app| {
+        apart(&bars_seen(app), &wanted) <= 8
+    });
+    let still = bars_seen(&mut app);
+    app.picture(&format!("hdr-{name}"));
+    app.key("space");
+    app.until("playing", |app| {
+        app.state_now()["frame"].as_f64().unwrap() > 20.0
+    });
+    let playing = bars_seen(&mut app);
+    app.key("space");
+    let copies = copies_in(&place.film());
+    let copy = bars_in(copies.first().expect("a copy on the disk"), "");
+
+    app.press("Export");
+    app.key("cmd+return");
+    app.until("exported", |app| {
+        app.state()["exports"][0]["phase"] == "done"
+    });
+    let output = app.state()["exports"][0]["output"].clone();
+    let export = bars_in(Path::new(output.as_str().unwrap()), "");
+    for (what, seen) in [
+        ("still", still),
+        ("playing", playing),
+        ("copy", copy),
+        ("export", export),
+    ] {
+        let far = apart(&seen, &wanted);
+        println!("{name}, {what}: {far} of 255 from ffmpeg, {seen:?}");
+        assert!(far <= 8, "{name}, {what}: {seen:?} for {wanted:?}");
+    }
+}
+
+#[test]
+fn hdr_looks_the_same_in_the_viewer_in_a_proxy_and_in_an_export() {
+    hdr_looks_alike_everywhere("hlg", "arib-std-b67");
+    hdr_looks_alike_everywhere("pq", "smpte2084");
 }

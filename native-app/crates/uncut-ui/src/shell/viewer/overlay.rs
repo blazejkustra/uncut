@@ -1,9 +1,9 @@
 //! What lies over the picture. It takes the pointer, so nothing reaches the player's view.
 
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    AnyElement, App, AppContext as _, Bounds, Context, DragMoveEvent, Entity,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, Render, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use uncut_core::source::media_of;
 use uncut_model::{Item, ItemType};
@@ -20,7 +20,7 @@ use crate::desk::Models;
 use crate::parts::{Toasts, go_home, icon, words};
 use crate::shell::takes_files;
 use crate::theme;
-use crate::timeline::incoming::NewDrag;
+use crate::timeline::incoming::{EffectDrag, NewDrag};
 use crate::transport::Transport;
 
 pub struct Overlay {
@@ -69,6 +69,27 @@ impl Overlay {
             self.notes = notes;
             cx.notify();
         }
+    }
+
+    /// Whether a drag is over the picture's place and not over the library in front of it.
+    fn is_over(
+        &self,
+        bounds: Bounds<Pixels>,
+        at: Point<Pixels>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let sizes = self
+            .models
+            .desk
+            .update(cx, |desk, _| desk.sizes_now(window));
+        let is_covered = sizes.drawer && at.x < px(sizes.library);
+        bounds.contains(&at) && !is_covered
+    }
+
+    /// A drag went elsewhere or was given up.
+    pub fn leave(&mut self, cx: &mut Context<Self>) {
+        self.pointed.leave(&self.models, cx);
     }
 
     /// What takes the place of the picture during a slip or a roll.
@@ -189,7 +210,37 @@ impl Render for Overlay {
                         .open_menu(event.position, &this.models, window, cx);
                 }),
             )
-            .drag_over::<NewDrag>(|style, _, _, _| style.border_2().border_color(theme::ACCENT))
+            .on_drag_move(
+                cx.listener(|this, moved: &DragMoveEvent<NewDrag>, window, cx| {
+                    let drag = moved.drag(cx).clone();
+                    match this.is_over(moved.bounds, moved.event.position, window, cx) {
+                        true => {
+                            this.pointed
+                                .carry_new(&drag, moved.event.position, &this.models, cx)
+                        }
+                        false => this.leave(cx),
+                    }
+                }),
+            )
+            .on_drag_move(
+                cx.listener(|this, moved: &DragMoveEvent<EffectDrag>, window, cx| {
+                    let applied = moved.drag(cx).applied.clone();
+                    match this.is_over(moved.bounds, moved.event.position, window, cx) {
+                        true => this.pointed.carry_effect(
+                            &applied,
+                            moved.event.position,
+                            &this.models,
+                            cx,
+                        ),
+                        false => this.leave(cx),
+                    }
+                }),
+            )
+            .on_drop(cx.listener(|this, drag: &EffectDrag, window, cx| {
+                this.pointed
+                    .take_effect(&drag.applied, &this.models, window, cx);
+                go_home(window, cx);
+            }))
             .on_drop(cx.listener(|this, drag: &NewDrag, window, cx| {
                 this.pointed.take(drag, &this.models, window, cx);
                 go_home(window, cx);

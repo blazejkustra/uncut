@@ -490,6 +490,8 @@ impl Shell {
         }
         let lanes = self.timeline.read(cx).lanes.clone();
         let was_carrying = cx.stop_active_drag(window);
+        self.viewer
+            .update(cx, |viewer, cx| viewer.give_up_drag(cx));
         if lanes.update(cx, |lanes, cx| lanes.cancel(cx)) || was_carrying {
             return true;
         }
@@ -625,9 +627,9 @@ impl Shell {
         self.models
             .words
             .update(cx, |words, cx| words.show(is_read, cx));
-        self.viewer.update(cx, |viewer, cx| {
-            viewer.set_transport_height(size.transport, cx)
-        });
+        let room = size.viewer_width(window.viewport_size().width.into());
+        self.viewer
+            .update(cx, |viewer, cx| viewer.make_room(room, size.transport, cx));
         let mut columns = Vec::new();
         if size.library > 0.0 && !size.drawer {
             let library = div()

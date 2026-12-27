@@ -55,6 +55,8 @@ pub struct Lanes {
     bounds: Rc<Cell<Bounds<Pixels>>>,
     drag: Option<Drag>,
     /// Where the button last went down.
+    /// The preview shows the frame under the pointer because of the lanes.
+    skims: bool,
     pressed_at: Option<Point<Pixels>>,
     incoming: Option<Incoming>,
     hover: Option<Target>,
@@ -94,6 +96,7 @@ impl Lanes {
             heard: Heard::default(),
             bounds: Rc::default(),
             drag: None,
+            skims: false,
             pressed_at: None,
             incoming: None,
             hover: None,
