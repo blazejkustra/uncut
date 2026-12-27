@@ -1,0 +1,132 @@
+//! What lies in a folder of copies: finished ones, and what a run that never ended left behind.
+
+use std::path::{Path, PathBuf};
+use std::{fs, io};
+
+use rustix::process::{Pid, test_kill_process};
+
+/// How the TypeScript app names a copy that isn't finished, and the folder of its pieces.
+const UNFINISHED: [&str; 2] = [".part", ".chunks-"];
+pub(super) const TEMPORARY: &str = ".tmp-";
+
+/// A file or a folder among the copies.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CopyFile {
+    /// The name of the finished copy it is, or was to become.
+    pub name: String,
+    pub state: CopyFileState,
+    path: PathBuf,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CopyFileState {
+    Finished,
+    BeingMade,
+    /// Whoever was making it is gone.
+    Abandoned,
+}
+
+impl CopyFile {
+    fn at(path: PathBuf) -> Option<Self> {
+        let file_name = path.file_name()?.to_str()?;
+        let (name, state) = read_name(file_name);
+        Some(Self {
+            name: name.to_owned(),
+            state,
+            path,
+        })
+    }
+
+    pub fn remove(&self) -> io::Result<()> {
+        let is_folder = fs::symlink_metadata(&self.path)?.is_dir();
+        if is_folder {
+            fs::remove_dir_all(&self.path)
+        } else {
+            fs::remove_file(&self.path)
+        }
+    }
+}
+
+/// Everything in a folder of copies. Empty when there is no such folder.
+pub fn copies_in(folder: &Path) -> Vec<CopyFile> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .filter_map(|entry| CopyFile::at(entry.path()))
+        .collect()
+}
+
+fn read_name(file_name: &str) -> (&str, CopyFileState) {
+    let hidden = file_name.strip_prefix('.');
+    if let Some((name, maker)) = hidden.and_then(|name| name.split_once(TEMPORARY)) {
+        let state = if is_running(maker) {
+            CopyFileState::BeingMade
+        } else {
+            CopyFileState::Abandoned
+        };
+        return (name, state);
+    }
+    let unfinished = UNFINISHED
+        .iter()
+        .find_map(|mark| file_name.split_once(mark));
+    match unfinished {
+        Some((name, _)) => (name, CopyFileState::Abandoned),
+        None => (file_name, CopyFileState::Finished),
+    }
+}
+
+/// `maker` begins with the number of a process.
+fn is_running(maker: &str) -> bool {
+    let number = maker
+        .split('-')
+        .next()
+        .and_then(|number| number.parse().ok());
+    let process = number.and_then(Pid::from_raw);
+    process.is_some_and(|process| test_kill_process(process).is_ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No process has a number this high.
+    const NOBODY: i32 = 99_999_999;
+
+    #[test]
+    fn a_folder_tells_finished_copies_from_others() {
+        let folder = tempfile::tempdir().unwrap();
+        let own = std::process::id();
+        let files = [
+            ("m--0123456789ab.mp4".to_owned(), CopyFileState::Finished),
+            (format!(".a.mp4.tmp-{own}-0.mp4"), CopyFileState::BeingMade),
+            (
+                format!(".b.mp4.tmp-{NOBODY}-3.mp4"),
+                CopyFileState::Abandoned,
+            ),
+            (".c.mp4.tmp-x".to_owned(), CopyFileState::Abandoned),
+            ("d.mp4.part".to_owned(), CopyFileState::Abandoned),
+        ];
+        for (name, _) in &files {
+            fs::write(folder.path().join(name), "").unwrap();
+        }
+        fs::create_dir(folder.path().join("e.mp4.chunks-abc")).unwrap();
+        let mut found = copies_in(folder.path());
+        found.sort_by(|a, b| a.name.cmp(&b.name));
+        let states: Vec<_> = found.iter().map(|file| (&*file.name, file.state)).collect();
+        assert_eq!(
+            states,
+            [
+                ("a.mp4", CopyFileState::BeingMade),
+                ("b.mp4", CopyFileState::Abandoned),
+                ("c.mp4", CopyFileState::Abandoned),
+                ("d.mp4", CopyFileState::Abandoned),
+                ("e.mp4", CopyFileState::Abandoned),
+                ("m--0123456789ab.mp4", CopyFileState::Finished),
+            ]
+        );
+        for file in found {
+            file.remove().unwrap();
+        }
+        assert_eq!(copies_in(folder.path()), []);
+        assert_eq!(copies_in(&folder.path().join("missing")), []);
+    }
+}

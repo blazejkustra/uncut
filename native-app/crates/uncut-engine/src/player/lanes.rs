@@ -120,9 +120,13 @@ impl Lanes {
     /// Another program, or a new revision of it.
     pub fn start_over(&mut self) {
         self.situation = None;
-        for role in &mut self.roles {
-            role.is_lost = false;
-        }
+        self.try_lost_again();
+    }
+
+    /// Returns whether a clip had no pictures.
+    pub fn try_lost_again(&mut self) -> bool {
+        let lost = self.roles.iter_mut().filter(|role| role.is_lost);
+        lost.map(|role| role.is_lost = false).count() > 0
     }
 
     /// Closes everything.

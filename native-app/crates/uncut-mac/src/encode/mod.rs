@@ -3,6 +3,7 @@
 mod compressor;
 mod sample;
 mod sink;
+mod small_copy;
 mod writer;
 
 use std::sync::{Arc, OnceLock};
@@ -11,6 +12,7 @@ use uncut_media::{Codec, EncodeSettings, Encoder, Encoders, FrameSink, MediaErro
 
 use self::compressor::is_there_one_for;
 use self::sink::MacSink;
+pub use self::small_copy::{SMALL_COPY_QUALITY, SmallCopyQuality, draw_small_copy};
 
 const CODECS: [Codec; 2] = [Codec::H264, Codec::Hevc];
 

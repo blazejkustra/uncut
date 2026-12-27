@@ -29,6 +29,13 @@ pub fn pipe_encoders(tools: &Tools) -> Arc<dyn Encoders> {
     })
 }
 
+/// The first ffmpeg on this system that has libx264.
+pub(crate) fn with_libx264(tools: &Tools) -> Option<Tools> {
+    let mut every = tools.every_ffmpeg().into_iter();
+    let found = every.find(|ffmpeg| names_of_encoders(ffmpeg).contains(library_of(Codec::H264)));
+    found.map(|ffmpeg| Tools::new(Some(ffmpeg), None))
+}
+
 struct PipeEncoders {
     candidates: Vec<PathBuf>,
     known: OnceLock<Vec<(Codec, PathBuf)>>,

@@ -10,6 +10,7 @@ mod subtitles;
 use std::sync::Arc;
 
 pub use self::encoders::pipe_encoders;
+pub(crate) use self::encoders::with_libx264;
 use self::reader::PipeReader;
 pub use self::subtitles::{SoftSubtitles, add_subtitles};
 use crate::pool::LanePool;

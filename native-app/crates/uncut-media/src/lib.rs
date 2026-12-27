@@ -7,6 +7,7 @@ mod cache;
 mod cancel;
 mod chain;
 pub mod colour;
+mod copies;
 mod encode;
 mod error;
 mod file;
@@ -34,6 +35,11 @@ pub use cache::file_key;
 pub use cancel::Cancel;
 pub use chain::first_able;
 pub use colour::Colour;
+pub use copies::{
+    BackwardsCopy, BackwardsSource, CopyFile, CopyFileState, Drawer, Makers, SMALL_COPY_BITS,
+    SmallCopy, Weight, copies_in, copy_time_limit, find_backwards_copy, make_backwards_copy,
+    make_small_copy, small_copy_pixels, small_copy_size, weigh,
+};
 pub use encode::{Codec, EncodeSettings, Encoder, Encoders, FrameSink, Quality};
 pub use error::MediaError;
 pub use file::{MediaAddress, MediaFile, Token};

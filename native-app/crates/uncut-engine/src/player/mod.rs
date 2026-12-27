@@ -171,6 +171,12 @@ impl Player {
         self.0.order(Order::Show(program, number));
     }
 
+    /// The library may have copies of footage that it didn't have before. What plays on goes on
+    /// with what it has, and what a clip couldn't show for want of its copy comes.
+    pub fn footage_changed(&self) {
+        self.0.order(Order::FootageChanged);
+    }
+
     /// 1, 2, 4, 8 and their negatives. Anything but 1 is silent.
     pub fn play(&self, rate: f64) {
         self.0.transport.play(rate);

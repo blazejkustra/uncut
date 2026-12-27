@@ -7,10 +7,10 @@ use std::thread;
 use std::time::Duration;
 
 use objc2_core_foundation::CFRetained;
-use objc2_core_media::{CMSampleBuffer, CMTime};
-use uncut_media::{EncodeSettings, Frame, FrameSink, MediaError, PixelLayout, Rate};
+use objc2_core_media::{CMSampleBuffer, CMTime, kCMTimeZero};
+use uncut_media::{EncodeSettings, Frame, FrameSink, MediaError, MediaTime, PixelLayout, Rate};
 
-use super::compressor::{Compressor, failed};
+use super::compressor::{Amount, Compressor, Recipe, failed};
 use super::sample::SoundFormat;
 use super::writer::{Track, Writer};
 use crate::decode::NativePicture;
@@ -32,37 +32,97 @@ pub(super) struct MacSink {
     sound: VecDeque<Piece>,
     /// Samples that have come.
     heard: u64,
-    /// Pictures that have come.
+    /// Pictures that have come, and when the last one ends.
     seen: u64,
+    end: CMTime,
+    written: Written,
     is_finished: bool,
 }
 
+/// What has come out of the encoder.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Written {
+    pub pictures: u64,
+    pub bytes: u64,
+    pub seconds: f64,
+}
+
 struct Piece(CFRetained<CMSampleBuffer>);
+
+pub(super) fn time(at: MediaTime) -> CMTime {
+    // SAFETY: it has no conditions.
+    unsafe { CMTime::new(at.ticks(), at.scale().cast_signed()) }
+}
 
 // SAFETY: a sample buffer is counted atomically, and nobody writes to one that has been given out.
 unsafe impl Send for Piece {}
 
 impl MacSink {
     pub fn new(settings: &EncodeSettings) -> Result<Self, MediaError> {
+        let compressor = Compressor::new(settings)?;
+        let mut sink = Self::silent(settings.path.clone(), settings.rate, compressor)?;
+        sink.sound_bitrate = settings.sound.then(|| settings.sound_bitrate());
+        Ok(sink)
+    }
+
+    /// For pictures that come with their own times, counted in parts of a second.
+    pub fn timed(
+        path: PathBuf,
+        size: (u32, u32),
+        parts: u32,
+        recipe: &Recipe,
+    ) -> Result<Self, MediaError> {
+        let rate = Rate { num: parts, den: 1 };
+        Self::silent(path, rate, Compressor::with(size, recipe)?)
+    }
+
+    fn silent(path: PathBuf, rate: Rate, compressor: Compressor) -> Result<Self, MediaError> {
         Ok(Self {
-            path: settings.path.clone(),
-            rate: settings.rate,
-            sound_bitrate: settings.sound.then(|| settings.sound_bitrate()),
+            path,
+            rate,
+            sound_bitrate: None,
             sound_format: SoundFormat::new()?,
-            compressor: Compressor::new(settings)?,
+            compressor,
             writer: None,
             pictures: VecDeque::new(),
             sound: VecDeque::new(),
             heard: 0,
             seen: 0,
+            // SAFETY: a constant.
+            end: unsafe { kCMTimeZero },
+            written: Written::default(),
             is_finished: false,
         })
     }
 
+    pub fn written(&self) -> Written {
+        self.written
+    }
+
+    /// Holds from the next picture on.
+    pub fn set_amount(&self, amount: Amount) -> Result<(), MediaError> {
+        self.compressor.set_amount(amount)
+    }
+
+    /// The next picture, which shows from one time to another.
+    pub fn add(
+        &mut self,
+        picture: &Arc<Frame>,
+        (from, to): (CMTime, CMTime),
+    ) -> Result<(), MediaError> {
+        let native = NativePicture::of(picture)
+            .ok_or_else(|| MediaError::Encoder("the picture isn't a buffer of the Mac".into()))?;
+        // SAFETY: both are times that were made from numbers.
+        let lasts = unsafe { to.subtract(from) };
+        self.compressor.encode(native, from, lasts)?;
+        self.seen += 1;
+        self.end = to;
+        self.work_off()
+    }
+
     fn time_of(&self, picture: u64) -> CMTime {
         let ticks = picture * u64::from(self.rate.den);
-        // SAFETY: it has no conditions.
-        unsafe { CMTime::new(ticks.cast_signed(), self.rate.num.cast_signed()) }
+        time(MediaTime::new(ticks.cast_signed(), self.rate.num))
     }
 
     fn collect(&mut self) -> Result<(), MediaError> {
@@ -76,6 +136,12 @@ impl MacSink {
                     self.sound_bitrate,
                 )?);
             }
+            // SAFETY: the sample is alive.
+            let (bytes, lasts) =
+                unsafe { (encoded.total_sample_size(), encoded.duration().seconds()) };
+            self.written.pictures += 1;
+            self.written.bytes += bytes as u64;
+            self.written.seconds += lasts;
             self.pictures.push_back(Piece(encoded));
         }
         Ok(())
@@ -161,12 +227,7 @@ impl FrameSink for MacSink {
                 "picture {index} came for {next}"
             )));
         }
-        let native = NativePicture::of(&picture)
-            .ok_or_else(|| MediaError::Encoder("the picture isn't a buffer of the Mac".into()))?;
-        let (shown, next) = (self.time_of(index), self.time_of(1));
-        self.compressor.encode(native, shown, next)?;
-        self.seen += 1;
-        self.work_off()
+        self.add(&picture, (self.time_of(index), self.time_of(index + 1)))
     }
 
     fn sound(&mut self, samples: &[[f32; 2]]) -> Result<(), MediaError> {
@@ -183,9 +244,8 @@ impl FrameSink for MacSink {
         self.compressor.complete()?;
         self.collect()?;
         self.work_off_to_the_end()?;
-        let end = self.time_of(self.seen);
         if let Some(writer) = &self.writer {
-            writer.finish(end)?;
+            writer.finish(self.end)?;
         }
         self.is_finished = true;
         Ok(())

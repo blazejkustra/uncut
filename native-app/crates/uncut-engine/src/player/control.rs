@@ -50,6 +50,8 @@ pub enum Order {
     Trouble(Id, MediaError),
     Failed(String),
     FileOpened,
+    /// Copies may be there that were missing.
+    FootageChanged,
     Quit,
 }
 
@@ -189,6 +191,7 @@ impl Control {
                 }
                 Order::Moved => self.rests_since = None,
                 Order::Show(..) | Order::FileOpened => {}
+                Order::FootageChanged => self.look_for_copies(),
                 Order::View(view) => self.view = Some(view),
                 Order::Sound(event) => self.hear(event),
                 Order::LevelsChanged => self.mix_with_new_levels(),
@@ -201,6 +204,16 @@ impl Control {
             }
         }
         true
+    }
+
+    /// The mixer asks for a sound it couldn't get only for a new mix.
+    fn look_for_copies(&mut self) {
+        let had_lost = self.lanes.try_lost_again();
+        if let Playing::Timeline(timeline) = &self.playing
+            && had_lost
+        {
+            self.install(Arc::clone(timeline));
+        }
     }
 
     /// Returns how long nothing needs to be done.

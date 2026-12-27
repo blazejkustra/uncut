@@ -104,6 +104,11 @@ impl VideoIndex {
         self.order.len()
     }
 
+    /// The parts of a second that the times are counted in.
+    pub fn timescale(&self) -> u32 {
+        self.timescale
+    }
+
     pub fn is_empty(&self) -> bool {
         self.order.is_empty()
     }

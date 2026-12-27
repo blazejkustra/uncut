@@ -68,6 +68,11 @@ fn reader(file: &Arc<MediaFile>) -> Result<Box<dyn FrameReader>, MediaError> {
     }
 }
 
+/// Every picture of an indexed video, one after the other.
+pub(crate) fn video_reader(file: &Arc<MediaFile>) -> Result<impl FrameReader, MediaError> {
+    VideoReader::new(file)
+}
+
 fn frame_bytes(file: &MediaFile, info: &SourceInfo) -> u64 {
     let layout = file
         .index()

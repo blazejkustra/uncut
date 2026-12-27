@@ -74,6 +74,28 @@ impl Tools {
         Ok(command)
     }
 
+    /// `ffmpeg` with a second file to read.
+    pub(crate) fn ffmpeg_reading_both(
+        &self,
+        first: Input,
+        second: Input,
+    ) -> Result<Command, MediaError> {
+        let mut command = self.ffmpeg_reading(first)?;
+        command.args(second.options).args(LOCAL_ONLY);
+        command.arg("-i").arg(second.path);
+        Ok(command)
+    }
+
+    /// Another program, which finds these same tools.
+    pub(crate) fn other_program(&self, program: &Path) -> Result<Command, MediaError> {
+        let folders = [&self.ffmpeg, &self.ffprobe].map(|tool| tool.as_deref()?.parent());
+        let path = env::join_paths(folders.into_iter().flatten());
+        let path = path.map_err(|error| MediaError::unsupported(error.to_string()))?;
+        let mut command = tool(program);
+        command.env("PATH", path);
+        Ok(command)
+    }
+
     /// `ffmpeg` that measures a file and says on its messages how far it is. The options go before
     /// the file.
     pub fn ffmpeg_measuring(&self, path: &Path, options: &[&str]) -> Result<Command, MediaError> {
@@ -98,6 +120,16 @@ impl Tools {
         let mut command = tool(self.ffmpeg()?);
         command.args(["-hide_banner", "-nostdin", "-nostats", "-y"]);
         command.args(["-loglevel", "warning", "-filter_threads", "2"]);
+        Ok(command)
+    }
+
+    /// `ffmpeg` that reads the files named in lists, one after the other.
+    pub(crate) fn ffmpeg_joining(&self, lists: &[PathBuf]) -> Result<Command, MediaError> {
+        let mut command = self.ffmpeg_writing()?;
+        for list in lists {
+            command.args(LOCAL_ONLY).args(["-f", "concat", "-i"]);
+            command.arg(list);
+        }
         Ok(command)
     }
 

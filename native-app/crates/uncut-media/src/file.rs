@@ -239,6 +239,14 @@ impl MediaFile {
         }
     }
 
+    pub(crate) fn has_alpha(&self) -> bool {
+        self.index
+            .as_ref()
+            .map_or(self.stream.layout == PixelLayout::Rgba8, |index| {
+                index.entry.has_alpha
+            })
+    }
+
     pub(crate) fn stream(&self) -> PictureStream {
         self.stream
     }

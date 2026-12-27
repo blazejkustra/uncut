@@ -52,7 +52,7 @@ impl Cached<'_> {
         self.folder.join(self.name())
     }
 
-    fn name(&self) -> String {
+    pub fn name(&self) -> String {
         format!("{}--{}.{}", self.id, self.key, self.extension)
     }
 

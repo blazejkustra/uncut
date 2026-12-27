@@ -28,8 +28,41 @@ use uncut_media::{Codec, EncodeSettings, MediaError, Quality};
 use super::sample::Encoded;
 use crate::decode::NativePicture;
 
-/// Pictures from one that can be decoded on its own to the next, as ffmpeg sets it.
-const KEY_FRAME_EVERY: i32 = 12;
+/// What the encoder is told beside the size and the colours.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Recipe {
+    pub codec: Codec,
+    /// Pictures from one that can be decoded on its own to the next.
+    pub key_frame_every: i32,
+    pub is_fast: bool,
+    pub amount: Amount,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Amount {
+    /// Bits a second.
+    Bits(u64),
+    /// From 0 to 1.
+    Quality(f32),
+}
+
+impl Recipe {
+    /// H.264 keeps one quality unless a bitrate is asked for, HEVC always aims at one.
+    fn of(settings: &EncodeSettings) -> Self {
+        let amount = match (settings.bitrate, settings.codec) {
+            (Some(bitrate), _) => Amount::Bits(bitrate),
+            (None, Codec::Hevc) => Amount::Bits(settings.usual_bitrate()),
+            (None, _) => Amount::Quality(constant_quality(settings.quality)),
+        };
+        Self {
+            codec: settings.codec,
+            // As ffmpeg sets it.
+            key_frame_every: 12,
+            is_fast: settings.quality == Quality::Draft && settings.codec == Codec::H264,
+            amount,
+        }
+    }
+}
 
 pub(super) struct Compressor {
     session: CFRetained<VTCompressionSession>,
@@ -48,8 +81,12 @@ pub(super) fn is_there_one_for(codec: Codec) -> bool {
 
 impl Compressor {
     pub fn new(settings: &EncodeSettings) -> Result<Self, MediaError> {
-        let compressor = Self::create(settings.codec, settings.size)?;
-        compressor.set_up(settings)?;
+        Self::with(settings.size, &Recipe::of(settings))
+    }
+
+    pub fn with(size: (u32, u32), recipe: &Recipe) -> Result<Self, MediaError> {
+        let compressor = Self::create(recipe.codec, size)?;
+        compressor.set_up(recipe)?;
         Ok(compressor)
     }
 
@@ -94,13 +131,12 @@ impl Compressor {
         })
     }
 
-    fn set_up(&self, settings: &EncodeSettings) -> Result<(), MediaError> {
-        let is_draft = settings.quality == Quality::Draft;
+    fn set_up(&self, recipe: &Recipe) -> Result<(), MediaError> {
         // SAFETY: constants of CoreVideo and VideoToolbox.
         unsafe {
             self.set(
                 kVTCompressionPropertyKey_ProfileLevel,
-                match settings.codec {
+                match recipe.codec {
                     Codec::Hevc => kVTProfileLevel_HEVC_Main_AutoLevel,
                     _ => kVTProfileLevel_H264_High_AutoLevel,
                 },
@@ -123,38 +159,30 @@ impl Compressor {
             )?;
             self.set(
                 kVTCompressionPropertyKey_MaxKeyFrameInterval,
-                &CFNumber::new_i32(KEY_FRAME_EVERY),
+                &CFNumber::new_i32(recipe.key_frame_every),
             )?;
             // Not every encoder knows these two, and without them the video is as good.
             let _ = self.set(kVTCompressionPropertyKey_RealTime, CFBoolean::new(false));
-            if is_draft && settings.codec == Codec::H264 {
+            if recipe.is_fast {
                 let key = kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality;
                 let _ = self.set(key, CFBoolean::new(true));
             }
         }
-        self.set_rate(settings)
+        self.set_amount(recipe.amount)
     }
 
-    /// H.264 keeps one quality unless a bitrate is asked for, HEVC always aims at one.
-    fn set_rate(&self, settings: &EncodeSettings) -> Result<(), MediaError> {
-        let bitrate = match (settings.bitrate, settings.codec) {
-            (Some(bitrate), _) => Some(bitrate),
-            (None, Codec::Hevc) => Some(settings.usual_bitrate()),
-            (None, _) => None,
-        };
+    /// Holds from the next picture on.
+    pub fn set_amount(&self, amount: Amount) -> Result<(), MediaError> {
         // SAFETY: constants of VideoToolbox.
-        let (rate_key, quality_key) = unsafe {
+        let (bits_key, quality_key) = unsafe {
             (
                 kVTCompressionPropertyKey_AverageBitRate,
                 kVTCompressionPropertyKey_Quality,
             )
         };
-        match bitrate {
-            Some(bitrate) => self.set(rate_key, &CFNumber::new_i64(bitrate.cast_signed())),
-            None => self.set(
-                quality_key,
-                &CFNumber::new_f32(constant_quality(settings.quality)),
-            ),
+        match amount {
+            Amount::Bits(bits) => self.set(bits_key, &CFNumber::new_i64(bits.cast_signed())),
+            Amount::Quality(share) => self.set(quality_key, &CFNumber::new_f32(share)),
         }
     }
 
