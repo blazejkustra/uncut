@@ -151,7 +151,6 @@ pub(super) fn make_poster_of(tools: &Tools, project: &Path, media: &Media, probe
             path: &project.join(&media.path),
             kind: media.kind,
             seconds: probe.duration_seconds,
-            colour: probe.colour.as_ref(),
         },
     );
     if let Err(error) = made {

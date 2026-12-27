@@ -1,12 +1,10 @@
 //! From the numbers in a decoder's planes to encoded RGB, and to the numbers in an encoder's.
 
-use uncut_media::colour::{Hdr, UNSPECIFIED};
+use uncut_media::colour::Hdr;
 use uncut_media::{Colour, Frame, PixelLayout};
 
 const BT709: Luma = Luma(0.2126, 0.0722);
 const BT601: Luma = Luma(0.299, 0.114);
-/// From this height on, a video without tags counts as HD.
-const HD_LINES: u32 = 720;
 
 /// The shares of red and blue in the brightness.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,20 +32,19 @@ pub(crate) struct Reading {
 
 impl Reading {
     pub fn of(frame: &Frame) -> Self {
-        Self::new(frame.colour, frame.layout, frame.source_size.1)
+        Self::new(frame.colour, frame.layout, frame.source_size)
     }
 
-    pub fn new(colour: Colour, layout: PixelLayout, lines: u32) -> Self {
+    pub fn new(colour: Colour, layout: PixelLayout, size: (u32, u32)) -> Self {
+        let luma = luma_of(colour.matrix_at(size));
         let tone = match colour.hdr() {
             Some(hdr) => Tone::Hdr(hdr),
-            None if colour.matrix == UNSPECIFIED && lines < HD_LINES && is_yuv(layout) => {
-                Tone::SmpteC
-            }
+            None if colour.is_untagged() && luma == BT601 && is_yuv(layout) => Tone::SmpteC,
             None => Tone::Keep,
         };
         match Samples::of(layout, colour.is_full_range) {
             Some(samples) => Self {
-                rows: rows_to_rgb(luma_of(colour.matrix, tone), samples),
+                rows: rows_to_rgb(luma, samples),
                 zero: [samples.black, samples.grey, samples.grey, 0.0].map(|value| value as f32),
                 tone,
             },
@@ -70,12 +67,12 @@ fn is_yuv(layout: PixelLayout) -> bool {
     !matches!(layout, PixelLayout::Rgba8 | PixelLayout::Rgba16Float)
 }
 
-fn luma_of(matrix: u16, tone: Tone) -> Luma {
-    match (matrix, tone) {
-        (4, _) => Luma(0.30, 0.11),
-        (5 | 6, _) | (UNSPECIFIED, Tone::SmpteC) => BT601,
-        (7, _) => Luma(0.212, 0.087),
-        (9 | 10, _) | (UNSPECIFIED, Tone::Hdr(_)) => Luma(0.2627, 0.0593),
+fn luma_of(matrix: u16) -> Luma {
+    match matrix {
+        4 => Luma(0.30, 0.11),
+        5 | 6 => BT601,
+        7 => Luma(0.212, 0.087),
+        9 | 10 => Luma(0.2627, 0.0593),
         _ => BT709,
     }
 }
@@ -213,7 +210,7 @@ mod tests {
         };
         use PixelLayout::{I420, I420P10, Nv12, P010};
         for layout in [Nv12, I420, P010, I420P10] {
-            let reading = Reading::new(HD, layout, 1080);
+            let reading = Reading::new(HD, layout, (1920, 1080));
             let at = |codes: [f64; 3]| read(reading, codes.map(|code| code * unit(layout)));
             assert_near(at([235.0, 128.0, 128.0]), [1.0; 3]);
             assert_near(at([16.0, 128.0, 128.0]), [0.0; 3]);
@@ -226,7 +223,7 @@ mod tests {
         for layout in [PixelLayout::Nv12, PixelLayout::P010, PixelLayout::I420P10] {
             let written = apply(rows_to_yuv(layout).unwrap(), [0.2, 0.7, 0.4]);
             assert_near(
-                read(Reading::new(HD, layout, 1080), written),
+                read(Reading::new(HD, layout, (1920, 1080)), written),
                 [0.2, 0.7, 0.4],
             );
         }
@@ -236,13 +233,13 @@ mod tests {
     #[test]
     fn a_video_without_tags_is_read_by_its_height() {
         let untagged = Colour::default();
-        let small = Reading::new(untagged, PixelLayout::Nv12, 576);
+        let small = Reading::new(untagged, PixelLayout::Nv12, (720, 576));
         assert_eq!(small.tone, Tone::SmpteC);
-        let large = Reading::new(untagged, PixelLayout::Nv12, 720);
-        assert_eq!(large, Reading::new(HD, PixelLayout::Nv12, 720));
+        let large = Reading::new(untagged, PixelLayout::Nv12, (1280, 720));
+        assert_eq!(large, Reading::new(HD, PixelLayout::Nv12, (1280, 720)));
         let tagged = Colour { matrix: 6, ..HD };
         assert_eq!(
-            Reading::new(tagged, PixelLayout::Nv12, 576).tone,
+            Reading::new(tagged, PixelLayout::Nv12, (720, 576)).tone,
             Tone::Keep
         );
     }

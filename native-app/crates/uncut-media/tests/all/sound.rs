@@ -183,7 +183,6 @@ fn posters_are_made_for_pictures_only() {
             path: &media_set().join(name),
             kind,
             seconds: Some(seconds),
-            colour: None,
         };
         make_poster(&tools(), &poster)
     };

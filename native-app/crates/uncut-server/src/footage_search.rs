@@ -12,6 +12,7 @@ use uncut_analysis::footage::{
     Hit, Indexer, ProjectFootage, SCAN_DELAY, Source, Status, Store, Surroundings, WaitsFor,
 };
 use uncut_analysis::{Analyzer, TargetKind};
+use uncut_media::jpeg_filter;
 use uncut_media::tools::{Limits, Outcome, Tools, run};
 use uncut_protocol::{
     Answer, FootageFound, FootageHit, FootageKind, FootagePhase, FootageSearch, FootageSource,
@@ -125,7 +126,7 @@ impl FootageIndex {
         let place = self.indexer.places(fingerprint).ok()?.into_iter();
         let mut place = place.filter(|place| place.kind != TargetKind::Audio);
         let place = place.next()?;
-        let file = self.pictures.join(format!("{fingerprint}-{second}.jpg"));
+        let file = self.pictures.join(format!("{fingerprint}-{second}s.jpg"));
         if let Ok(kept) = tokio::fs::read(&file).await {
             return Some(kept);
         }
@@ -146,10 +147,11 @@ fn draw(tools: &Tools, clip: &Path, second: u32, file: &Path) -> Option<Vec<u8>>
     std::fs::create_dir_all(folder).ok()?;
     let part = folder.join(format!(".{}.jpg", Uuid::new_v4()));
     let part = TempPath::try_from_path(part).ok()?;
+    let filter = jpeg_filter(tools, clip, "scale=256:-2");
     let command = tools.ffmpeg_measuring(clip, &["-ss", &second.to_string()]);
     let mut command = command.ok()?;
     command
-        .args(["-v", "error", "-frames:v", "1", "-vf", "scale=256:-2"])
+        .args(["-v", "error", "-frames:v", "1", "-vf", &filter])
         .args(["-q:v", "5"])
         .arg(&part);
     let drawn = run(command, &Limits::new(LONGEST_PICTURE, 0));

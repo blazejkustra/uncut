@@ -7,16 +7,17 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use uncut_compat::number;
-use uncut_model::MediaColour;
 
-use crate::cache::{Cached, file_key, tone_mapped};
-use crate::colour::hdr_of;
-use crate::probe::{image_input, stream_colour};
+use crate::cache::{Cached, drawn_of_video, file_key, tone_mapped};
+use crate::colour::Hdr;
+use crate::probe::image_input;
 use crate::tools::{Input, Limits, Outcome, Tools, run};
-use crate::{MediaError, MediaKind};
+use crate::{MediaAddress, MediaError, MediaFile, MediaKind};
 
 const TIME_LIMIT: Duration = Duration::from_secs(30);
 const SMALLER: &str = "scale=480:-2";
+/// How every reader takes the numbers in a JPEG.
+const AS_JPEG: &str = "out_color_matrix=bt601:out_range=pc";
 
 /// What a poster is made of, and for which media of a project.
 pub struct Poster<'a> {
@@ -25,8 +26,6 @@ pub struct Poster<'a> {
     pub path: &'a Path,
     pub kind: MediaKind,
     pub seconds: Option<f64>,
-    /// The colour stored at import. Asked of ffprobe when it is missing.
-    pub colour: Option<&'a MediaColour>,
 }
 
 impl<'a> Poster<'a> {
@@ -40,13 +39,14 @@ impl<'a> Poster<'a> {
     }
 }
 
-/// The poster that was made of the file as it is now, if there is one. Starts no other program.
+/// The poster that was made of the file as it is now, if there is one, also by the TypeScript app.
+/// Starts no other program.
 pub fn find_poster(poster: &Poster) -> Option<PathBuf> {
     let key = file_key(poster.path).ok()?;
-    let from_hdr = tone_mapped(&key);
+    let of_video = [drawn_of_video(&key), tone_mapped(&key)];
     let is_video = poster.kind == MediaKind::Video;
-    let found = is_video.then(|| poster.cached(&from_hdr).find()).flatten();
-    found.or_else(|| poster.cached(&key).find())
+    let mut keys = of_video.iter().filter(|_| is_video).chain([&key]);
+    keys.find_map(|key| poster.cached(key).find())
 }
 
 /// Makes the poster of a video or an image and returns its path. One of the same version of the
@@ -59,18 +59,16 @@ pub fn make_poster(tools: &Tools, poster: &Poster) -> Result<Option<PathBuf>, Me
     if poster.kind == MediaKind::Audio || is_svg {
         return Ok(None);
     }
-    let transfer = hdr_transfer(tools, poster.kind, poster.path, poster.colour);
     let mut key = file_key(poster.path)?;
-    if transfer.is_some() {
-        key = tone_mapped(&key);
+    if poster.kind == MediaKind::Video {
+        key = drawn_of_video(&key);
     }
     let cached = poster.cached(&key);
     if cached.path().is_file() {
         return Ok(Some(cached.path()));
     }
     let temporary = cached.temporary()?;
-    let drawn = draw(tools, poster, transfer.as_deref(), &temporary)
-        .and_then(|()| Ok(cached.publish(&temporary)?));
+    let drawn = draw(tools, poster, &temporary).and_then(|()| Ok(cached.publish(&temporary)?));
     if let Err(error) = drawn {
         let _ = fs::remove_file(&temporary);
         return Err(error);
@@ -78,12 +76,7 @@ pub fn make_poster(tools: &Tools, poster: &Poster) -> Result<Option<PathBuf>, Me
     Ok(Some(cached.path()))
 }
 
-fn draw(
-    tools: &Tools,
-    poster: &Poster,
-    hdr_transfer: Option<&str>,
-    to: &Path,
-) -> Result<(), MediaError> {
+fn draw(tools: &Tools, poster: &Poster, to: &Path) -> Result<(), MediaError> {
     let input = if poster.kind == MediaKind::Image {
         image_input(poster.path)
     } else {
@@ -94,10 +87,7 @@ fn draw(
         }
         Input::new(poster.path).with(options)
     };
-    let filter = match hdr_transfer {
-        Some(transfer) if can_tone_map(tools) => format!("{SMALLER},{}", tone_map(transfer)),
-        _ => SMALLER.into(),
-    };
+    let filter = jpeg_filter(tools, poster.path, SMALLER);
     let mut command = tools.ffmpeg_reading(input)?;
     command
         .args(["-v", "error", "-frames:v", "1", "-vf", &filter])
@@ -110,26 +100,25 @@ fn draw(
     }
 }
 
-/// The transfer curve of HDR footage, by its name.
-pub(crate) fn hdr_transfer(
-    tools: &Tools,
-    kind: MediaKind,
-    path: &Path,
-    known: Option<&MediaColour>,
-) -> Option<String> {
-    if kind != MediaKind::Video {
-        return None;
-    }
-    let asked = match known {
-        Some(_) => None,
-        None => stream_colour(tools, path),
+/// A `scale` of ffmpeg with what gives the JPEG after it the colours that the preview shows.
+pub fn jpeg_filter(tools: &Tools, path: &Path, scale: &str) -> String {
+    let file = MediaFile::open(&MediaAddress::File(path.to_path_buf()), tools);
+    let video = file
+        .iter()
+        .filter(|file| file.probe().kind == MediaKind::Video);
+    let Some(info) = video.filter_map(|file| file.info()).next() else {
+        return format!("{scale}:{AS_JPEG}");
     };
-    let colour = known.or(asked.as_ref())?;
-    hdr_of(colour)?;
-    colour.transfer.clone()
+    if let Some(hdr) = info.colour.hdr().filter(|_| can_tone_map(tools)) {
+        let toned = tone_map(hdr);
+        return format!("{scale},{toned},scale=in_color_matrix=bt709:{AS_JPEG}");
+    }
+    let matrix = info.colour.scaler_matrix(info.size);
+    format!("{scale}:in_color_matrix={matrix}:{AS_JPEG}")
 }
 
-pub(crate) fn tone_map(transfer: &str) -> String {
+pub(crate) fn tone_map(hdr: Hdr) -> String {
+    let transfer = hdr.name();
     format!(
         "scale=in_transfer={transfer}:in_primaries=bt2020:out_transfer=bt709:\
          out_primaries=bt709:out_color_matrix=bt709:out_range=tv:intent=perceptual"

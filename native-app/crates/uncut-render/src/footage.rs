@@ -80,7 +80,7 @@ impl Footage {
         };
         Self {
             planes: Arc::new(planes),
-            reading: Reading::new(Colour::SRGB, layout, sheet.size.1),
+            reading: Reading::new(Colour::SRGB, layout, sheet.size),
             rotation: Rotation::None,
             alpha: Alpha::Premultiplied,
             mastering_peak: None,

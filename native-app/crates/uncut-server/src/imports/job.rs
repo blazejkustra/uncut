@@ -280,7 +280,6 @@ impl Importer {
             path: &folder.join(&added.media.path),
             kind: added.media.kind,
             seconds: added.probe.duration_seconds,
-            colour: added.probe.colour.as_ref(),
         };
         let made = make_poster(&self.tools, &poster);
         made.is_ok_and(|poster| poster.is_some())

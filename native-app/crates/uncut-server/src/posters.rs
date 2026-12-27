@@ -42,6 +42,5 @@ fn poster_of(open: &ShownProject, media: &Media) -> Option<PathBuf> {
         path: &open.folder.join(&media.path),
         kind: media.kind,
         seconds: None,
-        colour: None,
     })
 }

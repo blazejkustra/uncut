@@ -128,69 +128,59 @@ fn apart(a: &Bars, b: &Bars) -> u8 {
     pairs.map(|(a, b)| a.abs_diff(*b)).max().unwrap()
 }
 
-fn copies_in(folder: &Path) -> Vec<PathBuf> {
-    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
-    entries
-        .map(|entry| entry.path())
-        .flat_map(|path| match path.is_dir() {
-            true => copies_in(&path),
-            false => vec![path],
-        })
-        .filter(|path| path.extension().is_some_and(|it| it == "mp4"))
+/// The files that were made in a folder of the project's cache.
+fn made_in(project: &Path, folder: &str, extension: &str) -> Vec<PathBuf> {
+    let entries = fs::read_dir(project.join(".cache").join(folder));
+    let paths = entries.into_iter().flatten().flatten().map(|it| it.path());
+    paths
+        .filter(|path| path.extension().is_some_and(|it| it == extension))
         .collect()
 }
 
-fn hdr_looks_alike_everywhere(name: &str, transfer: &str) {
-    let place = Place::new();
-    let film = place.path().join(format!("{name}.mp4"));
-    let tags = format!("color_primaries=bt2020:color_trc={transfer}:colorspace=bt2020nc");
-    let bars = format!(
-        "smptehdbars=s=1280x720:r=30:d=3,scale=out_color_matrix=bt2020,format=yuv420p10le,setparams={tags}"
-    );
-    let coded = [
-        "-c:v",
-        "libx265",
-        "-preset",
-        "ultrafast",
-        "-crf",
-        "8",
-        "-tag:v",
-        "hvc1",
-    ];
-    let quiet = ["-x265-params", "log-level=none:pools=2"];
-    make(
-        &[&["-f", "lavfi", "-i", &bars][..], &coded, &quiet].concat(),
-        &film,
-    );
-    let mapped = format!(
-        "scale=in_transfer={transfer}:in_primaries=bt2020:out_transfer=bt709:\
-         out_primaries=bt709:out_color_matrix=bt709:out_range=tv:intent=perceptual,"
-    );
-    let wanted = bars_in(&film, &mapped);
-    let raw = bars_in(&film, "");
-    assert!(
-        apart(&wanted, &raw) > 16,
-        "{name} says little: {wanted:?} {raw:?}"
-    );
+fn bars_of_jpeg(project: &Path, folder: &str, area: [f64; 4]) -> Bars {
+    let path = made_in(project, folder, "jpg").remove(0);
+    let bytes = fs::read(path).unwrap();
+    let picture = image::load_from_memory_with_format(&bytes, ImageFormat::Jpeg);
+    bars_of(&picture.unwrap().into_rgba8(), area)
+}
 
+/// Three seconds of colour bars in HEVC, which gets a small copy.
+fn bars_film(place: &Place, name: &str, pixels: &str, tags: &str) -> PathBuf {
+    let film = place.path().join(format!("{name}.mp4"));
+    let bars = format!("smptehdbars=s=1280x720:r=30:d=3,{pixels},setparams={tags}");
+    let source = ["-f", "lavfi", "-i", &bars];
+    let coded = "-c:v libx265 -preset ultrafast -crf 8 -tag:v hvc1 \
+                 -x265-params log-level=none:pools=2";
+    let coded: Vec<&str> = coded.split_whitespace().collect();
+    make(&[&source[..], &coded].concat(), &film);
+    film
+}
+
+/// In the viewer at rest and while it plays, in the library, on the timeline, in the small copy
+/// and in an export.
+fn looks_alike_everywhere(place: &Place, film: &Path, wanted: &Bars) {
+    let name = film.file_stem().unwrap().to_str().unwrap();
     let mut app = place.open();
-    import(&mut app, &[&film]);
+    import(&mut app, &[film]);
     app.until("a proxy", |app| app.find(PLAYS).is_some());
     app.press(&format!("Add {name}.mp4 at the playhead"));
     app.until("on the timeline", |app| clips(app, "V1").len() == 1);
     app.until("the still picture", |app| {
-        apart(&bars_seen(app), &wanted) <= 8
+        apart(&bars_seen(app), wanted) <= 8
     });
     let still = bars_seen(&mut app);
-    app.picture(&format!("hdr-{name}"));
+    let project = place.film();
+    app.until("the film strip", |_| {
+        !made_in(&project, "filmstrips", "jpg").is_empty()
+    });
+    app.picture(&format!("colours-{name}"));
     app.press("Play");
     app.until("playing", |app| {
         app.state_now()["frame"].as_f64().unwrap() > 20.0
     });
     let playing = bars_seen(&mut app);
     app.key("space");
-    let copies = copies_in(&place.film());
-    let copy = bars_in(copies.first().expect("a copy on the disk"), "");
+    let copies = made_in(&project, "proxies", "mp4");
 
     app.press("Export");
     app.key("cmd+return");
@@ -198,14 +188,19 @@ fn hdr_looks_alike_everywhere(name: &str, transfer: &str) {
         app.state()["exports"][0]["phase"] == "done"
     });
     let output = app.state()["exports"][0]["output"].clone();
-    let export = bars_in(Path::new(output.as_str().unwrap()), "");
+    let first_of_strip = [0.0, 0.0, 0.1, 1.0];
     for (what, seen) in [
         ("still", still),
         ("playing", playing),
-        ("copy", copy),
-        ("export", export),
+        ("poster", bars_of_jpeg(&project, "thumbs", WHOLE)),
+        (
+            "film strip",
+            bars_of_jpeg(&project, "filmstrips", first_of_strip),
+        ),
+        ("copy", bars_in(&copies[0], "")),
+        ("export", bars_in(Path::new(output.as_str().unwrap()), "")),
     ] {
-        let far = apart(&seen, &wanted);
+        let far = apart(&seen, wanted);
         println!("{name}, {what}: {far} of 255 from ffmpeg, {seen:?}");
         assert!(far <= 8, "{name}, {what}: {seen:?} for {wanted:?}");
     }
@@ -213,6 +208,43 @@ fn hdr_looks_alike_everywhere(name: &str, transfer: &str) {
 
 #[test]
 fn hdr_looks_the_same_in_the_viewer_in_a_proxy_and_in_an_export() {
-    hdr_looks_alike_everywhere("hlg", "arib-std-b67");
-    hdr_looks_alike_everywhere("pq", "smpte2084");
+    for (name, transfer) in [("hlg", "arib-std-b67"), ("pq", "smpte2084")] {
+        let place = Place::new();
+        let film = bars_film(
+            &place,
+            name,
+            "scale=out_color_matrix=bt2020,format=yuv420p10le",
+            &format!("color_primaries=bt2020:color_trc={transfer}:colorspace=bt2020nc"),
+        );
+        let mapped = format!(
+            "scale=in_transfer={transfer}:in_primaries=bt2020:out_transfer=bt709:\
+             out_primaries=bt709:out_color_matrix=bt709:out_range=tv:intent=perceptual,"
+        );
+        let wanted = bars_in(&film, &mapped);
+        let raw = bars_in(&film, "");
+        assert!(
+            apart(&wanted, &raw) > 16,
+            "{name} says little: {wanted:?} {raw:?}"
+        );
+        looks_alike_everywhere(&place, &film, &wanted);
+    }
+}
+
+#[test]
+fn hd_without_colour_tags_looks_like_the_same_film_with_them() {
+    let pixels = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p";
+    let named = |tag: &str| format!("color_primaries={tag}:color_trc={tag}:colorspace={tag}");
+    let place = Place::new();
+    let tagged = bars_film(&place, "tagged", pixels, &named("bt709"));
+    let wanted = bars_in(&tagged, "");
+    looks_alike_everywhere(&place, &tagged, &wanted);
+
+    let place = Place::new();
+    let untagged = bars_film(&place, "untagged", pixels, &named("unknown"));
+    let as_sd = bars_in(
+        &untagged,
+        "scale=in_color_matrix=bt601:out_color_matrix=bt709,",
+    );
+    assert!(apart(&wanted, &as_sd) > 16, "{wanted:?} {as_sd:?}");
+    looks_alike_everywhere(&place, &untagged, &wanted);
 }

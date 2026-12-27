@@ -10,7 +10,7 @@ use std::time::Duration;
 use super::leftovers::remove_unfinished;
 use super::{keep_on_disk, run_telling};
 use crate::cache::{Cached, file_key, tone_mapped};
-use crate::colour::{Hdr, UNSPECIFIED};
+use crate::colour::Hdr;
 use crate::pipe::with_libx264;
 use crate::poster::{can_tone_map, tone_map};
 use crate::tools::{Input, Reins, Tools};
@@ -22,7 +22,6 @@ const HEAVY_BITRATE: f64 = 30e6;
 /// Codecs in which most frames need others.
 const LONG_GOP: [&str; 7] = ["h264", "hevc", "mpeg2video", "mpeg4", "vp8", "vp9", "av1"];
 /// From here on a video that doesn't name its colours counts as HD, and its copy no longer would.
-const HD_LINES: u32 = 720;
 
 /// Without it ffmpeg moves every picture to the nearest whole number of frames.
 const TIME_STEP: &str = "1/90000";
@@ -104,9 +103,8 @@ pub fn weigh(tools: &Tools, path: &Path) -> Result<Weight, MediaError> {
         needs_copy: !file.has_alpha() && (hdr.is_some() || is_heavy || is_read_through_a_pipe),
         seconds,
         hdr,
-        is_untagged_hd: hdr.is_none()
-            && info.colour.matrix == UNSPECIFIED
-            && info.size.1 >= HD_LINES,
+        is_untagged_hd: info.colour.is_untagged()
+            && info.colour.scaler_matrix(info.size) == "bt709",
         most_bits: SMALL_COPY_BITS * small_copy_scale(info),
     })
 }
@@ -142,10 +140,7 @@ impl Weight {
         if let Some(hdr) = self.hdr
             && can_tone_map(tools)
         {
-            let toned = tone_map(match hdr {
-                Hdr::Hlg => "arib-std-b67",
-                Hdr::Pq => "smpte2084",
-            });
+            let toned = tone_map(hdr);
             steps.push(format!("{toned}:flags={FULL_COLOUR}"));
         }
         steps.push(format!(

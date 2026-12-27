@@ -465,6 +465,44 @@ fn least_alike(footage: &Path, copy: &Path, frame: u32) -> f64 {
     of_view.into_iter().fold(1.0, f64::min)
 }
 
+/// Colour bars in HD, in every way that a file of them is decoded.
+#[test]
+fn hd_without_colour_tags_looks_as_with_them() {
+    let folder = tempfile::tempdir().unwrap();
+    let bars = |tag: &str, format: &str, size: &str| {
+        format!(
+            "smptehdbars=s={size}:r=30:d=0.4,scale=out_color_matrix=bt709:out_range=tv,\
+             format={format},setparams=color_primaries={tag}:color_trc={tag}:colorspace={tag}"
+        )
+    };
+    let h264 = "-c:v libx264 -preset ultrafast -crf 8";
+    let prores = "-c:v prores_ks -profile:v 4444";
+    let films = [
+        ("index.mp4", "yuv420p", "1280x720", h264),
+        ("pipe.mkv", "yuv420p", "1280x720", h264),
+        ("wide.mp4", "yuv420p", "1280x534", h264),
+        ("alpha.mov", "yuva444p10le", "1280x720", prores),
+        ("alpha.mkv", "yuva444p10le", "1280x720", prores),
+    ];
+    let seen = |path: &Path| {
+        let shelf = Arc::<Shelf>::default();
+        shelf.put_file("film", path.to_path_buf());
+        let platform = uncut_mac::platform(tools()).expect("a GPU");
+        let timeline = film(30.0, &[clip("one", "film", 0, 10, json!({}))]);
+        let mut grabber = Grabber::new(platform, shelf).unwrap();
+        grabber.grab(&timeline, 5.0, (1280, 720)).unwrap()
+    };
+    for (name, format, size, coded) in films {
+        let [tagged, untagged] = ["bt709", "unknown"].map(|tag| {
+            let path = folder.path().join(format!("{tag}-{name}"));
+            draw(&path, &bars(tag, format, size), coded);
+            seen(&path)
+        });
+        let apart = colour_apart(&tagged, &untagged);
+        assert!(apart <= 1.0, "{name}: {apart}");
+    }
+}
+
 #[test]
 fn the_pictures_of_a_small_copy_are_those_of_an_export() {
     let _alone = alone();

@@ -1,5 +1,4 @@
-//! The frames the timeline draws along a video, in one picture, under the names the TypeScript app
-//! gives them, so that a project's strips stay valid.
+//! The frames the timeline draws along a video, in one picture.
 
 use std::fs;
 use std::io;
@@ -9,13 +8,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use uncut_model::MediaColour;
 
-use crate::cache::{Cached, file_key, tone_mapped};
-use crate::poster::{can_tone_map, hdr_transfer, tone_map};
+use crate::cache::{Cached, drawn_of_video, file_key};
+use crate::poster::jpeg_filter;
 use crate::probe::probe_file;
 use crate::tools::{Group, Input, Tools};
-use crate::{Cancel, MediaError, MediaKind};
+use crate::{Cancel, MediaError};
 
 const TILE_HEIGHT: u32 = 64;
 const COLUMNS: u32 = 10;
@@ -33,8 +31,6 @@ pub struct StripOf<'a> {
     pub media_id: &'a str,
     pub path: &'a Path,
     pub seconds: f64,
-    /// The colour stored at import. Asked of ffprobe when it is missing.
-    pub colour: Option<&'a MediaColour>,
 }
 
 /// How the frames lie in the picture of a strip.
@@ -136,8 +132,7 @@ impl<'a> StripOf<'a> {
 /// The strip that was made of the file as it is now, if there is one. Starts no other program.
 pub fn find_filmstrip(of: &StripOf) -> Option<Filmstrip> {
     let key = file_key(of.path).ok()?;
-    let from_hdr = tone_mapped(&key);
-    of.find(&from_hdr).or_else(|| of.find(&key))
+    of.find(&drawn_of_video(&key))
 }
 
 /// Makes the strip of a video. This takes seconds, and minutes for long footage. One of the same
@@ -147,17 +142,13 @@ pub fn make_filmstrip(
     of: &StripOf,
     cancel: &Cancel,
 ) -> Result<Filmstrip, MediaError> {
-    let transfer = hdr_transfer(tools, MediaKind::Video, of.path, of.colour);
-    let mut key = file_key(of.path)?;
-    if transfer.is_some() {
-        key = tone_mapped(&key);
-    }
+    let key = drawn_of_video(&file_key(of.path)?);
     if let Some(found) = of.find(&key) {
         return Ok(found);
     }
     let picture = of.cached(&key, "jpg");
     let temporary = picture.temporary()?;
-    let made = draw(tools, of, transfer.as_deref(), &temporary, cancel).and_then(|()| {
+    let made = draw(tools, of, &temporary, cancel).and_then(|()| {
         let layout = jpeg_size(&temporary)
             .and_then(|size| Grid::of(of.seconds).layout(size, of.seconds))
             .ok_or_else(|| MediaError::unreadable("its strip came out wrong"))?;
@@ -200,24 +191,16 @@ impl Reading {
     }
 }
 
-fn draw(
-    tools: &Tools,
-    of: &StripOf,
-    hdr_transfer: Option<&str>,
-    to: &Path,
-    cancel: &Cancel,
-) -> Result<(), MediaError> {
+fn draw(tools: &Tools, of: &StripOf, to: &Path, cancel: &Cancel) -> Result<(), MediaError> {
     let grid = Grid::of(of.seconds);
-    let mut filters = vec![
+    let smaller = format!("scale=-2:{TILE_HEIGHT}:flags=bilinear");
+    let filters = [
         format!("fps=1/{}", grid.interval),
         // The last picture may start long before the end, above all when only keyframes are read.
         format!("tpad=stop_mode=clone:stop={}", COLUMNS * grid.rows),
-        format!("scale=-2:{TILE_HEIGHT}:flags=bilinear"),
+        jpeg_filter(tools, of.path, &smaller),
+        format!("tile={COLUMNS}x{}", grid.rows),
     ];
-    if let Some(transfer) = hdr_transfer.filter(|_| can_tone_map(tools)) {
-        filters.push(tone_map(transfer));
-    }
-    filters.push(format!("tile={COLUMNS}x{}", grid.rows));
     let filters = filters.join(",");
     let mut drawn = Err(MediaError::unreadable("no strip could be made of it"));
     for Reading {

@@ -60,7 +60,7 @@ impl Rasters {
             };
             let footage = Footage {
                 planes: Arc::new(planes),
-                reading: Reading::new(Colour::SRGB, PixelLayout::Rgba8, bitmap.size.1),
+                reading: Reading::new(Colour::SRGB, PixelLayout::Rgba8, bitmap.size),
                 rotation: Rotation::None,
                 alpha: Alpha::Premultiplied,
                 mastering_peak: None,

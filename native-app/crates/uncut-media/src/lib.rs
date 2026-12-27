@@ -51,7 +51,7 @@ pub use lane::{Lane, OpenReader};
 pub use matte::Matte;
 pub use pipe::{SoftSubtitles, add_subtitles, one_picture, pipe_decoders, pipe_encoders};
 pub use pool::{LanePool, PoolUse};
-pub use poster::{Poster, find_poster, make_poster};
+pub use poster::{Poster, find_poster, jpeg_filter, make_poster};
 pub use rate::Rate;
 pub use sound::{SoundInfo, SoundShelf, SoundSource};
 pub use source::{

@@ -154,13 +154,15 @@ impl PipeReader {
         } else {
             "tv"
         };
+        let matrix = self.info.colour.scaler_matrix(self.info.size);
+        let kept = format!(
+            ":in_range={range}:out_range={range}:in_color_matrix={matrix}:out_color_matrix={matrix}"
+        );
         let (scale, format) = match self.layout {
-            PixelLayout::I420 => (format!(":in_range={range}:out_range={range}"), "yuv420p"),
-            PixelLayout::I420P10 => (
-                format!(":in_range={range}:out_range={range}"),
-                "yuv420p10le",
-            ),
-            _ => (String::new(), "rgba"),
+            PixelLayout::I420 => (kept, "yuv420p"),
+            PixelLayout::I420P10 => (kept, "yuv420p10le"),
+            _ if self.is_still() => (String::new(), "rgba"),
+            _ => (format!(":in_color_matrix={matrix}"), "rgba"),
         };
         let picture = format!(
             "scale={width}:{height}:flags=bicubic{scale},format={format},showinfo=checksum=0"

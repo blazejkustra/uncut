@@ -176,7 +176,6 @@ fn picture_in(folder: &Path, media: &Media) -> Option<Pixels> {
         path: &path,
         kind: media.kind,
         seconds: None,
-        colour: None,
     });
     read(&poster?)
 }

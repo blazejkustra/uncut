@@ -34,6 +34,12 @@ pub(crate) fn tone_mapped(key: &str) -> String {
     key_of(&format!("{key}\0sdr"))
 }
 
+/// The key of the JPEGs made of a video. The TypeScript app writes the colours of HD into them as
+/// if they were those of SD, so its own have other names.
+pub(crate) fn drawn_of_video(key: &str) -> String {
+    key_of(&format!("{key}\0jpeg"))
+}
+
 fn key_of(text: &str) -> String {
     let digest = Sha1::digest(text.as_bytes());
     let hexadecimal: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();

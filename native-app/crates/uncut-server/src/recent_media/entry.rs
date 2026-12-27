@@ -74,7 +74,6 @@ impl Entry {
             path: &project.folder.join(&stored),
             kind: kind_of(kind),
             seconds: None,
-            colour: None,
         };
         let has_picture = has_picture(&entry, &poster, pictures);
         Some(Self {

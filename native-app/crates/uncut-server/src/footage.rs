@@ -62,18 +62,15 @@ impl Footage {
     pub fn poster(&self, media: &str) -> Option<PathBuf> {
         let shown = self.0.shown.media(media)?;
         let path = shown.path();
-        let mut poster = Poster {
+        let poster = Poster {
             project: &shown.folder,
             media_id: &shown.media.id,
             path: &path,
             kind: shown.media.kind,
-            seconds: None,
-            colour: None,
+            seconds: seconds_of(&shown.media),
         };
-        find_poster(&poster).or_else(|| {
-            poster.seconds = seconds_of(&shown.media);
-            make_poster(&self.0.tools, &poster).ok().flatten()
-        })
+        let made = make_poster(&self.0.tools, &poster);
+        made.ok().flatten().or_else(|| find_poster(&poster))
     }
 
     /// The frames along a video, when they were made before.
@@ -153,13 +150,11 @@ impl ShownMedia {
 }
 
 fn strip_of<'a>(shown: &'a ShownMedia, path: &'a Path, seconds: f64) -> StripOf<'a> {
-    let probe = shown.media.probe.as_ref();
     StripOf {
         project: &shown.folder,
         media_id: &shown.media.id,
         path,
         seconds,
-        colour: probe.and_then(|probe| probe.colour.as_ref()),
     }
 }
 
