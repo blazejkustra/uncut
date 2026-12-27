@@ -19,9 +19,10 @@ use crate::textures::{Sheet, WORKING, extent};
 use crate::workshop::Workshop;
 
 const MOST_FACES: usize = 32;
-/// Where a matte is cut with no shrink, and how much further with all of it.
-const CUT: f64 = 0.5;
-const SHRUNK: f64 = 0.45;
+/// Where a matte is cut with no shrink, and with all of it. Vision's lie a little outside of the
+/// person, where the old background still shows.
+const CUT: f64 = 0.62;
+const SHRUNK: f64 = 0.95;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -124,8 +125,10 @@ pub(crate) fn seen_in(
     }
     let matte = now.matte.as_ref().map(|(matte, cutout)| {
         values.has_matte = 1;
-        values.cut = (CUT + SHRUNK * cutout.shrink) as f32;
-        values.softness = cutout.softness as f32;
+        let cut = CUT + (SHRUNK - CUT) * cutout.shrink;
+        let whole_inside = 2.0 * (1.0 - cut);
+        values.cut = cut as f32;
+        values.softness = cutout.softness.min(whole_inside) as f32;
         uploaded(shop, matte)
     });
     let to = shop.lend(plain.size);

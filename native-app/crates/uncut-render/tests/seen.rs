@@ -63,14 +63,13 @@ fn a_face_is_blurred_and_the_rest_stays() {
     assert!(contrast(&picture, 170, 20) > 150);
 }
 
-#[test]
-fn a_matte_takes_the_background_away() {
-    let picture = drawn(|clip| {
+fn cut_out(shrink: f64) -> Picture {
+    drawn(|clip| {
         clip.effects = Some(Arc::new(ClipEffects {
             cutout: Some(Cutout {
                 person: true,
                 softness: 1.0,
-                shrink: 0.0,
+                shrink,
             }),
             ..ClipEffects::default()
         }));
@@ -79,7 +78,14 @@ fn a_matte_takes_the_background_away() {
             size: (64, 36),
             alpha: alpha.collect(),
         }));
-    });
-    assert!(contrast(&picture, 100, 135) > 150);
-    assert_eq!(pixel(&picture, 400, 135), [0, 0, 0, 255]);
+    })
+}
+
+#[test]
+fn a_matte_takes_the_background_away() {
+    for shrink in [0.0, 1.0] {
+        let picture = cut_out(shrink);
+        assert!(contrast(&picture, 100, 135) > 180);
+        assert_eq!(pixel(&picture, 400, 135), [0, 0, 0, 255]);
+    }
 }

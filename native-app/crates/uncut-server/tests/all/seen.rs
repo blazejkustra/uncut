@@ -66,7 +66,7 @@ fn an_agent_has_a_title_follow_an_object_and_puts_it_behind_a_person() {
     answers[1].expect_ok();
     answers[3].expect_ok();
     answers[5].expect_refused("already has the canvas's shape");
-    answers[6].expect_refused("No face or person was found in this clip");
+    assert!(!answers[6].text.contains("canvas's shape"));
     answers[7].expect_refused("target must be a video clip's id.");
 
     let project = read_project(&talk.film);

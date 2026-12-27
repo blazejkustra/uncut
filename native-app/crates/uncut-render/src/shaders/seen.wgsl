@@ -41,27 +41,39 @@ fn kept(at: vec2f, size: vec2f) -> f32 {
   return clamp((level - values.cut) / values.softness + 0.5, 0.0, 1.0);
 }
 
-// A pixel at the edge is a mix with the background that goes. It takes the colour of what stays
-// beside it, the more the less of it is left.
+// Pixels, at the size of 1080p, in which the old background still shows inside the edge.
+const RIM = 4.0;
+
+// The edge takes the colour from further inside, where nothing of the background is in it.
 fn without_background(own: vec4f, at: vec2f, size: vec2f) -> vec4f {
   let share = kept(at, size);
-  if share <= 0.0 || share >= 0.98 {
+  if share <= 0.0 {
+    return vec4f(0.0);
+  }
+  let rim = RIM * values.reach;
+  var least = share;
+  var inwards = vec2f(0.0);
+  for (var way = 0; way < 8; way++) {
+    let turn = f32(way) * 0.7853982;
+    let there = vec2f(cos(turn), sin(turn));
+    let level = kept(at + there * rim, size);
+    least = min(least, level);
+    inwards += there * level;
+  }
+  if least >= 0.98 || length(inwards) < 0.1 {
     return own * share;
   }
-  var most = share;
-  var inner = own;
-  for (var ring = 1; ring <= 3; ring++) {
-    for (var way = 0; way < 8; way++) {
-      let turn = f32(way) * 0.7853982;
-      let near = at + vec2f(cos(turn), sin(turn)) * values.reach * f32(ring * ring);
-      let there = kept(near, size);
-      if there > most + 0.02 {
-        most = there;
-        inner = textureLoad(first, vec2i(clamp(near, vec2f(0.0), size - 1.0)), 0);
-      }
-    }
+  inwards = normalize(inwards);
+  var inside = at;
+  for (var stride = 0; stride < 6 && kept(inside, size) < 0.98; stride++) {
+    inside += inwards * values.reach * 2.0;
   }
-  return mix(own, inner, (1.0 - share) * most) * share;
+  inside += inwards * rim;
+  if kept(inside, size) < 0.9 {
+    return own * share;
+  }
+  let inner = textureLoad(first, vec2i(clamp(inside, vec2f(0.0), size - 1.0)), 0);
+  return mix(own, inner, 1.0 - least) * share;
 }
 
 @fragment
