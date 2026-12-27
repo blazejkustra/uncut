@@ -19,6 +19,8 @@ enum Kind {
     Differs(String, Vec<String>),
     /// Items that are local aren't ready here and say why.
     LocalNotReady,
+    /// This message of a refusal has these words here.
+    Says(String, String),
     Waits,
 }
 
@@ -72,6 +74,19 @@ impl Accepted {
         }
     }
 
+    /// Takes the message of a refusal from the recording when the answer has the words meant for it.
+    pub fn settle_message(&self, method: &str, expected: &Value, answer: &mut Value) {
+        let is_meant = self.of(method).any(|kind| match kind {
+            Kind::Says(recorded, own) => {
+                expected["message"] == **recorded && answer["message"] == **own
+            }
+            _ => false,
+        });
+        if is_meant {
+            take_over(&["message"], expected, answer);
+        }
+    }
+
     /// Whether nobody has built the method yet.
     pub fn waits(&self, method: &str) -> bool {
         self.of(method).any(|kind| matches!(kind, Kind::Waits))
@@ -114,6 +129,10 @@ fn difference(line: &str) -> Result<Difference> {
             Kind::Differs(words.next().context("no id")?, words.collect())
         }
         Some(("not", "ready")) => Kind::LocalNotReady,
+        Some(("says", words)) => {
+            let (recorded, own) = words.split_once(" => ").context("no words of our own")?;
+            Kind::Says(recorded.to_string(), own.to_string())
+        }
         Some(("waits", _)) => Kind::Waits,
         _ => bail!("unknown difference {what:?}"),
     };
@@ -123,6 +142,21 @@ fn difference(line: &str) -> Result<Difference> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_message_is_settled_only_with_the_words_meant_for_it() {
+        let line = "add\tsays It answered 404. => It is gone.\twhy";
+        let accepted = Accepted(vec![difference(line).unwrap()]);
+        let settled = |recorded: &str, own: &str| {
+            let expected = json!({ "message": recorded });
+            let mut answer = json!({ "message": own });
+            accepted.settle_message("add", &expected, &mut answer);
+            answer == expected
+        };
+        assert!(settled("It answered 404.", "It is gone."));
+        assert!(!settled("It answered 404.", "It is somewhere."));
+        assert!(!settled("It answered 500.", "It is gone."));
+    }
 
     #[test]
     fn only_the_named_keys_and_local_items_with_a_reason_are_settled() {

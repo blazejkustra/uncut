@@ -382,6 +382,9 @@ impl<'a> Session<'a> {
         self.replay
             .accepted
             .settle_items(method, &expected, &mut answer);
+        self.replay
+            .accepted
+            .settle_message(method, &expected, &mut answer);
         self.comparer.difference(&expected, &answer)
     }
 

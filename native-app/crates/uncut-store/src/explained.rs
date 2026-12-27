@@ -147,6 +147,9 @@ fn in_words(message: &str) -> String {
             return format!("{words}{limit}");
         }
     }
+    if message == "must be equal to constant" {
+        return "isn't one that this version of Uncut knows".to_owned();
+    }
     match message.strip_prefix("must be equal to one of the allowed values") {
         Some(values) => format!("has a value Uncut doesn't know{values}"),
         None if message.starts_with("must match") => "isn't written the way Uncut reads it".into(),
