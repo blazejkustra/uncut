@@ -10,14 +10,16 @@ mod replay;
 mod server;
 mod sounds;
 
+use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::thread::{self, ScopedJoinHandle};
 
 use anyhow::{Context, Result};
 use clap::Parser;
 
 use crate::accepted::Accepted;
-use crate::replay::Replay;
+use crate::replay::{Replay, Verdict};
 
 const SESSIONS: [&str; 3] = ["session.jsonl", "plugins.jsonl", "loudness.jsonl"];
 /// Needs a server that asks the judge for sounds, which only the one built into it does.
@@ -65,18 +67,32 @@ fn run(cli: Cli) -> Result<bool> {
     } else {
         cli.recordings
     };
-    let mut do_all_agree = true;
-    for path in recordings {
-        let lines = recording::read(&path)?;
+    let replay = |path: &PathBuf| -> Result<Verdict> {
+        let lines = recording::read(path)?;
         let replay = Replay::new(&accepted, &folder, media.path(), cli.server.as_deref())?;
-        let verdict = replay.run(&lines).with_context(|| shown(&path))?;
+        replay.run(&lines).with_context(|| shown(path))
+    };
+    let verdicts: Vec<Result<Verdict>> = thread::scope(|scope| {
+        let sessions: Vec<_> = recordings
+            .iter()
+            .map(|path| scope.spawn(|| replay(path)))
+            .collect();
+        sessions.into_iter().map(finished).collect()
+    });
+    let mut do_all_agree = true;
+    for (path, verdict) in recordings.iter().zip(verdicts) {
+        let verdict = verdict?;
         for difference in &verdict.differences {
             println!("DIFFERS {difference}");
         }
-        println!("{}: {}", shown(&path), verdict.summary());
+        println!("{}: {}", shown(path), verdict.summary());
         do_all_agree &= verdict.differences.is_empty();
     }
     Ok(do_all_agree)
+}
+
+fn finished<T>(work: ScopedJoinHandle<'_, T>) -> T {
+    work.join().unwrap_or_else(|panic| resume_unwind(panic))
 }
 
 fn shown(path: &Path) -> String {

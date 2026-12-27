@@ -6,6 +6,7 @@ mod licences;
 mod lock;
 mod size;
 mod sources;
+mod tests;
 mod tone;
 mod writes;
 
@@ -34,6 +35,8 @@ enum Task {
     Size,
     /// Make the tables that turn HDR colours into SDR ones, with the ffmpeg on the PATH
     Tone,
+    /// Run the tests of all crates, several test files side by side
+    Test,
     /// Run fmt, clippy, tests, judges, check-children, check-writes, check-deps and licences under the machine lock
     Gate,
 }
@@ -59,6 +62,7 @@ fn main() -> anyhow::Result<()> {
         Task::Licences(args) => licences::run(&args.path()),
         Task::Size => size::run(),
         Task::Tone => tone::run(),
+        Task::Test => tests::run(),
         Task::Gate => gate::run(),
     }
 }

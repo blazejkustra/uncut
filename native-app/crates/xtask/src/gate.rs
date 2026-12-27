@@ -9,7 +9,7 @@ use signal_hook::consts::TERM_SIGNALS;
 use crate::lock::MachineLock;
 use crate::{cargo, check_deps, children, licences, writes};
 
-const CARGO_STEPS: [&[&str]; 5] = [
+const CARGO_STEPS: [&[&str]; 6] = [
     &["fmt", "--all", "--check"],
     &[
         "clippy",
@@ -20,7 +20,17 @@ const CARGO_STEPS: [&[&str]; 5] = [
         "-D",
         "warnings",
     ],
-    &["test", "--workspace", "--locked", "--quiet"],
+    &["xtask", "test"],
+    &[
+        "run",
+        "--package",
+        "judge",
+        "--locked",
+        "--quiet",
+        "--",
+        "check",
+        "judge/cases",
+    ],
     &["run", "--package", "judge-pictures", "--locked", "--quiet"],
     &[
         "run",
