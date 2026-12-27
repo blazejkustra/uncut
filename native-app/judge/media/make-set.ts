@@ -93,7 +93,7 @@ function makeVariants() {
   copy("h264-bframes.mp4", "container.mkv", []);
   copy("h264-bframes.mp4", "transport.ts", []);
   ffmpeg("-i", at("h264-bframes.mp4"), "-itsoffset", "0.5", "-i", at("h264-bframes.mp4"), "-map", "1:v", "-map", "0:a", "-c", "copy", at("late-picture.mp4"));
-  ffmpeg("-i", at("h264-bframes.mp4"), "-itsoffset", "0.5", "-i", at("h264-bframes.mp4"), "-map", "0:v", "-map", "1:a", "-c", "copy", at("late-sound.mp4"));
+  ffmpeg("-i", at("h264-bframes.mp4"), "-itsoffset", "0.5", "-i", at("h264-bframes.mp4"), "-map", "0:v", "-map", "1:a", "-c", "copy", "-movie_timescale", "48000", at("late-sound.mp4"));
 }
 
 function makeSounds() {

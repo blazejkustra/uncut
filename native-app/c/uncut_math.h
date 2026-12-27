@@ -4,6 +4,12 @@
 #define UNCUT_MATH_H
 #ifndef __ASSEMBLER__
 
+/* Linux's headers settle at the first of them what they offer. C files that ask for all of it, as
+   SQLite does, come too late after the one below. */
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
+
 /* First, so that the system's own headers never see the new names. */
 #include <math.h>
 
