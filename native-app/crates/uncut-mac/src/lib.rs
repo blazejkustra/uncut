@@ -5,6 +5,7 @@ pub mod capture;
 mod awake;
 mod bin;
 pub mod decode;
+mod dock;
 pub mod encode;
 pub mod import;
 mod keychain;
@@ -19,6 +20,7 @@ pub mod window;
 
 pub use awake::KeepAwake;
 pub use bin::move_to_bin;
+pub use dock::set_dock_progress;
 pub use keychain::Keychain;
 pub use platform::platform;
 pub use viewer::window_host;

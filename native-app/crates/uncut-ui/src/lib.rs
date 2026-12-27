@@ -9,6 +9,7 @@ mod clipboard;
 mod commands;
 mod copies;
 mod desk;
+mod dock_progress;
 #[cfg(feature = "driver")]
 pub mod driver;
 mod elements;

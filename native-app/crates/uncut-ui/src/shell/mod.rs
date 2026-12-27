@@ -46,6 +46,7 @@ pub use self::chat::{item_chip, moment_chip, words_chip};
 use self::divider::Dividers;
 use self::dropping::{drop_hint, hear_links, hover_again};
 pub use self::dropping::{link_of, takes_files};
+pub use self::export::KeptExport;
 pub use self::export::{open as export, open_marked as export_marked};
 pub use self::generate::draft_of;
 use self::inspector::Inspector;

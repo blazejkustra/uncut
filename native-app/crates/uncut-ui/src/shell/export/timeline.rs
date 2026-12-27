@@ -8,7 +8,7 @@ use uncut_protocol::{ExportTimelineFile, SaveTimeline, call};
 
 use super::subtitles::Asked;
 use super::{ExportSheet, Problem};
-use crate::exports::file_name;
+use crate::exports::{Exports, file_name};
 use crate::left_out;
 use crate::parts::{Button, Popups, Toast};
 use crate::theme;
@@ -87,10 +87,7 @@ impl ExportSheet {
         self.is_asking = true;
         self.problem = None;
         self.lossy = None;
-        let folder = self.folder.clone();
-        self.models
-            .exports
-            .update(cx, |exports, _| exports.remember(&folder));
+        Exports::remember(&self.folder, cx);
         let client = self.models.session.read(cx).client.clone();
         let saved = call::<ExportTimelineFile>(&client, asked);
         cx.notify();

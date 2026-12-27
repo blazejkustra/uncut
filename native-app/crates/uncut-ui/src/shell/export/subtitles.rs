@@ -4,7 +4,7 @@ use gpui::{Context, Window};
 use uncut_protocol::{ExportSubtitlesFile, SaveSubtitles, SubtitleFormat, call};
 
 use super::{ExportSheet, Problem};
-use crate::exports::file_name;
+use crate::exports::{Exports, file_name};
 use crate::parts::{Popups, Toast};
 
 /// What the user asked to have written.
@@ -40,10 +40,7 @@ impl ExportSheet {
         };
         self.is_asking = true;
         self.problem = None;
-        let folder = self.folder.clone();
-        self.models
-            .exports
-            .update(cx, |exports, _| exports.remember(&folder));
+        Exports::remember(&self.folder, cx);
         let client = self.models.session.read(cx).client.clone();
         let saved = call::<ExportSubtitlesFile>(&client, asked);
         cx.notify();

@@ -166,6 +166,10 @@ impl WindowHost for MacHost {
         gpui_view(window)?.number()
     }
 
+    fn set_dock_progress(&self, part: Option<f64>) {
+        uncut_mac::set_dock_progress(part);
+    }
+
     fn move_to_bin(&self, folder: &Path) -> Result<PathBuf, String> {
         match std::env::var_os("UNCUT_BIN") {
             Some(bin) => move_into(folder, Path::new(&bin)),

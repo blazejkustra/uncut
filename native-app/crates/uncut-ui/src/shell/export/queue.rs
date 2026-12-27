@@ -1,7 +1,7 @@
 //! The exports of this project that run, wait or have just ended.
 
 use gpui::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    AnyElement, App, ClipboardItem, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use uncut_protocol::{ExportJob, ExportPhase};
@@ -9,7 +9,7 @@ use uncut_protocol::{ExportJob, ExportPhase};
 use super::ExportSheet;
 use crate::assets::Icon;
 use crate::exports::{Exports, file_name, is_active, part_of, status};
-use crate::parts::{Button, Look as _, words};
+use crate::parts::{Button, Entry, Item, Look as _, Popups, words};
 use crate::theme;
 
 pub const ROW: f32 = 40.0;
@@ -39,7 +39,30 @@ fn progress_line(job: &ExportJob) -> impl IntoElement {
         )
 }
 
-fn row(job: &ExportJob, exports: &gpui::Entity<Exports>) -> AnyElement {
+fn more_entries(job: &ExportJob, can_repeat: bool, exports: &Entity<Exports>) -> Vec<Entry> {
+    let mut entries = Vec::new();
+    if job.phase == ExportPhase::Done {
+        let output = job.output.clone();
+        let copy = Item::new("Copy path", move |_, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(output.clone()));
+        });
+        entries.push(copy.into());
+    }
+    if can_repeat && !is_active(job) {
+        let (exports, id) = (exports.clone(), job.id.clone());
+        let name = match job.phase {
+            ExportPhase::Failed => "Try again",
+            _ => "Export again",
+        };
+        let again = Item::new(name, move |window, cx| {
+            exports.update(cx, |exports, cx| exports.repeat(&id, window, cx));
+        });
+        entries.push(again.into());
+    }
+    entries
+}
+
+fn row(job: &ExportJob, can_repeat: bool, exports: &Entity<Exports>) -> AnyElement {
     let name: SharedString = file_name(&job.output).to_string().into();
     let state: SharedString = status(job).into();
     let ink = match job.phase {
@@ -53,6 +76,15 @@ fn row(job: &ExportJob, exports: &gpui::Entity<Exports>) -> AnyElement {
             .size(theme::SMALL)
             .height(theme::DENSE)
             .on_press(move |_, _, cx| cx.reveal_path(output.as_ref()))
+    });
+    let more = (!more_entries(job, can_repeat, exports).is_empty()).then(|| {
+        let (job, exports) = (job.clone(), exports.clone());
+        Button::icon(id("more"), Icon::More, format!("More for {name}"))
+            .height(theme::DENSE)
+            .on_press(move |press, window, cx| {
+                let entries = more_entries(&job, can_repeat, &exports);
+                Popups::menu_under_right(press, entries, window, cx);
+            })
     });
     let (list, wanted, is_running) = (exports.clone(), job.id.clone(), is_active(job));
     let leave_words = match is_running {
@@ -93,6 +125,7 @@ fn row(job: &ExportJob, exports: &gpui::Entity<Exports>) -> AnyElement {
                 .child(progress_line(job)),
         )
         .children(show)
+        .children(more)
         .child(leave)
         .into_any_element()
 }
@@ -103,7 +136,7 @@ impl ExportSheet {
         let exports = self.models.exports.read(cx);
         let mut rows: Vec<_> = exports
             .shown(cx)
-            .map(|job| row(job, &self.models.exports))
+            .map(|job| row(job, exports.can_repeat(&job.id), &self.models.exports))
             .collect();
         if rows.is_empty() {
             return None;

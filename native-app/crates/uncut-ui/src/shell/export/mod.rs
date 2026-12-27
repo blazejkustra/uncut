@@ -2,6 +2,7 @@
 //! and go on when it is closed.
 
 mod choices;
+mod kept;
 mod queue;
 mod settings;
 mod strip;
@@ -22,14 +23,16 @@ use uncut_model::ItemType;
 use self::choices::{
     Choices, DEFAULT_LUFS, Film, RangeKind, Span, clean_name, extension, has_captions,
 };
+pub use self::kept::KeptExport;
 use self::strip::Held;
 use self::subtitles::Asked;
 use self::timeline::Lossy;
 use crate::assets::Icon;
 use crate::desk::Models;
-use crate::exports::is_active;
+use crate::exports::{Exports, is_active};
 use crate::number::clock;
 use crate::parts::{Button, Entry, Item, Look as _, Popups, bare_input, icon, sheet_with, words};
+use crate::preferences::{prefer, preferences};
 use crate::theme;
 use crate::timeline::board::Board;
 
@@ -188,11 +191,14 @@ impl ExportSheet {
             this.follow(window, cx);
         })
         .detach();
-        let folder = models.exports.read(cx).folder();
+        let folder = models.exports.read(cx).folder(cx);
         let last = (film.end - 1.0).max(0.0);
         let shown = models.transport.read(cx).frame().clamp(0.0, last);
         Self {
-            choices: Choices::new(&film),
+            choices: match &preferences(cx).export {
+                Some(kept) => kept.for_film(&film),
+                None => Choices::new(&film),
+            },
             film,
             name,
             folder,
@@ -256,10 +262,13 @@ impl ExportSheet {
         self.is_asking = true;
         self.problem = None;
         self.lossy = None;
-        let started = self.models.exports.update(cx, |exports, _| {
-            exports.remember(&self.folder);
-            exports.start(request)
-        });
+        let kept = KeptExport::of(&self.choices, &self.film);
+        prefer(cx, |it| it.export = Some(kept));
+        Exports::remember(&self.folder, cx);
+        let started = self
+            .models
+            .exports
+            .update(cx, |exports, cx| exports.start(request, cx));
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let started = started.await;
@@ -388,7 +397,7 @@ impl ExportSheet {
         let usual = exports.usual_folder().map(str::to_string);
         let known = [
             Some(self.folder.clone()),
-            Some(exports.folder()),
+            Some(exports.folder(cx)),
             usual,
             beside,
         ];

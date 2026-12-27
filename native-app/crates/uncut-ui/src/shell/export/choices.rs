@@ -1,6 +1,7 @@
 //! What is chosen in the Export sheet, and what it means for the file. The sizes, rates and
 //! bitrates are those of the reference app's `packages/core/src/export.ts`.
 
+use serde::{Deserialize, Serialize};
 use uncut_core::interchange::TimelineFormat;
 use uncut_model::{Item, ItemType, Project};
 use uncut_protocol::{
@@ -60,7 +61,8 @@ pub enum RangeKind {
     Custom,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Captions {
     BurnedIn,
     None,

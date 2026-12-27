@@ -159,6 +159,8 @@ pub trait WindowHost: uncut_engine::WindowHost {
     fn take_links(&self, window: WindowView, tell: TellLink);
     /// What macOS calls the window.
     fn window_number(&self, window: WindowView) -> Option<u32>;
+    /// A bar over the app's icon, 0 to 1. None takes it away.
+    fn set_dock_progress(&self, part: Option<f64>);
     /// Returns where the folder is in the Bin.
     fn move_to_bin(&self, folder: &Path) -> Result<PathBuf, String>;
     /// Of the system, as "27.2".

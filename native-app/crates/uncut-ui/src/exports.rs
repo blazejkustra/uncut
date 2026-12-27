@@ -1,5 +1,7 @@
 //! The exports of the server: they go on when the sheet that started them is closed.
 
+use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{Context, Entity, SharedString, Window};
@@ -10,7 +12,9 @@ use uncut_protocol::{
     call, subscribe,
 };
 
+use crate::dock_progress;
 use crate::parts::{Popups, Toast};
+use crate::preferences::{prefer, preferences};
 use crate::session::Session;
 
 pub struct Exports {
@@ -20,8 +24,8 @@ pub struct Exports {
     /// Finished ones that were cleared away.
     cleared: Vec<String>,
     server: Option<ServerInfo>,
-    /// Where the last one went.
-    folder: Option<String>,
+    /// What was asked for, by job, to ask for it again.
+    asked: HashMap<String, Export>,
     _updates: Subscription,
 }
 
@@ -64,7 +68,7 @@ impl Exports {
             jobs: Vec::new(),
             cleared: Vec::new(),
             server: None,
-            folder: None,
+            asked: HashMap::new(),
             _updates: updates,
         }
     }
@@ -79,6 +83,7 @@ impl Exports {
         if self.jobs != jobs {
             self.jobs = jobs;
             cx.notify();
+            cx.defer(dock_progress::follow);
         }
     }
 
@@ -125,21 +130,54 @@ impl Exports {
         self.server.as_ref()?.default_parent_dir.as_deref()
     }
 
-    pub fn folder(&self) -> String {
-        let last = self.folder.as_deref().or(self.usual_folder());
-        last.unwrap_or_default().to_string()
+    /// Where the last one went, if that is still there.
+    pub fn folder(&self, cx: &gpui::App) -> String {
+        let last = preferences(cx).export_folder.as_deref();
+        let last = last.filter(|folder| Path::new(folder).is_dir());
+        last.or(self.usual_folder()).unwrap_or_default().to_string()
     }
 
-    pub fn remember(&mut self, folder: &str) {
-        self.folder = Some(folder.to_string());
+    pub fn remember(folder: &str, cx: &mut gpui::App) {
+        prefer(cx, |it| it.export_folder = Some(folder.to_string()));
     }
 
     pub fn all(&self) -> &[ExportJob] {
         &self.jobs
     }
 
-    pub fn start(&self, export: Export) -> Answer<ExportStarted> {
-        call::<ExportStart>(&self.client, export)
+    pub fn start(&self, export: Export, cx: &mut Context<Self>) -> Answer<ExportStarted> {
+        let started = call::<ExportStart>(&self.client, export.clone());
+        let started = cx.spawn(async move |this, cx| {
+            let started = started.await?;
+            let job = started.job_id.clone();
+            this.update(cx, |this, _| this.asked.insert(job, export)).ok();
+            Ok(started)
+        });
+        Box::pin(started)
+    }
+
+    pub fn can_repeat(&self, id: &str) -> bool {
+        self.asked.contains_key(id)
+    }
+
+    /// The same once more, in place of the file it made.
+    pub fn repeat(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(asked) = self.asked.get(id) else {
+            return;
+        };
+        let again = Export {
+            overwrite: Some(true),
+            ..asked.clone()
+        };
+        self.clear(id, cx);
+        let started = self.start(again, cx);
+        cx.spawn_in(window, async move |_, cx| {
+            if let Err(refusal) = started.await {
+                cx.update(|window, cx| Popups::toast(Toast::error(refusal.message), window, cx))
+                    .ok();
+            }
+        })
+        .detach();
     }
 
     pub fn cancel(&self, id: &str, window: &mut Window, cx: &mut Context<Self>) {

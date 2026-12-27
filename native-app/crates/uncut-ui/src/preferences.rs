@@ -12,6 +12,7 @@ use uncut_model::Id;
 use crate::agent::{Access, Effort};
 use crate::keymap::Choice;
 use crate::layout::{Shape, ViewKind};
+use crate::shell::KeptExport;
 use crate::timeline::geometry::LaneSize;
 use crate::window_size::WindowSizes;
 
@@ -55,6 +56,9 @@ pub struct Preferences {
     /// The view and the panels a new window starts with. None after a reset.
     pub panels: Option<Panels>,
     pub window_sizes: WindowSizes,
+    /// As the last export was made.
+    pub export: Option<KeptExport>,
+    pub export_folder: Option<String>,
     /// The newest first.
     pub agent_choices: Vec<AgentChoice>,
     /// The ids of the models that the menu lists first.
@@ -128,6 +132,8 @@ impl Default for Preferences {
             keymap: Choice::default(),
             panels: None,
             window_sizes: WindowSizes::default(),
+            export: None,
+            export_folder: None,
             agent_choices: Vec::new(),
             favourite_models: Vec::new(),
             recording: crate::recording::Choice::default(),
