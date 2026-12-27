@@ -144,7 +144,9 @@ impl Team {
         let failed = |error: io::Error| format!("Can't prepare the agent's tools: {error}");
         let folder = folder::make().map_err(failed)?;
         let mut command = Command::new(&setup.program);
-        command.arg("app-server").current_dir(&project);
+        command
+            .args(codex::arguments(&project))
+            .current_dir(&project);
         give(&mut command, &self.shared.options.environment.of_codex());
         let program = self.run_program(id, &mut command);
         let program = program.map_err(|error| {

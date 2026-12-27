@@ -340,6 +340,42 @@ fn codex_elsewhere(folder: &Path) -> PathBuf {
     program
 }
 
+/// Codex trusts the folder of a conversation that may write, and then starts what the project's own
+/// settings name.
+#[test]
+fn codex_is_told_never_to_trust_a_project() {
+    let around = tempfile::tempdir().unwrap();
+    let program = around.path().join("codex");
+    let given = around.path().join("given");
+    let script = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nexec '{}' \"$@\"\n",
+        given.display(),
+        helpers().join("fake-codex.ts").display()
+    );
+    fs::write(&program, script).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    let program = program.display().to_string();
+    let mut talk = Talk::new(&json!([[{ "text": "Hi" }]]), &[("UNCUT_CODEX", &program)]);
+    for access in ["look", "ask", "auto"] {
+        let message = json!({ "prompt": "Look", "provider": "codex", "access": access });
+        let turn = talk.client.ok("agent.send", message)["turnId"].clone();
+        assert_eq!(talk.over(turn.as_str().unwrap())["status"], "done");
+        let given = fs::read_to_string(&given).unwrap();
+        let lines: Vec<_> = given.lines().collect();
+        let [server, option, trust] = lines[..] else {
+            panic!("{given}");
+        };
+        assert_eq!([server, option], ["app-server", "-c"]);
+        for folder in [talk.film.as_path(), &talk.server.work(), Path::new("/")] {
+            let untrusted = format!(
+                "{:?}={{trust_level=\"untrusted\"}}",
+                folder.display().to_string()
+            );
+            assert!(trust.contains(&untrusted), "{access}: {trust}");
+        }
+    }
+}
+
 #[test]
 fn a_command_of_codex_is_judged_in_the_folder_it_runs_in() {
     let around = tempfile::tempdir().unwrap();

@@ -6,7 +6,7 @@ use serde_json::Value;
 use uncut_compat::text::trim;
 use uncut_protocol::agent::{ItemKind, Turn, TurnItem};
 
-use super::codex::as_step;
+use super::codex::{LoginShell, as_step};
 use super::words::Words;
 use super::writing::{Called, end_step, step};
 use crate::js::text_at;
@@ -17,9 +17,17 @@ pub struct CodexItems {
     places: HashMap<String, usize>,
     /// The part of the thinking that was written last, by place.
     parts: HashMap<usize, f64>,
+    shell: LoginShell,
 }
 
 impl CodexItems {
+    pub fn of(shell: LoginShell) -> Self {
+        Self {
+            shell,
+            ..Self::default()
+        }
+    }
+
     /// The call, when the item is one.
     pub fn on_started(&mut self, item: &Value, turn: &mut Turn, words: &Words) -> Option<Called> {
         let id = text_at(item, "id");
@@ -32,7 +40,7 @@ impl CodexItems {
             });
             return None;
         }
-        let (tool, input) = as_step(item)?;
+        let (tool, input) = as_step(item, &self.shell)?;
         self.places.insert(id.to_string(), place);
         turn.items.push(step(&tool, &input, words));
         Some(Called {
@@ -50,7 +58,7 @@ impl CodexItems {
             settle_text(kind, item, place, turn);
             return None;
         }
-        let (tool, input) = as_step(item)?;
+        let (tool, input) = as_step(item, &self.shell)?;
         let late = match place {
             Some(_) => None,
             None => self.on_started(item, turn, words),

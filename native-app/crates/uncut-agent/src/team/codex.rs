@@ -10,7 +10,7 @@ use super::permits::{Permit, Question};
 use super::sessions::last_words;
 use crate::js::{head, patterns, text_at};
 use crate::limits::{codex_limit, why_codex_failed};
-use crate::session::codex::{Asked, CONVERSATION, changed_files, command, folder, wants};
+use crate::session::codex::{Asked, CONVERSATION, LoginShell, changed_files, folder, wants};
 use crate::session::{Ending, Session, SessionId};
 use crate::usage::{split, system_and_tools};
 
@@ -171,7 +171,8 @@ impl Team {
         let answer = |result: Value| json!({ "id": question, "result": result });
         let answer = match text_at(message, "method") {
             "item/commandExecution/requestApproval" => {
-                let mut input = json!({ "command": command(&params["command"]) });
+                let command = self.login_shell().command(&params["command"]);
+                let mut input = json!({ "command": command });
                 if let Some(reason) = params["reason"].as_str() {
                     input["description"] = reason.into();
                 }
@@ -224,6 +225,10 @@ impl Team {
             }
         };
         self.say(id, &answer);
+    }
+
+    pub(super) fn login_shell(&self) -> LoginShell {
+        LoginShell::of(self.shared.options.environment.own().text("SHELL"))
     }
 
     /// Every file a change touches, and the folder it asks for.

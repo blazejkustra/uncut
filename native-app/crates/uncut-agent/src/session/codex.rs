@@ -1,10 +1,12 @@
 //! `codex app-server`: JSON-RPC in lines. One for each chat, with Codex's conversation (a thread)
 //! in it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
 use std::str::Chars;
 
 use serde_json::{Map, Value, json};
+use uncut_compat::json::stringify;
 use uncut_compat::text::trim;
 use uncut_protocol::agent::AgentImage;
 
@@ -65,6 +67,23 @@ fn policy(access: Access) -> (&'static str, &'static str) {
     }
 }
 
+/// What the program is started with. Codex trusts the folder of a conversation that may write, and
+/// then runs what the `.codex/config.toml` of the project and of the folders around it name. This
+/// counts more than such trust and isn't kept.
+pub fn arguments(project: &Path) -> [String; 3] {
+    let real = project.canonicalize();
+    let folders = project
+        .ancestors()
+        .chain(real.iter().flat_map(|it| it.ancestors()));
+    let names: BTreeSet<_> = folders.map(|it| it.display().to_string()).collect();
+    let untrusted = names
+        .into_iter()
+        .map(|name| format!("{}={{trust_level=\"untrusted\"}}", stringify(&name.into())));
+    let untrusted: Vec<_> = untrusted.collect();
+    let projects = format!("projects={{{}}}", untrusted.join(","));
+    ["app-server".to_string(), "-c".to_string(), projects]
+}
+
 /// What a conversation is started or resumed with.
 pub fn thread(
     folder: &str,
@@ -96,21 +115,46 @@ pub fn message(text: &str, images: &[AgentImage]) -> Value {
     images.chain([text]).collect()
 }
 
-/// Without the login shell that Codex puts around it. A line that is more than such a call stays whole.
-pub fn command(command: &Value) -> String {
-    let command = trim(command.as_str().unwrap_or_default());
-    let words = plain_words(command).unwrap_or_default();
-    match words.as_slice() {
-        [shell, option, line] if is_shell(shell) && ["-c", "-lc"].contains(&option.as_str()) => {
-            line.clone()
-        }
-        _ => command.to_string(),
-    }
-}
+const SHELLS: [&str; 6] = [
+    "/bin/sh",
+    "/bin/bash",
+    "/bin/zsh",
+    "/usr/bin/sh",
+    "/usr/bin/bash",
+    "/usr/bin/zsh",
+];
 
-fn is_shell(program: &str) -> bool {
-    let name = program.rsplit('/').next();
-    name.is_some_and(|name| ["sh", "bash", "zsh"].contains(&name))
+/// The shell that Codex runs commands with: one of the system, or the user's own. Another program of
+/// such a name can be anything.
+#[derive(Clone, Debug, Default)]
+pub struct LoginShell(Option<String>);
+
+impl LoginShell {
+    /// `named` is what $SHELL says.
+    pub fn of(named: Option<&str>) -> Self {
+        let is_known = |shell: &&str| {
+            let name = shell.rsplit('/').next();
+            shell.starts_with('/') && name.is_some_and(|it| ["sh", "bash", "zsh"].contains(&it))
+        };
+        Self(named.filter(is_known).map(str::to_string))
+    }
+
+    fn is(&self, program: &str) -> bool {
+        SHELLS.contains(&program) || self.0.as_deref() == Some(program)
+    }
+
+    /// Without the login shell that Codex puts around it. A line that is more than such a call stays
+    /// whole.
+    pub fn command(&self, command: &Value) -> String {
+        let command = trim(command.as_str().unwrap_or_default());
+        let words = plain_words(command).unwrap_or_default();
+        match words.as_slice() {
+            [shell, option, line] if self.is(shell) && ["-c", "-lc"].contains(&option.as_str()) => {
+                line.clone()
+            }
+            _ => command.to_string(),
+        }
+    }
 }
 
 /// The words of a line in which quotes and `\` are the only signs that mean something to a shell.
@@ -208,7 +252,7 @@ pub fn changed_files(change: &Value) -> Vec<String> {
 }
 
 /// An item as a step with a tool, named as Claude Code names it. None for what is no step.
-pub fn as_step(item: &Value) -> Option<(String, Value)> {
+pub fn as_step(item: &Value, shell: &LoginShell) -> Option<(String, Value)> {
     Some(match text_at(item, "type") {
         "mcpToolCall" => {
             let (server, tool) = (text_at(item, "server"), text_at(item, "tool"));
@@ -223,7 +267,7 @@ pub fn as_step(item: &Value) -> Option<(String, Value)> {
         }
         "commandExecution" => (
             "Bash".to_string(),
-            json!({ "command": command(&item["command"]) }),
+            json!({ "command": shell.command(&item["command"]) }),
         ),
         "fileChange" => {
             let input = match changed_files(item).first() {
@@ -246,29 +290,74 @@ mod tests {
 
     #[test]
     fn the_shell_around_a_command_goes() {
-        let inner = |text: &str| command(&text.into());
+        let inner = |text: &str| LoginShell::default().command(&text.into());
         assert_eq!(inner("/bin/zsh -lc 'ls media'"), "ls media");
-        assert_eq!(inner("bash -c \"rm -rf x\""), "rm -rf x");
-        assert_eq!(inner("sh -c ls"), "ls");
+        assert_eq!(inner("/bin/bash -c \"rm -rf x\""), "rm -rf x");
+        assert_eq!(inner("/bin/sh -c ls"), "ls");
         assert_eq!(inner("ls -c 'x'"), "ls -c 'x'");
-        assert_eq!(inner(r#"zsh -lc "cat \"a b\" 'c'""#), r#"cat "a b" 'c'"#);
-        assert_eq!(inner(r#"zsh -lc 'cat '"'"'a'"'"''"#), "cat 'a'");
+        assert_eq!(
+            inner(r#"/bin/zsh -lc "cat \"a b\" 'c'""#),
+            r#"cat "a b" 'c'"#
+        );
+        assert_eq!(inner(r#"/bin/zsh -lc 'cat '"'"'a'"'"''"#), "cat 'a'");
     }
 
     #[test]
     fn a_line_that_is_more_than_a_shells_call_stays_whole() {
         for line in [
             "/bin/zsh -lc ls; rm x",
-            "sh -c 'ls' 'rm x'",
-            "sh -c 'ls' && sh -c 'rm x'",
-            "sh -c 'ls",
-            "sh -c \"ls $(rm x)\"",
-            "sh -c ls\nrm x",
-            "sh -c ls # 'x'",
-            "sh -xc 'ls'",
+            "/bin/sh -c 'ls' 'rm x'",
+            "/bin/sh -c 'ls' && /bin/sh -c 'rm x'",
+            "/bin/sh -c 'ls",
+            "/bin/sh -c \"ls $(rm x)\"",
+            "/bin/sh -c ls\nrm x",
+            "/bin/sh -c ls # 'x'",
+            "/bin/sh -xc 'ls'",
         ] {
-            assert_eq!(command(&line.into()), line);
+            assert_eq!(LoginShell::default().command(&line.into()), line);
         }
+    }
+
+    #[test]
+    fn only_a_shell_of_the_system_or_of_the_user_is_one() {
+        let own = LoginShell::of(Some("/opt/homebrew/bin/zsh"));
+        let line = |shell: &str| Value::from(format!("{shell} -lc 'cat notes.md'"));
+        for shell in ["/bin/zsh", "/bin/bash", "/opt/homebrew/bin/zsh"] {
+            assert_eq!(own.command(&line(shell)), "cat notes.md", "{shell}");
+        }
+        for shell in [
+            "zsh",
+            "./bash",
+            "graphics/zsh",
+            "/p/graphics/zsh",
+            "/bin/../p/sh",
+        ] {
+            assert_eq!(own.command(&line(shell)), line(shell), "{shell}");
+        }
+        for named in ["zsh", "graphics/zsh", "/bin/fish", "/usr/bin/env"] {
+            let own = LoginShell::of(Some(named));
+            assert_eq!(own.command(&line(named)), line(named), "{named}");
+        }
+    }
+
+    #[test]
+    fn a_project_and_every_folder_around_it_are_untrusted() {
+        let root = tempfile::tempdir().unwrap();
+        let real = root.path().canonicalize().unwrap();
+        let project = real.join("a \"b\".uncut");
+        let link = real.join("link");
+        std::fs::create_dir(&project).unwrap();
+        std::os::unix::fs::symlink(&project, &link).unwrap();
+        let [server, option, trust] = arguments(&link);
+        assert_eq!([server.as_str(), &option], ["app-server", "-c"]);
+        for folder in [Path::new("/"), &real, &link] {
+            let entry = format!("\"{}\"={{trust_level=\"untrusted\"}}", folder.display());
+            assert!(trust.contains(&entry), "{entry} isn't in {trust}");
+        }
+        assert!(
+            trust.contains(r#"/a \"b\".uncut"={trust_level="untrusted"}"#),
+            "{trust}"
+        );
     }
 
     #[test]

@@ -26,6 +26,7 @@ use crate::js::head;
 use crate::message::{self, Known, calls, directions, lines, mentions};
 use crate::notes::{self, Note, note_since};
 use crate::permissions::Access;
+use crate::session::codex_items::CodexItems;
 use crate::session::{SessionId, Setup, codex};
 use crate::{claude_skills, models, prompt, refusals};
 
@@ -285,6 +286,7 @@ impl Team {
             .loaded
             .as_ref()
             .map_or(0, |loaded| loaded.view.revision);
+        let shell = self.login_shell();
         let Some(member) = self.member_mut(&accepted.agent) else {
             return;
         };
@@ -344,7 +346,7 @@ impl Team {
             is_delivered: false,
             note_revision: composed.note_revision,
             writing: Default::default(),
-            codex_items: Default::default(),
+            codex_items: CodexItems::of(shell),
             trail: Default::default(),
             limits: Default::default(),
             tools: HashMap::new(),
