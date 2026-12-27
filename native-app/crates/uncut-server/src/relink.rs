@@ -33,7 +33,7 @@ pub(crate) fn relink(core: &Arc<Core>, asked: Relink) -> Answer<Relinked> {
         let path = Path::new(&asked.path);
         let found = match &asked.media_id {
             Some(id) => {
-                check_path(path).map_err(|problem| refusals::not_brought(problem))?;
+                check_path(path).map_err(refusals::not_brought)?;
                 found_beside(id, path, &gone, &open)
             }
             None => found_in(path, &gone),

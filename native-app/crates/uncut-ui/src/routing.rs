@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use gpui::{
-    AnyWindowHandle, App, Bounds, Entity, Global, MenuItem, Pixels, Point, Size,
-    WeakEntity, Window, WindowId, point, px,
+    AnyWindowHandle, App, Bounds, Entity, Global, MenuItem, Pixels, Point, Size, WeakEntity,
+    Window, WindowId, point, px,
 };
 use tokio::sync::mpsc;
 use uncut_protocol::RecentProject;

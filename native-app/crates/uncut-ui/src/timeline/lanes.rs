@@ -838,14 +838,17 @@ pub fn names_of(paths: &ExternalPaths) -> Vec<String> {
 }
 
 pub fn import_files(models: &Models, import: Import, window: &mut Window, cx: &mut App) {
-    let count = import.paths.len();
+    let paths = import.paths.clone();
     let answer = call::<MediaImport>(&models.session.read(cx).client, import);
     let session = models.session.clone();
     models.imports.update(cx, |_, cx| {
         cx.spawn_in(window, async move |this, cx| {
             let answer = answer.await;
             this.update_in(cx, |this, window, cx| match answer {
-                Ok(started) => this.announce(started.job_id, count, window, cx),
+                Ok(started) => {
+                    this.expect_tables(&started.job_id, &paths, window, cx);
+                    this.announce(started.job_id, paths.len(), window, cx);
+                }
                 Err(refusal) => session.update(cx, |_, cx| {
                     Session::say(refusal.message, window, cx);
                 }),

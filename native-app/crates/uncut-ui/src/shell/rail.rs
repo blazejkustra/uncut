@@ -75,13 +75,13 @@ fn menu(cx: &App) -> Vec<Entry> {
         let item = Item::new(section.look().1, move |_, cx| {
             prefer(cx, |it| it.rail.toggle(section));
         });
-        let why = (is_shown && is_last).then(|| "One section has to stay");
+        let why = (is_shown && is_last).then_some("One section has to stay");
         Entry::from(item.checked(is_shown).disabled(why))
     });
     let reset = Item::new("Reset the sections", |_, cx| {
         prefer(cx, |it| it.rail = Rail::default());
     });
-    let is_usual = (*rail == Rail::default()).then(|| "They are as usual");
+    let is_usual = (*rail == Rail::default()).then_some("They are as usual");
     let hint = Entry::Note("Drag a section to move it".into());
     let last = [Entry::Line, reset.disabled(is_usual).into(), hint];
     sections.chain(last).collect()
@@ -167,7 +167,10 @@ mod tests {
         rail.bring(Section::Record, Section::Media);
         assert_eq!(rail.all()[..2], [Section::Record, Section::Media]);
         rail.bring(Section::Record, Section::Transcript);
-        assert_eq!(rail.all()[..3], [Section::Media, Section::Transcript, Section::Record]);
+        assert_eq!(
+            rail.all()[..3],
+            [Section::Media, Section::Transcript, Section::Record]
+        );
         for section in Section::ALL {
             rail.toggle(section);
         }

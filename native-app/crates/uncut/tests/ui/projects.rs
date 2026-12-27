@@ -43,7 +43,9 @@ fn a_change_by_another_app_is_told_with_what_it_did() {
     fs::write(place.film().join("project.json"), text).unwrap();
     app.until("the news", |app| {
         let toast = app.state()["toast"].clone();
-        toast.as_str().is_some_and(|toast| toast.contains("changed this project"))
+        toast
+            .as_str()
+            .is_some_and(|toast| toast.contains("changed this project"))
     });
     app.press("See what");
     app.picture("outside-change");
@@ -58,7 +60,9 @@ fn leaving_asks_only_when_something_would_be_lost() {
     let at = app.on_lane("V2", title["start"].as_f64().unwrap() + 30.0);
     app.click(at);
     app.key("delete");
-    app.until("the trouble", |app| app.says("Not saved. The disk is full."));
+    app.until("the trouble", |app| {
+        app.says("Not saved. The disk is full.")
+    });
     app.key("cmd+w");
     app.until("the question", |app| app.says("Leave this project?"));
     app.picture("leave");
@@ -106,6 +110,9 @@ fn a_name_has_at_most_a_hundred_letters() {
     app.key("return");
     app.until("renamed", |_| place.saved()["name"] != "Film");
     let name = place.saved()["name"].clone();
-    assert_eq!(name.as_str().map(|name| name.chars().count() <= 100), Some(true));
+    assert_eq!(
+        name.as_str().map(|name| name.chars().count() <= 100),
+        Some(true)
+    );
     assert_eq!(app.state()["trouble"], Value::Null);
 }

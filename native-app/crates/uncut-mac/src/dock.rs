@@ -1,9 +1,9 @@
 //! The app's icon in the Dock, with a bar while something is written.
 
 use block2::RcBlock;
+use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2::runtime::Bool;
-use objc2::MainThreadMarker;
 use objc2_app_kit::{NSApplication, NSBezierPath, NSColor, NSCompositingOperation, NSImage};
 use objc2_foundation::{NSPoint, NSRect, NSSize, ns_string};
 
@@ -27,11 +27,17 @@ fn with_bar(icon: Retained<NSImage>, part: f64) -> Retained<NSImage> {
         let copy = NSCompositingOperation::SourceOver;
         icon.drawInRect_fromRect_operation_fraction(whole, NSRect::ZERO, copy, 1.0);
         let (x, y, width, height) = BAR;
-        pill(BAR, &NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.0, 0.0, 0.75));
+        pill(
+            BAR,
+            &NSColor::colorWithSRGBRed_green_blue_alpha(0.0, 0.0, 0.0, 0.75),
+        );
         let thick = height - 2.0 * EDGE;
         let long = ((width - 2.0 * EDGE) * part.clamp(0.0, 1.0)).max(thick);
         let done = (x + EDGE, y + EDGE, long, thick);
-        pill(done, &NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 1.0, 1.0, 1.0));
+        pill(
+            done,
+            &NSColor::colorWithSRGBRed_green_blue_alpha(1.0, 1.0, 1.0, 1.0),
+        );
         Bool::YES
     });
     NSImage::imageWithSize_flipped_drawingHandler(NSSize::new(SIDE, SIDE), false, &draw)

@@ -69,7 +69,10 @@ impl GpuiView {
         frame.origin.y = top - height;
         if let Some(screen) = window.screen() {
             let room = screen.visibleFrame();
-            let (right, above) = (room.origin.x + room.size.width, room.origin.y + room.size.height);
+            let (right, above) = (
+                room.origin.x + room.size.width,
+                room.origin.y + room.size.height,
+            );
             frame.size.width = width.min(room.size.width);
             frame.size.height = height.min(room.size.height);
             let (most_x, most_y) = (right - frame.size.width, above - frame.size.height);

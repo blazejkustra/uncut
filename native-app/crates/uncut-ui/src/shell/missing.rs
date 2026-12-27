@@ -41,7 +41,14 @@ fn choose(missing: &Entity<Missing>, media: Option<Id>, window: &mut Window, cx:
         files: is_file,
         directories: !is_file,
         multiple: false,
-        prompt: Some(if is_file { "Use this file" } else { "Look here" }.into()),
+        prompt: Some(
+            if is_file {
+                "Use this file"
+            } else {
+                "Look here"
+            }
+            .into(),
+        ),
     });
     let missing = missing.clone();
     window
@@ -80,7 +87,11 @@ impl MissingSheet {
             .flex_1()
             .min_w_0()
             .child(words(gone.name.clone(), theme::BODY, theme::TEXT).truncate())
-            .child(words(under.clone(), theme::SMALL, ink).truncate().text_ellipsis_middle());
+            .child(
+                words(under.clone(), theme::SMALL, ink)
+                    .truncate()
+                    .text_ellipsis_middle(),
+            );
         div()
             .id(id("missing"))
             .role(Role::ListItem)
@@ -90,10 +101,16 @@ impl MissingSheet {
             .items_center()
             .gap(px(12.0))
             .h(px(52.0))
-            .tooltip(Tip::view(gone.path.clone().into(), SharedString::default(), None))
+            .tooltip(Tip::view(
+                gone.path.clone().into(),
+                SharedString::default(),
+                None,
+            ))
             .on_drop(move |paths: &ExternalPaths, window, cx| {
                 cx.stop_propagation();
-                let Some(path) = paths.paths().first() else { return };
+                let Some(path) = paths.paths().first() else {
+                    return;
+                };
                 let media = (!path.is_dir()).then(|| taken.clone());
                 let path = path.display().to_string();
                 takes.update(cx, |missing, cx| missing.link(media, path, window, cx));
@@ -115,7 +132,11 @@ impl Render for MissingSheet {
         };
         let help = "Uncut plays files from where they are. Choose the folder they were moved to, or \
                     drop it here.";
-        let rows: Vec<_> = missing.gone().iter().map(|gone| self.row(gone, cx)).collect();
+        let rows: Vec<_> = missing
+            .gone()
+            .iter()
+            .map(|gone| self.row(gone, cx))
+            .collect();
         let list = div()
             .id("missing-files")
             .role(Role::List)
@@ -184,7 +205,12 @@ pub fn notice(models: &Models, cx: &App) -> Option<AnyElement> {
         .rounded(theme::RADIUS_CONTROL)
         .bg(theme::RAISED)
         .child(icon(Icon::Warning, 14.0, theme::WARNING))
-        .child(words(text, theme::SMALL, theme::TEXT).flex_1().min_w_0().truncate())
+        .child(
+            words(text, theme::SMALL, theme::TEXT)
+                .flex_1()
+                .min_w_0()
+                .truncate(),
+        )
         .child(find);
     Some(line.into_any_element())
 }

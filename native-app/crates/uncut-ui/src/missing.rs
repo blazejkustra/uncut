@@ -105,7 +105,9 @@ impl Missing {
 
     fn files(&self, cx: &App) -> Vec<(Id, String)> {
         let open = self.session.read(cx).open();
-        let media = open.into_iter().flat_map(|open| &open.snapshot.project.media);
+        let media = open
+            .into_iter()
+            .flat_map(|open| &open.snapshot.project.media);
         let files = media.map(|media| (media.id.clone(), media.path.clone()));
         files.collect()
     }
@@ -128,8 +130,7 @@ impl Missing {
                     return;
                 };
                 let is_whole = gone.is_empty();
-                let taken =
-                    this.update_in(cx, |this, window, cx| this.take(gone, window, cx));
+                let taken = this.update_in(cx, |this, window, cx| this.take(gone, window, cx));
                 if is_whole || taken.is_err() {
                     return;
                 }
@@ -224,7 +225,9 @@ impl Missing {
                 Popups::toast(Toast::new(found), window, cx);
             }
             left => {
-                let left = count_words(left).replace(" is ", " is still ").replace(" are ", " are still ");
+                let left = count_words(left)
+                    .replace(" is ", " is still ")
+                    .replace(" are ", " are still ");
                 self.note = Some(format!("{found}, {left}.").into());
             }
         }

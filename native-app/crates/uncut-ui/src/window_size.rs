@@ -1,5 +1,7 @@
 //! A window without a project and one with a project each come back in the size they were left in.
 
+use std::rc::Rc;
+
 use gpui::{App, Global, Window};
 use serde::{Deserialize, Serialize};
 
@@ -48,12 +50,29 @@ pub fn first(is_open: bool, asked: Size, cx: &App) -> Size {
     }
 }
 
-/// The window has a project now, or none any more.
-pub fn fit(is_open: bool, host: &dyn WindowHost, view: WindowView, window: &Window, cx: &App) {
-    if follows(cx) && !window.is_fullscreen() {
-        let (width, height) = preferences(cx).window_sizes.of(is_open);
-        host.set_size(view, (width.into(), height.into()));
-    }
+/// The window has a project now, or none any more. GPUI misses a new size while it updates the
+/// window, so it is set right after.
+pub fn fit(
+    is_open: bool,
+    least: (f64, f64),
+    host: Rc<dyn WindowHost>,
+    view: WindowView,
+    window: &mut Window,
+    cx: &App,
+) {
+    window
+        .spawn(cx, async move |cx| {
+            let wanted = cx.update(|window, cx| {
+                let is_free = follows(cx) && !window.is_fullscreen();
+                is_free.then(|| preferences(cx).window_sizes.of(is_open))
+            });
+            let Ok(wanted) = wanted else { return };
+            host.set_least_size(view, least);
+            if let Some((width, height)) = wanted {
+                host.set_size(view, (width.into(), height.into()));
+            }
+        })
+        .detach();
 }
 
 pub fn keep(is_open: bool, window: &Window, cx: &mut App) {

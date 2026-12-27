@@ -1,9 +1,9 @@
 //! Everything that needs macOS.
 #![cfg(target_os = "macos")]
 
-pub mod capture;
 mod awake;
 mod bin;
+pub mod capture;
 pub mod decode;
 mod dock;
 pub mod encode;

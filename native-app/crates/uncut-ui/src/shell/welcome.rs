@@ -514,16 +514,16 @@ impl Welcome {
                 action("open-project", "Open", Icon::FolderOpen, "⌘O")
                     .on_press(|_, window, cx| choose_project(window, cx)),
             )
-            .child(action("record", "Record", Icon::Record, "").on_press(
-                move |_, window, cx| {
+            .child(
+                action("record", "Record", Icon::Record, "").on_press(move |_, window, cx| {
                     let welcome = record.clone();
                     welcome.update(cx, |this, cx| {
                         let desk = this.models.desk.clone();
                         desk.update(cx, |desk, cx| desk.open_section(Section::Record, cx));
                         this.new_project(window, cx);
                     });
-                },
-            ))
+                }),
+            )
     }
 
     fn card(&self, dir: &str, height: u32, cx: &mut Context<Self>) -> Option<Card> {

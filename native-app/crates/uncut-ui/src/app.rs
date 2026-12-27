@@ -7,8 +7,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, AppContext as _, Bounds, Global, QuitMode, TitlebarOptions, Window,
-    WindowBounds, WindowOptions, point, px, size,
+    App, AppContext as _, Bounds, Global, QuitMode, TitlebarOptions, Window, WindowBounds,
+    WindowOptions, point, px, size,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -99,8 +99,9 @@ fn window_options(is_driven: bool, wanted: (f32, f32), cx: &mut App) -> WindowOp
     let wanted = size(px(wanted.0), px(wanted.1));
     let bounds = match is_driven {
         true => Bounds::new(point(px(0.0), px(40.0)), wanted),
-        false => routing::beside_front(wanted, cx)
-            .unwrap_or_else(|| Bounds::centered(None, wanted, cx)),
+        false => {
+            routing::beside_front(wanted, cx).unwrap_or_else(|| Bounds::centered(None, wanted, cx))
+        }
     };
     let (width, height) = WELCOME_LEAST;
     WindowOptions {

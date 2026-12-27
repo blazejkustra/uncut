@@ -8,9 +8,10 @@ use tokio::sync::mpsc;
 use uncut_core::Timeline;
 use uncut_model::{Id, Project};
 use uncut_protocol::{
-    CanvasSize, Client, CopyFor, Edit, HistoryJump, Method, NewProject, Nothing, ProjectAt, ProjectClose,
-    ProjectCopy, ProjectCreate, ProjectEdit, ProjectOpen, ProjectRedo, ProjectReload, ProjectSnapshot, ProjectSubscribe,
-    ProjectUndo, Refusal, RevisionAt, Subscription, call, subscribe,
+    CanvasSize, Client, CopyFor, Edit, HistoryJump, Method, NewProject, Nothing, ProjectAt,
+    ProjectClose, ProjectCopy, ProjectCreate, ProjectEdit, ProjectOpen, ProjectRedo, ProjectReload,
+    ProjectSnapshot, ProjectSubscribe, ProjectUndo, Refusal, RevisionAt, Subscription, call,
+    subscribe,
 };
 
 use crate::names::Names;

@@ -1,5 +1,6 @@
 //! The imports of the server: how far they are, and which files it couldn't take.
 
+use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -21,6 +22,8 @@ pub struct Imports {
     session: Entity<Session>,
     jobs: Vec<ImportJob>,
     announced: Option<Announced>,
+    /// The colour tables that were asked for, by their job. Nothing else shows that they are here.
+    tables: Vec<(String, Vec<String>)>,
     _updates: Subscription,
 }
 
@@ -79,6 +82,24 @@ fn announce_timeline(name: String, lost: Vec<String>, window: &mut Window, cx: &
     Popups::toast(toast, window, cx);
 }
 
+fn is_table(path: &str) -> bool {
+    let ending = Path::new(path).extension();
+    ending.is_some_and(|ending| ending.eq_ignore_ascii_case("cube"))
+}
+
+fn new_tables(asked: &[String], result: &ImportResult) -> Option<String> {
+    let was_left = |path: &String| {
+        let failed = result.failed.iter().any(|it| it.path == *path);
+        failed || result.skipped.iter().any(|it| it.path == *path)
+    };
+    let mut new = asked.iter().filter(|path| !was_left(path));
+    let name = file_name(new.next()?);
+    Some(match new.count() {
+        0 => format!("{name} is a look of this project now"),
+        more => format!("{name} and {more} more are looks of this project now"),
+    })
+}
+
 fn trouble(job: &ImportJob) -> Option<String> {
     match job.phase {
         ImportPhase::Failed => {
@@ -110,6 +131,7 @@ impl Imports {
             session: session.clone(),
             jobs: Vec::new(),
             announced: None,
+            tables: Vec::new(),
             _updates: updates,
         }
     }
@@ -130,10 +152,40 @@ impl Imports {
             self.jobs = jobs;
             cx.notify();
         }
+        self.tell_tables(window, cx);
         let announced = self.announced.as_ref();
         let is_over = announced.is_some_and(|it| !self.is_running(&it.job));
         if is_over && let Some(over) = self.announced.take() {
             Popups::withdraw_toast(over.toast, window, cx);
+        }
+    }
+
+    /// Says when the `.cube` files among these are looks of the project.
+    pub fn expect_tables(
+        &mut self,
+        job: &str,
+        paths: &[String],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let tables: Vec<String> = paths.iter().filter(|it| is_table(it)).cloned().collect();
+        if !tables.is_empty() {
+            self.tables.push((job.to_string(), tables));
+            self.tell_tables(window, cx);
+        }
+    }
+
+    fn tell_tables(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let jobs = &self.jobs;
+        let over = self.tables.extract_if(.., |(job, _)| {
+            jobs.iter().any(|it| it.id == *job && !is_active(it))
+        });
+        for (job, tables) in over.collect::<Vec<_>>() {
+            let done = self.jobs.iter().find(|it| it.id == job);
+            let result = done.and_then(|job| job.result.as_ref());
+            if let Some(news) = result.and_then(|result| new_tables(&tables, result)) {
+                Popups::toast(Toast::new(news), window, cx);
+            }
         }
     }
 
@@ -191,6 +243,18 @@ mod tests {
             path: format!("/tmp/{name}"),
             message: "It has no pictures or sound.".to_string(),
         }
+    }
+
+    #[test]
+    fn colour_tables_that_came_are_named() {
+        let mut result = ImportResult::default();
+        let asked = ["/tmp/Warm.cube", "/tmp/Cold.CUBE"].map(String::from);
+        assert!(asked.iter().all(|path| is_table(path)));
+        let both = "Warm.cube and 1 more are looks of this project now";
+        assert_eq!(new_tables(&asked, &result).as_deref(), Some(both));
+        result.failed.push(failed("Warm.cube"));
+        let one = "Cold.CUBE is a look of this project now";
+        assert_eq!(new_tables(&asked, &result).as_deref(), Some(one));
     }
 
     #[test]

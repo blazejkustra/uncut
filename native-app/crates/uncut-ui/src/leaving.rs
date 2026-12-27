@@ -5,12 +5,11 @@ use std::time::Duration;
 
 use gpui::{
     App, AppContext as _, Context, Global, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, WindowId, div, px,
+    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, WindowId, div, px,
 };
 use tokio::sync::mpsc;
-use uncut_protocol::{
-    GenerateJob, GenerateJobs, GenerateKind, Nothing, Subscription, subscribe,
-};
+use uncut_protocol::{GenerateJob, GenerateJobs, GenerateKind, Nothing, Subscription, subscribe};
 
 use crate::agent::{Order, Status};
 use crate::assets::Icon;
@@ -150,7 +149,10 @@ fn of_window(models: &Models, cx: &App) -> Vec<Pending> {
     let exports = models.exports.read(cx).all().iter();
     let exports = exports.filter(|job| is_active(job)).map(|job| {
         let state = short_words(job).to_lowercase();
-        running(format!("{} is being exported, {state}", file_name(&job.output)))
+        running(format!(
+            "{} is being exported, {state}",
+            file_name(&job.output)
+        ))
     });
     let made = models.generations.read(cx).jobs.iter();
     let made = made.filter(|job| runs(job)).map(|job| {
@@ -225,16 +227,26 @@ impl LeaveSheet {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe_in(&models.session, window, |this, _, window, cx| this.look(window, cx))
-            .detach();
-        cx.observe_in(&models.exports, window, |this, _, window, cx| this.look(window, cx))
-            .detach();
-        cx.observe_in(&models.imports, window, |this, _, window, cx| this.look(window, cx))
-            .detach();
-        cx.observe_in(&models.talk, window, |this, _, window, cx| this.look(window, cx))
-            .detach();
-        cx.observe_in(&models.links, window, |this, _, window, cx| this.look(window, cx))
-            .detach();
+        cx.observe_in(&models.session, window, |this, _, window, cx| {
+            this.look(window, cx)
+        })
+        .detach();
+        cx.observe_in(&models.exports, window, |this, _, window, cx| {
+            this.look(window, cx)
+        })
+        .detach();
+        cx.observe_in(&models.imports, window, |this, _, window, cx| {
+            this.look(window, cx)
+        })
+        .detach();
+        cx.observe_in(&models.talk, window, |this, _, window, cx| {
+            this.look(window, cx)
+        })
+        .detach();
+        cx.observe_in(&models.links, window, |this, _, window, cx| {
+            this.look(window, cx)
+        })
+        .detach();
         cx.observe_in(&models.generations, window, |this, _, window, cx| {
             this.look(window, cx);
         })
@@ -311,8 +323,16 @@ fn first_large(verb: &str) -> String {
 impl Render for LeaveSheet {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let lines = self.left.iter().enumerate().map(|(index, it)| {
-            let ink = if it.is_unsaved { theme::WARNING } else { theme::TEXT_3 };
-            let sign = if it.is_unsaved { Icon::Warning } else { Icon::Info };
+            let ink = if it.is_unsaved {
+                theme::WARNING
+            } else {
+                theme::TEXT_3
+            };
+            let sign = if it.is_unsaved {
+                Icon::Warning
+            } else {
+                Icon::Info
+            };
             div()
                 .id(index)
                 .role(Role::ListItem)
@@ -352,8 +372,7 @@ impl Render for LeaveSheet {
             true => Button::primary("leave-now", at_once),
             false => Button::secondary("leave-now", at_once),
         };
-        let stop = stop
-            .on_press(cx.listener(|this, _, window, cx| this.stop(window, cx)));
+        let stop = stop.on_press(cx.listener(|this, _, window, cx| this.stop(window, cx)));
         let mut buttons = vec![cancel.into_any_element(), stop.into_any_element()];
         if !self.waits && !is_done {
             let wait = Button::primary("wait", wait)
@@ -361,7 +380,12 @@ impl Render for LeaveSheet {
             buttons.push(wait.into_any_element());
         }
         let nothing = is_done.then(|| words("Everything is done.", theme::BODY, theme::TEXT_2));
-        let content = div().flex().flex_col().child(list).children(waits).children(nothing);
+        let content = div()
+            .flex()
+            .flex_col()
+            .child(list)
+            .children(waits)
+            .children(nothing);
         sheet(self.leave.title(), WIDTH, content, buttons)
     }
 }
@@ -418,7 +442,9 @@ pub fn may_close(models: &Models, window: &mut Window, cx: &mut App) -> bool {
     if is_settled(models, window, cx) && pending(Leave::Window, models, cx).is_empty() {
         return true;
     }
-    ask(Leave::Window, models, window, cx, |window, _| window.remove_window());
+    ask(Leave::Window, models, window, cx, |window, _| {
+        window.remove_window()
+    });
     false
 }
 
@@ -434,8 +460,14 @@ mod tests {
             is_unsaved: true,
         };
         let of = |left: &[Pending]| choices(Leave::App, left);
-        assert_eq!(of(&[export.clone()]), ("Stop and quit".into(), "Wait"));
-        assert_eq!(of(&[edit.clone()]), ("Discard and quit".into(), "Save"));
+        assert_eq!(
+            of(std::slice::from_ref(&export)),
+            ("Stop and quit".into(), "Wait")
+        );
+        assert_eq!(
+            of(std::slice::from_ref(&edit)),
+            ("Discard and quit".into(), "Save")
+        );
         let both = of(&[edit, export]);
         assert_eq!(both, ("Discard, stop and quit".into(), "Save and wait"));
         assert_eq!(of(&[]).0, "Quit");

@@ -56,8 +56,8 @@ use self::inspector::Inspector;
 use self::library::Library;
 pub use self::library::add_to_timeline;
 pub use self::link::{open as import_from_link, open_with as import_this_link};
-pub use self::rail::Rail;
 pub use self::missing::open as find_missing;
+pub use self::rail::Rail;
 use self::title_bar::TitleBar;
 pub use self::title_bar::drag_area;
 use self::viewer::Viewer;
@@ -361,10 +361,7 @@ impl Shell {
         let is_open = self.is_open(cx);
         let least = if is_open { EDITOR_LEAST } else { WELCOME_LEAST };
         let (host, view) = (self.models.host.clone(), self.view);
-        window.defer(cx, move |window, cx| {
-            host.set_least_size(view, least);
-            window_size::fit(is_open, &*host, view, window, cx);
-        });
+        window_size::fit(is_open, least, host, view, window, cx);
         self.read_recents(window, cx);
         if is_open {
             go_home(window, cx);
@@ -965,9 +962,15 @@ impl Render for Shell {
             }))
             .on_action(cx.listener(|this, _: &menus::NewProject, window, cx| {
                 let welcome = this.welcome.clone();
-                leaving::ask(Leave::Project, &this.models, window, cx, move |window, cx| {
-                    welcome.update(cx, |welcome, cx| welcome.new_project(window, cx));
-                });
+                leaving::ask(
+                    Leave::Project,
+                    &this.models,
+                    window,
+                    cx,
+                    move |window, cx| {
+                        welcome.update(cx, |welcome, cx| welcome.new_project(window, cx));
+                    },
+                );
             }))
             .on_action(|_: &menus::OpenProject, window, cx| welcome::choose_project(window, cx))
             .on_action(cx.listener(|this, _: &menus::CloseProject, window, cx| {

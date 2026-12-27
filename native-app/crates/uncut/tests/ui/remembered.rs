@@ -41,7 +41,9 @@ fn an_export_starts_as_the_last_one_was_and_can_be_made_again() {
     press_last(&mut app, "Codec, H.264");
     app.press("HEVC");
     app.key("cmd+return");
-    app.until("exported", |app| app.state()["exports"][0]["phase"] == "done");
+    app.until("exported", |app| {
+        app.state()["exports"][0]["phase"] == "done"
+    });
     let film = folder.join("Film.mp4");
     let first = fs::metadata(&film).unwrap().modified().unwrap();
     app.picture("export-done");
@@ -124,7 +126,9 @@ fn the_first_clip_gives_a_new_project_its_shape() {
     app.key("cmd+n");
     app.write("From a clip");
     app.press("Create project");
-    app.until("made", |app| app.state()["project"]["name"] == "From a clip");
+    app.until("made", |app| {
+        app.state()["project"]["name"] == "From a clip"
+    });
     let clip = place.clip("shot.mp4", 1);
     app.tell(json!({ "do": "drop", "x": 600, "y": 400, "paths": [clip] }));
     let saved = app.home().join("Movies/From a clip.uncut/project.json");

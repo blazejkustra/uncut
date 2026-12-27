@@ -150,7 +150,8 @@ impl Exports {
         let started = cx.spawn(async move |this, cx| {
             let started = started.await?;
             let job = started.job_id.clone();
-            this.update(cx, |this, _| this.asked.insert(job, export)).ok();
+            this.update(cx, |this, _| this.asked.insert(job, export))
+                .ok();
             Ok(started)
         });
         Box::pin(started)

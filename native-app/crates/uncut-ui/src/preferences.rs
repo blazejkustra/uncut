@@ -118,9 +118,7 @@ impl Default for Preferences {
             snapping: true,
             photo_seconds: PHOTO_SECONDS.1,
             text_seconds: TEXT_SECONDS.1,
-            closed_sections: ["Adjust", "Animation", "Track"]
-                .map(str::to_string)
-                .into(),
+            closed_sections: ["Adjust", "Animation", "Track"].map(str::to_string).into(),
             lists_media: false,
             skimming: true,
             transition_seconds: None,

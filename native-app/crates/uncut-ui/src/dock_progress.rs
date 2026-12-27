@@ -70,9 +70,15 @@ mod tests {
         let mut ids = Vec::new();
         let of = |ids: &mut Vec<String>, jobs: &[ExportJob]| part(ids, jobs);
         let waiting = job("b", "queued", 0.0);
-        assert_eq!(of(&mut ids, &[job("a", "rendering", 0.5), waiting.clone()]), Some(0.25));
+        assert_eq!(
+            of(&mut ids, &[job("a", "rendering", 0.5), waiting.clone()]),
+            Some(0.25)
+        );
         assert_eq!(of(&mut ids, &[job("a", "done", 1.0), waiting]), Some(0.5));
-        assert_eq!(of(&mut ids, &[job("a", "done", 1.0), job("b", "failed", 0.4)]), None);
+        assert_eq!(
+            of(&mut ids, &[job("a", "done", 1.0), job("b", "failed", 0.4)]),
+            None
+        );
         assert!(ids.is_empty());
     }
 }
