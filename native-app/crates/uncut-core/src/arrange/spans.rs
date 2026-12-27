@@ -78,7 +78,28 @@ pub fn spans_of(round: &Round, item: &Item, taken: &mut Taken) -> Vec<Span> {
         };
     }
     spans.sort_by(|one, other| one.from.total_cmp(&other.from));
+    if shows_by_in_point(round.before, item) {
+        close_seams(&mut spans, speed_of(item));
+    }
     spans
+}
+
+/// An in point is a whole frame of the media, which in slow motion lasts several of the timeline.
+fn is_same_moment(one: Frame, other: Frame, speed: f64) -> bool {
+    (one - other).abs() * speed < 1.0
+}
+
+/// Pieces less than a frame of the media apart were next to each other.
+fn close_seams(spans: &mut [Span], speed: f64) {
+    for index in 1..spans.len() {
+        let seam = spans[index - 1].to;
+        let span = &mut spans[index];
+        if is_same_moment(span.from, seam, speed) && !span.is_foreign {
+            span.shift += span.from - seam;
+            span.to += seam - span.from;
+            span.from = seam;
+        }
+    }
 }
 
 fn span_of(round: &Round, item: &Item, piece: &Arc<Item>, is_lone: bool) -> Span {
@@ -92,7 +113,14 @@ fn span_of(round: &Round, item: &Item, piece: &Arc<Item>, is_lone: bool) -> Span
     let from = if is_foreign {
         now
     } else if shows_by_in_point(round.before, item) {
-        before + number::round((in_frame(piece) - in_frame(item)) / speed)
+        let cut = in_frame(piece) - in_frame(item);
+        let near = before + number::round(cut / speed);
+        let to_the_end = before + item.duration - piece.duration;
+        if is_lone && cut != 0.0 && is_same_moment(near, to_the_end, speed) {
+            to_the_end
+        } else {
+            near
+        }
     } else if is_lone && piece.duration == item.duration {
         before
     } else {

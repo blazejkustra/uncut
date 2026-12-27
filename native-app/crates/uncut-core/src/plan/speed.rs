@@ -7,7 +7,7 @@ use super::fields::Fields;
 use super::{GONE, Plan, Planned, drop_transitions};
 use crate::arrange::{retime_set, update_item};
 use crate::edit::{speed_keys_within, whole_source_frames};
-use crate::source::{known_length, media_of, reversed_range};
+use crate::source::{Stock, known_length, media_of, reversed_range};
 
 /// The speeds the interface offers.
 pub const SPEED_PRESETS: [f64; 9] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0];
@@ -128,7 +128,9 @@ impl Desk {
         }
         let media = self.media_of(item);
         let media = media.filter(|media| media.kind != MediaKind::Image);
-        let media = media.ok_or("A still picture has no speed.")?;
+        if media.is_none() {
+            return Err("A still picture has no speed.".to_owned());
+        }
         spot.check_unlocked()?;
         if !(SLOWEST..=FASTEST).contains(&speed) {
             return Err(format!("Pick a speed from {SLOWEST}× to {FASTEST}×."));
@@ -145,11 +147,14 @@ impl Desk {
         } else {
             item.duration * (old / new)
         };
-        let duration = fit_media(item, media, new, round(wanted).max(1.0));
+        let from = item.in_frame.unwrap_or(0.0);
+        let stock = Stock::of(self.project(), item);
+        let (starts, duration) = stock.fit(from, new, round(wanted).max(1.0));
         let set = Fields::new()
             .when(new == 1.0, |fields| fields.null("speed"))
             .when(new != 1.0, |fields| fields.number("speed", new))
             .number("duration", duration)
+            .when(starts != from, |fields| fields.number("in", starts))
             .when(is_ramped, |fields| fields.null("speedKeys"));
         let set = match keep_pitch {
             Some(true) => set.null("keepPitch"),
@@ -200,7 +205,11 @@ impl Desk {
             try_sentence(self.project(), &without)?;
             return Ok(answer(without));
         }
-        if problem.contains("overlaps") {
+        let is_in_the_way = problem.contains("overlaps");
+        if is_in_the_way && item.item_type == ItemType::Audio {
+            return self.draft(&ops).map(|_| answer(ops));
+        }
+        if is_in_the_way {
             return Err(format!(
                 "There's no room on this track for it {}: move the next item first.",
                 change.why
@@ -372,19 +381,6 @@ fn unchanged(item: &Item) -> Retime {
 
 fn is_looped_or_held(item: &Item) -> bool {
     item.loops == Some(true) || item.hold == Some(true)
-}
-
-/// The length cut to what the media has. A looped item and a held clip play on past its end.
-fn fit_media(item: &Item, media: &Media, speed: f64, duration: Frame) -> Frame {
-    let is_held = item.item_type == ItemType::Clip && item.hold == Some(true);
-    let length = known_length(media).filter(|_| item.loops != Some(true) && !is_held);
-    let from = item.in_frame.unwrap_or(0.0);
-    match length {
-        Some(length) if from + duration * speed > length => {
-            f64::max(1.0, ((length - from) / speed).floor())
-        }
-        _ => duration,
-    }
 }
 
 /// Whole media frames that an item plays in its first `local` frames: how far its in point goes

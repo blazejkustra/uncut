@@ -2,9 +2,12 @@
 
 mod follow;
 mod gaps;
+mod make_room;
 mod retime;
 mod round;
 mod spans;
+#[cfg(test)]
+mod tests;
 
 use std::collections::HashSet;
 use std::sync::Arc;

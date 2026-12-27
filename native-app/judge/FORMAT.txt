@@ -35,6 +35,8 @@ A file is JSON, one object per line, UTF-8. A line is a definition or a case.
     input        its arguments
     tolerance    a rule of tolerances.toml
     source       the generator command, or the test file and line it was recorded from
+                 "ours on purpose" in it: the answer is the native app's, which does better there.
+                 New ones of ts/generate.ts expect the old answer.
     expect       {"ok": value} or {"refused": {"kind", "message", "details"}}
                  A program that answers must never read it.
 

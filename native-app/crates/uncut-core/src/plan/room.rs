@@ -77,7 +77,7 @@ pub(super) fn span_of(item: &Item) -> (Frame, Frame) {
     (start, start + item.duration)
 }
 
-pub(super) fn is_free(track: &Track, start: Frame, duration: Frame) -> bool {
+pub(crate) fn is_free(track: &Track, start: Frame, duration: Frame) -> bool {
     let end = start + duration;
     track.items.iter().all(|item| {
         let (busy, busy_end) = span_of(item);
@@ -100,7 +100,7 @@ pub(super) fn slot_at<'a>(items: impl IntoIterator<Item = &'a Arc<Item>>, middle
 }
 
 /// `base`, or the first of `base 2`, `base 3` and so on that no track is called.
-pub(super) fn free_name<'a>(names: impl Iterator<Item = &'a str>, base: &str) -> String {
+pub(crate) fn free_name<'a>(names: impl Iterator<Item = &'a str>, base: &str) -> String {
     let used: HashSet<_> = names.collect();
     if !used.contains(base) {
         return base.to_owned();

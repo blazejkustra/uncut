@@ -123,7 +123,7 @@ impl Session {
             while let Some(update) = receive.recv().await {
                 let taken = this.update_in(cx, |this, window, cx| match update {
                     Ok(snapshot) => this.hear(snapshot, cx),
-                    Err(refusal) => Self::complain(&refusal, window, cx),
+                    Err(refusal) => this.complain(&refusal, window, cx),
                 });
                 if taken.is_err() {
                     break;
@@ -378,8 +378,8 @@ impl Session {
         (self.ahead, self.heard) = (None, None);
     }
 
-    fn complain(refusal: &Refusal, window: &mut Window, cx: &mut Context<Self>) {
-        let text = refusal.message.clone();
+    fn complain(&self, refusal: &Refusal, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.names.read_prose(&refusal.message);
         window.defer(cx, move |window, cx| {
             Popups::toast(Toast::error(text), window, cx);
         });
@@ -409,7 +409,7 @@ impl Session {
             Ok(snapshot) => self.take(Some(snapshot), cx),
             Err(refusal) => {
                 self.set_draft(None, cx);
-                Self::complain(&refusal, window, cx);
+                self.complain(&refusal, window, cx);
             }
         }
     }
@@ -524,7 +524,7 @@ impl Session {
         }
         self.set_draft(None, cx);
         self.look_ahead(cx);
-        Self::complain(&refusal, window, cx);
+        self.complain(&refusal, window, cx);
     }
 
     pub fn create(
@@ -567,7 +567,7 @@ impl Session {
                         this.edit(Ok(plan), window, cx);
                     }
                 }
-                Err(refusal) => Self::complain(&refusal, window, cx),
+                Err(refusal) => this.complain(&refusal, window, cx),
             })
             .ok();
         })
@@ -634,7 +634,7 @@ impl Session {
             let answer = answer.await;
             this.update_in(cx, |this, window, cx| match answer {
                 Ok(()) => this.take(None, cx),
-                Err(refusal) => Self::complain(&refusal, window, cx),
+                Err(refusal) => this.complain(&refusal, window, cx),
             })
             .ok();
         })
@@ -748,7 +748,7 @@ impl Session {
             Ok(plan) => self.with_marks(self.settled(plan)),
             Err(reason) => {
                 self.preview(None, cx);
-                Self::say(reason, window, cx);
+                Self::say(self.names.read_prose(&reason), window, cx);
                 return;
             }
         };

@@ -2,11 +2,14 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use uncut_compat::json::{self, Object};
-use uncut_model::{Id, Item, JsonField, Media, MediaKind, Op, Project, Sequence, Track, TrackRole};
+use uncut_model::{
+    Frame, Id, Item, JsonField, Media, MediaKind, Op, Project, Sequence, Track, TrackRole,
+};
 
 use super::EditError;
 use super::loops::SharedLoops;
 use super::trail::Trail;
+use crate::source::known_length;
 
 /// Why the ops of an edit stop.
 pub(super) enum Halt {
@@ -169,6 +172,14 @@ impl Part<Media> {
         match self {
             Self::Read(media) => &media.id,
             Self::Unread(object) => text_of(object, "id").unwrap_or_default(),
+        }
+    }
+
+    /// How long it is, when that is known.
+    pub fn length(&self) -> Option<Frame> {
+        match self {
+            Self::Read(media) => known_length(media),
+            Self::Unread(_) => None,
         }
     }
 

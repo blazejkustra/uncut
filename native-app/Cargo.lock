@@ -9391,6 +9391,7 @@ dependencies = [
  "indexmap",
  "libm",
  "percent-encoding",
+ "proptest",
  "rustc-hash 2.1.5",
  "serde_json",
  "uncut-compat",

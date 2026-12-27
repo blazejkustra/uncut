@@ -31,6 +31,25 @@ impl Cutter<'_> {
         !media.is_some_and(Part::is_image)
     }
 
+    /// The in point that lies `frames` later, for a part of `rest` frames. In between two frames of
+    /// the media it is the nearer one, unless the part would then play past the media's end.
+    fn moment_after(&self, item: &Item, frames: Frame, rest: Frame) -> Frame {
+        let near = in_of(item) + whole_source_frames(item, frames);
+        let is_past = |length: Frame| near + item.source_frames(rest) > length;
+        if item.speed_curve().is_none() && self.length_for(item).is_some_and(is_past) {
+            return in_of(item) + (item.source_frames(frames) + RAMP_SLACK).floor();
+        }
+        near
+    }
+
+    /// The length of the media, when the item can run out of it.
+    fn length_for(&self, item: &Item) -> Option<Frame> {
+        let is_held = item.item_type == ItemType::Clip && item.hold == Some(true);
+        let id = media_id(item).filter(|_| item.loops != Some(true) && !is_held)?;
+        let media = self.media.iter().find(|media| media.id() == id)?;
+        media.length()
+    }
+
     /// Takes frames off one end of an item, or gives it some back when negative.
     pub fn trim(&self, item: &mut Item, edge: Edge, frames: Frame) -> Result<(), Halt> {
         if item.duration - frames < 1.0 {
@@ -67,7 +86,7 @@ impl Cutter<'_> {
                 item.skips = skips_from(&skips, frames);
             }
         } else if self.has_moment(item) {
-            item.in_frame = Some(in_of(item) + whole_source_frames(item, frames));
+            item.in_frame = Some(self.moment_after(item, frames, item.duration));
         }
         if let Some(keys) = &item.speed_keys {
             item.speed_keys = Some(speed_keys_within(moved(keys, frames), item.duration));
@@ -128,7 +147,7 @@ impl Cutter<'_> {
                 item.id
             ));
         }
-        let first = in_of(item) + whole_source_frames(item, frames);
+        let first = self.moment_after(item, frames, item.duration);
         if first < 0.0 {
             let most = (-item.local_frame(-in_of(item))).floor();
             return refuse(format!(
@@ -162,7 +181,7 @@ impl Cutter<'_> {
         if item.item_type == ItemType::Graphic {
             second.in_frame = Some(graphic_frame(item, at));
         } else if self.has_moment(item) {
-            second.in_frame = Some(in_of(item) + whole_source_frames(item, at));
+            second.in_frame = Some(self.moment_after(item, at, second.duration));
         }
         if let Some(keys) = item.speed_keys.take() {
             second.speed_keys = Some(speed_keys_within(moved(&keys, at), second.duration));

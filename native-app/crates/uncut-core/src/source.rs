@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use uncut_compat::number::round;
-use uncut_model::{Frame, Item, ItemType, Media, Project, TimedModule, Track};
+use uncut_model::{Frame, Item, ItemType, Media, MediaKind, Project, TimedModule, Track};
 
 use crate::span::transitions_at;
 
@@ -35,6 +35,55 @@ impl<'a> MediaById<'a> {
 
     pub fn of(&self, item: &Item) -> Option<&'a Media> {
         self.0.get(item.media.as_deref()?).copied()
+    }
+}
+
+/// How many frames of an item fit into `span` frames of its media at a speed. The division alone can
+/// come out a frame off.
+pub(crate) fn whole_frames_in(span: Frame, speed: f64) -> Frame {
+    let mut frames = (span / speed).floor();
+    while frames > 0.0 && frames * speed > span {
+        frames -= 1.0;
+    }
+    if (frames + 1.0) * speed <= span {
+        frames += 1.0;
+    }
+    frames
+}
+
+/// What an item's media has to give. None when it never runs out: a still, a loop, a held clip, and
+/// a media of unknown length.
+pub(crate) struct Stock(Option<Frame>);
+
+impl Stock {
+    pub fn of(project: &Project, item: &Item) -> Self {
+        let is_held = item.item_type == ItemType::Clip && item.hold == Some(true);
+        let media = media_of(project, item).filter(|_| item.loops != Some(true) && !is_held);
+        let media = media.filter(|media| media.kind != MediaKind::Image);
+        Self(media.and_then(known_length))
+    }
+
+    /// The longest an item plays from a frame of its media.
+    pub fn most(&self, from: Frame, speed: f64) -> Frame {
+        self.0.map_or(f64::INFINITY, |length| {
+            whole_frames_in(f64::max(0.0, length - from), speed)
+        })
+    }
+
+    /// The speed, or the one at which all of a tiny media lasts a frame.
+    pub fn fastest(&self, speed: f64) -> f64 {
+        self.0.map_or(speed, |length| f64::min(speed, length))
+    }
+
+    /// The in point and the length within the media. Where not even a frame is left, it starts
+    /// earlier.
+    pub fn fit(&self, from: Frame, speed: f64, duration: Frame) -> (Frame, Frame) {
+        let most = self.most(from, speed);
+        if most >= 1.0 {
+            return (from, f64::min(duration, most));
+        }
+        let length = self.0.unwrap_or(from);
+        (f64::max(0.0, (length - speed).floor()), 1.0)
     }
 }
 

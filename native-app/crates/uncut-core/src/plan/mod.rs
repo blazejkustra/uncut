@@ -107,6 +107,8 @@ pub use transitions::{
 pub use trim::Trim;
 pub use view::{SlipWindow, media_second_at};
 
+pub(crate) use room::{free_name, is_free};
+
 use crate::arrange::clear_transition;
 
 const GONE: &str = "That item isn't in the project any more.";

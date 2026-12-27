@@ -1,4 +1,4 @@
-//! What people read in place of the ids of items.
+//! What people read in place of the ids of items, media and tracks.
 
 use std::collections::HashMap;
 
@@ -12,17 +12,23 @@ const LONGEST: usize = 32;
 /// How the core begins the label of a trim that takes linked items along. Their link's id follows.
 const TRIM_OF_LINKED: &str = "Trim group ";
 
-/// The names of all items that the open project had since it was opened.
+/// The names of all that the open project had since it was opened.
 #[derive(Default)]
 pub struct Names {
-    items: HashMap<Id, SharedString>,
+    known: HashMap<Id, SharedString>,
     links: HashMap<Id, String>,
 }
 
 impl Names {
     pub fn learn(&mut self, board: &Board) {
         let clips = || board.lanes.iter().flat_map(|lane| &lane.clips);
-        self.items
+        let media = board.project.media.iter();
+        self.known
+            .extend(media.map(|media| (media.id.clone(), media.name.clone().into())));
+        let tracks = board.project.tracks.iter();
+        self.known
+            .extend(tracks.map(|track| (track.id.clone(), track.name.clone().into())));
+        self.known
             .extend(clips().map(|clip| (clip.item.id.clone(), clip.name.clone())));
         let mut linked: HashMap<&Id, Vec<&Clip>> = HashMap::new();
         for clip in clips() {
@@ -67,7 +73,7 @@ impl Names {
     }
 
     fn name(&self, word: &str) -> Option<String> {
-        match self.items.get(word) {
+        match self.known.get(word) {
             Some(name) => Some(short(name)),
             None => a_kind(word).map(str::to_string),
         }
@@ -127,6 +133,20 @@ mod tests {
         assert_eq!(
             names.read("Import clip-12.mp4 here"),
             "Import clip-12.mp4 here"
+        );
+    }
+
+    #[test]
+    fn a_refusal_names_files_and_tracks() {
+        let text =
+            |id: &str| json!({ "id": id, "type": "text", "start": 0, "duration": 50, "text": id });
+        let mut names = Names::default();
+        names.learn(&board(json!([
+            { "id": "text-track-1", "kind": "text", "name": "Titles", "items": [text("dawn-1"), text("dusk-1")] },
+        ])));
+        assert_eq!(
+            names.read_prose("(\"dawn-1\" is on track \"text-track-1\")."),
+            "(\"dawn-1\" is on track \"Titles\")."
         );
     }
 

@@ -9,18 +9,20 @@ use uncut_compat::json;
 use uncut_compat::number;
 use uncut_model::timeline::Starts;
 use uncut_model::{
-    DeleteItem, Edge, Frame, Id, Item, ItemType, MediaKind, MoveItem, Object, Op, Project,
-    SlipItem, SplitItem, TrimItem,
+    DeleteItem, Edge, Frame, Id, Item, ItemType, Object, Op, Project, SlipItem, SplitItem, TrimItem,
 };
 
 use super::gaps::{clear_transition, gap_ops, shift_main_items, update_item};
+use super::make_room::{changes_speed, make_room};
 use super::retime::retime_set;
 use super::round::starts;
-use super::round::{Round, Taken, in_frame, is_ramped, is_reversed, shows_by_in_point, speed_of};
+use super::round::{Round, Taken, in_frame, shows_by_in_point, speed_of};
 use super::spans::{Span, segments_of, spans_of};
 use super::{check_timeline, try_ops};
 use crate::edit::{EditError, apply_unchecked};
 use crate::links::{Links, Placed};
+use crate::plan::fields::move_to;
+use crate::source::{Stock, whole_frames_in};
 use crate::words::{item_label, seconds};
 
 /// A main item that moves can move other linked ones, whose mates follow in the next round.
@@ -77,7 +79,8 @@ impl Linked {
 
 fn follow_links(project: &Arc<Project>, ops: &[Op]) -> Result<Linked, String> {
     let links = Links::new(&project.tracks);
-    if ops.is_empty() || links.is_empty() {
+    let changes_speed = changes_speed(ops);
+    if ops.is_empty() || (links.is_empty() && !changes_speed) {
         return Ok(Linked {
             ops: ops.to_vec(),
             after: None,
@@ -91,7 +94,10 @@ fn follow_links(project: &Arc<Project>, ops: &[Op]) -> Result<Linked, String> {
         taken: Taken::new(project),
         all: ops.to_vec(),
     };
-    let done = follow.run();
+    let mut done = follow.run();
+    if changes_speed && let Ok(after) = done {
+        done = follow.make_room(after);
+    }
     let ops_after = follow.all;
     match done {
         Ok(after) => Ok(Linked {
@@ -166,6 +172,20 @@ impl<'a> Follow<'a> {
             }
         }
         Ok(None)
+    }
+
+    fn make_room(
+        &mut self,
+        after: Option<Arc<Project>>,
+    ) -> Result<Option<Arc<Project>>, EditError> {
+        let after = match after {
+            Some(after) => after,
+            None => self.apply_all()?,
+        };
+        let moved = make_room(Arc::clone(&after), self.ops, &mut self.taken)?;
+        let is_done = moved.is_empty();
+        self.all.extend(moved);
+        Ok(is_done.then_some(after))
     }
 
     fn apply_all(&mut self) -> Result<Arc<Project>, EditError> {
@@ -335,22 +355,38 @@ impl<'a> Change<'a> {
         if frames == 0.0 {
             return Vec::new();
         }
-        vec![SlipItem::new(mate.item.id.clone(), frames).into()]
+        let mut ops = Vec::new();
+        if !mate.track.is_main() {
+            ops.extend(self.shorten_to_slip(mate.item, frames));
+        }
+        ops.push(SlipItem::new(mate.item.id.clone(), frames).into());
+        ops
     }
 
-    /// The mate's speed changes by the same factor, about the start of the driver.
+    /// A sound that is longer than its picture can have less room to slip. It loses what its media
+    /// doesn't have.
+    fn shorten_to_slip(&self, item: &Item, frames: Frame) -> Option<Op> {
+        let (from, speed) = (in_frame(item), speed_of(item));
+        let slipped = from + number::round(frames * speed);
+        let (edge, missing) = if slipped < 0.0 {
+            (Edge::Start, (-slipped / speed).ceil())
+        } else {
+            let most = Stock::of(self.round.before, item).most(slipped, speed);
+            (Edge::End, item.duration - most)
+        };
+        let is_short = missing > 0.0 && missing < item.duration;
+        is_short.then(|| TrimItem::new(item.id.clone(), edge, missing).into())
+    }
+
+    /// The mate's speed changes by the same factor, about the start of the driver. Edges in line
+    /// with the driver's stay so, as far as the mate's media reaches.
     fn change_speed(&self, now: &Item, mate: &Placed) -> Result<Vec<Op>, EditError> {
+        let part = self.sped_part(now, mate);
         let item = mate.item;
-        let (old, new) = (speed_of(self.driver), speed_of(now));
-        let ratio = old / new;
-        let speed = number::round(speed_of(item) * new / old * 1000.0) / 1000.0;
-        let offset = self.round.start_before(item) - self.round.start_before(self.driver);
-        let start = self.round.start_after(&now.id).unwrap_or(0.0) + number::round(offset * ratio);
-        let duration = f64::max(1.0, number::round(item.duration * ratio));
-        let speed = if speed == 1.0 {
+        let speed = if part.speed == 1.0 {
             Value::Null
         } else {
-            json::number(speed)
+            json::number(part.speed)
         };
         let keep_pitch = if now.keep_pitch == Some(false) {
             Value::Bool(false)
@@ -360,16 +396,74 @@ impl<'a> Change<'a> {
         let mut fields = Object::new();
         fields.insert("speed".to_owned(), speed);
         fields.insert("keepPitch".to_owned(), keep_pitch);
-        if !mate.track.is_main() {
-            fields.insert("start".to_owned(), json::number(start));
+        if part.from != in_frame(item) || part.cut > 0.0 {
+            fields.insert("in".to_owned(), json::number(part.from));
         }
-        let set = retime_set(item, duration, fields, ratio);
-        let mut ops = vec![update_item(&item.id, set)];
+        if !mate.track.is_main() {
+            fields.insert("start".to_owned(), json::number(part.start));
+        }
+        let mut ops = Vec::new();
+        if part.cut > 0.0 {
+            ops.push(TrimItem::new(item.id.clone(), Edge::Start, part.cut).into());
+        }
+        let trimmed = apply_unchecked(self.round.after, &ops)?;
+        let mut items = trimmed.tracks.iter().flat_map(|track| &track.items);
+        let left = items.find(|other| other.id == item.id);
+        let ratio = speed_of(self.driver) / speed_of(now);
+        let set = retime_set(left.map_or(item, |left| left), part.duration, fields, ratio);
+        ops.push(update_item(&item.id, set));
         if mate.track.is_main() {
-            let wanted = HashMap::from([(item.id.clone(), start)]);
+            let wanted = HashMap::from([(item.id.clone(), part.start)]);
             ops.extend(self.place_on_main(&ops, &wanted)?);
         }
         Ok(ops)
+    }
+
+    fn sped_part(&self, now: &Item, mate: &Placed) -> Sped {
+        let item = mate.item;
+        let (old, new) = (speed_of(self.driver), speed_of(now));
+        let stock = Stock::of(self.round.before, item);
+        let speed = number::round(speed_of(item) * new / old * 1000.0) / 1000.0;
+        let speed = stock.fastest(speed);
+        // What the same edit cut off the driver's start, in frames of its media.
+        let cut = in_frame(now) - in_frame(self.driver);
+        let offset = self.round.start_before(item) - self.round.start_before(self.driver);
+        let is_start_shared = offset == 0.0;
+        let is_end_shared = offset + item.duration == self.driver.duration;
+
+        let (from, lead, cut_off) = if is_start_shared {
+            let from = f64::max(
+                0.0,
+                in_frame(item) + number::round(cut * speed_of(item) / old),
+            );
+            let cut_off = number::round(cut / old).clamp(0.0, item.duration - 1.0);
+            (from, 0.0, cut_off)
+        } else {
+            let latest = if is_end_shared {
+                now.duration - 1.0
+            } else {
+                f64::INFINITY
+            };
+            let lead = (offset * old - cut) / new;
+            let (from, lead) = apart_from(in_frame(item), lead, speed, latest);
+            (from, lead, 0.0)
+        };
+        let length = if is_end_shared {
+            now.duration - lead
+        } else {
+            number::round(item.duration * old / new)
+        };
+        let start = self.round.start_after(&now.id).unwrap_or(0.0) + lead;
+        let early = f64::max(0.0, -start);
+        let from = from + number::round(early * speed);
+        let (from, duration) = stock.fit(from, speed, f64::max(1.0, length - early));
+        Sped {
+            start: start + early,
+            from,
+            speed,
+            duration,
+            cut: cut_off,
+        }
     }
 
     fn cut(&self, spans: &[Span], mate: &Placed, taken: &mut Taken) -> Result<Vec<Op>, EditError> {
@@ -406,7 +500,7 @@ impl<'a> Change<'a> {
             };
             let start = segment.from + span.shift;
             if !mate.track.is_main() && span.shift != 0.0 {
-                ops.push(move_to(&id, start));
+                ops.push(move_to(&id, None, start));
             }
             ops.extend(span.link.op_for(&id, item));
             wanted.insert(id, start);
@@ -485,32 +579,39 @@ impl<'a> Change<'a> {
     }
 }
 
-fn move_to(item: &str, start: Frame) -> Op {
-    let op = MoveItem {
-        start: Some(start),
-        ..MoveItem::new(item.to_owned())
-    };
-    op.into()
+/// A linked item at its new speed.
+struct Sped {
+    start: Frame,
+    from: Frame,
+    speed: f64,
+    duration: Frame,
+    /// Frames that go off its start before it gets its speed.
+    cut: Frame,
+}
+
+/// The in point and the whole frame of a sound that starts `lead` frames after its picture. What
+/// the rounding moves it by, it plays later or earlier of its media.
+fn apart_from(from: Frame, lead: Frame, speed: f64, latest: Frame) -> (Frame, Frame) {
+    let at = |start: Frame| (from + number::round((start - lead) * speed), start);
+    let near = at(number::round(lead).min(latest));
+    if near.0 >= 0.0 {
+        return near;
+    }
+    let (from, start) = at(lead.ceil().min(latest));
+    (f64::max(0.0, from), start)
 }
 
 /// How far an item's edges may grow before its media ends. A still, a loop and a held clip go on.
 fn room_of(project: &Project, item: &Item) -> (Frame, Frame) {
-    const ENDLESS: (Frame, Frame) = (f64::INFINITY, f64::INFINITY);
-    let mut media = project.media.iter();
-    let Some(media) = media.find(|media| Some(&media.id) == item.media.as_ref()) else {
-        return ENDLESS;
-    };
-    if media.kind == MediaKind::Image || is_reversed(item) || is_ramped(item) {
-        return ENDLESS;
+    if !shows_by_in_point(project, item) {
+        return (f64::INFINITY, f64::INFINITY);
     }
-    let speed = speed_of(item);
-    let goes_on = item.loops == Some(true) || item.hold == Some(true);
-    let frames = media.probe.as_ref().and_then(|probe| probe.frames);
-    let frames = frames.filter(|frames| *frames != 0.0 && !goes_on);
-    let after = frames.map_or(f64::INFINITY, |frames| {
-        ((frames - in_frame(item)) / speed).floor() - item.duration
-    });
-    ((in_frame(item) / speed).floor(), f64::max(0.0, after))
+    let (from, speed) = (in_frame(item), speed_of(item));
+    let most = Stock::of(project, item).most(from, speed);
+    (
+        whole_frames_in(from, speed),
+        f64::max(0.0, most - item.duration),
+    )
 }
 
 /// The name that the ids of an item's parts start with.
@@ -550,6 +651,9 @@ fn link_line(project: &Project, op: &Op) -> Option<String> {
             op.edge,
             seconds(op.frames)
         ),
+        Op::MoveItem(op) if op.track.is_some() => {
+            format!("Moved {} to another track to make room", label(&op.item))
+        }
         Op::MoveItem(op) => format!(
             "Moved {} with the item it's linked to, to {}",
             label(&op.item),

@@ -37,6 +37,7 @@ mod mixing;
 mod notes;
 mod on_picture;
 mod outside;
+mod paces;
 mod packaged;
 mod plans;
 mod projects;
