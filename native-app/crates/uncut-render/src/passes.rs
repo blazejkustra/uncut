@@ -275,6 +275,13 @@ impl Passes {
         Ok(Program::Learned(digest))
     }
 
+    #[cfg(test)]
+    pub fn has_ready(&self, program: Program) -> bool {
+        self.pipelines
+            .keys()
+            .any(|(known, format, _)| *known == program && *format == WORKING)
+    }
+
     pub fn begin(&mut self) {
         self.values.clear();
     }

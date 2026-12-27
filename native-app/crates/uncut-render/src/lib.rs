@@ -23,6 +23,7 @@ mod textures;
 mod tone;
 mod upload;
 mod warm;
+mod warm_drawings;
 mod workshop;
 
 pub use compositor::Compositor;

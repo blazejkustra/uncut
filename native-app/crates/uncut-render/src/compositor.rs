@@ -70,6 +70,11 @@ impl Compositor {
         &self.shop.gpu
     }
 
+    #[cfg(test)]
+    pub(crate) fn has_ready(&self, program: Program) -> bool {
+        self.shop.passes.has_ready(program)
+    }
+
     /// Submits and returns. Never presents. Frames are held until the GPU is done with them.
     pub fn compose(
         &mut self,

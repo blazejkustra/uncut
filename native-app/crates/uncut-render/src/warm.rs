@@ -9,15 +9,13 @@ use uncut_core::effects::{BlendMode, ClipEffects, Glow, Vignette};
 use uncut_core::moves::Motion;
 use uncut_core::transition::TransitionEffect;
 use uncut_media::{Alpha, Colour, Frame, MediaTime, PixelLayout, Pixels, Plane, Rotation};
-use uncut_scene::kurbo::{self, Affine};
-use uncut_scene::{Color, Command, DrawList, Fill, Geometry, ItemFrame, Paint};
 use wgpu::{TextureFormat, TextureUsages};
 
 use crate::textures::Sheet;
+use crate::warm_drawings::drawings;
 use crate::{Compositor, Content, FramePlan, FrameSet, Layer, LayerId, RenderError, Slot, Target};
 
 const SIDE: u32 = 64;
-const WHITE: Color = Color([1.0; 4]);
 const FOOTAGE: &str = "footage";
 const BLUR_PERCENT: f64 = 10.0;
 
@@ -52,15 +50,13 @@ fn canvas() -> Rect {
 }
 
 fn plan() -> FramePlan {
-    let drawing = Arc::new(drawing());
-    let mut layers = vec![
-        layer(FOOTAGE, Content::Footage),
-        layer("drawing", Content::Nodes(smallvec![Arc::clone(&drawing)])),
-        layer(
-            "moving",
-            Content::Nodes(smallvec![Arc::clone(&drawing), drawing]),
-        ),
-    ];
+    let drawn: Vec<_> = drawings(SIDE.into()).map(Arc::new).collect();
+    let moving = Content::Nodes(drawn.iter().take(2).cloned().collect());
+    let mut layers = vec![layer(FOOTAGE, Content::Footage), layer("moving", moving)];
+    layers.extend(drawn.into_iter().map(|drawing| Layer {
+        motion: Motion::default(),
+        ..layer("drawing", Content::Nodes(smallvec![drawing]))
+    }));
     layers.extend(effects().map(|effects| Layer {
         motion: Motion::default(),
         effects: Some(Arc::new(effects)),
@@ -129,29 +125,6 @@ fn layer(item: &str, content: Content) -> Layer {
     }
 }
 
-fn drawing() -> DrawList {
-    let side = f64::from(SIDE);
-    let area = kurbo::Rect::new(0.0, 0.0, side, side);
-    let gradient = Fill::Linear {
-        angle: 0.0,
-        stops: vec![(0.0, WHITE), (1.0, Color::TRANSPARENT)],
-    };
-    let commands = [Fill::Solid(WHITE), gradient].map(|fill| Command::Fill {
-        geometry: Geometry::Rounded(area, [side / 4.0; 4]),
-        place: Affine::IDENTITY,
-        paint: Paint { fill, area },
-    });
-    DrawList {
-        digest: 0,
-        pictures: Vec::new(),
-        commands: commands.into(),
-        frame: ItemFrame {
-            size: [side; 2],
-            place: Affine::IDENTITY,
-        },
-    }
-}
-
 fn frames() -> FrameSet {
     let layout = PixelLayout::I420;
     let size = (SIDE, SIDE);
@@ -176,4 +149,32 @@ fn frames() -> FrameSet {
         slot: Slot::Picture,
     };
     FrameSet(SmallVec::from_iter([(id, Arc::new(frame))]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::passes::Program;
+    use crate::upload_importer;
+
+    #[test]
+    fn a_warm_compositor_has_every_program_of_a_graphic() {
+        let gpu = crate::Gpu::new().expect("a GPU");
+        let mut compositor = Compositor::new(gpu, upload_importer()).expect("a compositor");
+        compositor.warm_up(TextureFormat::Bgra8Unorm).expect("warm");
+        let missing = [
+            Program::Gradient,
+            Program::Halve,
+            Program::Blur,
+            Program::Grow,
+            Program::Mask,
+            Program::Dress,
+            Program::Mix,
+            Program::Tilt,
+            Program::Lay,
+        ]
+        .into_iter()
+        .filter(|program| !compositor.has_ready(*program));
+        assert_eq!(missing.collect::<Vec<_>>(), []);
+    }
 }
