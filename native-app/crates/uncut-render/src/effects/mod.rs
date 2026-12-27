@@ -184,7 +184,7 @@ impl Clips {
         let area = whole(&sharp.sheet);
         draw(shop, &sharp, area, Before::EMPTY, clip.solid_cover());
         let soft = blurred(shop, sharp, sigma);
-        lay_region(shop, ground, &soft, clip.blurred_cover(ground));
+        lay_region(shop, ground, &soft, clip.cover(ground));
     }
 
     fn lay_part(&mut self, shop: &mut Workshop, laid: &Laid, ground: &mut Ground) {
@@ -222,7 +222,7 @@ impl Clips {
         };
         self.draw(shop, laid, &place, finish, (None, Blend::Over));
         let soft = blurred(shop, sharp, sigma);
-        lay_mixed(shop, ground, soft, clip.blurred_cover(ground), mix);
+        lay_mixed(shop, ground, soft, clip.cover(ground), mix);
     }
 
     fn finish(&self, laid: &Laid, scale: (f64, f64)) -> Finish {
@@ -481,11 +481,6 @@ impl Clip<'_> {
             ..self.shown
         };
         solid.cover()
-    }
-
-    fn blurred_cover(&self, ground: &Ground) -> Cover {
-        let reveal = self.layer.cut.reveal;
-        Cover::of(ground.area(), self.shown.opacity).with_reveal(reveal, ground.sheet.size)
     }
 
     fn room_to_blur(&self, shop: &mut Workshop, ground: &Ground, sigma: f64) -> Option<Region> {

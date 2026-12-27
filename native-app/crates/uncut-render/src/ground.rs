@@ -142,7 +142,12 @@ impl Shown {
                 return Self::on_even_sides(ground.rect(clip_box.content), ground.area(), opacity);
             }
             let rest = layer.resting_area.unwrap_or(clip_box.area);
-            return Self::on_whole_pixels(clip_box, rest, ground.scale, opacity);
+            let shown = Self::on_whole_pixels(clip_box, rest, ground.scale, opacity);
+            return if layer.cut.zoom == 1.0 {
+                shown
+            } else {
+                shown.in_the_middle()
+            };
         }
         let frame = ground.rect(clip_box.area);
         let content = ground.rect(clip_box.content);
@@ -215,6 +220,21 @@ impl Shown {
             content,
             radius: radius.min((frame.width().min(frame.height()) / 2.0).floor()),
             opacity,
+        }
+    }
+
+    /// The picture in the middle of its box, or half a pixel to the left of it and above it.
+    fn in_the_middle(self) -> Self {
+        let (frame, size) = (self.frame, self.content.size());
+        let corner = (
+            frame.x0 + ((frame.width() - size.width) / 2.0).floor(),
+            frame.y0 + ((frame.height() - size.height) / 2.0).floor(),
+        );
+        let content = Rect::from_origin_size(corner, size);
+        Self {
+            seen: frame.intersect(content),
+            content,
+            ..self
         }
     }
 

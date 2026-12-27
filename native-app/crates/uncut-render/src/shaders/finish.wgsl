@@ -38,9 +38,10 @@ struct Finish {
 const LUMA = vec3f(0.2126, 0.7152, 0.0722);
 const GRAIN_FREQUENCY = 0.65;
 
-fn keyed(finish: Finish, colour: vec4f) -> vec4f {
-  let luma = dot(colour.rgb, LUMA);
-  let chroma = (colour.br - luma) / (2.0 * (1.0 - LUMA.br));
+// `scaled` is the same colour, which beside an edge may be greener than green.
+fn keyed(finish: Finish, colour: vec4f, scaled: vec3f) -> vec4f {
+  let luma = dot(scaled, LUMA);
+  let chroma = (scaled.br - luma) / (2.0 * (1.0 - LUMA.br));
   let kept = clamp((distance(chroma, finish.key.xy) - finish.key.z) / finish.key.w, 0.0, 1.0);
   var rgb = colour.rgb;
   if finish.spill_channel < 3u {
@@ -70,7 +71,7 @@ fn recoloured(finish: Finish, colour: vec4f) -> vec4f {
   }
   var changed = clamp(colour, vec4f(0.0), vec4f(1.0));
   if (finish.steps & 1u) != 0u {
-    changed = keyed(finish, changed);
+    changed = keyed(finish, changed, colour.rgb);
   }
   return graded(finish, changed);
 }

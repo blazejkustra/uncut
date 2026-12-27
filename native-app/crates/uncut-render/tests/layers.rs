@@ -207,7 +207,7 @@ fn a_layer_without_its_picture_is_left_out() {
 }
 
 #[test]
-fn a_blurred_cut_softens_the_edge_of_a_box() {
+fn a_blurred_cut_softens_a_box_and_stays_in_it() {
     let white = flat((64, 36), [255; 4]);
     let layer = Layer {
         cut: TransitionEffect {
@@ -221,7 +221,7 @@ fn a_blurred_cut_softens_the_edge_of_a_box() {
     assert!((at(600) - 128).abs() <= 3, "{}", at(600));
     // One sigma from an edge 0.8413 of a Gaussian is covered, two sigmas 0.9772.
     assert!((at(620) - 215).abs() <= 3, "{}", at(620));
-    assert!((at(560) - 6).abs() <= 3, "{}", at(560));
+    assert_eq!(at(599), 0);
     assert_eq!(at(900), 255);
 }
 
