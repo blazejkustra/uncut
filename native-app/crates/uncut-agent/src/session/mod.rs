@@ -4,6 +4,7 @@ mod arguments;
 mod bridge;
 pub mod codex;
 pub mod codex_items;
+mod conversation;
 pub mod folder;
 mod program;
 pub mod words;
@@ -17,6 +18,7 @@ use uncut_protocol::agent::AgentProvider;
 
 pub use arguments::{Arguments, Rules};
 pub use bridge::{BridgeProgram, SOCKET_VARIABLE, TOKEN_VARIABLE};
+pub use conversation::Conversation;
 pub use program::{Ending, Heard, Listener, Program};
 
 use crate::claude_skills::ClaudeSkill;

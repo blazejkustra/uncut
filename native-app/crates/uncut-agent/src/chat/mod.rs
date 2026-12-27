@@ -7,12 +7,17 @@ use std::path::Path;
 
 use serde::de::DeserializeOwned;
 use uncut_compat::json;
-use uncut_protocol::agent::{ContextUse, DEFAULT_AGENT, QueuedMessage, Turn, TurnStatus};
+use uncut_protocol::agent::{
+    AgentAccess, ContextUse, DEFAULT_AGENT, QueuedMessage, Turn, TurnStatus,
+};
 use uncut_store::history::{AgentField, AgentRecord, History, HistoryError, TurnRecord};
 use uncut_store::iso_now;
 
+use crate::session::Conversation;
 use old_file::OldFile;
 pub use read::turn as read_turn;
+
+const WAITS_FOR_YOU: &str = "It was saved with this project and waits until you send it.";
 
 /// The most of an own tool's answer that is kept with its step.
 pub const LONGEST_RESULT: usize = 4000;
@@ -20,7 +25,9 @@ pub const LONGEST_RESULT: usize = 4000;
 #[derive(Clone, Debug, Default)]
 pub struct SavedChat {
     /// The id the agent's program gave its conversation.
-    pub conversation: Option<String>,
+    pub conversation: Option<Conversation>,
+    /// The project had something else in place of such an id.
+    pub is_conversation_lost: bool,
     pub turns: Vec<Turn>,
     /// Changes by others that the next message has to tell.
     pub note: String,
@@ -66,7 +73,7 @@ impl SavedChat {
                 .fields
                 .remove(&AgentField::PendingNote)
                 .unwrap_or_default(),
-            queued: from_json(record.fields.remove(&AgentField::Queued)),
+            queued: queued_of(record.fields.remove(&AgentField::Queued)),
             ..Self::default()
         };
         let conversation = record.fields.remove(&AgentField::SessionId);
@@ -77,11 +84,31 @@ impl SavedChat {
             chat.thread_start = Some(iso_now());
             return chat;
         }
-        chat.conversation = conversation;
         chat.thread_start = record.fields.remove(&AgentField::ThreadStart);
         chat.context = from_json(record.fields.remove(&AgentField::Context));
+        chat.go_on_with(conversation);
         chat
     }
+
+    /// What is no id begins a new chat.
+    fn go_on_with(&mut self, saved: Option<String>) {
+        self.conversation = saved.as_deref().and_then(Conversation::parse);
+        self.is_conversation_lost = saved.is_some() && self.conversation.is_none();
+        if self.is_conversation_lost {
+            self.thread_start = Some(iso_now());
+            self.context = None;
+        }
+    }
+}
+
+/// A message that waited when the project was closed. Whoever made the project could have written it,
+/// so it waits for the user and doesn't bring the widest access along.
+fn queued_of(saved: Option<String>) -> Option<QueuedMessage> {
+    let mut queued: QueuedMessage = from_json(saved)?;
+    queued.problem = Some(WAITS_FOR_YOU.to_string());
+    let access = &mut queued.message.access;
+    *access = access.filter(|access| *access != AgentAccess::Auto);
+    Some(queued)
 }
 
 fn from_json<T: DeserializeOwned>(text: Option<String>) -> Option<T> {

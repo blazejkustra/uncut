@@ -16,6 +16,8 @@ use crate::plan;
 use crate::roster::{self, SavedAgent};
 
 const CLOSED: &str = "Stopped: the project was closed.";
+const NEW_CHAT: &str =
+    "The saved conversation of this chat can't be continued, so the next message starts a new one.";
 const REPLACED: &str = "Stopped: the project was closed or opened again.";
 
 /// What the project keeps of its agents.
@@ -153,6 +155,8 @@ fn member(info: SavedAgent, chat: Result<SavedChat, String>, revision: i64) -> M
     member.conversation = chat.conversation;
     member.context = chat.context;
     member.thread_start = chat.thread_start;
+    member.waits_for_user = chat.queued.is_some();
     member.queued = chat.queued;
+    member.warning = chat.is_conversation_lost.then(|| NEW_CHAT.to_string());
     member
 }

@@ -13,7 +13,7 @@ use crate::cursor::Call;
 use crate::js::text_at;
 use crate::limits::{LimitNews, SignIn, has_failed, why_claude_failed};
 use crate::session::writing::{Called, result_text, secrets_in, short_name};
-use crate::session::{Ending, Session, SessionId};
+use crate::session::{Conversation, Ending, Session, SessionId};
 use crate::usage::{
     ModelNames, added_to_message, answer_tokens, reported_usage, result_window, split,
     started_model, system_and_tools,
@@ -58,12 +58,16 @@ impl Team {
         }
     }
 
+    /// `conversation` as the project keeps it.
     pub(super) fn remember_conversation(&mut self, agent: &str, conversation: &str) {
+        let Some(conversation) = Conversation::parse(conversation) else {
+            return tracing::warn!("an agent's conversation has an id that isn't one");
+        };
         let member = self.member_mut(agent);
         let is_new =
-            |member: &&mut super::Member| member.conversation.as_deref() != Some(conversation);
+            |member: &&mut super::Member| member.conversation.as_ref() != Some(&conversation);
         if let Some(member) = member.filter(is_new) {
-            member.conversation = Some(conversation.to_string());
+            member.conversation = Some(conversation);
             self.save(agent);
         }
     }

@@ -121,7 +121,13 @@ fn change_of(member: &Member, order: Vec<String>, home: String) -> AgentChange {
     let as_text = |value: Result<serde_json::Value, _>| value.ok().map(|value| stringify(&value));
     let context = member.context.as_ref();
     let mut fields = vec![
-        (AgentField::SessionId, member.conversation.clone()),
+        (
+            AgentField::SessionId,
+            member
+                .conversation
+                .as_ref()
+                .map(|it| it.as_saved().to_string()),
+        ),
         (
             AgentField::PendingNote,
             Some(member.note_to_keep()).filter(|note| !note.is_empty()),

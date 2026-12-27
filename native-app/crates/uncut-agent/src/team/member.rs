@@ -14,9 +14,9 @@ use crate::limits::Limits;
 use crate::message::Known;
 use crate::permissions::Access;
 use crate::roster::SavedAgent;
-use crate::session::SessionId;
 use crate::session::codex_items::CodexItems;
 use crate::session::writing::Writing;
+use crate::session::{Conversation, SessionId};
 
 #[derive(Debug)]
 pub(super) struct Member {
@@ -29,11 +29,13 @@ pub(super) struct Member {
     /// The first one is answered first.
     pub cards: VecDeque<Card>,
     pub queued: Option<QueuedMessage>,
+    /// The queued message came with the project. Only the user sends it.
+    pub waits_for_user: bool,
     /// Kept apart: a message with pictures is long.
     pub is_queue_saved: bool,
     /// Its turn is paused.
     pub warning: Option<String>,
-    pub conversation: Option<String>,
+    pub conversation: Option<Conversation>,
     pub context: Option<ContextUse>,
     pub thread_start: Option<String>,
     /// The newest revision it knows.
@@ -73,7 +75,7 @@ pub(super) struct Rights {
 /// What the conversation was told of the brand kit and the plan.
 #[derive(Debug, Default)]
 pub(super) struct Told {
-    pub conversation: Option<String>,
+    pub conversation: Option<Conversation>,
     pub known: Option<Known>,
     /// Counts once the agent answers the message that has it.
     pub pending: Option<PendingBlocks>,
@@ -159,6 +161,7 @@ impl Member {
             session: None,
             cards: VecDeque::new(),
             queued: None,
+            waits_for_user: false,
             is_queue_saved: true,
             warning: None,
             conversation: None,
@@ -185,6 +188,7 @@ impl Member {
             self.queued = queued;
             self.is_queue_saved = false;
         }
+        self.waits_for_user = false;
     }
 
     pub fn held_mut(&mut self, turn: &str) -> Option<&mut Held> {

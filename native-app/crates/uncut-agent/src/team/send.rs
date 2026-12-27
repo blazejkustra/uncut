@@ -147,7 +147,7 @@ impl Team {
     /// The message that waited goes out. When it can't, it waits on and says why.
     pub(super) fn send_queued(&mut self, agent: &str) {
         let queued = self.member_mut(agent).and_then(|member| {
-            let queued = member.queued.clone()?;
+            let queued = member.queued.clone().filter(|_| !member.waits_for_user)?;
             member.set_queued(None);
             Some(queued.message)
         });

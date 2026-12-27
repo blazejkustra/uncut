@@ -10,6 +10,7 @@ use uncut_protocol::agent::DEFAULT_AGENT;
 use uncut_store::history::{AgentChange, AgentField, History, HistoryError};
 
 use super::{Bounds, SavedChat, read_turn, record};
+use crate::session::Conversation;
 
 pub(super) struct OldFile {
     path: PathBuf,
@@ -54,18 +55,20 @@ impl OldFile {
         let is_new = |id: &str| !chat.turns.iter().any(|turn| turn.id == id);
         let old: Vec<_> = old.filter(|turn| is_new(&turn.id)).collect();
         let mut chat = SavedChat {
-            conversation: chat.conversation.clone().or_else(|| text("sessionId")),
             note: match chat.note.is_empty() {
                 true => text("pendingNote").unwrap_or_default(),
                 false => chat.note.clone(),
             },
             ..chat
         };
+        if chat.conversation.is_none() && !chat.is_conversation_lost {
+            chat.go_on_with(text("sessionId"));
+        }
         chat.turns.extend(old);
         chat.turns.sort_by(|a, b| a.started_at.cmp(&b.started_at));
         history.save_agent(&AgentChange {
             fields: vec![
-                (AgentField::SessionId, chat.conversation.clone()),
+                (AgentField::SessionId, as_saved(chat.conversation.as_ref())),
                 (AgentField::PendingNote, Some(chat.note.clone())),
             ],
             turns: chat
@@ -81,6 +84,10 @@ impl OldFile {
         chat.cut_off.clear();
         Ok(chat)
     }
+}
+
+fn as_saved(conversation: Option<&Conversation>) -> Option<String> {
+    conversation.map(|it| it.as_saved().to_string())
 }
 
 fn rename(path: &Path, what: &str) {

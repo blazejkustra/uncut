@@ -13,10 +13,10 @@ use super::sessions::control_request;
 use crate::claude_skills::write_plugins;
 use crate::environment::give;
 use crate::permissions::{Folders, RealDisk, claude_folders, session_settings};
-use crate::session::codex::{self, Asked, CONVERSATION};
+use crate::session::codex::{self, Asked};
 use crate::session::folder::{self, CODEX_FILE, TOOLS_FILE};
 use crate::session::{
-    Arguments, Ending, Listener, Program, Rules, Session, SessionId, Setup, new_token,
+    Arguments, Conversation, Ending, Listener, Program, Rules, Session, SessionId, Setup, new_token,
 };
 
 impl Team {
@@ -28,13 +28,11 @@ impl Team {
         let conversation = member.conversation.clone();
         let session = match setup.provider {
             AgentProvider::Claude => {
-                let ours = conversation.filter(|id| !id.starts_with(CONVERSATION));
-                self.start_claude(id, agent, setup, ours)
+                let ours = conversation.as_ref().and_then(Conversation::of_claude);
+                self.start_claude(id, agent, setup, ours.map(str::to_string))
             }
             AgentProvider::Codex => {
-                let ours = conversation
-                    .as_deref()
-                    .and_then(|id| id.strip_prefix(CONVERSATION));
+                let ours = conversation.as_ref().and_then(Conversation::of_codex);
                 self.start_codex(id, agent, setup, ours.map(str::to_string))
             }
         }?;
