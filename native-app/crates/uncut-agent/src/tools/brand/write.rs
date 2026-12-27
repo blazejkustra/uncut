@@ -270,7 +270,7 @@ impl KitFolder<'_> {
             .one(source, BrandFileKind::Font)
             .await
             .map_err(failed)?;
-        font.ok_or_else(|| format!("{source} isn't a font file (TTF, OTF)."))
+        font.ok_or_else(|| format!("{source} isn't a font file (TTF, OTF, WOFF, WOFF2)."))
     }
 
     /// The first file of the kind, by its name in the kit's folder.

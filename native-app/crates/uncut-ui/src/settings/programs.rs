@@ -48,7 +48,9 @@ fn controls(program: &Program) -> AnyElement {
 }
 
 /// A command for a terminal, to copy.
-fn to_run(program: &str, command: &'static str) -> AnyElement {
+pub fn to_run(program: &str, command: impl Into<SharedString>) -> AnyElement {
+    let command = command.into();
+    let copied = command.to_string();
     let copy = Button::icon(
         SharedString::from(format!("copy {command}")),
         Icon::Copy,
@@ -57,10 +59,10 @@ fn to_run(program: &str, command: &'static str) -> AnyElement {
     .named(format!("Copy the command for {program}"))
     .icon_size(14.0)
     .on_press(move |_, _, cx| {
-        cx.write_to_clipboard(ClipboardItem::new_string(command.to_string()));
+        cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
     });
-    let code = words(command, theme::SMALL, theme::TEXT)
-        .id(command)
+    let code = words(command.clone(), theme::SMALL, theme::TEXT)
+        .id(command.clone())
         .role(Role::Label)
         .aria_label(format!("Run this in Terminal: {command}"))
         .font_family(theme::MONO)

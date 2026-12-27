@@ -11,6 +11,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 
 use super::Settings;
 use super::plugins::problem_of;
+use super::programs::to_run;
 use super::rows::{Group, Row, free, row, strip};
 use crate::assets::Icon;
 use crate::parts::{Button, Popups, Segments, TextField, sheet, words};
@@ -270,15 +271,14 @@ fn check_command() -> SharedString {
     format!("\"{}\" check-plugin FOLDER", program.display()).into()
 }
 
-fn code(text: impl Into<SharedString>) -> Row {
-    let text = text.into();
+fn code(text: &'static str) -> Row {
     let lines = text
         .lines()
         .map(|line| words(line.replace(' ', "\u{a0}"), theme::SMALL, theme::TEXT));
     let block = div()
-        .id(text.clone())
+        .id(text)
         .role(Role::Label)
-        .aria_label(text.clone())
+        .aria_label(text)
         .font_family(theme::MONO)
         .my(px(4.0))
         .px(px(10.0))
@@ -367,7 +367,11 @@ pub fn guide(cx: &Context<Settings>) -> Vec<Group> {
                     "In a terminal, this command says what is wrong with a plugin: its manifest, \
                      the scripts of its components, the WGSL of its effects and missing files.",
                 ),
-                code(check_command()),
+                free(
+                    "Check a plugin",
+                    "",
+                    to_run("checking a plugin", check_command()),
+                ),
             ],
         ),
         Group::new(
