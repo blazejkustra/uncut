@@ -30,6 +30,9 @@ const LINES: usize = 4;
 const LIST: f32 = 150.0;
 /// The part of the window's height that what a request asks for may take.
 const MOST: f32 = 0.4;
+const ALWAYS: &str = "Always for this session";
+/// In a narrower window the chat has no room for all of that beside the two other answers.
+const NARROW: f32 = 1200.0;
 /// In a window lower than this the chat closes its gaps.
 const TIGHT: f32 = 700.0;
 
@@ -408,7 +411,7 @@ impl Chat {
             .border_color(theme::BORDER_STRONG)
             .child(head)
             .child(self.body(inside, most))
-            .child(self.request_buttons(request, cx))
+            .child(self.request_buttons(request, window, cx))
             .into_any_element()
     }
 
@@ -553,7 +556,12 @@ impl Chat {
             .into_any_element()
     }
 
-    fn request_buttons(&self, request: &Arc<Request>, cx: &mut Context<Self>) -> AnyElement {
+    fn request_buttons(
+        &self,
+        request: &Arc<Request>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut left = None;
         let small = |button: Button| button.size(theme::SMALL);
         let no = |name: &'static str| {
@@ -567,7 +575,12 @@ impl Chat {
         let right = match &request.kind {
             RequestKind::Permission { can_always, .. } => {
                 left = can_always.then(|| {
-                    let always = small(Button::quiet("always", "Always for this session"))
+                    let label = match window.viewport_size().width < px(NARROW) {
+                        true => "Always",
+                        false => ALWAYS,
+                    };
+                    let always = small(Button::quiet("always", label))
+                        .named(ALWAYS)
                         .colour(theme::TEXT_2);
                     self.reply_button(always, request, Reply::Always)
                 });
@@ -608,7 +621,7 @@ impl Chat {
             .flex_none()
             .items_center()
             .gap(px(8.0))
-            .child(div().flex_1().ml(px(-8.0)).children(left))
+            .child(div().flex().flex_1().ml(px(-8.0)).children(left))
             .children(right)
             .into_any_element()
     }

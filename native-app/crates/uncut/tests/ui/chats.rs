@@ -343,3 +343,30 @@ fn an_agent_asks_before_it_exports_and_before_it_sees_a_file_outside_the_project
     let told = studio.results().last().unwrap().to_string();
     assert!(told.contains("the user said no"), "{told}");
 }
+
+#[test]
+fn a_stretch_goes_to_the_chat_and_is_flagged_until_it_is_good() {
+    let mut app = App::film();
+    let end = app.on_lane("V1", 150.0);
+    let ruler = middle(&app.find_role("AXSlider", "Playhead"));
+    let (from, to) = (At(end.0 - 60.0, ruler.1), At(end.0, ruler.1));
+    app.drag(from, to, "cmd+shift");
+    let inside = At(end.0 - 20.0, ruler.1);
+    app.right_click(inside);
+    app.press("Mark In to Out as not OK");
+    let flag = named(&mut app, "Redo from");
+    app.picture("chat-stretch-flagged");
+    app.right_click(flag);
+    app.press("Add to chat");
+    assert_eq!(app.state()["chat"]["chips"].as_array().unwrap().len(), 1);
+    app.right_click(flag);
+    app.press("Mark as OK");
+    let tree = app.tree();
+    let is_flag = |it: &Value| {
+        it["name"]
+            .as_str()
+            .is_some_and(|it| it.starts_with("Redo from"))
+    };
+    assert!(!tree.iter().any(is_flag));
+    app.picture("chat-stretch");
+}
