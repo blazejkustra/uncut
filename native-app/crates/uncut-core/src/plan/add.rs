@@ -1,13 +1,15 @@
 use uncut_compat::number::{round, to_fixed};
 use uncut_model::timeline::main_end;
-use uncut_model::{AddMedia, Frame, Id, Media, MediaKind, MediaProbe, Object, Op, TrackKind};
+use uncut_model::{
+    AddMedia, Frame, Id, JsonField as _, Media, MediaKind, MediaProbe, Object, Op, TrackKind,
+};
 
 use super::background::Added;
 use super::desk::Desk;
 use super::fields::{Fields, NewTrack};
 use super::pairs::{inserted_clips, with_sound_pairs};
 use super::place::{IMAGE_SECONDS, MediaPart, PlaceAt, place_media};
-use super::room::is_free;
+use super::room::{Busy, is_free};
 use super::{Plan, Planned};
 use crate::arrange::{taken_ids, unique_id};
 use crate::source::known_length;
@@ -195,7 +197,7 @@ impl Desk {
                     path.ok_or_else(|| format!("{} isn't in the project yet.", sound.name))?;
                 let id = media_id(&sound.name, &taken);
                 taken.insert(id.clone());
-                ops.push(new_sound(sound, &id, path, whole));
+                ops.push(AddMedia::new(new_sound(sound, &id, path, whole)).into());
                 (id, whole)
             }
         };
@@ -271,8 +273,62 @@ impl Desk {
         ))
     }
 
+    /// Adds a sound from the library where a drag lets it go: on the track under it when that has
+    /// room about there, else on a free one. Music still ends with the video when it starts before its end.
+    pub fn drop_library_sound(
+        &self,
+        sound: &LibrarySound,
+        frame: Frame,
+        track: Option<&str>,
+    ) -> Planned<Added> {
+        let mut taken = taken_ids(self.project());
+        let mut ops = Vec::new();
+        let new;
+        let media = match self.media_from_library(&sound.library_id) {
+            Some(media) => media,
+            None => {
+                let frames = (sound.seconds * self.fps()).floor().max(1.0);
+                let id = media_id(&sound.name, &taken);
+                let path = sound.path.as_deref().unwrap_or(&sound.name);
+                let fields = new_sound(sound, &id, path, frames);
+                new =
+                    Media::from_value(fields.clone().into()).map_err(|error| error.to_string())?;
+                taken.insert(id);
+                ops.push(AddMedia::new(fields).into());
+                &new
+            }
+        };
+        let frames = known_length(media).ok_or_else(|| no_length(media))?;
+        let frame = frame.floor().max(0.0);
+        let frames = self.library_length(sound, frame, frames).unwrap_or(frames);
+        let part = MediaPart { from: 0.0, frames };
+        let at = PlaceAt {
+            track: track.filter(|track| self.has_room_near(track, frame, frames)),
+            part: Some(part),
+            ..PlaceAt::frame(frame)
+        };
+        let placement = place_media(self.project(), &[media], at, &mut taken)?;
+        let placed = placement.placed.into_iter().next();
+        let placed = placed.ok_or_else(|| no_length(media))?;
+        ops.extend(placement.ops);
+        let summary = format!("Add {} to the timeline", sound.name);
+        Ok(self.added(ops, summary, placed.item, placed.start))
+    }
+
+    /// Whether a sound track takes this length no further away than it is long. What isn't a sound
+    /// track, or is locked, answers for itself.
+    fn has_room_near(&self, track: &str, frame: Frame, length: Frame) -> bool {
+        let mut tracks = self.project().tracks.iter();
+        let track = tracks.find(|other| other.id == track);
+        track.is_none_or(|track| {
+            let answers = track.kind != TrackKind::Audio || track.locked == Some(true);
+            let nearest = || Busy::new(track, None).nearest_free(frame, length);
+            answers || (nearest() - frame).abs() <= length
+        })
+    }
+
     /// The media that came from an entry of the library.
-    fn media_from_library(&self, library_id: &str) -> Option<&Media> {
+    pub fn media_from_library(&self, library_id: &str) -> Option<&Media> {
         let is_it = |media: &Media| {
             let source = media.source.as_ref();
             let id = source.and_then(|source| source.extra.get("libraryId"));
@@ -298,7 +354,7 @@ fn clip_fields(id: &str, media: &Media, from: Frame) -> Fields {
         .number("in", from)
 }
 
-fn new_sound(sound: &LibrarySound, id: &str, path: &str, frames: Frame) -> Op {
+fn new_sound(sound: &LibrarySound, id: &str, path: &str, frames: Frame) -> Object {
     let probe = MediaProbe {
         frames: Some(frames),
         has_audio: Some(true),
@@ -313,8 +369,8 @@ fn new_sound(sound: &LibrarySound, id: &str, path: &str, frames: Frame) -> Op {
         .when(source.is_some(), |fields| {
             fields.value("source", source.unwrap_or_default().into())
         })
-        .value("probe", uncut_model::JsonField::to_value(&probe));
-    AddMedia::new(media.into_object()).into()
+        .value("probe", probe.to_value());
+    media.into_object()
 }
 
 /// "m-" and the words of the name, numbered when that is taken.

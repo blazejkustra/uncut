@@ -35,6 +35,7 @@ use crate::exports::Exports;
 use crate::footage::Footage;
 use crate::footage_search::FootageIndex;
 use crate::generate::{self, KeyPlace, Making};
+use crate::heard_sounds::HeardSounds;
 use crate::imports::Imports;
 use crate::link_imports::LinkImports;
 use crate::plugins::{self, Programs};
@@ -292,6 +293,11 @@ impl Service {
     /// The files, pictures and peaks of the open project's media.
     pub fn footage(&self) -> Footage {
         self.footage.clone()
+    }
+
+    /// The files of the library's sounds, to hear them before they are used.
+    pub fn heard_sounds(&self) -> HeardSounds {
+        HeardSounds::new(Arc::clone(&self.core.sounds), self.core.runtime.clone())
     }
 
     /// Makes the analyses that run and the copies that are made stand still while playback needs the

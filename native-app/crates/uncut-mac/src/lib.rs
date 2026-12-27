@@ -2,6 +2,7 @@
 #![cfg(target_os = "macos")]
 
 mod awake;
+mod bin;
 pub mod decode;
 pub mod encode;
 pub mod import;
@@ -15,6 +16,7 @@ pub mod viewer;
 pub mod window;
 
 pub use awake::KeepAwake;
+pub use bin::move_to_bin;
 pub use keychain::Keychain;
 pub use platform::platform;
 pub use viewer::window_host;

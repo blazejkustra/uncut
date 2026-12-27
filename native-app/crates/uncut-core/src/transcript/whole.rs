@@ -122,8 +122,9 @@ impl Desk {
         choices
     }
 
-    /// The media heard on the main track, in edit order.
-    pub fn media_on_main(&self) -> Vec<Id> {
+    /// The clips of the main track that can say something, in edit order, each with the media its
+    /// words come from.
+    pub fn speaking_on_main(&self) -> Vec<(Id, Id)> {
         let speakers = Speakers::new(self);
         let clips = self.spots().filter(|spot| {
             let has_media = spot
@@ -133,12 +134,19 @@ impl Desk {
                 .is_some_and(|media| !media.is_empty());
             spot.is_main() && spot.item.item_type == ItemType::Clip && has_media
         });
+        let speaking = clips.filter_map(|clip| {
+            let media = self.speech_media(&speakers, clip.item)?;
+            Some((clip.item.id.clone(), media.clone()))
+        });
+        speaking.collect()
+    }
+
+    /// The media heard on the main track, in edit order.
+    pub fn media_on_main(&self) -> Vec<Id> {
         let mut heard: Vec<Id> = Vec::new();
-        for clip in clips {
-            if let Some(media) = self.speech_media(&speakers, clip.item)
-                && !heard.contains(media)
-            {
-                heard.push(media.clone());
+        for (_, media) in self.speaking_on_main() {
+            if !heard.contains(&media) {
+                heard.push(media);
             }
         }
         heard
