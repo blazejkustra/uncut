@@ -14,7 +14,7 @@ use crate::parts::{hold, release_hold};
 use crate::theme;
 use crate::timeline::board::{Board, Clip};
 use crate::timeline::plan::{Placement, crop_now, crops_the_inside, set_crop};
-use crate::values::{Keep, Value, apply, read};
+use crate::values::{Keep, Value, apply_while_cropping, read};
 
 #[derive(Clone, Debug)]
 pub struct Cropped {
@@ -302,7 +302,7 @@ impl OnPicture {
         let Some(to) = &held.to else { return };
         let id = &held.cropped.item;
         let planned = |board: &Board, frame| set_crop(board, id, &to.kept, &to.place, frame);
-        apply(&self.models, keep, planned, window, cx);
+        apply_while_cropping(&self.models, keep, planned, window, cx);
     }
 
     /// False when none was held.

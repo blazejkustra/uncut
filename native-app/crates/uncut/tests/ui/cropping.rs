@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use crate::app::{App, At};
+use crate::inspector::{at, slider};
 use crate::real::Place;
 
 fn point(value: &Value) -> At {
@@ -60,4 +61,12 @@ fn a_clip_is_cropped_in_the_picture_and_slides_under_its_crop() {
     assert!((shaped[2] / shaped[3] - w / h).abs() < 0.02, "{shaped:?}");
     app.press("Done");
     assert_eq!(app.state()["onPicture"]["crops"], false);
+
+    app.press("Crop in the picture");
+    let round = slider(&mut app, "Crop, corner radius");
+    let to = at(&round, 0.6);
+    app.pull(at(&round, 0.0), to, "");
+    assert_eq!(app.state()["onPicture"]["crops"], false);
+    app.picture("crop-by-value");
+    app.pointer("up", to, 1, "");
 }

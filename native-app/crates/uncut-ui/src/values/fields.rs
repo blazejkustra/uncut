@@ -24,8 +24,24 @@ pub enum Keep {
     Nothing,
 }
 
-/// Plans on the project as it is kept, with the frame at the playhead.
+/// Plans on the project as it is kept, with the frame at the playhead. It ends cropping in the
+/// picture, which shows a clip without its crop, so that the change is seen.
 pub fn apply(
+    models: &Models,
+    keep: Keep,
+    planned: impl FnOnce(&Board, f64) -> Planned,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if keep != Keep::Nothing {
+        models
+            .desk
+            .update(cx, |desk, cx| desk.crop_in_picture(None, cx));
+    }
+    apply_while_cropping(models, keep, planned, window, cx);
+}
+
+pub fn apply_while_cropping(
     models: &Models,
     keep: Keep,
     planned: impl FnOnce(&Board, f64) -> Planned,

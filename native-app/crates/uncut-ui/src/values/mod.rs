@@ -15,7 +15,7 @@ use crate::number;
 use crate::timeline::board::{Board, Clip, LaneKind};
 
 pub use colours::{named, offered};
-pub use fields::{Keep, apply, change, value_field, value_slider};
+pub use fields::{Keep, apply, apply_while_cropping, change, value_field, value_slider};
 pub use read::{
     Shared, TextNow, animation, local_frame, mask_property, picture_box, read, resting_box, shared,
     text_look, transition_cut, value_of_key,
