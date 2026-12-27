@@ -322,9 +322,12 @@ fn transcribing_stands_still_during_an_export_and_goes_on_after_it() {
     fs::remove_file(&slow).unwrap();
     app.key("escape");
     app.picture("words-wait-for-export");
-    while app.state_now()["exports"][0]["phase"] != "done" {
-        assert_eq!(count(&mut app), 0, "it goes on during the export");
-    }
+    app.until("the export", |app| {
+        let read = count(app);
+        let is_done = app.state_now()["exports"][0]["phase"] == "done";
+        assert!(is_done || read == 0, "it goes on during the export");
+        is_done
+    });
     app.until("the words", |app| count(app) == 12);
 }
 
@@ -359,7 +362,7 @@ fn a_voice_under_silent_pictures_is_read_and_its_um_goes_when_it_is_picked() {
     let voice = make("voice.wav", &tone_of(&words));
     let mut app = talk.open_at(WIDE);
     import(&mut app, &[&coast, &voice]);
-    app.press("Add coast.mp4 at the playhead");
+    app.press("Add coast.mp4 to the end of the main track");
     app.key("home");
     app.press("Add voice.wav at the playhead");
     app.until("both", |app| clips(app, "A1").len() == 1);

@@ -126,7 +126,7 @@ fn a_photo_has_the_length_of_the_settings() {
     app.scroll(library, -200);
     let tile = app.place("harbour");
     app.click(tile);
-    app.press("Add harbour at the playhead");
+    app.press("Add harbour to the end of the main track");
     let state = app.state();
     let clips = state["lanes"][1]["clips"].as_array().unwrap();
     let photo = clips.iter().find(|clip| clip["name"] == "harbour").unwrap();
