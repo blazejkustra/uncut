@@ -54,7 +54,6 @@ pub struct Feeder {
     blocks: Producer<Queued>,
     clock: Arc<AudioClock>,
     epoch: u32,
-    /// Blocks pushed in this epoch.
     pushed: usize,
 }
 
@@ -62,8 +61,17 @@ impl Feeder {
     /// Blocks that fit now.
     pub fn room(&self) -> usize {
         let free = self.blocks.slots();
-        let waiting = (CAPACITY - free).min(self.pushed);
-        free.min(AHEAD.saturating_sub(waiting))
+        free.min(AHEAD.saturating_sub(self.waiting()))
+    }
+
+    /// Blocks of this epoch that haven't been played.
+    pub(crate) fn waiting(&self) -> usize {
+        (CAPACITY - self.blocks.slots()).min(self.pushed)
+    }
+
+    /// Blocks pushed in this epoch.
+    pub(crate) fn pushed(&self) -> usize {
+        self.pushed
     }
 
     /// `sample` is the project position of the block's first sample. False when full.
@@ -150,9 +158,14 @@ impl Playout {
         fade
     }
 
+    /// The epoch of a mix that takes over in the next callback of `count` samples.
+    pub(crate) fn newer_mix(&mut self, count: usize) -> Option<u32> {
+        self.stream.newer_epoch(count)
+    }
+
     /// Over to a newer mix of the same moment, once enough of it is there.
     fn cross_over(&mut self, out: &mut [[f32; 2]], at: HostTime) -> usize {
-        let Some(newer) = self.stream.newer_epoch(out.len()) else {
+        let Some(newer) = self.newer_mix(out.len()) else {
             return 0;
         };
         let fade = out.len().min(CROSSFADE);

@@ -5,7 +5,6 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use uncut_audio::{BLOCK, FinishedMix, MixEngine};
 
-use common::stage::Stage;
 use common::{
     TONE_STEP, engine, finished, largest_step, opened, read, sound, timeline, tone, track,
     unmeasured, with_effects,
@@ -112,33 +111,6 @@ fn another_speed_keeps_the_pitch() {
     assert!((439..=441).contains(&periods), "{periods} periods in 2 s");
     let left: Vec<_> = sound.iter().map(|sample| sample[0]).collect();
     assert!(largest_step(&left) < 1.1 * TONE_STEP);
-}
-
-/// Settings change as fast as a slider sends them, and an effect comes and goes.
-#[test]
-fn changes_while_playing_do_not_click() {
-    let stage = Stage::new(&dressed("tone", 0.5));
-    stage.play_from(48_000);
-    let mut out = Vec::new();
-    for round in 0..60 {
-        let amount = f64::from(round % 20) / 20.0;
-        let mut tracks = dressed("tone", amount);
-        if round % 15 == 14 {
-            tracks[0]["mixer"]["effects"][1]["bypass"] = json!(true);
-        }
-        stage.live.show(timeline(&tracks), unmeasured());
-        for _ in 0..2 {
-            out.extend(stage.bench.fill());
-        }
-    }
-    let loudest_gain = 10_f32.powf(7.0 / 20.0);
-    let step = largest_step(&out);
-    assert!(step < 2.0 * loudest_gain * TONE_STEP, "a step of {step}");
-    let longest_silence = out.split(|side| side.abs() > 1e-4).map(<[f32]>::len).max();
-    assert!(
-        longest_silence < Some(BLOCK / 10),
-        "{longest_silence:?} silent samples"
-    );
 }
 
 #[test]

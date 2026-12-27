@@ -4,6 +4,7 @@ use uncut_audio::{AudioClock, BLOCK, Block, Cut, Feeder, HostTime, Playout, RATE
 
 const LOUD: Block = [[0.5; 2]; BLOCK];
 const OTHER: Block = [[-0.5; 2]; BLOCK];
+const SOFT: Block = [[0.1; 2]; BLOCK];
 const FADE: usize = 240;
 
 /// A callback without a device: each fill comes when the one before has been played.
@@ -101,6 +102,22 @@ fn goes_over_to_an_edit_in_a_few_milliseconds() {
         (before - 1920.0).abs() < 1.0,
         "the place doesn't jump: {before}"
     );
+}
+
+#[test]
+fn an_edit_that_has_just_begun_does_not_hold_up_the_one_before_it() {
+    let mut bench = Bench::new(0.0);
+    bench.push(0, 20, &LOUD);
+    bench.fill(480);
+    bench.feeder.cut(Cut::Replace);
+    bench.push(480, 3, &OTHER);
+    bench.feeder.cut(Cut::Replace);
+    bench.push(480, 1, &SOFT);
+    let first = bench.fill(960);
+    bench.push(960, 2, &SOFT);
+    let second = bench.fill(480);
+    assert_eq!((first[959], second[479]), (-0.5, 0.1));
+    assert!(largest_step(&[first, second].concat()) < 0.02);
 }
 
 #[test]

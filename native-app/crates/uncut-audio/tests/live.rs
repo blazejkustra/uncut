@@ -3,11 +3,11 @@ mod common;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use uncut_audio::{BLOCK, DeviceEvent, HostTime, LiveMix, RATE, SoundEvent};
 
-use common::stage::{PERIOD, Stage};
-use common::{sound, timeline, track, unmeasured, wait_until};
+use common::stage::Stage;
+use common::{sound, track, wait_until};
 
 fn steady() -> Vec<Value> {
     vec![
@@ -39,41 +39,6 @@ fn a_seek_and_a_pause_are_silent_within_one_callback() {
         assert!(fading[0] > 0.7 && fading[240..].iter().all(|side| *side == 0.0));
         assert!(stage.bench.fill().iter().all(|side| *side == 0.0));
     }
-}
-
-/// From the call until the crossfade has left a callback of 10 ms, the longest of 50 calls that
-/// come at all times between two callbacks.
-fn slowest_mute() -> Duration {
-    let crossfade = Duration::from_millis(3);
-    let mut muted = steady();
-    muted[1]["mixer"] = json!({ "mute": true });
-    let stage = Stage::new(&steady());
-    let mut slowest = Duration::ZERO;
-    for round in 0..50 {
-        stage.live.show(timeline(&steady()), unmeasured());
-        stage.play_from(round);
-        std::thread::sleep(PERIOD.mul_f64(round as f64 / 50.0));
-        let project = timeline(&muted);
-        let asked = HostTime::now();
-        stage.live.show(project, unmeasured());
-        wait_until("mute", || {
-            (stage.bench.fill()[BLOCK - 1] - 0.5).abs() < 0.01
-        });
-        let begun = *stage.bench.now.lock().unwrap() - PERIOD.as_nanos() as u64;
-        slowest = slowest.max(Duration::from_nanos(begun - asked.0) + crossfade);
-    }
-    slowest
-}
-
-/// Three tries, because other programs may keep the mix thread from running.
-#[test]
-fn a_mute_is_heard_within_15_ms() {
-    let mut tries = (0..3).map(|_| slowest_mute());
-    let is_quick = |slowest: Duration| {
-        println!("heard within {slowest:?}");
-        slowest < Duration::from_millis(15)
-    };
-    assert!(tries.any(is_quick));
 }
 
 #[test]

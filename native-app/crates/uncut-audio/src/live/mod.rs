@@ -10,6 +10,8 @@ use uncut_model::Id;
 
 mod desk;
 mod output;
+#[cfg(test)]
+mod tests;
 
 use crate::playout::Volume;
 use crate::{

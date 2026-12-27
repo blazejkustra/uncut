@@ -79,19 +79,25 @@ impl Stream {
         taken
     }
 
-    /// The epoch of the last block in the ring, if it is newer than what plays and its blocks go
-    /// on for `count` samples from here.
+    /// The newest epoch in the ring that is newer than what plays and whose blocks go on for
+    /// `count` samples from here. One that has just begun doesn't hide the one before it.
     pub fn newer_epoch(&mut self, count: usize) -> Option<u32> {
         let playing = self.epoch?;
         let here = self.position;
         let waiting = self.blocks.slots();
         let chunk = self.blocks.read_chunk(waiting).ok()?;
         let (one, two) = chunk.as_slices();
-        let last = two.last().or(one.last())?;
-        let mut newest = one.iter().chain(two).filter(|it| it.epoch == last.epoch);
-        let goes_on_from = newest.next()?.sample.max(here);
-        let is_enough = last.sample + BLOCK as u64 >= goes_on_from + count as u64;
-        (last.epoch > playing && is_enough).then_some(last.epoch)
+        let (mut epoch, mut goes_on_from, mut newest) = (playing, 0, None);
+        for queued in one.iter().chain(two).filter(|it| it.epoch > playing) {
+            if queued.epoch != epoch {
+                epoch = queued.epoch;
+                goes_on_from = queued.sample.max(here);
+            }
+            if queued.sample + BLOCK as u64 >= goes_on_from + count as u64 {
+                newest = Some(epoch);
+            }
+        }
+        newest
     }
 
     /// Goes on with another mix at `here`, or where that begins if it's later.

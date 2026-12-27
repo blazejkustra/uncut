@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use std::sync::Arc;
+use std::sync::{Arc, TryLockError};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError};
@@ -9,13 +9,23 @@ use uncut_core::sound::Measured;
 use super::output::Output;
 use super::{Recent, SoundEvent, locked};
 use crate::loudness::MomentaryMeter;
+use crate::priority::Urgency;
 use crate::{BLOCK, Block, DeviceEvent, Feeder, FinishedMix, HostTime, Levels, OpenSound};
 
 /// Blocks mixed before what was cued may play, 100 ms, and at most, 200 ms.
 const READY: usize = 10;
 const CUED: usize = 20;
+/// Blocks of a changed mix that are ready before the next order is followed: enough for the output
+/// to go over to it. Otherwise changes that come faster than they are mixed end the sound.
+const CHANGED: usize = 3;
 /// The ring holds 200 ms and is filled up this often.
 const REFILL: Duration = Duration::from_millis(50);
+/// While changes keep coming, the next one makes what is mixed ahead worthless: it is 50 ms, filled
+/// up more often, and only more than that if there is time to spare, until there was no change for a
+/// while.
+const AHEAD_OF_CHANGES: usize = 5;
+const REFILL_OF_CHANGES: Duration = Duration::from_millis(20);
+const CALM: Duration = Duration::from_millis(100);
 /// After a pause the output runs on this long, and the files stay open.
 const DEVICE_LINGERS: Duration = Duration::from_secs(2);
 const FILES_LINGER: Duration = Duration::from_secs(10);
@@ -66,7 +76,10 @@ pub struct Desk {
     feeder: Feeder,
     output: Output,
     state: State,
+    changed: Option<Instant>,
     recent: Recent,
+    /// Levels from while somebody read `recent`: the sound doesn't wait for that.
+    unnoted: Vec<Levels>,
     events: Arc<dyn Fn(SoundEvent) + Send + Sync>,
 }
 
@@ -87,20 +100,27 @@ impl Desk {
                 since: Instant::now(),
                 has_open_files: false,
             },
+            changed: None,
             recent,
+            unnoted: Vec::new(),
             events,
         }
     }
 
     pub fn run(mut self, orders: &Receiver<Order>) {
-        ask_for_priority();
+        let mut urgency = Urgency::claim();
         loop {
-            match self.wait(orders) {
+            let order = self.wait(orders);
+            urgency.begin();
+            match order.map(|order| self.newest(order, orders)) {
                 Ok(Order::Quit) | Err(RecvTimeoutError::Disconnected) => break,
                 Ok(order) => self.obey(order),
                 Err(RecvTimeoutError::Timeout) => self.tidy_up(),
             }
-            while orders.is_empty() && self.mix_ahead() {}
+            while (orders.is_empty() || self.is_short()) && self.mix_ahead(urgency.has_spare()) {
+                urgency.go_on();
+            }
+            urgency.rest();
         }
         if self.output.is_running() {
             std::thread::sleep(LAST_FADE);
@@ -110,6 +130,7 @@ impl Desk {
 
     fn wait(&self, orders: &Receiver<Order>) -> Result<Order, RecvTimeoutError> {
         let timeout = match self.state {
+            State::Rolling { .. } if self.is_changing() => Some(REFILL_OF_CHANGES),
             State::Rolling { .. } => Some(REFILL),
             State::Cued { .. } => None,
             State::Paused { since, .. } if self.output.is_running() => {
@@ -127,6 +148,14 @@ impl Desk {
         }
     }
 
+    fn is_changing(&self) -> bool {
+        self.changed.is_some_and(|at| at.elapsed() < CALM)
+    }
+
+    fn is_short(&self) -> bool {
+        matches!(self.state, State::Rolling { .. }) && self.feeder.pushed() < CHANGED
+    }
+
     fn tidy_up(&mut self) {
         let State::Paused {
             since,
@@ -142,6 +171,19 @@ impl Desk {
             self.mix.close();
             *has_open_files = false;
         }
+    }
+
+    /// The order to follow next. Of several edits in a row only the last one is mixed.
+    fn newest(&mut self, mut order: Order, orders: &Receiver<Order>) -> Order {
+        while matches!(order, Order::Show { .. })
+            && let Some(next) = orders.try_iter().next()
+        {
+            if !matches!(next, Order::Show { .. }) {
+                self.obey(order);
+            }
+            order = next;
+        }
+        order
     }
 
     fn obey(&mut self, order: Order) {
@@ -173,6 +215,7 @@ impl Desk {
     /// To where the output is now, because what is mixed ahead no longer counts.
     fn go_back(&mut self, epoch: u32) {
         self.feeder.go_on_in(epoch);
+        self.changed = Some(Instant::now());
         match &mut self.state {
             State::Rolling { from } => {
                 let given_out = self.output.clock().given_out(HostTime::now());
@@ -223,6 +266,7 @@ impl Desk {
             since: Instant::now(),
             has_open_files: true,
         };
+        self.unnoted.clear();
         locked(&self.recent).clear();
     }
 
@@ -240,8 +284,11 @@ impl Desk {
     }
 
     /// Mixes the next block if there is a place for it.
-    fn mix_ahead(&mut self) -> bool {
+    fn mix_ahead(&mut self, has_spare_time: bool) -> bool {
         let has_room = match &self.state {
+            State::Rolling { .. } if self.is_changing() && !has_spare_time => {
+                self.feeder.room() > 0 && self.feeder.waiting() < AHEAD_OF_CHANGES
+            }
             State::Rolling { .. } => self.feeder.room() > 0,
             State::Cued { blocks, .. } => blocks.len() < CUED,
             State::Paused { .. } => false,
@@ -291,25 +338,23 @@ impl Desk {
             master,
             tracks: self.mix.levels().clone(),
         };
-        let mut recent = locked(&self.recent);
-        while recent.back().is_some_and(|last| last.sample >= sample) {
-            recent.pop_back();
+        self.unnoted.push(levels);
+        let mut recent = match self.recent.try_lock() {
+            Ok(recent) => recent,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return,
+        };
+        for levels in self.unnoted.drain(..) {
+            while recent
+                .back()
+                .is_some_and(|last| last.sample >= levels.sample)
+            {
+                recent.pop_back();
+            }
+            if recent.len() == LEVELS_KEPT {
+                recent.pop_front();
+            }
+            recent.push_back(levels);
         }
-        if recent.len() == LEVELS_KEPT {
-            recent.pop_front();
-        }
-        recent.push_back(levels);
     }
 }
-
-/// The mix is as urgent as the picture: late, it is heard.
-#[cfg(target_os = "macos")]
-fn ask_for_priority() {
-    // SAFETY: it changes the calling thread's class of service and touches no memory of ours.
-    unsafe {
-        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INTERACTIVE, 0);
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-fn ask_for_priority() {}

@@ -11,6 +11,7 @@ mod loudness;
 mod master;
 mod mix;
 mod playout;
+mod priority;
 mod silent;
 mod sinc;
 mod stretch;
@@ -27,6 +28,7 @@ pub use loudness::{
 pub use master::MasterChain;
 pub use mix::{Missing, MixEngine, OpenSound};
 pub use playout::{Cut, Feeder, Playout, playout};
+pub use priority::keep_up_with_sound;
 pub use silent::SilentDevice;
 
 pub const RATE: u32 = 48_000;
