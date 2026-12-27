@@ -614,16 +614,13 @@ impl Render for ExportSheet {
         let exports = self.models.exports.read(cx);
         let is_exporting = exports.shown(cx).any(is_active);
         let leave = if is_exporting { "Close" } else { "Cancel" };
-        let cancel = Button::quiet("cancel", leave)
-            .colour(theme::TEXT_2)
+        let cancel = Button::secondary("cancel", leave)
             .key("Esc")
             .on_press(|_, window, cx| Popups::close_sheet(window, cx));
         let megabytes = self.megabytes(&self.choices, cx);
         let this = cx.entity();
         let export = Button::primary("write", "Export")
             .key("⌘↩")
-            .height(theme::MAIN)
-            .padding(32.0)
             .disabled(self.obstacle(cx))
             .on_press(move |_, window, cx| {
                 this.update(cx, |this, cx| this.write(false, window, cx));

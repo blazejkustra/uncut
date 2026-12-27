@@ -83,6 +83,7 @@ impl ExportSheet {
             });
         })
         .plain()
+        .at_the_edge()
     }
 
     fn switch(

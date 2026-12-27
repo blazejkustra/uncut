@@ -81,14 +81,14 @@ fn row(
     let show = (job.phase == ExportPhase::Done).then(|| {
         if let Some(away) = away::of(window, cx) {
             let (done, is_fetching) = (job.clone(), away.read(cx).is_fetching(&job.id));
-            return Button::quiet(id("download"), "Download…")
+            return Button::secondary(id("download"), "Download…")
                 .size(theme::SMALL)
                 .height(theme::DENSE)
                 .disabled(is_fetching.then_some("It is on its way"))
                 .on_press(move |_, window, cx| download(&done, window, cx));
         }
         let output = job.output.clone();
-        Button::quiet(id("reveal"), "Show in Finder")
+        Button::secondary(id("reveal"), "Show in Finder")
             .size(theme::SMALL)
             .height(theme::DENSE)
             .on_press(move |_, _, cx| cx.reveal_path(output.as_ref()))

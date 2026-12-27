@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, ElementId, IntoElement, ParentElement as _, RenderOnce, SharedString, Styled as _, Window,
     div, px,
@@ -21,6 +22,7 @@ pub struct Select {
     otherwise: SharedString,
     disabled: Option<SharedString>,
     is_plain: bool,
+    is_at_edge: bool,
     shown: Option<SharedString>,
     on_pick: OnPick,
 }
@@ -41,6 +43,7 @@ impl Select {
             otherwise: "None".into(),
             disabled: None,
             is_plain: false,
+            is_at_edge: false,
             shown: None,
             on_pick: Rc::new(on_pick),
         }
@@ -48,6 +51,12 @@ impl Select {
 
     pub fn otherwise(mut self, words: impl Into<SharedString>) -> Self {
         self.otherwise = words.into();
+        self
+    }
+
+    /// A plain one whose arrow ends where the row ends.
+    pub fn at_the_edge(mut self) -> Self {
+        self.is_at_edge = true;
         self
     }
 
@@ -95,6 +104,11 @@ impl RenderOnce for Select {
             true => button.colour(theme::TEXT_2),
             false => button.size(theme::SMALL).filled(),
         };
-        div().flex().flex_initial().min_w(px(0.0)).child(button)
+        div()
+            .flex()
+            .flex_initial()
+            .min_w(px(0.0))
+            .when(self.is_at_edge, |it| it.mr(px(-8.0)))
+            .child(button)
     }
 }
