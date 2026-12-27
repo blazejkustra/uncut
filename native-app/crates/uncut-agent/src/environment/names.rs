@@ -4,7 +4,7 @@ use crate::js::{patterns, patterns_in_any_case};
 
 /// Claude Code's documented variables for a login token, a client certificate, a gateway and the
 /// cloud providers. Everything named `ANTHROPIC_` is for it too.
-const SIGN_IN: [&str; 18] = [
+const SIGN_IN: [&str; 20] = [
     "CLAUDE_CODE_OAUTH_TOKEN",
     "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
     "CLAUDE_CODE_OAUTH_SCOPES",
@@ -23,6 +23,8 @@ const SIGN_IN: [&str; 18] = [
     "CLAUDE_CODE_USE_GATEWAY",
     "CLAUDE_CODE_CUSTOM_OAUTH_URL",
     "CLAUDE_CODE_SKIP_GOOGLE_CREDENTIAL_CHECK",
+    "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS",
+    "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY",
 ];
 
 /// Keys of paid services.
@@ -111,6 +113,12 @@ const OF_PLUGINS: [&str; 13] = [
     "SSL_CERT_DIR",
     "NODE_EXTRA_CA_CERTS",
 ];
+const CERTIFICATES: [&str; 4] = [
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NODE_EXTRA_CA_CERTS",
+    "NODE_TLS_REJECT_UNAUTHORIZED",
+];
 const PROXIES: [&str; 4] = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"];
 
 pub(super) fn is_for_plugins(name: &str) -> bool {
@@ -120,6 +128,11 @@ pub(super) fn is_for_plugins(name: &str) -> bool {
 /// Programs read them in capitals and in small letters.
 pub(super) fn is_proxy(name: &str) -> bool {
     PROXIES.contains(&name.to_ascii_uppercase().as_str())
+}
+
+/// What an agent needs to reach its service from the user's network at all.
+pub(super) fn is_for_network(name: &str) -> bool {
+    is_proxy(name) || CERTIFICATES.contains(&name)
 }
 
 /// Makes a `claude` believe that it runs inside another one.

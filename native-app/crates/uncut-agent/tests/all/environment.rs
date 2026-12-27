@@ -132,6 +132,37 @@ fn each_agent_gets_all_of_its_own_sign_ins_and_no_one_else_gets_any() {
 }
 
 #[test]
+fn the_way_to_the_network_reaches_an_agent_from_the_shell_and_from_claudes_settings() {
+    let to_network = ["HTTPS_PROXY", "no_proxy", "NODE_EXTRA_CA_CERTS"];
+    let gateway = "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY";
+    let has = |given: &Variables| to_network.iter().all(|name| given.get(name).is_some());
+
+    let in_shell = [&to_network[..], &[gateway]].concat();
+    let environment = Computer::new(&in_shell).environment(&[]);
+    let given = environment.of_claude();
+    assert!(has(&given) && given.get(gateway).is_some(), "{given:?}");
+    assert!(has(&environment.of_codex()));
+
+    let computer = Computer::new(&[]);
+    let settings = r#"{ "env": { "HTTPS_PROXY": "http://me:word@proxy.test:8080", "no_proxy": "localhost",
+        "NODE_EXTRA_CA_CERTS": "/own.pem", "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1",
+        "GITHUB_TOKEN": "1" } }"#;
+    fs::create_dir(computer.folder.path().join(".claude")).unwrap();
+    fs::write(
+        computer.folder.path().join(".claude/settings.json"),
+        settings,
+    )
+    .unwrap();
+    let given = computer.environment(&["HTTPS_PROXY"]).of_claude_session();
+    assert!(has(&given) && given.get(gateway).is_some(), "{given:?}");
+    assert_eq!(
+        given.text("HTTPS_PROXY"),
+        Some("http://me:word@proxy.test:8080")
+    );
+    assert!(given.get("GITHUB_TOKEN").is_none());
+}
+
+#[test]
 fn a_cloud_that_claude_code_is_not_set_to_use_keeps_its_keys() {
     let own = [
         "ANTHROPIC_API_KEY",

@@ -22,7 +22,8 @@ use tokio::sync::watch;
 pub use settings::SignInSettings;
 
 use names::{
-    Cloud, cloud, is_a_key, is_for_plugins, is_of_claude_code, is_proxy, is_sign_in, may_sign_in,
+    Cloud, cloud, is_a_key, is_for_network, is_for_plugins, is_of_claude_code, is_proxy,
+    is_sign_in, may_sign_in,
 };
 use settings::UserSettings;
 
@@ -99,9 +100,9 @@ impl Variables {
         )
     }
 
-    /// What could sign Claude Code in.
+    /// What could sign Claude Code in, and what leads it to the network.
     fn sign_in(&self) -> Self {
-        let mut found = self.only(may_sign_in);
+        let mut found = self.only(|name| may_sign_in(name) || is_for_network(name));
         found.0.retain(|_, value| !value.is_empty());
         found
     }
@@ -315,7 +316,8 @@ fn of_the_clouds_in_use(sign_in: &Variables) -> Variables {
             .any(|it| uses(it)),
         Cloud::Microsoft => uses("FOUNDRY"),
     };
-    sign_in.only(|name| is_sign_in(name) || cloud(name).is_some_and(is_used))
+    sign_in
+        .only(|name| is_sign_in(name) || is_for_network(name) || cloud(name).is_some_and(is_used))
 }
 
 /// Gives a program these variables and no others.

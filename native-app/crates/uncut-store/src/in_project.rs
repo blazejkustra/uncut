@@ -17,7 +17,12 @@ const OWN_FILES: [&str; 4] = [
 ];
 
 /// SQLite opens the last two by itself, and follows links.
-const HISTORY_FILES: [&str; 3] = ["history.db", "history.db-wal", "history.db-shm"];
+const HISTORY_FILES: [&str; 4] = [
+    "history.db",
+    "history.db-wal",
+    "history.db-shm",
+    "history.db-journal",
+];
 
 /// Behind the `io::Error` of a refused write. Its text is for the user.
 #[derive(Clone, Debug, PartialEq, Eq)]

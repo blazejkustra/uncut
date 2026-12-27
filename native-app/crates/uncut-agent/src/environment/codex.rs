@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use super::Variables;
-use super::names::{Cloud, cloud};
+use super::names::{Cloud, cloud, is_for_network};
 use crate::js::patterns;
 
 /// What Codex signs in and finds its settings with.
@@ -35,6 +35,7 @@ pub(super) fn sign_in(all: &Variables) -> Variables {
     let is_on_amazon = BEDROCK.is_match(&config);
     let mut found = all.only(|name| {
         NAMES.contains(&name)
+            || is_for_network(name)
             || named.iter().any(|known| known == name)
             || (is_on_amazon && cloud(name) == Some(Cloud::Amazon))
     });

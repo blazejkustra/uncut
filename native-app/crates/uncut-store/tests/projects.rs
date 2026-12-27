@@ -339,6 +339,7 @@ fn a_project_whose_own_files_lead_out_of_it_is_not_opened() {
         "history.db",
         "history.db-wal",
         "history.db-shm",
+        "history.db-journal",
         ".cache/open.lock",
         ".cache/pending-revision.json",
         ".cache",
