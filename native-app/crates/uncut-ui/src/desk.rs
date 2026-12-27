@@ -127,6 +127,8 @@ pub struct Desk {
     shapes: HashMap<ViewKind, Shape>,
     pub section: Section,
     pub shows_plan: bool,
+    /// From the countdown until the take is in the project.
+    pub is_recording: bool,
     /// Only the picture, on the whole screen.
     full: Option<Full>,
     /// The turn whose project from before shows.
@@ -160,6 +162,7 @@ impl Desk {
             shapes,
             section: Section::default(),
             shows_plan: false,
+            is_recording: false,
             full: None,
             compared: None,
             marked: None,
@@ -326,6 +329,13 @@ impl Desk {
     pub fn show_plan(&mut self, shows: bool, cx: &mut Context<Self>) {
         self.shows_plan = shows;
         cx.notify();
+    }
+
+    pub fn note_recording(&mut self, is_recording: bool, cx: &mut Context<Self>) {
+        if self.is_recording != is_recording {
+            self.is_recording = is_recording;
+            cx.notify();
+        }
     }
 
     pub fn toggle_plan(&mut self, cx: &mut Context<Self>) {

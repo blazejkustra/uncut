@@ -266,6 +266,8 @@ impl Recording {
 
     fn enter(&mut self, phase: Phase, cx: &mut Context<Self>) {
         self.phase = phase;
+        let (desk, is_busy) = (self.models.desk.clone(), self.is_busy());
+        desk.update(cx, |desk, cx| desk.note_recording(is_busy, cx));
         self.tick(cx);
         cx.notify();
     }

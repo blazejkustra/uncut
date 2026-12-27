@@ -121,6 +121,9 @@ fn of_project(models: &Models, cx: &App) -> Vec<Pending> {
             is_unsaved: true,
         });
     }
+    if models.desk.read(cx).is_recording {
+        all.push(running("A recording is running. Stop it first to keep it"));
+    }
     if session.is_sending() {
         all.push(running("The last change is being saved"));
     }
@@ -228,6 +231,10 @@ impl LeaveSheet {
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe_in(&models.session, window, |this, _, window, cx| {
+            this.look(window, cx)
+        })
+        .detach();
+        cx.observe_in(&models.desk, window, |this, _, window, cx| {
             this.look(window, cx)
         })
         .detach();
