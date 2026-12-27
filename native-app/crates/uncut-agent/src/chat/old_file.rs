@@ -8,28 +8,31 @@ use serde_json::Value;
 use uncut_compat::json;
 use uncut_protocol::agent::DEFAULT_AGENT;
 use uncut_store::history::{AgentChange, AgentField, History, HistoryError};
+use uncut_store::place_in_project;
 
 use super::{Bounds, SavedChat, read_turn, record};
 use crate::session::Conversation;
 
+const PLACE: &str = "agent/turns.json";
+
 pub(super) struct OldFile {
-    path: PathBuf,
+    project: PathBuf,
     content: Value,
 }
 
 impl OldFile {
     /// A file without turns in it is put aside, so that it never is written over.
     pub fn find(folder: &Path) -> io::Result<Option<Self>> {
-        let path = folder.join("agent/turns.json");
-        let text = match fs::read_to_string(&path) {
+        let project = folder.to_path_buf();
+        let text = match fs::read_to_string(project.join(PLACE)) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) if error.kind() != io::ErrorKind::InvalidData => return Err(error),
             read => read.unwrap_or_default(),
         };
         match json::parse(&text) {
-            Ok(content) if content["turns"].is_array() => Ok(Some(Self { path, content })),
+            Ok(content) if content["turns"].is_array() => Ok(Some(Self { project, content })),
             _ => {
-                rename(&path, "unreadable");
+                rename(&project, "unreadable");
                 Ok(None)
             }
         }
@@ -79,7 +82,7 @@ impl OldFile {
             ..AgentChange::new(DEFAULT_AGENT)
         })?;
         if history.is_saved() {
-            rename(&self.path, "migrated");
+            rename(&self.project, "migrated");
         }
         chat.cut_off.clear();
         Ok(chat)
@@ -90,12 +93,14 @@ fn as_saved(conversation: Option<&Conversation>) -> Option<String> {
     conversation.map(|it| it.as_saved().to_string())
 }
 
-fn rename(path: &Path, what: &str) {
+fn rename(project: &Path, what: &str) {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
     let name = format!("turns.{what}-{}.json", now.as_millis());
-    if let Err(error) = fs::rename(path, path.with_file_name(name)) {
-        tracing::error!("couldn't rename {}: {error}", path.display());
+    let renamed = place_in_project(project, PLACE)
+        .and_then(|place| fs::rename(&place, place.with_file_name(name)));
+    if let Err(error) = renamed {
+        tracing::error!("couldn't rename {PLACE}: {error}");
     }
 }

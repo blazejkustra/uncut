@@ -6,9 +6,9 @@ use std::path::Path;
 use std::{fs, io};
 
 use uncut_model::{Project, TrackRole};
+use uncut_store::{folder_in_project, place_in_project};
 
 use crate::js::patterns;
-use crate::project_folder::{is_in_project, project_folder};
 
 /// The states of this many revisions back still count as in use, so that undo finds its graphics.
 pub const REVISIONS_IN_USE: i64 = 50;
@@ -66,21 +66,18 @@ pub fn to_trash(project: &Path, turn_id: &str, names: Vec<String>) -> io::Result
     if names.is_empty() {
         return Ok(names);
     }
-    let trash = project_folder(project, &trash(turn_id))?;
-    let graphics = project_folder(project, "graphics")?;
+    let trash = folder_in_project(project, trash(turn_id))?;
+    let graphics = folder_in_project(project, "graphics")?;
     let move_one = |name: &String| fs::rename(graphics.join(name), trash.join(name)).is_ok();
     Ok(names.into_iter().filter(move_one).collect())
 }
 
 /// Puts graphics back, never over a file written since. The names that are back.
 pub fn restore(project: &Path, turn_id: &str, names: &[String]) -> Vec<String> {
-    let trash = project.join(trash(turn_id));
-    let Ok(graphics) = project_folder(project, "graphics") else {
+    let trash = place_in_project(project, trash(turn_id));
+    let (Ok(trash), Ok(graphics)) = (trash, folder_in_project(project, "graphics")) else {
         return Vec::new();
     };
-    if !is_in_project(project, &trash) {
-        return Vec::new();
-    }
     let names = names.iter().filter(|name| GRAPHIC.is_match(name));
     let back = names.filter(|name| {
         !graphics.join(name).exists() && fs::rename(trash.join(name), graphics.join(name)).is_ok()

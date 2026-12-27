@@ -1,14 +1,15 @@
 //! What a message needs from the disk and from other programs before its turn begins.
 
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use std::{fs, io};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use uncut_protocol::agent::{AgentImage, AgentPlan, AgentProvider, ListedFolder};
 use uncut_protocol::{BrandGet, Nothing, Refusal, call};
+use uncut_store::new_file_in_project;
 
 use super::Shared;
 use super::send::Accepted;
@@ -18,7 +19,6 @@ use crate::js::head;
 use crate::message::brand::Brand;
 use crate::message::folders;
 use crate::permissions::{NamedFolder, RealDisk, named_folders};
-use crate::project_folder::project_folder;
 use crate::{plan, refusals};
 
 const MOST_IMAGES: usize = 4;
@@ -195,14 +195,13 @@ fn pictures_of(images: &[AgentImage]) -> Result<Vec<Picture>, Refusal> {
 }
 
 fn keep_pictures(project: &Path, turn: &str, pictures: Vec<Picture>) -> io::Result<Vec<PathBuf>> {
-    if pictures.is_empty() {
-        return Ok(Vec::new());
-    }
-    let folder = project_folder(project, ".cache/agent-images")?;
     let kept = pictures.iter().enumerate().map(|(index, picture)| {
-        let file = folder.join(format!("{turn}-{index}.{}", picture.extension));
-        fs::write(&file, &picture.bytes)?;
-        Ok(file)
+        let name = format!("{turn}-{index}.{}", picture.extension);
+        new_file_in_project(
+            project,
+            format!(".cache/agent-images/{name}"),
+            &picture.bytes,
+        )
     });
     kept.collect()
 }

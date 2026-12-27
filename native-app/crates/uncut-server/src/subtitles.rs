@@ -15,7 +15,7 @@ use uncut_core::subtitles::{
 use uncut_engine::why_not_writable;
 use uncut_model::Project;
 use uncut_protocol::{Answer, Refusal, SaveSubtitles, SavedSubtitles};
-use uncut_store::write_atomic;
+use uncut_store::{check_chosen_place, write_atomic, write_in_project};
 
 use crate::library::ProjectFiles;
 use crate::paths::{name_of, real};
@@ -78,6 +78,8 @@ pub(crate) fn check_place(
         );
         return Err(refusal("source-media", message));
     }
+    check_chosen_place(files.folder(), path)
+        .map_err(|error| refusal("invalid-path", error.to_string()))?;
     if sources(files.folder()).contains(&target) {
         let message = format!(
             "{name} is a subtitles file this project imported, and Uncut never writes over it. \
@@ -114,13 +116,11 @@ pub(crate) fn read_file(path: &Path) -> Result<Vec<TimedText>, String> {
     read_subtitles(&decode(&bytes), &name).map(|read| read.cues)
 }
 
-fn sources_file(project_folder: &Path) -> PathBuf {
-    project_folder.join(".cache").join("subtitle-sources.json")
-}
+const SOURCES: &str = ".cache/subtitle-sources.json";
 
 /// The subtitles files that a project was given.
 fn sources(project_folder: &Path) -> Vec<PathBuf> {
-    let text = fs::read_to_string(sources_file(project_folder)).unwrap_or_default();
+    let text = fs::read_to_string(project_folder.join(SOURCES)).unwrap_or_default();
     let listed = serde_json::from_str::<Vec<Value>>(&text).unwrap_or_default();
     let paths = listed.iter().filter_map(Value::as_str);
     paths.map(PathBuf::from).collect()
@@ -137,12 +137,8 @@ pub(crate) fn remember_sources<'a>(
             known.push(path);
         }
     }
-    let file = sources_file(project_folder);
     let written = serde_json::to_string_pretty(&known).map_err(Into::into);
-    let written = written.and_then(|text| {
-        fs::create_dir_all(file.parent().unwrap_or(&file))?;
-        write_atomic(&file, &text)
-    });
+    let written = written.and_then(|text| write_in_project(project_folder, SOURCES, &text));
     if let Err(error) = written {
         tracing::warn!("the imported subtitles files couldn't be remembered: {error}");
     }

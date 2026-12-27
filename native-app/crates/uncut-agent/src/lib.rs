@@ -19,7 +19,6 @@ pub mod permissions;
 mod plan;
 mod posix;
 mod process;
-mod project_folder;
 mod prompt;
 mod refusals;
 mod roster;

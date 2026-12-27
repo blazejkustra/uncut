@@ -2,6 +2,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use uncut_store::folder_in_project;
+
 use crate::paths::real;
 use crate::whole_files::{have_same_bytes, hidden_copy, link_new};
 
@@ -27,14 +29,7 @@ pub fn reuse(file: &Path, project: &Path) -> io::Result<Reused> {
             is_copy: false,
         });
     }
-    let folder = project.join("media").join("imports");
-    fs::create_dir_all(&folder)?;
-    let folder = folder.canonicalize()?;
-    if !folder.starts_with(&project) {
-        return Err(io::Error::other(
-            "the project's media/imports folder points outside the project",
-        ));
-    }
+    let folder = folder_in_project(&project, "media/imports")?;
     let mut part = None;
     for number in 1..=MOST_WITH_ONE_NAME {
         let target = folder.join(numbered(&file, number));

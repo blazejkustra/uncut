@@ -93,7 +93,7 @@ pub(super) fn needed(folder: &Path, project: &Arc<Project>) -> Vec<Needed<Backwa
 /// Removes what no clip reads any more, and what nobody finished.
 pub(super) fn sweep(project: &Path, needed: &[Needed<BackwardsCopy>], runs: &Runs) {
     let folder = BackwardsCopy::folder(project);
-    for file in copies_in(&folder) {
+    for file in copies_in(project, &folder) {
         let is_needed = || {
             let mut needed = needed.iter();
             needed.any(|needed| needed.copy.name() == file.name)

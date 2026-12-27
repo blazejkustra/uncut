@@ -16,6 +16,7 @@ use uncut_protocol::{
     Export, ExportCodec, ExportEncoder, ExportJob, ExportLoudness, ExportPhase, ExportQuality,
     ExportRange, ExportVideo, Refusal,
 };
+use uncut_store::check_chosen_place;
 use uuid::Uuid;
 
 use super::order::{WorkOrder, codec_of, encoder_of};
@@ -183,6 +184,8 @@ impl Checks<'_> {
                 why_not_writable(&error.into(), parent),
             ));
         }
+        check_chosen_place(files.folder(), output)
+            .map_err(|error| refusal("invalid-path", error.to_string()))?;
         let target = real(output);
         let mut media = project.media.iter();
         if media.any(|media| {

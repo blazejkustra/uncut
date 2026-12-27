@@ -230,7 +230,7 @@ fn a_file_under_its_temporary_name_is_no_copy_until_it_is_whole() {
     let mut told = Vec::new();
     let mut look = |share: f64| {
         assert_eq!(copy.find(), None);
-        let files = copies_in(&SmallCopy::folder(project.path()));
+        let files = copies_in(project.path(), &SmallCopy::folder(project.path()));
         assert_eq!(files[0].state, CopyFileState::BeingMade);
         assert_eq!(files[0].name, copy.name());
         told.push(share);
@@ -358,6 +358,20 @@ fn the_sound_of_a_backwards_copy_is_backwards_and_joined_without_a_gap() {
     assert!(turned.len().abs_diff(expected.len()) < 400);
     let same = likeness(&turned[200..23_000], &expected[200..23_000]);
     assert!(same > 0.99, "{same}");
+}
+
+#[test]
+fn a_backwards_copy_stays_in_the_project() {
+    let [project, elsewhere] = [(), ()].map(|()| tempfile::tempdir().unwrap());
+    std::os::unix::fs::symlink(elsewhere.path(), project.path().join(".cache")).unwrap();
+    let copy = backwards("h264-bframes.mp4", project.path(), 0, 10);
+    let made = make_backwards_copy(&tools(), &copy, &reins(), &mut |_, _| {});
+    assert!(
+        made.unwrap_err()
+            .to_string()
+            .contains("leads out of the project")
+    );
+    assert_eq!(files_in(elsewhere.path()), 0);
 }
 
 #[test]

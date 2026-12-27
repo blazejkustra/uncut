@@ -1,8 +1,9 @@
 //! The files of a download, in the project's `media/links`.
 
 use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
+
+use uncut_store::folder_in_project;
 
 use crate::paths::name_of;
 use crate::whole_files::link_new;
@@ -17,17 +18,9 @@ pub struct Landing {
 }
 
 impl Landing {
-    /// The folder may not lead out of the project.
     pub fn in_project(project: &Path, stem: String) -> Result<Self, String> {
-        let make = || {
-            let folder = project.join("media").join("links");
-            fs::create_dir_all(&folder)?;
-            Ok((folder.canonicalize()?, project.canonicalize()?))
-        };
-        let (folder, project) = make().map_err(|error: io::Error| error.to_string())?;
-        if folder == project || !folder.starts_with(&project) {
-            return Err("The project's media/links folder points outside the project.".into());
-        }
+        let folder = folder_in_project(project, "media/links");
+        let folder = folder.map_err(|error| error.to_string())?;
         Ok(Self { folder, stem })
     }
 
@@ -190,6 +183,7 @@ mod tests {
         let (root, away) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         std::os::unix::fs::symlink(away.path(), root.path().join("media")).unwrap();
         let refused = Landing::in_project(root.path(), "link-1".into()).unwrap_err();
-        assert!(refused.contains("points outside the project"));
+        assert!(refused.contains("leads out of the project"));
+        assert_eq!(fs::read_dir(away.path()).unwrap().count(), 0);
     }
 }

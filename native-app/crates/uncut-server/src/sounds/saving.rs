@@ -1,11 +1,12 @@
 //! Sounds on their way into a project's own `media` folder.
 
-use std::fs::{self, Permissions};
+use std::fs::Permissions;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use tempfile::NamedTempFile;
 use uncut_compat::text::{decomposed_to_plain, first_units};
+use uncut_store::{LeadsOut, folder_in_project};
 
 use crate::paths::name_of;
 use crate::whole_files::{have_same_bytes, link_new};
@@ -13,7 +14,7 @@ use crate::whole_files::{have_same_bytes, link_new};
 const MOST_WITH_ONE_NAME: usize = 99;
 const SOUND_ENDINGS: [&str; 7] = ["wav", "mp3", "aif", "aiff", "flac", "ogg", "m4a"];
 
-/// The folder of the project, which a link may not lead out of.
+/// The folder of the project.
 pub struct MediaFolder(PathBuf);
 
 pub enum NoFolder {
@@ -30,14 +31,14 @@ pub enum NotSaved {
 
 impl MediaFolder {
     pub fn of(project: &Path) -> Result<Self, NoFolder> {
-        let folder = project.join("media");
-        fs::create_dir_all(&folder).map_err(NoFolder::Failed)?;
-        let folder = folder.canonicalize().map_err(NoFolder::Failed)?;
-        let project = project.canonicalize().map_err(NoFolder::Failed)?;
-        if folder == project || !folder.starts_with(&project) {
-            return Err(NoFolder::Outside);
-        }
-        Ok(Self(folder))
+        let folder = folder_in_project(project, "media").map_err(|error| {
+            if LeadsOut::is_why(&error) {
+                NoFolder::Outside
+            } else {
+                NoFolder::Failed(error)
+            }
+        });
+        folder.map(Self)
     }
 
     /// A hidden file for a sound that isn't whole yet. Gone when it is dropped.
@@ -138,6 +139,7 @@ pub fn extension_of(path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::os::unix::fs::symlink;
 
     use super::*;

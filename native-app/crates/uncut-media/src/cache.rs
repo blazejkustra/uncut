@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use sha1::{Digest, Sha1};
 use uncut_compat::number;
+use uncut_store::folder_in_project;
 
 const KEY_LENGTH: usize = 12;
 
@@ -41,6 +42,7 @@ fn key_of(text: &str) -> String {
 
 /// The files of one kind made for one media: `<folder>/<id>--<key>.<extension>`.
 pub(crate) struct Cached<'a> {
+    /// `<project>/.cache/<kind>`
     pub folder: PathBuf,
     pub id: &'a str,
     pub key: &'a str,
@@ -69,10 +71,11 @@ impl Cached<'_> {
 
     /// A name beside the file to write to before `publish`.
     pub fn temporary(&self) -> io::Result<PathBuf> {
-        fs::create_dir_all(&self.folder)?;
+        let project = self.folder.ancestors().nth(2).unwrap_or(&self.folder);
+        let folder = folder_in_project(project, &self.folder)?;
         let write = WRITES.fetch_add(1, Ordering::Relaxed);
         let process = std::process::id();
-        Ok(self.folder.join(format!(
+        Ok(folder.join(format!(
             ".{}.tmp-{process}-{write}.{}",
             self.name(),
             self.extension
@@ -120,7 +123,7 @@ mod tests {
     fn only_older_versions_of_the_same_media_go() {
         let folder = tempfile::tempdir().unwrap();
         let cached = |id, key| Cached {
-            folder: folder.path().join("thumbs"),
+            folder: folder.path().join(".cache/thumbs"),
             id,
             key,
             extension: "jpg",
@@ -132,15 +135,36 @@ mod tests {
         };
         write(&cached("m-a", "000000000000"), "old");
         write(&cached("m-a--b", "000000000000"), "other");
-        fs::write(folder.path().join("thumbs/m-a--notes.jpg"), "mine").unwrap();
+        fs::write(folder.path().join(".cache/thumbs/m-a--notes.jpg"), "mine").unwrap();
         write(&cached("m-a", "111111111111"), "new");
         assert_eq!(cached("m-a", "000000000000").read(), None);
         assert_eq!(cached("m-a", "111111111111").read().unwrap(), b"new");
         assert_eq!(cached("m-a--b", "000000000000").read().unwrap(), b"other");
         assert_eq!(
-            fs::read_dir(folder.path().join("thumbs")).unwrap().count(),
+            fs::read_dir(folder.path().join(".cache/thumbs"))
+                .unwrap()
+                .count(),
             3
         );
+    }
+
+    #[test]
+    fn nothing_is_written_through_a_link_out_of_the_project() {
+        for link in [".cache", ".cache/thumbs"] {
+            let root = tempfile::tempdir().unwrap();
+            let [project, elsewhere] = ["a.uncut", "elsewhere"].map(|name| root.path().join(name));
+            fs::create_dir_all(project.join(link).parent().unwrap()).unwrap();
+            fs::create_dir(&elsewhere).unwrap();
+            std::os::unix::fs::symlink(&elsewhere, project.join(link)).unwrap();
+            let cached = Cached {
+                folder: project.join(".cache/thumbs"),
+                id: "m",
+                key: "000000000000",
+                extension: "jpg",
+            };
+            assert!(cached.temporary().is_err(), "{link}");
+            assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+        }
     }
 
     #[test]

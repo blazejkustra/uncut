@@ -149,7 +149,7 @@ impl Weights {
 /// Removes what nobody finished, and copies of older versions of the project's media. Those of
 /// media it doesn't list stay: an undo may bring them back.
 pub(super) fn sweep(open: &ShownProject, needed: &[Needed<Small>]) {
-    for file in copies_in(&SmallCopy::folder(&open.folder)) {
+    for file in copies_in(&open.folder, &SmallCopy::folder(&open.folder)) {
         let is_old = || {
             let is_listed = media_of(&file.name)
                 .is_some_and(|id| open.project.media.iter().any(|media| media.id == id));

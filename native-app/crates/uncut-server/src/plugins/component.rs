@@ -2,19 +2,15 @@ use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Write};
 use std::path::Path;
 
+use uncut_store::folder_in_project;
+
 const FOLDER: &str = "graphics";
 const MOST_COPIES: u32 = 100;
 
 /// The path of the script in the project. A script that is there already is used again, another one
 /// under its name is never written over.
 pub(super) fn copy(project: &Path, id: &str, scene: &str) -> Result<String, String> {
-    let folder = project.join(FOLDER);
-    fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-    let real = |path: &Path| path.canonicalize().map_err(|error| error.to_string());
-    let (folder, project) = (real(&folder)?, real(project)?);
-    if folder == project || !folder.starts_with(&project) {
-        return Err("the project's graphics folder points outside the project".into());
-    }
+    let folder = folder_in_project(project, FOLDER).map_err(|error| error.to_string())?;
     for number in 1..=MOST_COPIES {
         let name = match number {
             1 => format!("{id}.js"),

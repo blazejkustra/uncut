@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use rustix::process::{Pid, test_kill_process};
+use uncut_store::place_in_project;
 
 /// How the TypeScript app names a copy that isn't finished, and the folder of its pieces.
 const UNFINISHED: [&str; 2] = [".part", ".chunks-"];
@@ -47,9 +48,12 @@ impl CopyFile {
     }
 }
 
-/// Everything in a folder of copies. Empty when there is no such folder.
-pub fn copies_in(folder: &Path) -> Vec<CopyFile> {
-    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+/// Everything in a folder of copies. Empty when the project has no such folder, or one that a link
+/// leads out of it.
+pub fn copies_in(project: &Path, folder: &Path) -> Vec<CopyFile> {
+    let folder = place_in_project(project, folder);
+    let entries = folder.and_then(fs::read_dir).into_iter().flatten();
+    let entries = entries.flatten();
     entries
         .filter_map(|entry| CopyFile::at(entry.path()))
         .collect()
@@ -93,7 +97,9 @@ mod tests {
 
     #[test]
     fn a_folder_tells_finished_copies_from_others() {
-        let folder = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let folder = project.path().join("copies");
+        fs::create_dir(&folder).unwrap();
         let own = std::process::id();
         let files = [
             ("m--0123456789ab.mp4".to_owned(), CopyFileState::Finished),
@@ -106,10 +112,10 @@ mod tests {
             ("d.mp4.part".to_owned(), CopyFileState::Abandoned),
         ];
         for (name, _) in &files {
-            fs::write(folder.path().join(name), "").unwrap();
+            fs::write(folder.join(name), "").unwrap();
         }
-        fs::create_dir(folder.path().join("e.mp4.chunks-abc")).unwrap();
-        let mut found = copies_in(folder.path());
+        fs::create_dir(folder.join("e.mp4.chunks-abc")).unwrap();
+        let mut found = copies_in(project.path(), &folder);
         found.sort_by(|a, b| a.name.cmp(&b.name));
         let states: Vec<_> = found.iter().map(|file| (&*file.name, file.state)).collect();
         assert_eq!(
@@ -126,7 +132,19 @@ mod tests {
         for file in found {
             file.remove().unwrap();
         }
-        assert_eq!(copies_in(folder.path()), []);
-        assert_eq!(copies_in(&folder.path().join("missing")), []);
+        assert_eq!(copies_in(project.path(), &folder), []);
+        assert_eq!(
+            copies_in(project.path(), &project.path().join("missing")),
+            []
+        );
+    }
+
+    #[test]
+    fn files_behind_a_link_out_of_the_project_are_no_copies() {
+        let [project, elsewhere] = [(), ()].map(|()| tempfile::tempdir().unwrap());
+        fs::write(elsewhere.path().join("holiday.mp4"), "").unwrap();
+        let folder = project.path().join("copies");
+        std::os::unix::fs::symlink(elsewhere.path(), &folder).unwrap();
+        assert_eq!(copies_in(project.path(), &folder), []);
     }
 }

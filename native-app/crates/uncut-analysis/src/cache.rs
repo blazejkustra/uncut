@@ -9,7 +9,7 @@ use jiff::Timestamp;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uncut_compat::json;
-use uncut_store::write_atomic;
+use uncut_store::{place_in_project, write_in_project};
 
 use crate::analyzer::Analyzer;
 use crate::beats::is_beats;
@@ -74,6 +74,7 @@ pub(crate) fn now() -> String {
 /// The results of one file in the cache of a project.
 #[derive(Clone, Debug)]
 pub struct Cache {
+    project: PathBuf,
     folder: PathBuf,
     fingerprint: Fingerprint,
 }
@@ -82,6 +83,7 @@ impl Cache {
     pub fn of(project_folder: &Path, fingerprint: Fingerprint) -> Self {
         let analyses = project_folder.join(".cache").join("analysis");
         Self {
+            project: project_folder.to_owned(),
             folder: analyses.join(fingerprint.as_str()),
             fingerprint,
         }
@@ -108,7 +110,6 @@ impl Cache {
     }
 
     pub(crate) fn write(&self, analyzer: Analyzer, result: &Value) -> io::Result<()> {
-        fs::create_dir_all(&self.folder)?;
         let stored = json!({
             "format": FORMAT,
             "analyzer": analyzer.name(),
@@ -117,8 +118,8 @@ impl Cache {
             "createdAt": now(),
             "result": result,
         });
-        let written = write_atomic(&self.file(analyzer), &format!("{stored}\n"));
-        if written.is_err() {
+        let written = write_in_project(&self.project, self.file(analyzer), &format!("{stored}\n"));
+        if written.is_err() && place_in_project(&self.project, &self.folder).is_ok() {
             let _ = fs::remove_dir(&self.folder);
         }
         written
@@ -126,6 +127,9 @@ impl Cache {
 
     /// Also removes the folder when nothing else is in it.
     pub(crate) fn remove(&self, analyzer: Analyzer) {
+        if place_in_project(&self.project, &self.folder).is_err() {
+            return;
+        }
         let _ = fs::remove_file(self.file(analyzer));
         let _ = fs::remove_dir(&self.folder);
     }
@@ -171,6 +175,24 @@ mod tests {
 
         cache.remove(Analyzer::Loudness);
         assert!(!cache.folder.exists());
+    }
+
+    #[test]
+    fn nothing_is_written_or_removed_through_a_link_out_of_the_project() {
+        let project = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let cache = Cache::of(project.path(), Fingerprint::from("abc"));
+        let result = json!({ "hasAudio": false });
+        fs::create_dir(project.path().join(".cache")).unwrap();
+        let analyses = project.path().join(".cache/analysis");
+        std::os::unix::fs::symlink(elsewhere.path(), analyses).unwrap();
+        assert!(cache.write(Analyzer::Loudness, &result).is_err());
+        assert_eq!(fs::read_dir(elsewhere.path()).unwrap().count(), 0);
+        let theirs = elsewhere.path().join("abc/loudness.json");
+        fs::create_dir(theirs.parent().unwrap()).unwrap();
+        fs::write(&theirs, "theirs").unwrap();
+        cache.remove(Analyzer::Loudness);
+        assert!(theirs.is_file());
     }
 
     #[test]

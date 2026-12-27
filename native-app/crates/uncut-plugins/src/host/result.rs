@@ -5,6 +5,7 @@ use std::path::Path;
 use serde_json::Value;
 use uncut_compat::json::{Object, stringify};
 use uncut_compat::text::first_units;
+use uncut_store::folder_in_project;
 
 use crate::discovery::Plugin;
 
@@ -135,10 +136,9 @@ pub fn context(plugin: &Plugin, project: Option<&Path>) -> Object {
         tell("uncut/projectDir", project);
     }
     if writes {
-        let folder = project.join(CAPTURES);
-        match std::fs::create_dir_all(&folder) {
-            Ok(()) => tell("uncut/captureDir", &folder),
-            Err(error) => tracing::warn!("couldn't make {}: {error}", folder.display()),
+        match folder_in_project(project, CAPTURES) {
+            Ok(_) => tell("uncut/captureDir", &project.join(CAPTURES)),
+            Err(error) => tracing::warn!("a plugin gets no folder for its files: {error}"),
         }
     }
     if plugin.manifest.kind == "capture-source" && (reads || writes) {

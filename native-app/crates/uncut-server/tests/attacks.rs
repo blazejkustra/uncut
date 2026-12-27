@@ -169,6 +169,52 @@ fn a_poster_that_links_out_of_the_project_is_not_served() {
 }
 
 #[test]
+fn nothing_of_a_project_is_written_through_a_link_that_leads_out() {
+    let server = Server::start();
+    let mut client = server.connect();
+    let folder = server.film(&mut client);
+    let elsewhere = server.work().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    let link = server.work().join("link.uncut");
+    symlink(&folder, &link).unwrap();
+    symlink(&elsewhere, folder.join("exports")).unwrap();
+    symlink(elsewhere.join("brief.json"), folder.join("brief.json")).unwrap();
+    for project in [&folder, &link] {
+        for (method, name) in [
+            ("export.start", "exports/film.mp4"),
+            ("export.subtitles", "exports/film.srt"),
+        ] {
+            let output = project.join(name);
+            let asked = json!({ "output": output, "quality": "draft", "loudness": "off" });
+            let refused = client.error(method, asked);
+            assert_eq!(refused["reason"], "invalid-path", "{method}: {refused}");
+            let message = refused["message"].as_str().unwrap();
+            assert!(message.contains(name), "{message}");
+        }
+    }
+    let brief = json!({
+        "film": "A launch", "audience": "Walkers", "duration": "20 s", "visual": "Calm",
+        "formats": [], "assets": [], "hardLines": [], "deliverables": [],
+    });
+    let refused = client.error("agent.planSave", json!({ "brief": brief }));
+    assert!(
+        refused.to_string().contains("leads out of the project"),
+        "{refused}"
+    );
+    assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+
+    client.ok("project.close", json!({}));
+    let project = fs::read(folder.join("project.json")).unwrap();
+    fs::write(elsewhere.join("theirs.json"), &project).unwrap();
+    fs::remove_file(folder.join("project.json")).unwrap();
+    symlink(elsewhere.join("theirs.json"), folder.join("project.json")).unwrap();
+    let refused = client.error("project.open", json!({ "dir": folder }));
+    let message = refused["message"].as_str().unwrap();
+    assert!(message.contains("\"project.json\" leads out"), "{message}");
+    assert_eq!(fs::read(elsewhere.join("theirs.json")).unwrap(), project);
+}
+
+#[test]
 fn a_media_that_is_a_pipe_or_a_folder_is_not_opened() {
     let server = Server::start();
     let address = server.listening.address();

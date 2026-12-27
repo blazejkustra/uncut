@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use uncut_protocol::{
     GenerateKind, GeneratorChoice, GeneratorInfo, GeneratorOptionKind, KeyProvider, WhichChoices,
 };
-use uncut_store::Secret;
+use uncut_store::{Secret, folder_in_project};
 
 pub use drawn::Draws;
 pub use error::{GenerateError, GenerateReason};
@@ -569,15 +569,7 @@ fn not_yet(generator: &PluginGenerator) -> String {
 
 /// The folder for generated files, and the names in it in lower case, without extensions.
 fn folder_in(project: &Path) -> Result<(PathBuf, HashSet<String>), String> {
-    let folder = project.join(FOLDER);
-    let real = |path: &Path| path.canonicalize().map_err(|error| error.to_string());
-    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-    let (folder, project) = (real(&folder)?, real(project)?);
-    if folder == project || !folder.starts_with(&project) {
-        return Err(format!(
-            "The project's {FOLDER} folder points outside the project."
-        ));
-    }
+    let folder = folder_in_project(project, FOLDER).map_err(|error| error.to_string())?;
     let entries = std::fs::read_dir(&folder).map_err(|error| error.to_string())?;
     let names = entries.filter_map(|entry| {
         let name = entry.ok()?.file_name().to_string_lossy().to_lowercase();

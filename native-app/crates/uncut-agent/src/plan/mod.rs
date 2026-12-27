@@ -14,7 +14,7 @@ use uncut_protocol::agent::{
     AgentPlan, ApprovedBy, Author, Brief, IntendedFinding, PlanChange, Review, Storyboard,
     StoryboardStatus,
 };
-use uncut_store::{iso_now, write_atomic};
+use uncut_store::{iso_now, write_in_project};
 
 pub use read::{brief, intended, is_image_name, review, storyboard};
 
@@ -96,7 +96,7 @@ pub fn save_storyboard(folder: &Path, storyboard: Storyboard) -> io::Result<()> 
 
 fn write(folder: &Path, name: &str, value: &impl Serialize) -> io::Result<()> {
     let text = json::stringify_pretty(&json::canonical(as_value(value)), 2);
-    write_atomic(&folder.join(name), &(text + "\n"))
+    write_in_project(folder, name, &(text + "\n"))
 }
 
 fn as_value(value: &impl Serialize) -> Value {
