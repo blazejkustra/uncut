@@ -10,13 +10,14 @@ fn read(path: &std::path::Path) -> Value {
     serde_json::from_str(&fs::read_to_string(path.join("project.json")).unwrap()).unwrap()
 }
 
-fn add_title(place: &Place) {
+pub fn add_title(place: &Place) {
     let mut project = place.saved();
-    let title = json!({ "id": "titles", "kind": "text", "name": "Titles", "items": [{
+    let tracks = project["tracks"].as_array_mut().unwrap();
+    let text = tracks.iter_mut().find(|it| it["kind"] == "text").unwrap();
+    text["items"] = json!([{
         "id": "day", "type": "text", "text": "Day four", "start": 0, "duration": 90,
         "style": { "size": 120 }, "transform": { "x": 200, "y": 800 },
-    }] });
-    project["tracks"].as_array_mut().unwrap().push(title);
+    }]);
     fs::write(place.film().join("project.json"), project.to_string()).unwrap();
 }
 
