@@ -34,6 +34,9 @@ impl Hands for MacHands {
             Pointer::Up => MouseKind::Up,
             Pointer::RightDown => MouseKind::RightDown,
             Pointer::RightUp => MouseKind::RightUp,
+            Pointer::MiddleDown => MouseKind::MiddleDown,
+            Pointer::MiddleDrag => MouseKind::MiddleDrag,
+            Pointer::MiddleUp => MouseKind::MiddleUp,
         };
         keys(held).mouse(&self.0, kind, at.0, at.1, clicks);
     }

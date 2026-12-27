@@ -16,6 +16,9 @@ pub enum MouseKind {
     Up,
     RightDown,
     RightUp,
+    MiddleDown,
+    MiddleDrag,
+    MiddleUp,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -50,8 +53,8 @@ impl Hands {
         let Some(window) = view.0.window() else {
             return;
         };
-        if let Some(kind) = right_button(kind) {
-            self.right_mouse(&window, kind, flipped(view, x, y));
+        if let Some((kind, button)) = other_button(kind) {
+            self.other_mouse(&window, kind, button, flipped(view, x, y));
             return;
         }
         let Some(event) = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
@@ -76,9 +79,9 @@ impl Hands {
     }
 
     /// AppKit makes every mouse event of the left button, so these start as CoreGraphics events.
-    fn right_mouse(self, window: &NSWindow, kind: CGEventType, at: NSPoint) {
+    fn other_mouse(self, window: &NSWindow, kind: CGEventType, button: CGMouseButton, at: NSPoint) {
         let at = windowless_location(window, at);
-        let event = CGEvent::new_mouse_event(None, kind, at, CGMouseButton::Right);
+        let event = CGEvent::new_mouse_event(None, kind, at, button);
         CGEvent::set_flags(event.as_deref(), self.event_flags());
         let event = event.and_then(|event| NSEvent::eventWithCGEvent(&event));
         if let Some(event) = event {
@@ -143,10 +146,14 @@ impl Hands {
     }
 }
 
-fn right_button(kind: MouseKind) -> Option<CGEventType> {
+fn other_button(kind: MouseKind) -> Option<(CGEventType, CGMouseButton)> {
+    let (right, middle) = (CGMouseButton::Right, CGMouseButton::Center);
     match kind {
-        MouseKind::RightDown => Some(CGEventType::RightMouseDown),
-        MouseKind::RightUp => Some(CGEventType::RightMouseUp),
+        MouseKind::RightDown => Some((CGEventType::RightMouseDown, right)),
+        MouseKind::RightUp => Some((CGEventType::RightMouseUp, right)),
+        MouseKind::MiddleDown => Some((CGEventType::OtherMouseDown, middle)),
+        MouseKind::MiddleDrag => Some((CGEventType::OtherMouseDragged, middle)),
+        MouseKind::MiddleUp => Some((CGEventType::OtherMouseUp, middle)),
         _ => None,
     }
 }
@@ -176,6 +183,9 @@ fn event_type(kind: MouseKind) -> NSEventType {
         MouseKind::Up => NSEventType::LeftMouseUp,
         MouseKind::RightDown => NSEventType::RightMouseDown,
         MouseKind::RightUp => NSEventType::RightMouseUp,
+        MouseKind::MiddleDown => NSEventType::OtherMouseDown,
+        MouseKind::MiddleDrag => NSEventType::OtherMouseDragged,
+        MouseKind::MiddleUp => NSEventType::OtherMouseUp,
     }
 }
 

@@ -159,9 +159,9 @@ impl Items<'_> {
         if !is_ramped(self.item()) {
             rows.push(self.speed_row(cx));
         }
-        if self.item().item_type == ItemType::Clip {
-            rows.push(self.ramps());
-            rows.push(self.switch(
+        if let Some(clips) = self.only(|clip| clip.item.item_type == ItemType::Clip) {
+            rows.push(clips.ramps());
+            rows.push(clips.switch(
                 "Backwards",
                 |clip| clip.item.reverse == Some(true),
                 plan::set_reverse,

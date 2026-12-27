@@ -1,17 +1,24 @@
 //! What the Inspector sets is seen in the picture, in the app with its own service.
 
 use std::fs;
+use std::path::Path;
+use std::process::Command;
 
 use serde_json::json;
 
 use crate::app::App;
+use crate::finding::music;
 use crate::formats::add_title;
-use crate::inspector::{flip, pick, press, typed};
-use crate::real::Place;
+use crate::inspector::{at, flip, pick, press, slider, typed};
+use crate::real::{Place, import, named};
 
 fn open_at(app: &mut App, lane: &str) {
     app.press("Inspector");
     app.resize(1440, 900);
+    select(app, lane);
+}
+
+fn select(app: &mut App, lane: &str) {
     let place = app.on_lane(lane, 30.0);
     app.click(place);
 }
@@ -106,4 +113,214 @@ fn a_text_grows_into_the_picture_with_the_move_it_was_given() {
     }
     app.picture("text-grown");
     app.until("the letter", |app| first_letter(app)[2] > 200);
+}
+
+/// Four seconds that go from black to white, so that the light tells the time.
+const DAWN: &str = "color=white:s=640x360:r=30:d=4,fade=t=in:st=0:d=4";
+const GREY: &str = "color=0x707070:s=640x360:r=30:d=4";
+
+fn seek(app: &mut App, time: &str) {
+    app.press("Time");
+    app.write(time);
+    app.key("return");
+    app.wait();
+}
+
+fn light(app: &mut App) -> f64 {
+    f64::from(colour_at(app, 0.5, 0.5)[1])
+}
+
+fn until_light(app: &mut App, what: &str, least: f64, most: f64) {
+    app.until(what, |app| (least..=most).contains(&light(app)));
+}
+
+#[test]
+fn a_clip_plays_faster_slower_on_a_ramp_and_backwards() {
+    let place = Place::new();
+    let mut app = place.with_footage(DAWN);
+    open_at(&mut app, "V1");
+    let length = |app: &mut App| app.state()["item"]["duration"].as_f64().unwrap();
+    seek(&mut app, "1");
+    until_light(&mut app, "a quarter", 45.0, 80.0);
+    press(&mut app, "Usual speeds");
+    app.press("2×");
+    assert_eq!(length(&mut app), 60.0);
+    until_light(&mut app, "twice as far", 110.0, 145.0);
+    app.picture("speed-twice");
+    typed(&mut app, "Speed", "0.5");
+    assert_eq!(length(&mut app), 240.0);
+    until_light(&mut app, "half as far", 15.0, 48.0);
+    typed(&mut app, "Speed", "1");
+    app.unlink("V1", 30.0);
+    flip(&mut app, "Backwards");
+    until_light(&mut app, "from the other end", 175.0, 212.0);
+    app.picture("speed-backwards");
+    flip(&mut app, "Backwards");
+    until_light(&mut app, "a quarter again", 45.0, 80.0);
+    pick(&mut app, "Ramp, None", "Hero");
+    assert_ne!(length(&mut app), 120.0);
+    app.until("another place", |app| !(45.0..=80.0).contains(&light(app)));
+    app.picture("speed-ramp");
+}
+
+#[test]
+fn an_adjustment_is_seen_has_keys_and_goes_back() {
+    let place = Place::new();
+    let mut app = place.with_footage(GREY);
+    open_at(&mut app, "V1");
+    until_light(&mut app, "the footage", 100.0, 125.0);
+    let grey = light(&mut app);
+    press(&mut app, "Adjust");
+    typed(&mut app, "Exposure", "1");
+    app.until("brighter", |app| light(app) > grey + 25.0);
+    let exposure = slider(&mut app, "Exposure");
+    app.double_click(at(&exposure, 0.8));
+    app.until("as it was", |app| (light(app) - grey).abs() < 3.0);
+
+    let edge = |app: &mut App| f64::from(colour_at(app, 0.6, 0.5)[1]);
+    flip(&mut app, "Crop");
+    flip(&mut app, "Add a key for w");
+    seek(&mut app, "2");
+    typed(&mut app, "Crop, w", "200");
+    app.until("the edge cut away", |app| edge(app) < 30.0);
+    seek(&mut app, "0.5");
+    app.until("still wide between the keys", |app| edge(app) > grey - 5.0);
+    app.picture("crop-keys");
+
+    press(&mut app, "Add an effect");
+    app.press("Vignette");
+    typed(&mut app, "Vignette, amount", "100");
+    app.until("dark corners", |app| {
+        f64::from(colour_at(app, 0.01, 0.02)[1]) < light(app) - 20.0
+    });
+    app.picture("effect-vignette");
+}
+
+/// How loud the sound of a file is from one second to another, in dB.
+fn loudness(file: &Path, from: &str, to: &str) -> f64 {
+    let part = format!("atrim={from}:{to},volumedetect");
+    let heard = Command::new("ffmpeg")
+        .args([
+            "-hide_banner",
+            "-threads",
+            "2",
+            "-filter_threads",
+            "2",
+            "-i",
+        ])
+        .arg(file)
+        .args(["-vn", "-af", &part, "-f", "null", "-"])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&heard.stderr).to_string();
+    let mean = said.split("mean_volume: ").nth(1).expect(&said);
+    mean.split(' ').next().unwrap().parse().unwrap()
+}
+
+#[test]
+fn fades_are_heard_in_the_export_and_beats_are_found() {
+    let place = Place::new();
+    let mut app = place.with_footage(GREY);
+    let song = music(&place.path());
+    import(&mut app, &[&song]);
+    open_at(&mut app, "V1");
+    typed(&mut app, "Fade in", "1.5");
+    typed(&mut app, "Fade out", "1.5");
+    app.picture("sound-fades");
+    app.press("Export");
+    let draft = named(&mut app, "Draft, ");
+    app.click(draft);
+    app.key("cmd+return");
+    app.until("exported", |app| {
+        app.state()["exports"][0]["phase"] == "done"
+    });
+    let output = app.state()["exports"][0]["output"].clone();
+    let output = Path::new(output.as_str().unwrap());
+    let middle = loudness(output, "1.8", "2.2");
+    let start = loudness(output, "0", "0.2");
+    let end = loudness(output, "3.8", "4");
+    assert!(start < middle - 12.0, "{start} {middle}");
+    assert!(end < middle - 12.0, "{end} {middle}");
+    app.key("escape");
+
+    app.press("Add song.wav at the playhead");
+    app.until("the song", |app| {
+        app.state()["item"]["type"] == "audio" || app.says("Find beats")
+    });
+    press(&mut app, "Find beats");
+    app.until("the beats", |app| {
+        let beats = app.state()["analyses"]["beats"].as_object().cloned();
+        beats.is_some_and(|it| it.values().any(|count| count.as_u64() > Some(12)))
+    });
+    assert!(app.find("Find beats").is_none());
+    app.picture("sound-beats");
+}
+
+/// From where to where the picture shows white letters, in parts of its width.
+fn letters(app: &mut App) -> Option<(f64, f64)> {
+    let picture: Vec<f64> = {
+        let state = app.state();
+        let places = state["onPicture"]["picture"].as_array().unwrap();
+        places.iter().map(|it| it.as_f64().unwrap()).collect()
+    };
+    let window = app.number_in("/window/0");
+    let shot = app.pixels();
+    let density = f64::from(shot.width()) / window;
+    let is_white = |across: u32| {
+        (0..picture[3] as u32).any(|down| {
+            let x = (picture[0] + f64::from(across)) * density;
+            let y = (picture[1] + f64::from(down)) * density;
+            let [red, green, blue, _] = shot.get_pixel(x as u32, y as u32).0;
+            red.min(green).min(blue) > 180
+        })
+    };
+    let all = 1..picture[2] as u32 - 1;
+    let first = all.clone().find(|at| is_white(*at))?;
+    let last = all.rev().find(|at| is_white(*at))?;
+    Some((f64::from(first) / picture[2], f64::from(last) / picture[2]))
+}
+
+#[test]
+fn a_text_comes_word_by_word_pulses_and_leaves() {
+    let place = Place::new();
+    add_title(&place);
+    let mut app = place.with_footage("color=0x202020:s=640x360:r=30:d=4");
+    let shown = |app: &mut App, time: &str| {
+        seek(app, time);
+        app.key("escape");
+        app.wait();
+        letters(app).map_or(0.0, |(first, last)| last - first)
+    };
+    open_at(&mut app, "V2");
+    press(&mut app, "Animation");
+    pick(&mut app, "In, None", "Word by word");
+    typed(&mut app, "In length", "1");
+    pick(&mut app, "Words, Pop", "Rise");
+    app.picture("animation-options");
+    let whole = shown(&mut app, "1.4");
+    app.picture("animation-whole");
+    let first_word = shown(&mut app, "0.4");
+    app.picture("animation-words");
+    assert!(
+        first_word > 0.02 && first_word < whole * 0.75,
+        "{first_word} {whole}"
+    );
+
+    select(&mut app, "V2");
+    pick(&mut app, "In, Word by word", "None");
+    pick(&mut app, "Loop, None", "Pulse");
+    typed(&mut app, "Grow by", "50");
+    let sizes = ["1", "1.25", "1.5", "1.75"].map(|time| shown(&mut app, time));
+    app.picture("animation-pulse");
+    let most = sizes.iter().copied().fold(0.0, f64::max);
+    let least = sizes.iter().copied().fold(1.0, f64::min);
+    assert!(most > least * 1.2, "{sizes:?}");
+
+    select(&mut app, "V2");
+    pick(&mut app, "Loop, Pulse", "None");
+    pick(&mut app, "Out, None", "Fade");
+    typed(&mut app, "Out length", "1");
+    assert!(shown(&mut app, "1.5") > 0.0);
+    assert_eq!(shown(&mut app, "00:00:02:27"), 0.0);
+    app.picture("animation-gone");
 }

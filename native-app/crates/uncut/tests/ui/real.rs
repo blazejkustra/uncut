@@ -109,13 +109,46 @@ impl Place {
     /// The project with a video of so many seconds on the main track.
     pub fn with_clip(&self, seconds: u32) -> App {
         let clip = self.clip("shot.mp4", seconds);
+        self.on_the_timeline(&clip)
+    }
+
+    fn on_the_timeline(&self, clip: &Path) -> App {
         let mut app = self.open();
-        import(&mut app, &[&clip]);
+        import(&mut app, &[clip]);
         app.press("Add shot.mp4 at the playhead");
         app.until("on the timeline", |app| clips(app, "V1").len() == 1);
         let lane = app.on_lane("V1", 0.0);
         app.pointer("move", lane, 0, "");
         app
+    }
+
+    /// The same with this picture, as a filter of ffmpeg, and a steady tone.
+    pub fn with_footage(&self, picture: &str) -> App {
+        let clip = self.path().join("shot.mp4");
+        let tone = "sine=f=440:r=48000:d=4";
+        make(
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                picture,
+                "-f",
+                "lavfi",
+                "-i",
+                tone,
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+                "-c:a",
+                "aac",
+                "-shortest",
+            ],
+            &clip,
+        );
+        self.on_the_timeline(&clip)
     }
 
     pub fn saved(&self) -> Value {
@@ -173,7 +206,7 @@ fn drawn(app: &mut App) -> f64 {
 }
 
 /// The middle of the first control whose name begins with that.
-fn named(app: &mut App, start: &str) -> At {
+pub fn named(app: &mut App, start: &str) -> At {
     let is_it = |node: &Value| {
         let name = node["name"].as_str();
         name.is_some_and(|name| name.starts_with(start))

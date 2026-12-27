@@ -170,15 +170,8 @@ impl<'a> Items<'a> {
             .gap(px(8.0))
             .h(px(28.0))
             .child(
-                words(value.name(), theme::SMALL, theme::TEXT_2)
-                    .flex_none()
-                    .w(px(NAME))
-                    .truncate(),
-            )
-            .child(div().flex().flex_1().justify_end().child(before))
-            .child(
                 field
-                    .without_label()
+                    .leading_label(NAME, before)
                     .width(FIELD)
                     .disabled(self.locked.clone()),
             )

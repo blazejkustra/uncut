@@ -2,9 +2,9 @@ use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AccessibleAction, App, AppContext as _, Context, ElementId, Entity, InteractiveElement as _,
-    IntoElement, KeyDownEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ParentElement as _, Pixels, RenderOnce, Role, SharedString,
+    AccessibleAction, AnyElement, App, AppContext as _, Context, ElementId, Entity,
+    InteractiveElement as _, IntoElement, KeyDownEvent, Modifiers, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, RenderOnce, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
@@ -28,6 +28,8 @@ enum Label {
     None,
     Before,
     Inside,
+    /// Of a row this wide, and dragged like the number.
+    Leading(f32),
 }
 
 type OnChange = Rc<dyn Fn(Change, &mut Window, &mut App)>;
@@ -50,6 +52,7 @@ pub struct NumberField {
     default: Option<f64>,
     read: Option<Read>,
     label: Label,
+    between: Option<AnyElement>,
     width: Option<f32>,
     fills: bool,
     disabled: Option<SharedString>,
@@ -78,6 +81,7 @@ impl NumberField {
             default: None,
             read: None,
             label: Label::Before,
+            between: None,
             width: None,
             fills: false,
             disabled: None,
@@ -123,6 +127,13 @@ impl NumberField {
         self
     }
 
+    /// Its name takes this much of the row before it, and something else stands between them.
+    pub fn leading_label(mut self, width: f32, between: impl IntoElement) -> Self {
+        self.label = Label::Leading(width);
+        self.between = Some(between.into_any_element());
+        self
+    }
+
     pub fn label_inside(mut self) -> Self {
         self.label = Label::Inside;
         self
@@ -156,6 +167,8 @@ struct Held {
     x: Pixels,
     value: f64,
     last: Option<f64>,
+    /// A press on the number that goes nowhere starts typing.
+    types: bool,
 }
 
 #[derive(Clone)]
@@ -245,7 +258,7 @@ impl Field {
 }
 
 impl RenderOnce for NumberField {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(mut self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let field = window.use_keyed_state(self.id.clone(), cx, |_, _| Field::default());
         let rules = Rules {
             shown: self.shown.clone(),
@@ -272,19 +285,50 @@ impl RenderOnce for NumberField {
                     }
                 })
         });
+        let leading = match self.label {
+            Label::Leading(width) => {
+                let (rules, default) = (rules.clone(), self.default);
+                let (held, is_enabled) = (field.clone(), self.disabled.is_none());
+                let name = div()
+                    .id("leading-label")
+                    .flex_none()
+                    .w(px(width))
+                    .truncate()
+                    .type_size(theme::SMALL)
+                    .text_color(theme::TEXT_2)
+                    .child(self.words.clone());
+                Some(name.when(is_enabled, |it| {
+                    it.cursor_ew_resize().on_mouse_down(
+                        MouseButton::Left,
+                        move |event: &MouseDownEvent, window, cx| match default {
+                            Some(default) if event.click_count == 2 => {
+                                rules.send(Change::Set(default), window, cx);
+                            }
+                            _ => take_hold(&held, &rules, event, false, window, cx),
+                        },
+                    )
+                }))
+            }
+            _ => None,
+        };
+        let is_row = leading.is_some();
+        let between = self.between.take();
+        let between = between.map(|it| div().flex().flex_1().justify_end().child(it));
         let value = match typing {
             Some(input) => typed_box(self.name.clone(), &input, field).into_any_element(),
             None => self.value_box(rules, field, is_dragged).into_any_element(),
         };
-        let around = match fills {
+        let around = match fills || is_row {
             true => div().flex_1().min_w_0(),
             false => div().flex_none(),
         };
         around
             .flex()
             .items_center()
-            .gap(px(6.0))
+            .gap(px(if is_row { 8.0 } else { 6.0 }))
             .children(label)
+            .children(leading)
+            .children(between)
             .child(value)
     }
 }
@@ -326,7 +370,7 @@ impl NumberField {
         let watch = is_dragged.then(|| follow_drag(rules.clone(), field.clone()));
         let (more, less, keys) = (rules.clone(), rules.clone(), rules.clone());
         let (pressed, typed) = (field.clone(), field);
-        let (start, pressing) = (rules.value, rules);
+        let pressing = rules;
         let label = (self.label == Label::Inside).then(|| {
             div()
                 .flex_1()
@@ -388,25 +432,7 @@ impl NumberField {
                     .on_mouse_down(
                         MouseButton::Left,
                         move |event: &MouseDownEvent, window, cx| {
-                            window.prevent_default();
-                            cx.stop_propagation();
-                            let (field, back) = (pressed.clone(), pressing.clone());
-                            let give_up = move |window: &mut Window, cx: &mut App| {
-                                field.update(cx, |field, cx| {
-                                    field.drag = None;
-                                    cx.notify();
-                                });
-                                back.send(Change::Back, window, cx);
-                            };
-                            hold(give_up, cx);
-                            pressed.update(cx, |field, cx| {
-                                field.drag = Some(Held {
-                                    x: event.position.x,
-                                    value: start,
-                                    last: None,
-                                });
-                                cx.notify();
-                            });
+                            take_hold(&pressed, &pressing, event, true, window, cx);
                         },
                     )
                     .on_key_down(move |event: &KeyDownEvent, window, cx| {
@@ -431,6 +457,36 @@ impl NumberField {
             .child(self.shown)
             .children(watch)
     }
+}
+
+fn take_hold(
+    field: &Entity<Field>,
+    rules: &Rules,
+    event: &MouseDownEvent,
+    types: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    window.prevent_default();
+    cx.stop_propagation();
+    let (held, back) = (field.clone(), rules.clone());
+    let give_up = move |window: &mut Window, cx: &mut App| {
+        held.update(cx, |field, cx| {
+            field.drag = None;
+            cx.notify();
+        });
+        back.send(Change::Back, window, cx);
+    };
+    hold(give_up, cx);
+    field.update(cx, |field, cx| {
+        field.drag = Some(Held {
+            x: event.position.x,
+            value: rules.value,
+            last: None,
+            types,
+        });
+        cx.notify();
+    });
 }
 
 /// Follows the pointer everywhere while the value is held.
@@ -465,10 +521,10 @@ fn follow_drag(rules: Rules, field: Entity<Field>) -> impl IntoElement {
                     }) => {
                         ending.send(Change::Set(value), window, cx);
                     }
-                    Some(_) => dropped.update(cx, |field, cx| {
+                    Some(Held { types: true, .. }) => dropped.update(cx, |field, cx| {
                         field.type_in(ending.clone(), window, cx);
                     }),
-                    None => {}
+                    _ => {}
                 }
             });
         },

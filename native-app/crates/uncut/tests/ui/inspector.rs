@@ -35,7 +35,7 @@ pub fn control(app: &mut App, role: &str, name: &str) -> Value {
     panic!("{name} never came into sight");
 }
 
-fn slider(app: &mut App, name: &str) -> Value {
+pub fn slider(app: &mut App, name: &str) -> Value {
     control(app, "AXSlider", name)
 }
 
@@ -50,7 +50,7 @@ pub fn flip(app: &mut App, name: &str) {
 }
 
 /// A point of a slider, by its part of the way.
-fn at(slider: &Value, part: f64) -> At {
+pub fn at(slider: &Value, part: f64) -> At {
     let read = |key: &str| slider[key].as_f64().unwrap();
     let run = read("width") - 12.0;
     At(
@@ -91,6 +91,29 @@ fn a_slider_shows_while_it_is_dragged_and_is_one_step_back() {
     assert_eq!(steps(&state), steps(&before) + 1.0);
     app.key("cmd+z");
     assert_eq!(app.state()["item"], before["item"]);
+}
+
+#[test]
+fn a_number_is_dragged_by_its_name_stepped_by_arrows_and_reset() {
+    let mut app = open_on("V1", 150.0);
+    let opacity = |app: &mut App| app.state()["item"]["transform"]["opacity"].clone();
+    let field = control(&mut app, "AXIncrementor", "Opacity");
+    let name = At(824.0, middle(&field).1);
+    let before = app.number_in("/project/revision");
+    app.pull(name, At(name.0 - 20.0, name.1), "");
+    assert_eq!(app.number_in("/project/revision"), before);
+    app.pointer("up", At(name.0 - 20.0, name.1), 1, "");
+    assert_eq!(opacity(&mut app), 0.9);
+    assert_eq!(app.number_in("/project/revision"), before + 1.0);
+    app.drag(name, At(name.0 - 10.0, name.1), "shift");
+    assert_eq!(opacity(&mut app), 0.4);
+    app.focus("AXIncrementor", "Opacity");
+    app.key("up");
+    assert_eq!(opacity(&mut app), 0.41);
+    app.key("shift+down");
+    assert_eq!(opacity(&mut app), 0.31);
+    app.double_click(name);
+    assert_eq!(opacity(&mut app), Value::Null);
 }
 
 #[test]

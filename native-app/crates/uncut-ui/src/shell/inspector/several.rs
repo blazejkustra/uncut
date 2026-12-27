@@ -11,7 +11,7 @@ use crate::values::{Value, is_sound};
 
 impl<'a> Items<'a> {
     /// Those of the items that fit, led by the first of them.
-    fn only(&self, fits: impl Fn(&Clip) -> bool) -> Option<Items<'a>> {
+    pub fn only(&self, fits: impl Fn(&Clip) -> bool) -> Option<Items<'a>> {
         let clips = self.ids.iter().filter_map(|id| self.board.clip(id));
         let ids: Vec<Id> = clips
             .filter(|clip| fits(clip))

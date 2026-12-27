@@ -131,11 +131,13 @@ fn a_text_is_typed_and_sized_where_it_is_seen() {
     app.double_click(middle);
     assert_eq!(app.state()["onPicture"]["typing"], true);
     app.write("Hello");
+    app.key("shift+return");
+    app.write("there");
     app.picture("on-picture-typing");
     app.key("return");
     let state = app.state();
     assert_eq!(state["onPicture"]["typing"], false);
-    assert_eq!(state["item"]["text"], "Hello");
+    assert_eq!(state["item"]["text"], "Hello\nthere");
 
     let corner = handle(&mut app, "Size(Grip(1, 1))");
     app.drag(corner, by(corner, 80.0, 40.0), "");
@@ -146,7 +148,7 @@ fn a_text_is_typed_and_sized_where_it_is_seen() {
     app.double_click(middle);
     app.write("Gone");
     app.key("escape");
-    assert_eq!(app.state()["item"]["text"], "Hello");
+    assert_eq!(app.state()["item"]["text"], "Hello\nthere");
     app.key("cmd+z");
     assert_eq!(app.state()["item"]["text"], before["text"]);
 }
@@ -174,6 +176,31 @@ fn the_picture_is_made_larger_moved_and_shown_alone() {
     assert!(near(moved[1] - large[1], 40.0, 1.0), "{large:?} {moved:?}");
     app.picture("view-large");
     app.key("v");
+    app.pointer("move", middle, 0, "");
+    app.pointer("middleDown", middle, 1, "");
+    app.pointer("middleDrag", by(middle, -30.0, 0.0), 1, "");
+    app.pointer("middleDrag", by(middle, -50.0, -20.0), 1, "");
+    app.pointer("middleUp", by(middle, -50.0, -20.0), 1, "");
+    let panned = picture(&mut app);
+    assert!(
+        near(panned[0] - moved[0], -50.0, 1.0),
+        "{moved:?} {panned:?}"
+    );
+    assert!(
+        near(panned[1] - moved[1], -20.0, 1.0),
+        "{moved:?} {panned:?}"
+    );
+    app.press("Preview size");
+    app.press("Fit");
+    assert_eq!(picture(&mut app), fitted);
+    let corner = by(middle, -100.0, -60.0);
+    let under = |[x, y, w, h]: [f64; 4]| ((corner.0 - x) / w, (corner.1 - y) / h);
+    app.scroll_with(corner, 120, "cmd");
+    let zoomed = picture(&mut app);
+    assert!(zoomed[2] > fitted[2] * 1.5, "{fitted:?} {zoomed:?}");
+    let (before, after) = (under(fitted), under(zoomed));
+    assert!(near(before.0, after.0, 0.01) && near(before.1, after.1, 0.01));
+    app.picture("view-scrolled");
     app.press("Preview size");
     app.press("Fit");
     assert_eq!(picture(&mut app), fitted);

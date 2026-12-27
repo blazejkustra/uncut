@@ -491,7 +491,14 @@ impl App {
 
     /// Scrolls the panel under a point.
     pub fn scroll(&mut self, at: At, down: i32) {
-        self.tell(json!({ "do": "scroll", "x": at.0, "y": at.1, "down": down }));
+        self.scroll_with(at, down, "");
+    }
+
+    pub fn scroll_with(&mut self, at: At, down: i32, keys: &str) {
+        let (_, held) = physical(&format!("{keys}+a"));
+        self.tell(json!({
+            "do": "scroll", "x": at.0, "y": at.1, "down": down, "held": held,
+        }));
         self.wait();
     }
 

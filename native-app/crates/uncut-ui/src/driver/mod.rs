@@ -48,6 +48,9 @@ pub enum Pointer {
     Up,
     RightDown,
     RightUp,
+    MiddleDown,
+    MiddleDrag,
+    MiddleUp,
 }
 
 /// Input to one window and what it tells VoiceOver. Main thread only.
