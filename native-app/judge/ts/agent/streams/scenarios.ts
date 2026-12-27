@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { ANALYSES } from "./analyses.ts";
 import type { Scenario } from "./play.ts";
+import { TOOLS } from "./tools/index.ts";
 
 const READ = { tool: "project_read", args: {} };
 const title = (id: string, start = 0) => ({
@@ -638,4 +639,5 @@ export const SCENARIOS: ReadonlyArray<Scenario> = [
     },
   },
   ...ANALYSES,
+  ...TOOLS,
 ];

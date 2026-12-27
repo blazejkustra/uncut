@@ -20,7 +20,11 @@ export interface Start {
   readonly dataFolder: string;
 }
 
-export type StartServer = (start: Start) => Promise<Server>;
+export interface StartServer {
+  (start: Start): Promise<Server>;
+  /** What the graphics of this app are written in. */
+  readonly language: "html" | "js";
+}
 
 interface Program {
   readonly child: ChildProcess;
@@ -89,9 +93,8 @@ async function stopProgram({ child, ended }: Program, socket: WebSocket, signal:
 }
 
 /** The built server of the TypeScript app, in a checkout with every package installed. */
-export const referenceServer =
-  (root: string): StartServer =>
-  async ({ variables, dataFolder }) => {
+export function referenceServer(root: string): StartServer {
+  const start = async ({ variables, dataFolder }: Start) => {
     const settings = {
       UNCUT_TOKEN: "",
       UNCUT_PORT: "",
@@ -117,19 +120,20 @@ export const referenceServer =
     const ask = (method: string, payload: unknown) => (id: number) => send({ _tag: "Request", id: String(id), tag: method, payload, headers: [] });
     return {
       pid: program.child.pid!,
-      call: (method, payload = {}) => waiting.ask(method, ask(method, payload)),
-      follow: (method, tell) => waiting.follow(tell, ask(method, {})),
-      stop: (signal = "SIGTERM") => stopProgram(program, socket, signal),
+      call: (method: string, payload: unknown = {}) => waiting.ask(method, ask(method, payload)),
+      follow: (method: string, tell: (value: any) => void) => waiting.follow(tell, ask(method, {})),
+      stop: (signal: NodeJS.Signals = "SIGTERM") => stopProgram(program, socket, signal),
     };
   };
+  return Object.assign(start, { language: "html" as const });
+}
 
 const replyOf = (exit: any): Reply => (exit._tag === "Success" ? { ok: exit.value ?? null } : { error: exit.cause[0]?.error ?? exit.cause });
 
 const TOKEN = "a-token-for-the-judge-0123456789";
 
-export const nativeServer =
-  (program: string): StartServer =>
-  async ({ variables, dataFolder }) => {
+export function nativeServer(program: string): StartServer {
+  const start = async ({ variables, dataFolder }: Start) => {
     const started = await startProgram(program, ["--data-dir", dataFolder], { ...variables, UNCUT_TOKEN: TOKEN });
     const socket = await openSocket(`ws://127.0.0.1:${started.ready.port}/ws?token=${TOKEN}`);
     const waiting = new Waiting();
@@ -147,8 +151,10 @@ export const nativeServer =
     const ask = (method: string, payload: unknown) => (id: number) => send({ id, method, payload });
     return {
       pid: started.child.pid!,
-      call: (method, payload = {}) => waiting.ask(method, ask(method, payload)),
-      follow: (method, tell) => waiting.follow(tell, ask(method, {})),
-      stop: (signal = "SIGTERM") => stopProgram(started, socket, signal),
+      call: (method: string, payload: unknown = {}) => waiting.ask(method, ask(method, payload)),
+      follow: (method: string, tell: (value: any) => void) => waiting.follow(tell, ask(method, {})),
+      stop: (signal: NodeJS.Signals = "SIGTERM") => stopProgram(started, socket, signal),
     };
   };
+  return Object.assign(start, { language: "js" as const });
+}

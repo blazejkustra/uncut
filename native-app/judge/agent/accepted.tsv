@@ -7,3 +7,28 @@ the user edits beside the agent	*state.turns.0.undo.reason	it names what can't b
 *	prompts.*.system	the prompt has fewer than 8,000 characters now, and graphics are scene scripts in it
 *	prompts.*.threadConfig.developerInstructions	the prompt has fewer than 8,000 characters now, and graphics are scene scripts in it
 *	system prompt	the prompt has fewer than 8,000 characters now, and graphics are scene scripts in it
+addresses that aren't downloaded	last state.turns.0.items.11.*	an address with a password in it is refused before its host is looked at
+addresses that aren't downloaded	results.11.result.*	an address with a password in it is refused before its host is looked at
+pages to read	last state.turns.0.items.7.error	the page speaks of scene scripts where the TypeScript app has HTML graphics
+pages to read	last state.turns.0.items.8.error	the page speaks of scene scripts where the TypeScript app has HTML graphics
+pages to read	last state.turns.0.items.9.error	the page speaks of scene scripts where the TypeScript app has HTML graphics
+pages to read	results.1.result.content.0.text	the page speaks of scene scripts where the TypeScript app has HTML graphics
+pages to read	results.7.result.content.0.text	the page speaks of scene scripts where the TypeScript app has HTML graphics
+pages to read	results.8.result.content.0.text	the page speaks of scene scripts where the TypeScript app has HTML graphics
+pages to read	results.9.result.content.0.text	the page speaks of scene scripts where the TypeScript app has HTML graphics
+where subtitles may not go	last state.turns.0.items.7.*	stricter: subtitles go neither into the agent's own folder nor over a link that leads to another file of the project
+where subtitles may not go	results.7.result.*	stricter: subtitles go neither into the agent's own folder nor over a link that leads to another file of the project
+where subtitles may not go	last state.turns.0.items.16.*	stricter: subtitles go neither into the agent's own folder nor over a link that leads to another file of the project
+where subtitles may not go	results.16.result.*	stricter: subtitles go neither into the agent's own folder nor over a link that leads to another file of the project
+where subtitles may not go	last state.turns.0.items.19.*	stricter: subtitles go neither into the agent's own folder nor over a link that leads to another file of the project
+where subtitles may not go	results.19.result.*	stricter: subtitles go neither into the agent's own folder nor over a link that leads to another file of the project
+every change when the user says no	prompts.1.args.9	the prompt asks for a drawing only, since a page of HTML is no picture any more
+a reference that the user points at	last state.turns.0.items.3.error	the core of the TypeScript app doesn't know WAV files here, so it takes a sound for no media at all
+a reference that the user points at	results.3.result.content.0.text	the core of the TypeScript app doesn't know WAV files here, so it takes a sound for no media at all
+measured sound, colour and place	results.11.result.content.0.measured.levels	the voice comes out of another AAC decoder, 0.1 LU louder
+measured sound, colour and place	results.11.result.content.0.measured.roles.voice.lufs	the voice comes out of another AAC decoder, 0.1 LU louder
+measured sound, colour and place	results.11.result.content.0.measured.overTime.voice.2	the voice comes out of another AAC decoder, 0.1 LU louder
+measured sound, colour and place	results.12.result.content.0.measured.frames.*	the picture is the one that our renderer draws; the untouched clip measures as the colours it was made of (44, 88, 152), which the TypeScript app misses by up to 6
+measured sound, colour and place	results.13.result.content.0.measured.*	the picture is the one that our renderer draws; the untouched clip measures as the colours it was made of (44, 88, 152), which the TypeScript app misses by up to 6
+measured sound, colour and place	results.14.result.content.0.measured.frames.0.background	one step of 255 in the red of a flat picture
+measured sound, colour and place	results.15.result.content.0.measured.frames.0.background	one step of 255 in the red of a flat picture

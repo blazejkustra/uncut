@@ -11,6 +11,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use support::talk::{Talk, edit, helpers, read, turn_of};
 use support::{Connection, Server, insert_title, read_project};
 use uncut_protocol::agent::{AgentFocus, DEFAULT_AGENT, NewAgent};
 use uncut_protocol::{AgentCreate, Answer, Refusal, call};
@@ -18,105 +19,19 @@ use uncut_store::history::{AgentChange, AgentField, History};
 
 const PATIENCE: Duration = Duration::from_secs(15);
 
-fn helpers() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test/helpers")
-}
-
-/// A film with the first agent, whose turns the fake plays from a plan.
-struct Talk {
-    server: Server,
-    client: Connection,
-    states: u64,
-    film: PathBuf,
-}
-
-impl Talk {
-    fn new(plan: &Value, variables: &[(&str, &str)]) -> Self {
-        let server = Server::start_with(|folder, mut options| {
-            fs::write(folder.join("plan.json"), plan.to_string()).unwrap();
-            let claude = helpers().join("fake-claude.ts");
-            let given = &mut options.agent_variables;
-            given.set("UNCUT_CLAUDE", claude);
-            given.set("FAKE_PLAN", folder.join("plan.json"));
-            given.set("FAKE_PROMPT_LOG", folder.join("prompts.jsonl"));
-            variables
-                .iter()
-                .for_each(|(name, value)| given.set(name, value));
-            options
-        });
-        let mut client = server.connect();
-        let film = server.film(&mut client);
-        let states = client.request("agent.subscribe", json!({}));
-        let mut talk = Self {
-            server,
-            client,
-            states,
-            film,
-        };
-        talk.state(|state| state["agents"][0]["status"] == "idle");
-        talk
-    }
-
-    fn state(&mut self, is_wanted: impl Fn(&Value) -> bool) -> Value {
-        self.client.event_where(self.states, is_wanted)
-    }
-
-    fn send(&mut self, prompt: &str) -> String {
-        let sent = self.client.ok("agent.send", json!({ "prompt": prompt }));
-        sent["turnId"].as_str().expect("a turn").to_string()
-    }
-
-    fn queue(&mut self, prompt: &str) -> Value {
-        self.client
-            .ok("agent.send", json!({ "prompt": prompt, "queue": true }))
-    }
-
-    fn over(&mut self, turn: &str) -> Value {
-        let state =
-            self.state(|state| turn_of(state, turn).is_some_and(|it| it["status"] != "running"));
-        turn_of(&state, turn).unwrap().clone()
-    }
-
-    fn lines(&self, name: &str) -> Vec<Value> {
-        let text = fs::read_to_string(self.server.folder.path().join(name)).unwrap_or_default();
-        text.lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect()
-    }
-
-    fn prompts(&self) -> Vec<Value> {
-        self.lines("prompts.jsonl")
-    }
-
-    /// Opens the film again with this in what it keeps of its first agent.
-    fn reopen_with(&mut self, field: AgentField, value: &str) {
-        self.client.ok("project.close", json!({}));
-        let mut history = History::open(&self.film);
-        history
-            .save_agent(&AgentChange {
-                fields: vec![(field, Some(value.to_string()))],
-                ..AgentChange::new(DEFAULT_AGENT)
-            })
-            .unwrap();
-        drop(history);
-        let folder = self.film.display().to_string();
-        self.client.ok("project.open", json!({ "dir": folder }));
-    }
-}
-
-fn turn_of<'a>(state: &'a Value, id: &str) -> Option<&'a Value> {
-    state["turns"]
-        .as_array()?
-        .iter()
-        .find(|turn| turn["id"] == id)
-}
-
-fn edit(ops: &[Value], summary: &str) -> Value {
-    json!({ "tool": "timeline_edit", "args": { "baseRevision": "$rev", "summary": summary, "ops": ops } })
-}
-
-fn read() -> Value {
-    json!({ "tool": "project_read", "args": {} })
+/// Opens the film again with this in what it keeps of its first agent.
+fn reopen_with(talk: &mut Talk, field: AgentField, value: &str) {
+    talk.client.ok("project.close", json!({}));
+    let mut history = History::open(&talk.film);
+    history
+        .save_agent(&AgentChange {
+            fields: vec![(field, Some(value.to_string()))],
+            ..AgentChange::new(DEFAULT_AGENT)
+        })
+        .unwrap();
+    drop(history);
+    let folder = talk.film.display().to_string();
+    talk.client.ok("project.open", json!({ "dir": folder }));
 }
 
 /// Two tools of Claude Code that ask at the same moment.
@@ -279,7 +194,7 @@ fn a_saved_conversation_that_is_no_id_starts_a_new_one() {
     let plan: Vec<_> = ids.iter().map(|_| json!([{ "text": "Hello." }])).collect();
     let mut talk = Talk::new(&json!(plan), &[]);
     for (count, id) in ids.into_iter().enumerate() {
-        talk.reopen_with(AgentField::SessionId, id);
+        reopen_with(&mut talk, AgentField::SessionId, id);
         let state = talk.state(|state| state["agents"][0]["warning"].is_string());
         let warning = state["agents"][0]["warning"].as_str().unwrap();
         assert!(warning.contains("starts a new one"), "{warning}");
@@ -289,7 +204,7 @@ fn a_saved_conversation_that_is_no_id_starts_a_new_one() {
         assert_eq!(prompts.len(), count + 1);
         assert_eq!(prompts[count]["resume"], Value::Null, "{id}");
     }
-    talk.reopen_with(AgentField::SessionId, "an-id_1");
+    reopen_with(&mut talk, AgentField::SessionId, "an-id_1");
     let state = talk.state(|state| state["agents"][0]["status"] == "idle");
     assert_eq!(state["agents"][0].get("warning"), None);
     let turn = talk.send("Hello");
@@ -301,7 +216,7 @@ fn a_saved_conversation_that_is_no_id_starts_a_new_one() {
 fn a_waiting_message_that_came_with_the_project_waits_for_the_user() {
     let mut talk = Talk::new(&json!([[{ "text": "One." }], [{ "text": "Two." }]]), &[]);
     let saved = json!({ "prompt": "From the project", "access": "auto" });
-    talk.reopen_with(AgentField::Queued, &saved.to_string());
+    reopen_with(&mut talk, AgentField::Queued, &saved.to_string());
     let state = talk.state(|state| state["agents"][0]["queued"].is_object());
     let queued = &state["agents"][0]["queued"];
     assert_eq!(queued["prompt"], "From the project");
@@ -610,10 +525,20 @@ fn call_tool(socket: &Path, token: &str, arguments: &Value) -> Value {
 /// Whole conversations against the recording of the TypeScript server.
 #[test]
 fn conversations_agree_with_the_typescript_app() {
+    agree_with_the_typescript_app("talk");
+}
+
+#[test]
+fn the_agents_tools_agree_with_the_typescript_app() {
+    agree_with_the_typescript_app("tools");
+}
+
+fn agree_with_the_typescript_app(part: &str) {
     let judge = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../judge/ts/agent-check.ts");
     let mut node = Command::new("node");
     node.arg(judge)
-        .args(["--native", env!("CARGO_BIN_EXE_uncut-server")]);
+        .args(["--native", env!("CARGO_BIN_EXE_uncut-server")])
+        .args(["--part", part]);
     let answer = node.output().unwrap();
     let said = String::from_utf8_lossy(&answer.stdout);
     let errors = String::from_utf8_lossy(&answer.stderr);

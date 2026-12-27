@@ -145,11 +145,24 @@ async function store(play: Play, footage: Footage) {
   mkdirSync(dirname(file), { recursive: true });
   if (footage.isGone) return;
   writeFileSync(file, footage.name);
+  await keepResults(play, file, footage.results);
+}
+
+/** The open film knows these results of a file as if it had measured it. */
+async function keepResults(play: Play, file: string, results: Footage["results"]) {
   const print = await fingerprint(file);
-  for (const [analyzer, result] of Object.entries(footage.results) as Array<[Analyzer, Json]>) {
+  for (const [analyzer, result] of Object.entries(results) as Array<[Analyzer, Json]>) {
     await writeCached(play.folder, print, analyzer, result as AnalysisResult);
-    if (!(await readCached(play.folder, print, analyzer))) throw new Error(`the ${analyzer} of ${footage.id} doesn't look like one`);
+    if (!(await readCached(play.folder, print, analyzer))) throw new Error(`the ${analyzer} of ${file} doesn't look like one`);
   }
+}
+
+/** What is said in a file, by the start and the end of each word, so that no speech model is asked. */
+export async function keepSpeech(play: Play, file: string, seconds: number, said: ReadonlyArray<readonly [string, number, number]>) {
+  const words = said.map(([text, start, end]) => ({ text, start, end, p: 0.9 }));
+  const segments = [{ text: words.map(({ text }) => text).join(" "), start: words[0]!.start, end: words.at(-1)!.end, words: [0, words.length] }];
+  const model = "large-v3-turbo-q5_0";
+  await keepResults(play, file, { transcript: { hasAudio: true, seconds, language: "en", requestedLanguage: "auto", model, segments, words, phrases: segments } });
 }
 
 function timelineOf(rng: Random): Array<Json> {

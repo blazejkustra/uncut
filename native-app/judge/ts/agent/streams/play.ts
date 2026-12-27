@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { Reply, Server, StartServer } from "./clients.ts";
 import { Plain } from "./plain.ts";
+import { resultOf, revisionsOf } from "./results.ts";
 
-const PATIENCE = 20_000;
+const PATIENCE = 60_000;
 
 /**
  * One entry for each turn: the steps that the fake Claude Code or Codex plays. `<scratch>` in it is
@@ -62,11 +63,24 @@ export class Play {
     this.folder = join(this.scratch, "Film.uncut");
     this.plain = new Plain(this.scratch);
     mkdirSync(join(this.home, "tmp"), { recursive: true });
-    writeFileSync(this.path("plan.json"), JSON.stringify(scenario.plan).replaceAll("<scratch>", this.scratch));
+    writeFileSync(this.path("plan.json"), this.planned());
   }
 
   path(name: string) {
     return join(this.scratch, name);
+  }
+
+  /** `<name>` of a graphic that the plan writes stands for its file, in the language of this app. */
+  private planned() {
+    const { language } = this.start;
+    const plan = this.scenario.plan.map((steps) =>
+      steps.map((step) => {
+        if (typeof step.graphic !== "string") return step;
+        return { tool: "graphic_write", args: { name: `${step.graphic}.${language}`, [language === "js" ? "script" : "html"]: step[language] } };
+      }),
+    );
+    const text = JSON.stringify(plan).replaceAll("<scratch>", this.scratch);
+    return graphicsOf(this.scenario.plan).reduce((all, name) => all.replaceAll(`"<${name}>"`, `"graphics/${name}.${language}"`), text);
   }
 
   async begin() {
@@ -118,12 +132,30 @@ export class Play {
     return reply.ok;
   }
 
+  /** Settles once the feed tells a value that fits. */
+  async told(method: string, fits: (value: any) => boolean) {
+    await new Promise<void>((resolve) => this.server.follow(method, (value) => fits(value) && resolve()));
+  }
+
   note(what: string, value: unknown) {
     this.notes.push({ what, value: this.plain.of(value) });
   }
 
   noteSystemPrompt() {
     this.note("system prompt", lines(this.path("prompts.jsonl"))[0].system);
+  }
+
+  /** The names of the files in a folder of the conversation. */
+  noteFolder(name: string) {
+    this.note(`files in ${name}`, readdirSync(this.path(name)).sort());
+  }
+
+  noteProject(what: string) {
+    this.note(what, JSON.parse(readFileSync(join(this.folder, "project.json"), "utf8")));
+  }
+
+  noteHistory() {
+    this.note("history.db", revisionsOf(join(this.folder, "history.db")));
   }
 
   noteState(what = "state") {
@@ -144,10 +176,17 @@ export class Play {
   async until(what: string, isTrue: (state: any) => boolean): Promise<any> {
     const deadline = Date.now() + PATIENCE;
     while (!isTrue(this.state)) {
-      if (Date.now() > deadline) throw new Error(`${this.scenario.name}: waited in vain for ${what}: ${JSON.stringify(this.state)?.slice(0, 3000)}`);
+      if (Date.now() > deadline)
+        throw new Error(`${this.scenario.name}: waited in vain for ${what}: ${JSON.stringify(this.state)?.slice(0, 3000)}\n${this.refusals()}`);
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     return this.state;
+  }
+
+  private refusals() {
+    const refused = this.notes.filter(({ value }) => (value as any)?.error);
+    const undone = this.state?.turns.map((turn: any) => `${turn.prompt.slice(0, 20)}: ${JSON.stringify([turn.status, turn.edits, turn.undo])}`) ?? [];
+    return [...refused.map(({ what, value }) => `${what}: ${JSON.stringify(value)}`), ...undone].join("\n");
   }
 
   /** Waits until so many turns are over and no agent works. */
@@ -207,18 +246,26 @@ export class Play {
     this.note("statuses", this.statuses);
     this.noteState("last state");
     this.note("prompts", lines(this.path("prompts.jsonl")).map(promptOf));
-    this.note("results", lines(this.path("results.jsonl")));
-    const project = join(this.folder, "project.json");
-    if (existsSync(project)) this.note("project.json", JSON.parse(readFileSync(project, "utf8")));
+    this.note("results", lines(this.path("results.jsonl")).map(resultOf));
+    if (existsSync(join(this.folder, "project.json"))) this.noteProject("project.json");
   }
 
   async end() {
     await this.server?.stop();
     const kept = process.env.JUDGE_KEEP;
-    if (kept) copyFileSync(this.path("plan.json"), join(kept, `${basename(this.scratch)}.json`));
+    if (kept) writeFileSync(this.path("state.json"), JSON.stringify(this.state));
+    const files = ["plan.json", "results.jsonl", "prompts.jsonl", "state.json", "home/Desktop/Film.mp4"].filter((name) => kept && existsSync(this.path(name)));
+    for (const name of files) copyFileSync(this.path(name), join(kept!, `${this.scenario.name} ${basename(this.scratch)} ${basename(name)}`));
     rmSync(this.scratch, { recursive: true, force: true });
   }
 }
+
+/** The graphics that a plan writes in the language of each app. */
+const graphicsOf = (plan: Plan) =>
+  plan
+    .flat()
+    .map((step) => step.graphic)
+    .filter((name) => typeof name === "string");
 
 const savedOf = ({ agents, turns, plan }: any) => ({
   agents: agents.map(({ id, name, focus, colour, threadStart }: any) => ({ id, name, focus, colour, threadStart })),

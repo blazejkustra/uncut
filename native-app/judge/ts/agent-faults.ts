@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { AGENT_TOOL_FAULTS } from "./faults/agent-tools.ts";
 import { AGENT_FAULTS } from "./faults/agents.ts";
 import type { SourceFault, TestName } from "./lib/broken-copy.ts";
 import { REPOSITORY } from "./lib/core.ts";
@@ -14,6 +15,7 @@ import { REPOSITORY } from "./lib/core.ts";
 const COPIED = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo", "c", "crates", "assets", "judge"];
 const LINKED = ["apps", "assets", "packages", "plugins", "test", "spec", "node_modules", "package.json"];
 const LONGEST_TEST_MS = 240_000;
+const FAULTS: ReadonlyArray<SourceFault> = [...AGENT_FAULTS, ...AGENT_TOOL_FAULTS];
 
 const scratch = mkdtempSync(join(tmpdir(), "agent-faults-"));
 const app = join(scratch, "native-app");
@@ -63,8 +65,8 @@ function failureWith(fault: SourceFault): string | undefined {
 
 function chosen(): ReadonlyArray<SourceFault> {
   const wanted = process.argv.slice(2);
-  if (!wanted.length) return AGENT_FAULTS;
-  return AGENT_FAULTS.filter((fault, place) => wanted.some((one) => one === String(place) || (!/^\d+$/.test(one) && fault.name.includes(one))));
+  if (!wanted.length) return FAULTS;
+  return FAULTS.filter((fault, place) => wanted.some((one) => one === String(place) || (!/^\d+$/.test(one) && fault.name.includes(one))));
 }
 
 function requireClean(faults: ReadonlyArray<SourceFault>, when: string) {

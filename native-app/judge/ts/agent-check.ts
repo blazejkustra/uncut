@@ -4,18 +4,20 @@ import { parseArgs } from "node:util";
 import { nativeServer, referenceServer, type StartServer } from "./agent/streams/clients.ts";
 import { type Note, Play, type Scenario } from "./agent/streams/play.ts";
 import { SCENARIOS } from "./agent/streams/scenarios.ts";
+import { TOOLS } from "./agent/streams/tools/index.ts";
 import { differenceOf, readAccepted } from "./agent/streams/compare.ts";
 
-const USAGE = `node agent-check.ts --native <uncut-server program> [--reference <checkout with a build>] [--only <part of a name>]
+const USAGE = `node agent-check.ts --native <uncut-server program> [--reference <checkout with a build>] [--only <part of a name>] [--part talk|tools]
 Plays conversations with the fake Claude Code and Codex on the Rust server, and compares the chats,
 the answers, what the agents were told and the saved project with the recording of the TypeScript
 server. With --reference the recording is made again first. With both, each server also opens the
-projects that the other one has saved.`;
+projects that the other one has saved. --part takes the conversations about Uncut's tools, or all
+others.`;
 
 const RECORDING = join(import.meta.dirname, "../agent/streams.jsonl");
 const FAKES = resolve(import.meta.dirname, "../../../test/helpers");
 
-const { values } = parseArgs({ options: { native: { type: "string" }, reference: { type: "string" }, only: { type: "string" } } });
+const { values } = parseArgs({ options: { native: { type: "string" }, reference: { type: "string" }, only: { type: "string" }, part: { type: "string" } } });
 if (!values.native && !values.reference) {
   console.error(USAGE);
   process.exit(2);
@@ -51,12 +53,15 @@ async function open(saver: StartServer, reader: StartServer, scenario: Scenario)
   }
 }
 
+const isOfPart = (scenario: Scenario) => !values.part || TOOLS.includes(scenario) === (values.part === "tools");
+const isChosen = (scenario: Scenario) => scenario.name.includes(values.only ?? "") && isOfPart(scenario);
+
 /** Graphics are scripts in the Rust app. */
 const readRecording = (): Array<Recorded> =>
   readFileSync(RECORDING, "utf8")
     .split("\n")
     .filter(Boolean)
-    .map((line) => JSON.parse(line.replaceAll("graphics/*.html", "graphics/*.js")));
+    .map((line) => JSON.parse(line.replaceAll("graphics/*.html", "graphics/*.js").replaceAll("opener.html", "opener.js")));
 
 /** In Auto the native app also hears of commands that name such files. */
 const HIDDEN = ["*.git/*", "*.git *", "*.git", "*.codex*", "*.agents*", "*.mcp.json*", "*.envrc*", "*.vscode*", "*.idea*", "*.husky*", "*.gitattributes*"];
@@ -64,11 +69,20 @@ const LAST_ASK = String.raw`\"Bash(*agent/turns*)\"`;
 const withHiddenAsks = (one: Recorded): Recorded =>
   JSON.parse(JSON.stringify(one).replaceAll(LAST_ASK, [LAST_ASK, ...HIDDEN.map((name) => String.raw`\"Bash(${name})\"`)].join(",")));
 
+/** Records the chosen conversations again and keeps the others. */
 async function record(root: string) {
   const start = referenceServer(root);
-  const all: Array<Recorded> = [];
-  for (const scenario of SCENARIOS) all.push(await play(start, scenario));
-  writeFileSync(RECORDING, all.map((one) => `${JSON.stringify(one)}\n`).join(""));
+  const old = readFileSync(RECORDING, "utf8").split("\n").filter(Boolean);
+  const all = new Map(old.map((line) => [JSON.parse(line).name as string, line]));
+  for (const scenario of SCENARIOS.filter(isChosen)) {
+    all.set(scenario.name, JSON.stringify(await play(start, scenario)));
+    writeFileSync(
+      RECORDING,
+      SCENARIOS.flatMap(({ name }) => all.get(name) ?? [])
+        .map((line) => `${line}\n`)
+        .join(""),
+    );
+  }
 }
 
 if (values.reference) await record(resolve(values.reference));
@@ -76,7 +90,7 @@ if (!values.native) process.exit(0);
 
 const accepted = readAccepted(join(import.meta.dirname, "../agent/accepted.tsv"));
 const start = nativeServer(resolve(values.native));
-const chosen = SCENARIOS.filter((scenario) => scenario.name.includes(values.only ?? ""));
+const chosen = SCENARIOS.filter(isChosen);
 const recorded = new Map(readRecording().map((one) => [one.name, withHiddenAsks(one)]));
 let differences = 0;
 for (const scenario of chosen) {
@@ -102,6 +116,8 @@ if (values.reference) {
     }
   }
 }
-const unused = values.only ? [] : accepted.filter((line) => !line.isUsed);
+const isWhole = !values.only && !values.part;
+const isPlayed = (line: { scenario: string }) => isWhole || chosen.some(({ name }) => name === line.scenario);
+const unused = values.only ? [] : accepted.filter((line) => !line.isUsed && isPlayed(line));
 for (const { scenario, path } of unused) console.log(`NOT NEEDED ${scenario}: ${path}`);
 process.exitCode = differences || unused.length || !chosen.length ? 1 : 0;

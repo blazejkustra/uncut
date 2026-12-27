@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { nativeServer, type StartServer } from "./agent/streams/clients.ts";
+import { nativeServer, type Start } from "./agent/streams/clients.ts";
 import { Play } from "./agent/streams/play.ts";
 
 /**
@@ -39,11 +39,13 @@ async function measure(when: string) {
 }
 
 let pid = 0;
-const start: StartServer = async (settings) => {
-  const server = await nativeServer(resolve(program))(settings);
+const native = nativeServer(resolve(program));
+const startAndKnow = async (settings: Start) => {
+  const server = await native(settings);
   pid = server.pid;
   return server;
 };
+const start = Object.assign(startAndKnow, { language: native.language });
 const play = new Play(start, { name: "idle", plan, run: async () => {} }, FAKES);
 try {
   await play.begin();
