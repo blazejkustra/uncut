@@ -438,10 +438,10 @@ everything it answered, recorded by load/record-rpc.ts through its real WebSocke
                   server that finds the plugins of protocol/plugins and gets test/helpers/fake-claude.ts
                   as Claude Code. <data> is the server's data folder, <judge> is protocol/, and
                   <bundled> is where the shipped plugins are: a folder there, "builtin:" here.
-                  generate.list isn't in it: drawings are made as SVG only here, and never as videos.
   accepted.tsv    what the native server answers differently on purpose, with the reason: a key that is
-                  absent, or a method that waits for the lane that builds it. The judge fails when a key
-                  is there after all, and when a method of the list is built.
+                  absent or added, what differs in an item of a list, or a method that waits for the lane
+                  that builds it. The judge fails when an absent key is there after all, and when a method
+                  of the list is built.
   media.json      [{file, arguments}]: how ffmpeg makes the files the session imports.
 
   judge-protocol [recordings] [--server <uncut-server>]

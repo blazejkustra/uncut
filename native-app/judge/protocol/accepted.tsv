@@ -1,6 +1,25 @@
 # What the native server answers differently on purpose. Columns: method, difference, why.
 # "absent <key>": the answer leaves out that key, and only that.
+# "adds <key>": objects of the answer have that key beside those of the recording.
+# "differs <id> <keys>": the item with that id has something else under those keys, and only there.
+# "not ready": local items of the recording that are ready may be not ready, when they say why.
 # "waits <lane>": the method is refused as not available until that lane builds it. The line has to go then.
 server.hello	absent node	DESIGN.md section 13, item 7: there is no Node to name.
 server.hello	absent graphicToken	DESIGN.md section 13, item 1: graphics are drawn natively, so no page needs a token.
 link.jobs	absent status	A job that ended has no status. The TypeScript server writes it as null, against its own contract.
+plugins.list	adds command	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.list	adds fingerprint	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.approve	adds command	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.approve	adds fingerprint	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.revoke	adds command	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.revoke	adds fingerprint	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.install	adds command	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.install	adds fingerprint	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.uninstall	adds command	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.uninstall	adds fingerprint	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.enable	adds command	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.enable	adds fingerprint	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.disable	adds command	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.disable	adds fingerprint	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+generate.list	differs generate.svg name kinds seconds	Drawings are made as SVG only, and never as videos.
+generate.list	not ready	Local plugins whose program isn't there for the native app yet are listed with that reason.

@@ -62,14 +62,18 @@ async function recordPlugins(rpc: Rpc, root: string) {
 async function recordGenerating(rpc: Rpc) {
   const jobs = rpc.stream("generate.jobs");
   await rpc.call("keys.list");
+  await rpc.call("generate.list");
   await rpc.call("keys.set", { provider: "openai", key: "  " });
   await rpc.call("keys.set", { provider: "openai", key: "two words" });
   await rpc.call("keys.set", { provider: "openai", key: "sk-not-a-key-0123456789" });
+  await rpc.call("generate.list");
   await rpc.call("keys.remove", { provider: "openai" });
   await rpc.call("keys.remove", { provider: "openai" });
 
   await rpc.call("plugins.install", pack("singer"));
+  await rpc.call("generate.list");
   await allow(rpc, SINGER);
+  await rpc.call("generate.list");
   await rpc.call("generate.choices", { generator: SONG.generator, option: "mood" });
   await rpc.call("generate.choices", { generator: SONG.generator, option: "choir" });
   await rpc.call("generate.choices", { generator: "generate.elevenlabs.voiceover", option: "voice" });

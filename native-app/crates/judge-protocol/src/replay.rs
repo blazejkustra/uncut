@@ -32,6 +32,7 @@ const FEEDS: [&str; 6] = [
 /// How many states these tell on the way depends on the speed of the machine. The recording has
 /// those it waited for.
 const FEEDS_THAT_SETTLE: [&str; 2] = [LINK_FEED, FOOTAGE_FEED];
+const APPROVE: &str = "plugins.approve";
 /// Where the plugins inside the native app are shown to be.
 const BUNDLED: &str = "builtin:";
 
@@ -109,6 +110,7 @@ impl<'a> Replay<'a> {
             first: Connection::to(server.port)?,
             second: None,
             methods: HashMap::new(),
+            fingerprints: HashMap::new(),
             refused: HashSet::new(),
             last_place: 0,
             last_count: 0,
@@ -188,6 +190,7 @@ struct Session<'a> {
     first: Connection,
     second: Option<(Connection, Server)>,
     methods: HashMap<RequestId<'a>, &'a str>,
+    fingerprints: HashMap<String, String>,
     /// Requests of methods that wait to be built, once they were answered.
     refused: HashSet<RequestId<'a>>,
     last_place: usize,
@@ -221,6 +224,7 @@ impl<'a> Session<'a> {
             return self.wait_until_settled(line, method, expected);
         }
         let frame = self.next_frame(line, method)?;
+        self.note_fingerprints(&frame.value);
         let found = self
             .misplaced(line, method, &frame)
             .or_else(|| self.difference(method, (kind, expected), &frame));
@@ -238,7 +242,26 @@ impl<'a> Session<'a> {
                 payload[key] = json!(self.comparer.own_id(id));
             }
         }
+        if method == APPROVE {
+            let shown = payload["id"]
+                .as_str()
+                .and_then(|id| self.fingerprints.get(id));
+            payload["fingerprint"] = json!(shown);
+        }
         self.connection_of(line)?.request(line.id, method, &payload)
+    }
+
+    /// Of the plugins as this server showed them last. They depend on the folders of the run.
+    fn note_fingerprints(&mut self, answer: &Value) {
+        let plugins = answer.get("plugins").unwrap_or(answer).as_array();
+        for plugin in plugins.into_iter().flatten() {
+            if let (Some(id), Some(fingerprint)) =
+                (plugin["id"].as_str(), plugin["fingerprint"].as_str())
+            {
+                self.fingerprints
+                    .insert(id.to_owned(), fingerprint.to_owned());
+            }
+        }
     }
 
     /// The second connection is to a server of its own, that runs until the first one goes on.
@@ -342,7 +365,14 @@ impl<'a> Session<'a> {
             }
             expected.as_object_mut()?.remove(key);
         }
-        self.comparer.difference(&expected, &frame.value)
+        let mut answer = frame.value.clone();
+        for key in self.replay.accepted.added_to(method) {
+            remove_everywhere(&mut answer, key);
+        }
+        self.replay
+            .accepted
+            .settle_items(method, &expected, &mut answer);
+        self.comparer.difference(&expected, &answer)
     }
 
     fn expect_refusal(&mut self, line: &'a Line, method: &str) -> Result<()> {
@@ -383,6 +413,21 @@ impl<'a> Session<'a> {
             self.verdict.differences.push(shown);
         }
         Ok(())
+    }
+}
+
+fn remove_everywhere(value: &mut Value, key: &str) {
+    match value {
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|item| remove_everywhere(item, key)),
+        Value::Object(fields) => {
+            fields.shift_remove(key);
+            fields
+                .values_mut()
+                .for_each(|field| remove_everywhere(field, key));
+        }
+        _ => {}
     }
 }
 
