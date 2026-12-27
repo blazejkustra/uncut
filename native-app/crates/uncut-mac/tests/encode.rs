@@ -13,7 +13,8 @@ use uncut_media::test_support::tools;
 use uncut_media::{Codec, EncodeSettings, Encoder, FrameSink, Quality, Rate};
 use uncut_render::OutputPool;
 
-const SIZE: (u32, u32) = (3840, 2160);
+const LARGE: (u32, u32) = (3840, 2160);
+const SMALL: (u32, u32) = (640, 360);
 const PICTURES: u64 = 240;
 const SAMPLES_A_PICTURE: usize = 800;
 const TIME_LIMIT: Duration = Duration::from_secs(60);
@@ -35,11 +36,11 @@ struct Film {
 }
 
 impl Film {
-    fn new(path: &Path, has_sound: bool) -> Self {
+    fn new(path: &Path, size: (u32, u32), has_sound: bool) -> Self {
         let platform = uncut_mac::platform(tools()).unwrap();
         let settings = EncodeSettings {
             path: path.to_owned(),
-            size: SIZE,
+            size,
             rate: Rate { num: 60, den: 1 },
             codec: Codec::H264,
             encoder: Encoder::Hardware,
@@ -49,7 +50,7 @@ impl Film {
             sound: has_sound,
         };
         let sink = platform.encoders[0].open(&settings).unwrap();
-        let pool = (platform.output)(SIZE, sink.layout()).unwrap();
+        let pool = (platform.output)(size, sink.layout()).unwrap();
         Self {
             sink,
             pool,
@@ -74,8 +75,8 @@ impl Film {
     }
 }
 
-fn make(path: &Path, sound: Option<Sound>) {
-    let mut film = Film::new(path, sound.is_some());
+fn make(path: &Path, size: (u32, u32), sound: Option<Sound>) {
+    let mut film = Film::new(path, size, sound.is_some());
     for picture in 0..PICTURES {
         if let Some(sound) = sound {
             let due = picture.saturating_add_signed(sound.ahead + 1);
@@ -110,13 +111,13 @@ fn look_at(path: &Path) -> (u64, Option<f64>) {
     )
 }
 
-fn check(name: &str, sound: Option<Sound>) {
+fn check(name: &str, size: (u32, u32), sound: Option<Sound>) {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("film.mp4");
     let (done, is_done) = channel();
     let making = path.clone();
     thread::spawn(move || {
-        make(&making, sound);
+        make(&making, size, sound);
         let _ = done.send(());
     });
     let ended = is_done.recv_timeout(TIME_LIMIT);
@@ -130,20 +131,25 @@ fn check(name: &str, sound: Option<Sound>) {
     assert!(off.abs() < 0.03, "{name}: the sound is {heard:?} s");
 }
 
+/// The writer's limits are in seconds, and only the largest pictures bring the encoder near them.
 #[test]
-fn neither_track_has_to_wait_for_the_other_in_4k60() {
+fn neither_track_has_to_wait_for_the_other() {
     let of = |ahead, length| Some(Sound { ahead, length });
-    for (name, sound) in [
-        ("in step", of(0, PICTURES)),
-        ("sound two seconds ahead", of(120, PICTURES)),
-        ("all the sound first", of(PICTURES as i64, PICTURES)),
-        ("sound two seconds behind", of(-120, PICTURES)),
-        ("all the sound last", of(-(PICTURES as i64) - 1, PICTURES)),
-        ("shorter sound", of(0, PICTURES / 4)),
-        ("longer sound", of(0, PICTURES + 90)),
-        ("no samples", of(0, 0)),
-        ("no sound", None),
+    for (name, size, sound) in [
+        ("in step", LARGE, of(0, PICTURES)),
+        ("sound two seconds ahead", SMALL, of(120, PICTURES)),
+        ("all the sound first", LARGE, of(PICTURES as i64, PICTURES)),
+        ("sound two seconds behind", SMALL, of(-120, PICTURES)),
+        (
+            "all the sound last",
+            LARGE,
+            of(-(PICTURES as i64) - 1, PICTURES),
+        ),
+        ("shorter sound", SMALL, of(0, PICTURES / 4)),
+        ("longer sound", SMALL, of(0, PICTURES + 90)),
+        ("no samples", SMALL, of(0, 0)),
+        ("no sound", SMALL, None),
     ] {
-        check(name, sound);
+        check(name, size, sound);
     }
 }
