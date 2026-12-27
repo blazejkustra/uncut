@@ -123,6 +123,10 @@ impl Pictures {
         }
     }
 
+    pub fn artwork(&self) -> Arc<dyn Artwork> {
+        self.artwork.clone()
+    }
+
     #[cfg(feature = "driver")]
     pub fn is_waiting(&self) -> bool {
         self.running > 0

@@ -2,6 +2,7 @@
 #![recursion_limit = "256"]
 
 pub mod agent;
+mod analyses;
 mod app;
 mod assets;
 mod clipboard;
@@ -14,6 +15,7 @@ pub mod host;
 mod imports;
 mod keymap;
 mod layout;
+mod loudness;
 mod making;
 mod mixer;
 mod names;
@@ -25,11 +27,16 @@ mod session;
 mod settings;
 pub mod setup;
 mod shell;
+mod slip;
+mod sounds;
 mod stage;
+mod stills;
 mod theme;
 mod timeline;
+mod tool_keys;
 mod transport;
 mod values;
 pub mod when;
+mod words;
 
 pub use app::{Options, run};

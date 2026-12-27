@@ -1,0 +1,256 @@
+//! What can be done with all the words, and with those that are picked.
+
+use gpui::{
+    AnyElement, App, AppContext as _, Context, InteractiveElement as _, IntoElement,
+    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
+};
+use uncut_model::ItemType;
+
+use super::captions::MakeCaptions;
+use super::{SIDE, SpeechModels, Transcript, has_words};
+use crate::analyses::wanted_model;
+use crate::assets::Icon;
+use crate::parts::{Button, Look as _, Popups, Select, words};
+use crate::shell::menus::AddToChat;
+use crate::theme;
+use crate::words::{Find, PAUSES, Sweep};
+
+const NAMES: f32 = 72.0;
+
+fn row(name: &'static str, middle: impl IntoElement, end: impl IntoElement) -> AnyElement {
+    div()
+        .h(px(32.0))
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .child(
+            words(name, theme::SMALL, theme::TEXT_2)
+                .flex_none()
+                .w(px(NAMES)),
+        )
+        .child(div().flex_1().min_w_0().flex().items_center().child(middle))
+        .child(end)
+        .into_any_element()
+}
+
+/// "12, 3.4 s", or nothing until they are counted.
+fn found(find: Option<Find>) -> SharedString {
+    match find {
+        None => SharedString::default(),
+        Some(find) if find.count == 0 => "None found".into(),
+        Some(find) => format!("{}, {:.1} s", find.count, find.seconds).into(),
+    }
+}
+
+/// "12 over 0.5 s", the choice being the length.
+fn pauses_label(find: Option<Find>, least: f64) -> String {
+    let least = seconds_label(least);
+    match find {
+        Some(find) if find.count > 0 => format!("{} over {least}", find.count),
+        Some(_) => format!("None over {least}"),
+        None => format!("Over {least}"),
+    }
+}
+
+pub fn seconds_label(seconds: f64) -> String {
+    format!("{seconds} s")
+}
+
+/// "1 word" or "5 words".
+fn count_label(count: usize) -> String {
+    match count {
+        1 => "1 word".to_string(),
+        _ => format!("{count} words"),
+    }
+}
+
+impl Transcript {
+    fn remove(
+        &self,
+        what: Sweep,
+        name: &'static str,
+        find: Option<Find>,
+        cx: &App,
+    ) -> impl IntoElement + use<> {
+        let model = self.models.words.clone();
+        let nothing = find.is_none_or(|find| find.count == 0);
+        let why = model.read(cx).obstacle(cx);
+        let why = why.or_else(|| nothing.then_some("There are none in this edit"));
+        Button::secondary(name, "Remove")
+            .named(name)
+            .height(theme::DENSE)
+            .size(theme::SMALL)
+            .disabled(why)
+            .on_press(move |_, window, cx| {
+                model.update(cx, |model, cx| model.sweep(what, window, cx));
+            })
+    }
+
+    pub(super) fn tools(&self, cx: &mut Context<Self>) -> AnyElement {
+        let page = self.page(cx);
+        let is_ready = has_words(&self.models, &page, cx);
+        let sweeps = is_ready.then(|| self.sweeps(cx)).into_iter().flatten();
+        let captions = is_ready.then(|| self.captions_row(cx));
+        div()
+            .id("transcript-tools")
+            .role(Role::Toolbar)
+            .aria_label("Transcript tools")
+            .flex()
+            .flex_none()
+            .flex_col()
+            .pl(px(SIDE))
+            .pr(px(12.0))
+            .pb(px(8.0))
+            .children(sweeps)
+            .children(captions)
+            .child(self.model_row(cx))
+            .into_any_element()
+    }
+
+    fn sweeps(&self, cx: &App) -> [AnyElement; 2] {
+        let model = self.models.words.read(cx);
+        let (fillers, pauses, least) = (model.fillers, model.pauses, model.least_pause);
+        let small = |text| {
+            words(text, theme::SMALL, theme::TEXT_3)
+                .figures()
+                .truncate()
+        };
+        let of_fillers = self.remove(Sweep::Fillers, "Remove fillers", fillers, cx);
+        let of_pauses = self.remove(Sweep::Pauses, "Remove pauses", pauses, cx);
+        let chosen = PAUSES.iter().position(|seconds| *seconds == least);
+        let words_model = self.models.words.clone();
+        let select = Select::new(
+            "least-pause",
+            "Pauses longer than",
+            PAUSES.map(seconds_label),
+            chosen,
+            move |index, _, cx| {
+                words_model.update(cx, |it, cx| it.set_least_pause(PAUSES[index], cx));
+            },
+        )
+        .shown(pauses_label(pauses, least))
+        .plain();
+        let middle = div().ml(px(-8.0)).min_w_0().child(select);
+        [
+            row("Fillers", small(found(fillers)), of_fillers),
+            row("Pauses", middle, of_pauses),
+        ]
+    }
+
+    /// Whether captions of these words are on the timeline.
+    fn has_captions(&self, cx: &App) -> bool {
+        let board = self.models.session.read(cx).kept_board();
+        board.is_some_and(|board| {
+            let mut clips = board.clips();
+            clips.any(|(_, clip)| clip.item.item_type == ItemType::Captions)
+        })
+    }
+
+    fn captions_row(&self, cx: &App) -> AnyElement {
+        let has_some = self.has_captions(cx);
+        let state = match has_some {
+            true => "On the timeline",
+            false => "Not made yet",
+        };
+        let label = if has_some { "Remake…" } else { "Make…" };
+        let name = match has_some {
+            true => "Remake captions",
+            false => "Make captions",
+        };
+        let models = self.models.clone();
+        let make = Button::secondary("make-captions", label)
+            .named(name)
+            .height(theme::DENSE)
+            .size(theme::SMALL)
+            .disabled(self.models.words.read(cx).obstacle(cx))
+            .on_press(move |press, window, cx| {
+                let panel = cx.new(|cx| MakeCaptions::new(models.clone(), has_some, cx));
+                Popups::panel_under(press, panel.into(), window, cx);
+            });
+        let state = words(state, theme::SMALL, theme::TEXT_3).truncate();
+        row("Captions", state, make)
+    }
+
+    fn model_row(&self, cx: &App) -> AnyElement {
+        let analyses = self.models.analyses.read(cx);
+        let state = analyses.speech_models();
+        let name = state
+            .and_then(wanted_model)
+            .map_or_else(|| "Loading…".to_string(), |model| model.name.clone());
+        let models = self.models.clone();
+        let change = Button::quiet("speech-model", "Change…")
+            .named("Change the speech model")
+            .height(theme::DENSE)
+            .size(theme::SMALL)
+            .on_press(move |press, window, cx| {
+                let panel = cx.new(|cx| SpeechModels::in_a_panel(&models.analyses, cx));
+                Popups::panel_under(press, panel.into(), window, cx);
+            });
+        let name = words(name, theme::SMALL, theme::TEXT_3).truncate();
+        row("Speech", name, change)
+    }
+
+    /// What can be done with the picked words, at the bottom.
+    pub(super) fn bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let model = self.models.words.read(cx);
+        let count = model.picked().len();
+        let obstacle = model.obstacle(cx);
+        if count == 0 && obstacle.is_none() {
+            return None;
+        }
+        let says: SharedString = match (model.is_measuring, count) {
+            (true, _) => "Measuring the sound before cutting…".into(),
+            (false, 0) => "The main track is locked: unlock it to cut by text.".into(),
+            (false, count) => count_label(count).into(),
+        };
+        let state = words(says.clone(), theme::SMALL, theme::TEXT_2)
+            .id("words-state")
+            .role(Role::Status)
+            .aria_label(says)
+            .whitespace_normal()
+            .flex_1()
+            .min_w_0();
+        let actions = (count > 0).then(|| self.bar_actions(obstacle));
+        Some(
+            div()
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(4.0))
+                .min_h(px(44.0))
+                .pl(px(SIDE))
+                .pr(px(10.0))
+                .py(px(8.0))
+                .border_t_1()
+                .border_color(theme::HAIRLINE)
+                .bg(theme::RAISED)
+                .child(state)
+                .children(actions.into_iter().flatten())
+                .into_any_element(),
+        )
+    }
+
+    fn bar_actions(&self, obstacle: Option<&'static str>) -> [AnyElement; 3] {
+        let (cut, clear) = (self.models.words.clone(), self.models.words.clone());
+        let cut = Button::primary("cut-words", "Cut")
+            .named("Cut the selected words")
+            .key("⌫")
+            .height(theme::CONTROL)
+            .disabled(obstacle)
+            .on_press(move |_, window, cx| {
+                cut.update(cx, |model, cx| model.cut_picked(window, cx));
+            });
+        let chat = Button::icon("words-to-chat", Icon::Chat, "Add the words to chat")
+            .key("⌘L")
+            .on_press(|_, window, cx| window.dispatch_action(Box::new(AddToChat), cx));
+        let clear = Button::icon("clear-words", Icon::Close, "Clear the selection")
+            .key("Esc")
+            .icon_size(12.0)
+            .on_press(move |_, _, cx| clear.update(cx, |model, cx| model.clear(cx)));
+        [
+            chat.into_any_element(),
+            clear.into_any_element(),
+            cut.into_any_element(),
+        ]
+    }
+}

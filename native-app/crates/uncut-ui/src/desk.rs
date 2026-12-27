@@ -9,18 +9,24 @@ use gpui::{App, AppContext as _, Context, Entity, Window};
 use uncut_model::{Id, Modules};
 
 use crate::agent::Talk;
+use crate::analyses::Analyses;
 use crate::assets::Icon;
 use crate::exports::Exports;
 use crate::host::WindowHost;
 use crate::imports::Imports;
 use crate::layout::{Arrangement, Divider, Panel, Shape, ViewKind};
+use crate::loudness::Loudness;
 use crate::parts::Popups;
 use crate::pictures::Pictures;
 use crate::preferences::{Panels, on_preferences, prefer, preferences};
 use crate::session::Session;
+use crate::slip::Slip;
+use crate::sounds::{Listening, Sounds};
 use crate::stage::Stage;
+use crate::stills::Stills;
 use crate::theme;
 use crate::transport::Transport;
+use crate::words::Words;
 
 /// The models the views of one window share.
 #[derive(Clone)]
@@ -36,6 +42,13 @@ pub struct Models {
     pub talk: Entity<Talk>,
     pub exports: Entity<Exports>,
     pub imports: Entity<Imports>,
+    pub analyses: Entity<Analyses>,
+    pub words: Entity<Words>,
+    pub stills: Entity<Stills>,
+    pub slip: Entity<Slip>,
+    pub sounds: Entity<Sounds>,
+    pub listening: Entity<Listening>,
+    pub loudness: Entity<Loudness>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

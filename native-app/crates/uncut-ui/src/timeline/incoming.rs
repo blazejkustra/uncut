@@ -4,22 +4,62 @@ use std::sync::Arc;
 
 use gpui::{
     Context, IntoElement, ObjectFit, ParentElement as _, Pixels, Point, Render, RenderImage,
-    Styled as _, StyledImage as _, Window, div, img, prelude::FluentBuilder as _, px,
+    SharedString, Styled as _, StyledImage as _, Window, div, img, prelude::FluentBuilder as _, px,
 };
+use uncut_core::plan::LibrarySound;
 use uncut_model::Media;
 
 use super::board::Board;
 use super::drag::Note;
-use super::plan::{Drop, Plan, Planned, Snap, drop_media};
+use super::plan::{Drop, Plan, Planned, Snap, drop_media, drop_sound};
 use crate::assets::Icon;
 use crate::number;
 use crate::parts::{icon, shadow, words};
+use crate::sounds::Sound;
 use crate::theme;
 
 #[derive(Clone)]
 pub struct MediaDrag {
     pub media: Arc<Media>,
     pub picture: Option<Arc<RenderImage>>,
+}
+
+/// A sound of the library that isn't in the project yet.
+#[derive(Clone)]
+pub struct SoundDrag {
+    pub sound: Arc<Sound>,
+    pub planned: Arc<LibrarySound>,
+}
+
+/// The sound under the pointer while it is dragged.
+pub struct CarriedSound {
+    pub name: SharedString,
+    pub grip: Point<Pixels>,
+}
+
+impl Render for CarriedSound {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let name = words(self.name.clone(), theme::SMALL, theme::TEXT).truncate();
+        div()
+            .relative()
+            .left(self.grip.x + px(12.0))
+            .top(self.grip.y - px(40.0))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .max_w(px(200.0))
+                    .h(px(28.0))
+                    .px(px(8.0))
+                    .rounded(theme::RADIUS_CONTROL)
+                    .bg(theme::POPOVER)
+                    .opacity(0.85)
+                    .shadow(vec![shadow(8.0, 24.0, 0.45)])
+                    .child(icon(Icon::Sound, 14.0, theme::TEXT_2))
+                    .child(name),
+            )
+    }
 }
 
 /// The media under the pointer while it is dragged.
@@ -74,12 +114,14 @@ impl Render for Carried {
 pub struct Incoming {
     pub carried: What,
     pub pointer: Point<Pixels>,
+    pub drop: Drop,
     pub plan: Option<Planned>,
 }
 
 #[derive(Clone)]
 pub enum What {
     Media(Arc<Media>),
+    Sound(SoundDrag),
     Files(usize),
 }
 
@@ -94,6 +136,7 @@ impl What {
     ) -> Planned {
         match self {
             Self::Media(media) => drop_media(board, media, photo, start, drop, snap),
+            Self::Sound(drag) => drop_sound(board, &drag.planned, start, drop, snap),
             Self::Files(_) => {
                 let hit = snap.and_then(|snap| snap.nearest([start]));
                 Ok(Plan {
@@ -117,7 +160,7 @@ impl Incoming {
         };
         let at = |frame: f64| number::timecode_text(frame, fps);
         match &self.carried {
-            What::Media(_) => {
+            What::Media(_) | What::Sound(_) => {
                 let ghost = plan.ghosts.first()?;
                 let length = number::seconds(ghost.duration / fps);
                 Some(Note::change(at(ghost.start), Some(length)))

@@ -5,11 +5,11 @@ use uncut_model::Id;
 
 use super::rows::{Items, note};
 use super::section::Section;
-use crate::parts::{Switch, words};
+use crate::parts::{Button, Switch, words};
 use crate::theme;
 use crate::timeline::board::Lane;
 use crate::timeline::plan::{
-    self, ducks_under, is_active, on_track, set_ducks_under, switch_track_effect,
+    self, ducks_under, has_own_sound, is_active, on_track, set_ducks_under, switch_track_effect,
 };
 use crate::values::effects::{DUCK, Effect, SOUND_EFFECTS};
 use crate::values::{Keep, Value, apply};
@@ -17,12 +17,26 @@ use uncut_model::TrackKind;
 
 impl Items<'_> {
     pub fn volume(&self, cx: &App) -> Section {
-        let rows = vec![
+        let mut rows = vec![
             self.value(Value::Volume, cx),
             self.value(Value::FadeIn, cx),
             self.value(Value::FadeOut, cx),
         ];
+        rows.extend(self.detach());
         Section::new("Sound", rows)
+    }
+
+    /// For one clip that still plays its own sound.
+    fn detach(&self) -> Option<AnyElement> {
+        let is_one = self.ids.len() == 1;
+        let plays = has_own_sound(self.lead) && self.item().mute != Some(true);
+        let button = Button::secondary("detach-audio", "Detach audio")
+            .disabled(self.locked.clone())
+            .on_press({
+                let edit = self.edit(plan::detach_audio);
+                move |_, window, cx| edit(window, cx)
+            });
+        (is_one && plays).then(|| button.into_any_element())
     }
 
     pub fn track_sound(&self, cx: &App) -> Option<Section> {

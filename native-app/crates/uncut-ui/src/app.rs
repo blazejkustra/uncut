@@ -7,14 +7,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, AppContext as _, Bounds, Global, QuitMode, TitlebarOptions, Window, WindowBounds,
-    WindowOptions, point, px, size,
+    App, AppContext as _, Bounds, Global, QuitMode, TitlebarOptions, WeakEntity, Window,
+    WindowBounds, WindowOptions, point, px, size,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::assets::{Assets, load_fonts};
 use crate::host::{Outside, WindowHost, WindowView};
 use crate::preferences::{self, Keeper};
+use crate::session::Session;
 use crate::setup::{self, Setup};
 use crate::shell::{Shell, WELCOME_LEAST, menus};
 use crate::theme;
@@ -44,6 +45,12 @@ struct Start(Options);
 struct Wanted(Vec<String>);
 
 impl Global for Wanted {}
+
+/// The sessions of all windows.
+#[derive(Default)]
+struct Sessions(Vec<WeakEntity<Session>>);
+
+impl Global for Sessions {}
 
 impl Global for Start {}
 
@@ -79,6 +86,7 @@ pub fn run(options: Options) {
         .detach();
         cx.set_global(Wanted(options.project.clone().into_iter().collect()));
         cx.set_global(Start(options));
+        cx.set_global(Sessions::default());
         menus::install(cx);
         open_window(cx);
         #[cfg(feature = "driver")]
@@ -129,6 +137,8 @@ pub fn open_window(cx: &mut App) {
         let view = view_of(window).expect("a window of macOS has a view");
         let host = outside.host.clone();
         let shell = cx.new(|cx| Shell::new(outside, view, window, cx));
+        let session = shell.read(cx).models.session.downgrade();
+        cx.global_mut::<Sessions>().0.push(session);
         if is_driven {
             window.defer(cx, move |_, _| host.show_without_focus(view));
         }
@@ -152,6 +162,17 @@ pub fn open_window(cx: &mut App) {
 pub fn open_in_new_window(dir: String, cx: &mut App) {
     cx.global_mut::<Wanted>().0.push(dir);
     open_window(cx);
+}
+
+/// Whether a window has the project in this folder open.
+pub fn is_open_somewhere(dir: &str, cx: &App) -> bool {
+    let sessions = cx.global::<Sessions>().0.iter();
+    let mut open = sessions.filter_map(|session| session.upgrade());
+    open.any(|session| {
+        let session = session.read(cx);
+        let is_open = session.open().is_some_and(|open| open.snapshot.dir == dir);
+        is_open || session.is_opening(dir)
+    })
 }
 
 /// GPUI's view in this window.

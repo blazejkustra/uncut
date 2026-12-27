@@ -11,6 +11,7 @@ use super::graph::{HeldKnob, compressor, equaliser};
 use super::response::number_of;
 use super::sounds;
 use super::strip::with_track;
+use super::waits;
 use crate::desk::Models;
 use crate::parts::{Button, Change, NumberField, Popups, Slider, Switch, words};
 use crate::theme;
@@ -19,7 +20,7 @@ use crate::timeline::plan::{
     self, Slot, ducks_under, move_slot, neighbour, remove_slot, set_ducks_under, set_slot_numbers,
     switch_slot,
 };
-use crate::values::effects::{COMPRESS, DUCK, EQUALISER, Param, VOICE, effect};
+use crate::values::effects::{COMPRESS, DENOISE, DUCK, EQUALISER, Param, VOICE, effect};
 use crate::values::{Keep, Value};
 
 pub const PANEL: f32 = 300.0;
@@ -34,6 +35,11 @@ pub struct SlotPanel {
 impl SlotPanel {
     pub fn new(models: Models, track: Id, slot: Slot, cx: &mut Context<Self>) -> Self {
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.analyses, |_, _, cx| cx.notify())
+            .detach();
+        if slot.module == DENOISE.module {
+            waits::need_noise(&models, &track, cx);
+        }
         Self {
             models,
             track,
@@ -246,7 +252,7 @@ fn change(
     with_track(models, track, keep, planned, window, cx);
 }
 
-fn quiet(text: &'static str) -> AnyElement {
+fn quiet(text: impl Into<SharedString>) -> AnyElement {
     words(text, theme::SMALL, theme::TEXT_3)
         .whitespace_normal()
         .into_any_element()
@@ -281,10 +287,17 @@ impl Render for SlotPanel {
             true => self.ducks(&board, &track),
             false => Vec::new(),
         };
+        let analyses = self.models.analyses.read(cx);
         let note = match used.module.as_str() {
             DUCK => Some(quiet(
-                "Goes down shortly before the other track speaks and comes back after it.",
+                waits::of_ducking(&board, &track, analyses).unwrap_or_else(|| {
+                    "Goes down shortly before the other track speaks and comes back after it."
+                        .into()
+                }),
             )),
+            module if module == DENOISE.module => {
+                Some(quiet(waits::of_noise(&board, &track, analyses)))
+            }
             module if module == VOICE.module => Some(quiet(
                 "A low cut at 80 Hz, more presence around 3.5 kHz and a gentle compressor.",
             )),

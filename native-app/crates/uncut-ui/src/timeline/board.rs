@@ -491,9 +491,11 @@ pub fn name_of(item: &Item, media: Option<&Media>) -> SharedString {
     let given = item.name.clone().filter(|name| !name.is_empty());
     let text = || item.text.as_deref().map(one_line);
     let file = || media.map(|media| media.name.clone());
+    let captions = || (item.item_type == ItemType::Captions).then(|| "Captions".to_owned());
     given
         .or_else(text)
         .or_else(file)
+        .or_else(captions)
         .unwrap_or_else(|| item.id.clone())
         .into()
 }

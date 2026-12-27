@@ -109,6 +109,8 @@ commands! {
         Fit: "Fit the project", ["⌘0"];
         ToolSelect: "Select tool, held for a moment's use", ["V"];
         ToolBlade: "Blade tool, held for a moment's use", ["C"];
+        ToolSlip: "Slip tool, held for a moment's use", ["Y"];
+        ToolRoll: "Roll tool, held for a moment's use", ["N"];
         ToolHand: "Hand tool, held for a moment's use", ["H"];
     }
     App {

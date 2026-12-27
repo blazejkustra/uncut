@@ -9,9 +9,11 @@ use gpui::{
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Render, Role,
     StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
 };
+use uncut_core::plan::BeatMap;
 
 use super::geometry::{Rows, Scale, ZoomRange};
-use super::paint::Scene;
+use super::heard::Curves;
+use super::paint::{Blocks, Scene};
 use crate::desk::Models;
 use crate::host::Rect;
 use crate::layout::{STRIP, ViewKind};
@@ -77,6 +79,9 @@ impl Strip {
             selected: &HashSet::new(),
             pictures: &self.models.pictures.clone(),
             lifted: &[],
+            beats: &BeatMap::default(),
+            curves: &Curves::default(),
+            blocks: &Blocks::default(),
         };
         scene.paint(area, window, cx);
     }

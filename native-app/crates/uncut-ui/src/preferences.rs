@@ -24,6 +24,12 @@ pub struct Preferences {
     pub snapping: bool,
     /// How long a photo is when it comes to the timeline.
     pub photo_seconds: f64,
+    /// The style new captions get. None for the look chosen when they are made.
+    pub caption_style: Option<String>,
+    /// The preview is as loud as the export will be.
+    pub plays_at_target: bool,
+    /// Where music and effects were looked for last, by "music" and "sfx".
+    pub sound_sources: HashMap<String, String>,
     pub uses_proxies: bool,
     pub shows_environments: bool,
     pub keymap: Choice,
@@ -59,6 +65,9 @@ impl Default for Preferences {
         Self {
             snapping: true,
             photo_seconds: PHOTO_SECONDS.1,
+            caption_style: None,
+            plays_at_target: true,
+            sound_sources: HashMap::new(),
             uses_proxies: true,
             shows_environments: false,
             keymap: Choice::default(),

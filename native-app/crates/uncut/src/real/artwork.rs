@@ -7,11 +7,11 @@ use image::RgbImage;
 use uncut_core::Timeline;
 use uncut_engine::MediaLibrary as _;
 use uncut_media::{Filmstrip, MediaAddress, MediaKind, Poster, StripLayout, find_poster};
-use uncut_model::{JsonField as _, Media, Project};
+use uncut_model::{JsonField as _, Media, Project, Theme};
 use uncut_server::Footage;
-use uncut_ui::host::{Artwork, Found, Peaks, Pixels, ProjectCard};
+use uncut_ui::host::{Artwork, Found, Grab, Peaks, Pixels, ProjectCard};
 
-use super::vector;
+use super::{captions, stills, vector};
 
 /// How much of the strips stays decoded. A strip is needed as a whole for its first frame, and its
 /// other frames are asked for right after.
@@ -111,6 +111,10 @@ impl Artwork for Footages {
         })
     }
 
+    fn grab(&self) -> Option<Box<dyn Grab>> {
+        stills::open(&self.footage)
+    }
+
     fn project(&self, dir: &str, _: u32) -> Option<ProjectCard> {
         let folder = Path::new(dir);
         let text = std::fs::read(folder.join("project.json")).ok()?;
@@ -122,6 +126,10 @@ impl Artwork for Footages {
             seconds: timeline.layout().duration / project.canvas.fps,
             picture: first.and_then(|media| picture_in(folder, media)),
         })
+    }
+
+    fn caption_styles(&self, theme: Option<&Theme>) -> Vec<(&'static str, Pixels)> {
+        captions::draw_styles(&self.footage, theme)
     }
 }
 

@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
+use uncut_audio::Level;
 use uncut_core::Timeline;
 use uncut_engine::{Platform, Player, Program};
 use uncut_server::Footage;
 use uncut_ui::host::{
-    EngineError, Levels, Pixels, Playback, PlayerStats, PlayheadTrack, Position, TellPlayer, View,
-    ViewerView, WindowHost, WindowView,
+    EngineError, Levels, Loud, Pixels, Playback, PlayerStats, PlayheadTrack, Position, TellPlayer,
+    View, ViewerView, WindowHost, WindowView,
 };
 
 struct Engine {
@@ -35,6 +36,13 @@ pub fn start(
             tracing::error!("the player didn't start: {error}");
             Arc::new(Broken(error))
         }
+    }
+}
+
+fn loud(level: Level) -> Loud {
+    Loud {
+        peak: level.peak,
+        rms: level.rms,
     }
 }
 
@@ -77,6 +85,10 @@ impl Playback for Engine {
         self.player.set_volume(volume);
     }
 
+    fn set_loudness_gain(&self, db: f64) {
+        self.player.set_loudness_gain(db);
+    }
+
     fn position(&self) -> Position {
         self.player.position()
     }
@@ -108,10 +120,13 @@ impl Playback for Engine {
         let (master, tracks) = self.player.meters();
         let tracks = tracks.into_iter();
         Some(Levels {
-            master: master.peak,
+            master: Loud {
+                peak: master.peak,
+                rms: master.rms,
+            },
             limiter_db: master.reduction_db,
             momentary_lufs: master.momentary_lufs,
-            tracks: tracks.map(|(id, level)| (id, level.peak)).collect(),
+            tracks: tracks.map(|(id, level)| (id, loud(level))).collect(),
         })
     }
 
@@ -144,6 +159,8 @@ impl Playback for Broken {
     fn end_scrub(&self) {}
 
     fn set_volume(&self, _: f32) {}
+
+    fn set_loudness_gain(&self, _: f64) {}
 
     fn position(&self) -> Position {
         Position::default()

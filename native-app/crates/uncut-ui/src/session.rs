@@ -44,6 +44,8 @@ pub struct Session {
     /// The last edit, when it couldn't be written.
     unsaved: Option<Unsaved>,
     names: Names,
+    /// What lies over the main track follows its footage.
+    overlays_follow: bool,
     _updates: Subscription,
 }
 
@@ -127,6 +129,7 @@ impl Session {
             lost: Vec::new(),
             unsaved: None,
             names: Names::default(),
+            overlays_follow: true,
             _updates: updates,
         }
     }
@@ -379,12 +382,28 @@ impl Session {
         (!snapshot.can_redo).then(|| "Nothing to redo".into())
     }
 
+    pub fn set_overlays_follow(&mut self, follow: bool) {
+        self.overlays_follow = follow;
+    }
+
+    /// A plan with what goes along with it.
+    fn settled(&self, plan: Plan) -> Plan {
+        let board = self.kept_board();
+        match board.filter(|_| plan.moves_footage && self.overlays_follow) {
+            Some(board) => plan.with_overlays(&board),
+            None => plan,
+        }
+    }
+
     /// Shows a plan without sending it.
     pub fn preview(&mut self, plan: Option<&Plan>, cx: &mut Context<Self>) {
         let board = self.kept_board();
         let draft = plan
             .zip(board)
-            .map(|(plan, board)| Draft::new(plan, &board));
+            .map(|(plan, board)| match plan.moves_footage {
+                true => Draft::new(&self.settled(plan.clone()), &board),
+                false => Draft::new(plan, &board),
+            });
         self.set_draft(draft, cx);
     }
 
@@ -432,7 +451,7 @@ impl Session {
     /// Sends a plan, or says why it can't be made. The draft shows it until the answer is here.
     pub fn edit(&mut self, planned: Planned, window: &mut Window, cx: &mut Context<Self>) {
         let plan = match planned {
-            Ok(plan) => plan,
+            Ok(plan) => self.settled(plan),
             Err(reason) => {
                 self.preview(None, cx);
                 Self::say(reason, window, cx);

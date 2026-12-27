@@ -5,7 +5,9 @@
 
 mod arrange;
 mod boxes;
+mod captions;
 mod cut;
+mod detach;
 mod effects;
 mod item;
 mod keys;
@@ -13,6 +15,8 @@ mod link;
 mod mixer;
 mod paste;
 mod shift;
+mod slide;
+mod sounds;
 mod speed;
 mod style;
 mod trim;
@@ -30,7 +34,9 @@ pub use arrange::{add_media, drop_media};
 pub use boxes::{
     is_keyed, key_value, keys_of, property_of, reset_box, set_box, set_fit, toggle_key,
 };
+pub use captions::{edit_captions, highlight_captions, set_caption_lines, style_captions};
 pub use cut::{blade, close_gap, delete, ripple_delete, split, split_all};
+pub use detach::{detach_audio, has_own_sound};
 pub use effects::{
     add_effect, bypass_effect, ducks_under, is_active, on_track, remove_effect, set_ducks_under,
     set_effect_choice, set_effect_number, set_look, set_track_number, switch_track_effect, used,
@@ -45,12 +51,14 @@ pub use mixer::{
 };
 pub use paste::{duplicate, paste};
 pub use shift::{Drop, move_clips};
+pub use slide::{roll, slip, slip_by_drag};
+pub use sounds::{add_sound, drop_sound};
 pub use speed::{SPEEDS, is_ramped, set_keeps_pitch, set_ramp, set_reverse, set_speed};
 pub use style::{
     Around, Letters, set_align, set_animation, set_animation_length, set_around, set_letters,
     set_look_of_text, set_style, set_text, set_text_number, switch_around,
 };
-pub use trim::{Along, trim};
+pub use trim::{Along, set_length, trim};
 pub use uncut_core::plan::{Copied, Snap, TrackSwitch as Switch};
 pub use value::{
     Fade, add_track, delete_track, flip, rename_track, set_fade, set_volume, sound_of,
@@ -76,6 +84,8 @@ pub struct Plan {
     pub ghosts: Vec<Ghost>,
     /// What to select once the edit is made. Empty leaves the selection as it is.
     pub select: Vec<Id>,
+    /// Footage of the main track plays elsewhere after it, and what lies over it can follow.
+    pub moves_footage: bool,
 }
 
 /// Where an item will be, drawn as an outline.
@@ -119,6 +129,35 @@ impl Plan {
             }
         }
         Ok(landing)
+    }
+
+    fn moving_footage(self, board: &Board, id: &str) -> Self {
+        let is_main = board.desk().find(id).is_some_and(|spot| spot.is_main());
+        Self {
+            moves_footage: is_main,
+            ..self
+        }
+    }
+
+    /// The plan with what lies over the main track following its footage.
+    pub fn with_overlays(&self, board: &Board) -> Self {
+        let plan = core::Plan {
+            ops: self.ops.clone(),
+            summary: self.summary.clone(),
+        };
+        let plan = board.desk().with_overlays(plan);
+        let moved = match self.places.is_empty() {
+            true => Ok(Self::from(plan)),
+            false => Self::landing(board, plan),
+        };
+        moved.map_or_else(
+            |_| self.clone(),
+            |moved| Self {
+                snapped: self.snapped,
+                select: self.select.clone(),
+                ..moved
+            },
+        )
     }
 
     fn stuck_to(self, frame: Option<f64>) -> Self {

@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use uncut_model::JsonField as _;
 
 use crate::agent::Piece;
+use crate::desk::Section;
 use crate::mixer::Source;
 use crate::preferences::preferences;
 use crate::settings::Settings;
@@ -100,6 +101,12 @@ pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value 
         "covered": popups.is_open(),
         "chat": chat(shell, cx),
         "mixer": mixer(shell, cx),
+        "words": words(shell, cx),
+        "analyses": analyses(shell, cx),
+        "slip": shell.models.slip.read(cx).told(cx),
+        "sounds": sounds(shell, cx),
+        "loudness": loudness(shell, cx),
+        "stills": shell.models.stills.read(cx).shown().map(stills),
         "exports": models.exports.read(cx).all(),
         "playhead": transport.place().map(|(origin, per_frame, clip)| {
             json!({
@@ -133,6 +140,81 @@ fn curves(shell: &Shell, board: &Board, cx: &App) -> Vec<Value> {
         })
     });
     lanes.collect()
+}
+
+fn stills(shown: &crate::stills::Shown) -> Value {
+    let sides = shown.sides.iter().zip(&shown.images);
+    let sides = sides.map(|(side, image)| {
+        json!({ "name": side.name, "time": side.time, "frame": side.frame, "drawn": image.is_some() })
+    });
+    sides.collect()
+}
+
+/// The transcript as it is read. Null while its section is closed.
+fn words(shell: &Shell, cx: &App) -> Value {
+    let models = &shell.models;
+    let (model, board) = (models.words.read(cx), models.session.read(cx).kept_board());
+    if models.desk.read(cx).section != Section::Transcript {
+        return Value::Null;
+    }
+    let page = model.page();
+    let find = |find: Option<crate::words::Find>| find.map(|it| json!([it.count, it.seconds]));
+    let view = shell.library().read(cx).transcript().read(cx);
+    json!({
+        "count": page.words.len(),
+        "text": page.text(0..page.words.len().min(200)),
+        "blocks": page.blocks.iter().map(|it| json!([it.item, it.words.len()])).collect::<Vec<_>>(),
+        "picked": model.picked(),
+        "source": model.chosen_source(),
+        "media": board.map(|board| model.media(board.desk())),
+        "fillers": find(model.fillers),
+        "pauses": find(model.pauses),
+        "measuring": model.is_measuring,
+        "spoken": view.spoken(),
+        "places": (0..page.words.len().min(60)).map(|it| view.place_of(it)).collect::<Vec<_>>(),
+        "draws": view.draws,
+    })
+}
+
+fn analyses(shell: &Shell, cx: &App) -> Value {
+    let analyses = shell.models.analyses.read(cx);
+    let models = analyses.speech_models();
+    json!({
+        "jobs": analyses.all().iter().map(|job| json!({
+            "media": job.media_id, "analyzer": crate::analyses::wire_name(job.analyzer),
+            "phase": format!("{:?}", job.phase), "progress": job.progress, "error": job.error,
+        })).collect::<Vec<_>>(),
+        "model": models.map(|it| &it.selected),
+        "ready": models.map(crate::analyses::is_ready),
+        "downloads": models.map(|it| &it.downloads),
+        "problem": analyses.problem.as_ref().map(ToString::to_string),
+        "beats": analyses.beats().iter().map(|(id, it)| (id.clone(), it.len()))
+            .collect::<std::collections::BTreeMap<_, _>>(),
+    })
+}
+
+fn sounds(shell: &Shell, cx: &App) -> Value {
+    let (sounds, listening) = (
+        shell.models.sounds.read(cx),
+        shell.models.listening.read(cx),
+    );
+    let board = shell.models.session.read(cx).kept_board();
+    json!({
+        "kind": format!("{:?}", sounds.kind), "source": sounds.source().name(),
+        "listed": sounds.list("").len(), "searched": sounds.found().map(|it| &it.words),
+        "problem": sounds.problem().map(ToString::to_string),
+        "busy": sounds.is_busy(), "adding": sounds.adding,
+        "folders": sounds.folders().map(|it| it.len()), "heard": listening.sound(),
+        "credits": board.map(|board| uncut_core::library::Credits::of(&board.project).to_text()),
+    })
+}
+
+fn loudness(shell: &Shell, cx: &App) -> Value {
+    let loudness = shell.models.loudness.read(cx);
+    json!({
+        "gain": loudness.gain_db(), "measuring": loudness.is_measuring(),
+        "says": loudness.in_words(cx).0, "problem": loudness.problem().map(ToString::to_string),
+    })
 }
 
 /// The mixes in the project and what the meters show. Null while the lanes are there.
@@ -218,7 +300,7 @@ fn lanes(board: &Board) -> Value {
         let clips = lane.clips.iter().map(|clip| {
             json!({
                 "id": clip.id(), "name": clip.name.to_string(), "start": clip.start,
-                "duration": clip.duration, "in": clip.source_in,
+                "duration": clip.duration, "in": clip.source_in, "kind": clip.kind.name(),
             })
         });
         json!({
@@ -251,13 +333,21 @@ pub fn of_settings(settings: &Settings, cx: &App) -> Value {
 pub fn is_waiting(shell: &Shell, cx: &App) -> bool {
     let models = &shell.models;
     models.session.read(cx).is_waiting()
+        || models.stills.read(cx).is_waiting()
         || models.imports.read(cx).is_waiting()
         || models.pictures.read(cx).is_waiting()
+        || models.analyses.read(cx).is_waiting()
+        || models.words.read(cx).is_waiting()
+        || models.sounds.read(cx).is_waiting()
         || models.desk.read(cx).is_moving()
 }
 
 pub fn draws(shell: &Shell, cx: &App) -> Value {
     let lanes = shell.lanes(cx);
     let lanes = lanes.read(cx);
-    json!({ "window": shell.draws, "timeline": lanes.draws, "clips": lanes.painted.get() })
+    let transcript = shell.library().read(cx).transcript().read(cx).draws;
+    json!({
+        "window": shell.draws, "timeline": lanes.draws, "clips": lanes.painted.get(),
+        "transcript": transcript,
+    })
 }

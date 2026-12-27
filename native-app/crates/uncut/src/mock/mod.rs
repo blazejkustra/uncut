@@ -4,11 +4,13 @@
 mod agent;
 mod artwork;
 mod client;
+mod ear;
 mod exports;
 mod imports;
 mod player;
 mod sample;
 mod setup;
+mod sounds;
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -66,6 +68,7 @@ pub fn connect(start: Start, scene: Scene, fault: Option<Fault>) -> Outside {
         modules: Arc::new(client::modules()),
         artwork: drawings.clone(),
         host: Rc::new(MacHost::new(false)),
+        ear: Arc::new(ear::Clock::default()),
         player: Box::new(move |tell| Arc::new(player::Clock::new(drawings, screen, tell))),
         kept: Box::new(()),
     }

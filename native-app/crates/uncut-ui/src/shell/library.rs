@@ -6,15 +6,18 @@ use std::sync::Arc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ObjectFit, ParentElement as _, PathPromptOptions, Render, Role, SharedString,
-    StatefulInteractiveElement as _, Styled as _, StyledImage as _, UniformListScrollHandle,
-    Window, div, img, px, relative, uniform_list,
+    KeyDownEvent, MouseButton, ObjectFit, ParentElement as _, PathPromptOptions, Render, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
+    UniformListScrollHandle, Window, div, img, px, relative, uniform_list,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use uncut_model::{Media, MediaKind};
 use uncut_protocol::Import;
 
 use super::generate::Generate;
+use super::media_analysis;
+use super::sounds::SoundLibrary;
+use super::transcript::Transcript;
 use crate::assets::Icon;
 use crate::commands::LATER;
 use crate::desk::{Models, Section};
@@ -55,6 +58,8 @@ impl Sort {
 pub struct Library {
     models: Models,
     generate: Entity<Generate>,
+    transcript: Entity<Transcript>,
+    sounds: Entity<SoundLibrary>,
     sort: Sort,
     search: Option<Entity<InputState>>,
     chosen: Option<SharedString>,
@@ -69,8 +74,14 @@ impl Library {
         cx.observe(&models.imports, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.pictures, |_, _, cx| cx.notify())
             .detach();
+        cx.observe(&models.analyses, |_, _, cx| cx.notify())
+            .detach();
+        cx.observe(&models.words, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.sounds, |_, _, cx| cx.notify()).detach();
         Self {
             generate: cx.new(|cx| Generate::new(models.clone(), window, cx)),
+            transcript: cx.new(|cx| Transcript::new(models.clone(), window, cx)),
+            sounds: cx.new(|cx| SoundLibrary::new(models.clone(), window, cx)),
             models,
             sort: Sort::Added,
             search: None,
@@ -80,9 +91,16 @@ impl Library {
         }
     }
 
+    #[cfg(feature = "driver")]
+    pub fn transcript(&self) -> &Entity<Transcript> {
+        &self.transcript
+    }
+
     pub fn set_width(&mut self, width: f32, cx: &mut Context<Self>) {
         if self.width != width {
             self.width = width;
+            self.transcript
+                .update(cx, |transcript, cx| transcript.set_width(width, cx));
             cx.notify();
         }
     }
@@ -145,10 +163,20 @@ impl Library {
         Sort::ALL.map(entry).into()
     }
 
-    fn heading(&self, name: &'static str, has_tools: bool, cx: &Context<Self>) -> AnyElement {
+    /// What stands beside the name of the section.
+    fn beside(&self, section: Section, window: &Window, cx: &Context<Self>) -> Option<AnyElement> {
+        match section {
+            Section::Media => Some(self.media_tools(cx)),
+            Section::Transcript => self.transcript.read(cx).fold(&self.transcript, window, cx),
+            Section::Sound => Some(self.sounds.read(cx).kinds(cx)),
+            _ => None,
+        }
+    }
+
+    fn media_tools(&self, cx: &Context<Self>) -> AnyElement {
         let (find, sort) = (cx.entity(), cx.entity());
         let models = self.models.clone();
-        let tools = div()
+        div()
             .flex()
             .child(
                 Button::icon("find-media", Icon::Search, "Find")
@@ -169,7 +197,11 @@ impl Library {
             .child(
                 Button::icon("import-media", Icon::Plus, "Import files")
                     .on_press(move |_, window, cx| choose_files(&models, window, cx)),
-            );
+            )
+            .into_any_element()
+    }
+
+    fn heading(name: &'static str, beside: Option<AnyElement>) -> AnyElement {
         div()
             .flex()
             .flex_none()
@@ -180,7 +212,7 @@ impl Library {
             .pl(px(SIDE))
             .pr(px(9.0))
             .child(words(name, theme::BODY, theme::TEXT).font_weight(theme::SEMIBOLD))
-            .children(has_tools.then_some(tools))
+            .children(beside)
             .into_any_element()
     }
 
@@ -277,7 +309,12 @@ impl Library {
             let (models, media) = (self.models.clone(), media.clone());
             move |window: &mut Window, cx: &mut App| add_to_timeline(&models, &media, window, cx)
         };
-        let (added, typed) = (add.clone(), add);
+        let (added, typed) = (add.clone(), add.clone());
+        let menu = {
+            let (models, media) = (self.models.clone(), media.clone());
+            Rc::new(move |cx: &App| tile_menu(&models, &media, add.clone(), cx))
+        };
+        let pressed = menu.clone();
         let has_length = seconds > 0.0 && media.kind != MediaKind::Image;
         let length = has_length.then(|| {
             words(clock(seconds), theme::TINY, theme::TEXT)
@@ -297,6 +334,7 @@ impl Library {
             .absolute()
             .left(px(4.0))
             .top(px(4.0))
+            .flex()
             .rounded(theme::RADIUS_CONTROL)
             .bg(theme::faded(0x000000, 0.65))
             .invisible()
@@ -310,7 +348,21 @@ impl Library {
                 .height(theme::DENSE)
                 .colour(theme::TEXT)
                 .on_press(move |_, window, cx| added(window, cx)),
+            )
+            .child(
+                Button::icon(
+                    SharedString::from(format!("more-{id}")),
+                    Icon::More,
+                    format!("More for {}", media.name),
+                )
+                .height(theme::DENSE)
+                .colour(theme::TEXT)
+                .on_press(move |press, window, cx| {
+                    Popups::menu_under(press, pressed(cx), window, cx);
+                }),
             );
+        let analysed = media_analysis::over(&self.models, media, cx);
+        let length = length.filter(|_| analysed.is_none());
         let frame = div()
             .relative()
             .w_full()
@@ -336,6 +388,7 @@ impl Library {
             })
             .children(length)
             .child(plus)
+            .children(analysed)
             .when(is_chosen, |it| {
                 it.child(
                     div()
@@ -370,6 +423,10 @@ impl Library {
                 this.chosen = Some(chosen.clone());
                 cx.notify();
             }))
+            .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+                cx.stop_propagation();
+                Popups::menu_at(event.position, menu(cx), window, cx);
+            })
             .on_drag(carried, |drag, grip, _, cx| {
                 let drag = drag.clone();
                 cx.new(|_| Carried { drag, grip })
@@ -389,6 +446,27 @@ impl Library {
             )
             .into_any_element()
     }
+}
+
+fn tile_menu(
+    models: &Models,
+    media: &Media,
+    add: impl Fn(&mut Window, &mut App) + 'static,
+    cx: &App,
+) -> Vec<Entry> {
+    let mut entries = vec![Item::new("Add at the playhead", add).key("↩").into()];
+    let analyses = media_analysis::entries(models, media, cx);
+    if !analyses.is_empty() {
+        entries.push(Entry::Line);
+        entries.extend(analyses);
+    }
+    entries
+}
+
+/// A logo or a banner, of which a tile would cut most away.
+fn is_wide(picture: &gpui::RenderImage) -> bool {
+    let size = picture.size(0);
+    f64::from(size.width.0) > 2.4 * f64::from(size.height.0)
 }
 
 /// A media's length in frames of the project, 0 when it isn't known.
@@ -468,12 +546,6 @@ fn note(text: impl Into<SharedString>) -> AnyElement {
         .into_any_element()
 }
 
-/// A logo or a banner, of which a tile would cut most away.
-fn is_wide(picture: &gpui::RenderImage) -> bool {
-    let size = picture.size(0);
-    f64::from(size.width.0) > 2.4 * f64::from(size.height.0)
-}
-
 pub fn add_to_timeline(models: &Models, media: &Media, window: &mut Window, cx: &mut App) {
     let playhead = models.transport.read(cx).frame();
     let photo = preferences(cx).photo_seconds;
@@ -509,7 +581,7 @@ pub fn choose_files(models: &Models, window: &mut Window, cx: &mut App) {
 }
 
 impl Render for Library {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let section = self.models.desk.read(cx).section;
         let (_, name) = section.look();
         let is_media = section == Section::Media;
@@ -523,6 +595,8 @@ impl Render for Library {
         let board = self.models.session.read(cx).kept_board();
         let body = match (section, board) {
             (Section::Media, Some(board)) => self.grid(board, cx),
+            (Section::Transcript, _) => self.transcript.clone().into_any_element(),
+            (Section::Sound, _) => self.sounds.clone().into_any_element(),
             (Section::Generate, _) => self.generate.clone().into_any_element(),
             _ => note(format!("{name}: {}.", LATER.to_lowercase())),
         };
@@ -535,7 +609,7 @@ impl Render for Library {
             .flex_col()
             .bg(theme::PANEL)
             .child(self.tabs(cx))
-            .child(self.heading(name, is_media, cx))
+            .child(Self::heading(name, self.beside(section, window, cx)))
             .children(progress.filter(|_| is_media))
             .children(search)
             .child(body)

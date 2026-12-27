@@ -5,6 +5,7 @@ mod choices;
 mod queue;
 mod settings;
 mod strip;
+mod subtitles;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -21,6 +22,7 @@ use self::choices::{
     Choices, DEFAULT_LUFS, Film, RangeKind, Span, clean_name, extension, has_captions,
 };
 use self::strip::Held;
+use self::subtitles::Asked;
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::exports::is_active;
@@ -57,6 +59,7 @@ struct Problem {
     words: SharedString,
     /// The file is there already and may be replaced.
     can_replace: bool,
+    of: Asked,
 }
 
 pub fn open(models: &Models, window: &mut Window, cx: &mut App) {
@@ -249,6 +252,7 @@ impl ExportSheet {
                 this.problem = started.err().map(|refusal| Problem {
                     can_replace: refusal.reason == "exists",
                     words: refusal.message.into(),
+                    of: Asked::Film,
                 });
                 cx.notify();
             })
@@ -453,10 +457,13 @@ impl ExportSheet {
                 )
         };
         if let Some(problem) = &self.problem {
-            let this = cx.entity();
+            let (this, of) = (cx.entity(), problem.of);
             let replace = problem.can_replace.then(|| {
                 Button::secondary("replace", "Replace it").on_press(move |_, window, cx| {
-                    this.update(cx, |this, cx| this.write(true, window, cx));
+                    this.update(cx, |this, cx| match of {
+                        Asked::Film => this.write(true, window, cx),
+                        Asked::Subtitles => this.save_subtitles(true, window, cx),
+                    });
                 })
             });
             let line = frame(theme::ERROR, problem.words.clone()).children(replace);

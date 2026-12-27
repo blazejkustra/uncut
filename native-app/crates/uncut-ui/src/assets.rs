@@ -68,6 +68,7 @@ icons! {
     Search = "search",
     Sort = "arrow-up-down",
     Plus = "plus",
+    Minus = "minus",
     Folder = "folder",
     FolderOpen = "folder-open",
     Play = "play-fill",

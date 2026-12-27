@@ -1,14 +1,21 @@
 //! What a press on the lanes turns into: a move, a trim, a marquee or a pan.
 
+use std::sync::Arc;
+
 use gpui::{Modifiers, Pixels, Point, SharedString};
 use uncut_model::Id;
 
-use super::board::Board;
+use super::board::{Board, LaneKind};
 use super::curves::{Axis, Curve, Knot};
 use super::geometry::{Box, Edge, Rows, Scale, clip_box};
-use super::plan::{Along, Copied, Drop, Plan, Planned, Snap, move_clips, move_knot, paste, trim};
+use super::plan::{
+    Along, Copied, Drop, Plan, Planned, Snap, move_clips, move_knot, paste, roll, slip_by_drag,
+    trim,
+};
 use crate::number;
 use crate::session::Pick;
+use crate::slip::{cut_of, ends_of};
+use crate::stills::Pair;
 
 /// The pointer has to go this far before a press becomes a drag.
 pub const SLACK: f32 = 3.0;
@@ -26,6 +33,16 @@ pub enum Kind {
     Trim {
         id: Id,
         edge: Edge,
+    },
+    /// Other frames of the clip's media, in the same place.
+    Slip {
+        id: Id,
+        words: String,
+    },
+    /// The cut at the end of an item.
+    Roll {
+        id: Id,
+        words: String,
     },
     /// A key of a curve, with ⇧ only across and with ⌥ as a copy.
     Key {
@@ -92,6 +109,11 @@ impl Kind {
     }
 }
 
+fn shows_pictures(board: &Board, id: &str) -> bool {
+    let lane = board.lane_of(id);
+    lane.is_some_and(|lane| matches!(lane.kind, LaneKind::Main | LaneKind::Picture))
+}
+
 /// Where the pointer holds something, over the lanes or beside them.
 pub fn drop_at(rows: &Rows, y: f32) -> Drop {
     match rows.at(y) {
@@ -137,6 +159,9 @@ impl Drag {
         if let Kind::Key { .. } = self.kind {
             return self.plan_key(board, frames, modifiers);
         }
+        if let Kind::Slip { .. } | Kind::Roll { .. } = self.kind {
+            return self.slide(board, frames, modifiers.alt || !linking);
+        }
         let along = Along {
             mates: linking && !modifiers.alt,
             overlays: linking,
@@ -157,8 +182,30 @@ impl Drag {
                 }))
             }
             Kind::Trim { id, edge } => Some(trim(board, id, *edge, frames, snap, along)),
-            Kind::Key { .. } => None,
+            Kind::Slip { .. } | Kind::Roll { .. } | Kind::Key { .. } => None,
             Kind::Marquee { .. } | Kind::Pan => None,
+        }
+    }
+
+    fn slide(&mut self, board: &Board, frames: f64, solo: bool) -> Option<Planned> {
+        let (slid, words) = match &mut self.kind {
+            Kind::Slip { id, words } => (slip_by_drag(board, id, frames, solo), words),
+            Kind::Roll { id, words } => (roll(board, id, frames, solo), words),
+            _ => return None,
+        };
+        *words = slid.words;
+        Some(slid.plan)
+    }
+
+    /// The two frames that say where a slip or a roll goes.
+    pub fn pair(&self, board: &Arc<Board>) -> Option<Pair> {
+        let ops = self
+            .good_plan()
+            .map_or_else(Vec::new, |plan| plan.ops.clone());
+        match &self.kind {
+            Kind::Slip { id, .. } if shows_pictures(board, id) => ends_of(board, id, ops),
+            Kind::Roll { id, .. } if shows_pictures(board, id) => cut_of(board, id, ops),
+            _ => None,
         }
     }
 
@@ -247,6 +294,9 @@ impl Drag {
                 let after = plan.places.iter().find(|it| it.id == *id)?;
                 let change = number::frames_change(after.start - before.start);
                 Some(Note::change(change, None))
+            }
+            Kind::Slip { words, .. } | Kind::Roll { words, .. } => {
+                Some(Note::change(words.clone(), None))
             }
             Kind::Copy { copied, .. } => {
                 let words = match copied.len() {

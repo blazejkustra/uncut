@@ -8555,6 +8555,7 @@ version = "0.0.1"
 dependencies = [
  "base64 0.23.1",
  "clap",
+ "crossbeam-channel",
  "image",
  "jiff 1.1.1",
  "resvg 0.51.0",
@@ -8563,6 +8564,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uncut-agent",
+ "uncut-audio",
  "uncut-core",
  "uncut-engine",
  "uncut-mac",

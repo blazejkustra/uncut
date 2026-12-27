@@ -236,7 +236,21 @@ impl ExportSheet {
                 },
             )
             .disabled((!self.film.has_captions).then_some(NO_CAPTIONS));
-        row("Subtitles file", control)
+        let this = cx.entity();
+        let only = (now.is_some() && self.film.has_captions).then(|| {
+            Button::quiet("only-subtitles", "Only this file")
+                .named("Write only the subtitles file")
+                .size(theme::SMALL)
+                .height(theme::DENSE)
+                .colour(theme::TEXT_2)
+                .on_press(move |_, window, cx| {
+                    this.update(cx, |this, cx| this.save_subtitles(false, window, cx));
+                })
+        });
+        row(
+            "Subtitles file",
+            div().flex().items_center().children(only).child(control),
+        )
     }
 
     fn loudness(&self, cx: &Context<Self>) -> AnyElement {

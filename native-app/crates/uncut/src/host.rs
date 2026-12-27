@@ -1,6 +1,7 @@
 //! The Mac's windows, as the interface asks for them.
 
 use std::ffi::c_void;
+use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -26,6 +27,14 @@ impl Screen {
             surface.show(width, height, pixels);
         }
     }
+}
+
+/// Another folder in place of the Bin, for tests.
+fn move_into(folder: &Path, bin: &Path) -> Result<PathBuf, String> {
+    let name = folder.file_name().ok_or("It has no name.")?;
+    let there = bin.join(name);
+    std::fs::rename(folder, &there).map_err(|error| error.to_string())?;
+    Ok(there)
 }
 
 struct Viewer {
@@ -127,6 +136,13 @@ impl WindowHost for MacHost {
     fn show_without_focus(&self, window: WindowView) {
         if let Some(view) = gpui_view(window) {
             view.bring_forward_without_focus();
+        }
+    }
+
+    fn move_to_bin(&self, folder: &Path) -> Result<PathBuf, String> {
+        match std::env::var_os("UNCUT_BIN") {
+            Some(bin) => move_into(folder, Path::new(&bin)),
+            None => uncut_mac::move_to_bin(folder),
         }
     }
 

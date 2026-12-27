@@ -1,14 +1,18 @@
 use gpui::{
-    AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    App, AppContext as _, Context, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use uncut_model::Project;
 
 use super::strip::{column, opening, scale, strip_of, volume_field};
 use super::{Source, Strips};
 use crate::desk::Models;
+use crate::loudness::play_at_target;
 use crate::number::{lufs, with_unit};
-use crate::parts::{Change, Fader, NumberField, Popups, Select, Slider, Switch, words};
+use crate::parts::{
+    Button, Change, Fader, Look as _, NumberField, Popups, Select, Slider, Switch, Tip, words,
+};
+use crate::preferences::preferences;
 use crate::theme;
 use crate::timeline::board::Board;
 use crate::timeline::plan::{
@@ -30,7 +34,7 @@ fn slides(models: &Models) -> impl Fn(Change, &mut Window, &mut gpui::App) + 'st
 }
 
 impl Strips {
-    pub(super) fn master(&self, board: &Board) -> impl IntoElement + use<> {
+    pub(super) fn master(&self, board: &Board, cx: &App) -> impl IntoElement + use<> {
         let project = &board.project;
         let db = project.master.as_ref().and_then(|it| it.gain_db);
         let db = db.unwrap_or(0.0);
@@ -60,7 +64,7 @@ impl Strips {
             "master",
             "Master".into(),
             title,
-            self.finish(project).into_any_element(),
+            self.finish(project, cx).into_any_element(),
             fader.into_any_element(),
             div().flex().justify_end().child(volume).into_any_element(),
         )
@@ -69,8 +73,70 @@ impl Strips {
         .border_color(theme::HAIRLINE)
     }
 
+    fn preview(&self, cx: &App) -> Select {
+        let is_at_target = preferences(cx).plays_at_target;
+        Select::new(
+            "preview-loudness",
+            "How loud the preview plays",
+            ["At target", "As mixed"],
+            Some(usize::from(!is_at_target)),
+            |index, _, cx| play_at_target(index == 0, cx),
+        )
+    }
+
+    /// How loud the mix is, and what the target does to it.
+    fn loudness(&self, cx: &App) -> impl IntoElement + use<> {
+        let loudness = self.models.loudness.read(cx);
+        let (short, whole) = loudness.in_words(cx);
+        let has_failed = loudness.problem().is_some() && preferences(cx).plays_at_target;
+        let colour = match has_failed {
+            true => theme::ERROR,
+            false => theme::TEXT_3,
+        };
+        let model = self.models.loudness.clone();
+        let again = has_failed.then(|| {
+            Button::quiet("measure-again", "Try again")
+                .size(theme::SMALL)
+                .height(theme::DENSE)
+                .padding(6.0)
+                .on_press(move |_, _, cx| model.update(cx, |it, cx| it.measure_again(cx)))
+        });
+        div()
+            .child(
+                words(short, theme::SMALL, colour)
+                    .id("mix-loudness")
+                    .role(Role::Status)
+                    .aria_label(whole.clone())
+                    .tooltip(Tip::view(whole.into(), SharedString::default(), None))
+                    .tooltip_show_delay(theme::TOOLTIP_AFTER)
+                    .figures()
+                    .whitespace_normal(),
+            )
+            .children(again.map(|again| div().ml(px(-6.0)).child(again)))
+    }
+
+    fn own_target(&self, target: f64) -> impl IntoElement + use<> {
+        let models = self.models.clone();
+        let sends = move |to: Change, window: &mut Window, cx: &mut App| {
+            let planned = |board: &Board, now: f64, _: f64| Ok(set_target(&board.project, now));
+            change(&models, to, planned, window, cx);
+        };
+        NumberField::new(
+            "target-lufs",
+            "Target loudness",
+            target,
+            lufs(target),
+            sends,
+        )
+        .without_label()
+        .step(1.0)
+        .range(-30.0, -5.0)
+        .default_value(-14.0)
+        .width(88.0)
+    }
+
     /// What the whole mix goes through last.
-    fn finish(&self, project: &Project) -> impl IntoElement + use<> {
+    fn finish(&self, project: &Project, cx: &App) -> impl IntoElement + use<> {
         let ceiling = ceiling_of(project);
         let state = match ceiling {
             Some(ceiling) => format!("Limiter, {}", with_unit(ceiling, 0.1, "dB")),
@@ -104,6 +170,7 @@ impl Strips {
         };
         div()
             .id("finish")
+            .overflow_y_scroll()
             .flex_1()
             .min_w_0()
             .h_full()
@@ -113,13 +180,18 @@ impl Strips {
             .items_start()
             .gap(px(8.0))
             .child(limiter)
-            .child(
-                div()
-                    .ml(px(-6.0))
-                    .child(words("Target", theme::SMALL, theme::TEXT_3).ml(px(6.0)))
-                    .child(select.shown(shown)),
-            )
+            .child(titled("Target", select.shown(shown)))
+            .child(div().ml(px(-6.0)).child(self.own_target(target)))
+            .child(titled("Preview", self.preview(cx)))
+            .child(self.loudness(cx))
     }
+}
+
+fn titled(title: &'static str, choice: Select) -> impl IntoElement {
+    div()
+        .ml(px(-6.0))
+        .child(words(title, theme::SMALL, theme::TEXT_3).ml(px(6.0)))
+        .child(choice)
 }
 
 struct LimiterPanel {

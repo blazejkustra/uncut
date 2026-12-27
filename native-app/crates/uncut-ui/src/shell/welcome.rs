@@ -1,5 +1,6 @@
 //! What a window shows before a project is open.
 
+use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -55,6 +56,8 @@ pub struct Welcome {
     footage: Vec<Chip>,
     beginning: Entity<Beginning>,
     recents: Recents,
+    /// Folders of projects that were moved to the Bin.
+    binned: Vec<String>,
     home: Option<String>,
     folder: SharedString,
     preset: usize,
@@ -104,6 +107,7 @@ impl Welcome {
             footage: Vec::new(),
             beginning,
             recents: Recents::Loading(false),
+            binned: Vec::new(),
             home: None,
             folder: SharedString::default(),
             preset: 0,
@@ -208,7 +212,8 @@ impl Welcome {
                     }
                 }
                 this.recents = match recents {
-                    Ok(recents) => {
+                    Ok(mut recents) => {
+                        recents.retain(|it| !(it.missing && this.binned.contains(&it.dir)));
                         super::menus::show_recents(&recents, cx);
                         Recents::Here(Rc::new(recents))
                     }
@@ -341,8 +346,62 @@ impl Welcome {
                 this.change::<RecentsForget>(ProjectAt { dir }, window, cx);
             })
             .into(),
+            there(entry("Move to Bin", Self::throw_away)),
         ];
         Popups::menu_at(event.position, entries, window, cx);
+    }
+
+    /// One press on the toast brings it back.
+    fn throw_away(&mut self, project: &RecentProject, window: &mut Window, cx: &mut Context<Self>) {
+        let (name, dir) = (project.name.clone(), project.dir.clone());
+        if crate::app::is_open_somewhere(&dir, cx) {
+            let words = format!("{name} is open in another window. Close it there first.");
+            Popups::toast(Toast::error(words), window, cx);
+            return;
+        }
+        let moved = self.models.host.move_to_bin(Path::new(&dir));
+        let there = match moved {
+            Ok(there) => there,
+            Err(why) => {
+                let words = format!("{name} couldn't be moved to the Bin: {why}");
+                Popups::toast(Toast::error(words), window, cx);
+                return;
+            }
+        };
+        self.binned.push(dir.clone());
+        self.refresh(window, cx);
+        self.forget_after_toast(dir.clone(), window, cx);
+        let this = cx.entity();
+        let put_back = move |window: &mut Window, cx: &mut App| {
+            let back = std::fs::rename(&there, &dir);
+            this.update(cx, |this, cx| match back {
+                Ok(()) => {
+                    this.binned.retain(|it| *it != dir);
+                    this.refresh(window, cx);
+                }
+                Err(why) => {
+                    let words = format!("It couldn't be put back: {why}");
+                    Popups::toast(Toast::error(words), window, cx);
+                }
+            });
+        };
+        let toast = Toast::new(format!("Moved {name} to the Bin"));
+        Popups::toast(toast.action("Put back", Rc::new(put_back)), window, cx);
+    }
+
+    /// Until then its row only hides, so that it can come back.
+    fn forget_after_toast(&self, dir: String, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(theme::TOAST_FOR * 2).await;
+            this.update_in(cx, |this, window, cx| {
+                let is_there = Path::new(&dir).exists();
+                if !is_there && this.binned.contains(&dir) {
+                    this.change::<RecentsForget>(ProjectAt { dir }, window, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Opens a project that isn't where the list says from where it is now.

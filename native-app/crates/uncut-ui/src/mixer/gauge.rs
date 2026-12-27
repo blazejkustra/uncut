@@ -8,6 +8,7 @@ use gpui::{
 
 use super::{Placed, Source};
 use crate::desk::Models;
+use crate::host::Loud;
 use crate::layout::ViewKind;
 use crate::number::with_unit;
 use crate::parts::{Look as _, level_y, words};
@@ -23,7 +24,9 @@ const MARKED_FOR: Duration = Duration::from_millis(1500);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bars {
+    /// The peaks.
     pub db: [f64; 2],
+    pub rms_db: [f64; 2],
     over: Option<Instant>,
 }
 
@@ -31,6 +34,7 @@ impl Default for Bars {
     fn default() -> Self {
         Self {
             db: [FLOOR; 2],
+            rms_db: [FLOOR; 2],
             over: None,
         }
     }
@@ -41,19 +45,22 @@ fn decibels(peak: f32) -> f64 {
 }
 
 impl Bars {
-    /// Jumps up to a louder peak and falls slowly to a quieter one.
-    fn follow(&mut self, peaks: [f32; 2], fell: f64, now: Instant) {
-        for (shown, peak) in self.db.iter_mut().zip(peaks) {
-            *shown = decibels(peak).max(*shown - fell).max(FLOOR);
+    /// Jumps up to a louder level and falls slowly to a quieter one.
+    fn follow(&mut self, loud: Loud, fell: f64, now: Instant) {
+        let sides = [(&mut self.db, loud.peak), (&mut self.rms_db, loud.rms)];
+        for (shown, level) in sides {
+            for (shown, level) in shown.iter_mut().zip(level) {
+                *shown = decibels(level).max(*shown - fell).max(FLOOR);
+            }
         }
-        if peaks.iter().any(|peak| *peak >= 1.0) {
+        if loud.peak.iter().any(|peak| *peak >= 1.0) {
             self.over = Some(now);
         }
         self.over = self.over.filter(|at| now - *at < MARKED_FOR);
     }
 
     fn rests(&self) -> bool {
-        self.over.is_none() && self.db == [FLOOR; 2]
+        self.over.is_none() && self.db == [FLOOR; 2] && self.rms_db == [FLOOR; 2]
     }
 }
 
@@ -120,11 +127,11 @@ impl Gauge {
             self.bars.entry(Source::Track(id.clone())).or_default();
         }
         for (source, bars) in &mut self.bars {
-            let peaks = match source {
+            let loud = match source {
                 Source::Master => levels.master,
                 Source::Track(id) => heard.remove(id).unwrap_or_default(),
             };
-            bars.follow(peaks, fell, now);
+            bars.follow(loud, fell, now);
         }
         self.limiter_db = f64::from(levels.limiter_db);
         self.lufs = levels.momentary_lufs;
@@ -151,6 +158,8 @@ impl Meters {
     }
 }
 
+/// The peak, above the level over a short time.
+const PEAK: gpui::Rgba = theme::faded(0x4cc38a, 0.45);
 const BAR: f32 = 4.0;
 /// Beside the volume of the master, from the lower right corner.
 const LOUDNESS: (f32, f32) = (88.0, 14.0);
@@ -169,7 +178,9 @@ fn paint_bars(place: Bounds<Pixels>, bars: Bars, window: &mut Window) {
         window.paint_quad(fill(column(top, bottom), ground).corner_radii(px(1.5)));
         if db > FLOOR {
             let level = column(level_y(place, db), bottom);
-            window.paint_quad(fill(level, theme::OK).corner_radii(px(1.5)));
+            window.paint_quad(fill(level, PEAK).corner_radii(px(1.5)));
+            let rms = column(level_y(place, bars.rms_db[index]), bottom);
+            window.paint_quad(fill(rms, theme::OK).corner_radii(px(1.5)));
         }
         if bars.over.is_some() {
             let light = column(top, top + px(6.0));
@@ -226,16 +237,24 @@ impl Render for Meters {
 mod tests {
     use super::*;
 
+    fn peaks(peak: [f32; 2]) -> Loud {
+        Loud {
+            peak,
+            rms: peak.map(|peak| peak / 2.0),
+        }
+    }
+
     #[test]
     fn a_level_jumps_up_and_falls_slowly() {
         let now = Instant::now();
         let mut bars = Bars::default();
-        bars.follow([0.5, 0.0], 1.0, now);
+        bars.follow(peaks([0.5, 0.0]), 1.0, now);
         assert!((bars.db[0] + 6.02).abs() < 0.01 && bars.db[1] == FLOOR);
-        bars.follow([0.0, 0.0], 1.0, now);
+        assert!((bars.rms_db[0] + 12.04).abs() < 0.01);
+        bars.follow(peaks([0.0, 0.0]), 1.0, now);
         assert!((bars.db[0] + 7.02).abs() < 0.01);
         assert!(!bars.rests());
-        bars.follow([0.0, 0.0], 60.0, now);
+        bars.follow(peaks([0.0, 0.0]), 60.0, now);
         assert!(bars.rests());
     }
 
@@ -243,10 +262,10 @@ mod tests {
     fn a_peak_at_the_most_a_file_holds_stays_marked_for_a_while() {
         let now = Instant::now();
         let mut bars = Bars::default();
-        bars.follow([1.2, 0.1], 1.0, now);
-        bars.follow([0.1, 0.1], 1.0, now + MARKED_FOR / 2);
+        bars.follow(peaks([1.2, 0.1]), 1.0, now);
+        bars.follow(peaks([0.1, 0.1]), 1.0, now + MARKED_FOR / 2);
         assert!(bars.over.is_some());
-        bars.follow([0.1, 0.1], 1.0, now + MARKED_FOR);
+        bars.follow(peaks([0.1, 0.1]), 1.0, now + MARKED_FOR);
         assert!(bars.over.is_none());
     }
 }

@@ -124,6 +124,7 @@ pub fn for_all(board: &Board, ids: &[Id], plan: impl Fn(&Board, &str) -> Planned
             continue;
         }
         changed += 1;
+        whole.moves_footage |= one.moves_footage;
         whole.ops.extend(one.ops);
         if whole.summary.is_empty() {
             whole.summary = one.summary;

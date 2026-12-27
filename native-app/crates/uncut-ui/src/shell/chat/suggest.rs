@@ -49,6 +49,18 @@ pub fn item_chip(clip: &Clip, fps: f64) -> Chip {
     }
 }
 
+const MOST_QUOTED: usize = 80;
+
+/// What is said, as far as a chip can hold it, and when it is said.
+pub fn words_chip(text: &str, frame: f64, fps: f64) -> Chip {
+    let quoted: String = text.chars().take(MOST_QUOTED).collect();
+    let more = if quoted.len() < text.len() { "…" } else { "" };
+    Chip {
+        label: format!("“{quoted}{more}” at {}", clock(frame / fps)),
+        ..moment_chip(frame, fps)
+    }
+}
+
 /// Its name is its time, so that two moments in one message have two names.
 pub fn moment_chip(frame: f64, fps: f64) -> Chip {
     Chip {

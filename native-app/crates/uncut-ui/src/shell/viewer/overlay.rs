@@ -1,8 +1,8 @@
 //! What lies over the picture. It takes the pointer, so nothing reaches the player's view.
 
 use gpui::{
-    AnyElement, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use uncut_core::source::media_of;
 use uncut_model::{Item, ItemType};
@@ -23,6 +23,8 @@ pub struct Overlay {
 impl Overlay {
     pub fn new(models: Models, toasts: Entity<Toasts>, cx: &mut Context<Self>) -> Self {
         cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.stills, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.slip, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.transport, |this, transport, cx| {
             let notes = notes_of(transport.read(cx));
             if notes != this.notes {
@@ -36,6 +38,23 @@ impl Overlay {
             toasts,
             notes: Vec::new(),
         }
+    }
+}
+
+impl Overlay {
+    /// What takes the place of the picture during a slip or a roll.
+    fn frames(&self, cx: &App) -> Option<AnyElement> {
+        if self.models.slip.read(cx).is_open() {
+            return Some(self.models.slip.clone().into_any_element());
+        }
+        let shown = self.models.stills.read(cx).shown()?;
+        let pair = div()
+            .absolute()
+            .inset_0()
+            .p(px(14.0))
+            .bg(theme::STAGE)
+            .child(shown.pair());
+        Some(pair.into_any_element())
     }
 }
 
@@ -126,6 +145,7 @@ impl Render for Overlay {
             .occlude()
             .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| go_home(window, cx))
             .child(corner)
+            .children(self.frames(cx))
             .child(self.toasts.clone());
         takes_files(over, &self.models)
     }

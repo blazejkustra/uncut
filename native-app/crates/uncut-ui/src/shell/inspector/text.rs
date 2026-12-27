@@ -20,7 +20,7 @@ use crate::timeline::plan::{
 };
 use crate::values::{Slot, Value, animation, text_look};
 
-const LOOKS: [(&str, &str); 16] = [
+pub const LOOKS: [(&str, &str); 16] = [
     ("text.title", "Title"),
     ("text.big-title", "Big title"),
     ("text.header", "Header"),

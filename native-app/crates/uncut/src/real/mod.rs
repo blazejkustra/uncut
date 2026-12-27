@@ -3,8 +3,11 @@
 
 mod agents;
 mod artwork;
+mod captions;
+mod ear;
 mod playback;
 mod setup;
+mod stills;
 mod vector;
 
 use std::ffi::OsString;
@@ -120,9 +123,11 @@ impl Windows {
         };
         let service = Service::start(options)?;
         let (client, footage) = (service.client(), service.footage());
+        let heard_sounds = service.heard_sounds();
         let running = Arc::new(Running(Mutex::new(Some(service))));
         self.keep(&running);
         let agents = agents::Team::new(client.clone())?;
+        let ear = ear::Speaker::new(heard_sounds, Tools::find_in(&tools_path), self.is_muted);
         let (played, is_muted) = (footage.clone(), self.is_muted);
         let ours = Arc::downgrade(&running);
         let platform = move || {
@@ -138,6 +143,7 @@ impl Windows {
             agents: Arc::new(agents),
             artwork: Arc::new(artwork::Footages::new(footage)),
             host: Rc::new(MacHost::new(self.is_driven)),
+            ear: Arc::new(ear),
             player: Box::new(move |tell| -> Arc<dyn Playback> {
                 let heard = ours.clone();
                 let told = with_room_to_play(ours, tell);

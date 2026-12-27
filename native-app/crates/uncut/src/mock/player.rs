@@ -19,6 +19,7 @@ const TICK: Duration = Duration::from_micros(16_667);
 const CEILING_DB: f64 = -1.0;
 /// Speech and music are about this much quieter than their peaks.
 const PEAK_OVER_LOUDNESS: f64 = 12.0;
+const RMS_OF_PEAK: f32 = 0.4;
 
 pub struct Clock(Arc<Shared>);
 
@@ -43,6 +44,7 @@ struct State {
     playhead: Option<PlayheadTrack>,
     shown: Option<Shown>,
     drawn: u64,
+    loudness_db: f64,
 }
 
 #[derive(PartialEq)]
@@ -106,15 +108,19 @@ impl State {
             let track = levels.tracks.entry(heard.track.id.clone()).or_default();
             let sides = pan_gains(track_pan(&heard.track));
             for (side, gain) in sides.into_iter().enumerate() {
-                track[side] += (peak * gain) as f32;
-                levels.master[side] += (peak * gain * master_gain(project)) as f32;
+                track.peak[side] += (peak * gain) as f32;
+                let master = peak * gain * master_gain(project) * gain_of(self.loudness_db);
+                levels.master.peak[side] += master as f32;
             }
         }
-        let loudest = levels.master[0].max(levels.master[1]);
+        let loudest = levels.master.peak[0].max(levels.master.peak[1]);
         let over = f64::from(loudest) / gain_of(CEILING_DB);
         if over > 1.0 {
             levels.limiter_db = (-20.0 * over.log10()) as f32;
-            levels.master = levels.master.map(|peak| peak / over as f32);
+            levels.master.peak = levels.master.peak.map(|peak| peak / over as f32);
+        }
+        for loud in levels.tracks.values_mut().chain([&mut levels.master]) {
+            loud.rms = loud.peak.map(|peak| peak * RMS_OF_PEAK);
         }
         let loudness = 20.0 * f64::from(loudest.max(0.001)).log10() - PEAK_OVER_LOUDNESS;
         levels.momentary_lufs = Some(loudness as f32);
@@ -303,6 +309,10 @@ impl Playback for Clock {
     }
 
     fn set_volume(&self, _: f32) {}
+
+    fn set_loudness_gain(&self, db: f64) {
+        self.0.lock().loudness_db = db;
+    }
 
     fn open_viewer(
         &self,

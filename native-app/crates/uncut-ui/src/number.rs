@@ -78,8 +78,13 @@ pub fn with_unit(value: f64, step: f64, unit: &str) -> String {
 
 /// "+12 f", "−3 f".
 pub fn frames_change(frames: f64) -> String {
-    let sign = if frames < 0.0 { "\u{2212}" } else { "+" };
-    format!("{sign}{} f", frames.abs())
+    format!("{} f", whole_change(frames))
+}
+
+/// "+12", "−3".
+pub fn whole_change(value: f64) -> String {
+    let sign = if value < 0.0 { "\u{2212}" } else { "+" };
+    format!("{sign}{}", value.abs())
 }
 
 /// What was typed into a number field: a number with any unit, a sum, or a change such as "+10".

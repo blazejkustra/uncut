@@ -15,8 +15,9 @@ pub struct Along {
     pub overlays: bool,
 }
 
+#[cfg(test)]
 impl Along {
-    pub const ALL: Self = Self {
+    const ALL: Self = Self {
         mates: true,
         overlays: true,
     };
@@ -56,6 +57,19 @@ pub fn trim(
         plan = plan.alone(id);
     }
     Ok(Plan::landing(board, plan)?.stuck_to(trimmed.snap_at))
+}
+
+/// Moves the end. What lies over the footage follows if it is to.
+pub fn set_length(board: &Board, id: &str, length: f64) -> Planned {
+    let clip = board
+        .clip(id)
+        .ok_or("That item isn't in the project any more.")?;
+    let along = Along {
+        mates: true,
+        overlays: false,
+    };
+    let plan = trim(board, id, Edge::End, length - clip.duration, None, along)?;
+    Ok(plan.moving_footage(board, id))
 }
 
 #[cfg(test)]

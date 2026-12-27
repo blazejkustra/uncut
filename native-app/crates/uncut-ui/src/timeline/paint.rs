@@ -1,5 +1,8 @@
 //! The clips of the lanes, painted straight into the window.
 
+mod cards;
+mod sound;
+
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -8,10 +11,13 @@ use gpui::{
     Point, Rgba, ShapedLine, SharedString, TextAlign, TextRun, Window, fill, font, outline,
     pattern_slash, point, px, size,
 };
+use uncut_core::plan::BeatMap;
 use uncut_model::{Id, MediaKind};
 
+pub use self::cards::{Blocks, block_at, blocks, captions_of};
 use super::board::{Board, Clip, ClipKind, Lane, LaneKind};
 use super::geometry::{BARE_BELOW, FLAT_BELOW, NAME_STRIP, Rows, Scale, clip_box};
+use super::heard::Curves;
 use super::loudness::{decibels_at, gain_at, level_of};
 use crate::host::Peaks;
 use crate::parts::figures;
@@ -46,6 +52,9 @@ pub struct Scene<'a> {
     pub pictures: &'a Entity<Pictures>,
     /// Edges and lanes being dragged look lighter.
     pub lifted: &'a [Id],
+    pub beats: &'a BeatMap,
+    pub curves: &'a Curves,
+    pub blocks: &'a Blocks,
 }
 
 pub fn label(
@@ -144,7 +153,9 @@ impl Scene<'_> {
         }
         window.paint_layer(|window| {
             for look in looks.iter().filter(|look| look.is_wide()) {
-                look.paint_name(window, cx);
+                if !look.paint_cards(self, window, cx) {
+                    look.paint_name(window, cx);
+                }
             }
         });
         window.paint_layer(|window| {
@@ -275,6 +286,8 @@ impl Look<'_> {
             LaneKind::Sound => self.paint_wave(scene, theme::faded(wave, self.alpha), window, cx),
             _ => self.paint_film(scene, window, cx),
         }
+        self.paint_beats(scene, window);
+        self.paint_ducking(scene, window);
     }
 
     fn paint_marks(&self, window: &mut Window) {

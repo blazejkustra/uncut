@@ -11,12 +11,15 @@ use crate::timeline::curves::Curve;
 use crate::timeline::geometry::{
     CURVE_LANE, LANE_HEIGHTS, LaneSize, Rows, Scale, ZoomRange, is_empty, scroll_limit,
 };
+use crate::tool_keys::ToolKeys;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tool {
     #[default]
     Select,
     Blade,
+    Slip,
+    Roll,
     Hand,
 }
 
@@ -32,6 +35,7 @@ pub struct PickedKey {
 #[derive(Clone, PartialEq)]
 pub struct Stage {
     pub tool: Tool,
+    pub(crate) keys: ToolKeys,
     pub snapping: bool,
     pub linking: bool,
     pub lane_size: LaneSize,
@@ -57,6 +61,7 @@ impl Default for Stage {
     fn default() -> Self {
         Self {
             tool: Tool::Select,
+            keys: ToolKeys::default(),
             snapping: true,
             linking: true,
             lane_size: LaneSize::Medium,
@@ -115,6 +120,7 @@ impl Stage {
     pub fn switch(&mut self, end: f64, cx: &mut Context<Self>) {
         *self = Self {
             tool: self.tool,
+            keys: self.keys.clone(),
             snapping: self.snapping,
             linking: self.linking,
             lane_size: self.lane_size,

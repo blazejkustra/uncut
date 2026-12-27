@@ -11,7 +11,7 @@ use uncut_model::Id;
 use super::board::{Board, Clip};
 use super::geometry::LaneSize;
 use crate::assets::Icon;
-use crate::commands::{LATER, run, timeline_menu};
+use crate::commands::{run, timeline_menu};
 use crate::desk::Models;
 use crate::keymap::{Command, key_for};
 use crate::number;
@@ -47,9 +47,6 @@ impl EditBar {
                 .selected(current == tool)
                 .on_press(move |_, window, cx| run(command, &models, window, cx))
         };
-        let later = |id: &'static str, icon, name: &'static str, key: &'static str| {
-            Button::icon(id, icon, name).key(key).disabled(Some(LATER))
-        };
         div()
             .id("tools")
             .role(Role::Toolbar)
@@ -71,8 +68,20 @@ impl EditBar {
                 Tool::Blade,
                 Command::ToolBlade,
             ))
-            .child(later("slip", Icon::Slip, "Slip", "Y"))
-            .child(later("roll", Icon::Roll, "Roll", "N"))
+            .child(tool(
+                "slip",
+                Icon::Slip,
+                "Slip",
+                Tool::Slip,
+                Command::ToolSlip,
+            ))
+            .child(tool(
+                "roll",
+                Icon::Roll,
+                "Roll",
+                Tool::Roll,
+                Command::ToolRoll,
+            ))
             .child(tool(
                 "hand",
                 Icon::Hand,

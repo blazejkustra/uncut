@@ -10,14 +10,18 @@ use uncut_core::{Actor, Base, Timeline, apply_edit};
 use uncut_model::{AddMedia, InsertItem, JsonField as _, Modules, Object, Op, Project};
 use uncut_protocol::{
     Answer, Client, DropPlace, Edit, Export, ExportAt, FailedFile, HistoryState, Import,
-    ImportResult, ImportStarted, NewProject, Payload, ProjectAt, ProjectSnapshot, RecentProject,
-    Refusal, ServerInfo, Subscription, Wire,
+    ImportResult, ImportStarted, MeasureLoudness, MeasuredLoudness, NewProject, Payload, ProjectAt,
+    ProjectSnapshot, RecentProject, Refusal, ServerInfo, Subscription, Wire,
 };
 
 use super::Fault;
 use super::exports::Exports;
 use super::imports::Imports;
 use super::sample::{self, HOME, Start};
+use super::sounds;
+
+/// How loud the mix of every project here is.
+const MIX_LUFS: f64 = -20.0;
 
 pub type Tell = Arc<dyn Fn(Result<Payload, Refusal>) + Send + Sync>;
 
@@ -294,6 +298,15 @@ impl Memory {
                 let started = self.exports.start(dir, &project, export)?;
                 Ok(Box::new(started))
             }
+            name if name.starts_with("library.") => sounds::answer(name, input),
+            "export.loudness" => {
+                let asked = typed::<MeasureLoudness>(input)?;
+                Ok(Box::new(MeasuredLoudness {
+                    gain_db: Some(asked.target_lufs - MIX_LUFS),
+                    lufs: Some(MIX_LUFS),
+                    cancelled: None,
+                }))
+            }
             "export.cancel" => {
                 self.exports.cancel(&typed::<ExportAt>(input)?.job_id)?;
                 Ok(Box::new(()))
@@ -316,7 +329,7 @@ fn no_project_at(dir: &str) -> Refusal {
     Refusal::new("missing", format!("There is no project at {dir}."))
 }
 
-fn typed<T: 'static>(input: Payload) -> Result<Box<T>, Refusal> {
+pub(super) fn typed<T: 'static>(input: Payload) -> Result<Box<T>, Refusal> {
     input
         .downcast()
         .map_err(|_| Refusal::new("internal", "The input has another type"))

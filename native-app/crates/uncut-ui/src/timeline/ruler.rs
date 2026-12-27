@@ -11,6 +11,7 @@ use gpui::{
 };
 
 use super::geometry::{Marks, Scale};
+use super::heard::beats_at;
 use super::lanes::CAP_ABOVE;
 use super::paint::label;
 use super::plan::pull;
@@ -80,7 +81,10 @@ impl Ruler {
             return frame;
         };
         let threshold = pull(scale.per_frame);
-        board.desk().snap_playhead(frame, None, threshold).frame
+        let beats = self.models.analyses.read(cx).beats();
+        let beats = beats_at(beats, scale.per_frame);
+        let desk = board.desk();
+        desk.snap_playhead(frame, Some(&beats), threshold).frame
     }
 
     fn press(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {

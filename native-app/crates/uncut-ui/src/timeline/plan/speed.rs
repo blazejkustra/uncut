@@ -12,14 +12,8 @@ pub fn is_ramped(item: &Item) -> bool {
     item.speed_curve().is_some()
 }
 
-/// What lies over a clip of the main track follows its footage.
 fn retimed(board: &Board, id: &str, retime: Retime) -> Plan {
-    let desk = board.desk();
-    let is_main = desk.find(id).is_some_and(|spot| spot.is_main());
-    match is_main {
-        true => desk.with_overlays(retime.plan).into(),
-        false => retime.plan.into(),
-    }
+    Plan::from(retime.plan).moving_footage(board, id)
 }
 
 pub fn set_speed(board: &Board, id: &str, speed: f64) -> Planned {
@@ -55,7 +49,7 @@ pub fn set_keeps_pitch(board: &Board, id: &str, keeps: bool) -> Planned {
 #[cfg(test)]
 mod tests {
     use super::super::super::board::Clip;
-    use super::super::super::board::tests::{one_clip, sample};
+    use super::super::super::board::tests::{board, one_clip, sample};
     use super::super::tests::sent;
     use super::*;
     use uncut_core::plan::{RAMP_PRESETS, RampPreset};
@@ -76,6 +70,26 @@ mod tests {
             set["duration"].as_f64(),
             Some((clip.duration / 2.0).round())
         );
+    }
+
+    #[test]
+    fn what_lies_over_the_footage_follows_it_when_that_is_linked() {
+        let board = board(serde_json::json!([
+            { "id": "titles", "kind": "text", "name": "Titles", "items": [
+                { "id": "t", "type": "text", "text": "Harbour", "start": 130, "duration": 20 },
+            ]},
+            { "id": "main", "kind": "video", "name": "Footage", "role": "main", "items": [
+                { "id": "a", "type": "clip", "media": "m", "in": 0, "duration": 100 },
+                { "id": "b", "type": "clip", "media": "m", "in": 100, "duration": 80 },
+            ]},
+        ]));
+        let start = |plan: &Plan| {
+            let after = Board::new(&plan.made(&board).unwrap());
+            after.clip("t").unwrap().start
+        };
+        let plan = set_speed(&board, "a", 2.0).unwrap();
+        assert_eq!(start(&plan), 130.0);
+        assert_eq!(start(&plan.with_overlays(&board)), 80.0);
     }
 
     #[test]

@@ -19,8 +19,8 @@ use crate::timeline::board::{Board, LaneKind};
 use crate::timeline::curves::Curve;
 use crate::timeline::geometry::marks_of;
 use crate::timeline::plan::{
-    Planned, close_gap, delete, link, move_into_sync, remove_knot, ripple_delete, split, split_all,
-    unlink,
+    Planned, close_gap, delete, detach_audio, has_own_sound, link, move_into_sync, remove_knot,
+    ripple_delete, split, split_all, unlink,
 };
 
 /// Shown on controls whose feature isn't in this build.
@@ -63,6 +63,8 @@ pub fn run(command: Command, models: &Models, window: &mut Window, cx: &mut App)
         Command::Fit => models.stage.update(cx, |stage, cx| stage.fit(cx)),
         Command::ToolSelect => pick(models, Tool::Select, cx),
         Command::ToolBlade => pick(models, Tool::Blade, cx),
+        Command::ToolSlip => pick(models, Tool::Slip, cx),
+        Command::ToolRoll => pick(models, Tool::Roll, cx),
         Command::ToolHand => pick(models, Tool::Hand, cx),
         Command::Shortcuts => open_settings(Page::Shortcuts, cx),
     }
@@ -205,6 +207,12 @@ fn delete_selected(models: &Models, ripples: bool, window: &mut Window, cx: &mut
     if delete_key(models, window, cx) {
         return;
     }
+    if models.words.read(cx).has_picked() {
+        models
+            .words
+            .update(cx, |words, cx| words.cut_picked(window, cx));
+        return;
+    }
     if let Some(gap) = models.session.read(cx).gap.clone() {
         edit(models, window, cx, |board, _, _| {
             close_gap(board, &gap.track, &gap.next)
@@ -221,6 +229,10 @@ fn delete_selected(models: &Models, ripples: bool, window: &mut Window, cx: &mut
 }
 
 fn deselect(models: &Models, cx: &mut App) {
+    if models.words.read(cx).has_picked() {
+        models.words.update(cx, |words, cx| words.clear(cx));
+        return;
+    }
     if models.stage.read(cx).picked.is_some() {
         models
             .stage
@@ -279,6 +291,30 @@ fn link_rows(models: &Models, cx: &App) -> Vec<Entry> {
         rows.push(Entry::Line);
     }
     rows
+}
+
+/// For one clip of a video with sound.
+fn detach_row(models: &Models, cx: &App) -> Option<Entry> {
+    let session = models.session.read(cx);
+    let board = session.kept_board()?;
+    let id = session.selected.first()?.clone();
+    let clip = board.clip(&id).filter(|clip| has_own_sound(clip))?;
+    let is_alone = board.with_mates(&id).len() >= session.selected.len();
+    let is_detached = clip.item.mute == Some(true);
+    let name = match is_detached {
+        true => "Audio detached",
+        false => "Detach audio",
+    };
+    let reason = match () {
+        () if is_detached => Some("Its sound is an item of its own or muted".into()),
+        () if !is_alone => Some("Select one clip".into()),
+        () => board.find(&id).and_then(|at| board.lock_of(at)),
+    };
+    let models = models.clone();
+    let run = move |window: &mut Window, cx: &mut App| {
+        edit(&models, window, cx, |board, _, _| detach_audio(board, &id));
+    };
+    Some(Item::new(name, run).disabled(reason).into())
 }
 
 /// What a right-click on the lanes offers for the selection.
@@ -349,6 +385,7 @@ pub fn timeline_menu(models: &Models, cx: &App) -> Vec<Entry> {
         .into(),
         Entry::Line,
     ];
+    entries.extend(detach_row(models, cx));
     entries.extend(link_rows(models, cx));
     entries.extend([
         item("Delete", Command::Delete, nothing),

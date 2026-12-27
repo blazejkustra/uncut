@@ -1,5 +1,6 @@
 //! The Inspector: the values of what is selected, or the project's when nothing is.
 
+mod captions;
 mod drawn;
 mod history;
 mod picture;
@@ -20,9 +21,11 @@ use gpui::{
 };
 use uncut_model::{Id, ItemType};
 
+use self::captions::{CaptionCards, Gallery};
 use self::history::History;
 use self::rows::{Items, note};
 use self::section::Section;
+pub use self::text::LOOKS;
 use self::typed::{Target, Typed};
 use crate::desk::Models;
 use crate::parts::{Button, Scrollbar};
@@ -40,6 +43,8 @@ pub struct Inspector {
     scroll: ScrollHandle,
     /// The other tab, while it shows.
     history: Option<Entity<History>>,
+    captions: Entity<CaptionCards>,
+    gallery: Entity<Gallery>,
 }
 
 /// Items that get the same sections.
@@ -67,6 +72,8 @@ impl Inspector {
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
         redraw_when_still(&models.transport, cx);
         Self {
+            captions: cx.new(|cx| CaptionCards::new(models.clone(), cx)),
+            gallery: cx.new(|_| Gallery::new(models.clone())),
             models,
             closed: ["Adjust", "Animation", "Track"]
                 .map(SharedString::from)
@@ -188,7 +195,7 @@ impl Inspector {
             Kind::Clip => clip_sections(&items, cx),
             Kind::Sound => sound_sections(&items, cx),
             Kind::Text => self.text_sections(&items, window, cx),
-            Kind::Captions => captions_sections(&items, cx),
+            Kind::Captions => self.captions_sections(&items, cx),
             Kind::Graphic => {
                 let own = self.properties(&items, window, cx);
                 let rest = [items.graphic_layout(cx), items.animations(cx)];
@@ -219,6 +226,35 @@ impl Inspector {
         sections.extend(items.track());
         sections
     }
+
+    fn captions_sections(&self, items: &Items, cx: &mut Context<Self>) -> Vec<Section> {
+        let lead = items.item();
+        let style = lead.style.as_ref();
+        let chosen = style.and_then(|style| Some(style.get("captionStyle")?.as_str()?.to_string()));
+        self.gallery.update(cx, |gallery, cx| {
+            gallery.show(
+                items.board,
+                items.ids.clone(),
+                chosen,
+                items.locked.clone(),
+                cx,
+            );
+        });
+        let is_one = items.ids.len() == 1;
+        let shown = is_one.then(|| lead.id.clone());
+        self.captions
+            .update(cx, |captions, cx| captions.show(shown, cx));
+        let words =
+            is_one.then(|| Section::new("Words", vec![self.captions.clone().into_any_element()]));
+        let gallery = Section::new("Style", vec![self.gallery.clone().into_any_element()]);
+        let mut sections: Vec<Section> = words.into_iter().chain([gallery]).collect();
+        sections.extend(items.caption_sections());
+        sections.extend([items.look_of_text(), items.typography(cx), items.fill()]);
+        sections.extend(items.decorations(cx));
+        sections.push(items.text_layout(cx));
+        sections.extend(items.track());
+        sections
+    }
 }
 
 fn clip_sections(items: &Items, cx: &gpui::App) -> Vec<Section> {
@@ -240,14 +276,6 @@ fn sound_sections(items: &Items, cx: &gpui::App) -> Vec<Section> {
         .chain(items.track_sound(cx))
         .chain(items.track())
         .collect()
-}
-
-fn captions_sections(items: &Items, cx: &gpui::App) -> Vec<Section> {
-    let mut sections = vec![items.look_of_text(), items.typography(cx), items.fill()];
-    sections.extend(items.decorations(cx));
-    sections.push(items.text_layout(cx));
-    sections.extend(items.track());
-    sections
 }
 
 /// The sound of clips, which is an item of its own when the two are linked.

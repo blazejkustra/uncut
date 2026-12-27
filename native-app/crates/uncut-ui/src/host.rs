@@ -3,11 +3,12 @@
 
 use std::any::Any;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use uncut_core::Timeline;
-use uncut_model::{Id, Modules};
+use uncut_model::{Id, Modules, Theme};
 use uncut_protocol::Client;
 
 pub use uncut_core::clip_box::Rect;
@@ -26,15 +27,21 @@ pub struct Pixels {
     pub bytes: Arc<Vec<u8>>,
 }
 
-/// How loud what is heard now is, after the faders. The peaks are factors, 1 is the most a file
-/// holds.
+/// How loud each side of a sound is, as factors: 1 is the most a file holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Loud {
+    pub peak: [f32; 2],
+    pub rms: [f32; 2],
+}
+
+/// How loud what is heard now is, after the faders.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Levels {
-    pub master: [f32; 2],
+    pub master: Loud,
     /// How far the limiter goes down, 0 or less.
     pub limiter_db: f32,
     pub momentary_lufs: Option<f32>,
-    pub tracks: HashMap<Id, [f32; 2]>,
+    pub tracks: HashMap<Id, Loud>,
 }
 
 /// What plays in the viewer: the engine's player, or a clock with drawings in the tests of odd
@@ -50,6 +57,8 @@ pub trait Playback: Send + Sync {
     fn end_scrub(&self);
     /// Of the preview only, 0 to 1.
     fn set_volume(&self, volume: f32);
+    /// What brings the mix to its target, before the limiter.
+    fn set_loudness_gain(&self, db: f64);
     fn position(&self) -> Position;
     fn open_viewer(
         &self,
@@ -67,6 +76,28 @@ pub trait Playback: Send + Sync {
     fn last_picture(&self) -> Option<Pixels>;
 }
 
+/// What becomes of a sound of the library that was asked to be heard.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Hearing {
+    Plays { seconds: f64 },
+    Ended,
+    Failed(String),
+}
+
+pub type TellHearing = Box<dyn Fn(Hearing) + Send + Sync>;
+
+/// Plays one sound of the library at a time, beside the player.
+pub trait Ear: Send + Sync {
+    /// Plays a sound from its start in place of the one before, which ends without a word. `tell`
+    /// comes from any thread.
+    fn hear(&self, sound: &str, tell: TellHearing);
+    fn hush(&self);
+    /// Seconds into the sound that is heard now.
+    fn heard(&self) -> Option<f64>;
+    /// The loudest part of each slice of a sound, 0 to 1. Blocks.
+    fn outline(&self, sound: &str, slices: usize) -> Option<Vec<f32>>;
+}
+
 /// Everything one window works with.
 pub struct Outside {
     pub client: Arc<dyn Client>,
@@ -75,6 +106,7 @@ pub struct Outside {
     pub agents: Arc<dyn Agents>,
     pub artwork: Arc<dyn Artwork>,
     pub host: Rc<dyn WindowHost>,
+    pub ear: Arc<dyn Ear>,
     pub player: MakePlayer,
     /// What ends with the window, after everything else of it.
     pub kept: Box<dyn Any>,
@@ -90,6 +122,8 @@ pub trait WindowHost: uncut_engine::WindowHost {
     /// Also grows the window to it.
     fn set_least_size(&self, window: WindowView, size: (f64, f64));
     fn show_without_focus(&self, window: WindowView);
+    /// Returns where the folder is in the Bin.
+    fn move_to_bin(&self, folder: &Path) -> Result<PathBuf, String>;
     #[cfg(feature = "driver")]
     fn hands(&self, window: WindowView) -> Box<dyn crate::driver::Hands>;
 }
@@ -114,6 +148,12 @@ pub enum Found {
     Missing,
 }
 
+/// Draws frames of the project, one after another. It keeps files open meanwhile.
+pub trait Grab: Send {
+    /// About that high. Blocks.
+    fn grab(&mut self, timeline: &Arc<Timeline>, frame: f64, height: u32) -> Option<Pixels>;
+}
+
 /// Pictures and peaks of the media. Every call blocks and runs on a worker.
 pub trait Artwork: Send + Sync {
     /// The one picture that stands for a media.
@@ -123,6 +163,10 @@ pub trait Artwork: Send + Sync {
     /// Makes the frames along a media that `frame` had to replace. True when they are there.
     fn make_frames(&self, media: &str) -> bool;
     fn peaks(&self, media: &str) -> Option<Peaks>;
+    /// None where nothing can draw a frame.
+    fn grab(&self) -> Option<Box<dyn Grab>>;
     /// What a recent project looks like, without opening it.
     fn project(&self, dir: &str, height: u32) -> Option<ProjectCard>;
+    /// A few words in every style of captions, by the style's id.
+    fn caption_styles(&self, theme: Option<&Theme>) -> Vec<(&'static str, Pixels)>;
 }

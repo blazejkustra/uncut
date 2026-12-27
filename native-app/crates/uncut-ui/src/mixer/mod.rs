@@ -6,6 +6,7 @@ mod master;
 mod panel;
 mod response;
 mod strip;
+mod waits;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -21,6 +22,7 @@ use uncut_model::{Id, Item, MediaKind};
 use self::gauge::{Gauge, Meters};
 use crate::desk::Models;
 use crate::parts::{filling, kept, nothing};
+use crate::preferences::on_preferences;
 use crate::theme;
 use crate::timeline::board::{Board, Clip, Lane, LaneKind};
 use crate::timeline::plan::Switch;
@@ -78,6 +80,9 @@ struct Strips {
 impl Strips {
     fn new(models: Models, places: Placed, cx: &mut Context<Self>) -> Self {
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.loudness, |_, _, cx| cx.notify())
+            .detach();
+        on_preferences(cx, |_, cx| cx.notify());
         Self {
             models,
             places,
@@ -164,7 +169,7 @@ impl Render for Strips {
             .size_full()
             .flex()
             .child(div().flex_1().min_w_0().h_full().child(strips))
-            .child(self.master(board))
+            .child(self.master(board, cx))
             .into_any_element()
     }
 }

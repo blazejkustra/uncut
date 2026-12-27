@@ -1,6 +1,7 @@
 //! The pages with a few settings each: General, Editing, Environments, Privacy and Labs.
 
 use gpui::App;
+use uncut_core::captions::CAPTION_STYLES;
 
 use super::rows::{Group, Row, fact, row};
 use crate::commands::LATER;
@@ -66,6 +67,19 @@ fn photo_length(now: f64) -> Row {
     row(name, "", field)
 }
 
+fn caption_style(now: Option<&str>) -> Row {
+    let name = "Default style";
+    let styles = CAPTION_STYLES.iter();
+    let names = std::iter::once("As chosen when making them").chain(styles.map(|it| it.name));
+    let known = |id| CAPTION_STYLES.iter().position(|style| style.id == id);
+    let chosen = now.and_then(known).map_or(0, |index| index + 1);
+    let select = Select::new(name, name, names, Some(chosen), |index, _, cx| {
+        let style = index.checked_sub(1).map(|index| CAPTION_STYLES[index].id);
+        prefer(cx, |it| it.caption_style = style.map(str::to_string));
+    });
+    row(name, "What new captions look like.", select)
+}
+
 fn later(name: &'static str, shown: &'static str) -> Row {
     let nothing: [&str; 0] = [];
     let select = Select::new(name, name, nothing, None, |_, _, _| {});
@@ -101,7 +115,10 @@ pub fn page(cx: &App) -> Vec<Group> {
                 |it, on| it.uses_proxies = on,
             )],
         ),
-        Group::new("Captions", vec![later("Default style", "Plain")]),
+        Group::new(
+            "Captions",
+            vec![caption_style(now.caption_style.as_deref())],
+        ),
     ]
 }
 

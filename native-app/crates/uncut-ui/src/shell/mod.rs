@@ -7,9 +7,12 @@ mod export;
 mod generate;
 mod inspector;
 mod library;
+mod media_analysis;
 pub mod menus;
 mod new_project;
+mod sounds;
 mod title_bar;
+mod transcript;
 mod viewer;
 mod welcome;
 
@@ -17,9 +20,9 @@ use std::any::Any;
 
 use gpui::{
     AnyElement, AppContext as _, Context, Div, DragMoveEvent, Entity, ExternalPaths, FocusHandle,
-    InteractiveElement as _, IntoElement, KeyDownEvent, Keystroke, MouseDownEvent, MouseMoveEvent,
-    ParentElement as _, PlatformInput, Render, Role, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px,
+    InteractiveElement as _, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, MouseDownEvent,
+    MouseMoveEvent, ParentElement as _, PlatformInput, Render, Role, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 
@@ -34,25 +37,32 @@ pub use self::title_bar::drag_area;
 use self::viewer::Viewer;
 use self::welcome::Welcome;
 use crate::agent::Talk;
+use crate::analyses::Analyses;
 use crate::clipboard::{copy_selected, cut_selected, paste_at_playhead};
 use crate::commands::{run, select_all};
-use crate::desk::{Desk, Models, keep_panels};
+use crate::desk::{Desk, Models, Section, keep_panels};
 use crate::exports::Exports;
 use crate::host::{Outside, WindowView};
 use crate::imports::Imports;
 use crate::keymap::{Command, command_of, key_of};
 use crate::layout::{Arrangement, Panel, TITLE_BAR, ViewKind};
+use crate::loudness::Loudness;
 use crate::parts::{
     Look as _, Popups, filling, give_up_hold, go_home, kept, popups, shadow, words,
 };
 use crate::pictures::Pictures;
 use crate::session::{Drafted, Edited, Session, Switched};
+use crate::slip::Slip;
+use crate::sounds::{Listening, Sounds};
 use crate::stage::Stage;
+use crate::stills::Stills;
 use crate::theme;
 use crate::timeline::lanes::{import_files, names_of};
 use crate::timeline::panel::TimelinePanel;
 use crate::timeline::strip::Strip;
+use crate::tool_keys::tool_of;
 use crate::transport::{Jumped, Transport};
+use crate::words::Words;
 
 /// The smallest window for the welcome screen and for an open project.
 pub const WELCOME_LEAST: (f64, f64) = (760.0, 560.0);
@@ -102,18 +112,34 @@ impl Shell {
             agents,
             artwork,
             host,
+            ear,
             player,
             kept,
         } = outside;
         let line = host.open_playhead(view, theme::PLAYHEAD_LINE).ok();
         let session = cx.new(|cx| Session::new(client, window, cx));
+        let transport = cx.new(|cx| Transport::new(player, line, window, cx));
+        let analyses = cx.new(|cx| Analyses::new(&session, window, cx));
+        let stills = cx.new(|_| Stills::new(artwork.clone()));
+        let pictures = cx.new(|_| Pictures::new(artwork));
+        let slip = {
+            let (session, stills, pictures) = (session.clone(), stills.clone(), pictures.clone());
+            cx.new(|cx| Slip::new(session, stills, pictures, window, cx))
+        };
         let models = Models {
+            words: cx.new(|cx| Words::new(&session, &analyses, &transport, cx)),
             exports: cx.new(|cx| Exports::new(&session, window, cx)),
             imports: cx.new(|cx| Imports::new(&session, window, cx)),
+            loudness: cx.new(|cx| Loudness::new(&session, &analyses, &transport, cx)),
+            analyses,
+            sounds: cx.new(|cx| Sounds::new(&session, &transport, cx)),
+            listening: cx.new(|cx| Listening::new(ear, transport.clone(), cx)),
             session,
             stage: cx.new(Stage::new),
-            transport: cx.new(|cx| Transport::new(player, line, window, cx)),
-            pictures: cx.new(|_| Pictures::new(artwork)),
+            transport,
+            pictures,
+            stills,
+            slip,
             desk: cx.new(Desk::new),
             popups: popups(window, cx),
             host,
@@ -160,6 +186,13 @@ impl Shell {
         })
         .detach();
         menus::show_open(false, cx);
+        cx.observe(&models.stage, |this, stage, cx| {
+            let follow = stage.read(cx).linking;
+            this.models
+                .session
+                .update(cx, |session, _| session.set_overlays_follow(follow));
+        })
+        .detach();
         cx.observe_window_bounds(window, |this, window, cx| {
             let desk = this.models.desk.clone();
             desk.update(cx, |desk, cx| desk.resized(window, cx));
@@ -168,6 +201,8 @@ impl Shell {
         cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 menus::show_open(this.is_open(cx), cx);
+            } else {
+                this.models.stage.update(cx, Stage::forget_keys);
             }
         })
         .detach();
@@ -259,6 +294,11 @@ impl Shell {
     }
 
     #[cfg(feature = "driver")]
+    pub fn library(&self) -> &Entity<Library> {
+        &self.library
+    }
+
+    #[cfg(feature = "driver")]
     pub fn chat(&self) -> Entity<Chat> {
         self.chat.clone()
     }
@@ -295,6 +335,12 @@ impl Shell {
         if presses_control && !self.is_between_controls(window, cx) {
             return;
         }
+        if self.models.slip.read(cx).is_open() {
+            cx.stop_propagation();
+            let slip = self.models.slip.clone();
+            slip.update(cx, |slip, cx| slip.key(stroke, event.is_held, window, cx));
+            return;
+        }
         let key = key_of(stroke, self.models.host.key_code());
         let Some(command) = command_of(&key, cx) else {
             return;
@@ -306,7 +352,23 @@ impl Shell {
         if command == Command::Deselect && self.leave(window, cx) {
             return;
         }
-        run(command, &self.models, window, cx);
+        match tool_of(command) {
+            Some(tool) => self
+                .models
+                .stage
+                .update(cx, |stage, cx| stage.press_tool_key(tool, &stroke.key, cx)),
+            None => run(command, &self.models, window, cx),
+        }
+    }
+
+    fn key_up(&mut self, event: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let key = &event.keystroke.key;
+        self.models
+            .stage
+            .update(cx, |stage, cx| stage.release_key(key, cx));
+        if matches!(key.as_str(), "left" | "right") {
+            self.models.slip.update(cx, |slip, _| slip.end());
+        }
     }
 
     /// The keys of a request that waits in the chat.
@@ -334,7 +396,11 @@ impl Shell {
             self.toggle(Panel::Chat, window, cx);
         }
         let composer = self.chat.read(cx).composer.clone();
-        composer.update(cx, |composer, cx| composer.add_selection(window, cx));
+        let quote = self.models.words.read(cx).quote();
+        composer.update(cx, |composer, cx| match quote {
+            Some((text, from)) => composer.add_words(&text, from, window, cx),
+            None => composer.add_selection(window, cx),
+        });
     }
 
     /// What Esc does before it deselects.
@@ -481,6 +547,11 @@ impl Shell {
         let shape = *self.models.desk.read(cx).shape();
         self.library
             .update(cx, |library, cx| library.set_width(shape.library_width, cx));
+        let is_read =
+            size.library > 0.0 && self.models.desk.read(cx).section == Section::Transcript;
+        self.models
+            .words
+            .update(cx, |words, cx| words.show(is_read, cx));
         self.viewer.update(cx, |viewer, cx| {
             viewer.set_transport_height(size.transport, cx)
         });
@@ -702,10 +773,18 @@ impl Shell {
             return root;
         }
         root.on_action(cx.listener(|this, _: &Undo, window, cx| {
+            if this.models.slip.read(cx).is_open() {
+                this.models.slip.update(cx, Slip::undo);
+                return;
+            }
             let session = this.models.session.clone();
             session.update(cx, |session, cx| session.undo(window, cx));
         }))
         .on_action(cx.listener(|this, _: &Redo, window, cx| {
+            if this.models.slip.read(cx).is_open() {
+                this.models.slip.update(cx, Slip::redo);
+                return;
+            }
             let session = this.models.session.clone();
             session.update(cx, |session, cx| session.redo(window, cx));
         }))
@@ -861,6 +940,7 @@ impl Render for Shell {
             .text_color(theme::TEXT)
             .font_family(theme::FONT)
             .on_key_down(cx.listener(Self::key))
+            .on_key_up(cx.listener(Self::key_up))
             .on_action(cx.listener(|_, _: &menus::About, window, cx| about(window, cx)))
             .on_action(cx.listener(|this, _: &menus::NewProject, window, cx| {
                 let welcome = this.welcome.clone();

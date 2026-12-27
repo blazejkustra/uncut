@@ -13,7 +13,7 @@ use gpui_kit::component::input::{
 };
 
 use super::dock::is_tight;
-use super::suggest::{self, detail_of, item_chip, moment_chip, query};
+use super::suggest::{self, detail_of, item_chip, moment_chip, query, words_chip};
 use super::thread::chip;
 use crate::agent::{
     Access, Chip, ChipKind, Context as Fill, Effort, Order, Place, Provider, Returned,
@@ -212,6 +212,19 @@ impl Composer {
     }
 
     /// The selected items, or the moment under the playhead.
+    /// Words of the transcript, with the frame at which they begin.
+    pub fn add_words(
+        &mut self,
+        text: &str,
+        from: f64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let fps = self.models.transport.read(cx).fps();
+        self.add(words_chip(text, from, fps), cx);
+        self.focus(window, cx);
+    }
+
     pub fn add_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let session = self.models.session.read(cx);
         let transport = self.models.transport.read(cx);

@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg::{Options, Resolvers, Tree};
-use uncut_ui::host::{Artwork, Found, Peaks, Pixels, ProjectCard};
+use uncut_model::Theme;
+use uncut_ui::host::{Artwork, Found, Grab, Peaks, Pixels, ProjectCard};
 
 use super::sample;
 
@@ -87,12 +88,21 @@ impl Artwork for Drawings {
         })
     }
 
+    fn grab(&self) -> Option<Box<dyn Grab>> {
+        None
+    }
+
     fn project(&self, dir: &str, height: u32) -> Option<ProjectCard> {
         let (seconds, scene) = sample::card(dir)?;
         Some(ProjectCard {
             seconds,
             picture: self.scene(scene, height),
         })
+    }
+
+    /// Only the renderer draws them.
+    fn caption_styles(&self, _: Option<&Theme>) -> Vec<(&'static str, Pixels)> {
+        Vec::new()
     }
 }
 
