@@ -263,3 +263,92 @@ fn every_entry_makes_the_edit_of_the_typescript_window() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+fn pick(app: &mut App, project: &Value, place: Value, name: &str) {
+    let at = right_place(app, project, &place);
+    app.right_click(at);
+    choose(app, &json!({ "choose": [name] })).unwrap();
+}
+
+#[test]
+fn entries_that_open_play_and_select_do_so() {
+    let place = Place::new();
+    let project = asked().project;
+    let mut app = opened(&place, &project);
+
+    pick(&mut app, &project, json!({ "item": "middle" }), "Nest");
+    assert_eq!(app.clip("middle"), None);
+    let nested = json!({ "lane": "main", "frame": 100 });
+    let (_, main) = lane_of(&mut app, |lane| lane["id"] == "main");
+    assert_eq!(main["clips"][1]["name"], "Sequence");
+    pick(&mut app, &project, nested, "Unnest");
+    let (_, main) = lane_of(&mut app, |lane| lane["id"] == "main");
+    assert_eq!(main["clips"].as_array().unwrap().len(), 3);
+    assert_eq!(main["clips"][1]["name"], "Coast");
+    app.key("cmd+z");
+    app.key("cmd+z");
+    assert!(app.clip("middle").is_some());
+
+    pick(
+        &mut app,
+        &project,
+        json!({ "head": "titles" }),
+        "Select all on this track",
+    );
+    assert_eq!(app.selected().len(), 4);
+    let empty = json!({ "lane": "over", "frame": 150 });
+    pick(&mut app, &project, empty.clone(), "Select all");
+    assert!(app.selected().len() > 8);
+    app.key("escape");
+
+    let at = at_ruler(&mut app, 120.0);
+    app.click_with(at, "cmd");
+    pick(&mut app, &project, empty, "Split at the playhead");
+    let (_, main) = lane_of(&mut app, |lane| lane["id"] == "main");
+    assert_eq!(main["clips"].as_array().unwrap().len(), 4);
+    app.key("cmd+z");
+
+    pick(
+        &mut app,
+        &project,
+        json!({ "section": "weak" }),
+        "Add to chat",
+    );
+    let chips = app.state()["chat"]["chips"].clone();
+    assert_eq!(chips.as_array().unwrap().len(), 1, "{chips}");
+    app.key("escape");
+    for (place, from) in [
+        (json!({ "section": "weak" }), 100.0),
+        (json!({ "note": "note-2" }), 175.0),
+    ] {
+        pick(&mut app, &project, place, "Play from here");
+        let state = app.state_now();
+        assert_eq!(state["playing"], true);
+        app.key("k");
+        let frame = app.number("frame");
+        assert!(frame >= from && frame < from + 90.0, "{frame}");
+    }
+}
+
+#[test]
+fn replace_says_when_nothing_fits() {
+    let place = Place::new();
+    let mut project = asked().project;
+    project["media"].as_array_mut().unwrap().truncate(1);
+    for track in project["tracks"].as_array_mut().unwrap() {
+        let items = track["items"].as_array_mut().unwrap();
+        items.retain(|item| item["media"].is_null() || item["media"] == "coast");
+    }
+    let mut app = opened(&place, &project);
+    let at = at_item(&mut app, "middle");
+    app.right_click(at);
+    let tree = app.tree();
+    let entry = tree
+        .iter()
+        .find(|node| node["name"] == "Replace with")
+        .unwrap();
+    assert_eq!(
+        entry["help"],
+        "Unavailable. No other media of the project fits"
+    );
+}

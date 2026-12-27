@@ -50,6 +50,7 @@ pub struct Playing {
 /// A project that doesn't change, its sequences played out, prepared to be asked for one frame after another.
 #[derive(Debug)]
 pub struct Timeline {
+    source: Arc<Project>,
     project: Arc<Project>,
     layout: Layout,
     /// Of every track.
@@ -75,8 +76,8 @@ struct Dip {
 }
 
 impl Timeline {
-    pub fn new(project: &Arc<Project>) -> Self {
-        let project = flatten_sequences(project).unwrap_or_else(|_| Arc::clone(project));
+    pub fn new(source: &Arc<Project>) -> Self {
+        let project = flatten_sequences(source).unwrap_or_else(|_| Arc::clone(source));
         let layout = Layout::new(&project.tracks);
         let tracks = project.tracks.iter().enumerate();
         let lanes = tracks.map(|(index, track)| Lane::new(track, layout.starts(index)));
@@ -84,8 +85,14 @@ impl Timeline {
             lanes: lanes.collect(),
             sounds: Sounds::new(&project, &layout),
             layout,
+            source: Arc::clone(source),
             project,
         }
+    }
+
+    /// The project as it is edited, with its sequences.
+    pub fn source(&self) -> &Arc<Project> {
+        &self.source
     }
 
     /// Without sequences: what they play is on its tracks.

@@ -5,9 +5,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use gpui::SharedString;
-use uncut_core::Timeline;
 use uncut_core::component::DRAWN_COMPONENTS;
 use uncut_core::plan::Desk;
+use uncut_core::{Layout, Timeline};
 use uncut_model::{Id, Item, ItemType, Media, MediaKind, Project, Track, TrackKind};
 
 use super::related::Related;
@@ -191,7 +191,8 @@ pub struct Board {
 
 impl Board {
     pub fn new(timeline: &Timeline) -> Self {
-        let project = timeline.project().clone();
+        let project = timeline.source().clone();
+        let layout = Layout::new(&project.tracks);
         let media: HashMap<&str, &Arc<Media>> = project
             .media
             .iter()
@@ -203,7 +204,7 @@ impl Board {
             track: track.clone(),
             kind: lane_kind(track),
             number,
-            clips: clips_of(track, timeline.layout().starts(index), &media),
+            clips: clips_of(track, layout.starts(index), &media),
         });
         Self::of(project.clone(), lanes.collect(), project.canvas.fps)
     }
