@@ -130,27 +130,38 @@ fn expected_titles(editor: &mut Editor, revision: i64) -> usize {
         .len()
 }
 
+/// Kills a child at a random moment and opens what it left. True when that was ahead of what the
+/// child had reported.
+fn kill_and_open(place: &Place, round: usize) -> bool {
+    let delay = random_part_of(Duration::from_millis(1500), round);
+    let child = Child::start(place);
+    thread::sleep(delay);
+    let reported = child.kill();
+    let found = open_whole(place, &format!("round {round}")).0.revision();
+    assert!(
+        found == reported || found == reported + 1,
+        "round {round}: {reported} was reported, {found} is on disk"
+    );
+    println!("round {round}: killed after {delay:?}, {reported} reported, {found} found");
+    found > reported
+}
+
+fn kills_of_a_project(first: usize) -> usize {
+    let place = Place::new();
+    drop(place.create("Crash"));
+    let rounds = first..first + ROUNDS_OF_A_PROJECT;
+    rounds.filter(|round| kill_and_open(&place, *round)).count()
+}
+
 #[test]
 fn nothing_reported_saved_is_lost() {
-    let mut place = Place::new();
-    let mut ahead = 0;
-    for round in 0..ROUNDS {
-        if round % ROUNDS_OF_A_PROJECT == 0 {
-            place = Place::new();
-            drop(place.create("Crash"));
-        }
-        let delay = random_part_of(Duration::from_millis(1500), round);
-        let child = Child::start(&place);
-        thread::sleep(delay);
-        let reported = child.kill();
-        let found = open_whole(&place, &format!("round {round}")).0.revision();
-        assert!(
-            found == reported || found == reported + 1,
-            "round {round}: {reported} was reported, {found} is on disk"
-        );
-        ahead += i64::from(found > reported);
-        println!("round {round}: killed after {delay:?}, {reported} reported, {found} found");
-    }
+    let ahead: usize = thread::scope(|scope| {
+        let projects: Vec<_> = (0..ROUNDS)
+            .step_by(ROUNDS_OF_A_PROJECT)
+            .map(|first| scope.spawn(move || kills_of_a_project(first)))
+            .collect();
+        projects.into_iter().map(|it| it.join().unwrap()).sum()
+    });
     println!("{ahead} rounds kept a save that wasn't reported yet");
 }
 

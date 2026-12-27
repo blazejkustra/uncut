@@ -6,7 +6,7 @@ use std::process::Command;
 use std::sync::{Arc, OnceLock};
 
 use crate::tools::Tools;
-use crate::{Frame, MediaAddress, MediaFile, MediaTime, PixelLayout, Pixels};
+use crate::{Frame, MediaAddress, MediaFile, MediaTime, PixelLayout, Pixels, Plane};
 
 /// Every frame of the set carries its number in this many cells along its top edge, the lowest
 /// bit first.
@@ -137,9 +137,11 @@ fn number_in(width: usize, luma: impl Fn(usize) -> f64) -> u32 {
 
 /// The number a frame carries. Its pixels have to be in memory.
 pub fn frame_number(frame: &Frame) -> u32 {
-    let picture = first_channel(frame);
-    let row = picture.height / 18;
-    number_in(picture.width, |x| picture.values[row * picture.width + x])
+    let plane = &planes_of(frame)[0];
+    let shape = frame.layout.planes(frame.size)[0];
+    let (sample, pixel) = (SampleShape::of(frame.layout), shape.pixel_bytes as usize);
+    let row = &plane.bytes[shape.height as usize / 18 * plane.stride..];
+    number_in(shape.width as usize, |x| sample.read(&row[x * pixel..]))
 }
 
 /// One channel of a picture on a scale of 0 to 255.
@@ -149,15 +151,16 @@ pub struct Channel {
     pub values: Vec<f64>,
 }
 
-fn first_channel(frame: &Frame) -> Channel {
-    channels(frame).swap_remove(0)
+fn planes_of(frame: &Frame) -> &[Plane] {
+    match &frame.pixels {
+        Pixels::Memory(planes) => planes,
+        _ => panic!("the pixels aren't in memory"),
+    }
 }
 
 /// Every channel of a frame, whatever its layout.
 pub fn channels(frame: &Frame) -> Vec<Channel> {
-    let Pixels::Memory(planes) = &frame.pixels else {
-        panic!("the pixels aren't in memory");
-    };
+    let planes = planes_of(frame);
     let shapes = frame.layout.planes(frame.size);
     let mut channels = Vec::new();
     for (plane, shape) in planes.iter().zip(shapes) {

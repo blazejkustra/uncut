@@ -28,10 +28,21 @@ fn lane(name: &str, first: f64) -> Box<dyn FrameSource> {
         .unwrap()
 }
 
+/// Runs a check on each file, four of them side by side.
+fn on_each(names: &[&str], check: impl Fn(&str) + Sync) {
+    let check = &check;
+    std::thread::scope(|scope| {
+        for names in names.chunks(names.len().div_ceil(4)) {
+            scope.spawn(move || names.iter().for_each(|name| check(name)));
+        }
+    });
+}
+
 #[test]
 fn every_frame_comes_in_order_with_its_time() {
-    let is_plain = |name: &&&str| **name != "mirrored.mp4";
-    for name in VIDEOS.iter().chain(&ONLY_FFMPEG).filter(is_plain) {
+    let names = VIDEOS.into_iter().chain(ONLY_FFMPEG);
+    let plain: Vec<_> = names.filter(|name| *name != "mirrored.mp4").collect();
+    on_each(&plain, |name| {
         let truth = Truth::of(name);
         let lane = lane(name, 0.0);
         for (index, (start, number)) in truth.frames.iter().enumerate() {
@@ -42,13 +53,12 @@ fn every_frame_comes_in_order_with_its_time() {
                 assert_eq!(frame.end, *next, "{name} frame {index}");
             }
         }
-    }
+    });
 }
 
 #[test]
 fn random_seeks_find_the_right_frame() {
-    let mut random = Random::new(7);
-    for name in [
+    let names = [
         "h264-bframes.mp4",
         "hevc-8bit.mp4",
         "vfr.mp4",
@@ -56,7 +66,9 @@ fn random_seeks_find_the_right_frame() {
         "transport.ts",
         "vp9.webm",
         "trimmed.mp4",
-    ] {
+    ];
+    on_each(&names, |name| {
+        let mut random = Random::new(7);
         let truth = Truth::of(name);
         let lane = lane(name, 0.0);
         for _ in 0..25 {
@@ -65,7 +77,7 @@ fn random_seeks_find_the_right_frame() {
             let frame = lane.wait(at, LIMIT).unwrap();
             assert_eq!(frame_number(&frame), truth.number_at(at), "{name} {at:?}");
         }
-    }
+    });
 }
 
 #[test]

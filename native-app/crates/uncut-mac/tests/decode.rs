@@ -46,9 +46,20 @@ fn number(frame: &Frame) -> u32 {
     frame_number(&in_memory(frame))
 }
 
+/// Runs a check on each file, four of them side by side.
+fn on_each_file(check: impl Fn(&str) + Sync) {
+    let names: Vec<_> = indexed().collect();
+    let check = &check;
+    std::thread::scope(|scope| {
+        for names in names.chunks(names.len().div_ceil(4)) {
+            scope.spawn(move || names.iter().for_each(|name| check(name)));
+        }
+    });
+}
+
 #[test]
 fn every_frame_comes_once_in_order_with_its_time() {
-    for name in indexed() {
+    on_each_file(|name| {
         let truth = Truth::of(name);
         let lane = lane_of(&open(name));
         for (index, (start, expected)) in truth.frames.iter().enumerate() {
@@ -59,10 +70,11 @@ fn every_frame_comes_once_in_order_with_its_time() {
                 assert_eq!(frame.end, *next, "{name} frame {index}");
             }
         }
-    }
+    });
 }
 
-fn seek_at_random(name: &str, random: &mut Random) {
+fn seek_at_random(name: &str) {
+    let mut random = Random::new(11);
     let truth = Truth::of(name);
     let lane = lane_of(&open(name));
     let started = Instant::now();
@@ -80,17 +92,7 @@ fn seek_at_random(name: &str, random: &mut Random) {
 
 #[test]
 fn five_hundred_random_seeks_find_the_right_frame() {
-    let names: Vec<_> = indexed().collect();
-    std::thread::scope(|scope| {
-        for (seed, names) in names.chunks(names.len().div_ceil(4)).enumerate() {
-            scope.spawn(move || {
-                let mut random = Random::new(seed as u64 + 11);
-                for name in names {
-                    seek_at_random(name, &mut random);
-                }
-            });
-        }
-    });
+    on_each_file(seek_at_random);
 }
 
 #[test]
@@ -143,8 +145,7 @@ fn clamp(channel: &mut Channel) {
 #[test]
 fn the_pixels_are_those_of_ffmpeg() {
     let pipes = pipe_decoders(&tools());
-    let mut worst: f64 = 1.0;
-    for name in indexed() {
+    on_each_file(|name| {
         let file = open(name);
         let truth = Truth::of(name);
         let lane = lane_of(&file);
@@ -160,10 +161,8 @@ fn the_pixels_are_those_of_ffmpeg() {
             );
             let similarity = similarity(&ours, &theirs);
             assert!(similarity >= 0.985, "{name} at {at:?}: {similarity}");
-            worst = worst.min(similarity);
         }
-    }
-    println!("lowest similarity of any channel: {worst:.5}");
+    });
 }
 
 #[test]
