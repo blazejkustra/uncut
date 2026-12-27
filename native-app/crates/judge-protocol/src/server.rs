@@ -56,6 +56,22 @@ pub struct Around {
     pub sounds: String,
 }
 
+impl Around {
+    /// A script of the session with what the stand-in for yt-dlp has to know: the server gives the
+    /// programs it starts none of its own variables.
+    pub fn script(&self, text: &str) -> String {
+        let variables = [
+            ("FAKE_YTDLP_PROGRAM", FAKE_YT_DLP.into()),
+            ("FAKE_YTDLP_VIDEO", self.media.join("pattern.mp4")),
+            ("FAKE_YTDLP_AUDIO", self.media.join("music.wav")),
+            ("FAKE_YTDLP_TITLE", "Sunset: over/the sea".into()),
+        ];
+        let exports =
+            variables.map(|(name, value)| format!("export {name}='{}'\n", value.display()));
+        text.replacen('\n', &format!("\n{}", exports.concat()), 1)
+    }
+}
+
 /// A server in its own process, with its data in a folder of its home. It is stopped when this is
 /// dropped.
 pub struct Server {
@@ -84,10 +100,6 @@ impl Server {
             .env("UNCUT_CLAUDE", FAKE_CLAUDE)
             .env("UNCUT_PLUGINS_DIR", around.judge.join("plugins"))
             .env(SOUNDS, &around.sounds)
-            .env("FAKE_YTDLP_PROGRAM", FAKE_YT_DLP)
-            .env("FAKE_YTDLP_VIDEO", around.media.join("pattern.mp4"))
-            .env("FAKE_YTDLP_AUDIO", around.media.join("music.wav"))
-            .env("FAKE_YTDLP_TITLE", "Sunset: over/the sea")
             .env_remove("UNCUT_PORT")
             .env_remove("UNCUT_MODULES_DIR")
             .arg("--data-dir")

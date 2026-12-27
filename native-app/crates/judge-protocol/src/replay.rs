@@ -157,7 +157,11 @@ impl<'a> Replay<'a> {
         match &file.text {
             Some(text) => {
                 let text = self.filled(&json!(text));
-                fs::write(path, text.as_str().unwrap_or_default())?;
+                let text = text.as_str().unwrap_or_default();
+                match file.runs {
+                    true => fs::write(path, self.around.script(text))?,
+                    false => fs::write(path, text)?,
+                }
             }
             None => fs::write(path, sounds::tone())?,
         }
