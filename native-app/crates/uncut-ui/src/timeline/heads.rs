@@ -125,7 +125,7 @@ impl Heads {
             (Switch::Solo, false) => (Icon::Solo, "Solo track"),
         };
         let (track, session) = (lane.track.clone(), self.models.session.clone());
-        let id = SharedString::from(format!("{}-{name}", lane.id()));
+        let id = SharedString::from(format!("{}-{switch:?}", lane.id()));
         let button = Button::icon(id, icon, name)
             .icon_size(14.0)
             .height(theme::DENSE - 2.0)

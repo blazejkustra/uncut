@@ -19,8 +19,8 @@ use crate::parts::Popups;
 use crate::shell::{draft_of, export_marked, item_chip, moment_chip};
 use crate::timeline::board::{Board, locked_lane};
 use crate::timeline::plan::{
-    Planned, rename_item as with_name,
-    rename_media as with_media_name, replace_marked as in_marks, set_speed,
+    Planned, rename_item as with_name, rename_media as with_media_name, replace_marked as in_marks,
+    set_speed,
 };
 
 /// Why something is off, or nothing.
@@ -269,10 +269,11 @@ pub fn ask_speed(on: &On, models: &Models, window: &mut Window, cx: &mut App) {
     let Some(clip) = clip else { return };
     let (id, now) = (clip.item.id.clone(), clip.speed());
     let plan = move |board: &Board, text: &str| {
-        let percent = typed(text, now * 100.0).ok_or("Type a speed such as 150 %")?;
-        set_speed(board, &id, percent / 100.0)
+        let times = typed(text, now).ok_or("Type a speed such as 1.5×")?;
+        let part = if text.contains('%') { 0.01 } else { 1.0 };
+        set_speed(board, &id, times * part)
     };
-    let shown = crate::number::percent(now);
+    let shown = crate::number::speed(now);
     ask_for("Speed", shown, on, models, plan, window, cx);
 }
 

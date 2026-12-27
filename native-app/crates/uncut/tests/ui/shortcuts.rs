@@ -130,7 +130,7 @@ fn keys_pick_tools_and_show_panels() {
 }
 
 #[test]
-fn the_mouse_zooms_scrolls_and_selects_with_keys_held() {
+fn the_mouse_selects_and_scrolls_with_keys_held() {
     let mut app = App::film();
     let first = app.on_lane("V2", 40.0);
     let second = app.on_lane("V2", 150.0);
@@ -141,4 +141,28 @@ fn the_mouse_zooms_scrolls_and_selects_with_keys_held() {
     assert_eq!(app.selected(), ["title-1"]);
     app.key("escape");
     assert!(app.selected().is_empty());
+
+    app.key("cmd+=");
+    app.key("home");
+    let before = app.number("scroll");
+    let shift = json!({ "shift": true });
+    let wheel = json!({
+        "do": "scroll", "x": second.0, "y": second.1, "down": -80, "held": shift,
+    });
+    app.tell(wheel);
+    assert!(app.number("scroll") > before);
+}
+
+#[test]
+fn keys_go_to_keyframes_and_to_the_list_of_shortcuts() {
+    let mut app = App::start(&["--sample", "large"]);
+    app.key("]");
+    let first = app.number("frame");
+    app.key("]");
+    let second = app.number("frame");
+    assert!(first > 0.0 && second > first, "{first} {second}");
+    app.key("[");
+    assert_eq!(app.number("frame"), first);
+    app.key("shift+/");
+    assert_eq!(app.state()["page"], "Shortcuts");
 }

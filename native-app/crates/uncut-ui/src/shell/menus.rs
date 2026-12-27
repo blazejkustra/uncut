@@ -249,7 +249,9 @@ fn teach_keys(cx: &mut App) {
 
 /// As macOS writes the entries of the menu bar: "Delete and Close the Gap".
 fn in_capitals(name: &str) -> String {
-    const SMALL: [&str; 9] = ["a", "and", "at", "in", "of", "on", "the", "to", "with"];
+    const SMALL: [&str; 10] = [
+        "a", "and", "at", "from", "in", "of", "on", "the", "to", "with",
+    ];
     let word = |(index, word): (usize, &str)| {
         let mut letters = word.chars();
         match letters.next() {

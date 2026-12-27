@@ -51,6 +51,7 @@ fn a_menu_works_without_the_pointer() {
     let mut app = App::film();
     let shot = app.on_lane("V1", 150.0);
     app.click(shot);
+    let selected = app.selected();
     app.key("shift+f10");
     assert_eq!(lit(&mut app).as_deref(), Some("Add to chat"));
     app.key("end");
@@ -70,13 +71,14 @@ fn a_menu_works_without_the_pointer() {
     assert_eq!(entries(&mut app).len(), before);
     app.key("escape");
     assert!(entries(&mut app).is_empty());
-    assert_eq!(app.selected().len(), 1);
+    assert_eq!(app.selected(), selected);
 
     app.key("shift+f10");
     app.key("end");
     app.key("up");
     app.key("return");
-    assert_eq!(app.clip("shot-3"), None);
+    assert_eq!(app.clip("shot-2"), None);
+    assert_eq!(app.clip("shot-3"), Some((210.0, 105.0)));
 }
 
 #[test]
@@ -155,13 +157,14 @@ fn entries_find_the_media_and_copy_to_the_pointer() {
     let shot = app.on_lane("V1", 150.0);
     app.press("Transcript");
     pick(&mut app, shot, &["Show", "Show in Media"]);
-    assert!(app.find("Media").is_some_and(|it| it["selected"] == true));
+    let tile = app.find("The coast road, 0:46");
+    assert!(tile.is_some(), "the media show again");
 
     pick(&mut app, shot, &["Speed", "Custom…"]);
     app.write("fast");
     app.key("return");
     app.wait();
-    assert!(app.says("Type a speed such as 150 %"));
+    assert!(app.says("Type a speed such as 1.5×"));
 }
 
 fn generated() -> Value {

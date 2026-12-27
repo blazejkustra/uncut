@@ -17,14 +17,15 @@ pub mod menus;
 mod new_project;
 pub mod record;
 mod sounds;
-mod titles;
 mod start;
 mod title_bar;
+mod titles;
 mod transcript;
 mod viewer;
 mod welcome;
 
 use std::any::Any;
+use std::time::Duration;
 
 use gpui::{
     AnyElement, AppContext as _, Context, Div, DragMoveEvent, Entity, ExternalPaths, FocusHandle,
@@ -88,6 +89,7 @@ use crate::words::Words;
 
 /// The smallest window for the welcome screen and for an open project.
 pub const WELCOME_LEAST: (f64, f64) = (760.0, 560.0);
+const FIELD_SHOWS_WITHIN: Duration = Duration::from_millis(150);
 const EDITOR_LEAST: (f64, f64) = (960.0, 600.0);
 
 pub struct Shell {
@@ -231,10 +233,12 @@ impl Shell {
             }
         })
         .detach();
-        cx.on_focus_lost(window, |this, window, cx| {
-            if !this.models.popups.read(cx).is_open() {
-                go_home(window, cx);
-            }
+        cx.on_focus_lost(window, |_, window, cx| {
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(FIELD_SHOWS_WITHIN).await;
+                this.update_in(cx, Self::take_lost_focus).ok();
+            })
+            .detach();
         })
         .detach();
         on_preferences(cx, |_, cx| menus::show_keys(cx));
@@ -487,6 +491,15 @@ impl Shell {
         }
         let composer = self.chat.read(cx).composer.clone();
         composer.update(cx, |composer, cx| composer.focus(window, cx));
+    }
+
+    /// A focused control can go away. A field that is about to show keeps the keyboard.
+    fn take_lost_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focused = window.focused(cx);
+        let is_lost = focused.is_none_or(|focus| !focus.is_rendered(window));
+        if is_lost && !self.models.popups.read(cx).is_open() {
+            go_home(window, cx);
+        }
     }
 
     fn name_window(&self, window: &mut Window, cx: &mut Context<Self>) {

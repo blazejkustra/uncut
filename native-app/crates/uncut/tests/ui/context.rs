@@ -154,6 +154,9 @@ fn choose(app: &mut App, entry: &Value) -> Result<(), String> {
         let at = middle(found.ok_or(format!("no {name} in the menu"))?);
         app.click(at);
     }
+    if app.state()["sheet"] == true {
+        app.press("Remove");
+    }
     if let Some(text) = entry["type"].as_str() {
         app.write(text);
         app.key("return");
@@ -218,8 +221,8 @@ fn differences(one: &Value, other: &Value, path: String, found: &mut Vec<String>
 
 fn project_of(app: &mut App) -> Value {
     app.wait();
-    let snapshot = app.tell(json!({ "do": "call", "method": "project.get", "payload": {} }));
-    snapshot["project"].clone()
+    let said = app.tell(json!({ "do": "call", "method": "project.get", "payload": {} }));
+    said["answer"]["project"].clone()
 }
 
 #[test]
@@ -255,12 +258,8 @@ fn every_entry_makes_the_edit_of_the_typescript_window() {
             wrong.push(format!("{} {what}: {found:#?}", entry["place"]));
         }
         app.key("cmd+z");
-        app.wait();
-        assert_eq!(
-            plain(project_of(&mut app), &known),
-            first,
-            "one undo after {what}"
-        );
+        let undone = format!("one undo takes back {what}");
+        app.until(&undone, |app| plain(project_of(app), &known) == first);
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

@@ -133,7 +133,7 @@ acts! {
     MuteTrack: "Mute", None, Edit(|on, board| flip(board, on.track_id()?, Switch::Mute));
     SoloTrack: "Solo", None, Edit(|on, board| flip(board, on.track_id()?, Switch::Solo));
     LockTrack: "Lock", None, Edit(|on, board| flip(board, on.track_id()?, Switch::Locked));
-    SelectTrack: "Select all on it", None, Step(steps::needs_track_items, steps::select_track);
+    SelectTrack: "Select all on this track", None, Step(steps::needs_track_items, steps::select_track);
     AddVideoTrack: "Video track", None, Edit(|on, board| add_track(on, board, TrackKind::Video));
     AddTextTrack: "Text track", None, Edit(|on, board| add_track(on, board, TrackKind::Text));
     AddAudioTrack: "Audio track", None, Edit(|on, board| add_track(on, board, TrackKind::Audio));
