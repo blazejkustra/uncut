@@ -149,6 +149,7 @@ pub fn install(cx: &mut App) {
     theme.ring = ACCENT.into();
     theme.scrollbar_thumb = faded(0xffffff, 0.18).into();
     theme.scrollbar_thumb_hover = faded(0xffffff, 0.3).into();
+    Theme::sync_base(cx);
 }
 
 #[cfg(test)]
