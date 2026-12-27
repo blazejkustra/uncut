@@ -31,7 +31,7 @@ export const EXPORT_FAULTS: ReadonlyArray<SourceFault> = [
     name: "the hardware names the wrong colours",
     file: "uncut-mac/src/encode/compressor.rs",
     find: "                kCVImageBufferTransferFunction_ITU_R_709_2,\n",
-    replace: "                objc2_core_video::kCVImageBufferTransferFunction_ITU_R_2020,\n",
+    replace: "                objc2_core_video::kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ,\n",
     caughtBy: mac,
   },
   {

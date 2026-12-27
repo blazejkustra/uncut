@@ -6,7 +6,7 @@ import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 
 import { EXPORT_CASES, type ExportCase } from "./export-cases.ts";
-import { exportCase, fileOf } from "./export-runs.ts";
+import { exportCase, isProRes, madeIn, masterOf, withMaster } from "./export-runs.ts";
 import { shown, verdictOn } from "./export-verdict.ts";
 import { connectNative, startNativeServer, TOKEN } from "./native-server.ts";
 import { OUTPUT } from "./paths.ts";
@@ -62,7 +62,7 @@ const entries = EXPORT_CASES.filter(({ name }) => CASES.includes(name) && name.i
 let agreeing = 0;
 try {
   const mac = await startNativeServer(macFolder);
-  for (const entry of entries) await exportCase(mac.client, entry, macFolder);
+  for (const entry of entries.flatMap(withMaster)) await exportCase(mac.client, entry, macFolder);
   mac.client.close();
   await mac.stop();
 
@@ -72,7 +72,8 @@ try {
       const started = performance.now();
       const warnings = await exportCase(linux.client, entry, linuxFolder);
       const seconds = ((performance.now() - started) / 1000).toFixed(1);
-      const verdict = verdictOn(entry, { file: fileOf(entry, macFolder) }, { file: fileOf(entry, linuxFolder) }, warnings, scratch);
+      if (!isProRes(entry)) await exportCase(linux.client, masterOf(entry), linuxFolder);
+      const verdict = verdictOn(entry, madeIn(macFolder, entry), madeIn(linuxFolder, entry), warnings, scratch);
       agreeing += verdict.faults.length ? 0 : 1;
       console.log(`${shown(verdict)} (${seconds} s)`);
     }

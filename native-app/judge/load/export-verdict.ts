@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import type { ExportCase } from "./export-cases.ts";
 import { differingFacts, factsOf } from "./export-facts.ts";
 import { picturesOf, soundsOf, type PictureLikeness } from "./export-likeness.ts";
-import { isProRes } from "./export-runs.ts";
+import { isProRes, type Made } from "./export-runs.ts";
 
 const TOLERANCES = readFileSync(resolve(import.meta.dirname, "../tolerances.toml"), "utf8");
 /** What the noise of two encoders may differ in SSIM, when both are held against the same pictures. */
@@ -21,12 +21,6 @@ export function pictureFaults(kind: ExportCase["pictures"], pictures: PictureLik
     ...(pictures.leastSimilarity < similarity ? [`similarity below ${similarity}`] : []),
     ...(pictures.colour > colour ? [`a region is off by more than ${colour}`] : []),
   ];
-}
-
-/** The video of one app: what it delivers, and the same pictures as ProRes when that is lossy. */
-export interface Made {
-  readonly file: string;
-  readonly master?: string;
 }
 
 /**

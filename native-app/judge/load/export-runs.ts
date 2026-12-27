@@ -16,6 +16,20 @@ export const masterOf = (entry: ExportCase): ExportCase => {
   return { ...entry, name: `${entry.name}-master`, request: { ...entry.request, video } };
 };
 
+/** What to export of a case, for `madeIn`. */
+export const withMaster = (entry: ExportCase) => (isProRes(entry) ? [entry] : [entry, masterOf(entry)]);
+
+/** The video of one app: what it delivers, and the same pictures as ProRes when that is lossy. */
+export interface Made {
+  readonly file: string;
+  readonly master?: string;
+}
+
+export const madeIn = (folder: string, entry: ExportCase): Made => ({
+  file: fileOf(entry, folder),
+  ...(isProRes(entry) ? {} : { master: fileOf(masterOf(entry), folder) }),
+});
+
 /** Exports a copy of the project, which goes to the folder too. Returns the warnings. */
 export async function exportCase(client: Client, entry: ExportCase, folder: string) {
   const dir = join(folder, `${entry.name}-${basename(entry.project)}`);

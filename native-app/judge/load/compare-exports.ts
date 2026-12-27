@@ -5,8 +5,8 @@ import { parseArgs } from "node:util";
 
 import { EXPORT_CASES, type ExportCase } from "./export-cases.ts";
 import type { Client } from "./export-job.ts";
-import { exportCase, fileOf, isProRes, masterOf } from "./export-runs.ts";
-import { isRight, shown, verdictOn, type Made, type Verdict } from "./export-verdict.ts";
+import { exportCase, fileOf, madeIn, masterOf, withMaster } from "./export-runs.ts";
+import { isRight, shown, verdictOn, type Verdict } from "./export-verdict.ts";
 import { startSitedServer } from "./ffmpeg-shim.ts";
 import { startNativeServer } from "./native-server.ts";
 import { OUTPUT } from "./paths.ts";
@@ -31,12 +31,6 @@ if (options.help) {
 }
 
 const { kept } = options;
-const isLossy = (entry: ExportCase) => !isProRes(entry);
-const withMaster = (entry: ExportCase) => (isLossy(entry) ? [entry, masterOf(entry)] : [entry]);
-const madeIn = (folder: string, entry: ExportCase): Made => ({
-  file: fileOf(entry, folder),
-  ...(isLossy(entry) ? { master: fileOf(masterOf(entry), folder) } : {}),
-});
 
 async function makeReferences(entries: ReadonlyArray<ExportCase>, scratch: string) {
   const missing = entries.flatMap(withMaster).filter((entry) => !existsSync(fileOf(entry, kept)));
