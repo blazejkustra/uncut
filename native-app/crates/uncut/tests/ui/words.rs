@@ -1,14 +1,15 @@
 //! The transcript: reading it, cutting by it, and what it says when there is none.
 
 use std::fs;
+use std::process::Command;
 use std::sync::atomic::Ordering;
 
 use serde_json::{Value, json};
 
 use crate::app::{App, At};
-use crate::real::{Place, clips};
+use crate::real::{Place, clips, import};
 use crate::studio::{NARROW, pointer, ready, rests, say};
-use crate::talk::{MODEL, Talk, answer, count, model_server, revision, text, word};
+use crate::talk::{MODEL, Talk, WIDE, answer, count, model_server, revision, text, tone_of, word};
 
 /// Limits hold for the release build.
 const IS_FAST: bool = cfg!(not(debug_assertions));
@@ -158,6 +159,9 @@ fn fillers_and_pauses_go_at_once() {
         lengths(app).iter().sum::<f64>() < long - 20.0
     });
     assert_eq!(count(&mut app), 11, "no word goes with a pause");
+    app.press("Pauses longer than, 0.5 s");
+    app.press("2 s");
+    app.until("counted", |app| !app.state()["words"]["pauses"].is_null());
     app.picture("words-swept");
 }
 
@@ -322,4 +326,66 @@ fn transcribing_stands_still_during_an_export_and_goes_on_after_it() {
         assert_eq!(count(&mut app), 0, "it goes on during the export");
     }
     app.until("the words", |app| count(app) == 12);
+}
+
+/// Words without a pause between them, the "um" among them.
+fn on_the_coast() -> Vec<(String, u32, u32)> {
+    let said = "So um this is the coast in the early morning. \
+                The light comes in low, and the water is quiet.";
+    let mut from = 100;
+    let words = said.split(' ').map(|word| {
+        let to = from + if word == "um" { 130 } else { 420 };
+        let heard = (word.to_string(), from, to);
+        from = to;
+        heard
+    });
+    words.collect()
+}
+
+#[test]
+fn a_voice_under_silent_pictures_is_read_and_its_um_goes_when_it_is_picked() {
+    let talk = Talk::new();
+    let words = on_the_coast();
+    fs::write(talk.tool("answer.json"), answer(&words).to_string()).unwrap();
+    let make = |name: &str, input: &str| {
+        let path = talk.place.path().join(name);
+        let mut ffmpeg = Command::new("ffmpeg");
+        ffmpeg.args(["-v", "error", "-y", "-threads", "2", "-filter_threads", "2"]);
+        ffmpeg.args(["-f", "lavfi", "-i", input]);
+        assert!(ffmpeg.arg(&path).status().unwrap().success());
+        path
+    };
+    let coast = make("coast.mp4", "testsrc2=s=640x360:r=30:d=9");
+    let voice = make("voice.wav", &tone_of(&words));
+    let mut app = talk.open_at(WIDE);
+    import(&mut app, &[&coast, &voice]);
+    app.press("Add coast.mp4 at the playhead");
+    app.key("home");
+    app.press("Add voice.wav at the playhead");
+    app.until("both", |app| clips(app, "A1").len() == 1);
+    let silent = app.on_lane("V1", 100.0);
+    app.click(silent);
+    app.press("Transcript");
+    app.press("Transcribe voice.wav");
+    app.until("the words", |app| count(app) == 20);
+    app.until("what can go", |app| {
+        !app.state()["words"]["fillers"].is_null()
+    });
+    assert_eq!(app.state()["words"]["source"], 0);
+    app.picture("words-voice");
+    assert!(app.says("1, too close to cut"));
+    crate::captions::make(&mut app);
+    app.picture("words-voice-captions");
+    app.press("Transcript");
+    let um = word(&mut app, 1);
+    app.click(um);
+    app.press("Cut the selected words");
+    app.until("the cut", |app| count(app) == 19);
+    assert!(text(&mut app).starts_with("So this is"));
+    app.until("none left", |app| app.says("None found"));
+    app.picture("words-voice-cut");
+    app.press("What to read, voice.wav, Audio");
+    app.press("Main track");
+    app.wait();
+    assert!(app.says("No transcript yet"));
 }

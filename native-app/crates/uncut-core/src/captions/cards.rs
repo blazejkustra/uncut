@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use uncut_compat::number::round;
 use uncut_compat::text::utf16_len;
@@ -15,10 +16,15 @@ const HOLD_SECONDS: f64 = 0.3;
 const BRIDGE_SECONDS: f64 = 0.5;
 /// A card stays at least this long while the next one leaves it room.
 const LEAST_SECONDS: f64 = 0.7;
+/// A pause this many times as long as one that starts a card does so also for a single word.
+const SHORT_PAUSE: f64 = 3.0;
 const SECONDS_SLACK: f64 = 1e-9;
 const FRAME_SLACK: f64 = 1e-9;
 
 const SENTENCE_ENDS: [char; 4] = ['.', '?', '!', '…'];
+const CLAUSE_ENDS: [char; 5] = [',', ';', ':', '–', '—'];
+/// How much a card that ends with a clause is worth, as a part of the square of a full one.
+const CLAUSE_WORTH: f64 = 0.08;
 const CLOSERS: [char; 6] = ['"', '\'', '”', '’', ')', ']'];
 /// Words with a full stop that end no sentence.
 const ABBREVIATIONS: [&str; 16] = [
@@ -178,20 +184,20 @@ pub(crate) fn without_marks(text: &str) -> String {
 struct Draft<'a> {
     clip: &'a str,
     words: Vec<CardWord>,
-    lines: Vec<Line>,
+    /// How many of the words each line has.
+    lines: Vec<usize>,
 }
 
-struct Line {
-    length: usize,
-    words: usize,
+/// Words without a pause between them.
+struct Phrase {
+    words: Vec<CardWord>,
+    /// Only a short pause is before it, so that a word isn't left alone for it.
+    may_join: bool,
 }
 
-impl Line {
-    fn starting_with(word: &CardWord) -> Self {
-        Self {
-            length: utf16_len(&word.text),
-            words: 1,
-        }
+impl Phrase {
+    fn is_lone(&self) -> bool {
+        self.words.len() == 1
     }
 }
 
@@ -215,7 +221,26 @@ impl<'a> Grouping<'a> {
     }
 
     fn cards_of(&self, words: &[HeardWord<'a>]) -> Vec<Draft<'a>> {
-        let mut cards: Vec<Draft> = Vec::new();
+        let clip = words.first().map_or("", |word| word.clip);
+        let mut whole: Vec<Phrase> = Vec::new();
+        for phrase in self.phrases(words) {
+            match whole.last_mut() {
+                Some(last) if phrase.may_join && (last.is_lone() || phrase.is_lone()) => {
+                    last.words.extend(phrase.words);
+                }
+                _ => whole.push(phrase),
+            }
+        }
+        let cards = whole.into_iter();
+        cards
+            .flat_map(|phrase| self.cards_in(clip, phrase.words))
+            .collect()
+    }
+
+    /// The words between two places where a card must end: a pause, the end of a sentence, or a
+    /// break that was set.
+    fn phrases(&self, words: &[HeardWord<'a>]) -> Vec<Phrase> {
+        let mut phrases: Vec<Phrase> = Vec::new();
         let mut heard_until = f64::NEG_INFINITY;
         for heard in words {
             let silence = (heard.from - heard_until) / self.fps;
@@ -230,53 +255,129 @@ impl<'a> Grouping<'a> {
                 to: heard.to,
             };
             let is_paused = silence >= self.settings.pause - SECONDS_SLACK;
-            let open = cards
-                .last_mut()
-                .filter(|card| !is_paused && self.goes_on(card, &word));
-            let left_over = match open {
-                Some(card) => self.add(card, word),
-                None => Some(word),
-            };
-            if let Some(word) = left_over {
-                cards.push(Draft {
-                    clip: heard.clip,
-                    lines: vec![Line::starting_with(&word)],
+            let last = phrases.last().and_then(|phrase| phrase.words.last());
+            let is_over = last.is_none_or(|last| ends_sentence(&last.text));
+            let goes_on = !is_over && !self.breaks.contains(&word.index);
+            match phrases.last_mut() {
+                Some(phrase) if goes_on && !is_paused => phrase.words.push(word),
+                _ => phrases.push(Phrase {
+                    may_join: goes_on && silence < self.settings.pause * SHORT_PAUSE,
                     words: vec![word],
-                });
+                }),
             }
         }
-        cards
+        phrases
     }
 
-    fn goes_on(&self, card: &Draft, word: &CardWord) -> bool {
-        let is_sentence_over = card
-            .words
-            .last()
-            .is_some_and(|word| ends_sentence(&word.text));
-        let seconds = (word.to - card.words[0].from) / self.fps;
-        !is_sentence_over
-            && !self.breaks.contains(&word.index)
-            && seconds <= self.settings.seconds + SECONDS_SLACK
+    /// As few cards as hold the words, each about as long as the others.
+    fn cards_in(&self, clip: &'a str, words: Vec<CardWord>) -> Vec<Draft<'a>> {
+        let text = PhraseText::new(&words);
+        let cards = evenly(words.len(), |from, to| {
+            let seconds = (words[to - 1].to - words[from].from) / self.fps;
+            let is_short = seconds <= self.settings.seconds + SECONDS_SLACK;
+            let has_room = text.lines_from(from, to, self.settings) <= self.settings.lines;
+            let fits = to - from == 1 || (is_short && has_room);
+            let most = self.settings.line_length * self.settings.lines;
+            fits.then(|| text.unevenness(from, to, most))
+        });
+        let mut words = words.into_iter();
+        let cards = cards.into_iter().map(|card| Draft {
+            clip,
+            lines: self.lines_in(&text, &card),
+            words: words.by_ref().take(card.len()).collect(),
+        });
+        cards.collect()
     }
 
-    /// Adds the word to the card's last line or a new one, or gives it back when the card is full.
-    fn add(&self, card: &mut Draft, word: CardWord) -> Option<CardWord> {
-        let next = Line::starting_with(&word);
-        let is_last_line = card.lines.len() >= self.settings.lines;
-        let line = card.lines.last_mut()?;
-        let length = line.length + 1 + next.length;
-        let most_words = self.settings.words.unwrap_or(usize::MAX);
-        if length <= self.settings.line_length && line.words < most_words {
-            line.length = length;
-            line.words += 1;
-        } else if is_last_line {
-            return Some(word);
-        } else {
-            card.lines.push(next);
+    fn lines_in(&self, text: &PhraseText, card: &Range<usize>) -> Vec<usize> {
+        let lines = evenly(card.len(), |from, to| {
+            let (from, to) = (card.start + from, card.start + to);
+            let fits = to - from == 1 || text.is_line(from, to, self.settings);
+            fits.then(|| text.unevenness(from, to, self.settings.line_length))
+        });
+        lines.iter().map(Range::len).collect()
+    }
+}
+
+/// How long the words of a phrase are.
+struct PhraseText {
+    /// The length of the words before each one, with a space after every word.
+    before: Vec<usize>,
+    ends_clause: Vec<bool>,
+}
+
+impl PhraseText {
+    fn new(words: &[CardWord]) -> Self {
+        let mut before = vec![0];
+        for word in words {
+            before.push(before[before.len() - 1] + utf16_len(&word.text) + 1);
         }
-        card.words.push(word);
-        None
+        let ends_clause = |word: &CardWord| {
+            let text = word.text.trim_end_matches(CLOSERS);
+            text.ends_with(CLAUSE_ENDS)
+        };
+        Self {
+            before,
+            ends_clause: words.iter().map(ends_clause).collect(),
+        }
     }
+
+    fn length(&self, from: usize, to: usize) -> usize {
+        self.before[to] - self.before[from] - 1
+    }
+
+    fn is_line(&self, from: usize, to: usize, settings: &CaptionSettings) -> bool {
+        let most_words = settings.words.unwrap_or(usize::MAX);
+        self.length(from, to) <= settings.line_length && to - from <= most_words
+    }
+
+    /// How many lines the words need.
+    fn lines_from(&self, from: usize, to: usize, settings: &CaptionSettings) -> usize {
+        let mut lines = 1;
+        let mut start = from;
+        for at in from + 1..to {
+            if !self.is_line(start, at + 1, settings) {
+                lines += 1;
+                start = at;
+            }
+        }
+        lines
+    }
+
+    /// Least in sum when all parts are of one length. A part that ends with a clause may be a
+    /// little longer or shorter for it.
+    fn unevenness(&self, from: usize, to: usize, most: usize) -> f64 {
+        let length = self.length(from, to) as f64;
+        let bonus = if self.ends_clause[to - 1] {
+            (most as f64).powi(2) * CLAUSE_WORTH
+        } else {
+            0.0
+        };
+        length * length - bonus
+    }
+}
+
+/// Splits `count` things into as few parts as possible, and of those ways takes the one with the
+/// least cost. `cost` is None for a part that is too big, and so is every bigger one.
+fn evenly(count: usize, cost: impl Fn(usize, usize) -> Option<f64>) -> Vec<Range<usize>> {
+    // From each thing on: how many parts, what they cost, and where the first of them ends.
+    let mut best = vec![(0, 0.0, count); count + 1];
+    for from in (0..count).rev() {
+        let ways = (from + 1..=count).map_while(|to| {
+            let (parts, rest, _) = best[to];
+            cost(from, to).map(|own| (parts + 1, own + rest, to))
+        });
+        let least = ways.min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        best[from] = least.unwrap_or((best[from + 1].0 + 1, 0.0, from + 1));
+    }
+    let mut parts = Vec::new();
+    let mut from = 0;
+    while from < count {
+        let to = best[from].2;
+        parts.push(from..to);
+        from = to;
+    }
+    parts
 }
 
 fn ends_sentence(word: &str) -> bool {
@@ -322,7 +423,7 @@ fn timed(drafts: Vec<Draft>, project: &Project, item: &Item) -> Vec<Card> {
                 to,
                 clip: draft.clip.to_owned(),
                 words: draft.words,
-                lines: draft.lines.iter().map(|line| line.words).collect(),
+                lines: draft.lines,
             });
         }
     }

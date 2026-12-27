@@ -30,9 +30,7 @@ fn made(talk: &Talk) -> App {
 pub fn make(app: &mut App) {
     app.press("Make captions");
     app.picture("captions-make");
-    let mut make = app.tree().into_iter();
-    let make = make.rfind(|node| node["name"] == "Make captions");
-    app.click(middle(&make.unwrap()));
+    app.press("Make");
     app.until("captions", |app| captions(app).is_some());
 }
 
@@ -124,7 +122,7 @@ fn a_word_is_fixed_a_card_is_split_and_joined_from_the_inspector() {
     let talk = Talk::new();
     let mut app = made(&talk);
     select(&mut app);
-    open_card(&mut app, "So um");
+    open_card(&mut app, "the quiet");
     app.press("Fix quiet");
     app.write("calm");
     app.key("return");
@@ -147,7 +145,7 @@ fn an_empty_or_same_word_changes_nothing_by_accident() {
     let talk = Talk::new();
     let mut app = made(&talk);
     select(&mut app);
-    open_card(&mut app, "So um");
+    open_card(&mut app, "the quiet");
     let before = revision(&mut app);
     app.press("Fix quiet");
     app.write("other");
@@ -176,15 +174,13 @@ fn remade_captions_keep_the_fixes() {
     let talk = Talk::new();
     let mut app = made(&talk);
     select(&mut app);
-    open_card(&mut app, "So um");
+    open_card(&mut app, "the quiet");
     app.press("Fix quiet");
     app.write("calm");
     app.key("return");
     app.press("Transcript");
     app.press("Remake captions");
-    let mut make = app.tree().into_iter();
-    let make = make.rfind(|node| node["name"] == "Remake captions");
-    app.click(middle(&make.unwrap()));
+    app.press("Remake");
     app.wait();
     select(&mut app);
     assert_eq!(

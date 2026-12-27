@@ -96,6 +96,7 @@ pub(super) struct Cutting<'a> {
     /// The frames of the media.
     pub length: Frame,
     pub played: Played,
+    pub by_hand: bool,
 }
 
 /// The stretch of the media a clip plays.
@@ -142,7 +143,12 @@ impl Cutting<'_> {
         let mut absorbed = BTreeSet::new();
         for run in runs_of(self.removed) {
             let (first, last) = self.with_slivers(&run);
-            let (from, to) = self.range_between(first, last);
+            let mut range = self.range_between(first, last);
+            let is_picked = run.iter().any(|index| !self.fillers.contains(index));
+            if range.1 - range.0 < 1.0 && self.by_hand && is_picked {
+                range = (self.start_frame(first), self.end_frame(last));
+            }
+            let (from, to) = range;
             if to - from < 1.0 {
                 tight.extend(run);
                 continue;

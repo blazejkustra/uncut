@@ -23,6 +23,7 @@ use crate::edit::apply_unchecked;
 use crate::links::SoundParts;
 use crate::plan::fields::move_to;
 use crate::plan::{Desk, Plan, Planned, Spot};
+use crate::source::media_of;
 
 /// Words to cut, both ends included.
 #[derive(Clone, Debug, PartialEq)]
@@ -45,6 +46,9 @@ pub struct TextCutRequest {
     pub clips: Option<Vec<Id>>,
     /// These items, wherever they are, instead of the clips of the main track.
     pub items: Option<Vec<Id>>,
+    /// Whether a person picked the words: one that touches the words around it goes too, and no note
+    /// has an id in it.
+    pub by_hand: bool,
 }
 
 /// One stretch of a media that was cut, wherever it plays.
@@ -74,6 +78,8 @@ pub struct CutText {
     pub after: Frame,
     /// What was asked for and couldn't be done, and what is worth a look.
     pub notes: Vec<String>,
+    /// The fillers that stay because they touch the words around them.
+    pub stuck_fillers: usize,
     pub project: Arc<Project>,
 }
 
@@ -349,6 +355,17 @@ impl<'a> TextCutting<'a> {
         self.desk.project().canvas.fps
     }
 
+    /// How a note names an item.
+    fn called(&self, id: &str) -> String {
+        let spot = self.desk.find(id).filter(|_| self.request.by_hand);
+        let own = spot.and_then(|spot| spot.item.name.clone());
+        let file = || {
+            let media = media_of(self.desk.project(), spot?.item)?;
+            Some(media.name.clone())
+        };
+        own.or_else(file).unwrap_or_else(|| id.to_owned())
+    }
+
     fn find_fillers(&mut self) {
         if !self.request.fillers {
             return;
@@ -392,7 +409,7 @@ impl<'a> TextCutting<'a> {
         if self.has_locked {
             let ids: Vec<_> = locked
                 .iter()
-                .map(|source| &*source.target.item.id)
+                .map(|source| self.called(&source.target.item.id))
                 .collect();
             let (are, them) = if locked.len() == 1 {
                 ("is", "it")
@@ -451,6 +468,7 @@ impl<'a> TextCutting<'a> {
             fps: self.fps(),
             length: self.length,
             played,
+            by_hand: self.request.by_hand,
         };
         let found = cutting.spans();
         self.tight.extend(found.tight);
@@ -568,6 +586,7 @@ impl<'a> TextCutting<'a> {
         let project = self.desk.project();
         let cant = |why: String| format!("That cut doesn't work: {why}.");
         if let Some(item) = made.too_short {
+            let item = self.called(item);
             return Err(cant(format!(
                 "the sound linked to {item} says those words after it ends"
             )));
@@ -589,7 +608,10 @@ impl<'a> TextCutting<'a> {
         let stayed: BTreeSet<_> = asked.difference(&self.cut_words).copied().collect();
         for run in runs_of(&stayed) {
             let text = quote(&text_of(&self.heard.words, &run), 48);
-            let named = format!("{text} ({})", word_ids(run[0], run[run.len() - 1]));
+            let named = match self.request.by_hand {
+                true => text,
+                false => format!("{text} ({})", word_ids(run[0], run[run.len() - 1])),
+            };
             let note = if !run.iter().any(|index| self.is_heard(*index)) {
                 let gone = if self.has_locked {
                     " (or only in a locked clip)"
@@ -735,7 +757,11 @@ impl<'a> TextCutting<'a> {
             };
             self.notes.push(note.to_owned());
         }
+        let fillers = self.asked.fillers.iter();
+        let stuck = fillers.filter(|it| self.tight.contains(it) && self.is_heard(**it));
+        let stuck_fillers = stuck.count();
         CutText {
+            stuck_fillers,
             plan: Plan::new(ops, summary),
             cuts,
             removed,

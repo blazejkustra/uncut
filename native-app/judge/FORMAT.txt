@@ -234,9 +234,13 @@ TRANSCRIPT and CAPTIONS. What is said in the media, cuts by words, captions and 
   transcript.words        {project, transcribed, source?} -> {words, scope, media, sources, speakers}
                           speakers: for each item, the item its words are read from
   transcript.cutWords     {project, transcribed, source?, from, to} -> a plan that cuts words[from..to]
+                          Words that touch others go too, and notes have no ids: ours on purpose.
   transcript.removePauses, transcript.removeFillers   the same for all that is read
   transcript.makeCaptions {project, transcribed, source?, mode, look, captionStyle?} -> a plan
   captions.cards          {project, item} -> {list, extent, coversMain} or null
+                          The native app balances the cards and lines of a sentence and leaves no single
+                          word behind a short pause, on purpose. Cases whose source says so expect that
+                          split; new ones of ts/generate.ts expect the old one.
   captions.make           {project, media, speech, mode?, look?, captionStyle?, lines?, hideFillers?,
                           id?} -> a plan with {itemId, remade, words, fixesDropped}
   captions.edit, captions.style, captions.highlight   {project, item, ...} -> a plan

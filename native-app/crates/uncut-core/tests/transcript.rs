@@ -154,6 +154,36 @@ fn an_agents_fix_shows_in_the_card() {
 }
 
 #[test]
+fn no_word_of_a_sentence_is_left_alone_on_a_card() {
+    let said = "This is the coast in the early morning. \
+                The light comes in low, and the water is quiet.";
+    let starts = (0..).map(|index| f64::from(index) * 0.45);
+    let words = said.split(' ').zip(starts);
+    let words =
+        words.map(|(text, start)| json!({ "text": text, "start": start, "end": start + 0.45 }));
+    let words: Vec<_> = words.collect();
+    let found = json!({ "hasAudio": true, "language": "en", "seconds": 10, "words": words });
+    let speech = Speech::of(Transcript::from_analysis(&found).unwrap());
+    let request = CaptionsRequest::new("one".to_owned());
+    let mut project = desk().project().to_value();
+    project["tracks"][0]["items"][0]["duration"] = json!(300);
+    let desk = Desk::new(Arc::new(Project::from_value(project).unwrap()));
+    let made = desk.make_captions(&speech, &request).unwrap();
+    let desk = after(&desk, &made.plan.ops);
+    let cards = Cards::new(desk.project(), &desk.project().tracks[0].items[0]);
+    let texts: Vec<_> = cards.list().into_iter().map(|card| card.text).collect();
+    assert_eq!(
+        texts,
+        [
+            "This is the coast in",
+            "the early morning.",
+            "The light comes in low,",
+            "and the water is quiet.",
+        ]
+    );
+}
+
+#[test]
 fn subtitles_come_back_from_their_file() {
     let desk = captioned();
     let cues = without_overlaps(&cues_of(&desk));

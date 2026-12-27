@@ -155,6 +155,7 @@ fn cut_request(request: &Value) -> Result<TextCutRequest> {
         fillers: request["fillers"] == true,
         clips: list("clips")?,
         items: list("items")?,
+        by_hand: false,
     })
 }
 

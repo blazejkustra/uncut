@@ -17,6 +17,17 @@ use crate::app::{App, At};
 use crate::real::{Place, clips, import};
 use crate::studio::agents_of;
 
+/// The source of ffmpeg that sounds while a word is said.
+pub fn tone_of(words: &[(String, u32, u32)]) -> String {
+    let said = words
+        .iter()
+        .map(|(_, from, to)| format!("between(t*1000,{from},{to})"));
+    let said: Vec<_> = said.collect();
+    let quiet = format!("volume=enable='not({})':volume=0", said.join("+"));
+    let seconds = words.last().map_or(0, |word| word.2.div_ceil(1000));
+    format!("sine=f=300:r=48000:d={seconds},{quiet}")
+}
+
 /// Twelve words in eight seconds, with a second of quiet after the seventh.
 pub const SAID: [(&str, u32, u32); 12] = [
     ("So", 100, 450),
@@ -110,9 +121,7 @@ impl Talk {
     /// Bars with a tone that sounds while a word is said.
     pub fn clip(&self) -> PathBuf {
         let path = self.place.path().join("talk.mp4");
-        let said = SAID.map(|(_, from, to)| format!("between(t*1000,{from},{to})"));
-        let quiet = format!("volume=enable='not({})':volume=0", said.join("+"));
-        let sound = format!("sine=f=300:r=48000:d=8,{quiet}");
+        let sound = tone_of(&said());
         let made = Command::new("ffmpeg")
             .args(["-v", "error", "-y", "-threads", "2", "-filter_threads", "2"])
             .args(["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=8"])

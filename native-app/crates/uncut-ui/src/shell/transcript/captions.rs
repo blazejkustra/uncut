@@ -94,7 +94,6 @@ impl Render for MakeCaptions {
         };
         let model = self.models.words.clone();
         let make = Button::primary("make-captions-now", label)
-            .named(title)
             .disabled(self.models.words.read(cx).obstacle(cx))
             .on_press(move |_, window, cx| {
                 Popups::close_panel_of(window, cx);

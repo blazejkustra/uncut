@@ -17,7 +17,7 @@ use crate::parts::{Button, Look as _, Popups, Select, words};
 use crate::theme;
 use crate::words::{Find, PAUSES, Sweep};
 
-const NAMES: f32 = 72.0;
+const NAMES: f32 = 58.0;
 
 fn row(name: &'static str, middle: impl IntoElement, end: impl IntoElement) -> AnyElement {
     div()
@@ -35,10 +35,13 @@ fn row(name: &'static str, middle: impl IntoElement, end: impl IntoElement) -> A
         .into_any_element()
 }
 
-/// "12, 3.4 s", or nothing until they are counted.
+/// "12, 3.4 s", or "1, too close to cut", and nothing until they are counted.
 fn found(find: Option<Find>) -> SharedString {
     match find {
         None => SharedString::default(),
+        Some(find) if find.count == 0 && find.stuck > 0 => {
+            format!("{}, too close to cut", find.stuck).into()
+        }
         Some(find) if find.count == 0 => "None found".into(),
         Some(find) => format!("{}, {:.1} s", find.count, find.seconds).into(),
     }
@@ -75,9 +78,16 @@ impl Transcript {
         cx: &App,
     ) -> impl IntoElement + use<> {
         let model = self.models.words.clone();
-        let nothing = find.is_none_or(|find| find.count == 0);
-        let why = model.read(cx).obstacle(cx);
-        let why = why.or_else(|| nothing.then_some("There are none in this edit"));
+        let nothing = match find.unwrap_or_default() {
+            Find {
+                count: 0, stuck: 0, ..
+            } => Some("There are none in this edit"),
+            Find { count: 0, .. } => {
+                Some("They touch the words around them. Select one in the text to cut it anyway")
+            }
+            _ => None,
+        };
+        let why = model.read(cx).obstacle(cx).or(nothing);
         Button::secondary(name, "Remove")
             .named(name)
             .height(theme::DENSE)
@@ -112,11 +122,13 @@ impl Transcript {
     fn sweeps(&self, cx: &App) -> [AnyElement; 2] {
         let model = self.models.words.read(cx);
         let (fillers, pauses, least) = (model.fillers, model.pauses, model.least_pause);
-        let small = |text| {
-            words(text, theme::SMALL, theme::TEXT_3)
-                .figures()
-                .truncate()
-        };
+        let of_fillers = found(fillers);
+        let fillers_found = words(of_fillers.clone(), theme::SMALL, theme::TEXT_3)
+            .id("fillers-found")
+            .role(Role::Status)
+            .aria_label(of_fillers)
+            .figures()
+            .truncate();
         let of_fillers = self.remove(Sweep::Fillers, "Remove fillers", fillers, cx);
         let of_pauses = self.remove(Sweep::Pauses, "Remove pauses", pauses, cx);
         let chosen = PAUSES.iter().position(|seconds| *seconds == least);
@@ -134,7 +146,7 @@ impl Transcript {
         .plain();
         let middle = div().ml(px(-8.0)).min_w_0().child(select);
         [
-            row("Fillers", small(found(fillers)), of_fillers),
+            row("Fillers", fillers_found, of_fillers),
             row("Pauses", middle, of_pauses),
         ]
     }

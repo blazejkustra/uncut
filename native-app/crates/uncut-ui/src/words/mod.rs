@@ -15,7 +15,7 @@ pub use self::cut::Sweep;
 #[cfg(test)]
 pub use self::page::Word;
 pub use self::page::{Block, Key, Page};
-use crate::analyses::Analyses;
+use crate::analyses::{Analyses, Spoken};
 use crate::session::{Session, Switched};
 use crate::timeline::board::Board;
 use crate::transport::Transport;
@@ -28,6 +28,19 @@ pub const PAUSES: [f64; 6] = [0.3, 0.5, 0.8, 1.0, 1.5, 2.0];
 pub struct Find {
     pub count: usize,
     pub seconds: f64,
+    /// Those that touch the words around them, which a sweep leaves.
+    pub stuck: usize,
+}
+
+/// Whose words are read.
+#[derive(Clone, Debug, Default, PartialEq)]
+enum Reading {
+    /// Where the speech is, with the item off the main track that was found last.
+    #[default]
+    Found,
+    Main,
+    /// An item off the main track.
+    Item(Id),
 }
 
 /// How captions were made last.
@@ -41,7 +54,7 @@ pub struct CaptionChoice {
 struct Basis {
     project: *const Project,
     results: u64,
-    item: Option<Id>,
+    reading: Reading,
 }
 
 pub struct Words {
@@ -50,8 +63,9 @@ pub struct Words {
     transport: Entity<Transport>,
     /// Somebody looks at them.
     is_shown: bool,
-    /// The item off the main track whose words are read.
-    source: Option<Id>,
+    reading: Reading,
+    /// The selected item that was followed last.
+    followed: Option<Id>,
     scope: Option<TranscriptScope>,
     pub choices: Vec<SourceChoice>,
     page: Arc<Page>,
@@ -93,7 +107,8 @@ impl Words {
             analyses: analyses.clone(),
             transport: transport.clone(),
             is_shown: false,
-            source: None,
+            reading: Reading::Found,
+            followed: None,
             scope: None,
             choices: Vec::new(),
             page: Arc::default(),
@@ -114,7 +129,8 @@ impl Words {
     }
 
     fn switch(&mut self, cx: &mut Context<Self>) {
-        self.source = None;
+        self.reading = Reading::Found;
+        self.followed = None;
         self.scope = None;
         self.picked = None;
         self.made_of = None;
@@ -151,8 +167,11 @@ impl Words {
         if has_selection && self.picked.take().is_some() {
             cx.notify();
         }
-        if let Some((board, item)) = find_board(self.session.read(cx)).zip(first) {
-            self.read_with(board.desk(), &item);
+        if self.followed != first {
+            self.followed.clone_from(&first);
+            if let Some((board, item)) = find_board(self.session.read(cx)).zip(first) {
+                self.read_with(board.desk(), &item);
+            }
         }
         self.refresh(cx);
     }
@@ -163,11 +182,46 @@ impl Words {
             return;
         }
         let is_on_main = spot.is_main() || desk.mates(item).any(|mate| mate.is_main());
-        if is_on_main {
-            self.source = None;
-        } else if desk.transcript_scope(item).is_some() {
-            self.source = Some(item.to_string());
+        if is_on_main && self.reading != Reading::Main {
+            self.reading = Reading::Found;
+            self.scope = None;
+        } else if !is_on_main && desk.transcript_scope(item).is_some() {
+            self.reading = Reading::Item(item.to_string());
         }
+    }
+
+    /// What is read: what was chosen, or where the speech is. Main comes first, and what was found
+    /// stays while it has words.
+    fn find_scope(
+        &self,
+        desk: &Desk,
+        analyses: &Analyses,
+        heard: &HeardWords,
+    ) -> Option<TranscriptScope> {
+        match &self.reading {
+            Reading::Main => return None,
+            Reading::Item(item) => return desk.transcript_scope(item),
+            Reading::Found => {}
+        }
+        let speaks =
+            |scope: Option<&TranscriptScope>| !heard.on_timeline(desk.project(), scope).is_empty();
+        let scopes = || self.choices.iter().map(|choice| &choice.scope);
+        let found = self.scope.as_ref();
+        let found = found.and_then(|found| scopes().find(|scope| scope.media == found.media));
+        if let Some(found) = found.filter(|scope| speaks(Some(scope))) {
+            return Some(found.clone());
+        }
+        let is_read = |media: &Id| matches!(analyses.spoken(media), Some(Spoken::Reading));
+        if speaks(None) || desk.media_on_main().iter().any(is_read) {
+            return None;
+        }
+        let speaking = scopes().find(|scope| speaks(Some(scope)));
+        let any = || {
+            scopes()
+                .next()
+                .filter(|_| desk.speaking_on_main().is_empty())
+        };
+        speaking.or_else(any).cloned()
     }
 
     /// Makes the page again when what it is made of has changed.
@@ -182,26 +236,28 @@ impl Words {
         let basis = Basis {
             project: Arc::as_ptr(&board.project),
             results,
-            item: self.source.clone(),
+            reading: self.reading.clone(),
         };
         if self.made_of.as_ref() == Some(&basis) {
             return;
         }
         let desk = board.desk();
-        self.scope = self
-            .source
-            .as_ref()
-            .and_then(|item| desk.transcript_scope(item));
         self.choices = desk.source_choices();
-        let media = self.media(desk);
-        self.analyses
-            .update(cx, |analyses, cx| analyses.need_words(&media, cx));
         let analyses = self.analyses.read(cx);
         let kept = self.heard.take().filter(|(version, _)| *version == results);
         let heard = kept.map_or_else(
             || Arc::new(HeardWords::new(analyses.transcribed())),
             |(_, heard)| heard,
         );
+        self.scope = self.find_scope(desk, analyses, &heard);
+        let mut media = self.media(desk);
+        if self.reading == Reading::Found {
+            media.extend(desk.media_on_main());
+            media.extend(self.choices.iter().map(|choice| choice.scope.media.clone()));
+        }
+        self.analyses
+            .update(cx, |analyses, cx| analyses.need_words(&media, cx));
+        let analyses = self.analyses.read(cx);
         self.page = Arc::new(Page::new(desk, analyses, &heard, self.scope.as_ref()));
         self.heard = Some((results, heard));
         self.made_of = Some(basis);
@@ -231,7 +287,7 @@ impl Words {
 
     pub fn choose_source(&mut self, index: Option<usize>, cx: &mut Context<Self>) {
         let choice = index.and_then(|index| self.choices.get(index));
-        self.source = choice.map(|choice| choice.item.clone());
+        self.reading = choice.map_or(Reading::Main, |it| Reading::Item(it.item.clone()));
         self.picked = None;
         self.refresh(cx);
         cx.notify();
@@ -259,6 +315,7 @@ impl Words {
                 Find {
                     count: if fillers { cut.fillers } else { cut.pauses },
                     seconds: cut.removed / fps,
+                    stuck: cut.stuck_fillers,
                 }
             };
             let fillers = desk.remove_fillers(&transcribed, scope.as_ref());

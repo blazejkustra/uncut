@@ -25,6 +25,8 @@ pub struct TranscriptCut {
     pub words: usize,
     pub pauses: usize,
     pub fillers: usize,
+    /// The fillers that stay because they touch the words around them.
+    pub stuck_fillers: usize,
     pub notes: Vec<String>,
 }
 
@@ -192,6 +194,7 @@ impl Desk {
                     request: TextCutRequest {
                         words: vec![range],
                         items: scope.map(|scope| scope.items.clone()),
+                        by_hand: true,
                         ..TextCutRequest::default()
                     },
                 }),
@@ -211,6 +214,7 @@ impl Desk {
     ) -> Planned<TranscriptCut> {
         let request = TextCutRequest {
             pauses: Some(least),
+            by_hand: true,
             ..TextCutRequest::default()
         };
         self.cut_everywhere(transcribed, request, scope, |cut, _, seconds| {
@@ -226,6 +230,7 @@ impl Desk {
     ) -> Planned<TranscriptCut> {
         let request = TextCutRequest {
             fillers: true,
+            by_hand: true,
             ..TextCutRequest::default()
         };
         self.cut_everywhere(transcribed, request, scope, |cut, _, seconds| {
@@ -269,6 +274,7 @@ impl Desk {
             };
             let cut = Desk::new(current.clone()).cut_text(step.media, speech, &step.request)?;
             whole.notes.extend(cut.notes);
+            whole.stuck_fillers += cut.stuck_fillers;
             if cut.plan.is_empty() {
                 continue;
             }
