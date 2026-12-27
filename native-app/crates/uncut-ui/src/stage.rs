@@ -109,6 +109,8 @@ pub fn redraw_unless_scrolled<V: 'static>(stage: &Entity<Stage>, cx: &mut Contex
 const KEY_ZOOM: f64 = 1.5;
 /// The view pages once the playhead passes this part of the width.
 const PAGE_AT: f64 = 0.9;
+/// Points of an item that say where it is.
+const LEAST_SHOWN: f32 = 80.0;
 
 impl Stage {
     pub fn new(cx: &mut Context<Self>) -> Self {
@@ -229,6 +231,24 @@ impl Stage {
         let bottom = rows.curve_row(lane, self.curves(track).len()).0;
         let deepest = top.max(0.0);
         self.scroll_y = self.scroll_y.max((bottom - self.height).min(deepest));
+    }
+
+    /// Brings an item into view when hardly anything of it shows.
+    pub fn show_item(&mut self, board: &Board, id: &str, cx: &mut Context<Self>) {
+        let Some(at) = board.find(id) else { return };
+        let clip = board.at(at);
+        let scale = self.scale();
+        let (from, to) = (scale.x(clip.start), scale.x(clip.end()));
+        let shown = to.min(self.width) - from.max(0.0);
+        if shown < (to - from).min(LEAST_SHOWN) {
+            let room = self.width - (to - from);
+            let left = (room / 2.0).max(self.width * 0.1);
+            self.scroll = scale.scroll + f64::from(from - left);
+        }
+        let (top, height) = self.rows(board).get(at.lane);
+        let lowest = (top + height - self.height).min(top);
+        self.scroll_y = self.scroll_y.clamp(lowest.max(0.0), top);
+        cx.notify();
     }
 
     pub fn pick_key(&mut self, picked: Option<PickedKey>, cx: &mut Context<Self>) {

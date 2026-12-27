@@ -157,8 +157,11 @@ impl Scene<'_> {
                 look.paint_ground(window);
             }
         });
-        for look in looks.iter().filter(|look| look.is_wide()) {
-            look.paint_content(self, window, cx);
+        for look in &looks {
+            match look.is_wide() {
+                true => look.paint_content(self, window, cx),
+                false => look.paint_narrow(self, window, cx),
+            }
         }
         window.paint_layer(|window| {
             for look in looks.iter().filter(|look| look.is_wide()) {
@@ -272,6 +275,13 @@ impl Look<'_> {
         }
         self.paint_beats(scene, window);
         self.paint_ducking(scene, window);
+    }
+
+    fn paint_narrow(&self, scene: &Scene, window: &mut Window, cx: &mut App) {
+        if self.lane.kind == LaneKind::Sound && self.is_tall() {
+            let (_, _, wave) = colours(self.clip.kind);
+            self.paint_shape(scene, theme::faded(wave, self.alpha), window, cx);
+        }
     }
 
     fn paint_marks(&self, window: &mut Window) {
@@ -428,6 +438,14 @@ impl Look<'_> {
     }
 
     fn paint_wave(&self, scene: &Scene, colour: Rgba, window: &mut Window, cx: &mut App) {
+        self.paint_shape(scene, colour, window, cx);
+        let is_tall = f32::from(self.bounds.size.height) >= LINE_FROM;
+        if is_tall && self.clip.media.is_some() {
+            self.paint_volume(self.body(), scene, window);
+        }
+    }
+
+    fn paint_shape(&self, scene: &Scene, colour: Rgba, window: &mut Window, cx: &mut App) {
         let Some(media) = &self.clip.media else {
             return;
         };
@@ -443,9 +461,6 @@ impl Look<'_> {
                 };
                 window.with_content_mask(Some(mask), |window| window.paint_path(shape, colour));
             }
-        }
-        if f32::from(self.bounds.size.height) >= LINE_FROM {
-            self.paint_volume(body, scene, window);
         }
     }
 
@@ -471,6 +486,8 @@ impl Look<'_> {
         let half = f32::from(body.size.height) / 2.0 - 1.5;
         let middle = body.center().y;
         let longest = (per_point * to_peak * 40.0) as usize + 1;
+        let own = 10_f32.powf(self.clip.item.gain_db.unwrap_or(0.0) as f32 / 20.0);
+        let boost = peaks.boost(own);
         let height_at = |x: usize| {
             let local = first + x as f64 * per_point;
             if clip_source.is_silent(local) {
@@ -484,7 +501,7 @@ impl Look<'_> {
             let end = end.max(start + 1).min(peaks.values.len());
             let loudest = peaks.values.get(start.min(end)..end)?.iter().max()?;
             let gain = gain_at(&self.clip.item, local) as f32;
-            Some((f32::from(*loudest) / 255.0 * gain).min(1.0) * half)
+            Some((f32::from(*loudest) / 255.0 * gain * boost).min(1.0) * half)
         };
         let heights: Vec<f32> = (0..=count)
             .map(|x| height_at(x).unwrap_or(0.0).max(0.4))

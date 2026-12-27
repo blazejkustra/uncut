@@ -193,6 +193,31 @@ pub trait WindowHost: uncut_engine::WindowHost {
 pub struct Peaks {
     pub per_second: f64,
     pub values: Arc<Vec<u8>>,
+    /// The loud parts of it, 1 for the loudest there is. A single bang doesn't count.
+    loud: f32,
+}
+
+/// As loud as a quiet sound is drawn.
+const READABLE: f32 = 0.7;
+const MOST_BOOST: f32 = 32.0;
+
+impl Peaks {
+    pub fn new(per_second: f64, values: Vec<u8>) -> Self {
+        let mut sorted = values.clone();
+        sorted.sort_unstable();
+        let loud = sorted.get(sorted.len() * 99 / 100).copied().unwrap_or(0);
+        Self {
+            per_second,
+            values: Arc::new(values),
+            loud: f32::from(loud) / 255.0,
+        }
+    }
+
+    /// How much taller it is drawn at this volume, so that a quiet sound can be read too.
+    pub fn boost(&self, gain: f32) -> f32 {
+        let loud = self.loud.max(1.0 / 255.0) * gain.max(1.0);
+        (READABLE / loud).clamp(1.0, MOST_BOOST)
+    }
 }
 
 pub struct ProjectCard {
@@ -244,4 +269,23 @@ pub trait Artwork: Send + Sync {
     fn project(&self, dir: &str, height: u32) -> Option<ProjectCard>;
     /// A few words in every style of captions, by the style's id.
     fn caption_styles(&self, theme: Option<&Theme>) -> Vec<(&'static str, Pixels)>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quiet_sounds_are_drawn_taller_and_loud_ones_as_they_are() {
+        let loud = Peaks::new(10.0, vec![200; 50]);
+        assert_eq!((loud.boost(1.0), loud.boost(0.5)), (1.0, 1.0));
+        let mut values = vec![5; 200];
+        values[7] = 250;
+        let quiet = Peaks::new(10.0, values);
+        assert!((quiet.boost(1.0) * 5.0 / 255.0 - READABLE).abs() < 0.01);
+        assert_eq!(quiet.boost(0.5), quiet.boost(1.0));
+        assert!((quiet.boost(10.0) * 10.0 * 5.0 / 255.0 - READABLE).abs() < 0.01);
+        assert_eq!(quiet.boost(40.0), 1.0);
+        assert_eq!(Peaks::new(10.0, vec![0; 9]).boost(1.0), 32.0);
+    }
 }

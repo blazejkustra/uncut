@@ -83,10 +83,7 @@ impl Artwork for Drawings {
             let level = level_at(media, index as f64 / PEAKS_PER_SECOND);
             (level * 255.0) as u8
         });
-        Some(Peaks {
-            per_second: PEAKS_PER_SECOND,
-            values: Arc::new(values.collect()),
-        })
+        Some(Peaks::new(PEAKS_PER_SECOND, values.collect()))
     }
 
     fn recent(&self, id: &str) -> Option<Pixels> {

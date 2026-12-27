@@ -98,7 +98,6 @@ fn is_flat(picture: &RenderImage) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
 
     use image::{Frame, RgbaImage};
 
@@ -117,10 +116,7 @@ mod tests {
 
     #[test]
     fn bars_stand_for_how_loud_their_part_is() {
-        let peaks = Peaks {
-            per_second: 10.0,
-            values: Arc::new(vec![10, 40, 0, 20]),
-        };
+        let peaks = Peaks::new(10.0, vec![10, 40, 0, 20]);
         assert_eq!(heights(&peaks, 2), [1.0, 0.4]);
         assert_eq!(heights(&peaks, 8).len(), 8);
     }

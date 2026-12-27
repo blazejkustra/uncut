@@ -1,5 +1,6 @@
 //! The lanes with the clips, and everything the pointer does on them.
 
+mod arrived;
 mod blade;
 mod holds;
 mod keys;
@@ -65,6 +66,8 @@ pub struct Lanes {
     incoming: Option<Incoming>,
     hover: Option<Target>,
     blade: Option<Cut>,
+    /// As the lanes saw it last.
+    known: Option<Arc<Board>>,
     is_scrolling: bool,
     /// The playhead's frame while it is on a key.
     lit: Option<f64>,
@@ -77,6 +80,7 @@ impl Lanes {
     pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
         cx.observe(&models.session, |this, _, cx| {
             this.hear(cx);
+            this.welcome(cx);
             cx.notify();
         })
         .detach();
@@ -106,6 +110,7 @@ impl Lanes {
             incoming: None,
             hover: None,
             blade: None,
+            known: None,
             is_scrolling: false,
             lit: None,
             focus: cx.focus_handle().tab_stop(true),

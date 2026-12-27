@@ -252,3 +252,29 @@ fn files_dropped_on_a_lane_are_imported_and_placed() {
     assert_eq!(main.len(), 7);
     assert_eq!(main[6]["name"], "harbour");
 }
+
+fn is_in_view(app: &mut App, start: f64) -> bool {
+    let state = app.state();
+    let read = |field: &str| state[field].as_f64().unwrap();
+    let x = start * read("perFrame") - read("scroll");
+    (0.0..1100.0).contains(&x)
+}
+
+#[test]
+fn what_is_added_out_of_sight_is_scrolled_into_view() {
+    let mut app = App::film();
+    app.key("home");
+    for _ in 0..4 {
+        app.key("cmd+=");
+    }
+    assert!(!is_in_view(&mut app, 630.0));
+    let tile = app.place("Morning talk, 4:08");
+    app.pointer("move", tile, 0, "");
+    app.press("Add Morning talk to the end of the main track");
+    app.until("the clip", |app| is_in_view(app, 630.0));
+    app.picture("added-in-view");
+    app.press("Titles");
+    app.press("Add title at the playhead");
+    app.until("the title", |app| is_in_view(app, 0.0));
+    app.picture("title-in-view");
+}

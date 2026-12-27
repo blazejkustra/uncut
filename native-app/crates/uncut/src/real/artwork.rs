@@ -112,10 +112,7 @@ impl Artwork for Footages {
 
     fn peaks(&self, media: &str) -> Option<Peaks> {
         let peaks = self.material.peaks(media)?;
-        Some(Peaks {
-            per_second: peaks.per_second,
-            values: Arc::new(peaks.values),
-        })
+        Some(Peaks::new(peaks.per_second, peaks.values))
     }
 
     fn recent(&self, id: &str) -> Option<Pixels> {

@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use crate::app::{App, At, middle};
-use crate::real::{Place, clips};
+use crate::real::{Place, clips, import, make};
 
 fn library(size: &str) -> App {
     let mut app = App::start(&["--sample", "film", "--size", size]);
@@ -282,4 +282,24 @@ fn a_sound_of_the_pack_is_heard_and_copied_into_the_project() {
         json!(sound["source"]).to_string().contains("sfx"),
         "{sound}"
     );
+}
+
+#[test]
+fn a_quiet_recording_has_a_waveform_that_can_be_read() {
+    let place = Place::new();
+    let mut app = place.open();
+    let quiet = place.path().join("quiet.wav");
+    let voice = "aevalsrc='0.026*sin(1400*t)*abs(sin(2*t))':d=12:s=48000";
+    make(&["-f", "lavfi", "-i", voice], &quiet);
+    import(&mut app, &[&quiet]);
+    app.press("Add quiet.wav at the playhead");
+    app.until("the sound", |app| !clips(app, "A1").is_empty());
+    app.press("Fit the project");
+    app.key("c");
+    for frame in [90.0, 94.0, 98.0, 102.0] {
+        let at = app.on_lane("A1", frame);
+        app.click_with(at, "cmd");
+    }
+    app.until("the pieces", |app| clips(app, "A1").len() == 5);
+    app.picture("quiet-wave");
 }
