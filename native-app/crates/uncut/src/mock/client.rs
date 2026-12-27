@@ -101,8 +101,7 @@ impl Open {
 }
 
 pub fn modules() -> Modules {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../spec/modules/builtin");
-    Modules::load(&folder).unwrap_or_default()
+    uncut_server::modules(None).unwrap_or_default()
 }
 
 impl Memory {

@@ -3,6 +3,7 @@
 mod bundle;
 mod disk;
 mod notices;
+mod paths;
 mod sparkle;
 
 use std::fs;
@@ -46,7 +47,8 @@ struct Plan {
     channel: Channel,
     out: PathBuf,
     tools: PathBuf,
-    /// None signs only for this Mac.
+    /// Its name in the keychain, or how that begins. Without one macOS takes each build for another app and
+    /// asks for its permissions again.
     identity: Option<String>,
     /// Without one the app never looks for updates.
     update_key: Option<String>,
@@ -80,6 +82,9 @@ impl Plan {
                 );
             }
         }
+        if plan.identity.is_none() {
+            println!("dist: without {IDENTITY} macOS asks for permissions again after each build");
+        }
         if plan.channel != Channel::Local && plan.update_key.is_none() {
             println!("dist: without {UPDATE_KEY} this app never looks for updates");
         }
@@ -89,6 +94,17 @@ impl Plan {
     fn packaging(&self, name: &str) -> PathBuf {
         self.root.join("packaging").join(name)
     }
+}
+
+fn sign_with(identity: &str) -> Command {
+    // Apple's clock is asked only for what other people get: notarisation wants its time.
+    let timestamp = match identity.starts_with("Developer ID") {
+        true => "--timestamp",
+        false => "--timestamp=none",
+    };
+    let mut command = Command::new("/usr/bin/codesign");
+    command.args(["--force", timestamp, "--sign", identity]);
+    command
 }
 
 fn given(name: &str) -> Option<String> {
@@ -126,6 +142,7 @@ fn build(plan: &Plan, with_driver: bool) -> anyhow::Result<PathBuf> {
     }
     command.env("MACOSX_DEPLOYMENT_TARGET", OLDEST_MACOS);
     command.env("UNCUT_VERSION", &plan.version);
+    paths::hide(plan, &mut command)?;
     run_tool(&mut command)?;
     let metadata = cargo::metadata(&cargo::workspace_manifest(), cargo::MAC_TARGET)?;
     let target = metadata.target_directory.into_std_path_buf();

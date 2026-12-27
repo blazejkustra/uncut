@@ -7,7 +7,7 @@ use std::process::Command;
 use anyhow::Context;
 use uncut_core::release::Channel;
 
-use super::{Plan, copy, notices, run_tool, sparkle};
+use super::{Plan, copy, notices, paths, run_tool, sign_with, sparkle};
 
 pub const TOOLS: [&str; 3] = ["ffmpeg", "ffprobe", "whisper-cli"];
 
@@ -42,6 +42,7 @@ pub fn assemble(plan: &Plan, program: &Path) -> anyhow::Result<PathBuf> {
     if plan.update_key.is_some() {
         sparkle::add(plan, &contents.join("Frameworks"))?;
     }
+    paths::check(&app)?;
     sign(plan, &app)?;
     Ok(app)
 }
@@ -91,25 +92,20 @@ fn sign(plan: &Plan, app: &Path) -> anyhow::Result<()> {
     for part in sparkle::parts(&frameworks) {
         sign_one(plan, &part, &[])?;
     }
-    if plan.identity.is_some() {
-        let entitlements = plan.packaging("entitlements.plist");
-        let entitlements = entitlements.to_string_lossy();
-        return sign_one(plan, app, &["--entitlements", &entitlements]);
-    }
-    // Privacy grants stay with the name; the usual identity of such a signature changes with each build.
-    let name = format!("=designated => identifier \"{}\"", plan.channel.bundle_id());
-    sign_one(plan, app, &["--requirements", &name])
+    let entitlements = plan.packaging("entitlements.plist");
+    sign_one(
+        plan,
+        app,
+        &["--entitlements", &entitlements.to_string_lossy()],
+    )
 }
 
 fn sign_one(plan: &Plan, path: &Path, more: &[&str]) -> anyhow::Result<()> {
-    let mut command = Command::new("/usr/bin/codesign");
-    command.arg("--force");
-    match &plan.identity {
-        Some(identity) => command.args(["--options", "runtime", "--timestamp", "--sign", identity]),
-        None => command.args(["--sign", "-"]),
-    };
-    command.args(more).arg(path);
-    run_tool(&mut command)?;
+    let mut command = sign_with(plan.identity.as_deref().unwrap_or("-"));
+    if plan.identity.is_some() {
+        command.args(["--options", "runtime"]);
+    }
+    run_tool(command.args(more).arg(path))?;
     run_tool(
         Command::new("/usr/bin/codesign")
             .args(["--verify", "--strict"])

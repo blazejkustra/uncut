@@ -7,7 +7,7 @@ use std::process::Command;
 
 use uncut_core::release::Channel;
 
-use super::{Plan, copy, run_tool};
+use super::{Plan, copy, run_tool, sign_with};
 
 pub fn zip(plan: &Plan, app: &Path) -> anyhow::Result<PathBuf> {
     let file = plan.out.join(zip_name(&plan.version));
@@ -70,11 +70,7 @@ pub fn image(plan: &Plan, app: &Path) -> anyhow::Result<PathBuf> {
     )?;
     fs::remove_dir_all(&inside)?;
     if let Some(identity) = &plan.identity {
-        run_tool(
-            Command::new("/usr/bin/codesign")
-                .args(["--timestamp", "--sign", identity])
-                .arg(&file),
-        )?;
+        run_tool(sign_with(identity).arg(&file))?;
     }
     Ok(file)
 }
