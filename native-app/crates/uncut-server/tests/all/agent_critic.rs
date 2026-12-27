@@ -340,7 +340,7 @@ fn a_late_start_shaking_words_an_edge_line_and_a_thin_stretch_are_found() {
 const GROWS_AT_ONCE: &str = "export default (t, { height }) => {
   const frame = Math.round(t * 30);
   const grown = BAD ? Number(frame >= 110) : Math.min(1, Math.max(0, (frame - 100) / 20));
-  const swept = BAD ? Math.max(0, Math.min(6, frame - 139)) * 160 - 320 : -320;
+  const swept = BAD ? Math.max(0, Math.min(6, t * 30 - 139)) * 160 - 320 : -320;
   return [
     rect({ x: 66 + 13 * Math.sin(frame / 9), y: 33, w: 100 + 300 * grown, h: height - 66, fill: \"#f4f4f4\" }),
     rect({ x: swept, y: 0, w: 320, h: height, fill: \"#101010\" }),
