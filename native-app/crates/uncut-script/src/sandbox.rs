@@ -13,7 +13,11 @@ use rquickjs::{CaughtError, Context, Ctx, Error, Module, Runtime};
 use crate::folder::Folder;
 
 pub(crate) const LIBRARY: &str = "uncut";
-const LIBRARY_SOURCE: &str = include_str!("library/uncut.js");
+const LIBRARY_SOURCE: &str = concat!(
+    include_str!("library/uncut.js"),
+    include_str!("library/icons.js"),
+    include_str!("library/ui.js"),
+);
 const LOCKDOWN: &str = include_str!("library/lockdown.js");
 const MOST_MEMORY: usize = 64 * 1024 * 1024;
 const LARGEST_STACK: usize = 1024 * 1024;

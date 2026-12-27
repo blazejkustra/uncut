@@ -13,7 +13,7 @@ use crate::decode::{Decoder, Element};
 use crate::elements::{Edits, edited};
 use crate::error::ScriptError;
 use crate::folder::Folder;
-use crate::host;
+use crate::host::{self, Clock};
 use crate::sandbox::{Sandbox, explained, prepare};
 
 /// The resolver of the thread that draws, whose fonts scripts measure with.
@@ -81,6 +81,7 @@ pub struct Script {
     render: Persistent<Function<'static>>,
     info: Persistent<Object<'static>>,
     sandbox: Sandbox,
+    clock: Clock,
     kept: HashMap<u64, Arc<DrawList>>,
     last: Option<(Vec<Node>, Arc<DrawList>)>,
     edits: Edits,
@@ -100,7 +101,9 @@ impl Script {
         };
         let source = around.folder.script(&graphic.file).map_err(refuse)?;
         let sandbox = Sandbox::new(&around.folder).map_err(|error| refuse(error.to_string()))?;
-        let loaded = sandbox.within(LONGEST_LOAD, |ctx| start(ctx, &graphic, &source, &resolver));
+        let clock = Clock::default();
+        let begin = |ctx: &Ctx| start(ctx, &graphic, &source, (&resolver, &clock));
+        let loaded = sandbox.within(LONGEST_LOAD, begin);
         let (render, info) = loaded.map_err(refuse)?;
         Ok(Self {
             graphic,
@@ -110,6 +113,7 @@ impl Script {
             render,
             info,
             sandbox,
+            clock,
             kept: HashMap::new(),
             last: None,
             edits: Edits::new(),
@@ -129,7 +133,8 @@ impl Script {
             };
             let json = read().catch(ctx).map_err(explained)?;
             let json = json.map(|json| json.to_string());
-            json.unwrap_or(Ok("{}".to_owned())).map_err(|it| it.to_string())
+            json.unwrap_or(Ok("{}".to_owned()))
+                .map_err(|it| it.to_string())
         };
         let json = self.sandbox.within(self.patience.most(), read);
         let props = json.ok().and_then(|json| serde_json::from_str(&json).ok());
@@ -193,6 +198,7 @@ impl Script {
     }
 
     fn run(&self, ctx: &Ctx, seconds: f64) -> Result<Drawn, String> {
+        self.clock.set(seconds);
         let frame = libm::floor(seconds * self.graphic.fps + 1e-6);
         let call = || -> rquickjs::Result<Value> {
             let render = self.render.clone().restore(ctx)?;
@@ -228,10 +234,10 @@ fn start(
     ctx: &Ctx,
     graphic: &Graphic,
     source: &str,
-    resolver: &SharedResolver,
+    (resolver, clock): (&SharedResolver, &Clock),
 ) -> Result<Loaded, String> {
     let evaluate = || -> rquickjs::Result<Object> {
-        host::install(ctx, resolver)?;
+        host::install(ctx, resolver, clock)?;
         prepare(ctx)?;
         let module = Module::declare(ctx.clone(), graphic.file.as_str(), source)?;
         let (module, done) = module.eval()?;

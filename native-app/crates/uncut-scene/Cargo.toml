@@ -14,9 +14,11 @@ workspace = true
 uncut-compat.workspace = true
 uncut-features.workspace = true
 uncut-maths.workspace = true
+i_overlay.workspace = true
 image = { workspace = true, features = ["png"] }
 kurbo.workspace = true
 libm.workspace = true
+lyon_tessellation.workspace = true
 parley.workspace = true
 peniko.workspace = true
 skrifa.workspace = true

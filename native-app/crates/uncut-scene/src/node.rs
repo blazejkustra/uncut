@@ -3,6 +3,8 @@
 use std::sync::Arc;
 
 use crate::draw::PictureRef;
+use crate::globe::Globe;
+use crate::space::Space;
 use crate::text::TextNode;
 
 /// Encoded sRGB with straight alpha, 0 to 1.
@@ -337,6 +339,8 @@ pub enum NodeContent {
     Shader(Box<Shader>),
     Particles(Particles),
     Confetti(Box<Confetti>),
+    Space(Box<Space>),
+    Globe(Box<Globe>),
 }
 
 #[derive(Clone, Debug, PartialEq)]

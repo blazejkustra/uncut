@@ -2,6 +2,7 @@
 
 mod fields;
 mod node;
+mod space;
 mod text;
 mod value;
 
@@ -45,6 +46,24 @@ pub(crate) struct Decoder<'a, 'js> {
     depth: usize,
 }
 
+/// What a function of the library gave.
+struct Made<'js> {
+    fields: Value<'js>,
+    children: Value<'js>,
+    moves: Moves<'js>,
+}
+
+impl Made<'_> {
+    fn refuse_children(&self) -> Read<()> {
+        if self.children.is_undefined() || self.children.is_null() {
+            return Ok(());
+        }
+        fault("can't hold children: put them in a group")
+    }
+}
+
+type Take<'a, Decoder, Value> = dyn FnMut(&mut Decoder, Kind, &Value) -> Read<()> + 'a;
+
 /// A node, and whether it is on screen at that moment.
 struct Found {
     node: Node,
@@ -79,12 +98,15 @@ impl<'a, 'js> Decoder<'a, 'js> {
 
     fn found(&mut self, value: &Value<'js>) -> Read<Vec<Found>> {
         let mut found = Vec::new();
-        self.gather(value, &mut found)?;
+        self.each_made(value, &mut |decoder, kind, value| {
+            found.push(decoder.named(kind, value, Self::build)?);
+            Ok(())
+        })?;
         Ok(found)
     }
 
     /// Lists may hold lists. `null`, `undefined` and `false` stand for nothing.
-    fn gather(&mut self, value: &Value<'js>, found: &mut Vec<Found>) -> Read<()> {
+    fn each_made(&mut self, value: &Value<'js>, take: &mut Take<'_, Self, Value<'js>>) -> Read<()> {
         if value.is_undefined() || value.is_null() || value.as_bool() == Some(false) {
             return Ok(());
         }
@@ -100,10 +122,10 @@ impl<'a, 'js> Decoder<'a, 'js> {
         }
         let first: Value = list.get(0)?;
         match first.as_int().and_then(Kind::numbered) {
-            Some(kind) => found.push(self.node(kind, value)?),
+            Some(kind) => take(self, kind, value)?,
             None => {
                 for index in 0..list.len() {
-                    self.gather(&list.get(index)?, found)?;
+                    self.each_made(&list.get(index)?, take)?;
                 }
             }
         }
@@ -111,7 +133,13 @@ impl<'a, 'js> Decoder<'a, 'js> {
         Ok(())
     }
 
-    fn node(&mut self, kind: Kind, value: &Value<'js>) -> Read<Found> {
+    /// Reads what a function of the library made. What is wrong with it is told with its name.
+    fn named<T>(
+        &mut self,
+        kind: Kind,
+        value: &Value<'js>,
+        read: impl FnOnce(&mut Self, Kind, &Made<'js>) -> Read<T>,
+    ) -> Read<T> {
         self.count += 1;
         if self.count > MOST_NODES {
             return fault(format!("more than {MOST_NODES} nodes at one moment"));
@@ -120,14 +148,16 @@ impl<'a, 'js> Decoder<'a, 'js> {
             let entry = value.as_array().map(|made| made.get::<Value>(index));
             entry.unwrap_or_else(|| Ok(Value::new_undefined(self.ctx.clone())))
         };
-        let (fields, children) = (entry(1)?, entry(2)?);
         let given = |value: Value<'js>| Some(value).filter(|value| !value.is_undefined());
-        let moves = Moves {
-            words: given(entry(3)?),
-            chars: given(entry(4)?),
+        let made = Made {
+            fields: entry(1)?,
+            children: entry(2)?,
+            moves: Moves {
+                words: given(entry(3)?),
+                chars: given(entry(4)?),
+            },
         };
-        self.build(kind, &fields, &children, &moves)
-            .map_err(|fault| fault.in_node(&label(kind, &fields)))
+        read(self, kind, &made).map_err(|fault| fault.in_node(&label(kind, &made.fields)))
     }
 
     /// The text of a node that a script wants to measure.
@@ -138,11 +168,7 @@ impl<'a, 'js> Decoder<'a, 'js> {
         let fields: Value = made.get(1)?;
         let own = Props::of(&fields, &self.names, &Kind::Text.fields())?;
         let width = text::width(&own)?;
-        let moves = Moves {
-            words: None,
-            chars: None,
-        };
-        text::text_node(&own, width, &moves, &self.names)
+        text::text_node(&own, width, &Moves::STILL, &self.names)
     }
 
     /// The picture that a `src` names.

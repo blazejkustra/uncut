@@ -94,6 +94,92 @@ A radial fill reaches the edges of the node's box and **stretches with it**: in 
 
 **Where letters sit in a line**: `measure` tells it for every font. (DM Sans at `lineHeight` 1.2, from the top of the text's box: the baseline at 0.94 × `size`, capitals 0.70 × `size` high, small letters 0.53 × `size`.)
 
+## Solids and globes
+
+`scene3d` is a box of the picture with solids in it. It lies between the other nodes like any of them, takes `x`, `y`, `opacity`, `blur` and so on, and is transparent where no solid is.
+
+```js
+import { scene3d, group3d, box3d, plane3d, group, rect, text, spring, mix } from "uncut";
+
+export default function render(t, { width: W, height: H }) {
+  const screen = group({ w: 540, h: 1170 }, [
+    rect({ w: 540, h: 1170, fill: "#f8f9fb" }),
+    text({ x: 48, y: 120, text: "Good morning", size: 64, weight: 700, color: "#14171c" }),
+  ]);
+  const land = spring(t, "spring.land");
+  return scene3d({ w: W, h: H, camera: { position: [0, 0.6, 7], target: [0, 0, 0], fov: 32 },
+    lights: [{ type: "directional", position: [3, 5, 6], intensity: 2.2, shadow: true }] }, [
+    group3d({ position: [0, mix(-5, 0, land), 0], rotation: [0, mix(-90, -14, land), 0] }, [
+      box3d({ size: [1.6, 3.4, 0.17], radius: 0.24, material: { color: "#1b1c1f", metalness: 0.9, roughness: 0.3 } }),
+      plane3d({ position: [0, 0, 0.087], size: [1.5, 3.25], radius: 0.18, material: { unlit: true, map: screen } }),
+    ]),
+  ]);
+}
+```
+
+Units are the scene's own: x right, y **up**, z towards the viewer, around the middle of the box. With the camera at `[0, 0, 8]` and `fov` 32 (both the default) the box shows about 4.6 units from top to bottom.
+
+| Node | Own fields |
+|---|---|
+| `scene3d(props, [solids])` | `camera: { position, target, fov }` (move it with `keys`), `environment`: `"studio"` (default, soft boxes that metal reflects), `"soft"` or `"none"`, `lights` (up to 8): `type` `"directional"` (default) or `"point"`, `position`, `intensity` (1), `color`, `shadow: true` (the first directional light that asks for it casts them; put a `plane3d` behind or below to catch them). At most 8 scenes in a frame. |
+| `group3d(props, [solids])` | Moves solids together |
+| `box3d` | `size: [w, h, depth]`, `radius` rounds its edges |
+| `plane3d` | `size: [w, h]`, `radius` of its corners. Faces the viewer; a floor has `rotation: [-90, 0, 0]` |
+| `sphere3d` | `radius` (0.5) |
+| `cylinder3d` | `radius` (0.5) or `[top, bottom]` (a 0 makes a cone), `height` (1), `bevel`. Stands upright |
+| `ring3d` | `radius` (0.5), `tube` (0.1) |
+| `path3d` | `d` (SVG path data, holes too), `size: [w, h]`, `depth` (0.2), `bevel`: a logo with thickness |
+| `text3d` | `text`, `size` (0.5), `depth` (0.2), `bevel`, `weight`, `font`, `italic`, `letterSpacing`, `lineHeight`, `align`, and `chars: (i, char, count) => ({ position, rotation, scale, opacity, color })`, relative to each letter's own middle. Its middle is at `position`. |
+| `globe` | A flat node, anchored at its centre: the Earth in dots. `r` (300), `rotation` (degrees; 0 has longitude 0 in the middle, more brings the east), `speed` (degrees a second), `tilt` (18), `dots` (6000), the colours `dot`, `sphere`, `rim`, and `arcs: [{ from: [lat, lon], to: [lat, lon], progress: 0..1, color, width: 3, height: 0.25 }]` |
+
+Every solid takes `position`, `rotation` (degrees about x, y, z), `scale`, `opacity`, `at`, `out`, `id`, `name` and `material`: `color`, `metalness` (0), `roughness` (0.5), `emissive` (a colour that shines by itself), `opacity`, `unlit: true` (exactly its own colours, for screens) and `map`: one flat node with `w` and `h`, drawn on the surface and free to move with `t`. Give it the shape of the surface.
+
+`globePoint(props, [lat, lon], lift)` gives `{ x, y, front }` for a globe with the same props: where to put a pin or a name. `front` is above 0 on the near side: hide it behind with `opacity: progress(front, 0, 0.15)`.
+
+## Uncut's own interface
+
+`ui` draws the parts of Uncut's window, for a film about Uncut. Every part is a node with `x`, `y`, `scale`, `anchor`, `opacity` and the like, at the size it has in the app: the window is 1440 × 900. Scale it, or look at it through `camera`. Words are 11 to 14 px there, so push in until what has to be read is 3 % of the picture's height or more.
+
+Give a part `time: t` and it plays: whatever has an `at` arrives then. Without `time` everything has happened. Show only what is true of the product and of this project: no invented scores or results.
+
+| Part | Fields |
+|---|---|
+| `ui.editor` | `title`, `view`, `exportLabel`, `press`, `radius` (12), and the parts inside by their own fields: `library`, `viewer`, `agent`, `timeline`, `inspector` (in place of the agent), `export` (the dialog over the window). `false` leaves a part out. |
+| `ui.timeline` | `w`, `h`, `clips: [{ track: "Titles", kind, name, start, duration, image, isSelected, isChanged, at }]`, `playhead`, `seconds` shown. Kinds: `video`, `speech`, `music`, `sound`, `text`, `graphic`, `captions`, `sequence` |
+| `ui.viewer` | `frame` (a picture), `canvas: [1920, 1080]`, `time`, `isPlaying` |
+| `ui.library` | `title`, `tab` (0 to 7), `media: [{ name, image, duration, at }]` |
+| `ui.agent` | `items`, each one of `{ message }`, `{ step, done, took }` (turns until `done`), `{ note }`, `{ reply }` (written out), `{ edits: ["Added a title"] }`, `{ review }`, with its `at`; `composer`, `ask` (a question above it, with `at`), `isBusy`, `name` |
+| `ui.composer` | `text`, `typeAt`, `perSecond` (24), `sendAt`, `model`, `effort`, `mode`, `placeholder`, `w` |
+| `ui.message`, `ui.toolRow`, `ui.changes`, `ui.question`, `ui.review` | One piece of the chat: `text`; `label`, `took`, `at`, `done`; `title`, `edits`; `title`, `text`, `yes`, `no`; `title`, `scores: { hook: 6 }`, `notes: [{ text, time, image }]` |
+| `ui.storyboard` | `title`, `facts: [["Length", "24 seconds"]]`, `beats: [{ title, text, note, start, end, image, at }]`, `status` |
+| `ui.export` | `frame`, `file`, `length`, `quality` (`"Draft"`, `"Standard"`, `"High"`), `progress` 0 to 1, `status`, `details`, `press` |
+| `ui.inspector`, `ui.menu` | `sections: [{ title, rows: [{ label, value, amount, on, color }] }]`; `items: [{ label, icon, keys, isDanger }, "-"]`, `active` |
+| `ui.topBar`, `ui.button`, `ui.icon`, `ui.cursor` | `title`, `view`; `label`, `kind` (`primary`, `secondary`, `quiet`, `danger`), `icon`, `press`; `icon`, `size`, `color`; what `cursorPath` gives, `size` (28), and with `agent: "Editor"` the agent's own pointer |
+
+A picture (`image`, `frame`) is the id of a media, a file in graphics/ or a list of nodes drawn on 1920 × 1080.
+
+`ui.frame("editor", props, "agent.composer.send")` gives the box `{ x, y, w, h }` of something inside a part with these props, for `cursorPath`, `camera.frame` or a node of your own beside it. An unknown name is answered with all there are, such as `timeline.clip.0`, `timeline.track.Titles`, `agent.item.2`, `library.media.1`, `viewer.frame`, `export.high`. `ui.colors` has the colours.
+
+```js
+import { ui, camera, cursorPath, group } from "uncut";
+
+export default function render(t, { width, height }) {
+  const editor = {
+    time: t, title: "Ridge walk",
+    timeline: { clips: [{ track: "Main", name: "Lake", start: 0, duration: 6 }, { track: "Titles", kind: "text", name: "Above the lake", start: 1, duration: 3, at: 2.4, isChanged: true }] },
+    agent: {
+      items: [{ message: "Add a title", at: 1.55 }, { step: "Placed a title", at: 1.9, done: 2.4 }],
+      composer: { text: "Add a title", typeAt: 0.3, sendAt: 1.4 },
+    },
+  };
+  const send = ui.frame("editor", editor, "agent.composer.send");
+  const close = camera.frame(ui.frame("editor", editor, "agent.composer"), { width, height, fit: true, safe: width * 0.12 });
+  const cam = camera.at(t, [{ at: 0, ...close }, { at: 1.6, x: 720, y: 450, zoom: width / 1440 }], { height });
+  const pointer = cursorPath(t, [{ x: 1200, y: 700, at: 0 }, { x: send.x + 14, y: send.y + 14, click: 1.4 }]);
+  return group(camera.look(cam, width, height), [ui.editor(editor), ui.cursor(pointer)]);
+}
+```
+
 ## Idioms
 
 - **In and out**: `const p = spring(t - 0.2) * (1 - progress(t, duration - 0.4, 0.4))`, then `opacity: p, y: y + 40 * (1 - p)`.

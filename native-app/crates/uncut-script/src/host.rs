@@ -1,13 +1,13 @@
 //! What the library asks of Rust.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use rquickjs::function::Func;
 use rquickjs::{Ctx, Exception, Object, Value};
 use uncut_maths::Spring;
-use uncut_scene::{Resolver, TextNode};
+use uncut_scene::{GlobeView, Resolver, TextNode};
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::color::mixed;
@@ -19,7 +19,10 @@ const MOST_LETTERS: usize = 10_000;
 const MOST_POINTS: usize = 5_000;
 const LARGEST_SIZE: f64 = 4_000.0;
 
-pub(crate) fn install(ctx: &Ctx, resolver: &SharedResolver) -> rquickjs::Result<()> {
+/// The seconds of the moment that is being drawn.
+pub(crate) type Clock = Rc<Cell<f64>>;
+
+pub(crate) fn install(ctx: &Ctx, resolver: &SharedResolver, clock: &Clock) -> rquickjs::Result<()> {
     let host = Object::new(ctx.clone())?;
     host.set("graphemes", Func::from(graphemes))?;
     host.set("mixColor", Func::from(mix_color))?;
@@ -30,6 +33,9 @@ pub(crate) fn install(ctx: &Ctx, resolver: &SharedResolver) -> rquickjs::Result<
     let own = Rc::clone(resolver);
     let points = move |ctx, node, count, seed| text_points(&ctx, &node, (count, seed), &own);
     host.set("textPoints", Func::from(points))?;
+    let own = Rc::clone(clock);
+    let place = move |globe, place| globe_point(globe, place, own.get());
+    host.set("globePoint", Func::from(place))?;
     ctx.globals().set("__host", host)
 }
 
@@ -50,6 +56,24 @@ fn spring(seconds: f64, stiffness: f64, damping: f64, mass: f64, velocity: f64) 
         velocity,
     };
     spring.value_at(seconds)
+}
+
+/// Where a place with a height above the ground is seen, from the globe's middle, and how much it
+/// faces the viewer. Without a time of its own the globe has turned until now.
+fn globe_point(globe: Vec<f64>, place: Vec<f64>, now: f64) -> Vec<f64> {
+    let ([radius, rotation, speed, tilt, time], [latitude, longitude, lift]) =
+        (&globe[..], &place[..])
+    else {
+        return vec![0.0; 3];
+    };
+    let seconds = if time.is_finite() { *time } else { now };
+    let view = GlobeView {
+        radius: *radius,
+        rotation: rotation + speed * seconds,
+        tilt: *tilt,
+    };
+    let seen = view.point([*latitude, *longitude], *lift);
+    vec![seen.x, seen.y, seen.front]
 }
 
 /// Width, height, lines, baseline, height of small letters and of capitals.

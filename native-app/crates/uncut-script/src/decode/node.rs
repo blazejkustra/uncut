@@ -9,12 +9,12 @@ use uncut_scene::{
 };
 
 use super::fields::{Field, Props};
-use super::text::{Moves, text_node};
+use super::text::text_node;
 use super::value::{
     WHITE, anchor, blend, color, dash, fill, fit, flag, glow, list, number, numbers, one_or_all,
     padding, place_across, place_along, positive, shadow, share, string, stroke, whole,
 };
-use super::{Decoder, Element, Found};
+use super::{Decoder, Element, Found, Made};
 use crate::color::parse_color;
 use crate::error::{Fault, Read, fault};
 
@@ -59,7 +59,7 @@ macro_rules! kinds {
                 match self { $(Self::$kind => $name),* }
             }
 
-            fn own_fields(self) -> &'static [Field] {
+            pub fn own_fields(self) -> &'static [Field] {
                 match self { $(Self::$kind => &[$(Field::$field),*]),* }
             }
         }
@@ -83,11 +83,39 @@ kinds! {
     Component "component" [Type, Props, Time],
     Confetti "confetti" [Time, Seed, Count, Origin, Angle, Spread, Velocity, Size, Colors],
     Particles "particles" [Points, Size, Colors],
+    Scene3d "scene3d" [Camera, Environment, Lights],
+    Globe "globe" [R, Rotation, Speed, Time, Tilt, Arcs, Dot, Dots, Sphere, Rim],
+    Group3d "group3d" [],
+    Box3d "box3d" [Size, Radius, Material],
+    Plane3d "plane3d" [Size, Radius, Material],
+    Sphere3d "sphere3d" [Radius, Material],
+    Cylinder3d "cylinder3d" [Radius, Height, Bevel, Material],
+    Ring3d "ring3d" [Radius, Tube, Material],
+    Text3d "text3d" [
+        Text, Size, Depth, Bevel, Font, Weight, Italic, LetterSpacing, LineHeight, Align, Tabular,
+        Chars, Material
+    ],
+    Path3d "path3d" [D, Size, Depth, Bevel, Material],
 }
 
 impl Kind {
     pub fn numbered(number: i32) -> Option<Self> {
         KINDS.get(usize::try_from(number).ok()?).copied()
+    }
+
+    /// Only a scene3d and a group3d hold those.
+    pub fn is_solid(self) -> bool {
+        matches!(
+            self,
+            Self::Group3d
+                | Self::Box3d
+                | Self::Plane3d
+                | Self::Sphere3d
+                | Self::Cylinder3d
+                | Self::Ring3d
+                | Self::Text3d
+                | Self::Path3d
+        )
     }
 
     pub fn fields(self) -> [&'static [Field]; 2] {
@@ -101,17 +129,14 @@ struct Common {
 }
 
 impl<'js> Decoder<'_, 'js> {
-    pub(super) fn build(
-        &mut self,
-        kind: Kind,
-        fields: &Value<'js>,
-        children: &Value<'js>,
-        moves: &Moves<'js>,
-    ) -> Read<Found> {
-        let own = Props::of(fields, &self.names, &kind.fields())?;
-        let holds_children = matches!(kind, Kind::Group | Kind::Row | Kind::Column);
-        if !holds_children && !children.is_undefined() && !children.is_null() {
-            return fault("can't hold children: put them in a group");
+    pub(super) fn build(&mut self, kind: Kind, made: &Made<'js>) -> Read<Found> {
+        if kind.is_solid() {
+            return fault("is a solid: put it in a scene3d({ w, h, camera }, [ … ])");
+        }
+        let own = Props::of(&made.fields, &self.names, &kind.fields())?;
+        let children = &made.children;
+        if !matches!(kind, Kind::Group | Kind::Row | Kind::Column | Kind::Scene3d) {
+            made.refuse_children()?;
         }
         let common = self.common(kind, &own)?;
         let size = [common.node.w, common.node.h];
@@ -121,7 +146,7 @@ impl<'js> Decoder<'_, 'js> {
             Kind::Rect | Kind::Ellipse | Kind::Path => self.shape(kind, &own, size)?,
             Kind::Arc => return self.arc(&own, common),
             Kind::Text => {
-                let text = text_node(&own, size[0], moves, &self.names)?;
+                let text = text_node(&own, size[0], &made.moves, &self.names)?;
                 NodeContent::Text(Box::new(text))
             }
             Kind::Image => self.image(&own)?,
@@ -131,6 +156,8 @@ impl<'js> Decoder<'_, 'js> {
             Kind::Component => return self.component(&own, common),
             Kind::Confetti => self.confetti(&own)?,
             Kind::Particles => particles(&own)?,
+            Kind::Scene3d => self.space(&own, children)?,
+            _ => return self.whole_globe(&own, common),
         };
         let content = match own.read(Field::Tint, |tint| fill(tint, &self.names))? {
             Some(tint) => tinted(content, tint, size)?,
@@ -140,19 +167,7 @@ impl<'js> Decoder<'_, 'js> {
     }
 
     fn common(&mut self, kind: Kind, own: &Props<'js>) -> Read<Common> {
-        let at = own.read(Field::At, number)?;
-        let out = own.read(Field::Out, number)?;
-        let id = own.read(Field::Id, string)?;
-        let name = own.read(Field::Name, string)?;
-        if let Some(id) = &id {
-            self.elements.push(Element {
-                id: Arc::clone(id),
-                name,
-                kind: kind.name(),
-                at,
-                out,
-            });
-        }
+        let (id, is_there) = self.element(kind, own)?;
         let names = &self.names;
         let zero = |field| Ok::<_, Fault>(own.read(field, number)?.unwrap_or(0.0));
         let turn = [zero(Field::RotateX)?, zero(Field::RotateY)?];
@@ -162,8 +177,6 @@ impl<'js> Decoder<'_, 'js> {
             y: turn[1],
             perspective: perspective.unwrap_or(PERSPECTIVE).max(1.0),
         });
-        let is_after = at.is_none_or(|at| self.seconds >= at);
-        let is_before = out.is_none_or(|out| self.seconds < out);
         let node = Node {
             id,
             x: zero(Field::X)?,
@@ -183,10 +196,40 @@ impl<'js> Decoder<'_, 'js> {
             blend: own.read(Field::Blend, blend)?.unwrap_or_default(),
             ..Node::group(Vec::new())
         };
-        Ok(Common {
-            node,
-            is_there: is_after && is_before,
-        })
+        Ok(Common { node, is_there })
+    }
+
+    /// Its id, and whether it is on screen.
+    fn element(&mut self, kind: Kind, own: &Props<'js>) -> Read<(Option<Arc<str>>, bool)> {
+        let at = own.read(Field::At, number)?;
+        let out = own.read(Field::Out, number)?;
+        let id = own.read(Field::Id, string)?;
+        let name = own.read(Field::Name, string)?;
+        if let Some(id) = &id {
+            self.elements.push(Element {
+                id: Arc::clone(id),
+                name,
+                kind: kind.name(),
+                at,
+                out,
+            });
+        }
+        Ok((id, self.is_there(at, out)))
+    }
+
+    pub(super) fn is_there(&self, at: Option<f64>, out: Option<f64>) -> bool {
+        at.is_none_or(|at| self.seconds >= at) && out.is_none_or(|out| self.seconds < out)
+    }
+
+    fn whole_globe(&self, own: &Props<'js>, common: Common) -> Read<Found> {
+        let globe = self.globe(own)?;
+        let side = 2.0 * globe.radius;
+        let mut found = common.with(NodeContent::Globe(Box::new(globe)));
+        found.node = found.node.sized(side, side);
+        if !own.has(Field::Anchor) {
+            found.node.anchor = [0.5, 0.5];
+        }
+        Ok(found)
     }
 
     fn group(

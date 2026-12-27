@@ -89,7 +89,9 @@ pub fn whole(body: &str) -> String {
         "import * as uncut from \"uncut\";\n\
          const {{ group, row, column, rect, ellipse, path, arc, text, image, svg, footage, shader, \
          component, confetti, particles, spring, springs, keys, progress, ease, mix, clamp, random, \
-         noise, measure, textPoints, typewriter, countUp, formatNumber, camera, cursorPath }} = uncut;\n\
+         noise, measure, textPoints, typewriter, countUp, formatNumber, camera, cursorPath, \
+         scene3d, group3d, box3d, plane3d, sphere3d, cylinder3d, ring3d, text3d, path3d, globe, \
+         globePoint, ui }} = uncut;\n\
          export default function render(t, info) {{\n{body}\n}}\n"
     )
 }

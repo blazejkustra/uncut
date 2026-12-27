@@ -29,6 +29,13 @@ pub(super) struct Moves<'js> {
     pub chars: Option<Value<'js>>,
 }
 
+impl Moves<'_> {
+    pub const STILL: Self = Self {
+        words: None,
+        chars: None,
+    };
+}
+
 pub(super) fn text_node<'js>(
     own: &Props<'js>,
     width: Option<f64>,
@@ -198,18 +205,42 @@ fn parts<'js>(text: &str, moves: &Moves<'js>, names: &Names<'js>) -> Read<Vec<Te
         (None, Some(made)) => (made, letters(text), "chars"),
         (None, None) => return Ok(Vec::new()),
     };
+    let parts = each_part(made, places, field, |value, range| {
+        value.map(|value| part(value, range, names)).transpose()
+    })?;
+    Ok(parts.into_iter().flatten().collect())
+}
+
+/// Reads what a function gave for each part, or nothing where it gave nothing.
+fn each_part<'js, T>(
+    made: &Value<'js>,
+    places: Vec<Range<usize>>,
+    field: &str,
+    read: impl Fn(Option<&Value<'js>>, Range<usize>) -> Read<T>,
+) -> Read<Vec<T>> {
     let Some(list) = made.as_array() else {
         return fault(format!("{field} must give a list, got {}", described(made)));
     };
     let mut parts = Vec::with_capacity(places.len());
     for (index, range) in places.into_iter().enumerate().take(list.len()) {
         let value: Value = list.get(index)?;
-        if !value.is_undefined() && !value.is_null() {
-            let read = part(&value, range, names);
-            parts.push(read.map_err(|fault| fault.in_entry(index).in_field(field))?);
-        }
+        let given = Some(&value).filter(|value| !value.is_undefined() && !value.is_null());
+        let part = read(given, range);
+        parts.push(part.map_err(|fault| fault.in_entry(index).in_field(field))?);
     }
     Ok(parts)
+}
+
+/// The letters of a text in three directions, each with how it stands.
+pub(super) fn letter_moves<'js, T: Default>(
+    text: &str,
+    made: &Value<'js>,
+    read: impl Fn(&Value<'js>) -> Read<T>,
+) -> Read<Vec<(TextPart, T)>> {
+    each_part(made, letters(text), "chars", |value, range| {
+        let own = value.map(&read).transpose()?.unwrap_or_default();
+        Ok((TextPart::still(range), own))
+    })
 }
 
 fn part<'js>(value: &Value<'js>, range: Range<usize>, names: &Names<'js>) -> Read<TextPart> {

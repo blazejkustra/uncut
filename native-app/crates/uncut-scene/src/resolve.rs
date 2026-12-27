@@ -19,6 +19,7 @@ use crate::node::{Node, NodeContent, Outline, Shape};
 use crate::on_pixels::Grid;
 use crate::pieces::{confetti, particles};
 use crate::shapes::{box_geometry, sector_path, trimmed};
+use crate::space::Meshes;
 use crate::svg::Drawing;
 use crate::text::{
     Bitmaps, DrawingFonts, Fonts, Laid, LetterHeights, TextEngine, TextNode, points_in,
@@ -40,6 +41,7 @@ pub struct Resolver {
     pub(crate) text: TextEngine,
     pub(crate) bitmaps: Bitmaps,
     paths: HashMap<Arc<str>, Arc<BezPath>>,
+    pub(crate) meshes: Meshes,
     drawings: HashMap<Arc<str>, Arc<Drawing>>,
 }
 
@@ -47,8 +49,8 @@ pub struct Resolver {
 pub(crate) struct Scene {
     canvas: [f64; 2],
     pictures: Vec<PictureRef>,
-    path: Vec<String>,
-    grid: Grid,
+    pub(crate) path: Vec<String>,
+    pub(crate) grid: Grid,
     pub(crate) counts: Counts,
 }
 
@@ -101,6 +103,7 @@ impl Resolver {
             drawing_fonts: None,
             bitmaps: Bitmaps::default(),
             paths: HashMap::new(),
+            meshes: Meshes::default(),
             drawings: HashMap::new(),
         }
     }
@@ -201,7 +204,7 @@ impl Resolver {
     }
 
     /// The node with its anchor at a place in its parent.
-    fn put(
+    pub(crate) fn put(
         &mut self,
         node: &Node,
         at: [f64; 2],
@@ -307,7 +310,9 @@ impl Resolver {
             NodeContent::Image { .. }
             | NodeContent::Shader(_)
             | NodeContent::Particles(_)
-            | NodeContent::Confetti(_) => scene.canvas,
+            | NodeContent::Confetti(_)
+            | NodeContent::Space(_) => scene.canvas,
+            NodeContent::Globe(globe) => [2.0 * globe.radius; 2],
             NodeContent::Group { .. } | NodeContent::Shape(_) => [0.0, 0.0],
         };
         Ok(own([
@@ -410,6 +415,20 @@ impl Resolver {
             NodeContent::Confetti(node) => {
                 scene.count_pieces(node.count)?;
                 push_pieces(confetti(node, size), place, out);
+            }
+            NodeContent::Space(space) if !size.contains(&0.0) => {
+                out.push(Command::Space {
+                    space: Arc::new(self.space(space, scene)?),
+                    size,
+                    place,
+                    opacity: 1.0,
+                });
+            }
+            NodeContent::Space(_) => {}
+            NodeContent::Globe(globe) => {
+                scene.count_pieces(globe.dots / 4)?;
+                let middle = own.center().to_vec2();
+                out.extend(globe.commands(place * Affine::translate(middle)));
             }
         }
         Ok(())
@@ -514,7 +533,11 @@ impl Resolver {
         Ok(())
     }
 
-    fn path(&mut self, data: &Arc<str>, scene: &Scene) -> Result<Arc<BezPath>, SceneError> {
+    pub(crate) fn path(
+        &mut self,
+        data: &Arc<str>,
+        scene: &Scene,
+    ) -> Result<Arc<BezPath>, SceneError> {
         if let Some(path) = self.paths.get(data) {
             return Ok(Arc::clone(path));
         }

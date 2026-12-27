@@ -328,6 +328,9 @@ fn shaders_in(commands: &[Command]) -> Vec<&Shader> {
                 found.extend(shaders_in(&layer.commands));
                 found.extend(shaders_in(layer.mask.as_deref().unwrap_or_default()));
             }
+            Command::Space { space, .. } => {
+                found.extend(space.maps.iter().flat_map(|map| shaders_in(&map.commands)));
+            }
             _ => {}
         }
     }

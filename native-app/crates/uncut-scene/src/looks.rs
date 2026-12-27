@@ -266,7 +266,8 @@ fn fade(command: &mut Command, by: f64) {
         Command::Picture { opacity, .. }
         | Command::Drawing { opacity, .. }
         | Command::Shader { opacity, .. }
-        | Command::Pieces { opacity, .. } => *opacity *= by,
+        | Command::Pieces { opacity, .. }
+        | Command::Space { opacity, .. } => *opacity *= by,
         Command::Layer(layer) => layer.opacity *= by,
         Command::Clip { .. } | Command::Unclip => {}
     }

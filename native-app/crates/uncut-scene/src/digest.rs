@@ -5,9 +5,13 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::draw::PictureRef;
+use crate::globe::{Globe, GlobeArc};
 use crate::node::{
     Blend, Cap, Color, Confetti, Fill, Fit, Flex, Glow, Node, NodeContent, Outline, Particles,
     Place, Sector, Shader, Shadow, Shape, Stroke, Tilt,
+};
+use crate::space::{
+    Camera, Environment, Form, Lamp, LetterMove, Letters3d, Material, Pose, Solid, Space,
 };
 use crate::text::{
     FontName, Marker, Panel, TextAlign, TextNode, TextPart, TextSpan, TextStyle, TextWidth,
@@ -44,11 +48,13 @@ digest_hashed!(
     u8,
     usize,
     u32,
+    u64,
     str,
     String,
     Range<usize>,
     Blend,
     Cap,
+    Environment,
     Fit,
     FontName,
     Place,
@@ -171,6 +177,73 @@ digest_fields!(Confetti {
     velocity,
     size,
     colors,
+});
+digest_fields!(Globe {
+    radius,
+    rotation,
+    tilt,
+    dots,
+    dot,
+    sphere,
+    rim,
+    arcs,
+});
+digest_fields!(GlobeArc {
+    from,
+    to,
+    progress,
+    color,
+    width,
+    height
+});
+digest_fields!(Camera {
+    position,
+    target,
+    fov
+});
+digest_fields!(Lamp {
+    position,
+    is_point,
+    intensity,
+    color,
+    casts_shadow
+});
+digest_fields!(Space {
+    camera,
+    environment,
+    lamps,
+    solids
+});
+digest_fields!(Material {
+    color,
+    metalness,
+    roughness,
+    emissive,
+    is_unlit,
+    map
+});
+digest_fields!(Pose {
+    position,
+    rotation,
+    scale
+});
+digest_fields!(Solid {
+    id,
+    pose,
+    opacity,
+    material,
+    form
+});
+digest_fields!(Letters3d {
+    text,
+    depth,
+    bevel,
+    moves
+});
+digest_fields!(LetterMove {
+    pose,
+    opacity,
+    color
 });
 digest_fields!(Shadow { x, y, blur, color });
 digest_fields!(Shape {
@@ -326,6 +399,39 @@ impl Digest for PictureRef {
     }
 }
 
+impl Digest for Form {
+    fn digest(&self, hasher: &mut DefaultHasher) {
+        match self {
+            Self::Group(solids) => {
+                0_u8.digest(hasher);
+                solids.digest(hasher);
+            }
+            Self::Box { size, radius } => (1_u8, (*size, *radius)).digest(hasher),
+            Self::Plane { size, radius } => (2_u8, (*size, *radius)).digest(hasher),
+            Self::Sphere { radius } => (3_u8, *radius).digest(hasher),
+            Self::Cylinder {
+                radii,
+                height,
+                bevel,
+            } => (4_u8, (*radii, (*height, *bevel))).digest(hasher),
+            Self::Ring { radius, tube } => (5_u8, (*radius, *tube)).digest(hasher),
+            Self::Letters(letters) => {
+                6_u8.digest(hasher);
+                letters.digest(hasher);
+            }
+            Self::Path {
+                data,
+                size,
+                depth,
+                bevel,
+            } => {
+                (7_u8, (*size, (*depth, *bevel))).digest(hasher);
+                data.digest(hasher);
+            }
+        }
+    }
+}
+
 impl Digest for NodeContent {
     fn digest(&self, hasher: &mut DefaultHasher) {
         match self {
@@ -353,6 +459,14 @@ impl Digest for NodeContent {
             Self::Confetti(confetti) => {
                 8_u8.digest(hasher);
                 confetti.digest(hasher);
+            }
+            Self::Space(space) => {
+                9_u8.digest(hasher);
+                space.digest(hasher);
+            }
+            Self::Globe(globe) => {
+                10_u8.digest(hasher);
+                globe.digest(hasher);
             }
             Self::Shape(shape) => {
                 1_u8.digest(hasher);

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use kurbo::{Affine, Point, Rect};
 
 use crate::draw::{Command, DrawList, Layer, corners_of};
+use crate::resolve::scale_of;
 
 /// How long the shutter is open, and the pictures averaged over that time.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -117,6 +118,12 @@ fn moved(from: &Command, to: &Command) -> f64 {
             };
             pieces.iter().zip(&**others).map(way).fold(0.0, f64::max)
         }
+        (
+            Command::Space {
+                space, size, place, ..
+            },
+            Command::Space { space: other, .. },
+        ) => space.moved(other, *size) * scale_of(*place),
         _ => match (corners(from), corners(to)) {
             (Some(from), Some(to)) => way_between(from, to),
             _ => 0.0,
@@ -158,7 +165,9 @@ fn corners(command: &Command) -> Option<[Point; 4]> {
             (Rect::new(0.0, 0.0, width, height), place)
         }
         Command::Shader { size, place, .. } => (Rect::new(0.0, 0.0, size[0], size[1]), place),
-        Command::Pieces { .. } | Command::Unclip | Command::Layer(_) => return None,
+        Command::Pieces { .. } | Command::Space { .. } | Command::Unclip | Command::Layer(_) => {
+            return None;
+        }
     };
     Some(corners_of(own).map(|corner| *place * corner))
 }

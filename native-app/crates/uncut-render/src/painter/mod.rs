@@ -9,6 +9,7 @@ mod pictures;
 mod pieces;
 mod region;
 mod shader;
+mod space;
 
 use std::sync::Arc;
 
@@ -27,6 +28,7 @@ use vello_gpu::{
 };
 use wgpu::TextureView;
 
+use crate::space::Stage;
 use crate::textures::WORKING;
 use crate::workshop::Workshop;
 use crate::{Gpu, RenderError};
@@ -39,6 +41,7 @@ pub(crate) use pictures::rasterised;
 use outlines::{Outlines, Pen, has_colours};
 use pictures::{Patch, Rasters, Sitting, fitted};
 use pieces::PiecePress;
+use space::Boxed;
 
 /// A blur of fewer pixels than this isn't seen.
 const LEAST_SIGMA: f64 = 0.1;
@@ -57,6 +60,7 @@ pub(crate) struct Painter {
     rasters: Rasters,
     outlines: Outlines,
     pieces: PiecePress,
+    stage: Option<Stage>,
     textures: u64,
     /// `Manner::grown` of what is being painted.
     grown: f64,
@@ -106,6 +110,7 @@ impl Painter {
             rasters: Rasters::default(),
             outlines: Outlines::default(),
             pieces: PiecePress::new(&gpu.device),
+            stage: None,
             textures: 0,
             grown: 1.0,
         }
@@ -115,6 +120,7 @@ impl Painter {
         self.rasters.clear();
         self.outlines.clear();
         self.spare.clear();
+        self.stage = None;
         self.renderer.reset_and_shrink(&mut self.resources);
     }
 
@@ -374,6 +380,20 @@ impl Painter {
                     ..region
                 };
                 self.lay_region(canvas, &region, 1.0);
+            }
+            Command::Space {
+                space,
+                size,
+                place,
+                opacity,
+            } => {
+                let own = Boxed {
+                    space,
+                    size: *size,
+                    place: *place,
+                    opacity: *opacity,
+                };
+                self.add_space(shop, &own, lookup, base, canvas)?;
             }
             Command::Clip { geometry, place } => {
                 cut(&mut canvas.scene, geometry, canvas.base * *place);

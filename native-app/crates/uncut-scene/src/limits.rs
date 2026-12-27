@@ -4,6 +4,7 @@ use kurbo::BezPath;
 
 use crate::node::{Fill, MAX_STOPS, Node, Stroke};
 use crate::resolve::{Scene, SceneError};
+use crate::space::{Solid, Space};
 
 const MOST_NODES: usize = 20_000;
 const DEEPEST: usize = 64;
@@ -22,6 +23,9 @@ const MOST_DASHES: usize = 16;
 const MOST_REPEATS: f64 = 10_000.0;
 const MOST_PIECES: usize = 5000;
 const MOST_PIECES_TOGETHER: usize = 20_000;
+const MOST_SPACES: usize = 8;
+const MOST_LAMPS: usize = 8;
+const MOST_TRIANGLES: usize = 2_000_000;
 
 /// What one list has used so far.
 #[derive(Default)]
@@ -32,6 +36,8 @@ pub(crate) struct Counts {
     layers: usize,
     pieces: usize,
     primitives: usize,
+    spaces: usize,
+    triangles: usize,
 }
 
 impl Scene {
@@ -134,6 +140,66 @@ impl Scene {
         if self.counts.primitives > MOST_PRIMITIVES {
             let what = "letters, pieces and segments of paths";
             return Err(self.refuse(format!("{what}: at most {MOST_PRIMITIVES} in a frame")));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check_space(&mut self, space: &Space) -> Result<(), SceneError> {
+        self.counts.spaces += 1;
+        if self.counts.spaces > MOST_SPACES {
+            return Err(self.refuse(format!("at most {MOST_SPACES} scene3d in a frame")));
+        }
+        if space.lamps.len() > MOST_LAMPS {
+            return Err(self.refuse(format!("a scene3d has at most {MOST_LAMPS} lights")));
+        }
+        let camera = &space.camera;
+        if !(1.0..=170.0).contains(&camera.fov) {
+            return Err(self.refuse(format!("a fov of {}: it goes from 1 to 170", camera.fov)));
+        }
+        let lamps = space.lamps.iter().flat_map(|lamp| lamp.position);
+        self.check_lengths(
+            camera
+                .position
+                .into_iter()
+                .chain(camera.target)
+                .chain(lamps),
+        )
+    }
+
+    pub(crate) fn enter_solid(&mut self, solid: &Solid, name: String) -> Result<(), SceneError> {
+        self.path.push(name);
+        self.counts.nodes += 1;
+        self.counts.depth += 1;
+        if self.counts.nodes > MOST_NODES {
+            return Err(self.refuse(format!("a frame has at most {MOST_NODES} nodes")));
+        }
+        if self.counts.depth > DEEPEST {
+            return Err(self.refuse(format!("groups go at most {DEEPEST} deep")));
+        }
+        let pose = &solid.pose;
+        let numbers = [pose.position, pose.rotation, pose.scale];
+        self.check_lengths(numbers.into_iter().flatten())
+    }
+
+    pub(crate) fn leave_solid(&mut self) {
+        self.counts.depth -= 1;
+        self.path.pop();
+    }
+
+    fn check_lengths(&self, mut numbers: impl Iterator<Item = f64>) -> Result<(), SceneError> {
+        let is_wrong = |number: f64| !number.is_finite() || number.abs() > FARTHEST;
+        if numbers.any(is_wrong) {
+            return Err(self.refuse(format!("a number is beyond {FARTHEST}")));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn count_triangles(&mut self, count: usize) -> Result<(), SceneError> {
+        self.counts.triangles += count;
+        if self.counts.triangles > MOST_TRIANGLES {
+            return Err(self.refuse(format!(
+                "solids: at most {MOST_TRIANGLES} triangles in a frame"
+            )));
         }
         Ok(())
     }

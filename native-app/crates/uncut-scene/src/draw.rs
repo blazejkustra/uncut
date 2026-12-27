@@ -6,6 +6,7 @@ use std::sync::Arc;
 use kurbo::{Affine, BezPath, Point, Rect, RoundedRect, RoundedRectRadii, Shape as _, Vec2};
 
 use crate::node::{Blend, Cap, Color, Fill, Fit, Shader};
+use crate::space::SpaceDrawing;
 use crate::svg::Drawing;
 use crate::text::Laid;
 
@@ -160,6 +161,13 @@ pub enum Command {
     },
     Pieces {
         pieces: Arc<[Piece]>,
+        place: Affine,
+        opacity: f64,
+    },
+    /// Solids seen through a box of this size.
+    Space {
+        space: Arc<SpaceDrawing>,
+        size: [f64; 2],
         place: Affine,
         opacity: f64,
     },
@@ -409,6 +417,9 @@ impl Command {
                 let around = boxes.reduce(|all, one| all.union(one))?;
                 Some(place.transform_rect_bbox(around))
             }
+            Self::Space {
+                space, size, place, ..
+            } => Some(place.transform_rect_bbox(space.seen(*size)?)),
             Self::Clip { .. } | Self::Unclip => None,
             Self::Layer(layer) => layer.bounds(),
         }

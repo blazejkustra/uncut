@@ -62,6 +62,7 @@ glam = "=0.34.4"
 glifo = { version = "=0.6.0", default-features = false, features = ["std"] }
 gltf = "=1.4.1"
 half = "=2.7.1"
+i_overlay = "=9.5.0"
 kurbo = "=0.13.2"
 lyon_tessellation = "=1.0.23"
 naga = "=30.0.2"

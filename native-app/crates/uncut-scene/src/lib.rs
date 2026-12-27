@@ -5,6 +5,7 @@ mod component;
 mod digest;
 mod draw;
 mod flex;
+mod globe;
 mod letters;
 mod limits;
 mod looks;
@@ -13,6 +14,7 @@ mod on_pixels;
 mod pieces;
 mod resolve;
 mod shapes;
+mod space;
 mod sub_frames;
 mod svg;
 mod text;
@@ -23,11 +25,16 @@ pub use draw::{
     ItemFrame, Layer, Letters, Light, Paint, PictureRef, PictureSource, Piece, Shade, StrokeLine,
     bounds_of, corners_of,
 };
+pub use globe::{Globe, GlobeArc, GlobePoint, GlobeView};
 pub use node::{
     Blend, Cap, Color, Confetti, Fill, Fit, Flex, Glow, MAX_STOPS, Node, NodeContent, Outline,
     Particles, Place, Sector, Shader, Shadow, Shape, Stop, Stroke, Tilt,
 };
 pub use resolve::{Resolver, SceneError, scale_of, turn};
+pub use space::{
+    Camera, Corner, Environment, Form, Lamp, LetterMove, Letters3d, Map, Material, Matrix, Part,
+    Pose, Solid, Space, SpaceDrawing, Triangles, Vector,
+};
 pub use sub_frames::Shutter;
 pub use svg::Drawing;
 pub use text::{

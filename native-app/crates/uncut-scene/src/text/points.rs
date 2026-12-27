@@ -5,7 +5,7 @@ use skrifa::instance::{LocationRef, NormalizedCoord, Size};
 use skrifa::outline::OutlinePen;
 use skrifa::{FontRef, GlyphId, MetadataProvider as _};
 
-use super::{Laid, Run};
+use super::{Laid, PlacedGlyph, Run};
 use crate::pieces::Random;
 
 /// Lines per letter height that a first count of the area takes.
@@ -105,7 +105,7 @@ fn edges_of(laid: &Laid) -> Vec<Edge> {
     for run in laid.runs.iter().filter(|run| !run.has_pictures) {
         let mut last = Point::ZERO;
         let mut start = Point::ZERO;
-        kurbo::flatten(outline_of(run), FLATNESS, |element| {
+        kurbo::flatten(outline_of(run, &run.glyphs), FLATNESS, |element| {
             let to = match element {
                 PathEl::MoveTo(to) => {
                     (last, start) = (to, to);
@@ -130,8 +130,8 @@ fn edge(from: Point, to: Point) -> Option<Edge> {
     (from.y != to.y).then_some(Edge { top, bottom, turn })
 }
 
-/// The letters of a run where they stand. Empty for a font that can't be read.
-fn outline_of(run: &Run) -> BezPath {
+/// Letters of a run where they stand. Empty for a font that can't be read.
+pub(crate) fn outline_of(run: &Run, letters: &[PlacedGlyph]) -> BezPath {
     let mut outline = BezPath::new();
     let Ok(font) = FontRef::from_index(run.font.data.as_ref(), run.font.index) else {
         return outline;
@@ -142,7 +142,7 @@ fn outline_of(run: &Run) -> BezPath {
         .map(|coord| NormalizedCoord::from_bits(*coord))
         .collect();
     let glyphs = font.outline_glyphs();
-    for placed in &run.glyphs {
+    for placed in letters {
         let mut pen = Pen(BezPath::new());
         let settings = (Size::new(run.size), LocationRef::new(&coords));
         let glyph = glyphs.get(GlyphId::new(placed.id));

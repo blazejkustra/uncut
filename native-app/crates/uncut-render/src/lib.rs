@@ -18,6 +18,7 @@ mod plan;
 mod programs;
 mod readback;
 mod shaded;
+mod space;
 mod target;
 mod textures;
 mod tone;

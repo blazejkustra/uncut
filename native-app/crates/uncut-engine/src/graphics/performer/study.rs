@@ -1,6 +1,6 @@
 //! What there is to know about a script before anyone sees it.
 
-use uncut_scene::{FontName, Node, NodeContent, TextNode};
+use uncut_scene::{FontName, Form, Node, NodeContent, Solid, TextNode};
 use uncut_script::{FoundElements, check, found_elements};
 
 use super::*;
@@ -111,6 +111,20 @@ fn each_text(nodes: &[Node], see: &mut dyn FnMut(&TextNode)) {
                 }
             }
             NodeContent::Flex(flex) => each_text(&flex.children, see),
+            NodeContent::Space(space) => each_text_in_space(&space.solids, see),
+            _ => {}
+        }
+    }
+}
+
+fn each_text_in_space(solids: &[Solid], see: &mut dyn FnMut(&TextNode)) {
+    for solid in solids {
+        if let Some(map) = &solid.material.map {
+            each_text(std::slice::from_ref(map), see);
+        }
+        match &solid.form {
+            Form::Letters(letters) => see(&letters.text),
+            Form::Group(solids) => each_text_in_space(solids, see),
             _ => {}
         }
     }

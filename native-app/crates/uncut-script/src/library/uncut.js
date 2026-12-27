@@ -19,6 +19,16 @@ export const shader = node(11);
 export const component = node(12);
 export const confetti = node(13);
 export const particles = node(14);
+export const scene3d = node(15);
+export const globe = node(16);
+export const group3d = node(17);
+export const box3d = node(18);
+export const plane3d = node(19);
+export const sphere3d = node(20);
+export const cylinder3d = node(21);
+export const ring3d = node(22);
+const plainText3d = node(23);
+export const path3d = node(24);
 
 const words = (content) => content.split(/\s+/).filter((word) => word !== "");
 const contentOf = (content) =>
@@ -37,6 +47,15 @@ export const text = (props, extra) => {
   if (!props.words && !props.chars) return made;
   const content = contentOf(props.text);
   made.push(parts(props.words, words(content), "words"), parts(props.chars, host.graphemes(content), "chars"));
+  return made;
+};
+
+export const text3d = (props, extra) => {
+  if (typeof props !== "object" || props === null || Array.isArray(props)) {
+    throw new TypeError('text3d takes one object: text3d({ text: "Hello", size: 0.5, depth: 0.1 })');
+  }
+  const made = plainText3d(props, extra);
+  if (props.chars) made.push(undefined, parts(props.chars, host.graphemes(contentOf(props.text)), "chars"));
   return made;
 };
 
@@ -179,6 +198,22 @@ export const measure = (content, style = {}) => {
 
 export const textPoints = (content, { count = 1000, seed = 1, ...style } = {}) =>
   host.textPoints(plainText({ ...style, text: content }), number(count, "count"), hash(seed));
+
+const ANCHORS = {
+  center: [0.5, 0.5], top: [0.5, 0], bottom: [0.5, 1], left: [0, 0.5], right: [1, 0.5],
+  "top-left": [0, 0], "top-right": [1, 0], "bottom-left": [0, 1], "bottom-right": [1, 1],
+};
+
+export const globePoint = (props, place, lift = 0) => {
+  const { x = 0, y = 0, r = 300, rotation = 0, speed = 0, tilt = 18, time, scale = 1, rotate = 0, anchor = "center" } = props;
+  if (!Array.isArray(place) || place.length !== 2) throw new TypeError("globePoint needs a place: [latitude, longitude]");
+  const seen = host.globePoint([r, rotation, speed, tilt, time ?? NaN], [...place, lift]);
+  const [ax, ay] = Array.isArray(anchor) ? anchor : ANCHORS[anchor] ?? ANCHORS.center;
+  const [sx, sy] = Array.isArray(scale) ? scale : [scale, scale];
+  const [dx, dy] = [(seen[0] + (1 - 2 * ax) * r) * sx, (seen[1] + (1 - 2 * ay) * r) * sy];
+  const [sin, cos] = [Math.sin((rotate * Math.PI) / 180), Math.cos((rotate * Math.PI) / 180)];
+  return { x: x + dx * cos - dy * sin, y: y + dx * sin + dy * cos, front: seen[2] };
+};
 
 const GLIDE_PEAK = 1.78;
 const glideLength = (from, to, { length, height }) => {

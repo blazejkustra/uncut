@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 pub use fonts::{FontName, Fonts, families_of};
 pub use layout::{Laid, Line, PanelRect, PlacedGlyph, Run};
-pub(crate) use points::points_in;
+pub(crate) use points::{outline_of, points_in};
 
 pub(crate) use drawing_fonts::DrawingFonts;
 pub(crate) use emoji::Bitmaps;
