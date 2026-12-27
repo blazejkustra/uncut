@@ -56,6 +56,6 @@ pub use modules::modules;
 pub use service::{Options, Service};
 pub use sounds::SoundPlaces;
 pub use uncut_agent::environment::Variables;
-pub use uncut_agent::run_as_mcp_bridge;
+pub use uncut_agent::{run_as_mcp_bridge, sound_of};
 pub use uncut_plugins::generators::Addresses as ServiceAddresses;
 pub use uncut_plugins::{Places as PluginPlaces, Starter, write_starter};

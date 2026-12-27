@@ -22,6 +22,8 @@ pub struct Talk {
     /// The user asked for one more, which shows as soon as it is there.
     awaits_agent: bool,
     pub chips: Vec<Chip>,
+    /// There are words in the message field.
+    pub is_writing: bool,
     /// A box drawn on the picture goes to the message.
     pub points_at_picture: bool,
     /// The timeline scrolls along with what the agents do.
@@ -97,6 +99,7 @@ impl Talk {
             unread: HashSet::new(),
             awaits_agent: false,
             chips: Vec::new(),
+            is_writing: false,
             points_at_picture: false,
             follows: false,
             model: None,

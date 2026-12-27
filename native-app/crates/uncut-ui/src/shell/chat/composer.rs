@@ -24,6 +24,7 @@ use crate::commands::act;
 use crate::desk::Models;
 use crate::menus::{Act, key_text};
 use crate::parts::{Button, Entry, Item, Look as _, Popups, Press, Tip, go_home, icon, words};
+use crate::session::Switched;
 use crate::theme;
 
 /// The ring shows from here on.
@@ -76,6 +77,7 @@ impl Composer {
         cx.subscribe_in(&draft, window, |this, _, event, window, cx| match event {
             InputEvent::Change => {
                 this.find(cx);
+                this.note_writing(cx);
                 cx.notify();
             }
             InputEvent::PressEnter { shift: false, .. } => this.send(window, cx),
@@ -84,6 +86,12 @@ impl Composer {
         })
         .detach();
         cx.observe(&models.talk, |_, _, cx| cx.notify()).detach();
+        let session = models.session.clone();
+        cx.subscribe_in(&session, window, |this, _, _: &Switched, window, cx| {
+            this.recalled = None;
+            this.set_text("", window, cx);
+        })
+        .detach();
         cx.subscribe_in(
             &models.talk,
             window,
@@ -118,6 +126,14 @@ impl Composer {
             draft.set_value(text, window, cx);
             draft.set_selected_range(cursor..cursor, cx);
         });
+        self.note_writing(cx);
+    }
+
+    fn note_writing(&self, cx: &mut Context<Self>) {
+        let is_writing = !self.draft.read(cx).value().trim().is_empty();
+        self.models
+            .talk
+            .update(cx, |talk, _| talk.is_writing = is_writing);
     }
 
     /// Starts a message for you to finish, unless one is being written.

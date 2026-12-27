@@ -1,6 +1,8 @@
 //! An item that follows an object in the footage, on the real service with Apple's Vision.
 
-use serde_json::Value;
+use std::fs;
+
+use serde_json::{Value, json};
 
 use crate::app::{App, At, middle};
 use crate::real::{Place, clips, import, make};
@@ -97,4 +99,20 @@ fn a_title_follows_the_object_in_the_box_as_one_edit() {
 
 fn title_has_no_keys(place: &Place) -> bool {
     title(place)["keys"].is_null()
+}
+
+#[test]
+fn a_clip_says_on_its_picture_how_far_its_cutout_is() {
+    let place = Place::new();
+    let mut app = place.with_clip(8);
+    let mut saved = place.saved();
+    let tracks = saved["tracks"].as_array_mut().unwrap();
+    let main = tracks.iter_mut().find(|track| track["role"] == "main");
+    main.unwrap()["items"][0]["effects"] = json!([{ "module": "effect.cutout" }]);
+    fs::write(place.film().join("project.json"), saved.to_string()).unwrap();
+    app.until("how far it is", |app| {
+        app.says_now("Removing the background…")
+    });
+    app.picture_now("cutout-progress");
+    app.until("the end", |app| !app.says_now("Removing the background"));
 }

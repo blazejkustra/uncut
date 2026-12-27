@@ -89,6 +89,16 @@ pub fn sound_words(profile: &str) -> &'static str {
     }
 }
 
+/// How strict the critic is, in a few words.
+pub fn sound_of<'a>(
+    brief: &Brief,
+    skills: &[String],
+    messages: impl Iterator<Item = &'a str>,
+) -> String {
+    let request = request_of(messages, "");
+    sound_words(sound_profile(Some(brief), skills, &request)).to_owned()
+}
+
 /// The name of the profile. Only the user's own words can say that there is nothing but music.
 pub fn sound_profile(brief: Option<&Brief>, skills: &[String], request: &str) -> &'static str {
     let mut words = vec![request];

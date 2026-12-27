@@ -304,6 +304,10 @@ fn take_news(shared: &Arc<Shared>, news: Result<Option<wire::AgentStateChange>, 
 }
 
 impl Agents for Team {
+    fn sound(&self, skills: &[String]) -> Option<String> {
+        self.shared.reader().sound(skills)
+    }
+
     fn watch(&self, tell: Box<dyn Fn(News) + Send + Sync>) {
         *self
             .shared

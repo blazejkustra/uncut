@@ -91,14 +91,28 @@ impl Generations {
 #[derive(Clone, Debug, PartialEq)]
 struct Pending {
     text: SharedString,
-    /// It is lost when nobody saves it. Everything else ends by itself.
-    is_unsaved: bool,
+    ends: Ends,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ends {
+    ByItself,
+    /// It is lost when nobody saves it.
+    Saved,
+    /// Only the user can send it.
+    Sent,
+}
+
+impl Pending {
+    fn is_lost(&self) -> bool {
+        self.ends != Ends::ByItself
+    }
 }
 
 fn running(text: impl Into<SharedString>) -> Pending {
     Pending {
         text: text.into(),
-        is_unsaved: false,
+        ends: Ends::ByItself,
     }
 }
 
@@ -119,7 +133,13 @@ fn of_project(models: &Models, cx: &App) -> Vec<Pending> {
     if let Some(trouble) = session.trouble().filter(|trouble| trouble.can_retry) {
         all.push(Pending {
             text: format!("The last change isn't saved. {}", trouble.why).into(),
-            is_unsaved: true,
+            ends: Ends::Saved,
+        });
+    }
+    if models.talk.read(cx).is_writing {
+        all.push(Pending {
+            text: "A message to the agent isn't sent. It won't be kept".into(),
+            ends: Ends::Sent,
         });
     }
     if models.desk.read(cx).is_recording {
@@ -281,7 +301,7 @@ impl LeaveSheet {
     /// Goes on by itself when the user said to wait and nothing is left.
     fn look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let left = pending(self.leave, &self.models, cx);
-        if left.is_empty() && self.waits {
+        if self.waits && left.iter().all(|it| it.ends == Ends::Sent) {
             self.finish(window, cx);
         } else if self.left != left {
             self.left = left;
@@ -306,7 +326,7 @@ impl LeaveSheet {
     fn wait(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.waits = true;
         cx.notify();
-        if self.left.iter().any(|it| it.is_unsaved) {
+        if self.left.iter().any(|it| it.ends == Ends::Saved) {
             let session = self.models.session.clone();
             session.update(cx, |session, cx| session.retry(window, cx));
         }
@@ -314,15 +334,16 @@ impl LeaveSheet {
 }
 
 /// What leaving at once is called, and what lets it end well.
-fn choices(leave: Leave, left: &[Pending]) -> (String, &'static str) {
-    let loses = left.iter().any(|it| it.is_unsaved);
-    let stops = left.iter().any(|it| !it.is_unsaved);
+fn choices(leave: Leave, left: &[Pending]) -> (String, Option<&'static str>) {
+    let has = |ends: Ends| left.iter().any(|it| it.ends == ends);
+    let (loses, stops) = (has(Ends::Saved), has(Ends::ByItself));
     let verb = leave.verb();
     match (loses, stops) {
-        (true, true) => (format!("Discard, stop and {verb}"), "Save and wait"),
-        (true, false) => (format!("Discard and {verb}"), "Save"),
-        (false, false) => (first_large(verb), "Wait"),
-        (false, true) => (format!("Stop and {verb}"), "Wait"),
+        (true, true) => (format!("Discard, stop and {verb}"), Some("Save and wait")),
+        (true, false) => (format!("Discard and {verb}"), Some("Save")),
+        (false, true) => (format!("Stop and {verb}"), Some("Wait")),
+        (false, false) if has(Ends::Sent) => (format!("Discard and {verb}"), None),
+        (false, false) => (first_large(verb), None),
     }
 }
 
@@ -334,12 +355,12 @@ fn first_large(verb: &str) -> String {
 impl Render for LeaveSheet {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let lines = self.left.iter().enumerate().map(|(index, it)| {
-            let ink = if it.is_unsaved {
+            let ink = if it.is_lost() {
                 theme::WARNING
             } else {
                 theme::TEXT_3
             };
-            let sign = if it.is_unsaved {
+            let sign = if it.is_lost() {
                 Icon::Warning
             } else {
                 Icon::Info
@@ -385,7 +406,7 @@ impl Render for LeaveSheet {
         };
         let stop = stop.on_press(cx.listener(|this, _, window, cx| this.stop(window, cx)));
         let mut buttons = vec![cancel.into_any_element(), stop.into_any_element()];
-        if !self.waits && !is_done {
+        if let Some(wait) = wait.filter(|_| !self.waits) {
             let wait = Button::primary("wait", wait)
                 .on_press(cx.listener(|this, _, window, cx| this.wait(window, cx)));
             buttons.push(wait.into_any_element());
@@ -484,19 +505,22 @@ mod tests {
         let export = running("Film.mp4 is being exported, 43 %");
         let edit = Pending {
             text: "The last change isn't saved.".into(),
-            is_unsaved: true,
+            ends: Ends::Saved,
         };
         let of = |left: &[Pending]| choices(Leave::App, left);
         assert_eq!(
             of(std::slice::from_ref(&export)),
-            ("Stop and quit".into(), "Wait")
+            ("Stop and quit".into(), Some("Wait"))
         );
         assert_eq!(
             of(std::slice::from_ref(&edit)),
-            ("Discard and quit".into(), "Save")
+            ("Discard and quit".into(), Some("Save"))
         );
         let both = of(&[edit, export]);
-        assert_eq!(both, ("Discard, stop and quit".into(), "Save and wait"));
+        assert_eq!(
+            both,
+            ("Discard, stop and quit".into(), Some("Save and wait"))
+        );
         assert_eq!(of(&[]).0, "Quit");
     }
 }

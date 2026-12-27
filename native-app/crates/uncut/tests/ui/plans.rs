@@ -96,6 +96,8 @@ fn a_storyboard_and_a_brief_are_changed_by_hand() {
     app.picture("brief-edited");
     app.press("Save the brief");
     app.until("the saved brief", |app| app.says_now("My family"));
+    app.picture("brief-saved");
+    assert!(app.says("Sound: Standard: a few effects where they help, none on every cut"));
     let brief = fs::read_to_string(studio.place.film().join("brief.json")).unwrap();
     let brief: Value = serde_json::from_str(&brief).unwrap();
     assert_eq!(

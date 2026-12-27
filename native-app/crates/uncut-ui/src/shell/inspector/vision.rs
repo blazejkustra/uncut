@@ -8,19 +8,16 @@ use serde_json::{Value as Json, json};
 use uncut_core::plan::{Look, has_position_keys, item_name};
 use uncut_core::vision::seconds_seen;
 use uncut_model::{ItemType, MediaKind};
-use uncut_protocol::{FoundFace, VisionMode, VisionOutput};
+use uncut_protocol::FoundFace;
 
 use super::rows::{Items, note};
 use super::section::Section;
 use crate::number::clock;
 use crate::parts::{Button, Select, Switch, words};
-use crate::seen::{Picking, Told};
+use crate::seen::{FACE_BLUR, Picking, Told, looked_for};
 use crate::shell::transcript::progress;
 use crate::theme;
 use crate::timeline::plan::{Plan, set_effect_choice, used};
-
-const CUTOUT: &str = "effect.cutout";
-const FACE_BLUR: &str = "effect.face-blur";
 
 impl Items<'_> {
     /// Under the rows of an effect: how far looking at the footage is, and the faces to choose.
@@ -28,10 +25,9 @@ impl Items<'_> {
         let Some(media) = self.lead.media.as_ref() else {
             return Vec::new();
         };
-        let (output, mode) = match module {
-            CUTOUT => (VisionOutput::Matte, Some(self.cutout_mode())),
-            FACE_BLUR => (VisionOutput::Faces, None),
-            _ => return Vec::new(),
+        let effects = self.item().effects.as_deref().unwrap_or_default();
+        let Some((output, mode)) = used(effects, module).and_then(looked_for) else {
+            return Vec::new();
         };
         let seen = self.models.seen.read(cx);
         if let Some(told) = seen.told(&media.id, output, mode) {
@@ -46,13 +42,6 @@ impl Items<'_> {
     fn param(&self, module: &str, key: &str) -> Option<Json> {
         let effects = self.item().effects.as_deref()?;
         used(effects, module)?.params.as_ref()?.get(key).cloned()
-    }
-
-    fn cutout_mode(&self) -> VisionMode {
-        match self.param(CUTOUT, "mode").as_ref().and_then(Json::as_str) {
-            Some("subject") => VisionMode::Subject,
-            _ => VisionMode::Person,
-        }
     }
 
     /// Those that the clip shows. None picked blurs every one.

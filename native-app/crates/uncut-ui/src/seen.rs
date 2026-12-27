@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use gpui::{AppContext as _, Context, Entity, SharedString, Window};
 use tokio::sync::mpsc;
-use uncut_model::Id;
+use uncut_model::{Id, Item, ModuleUse};
 use uncut_protocol::{
     Client, DrawnBox, FoundFace, Nothing, ProxyPhase, ProxyState, ProxyStates, ProxyWait, Reframe,
     Subscription, TrackObject, TrackedItem, VisionEdited, VisionMode, VisionOutput, VisionPart,
@@ -13,6 +13,26 @@ use uncut_protocol::{
 };
 
 use crate::session::{Session, Switched};
+
+const CUTOUT: &str = "effect.cutout";
+pub const FACE_BLUR: &str = "effect.face-blur";
+
+/// What an effect needs to know of the footage.
+pub fn looked_for(effect: &ModuleUse) -> Option<(VisionOutput, Option<VisionMode>)> {
+    match effect.module.as_str() {
+        CUTOUT => {
+            let params = effect.params.as_ref();
+            let mode = params.and_then(|it| it.get("mode")?.as_str());
+            let mode = match mode {
+                Some("subject") => VisionMode::Subject,
+                _ => VisionMode::Person,
+            };
+            Some((VisionOutput::Matte, Some(mode)))
+        }
+        FACE_BLUR => Some((VisionOutput::Faces, None)),
+        _ => None,
+    }
+}
 
 /// An object is about to be drawn a box around.
 #[derive(Clone, Debug, PartialEq)]
@@ -107,6 +127,14 @@ impl SeenThings {
             .iter()
             .find(|state| state.phase != ProxyPhase::Done)?;
         Some(Told::of(state, output))
+    }
+
+    /// All that the picture of an item still lacks, or why it won't come.
+    pub fn told_of(&self, item: &Item) -> Vec<Told> {
+        let effects = item.effects.iter().flatten();
+        let looks = effects.filter_map(looked_for);
+        let told = looks.filter_map(|(output, mode)| self.told(item.media.as_ref()?, output, mode));
+        told.chain(self.asked(&item.id)).collect()
     }
 
     /// The faces of a media, once they were looked for.

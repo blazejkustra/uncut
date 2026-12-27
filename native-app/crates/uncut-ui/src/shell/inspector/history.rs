@@ -13,6 +13,7 @@ use uncut_protocol::{
     RevisionAt, RevisionAuthor, RevisionKind, Subscription, call, subscribe,
 };
 
+use crate::agent::{Order, Turn, UndoState};
 use crate::desk::Models;
 use crate::parts::{Button, Look as _, Scrollbar, nothing, ring, words};
 use crate::session::{Edited, Switched};
@@ -43,6 +44,7 @@ impl History {
             }
         })
         .detach();
+        cx.observe(&models.talk, |_, _, cx| cx.notify()).detach();
         cx.subscribe(&models.session, |this, _, _: &Edited, cx| this.settle(cx))
             .detach();
         cx.subscribe(&models.session, |this, _, _: &Switched, cx| this.settle(cx))
@@ -227,12 +229,61 @@ impl History {
 
     /// What the user had asked for, over the edits of a turn.
     fn heading(&self, entry: &HistoryEntry, cx: &Context<Self>) -> Option<AnyElement> {
-        let turns = self.models.talk.read(cx).turns();
-        let turn = turns
-            .iter()
-            .find(|turn| Some(&turn.id) == entry.turn_id.as_ref())?;
-        let prompt = words(turn.prompt.clone(), theme::SMALL, theme::TEXT_2).truncate();
-        Some(prompt.px(px(14.0)).pt(px(10.0)).into_any_element())
+        let state = self.models.talk.read(cx).state();
+        let mut turns = state.turns.iter().rev();
+        let turn = turns.find(|turn| Some(&turn.id) == entry.turn_id.as_ref())?;
+        let prompt = words(turn.prompt.clone(), theme::SMALL, theme::TEXT_2)
+            .flex_1()
+            .min_w_0()
+            .truncate();
+        let change = turn.change.as_ref();
+        let back = change.map(|change| self.undo_button(entry.revision, turn, &change.undo, cx));
+        let heading = div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .pl(px(14.0))
+            .pr(px(6.0))
+            .pt(px(6.0))
+            .child(prompt)
+            .children(back);
+        Some(heading.into_any_element())
+    }
+
+    fn undo_button(
+        &self,
+        revision: u64,
+        turn: &Turn,
+        undo: &UndoState,
+        cx: &Context<Self>,
+    ) -> Button {
+        let name = if undo.is_undone() {
+            "Redo turn"
+        } else {
+            "Undo turn"
+        };
+        let why = match undo {
+            UndoState::Blocked(why) | UndoState::RedoBlocked(why) | UndoState::Gone(why) => {
+                Some(self.models.session.read(cx).in_words(why))
+            }
+            UndoState::Available | UndoState::Undone => None,
+        };
+        let order = match undo.is_undone() {
+            true => Order::RedoTurn {
+                turn: turn.id.clone(),
+            },
+            false => Order::UndoTurn {
+                turn: turn.id.clone(),
+                with_later: false,
+            },
+        };
+        let talk = self.models.talk.clone();
+        Button::quiet(("undo-turn", revision as usize), name)
+            .named(format!("{name}, {}", turn.prompt))
+            .size(theme::SMALL)
+            .colour(theme::TEXT_2)
+            .disabled(why)
+            .on_press(move |_, _, cx| talk.read(cx).order(order.clone()))
     }
 }
 

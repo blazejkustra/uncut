@@ -104,6 +104,7 @@ fn plan() -> Plan {
             fact(Topic::Look, "Warm to cool as the day goes on, no zooms"),
             fact(Topic::Never, "Invented places or voice-over"),
         ],
+        skills: Vec::new(),
         beats: vec![
             beat(
                 0,

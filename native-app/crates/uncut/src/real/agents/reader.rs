@@ -127,6 +127,14 @@ impl Reader {
         turns.map(|it| &it.turn).find(|it| it.id == id)
     }
 
+    /// The user's longest message says most about what they want.
+    pub fn sound(&self, skills: &[String]) -> Option<String> {
+        let state = self.state.as_ref()?;
+        let brief = state.plan.as_ref()?.brief.as_ref()?;
+        let prompts = state.turns.iter().map(|it| it.turn.prompt.as_str());
+        Some(uncut_server::sound_of(brief, skills, prompts))
+    }
+
     pub fn agent(&self, id: &str) -> Option<&wire::AgentInfo> {
         let mut agents = self.state.as_ref()?.agents.iter().flatten();
         agents.find(|agent| agent.id == id)
@@ -483,6 +491,7 @@ fn plan(plan: &wire::AgentPlan, folder: &str) -> Option<Plan> {
     Some(Plan {
         film: film.unwrap_or_default(),
         facts: brief.map(brief::facts).unwrap_or_default(),
+        skills: brief.and_then(|it| it.skills.clone()).unwrap_or_default(),
         beats: beats.collect(),
         is_approved: storyboard.is_some_and(|it| it.status == wire::StoryboardStatus::Approved),
     })

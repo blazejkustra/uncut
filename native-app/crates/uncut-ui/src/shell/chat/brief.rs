@@ -72,25 +72,61 @@ fn row(name: &'static str, value: impl IntoElement) -> impl IntoElement {
         .child(div().flex_1().min_w_0().child(value))
 }
 
+fn told(name: &'static str, said: String) -> AnyElement {
+    let value = words(said.clone(), theme::BODY, theme::TEXT_2)
+        .whitespace_normal()
+        .id(name)
+        .role(Role::Note)
+        .aria_label(format!("{name}: {said}"));
+    row(name, value).into_any_element()
+}
+
+fn first_large(text: &str) -> String {
+    let mut letters = text.chars();
+    let first = letters.next().map(|it| it.to_uppercase().to_string());
+    first.unwrap_or_default() + letters.as_str()
+}
+
 impl PlanPage {
+    /// What the agents make of the brief: how strict they are about sound, and the skills they
+    /// used or should.
+    fn made_with(&self, plan: &Plan, cx: &Context<Self>) -> Vec<AnyElement> {
+        if plan.facts.is_empty() {
+            return Vec::new();
+        }
+        let brand = self.models.kits.read(cx).state();
+        let used = brand.map(|it| it.active.skills.clone()).unwrap_or_default();
+        let sound = self.models.talk.read(cx).agents().sound(&used);
+        let suggested = plan.skills.iter().filter(|id| !used.contains(id));
+        let known = brand.map(|it| &it.skills[..]).unwrap_or_default();
+        let named = |id: &String| known.iter().find(|it| it.id == *id);
+        let used = used.iter().map(|id| match named(id) {
+            Some(skill) => skill.name.clone(),
+            None => id.clone(),
+        });
+        let suggested = suggested.filter_map(named);
+        let suggested = suggested.map(|it| format!("{} (suggested)", it.name));
+        let skills: Vec<_> = used.chain(suggested).collect();
+        let sound = sound.map(|sound| told("Sound", first_large(&sound)));
+        let skills = (!skills.is_empty()).then(|| told("Skills", skills.join(", ")));
+        sound.into_iter().chain(skills).collect()
+    }
+
     pub(super) fn brief(&self, plan: &Plan, cx: &mut Context<Self>) -> AnyElement {
         match &self.brief {
             Some(form) => self.brief_fields(form, cx),
-            None => Self::brief_words(plan, cx),
+            None => self.brief_words(plan, cx),
         }
     }
 
-    fn brief_words(plan: &Plan, cx: &mut Context<Self>) -> AnyElement {
+    fn brief_words(&self, plan: &Plan, cx: &mut Context<Self>) -> AnyElement {
         let facts = plan.facts.iter().filter(|fact| fact.topic != Topic::Film);
         let rows = facts.filter_map(|fact| {
             let said = fact.in_words()?;
-            let value = words(said.clone(), theme::BODY, theme::TEXT_2)
-                .whitespace_normal()
-                .id(fact.topic.name())
-                .role(Role::Note)
-                .aria_label(format!("{}: {said}", fact.topic.name()));
-            Some(row(fact.topic.name(), value))
+            Some(told(fact.topic.name(), said))
         });
+        let rows = rows.chain(self.made_with(plan, cx));
+        let rows: Vec<_> = rows.collect();
         let page = cx.entity();
         let facts = plan.facts.clone();
         let edit = Button::quiet("edit-brief", "Edit the brief")

@@ -14,6 +14,17 @@ fn is_at(app: &mut App, frame: f64, selected: &Value) -> bool {
     state["frame"] == frame && state["selected"] == *selected
 }
 
+/// It shows at once.
+fn add_agent(app: &mut App) {
+    let switch = named(app, "Agent, ");
+    app.click(switch);
+    app.press("New agent");
+    app.press("Graphics");
+    app.wait();
+    app.key("return");
+    until(app, "the other agent", |state| state["chat"]["agents"] == 2);
+}
+
 #[test]
 fn a_pill_leads_to_what_the_agent_changed_and_follow_agent_goes_there_by_itself() {
     let titles = [title("Harbour", 300), title("Boats", 420)];
@@ -53,18 +64,27 @@ fn an_agent_that_finished_out_of_sight_is_marked_until_it_is_opened() {
     let mut app = studio.open();
     ready(&mut app);
     say(&mut app, "Sort the footage");
-    let switch = named(&mut app, "Agent, ");
-    app.click(switch);
-    app.press("New agent");
-    app.press("Graphics");
-    app.wait();
-    app.key("return");
-    until(&mut app, "the other agent", |state| {
-        state["chat"]["agents"] == 2
-    });
+    add_agent(&mut app);
     app.until("the mark", |app| app.says("Editor has finished"));
     app.picture("agent-finished");
     app.press("Editor has finished");
     assert_eq!(app.state()["chat"]["agent"], "Editor");
     assert!(!app.says("Editor has finished"));
+}
+
+#[test]
+fn a_turn_of_any_agent_is_undone_in_history() {
+    let turn = [read(), edit("Add a title", &[title("Harbour", 0)])];
+    let studio = Studio::new(&json!([turn]));
+    let mut app = studio.open();
+    ready(&mut app);
+    say(&mut app, "Name the place");
+    until(&mut app, "the end", are_over(1));
+    add_agent(&mut app);
+    app.press("Inspector");
+    app.press("History");
+    app.press("Undo turn, Name the place");
+    app.until("no title", |_| !studio.film().contains("Harbour"));
+    app.until("the way back", |app| app.says("Redo turn, Name the place"));
+    app.picture("history-turn");
 }

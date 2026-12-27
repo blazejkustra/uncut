@@ -32,6 +32,8 @@ pub trait Agents: Send + Sync {
     fn before(&self, turn: &str) -> Option<Arc<Project>>;
     /// As the turn left it. Blocks and runs on a worker.
     fn after(&self, turn: &str) -> Option<Arc<Project>>;
+    /// How strict the critic is about sound, from the brief and what the user asked for.
+    fn sound(&self, skills: &[String]) -> Option<String>;
 }
 
 /// A recording of this Mac that the user allowed an agent.
@@ -606,6 +608,8 @@ pub struct Plan {
     pub film: String,
     /// What the brief says. Empty without one.
     pub facts: Vec<Fact>,
+    /// The ids of those that would help.
+    pub skills: Vec<String>,
     pub beats: Vec<Beat>,
     pub is_approved: bool,
 }

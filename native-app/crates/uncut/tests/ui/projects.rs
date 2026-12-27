@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use crate::app::App;
 use crate::real::{Place, clips, import};
+use crate::studio::field;
 
 #[test]
 fn files_that_were_moved_are_found_in_the_folder_they_are_in_now() {
@@ -51,6 +52,21 @@ fn a_change_by_another_app_is_told_with_what_it_did() {
     app.picture("outside-change");
     assert_eq!(app.state()["project"]["name"], "Film by hand");
     assert_eq!(clips(&mut app, "V1").len(), 1);
+}
+
+#[test]
+fn leaving_names_a_message_that_was_not_sent() {
+    let mut app = App::film();
+    let at = field(&mut app);
+    app.click(at);
+    app.write("Make it shorter");
+    app.key("cmd+w");
+    app.until("the question", |app| {
+        app.says("A message to the agent isn't sent. It won't be kept")
+    });
+    app.picture("leave-unsent");
+    app.press("Discard and leave");
+    app.until("closed", |app| app.state()["project"].is_null());
 }
 
 #[test]
@@ -123,5 +139,7 @@ fn files_copied_in_finder_are_pasted_into_the_library() {
     let mut app = place.open();
     let clip = place.clip("shot.mp4", 1);
     app.tell(json!({ "do": "paste", "paths": [clip], "outside": true }));
-    app.until("in the project", |_| place.saved()["media"][0]["name"] == "shot.mp4");
+    app.until("in the project", |_| {
+        place.saved()["media"][0]["name"] == "shot.mp4"
+    });
 }

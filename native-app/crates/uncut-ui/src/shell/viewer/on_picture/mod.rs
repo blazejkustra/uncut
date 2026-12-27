@@ -1,6 +1,7 @@
 //! Items taken hold of in the picture: selected, moved, sized and turned where they are seen.
 
 mod handles;
+mod progress;
 mod pull;
 mod shape;
 mod snap;
@@ -94,6 +95,7 @@ impl OnPicture {
     ) -> Self {
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.seen, |_, _, cx| cx.notify()).detach();
         cx.observe(&framing, |_, _, cx| cx.notify()).detach();
         let mut was_playing = false;
         cx.observe(&models.transport, move |_, transport, cx| {
@@ -741,6 +743,7 @@ impl Render for OnPicture {
         );
         let name = self.name(cx);
         let field = self.typing_field(cx);
+        let progress = self.progress(cx);
         div()
             .id("on-picture")
             .role(Role::Group)
@@ -751,6 +754,7 @@ impl Render for OnPicture {
             .inset_0()
             .overflow_hidden()
             .child(layer.absolute().inset_0().size_full())
+            .children(progress)
             .children(self.note(window))
             .children(field)
     }

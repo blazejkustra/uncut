@@ -22,7 +22,7 @@ use crate::hosts::ChecksAsked;
 
 pub use read::{brief, intended, is_image_name, review, storyboard};
 pub use rubric::{CATEGORIES, Rubric, guessed_type, is_video_type, suggested_skills, video_types};
-pub use sound::{request_of, sound_profile, sound_words};
+pub use sound::{request_of, sound_of, sound_profile, sound_words};
 
 const BRIEF: &str = "brief.json";
 const STORYBOARD: &str = "storyboard.json";

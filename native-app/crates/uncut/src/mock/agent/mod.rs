@@ -320,6 +320,10 @@ impl Actors {
 }
 
 impl Agents for Actors {
+    fn sound(&self, _: &[String]) -> Option<String> {
+        None
+    }
+
     fn watch(&self, tell: Box<dyn Fn(News) + Send + Sync>) {
         self.change(|stage| stage.tell = Some(tell.into()));
         let own = self.clone();
