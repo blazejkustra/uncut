@@ -7,6 +7,7 @@ mod app;
 mod assets;
 mod clipboard;
 mod commands;
+mod copies;
 mod desk;
 #[cfg(feature = "driver")]
 pub mod driver;

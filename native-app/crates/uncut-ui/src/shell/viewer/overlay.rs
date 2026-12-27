@@ -8,6 +8,7 @@ use uncut_core::source::media_of;
 use uncut_model::{Item, ItemType};
 
 use crate::assets::Icon;
+use crate::copies::Copies;
 use crate::desk::Models;
 use crate::parts::{Toasts, go_home, icon, words};
 use crate::shell::takes_files;
@@ -25,14 +26,10 @@ impl Overlay {
         cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.stills, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.slip, |_, _, cx| cx.notify()).detach();
-        cx.observe(&models.transport, |this, transport, cx| {
-            let notes = notes_of(transport.read(cx));
-            if notes != this.notes {
-                this.notes = notes;
-                cx.notify();
-            }
-        })
-        .detach();
+        cx.observe(&models.transport, |this, _, cx| this.renew_notes(cx))
+            .detach();
+        cx.observe(&models.copies, |this, _, cx| this.renew_notes(cx))
+            .detach();
         Self {
             models,
             toasts,
@@ -42,6 +39,14 @@ impl Overlay {
 }
 
 impl Overlay {
+    fn renew_notes(&mut self, cx: &mut Context<Self>) {
+        let notes = notes_of(self.models.transport.read(cx), self.models.copies.read(cx));
+        if notes != self.notes {
+            self.notes = notes;
+            cx.notify();
+        }
+    }
+
     /// What takes the place of the picture during a slip or a roll.
     fn frames(&self, cx: &App) -> Option<AnyElement> {
         if self.models.slip.read(cx).is_open() {
@@ -59,7 +64,7 @@ impl Overlay {
 }
 
 /// Why the picture at the playhead isn't whole.
-fn notes_of(transport: &Transport) -> Vec<SharedString> {
+fn notes_of(transport: &Transport, copies: &Copies) -> Vec<SharedString> {
     let Some(timeline) = transport.timeline() else {
         return Vec::new();
     };
@@ -77,7 +82,9 @@ fn notes_of(transport: &Transport) -> Vec<SharedString> {
             let why = transport.trouble(&item.id)?;
             Some(why.to_string())
         });
-        let note = trouble.or_else(|| ended_format(item));
+        let note = trouble
+            .or_else(|| ended_format(item))
+            .or_else(|| copies.lacks_backwards(project, &playing));
         if let Some(note) = note.map(SharedString::from)
             && !notes.contains(&note)
         {

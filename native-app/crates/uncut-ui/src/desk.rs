@@ -11,6 +11,7 @@ use uncut_model::{Id, Modules};
 use crate::agent::Talk;
 use crate::analyses::Analyses;
 use crate::assets::Icon;
+use crate::copies::Copies;
 use crate::exports::Exports;
 use crate::host::WindowHost;
 use crate::imports::Imports;
@@ -41,6 +42,7 @@ pub struct Models {
     pub modules: Arc<Modules>,
     pub talk: Entity<Talk>,
     pub exports: Entity<Exports>,
+    pub copies: Entity<Copies>,
     pub imports: Entity<Imports>,
     pub analyses: Entity<Analyses>,
     pub words: Entity<Words>,

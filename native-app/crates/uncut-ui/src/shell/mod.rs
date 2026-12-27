@@ -41,6 +41,7 @@ use crate::agent::Talk;
 use crate::analyses::Analyses;
 use crate::clipboard::{copy_selected, cut_selected, paste_at_playhead};
 use crate::commands::{run, select_all};
+use crate::copies::Copies;
 use crate::desk::{Desk, Models, Section, keep_panels};
 use crate::exports::Exports;
 use crate::host::{Outside, WindowView};
@@ -130,6 +131,7 @@ impl Shell {
         let models = Models {
             words: cx.new(|cx| Words::new(&session, &analyses, &transport, cx)),
             exports: cx.new(|cx| Exports::new(&session, window, cx)),
+            copies: cx.new(|cx| Copies::new(&session, window, cx)),
             imports: cx.new(|cx| Imports::new(&session, window, cx)),
             loudness: cx.new(|cx| Loudness::new(&session, &analyses, &transport, cx)),
             analyses,

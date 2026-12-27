@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use serde_json::json;
+
 use crate::app::{App, At};
 use crate::inspector::flip;
 use crate::real::{Place, clips, import, make};
@@ -43,7 +45,12 @@ fn large_footage_gets_a_proxy_and_a_backwards_clip_shows_when_its_copy_is_there(
         app.press("Inspector");
     }
     flip(&mut app, "Backwards");
+    app.until("why there is no picture", |app| {
+        app.state()["notes"].to_string().contains("backwards")
+    });
+    app.picture("turned-backwards");
     app.until("the light end", |app| light(app) > 120);
+    assert_eq!(app.state()["notes"], json!([]));
     app.picture("proxy-and-backwards");
     at_page(&mut app, "Editing");
     app.press("Use proxies");
