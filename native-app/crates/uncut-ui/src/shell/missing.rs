@@ -171,8 +171,7 @@ impl Render for MissingSheet {
             })
             .child(words(help, theme::BODY, theme::TEXT_2).whitespace_normal())
             .child(list);
-        let close = Button::quiet("later", "Not now")
-            .colour(theme::TEXT_2)
+        let close = Button::secondary("later", "Not now")
             .on_press(|_, window, cx| Popups::close_sheet(window, cx));
         let asks = self.missing.clone();
         let look = Button::primary("look-in-folder", "Look in a folder…")

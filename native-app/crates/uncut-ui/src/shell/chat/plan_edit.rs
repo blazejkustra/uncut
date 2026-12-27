@@ -8,7 +8,7 @@ use gpui::{
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 
 use super::PlanPage;
-use super::plan::{picture_of, still};
+use super::plan::{has_pictures, shot};
 use crate::agent::{Beat, EditedBeat, Order, Status};
 use crate::assets::Icon;
 use crate::parts::{Button, Look as _, TextField, bare_textarea, words};
@@ -54,13 +54,16 @@ fn words_field(
     field
 }
 
-fn textarea(field: &Entity<TextareaState>, name: &'static str) -> impl IntoElement + use<> {
+/// Starts where the words of a line field start.
+pub(super) fn textarea(
+    field: &Entity<TextareaState>,
+    name: &'static str,
+) -> impl IntoElement + use<> {
     let field = bare_textarea(name, field, theme::BODY);
     div()
         .rounded(theme::RADIUS_CONTROL)
         .bg(theme::RAISED)
-        .px(px(4.0))
-        .py(px(2.0))
+        .px(px(1.0))
         .type_size(theme::BODY)
         .child(field)
 }
@@ -187,8 +190,8 @@ impl PlanPage {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let old = row.of.and_then(|place| beats.get(place));
-        let picture = old.and_then(|beat| picture_of(&self.models, beat, cx));
-        let picture = picture.map(|it| still(&self.models, &it, (128.0, 72.0), cx));
+        let has_pictures = has_pictures(&self.models, beats, cx);
+        let picture = has_pictures.then(|| shot(&self.models, old, cx));
         let up = self
             .row_button(
                 ("shot-up", Icon::ArrowUp, "Move the shot up"),
@@ -233,7 +236,16 @@ impl PlanPage {
                     .pt(px(5.0))
                     .flex_none(),
             )
-            .child(div().flex().flex_none().child(up).child(down).child(remove));
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .h(px(theme::CONTROL))
+                    .child(up)
+                    .child(down)
+                    .child(remove),
+            );
         let what = textarea(&row.what, "What the shot shows");
         div()
             .id(("edited-shot", place))
@@ -286,11 +298,11 @@ impl PlanPage {
         let is_same =
             editing.beats(cx).is_none() && editing.note.read(cx).value().trim().is_empty();
         let page = cx.entity();
-        let cancel = Button::quiet("cancel-shots", "Cancel").on_press({
+        let cancel = Button::secondary("cancel-shots", "Cancel").on_press({
             let page = page.clone();
             move |_, _, cx| page.update(cx, Self::close_shots)
         });
-        let save = Button::secondary("save-shots", "Save the shots")
+        let save = Button::primary("save-shots", "Save the shots")
             .disabled(is_same.then_some("Change a shot or say what should be different first"))
             .on_press(move |_, _, cx| page.update(cx, Self::save_shots));
         div()

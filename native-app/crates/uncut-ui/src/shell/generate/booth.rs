@@ -290,7 +290,7 @@ impl Booth {
         let about = obstacle(&now).unwrap_or_else(|| {
             format!("About {} s to read", seconds_to_read(&now).round().max(1.0))
         });
-        let other = Button::quiet("other-text", "Another text")
+        let other = Button::secondary("other-text", "Another text")
             .size(theme::SMALL)
             .height(theme::DENSE)
             .disabled(self.is_busy().then_some("It is being read now"))
@@ -302,7 +302,7 @@ impl Booth {
             .items_center()
             .justify_between()
             .child(words("Read this aloud", theme::BODY, theme::TEXT_2))
-            .child(other.padding(6.0));
+            .child(other);
         div()
             .flex()
             .flex_col()

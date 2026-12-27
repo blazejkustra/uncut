@@ -84,7 +84,7 @@ impl Generate {
 
     fn cloning_now(&self, name: &str, status: String, cx: &mut Context<Self>) -> AnyElement {
         let label = format!("Cloning \"{name}\". {status}");
-        let cancel = small(Button::quiet("cancel-clone", "Cancel")).on_press(cx.listener(
+        let cancel = small(Button::secondary("cancel-clone", "Cancel")).on_press(cx.listener(
             |this, _, _, cx| {
                 this.voices.update(cx, |voices, cx| voices.cancel(cx));
             },
@@ -149,10 +149,10 @@ impl Generate {
             return self.really_remove(id.clone(), name, cx);
         }
         let of = generator.clone();
-        let clone = small(Button::quiet("open-cloning", "Clone a voice"))
+        let clone = small(Button::secondary("open-cloning", "Clone a voice"))
             .on_press(cx.listener(move |this, _, window, cx| this.open_cloning(&of, window, cx)));
         let remove = own.map(|(_, name)| {
-            small(Button::quiet("remove-voice", "Remove"))
+            small(Button::secondary("remove-voice", "Remove"))
                 .named(format!("Remove {name}"))
                 .on_press(cx.listener(|this, _, _, cx| {
                     this.removing = true;
@@ -162,7 +162,7 @@ impl Generate {
         div()
             .flex()
             .justify_end()
-            .gap(px(2.0))
+            .gap(px(6.0))
             .children(remove)
             .child(clone)
             .into_any_element()
@@ -181,7 +181,7 @@ impl Generate {
                 this.removing = false;
                 cx.notify();
             }));
-        let keep = Button::quiet("keep-voice", "Keep")
+        let keep = Button::secondary("keep-voice", "Keep")
             .height(theme::DENSE)
             .on_press(cx.listener(|this, _, _, cx| {
                 this.removing = false;

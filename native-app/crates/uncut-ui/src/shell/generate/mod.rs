@@ -34,6 +34,7 @@ use crate::theme;
 use crate::voices::Voices;
 
 const SIDE: f32 = 16.0;
+const LONGEST_EXAMPLE: usize = 34;
 const KINDS: [(GenerateKind, &str); 3] = [
     (GenerateKind::Image, "Picture"),
     (GenerateKind::Video, "Video"),
@@ -62,6 +63,22 @@ pub struct Generate {
     clock: Option<Task<()>>,
     /// The newest job, and whether it still runs.
     newest: Option<(String, bool)>,
+}
+
+/// The field doesn't wrap its example.
+fn in_one_line(example: &str) -> String {
+    if example.chars().count() <= LONGEST_EXAMPLE {
+        return example.to_string();
+    }
+    let mut text = String::new();
+    for word in example.split_whitespace() {
+        if text.chars().count() + word.chars().count() >= LONGEST_EXAMPLE {
+            break;
+        }
+        text.push_str(word);
+        text.push(' ');
+    }
+    format!("{}…", text.trim_end().trim_end_matches(','))
 }
 
 impl Generate {
@@ -173,7 +190,7 @@ impl Generate {
     fn show_example(&self, window: &mut Window, cx: &mut Context<Self>) {
         let generator = self.generator(cx);
         let own = generator.and_then(|it| it.placeholder);
-        let text = own.unwrap_or_else(|| example(self.kind).to_string());
+        let text = own.map_or_else(|| example(self.kind).to_string(), |own| in_one_line(&own));
         self.prompt
             .update(cx, |prompt, cx| prompt.set_placeholder(text, window, cx));
     }

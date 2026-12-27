@@ -118,14 +118,18 @@ fn asks(terms: &Terms) -> Vec<AnyElement> {
         true => &nothing[..],
         false => &terms.asks[..],
     };
-    let line = |text: &String, mark: Icon, ink: gpui::Rgba| {
+    let dot = || {
+        let dot = div().size(px(4.0)).rounded_full().bg(theme::TEXT_3);
+        div().p(px(5.0)).child(dot).into_any_element()
+    };
+    let line = |text: &String, mark: AnyElement| {
         div()
             .id(SharedString::from(text.clone()))
             .role(Role::ListItem)
             .aria_label(text.clone())
             .flex()
             .gap(px(8.0))
-            .child(div().pt(px(2.0)).child(icon(mark, 14.0, ink)))
+            .child(div().pt(px(2.0)).child(mark))
             .child(
                 words(text.clone(), theme::BODY, theme::TEXT)
                     .whitespace_normal()
@@ -134,13 +138,13 @@ fn asks(terms: &Terms) -> Vec<AnyElement> {
             )
             .into_any_element()
     };
-    let asked = asks
-        .iter()
-        .map(|it| line(it, Icon::ChevronRight, theme::TEXT_3));
-    let warned = terms
-        .warnings
-        .iter()
-        .map(|it| line(it, Icon::Warning, theme::WARNING));
+    let asked = asks.iter().map(|it| line(it, dot()));
+    let warned = terms.warnings.iter().map(|it| {
+        line(
+            it,
+            icon(Icon::Warning, 14.0, theme::WARNING).into_any_element(),
+        )
+    });
     asked.chain(warned).collect()
 }
 

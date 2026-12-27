@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _,
-    Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, img, px,
+    AnyElement, App, Context, Div, InteractiveElement as _, IntoElement, ObjectFit,
+    ParentElement as _, Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, StyledImage as _, Window, div, img, px,
 };
 
 use uncut_model::MediaKind;
@@ -21,12 +21,23 @@ use crate::parts::{Button, Look as _, Scrollbar, ring, thumbnail, words};
 use crate::theme;
 
 const COLUMN: f32 = 620.0;
+const SHOT: (f32, f32) = (128.0, 72.0);
 
 pub struct PlanPage {
     pub(super) models: Models,
     pub(super) editing: Option<Editing>,
     pub(super) brief: Option<BriefForm>,
     scroll: ScrollHandle,
+}
+
+fn place((width, height): (f32, f32)) -> Div {
+    div()
+        .w(px(width))
+        .h(px(height))
+        .flex_none()
+        .rounded(theme::RADIUS_CLIP)
+        .overflow_hidden()
+        .bg(theme::RAISED)
 }
 
 /// A picture of a shot, or its place until it is there.
@@ -36,13 +47,7 @@ pub(super) fn still(
     (width, height): (f32, f32),
     cx: &mut App,
 ) -> AnyElement {
-    let place = div()
-        .w(px(width))
-        .h(px(height))
-        .flex_none()
-        .rounded(theme::RADIUS_CLIP)
-        .overflow_hidden()
-        .bg(theme::RAISED);
+    let place = place((width, height));
     let (media, at) = match picture {
         Still::File(path) => {
             let picture = img(path.clone()).size_full().object_fit(ObjectFit::Contain);
@@ -69,6 +74,20 @@ pub(super) fn picture_of(models: &Models, beat: &Beat, cx: &App) -> Option<Still
         })?;
         Some(Still::Shot(media.id.clone(), 1.0))
     })
+}
+
+pub(super) fn has_pictures(models: &Models, beats: &[Beat], cx: &App) -> bool {
+    let mut beats = beats.iter();
+    beats.any(|beat| picture_of(models, beat, cx).is_some())
+}
+
+/// The picture of a shot in the list. A shot without one keeps its place, so that all texts start
+/// at one edge.
+pub(super) fn shot(models: &Models, beat: Option<&Beat>, cx: &mut App) -> AnyElement {
+    match beat.and_then(|beat| picture_of(models, beat, cx)) {
+        Some(picture) => still(models, &picture, SHOT, cx),
+        None => place(SHOT).into_any_element(),
+    }
 }
 
 impl PlanPage {
@@ -106,9 +125,14 @@ impl PlanPage {
         }
     }
 
-    fn beat(&self, index: usize, beat: &Beat, cx: &mut Context<Self>) -> AnyElement {
-        let picture = picture_of(&self.models, beat, cx);
-        let picture = picture.map(|it| still(&self.models, &it, (128.0, 72.0), cx));
+    fn beat(
+        &self,
+        index: usize,
+        beat: &Beat,
+        has_pictures: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let picture = has_pictures.then(|| shot(&self.models, Some(beat), cx));
         let models = self.models.clone();
         let start = beat.start;
         let time = format!("{} to {}", clock(beat.start), clock(beat.end));
@@ -162,9 +186,10 @@ impl PlanPage {
         let beats: Vec<_> = match &self.editing {
             Some(editing) => self.edited_rows(editing, cx),
             None => {
+                let has_pictures = has_pictures(&self.models, &plan.beats, cx);
                 let beats = plan.beats.iter().enumerate();
                 beats
-                    .map(|(index, beat)| self.beat(index, beat, cx))
+                    .map(|(index, beat)| self.beat(index, beat, has_pictures, cx))
                     .collect()
             }
         };
@@ -205,6 +230,7 @@ impl PlanPage {
             .max_w(px(COLUMN))
             .w_full()
             .px(px(24.0))
+            .pt(px(20.0))
             .pb(px(32.0))
             .flex()
             .flex_col()
@@ -241,8 +267,14 @@ impl Render for PlanPage {
                 div()
                     .flex()
                     .flex_none()
-                    .justify_end()
-                    .p(px(8.0))
+                    .items_center()
+                    .justify_between()
+                    .h(px(theme::HEAD))
+                    .pl(px(16.0))
+                    .pr(px(8.0))
+                    .border_b_1()
+                    .border_color(theme::HAIRLINE)
+                    .child(words("Plan", theme::BODY, theme::TEXT).font_weight(theme::MEDIUM))
                     .child(close),
             )
             .child(

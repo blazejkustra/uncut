@@ -86,7 +86,7 @@ impl Render for KeyForm {
         });
         let text = format!("Uses your own {service} key. It goes to {service} alone.");
         let text = words(text, theme::SMALL, theme::TEXT_3).whitespace_normal();
-        let all = Button::quiet("all-keys", "All keys")
+        let all = Button::secondary("all-keys", "All keys")
             .size(theme::SMALL)
             .height(theme::DENSE)
             .on_press(|_, _, cx| open_settings(Page::Agent, cx));

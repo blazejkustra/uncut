@@ -18,6 +18,7 @@ use crate::parts::{Button, Look as _, icon, ring, words};
 use crate::theme;
 
 const MOST_NEWS: usize = 4;
+const MARK: f32 = 14.0;
 
 fn line_of(critic: &Critic) -> String {
     let left = critic.rounds.last().map_or(0, |round| {
@@ -87,7 +88,7 @@ fn told(name: Icon, ink: Rgba, text: String) -> AnyElement {
         .aria_label(text.clone())
         .flex()
         .gap(px(6.0))
-        .child(div().pt(px(2.0)).child(icon(name, 12.0, ink)))
+        .child(div().pt(px(1.0)).child(icon(name, MARK, ink)))
         .child(
             words(text, theme::SMALL, theme::TEXT_2)
                 .whitespace_normal()
@@ -109,8 +110,8 @@ impl Chat {
         let is_open = self.models.talk.read(cx).is_open(&id);
         let mark = match critic.status {
             CriticStatus::Running => None,
-            CriticStatus::Passed => Some(icon(Icon::Check, 14.0, theme::OK)),
-            CriticStatus::ToFix => Some(icon(Icon::Warning, 14.0, theme::WARNING)),
+            CriticStatus::Passed => Some(icon(Icon::Check, MARK, theme::OK)),
+            CriticStatus::ToFix => Some(icon(Icon::Warning, MARK, theme::WARNING)),
         };
         let line = div()
             .flex()
@@ -125,6 +126,9 @@ impl Chat {
                 .aria_label(line)
                 .whitespace_normal()
                 .mt(px(-8.0))
+                .when(critic.status != CriticStatus::Running, |it| {
+                    it.pl(px(MARK + 6.0))
+                })
         });
         let rounds = critic.rounds.iter().rev();
         let rounds: Vec<_> = rounds

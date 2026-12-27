@@ -245,13 +245,13 @@ pub fn about(generator: &GeneratorInfo) -> String {
     if generator.local == Some(true) {
         return "Runs on this Mac, no key".to_string();
     }
-    let Some(provider) = generator.provider else {
+    if generator.provider.is_none() {
         return "Uses your Claude Code".to_string();
-    };
+    }
     let price = price_of(generator);
     match generator.ready {
-        true => format!("{price}, your {} key", service_name(provider)),
-        false => format!("{price}, needs your {} key", service_name(provider)),
+        true => price,
+        false => format!("{price}, needs a key"),
     }
 }
 
@@ -426,10 +426,7 @@ mod tests {
             cost(&voice, &asked),
             "Under $0.01, billed to your ElevenLabs key"
         );
-        assert_eq!(
-            about(&voice),
-            "$0.10 per 1,000 characters, your ElevenLabs key"
-        );
+        assert_eq!(about(&voice), "$0.10 per 1,000 characters");
     }
 
     #[test]

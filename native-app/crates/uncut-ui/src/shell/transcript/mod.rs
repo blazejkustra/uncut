@@ -254,7 +254,7 @@ impl Transcript {
         let has_source = self.models.words.read(cx).chosen_source().is_some();
         let next = match has_source {
             true => "Nothing is said in this one.",
-            false => "Speech on the main track shows here as words you can cut.",
+            false => "Speech in the film shows here as words you can cut.",
         };
         nothing("No transcript yet", next).into_any_element()
     }

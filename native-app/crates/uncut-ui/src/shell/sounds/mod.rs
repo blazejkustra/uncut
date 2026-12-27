@@ -401,7 +401,7 @@ impl SoundLibrary {
         let found = sounds.found();
         if let Some(problem) = sounds.problem() {
             let again = cx.listener(|this, _, _, cx| this.search(cx));
-            let again = Button::quiet("search-again", "Try again")
+            let again = Button::secondary("search-again", "Try again")
                 .size(theme::SMALL)
                 .height(theme::DENSE)
                 .on_press(again);
@@ -471,10 +471,9 @@ fn copy(credits: Credits) -> impl IntoElement {
         1 => "1 sound needs credit".to_string(),
         count => format!("{count} sounds need credit"),
     };
-    let button = Button::quiet("copy-credits", "Copy credits")
+    let button = Button::secondary("copy-credits", "Copy credits")
         .size(theme::SMALL)
         .height(theme::DENSE)
-        .padding(6.0)
         .on_press(move |_, window, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(credits.to_text()));
             let toast = Toast::new("Credits copied. Paste them in the video's description.");
@@ -484,7 +483,6 @@ fn copy(credits: Credits) -> impl IntoElement {
         .flex()
         .items_center()
         .justify_between()
-        .mr(px(-6.0))
         .child(words(text, theme::SMALL, theme::TEXT_2))
         .child(button)
 }

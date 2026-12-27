@@ -120,7 +120,7 @@ impl Slip {
             .child(self.zooms(place, cx))
             .child(div().flex().flex_1().min_w_0().px(px(6.0)).children(hint))
             .child(
-                Button::quiet("slip-cancel", "Cancel")
+                Button::secondary("slip-cancel", "Cancel")
                     .key("Esc")
                     .on_press(move |_, _, cx| left.update(cx, |this, cx| this.close(cx))),
             )

@@ -192,7 +192,7 @@ impl Transcript {
             .and_then(wanted_model)
             .map_or_else(|| "Loading…".to_string(), |model| model.name.clone());
         let models = self.models.clone();
-        let change = Button::quiet("speech-model", "Change…")
+        let change = Button::secondary("speech-model", "Change…")
             .named("Change the speech model")
             .height(theme::DENSE)
             .size(theme::SMALL)

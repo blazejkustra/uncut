@@ -275,6 +275,7 @@ impl Button {
     fn ground(&self) -> Rgba {
         match self.tone {
             Tone::Primary if self.disabled.is_none() => theme::TEXT,
+            Tone::Secondary if self.disabled.is_none() => theme::ACTIVE,
             Tone::Primary | Tone::Secondary => theme::HOVER,
             _ if self.is_filled => theme::HOVER,
             _ if self.fills && self.state == State::Selected => theme::ACTIVE,
@@ -290,6 +291,7 @@ impl RenderOnce for Button {
         let is_square = self.label.is_none() && !self.chevron;
         let (hover, pressed) = match self.tone {
             Tone::Primary => (theme::PRIMARY_HOVER, theme::PRIMARY_PRESSED),
+            Tone::Secondary => (theme::SEGMENT, theme::HOVER),
             _ if ground == theme::ACTIVE => (theme::ACTIVE, theme::ACTIVE),
             _ if ground == theme::HOVER => (theme::ACTIVE, theme::SEGMENT),
             _ => (theme::HOVER, theme::ACTIVE),

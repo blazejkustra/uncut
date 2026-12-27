@@ -228,7 +228,9 @@ impl Render for Checks {
         let is_good = told.is_some_and(|told| told.as_ref().is_ok_and(|it| it.checks.is_empty()));
         let board = self.models.session.read(cx).kept_board();
         let fps = board.map_or(30.0, |board| board.fps);
-        let again = Button::quiet("check-again", "Check again")
+        let again = Button::secondary("check-again", "Check again")
+            .size(theme::SMALL)
+            .height(theme::DENSE)
             .disabled(self.reading.is_some().then_some("It is being checked"))
             .on_press(cx.listener(|this, _, _, cx| this.read(cx)));
         let rows: Vec<_> = findings

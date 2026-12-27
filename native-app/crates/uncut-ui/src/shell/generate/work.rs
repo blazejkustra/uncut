@@ -46,7 +46,7 @@ impl Generate {
         let status = status.trim_end_matches('…').to_string();
         let seconds = seconds_since(&job.started_at);
         let (making, own) = (self.making.clone(), job.clone());
-        let cancel = small(Button::quiet(
+        let cancel = small(Button::secondary(
             SharedString::from(format!("cancel {}", job.id)),
             "Cancel",
         ))
@@ -78,7 +78,7 @@ impl Generate {
         let why = job.error.clone();
         let why = why.unwrap_or_else(|| "It couldn't be made.".to_string());
         let (making, request) = (self.making.clone(), again(job));
-        let retry = small(Button::quiet("try-again", "Try again")).on_press(cx.listener(
+        let retry = small(Button::secondary("try-again", "Try again")).on_press(cx.listener(
             move |_, _, _, cx| {
                 let request = request.clone();
                 making.update(cx, |making, cx| making.start(request, cx));

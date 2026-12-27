@@ -7,11 +7,13 @@ use gpui::{
 use gpui_kit::component::input::TextareaState;
 
 use super::PlanPage;
+use super::plan_edit::textarea;
 use crate::agent::{Fact, KINDS, Order, Plan, Topic};
-use crate::parts::{Button, Look as _, Select, bare_textarea, words};
+use crate::parts::{Button, Select, words};
 use crate::theme;
 
 const NAMES: f32 = 112.0;
+const FIRST_LINE: f32 = 8.0;
 
 pub struct BriefForm {
     fields: Vec<(Topic, Entity<TextareaState>)>,
@@ -70,6 +72,17 @@ fn row(name: &'static str, value: impl IntoElement) -> impl IntoElement {
                 .flex_none(),
         )
         .child(div().flex_1().min_w_0().child(value))
+}
+
+/// A field with its name beside its first line.
+fn field_row(name: &'static str, field: impl IntoElement) -> AnyElement {
+    let name = words(name, theme::BODY, theme::TEXT_3);
+    div()
+        .flex()
+        .gap(px(16.0))
+        .child(name.w(px(NAMES)).flex_none().pt(px(FIRST_LINE)))
+        .child(div().flex_1().min_w_0().child(field))
+        .into_any_element()
 }
 
 fn told(name: &'static str, said: String) -> AnyElement {
@@ -148,16 +161,9 @@ impl PlanPage {
     }
 
     fn brief_fields(&self, form: &BriefForm, cx: &mut Context<Self>) -> AnyElement {
-        let fields = form.fields.iter().map(|(topic, field)| {
-            let field = bare_textarea(topic.name(), field, theme::BODY);
-            let field = div()
-                .rounded(theme::RADIUS_CONTROL)
-                .bg(theme::RAISED)
-                .px(px(4.0))
-                .type_size(theme::BODY)
-                .child(field);
-            row(topic.name(), field).into_any_element()
-        });
+        let fields = form.fields.iter();
+        let fields =
+            fields.map(|(topic, field)| field_row(topic.name(), textarea(field, topic.name())));
         let mut rows: Vec<_> = fields.collect();
         let page = cx.entity();
         let names = KINDS.map(|(_, name)| name);
@@ -169,8 +175,8 @@ impl PlanPage {
                 cx.notify();
             });
         });
-        let kind = row(Topic::Kind.name(), kind.otherwise("Not set"));
-        rows.insert(1, kind.into_any_element());
+        let kind = div().py(px(4.0)).flex().child(kind.otherwise("Not set"));
+        rows.insert(1, field_row(Topic::Kind.name(), kind));
         div()
             .id("brief")
             .role(Role::Form)
@@ -185,11 +191,11 @@ impl PlanPage {
 
     fn brief_buttons(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let page = cx.entity();
-        let cancel = Button::quiet("cancel-brief", "Cancel").on_press({
+        let cancel = Button::secondary("cancel-brief", "Cancel").on_press({
             let page = page.clone();
             move |_, _, cx| page.update(cx, Self::close_brief)
         });
-        let save = Button::secondary("save-brief", "Save the brief").on_press(move |_, _, cx| {
+        let save = Button::primary("save-brief", "Save the brief").on_press(move |_, _, cx| {
             page.update(cx, |page, cx| {
                 if let Some(form) = &page.brief {
                     let facts = form.facts(cx);

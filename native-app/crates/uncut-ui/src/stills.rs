@@ -155,9 +155,14 @@ impl Shown {
         let sides = self.sides.iter().zip(&self.images).enumerate();
         let sides = sides.map(|(index, (side, image))| {
             let picture = image.clone().map(|image| {
-                img(ImageSource::Render(image))
-                    .size_full()
-                    .object_fit(ObjectFit::Contain)
+                let size = image.size(0);
+                let mut place = div().w_full().min_h_0().flex_shrink(1.0);
+                place.style().aspect_ratio = Some(size.width.0 as f32 / size.height.0 as f32);
+                place.child(
+                    img(ImageSource::Render(image))
+                        .size_full()
+                        .object_fit(ObjectFit::Contain),
+                )
             });
             let told = format!("{}, {}", side.name, side.time);
             div()
@@ -169,8 +174,9 @@ impl Shown {
                 .flex_1()
                 .min_w_0()
                 .h_full()
+                .justify_center()
                 .gap(px(6.0))
-                .child(div().flex_1().min_h_0().children(picture))
+                .children(picture)
                 .child(
                     div()
                         .flex()

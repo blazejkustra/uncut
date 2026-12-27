@@ -668,7 +668,7 @@ impl KitEditor {
 
     fn fonts(&self, cx: &Context<Self>) -> AnyElement {
         let this = cx.entity();
-        let add = Button::quiet("add-font", "Add a file…")
+        let add = Button::secondary("add-font", "Add a file…")
             .size(theme::SMALL)
             .height(theme::DENSE)
             .on_press(move |_: &Press, window, cx| {
@@ -697,7 +697,7 @@ impl KitEditor {
     }
 
     fn examples(&self, cx: &Context<Self>) -> AnyElement {
-        let add = Button::quiet("add-example", "Add…")
+        let add = Button::secondary("add-example", "Add…")
             .size(theme::SMALL)
             .height(theme::DENSE)
             .on_press(cx.listener(|_, _, window, cx| {
@@ -767,7 +767,7 @@ impl KitEditor {
     }
 
     fn style(&self, cx: &Context<Self>) -> AnyElement {
-        let read = Button::quiet("style-from-reference", "Make from a reference…")
+        let read = Button::secondary("style-from-reference", "Make from a reference…")
             .named("Make a style from a reference")
             .size(theme::SMALL)
             .height(theme::DENSE)

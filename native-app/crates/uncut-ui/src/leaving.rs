@@ -396,8 +396,7 @@ impl Render for LeaveSheet {
             };
             words(text, theme::BODY, theme::TEXT_2).pt(px(12.0))
         });
-        let cancel = Button::quiet("cancel", "Cancel")
-            .colour(theme::TEXT_2)
+        let cancel = Button::secondary("cancel", "Cancel")
             .on_press(|_, window, cx| Popups::close_sheet(window, cx));
         let is_done = self.left.is_empty();
         let stop = match is_done {
