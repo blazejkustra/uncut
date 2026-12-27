@@ -110,6 +110,7 @@ use crate::stage::Stage;
 use crate::stills::Stills;
 use crate::theme;
 use crate::timeline::panel::TimelinePanel;
+use crate::timeline::plan::uncropped;
 use crate::timeline::strip::Strip;
 use crate::transport::{Jumped, Transport};
 use crate::updates;
@@ -295,6 +296,9 @@ impl Shell {
             |this, _, ask: &Ask, window, cx| match ask {
                 Ask::WriteMessage => this.write_message(window, cx),
                 Ask::ShowWork(agent) => this.show_work(agent, window, cx),
+                Ask::DrawPicture => {
+                    this.show_timeline(cx);
+                }
                 Ask::WriteComponent(id) => this.write_component(id.clone(), window, cx),
                 _ => {}
             },
@@ -386,6 +390,10 @@ impl Shell {
         let end = timeline
             .as_ref()
             .map_or(0.0, |timeline| timeline.layout().duration);
+        let timeline = match &self.models.desk.read(cx).cropped {
+            Some(id) => timeline.map(|it| uncropped(it, id)),
+            None => timeline,
+        };
         self.models
             .transport
             .update(cx, |transport, cx| transport.show(timeline, end, cx));
@@ -513,6 +521,11 @@ impl Shell {
         if self.models.desk.read(cx).is_full() {
             let desk = self.models.desk.clone();
             desk.update(cx, |desk, cx| desk.show_full(false, window, cx));
+            return true;
+        }
+        if self.models.desk.read(cx).cropped.is_some() {
+            let desk = self.models.desk.clone();
+            desk.update(cx, |desk, cx| desk.crop_in_picture(None, cx));
             return true;
         }
         if self.models.desk.read(cx).shows_plan {

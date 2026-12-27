@@ -1,14 +1,14 @@
 //! The sections of a clip's picture.
 
 use gpui::{AnyElement, App, IntoElement as _};
-use uncut_model::{Fit, ItemType, ModuleUse};
+use uncut_model::{Fit, Id, ItemType, ModuleUse};
 
 use super::effects::has_effect;
 use super::rows::{Items, row};
 use super::section::Section;
 use crate::assets::Icon;
 use crate::number;
-use crate::parts::{Button, Entry, Item, Popups, Switch};
+use crate::parts::{Button, Entry, Item, Popups, Switch, go_home};
 use crate::theme;
 use crate::timeline::plan::{self, SPEEDS, add_effect, is_ramped, remove_effect, set_look, used};
 use crate::values::Value;
@@ -87,17 +87,54 @@ impl Items<'_> {
             true => remove_effect(board, id, CROP.module),
             false => add_effect(board, id, &CROP),
         });
+        let (desk, only) = (self.models.desk.clone(), self.only_picture());
         let switch = Switch::new("Crop on", "Crop", is_on, move |_, window, cx| {
-            edit(window, cx)
+            edit(window, cx);
+            let item = only.clone().filter(|_| !is_on);
+            desk.update(cx, |desk, cx| desk.crop_in_picture(item, cx));
         });
         let rows = match is_on {
             true => {
                 let cropped = self.only(|clip| has_effect(clip, CROP.module));
-                cropped.map_or(Vec::new(), |clips| clips.effect_rows(&CROP, cx))
+                let numbers = cropped.map(|clips| clips.effect_rows(&CROP, cx));
+                let in_picture = self.crop_in_picture(cx).into_iter();
+                in_picture.chain(numbers.unwrap_or_default()).collect()
             }
             false => Vec::new(),
         };
         Section::new("Crop", rows).beside(switch)
+    }
+
+    /// The one item with a picture, which may have its sound beside it.
+    fn only_picture(&self) -> Option<Id> {
+        let clips = self.ids.iter().filter_map(|id| self.board.clip(id));
+        let mut pictures = clips.filter(|clip| clip.item.item_type != ItemType::Audio);
+        let first = pictures.next()?.item.id.clone();
+        pictures.next().is_none().then_some(first)
+    }
+
+    /// Handles on the picture, for one clip.
+    fn crop_in_picture(&self, cx: &App) -> Option<AnyElement> {
+        let id = self.only_picture()?;
+        let is_on = self.models.desk.read(cx).cropped.as_ref() == Some(&id);
+        let words = if is_on { "Done" } else { "Crop in the picture" };
+        let models = self.models.clone();
+        let (start, end) = (self.lead.start, self.lead.end());
+        let button = Button::secondary("crop-in-picture", words)
+            .on(is_on)
+            .height(theme::DENSE)
+            .on_press(move |_, window, cx| {
+                let frame = models.transport.read(cx).frame();
+                if !is_on && !(start..end).contains(&frame) {
+                    models.transport.update(cx, |it, cx| it.seek(start, cx));
+                }
+                let item = (!is_on).then(|| id.clone());
+                models
+                    .desk
+                    .update(cx, |desk, cx| desk.crop_in_picture(item, cx));
+                go_home(window, cx);
+            });
+        Some(row("", button))
     }
 
     pub fn speed(&self, cx: &App) -> Section {

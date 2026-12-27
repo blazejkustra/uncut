@@ -16,7 +16,7 @@ use uncut_engine::Letters;
 use uncut_model::{Id, ItemType};
 
 use super::OnPicture;
-use super::handles::{Sight, paint_area, paint_box};
+use super::handles::{Sight, paint_areas, paint_box};
 use super::shape::Shape;
 use crate::accent::accent_button;
 use crate::menus::{Ask, ask_panel};
@@ -254,12 +254,12 @@ impl OnPicture {
         let input = typing.input.read(cx);
         paint_box(sight, &shape, theme::faded(0x4a9eff, 0.6), 1.0, window);
         for area in letters.between(input.selected_range()) {
-            paint_area(sight, &shape, &area, theme::faded(0x4a9eff, 0.45), window);
+            paint_areas(sight, &shape, &[area], theme::faded(0x4a9eff, 0.45), window);
         }
-        paint_area(
+        paint_areas(
             sight,
             &shape,
-            &caret(&letters, input.cursor(), sight),
+            &[caret(&letters, input.cursor(), sight)],
             theme::ACCENT,
             window,
         );

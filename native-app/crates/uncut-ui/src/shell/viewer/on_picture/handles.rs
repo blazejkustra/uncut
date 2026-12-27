@@ -33,6 +33,8 @@ pub enum Offers {
     Everything,
     /// A text's corners and the width of its lines.
     Text,
+    /// Its corners and all sides.
+    Crop,
     Nothing,
 }
 
@@ -64,14 +66,16 @@ impl Sight {
         let has_room = |side: f64| side * self.scale >= ROOM_FOR_SIDE;
         let shows = |grip: &Grip| match (grip.is_corner(), grip.0 == 0) {
             (true, _) => true,
-            (_, true) => offers == Offers::Everything && has_room(shape.area.w),
+            (_, true) => offers != Offers::Text && has_room(shape.area.w),
             (_, false) => offers == Offers::Text || has_room(shape.area.h),
         };
         let grips = Grip::ALL.into_iter().filter(shows);
         let mut all: Vec<_> = grips
             .map(|grip| (Pull::Size(grip), self.in_window(shape.at(grip))))
             .collect();
-        all.push((Pull::Turn, self.turn_handle(shape, viewer)));
+        if offers != Offers::Crop {
+            all.push((Pull::Turn, self.turn_handle(shape, viewer)));
+        }
         all
     }
 
@@ -141,28 +145,30 @@ pub fn paint_box(sight: &Sight, shape: &Shape, colour: Rgba, width: f32, window:
     paint_line(&corners, width, colour, window);
 }
 
-/// Fills an area of a box, counted from its corner along its sides.
-pub fn paint_area(
+/// Fills areas of a box, counted from its corner along its sides. One inside another is a hole.
+pub fn paint_areas(
     sight: &Sight,
     shape: &Shape,
-    area: &uncut_core::clip_box::Rect,
+    areas: &[uncut_core::clip_box::Rect],
     colour: Rgba,
     window: &mut Window,
 ) {
-    let (right, bottom) = (area.x + area.w, area.y + area.h);
-    let corners = [
-        (area.x, area.y),
-        (right, area.y),
-        (right, bottom),
-        (area.x, bottom),
-    ];
-    let [first, rest @ ..] = corners.map(|at| sight.in_window(shape.outside(at)));
     let mut path = PathBuilder::fill();
-    path.move_to(first);
-    for next in rest {
-        path.line_to(next);
+    for area in areas {
+        let (right, bottom) = (area.x + area.w, area.y + area.h);
+        let corners = [
+            (area.x, area.y),
+            (right, area.y),
+            (right, bottom),
+            (area.x, bottom),
+        ];
+        let [first, rest @ ..] = corners.map(|at| sight.in_window(shape.outside(at)));
+        path.move_to(first);
+        for next in rest {
+            path.line_to(next);
+        }
+        path.close();
     }
-    path.close();
     if let Ok(path) = path.build() {
         window.paint_path(path, colour);
     }

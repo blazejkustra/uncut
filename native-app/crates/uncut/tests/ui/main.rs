@@ -13,6 +13,7 @@ mod checks;
 mod clip_effects;
 mod context;
 mod controls;
+mod cropping;
 mod curves;
 mod cuts;
 mod devices;

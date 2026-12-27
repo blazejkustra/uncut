@@ -1,5 +1,6 @@
 //! Items taken hold of in the picture: selected, moved, sized and turned where they are seen.
 
+mod crop;
 mod element;
 mod handles;
 mod progress;
@@ -25,6 +26,7 @@ use uncut_core::text::safe_margin;
 use uncut_engine::Outline;
 use uncut_model::Id;
 
+use self::crop::{HeldCrop, can_crop};
 use self::element::HeldElement;
 use self::handles::{Offers, Sight, cursor_of, near, paint_box, paint_guide, paint_handles};
 use self::pull::{Aim, Aimed, Held, Moving, Pull};
@@ -48,6 +50,8 @@ use crate::values::{Keep, apply};
 
 /// Points the pointer goes before a press becomes a pull.
 const PULLS_AFTER: f32 = 3.0;
+/// What a note beside the pointer takes at most.
+const NOTE_ROOM: Pixels = px(96.0);
 /// Points around a line in which a box sticks to it.
 const STICKS: f64 = 6.0;
 /// Presses of the arrow keys in quick succession are one edit.
@@ -84,6 +88,7 @@ pub struct OnPicture {
     seen: Option<Seen>,
     held: Option<Held>,
     element: Option<HeldElement>,
+    crop: Option<HeldCrop>,
     hover: Option<Hover>,
     nudge: Option<Nudge>,
     typing: Option<Typing>,
@@ -98,17 +103,22 @@ impl OnPicture {
         framing: Entity<Framing>,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.session, |this, _, cx| {
+            this.keep_crop(cx);
+            cx.notify();
+        })
+        .detach();
         cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.seen, |_, _, cx| cx.notify()).detach();
         cx.observe(&framing, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.elements, |_, _, cx| cx.notify())
             .detach();
         let mut was_playing = false;
-        cx.observe(&models.transport, move |_, transport, cx| {
+        cx.observe(&models.transport, move |this, transport, cx| {
             let is_playing = transport.read(cx).is_playing();
             if was_playing != is_playing {
                 was_playing = is_playing;
+                this.crop_in_picture(None, cx);
                 cx.notify();
             }
         })
@@ -123,6 +133,7 @@ impl OnPicture {
             seen: None,
             held: None,
             element: None,
+            crop: None,
             hover: None,
             nudge: None,
             typing: None,
@@ -225,6 +236,9 @@ impl OnPicture {
 
     /// The only item that is selected, and what can be held of it.
     fn offered(&mut self, cx: &App) -> Option<(Shape, Offers)> {
+        if let Some(cropped) = self.cropped(cx) {
+            return Some((cropped.shape(), Offers::Crop));
+        }
         let moving = self.moving(cx);
         let [one] = &moving[..] else { return None };
         let offers = match (one.can_grow, one.is_text) {
@@ -279,6 +293,9 @@ impl OnPicture {
         }
         self.models.transport.read(cx).pause();
         window.focus(&self.focus, cx);
+        if self.take_crop(event, &sight, cx) {
+            return;
+        }
         let handles = self.handles(cx);
         if let Some(pull) = near(&handles, event.position) {
             self.take(pull, None, event.position, &sight, cx);
@@ -291,9 +308,14 @@ impl OnPicture {
         let under = self.item_at(at, &board, cx);
         if event.click_count == 2
             && let Some(id) = &under
-            && self.type_into(id, window, cx)
         {
-            return;
+            if self.type_into(id, window, cx) {
+                return;
+            }
+            if board.clip(id).is_some_and(can_crop) {
+                self.crop_in_picture(Some(id.clone()), cx);
+                return;
+            }
         }
         let is_more = event.modifiers.platform || event.modifiers.shift;
         let held = self
@@ -349,6 +371,7 @@ impl OnPicture {
     fn give_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.held = None;
         self.element = None;
+        self.crop = None;
         self.keep(&Aimed::default(), Keep::Nothing, window, cx);
         cx.notify();
     }
@@ -380,13 +403,6 @@ impl OnPicture {
             self.carry_element(at, keys, &sight, window, cx);
             return;
         }
-        let Some(held) = &self.held else {
-            self.look_at(at, &sight, cx);
-            return;
-        };
-        if held.items.is_empty() || (held.to.is_none() && !is_pulled(at - held.pressed)) {
-            return;
-        }
         let snapping = self.models.stage.read(cx).snapping;
         let aim = Aim {
             at: sight.on_canvas(at),
@@ -394,6 +410,16 @@ impl OnPicture {
             from_middle: keys.alt,
             snaps: snapping != keys.platform,
         };
+        if self.pull_crop(at, &aim, window, cx) {
+            return;
+        }
+        let Some(held) = &self.held else {
+            self.look_at(at, &sight, cx);
+            return;
+        };
+        if held.items.is_empty() || (held.to.is_none() && !is_pulled(at - held.pressed)) {
+            return;
+        }
         let models = self.models.clone();
         let mut measure = |id: &Id, place: &Placement| {
             let frame = models.transport.read(cx).frame();
@@ -434,7 +460,7 @@ impl OnPicture {
             cx.notify();
         }
         self.let_go_of_typed();
-        if self.drop_element(window, cx) {
+        if self.drop_crop(window, cx) || self.drop_element(window, cx) {
             return;
         }
         let Some(held) = self.held.take() else {
@@ -489,6 +515,10 @@ impl OnPicture {
             "space" if is_plain => {
                 cx.stop_propagation();
                 run(Command::Play, &self.models, window, cx);
+            }
+            "enter" if is_plain && self.models.desk.read(cx).cropped.is_some() => {
+                cx.stop_propagation();
+                self.crop_in_picture(None, cx);
             }
             "enter" if is_plain => {
                 let selected = self.models.session.read(cx).selected.clone();
@@ -644,6 +674,9 @@ impl OnPicture {
             return cursor;
         }
         let turn = self.offered(cx).map_or(0.0, |(shape, _)| shape.turn);
+        if let Some(held) = &self.crop {
+            return held.cursor(turn);
+        }
         if let Some(held) = &self.held {
             return match held.pull {
                 Pull::Move if held.items.is_empty() => CursorStyle::Arrow,
@@ -680,6 +713,11 @@ impl OnPicture {
         {
             paint_box(&sight, &shape, theme::faded(0x4a9eff, 0.7), 1.0, window);
         }
+        if let Some(cropped) = self.cropped(cx) {
+            self.paint_crop(&cropped, &sight, window);
+            paint_handles(&self.handles(cx), window);
+            return;
+        }
         let has_element = self.has_element(cx);
         for outline in self.selected(cx) {
             let colour = match has_element {
@@ -712,7 +750,9 @@ impl OnPicture {
     fn guides(&self) -> &[Guide] {
         let item = self.held.as_ref().and_then(|held| held.to.as_ref());
         let element = self.element.as_ref().and_then(|held| held.to.as_ref());
+        let crop = self.crop.as_ref().and_then(|held| held.to.as_ref());
         let guides = item.map(|to| &to.guides);
+        let guides = guides.or(crop.map(|to| &to.guides));
         let guides = guides.or(element.map(|to| &to.guides));
         guides.map_or(&[], Vec::as_slice)
     }
@@ -720,12 +760,15 @@ impl OnPicture {
     fn note(&self, window: &Window) -> Option<impl IntoElement> {
         let item = self.held.as_ref().and_then(|held| held.to.as_ref());
         let element = self.element.as_ref().and_then(|held| held.to.as_ref());
+        let crop = self.crop.as_ref().and_then(|held| held.to.as_ref());
         let note = item.map(|to| &to.note);
+        let note = note.or(crop.map(|to| &to.note));
         let note = note.or(element.map(|to| &to.note))?;
         let at = window.mouse_position() - self.viewer.get().origin + point(px(14.0), px(18.0));
+        let last = self.viewer.get().size.width - NOTE_ROOM;
         let plate = div()
             .absolute()
-            .left(at.x)
+            .left(at.x.min(last))
             .top(at.y)
             .px(px(6.0))
             .py(px(2.0))
@@ -761,6 +804,7 @@ impl OnPicture {
             "elements": self.told_elements(cx),
             "typing": self.typing.is_some(),
             "typed": self.told_typing(cx),
+            "crops": self.cropped(cx).is_some(),
             "scale": sight.map(|sight| sight.scale),
             "picture": sight.map(|sight| {
                 let picture = sight.picture;
@@ -831,6 +875,9 @@ impl OnPicture {
         let clip = board
             .as_ref()
             .and_then(|board| board.clip(session.selected.first()?));
+        if let Some(clip) = clip.filter(|_| self.models.desk.read(cx).cropped.is_some()) {
+            return format!("Crop of {} in the picture, Escape leaves it", clip.name);
+        }
         clip.map_or("Items in the picture".to_string(), |clip| {
             match has_place(&clip.item) {
                 true => format!("{} in the picture, the arrow keys move it", clip.name),

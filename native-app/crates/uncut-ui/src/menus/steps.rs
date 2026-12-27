@@ -38,6 +38,8 @@ pub enum Ask {
     Inspect { shows_checks: bool },
     /// The Inspector shows, with the first words of the component ready to be typed over.
     WriteComponent(Id),
+    /// What it is drawn with changed, and the project didn't.
+    DrawPicture,
     /// The track's name is typed in its head.
     RenameTrack(Id),
     /// The media is chosen and in sight in the library.

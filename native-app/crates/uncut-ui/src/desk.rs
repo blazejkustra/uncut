@@ -141,6 +141,8 @@ pub struct Desk {
     pub compared: Option<String>,
     /// An item to find by eye on the timeline.
     pub marked: Option<Id>,
+    /// The clip whose crop is changed in the picture, where all of it shows meanwhile.
+    pub cropped: Option<Id>,
     /// The review note whose spot shows on the picture.
     pub note: Option<Id>,
     moving: Option<(Arrangement, Instant)>,
@@ -169,6 +171,7 @@ impl Desk {
             before_chat: ViewKind::Edit,
             shapes,
             section: Section::default(),
+            cropped: None,
             note: None,
             shows_plan: false,
             is_recording: false,
@@ -354,6 +357,14 @@ impl Desk {
     pub fn mark(&mut self, item: Option<Id>, cx: &mut Context<Self>) {
         if self.marked != item {
             self.marked = item;
+            cx.notify();
+        }
+    }
+
+    pub fn crop_in_picture(&mut self, item: Option<Id>, cx: &mut Context<Self>) {
+        if self.cropped != item {
+            self.cropped = item;
+            cx.emit(crate::menus::Ask::DrawPicture);
             cx.notify();
         }
     }

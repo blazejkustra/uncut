@@ -8,6 +8,7 @@ mod arrange;
 mod boxes;
 mod canvas;
 mod captions;
+mod crop;
 mod cut;
 mod detach;
 mod effects;
@@ -46,6 +47,7 @@ pub use boxes::{
 };
 pub use canvas::{SIDES, resize_canvas};
 pub use captions::{edit_captions, highlight_captions, set_caption_lines, style_captions};
+pub use crop::{crop_now, crops_the_inside, set_crop, uncropped};
 pub use cut::{blade, close_gap, delete, ripple_delete, split, split_all};
 pub use detach::{detach_audio, has_own_sound};
 pub use effects::{
