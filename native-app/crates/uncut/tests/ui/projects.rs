@@ -169,6 +169,12 @@ fn photos_of_a_phone_have_pictures_and_names_that_differ() {
     });
     app.wait();
     app.picture("photos-of-a-phone");
+    let photo = app.place("IMG_0042.HEIC");
+    let lane = app.on_lane("V1", 10.0);
+    app.drag(photo, lane, "");
+    app.until("on the timeline", |app| clips(app, "V1").len() == 1);
+    app.wait();
+    app.picture("photo-on-the-timeline");
 }
 
 #[test]

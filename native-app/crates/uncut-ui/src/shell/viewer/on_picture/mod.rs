@@ -18,8 +18,8 @@ use gpui::{
     App, Bounds, Context, CursorStyle, DispatchPhase, Entity, FocusHandle, Hitbox, HitboxBehavior,
     InteractiveElement as _, IntoElement, KeyDownEvent, Modifiers, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, ParentElement as _, PinchEvent, Pixels, Point, Render, Role,
-    ScrollEvent, StatefulInteractiveElement as _, Styled as _, Task, Window, canvas, div, point,
-    px,
+    ScrollEvent, Size, StatefulInteractiveElement as _, Styled as _, Task, Window, canvas, div,
+    point, px, size,
 };
 use uncut_core::Timeline;
 use uncut_core::text::safe_margin;
@@ -51,7 +51,7 @@ use crate::values::{Keep, apply};
 /// Points the pointer goes before a press becomes a pull.
 const PULLS_AFTER: f32 = 3.0;
 /// What a note beside the pointer takes at most.
-const NOTE_ROOM: Pixels = px(96.0);
+const NOTE_ROOM: Size<Pixels> = size(px(96.0), px(24.0));
 /// Points around a line in which a box sticks to it.
 const STICKS: f64 = 6.0;
 /// Presses of the arrow keys in quick succession are one edit.
@@ -764,11 +764,11 @@ impl OnPicture {
         let note = item.map(|to| &to.note);
         let note = note.or(crop.map(|to| &to.note));
         let note = note.or(element.map(|to| &to.note))?;
-        let at = window.mouse_position() - self.viewer.get().origin + point(px(14.0), px(18.0));
-        let last = self.viewer.get().size.width - NOTE_ROOM;
+        let viewer = self.viewer.get();
+        let at = note_place(window.mouse_position() - viewer.origin, viewer.size);
         let plate = div()
             .absolute()
-            .left(at.x.min(last))
+            .left(at.x)
             .top(at.y)
             .px(px(6.0))
             .py(px(2.0))
@@ -826,6 +826,20 @@ impl Nudge {
             ..Aimed::default()
         }
     }
+}
+
+/// Under the pointer when there is room, else over it, and whole at the right edge.
+fn note_place(pointer: Point<Pixels>, viewer: Size<Pixels>) -> Point<Pixels> {
+    let under = pointer.y + px(18.0);
+    let has_room = under + NOTE_ROOM.height <= viewer.height;
+    let top = match has_room {
+        true => under,
+        false => pointer.y - px(14.0) - NOTE_ROOM.height,
+    };
+    point(
+        (pointer.x + px(14.0)).min(viewer.width - NOTE_ROOM.width),
+        top,
+    )
 }
 
 impl Render for OnPicture {
@@ -887,5 +901,19 @@ impl OnPicture {
                 ),
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_note_beside_the_pointer_stays_whole_at_the_edges_of_the_viewer() {
+        let viewer = size(px(488.0), px(500.0));
+        let place = |x: f32, y: f32| note_place(point(px(x), px(y)), viewer);
+        assert_eq!(place(100.0, 100.0), point(px(114.0), px(118.0)));
+        assert_eq!(place(480.0, 100.0), point(px(392.0), px(118.0)));
+        assert_eq!(place(480.0, 490.0), point(px(392.0), px(452.0)));
     }
 }
