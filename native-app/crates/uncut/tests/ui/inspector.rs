@@ -70,7 +70,8 @@ pub fn typed(app: &mut App, name: &str, words: &str) {
 
 pub fn pick(app: &mut App, name: &str, choice: &str) {
     press(app, name);
-    app.press(choice);
+    let entry = app.find_role("AXMenuItem", choice);
+    app.click(middle(&entry));
 }
 
 #[test]
@@ -331,4 +332,25 @@ fn a_locked_item_shows_its_values_but_none_changes() {
     app.drag(at(&opacity, 1.0), at(&opacity, 0.5), "");
     assert_eq!(app.state()["item"], before);
     app.picture("inspector-locked");
+}
+
+#[test]
+fn a_text_comes_in_loops_and_leaves_with_moves_of_its_own() {
+    let mut app = open_on("V2", 160.0);
+    press(&mut app, "Animation");
+    pick(&mut app, "In, None", "Zoom");
+    typed(&mut app, "From size", "50");
+    pick(&mut app, "Zoom, Ease out", "Even");
+    pick(&mut app, "Loop, None", "Pulse");
+    typed(&mut app, "Grow by", "20");
+    pick(&mut app, "Out, None", "Word by word");
+    app.picture("inspector-animation");
+    let moves = app.state()["item"]["animation"].clone();
+    assert_eq!(moves["in"]["module"], "move.zoom", "{moves}");
+    assert_eq!(moves["in"]["params"]["scale"], 0.5, "{moves}");
+    assert_eq!(moves["in"]["params"]["ease"], "linear", "{moves}");
+    assert_eq!(moves["loop"]["params"]["amount"], 0.2, "{moves}");
+    assert_eq!(moves["out"]["module"], "move.word-by-word", "{moves}");
+    pick(&mut app, "Loop, Pulse", "None");
+    assert_eq!(app.state()["item"]["animation"]["loop"], Value::Null);
 }
