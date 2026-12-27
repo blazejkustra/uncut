@@ -10,6 +10,7 @@ use std::time::Duration;
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, unbounded};
 use uncut_core::Timeline;
 use uncut_media::Cancel;
+use uncut_media::trouble;
 use uncut_scene::Fonts;
 use uncut_script::Patience;
 
@@ -73,7 +74,12 @@ impl Scripts {
             thread::Builder::new()
                 .name("uncut-scripts".into())
                 .spawn(move || score.play(&ordered, &tell))
-                .map_err(|error| EngineError::Refused(format!("No thread to draw on: {error}")))?;
+                .map_err(|error| {
+                    EngineError::Refused(format!(
+                        "The graphics can't be drawn: {}.",
+                        trouble::reason(&error)
+                    ))
+                })?;
         }
         Ok(Self {
             to_do,

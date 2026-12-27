@@ -424,7 +424,7 @@ impl Plugins {
         forgotten.map_err(|error| {
             PluginError::new(
                 PluginReason::Io,
-                format!("{name} wasn't installed: {error}"),
+                format!("{name} wasn't installed: {}.", error.reason()),
             )
         })?;
         self.host.stop(&id).await;

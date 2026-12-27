@@ -11,6 +11,7 @@ use objc2_core_video::{
 use objc2_metal::{MTLPixelFormat, MTLTextureType};
 use smallvec::SmallVec;
 use uncut_media::PixelLayout;
+use uncut_media::trouble;
 use uncut_render::{Gpu, Planes, RenderError, plane_formats};
 use wgpu::hal::{CopyExtent, api::Metal};
 use wgpu::wgt::TextureUses;
@@ -188,5 +189,5 @@ fn raw_format(format: TextureFormat) -> Result<MTLPixelFormat, RenderError> {
 }
 
 fn refused(what: &str, status: i32) -> RenderError {
-    RenderError::Unsupported(format!("{what} can't be made, status {status}"))
+    RenderError::Unsupported(trouble::told(&format!("{what} can't be made"), status))
 }

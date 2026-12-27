@@ -155,7 +155,7 @@ impl Analyses {
             return Ok(());
         }
         let saved = self.settings.set_whisper_model(model.id);
-        saved.map_err(|error| speech_refusal("failed", error.to_string()))?;
+        saved.map_err(|error| speech_refusal("failed", error.sentence()))?;
         self.models.select(model);
         Ok(())
     }

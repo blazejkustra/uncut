@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use uncut_core::release::Channel;
+use uncut_media::trouble;
 use uncut_ui::preferences::Keeper;
 
 /// Where this Mac's list of projects and the preferences are.
@@ -32,7 +33,7 @@ impl Keeper for KeptFile {
     fn write(&self, text: &str) -> Result<(), String> {
         let Some(path) = &self.0 else { return Ok(()) };
         let folder = path.parent().ok_or("The file has no folder.")?;
-        std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
-        uncut_store::write_atomic(path, text).map_err(|error| error.to_string())
+        std::fs::create_dir_all(folder).map_err(|error| trouble::sentence(&error))?;
+        uncut_store::write_atomic(path, text).map_err(|error| trouble::sentence(&error))
     }
 }

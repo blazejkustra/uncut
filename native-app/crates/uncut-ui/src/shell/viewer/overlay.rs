@@ -3,7 +3,7 @@
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, Context, DragMoveEvent, Entity,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Point, Render, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use uncut_core::source::media_of;
 use uncut_model::{Item, ItemType};
@@ -17,7 +17,7 @@ use super::pointed::Pointed;
 use super::source::SourcePicture;
 use super::spot::NoteSpot;
 use crate::assets::Icon;
-use crate::copies::Copies;
+use crate::copies::{Copies, Note};
 use crate::desk::Models;
 use crate::parts::{Toasts, go_home, icon, words};
 use crate::shell::takes_files;
@@ -35,7 +35,7 @@ pub struct Overlay {
     spot: Entity<NoteSpot>,
     change: Entity<AgentChange>,
     pub on_picture: Entity<OnPicture>,
-    pub notes: Vec<SharedString>,
+    pub notes: Vec<Note>,
 }
 
 impl Overlay {
@@ -115,12 +115,11 @@ impl Overlay {
     }
 }
 
-/// Why the picture at the playhead isn't whole.
-fn notes_of(transport: &Transport, copies: &Copies) -> Vec<SharedString> {
+fn notes_of(transport: &Transport, copies: &Copies) -> Vec<Note> {
     if let Some(source) = transport.source() {
         let trouble = transport.trouble(&source.media.id);
         return trouble
-            .map(|why| why.to_string().into())
+            .map(|why| Note::trouble(why.to_string()))
             .into_iter()
             .collect();
     }
@@ -130,7 +129,7 @@ fn notes_of(transport: &Transport, copies: &Copies) -> Vec<SharedString> {
     let project = timeline.project();
     let last = (transport.end() - 1.0).max(0.0);
     let frame = transport.frame().min(last);
-    let mut notes: Vec<SharedString> = Vec::new();
+    let mut notes: Vec<Note> = Vec::new();
     for playing in timeline.items_in(frame..frame + 1.0) {
         let item = &playing.item;
         let trouble = media_of(project, item).and_then(|media| {
@@ -141,10 +140,9 @@ fn notes_of(transport: &Transport, copies: &Copies) -> Vec<SharedString> {
             let why = transport.trouble(&item.id)?;
             Some(why.to_string())
         });
-        let note = trouble
-            .or_else(|| ended_format(item))
-            .or_else(|| copies.lacks_backwards(project, &playing));
-        if let Some(note) = note.map(SharedString::from)
+        let trouble = trouble.or_else(|| ended_format(item)).map(Note::trouble);
+        let note = trouble.or_else(|| copies.lacks_backwards(project, &playing));
+        if let Some(note) = note
             && !notes.contains(&note)
         {
             notes.push(note);
@@ -178,11 +176,16 @@ fn plate(text: impl IntoElement) -> gpui::Div {
         .child(text)
 }
 
-fn note(text: &SharedString) -> AnyElement {
+fn note(note: &Note) -> AnyElement {
+    let text = &note.text;
+    let sign = match note.is_trouble {
+        true => icon(Icon::Warning, 13.0, theme::WARNING),
+        false => icon(Icon::Info, 13.0, theme::TEXT_3),
+    };
     let line = words(text.clone(), theme::SMALL, theme::TEXT_2)
         .min_w_0()
         .truncate();
-    plate(icon(Icon::Info, 13.0, theme::TEXT_3))
+    plate(sign)
         .id(text.clone())
         .role(Role::Status)
         .aria_label(text.clone())

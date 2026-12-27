@@ -12,6 +12,7 @@ use reqwest::{Client as Http, RequestBuilder, Response};
 use serde_json::Value;
 use tokio::runtime::{Builder, Runtime};
 use tokio::time::timeout;
+use uncut_compat::trouble;
 use uncut_media::Cancel;
 use uuid::Uuid;
 
@@ -66,7 +67,7 @@ impl Tries {
 
 fn runtime() -> Result<Runtime, String> {
     let runtime = Builder::new_current_thread().enable_all().build();
-    runtime.map_err(|error| error.to_string())
+    runtime.map_err(|error| trouble::sentence(&error))
 }
 
 fn share(done: u64, all: u64) -> f64 {
@@ -80,7 +81,8 @@ fn share(done: u64, all: u64) -> f64 {
 /// Puts a file of this Mac into the project that is open on the server, and gives its place there.
 pub fn upload_file(transfer: Transfer<'_>, file: &Path) -> Result<String, String> {
     let name = name_of(file);
-    let unreadable = |error: std::io::Error| format!("{name} can't be read: {error}");
+    let unreadable =
+        |error: std::io::Error| format!("{name} can't be read: {}.", trouble::reason(&error));
     let mut source = File::open(file).map_err(unreadable)?;
     let size = source.metadata().map_err(unreadable)?.len();
     let mut upload = Upload {
@@ -148,7 +150,12 @@ impl Upload<'_> {
         let read = source
             .seek(SeekFrom::Start(offset))
             .and_then(|_| source.take(PART as u64).read_to_end(&mut part));
-        read.map_err(|error| Failed::Refused(format!("The file can't be read: {error}")))?;
+        read.map_err(|error| {
+            Failed::Refused(format!(
+                "The file can't be read: {}.",
+                trouble::reason(&error)
+            ))
+        })?;
         let (path, name, size) = (&self.path, &self.name, self.size);
         let path = format!("{path}?name={name}&size={size}&offset={offset}");
         let asked = self.http.put(self.transfer.place.address.at(&path));
@@ -216,7 +223,8 @@ pub fn download_export(transfer: Transfer<'_>, job: &str, to: &Path) -> Result<(
     };
     let saved = runtime()?.block_on(download.fetch());
     let saved = saved.and_then(|()| {
-        fs::rename(&part, to).map_err(|error| format!("{name} can't be written: {error}"))
+        fs::rename(&part, to)
+            .map_err(|error| format!("{name} can't be written: {}.", trouble::reason(&error)))
     });
     if saved.is_err() {
         let _ = fs::remove_file(&part);
@@ -302,5 +310,5 @@ impl Download<'_> {
 }
 
 fn not_written(error: &std::io::Error) -> String {
-    format!("The video can't be written: {error}")
+    format!("The video can't be written: {}.", trouble::reason(error))
 }

@@ -14,6 +14,7 @@ use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use uncut_agent::environment::{Environment, Variables};
 use uncut_compat::text::first_units;
+use uncut_compat::trouble;
 use uncut_protocol::ARGENT_INSTALL;
 
 use crate::plugins::Programs;
@@ -134,10 +135,10 @@ impl Program {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .process_group(0);
-        let mut child = command.spawn().map_err(|error| error.to_string())?;
+        let mut child = command.spawn().map_err(|error| trouble::sentence(&error))?;
         let group = child.id().and_then(|id| Pid::from_raw(id.cast_signed()));
         let ended = tokio::select! {
-            ended = follow(&mut child) => ended.map_err(|error| error.to_string())?,
+            ended = follow(&mut child) => ended.map_err(|error| trouble::sentence(&error))?,
             () = run.cancel.cancelled() => {
                 end(&mut child, group).await;
                 return Err(CANCELLED.to_owned());

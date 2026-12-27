@@ -8,6 +8,7 @@ use tokio::io::AsyncReadExt as _;
 use tokio::process::Command;
 use tokio::time::{Instant, timeout_at};
 use uncut_agent::environment::{Variables, give};
+use uncut_compat::trouble;
 use uncut_plugins::Group;
 
 pub const PATIENCE: Duration = Duration::from_secs(6);
@@ -37,8 +38,8 @@ pub async fn printed(mut command: Command) -> Result<(String, Option<i32>), Stri
             PATIENCE.as_secs()
         )
     };
-    let mut group =
-        Group::start(&mut command).map_err(|error| format!("Couldn't run it: {error}."))?;
+    let mut group = Group::start(&mut command)
+        .map_err(|error| format!("Couldn't run it: {}.", trouble::reason(&error)))?;
     let Some(mut output) = group.child().stdout.take() else {
         return Err("Couldn't run it.".to_string());
     };

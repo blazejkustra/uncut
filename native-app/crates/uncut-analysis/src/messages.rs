@@ -55,11 +55,8 @@ pub(crate) fn last_lines(messages: &str) -> String {
 
 /// Why ffmpeg couldn't read the sound or the picture.
 pub(crate) fn unreadable(what: &str, code: i32, messages: &str) -> String {
-    let mut why = last_lines(messages);
-    if why.is_empty() {
-        why = format!("it exited with {code}");
-    }
-    format!("ffmpeg couldn't read the {what}: {why}")
+    tracing::warn!("ffmpeg ended with {code}: {}", last_lines(messages));
+    format!("The {what} of this file couldn't be read. It may be damaged or not finished.")
 }
 
 #[cfg(test)]
@@ -77,7 +74,7 @@ mod tests {
         assert_eq!(last_lines(messages), "first a.mp4: Invalid data");
         assert_eq!(
             unreadable("sound", 8, "frame=1"),
-            "ffmpeg couldn't read the sound: it exited with 8"
+            "The sound of this file couldn't be read. It may be damaged or not finished."
         );
     }
 }

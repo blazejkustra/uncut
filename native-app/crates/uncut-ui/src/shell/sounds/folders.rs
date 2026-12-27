@@ -7,7 +7,7 @@ use gpui::{
 };
 use uncut_protocol::{LibraryKind, SoundFolder};
 
-use super::{SIDE, SoundLibrary, remark, with_button};
+use super::{SIDE, SoundLibrary, notice, remark, with_button};
 use crate::assets::Icon;
 use crate::parts::{Button, Look as _, icon, nothing, words};
 use crate::sounds::Source;
@@ -27,7 +27,7 @@ impl SoundLibrary {
             _ => return None,
         };
         let problem = sounds.folders_problem.clone();
-        let problem = problem.map(|problem| remark(problem, theme::ERROR));
+        let problem = problem.map(|problem| notice(problem, None));
         let folders = sounds.folders().unwrap_or_default();
         let has_folders = !folders.is_empty();
         let rows: Vec<_> = folders

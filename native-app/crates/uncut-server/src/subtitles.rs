@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use rustix::fs::{Access, access};
 use serde_json::Value;
+use uncut_compat::trouble;
 use uncut_core::flatten_sequences;
 use uncut_core::plan::Desk;
 use uncut_core::subtitles::{
@@ -79,7 +80,7 @@ pub(crate) fn check_place(
         return Err(refusal("source-media", message));
     }
     check_chosen_place(files.folder(), path)
-        .map_err(|error| refusal("invalid-path", error.to_string()))?;
+        .map_err(|error| refusal("invalid-path", trouble::sentence(&error)))?;
     if sources(files.folder()).contains(&target) {
         let message = format!(
             "{name} is a subtitles file this project imported, and Uncut never writes over it. \

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use uncut_compat::trouble;
 use uncut_media::Token;
 use uncut_store::{Secret, SecretStore, write_atomic};
 use uuid::Uuid;
@@ -149,7 +150,12 @@ impl Environments {
         let text = serde_json::to_string_pretty(stored).map_err(|error| error.to_string())?;
         let written = fs::create_dir_all(self.file.parent().unwrap_or(&self.file))
             .and_then(|()| write_atomic(&self.file, &format!("{text}\n")));
-        written.map_err(|error| format!("The list of servers can't be saved: {error}"))
+        written.map_err(|error| {
+            format!(
+                "The list of servers can't be saved: {}.",
+                trouble::reason(&error)
+            )
+        })
     }
 }
 

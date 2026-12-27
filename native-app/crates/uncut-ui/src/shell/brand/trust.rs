@@ -8,7 +8,7 @@ use gpui::{
 use uncut_protocol::{AskedSkill, BrandTrustProjectSkills, ProjectSkillsAsk, TrustSkills};
 
 use crate::desk::Models;
-use crate::parts::{Button, Look as _, Popups, Scrollbar, bottom_fade, sheet, words};
+use crate::parts::{Button, Look as _, Notice, Popups, Scrollbar, bottom_fade, sheet, words};
 use crate::theme;
 
 const WIDTH: f32 = 560.0;
@@ -141,7 +141,7 @@ fn skill(skill: &AskedSkill) -> AnyElement {
     let problem = skill
         .problem
         .as_ref()
-        .map(|problem| line(format!("It can't load: {problem}"), theme::WARNING));
+        .map(|problem| Notice::new("unusable", format!("It can't load: {problem}")));
     let instructions = skill.instructions.lines().map(str::to_string);
     div()
         .id(SharedString::from(skill.name.clone()))
@@ -218,16 +218,10 @@ impl Trust {
     fn changed(&self, cx: &Context<Self>) -> AnyElement {
         let text = "The skills changed while this was open.";
         let again = Button::secondary("read-again", "Show them as they are now")
-            .size(theme::SMALL)
-            .height(theme::DENSE)
             .on_press(cx.listener(|this, _, window, cx| this.read_again(window, cx)));
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap(px(8.0))
-            .child(words(text, theme::SMALL, theme::WARNING).whitespace_normal())
-            .child(again)
+        Notice::new("changed", text)
+            .help(again)
+            .beside()
             .into_any_element()
     }
 }
@@ -258,7 +252,7 @@ impl Render for Trust {
             .gap(px(16.0))
             .child(words(intro, theme::BODY, theme::TEXT_2).whitespace_normal())
             .children(has_changed.then(|| self.changed(cx)))
-            .children(refused.map(|it| words(it, theme::SMALL, theme::WARNING).whitespace_normal()))
+            .children(refused.map(|it| Notice::new("refused", it)))
             .child(list);
         let why_not = match (has_changed, self.is_asked) {
             (true, _) => Some("They changed. Look at them again first"),

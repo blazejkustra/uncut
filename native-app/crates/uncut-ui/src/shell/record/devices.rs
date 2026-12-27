@@ -20,7 +20,7 @@ use crate::assets::Icon;
 use crate::desk::{Models, Section};
 use crate::menus::show_media;
 use crate::parts::{
-    Button, Look as _, Popups, Select, Switch, TextField, Toast, icon, ring, words,
+    Button, Look as _, Notice, Popups, Select, Switch, TextField, Toast, icon, ring, words,
 };
 use crate::theme;
 
@@ -449,15 +449,14 @@ impl Render for Devices {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let content = match &self.state {
             None => words("Looking for devices…", theme::BODY, theme::TEXT_3).into_any_element(),
-            Some(Err(problem)) => words(problem.clone(), theme::BODY, theme::TEXT_2)
-                .whitespace_normal()
-                .into_any_element(),
+            Some(Err(problem)) => {
+                Notice::new("devices-problem", problem.clone()).into_any_element()
+            }
             Some(Ok(state)) if !state.installed => self.missing(),
             Some(Ok(state)) => {
                 let (devices, flows) = (state.devices.clone(), state.flows.clone());
                 let problem = state.problem.clone();
-                let problem =
-                    problem.map(|it| words(it, theme::BODY, theme::ERROR).whitespace_normal());
+                let problem = problem.map(|it| Notice::new("devices-problem", it));
                 let is_empty = devices.is_empty();
                 let nothing = (is_empty && problem.is_none()).then(|| {
                     let text = "No simulator, emulator or phone is connected.";

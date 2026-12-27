@@ -6,15 +6,14 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use uncut_compat::collation::compare;
+use uncut_compat::trouble;
 use uncut_protocol::{BrandFile, BrandFileKind, BrandPage, BrandScope, LogoSlot};
 use uncut_scene::family_in;
 
 use super::shape::{is_font, is_logo};
 use super::shelf::Shelf;
 use super::site;
-use crate::agents::download::{
-    cut, ending_of, follow, host_of, name_in, safe_name, write, wrong_bytes,
-};
+use crate::agents::download::{ending_of, follow, host_of, name_in, safe_name, write, wrong_bytes};
 use crate::sounds::web::{Web, content_type};
 
 const MOST_IN_FOLDER: usize = 24;
@@ -117,8 +116,7 @@ impl KitAt<'_> {
         let host = host_of(&url);
         let status = response.status().as_u16();
         if status != 200 {
-            let path = cut(url.path(), 120);
-            return Err(format!("{host} answered {status} for {path}."));
+            return Err(format!("{host} {}.", trouble::answered(status)));
         }
         let kind = content_type(&response);
         if kind == "text/html" || kind == "application/xhtml+xml" {
@@ -127,15 +125,16 @@ impl KitAt<'_> {
         let not_a_file =
             || format!("{host} sent {kind}. Give the address of a page, a picture or a font.");
         let ending = ending_of(&kind, &url).ok_or_else(not_a_file)?;
-        let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
-        let failed = |problem| format!("Couldn't download it from {host}: {problem}");
+        let folder = tempfile::tempdir().map_err(|error| trouble::sentence(&error))?;
+        let failed = |problem| format!("Couldn't download it from {host}: {problem}.");
         let (part, _) = write(response, folder.path(), LARGEST_DOWNLOAD)
             .await
             .map_err(failed)?;
         let file = folder
             .path()
             .join(format!("{}.{ending}", safe_name(&name_in(&url))));
-        part.persist(&file).map_err(|error| error.to_string())?;
+        part.persist(&file)
+            .map_err(|error| trouble::sentence(&error.error))?;
         Ok(Imported {
             files: vec![self.take_from_disk(&file)?.remove(0)],
             page: None,

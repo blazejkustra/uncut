@@ -9,6 +9,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, bounded};
+use uncut_compat::trouble;
 use uncut_engine::clean_up_after;
 use uncut_media::Cancel;
 use uncut_media::tools::tool_environment;
@@ -60,7 +61,7 @@ pub(super) fn run(
     let mut worker = match Worker::start(program, tools_path, order) {
         Ok(worker) => worker,
         Err(error) => {
-            let message = format!("The export couldn't start: {error}");
+            let message = format!("The export couldn't start: {}.", trouble::reason(&error));
             return Told::Failed {
                 message,
                 at: Stage::Unknown,

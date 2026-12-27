@@ -254,7 +254,7 @@ fn a_file_with_another_hash_or_size_is_no_model() {
     let order = Order::from(&gone);
     assert_eq!(
         why(order.fetch()),
-        "The model server answered 404 Not Found."
+        "The model server doesn't have it any more."
     );
 }
 
@@ -436,9 +436,15 @@ fn a_stopped_or_failed_download_tells_those_who_wait() {
     let Err(AnalysisError::Failed(why)) = outcome else {
         panic!("{outcome:?}");
     };
-    assert!(why.ends_with("couldn't be downloaded: The model server answered 404 Not Found."));
+    assert!(why.ends_with("couldn't be downloaded. The model server doesn't have it any more."));
     let state = shelf.wait_for(Phase::Failed);
-    assert!(state.downloads[0].error.as_deref().unwrap().contains("404"));
+    assert!(
+        state.downloads[0]
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("any more")
+    );
 }
 
 #[test]

@@ -397,6 +397,6 @@ fn a_backwards_copy_that_stops_leaves_nothing() {
     let Err(MediaError::Encoder(why)) = failed else {
         panic!("{failed:?}");
     };
-    assert!(why.contains("No such file"), "{why}");
+    assert_eq!(why, "ffmpeg stopped before it was done");
     assert_eq!(files_in(&BackwardsCopy::folder(project.path())), 0);
 }

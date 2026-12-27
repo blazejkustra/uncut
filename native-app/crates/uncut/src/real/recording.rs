@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use uncut_media::capture::Recorder;
+use uncut_media::trouble;
 use uncut_protocol::{CAPTURE_FOLDER, SaveMulti};
 use uncut_ui::host::{Studio, TakeFolders};
 
@@ -21,8 +22,12 @@ impl TakeFolders for Folders {
             Some(take) => Path::new(CAPTURE_FOLDER).join(take),
             None => PathBuf::from(CAPTURE_FOLDER),
         };
-        uncut_store::folder_in_project(project, folder)
-            .map_err(|error| format!("The project's folder can't be written to: {error}"))
+        uncut_store::folder_in_project(project, folder).map_err(|error| {
+            format!(
+                "The project's folder can't be written to: {}.",
+                trouble::reason(&error)
+            )
+        })
     }
 
     fn voice(&self) -> Result<PathBuf, String> {
@@ -31,7 +36,9 @@ impl TakeFolders for Folders {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
             _ => fs::create_dir_all(&folder),
         };
-        kept.map_err(|error| format!("The recording has no place to go: {error}"))?;
+        kept.map_err(|error| {
+            format!("The recording can't be saved: {}.", trouble::reason(&error))
+        })?;
         let moment = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
         let number = moment.unwrap_or_default().as_millis();
         Ok(folder.join(format!("take-{number}.m4a")))

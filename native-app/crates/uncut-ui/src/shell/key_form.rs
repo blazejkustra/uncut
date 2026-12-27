@@ -8,7 +8,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use uncut_protocol::KeyProvider;
 
 use crate::making::service_name;
-use crate::parts::{Button, TextField, words};
+use crate::parts::{Button, Notice, TextField, words};
 use crate::settings::{Page, open_settings};
 use crate::setup::{Secret, SetupOrder, machine, order};
 use crate::theme;
@@ -81,9 +81,10 @@ impl Render for KeyForm {
             .child(div().flex_1().min_w_0().child(field))
             .child(save);
         let state = machine(cx).read(cx).state().clone();
-        let problem = state.problem.as_ref().map(|problem| {
-            words(problem.text.clone(), theme::SMALL, theme::ERROR).whitespace_normal()
-        });
+        let problem = state
+            .problem
+            .as_ref()
+            .map(|problem| Notice::new("key-problem", problem.text.clone()));
         let text = format!("Uses your own {service} key. It goes to {service} alone.");
         let text = words(text, theme::SMALL, theme::TEXT_3).whitespace_normal();
         let all = Button::secondary("all-keys", "All keys")

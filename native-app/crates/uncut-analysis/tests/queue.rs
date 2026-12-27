@@ -418,7 +418,7 @@ fn failures_are_sentences() {
     let broken = why(room.ask("broken.mp4", Analyzer::Loudness));
     assert_eq!(
         broken,
-        "ffmpeg couldn't read the sound: broken.mp4: Invalid data found when processing input"
+        "The sound of this file couldn't be read. It may be damaged or not finished."
     );
     let job = room.queue.jobs().pop().unwrap();
     assert_eq!((job.phase, job.error), (JobPhase::Failed, Some(broken)));

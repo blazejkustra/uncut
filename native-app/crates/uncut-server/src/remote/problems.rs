@@ -2,11 +2,14 @@
 
 use std::error::Error;
 use std::io::ErrorKind;
+use uncut_media::trouble;
 
 use axum::http::StatusCode;
 
 use super::Place;
 
+pub(super) const OTHER_VERSION: &str = "The server runs another version of Uncut than this Mac. \
+     Install the same version on both.";
 pub(super) const NOT_UNCUT: &str = "That address answered, but it isn't an Uncut server.";
 
 pub(super) fn of_status(status: StatusCode) -> String {
@@ -18,7 +21,7 @@ pub(super) fn of_status(status: StatusCode) -> String {
             "The server is refusing this Mac for a minute after too many wrong tokens.".to_string()
         }
         StatusCode::FORBIDDEN => "The server refused the connection.".to_string(),
-        status => format!("The server answered {}.", status.as_u16()),
+        status => format!("The server {}.", trouble::answered(status.as_u16())),
     }
 }
 

@@ -17,7 +17,9 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 use uncut_compat::json;
+use uncut_compat::trouble;
 use uncut_media::Cancel;
+use uncut_media::remote::reason_of;
 use uncut_store::FileLock;
 
 use crate::cache::hex;
@@ -91,7 +93,7 @@ pub(super) fn download(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|error| DownloadError::Failed(error.to_string()))?;
+        .map_err(|error| DownloadError::Failed(trouble::sentence(&error)))?;
     let mut attempt = Attempt { download, ending };
     let mut ended = runtime.block_on(attempt.run(on_progress));
     if matches!(ended, Err(Trouble::StartAgain)) {
@@ -302,7 +304,7 @@ impl Attempt<'_> {
 
     async fn ask(&mut self, begun: u64, origin: Option<&Origin>) -> Result<Response, Trouble> {
         let client = Client::builder().build();
-        let client = client.map_err(|error| unreachable_server(&error))?;
+        let client = client.map_err(unreachable_server)?;
         let mut request = client.get(&self.download.url);
         if begun > 0 {
             request = request.header(RANGE, format!("bytes={begun}-"));
@@ -316,7 +318,7 @@ impl Attempt<'_> {
                 let why = "Couldn't reach the model server (no answer).";
                 Err(Trouble::Failed(why.to_owned()))
             }
-            Waited::Done(response) => response.map_err(|error| unreachable_server(&error)),
+            Waited::Done(response) => response.map_err(unreachable_server),
         }
     }
 
@@ -328,7 +330,7 @@ impl Attempt<'_> {
             Waited::Stopped => return Err(Trouble::Stopped),
             Waited::Done(Ok(chunk)) => return Ok(chunk),
             Waited::TooLong => "nothing arrived for a minute".to_owned(),
-            Waited::Done(Err(error)) => innermost(&error),
+            Waited::Done(Err(error)) => reason_of(error),
         };
         let why = format!("The download stopped: {why}. It resumes where it stopped next time.");
         Err(Trouble::Failed(why))
@@ -402,7 +404,8 @@ fn goes_on_from(response: &Response, begun: u64) -> Result<bool, Trouble> {
     }
     if !status.is_success() {
         return Err(Trouble::Failed(format!(
-            "The model server answered {status}."
+            "The model server {}.",
+            trouble::answered(status.as_u16())
         )));
     }
     if status != StatusCode::PARTIAL_CONTENT {
@@ -426,18 +429,9 @@ fn start_of_range(range: &str) -> Option<u64> {
     unit.eq_ignore_ascii_case("bytes").then_some(start)
 }
 
-fn unreachable_server(error: &reqwest::Error) -> Trouble {
-    let why = innermost(error);
-    Trouble::Failed(format!("Couldn't reach the model server: {why}"))
-}
-
-/// The cause that says the most: the last one.
-fn innermost(error: &dyn std::error::Error) -> String {
-    let mut cause = error;
-    while let Some(deeper) = cause.source() {
-        cause = deeper;
-    }
-    cause.to_string()
+fn unreachable_server(error: reqwest::Error) -> Trouble {
+    let why = reason_of(error);
+    Trouble::Failed(format!("Couldn't reach the model server: {why}."))
 }
 
 fn is_disk_full(error: &io::Error) -> bool {
@@ -455,6 +449,6 @@ fn disk_sentence(error: &io::Error, folder: &Path) -> String {
         }
         ErrorKind::PermissionDenied => format!("Uncut isn't allowed to write in {folder}."),
         ErrorKind::ReadOnlyFilesystem => format!("{folder} is read-only."),
-        _ => error.to_string(),
+        _ => trouble::sentence(error),
     }
 }

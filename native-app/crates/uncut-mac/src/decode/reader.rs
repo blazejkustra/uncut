@@ -4,6 +4,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
 use uncut_media::index::VideoIndex;
+use uncut_media::trouble;
 use uncut_media::{
     Alpha, Frame, FrameReader, MediaError, MediaFile, MediaTime, PixelLayout, Pixels, Read,
     SourceInfo,
@@ -244,7 +245,7 @@ impl FrameReader for VideoReader {
                     }
                     Err(_) if self.run.lost < MOST_LOST => self.run.lost += 1,
                     Err(status) => {
-                        let text = format!("VideoToolbox decodes nothing here: {status}");
+                        let text = trouble::told("its pictures can't be read here", status);
                         return Err(MediaError::Decoder(text));
                     }
                 }

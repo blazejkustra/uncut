@@ -17,6 +17,7 @@ use objc2_core_video::{
     kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
     kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, kCVReturnWouldExceedAllocationThreshold,
 };
+use uncut_media::trouble;
 use uncut_media::{Alpha, Colour, Frame, MediaTime, PixelLayout, Pixels, Rotation};
 use uncut_render::{Gpu, OutputPool, Planes, RenderError};
 use wgpu::SubmissionIndex;
@@ -224,5 +225,8 @@ fn tag(buffer: &CVPixelBuffer, layout: PixelLayout) {
 }
 
 fn refused(status: i32) -> RenderError {
-    RenderError::Unsupported(format!("no buffer to draw into, status {status}"))
+    RenderError::Unsupported(trouble::told(
+        "macOS has no memory for the pictures",
+        status,
+    ))
 }

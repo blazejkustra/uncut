@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use regex::Regex;
+use uncut_compat::trouble;
 use uncut_protocol::BrandFile;
 use url::Url;
 
@@ -111,7 +112,8 @@ async fn font(
     let ending = ending.ok_or("it isn't a font")?;
     let (part, _) = write(response, folder, LARGEST_FONT).await?;
     let file = folder.join(format!("{}.{ending}", safe_name(family)));
-    part.persist(&file).map_err(|error| error.to_string())?;
+    part.persist(&file)
+        .map_err(|error| trouble::reason(&error.error))?;
     let file = into.add(&file)?;
     Ok(BrandFile {
         family: Some(family.to_owned()),

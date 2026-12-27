@@ -11,7 +11,7 @@ use uncut_protocol::{
 use super::Generate;
 use super::voice::{VOICE, has_own_voices};
 use crate::making::{Choices, is_voiceover, length_name, options_of, size_name};
-use crate::parts::{Look as _, Select, Switch, words};
+use crate::parts::{Look as _, Notice, Select, Switch, words};
 use crate::theme;
 
 /// What can be chosen for one option, and why it isn't all there.
@@ -178,11 +178,8 @@ impl Generate {
             },
         );
         let row = option_row(option.label.clone(), select);
-        let problem = problem.map(|why| {
-            words(why, theme::SMALL, theme::TEXT_3)
-                .whitespace_normal()
-                .pb(px(4.0))
-        });
+        let problem =
+            problem.map(|why| div().pb(px(4.0)).child(Notice::new("option-problem", why)));
         div().child(row).children(problem).into_any_element()
     }
 

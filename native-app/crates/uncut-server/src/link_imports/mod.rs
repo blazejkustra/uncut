@@ -328,7 +328,9 @@ async fn on_disk<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, String> {
     let working = tokio::task::spawn_blocking(work);
-    working.await.map_err(|error| error.to_string())
+    working
+        .await
+        .map_err(|_| "The import stopped after an error of its own.".to_owned())
 }
 
 async fn remove(file: PathBuf) {

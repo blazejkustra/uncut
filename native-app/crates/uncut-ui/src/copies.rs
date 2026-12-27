@@ -1,6 +1,6 @@
 //! The copies of footage that play in its place: small ones, and backwards ones.
 
-use gpui::{Context, Entity, Window};
+use gpui::{Context, Entity, SharedString, Window};
 use tokio::sync::mpsc;
 use uncut_core::Playing;
 use uncut_core::source::reversed_range;
@@ -11,6 +11,29 @@ use uncut_protocol::{
 
 use crate::preferences::on_preferences;
 use crate::session::Session;
+
+/// Why the picture at the playhead isn't whole.
+#[derive(Clone, PartialEq)]
+pub struct Note {
+    pub text: SharedString,
+    pub is_trouble: bool,
+}
+
+impl Note {
+    pub fn trouble(text: impl Into<SharedString>) -> Self {
+        Self {
+            text: text.into(),
+            is_trouble: true,
+        }
+    }
+
+    fn progress(text: impl Into<SharedString>) -> Self {
+        Self {
+            text: text.into(),
+            is_trouble: false,
+        }
+    }
+}
 
 pub struct Copies {
     states: Vec<ProxyState>,
@@ -53,7 +76,7 @@ impl Copies {
     }
 
     /// Why a backwards clip doesn't show yet.
-    pub fn lacks_backwards(&self, project: &Project, playing: &Playing) -> Option<String> {
+    pub fn lacks_backwards(&self, project: &Project, playing: &Playing) -> Option<Note> {
         let track = &playing.track;
         let place = track.items.iter().position(|it| it.id == playing.item.id)?;
         let range = reversed_range(project, track, place)?;
@@ -67,13 +90,19 @@ impl Copies {
         match (copy.phase, copy.waiting) {
             (ProxyPhase::Done, _) => None,
             (ProxyPhase::Failed, _) => {
-                let why = copy.error.as_deref().unwrap_or("nobody knows why");
-                Some(format!("The clip couldn't be turned backwards: {why}"))
+                let why = copy.error.as_deref();
+                let why = why.unwrap_or("The clip couldn't be reversed.");
+                Some(Note::trouble(why.to_owned()))
             }
-            (_, Some(ProxyWait::Export)) => {
-                Some("The clip is turned backwards after the export".to_string())
+            (_, Some(ProxyWait::Export)) => Some(Note::progress(
+                "The clip is turned backwards after the export",
+            )),
+            _ => {
+                let done = percent(copy);
+                Some(Note::progress(format!(
+                    "Turning the clip backwards… {done} %"
+                )))
             }
-            _ => Some(format!("Turning the clip backwards… {} %", percent(copy))),
         }
     }
 }

@@ -241,10 +241,10 @@ fn sentence(error: &EngineError, project: &Project, files: &ProjectFiles) -> Str
             ..
         } => "The disk is full. Free some space or choose another disk, then export again.".into(),
         EngineError::Media { media: None, error } => {
-            format!("The video couldn't be encoded: {error}")
+            format!("The video couldn't be encoded: {error}.")
         }
-        EngineError::Render(error) => format!("The pictures couldn't be drawn: {error}"),
-        EngineError::Audio(error) => format!("The sound couldn't be mixed: {error}"),
+        EngineError::Render(error) => format!("The pictures couldn't be drawn: {error}."),
+        EngineError::Audio(error) => format!("The sound couldn't be mixed: {error}."),
         EngineError::Graphic { message, .. } => message.clone(),
         EngineError::Exists(path) => {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -265,6 +265,6 @@ fn trouble_with(media: &Id, error: &MediaError, project: &Project, files: &Proje
         (MediaError::NotFound(_), Some(path)) => {
             super::checks::missing(&[format!("{name} ({})", path.display())])
         }
-        _ => format!("{name} couldn't be read: {error}"),
+        _ => format!("{name} couldn't be read: {error}."),
     }
 }

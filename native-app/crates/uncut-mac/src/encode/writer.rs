@@ -198,16 +198,18 @@ pub(crate) fn sound_settings(bitrate: u32) -> Retained<NSDictionary<NSString, An
 
 /// The reason often lies one deeper.
 pub(crate) fn problem_of(error: &NSError) -> MediaError {
-    let mut reason = error.localizedDescription().to_string();
+    let reason = error.localizedDescription().to_string();
+    let mut details = String::new();
     let mut next = Some(error.retain());
     while let Some(error) = next {
         let is_posix = error.domain().to_string() == "NSPOSIXErrorDomain";
         if error.code() == DISK_FULL || is_posix && error.code() == NO_SPACE {
             return MediaError::DiskFull;
         }
-        let detail = format!("{} {}", error.domain(), error.code());
-        reason = format!("{reason} ({detail})");
+        details = format!("{details} {} {}", error.domain(), error.code());
         next = error.underlyingErrors().firstObject();
     }
-    MediaError::Encoder(reason)
+    tracing::warn!("macOS said: {reason}{details}");
+    let reason = reason.trim_end_matches('.');
+    MediaError::Encoder(format!("macOS says \"{reason}\""))
 }

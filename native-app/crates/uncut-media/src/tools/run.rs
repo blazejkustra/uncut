@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use rustix::process::{Pid, Signal, kill_process_group};
 
 use super::stream::{Ready, read_some, wait_readable};
+use uncut_compat::trouble;
 
 const EXIT_CHECK: Duration = Duration::from_millis(10);
 
@@ -60,7 +61,7 @@ pub fn run(mut command: Command, limits: &Limits) -> Outcome {
         .stderr(Stdio::null());
     match Group::spawn(&mut command) {
         Ok(group) => {
-            collect(group, limits).unwrap_or_else(|error| Outcome::Failed(error.to_string()))
+            collect(group, limits).unwrap_or_else(|error| Outcome::Failed(trouble::reason(&error)))
         }
         Err(error) => Outcome::Failed(start_problem(&error)),
     }
@@ -103,7 +104,7 @@ fn start_problem(error: &io::Error) -> String {
         _ if error.raw_os_error() == Some(rustix::io::Errno::NOEXEC.raw_os_error()) => {
             "it isn't a valid program".into()
         }
-        _ => error.to_string(),
+        _ => trouble::reason(error),
     }
 }
 

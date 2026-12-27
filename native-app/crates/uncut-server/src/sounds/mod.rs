@@ -29,6 +29,7 @@ use uncut_media::MediaKind;
 use uncut_media::probe::probe_file;
 use uncut_media::remote::Reach;
 use uncut_media::tools::Tools;
+use uncut_media::trouble;
 use uncut_plugins::generators::Keys;
 use uncut_protocol::{
     AddedSound, Answer, KeyProvider, LibraryHit, LibraryKind, LibraryLicence, LibraryLimit,
@@ -341,7 +342,7 @@ impl Sounds {
             if let Some(key) = key {
                 reason = reason.replace(key.reveal(), "[key]");
             }
-            refused("network", format!("Couldn't reach {name}: {reason}"))
+            refused("network", format!("Couldn't reach {name}: {reason}."))
         })?;
         self.report(source, report);
         match status {
@@ -359,13 +360,12 @@ impl Sounds {
                     refused("refused", problem)
                 }
                 LibrarySource::Openverse => {
-                    let status = status.as_u16();
-                    refused("refused", format!("{name} refused the search ({status})."))
+                    refused("refused", format!("{name} refused the search."))
                 }
             }),
             status if !status.is_success() => {
-                let status = status.as_u16();
-                Err(refused("refused", format!("{name} answered {status}.")))
+                let did = trouble::answered(status.as_u16());
+                Err(refused("refused", format!("{name} {did}.")))
             }
             _ => {
                 let body = body

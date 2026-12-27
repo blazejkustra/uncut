@@ -59,5 +59,6 @@ pub use source::{
     fitted,
 };
 pub use time::MediaTime;
+pub use uncut_compat::trouble;
 pub use uncut_model::MediaKind;
 pub use waveform::{Peaks, Waveform, make_waveform, peaks, waveform_json};

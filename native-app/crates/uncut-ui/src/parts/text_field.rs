@@ -1,12 +1,11 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Entity, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
-    RenderOnce, Rgba, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, px,
+    RenderOnce, Rgba, SharedString, Styled as _, Window, div, px,
 };
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 
-use super::{Button, Look as _, icon, sentence};
+use super::{Button, Look as _, Notice, icon};
 use crate::assets::Icon;
 use crate::theme::{self, Type};
 
@@ -119,9 +118,6 @@ impl RenderOnce for TextField {
             .gap(px(4.0))
             .type_size(theme::BODY)
             .child(field)
-            .children(
-                self.error
-                    .map(|error| sentence(error, theme::SMALL, theme::ERROR).role(Role::Alert)),
-            )
+            .children(self.error.map(|error| Notice::new("problem", error)))
     }
 }

@@ -11,6 +11,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+tracing.workspace = true
 uncut-analysis.workspace = true
 uncut-audio.workspace = true
 uncut-core.workspace = true

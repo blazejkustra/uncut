@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
+use uncut_compat::trouble;
 use uncut_core::plan::{Take, TakeKind, place_take};
 use uncut_media::probe::{Probe, check_path, describe_failure, probe_file, project_probe};
 use uncut_media::tools::Tools;
@@ -171,7 +172,7 @@ pub(super) fn matched(
 
 /// Relative to the project, so that the file moves along with it.
 pub(crate) fn stored_path(path: &Path, folder: &Path) -> Result<String, String> {
-    let real = |path: &Path| path.canonicalize().map_err(|error| error.to_string());
+    let real = |path: &Path| path.canonicalize().map_err(|error| trouble::reason(&error));
     let (path, folder) = (real(path)?, real(folder)?);
     let inside = path.strip_prefix(&folder);
     let inside = inside.map_err(|_| "it isn't in the project's folder".to_string())?;

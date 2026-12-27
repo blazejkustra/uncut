@@ -22,6 +22,7 @@ use crate::bytes::ByteSource;
 use crate::{MediaError, Token};
 use blocks::Blocks;
 pub use reach::{Reach, client, is_public, reason_of};
+use uncut_compat::trouble;
 
 pub const MOST_REDIRECTS: usize = 5;
 /// The most that is fetched when a tool needs the whole file.
@@ -265,7 +266,7 @@ impl Asked {
                 MediaError::NotFound("no such file on the server".into())
             }
             Self::Refused(status) => {
-                unreadable(format!("the server refused ({})", status.as_u16()))
+                unreadable(format!("the server {}", trouble::answered(status.as_u16())))
             }
             Self::Failed(error) => error,
         }
@@ -296,10 +297,8 @@ fn read_part(
             ));
         }
         status => {
-            return Err(unreadable(format!(
-                "the server answered {}",
-                status.as_u16()
-            )));
+            let did = trouble::answered(status.as_u16());
+            return Err(unreadable(format!("the server {did}")));
         }
     }
     if text(headers, CONTENT_ENCODING).is_some_and(|encoding| encoding != "identity") {
@@ -317,7 +316,12 @@ fn read_part(
     let length = sent.end - sent.start;
     let mut bytes = Vec::with_capacity(length as usize);
     let read = response.take(length + 1).read_to_end(&mut bytes);
-    read.map_err(|error| unreadable(format!("the server's answer broke off: {error}")))?;
+    read.map_err(|error| {
+        unreadable(format!(
+            "the server's answer broke off: {}",
+            trouble::reason(&error)
+        ))
+    })?;
     if bytes.len() as u64 != length {
         return Err(wrong_part());
     }

@@ -545,8 +545,11 @@ fn what_a_server_refuses_is_said() {
     for (status, words) in [
         ("404 Not Found", "no such file on the server"),
         ("410 Gone", "no such file on the server"),
-        ("403 Forbidden", "the server refused (403)"),
-        ("500 Oops", "the server answered 500"),
+        ("403 Forbidden", "the server doesn't allow it"),
+        (
+            "500 Oops",
+            "the server has trouble of its own. Try again later",
+        ),
     ] {
         let server = Server::new(move |_, stream| {
             send(stream, status, &[("Content-Length", "0".into())], b"");

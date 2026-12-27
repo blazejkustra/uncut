@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::json;
+use uncut_compat::trouble;
 use uncut_core::plan::{CameraPlace, PartKind, PlacedParts, TakePart, place_parts};
 use uncut_media::probe::{Probe, check_path, describe_failure, probe_file, project_probe};
 use uncut_media::tools::Tools;
@@ -53,7 +54,10 @@ impl NewTake {
     /// What can't be played is left out with a sentence. The files stay where they are when nothing
     /// comes of it.
     pub fn add(self, tools: &Tools, project: &ProjectThread) -> Result<AddedTake, String> {
-        let real = |path: &Path| path.canonicalize().map_err(|error| error.to_string());
+        let real = |path: &Path| {
+            path.canonicalize()
+                .map_err(|error| trouble::sentence(&error))
+        };
         let project_folder = real(&self.opening.folder)?;
         let captures = project_folder.join(CAPTURE_FOLDER);
         let mut left_out = Vec::new();

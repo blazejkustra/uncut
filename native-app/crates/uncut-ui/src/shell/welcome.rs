@@ -30,8 +30,8 @@ use crate::away;
 use crate::desk::{Models, Section};
 use crate::number::clock;
 use crate::parts::{
-    Button, Entry, Item, Look as _, Popups, Scrollbar, TextField, Toast, Toasts, bottom_fade,
-    nothing, ring, words,
+    Button, Entry, Item, Look as _, Notice, Popups, Scrollbar, TextField, Toast, Toasts,
+    bottom_fade, nothing, ring, words,
 };
 use crate::pictures::Card;
 use crate::routing;
@@ -801,14 +801,8 @@ impl Welcome {
     fn failed(&self, why: SharedString, cx: &Context<Self>) -> AnyElement {
         let again = Button::secondary("try-again", "Try again")
             .on_press(cx.listener(|this, _, window, cx| this.try_again(window, cx)));
-        div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap(px(12.0))
-            .child(nothing(why, "The projects themselves are where they were."))
-            .child(again)
-            .into_any_element()
+        let text = format!("{why} The projects themselves are where they were.");
+        Notice::new("no-list", text).help(again).into_any_element()
     }
 }
 

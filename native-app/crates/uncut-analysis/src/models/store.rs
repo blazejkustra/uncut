@@ -282,7 +282,7 @@ fn couldnt_download(model: &ModelInfo, error: &DownloadError) -> AnalysisError {
             "The speech model's download ({name}) was stopped before it finished. Ask again to download it."
         ),
         DownloadError::Failed(why) => {
-            format!("The speech model ({name}, {megabytes} MB) couldn't be downloaded: {why}")
+            format!("The speech model ({name}, {megabytes} MB) couldn't be downloaded. {why}")
         }
     })
 }

@@ -15,7 +15,7 @@ use uncut_protocol::{
 
 use crate::agent::{Order, Turn, UndoState};
 use crate::desk::Models;
-use crate::parts::{Button, Look as _, Scrollbar, nothing, ring, words};
+use crate::parts::{Button, Look as _, Notice, Scrollbar, nothing, ring, words};
 use crate::session::{Edited, Switched};
 use crate::theme;
 use crate::when::at_time;
@@ -319,7 +319,13 @@ impl Render for History {
         let saved = state.as_ref().and_then(|state| state.problem.clone());
         self.state = state;
         let problems = saved.map(SharedString::from).into_iter();
-        let problems = problems.chain(self.problem.clone()).map(small);
+        let problems = problems
+            .chain(self.problem.clone())
+            .enumerate()
+            .map(|(at, why)| {
+                let notice = Notice::new(("history-problem", at), why);
+                div().px(px(14.0)).py(px(6.0)).child(notice)
+            });
         div()
             .size_full()
             .flex()

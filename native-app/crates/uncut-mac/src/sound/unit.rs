@@ -128,10 +128,15 @@ impl Drop for OwnUnit {
     }
 }
 
+const REFUSED: &str = "the sound output of this Mac doesn't start";
+
 fn done(status: i32, call: &str) -> Result<(), AudioError> {
     match status {
         0 => Ok(()),
-        _ => Err(AudioError::Device(format!("{call} failed with {status}"))),
+        _ => {
+            tracing::warn!("{call} failed with {status}");
+            Err(AudioError::Device(REFUSED.to_owned()))
+        }
     }
 }
 

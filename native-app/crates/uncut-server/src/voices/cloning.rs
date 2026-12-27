@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use uncut_analysis::AnalysisError;
+use uncut_compat::trouble;
 use uncut_media::Cancel;
 use uncut_media::tools::{FollowError, Hold, Reins, follow};
 use uncut_model::JsonField;
@@ -129,8 +130,12 @@ impl Voices {
         status: &mut dyn FnMut(String),
     ) -> Result<VoiceInfo, NoVoice> {
         let folder = tempfile::Builder::new().prefix("uncut-voice-").tempdir();
-        let folder =
-            folder.map_err(|error| NoVoice::Failed(format!("There's no room to work: {error}")))?;
+        let folder = folder.map_err(|error| {
+            NoVoice::Failed(format!(
+                "The clip couldn't be cut: {}.",
+                trouble::reason(&error)
+            ))
+        })?;
         let samples = folder.path().join("clip.f32");
         let sound = folder.path().join("clip.wav");
         status("Cutting the clip…".to_owned());
@@ -192,7 +197,7 @@ impl Voices {
         let ended = follow(command, &reins, &mut |_| {}, &mut |_| {});
         let ended = ended.map_err(|error| match error {
             FollowError::Cancelled => NoVoice::Cancelled,
-            error => NoVoice::Failed(format!("The clip couldn't be cut: {error}")),
+            error => NoVoice::Failed(format!("The clip couldn't be cut: {error}.")),
         })?;
         if ended.code != 0 {
             return refused(format!("{} has no sound that can be read.", from.label));

@@ -8,10 +8,10 @@ use uncut_protocol::{GeneratorInfo, OptionValue};
 
 use super::Generate;
 use super::cloning::CloneForm;
-use super::work::{problem, small};
+use super::work::small;
 use crate::assets::Icon;
 use crate::making::options_of;
-use crate::parts::{Button, words};
+use crate::parts::{Button, Notice, words};
 use crate::theme;
 use crate::voices::News;
 
@@ -64,7 +64,7 @@ impl Generate {
         });
         let why = voices
             .problem()
-            .map(|why| problem("voice-problem", why.into(), None));
+            .map(|why| Notice::new("voice-problem", why).into_any_element());
         let body = match (running, &self.cloning) {
             (Some((name, status)), _) => self.cloning_now(&name, status, cx),
             (None, Some(form)) => {

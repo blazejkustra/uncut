@@ -12,6 +12,7 @@ use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 use uncut_agent::environment::{Environment, give};
 use uncut_compat::text::first_units;
+use uncut_compat::trouble;
 use uncut_plugins::generators::drawn::script_in;
 use uncut_plugins::generators::{Draws, Film, Status};
 use uncut_plugins::{Group, Guard};
@@ -119,9 +120,8 @@ async fn ask(programs: &Programs, question: &str, rules: &str) -> Result<String,
     if !status.success() {
         let code = status.code().map_or("null".into(), |code| code.to_string());
         let last = complaint.trim().lines().last().unwrap_or_default();
-        return Err(format!("Claude Code stopped (code {code}): {last}")
-            .trim()
-            .into());
+        tracing::warn!("Claude Code ended with {code}: {last}");
+        return Err("Claude Code stopped before it was done. Try again.".into());
     }
     result_in(&said)
 }
@@ -133,7 +133,7 @@ fn program(environment: &Environment) -> Option<PathBuf> {
 }
 
 fn couldnt_start(error: std::io::Error) -> String {
-    format!("Couldn't start Claude Code: {error}")
+    format!("Couldn't start Claude Code: {}.", trouble::reason(&error))
 }
 
 async fn all_of(output: Option<impl AsyncRead + Unpin>) -> String {

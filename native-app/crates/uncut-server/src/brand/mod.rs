@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use tokio::runtime::Handle;
 use uncut_checks::BrandPalette;
+use uncut_media::trouble;
 use uncut_protocol::{
     AddBrandFile, Answer, BrandActive, BrandFileAdded, BrandImported, BrandState, ClaudeCodeSkill,
     ImportBrand, Refusal, SaveKit, SaveSkill, TrustSkills, WhichBrand,
@@ -161,7 +162,7 @@ pub(crate) fn trust_project_skills(core: &Arc<Core>, asked: TrustSkills) -> Answ
         let project = shelf.project.clone().ok_or_else(no_project)?;
         let agents = &core.agents.agents;
         let kept = agents.answer_project_skills(&project, &asked.key, asked.load);
-        let is_kept = kept.await.map_err(|error| refused(error.to_string()))?;
+        let is_kept = kept.await.map_err(|_| refused(trouble::STOPPED))?;
         if !is_kept {
             return Err(refused(CHANGED));
         }

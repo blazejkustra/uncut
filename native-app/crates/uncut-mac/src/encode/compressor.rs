@@ -23,6 +23,7 @@ use objc2_video_toolbox::{
     kVTProfileLevel_HEVC_Main_AutoLevel,
     kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder,
 };
+use uncut_media::trouble;
 use uncut_media::{Codec, EncodeSettings, MediaError, Quality};
 
 use super::sample::Encoded;
@@ -121,7 +122,9 @@ impl Compressor {
         };
         let session = NonNull::new(session)
             .filter(|_| status == 0)
-            .ok_or_else(|| MediaError::Unsupported(format!("no encoder for it: {status}")))?;
+            .ok_or_else(|| {
+                MediaError::Unsupported(trouble::told("this Mac has no encoder for it", status))
+            })?;
         Ok(Self {
             // SAFETY: a create function gives one reference to its caller.
             session: unsafe { CFRetained::from_raw(session) },
@@ -191,9 +194,9 @@ impl Compressor {
         if status == 0 {
             return Ok(());
         }
-        Err(MediaError::Unsupported(format!(
-            "the encoder refuses {key}: {status}"
-        )))
+        tracing::warn!("the encoder refuses {key}: {status}");
+        let words = "this Mac's encoder doesn't take these settings";
+        Err(MediaError::Unsupported(words.to_owned()))
     }
 
     /// Blocks while the encoder is full.
@@ -244,7 +247,7 @@ impl Drop for Compressor {
 }
 
 pub(super) fn failed(status: i32) -> MediaError {
-    MediaError::Encoder(format!("VideoToolbox stopped with {status}"))
+    MediaError::Encoder(trouble::told("the video encoder of macOS stopped", status))
 }
 
 /// Standard stays under the size of High, which x264 makes. VMAF is 89 to 97.

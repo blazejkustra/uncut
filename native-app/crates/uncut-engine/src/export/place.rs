@@ -10,6 +10,7 @@ use rustix::io::Errno;
 use rustix::process::{Pid, test_kill_process};
 
 use crate::{EngineError, MediaLibrary};
+use uncut_media::trouble;
 
 const PREFIX: &str = ".uncut-export-";
 /// A folder of a computer we can't ask is taken for left behind after this long.
@@ -172,7 +173,10 @@ pub fn why_not_writable(error: &io::Error, folder: &Path) -> String {
         io::ErrorKind::NotFound => {
             format!("{folder} isn't there any more. Choose another folder.")
         }
-        _ => format!("The video can't be written to {folder}: {error}."),
+        _ => format!(
+            "The video can't be written to {folder}: {}.",
+            trouble::reason(error)
+        ),
     }
 }
 

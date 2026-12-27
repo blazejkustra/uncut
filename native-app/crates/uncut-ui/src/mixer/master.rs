@@ -90,7 +90,7 @@ impl Strips {
         let (short, whole) = loudness.in_words(cx);
         let has_failed = loudness.problem().is_some() && preferences(cx).plays_at_target;
         let colour = match has_failed {
-            true => theme::ERROR,
+            true => theme::WARNING,
             false => theme::TEXT_3,
         };
         let model = self.models.loudness.clone();

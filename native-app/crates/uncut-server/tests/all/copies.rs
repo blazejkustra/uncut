@@ -253,10 +253,8 @@ fn a_copy_that_cant_be_made_says_why() {
     stage.add("film", &[backwards("one", "film")]);
     let failed = stage.follow_to("failed").pop().unwrap();
     let why = failed[0]["error"].as_str().unwrap();
-    assert!(
-        why.starts_with("ffmpeg couldn't reverse the clip: "),
-        "{why}"
-    );
+    let expected = "The clip couldn't be reversed: ffmpeg stopped before it was done.";
+    assert_eq!(why, expected);
     assert_eq!(stage.copies("reversed"), [""; 0]);
 }
 

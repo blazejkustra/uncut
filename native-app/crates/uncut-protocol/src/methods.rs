@@ -96,6 +96,8 @@ methods! {
     ProjectUndo = "project.undo", Nothing => ProjectSnapshot;
     ProjectRedo = "project.redo", Nothing => ProjectSnapshot;
     ProjectReload = "project.reload", Nothing => ProjectSnapshot;
+    ProjectBroken = "project.broken", ProjectAt => Option<BrokenProject>;
+    ProjectOpenLastGood = "project.openLastGood", ProjectAt => ProjectSnapshot;
     ProjectCopy = "project.copy", CopyFor => ProjectSnapshot;
     ProjectDuplicate = "project.duplicate", ProjectAt => ProjectAt;
     ProjectRename = "project.rename", Rename => ();
@@ -295,6 +297,24 @@ pub struct NewProject {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectAt {
     pub dir: String,
+}
+
+/// Why the file of a project can't be used, and what there is to go back to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrokenProject {
+    /// Sentences for the user.
+    pub why: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_good: Option<GoodVersion>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoodVersion {
+    pub at: String,
+    /// The change that led to it.
+    pub label: String,
 }
 
 /// The shape a copy of the open project is made for.

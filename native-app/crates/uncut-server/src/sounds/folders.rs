@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use uncut_compat::json::stringify_pretty;
+use uncut_compat::trouble;
 use uncut_compat::{collation, text};
 use uncut_protocol::{FolderSound, SoundFolder, SystemFolder};
 use uncut_store::{iso, write_atomic};
@@ -73,7 +74,7 @@ pub struct Unusable(pub String);
 
 impl From<io::Error> for Unusable {
     fn from(error: io::Error) -> Self {
-        Self(error.to_string())
+        Self(trouble::sentence(&error))
     }
 }
 

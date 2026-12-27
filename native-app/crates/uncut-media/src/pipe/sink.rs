@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use crate::tools::{Group, Tools, stop_tool};
 use crate::{EncodeSettings, Frame, FrameSink, MediaError, PixelLayout, Pixels};
+use uncut_compat::trouble;
 
 /// Pictures that wait for ffmpeg.
 const WAITING: usize = 2;
@@ -71,8 +72,9 @@ impl PipeSink {
             .stdin(Stdio::piped())
             .stdout(Stdio::from(sound_reader))
             .stderr(Stdio::piped());
-        let mut group = Group::spawn(&mut command)
-            .map_err(|error| MediaError::Encoder(format!("ffmpeg can't start: {error}")))?;
+        let mut group = Group::spawn(&mut command).map_err(|error| {
+            MediaError::Encoder(format!("ffmpeg can't start: {}", trouble::reason(&error)))
+        })?;
         // The command keeps the end that ffmpeg reads, and would keep it open.
         drop(command);
         let stdin = group.child.stdin.take();
@@ -258,18 +260,7 @@ pub(super) fn problem_in(messages: &str, code: i32) -> MediaError {
     if messages.contains("No space left on device") {
         return MediaError::DiskFull;
     }
-    let lines: Vec<_> = messages
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect();
-    let last = lines[lines.len().saturating_sub(3)..].join(" ");
-    let last: String = last.chars().take(600).collect();
-    MediaError::Encoder(if last.is_empty() {
-        format!("ffmpeg ended with {code}")
-    } else {
-        last
-    })
+    MediaError::ffmpeg_stopped(messages, code)
 }
 
 #[cfg(test)]

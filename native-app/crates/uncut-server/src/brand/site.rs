@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use reqwest::Response;
 use uncut_compat::text::hex;
+use uncut_compat::trouble;
 use uncut_protocol::{BrandColour, BrandPage, LogoSlot};
 use url::Url;
 
@@ -277,7 +278,8 @@ async fn picture(
         LogoSlot::Light => "logo",
     };
     let file = folder.join(format!("{}-{slot}.{ending}", site_name(&url)));
-    part.persist(&file).map_err(|error| error.to_string())?;
+    part.persist(&file)
+        .map_err(|error| trouble::reason(&error.error))?;
     into.add(&file)
 }
 
@@ -297,11 +299,11 @@ pub async fn read(
     let page = text_of(response).await;
     let page = page.ok_or_else(|| format!("{host} sent a page that couldn't be read."))?;
     let tags = tags(&page);
-    let folder = tempfile::tempdir().map_err(|error| error.to_string())?;
+    let folder = tempfile::tempdir().map_err(|error| trouble::sentence(&error))?;
     let mut files = Vec::new();
     if let Some(drawing) = drawn_logo(&page) {
         let file = folder.path().join(format!("{}-logo.svg", site_name(&url)));
-        let written = fs::write(&file, drawing).map_err(|error| error.to_string());
+        let written = fs::write(&file, drawing).map_err(|error| trouble::reason(&error));
         files.extend(written.and_then(|()| into.add(&file)).ok());
     }
     for found in pictures(&tags, &url) {

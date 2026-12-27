@@ -9,6 +9,7 @@ use std::thread::available_parallelism;
 
 use regex::Regex;
 use uncut_compat::text::first_units;
+use uncut_compat::trouble;
 use uncut_media::tools::{FollowError, Reins, follow, tool_environment};
 
 use super::answer::read_answer;
@@ -22,6 +23,9 @@ pub const NO_WHISPER: &str = if cfg!(target_os = "macos") {
 } else {
     "whisper.cpp isn't installed on this server. Uncut transcribes speech with it: put its whisper-cli where PATH finds it (then ask again). Uncut's container has it."
 };
+
+const NO_ANSWER: &str =
+    "The speech model stopped before it was done. Try again, or choose a smaller model.";
 
 const MOST_THREADS: usize = 8;
 
@@ -111,7 +115,7 @@ impl Whisper {
 fn remove_if_there(path: &Path) -> Result<(), AnalysisError> {
     match fs::remove_file(path) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-            Err(AnalysisError::failed(error.to_string()))
+            Err(AnalysisError::failed(trouble::sentence(&error)))
         }
         _ => Ok(()),
     }
@@ -129,8 +133,6 @@ fn no_answer(code: i32, messages: &str) -> AnalysisError {
     if why.is_empty() {
         why = last_lines(messages);
     }
-    if why.is_empty() {
-        why = format!("it exited with {code}");
-    }
-    AnalysisError::Failed(format!("whisper-cli couldn't transcribe it: {why}"))
+    tracing::warn!("whisper-cli ended with {code}: {why}");
+    AnalysisError::failed(NO_ANSWER)
 }

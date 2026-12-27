@@ -11,6 +11,7 @@ use uncut_mac::viewer::{Paced, VideoView};
 use uncut_mac::window::{
     self, GpuiView, PictureSurface, PictureView, current_key_code, screen_is_on,
 };
+use uncut_media::trouble;
 use uncut_ui::host::{
     EngineError, LinkDrag, Playhead, TellLink, ViewerView, WindowHost, WindowView,
 };
@@ -37,7 +38,7 @@ impl Screen {
 fn move_into(folder: &Path, bin: &Path) -> Result<PathBuf, String> {
     let name = folder.file_name().ok_or("It has no name.")?;
     let there = bin.join(name);
-    std::fs::rename(folder, &there).map_err(|error| error.to_string())?;
+    std::fs::rename(folder, &there).map_err(|error| trouble::sentence(&error))?;
     Ok(there)
 }
 

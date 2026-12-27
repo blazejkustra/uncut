@@ -11,7 +11,7 @@ use super::ExportSheet;
 use crate::assets::Icon;
 use crate::away;
 use crate::exports::{Exports, download, file_name, is_active, part_of, status};
-use crate::parts::{Button, Entry, Item, Look as _, Popups, words};
+use crate::parts::{Button, Entry, Item, Look as _, Popups, notice_line, words};
 use crate::theme;
 
 pub const ROW: f32 = 40.0;
@@ -50,13 +50,9 @@ fn more_entries(job: &ExportJob, can_repeat: bool, exports: &Entity<Exports>) ->
         });
         entries.push(copy.into());
     }
-    if can_repeat && !is_active(job) {
+    if can_repeat && job.phase != ExportPhase::Failed && !is_active(job) {
         let (exports, id) = (exports.clone(), job.id.clone());
-        let name = match job.phase {
-            ExportPhase::Failed => "Try again",
-            _ => "Export again",
-        };
-        let again = Item::new(name, move |window, cx| {
+        let again = Item::new("Export again", move |window, cx| {
             exports.update(cx, |exports, cx| exports.repeat(&id, window, cx));
         });
         entries.push(again.into());
@@ -73,10 +69,7 @@ fn row(
 ) -> AnyElement {
     let name: SharedString = file_name(&job.output).to_string().into();
     let state: SharedString = status(job).into();
-    let ink = match job.phase {
-        ExportPhase::Failed => theme::ERROR,
-        _ => theme::TEXT_2,
-    };
+    let has_failed = job.phase == ExportPhase::Failed;
     let id = |part: &str| SharedString::from(format!("{part}-{}", job.id));
     let show = (job.phase == ExportPhase::Done).then(|| {
         if let Some(away) = away::of(window, cx) {
@@ -92,6 +85,15 @@ fn row(
             .size(theme::SMALL)
             .height(theme::DENSE)
             .on_press(move |_, _, cx| cx.reveal_path(output.as_ref()))
+    });
+    let repeat = (has_failed && can_repeat).then(|| {
+        let (exports, id) = (exports.clone(), job.id.clone());
+        Button::secondary("try-again", "Try again")
+            .size(theme::SMALL)
+            .height(theme::DENSE)
+            .on_press(move |_, window, cx| {
+                exports.update(cx, |exports, cx| exports.repeat(&id, window, cx));
+            })
     });
     let more = (!more_entries(job, can_repeat, exports).is_empty()).then(|| {
         let (job, exports) = (job.clone(), exports.clone());
@@ -120,7 +122,13 @@ fn row(
         .flex()
         .gap(px(8.0))
         .child(words(name.clone(), theme::SMALL, theme::TEXT).font_weight(theme::MEDIUM))
-        .child(words(state.clone(), theme::SMALL, ink).figures().truncate());
+        .child(match has_failed {
+            true => notice_line(state.clone()).into_any_element(),
+            false => words(state.clone(), theme::SMALL, theme::TEXT_2)
+                .figures()
+                .truncate()
+                .into_any_element(),
+        });
     div()
         .id(id("export"))
         .role(Role::ProgressIndicator)
@@ -141,6 +149,7 @@ fn row(
                 .child(progress_line(job)),
         )
         .children(show)
+        .children(repeat)
         .children(more)
         .child(leave)
         .into_any_element()

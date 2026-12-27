@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{fs, iter};
 
+use uncut_compat::trouble;
 use uncut_store::folder_in_project;
 
 use super::leftovers::TEMPORARY;
@@ -116,7 +117,7 @@ pub fn make_backwards_copy(
 ) -> Result<PathBuf, MediaError> {
     tools.ffmpeg()?;
     let folder = folder_in_project(&copy.project, BackwardsCopy::folder(&copy.project))
-        .map_err(|error| MediaError::unreadable(error.to_string()))?;
+        .map_err(|error| MediaError::unreadable(trouble::reason(&error)))?;
     let work = tempfile::Builder::new()
         .prefix(&format!(
             ".{}{TEMPORARY}{}-",

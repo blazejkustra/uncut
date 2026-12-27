@@ -26,7 +26,9 @@ pub(crate) use self::picker::open_for_agent;
 use self::unfinished::Unfinished;
 use crate::assets::Icon;
 use crate::desk::Models;
-use crate::parts::{Button, Look as _, Scrollbar, Select, Switch, bottom_fade, icon, words};
+use crate::parts::{
+    Button, Look as _, Notice, Scrollbar, Select, Switch, bottom_fade, icon, words,
+};
 use crate::recording::{Phase, Pick, Recording};
 use crate::theme;
 
@@ -371,6 +373,10 @@ impl Record {
             ),
             _ => None,
         };
+        if access != Access::NotAsked {
+            let notice = Notice::new("record-rights", text).help(button);
+            return Some(notice.into_any_element());
+        }
         Some(
             div()
                 .id("record-rights")
@@ -482,8 +488,7 @@ pub(in crate::shell) fn clock(seconds: f64) -> String {
 impl Render for Record {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let problem = self.recording.read(cx).problem().cloned();
-        let problem =
-            problem.map(|problem| words(problem, theme::BODY, theme::ERROR).whitespace_normal());
+        let problem = problem.map(|problem| Notice::new("recording-problem", problem));
         let line = || div().h(px(1.0)).flex_none().bg(theme::HAIRLINE);
         let settings = div()
             .id("record")

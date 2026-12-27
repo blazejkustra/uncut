@@ -16,7 +16,7 @@ use crate::assets::Icon;
 use crate::desk::Models;
 use crate::finder::title_of;
 use crate::parts::{
-    Button, Look as _, Popups, Segments, Select, TextField, Toast, sentence, sheet, words,
+    Button, Look as _, Notice, Popups, Segments, Select, TextField, Toast, sentence, sheet, words,
 };
 use crate::settings::{Page, open_settings};
 use crate::theme;
@@ -361,7 +361,7 @@ impl LinkDialog {
         match (phase, job) {
             (Some(LinkPhase::Failed), Some(job)) => {
                 let why = job.error.clone().unwrap_or("It didn't work.".into());
-                let why = words(why, theme::BODY, theme::ERROR).whitespace_normal();
+                let why = Notice::new("link-problem", why);
                 let content = column().child(title).child(why);
                 (content.into_any_element(), vec![close(), self.again(cx)])
             }

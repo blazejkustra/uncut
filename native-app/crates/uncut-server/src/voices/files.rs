@@ -106,7 +106,7 @@ impl VoiceFiles {
         {
             DownloadError::Stopped => NoVoice::Cancelled,
             DownloadError::Failed(why) => {
-                NoVoice::Failed(format!("The voice model couldn't be downloaded: {why}"))
+                NoVoice::Failed(format!("The voice model couldn't be downloaded. {why}"))
             }
         })
     }

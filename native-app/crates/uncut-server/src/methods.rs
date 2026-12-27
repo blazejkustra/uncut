@@ -31,11 +31,11 @@ use uncut_protocol::{
 };
 use uncut_protocol::{
     AnalysisAt, AnalysisJob, AnalysisResult, AnalysisStarted, Analyze, Answer, AnyModel,
-    CachedAnalysis, CopyFor, Export, ExportAt, ExportJob, ExportStarted, HistoryState, Import,
-    ImportJob, ImportStarted, MeasureLoudness, MeasuredExport, MeasuredLoudness, NewProject,
-    Nothing, PastProject, Payload, ProjectAt, ProjectSnapshot, ProxyState, RecentProject, Refusal,
-    Rename, RevisionAt, SaveSubtitles, SaveTimeline, SavedSubtitles, SavedTimeline, ServerInfo,
-    TranscriptionState, WhichModel,
+    BrokenProject, CachedAnalysis, CopyFor, Export, ExportAt, ExportJob, ExportStarted,
+    HistoryState, Import, ImportJob, ImportStarted, MeasureLoudness, MeasuredExport,
+    MeasuredLoudness, NewProject, Nothing, PastProject, Payload, ProjectAt, ProjectSnapshot,
+    ProxyState, RecentProject, Refusal, Rename, RevisionAt, SaveSubtitles, SaveTimeline,
+    SavedSubtitles, SavedTimeline, ServerInfo, TranscriptionState, WhichModel,
 };
 use uncut_protocol::{
     BootedDevice, CaptureStarted, CaptureState, RecordFlow, SaveMulti, SaveTake, SavedMulti,
@@ -116,7 +116,7 @@ macro_rules! feed {
     };
 }
 
-static METHODS: [Method; 129] = [
+static METHODS: [Method; 131] = [
     call!("media.missing", Nothing => Vec<MissingMedia>, |core, _| relink::missing(core)),
     call!("media.relink", Relink => Relinked, |core, asked| relink::relink(core, asked)),
     call!("server.hello", Nothing => ServerInfo, |core, _| ready(server_info(core))),
@@ -144,6 +144,12 @@ static METHODS: [Method; 129] = [
     },
     call!("project.undo", Nothing => ProjectSnapshot, |core, _| core.project.ask(Desk::undo)),
     call!("project.redo", Nothing => ProjectSnapshot, |core, _| core.project.ask(Desk::redo)),
+    call!("project.broken", ProjectAt => Option<BrokenProject>, |core, at| {
+        core.project.ask(move |desk| desk.broken(Path::new(&at.dir)))
+    }),
+    call!("project.openLastGood", ProjectAt => ProjectSnapshot, |core, at| {
+        core.project.ask(move |desk| desk.open_last_good(Path::new(&at.dir)))
+    }),
     call!("project.reload", Nothing => ProjectSnapshot, |core, _| core.project.ask(Desk::reload)),
     call!("project.copy", CopyFor => ProjectSnapshot, |core, shape| {
         core.project.ask(move |desk| desk.copy(&copy_format(shape)))
@@ -361,7 +367,7 @@ static METHODS: [Method; 129] = [
         let telemetry = core.telemetry.clone();
         core.off_the_loop(move || {
             let kept = telemetry.set(asked);
-            kept.map_err(|error| Refusal::new("disk", error.to_string()))
+            kept.map_err(|error| Refusal::new("disk", error.sentence()))
         })
     }),
     call!("telemetry.crash", ClientCrash => (), |core, crash| {

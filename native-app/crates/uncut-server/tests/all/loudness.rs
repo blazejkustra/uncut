@@ -60,14 +60,14 @@ fn a_target_out_of_range_and_a_sound_that_is_gone_are_told() {
     assert!(client.ok("export.loudness", on_the_web())["gainDb"].is_number());
     let refusal = client.error("export.loudness", json!({ "targetLufs": -90 }));
     assert_eq!(refusal["reason"], "empty");
-    let out_of_range = "Measuring the loudness failed: -90 LUFS is out of range [-70 - -5]";
+    let out_of_range = "The loudness couldn't be measured: -90 LUFS is out of range [-70 - -5].";
     assert_eq!(refusal["message"], out_of_range);
     fs::remove_file(server.work().join("tone.wav")).unwrap();
     let refusal = client.error("export.loudness", on_the_web());
     assert_eq!(refusal["reason"], "empty");
     let message = refusal["message"].as_str().unwrap();
     assert!(
-        message.starts_with("Measuring the loudness failed: "),
+        message.starts_with("The loudness couldn't be measured: "),
         "{message}"
     );
 }

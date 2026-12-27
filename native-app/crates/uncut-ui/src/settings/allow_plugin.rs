@@ -8,7 +8,7 @@ use gpui::{
 };
 
 use crate::assets::Icon;
-use crate::parts::{Button, Look as _, Popups, Scrollbar, bottom_fade, icon, sheet, words};
+use crate::parts::{Button, Look as _, Notice, Popups, Scrollbar, bottom_fade, icon, sheet, words};
 use crate::setup::{Plugin, PluginState, SetupOrder, Terms, machine, order};
 use crate::theme;
 
@@ -233,7 +233,8 @@ impl AllowPlugin {
         let again = Button::secondary("read-again", "Show it")
             .size(theme::SMALL)
             .on_press(cx.listener(|this, _, window, cx| this.read_again(window, cx)));
-        super::rows::strip("plugin-changed", text, vec![again.into_any_element()])
+        let notice = Notice::new("plugin-changed", text).help(again).beside();
+        notice.into_any_element()
     }
 }
 
@@ -272,7 +273,7 @@ impl Render for AllowPlugin {
             .flex_col()
             .gap(px(10.0))
             .children(has_changed.then(|| Self::changed_line(cx)))
-            .children(problem.map(|it| super::rows::strip("plugin-refused", it, Vec::new())))
+            .children(problem.map(|it| Notice::new("plugin-refused", it)))
             .child(body);
         let not_now = Button::secondary("not-now", "Not now")
             .on_press(|_, window, cx| Popups::close_sheet(window, cx));

@@ -3,6 +3,7 @@
 use std::path::{Component, Path, PathBuf};
 use std::{fs, io};
 
+use uncut_compat::trouble;
 use uncut_store::{folder_in_project, place_in_project};
 
 pub(super) const FOLDER: &str = "flows";
@@ -38,7 +39,7 @@ pub(super) fn find(project: &Path, flow: &str) -> Result<PathBuf, String> {
     if !is_flow(&place) {
         return Err(format!("The flow {flow} isn't a .yaml file."));
     }
-    let file = place_in_project(project, &place).map_err(|error| error.to_string())?;
+    let file = place_in_project(project, &place).map_err(|error| trouble::sentence(&error))?;
     if !file.is_file() {
         return Err(format!("There's no flow at {}.", place.display()));
     }
@@ -47,7 +48,8 @@ pub(super) fn find(project: &Path, flow: &str) -> Result<PathBuf, String> {
 
 /// Keeps a copy in the flows folder, unless it is there under this name. Its place in the project.
 pub(super) fn keep(project: &Path, flow: &Path, name: Option<&str>) -> Result<String, String> {
-    let couldnt = |error: io::Error| format!("The flow couldn't be saved: {error}");
+    let couldnt =
+        |error: io::Error| format!("The flow couldn't be saved: {}.", trouble::reason(&error));
     let folder = folder_in_project(project, FOLDER).map_err(couldnt)?;
     let project = project.canonicalize().map_err(couldnt)?;
     let shown = |file: &Path| {

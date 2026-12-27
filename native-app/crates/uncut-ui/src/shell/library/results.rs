@@ -17,7 +17,7 @@ use super::{GAP, Library, SIDE, Sort, UNDER, add_part_to_timeline};
 use crate::assets::Icon;
 use crate::finder::stretch_of;
 use crate::number::clock;
-use crate::parts::{Button, Look as _, Scrollbar, icon, nothing, ring, thumbnail, words};
+use crate::parts::{Button, Look as _, Notice, Scrollbar, icon, nothing, ring, thumbnail, words};
 use crate::theme;
 use crate::timeline::board::Board;
 use crate::timeline::incoming::{Carried, MediaDrag};
@@ -489,15 +489,15 @@ impl Library {
     pub(super) fn index_state(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let finder = self.models.finder.read(cx);
         if let Some(problem) = finder.problem.clone() {
-            return Some(state_line(problem, theme::ERROR, None));
+            return Some(notice(problem, None));
         }
         let status = finder.status.clone()?;
         if status.phase == uncut_protocol::FootagePhase::Running {
             return Some(self.indexing(&status));
         }
         let finder = self.models.finder.clone();
-        let index = |label: &'static str| {
-            small_button("index-footage", label)
+        let index = |button: Button| {
+            button
                 .named("Index footage, so that what is said in it can be searched")
                 .on_press(move |_, window, cx| {
                     finder.update(cx, |finder, cx| finder.index(window, cx));
@@ -508,8 +508,11 @@ impl Library {
                 1 => "1 clip".to_string(),
                 failed => format!("{failed} clips"),
             };
-            let text = format!("{clips} couldn't be indexed: {error}");
-            return Some(state_line(text, theme::ERROR, Some(index("Try again"))));
+            let text = format!("{clips} couldn't be indexed. {error}");
+            return Some(notice(
+                text,
+                Some(index(Button::secondary("index-footage", "Try again"))),
+            ));
         }
         if status.indexed >= status.clips {
             return None;
@@ -519,7 +522,7 @@ impl Library {
         Some(state_line(
             text,
             theme::TEXT_2,
-            Some(index("Index footage")),
+            Some(index(small_button("index-footage", "Index footage"))),
         ))
     }
 
@@ -575,6 +578,16 @@ fn small_button(id: impl Into<gpui::ElementId>, label: &'static str) -> Button {
         .size(theme::SMALL)
         .height(theme::DENSE)
         .padding(6.0)
+}
+
+fn notice(text: impl Into<SharedString>, help: Option<Button>) -> AnyElement {
+    let notice = Notice::new("media-state", text).help(help);
+    div()
+        .flex_none()
+        .px(px(SIDE))
+        .pb(px(8.0))
+        .child(notice)
+        .into_any_element()
 }
 
 fn state_line(

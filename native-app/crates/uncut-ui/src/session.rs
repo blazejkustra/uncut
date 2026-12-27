@@ -11,14 +11,15 @@ use uncut_core::Timeline;
 use uncut_model::{Id, Project};
 use uncut_protocol::{
     CanvasSize, Client, CopyFor, Edit, HistoryJump, Method, NewProject, Nothing, ProjectAt,
-    ProjectClose, ProjectCopy, ProjectCreate, ProjectEdit, ProjectOpen, ProjectRedo, ProjectReload,
-    ProjectSnapshot, ProjectSubscribe, ProjectUndo, Refusal, RevisionAt, Subscription, call,
-    subscribe,
+    ProjectClose, ProjectCopy, ProjectCreate, ProjectEdit, ProjectOpen, ProjectOpenLastGood,
+    ProjectRedo, ProjectReload, ProjectSnapshot, ProjectSubscribe, ProjectUndo, Refusal,
+    RevisionAt, Subscription, call, subscribe,
 };
 
 use self::ahead::{Kind, State, Step, Versions, undo_of_first};
 use crate::names::Names;
 use crate::parts::{Popups, Toast};
+use crate::shell::broken;
 use crate::timeline::board::{Board, Gap};
 use crate::timeline::plan::{Plan, Planned, resize_canvas};
 
@@ -583,12 +584,48 @@ impl Session {
                          answer: Result<ProjectSnapshot, Refusal>,
                          window: &mut Window,
                          cx: &mut Context<Self>| {
-            if answer.as_ref().is_err_and(|it| it.reason == "missing") {
-                this.lost.push(wanted);
+            match &answer {
+                Err(refusal) if refusal.reason == "missing" => this.lost.push(wanted),
+                Err(refusal) if refusal.reason == "invalid" => {
+                    let why = refusal.message.clone();
+                    return Self::tell_broken(wanted, why.into(), window, cx);
+                }
+                _ => {}
             }
             this.take_answer(answer, window, cx);
         };
         self.ask_then::<ProjectOpen>(ProjectAt { dir }, then, window, cx);
+    }
+
+    fn tell_broken(dir: String, why: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        let this = cx.entity();
+        window.defer(cx, move |window, cx| {
+            broken::show(&this, dir, why, window, cx)
+        });
+    }
+
+    /// What is wrong with the file of the open project, and what can be done.
+    pub fn mend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(open) = &self.open else { return };
+        let why = open.snapshot.file_problem.clone().unwrap_or_default();
+        Self::tell_broken(open.snapshot.dir.clone(), why.into(), window, cx);
+    }
+
+    pub fn open_last_good(&mut self, dir: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.ask::<ProjectOpenLastGood>(ProjectAt { dir }, window, cx);
+    }
+
+    pub fn open_or_reload(&mut self, dir: String, window: &mut Window, cx: &mut Context<Self>) {
+        match self.is_open_at(&dir) {
+            true => self.reload(window, cx),
+            false => self.open_at(dir, window, cx),
+        }
+    }
+
+    pub fn is_open_at(&self, dir: &str) -> bool {
+        self.open
+            .as_ref()
+            .is_some_and(|open| open.snapshot.dir == dir)
     }
 
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {

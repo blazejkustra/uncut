@@ -5,26 +5,24 @@ use gpui::{
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, point, px, svg,
 };
 
-use super::rows::{Group, Row, free, row, strip};
+use super::rows::{Group, Row, free, row};
 use super::{Settings, add_plugin, allow_plugin};
 use crate::assets::Icon;
-use crate::parts::{Button, Switch, words};
+use crate::parts::{Button, Notice, Switch, words};
 use crate::setup::{Adds, Plugin, PluginState, SetupOrder, SetupState, Terms, machine, order};
 use crate::theme;
 
 /// Why the last order wasn't done, and the way to have it done all the same.
 pub fn problem_of(state: &SetupState) -> Option<Group> {
     let problem = state.problem.as_ref()?;
-    let answers = problem.anyway.clone().map(|wanted| {
+    let anyway = problem.anyway.clone().map(|wanted| {
         Button::secondary("anyway", "Do it anyway")
             .on_press(move |_, _, cx| order(wanted.clone(), cx))
-            .into_any_element()
     });
-    let shown = strip(
-        "problem",
-        problem.text.clone(),
-        answers.into_iter().collect(),
-    );
+    let shown = Notice::new("problem", problem.text.clone())
+        .help(anyway)
+        .beside()
+        .into_any_element();
     Some(Group::untitled(vec![free("Problem", "", shown)]))
 }
 
@@ -112,17 +110,17 @@ fn plugin(plugin: &Plugin, cx: &Context<Settings>) -> Row {
         .gap(px(8.0))
         .child(words(plugin.name.clone(), theme::BODY, theme::TEXT))
         .child(words(made.join(", "), theme::SMALL, theme::TEXT_3).truncate());
-    let (about, ink) = match &plugin.state {
-        PluginState::Broken(problem) => (problem.clone(), theme::ERROR),
-        _ => (plugin.about.clone(), theme::TEXT_2),
-    };
-    let text = div().flex_1().min_w_0().child(name).child(
-        words(about.clone(), theme::SMALL, ink)
-            .id(SharedString::from(format!("{} about", plugin.id)))
+    let about_id = SharedString::from(format!("{} about", plugin.id));
+    let about = match &plugin.state {
+        PluginState::Broken(problem) => Notice::new(about_id, problem.clone()).into_any_element(),
+        _ => words(plugin.about.clone(), theme::SMALL, theme::TEXT_2)
+            .id(about_id)
             .role(Role::Note)
-            .aria_label(about)
-            .whitespace_normal(),
-    );
+            .aria_label(plugin.about.clone())
+            .whitespace_normal()
+            .into_any_element(),
+    };
+    let text = div().flex_1().min_w_0().child(name).child(about);
     let added = added(&plugin.terms);
     let added = (!added.is_empty()).then(|| {
         words(added.clone(), theme::SMALL, theme::TEXT_3)

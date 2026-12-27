@@ -11,6 +11,7 @@ use std::thread;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use uncut_compat::trouble;
 use uncut_media::tools::{Hold, Tools};
 use uuid::Uuid;
 
@@ -286,7 +287,7 @@ fn unreadable_file(path: &Path, error: &std::io::Error) -> String {
     match error.kind() {
         ErrorKind::NotFound => format!("The file isn't there any more: {path}"),
         ErrorKind::PermissionDenied => format!("Uncut isn't allowed to read {path}."),
-        _ => error.to_string(),
+        _ => trouble::sentence(error),
     }
 }
 

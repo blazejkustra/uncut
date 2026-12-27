@@ -83,6 +83,18 @@ fn trimming_a_shot_moves_the_rest_along() {
 }
 
 #[test]
+fn the_note_of_a_copy_leaves_the_name_of_the_clip_readable() {
+    let mut app = App::start(&["--sample", "film", "--size", "960x600"]);
+    let from = app.on_lane("A1", 40.0);
+    let below = app.on_lane("A2", 40.0);
+    let to = At(from.0 + 90.0, below.1 + 48.0);
+    app.pull(from, to, "alt");
+    app.picture("copy-at-the-bottom-960");
+    app.pointer("up", to, 1, "alt");
+    assert_eq!(app.state()["lanes"].as_array().unwrap().len(), 5);
+}
+
+#[test]
 fn escape_gives_up_a_drag() {
     let mut app = App::film();
     let from = app.on_lane("V2", 40.0);

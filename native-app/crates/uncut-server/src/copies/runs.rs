@@ -232,7 +232,7 @@ impl Run {
             MediaError::Cancelled => NoCopy::Cancelled,
             MediaError::MissingTool(_) => NoCopy::Failed("ffmpeg isn't installed.".into()),
             MediaError::Unreadable(why) => NoCopy::Failed(why),
-            error => NoCopy::Failed(format!("ffmpeg couldn't reverse the clip: {error}")),
+            error => NoCopy::Failed(format!("The clip couldn't be reversed: {error}.")),
         })
     }
 }

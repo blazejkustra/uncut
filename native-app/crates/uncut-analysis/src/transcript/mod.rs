@@ -16,6 +16,7 @@ use std::time::{Duration, SystemTime};
 
 use rustix::process::{Pid, test_kill_process};
 use serde_json::{Map, Value};
+use uncut_compat::trouble;
 use uncut_media::tools::{Reins, follow};
 
 pub use self::guard::Doubt;
@@ -153,7 +154,8 @@ fn record(path: &Path, reins: &Reins, job: &mut Job) -> Result<Option<Recording>
 
 fn unwritable(error: std::io::Error) -> AnalysisError {
     AnalysisError::failed(format!(
-        "Uncut couldn't write the sound for whisper: {error}"
+        "Uncut couldn't save the sound for the speech model: {}.",
+        trouble::reason(&error)
     ))
 }
 

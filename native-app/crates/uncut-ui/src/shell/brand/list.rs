@@ -15,7 +15,7 @@ use super::writing::{Writing, open_menu_of};
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::kits::ToChat;
-use crate::parts::{Button, ring, words};
+use crate::parts::{Button, Notice, ring, words};
 use crate::shell::brand::piece::skill_chip;
 use crate::shell::brand::trust;
 use crate::theme;
@@ -269,7 +269,7 @@ impl Render for ListPage {
             None => {}
         }
         let refused = self.models.kits.read(cx).refused();
-        let refused = refused.map(|refused| hint(refused.clone()));
+        let refused = refused.map(|why| Notice::new("refused", why.clone()).into_any_element());
         let groups = self.groups(cx);
         let content: Vec<_> = match self.kind {
             Kind::Skill => {

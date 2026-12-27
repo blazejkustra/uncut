@@ -51,6 +51,11 @@ fn a_kit_a_template_and_a_skill_are_used_from_the_window() {
     app.write(press.to_str().unwrap());
     app.press("Make a kit");
     app.until("the kit's colours", |app| app.says("#FF5A1F"));
+    app.resize(960, 640);
+    app.press("Library");
+    app.picture("brand-kit-960");
+    app.resize(1440, 900);
+    app.key("cmd+alt+l");
     let before = app.state()["project"]["revision"].clone();
     app.press("Apply to the edit");
     app.until("the kit on the title", |app| {

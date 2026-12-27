@@ -14,7 +14,9 @@ use crate::assets::Icon;
 use crate::environments::{
     Adding, Environment, EnvironmentOrder, Reach, SshSteps, use_environment, use_this_mac,
 };
-use crate::parts::{Button, Entry, Item, Look as _, Popups, TextField, sentence, sheet, words};
+use crate::parts::{
+    Button, Entry, Item, Look as _, Notice, Popups, TextField, sentence, sheet, words,
+};
 use crate::setup::{Secret, SetupOrder, machine, order};
 use crate::theme;
 
@@ -259,13 +261,7 @@ impl Render for AddMachine {
             ))
             .children(token)
             .child(labelled("Name", TextField::new("Name", &self.name)))
-            .children(problem.map(|why| {
-                words(why.clone(), theme::SMALL, theme::ERROR)
-                    .whitespace_normal()
-                    .id("add-problem")
-                    .role(Role::Alert)
-                    .aria_label(why)
-            }));
+            .children(problem.map(|why| Notice::new("add-problem", why)));
         let is_checking = adding == Adding::Checking;
         let reason = match () {
             () if is_checking => Some("Looking for the server"),
@@ -379,7 +375,7 @@ impl Render for OverSsh {
         let known = machine(cx).read(cx).state().environments.ssh.clone();
         let below = match known.filter(|_| !is_empty) {
             Some(Ok(known)) => steps(&known),
-            Some(Err(why)) => vec![sentence(why, theme::SMALL, theme::ERROR).into_any_element()],
+            Some(Err(why)) => vec![Notice::new("ssh-problem", why).into_any_element()],
             None => Vec::new(),
         };
         let content = div()

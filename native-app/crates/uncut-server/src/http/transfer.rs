@@ -113,7 +113,12 @@ async fn to_its_end<T: Send + 'static>(
     receiving: impl Future<Output = Result<T, Failed>> + Send + 'static,
 ) -> Result<T, Failed> {
     let received = core.runtime.spawn(receiving).await;
-    received.unwrap_or_else(|error| Err((StatusCode::INTERNAL_SERVER_ERROR, error.to_string())))
+    received.unwrap_or_else(|_| {
+        Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "The upload stopped after an error of its own.".to_owned(),
+        ))
+    })
 }
 
 fn told(progress: &Progress) -> Value {

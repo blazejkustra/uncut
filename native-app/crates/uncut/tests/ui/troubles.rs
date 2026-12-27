@@ -167,11 +167,36 @@ fn a_broken_project_file_is_told_until_it_is_mended() {
         let trouble = app.state()["trouble"].clone();
         trouble
             .as_str()
-            .is_some_and(|why| why.contains("changed outside Uncut"))
+            .is_some_and(|why| why.contains("its duration must be a number"))
     });
     assert!(app.find("Try to save again").is_none());
     delete(&mut app);
     app.until("mended", |app| app.state()["trouble"].is_null());
+}
+
+#[test]
+fn a_project_file_broken_by_another_app_gives_way_to_the_open_version() {
+    let mut app = faulty("film", "file");
+    delete(&mut app);
+    app.press("See what is wrong with the project file");
+    assert!(app.says("Another app broke this project's file"));
+    app.picture("broken-while-open");
+    app.press("Keep this version");
+    assert_eq!(app.state()["trouble"], Value::Null);
+    assert!(!app.says("Another app broke this project's file"));
+}
+
+#[test]
+fn a_broken_project_says_what_is_wrong_and_opens_at_its_last_good_version() {
+    let mut app = App::start(&["--fault", "broken"]);
+    app.press("Continue");
+    assert!(app.state()["project"].is_null());
+    assert!(app.says("its duration must be a number"));
+    assert!(app.says("after \"Move the title\""));
+    assert!(app.find("Show in Finder").is_some());
+    app.picture("broken");
+    app.press("Open last good version");
+    assert!(!app.state()["project"].is_null());
 }
 
 #[test]

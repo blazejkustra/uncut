@@ -7,6 +7,7 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
 use super::run::Group;
 use crate::MediaError;
+use uncut_compat::trouble;
 
 const CHUNK: usize = 64 * 1024;
 const STOP_CHECK: Duration = Duration::from_millis(20);
@@ -92,8 +93,9 @@ impl ToolStream {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut group = Group::spawn(&mut command)
-            .map_err(|error| MediaError::Decoder(format!("ffmpeg can't start: {error}")))?;
+        let mut group = Group::spawn(&mut command).map_err(|error| {
+            MediaError::Decoder(format!("ffmpeg can't start: {}", trouble::reason(&error)))
+        })?;
         Ok(Self {
             output: group.child.stdout.take(),
             messages: group.child.stderr.take(),

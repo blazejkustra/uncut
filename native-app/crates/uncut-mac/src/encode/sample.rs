@@ -12,6 +12,7 @@ use objc2_core_media::{
     CMSampleTimingInfo, CMTime, kCMBlockBufferAssureMemoryNowFlag, kCMTimeInvalid,
 };
 use uncut_media::MediaError;
+use uncut_media::trouble;
 
 pub(super) const SOUND_RATE: i32 = 48_000;
 const FRAME_BYTES: u32 = 8;
@@ -136,5 +137,5 @@ fn created<T>(pointer: *mut T, status: i32) -> Result<NonNull<T>, MediaError> {
 }
 
 fn out_of_memory(status: i32) -> MediaError {
-    MediaError::Encoder(format!("CoreMedia has no memory for a sample: {status}"))
+    MediaError::Encoder(trouble::told("macOS has no memory for a picture", status))
 }

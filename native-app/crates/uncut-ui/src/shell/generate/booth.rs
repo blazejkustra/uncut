@@ -5,9 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Task, Window, div, px, relative,
+    AnyElement, AppContext as _, Context, Entity, IntoElement, ParentElement as _, Render,
+    SharedString, Styled as _, Task, Window, div, px, relative,
 };
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use uncut_media::capture::{
@@ -17,7 +16,7 @@ use uncut_media::capture::{
 use super::options::option_row;
 use crate::assets::Icon;
 use crate::desk::Models;
-use crate::parts::{Button, Look as _, Select, bare_textarea, words};
+use crate::parts::{Button, Look as _, Notice, Select, bare_textarea, words};
 use crate::shell::record::{clock, meter};
 use crate::sounds::{Heard, Listening};
 use crate::theme;
@@ -394,7 +393,7 @@ impl Booth {
             _ => 0.0,
         };
         let problem = listening.problem(&sound).cloned();
-        let problem = problem.map(|why| words(why, theme::SMALL, theme::ERROR).whitespace_normal());
+        let problem = problem.map(|why| Notice::new("hearing-problem", why));
         let (picture, name) = match heard {
             Some(_) => (Icon::Pause, "Stop the recording"),
             None => (Icon::Play, "Play the recording"),
@@ -419,7 +418,7 @@ impl Booth {
             let text = format!(
                 "Recording stops at {LONGEST} s, so the end may be missing. Shorten the text or read a little faster, then record again."
             );
-            words(text, theme::SMALL, theme::WARNING).whitespace_normal()
+            Notice::new("cut-off", text)
         });
         div()
             .flex()
@@ -456,19 +455,8 @@ impl Booth {
         let open = Button::secondary("open-privacy", "Open System Settings")
             .on_press(move |_, _, _| recorder.open_settings(Right::Microphone));
         let is_refused = self.access == Some(Access::Refused);
-        Some(
-            div()
-                .id("microphone-rights")
-                .role(Role::Status)
-                .aria_label(text)
-                .flex()
-                .flex_col()
-                .items_start()
-                .gap(px(8.0))
-                .child(words(text, theme::BODY, theme::TEXT_2).whitespace_normal())
-                .children(is_refused.then_some(open))
-                .into_any_element(),
-        )
+        let notice = Notice::new("microphone-rights", text).help(is_refused.then_some(open));
+        Some(notice.into_any_element())
     }
 
     fn controls(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -486,13 +474,7 @@ impl Booth {
 impl Render for Booth {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let problem = self.problem.clone();
-        let problem = problem.map(|why| {
-            words(why.clone(), theme::SMALL, theme::ERROR)
-                .id("reading-problem")
-                .role(Role::Status)
-                .aria_label(why)
-                .whitespace_normal()
-        });
+        let problem = problem.map(|why| Notice::new("reading-problem", why));
         let below = match self.refused() {
             Some(refused) => vec![refused],
             None => vec![self.microphones(cx), self.controls(cx)],

@@ -4,6 +4,7 @@ use std::fs;
 use std::io;
 
 use serde_json::{Value, json};
+use uncut_compat::trouble;
 use uncut_media::Cancel;
 use uncut_plugins::generators::{Film, Status};
 
@@ -64,7 +65,12 @@ pub(super) async fn draw(
     let (output, size, project) = (film.out.clone(), film.size, project(film));
     let drawing = tokio::task::spawn_blocking(move || {
         let folder = with_script(&script);
-        let folder = folder.map_err(|error| format!("The animation couldn't be drawn: {error}"))?;
+        let folder = folder.map_err(|error| {
+            format!(
+                "The animation couldn't be drawn: {}.",
+                trouble::reason(&error)
+            )
+        })?;
         let movie = Movie {
             folder: folder.path().to_path_buf(),
             project,
@@ -80,7 +86,9 @@ pub(super) async fn draw(
             }
         })
     });
-    drawing.await.map_err(|error| error.to_string())?
+    drawing
+        .await
+        .map_err(|_| "Drawing it stopped after an error of its own.".to_owned())?
 }
 
 fn with_script(script: &str) -> io::Result<tempfile::TempDir> {

@@ -522,7 +522,7 @@ const ATTACKS: [Attack; 9] = [
     (
         "that there is no such file",
         |_, stream| say(stream, 404, &[MP3], b"gone"),
-        "404",
+        "doesn't have it any more",
     ),
 ];
 
@@ -597,7 +597,10 @@ fn an_answer_that_isnt_a_page_of_sounds_is_refused() {
     let mut bench = Bench::new();
     let answers: [(Says, &str); 5] = [
         (|_, stream| say(stream, 200, &[], b"<html>"), "isn't JSON"),
-        (|_, stream| say(stream, 500, &[], b"{}"), "answered 500"),
+        (
+            |_, stream| say(stream, 500, &[], b"{}"),
+            "has trouble of its own",
+        ),
         (
             |_, stream| say(stream, 403, &[], b"{}"),
             "refused the search",

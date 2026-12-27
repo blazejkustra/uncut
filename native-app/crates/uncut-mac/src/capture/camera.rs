@@ -14,6 +14,7 @@ use objc2_core_video::{
 };
 use objc2_foundation::{NSDictionary, NSNumber, NSString};
 use uncut_media::capture::{CaptureProblem, Shot, Watch};
+use uncut_media::trouble;
 
 use super::Arrival;
 use super::devices::{Session, Take};
@@ -87,7 +88,7 @@ pub fn watch(id: &str) -> Result<Box<dyn Watch>, CaptureProblem> {
         }
     };
     let thread = std::thread::Builder::new().name("uncut-camera".into());
-    let failed = |error: std::io::Error| CaptureProblem::Failed(error.to_string());
+    let failed = |error: std::io::Error| CaptureProblem::Failed(trouble::sentence(&error));
     thread.spawn(keep).map_err(failed)?;
     Ok(Box::new(Watched {
         newest,

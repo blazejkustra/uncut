@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
+use uncut_compat::trouble;
 use uncut_protocol::{
     GenerateKind, GeneratorChoice, GeneratorInfo, GeneratorOption, GeneratorOptionKind,
     KeyProvider, WhichChoices,
@@ -621,8 +622,8 @@ fn not_yet(generator: &PluginGenerator) -> String {
 
 /// The folder for generated files, and the names in it in lower case, without extensions.
 fn folder_in(project: &Path) -> Result<(PathBuf, HashSet<String>), String> {
-    let folder = folder_in_project(project, FOLDER).map_err(|error| error.to_string())?;
-    let entries = std::fs::read_dir(&folder).map_err(|error| error.to_string())?;
+    let folder = folder_in_project(project, FOLDER).map_err(|error| trouble::sentence(&error))?;
+    let entries = std::fs::read_dir(&folder).map_err(|error| trouble::sentence(&error))?;
     let names = entries.filter_map(|entry| {
         let name = entry.ok()?.file_name().to_string_lossy().to_lowercase();
         let end = name.rfind('.').unwrap_or(name.len());

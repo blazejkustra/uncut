@@ -4,6 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use uncut_compat::trouble;
 use uncut_protocol::VoiceInfo;
 use uncut_store::{iso_now, write_atomic};
 use uuid::Uuid;
@@ -130,7 +131,9 @@ impl VoiceStore {
         let text = serde_json::to_string(&saved).map_err(|error| error.to_string())?;
         fs::create_dir_all(&self.folder)
             .and_then(|()| write_atomic(&self.path(&saved.id), &text))
-            .map_err(|error| format!("The voice couldn't be saved: {error}"))?;
+            .map_err(|error| {
+                format!("The voice couldn't be saved: {}.", trouble::reason(&error))
+            })?;
         Ok(saved.info())
     }
 
@@ -141,7 +144,12 @@ impl VoiceStore {
             return Ok(false);
         }
         let removed = fs::remove_file(self.path(id));
-        removed.map_err(|error| format!("The voice couldn't be removed: {error}"))?;
+        removed.map_err(|error| {
+            format!(
+                "The voice couldn't be removed: {}.",
+                trouble::reason(&error)
+            )
+        })?;
         Ok(true)
     }
 }

@@ -10,6 +10,7 @@ use regex::Regex;
 use serde_json::Value;
 use uncut_compat::json;
 use uncut_compat::text::first_units;
+use uncut_compat::trouble;
 use uncut_protocol::PluginSource;
 
 use crate::contributions::{Contributions, MOST_SCENE_BYTES, Reserved, read_contributions};
@@ -161,7 +162,10 @@ impl Search<'_> {
             folder: Folder::OnDisk(path),
             id: None,
             name: None,
-            problem: format!("Uncut can't read this plugin folder ({error})."),
+            problem: format!(
+                "Uncut can't read this plugin folder: {}.",
+                trouble::reason(error)
+            ),
         });
     }
 
@@ -291,7 +295,7 @@ fn why(problem: &ReadProblem) -> String {
         ReadProblem::LinksOutside => "it links outside the plugin's folder".to_string(),
         ReadProblem::NoFile => "it isn't a file".to_string(),
         ReadProblem::TooBig => "it's too big".to_string(),
-        ReadProblem::Unreadable(error) => error.to_string(),
+        ReadProblem::Unreadable(error) => trouble::reason(error),
     }
 }
 

@@ -16,16 +16,15 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, App, Bounds, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement as _, Pixels, Render, Role, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Task, Window, div, px,
+    ParentElement as _, Pixels, Render, ScrollHandle, SharedString, Styled as _, Task, Window, div,
+    px,
 };
 
 use self::rows::Rows;
 use crate::analyses::Spoken;
 use crate::assets::Icon;
 use crate::desk::Models;
-use crate::parts::{Button, Select, nothing, words};
-use crate::theme;
+use crate::parts::{Button, Notice, Select, nothing};
 use crate::words::Page;
 
 pub use self::models::SpeechModels;
@@ -221,30 +220,15 @@ impl Transcript {
         let why = self.models.analyses.read(cx).problem.clone()?;
         let analyses = self.models.analyses.clone();
         let close = Button::icon("dismiss-problem", Icon::Close, "Dismiss")
-            .height(theme::DENSE)
-            .icon_size(12.0)
             .on_press(move |_, _, cx| analyses.update(cx, |it, cx| it.dismiss_problem(cx)));
-        Some(
-            div()
-                .id("problem")
-                .role(Role::Alert)
-                .aria_label(why.clone())
-                .flex()
-                .flex_none()
-                .items_start()
-                .gap(px(4.0))
-                .pl(px(SIDE))
-                .pr(px(10.0))
-                .pb(px(8.0))
-                .child(
-                    words(why, theme::SMALL, theme::ERROR)
-                        .whitespace_normal()
-                        .flex_1()
-                        .min_w_0(),
-                )
-                .child(close)
-                .into_any_element(),
-        )
+        let notice = Notice::new("problem", why).close(close);
+        let notice = div()
+            .flex_none()
+            .pl(px(SIDE))
+            .pr(px(10.0))
+            .pb(px(8.0))
+            .child(notice);
+        Some(notice.into_any_element())
     }
 
     fn body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {

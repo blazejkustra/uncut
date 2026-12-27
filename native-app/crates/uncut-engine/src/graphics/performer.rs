@@ -9,6 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use uncut_components::Components;
 use uncut_core::edit::graphic_frame;
+use uncut_media::trouble;
 use uncut_model::{Id, Item, Media, Project};
 use uncut_render::check_node_shader;
 use uncut_scene::{Command, Fonts, Resolver, Shader};
@@ -190,7 +191,10 @@ impl Performer {
 
     fn script(&self, graphic: &Graphic, folder: &Folder, path: &Path) -> Result<Script, Trouble> {
         if let Err(error) = std::fs::File::open(path) {
-            return Err(Trouble::Unreadable(format!("it can't be read: {error}")));
+            return Err(Trouble::Unreadable(format!(
+                "it can't be read: {}",
+                trouble::reason(&error)
+            )));
         }
         let setting = self.setting.as_ref();
         let around = Surroundings {

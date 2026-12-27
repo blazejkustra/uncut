@@ -12,7 +12,7 @@ use uncut_protocol::{LibraryKind, LibraryLicence};
 use super::wave::{HEIGHT, wave};
 use super::{SIDE, SoundLibrary};
 use crate::assets::Icon;
-use crate::parts::{Button, words};
+use crate::parts::{Button, notice_line, words};
 use crate::sounds::{Heard, Sound, licence_name};
 use crate::theme;
 use crate::timeline::incoming::{CarriedSound, SoundDrag};
@@ -209,7 +209,7 @@ impl SoundLibrary {
                 wave(outline.clone(), part).into_any_element()
             }
             _ => match listening.problem(&sound.id) {
-                Some(why) => line(why.to_string(), theme::ERROR),
+                Some(why) => notice_line(why.to_string()).into_any_element(),
                 None => line(self.facts(sound, cx).join(", "), theme::TEXT_3),
             },
         };

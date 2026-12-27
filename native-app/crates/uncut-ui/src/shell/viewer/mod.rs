@@ -27,7 +27,7 @@ use self::source::{SOURCE_STRIP, SourceBar};
 use self::transport_bar::TransportBar;
 use crate::desk::Models;
 use crate::host::{Rect, View, ViewerView, WindowView};
-use crate::parts::{Toasts, filling, kept, words};
+use crate::parts::{Notice, Toasts, filling, kept};
 use crate::theme;
 use crate::transport::Source;
 
@@ -167,7 +167,7 @@ impl Viewer {
     #[cfg(feature = "driver")]
     pub fn notes(&self, cx: &App) -> Vec<String> {
         let notes = self.overlay.read(cx).notes.iter();
-        notes.map(ToString::to_string).collect()
+        notes.map(|note| note.text.to_string()).collect()
     }
 
     #[cfg(feature = "driver")]
@@ -235,7 +235,7 @@ impl Render for Viewer {
         let problem = self
             .problem
             .clone()
-            .map(|problem| words(problem, theme::BODY, theme::TEXT_2).p(px(24.0)));
+            .map(|problem| div().p(px(24.0)).child(Notice::new("no-preview", problem)));
         let is_full = self.models.desk.read(cx).is_full();
         div()
             .relative()

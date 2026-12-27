@@ -17,7 +17,9 @@ use super::pieces::{ask_before, choose_paths, group, hint, page, picture};
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::kits::{Kits, apply_kit, complain, scope_name};
-use crate::parts::{Button, Entry, Item, Popups, Select, TextField, icon, parse_hex, ring, words};
+use crate::parts::{
+    Button, Entry, Item, Notice, Popups, Select, TextField, icon, parse_hex, ring, words,
+};
 use crate::theme;
 
 const TILE: (f32, f32) = (72.0, 44.0);
@@ -476,7 +478,9 @@ impl Render for KitPage {
             return editor.clone().into_any_element();
         }
         let kits = self.models.kits.read(cx);
-        let refused = kits.refused().map(|refused| hint(refused.clone()));
+        let refused = kits
+            .refused()
+            .map(|why| Notice::new("refused", why.clone()).into_any_element());
         let is_open = self.models.session.read(cx).open().is_some();
         let has_kits = kits.state().is_some_and(|state| !state.kits.is_empty());
         let project = (is_open && has_kits).then(|| self.of_project(cx));

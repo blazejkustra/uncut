@@ -313,10 +313,7 @@ fn a_failure_is_told_without_the_key_and_leaves_no_file() {
     let id = bench.start(picture("a broken picture"));
     let job = bench.finished(&id);
     assert_eq!(job["phase"], "failed");
-    assert_eq!(
-        job["error"],
-        "OpenAI refused the request (500): melted [key]."
-    );
+    assert_eq!(job["error"], "OpenAI refused the request: melted [key].");
     assert_eq!(bench.generated(), Vec::<String>::new());
 }
 

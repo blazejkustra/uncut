@@ -14,6 +14,7 @@ use futures_util::StreamExt;
 use tokio::fs::{self, OpenOptions};
 use tokio::io::{AsyncSeekExt, AsyncWriteExt, BufWriter};
 use tokio::time::timeout;
+use uncut_compat::trouble;
 use uncut_store::LeadsOut;
 use uuid::Uuid;
 
@@ -21,6 +22,7 @@ use crate::service::Shown;
 use crate::whole_files::link_new;
 
 const FOLDER: &str = "media/uploads";
+const BROKE_OFF: &str = "the connection broke off";
 const LARGEST: u64 = 16 * 1024 * 1024 * 1024;
 const LONGEST_NAME: usize = 200;
 const LONGEST_EXTENSION: usize = 12;
@@ -197,7 +199,7 @@ impl Uploads {
             match timeout(SILENCE, pieces.next()).await {
                 Err(_) => break Err(stopped("nothing came any more")),
                 Ok(None) => break Ok(()),
-                Ok(Some(Err(error))) => break Err(stopped(&error.to_string())),
+                Ok(Some(Err(_))) => break Err(stopped(BROKE_OFF)),
                 Ok(Some(Ok(piece))) if arrived + piece.len() as u64 > most => {
                     break Err(self.too_large());
                 }
@@ -221,12 +223,12 @@ impl Uploads {
 }
 
 fn stopped(why: &str) -> Failed {
-    let message = format!("The upload stopped: {why}");
+    let message = format!("The upload stopped: {why}.");
     (StatusCode::BAD_REQUEST, message)
 }
 
 fn not_saved(error: &io::Error) -> Failed {
-    let message = format!("Couldn't save the upload: {error}");
+    let message = format!("Couldn't save the upload: {}.", trouble::reason(error));
     (StatusCode::INTERNAL_SERVER_ERROR, message)
 }
 

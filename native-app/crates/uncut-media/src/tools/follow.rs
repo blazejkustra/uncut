@@ -9,6 +9,7 @@ use rustix::process::{Pid, Signal, kill_process_group, setpriority_pgrp};
 use super::run::Group;
 use super::stream::{Ready, read_some, wait_readable};
 use crate::Cancel;
+use uncut_compat::trouble;
 
 const STOP_CHECK: Duration = Duration::from_millis(50);
 /// How long output may still arrive after the tool has ended.
@@ -63,7 +64,7 @@ pub enum FollowError {
 
 impl From<io::Error> for FollowError {
     fn from(error: io::Error) -> Self {
-        Self::Broken(error.to_string())
+        Self::Broken(trouble::reason(&error))
     }
 }
 

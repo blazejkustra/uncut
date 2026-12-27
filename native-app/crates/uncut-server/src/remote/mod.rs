@@ -17,6 +17,7 @@ use axum::http::StatusCode;
 use reqwest::Client as Http;
 use serde_json::Value;
 use sha1::{Digest, Sha1};
+use uncut_compat::trouble;
 use uncut_media::Token;
 
 pub use address::{NOT_ENCRYPTED, ServerAddress, pairing_in};
@@ -47,7 +48,10 @@ impl Place {
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(TIME_TO_ANSWER)
             .no_proxy();
-        http.build().map_err(|error| error.to_string())
+        http.build().map_err(|error| {
+            tracing::warn!("no client for the line: {error}");
+            "A connection can't be made from this Mac. Restart Uncut, then try again.".to_owned()
+        })
     }
 
     /// Asks whether an Uncut server is there and lets this Mac in, and says who it is.
@@ -55,23 +59,25 @@ impl Place {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build();
-        runtime.map_err(|error| error.to_string())?.block_on(async {
-            self.address.check().await?;
-            let asked = Self::http()?.get(self.address.at("/api/ping"));
-            let asked = asked.bearer_auth(&self.token.0).timeout(TIME_TO_ANSWER);
-            let answer = asked.send().await;
-            let answer = answer.map_err(|error| problems::of_request(self, &error))?;
-            if answer.status() != StatusCode::OK {
-                return Err(problems::of_status(answer.status()));
-            }
-            let text = answer.bytes().await.unwrap_or_default();
-            let about: Value = serde_json::from_slice(&text).unwrap_or_default();
-            match (about["hostname"].as_str(), about["version"].as_str()) {
-                (Some(name), Some(version)) if about["ok"] == true => {
-                    Ok(format!("Reachable: {name}, server v{version}"))
+        runtime
+            .map_err(|error| trouble::sentence(&error))?
+            .block_on(async {
+                self.address.check().await?;
+                let asked = Self::http()?.get(self.address.at("/api/ping"));
+                let asked = asked.bearer_auth(&self.token.0).timeout(TIME_TO_ANSWER);
+                let answer = asked.send().await;
+                let answer = answer.map_err(|error| problems::of_request(self, &error))?;
+                if answer.status() != StatusCode::OK {
+                    return Err(problems::of_status(answer.status()));
                 }
-                _ => Err(problems::NOT_UNCUT.to_string()),
-            }
-        })
+                let text = answer.bytes().await.unwrap_or_default();
+                let about: Value = serde_json::from_slice(&text).unwrap_or_default();
+                match (about["hostname"].as_str(), about["version"].as_str()) {
+                    (Some(name), Some(version)) if about["ok"] == true => {
+                        Ok(format!("Reachable: {name}, server v{version}"))
+                    }
+                    _ => Err(problems::NOT_UNCUT.to_string()),
+                }
+            })
     }
 }

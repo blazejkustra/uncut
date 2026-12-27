@@ -74,6 +74,10 @@ fn a_reviewers_notes_are_seen_resolved_and_handed_to_the_agent() {
     app.press("Note at 0:01: This corner is too busy. Can it be calmer?");
     assert_eq!(app.number("frame"), 30.0);
     app.picture("notes");
+    app.resize(960, 640);
+    app.press("Library");
+    app.picture("notes-960");
+    app.resize(1440, 900);
     app.press("Resolve");
     drop_notes(&mut app, &studio.place, &notes);
     assert!(app.says("These notes are here already."));

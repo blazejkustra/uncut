@@ -13,6 +13,7 @@ use crate::in_project::write_in_project;
 use crate::outside::outside_lines;
 use crate::pending::PendingRow;
 use crate::projects::{PROJECT_FILE, ProjectFile, Projects, read_text};
+use crate::recovery::replace_broken;
 
 const OUTSIDE_LABEL: &str = "Changed outside Uncut";
 const OUTSIDE_STOP: &str = "Undo stops at the change made to project.json outside Uncut, so it isn't lost by accident. To go back further, pick an earlier version in History.";
@@ -147,6 +148,14 @@ impl OpenProject {
         } = reopened;
         self.contents = contents;
         self.history = history;
+        Ok(())
+    }
+
+    /// Puts the project as it is here in the place of a file that something outside Uncut broke.
+    pub fn replace_broken_file(&mut self) -> Result<(), ProjectError> {
+        if self.projects.is_broken(&self.folder)? {
+            replace_broken(&self.folder, &self.contents.text)?;
+        }
         Ok(())
     }
 

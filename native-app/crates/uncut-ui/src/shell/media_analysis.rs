@@ -11,7 +11,7 @@ use super::transcript::progress;
 use crate::analyses::{analyzers_for, in_words};
 use crate::assets::Icon;
 use crate::desk::Models;
-use crate::parts::{Button, Entry, Item, words};
+use crate::parts::{Button, Entry, Item, icon, words};
 use crate::theme;
 
 fn does(analyzer: AnalyzerName) -> &'static str {
@@ -117,8 +117,10 @@ pub fn over(models: &Models, media: &Media, cx: &App) -> Option<AnyElement> {
             .flex()
             .items_center()
             .pl(px(6.0))
+            .gap(px(4.0))
+            .child(icon(Icon::Warning, 12.0, theme::WARNING))
             .child(
-                words(text, theme::TINY, theme::ERROR)
+                words(text, theme::TINY, theme::TEXT_2)
                     .truncate()
                     .flex_1()
                     .min_w_0(),

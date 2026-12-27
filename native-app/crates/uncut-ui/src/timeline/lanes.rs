@@ -702,7 +702,7 @@ impl Lanes {
                 over.landing(plan, window, cx);
             }
             if let Some(note) = incoming.note(board.fps) {
-                over.note(&note, incoming.pointer, window, cx);
+                over.note(&note, incoming.good_plan(), incoming.pointer, window, cx);
             }
         }
     }

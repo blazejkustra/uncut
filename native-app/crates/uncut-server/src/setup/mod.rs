@@ -111,7 +111,7 @@ pub(crate) fn complete(core: &Arc<Core>) -> Answer<SetupDone> {
     let settings = Settings::in_folder(&core.data_folder);
     core.off_the_loop(move || {
         let kept = settings.set_onboarded();
-        kept.map_err(|error| Refusal::new("disk", error.to_string()))?;
+        kept.map_err(|error| Refusal::new("disk", error.sentence()))?;
         Ok(SetupDone { onboarded: true })
     })
 }

@@ -7,6 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use uncut_media::tools::Tools;
+use uncut_media::trouble;
 use uncut_media::{MediaAddress, MediaError, MediaFile};
 
 /// A file that couldn't be opened is tried again after this long, when somebody asks.
@@ -65,7 +66,8 @@ impl Files {
             tell();
         });
         if let Err(error) = started {
-            let error = MediaError::Decoder(format!("no thread to open it: {error}"));
+            let error =
+                MediaError::Decoder(format!("this Mac is too busy: {}", trouble::reason(&error)));
             let failed = Entry::Failed(error.clone(), Instant::now());
             self.lock().insert(address.clone(), failed);
             return Asked::Failed(error);

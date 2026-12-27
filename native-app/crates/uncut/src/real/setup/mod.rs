@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use tokio::runtime::Runtime;
+use uncut_media::trouble;
 use uncut_protocol::{
     Client, InstallPlugin, KeyInfo, KeyProvider, KeyStorage, KeysList, KeysRemove, KeysSet, Method,
     Nothing, PluginsApprove, PluginsCatalog, PluginsDisable, PluginsEnable, PluginsInstall,
@@ -221,7 +222,10 @@ impl Mac {
         let was_followed = program.is_in_terminal;
         self.change(|setup| {
             setup.problem = ran.as_ref().err().map(|error| {
-                Problem::new(format!("The command couldn't be run in Terminal: {error}."))
+                Problem::new(format!(
+                    "The command couldn't be run in Terminal: {}.",
+                    trouble::reason(error)
+                ))
             });
             if let Some(program) = setup.programs.iter_mut().find(|it| it.id == id) {
                 program.is_in_terminal = ran.is_ok();
@@ -390,7 +394,10 @@ impl Mac {
         self.change(|state| match kept {
             Ok(now) => state.usage = usage(now),
             Err(error) => {
-                state.problem = Some(Problem::new(format!("That wasn't saved: {error}.")))
+                state.problem = Some(Problem::new(format!(
+                    "That wasn't saved: {}.",
+                    error.reason()
+                )))
             }
         });
     }

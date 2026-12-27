@@ -13,7 +13,7 @@ use uncut_protocol::FoundFace;
 use super::rows::{Items, note};
 use super::section::Section;
 use crate::number::clock;
-use crate::parts::{Button, Select, Switch, words};
+use crate::parts::{Button, Notice, Select, Switch, words};
 use crate::seen::{FACE_BLUR, Picking, Told, looked_for};
 use crate::shell::transcript::progress;
 use crate::theme;
@@ -253,11 +253,12 @@ pub fn placed(button: Button) -> AnyElement {
 }
 
 fn line(id: &str, told: &Told) -> AnyElement {
-    let colour = match told.has_failed {
-        true => theme::ERROR,
-        false => theme::TEXT_2,
-    };
-    let text = words(told.text.clone(), theme::SMALL, colour).whitespace_normal();
+    if told.has_failed {
+        let id = SharedString::from(format!("seen-{id}"));
+        let notice = Notice::new(id, told.text.clone());
+        return div().py(px(4.0)).child(notice).into_any_element();
+    }
+    let text = words(told.text.clone(), theme::SMALL, theme::TEXT_2).whitespace_normal();
     div()
         .id(SharedString::from(format!("seen-{id}")))
         .role(Role::Status)

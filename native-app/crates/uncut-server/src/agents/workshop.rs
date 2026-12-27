@@ -11,6 +11,7 @@ use uncut_agent::hosts::{
 };
 use uncut_checks::{PluginRule, RuleSpec, Severity};
 use uncut_core::plan::agent::ShaderDef;
+use uncut_media::trouble;
 use uncut_model::Modules;
 use uncut_plugins::{Call, Called, Content, Rule};
 use uncut_protocol::{Answer, ContributedShader, Refusal};
@@ -91,7 +92,7 @@ impl Workshop for Shop {
                 let (file, has_replaced) = draft.save(&folder)?;
                 Ok::<_, String>((draft.def, file, has_replaced))
             });
-            let saved = saving.await.map_err(|error| refused(error.to_string()))?;
+            let saved = saving.await.map_err(|_| refused(trouble::STOPPED))?;
             let (def, file, has_replaced) = saved.map_err(refused)?;
             Ok(WrittenShader {
                 def,
@@ -180,7 +181,7 @@ impl Workshop for Shop {
             let captures = Arc::clone(&core.captures);
             let work = move || captures.add_for_turn(take.path, take.source, opening, take.turn);
             let added = tokio::task::spawn_blocking(work).await;
-            let added = added.map_err(|error| refused(error.to_string()))?;
+            let added = added.map_err(|_| refused(trouble::STOPPED))?;
             let added = added.map_err(refused)?;
             Ok(TakeAdded {
                 saved: added.saved,
@@ -214,7 +215,7 @@ async fn bring(
     let captures = Arc::clone(&core.captures);
     let work = move || captures.apply(declared, opening, Some(turn));
     let applied = tokio::task::spawn_blocking(work).await;
-    let applied = applied.unwrap_or_else(|error| Err(error.to_string()));
+    let applied = applied.unwrap_or_else(|_| Err(trouble::STOPPED.into()));
     Some(applied.map(|applied| PluginRecorded {
         note: applied.note,
         revision: applied.revision,

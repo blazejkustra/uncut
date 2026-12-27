@@ -51,16 +51,8 @@ fn run_telling(
     let ended = follow(command, reins, &mut read, &mut |_| {})?;
     match ended.code {
         0 => Ok(()),
-        _ => Err(MediaError::Encoder(last_words(&ended.messages))),
+        code => Err(MediaError::ffmpeg_stopped(&ended.messages, code)),
     }
-}
-
-/// The last two lines, which say why it gave up.
-fn last_words(messages: &str) -> String {
-    const MOST: usize = 400;
-    let lines: Vec<_> = messages.trim().lines().collect();
-    let last = lines[lines.len().saturating_sub(2)..].join(" ");
-    last.chars().take(MOST).collect()
 }
 
 /// Before a file gets its name: after a power cut the name must not stand for half of it.
@@ -99,9 +91,10 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_says_the_last_two_lines() {
+    fn a_failure_keeps_the_words_of_ffmpeg_out() {
         let script = "printf 'one\ntwo\nthree\n' >&2; exit 3";
         let failed = run_telling(shell(script), &reins(), &mut |_| {});
-        assert_eq!(failed, Err(MediaError::Encoder("two three".into())));
+        let words = "ffmpeg stopped before it was done";
+        assert_eq!(failed, Err(MediaError::Encoder(words.into())));
     }
 }

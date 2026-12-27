@@ -18,7 +18,9 @@ use uncut_protocol::{KeyProvider, LibraryKind, LibrarySource};
 
 use crate::assets::Icon;
 use crate::desk::{Models, Section};
-use crate::parts::{Button, Popups, Scrollbar, Segments, Select, TextField, Toast, nothing, words};
+use crate::parts::{
+    Button, Notice, Popups, Scrollbar, Segments, Select, TextField, Toast, nothing, words,
+};
 use crate::setup::machine;
 use crate::shell::key_form::KeyForm;
 use crate::sounds::{Goes, Sound, Source};
@@ -401,18 +403,11 @@ impl SoundLibrary {
         let found = sounds.found();
         if let Some(problem) = sounds.problem() {
             let again = cx.listener(|this, _, _, cx| this.search(cx));
-            let again = Button::secondary("search-again", "Try again")
-                .size(theme::SMALL)
-                .height(theme::DENSE)
-                .on_press(again);
-            return Some(
-                remark(problem.clone(), theme::ERROR)
-                    .child(again)
-                    .into_any_element(),
-            );
+            let again = Button::secondary("search-again", "Try again").on_press(again);
+            return Some(notice(problem.clone(), Some(again)));
         }
         if let Some((sentence, _)) = found.and_then(|found| found.limit()) {
-            return Some(remark(sentence, theme::WARNING).into_any_element());
+            return Some(notice(sentence, None));
         }
         let instead = found.and_then(|found| found.instead())?;
         Some(remark(instead, theme::TEXT_2).into_any_element())
@@ -498,6 +493,16 @@ fn with_button(text: impl IntoElement, button: impl IntoElement) -> AnyElement {
         .gap(px(12.0))
         .child(div().child(text))
         .child(button)
+        .into_any_element()
+}
+
+fn notice(text: impl Into<SharedString>, help: Option<Button>) -> AnyElement {
+    let notice = Notice::new("sound-problem", text).help(help);
+    div()
+        .flex_none()
+        .px(px(SIDE))
+        .pb(px(8.0))
+        .child(notice)
         .into_any_element()
 }
 

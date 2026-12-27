@@ -77,7 +77,7 @@ impl MissingSheet {
         let missing = self.missing.read(cx);
         let wrong = missing.wrong.iter().find(|wrong| wrong.name == gone.name);
         let (under, ink) = match wrong {
-            Some(wrong) => (wrong.message.clone(), theme::ERROR),
+            Some(wrong) => (wrong.message.clone(), theme::TEXT_2),
             None => (short_path(&gone.path, None), theme::TEXT_3),
         };
         let under = SharedString::from(under);

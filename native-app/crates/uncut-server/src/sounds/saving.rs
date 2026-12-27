@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use tempfile::NamedTempFile;
 use uncut_compat::text::{decomposed_to_plain, first_units};
+use uncut_compat::trouble;
 use uncut_store::{LeadsOut, folder_in_project};
 
 use crate::paths::name_of;
@@ -79,7 +80,7 @@ impl MediaFolder {
     /// Copies a file into the folder. The text says what went wrong.
     pub fn copy(&self, mut from: impl Read, stem: &str, extension: &str) -> Result<String, String> {
         let file = format!("{stem}.{extension}");
-        let failed = |error: &io::Error| format!("Couldn't copy {file} into the project: {error}");
+        let failed = |error: &io::Error| not_copied(&file, error);
         let mut part = self.part(stem, extension).map_err(|error| failed(&error))?;
         io::copy(&mut from, part.as_file_mut()).map_err(|error| failed(&error))?;
         let saved = self.save(&part, stem, extension);
@@ -93,13 +94,18 @@ impl MediaFolder {
     }
 }
 
+fn not_copied(file: &str, error: &io::Error) -> String {
+    let why = trouble::reason(error);
+    format!("Couldn't copy {file} into the project: {why}.")
+}
+
 impl NoFolder {
     pub fn into_problem(self, file: &str) -> String {
         match self {
             Self::Outside => "The project's media folder points outside the project, so the track \
                               wasn't copied."
                 .into(),
-            Self::Failed(error) => format!("Couldn't copy {file} into the project: {error}"),
+            Self::Failed(error) => not_copied(file, &error),
         }
     }
 }

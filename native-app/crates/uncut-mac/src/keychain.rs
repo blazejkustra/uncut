@@ -77,5 +77,6 @@ fn none_when_missing<T>(error: Error, none: T) -> Result<T, SecretProblem> {
 fn problem(error: Error) -> SecretProblem {
     let words = error.message();
     let words = words.unwrap_or_else(|| "the Keychain refused".into());
-    SecretProblem(format!("{words} ({})", error.code()))
+    tracing::warn!("the Keychain said {}: {words}", error.code());
+    SecretProblem(words)
 }

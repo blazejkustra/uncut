@@ -12,6 +12,7 @@ use tempfile::NamedTempFile;
 use tokio::io::AsyncWriteExt;
 use uncut_agent::hosts::{DownloadAsked, Downloaded};
 use uncut_compat::text::decomposed_to_plain;
+use uncut_compat::trouble;
 use uncut_media::remote::{MOST_REDIRECTS, reason_of};
 use uncut_scene::{FONT_ENDINGS, family_in};
 use uncut_store::folder_in_project;
@@ -111,7 +112,7 @@ async fn fetch(web: &Web, asked: DownloadAsked) -> Result<Downloaded, String> {
         format!("Couldn't download {host}{path}: {problem}")
     };
     let place = folder_in_project(&asked.folder, "media/downloads");
-    let place = place.map_err(|error| part_of(error.to_string()))?;
+    let place = place.map_err(|error| part_of(trouble::reason(&error)))?;
     let (part, bytes) = write(response, &place, most).await.map_err(part_of)?;
     let folder = asked.folder;
     let saving = tokio::task::spawn_blocking(move || {
@@ -128,7 +129,7 @@ async fn fetch(web: &Web, asked: DownloadAsked) -> Result<Downloaded, String> {
         let path = save(&part, &place, named).map_err(|problem| (false, problem))?;
         Ok((path, None))
     });
-    let saved = saving.await.map_err(|error| part_of(error.to_string()))?;
+    let saved = saving.await.map_err(|_| part_of(trouble::CRASHED.into()))?;
     let (path, family) = saved.map_err(|(is_whole_text, problem)| {
         if is_whole_text {
             problem
@@ -261,7 +262,7 @@ pub(crate) async fn write(
     folder: &Path,
     most: u64,
 ) -> Result<(NamedTempFile, u64), String> {
-    let failed = |error: std::io::Error| error.to_string();
+    let failed = |error: std::io::Error| trouble::reason(&error);
     let part = tempfile::Builder::new()
         .prefix(".")
         .suffix(".part")
@@ -288,10 +289,10 @@ fn save(
     folder: &Path,
     named: impl Fn(usize) -> String,
 ) -> Result<PathBuf, String> {
-    readable_by_others(part).map_err(|error| error.to_string())?;
+    readable_by_others(part).map_err(|error| trouble::reason(&error))?;
     for number in 1..=MOST_WITH_ONE_NAME {
         let target = folder.join(named(number));
-        if link_new(part.path(), &target).map_err(|error| error.to_string())? {
+        if link_new(part.path(), &target).map_err(|error| trouble::reason(&error))? {
             return Ok(target);
         }
     }
@@ -325,7 +326,7 @@ fn save_font(
     }
     let family = family_in(part.path(), &format!("{stem}.{ending}"));
     let family = family.map_err(|problem| format!("{problem}."))?;
-    let place = folder_in_project(project, "fonts").map_err(|error| error.to_string())?;
+    let place = folder_in_project(project, "fonts").map_err(|error| trouble::reason(&error))?;
     let named = |number| match number {
         1 => format!("{stem}.{ending}"),
         number => format!("{stem}-{number}.{ending}"),

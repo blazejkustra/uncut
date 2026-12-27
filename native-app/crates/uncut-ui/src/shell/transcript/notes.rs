@@ -10,7 +10,7 @@ use super::Transcript;
 use super::rows::NOTE;
 use crate::analyses::{Spoken, amount, in_words, is_ready, wanted_model};
 use crate::assets::Icon;
-use crate::parts::{Button, Look as _, words};
+use crate::parts::{Button, Look as _, Notice, words};
 use crate::theme;
 use crate::words::Block;
 
@@ -112,18 +112,14 @@ impl Transcript {
                     .on_press(move |_, _, cx| {
                         analyses.update(cx, |it, cx| it.read_words(&media, cx));
                     });
-                stack
-                    .child(small(why, theme::ERROR))
-                    .child(again)
-                    .into_any_element()
+                Notice::new("unread", why).help(again).into_any_element()
             }
             State::Untranscribed => stack
                 .child(small(self.untranscribed(cx), theme::TEXT_2))
                 .child(self.transcribe(block, "Transcribe"))
                 .into_any_element(),
-            State::Failed(why) => stack
-                .child(small(why, theme::ERROR).line_clamp(4))
-                .child(self.transcribe(block, "Try again"))
+            State::Failed(why) => Notice::new("not-transcribed", why)
+                .help(self.transcribe(block, "Try again"))
                 .into_any_element(),
             State::Working(job) => self.working(&job, block),
         }

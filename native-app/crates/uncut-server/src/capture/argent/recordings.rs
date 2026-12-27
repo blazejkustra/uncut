@@ -9,6 +9,7 @@ use std::{fs, io};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
+use uncut_compat::trouble;
 use uncut_protocol::{CAPTURE_FOLDER, CaptureDevice};
 use uncut_store::folder_in_project;
 
@@ -91,8 +92,9 @@ impl Recordings {
         if self.slots().contains_key(&id) {
             return Err(format!("{} is being recorded already.", device.name));
         }
-        let scratch =
-            scratch(project).map_err(|error| format!("The recording can't be saved: {error}"))?;
+        let scratch = scratch(project).map_err(|error| {
+            format!("The recording can't be saved: {}.", trouble::reason(&error))
+        })?;
         self.slots().insert(id.clone(), Slot::Starting);
         let limit = manner.most_seconds.unwrap_or(MOST_SECONDS);
         let asked = json!({
@@ -224,7 +226,12 @@ impl Recording {
                 why.unwrap_or_default()
             )
         })?;
-        let couldnt = |error: io::Error| format!("The recording couldn't be saved: {error}");
+        let couldnt = |error: io::Error| {
+            format!(
+                "The recording couldn't be saved: {}.",
+                trouble::reason(&error)
+            )
+        };
         let folder = folder_in_project(&self.project, CAPTURE_FOLDER).map_err(couldnt)?;
         let path = free_file(&folder, &self.name, "mp4");
         let own = self.scratch.path().canonicalize().map_err(couldnt)?;

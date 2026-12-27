@@ -53,6 +53,18 @@ pub fn back(
     press: impl Fn(&mut Window, &mut App) + 'static,
     beside: Option<AnyElement>,
 ) -> AnyElement {
+    let title = words(title.into(), theme::BODY, theme::TEXT)
+        .font_weight(theme::MEDIUM)
+        .truncate();
+    head(title, press, beside)
+}
+
+/// The same around a name that can be changed there.
+pub fn head(
+    name: impl IntoElement,
+    press: impl Fn(&mut Window, &mut App) + 'static,
+    beside: Option<AnyElement>,
+) -> AnyElement {
     div()
         .flex()
         .flex_none()
@@ -65,13 +77,7 @@ pub fn back(
             Button::icon("back", Icon::Back, "Back to the list")
                 .on_press(move |_, window, cx| press(window, cx)),
         )
-        .child(
-            words(title.into(), theme::BODY, theme::TEXT)
-                .font_weight(theme::MEDIUM)
-                .flex_1()
-                .min_w_0()
-                .truncate(),
-        )
+        .child(div().flex_1().min_w_0().child(name))
         .children(beside)
         .into_any_element()
 }

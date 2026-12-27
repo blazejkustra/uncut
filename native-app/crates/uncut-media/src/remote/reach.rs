@@ -2,10 +2,12 @@
 //! computer or its network, however it is spelled.
 
 use std::error::Error;
+use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+use uncut_compat::trouble;
 use url::{Host, Url};
 
 const LONGEST_CONNECT: Duration = Duration::from_secs(10);
@@ -114,8 +116,7 @@ impl Resolve for Lookup {
             let found = tokio::net::lookup_host((name.as_str(), 0)).await?;
             let found: Vec<SocketAddr> = found.collect();
             if found.is_empty() || !found.iter().all(|address| reach.reaches(address.ip())) {
-                let problem = format!("{} points at a private or local address", name.as_str());
-                return Err(problem.into());
+                return Err(NotPublic(name.as_str().to_owned()).into());
             }
             let addresses: Addrs = Box::new(found.into_iter());
             Ok(addresses)
@@ -148,12 +149,28 @@ pub fn reason_of(error: reqwest::Error) -> String {
     if error.is_timeout() {
         return "no answer in time".into();
     }
-    let mut last: &dyn Error = &error;
-    while let Some(source) = last.source() {
-        last = source;
+    let causes = || std::iter::successors(Some(&error as &dyn Error), |cause| (*cause).source());
+    if let Some(refused) = causes().find_map(|cause| cause.downcast_ref::<NotPublic>()) {
+        return refused.to_string();
     }
-    last.to_string()
+    let said: Vec<_> = causes().map(ToString::to_string).collect();
+    tracing::warn!("a request failed: {}", said.join(": "));
+    if said.iter().any(|said| said.contains("dns error")) {
+        return "its address wasn't found. Check that you're online".into();
+    }
+    if said.iter().any(|said| said.contains("certificate")) {
+        return "its certificate can't be trusted".into();
+    }
+    match causes().find_map(|cause| cause.downcast_ref::<io::Error>()) {
+        Some(error) => trouble::reason(error),
+        None => "the connection broke off".into(),
+    }
 }
+
+/// Why `Lookup` hands out no address.
+#[derive(Debug, thiserror::Error)]
+#[error("{0} points at a private or local address")]
+struct NotPublic(String);
 
 #[cfg(test)]
 mod tests {

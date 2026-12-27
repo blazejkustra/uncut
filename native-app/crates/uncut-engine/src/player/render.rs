@@ -9,6 +9,7 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 use uncut_audio::HostTime;
 use uncut_core::clip_box::Rect;
 use uncut_media::first_able;
+use uncut_media::trouble;
 use uncut_model::Media;
 use uncut_render::{
     Compositor, FramePlan, FrameSet, Gpu, Picture, PlaneImporter, RenderError, Target as Canvas,
@@ -69,7 +70,12 @@ pub fn start(
     thread::Builder::new()
         .name("uncut-render".into())
         .spawn(move || Renderer::new(parts, pacer, drawings).run())
-        .map_err(|error| EngineError::Refused(format!("No thread to draw on: {error}")))?;
+        .map_err(|error| {
+            EngineError::Refused(format!(
+                "The preview can't draw: {}.",
+                trouble::reason(&error)
+            ))
+        })?;
     Ok(link)
 }
 

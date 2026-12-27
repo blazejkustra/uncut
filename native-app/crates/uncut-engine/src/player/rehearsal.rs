@@ -6,6 +6,7 @@ use std::thread;
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
+use uncut_media::trouble;
 use uncut_media::{Cancel, Decoders};
 use uncut_model::{Id, Project};
 use uncut_render::{FrameSet, LayerId, Slot};
@@ -89,9 +90,12 @@ impl Rehearsal {
         let started = thread::Builder::new()
             .name("uncut-graphics".into())
             .spawn(work);
-        started
-            .map(|_| ())
-            .map_err(|error| EngineError::Refused(format!("No thread for graphics: {error}")))
+        started.map(|_| ()).map_err(|error| {
+            EngineError::Refused(format!(
+                "The preview can't draw graphics: {}.",
+                trouble::reason(&error)
+            ))
+        })
     }
 
     fn run(mut self) {

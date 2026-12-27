@@ -108,7 +108,9 @@ pub fn describe_failure(error: &MediaError) -> String {
     match error {
         MediaError::NotFound(_) => "The file doesn't exist.".into(),
         MediaError::Unsupported(_) => "Uncut can't read this kind of file yet.".into(),
-        MediaError::Unreadable(reason) => format!("The file couldn't be read: {reason}."),
+        MediaError::Unreadable(reason) | MediaError::Decoder(reason) => {
+            format!("The file couldn't be read: {reason}.")
+        }
         other => other.to_string(),
     }
 }

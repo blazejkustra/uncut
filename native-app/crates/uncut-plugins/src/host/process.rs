@@ -17,6 +17,7 @@ use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 use uncut_compat::json;
 use uncut_compat::text::first_units;
+use uncut_compat::trouble;
 
 use super::command::{Surroundings, resolve};
 use super::guard::Guard;
@@ -142,8 +143,8 @@ impl Process {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut group = Group::start(&mut command).map_err(|error| error.to_string())?;
-        let guard = Guard::over(group.id()).map_err(|error| error.to_string())?;
+        let mut group = Group::start(&mut command).map_err(|error| trouble::reason(&error))?;
+        let guard = Guard::over(group.id()).map_err(|error| trouble::reason(&error))?;
         let child = group.child();
         let (Some(input), Some(output), Some(errors)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())

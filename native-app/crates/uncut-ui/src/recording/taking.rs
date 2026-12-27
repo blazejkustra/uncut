@@ -248,7 +248,7 @@ impl Recording {
         for opening in opening.into_iter().flatten() {
             let (window, number) = opening
                 .await
-                .map_err(|error| Some(format!("The recorder didn't open: {error}").into()))?;
+                .map_err(|_| Some("The recorder didn't open. Try again.".into()))?;
             numbers.extend(number);
             this.update(cx, |this, _| {
                 if let Some(taking) = &mut this.taking {

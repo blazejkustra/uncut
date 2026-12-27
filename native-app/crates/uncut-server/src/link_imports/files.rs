@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use uncut_compat::trouble;
 use uncut_store::folder_in_project;
 
 use crate::paths::name_of;
@@ -20,7 +21,7 @@ pub struct Landing {
 impl Landing {
     pub fn in_project(project: &Path, stem: String) -> Result<Self, String> {
         let folder = folder_in_project(project, "media/links");
-        let folder = folder.map_err(|error| error.to_string())?;
+        let folder = folder.map_err(|error| trouble::sentence(&error))?;
         Ok(Self { folder, stem })
     }
 

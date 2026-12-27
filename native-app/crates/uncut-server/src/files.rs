@@ -4,6 +4,7 @@ use std::fs::{self, DirEntry};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
+use uncut_compat::trouble;
 use uncut_protocol::{EntryKind, FolderEntry, FolderListing, Refusal};
 
 use crate::{paths, refusals};
@@ -70,7 +71,10 @@ fn refused(error: io::Error) -> Refusal {
             "forbidden",
             "The server isn't allowed to read that folder.".to_string(),
         ),
-        _ => ("io", format!("Couldn't read that folder: {error}")),
+        _ => (
+            "io",
+            format!("Couldn't read that folder: {}.", trouble::reason(&error)),
+        ),
     };
     refusals::of_files(reason, message)
 }

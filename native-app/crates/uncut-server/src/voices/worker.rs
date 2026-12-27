@@ -30,10 +30,24 @@ pub(crate) fn run_as_voice_worker() -> Option<ExitCode> {
             ExitCode::SUCCESS
         }
         Err(error) => {
-            tell(&Told::Failed(error.to_string()));
+            tell(&Told::Failed(in_words(error)));
             ExitCode::FAILURE
         }
     })
+}
+
+fn in_words(error: VoiceError) -> String {
+    eprintln!("[uncut] {error}");
+    match error {
+        VoiceError::Refused(sentence) => sentence,
+        VoiceError::Model(_) => {
+            "The voice model stopped before it was done. Try again, with less text if it stops again."
+                .into()
+        }
+        VoiceError::File(_) | VoiceError::Unusable(_) => {
+            "The voice model on this Mac can't be read. Try again.".into()
+        }
+    }
 }
 
 fn end_with_the_parent() {

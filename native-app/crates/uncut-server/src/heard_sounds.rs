@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use tempfile::NamedTempFile;
 use tokio::runtime::Handle;
+use uncut_compat::trouble;
 use uncut_core::library::BundledSound;
 
 use crate::sounds::{self, Sounds};
@@ -71,9 +72,12 @@ impl HeardSounds {
         let why = |reason: String| format!("The sound couldn't be loaded: {reason}.");
         let mut answer = asked.ok_or(GONE)?.map_err(why)?;
         if !answer.status().is_success() {
-            return Err(why(format!("its server says {}", answer.status().as_u16())));
+            return Err(why(format!(
+                "its server {}",
+                trouble::answered(answer.status().as_u16())
+            )));
         }
-        let mut file = NamedTempFile::new().map_err(|error| why(error.to_string()))?;
+        let mut file = NamedTempFile::new().map_err(|error| why(trouble::reason(&error)))?;
         let mut size = 0;
         let within = self.sounds.download_within();
         let copying = async {
@@ -82,7 +86,8 @@ impl HeardSounds {
                 if size > LONGEST {
                     return Err("it is too long to be heard here".to_string());
                 }
-                file.write_all(&piece).map_err(|error| error.to_string())?;
+                file.write_all(&piece)
+                    .map_err(|error| trouble::reason(&error))?;
             }
             Ok(())
         };
@@ -100,5 +105,10 @@ fn bundled(name: &str) -> Result<NamedTempFile, String> {
         file.write_all(&bytes)?;
         Ok(file)
     });
-    written.map_err(|error| format!("The sound couldn't be written: {error}."))
+    written.map_err(|error| {
+        format!(
+            "The sound couldn't be written: {}.",
+            trouble::reason(&error)
+        )
+    })
 }

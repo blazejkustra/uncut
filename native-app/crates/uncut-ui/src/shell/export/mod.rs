@@ -37,7 +37,7 @@ use crate::assets::Icon;
 use crate::desk::Models;
 use crate::exports::is_active;
 use crate::number::{clock, timecode_text};
-use crate::parts::{Button, Entry, Item, Look as _, Popups, bare_input, icon, sheet_with, words};
+use crate::parts::{Button, Entry, Item, Look as _, Notice, Popups, bare_input, sheet_with, words};
 use crate::preferences::{prefer, preferences};
 use crate::theme;
 use crate::timeline::board::Board;
@@ -523,23 +523,6 @@ impl ExportSheet {
 
     /// One line over the buttons: why it can't be written, or what to know before.
     fn line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let frame = |ink, text: SharedString| {
-            div()
-                .id("export-note")
-                .role(Role::Status)
-                .aria_label(text.clone())
-                .mt(px(12.0))
-                .min_h(px(28.0))
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .child(icon(Icon::Warning, 14.0, ink))
-                .child(
-                    words(text, theme::SMALL, theme::TEXT)
-                        .flex_1()
-                        .whitespace_normal(),
-                )
-        };
         if let Some(problem) = &self.problem {
             let (this, of) = (cx.entity(), problem.of);
             let replace = problem.can_replace.then(|| {
@@ -551,16 +534,13 @@ impl ExportSheet {
                     });
                 })
             });
-            let line = frame(theme::ERROR, problem.words.clone()).children(replace);
-            return Some(line.into_any_element());
+            return Some(note(problem.words.clone(), replace));
         }
         if let Some(lossy) = &self.lossy {
-            let line = frame(theme::WARNING, lossy.words().into());
-            return Some(line.child(lossy.see_all()).into_any_element());
+            return Some(note(lossy.words(), Some(lossy.see_all())));
         }
         let notes = self.choices.notes(&self.film);
-        (!notes.is_empty())
-            .then(|| frame(theme::WARNING, notes.join(" ").into()).into_any_element())
+        (!notes.is_empty()).then(|| note(notes.join(" "), None))
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -570,6 +550,12 @@ impl ExportSheet {
             self.write(false, window, cx);
         }
     }
+}
+
+fn note(text: impl Into<SharedString>, help: Option<Button>) -> AnyElement {
+    let notice = Notice::new("export-note", text).help(help).beside();
+    let row = div().mt(px(12.0)).min_h(px(28.0)).flex().items_center();
+    row.child(notice).into_any_element()
 }
 
 impl Render for ExportSheet {

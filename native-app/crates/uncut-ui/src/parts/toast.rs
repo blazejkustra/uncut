@@ -158,7 +158,7 @@ impl Render for Toasts {
             .children(
                 toast
                     .is_error
-                    .then(|| icon(Icon::Warning, 14.0, theme::ERROR)),
+                    .then(|| icon(Icon::Warning, 14.0, theme::WARNING)),
             )
             .child(
                 words(toast.text.clone(), theme::BODY, theme::TEXT)

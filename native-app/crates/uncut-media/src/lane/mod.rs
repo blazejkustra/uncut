@@ -16,6 +16,7 @@ use crate::{
     Frame, FrameReader, FrameSource, LaneOptions, LaneState, MediaError, MediaTime, Read,
     SourceInfo, Taken, Wake,
 };
+use uncut_compat::trouble;
 
 /// Lanes for clips that come later keep this many frames ready, lanes on screen more.
 const AHEAD_FOR_COMING: usize = 2;
@@ -72,7 +73,9 @@ impl Lane {
         std::thread::Builder::new()
             .name("decode".into())
             .spawn(move || worker.run())
-            .map_err(|error| MediaError::Decoder(format!("no thread for a decoder: {error}")))?;
+            .map_err(|error| {
+                MediaError::Decoder(format!("this Mac is too busy: {}", trouble::reason(&error)))
+            })?;
         Ok(Self {
             info,
             reference_bytes,

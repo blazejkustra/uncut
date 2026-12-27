@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
 use uncut_compat::json;
+use uncut_compat::trouble;
 use uncut_protocol::{
     Answer, RecentMedia, RecentMediaFound, RecentMediaImported, RecentMediaSearch, Refusal,
 };
@@ -185,7 +186,11 @@ async fn bring(
     let copying = core.runtime.spawn_blocking(move || reuse(&file, &folder));
     let reused = copying.await.map_err(|_| refusals::closing())?;
     let reused = reused.map_err(|error| {
-        refusals::not_brought(&format!("Couldn't copy {}: {error}", entry.name))
+        refusals::not_brought(&format!(
+            "Couldn't copy {}: {}.",
+            entry.name,
+            trouble::reason(&error)
+        ))
     })?;
     let brought = Brought::new(
         entry.name.clone(),

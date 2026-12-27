@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use tokio::time::{Instant, sleep};
+use uncut_media::trouble;
 use uncut_server::outside::{Forward, Gateway, ROUTE, project_asked_for, refusal, tool_answer};
 use uncut_ui::routing::Wish;
 use uncut_ui::setup::{OutsideAgents, Problem};
@@ -31,7 +32,7 @@ fn why_closed(error: &io::Error) -> String {
             "Port {} is taken by another program, so outside agents can't connect. Quit it, then turn this off and on again.",
             port()
         ),
-        _ => format!("Outside agents can't connect: {error}."),
+        _ => format!("Outside agents can't connect: {}.", trouble::reason(error)),
     }
 }
 
@@ -47,7 +48,7 @@ impl Mac {
 
     pub(super) fn let_in(&self, lets_in: bool) {
         if let Err(error) = self.0.door.set_open(lets_in) {
-            let problem = format!("This can't be saved: {error}.");
+            let problem = format!("This can't be saved: {}.", trouble::reason(&error));
             return self.change(|state| state.problem = Some(Problem::new(problem)));
         }
         if lets_in {
@@ -60,7 +61,7 @@ impl Mac {
     pub(super) fn renew_token(&self) {
         let renewed = self.0.door.new_token();
         if let Err(error) = &renewed {
-            let problem = format!("There is no new token: {error}.");
+            let problem = format!("There is no new token: {}.", trouble::reason(error));
             self.change(|state| state.problem = Some(Problem::new(problem)));
         } else if self.0.door.is_open() {
             self.open_door();

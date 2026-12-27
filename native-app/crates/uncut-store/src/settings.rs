@@ -7,6 +7,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uncut_compat::json::{self, Object};
+use uncut_compat::trouble;
 use uncut_model::file_text;
 
 use crate::atomic::write_atomic;
@@ -60,6 +61,21 @@ pub enum SettingsError {
     Io(#[from] io::Error),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
+}
+
+impl SettingsError {
+    /// The end of a sentence for the user.
+    pub fn reason(&self) -> String {
+        match self {
+            Self::Io(error) => trouble::reason(error),
+            Self::Json(_) => "the settings file is damaged".to_owned(),
+        }
+    }
+
+    /// A whole sentence for the user.
+    pub fn sentence(&self) -> String {
+        format!("The settings couldn't be saved: {}.", self.reason())
+    }
 }
 
 /// The app's settings, in a file that every running Uncut shares. Each read reads the file. A file

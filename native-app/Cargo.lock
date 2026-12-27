@@ -9365,6 +9365,7 @@ dependencies = [
  "ryu-js",
  "serde_json",
  "thiserror 2.0.24",
+ "tracing",
  "uncut-features",
 ]
 
@@ -9558,6 +9559,7 @@ dependencies = [
  "serde_json",
  "smallvec",
  "tempfile",
+ "tracing",
  "uncut-analysis",
  "uncut-audio",
  "uncut-core",
@@ -9593,6 +9595,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "tokio",
+ "tracing",
  "uncut-compat",
  "uncut-features",
  "uncut-media",

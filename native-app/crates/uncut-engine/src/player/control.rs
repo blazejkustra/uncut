@@ -12,6 +12,7 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use uncut_audio::{DeviceEvent, HostTime, SoundEvent};
 use uncut_core::Timeline;
 use uncut_core::sound::Measured;
+use uncut_media::trouble;
 use uncut_media::{MediaError, first_able};
 use uncut_model::{Id, Media};
 use uncut_scene::Fonts;
@@ -152,9 +153,12 @@ impl Control {
     pub fn start(self, orders: Receiver<Order>) -> Result<(), EngineError> {
         let thread = thread::Builder::new().name("uncut-player".into());
         let started = thread.spawn(move || self.run(&orders));
-        started
-            .map(|_| ())
-            .map_err(|error| EngineError::Refused(format!("No thread to play on: {error}")))
+        started.map(|_| ()).map_err(|error| {
+            EngineError::Refused(format!(
+                "The preview can't play: {}.",
+                trouble::reason(&error)
+            ))
+        })
     }
 
     fn run(mut self, orders: &Receiver<Order>) {

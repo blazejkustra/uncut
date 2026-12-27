@@ -56,6 +56,6 @@ pub fn program_of(file: &MediaFile, media: &Id, fps: f64) -> Result<Arc<Timeline
         }],
     });
     let project = Project::from_value(project)
-        .map_err(|error| MediaError::Unreadable(format!("it can't be played: {error}")))?;
+        .map_err(|_| MediaError::Unreadable("it can't be played".to_owned()))?;
     Ok(Arc::new(Timeline::new(&Arc::new(project))))
 }

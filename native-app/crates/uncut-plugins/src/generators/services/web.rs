@@ -10,6 +10,7 @@ use reqwest::{Client, Method, Request, RequestBuilder, Response, StatusCode};
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 use uncut_compat::text::first_units;
+use uncut_compat::trouble;
 use uncut_media::remote::{MOST_REDIRECTS, Reach, client, reason_of};
 use uncut_store::Secret;
 use url::Url;
@@ -120,7 +121,7 @@ impl Web {
         let answer = self.client()?.execute(request).await;
         answer.map_err(|error| {
             let reason = redact(&reason_of(error), key);
-            format!("Couldn't reach {}: {reason}", service.name)
+            format!("Couldn't reach {}: {reason}.", service.name)
         })
     }
 
@@ -222,7 +223,7 @@ pub async fn read_text(
 ) -> Result<String, String> {
     let bytes = read(response, most).await.map_err(|unread| match unread {
         Unread::TooLong => format!("{}'s reply is {too_long}.", service.name),
-        Unread::BrokeOff(reason) => format!("{}'s reply broke off: {reason}", service.name),
+        Unread::BrokeOff(reason) => format!("{}'s reply broke off: {reason}.", service.name),
     })?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
@@ -261,12 +262,11 @@ pub async fn refusal(service: &Service, response: Response, key: &Secret) -> Str
     let name = service.name;
     match status {
         401 | 403 => {
-            format!(
-                "{name} didn't accept your key ({status}){detail}. Check it in Settings › Keys."
-            )
+            format!("{name} didn't accept your key{detail}. Check it in Settings › Keys.")
         }
-        429 => format!("{name} says too many requests or no credit left (429){detail}."),
-        _ => format!("{name} refused the request ({status}){detail}."),
+        429 => format!("{name} says too many requests or no credit left{detail}."),
+        _ if detail.is_empty() => format!("{name} {}.", trouble::answered(status)),
+        _ => format!("{name} refused the request{detail}."),
     }
 }
 
@@ -305,7 +305,7 @@ pub async fn download(
         let chunk = response.chunk().await;
         let chunk = chunk.map_err(|error| {
             let reason = reason_of(error);
-            format!("{name}'s download broke off: {reason}")
+            format!("{name}'s download broke off: {reason}.")
         })?;
         let Some(chunk) = chunk else {
             break;

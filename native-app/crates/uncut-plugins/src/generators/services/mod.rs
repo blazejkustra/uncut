@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use tokio::fs::{File, OpenOptions};
 use tokio::io::AsyncWriteExt;
+use uncut_compat::trouble;
 use uncut_media::remote::Reach;
 use uncut_protocol::{GenerateKind, KeyProvider};
 use uncut_store::Secret;
@@ -145,7 +146,7 @@ impl Drop for NewFile {
 }
 
 fn cannot_write(error: io::Error) -> String {
-    format!("The file couldn't be written: {error}")
+    format!("The file couldn't be written: {}.", trouble::reason(&error))
 }
 
 /// `out` with an extension. The name may have dots of its own.

@@ -5,9 +5,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use serde_json::{Value, json};
 use uncut_media::Cancel;
 use uncut_model::{Media, Project};
-use uncut_protocol::{HistoryState, PastProject, ProjectSnapshot, Refusal};
+use uncut_protocol::{
+    BrokenProject, GoodVersion, HistoryState, PastProject, ProjectSnapshot, Refusal,
+};
 use uncut_store::session::{AgentEdit, Edit, EditingSession, SessionError, Snapshot};
-use uncut_store::{CopyFormat, NewProject, OpenProject, ProjectError, Projects};
+use uncut_store::{CopyFormat, NewProject, OpenProject, ProjectError, Projects, Reason};
 
 use super::history;
 use super::hub::Hub;
@@ -200,8 +202,7 @@ impl Desk {
     /// Renames a project whether or not it is open.
     pub fn rename(&mut self, folder: &Path, name: &str) -> Result<(), Refusal> {
         let edit = rename(name);
-        let is_open = |open: &Opening| folder.canonicalize().ok().as_deref() == Some(open.folder());
-        if self.open.as_ref().is_some_and(is_open) {
+        if self.is_open_at(folder) {
             return self.edit(&edit).map(drop);
         }
         let project = self.projects.open(folder).map_err(refusals::of_project)?;
@@ -216,6 +217,35 @@ impl Desk {
         open.session.reload().map_err(refusals::of_project)?;
         open.file_problem = None;
         Ok(publish(&self.shown, open))
+    }
+
+    /// Why the file of a project can't be used. Nothing when it can.
+    pub fn broken(&self, folder: &Path) -> Result<Option<BrokenProject>, Refusal> {
+        let broken = self.projects.broken(folder).map_err(refusals::of_project)?;
+        Ok(broken.map(|broken| BrokenProject {
+            why: broken.why,
+            last_good: broken.last_good.map(|row| GoodVersion {
+                at: row.at,
+                label: row.label,
+            }),
+        }))
+    }
+
+    /// The version that is open is the last good one of an open project.
+    pub fn open_last_good(&mut self, folder: &Path) -> Result<ProjectSnapshot, Refusal> {
+        if self.is_open_at(folder) {
+            let open = opened(&mut self.open)?;
+            let replaced = open.session.storage_mut().replace_broken_file();
+            replaced.map_err(refusals::of_project)?;
+            return self.reload();
+        }
+        let open = self.projects.open_last_good(folder);
+        Ok(self.begin(EditingSession::new(open.map_err(refusals::of_project)?)))
+    }
+
+    fn is_open_at(&self, folder: &Path) -> bool {
+        let is_folder = |open: &Opening| folder.canonicalize().is_ok_and(|it| it == open.folder());
+        self.open.as_ref().is_some_and(is_folder)
     }
 
     pub fn project_at(&mut self, revision: u64) -> Result<PastProject, Refusal> {
@@ -390,13 +420,14 @@ fn reload_if_changed(session: &mut EditingSession) -> Result<(), ProjectError> {
 }
 
 fn describe_unusable(error: &ProjectError) -> String {
-    let first = error.details.first();
-    let first = first.map(|problem| format!(" ({} {})", problem.path, problem.message));
+    let why = match error.reason {
+        Reason::Invalid => uncut_store::explain(error),
+        Reason::Missing => "The project file isn't there any more.".to_string(),
+        _ => format!("{}.", error.message),
+    };
     format!(
-        "project.json was changed outside Uncut and can't be loaded: {}{}. Uncut keeps the last \
-         version that worked, and can't save until the file is a project again.",
-        error.message,
-        first.unwrap_or_default()
+        "Another app changed this project's file. {why} Uncut keeps the last version that worked, \
+         and can't save until this is settled."
     )
 }
 

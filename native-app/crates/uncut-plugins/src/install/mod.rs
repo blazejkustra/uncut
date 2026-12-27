@@ -13,6 +13,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use uncut_compat::json;
+use uncut_compat::trouble;
 use uncut_protocol::PluginSource;
 use uuid::Uuid;
 
@@ -62,7 +63,7 @@ impl InstallError {
 
 impl From<io::Error> for InstallError {
     fn from(error: io::Error) -> Self {
-        Self::io(format!("Couldn't install it: {error}"))
+        Self::io(format!("Couldn't install it: {}.", trouble::reason(&error)))
     }
 }
 
@@ -215,7 +216,10 @@ impl Installer {
                     "There's no {MANIFEST_FILE} at the top of {top}, so it isn't an Uncut plugin."
                 )
             } else {
-                format!("Its {MANIFEST_FILE} can't be read ({error}).")
+                format!(
+                    "Its {MANIFEST_FILE} can't be read: {}.",
+                    trouble::reason(&error)
+                )
             })
         })?;
         let raw = str::from_utf8(&text)
@@ -254,8 +258,9 @@ impl Prepared {
 
 fn cannot_copy(root: &Path, error: &io::Error) -> InstallError {
     InstallError::io(format!(
-        "Couldn't copy it into {}: {error}.",
-        root.display()
+        "Couldn't copy it into {}: {}.",
+        root.display(),
+        trouble::reason(error)
     ))
 }
 

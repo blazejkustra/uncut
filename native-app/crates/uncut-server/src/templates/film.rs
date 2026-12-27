@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use uncut_compat::json as own_json;
+use uncut_compat::trouble;
 use uncut_core::plan::{Desk, Film, FilmFill, FilmPart};
 use uncut_model::{Canvas, JsonField as _, Op, Project};
 use uncut_protocol::{FilledPlace, FilmPlace, FilmTemplate, PlaceKind, TemplateInfo};
@@ -26,7 +27,7 @@ pub struct Kept {
 }
 
 fn said(error: io::Error) -> String {
-    error.to_string()
+    trouble::sentence(&error)
 }
 
 fn frames(frames: f64) -> u64 {

@@ -50,3 +50,11 @@ captions of what is said, film 3	results.8.result.content.0.text	captions share 
 captions of what is said, film 3	results.9.result.content.0.text	captions share out the words of a sentence evenly over their cards
 captions of what is said, film 3	results.11.result.content.0.text	captions share out the words of a sentence evenly over their cards
 pages to read	results.2.result.content.0.text	graphics and components take every animation but those of words and letters, and the page says so
+analyses that take longer than a call	last state.turns.1.items.4.error	what ffmpeg says goes to the log, and people read that the file may be damaged
+analyses that take longer than a call	results.5.result.content.0.text	what ffmpeg says goes to the log, and people read that the file may be damaged
+analyses that take longer than a call	results.6.result.content.0.text	what ffmpeg says goes to the log, and people read that the file may be damaged
+analyses that take longer than a call	results.7.result.content.0.text	what ffmpeg says goes to the log, and people read that the file may be damaged
+analyses that take longer than a call	results.8.result.content.0.text	what ffmpeg says goes to the log, and people read that the file may be damaged
+analyses that take longer than a call	results.9.result.content.0.text	what ffmpeg says goes to the log, and people read that the file may be damaged
+cutting by the words, film 1	last state.turns.0.items.12.error	what ffmpeg says goes to the log, and people read that the file may be damaged
+cutting by the words, film 1	results.12.result.content.0.text	what ffmpeg says goes to the log, and people read that the file may be damaged

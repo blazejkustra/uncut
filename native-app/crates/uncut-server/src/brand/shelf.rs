@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use uncut_compat::collation::compare;
 use uncut_compat::json;
 use uncut_compat::text::slug;
+use uncut_compat::trouble;
 use uncut_plugins::Skill;
 use uncut_protocol::{BrandActive, BrandKit, BrandScope, BrandSkill, BrandState};
 use uncut_store::{folder_in_project, iso_now, place_in_project, write_atomic, write_in_project};
@@ -37,7 +38,7 @@ pub(crate) struct Shelf {
 }
 
 fn said(error: io::Error) -> String {
-    error.to_string()
+    trouble::sentence(&error)
 }
 
 /// A folder or file itself. What a link leads to doesn't count.

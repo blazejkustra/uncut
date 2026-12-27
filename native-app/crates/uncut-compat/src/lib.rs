@@ -6,3 +6,4 @@ pub mod json;
 pub mod number;
 pub mod pattern;
 pub mod text;
+pub mod trouble;

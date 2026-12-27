@@ -37,6 +37,8 @@ pub enum Fault {
     File,
     /// The folder of the last project is gone.
     Open,
+    /// Something else broke `project.json` of the last project while it was closed.
+    Broken,
     /// The list of projects can't be read the first time.
     Recents,
     /// Opening, listing and editing projects takes seconds.
@@ -51,6 +53,7 @@ impl Fault {
             "save" => Some(Self::Save),
             "file" => Some(Self::File),
             "open" => Some(Self::Open),
+            "broken" => Some(Self::Broken),
             "recents" => Some(Self::Recents),
             "slow" => Some(Self::Slow),
             _ => None,

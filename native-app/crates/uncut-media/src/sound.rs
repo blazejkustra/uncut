@@ -267,7 +267,7 @@ impl PipeSound {
         }
         let messages = running.stream.take_messages()?;
         self.lacks_sound |= says_no_sound(&messages);
-        Err(MediaError::Decoder(last_line(&messages)))
+        Err(MediaError::damaged(&messages))
     }
 }
 
@@ -292,13 +292,6 @@ impl SoundSource for PipeSound {
 fn says_no_sound(reason: &str) -> bool {
     let reason = reason.to_ascii_lowercase();
     reason.contains("matches no streams") || reason.contains("does not contain any stream")
-}
-
-pub(crate) fn last_line(messages: &str) -> String {
-    let line = messages.lines().rev().find(|line| !line.trim().is_empty());
-    line.unwrap_or("ffmpeg stopped without a word")
-        .trim()
-        .into()
 }
 
 fn number(value: &Value) -> Option<f64> {

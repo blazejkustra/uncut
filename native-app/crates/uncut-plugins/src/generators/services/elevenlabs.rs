@@ -3,6 +3,7 @@
 use reqwest::{Method, RequestBuilder, Response};
 use serde_json::{Map, Value, json};
 use uncut_compat::text::first_units;
+use uncut_compat::trouble;
 use uncut_protocol::{GenerateOptions, GeneratorChoice, OptionValue};
 use uncut_store::Secret;
 use url::Url;
@@ -213,15 +214,16 @@ impl ElevenLabs<'_> {
             detail => format!(": {detail}"),
         };
         match status.as_u16() {
-            401 => format!(
-                "ElevenLabs didn't accept your key (401){detail}. Check it in Settings › Keys."
-            ),
-            status @ (402 | 403) => {
-                format!("ElevenLabs refused it for your plan ({status}){detail}.")
+            401 => {
+                format!("ElevenLabs didn't accept your key{detail}. Check it in Settings › Keys.")
             }
-            429 => format!("ElevenLabs says too many requests or no credits left (429){detail}."),
+            402 | 403 => {
+                format!("ElevenLabs refused it for your plan{detail}.")
+            }
+            429 => format!("ElevenLabs says too many requests or no credits left{detail}."),
             200..300 => "ElevenLabs answered with text instead of audio.".into(),
-            status => format!("ElevenLabs refused the request ({status}){detail}."),
+            status if detail.is_empty() => format!("ElevenLabs {}.", trouble::answered(status)),
+            _ => format!("ElevenLabs refused the request{detail}."),
         }
     }
 }

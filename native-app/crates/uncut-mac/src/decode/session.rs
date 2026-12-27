@@ -23,6 +23,7 @@ use objc2_video_toolbox::{
     VTDecompressionSession,
 };
 use uncut_media::index::{Entry, VideoCodec};
+use uncut_media::trouble;
 use uncut_media::{ByteSource, MediaError, MediaTime, PixelLayout};
 
 use super::picture::NativePicture;
@@ -110,7 +111,9 @@ impl Format {
         };
         let description = NonNull::new(description.cast_mut())
             .filter(|_| status == 0)
-            .ok_or_else(|| MediaError::Unsupported(format!("its format has status {status}")))?;
+            .ok_or_else(|| {
+                MediaError::Unsupported(trouble::told("macOS doesn't know its format", status))
+            })?;
         Ok(Self {
             // SAFETY: a create function gives one reference to its caller.
             description: unsafe { CFRetained::from_raw(description) },
@@ -172,7 +175,7 @@ impl Session {
         };
         let decoder = NonNull::new(decoder)
             .filter(|_| status == 0)
-            .ok_or_else(|| MediaError::Unsupported(format!("VideoToolbox refuses it: {status}")))?;
+            .ok_or_else(|| MediaError::Unsupported(trouble::told("macOS can't play it", status)))?;
         Ok(Self {
             // SAFETY: a create function gives one reference to its caller.
             decoder: unsafe { CFRetained::from_raw(decoder) },
@@ -361,5 +364,5 @@ fn created<T>(pointer: *mut T, status: i32) -> Result<NonNull<T>, MediaError> {
 }
 
 fn out_of_memory(status: i32) -> MediaError {
-    MediaError::Decoder(format!("CoreMedia has no memory for a frame: {status}"))
+    MediaError::Decoder(trouble::told("macOS has no memory for a picture", status))
 }

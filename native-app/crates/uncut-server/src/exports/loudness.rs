@@ -98,7 +98,7 @@ fn measure(
         return Ok(cancelled());
     }
     let gain = found.map_err(|error| {
-        let message = format!("Measuring the loudness failed: {error}");
+        let message = format!("The loudness couldn't be measured: {error}.");
         refusal("empty", message)
     })?;
     Ok(MeasuredLoudness {

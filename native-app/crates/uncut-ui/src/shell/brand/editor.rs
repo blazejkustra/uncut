@@ -14,7 +14,7 @@ use uncut_protocol::{
     BrandKit, ImportBrand, LogoSlot, SaveKit, WhichBrand,
 };
 
-use super::pieces::{ask_before, back, choose_paths, group, hint, page, paper, picture};
+use super::pieces::{ask_before, choose_paths, group, head, hint, page, paper, picture};
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::kits::{ReadAgain, apply_kit};
@@ -843,7 +843,7 @@ impl KitEditor {
         group("Bring in more", None, [field, hint(text)])
     }
 
-    fn actions(&self, cx: &Context<Self>) -> AnyElement {
+    fn actions(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let kits = self.models.kits.read(cx);
         let is_open = self.models.session.read(cx).open().is_some();
         let is_active = kits.active().is_some_and(|kit| kit.id == self.kit.id);
@@ -856,19 +856,8 @@ impl KitEditor {
         let (models, kit) = (self.models.clone(), self.kit.clone());
         let apply = Button::secondary("apply-kit", "Apply to the edit")
             .on_press(move |_, window, cx| apply_kit(&models, &kit, window, cx));
-        let name = TextField::new("Name of the kit", &self.name);
-        div()
-            .flex()
-            .flex_col()
-            .items_start()
-            .gap(px(10.0))
-            .child(name)
-            .children(match (is_open, is_active) {
-                (false, _) => None,
-                (true, true) => Some(apply),
-                (true, false) => Some(choose),
-            })
-            .into_any_element()
+        let shown = is_open.then_some(if is_active { apply } else { choose });
+        shown.map(|button| div().flex().child(button).into_any_element())
     }
 
     fn more(&self, cx: &Context<Self>) -> AnyElement {
@@ -911,12 +900,9 @@ impl Render for KitEditor {
         let leave = move |window: &mut Window, cx: &mut App| {
             this.update(cx, |this, cx| this.leave(window, cx));
         };
-        let title = match self.kit.name.is_empty() {
-            true => "Kit".to_string(),
-            false => self.kit.name.clone(),
-        };
+        let name = TextField::new("Name of the kit", &self.name);
         let parts = [
-            Some(self.actions(cx)),
+            self.actions(cx),
             Some(self.logos(cx)),
             Some(self.colours(cx)),
             Some(self.fonts(cx)),
@@ -930,7 +916,7 @@ impl Render for KitEditor {
             .min_h_0()
             .flex()
             .flex_col()
-            .child(back(title, leave, Some(self.more(cx))))
+            .child(head(name, leave, Some(self.more(cx))))
             .child(page("Kit", &self.scroll, parts.into_iter().flatten()))
     }
 }

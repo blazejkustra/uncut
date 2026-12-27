@@ -14,6 +14,9 @@ use crate::number;
 use crate::theme;
 
 const NEW_LANE: f32 = 28.0;
+const NOTE: f32 = 24.0;
+/// The part of a clip with its name.
+const NAME: f32 = 17.0;
 
 #[derive(Clone, Copy)]
 pub struct Overlay<'a> {
@@ -159,7 +162,7 @@ impl Overlay<'_> {
             self.landing(plan, window, cx);
         }
         if let Some(note) = drag.note(kept) {
-            self.note(&note, drag.pointer, window, cx);
+            self.note(&note, drag.good_plan(), drag.pointer, window, cx);
         }
     }
 
@@ -192,9 +195,28 @@ impl Overlay<'_> {
         (top, NEW_LANE)
     }
 
-    fn ghost(&self, ghost: &Ghost, window: &mut Window, cx: &mut App) {
+    fn ghost_bounds(&self, ghost: &Ghost) -> Bounds<Pixels> {
         let row = self.row_of(ghost);
-        let bounds = self.placed(clip_box(row, &self.scale, ghost.start, ghost.duration));
+        self.placed(clip_box(row, &self.scale, ghost.start, ghost.duration))
+    }
+
+    /// The tops of the clips whose names a note keeps clear of: those on their way and the lane
+    /// under the pointer.
+    fn names(&self, plan: Option<&Plan>, pointer: Point<Pixels>) -> Vec<f32> {
+        let top_of =
+            |lane: usize| f32::from(self.area.top()) + self.rows.get(lane).0 - self.scroll_y;
+        let below = f32::from(pointer.y - self.area.top()) + self.scroll_y;
+        let ghosts = plan.iter().flat_map(|plan| &plan.ghosts);
+        let places = plan.iter().flat_map(|plan| &plan.places);
+        ghosts
+            .map(|ghost| f32::from(self.ghost_bounds(ghost).top()))
+            .chain(places.map(|place| top_of(place.lane)))
+            .chain(self.rows.at(below).map(top_of))
+            .collect()
+    }
+
+    fn ghost(&self, ghost: &Ghost, window: &mut Window, cx: &mut App) {
+        let bounds = self.ghost_bounds(ghost);
         if ghost.is_new {
             let across = Bounds::new(
                 point(self.area.left(), bounds.top() - px(3.0)),
@@ -220,7 +242,14 @@ impl Overlay<'_> {
         }
     }
 
-    pub fn note(&self, note: &Note, pointer: Point<Pixels>, window: &mut Window, cx: &mut App) {
+    pub fn note(
+        &self,
+        note: &Note,
+        plan: Option<&Plan>,
+        pointer: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let colour = match note.is_problem {
             true => theme::WARNING,
             false => theme::TEXT,
@@ -236,8 +265,9 @@ impl Overlay<'_> {
             None => words.width() + px(18.0),
         };
         let left = (pointer.x + px(14.0)).min(self.area.right() - width - px(8.0));
-        let top = (pointer.y + px(16.0)).min(self.area.bottom() - px(28.0));
-        let plate = Bounds::new(point(left, top), size(width, px(24.0)));
+        let area = (f32::from(self.area.top()), f32::from(self.area.bottom()));
+        let top = note_top(f32::from(pointer.y), area, &self.names(plan, pointer));
+        let plate = Bounds::new(point(left, px(top)), size(width, px(NOTE)));
         window.paint_layer(|window| {
             window.paint_quad(fill(plate, theme::POPOVER).corner_radii(px(6.0)));
             window.paint_quad(
@@ -248,5 +278,45 @@ impl Overlay<'_> {
                 paint_line(length, plate.origin + point(length_at, px(5.0)), window, cx);
             }
         });
+    }
+}
+
+/// Under the pointer when there is room, else over it, and never on a name.
+fn note_top(pointer: f32, (top, bottom): (f32, f32), names: &[f32]) -> f32 {
+    let lowest = bottom - NOTE - 4.0;
+    let highest_name = names.iter().copied().fold(pointer, f32::min);
+    let wanted = [
+        pointer + 16.0,
+        pointer - 16.0 - NOTE,
+        highest_name - NOTE - 4.0,
+    ];
+    let is_clear = |at: &f32| {
+        let covers = |name: &f32| *at < name + NAME && *name < at + NOTE;
+        (top..=lowest).contains(at) && !names.iter().any(covers)
+    };
+    let clear = wanted.into_iter().find(is_clear);
+    clear.unwrap_or_else(|| wanted[0].min(lowest))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AREA: (f32, f32) = (100.0, 300.0);
+
+    #[test]
+    fn a_note_lies_under_the_pointer_when_there_is_room() {
+        assert_eq!(note_top(150.0, AREA, &[140.0]), 166.0);
+    }
+
+    #[test]
+    fn a_note_at_the_bottom_goes_over_the_name_of_the_clip() {
+        assert_eq!(note_top(275.0, AREA, &[250.0]), 222.0);
+        assert_eq!(note_top(295.0, AREA, &[230.0]), 255.0);
+    }
+
+    #[test]
+    fn a_note_keeps_clear_of_a_clip_that_lands_in_the_lane_below() {
+        assert_eq!(note_top(150.0, AREA, &[140.0, 170.0]), 110.0);
     }
 }

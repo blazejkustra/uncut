@@ -23,7 +23,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 
 pub use self::programs::{programs, rows_of};
 use self::rows::Group;
-pub use self::rows::{Row, strip};
+pub use self::rows::Row;
 use self::shortcuts::Keys;
 use crate::app::{host_of_app, is_driven, view_of};
 use crate::assets::Icon;

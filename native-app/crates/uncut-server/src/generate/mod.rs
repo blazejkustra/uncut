@@ -12,6 +12,7 @@ use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 use uncut_core::plan::TakeKind;
 use uncut_media::tools::Tools;
+use uncut_media::trouble;
 use uncut_plugins::Plugins;
 use uncut_plugins::generators::{
     Addresses, GenerateError, GenerateReason, Generators, Keys, Made, Plan, Target, display_name,
@@ -234,7 +235,7 @@ impl Making {
         };
         let (tools, project) = (self.tools.clone(), self.project.clone());
         let adding = tokio::task::spawn_blocking(move || adoption.add(&tools, &project));
-        match adding.await.map_err(|error| error.to_string())? {
+        match adding.await.map_err(|_| trouble::STOPPED.to_owned())? {
             Ok(adopted) => {
                 made.file.keep();
                 Ok(adopted)

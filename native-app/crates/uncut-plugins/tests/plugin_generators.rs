@@ -267,7 +267,7 @@ async fn music_has_a_length_and_a_refusal_says_why() {
     });
     assert_eq!(
         bench.refusal(asked).await,
-        "ElevenLabs refused it for your plan (402): Music is available on paid plans."
+        "ElevenLabs refused it for your plan: Music is available on paid plans."
     );
 }
 

@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 use tokio::io::AsyncWriteExt;
 use uncut_compat::number::round;
+use uncut_compat::trouble;
 use uncut_protocol::{AddedSound, LibraryHit, LibrarySource, Refusal};
 use uncut_store::iso;
 use url::Url;
@@ -37,7 +38,10 @@ impl Sounds {
         };
         let response = self.web.file(&found.file_url, None).await;
         let response = response.map_err(|problem| {
-            refused("network", format!("Couldn't download the sound: {problem}"))
+            refused(
+                "network",
+                format!("Couldn't download the sound: {problem}."),
+            )
         })?;
         check(&response)?;
         let hit = &found.hit;
@@ -45,7 +49,10 @@ impl Sounds {
         let extension = extension_for(hit.filetype.as_deref(), &found.file_url);
         let part = folder.part(&stem, &extension);
         let part = part.map_err(|error| {
-            let problem = format!("Couldn't save the sound into the project: {error}");
+            let problem = format!(
+                "Couldn't save the sound into the project: {}.",
+                trouble::reason(&error)
+            );
             refused("io", problem)
         })?;
         let hash = write(response, &part).await?;
@@ -73,8 +80,8 @@ impl Sounds {
 fn check(response: &Response) -> Result<(), Refusal> {
     let status = response.status();
     if !status.is_success() {
-        let status = status.as_u16();
-        let problem = format!("The sound's file couldn't be downloaded ({status}).");
+        let did = trouble::answered(status.as_u16());
+        let problem = format!("The sound couldn't be downloaded. Its server {did}.");
         return Err(refused("refused", problem));
     }
     let kind = content_type(response);
@@ -92,9 +99,9 @@ fn check(response: &Response) -> Result<(), Refusal> {
 
 /// Answers with the SHA-256 of what was written.
 async fn write(mut response: Response, part: &NamedTempFile) -> Result<String, Refusal> {
-    let stopped = |problem: String| refused("network", format!("The download stopped: {problem}"));
+    let stopped = |problem: String| refused("network", format!("The download stopped: {problem}."));
     let file = part.as_file().try_clone();
-    let file = file.map_err(|error| stopped(error.to_string()))?;
+    let file = file.map_err(|error| stopped(trouble::reason(&error)))?;
     let mut file = tokio::fs::File::from_std(file);
     let mut hash = Sha256::new();
     let mut length = 0;
@@ -110,10 +117,10 @@ async fn write(mut response: Response, part: &NamedTempFile) -> Result<String, R
         }
         hash.update(&piece);
         let written = file.write_all(&piece).await;
-        written.map_err(|error| stopped(error.to_string()))?;
+        written.map_err(|error| stopped(trouble::reason(&error)))?;
     }
     let flushed = file.flush().await;
-    flushed.map_err(|error| stopped(error.to_string()))?;
+    flushed.map_err(|error| stopped(trouble::reason(&error)))?;
     if length == 0 {
         return Err(refused("refused", "The sound's file was empty."));
     }
@@ -127,7 +134,10 @@ fn no_folder(problem: NoFolder) -> Refusal {
             "The project's media folder points outside the project, so nothing was downloaded."
                 .to_owned()
         }
-        NoFolder::Failed(error) => format!("Couldn't make the project's media folder: {error}"),
+        NoFolder::Failed(error) => format!(
+            "Couldn't make the project's media folder: {}.",
+            trouble::reason(&error)
+        ),
     };
     refused("io", problem)
 }
@@ -138,7 +148,10 @@ fn not_saved(problem: NotSaved, stem: &str, extension: &str) -> Refusal {
             let file = format!("{stem}.{extension}");
             format!("The project's media folder already holds 99 files named like {file}.")
         }
-        NotSaved::Failed(error) => format!("Couldn't save the sound into the project: {error}"),
+        NotSaved::Failed(error) => format!(
+            "Couldn't save the sound into the project: {}.",
+            trouble::reason(&error)
+        ),
     };
     refused("io", problem)
 }

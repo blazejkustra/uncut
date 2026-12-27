@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rustix::fs::{Access, access};
+use uncut_compat::trouble;
 use uncut_core::edit::{FrameRange, slice_project};
 use uncut_core::review::manifest;
 use uncut_core::source::media_of;
@@ -205,7 +206,7 @@ impl Checks<'_> {
             ));
         }
         check_chosen_place(files.folder(), output)
-            .map_err(|error| refusal("invalid-path", error.to_string()))?;
+            .map_err(|error| refusal("invalid-path", trouble::sentence(&error)))?;
         let target = real(output);
         let mut media = project.media.iter();
         if media.any(|media| {

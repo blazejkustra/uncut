@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
+use uncut_compat::trouble;
 use uncut_compat::{json, text};
 use uncut_model::{Canvas, JsonField, Modules, Problem, Project, file_text, validate_project};
 
@@ -168,7 +169,11 @@ fn cant_open(folder: &Path, error: &io::Error) -> ProjectError {
         true => Reason::InvalidPath,
         false => Reason::Io,
     };
-    ProjectError::new(reason, format!("This project can't be opened. {error}")).at(folder)
+    ProjectError::new(
+        reason,
+        format!("This project can't be opened. {}", trouble::sentence(error)),
+    )
+    .at(folder)
 }
 
 fn invalid(folder: &Path, problems: Vec<Problem>) -> ProjectError {

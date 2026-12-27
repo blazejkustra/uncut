@@ -450,3 +450,53 @@ fn an_export_from_the_sheet_becomes_a_file() {
     assert!(output.ends_with("Movies/Film.mp4"), "{output:?}");
     assert!(fs::metadata(output).unwrap().len() > 1000);
 }
+
+fn break_file(place: &Place) -> Vec<u8> {
+    let mut project = place.saved();
+    let mut tracks = project["tracks"].as_array_mut().unwrap().iter_mut();
+    let main = tracks.find(|track| track["role"] == "main");
+    main.unwrap()["items"][0]["duration"] = "long".into();
+    let broken = project.to_string().into_bytes();
+    fs::write(place.film().join("project.json"), &broken).unwrap();
+    broken
+}
+
+const WRONG: &str =
+    "The clip \"shot.mp4\" on the track \"Main\": its duration must be a whole number.";
+
+#[test]
+fn a_broken_project_opens_at_its_last_good_version_and_keeps_the_broken_file() {
+    let place = Place::new();
+    drop(place.with_clip(2));
+    let good = place.saved();
+    let broken = break_file(&place);
+
+    let mut app = place.open();
+    app.until("what is wrong", |app| app.says(WRONG));
+    assert!(app.state()["project"].is_null());
+    assert_eq!(fs::read(place.film().join("project.json")).unwrap(), broken);
+    app.picture("broken-real");
+    app.press("Open last good version");
+    app.until("the project", |app| clips(app, "V1").len() == 1);
+    assert_eq!(place.saved(), good);
+    let aside = place.film().join("project (broken).json");
+    assert_eq!(fs::read(aside).unwrap(), broken);
+}
+
+#[test]
+fn a_file_broken_beside_the_window_gives_way_to_the_version_that_is_open() {
+    let place = Place::new();
+    let mut app = place.with_clip(2);
+    let good = place.saved();
+    let broken = break_file(&place);
+    app.until("the trouble", |app| {
+        let trouble = app.state()["trouble"].clone();
+        trouble.as_str().is_some_and(|why| why.contains(WRONG))
+    });
+    app.press("See what is wrong with the project file");
+    app.press("Keep this version");
+    app.until("no trouble", |app| app.state()["trouble"].is_null());
+    assert_eq!(place.saved(), good);
+    let aside = place.film().join("project (broken).json");
+    assert_eq!(fs::read(aside).unwrap(), broken);
+}

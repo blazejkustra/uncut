@@ -173,17 +173,17 @@ async fn a_refusal_is_a_sentence_without_the_key() {
         (
             401,
             json!({ "error": { "message": format!("Incorrect API key: {KEY}.") } }),
-            "OpenAI didn't accept your key (401): Incorrect API key: [key].. Check it in Settings › Keys.",
+            "OpenAI didn't accept your key: Incorrect API key: [key].. Check it in Settings › Keys.",
         ),
         (
             429,
             json!({ "error": { "message": "You exceeded your current quota" } }),
-            "OpenAI says too many requests or no credit left (429): You exceeded your current quota.",
+            "OpenAI says too many requests or no credit left: You exceeded your current quota.",
         ),
         (
             500,
             json!({ "error": "boom" }),
-            "OpenAI refused the request (500): boom.",
+            "OpenAI refused the request: boom.",
         ),
         (
             200,
@@ -213,7 +213,7 @@ async fn a_refusal_is_a_sentence_without_the_key() {
     });
     assert_eq!(
         bench.refusal(sound()).await,
-        "ElevenLabs refused the request (422): too short; no."
+        "ElevenLabs refused the request: too short; no."
     );
     service.answers(|asked| {
         if is_start(asked) {
@@ -292,7 +292,7 @@ async fn a_request_with_the_key_follows_no_redirect() {
     let service = Service::new(move |_| redirect(&to)).await;
     let bench = Bench::new(service.addresses()).await;
     let refusal = bench.refusal(sound()).await;
-    assert_eq!(refusal, "ElevenLabs refused the request (302).");
+    assert_eq!(refusal, "ElevenLabs refused it.");
     assert!(elsewhere.asked().is_empty());
 }
 

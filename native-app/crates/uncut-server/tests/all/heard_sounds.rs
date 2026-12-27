@@ -74,7 +74,7 @@ fn a_sound_that_does_not_come_says_why() {
         .answer_with(|_, stream| say(stream, 503, &[], b"busy"));
     let heard = bench.server.service.heard_sounds();
     let why = heard.file(BOOM).unwrap_err();
-    assert!(why.contains("503"), "{why}");
+    assert!(why.contains("has trouble of its own"), "{why}");
 }
 
 #[test]

@@ -20,7 +20,7 @@ use crate::agent::{Help, Order, Queued, Reply, Request, RequestKind, Trouble, Tu
 use crate::assets::Icon;
 use crate::number::clock;
 use crate::parts::{
-    Button, Look as _, TextField, bottom_fade, icon, readable, ring, sentence, words,
+    Button, Look as _, Notice, TextField, bottom_fade, readable, ring, sentence, words,
 };
 use crate::settings::{Page, open_settings};
 use crate::setup::{ProgramState, machine};
@@ -175,27 +175,9 @@ impl Chat {
         trouble: &Trouble,
         offers_help: bool,
     ) -> AnyElement {
-        let line = readable("line", trouble.text.clone(), theme::BODY, theme::TEXT_2);
         let help = trouble.help.filter(|_| offers_help);
-        div()
-            .id(id)
-            .role(Role::Alert)
-            .aria_label(trouble.text.clone())
-            .flex()
-            .gap(px(8.0))
-            .px(px(if id == "trouble" { 4.0 } else { 0.0 }))
-            .child(
-                div()
-                    .pt(px(3.0))
-                    .child(icon(Icon::Warning, 14.0, theme::WARNING)),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(line)
-                    .children(help.map(|help| div().flex().ml(px(-8.0)).child(self.help(help)))),
-            )
+        Notice::new(id, trouble.text.clone())
+            .help(help.map(|help| self.help(help)))
             .into_any_element()
     }
 
@@ -229,18 +211,8 @@ impl Chat {
         let why = self.named(self.models.talk.read(cx).refused()?, cx);
         let talk = self.models.talk.clone();
         let close = Button::icon("forget-refusal", Icon::Close, "Close")
-            .icon_size(12.0)
-            .height(theme::DENSE)
             .on_press(move |_, _, cx| talk.update(cx, |talk, cx| talk.forget_refusal(cx)));
-        let row = div()
-            .flex()
-            .child(div().flex_1().min_w_0().child(self.trouble(
-                "trouble",
-                &Trouble::new(why, None),
-                false,
-            )))
-            .child(close);
-        Some(row.into_any_element())
+        Some(Notice::new("trouble", why).close(close).into_any_element())
     }
 
     fn older_chat(&self, agent: &str, newest: &str) -> AnyElement {
@@ -276,23 +248,21 @@ impl Chat {
     fn help(&self, help: Help) -> Button {
         let models = self.models.clone();
         match help {
-            Help::SwitchModel => Button::quiet("switch-model", "Switch model")
+            Help::SwitchModel => Button::secondary("switch-model", "Switch model")
                 .on_press(move |press, window, cx| models_menu(&models, press, window, cx)),
-            Help::SignIn => Button::quiet("sign-in", "Sign in")
+            Help::SignIn => Button::secondary("sign-in", "Sign in")
                 .on_press(|_, _, cx| open_settings(Page::Agent, cx)),
-            Help::SetUp => Button::quiet("set-up", "Set up")
+            Help::SetUp => Button::secondary("set-up", "Set up")
                 .on_press(|_, _, cx| open_settings(Page::Agent, cx)),
             Help::TryAgain => {
                 let composer = self.composer.clone();
-                Button::quiet("try-again", "Try again").on_press(move |_, _, cx| {
+                Button::secondary("try-again", "Try again").on_press(move |_, _, cx| {
                     let place = composer.read(cx).place(cx);
                     let talk = models.talk.clone();
                     talk.update(cx, |talk, cx| talk.send_again(place, cx));
                 })
             }
         }
-        .size(theme::SMALL)
-        .height(theme::DENSE)
     }
 
     fn give(

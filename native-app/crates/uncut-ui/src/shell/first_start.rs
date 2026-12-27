@@ -11,7 +11,7 @@ use super::transcript::SpeechModels;
 use crate::analyses::{Analyses, is_ready};
 use crate::assets::Icon;
 use crate::desk::Models;
-use crate::parts::{Button, Popups, Scrollbar, bottom_fade, icon, sheet_with, words};
+use crate::parts::{Button, Notice, Popups, Scrollbar, bottom_fade, icon, sheet_with, words};
 use crate::settings::rows_of;
 use crate::setup::{Machine, ProgramKind, ProgramState, SetupOrder, SetupState, machine, order};
 use crate::theme;
@@ -245,7 +245,8 @@ impl Render for FirstStart {
             Step::Ready => self.ready(&state, cx),
         };
         let problem = state.problem.as_ref().map(|problem| {
-            crate::settings::strip("setup-problem", problem.text.clone(), Vec::new())
+            let notice = Notice::new("setup-problem", problem.text.clone());
+            div().pb(px(12.0)).child(notice)
         });
         let body = div()
             .id("first-start")

@@ -132,9 +132,9 @@ fn a_file_that_is_no_project_is_refused_and_the_open_one_stays() {
     let mut bad = read_project(&film.folder);
     bad["tracks"] = "none".into();
     for (text, reason) in [
-        ("{ \"format\": ".to_string(), "not valid JSON"),
-        (bad.to_string(), "/tracks must be array"),
-        ("[]".to_string(), "project.json has"),
+        ("{ \"format\": ".to_string(), "ends in the middle"),
+        (bad.to_string(), "its tracks must be a list"),
+        ("[]".to_string(), "The project must be a group of values"),
     ] {
         replace_whole(&film.folder, &text);
         let event = film.next();
@@ -167,7 +167,7 @@ fn a_removed_file_is_told_and_welcome_back() {
         event["fileProblem"]
             .as_str()
             .unwrap_or_default()
-            .contains("No project.json")
+            .contains("isn't there any more")
     );
     fs::write(&path, text).unwrap();
     let event = film.next();

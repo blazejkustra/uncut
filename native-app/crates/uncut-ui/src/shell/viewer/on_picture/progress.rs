@@ -8,7 +8,8 @@ use gpui::{
 
 use super::OnPicture;
 use super::shape::Shape;
-use crate::parts::{Look as _, words};
+use crate::assets::Icon;
+use crate::parts::{Look as _, icon, words};
 use crate::seen::Told;
 use crate::theme;
 
@@ -45,10 +46,9 @@ impl OnPicture {
 }
 
 fn line(told: &Told) -> gpui::Stateful<gpui::Div> {
-    let ink = match told.has_failed {
-        true => theme::ERROR,
-        false => theme::TEXT,
-    };
+    let sign = told
+        .has_failed
+        .then(|| icon(Icon::Warning, 12.0, theme::WARNING));
     div()
         .id(told.text.clone())
         .role(Role::Status)
@@ -58,5 +58,9 @@ fn line(told: &Told) -> gpui::Stateful<gpui::Div> {
         .py(px(3.0))
         .rounded(theme::RADIUS_CONTROL)
         .bg(theme::faded(0x000000, 0.72))
-        .child(words(told.text.clone(), theme::SMALL, ink).figures())
+        .flex()
+        .items_center()
+        .gap(px(4.0))
+        .children(sign)
+        .child(words(told.text.clone(), theme::SMALL, theme::TEXT).figures())
 }

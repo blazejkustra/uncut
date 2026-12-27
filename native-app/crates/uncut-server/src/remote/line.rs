@@ -326,9 +326,9 @@ impl Line {
             Response::Ok { id, ok } => self.answer(id, |wire| decoded(wire, ok)),
             Response::Error { id, error } => {
                 if let Some(follower) = self.followers.get(&id) {
-                    (follower.event)(Err(Refusal::from_wire(error)));
+                    (follower.event)(Err(refusal_of(error)));
                 } else {
-                    self.answer(id, |_| Err(Refusal::from_wire(error)));
+                    self.answer(id, |_| Err(refusal_of(error)));
                 }
             }
             Response::Event { id, event } => {
@@ -358,13 +358,25 @@ impl Line {
     }
 }
 
+/// A server of another version refuses questions that this one knows.
+fn refusal_of(error: Value) -> Refusal {
+    let refusal = Refusal::from_wire(error);
+    match refusal.reason.as_str() {
+        "invalid-request" | "unknown-method" => {
+            tracing::warn!("the server said: {}", refusal.message);
+            Refusal::new("internal", problems::OTHER_VERSION)
+        }
+        _ => refusal,
+    }
+}
+
 fn decoded(wire: Wire, value: Value) -> Result<Payload, Refusal> {
     (wire.decode)(value).map_err(|error| {
-        let message = format!(
-            "The server answered {} with something else: {error}",
+        tracing::warn!(
+            "the server answered {} with something else: {error}",
             wire.name
         );
-        Refusal::new("internal", message)
+        Refusal::new("internal", problems::OTHER_VERSION)
     })
 }
 

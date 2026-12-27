@@ -12,6 +12,7 @@ use uncut_media::capture::{
     CaptureProblem, Part, PictureLine, Recorded, RecordedPart, SOUND_RATE, SoundLine, Take,
     TakePlan, Timing,
 };
+use uncut_media::trouble;
 
 use super::devices::now;
 use super::file::TakeFile;
@@ -112,7 +113,7 @@ impl MacTake {
                 heard_at: Instant::now(),
             };
             let thread = thread::Builder::new().name(format!("uncut-take-{part:?}"));
-            let failed = |error: std::io::Error| CaptureProblem::Failed(error.to_string());
+            let failed = |error: std::io::Error| CaptureProblem::Failed(trouble::sentence(&error));
             let thread = thread.spawn(move || file.run()).map_err(failed)?;
             take.files.push((part, thread));
             take.devices.push(open.open(input, plan, sent)?);

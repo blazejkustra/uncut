@@ -8,10 +8,9 @@ use jiff::Timestamp;
 use uncut_protocol::{GenerateJob, GeneratePhase};
 
 use super::Generate;
-use crate::assets::Icon;
 use crate::desk::Section;
 use crate::making::{again, runs};
-use crate::parts::{Button, Look as _, icon, words};
+use crate::parts::{Button, Look as _, Notice, words};
 use crate::shell::library::add_to_timeline;
 use crate::theme;
 
@@ -27,7 +26,7 @@ impl Generate {
         let refused = refused.filter(|_| is_read && has_form);
         let working = jobs.iter().filter(|job| runs(job));
         let mut rows: Vec<AnyElement> = working.map(|job| self.running(job)).collect();
-        rows.extend(refused.map(|why| problem("refused", why, None)));
+        rows.extend(refused.map(|why| Notice::new("refused", why).into_any_element()));
         let is_over =
             |job: &&GenerateJob| matches!(job.phase, GeneratePhase::Done | GeneratePhase::Failed);
         if rows.is_empty()
@@ -78,13 +77,13 @@ impl Generate {
         let why = job.error.clone();
         let why = why.unwrap_or_else(|| "It couldn't be made.".to_string());
         let (making, request) = (self.making.clone(), again(job));
-        let retry = small(Button::secondary("try-again", "Try again")).on_press(cx.listener(
+        let retry = Button::secondary("try-again", "Try again").on_press(cx.listener(
             move |_, _, _, cx| {
                 let request = request.clone();
                 making.update(cx, |making, cx| making.start(request, cx));
             },
         ));
-        problem("failed", why, Some(retry))
+        Notice::new("failed", why).help(retry).into_any_element()
     }
 
     fn done(&self, job: &GenerateJob, cx: &mut Context<Self>) -> AnyElement {
@@ -133,28 +132,6 @@ impl Generate {
 
 pub(super) fn small(button: Button) -> Button {
     button.size(theme::SMALL).height(theme::DENSE)
-}
-
-pub(super) fn problem(id: &'static str, why: String, help: Option<Button>) -> AnyElement {
-    div()
-        .id(id)
-        .role(Role::Alert)
-        .aria_label(why.clone())
-        .flex()
-        .gap(px(8.0))
-        .child(
-            div()
-                .pt(px(2.0))
-                .child(icon(Icon::Warning, 14.0, theme::WARNING)),
-        )
-        .child(
-            words(why, theme::BODY, theme::TEXT_2)
-                .whitespace_normal()
-                .flex_1()
-                .min_w_0(),
-        )
-        .children(help)
-        .into_any_element()
 }
 
 fn seconds_since(then: &str) -> Option<i64> {

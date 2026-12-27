@@ -5,8 +5,8 @@ use uncut_model::Problem;
 use uncut_plugins::PluginError;
 use uncut_plugins::generators::GenerateError;
 use uncut_protocol::Refusal;
-use uncut_store::ProjectError;
 use uncut_store::session::{EditRefusal, SessionError};
+use uncut_store::{ProjectError, Reason, explain};
 
 pub(crate) fn no_project() -> Refusal {
     project_refusal(
@@ -30,12 +30,17 @@ pub(crate) fn project_was_closed() -> Refusal {
 }
 
 pub(crate) fn of_project(error: ProjectError) -> Refusal {
+    let why = explain(&error);
     let folder = error.folder.map(|folder| folder.display().to_string());
     let mut fields = json!({ "dir": folder, "details": problems(&error.details) });
     if let Some(holder) = error.holder {
         fields["holderPid"] = holder.into();
     }
-    project_refusal(error.reason.as_str(), &error.message, fields)
+    let message = match error.reason {
+        Reason::Invalid if !error.details.is_empty() => why,
+        _ => error.message,
+    };
+    project_refusal(error.reason.as_str(), &message, fields)
 }
 
 pub(crate) fn of_session(error: SessionError) -> Refusal {

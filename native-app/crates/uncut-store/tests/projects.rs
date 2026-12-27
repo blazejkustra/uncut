@@ -466,3 +466,57 @@ fn a_rename_shows_in_the_recent_projects() {
         RowKind::Edit
     );
 }
+
+#[test]
+fn a_broken_project_opens_at_its_last_good_version_and_the_broken_file_stays() {
+    let place = Place::new();
+    let folder = place.folder("Film");
+    let mut editor = place.create("Film");
+    for id in ["a", "b"] {
+        editor.add_title(id);
+    }
+    drop(editor);
+    assert_eq!(place.projects.broken(&folder).unwrap(), None);
+    let good = fs::read_to_string(folder.join("project.json")).unwrap();
+
+    for (name, times) in [("project (broken).json", 1), ("project (broken 2).json", 2)] {
+        edit_by_hand(&folder, |project| {
+            project["tracks"][0]["items"][1]["duration"] = "long".into();
+        });
+        let ours = fs::read_to_string(folder.join("project.json")).unwrap();
+        let broken = place.projects.broken(&folder).unwrap().unwrap();
+        assert_eq!(
+            broken.why,
+            "The clip \"b\" at 0:01 on the track \"Text\": its duration must be a whole number."
+        );
+        assert_eq!(broken.last_good.map(|row| row.revision), Some(2));
+        let refused = place.projects.open(&folder).unwrap_err();
+        assert_eq!(refused.reason, Reason::Invalid);
+
+        let open = place.projects.open_last_good(&folder).unwrap();
+        assert_eq!((open.revision(), open.loaded()), (2, &Loaded::Unchanged));
+        assert_eq!(open.cursor().past.len(), 2);
+        drop(open);
+        assert_eq!(
+            fs::read_to_string(folder.join("project.json")).unwrap(),
+            good
+        );
+        assert_eq!(fs::read_to_string(folder.join(name)).unwrap(), ours);
+        let kept = file_names(&folder);
+        let kept = kept.iter().filter(|name| name.contains("broken")).count();
+        assert_eq!(kept, times);
+    }
+}
+
+#[test]
+fn a_broken_project_without_a_history_stays_as_it_is() {
+    let place = Place::new();
+    let folder = place.folder("Copied");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("project.json"), "{ \"format\": ").unwrap();
+    let broken = place.projects.broken(&folder).unwrap().unwrap();
+    assert_eq!(broken.last_good, None);
+    assert!(broken.why.contains("ends in the middle"), "{}", broken.why);
+    assert!(place.projects.open_last_good(&folder).is_err());
+    assert_eq!(file_names(&folder), [".cache", "project.json"]);
+}

@@ -12,6 +12,7 @@ use tokio::time::timeout;
 use url::Url;
 
 use crate::shipped;
+use uncut_compat::trouble;
 
 /// The first Node that runs TypeScript and has the hooks that the kit needs.
 const NODE: (u32, u32) = (22, 18);
@@ -94,7 +95,9 @@ fn inside(command: &str, folder: &Path) -> Result<PathBuf, String> {
     }
     let file = folder.join(path).canonicalize();
     let file = file.map_err(|_| format!("its command {command} isn't in its folder"))?;
-    let folder = folder.canonicalize().map_err(|error| error.to_string())?;
+    let folder = folder
+        .canonicalize()
+        .map_err(|error| trouble::reason(&error))?;
     if depth == 0 || file == folder || !file.starts_with(&folder) {
         return Err(outside());
     }
@@ -109,8 +112,12 @@ async fn javascript(around: &Surroundings) -> Result<Program, String> {
         (None, Some(bun)) => (bun, "--preload", "register-bun.ts"),
         (None, None) => return Err(needs_node()),
     };
-    let kit = shipped::kit(&around.kit_folder)
-        .map_err(|error| format!("Uncut's plugin SDK can't be unpacked ({error})"))?;
+    let kit = shipped::kit(&around.kit_folder).map_err(|error| {
+        format!(
+            "Uncut's plugin SDK can't be unpacked: {}",
+            trouble::reason(&error)
+        )
+    })?;
     let hook = kit.join(hook);
     let flags = if flag == "--import" {
         let hook = Url::from_file_path(&hook)

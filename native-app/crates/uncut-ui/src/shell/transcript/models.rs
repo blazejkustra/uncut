@@ -10,7 +10,7 @@ use uncut_protocol::{DownloadPhase, ModelDownload, TranscriptionState, WhisperMo
 use super::notes::progress;
 use crate::analyses::{Analyses, amount, download_of};
 use crate::assets::Icon;
-use crate::parts::{Button, Look as _, icon, words};
+use crate::parts::{Button, Look as _, Notice, icon, words};
 use crate::theme;
 
 const WIDTH: f32 = 340.0;
@@ -134,21 +134,18 @@ impl SpeechModels {
         let download = download_of(state, &model.id);
         let is_used = state.selected == model.id;
         let (says, is_wrong) = state_of(model, download);
-        let ink = if is_wrong {
-            theme::ERROR
-        } else {
-            theme::TEXT_3
-        };
         let runs = download.filter(|it| it.phase == DownloadPhase::Downloading);
         let names = div()
             .flex_1()
             .min_w_0()
             .child(words(model.name.clone(), theme::BODY, theme::TEXT).truncate())
-            .child(
-                words(says.clone(), theme::SMALL, ink)
+            .child(match is_wrong {
+                true => Notice::new("wrong", says.clone()).into_any_element(),
+                false => words(says.clone(), theme::SMALL, theme::TEXT_3)
                     .figures()
-                    .whitespace_normal(),
-            );
+                    .whitespace_normal()
+                    .into_any_element(),
+            });
         div()
             .id(SharedString::from(model.id.clone()))
             .role(Role::ListItem)
@@ -214,6 +211,6 @@ impl Render for SpeechModels {
             .children(about)
             .children(shown.into_iter().flatten())
             .children(loading)
-            .children(problem.map(|why| words(why, theme::SMALL, theme::ERROR).whitespace_normal()))
+            .children(problem.map(|why| Notice::new("model-problem", why)))
     }
 }

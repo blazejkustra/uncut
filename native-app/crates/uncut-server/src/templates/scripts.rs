@@ -5,6 +5,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use uncut_compat::trouble;
 use uncut_store::{folder_in_project, write_in_project};
 
 use crate::whole_files::{copy_new, have_same_bytes};
@@ -150,6 +151,8 @@ pub fn bring(from: &Path, project: &Path, id: &str) -> Result<String, String> {
     let brought = tries
         .find(|it| it.fits(&graphics))
         .ok_or("Remove some of the old copies of this template from the project first.")?;
-    brought.write(project).map_err(|error| error.to_string())?;
+    brought
+        .write(project)
+        .map_err(|error| trouble::sentence(&error))?;
     Ok(brought.suffix)
 }

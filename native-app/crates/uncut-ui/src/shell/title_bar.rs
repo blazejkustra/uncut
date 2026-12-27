@@ -114,10 +114,10 @@ impl TitleBar {
                 .on_press(move |_, window, cx| {
                     session.update(cx, |session, cx| session.retry(window, cx));
                 }),
-            false => Button::quiet("reload", "Reload")
-                .named("Read the project file again")
+            false => Button::quiet("mend", "See why")
+                .named("See what is wrong with the project file")
                 .on_press(move |_, window, cx| {
-                    session.update(cx, |session, cx| session.reload(window, cx));
+                    session.update(cx, |session, cx| session.mend(window, cx));
                 }),
         };
         let line = div().flex().items_center().pl(px(8.0)).gap(px(2.0));

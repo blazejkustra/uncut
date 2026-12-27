@@ -335,7 +335,7 @@ impl Run {
 
     fn problem(&self) -> MediaError {
         let complaint = self.times.complaint().unwrap_or("ffmpeg stopped");
-        MediaError::Decoder(complaint.into())
+        MediaError::damaged(complaint)
     }
 }
 

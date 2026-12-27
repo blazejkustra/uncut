@@ -9,10 +9,10 @@ use uncut_core::arrange::with_links;
 use uncut_core::{Actor, Base, Timeline, apply_edit};
 use uncut_model::{AddMedia, InsertItem, JsonField as _, Modules, Object, Op, Project};
 use uncut_protocol::{
-    Answer, Client, DropPlace, Edit, Export, ExportAt, FailedFile, FootageFound, HistoryState,
-    Import, ImportResult, ImportStarted, MeasureLoudness, MeasuredExport, MeasuredLoudness,
-    NewProject, Payload, ProjectAt, ProjectSnapshot, RecentMediaFound, RecentProject, Refusal,
-    ServerInfo, Subscription, Wire,
+    Answer, BrokenProject, Client, DropPlace, Edit, Export, ExportAt, FailedFile, FootageFound,
+    GoodVersion, HistoryState, Import, ImportResult, ImportStarted, MeasureLoudness,
+    MeasuredExport, MeasuredLoudness, NewProject, Payload, ProjectAt, ProjectSnapshot,
+    RecentMediaFound, RecentProject, Refusal, ServerInfo, Subscription, Wire,
 };
 
 use super::Fault;
@@ -34,7 +34,7 @@ pub struct Memory {
     exports: Exports,
     imports: Imports,
     late: Late,
-    /// Each goes wrong once, except for `Fault::Open` and `Fault::Slow`.
+    /// Each goes wrong once, except for `Fault::Open`, `Fault::Broken` and `Fault::Slow`.
     faults: Arc<Mutex<Vec<Fault>>>,
     has_projects: bool,
 }
@@ -122,6 +122,20 @@ impl Memory {
             faults: Arc::new(Mutex::new(faults)),
             has_projects: start != Start::New,
         }
+    }
+
+    fn broken(&self, dir: &str) -> Option<BrokenProject> {
+        let is_broken_open = self.with(|state| {
+            let open = state.open.as_ref();
+            open.is_some_and(|open| open.dir == dir && open.file_problem.is_some())
+        });
+        (is_broken_open || self.is_faulty(Fault::Broken)).then(|| BrokenProject {
+            why: WHY_BROKEN.to_string(),
+            last_good: Some(GoodVersion {
+                at: "2026-08-11T14:03:00.000Z".to_string(),
+                label: "Move the title".to_string(),
+            }),
+        })
     }
 
     pub fn project(&self) -> Option<Arc<Project>> {
@@ -251,8 +265,28 @@ impl Memory {
                 let new = *typed::<NewProject>(input)?;
                 self.change(|state| create(state, &new))
             }
+            "project.broken" => {
+                let ProjectAt { dir } = *typed::<ProjectAt>(input)?;
+                Ok(Box::new(self.broken(&dir)))
+            }
+            "project.openLastGood" => {
+                let ProjectAt { dir } = *typed::<ProjectAt>(input)?;
+                self.goes_wrong(Fault::Broken);
+                self.change(
+                    |state| match state.open.as_mut().filter(|it| it.dir == dir) {
+                        Some(open) => {
+                            open.file_problem = None;
+                            Ok(())
+                        }
+                        None => open(state, dir),
+                    },
+                )
+            }
             "project.open" => {
                 let ProjectAt { dir } = *typed::<ProjectAt>(input)?;
+                if self.is_faulty(Fault::Broken) && dir == sample::last() {
+                    return Err(Refusal::new("invalid", WHY_BROKEN));
+                }
                 let is_gone = self.is_faulty(Fault::Open) && dir == sample::last();
                 self.change(|state| match is_gone {
                     true => Err(no_project_at(&dir)),
@@ -329,9 +363,11 @@ impl Memory {
 }
 
 const LATE: Duration = Duration::from_millis(1500);
-const BROKEN: &str = "project.json was changed outside Uncut and can't be loaded. Uncut keeps \
-                      the last version that worked, and can't save until the file is a project \
-                      again.";
+const WHY_BROKEN: &str = "The clip \"Blue hour\" at 0:12 on the track \"Footage\": its duration \
+                          must be a number.";
+const BROKEN: &str = "Another app changed this project's file. The clip \"Blue hour\" at \
+                      0:12 on the track \"Footage\": its duration must be a number. Uncut keeps the \
+                      last version that worked, and can't save until this is settled.";
 
 fn no_project() -> Refusal {
     Refusal::new("no-project", "No project is open.")

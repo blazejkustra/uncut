@@ -13,6 +13,7 @@ use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 use super::InstallError;
 use super::files::bytes_below;
 use crate::group::Group;
+use uncut_compat::trouble;
 
 pub const MOST_CLONE_BYTES: u64 = 200 * 1024 * 1024;
 const LONGEST: Duration = Duration::from_secs(120);
@@ -124,7 +125,7 @@ impl Git {
         folder: &Path,
         watched: Option<&Path>,
     ) -> Result<String, Failure> {
-        let said = |error: io::Error| Failure::Said(error.to_string());
+        let said = |error: io::Error| Failure::Said(trouble::reason(&error));
         let mut command = Command::new(&self.program);
         command
             .args(arguments)
@@ -159,13 +160,26 @@ impl Git {
         if status.success() {
             return Ok(String::from_utf8_lossy(&answer).into_owned());
         }
-        Err(Failure::Said(last_line(&problem).unwrap_or_else(|| {
-            let code = status
-                .code()
-                .map_or("null".to_string(), |code| code.to_string());
-            format!("git exited with code {code}")
-        })))
+        let last = last_line(&problem).unwrap_or_default();
+        tracing::warn!("git ended with {:?}: {last}", status.code());
+        Err(Failure::Said(in_words(&last)))
     }
+}
+
+/// What git's last line means.
+fn in_words(line: &str) -> String {
+    let line = line.trim_end_matches('.');
+    let has = |part: &str| line.contains(part);
+    let words = match () {
+        () if has("Could not resolve host") => "its server wasn't found. Check that you're online",
+        () if has("Remote branch") => "it has no branch or tag with that name",
+        () if has("could not read Username") || has("ot found") || has("does not exist") => {
+            "there's no repository at that address, or it's private"
+        }
+        () if line.is_empty() => "git stopped without saying why",
+        () => line,
+    };
+    words.to_string()
 }
 
 /// Ends when the folder has more than `most` bytes. Never without a folder.
