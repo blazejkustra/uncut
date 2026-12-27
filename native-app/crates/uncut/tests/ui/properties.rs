@@ -1,24 +1,25 @@
 //! What the Inspector sets is seen in the picture, in the app with its own service.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::app::App;
+use crate::controls::choose;
 use crate::finding::music;
 use crate::formats::add_title;
 use crate::inspector::{at, flip, pick, press, slider, typed};
 use crate::real::{Place, import, named};
 
-fn open_at(app: &mut App, lane: &str) {
+pub fn open_at(app: &mut App, lane: &str) {
     app.press("Inspector");
     app.resize(1440, 900);
     select(app, lane);
 }
 
-fn select(app: &mut App, lane: &str) {
+pub fn select(app: &mut App, lane: &str) {
     let place = app.on_lane(lane, 30.0);
     app.click(place);
 }
@@ -119,7 +120,7 @@ fn a_text_grows_into_the_picture_with_the_move_it_was_given() {
 const DAWN: &str = "color=white:s=640x360:r=30:d=4,fade=t=in:st=0:d=4";
 const GREY: &str = "color=0x707070:s=640x360:r=30:d=4";
 
-fn seek(app: &mut App, time: &str) {
+pub fn seek(app: &mut App, time: &str) {
     app.press("Time");
     app.write(time);
     app.key("return");
@@ -151,13 +152,21 @@ fn a_clip_plays_faster_slower_on_a_ramp_and_backwards() {
     assert_eq!(length(&mut app), 240.0);
     until_light(&mut app, "half as far", 15.0, 48.0);
     typed(&mut app, "Speed", "1");
-    app.unlink("V1", 30.0);
+    let is_linked = |app: &mut App| app.state()["item"]["link"].is_string();
     flip(&mut app, "Backwards");
+    let said = app.state()["toast"].clone();
+    assert_eq!(said, "The sound is unlinked and plays forwards");
+    assert!(!is_linked(&mut app));
     until_light(&mut app, "from the other end", 175.0, 212.0);
     app.picture("speed-backwards");
     flip(&mut app, "Backwards");
     until_light(&mut app, "a quarter again", 45.0, 80.0);
-    pick(&mut app, "Ramp, None", "Hero");
+    app.key("cmd+z");
+    app.key("cmd+z");
+    assert!(is_linked(&mut app), "one edit made both");
+    choose(&mut app, "Ramp", "Hero");
+    let said = app.state()["toast"].clone();
+    assert_eq!(said, "The sound is unlinked and keeps its speed");
     assert_ne!(length(&mut app), 120.0);
     app.until("another place", |app| !(45.0..=80.0).contains(&light(app)));
     app.picture("speed-ramp");
@@ -196,6 +205,80 @@ fn an_adjustment_is_seen_has_keys_and_goes_back() {
     app.picture("effect-vignette");
 }
 
+/// The film in a file of this name, at the lowest quality.
+fn exported(app: &mut App, name: &str) -> PathBuf {
+    app.press("Export");
+    let draft = named(app, "Draft, ");
+    app.click(draft);
+    let field = app.place("File name");
+    app.click(field);
+    app.key("cmd+a");
+    app.write(name);
+    app.key("cmd+return");
+    let is_it = |job: &&Value| job["output"].to_string().contains(name);
+    let mut output = None;
+    app.until("exported", |app| {
+        let jobs = app.state()["exports"].as_array().cloned().unwrap();
+        let job = jobs.iter().find(is_it).filter(|job| job["phase"] == "done");
+        output = job.and_then(|job| job["output"].as_str().map(PathBuf::from));
+        output.is_some()
+    });
+    app.key("escape");
+    output.unwrap()
+}
+
+/// The strongest frequency from 200 to 1000 Hz, half a second into a file.
+fn pitch(file: &Path) -> f64 {
+    let heard = Command::new("ffmpeg")
+        .args(["-v", "error", "-threads", "2", "-ss", "0.5", "-i"])
+        .arg(file)
+        .args([
+            "-vn", "-t", "0.5", "-ac", "1", "-ar", "8000", "-f", "s16le", "-",
+        ])
+        .output()
+        .unwrap();
+    let (samples, _) = heard.stdout.as_chunks::<2>();
+    let samples: Vec<f64> = samples
+        .iter()
+        .map(|it| f64::from(i16::from_le_bytes(*it)))
+        .collect();
+    let strength = |hertz: f64| {
+        let turn = std::f64::consts::TAU * hertz / 8000.0;
+        let parts = samples.iter().enumerate().map(|(index, sample)| {
+            let (sin, cos) = (turn * index as f64).sin_cos();
+            (sample * cos, sample * sin)
+        });
+        let (across, up) = parts.fold((0.0, 0.0), |sum, it| (sum.0 + it.0, sum.1 + it.1));
+        across.hypot(up)
+    };
+    let all = (20..=100).map(|tens| f64::from(tens) * 10.0);
+    all.max_by(|a, b| strength(*a).total_cmp(&strength(*b)))
+        .unwrap()
+}
+
+#[test]
+fn volume_has_its_ends_and_mute_and_pitch_are_heard_in_the_export() {
+    let place = Place::new();
+    let mut app = place.with_footage(GREY);
+    open_at(&mut app, "V1");
+    for (words, kept) in [("-200", -60.0), ("99", 12.0), ("0", 0.0)] {
+        typed(&mut app, "Volume", words);
+        app.until("the volume", |_| {
+            let saved = place.saved();
+            let tracks = saved["tracks"].as_array().unwrap();
+            let sound = tracks.iter().find(|it| it["kind"] == "audio").unwrap();
+            sound["items"][0]["gainDb"].as_f64().unwrap_or(0.0) == kept
+        });
+    }
+    typed(&mut app, "Speed", "2");
+    assert_eq!(pitch(&exported(&mut app, "Kept")), 440.0);
+    flip(&mut app, "Keep the pitch");
+    assert_eq!(pitch(&exported(&mut app, "Follows")), 880.0);
+    flip(&mut app, "Mute");
+    let silent = loudness(&exported(&mut app, "Silent"), "0", "1.5");
+    assert!(silent < -80.0, "{silent}");
+}
+
 /// How loud the sound of a file is from one second to another, in dB.
 fn loudness(file: &Path, from: &str, to: &str) -> f64 {
     let part = format!("atrim={from}:{to},volumedetect");
@@ -227,21 +310,12 @@ fn fades_are_heard_in_the_export_and_beats_are_found() {
     typed(&mut app, "Fade in", "1.5");
     typed(&mut app, "Fade out", "1.5");
     app.picture("sound-fades");
-    app.press("Export");
-    let draft = named(&mut app, "Draft, ");
-    app.click(draft);
-    app.key("cmd+return");
-    app.until("exported", |app| {
-        app.state()["exports"][0]["phase"] == "done"
-    });
-    let output = app.state()["exports"][0]["output"].clone();
-    let output = Path::new(output.as_str().unwrap());
+    let output = &exported(&mut app, "Faded");
     let middle = loudness(output, "1.8", "2.2");
     let start = loudness(output, "0", "0.2");
     let end = loudness(output, "3.8", "4");
     assert!(start < middle - 12.0, "{start} {middle}");
     assert!(end < middle - 12.0, "{end} {middle}");
-    app.key("escape");
 
     app.press("Add song.wav at the playhead");
     app.until("the song", |app| {

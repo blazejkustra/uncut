@@ -113,6 +113,8 @@ pub struct Plan {
     pub select: Vec<Id>,
     /// Footage of the main track plays elsewhere after it, and what lies over it can follow.
     pub moves_footage: bool,
+    /// What else it does, said once it is sent.
+    pub note: Option<&'static str>,
 }
 
 /// Where an item will be, drawn as an outline.
@@ -182,6 +184,7 @@ impl Plan {
             |moved| Self {
                 snapped: self.snapped,
                 select: self.select.clone(),
+                note: self.note,
                 ..moved
             },
         )
@@ -192,6 +195,11 @@ impl Plan {
             snapped: frame,
             ..self
         }
+    }
+
+    fn noting(self, is_so: bool, note: &'static str) -> Self {
+        let note = (is_so && !self.ops.is_empty()).then_some(note);
+        Self { note, ..self }
     }
 
     fn selecting(self, select: Vec<Id>) -> Self {

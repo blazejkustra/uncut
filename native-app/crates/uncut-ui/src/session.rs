@@ -549,6 +549,9 @@ impl Session {
             self.cut = None;
         }
         self.gap = None;
+        if let Some(note) = plan.note {
+            Self::say(note, window, cx);
+        }
         self.send(plan.ops, plan.summary, window, cx);
     }
 

@@ -104,6 +104,13 @@ fn a_box_sticks_to_the_middle_of_the_canvas_and_says_so() {
     let [x, y, w, h] = area(&mut app);
     assert!(near(x + w / 2.0, 960.0, 1.0), "{x} {w}");
     assert!(near(y + h / 2.0, 540.0, 1.0), "{y} {h}");
+
+    let from = box_at(&mut app);
+    let to = by(from, 4.0 - x * scale, 60.0);
+    app.pull(from, to, "");
+    assert_eq!(app.number_in("/onPicture/guides"), 1.0);
+    app.pointer("up", to, 1, "");
+    assert!(near(area(&mut app)[0], 0.0, 1.0), "at the left edge");
 }
 
 #[test]
@@ -204,6 +211,21 @@ fn the_picture_is_made_larger_moved_and_shown_alone() {
     app.press("Preview size");
     app.press("Fit");
     assert_eq!(picture(&mut app), fitted);
+    let density = f64::from(app.pixels().width()) / app.number_in("/window/0");
+    for (size, zoom) in [("50 %", 0.5), ("100 %", 1.0)] {
+        app.press("Preview size");
+        app.press(size);
+        assert!(near(picture(&mut app)[2], 1920.0 * zoom / density, 1.0));
+    }
+    for (down, zoom) in [(400, 8.0), (-400, 0.05)] {
+        for _ in 0..12 {
+            app.scroll_with(middle, down, "cmd");
+        }
+        let width = picture(&mut app)[2];
+        assert!(near(width, 1920.0 * zoom / density, 1.0), "{zoom} {width}");
+    }
+    app.press("Preview size");
+    app.press("Fit");
     app.press("Full screen");
     app.picture("view-full");
     assert!(picture(&mut app)[2] > fitted[2]);

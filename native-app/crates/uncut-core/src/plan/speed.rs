@@ -281,6 +281,23 @@ impl Desk {
         })
     }
 
+    /// A change that a linked sound can't play along with: in the same edit the clip leaves its link.
+    pub fn apart(
+        &self,
+        item: &str,
+        change: impl Fn(&Self) -> Planned<Retime>,
+    ) -> Planned<Retime> {
+        if !self.is_linked(item) {
+            return change(self);
+        }
+        let unlinked = self.unlink(&[item.into()])?;
+        let mut retime = change(&Self::new(self.draft(&unlinked.ops)?))?;
+        if !retime.plan.is_empty() {
+            retime.plan.ops.splice(0..0, unlinked.ops);
+        }
+        Ok(retime)
+    }
+
     /// Why a clip can't play backwards.
     pub fn reverse_problem(&self, item: &Item) -> Option<&'static str> {
         if item.item_type != ItemType::Clip {

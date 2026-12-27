@@ -1,10 +1,10 @@
 //! How fast an item plays. It keeps playing the same stretch of its media, so its length changes.
 
 use uncut_core::plan::{Ramp, Retime, SPEED_PRESETS};
-use uncut_model::{Item, SpeedKey};
+use uncut_model::{Id, Item, SpeedKey};
 
 use super::super::board::Board;
-use super::{Plan, Planned};
+use super::{Plan, Planned, for_all, sound_of};
 
 pub const SPEEDS: [f64; SPEED_PRESETS.len()] = SPEED_PRESETS;
 
@@ -23,22 +23,46 @@ pub fn set_speed(board: &Board, id: &str, speed: f64) -> Planned {
 
 /// By the id of a preset. None goes back to one speed.
 pub fn set_ramp(board: &Board, id: &str, preset: Option<&str>) -> Planned {
-    let ramp = preset.map_or(Ramp::None, Ramp::Preset);
-    Ok(retimed(board, id, board.desk().set_ramp(id, ramp)?))
+    match preset {
+        Some(preset) => ramped(board, id, Ramp::Preset(preset)),
+        None => Ok(retimed(board, id, board.desk().set_ramp(id, Ramp::None)?)),
+    }
+}
+
+fn ramped(board: &Board, id: &str, ramp: Ramp) -> Planned {
+    let desk = board.desk();
+    let retime = desk.apart(id, |desk| desk.set_ramp(id, ramp))?;
+    let note = "The sound is unlinked and keeps its speed";
+    Ok(retimed(board, id, retime).noting(desk.is_linked(id), note))
 }
 
 /// Keys of its own.
 pub(super) fn set_speed_keys(board: &Board, id: &str, keys: &[SpeedKey]) -> Planned {
-    let retime = board.desk().set_ramp(id, Ramp::Keys(keys))?;
-    Ok(retimed(board, id, retime))
+    ramped(board, id, Ramp::Keys(keys))
 }
 
 pub fn set_reverse(board: &Board, id: &str, is_reversed: bool) -> Planned {
-    let retime = board.desk().set_reverse(id, is_reversed)?;
-    Ok(retime.plan.into())
+    let desk = board.desk();
+    let retime = desk.apart(id, |desk| desk.set_reverse(id, is_reversed))?;
+    let note = "The sound is unlinked and plays forwards";
+    Ok(Plan::from(retime.plan).noting(desk.is_linked(id), note))
 }
 
+/// Of the clip and of the sound that is linked to it, which is the one that is heard.
 pub fn set_keeps_pitch(board: &Board, id: &str, keeps: bool) -> Planned {
+    let sound = sound_of(board, id).map(|sound| sound.id.clone());
+    let ids: Vec<Id> = std::iter::once(id.into())
+        .chain(sound.filter(|it| *it != *id))
+        .collect();
+    let plan = for_all(board, &ids, |board, id| keep_pitch(board, id, keeps))?;
+    let summary = if keeps { "Keep pitch" } else { "Pitch follows speed" };
+    Ok(Plan {
+        summary: summary.to_string(),
+        ..plan
+    })
+}
+
+fn keep_pitch(board: &Board, id: &str, keeps: bool) -> Planned {
     let clip = board
         .clip(id)
         .ok_or("That item isn't in the project any more.")?;

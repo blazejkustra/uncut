@@ -18,7 +18,7 @@ use crate::timeline::plan::{self, Side, align_in_picture, for_all, keys_of, move
 use crate::values::{Keep, apply, local_frame};
 use uncut_core::keys::KeyProperty;
 
-/// How a key arrives is the same for every value it has.
+/// The move to the next key is the same for every value of a key.
 const ANY: Curve = Curve::Key(KeyProperty::X);
 
 fn face(side: Side) -> (&'static str, Icon, &'static str) {
@@ -85,7 +85,7 @@ impl Items<'_> {
         Some(row("Layer", buttons))
     }
 
-    /// The way from key to key, and how the one at the playhead is reached.
+    /// The way from key to key, and how the one at the playhead moves on to the next.
     pub fn keys(&self, cx: &App) -> Option<AnyElement> {
         let is_keyed = self.ids.len() == 1 && !keys_of(self.item()).is_empty();
         if !is_keyed {
@@ -114,7 +114,7 @@ impl Items<'_> {
         let choices: Vec<_> = choices.collect();
         let shown = here.map_or("No key here", |ease| ease_name(ANY, ease));
         let ease = Button::quiet("key-ease", shown)
-            .named("How the key is reached")
+            .named("Ease to the next key")
             .size(theme::SMALL)
             .height(theme::DENSE)
             .chevron()

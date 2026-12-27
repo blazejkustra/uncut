@@ -3,8 +3,8 @@
 use gpui::{App, ElementId, SharedString, Window};
 use uncut_model::{Id, JsonField as _};
 
-use super::effects::LOOK;
-use super::{Shared, Unit, Value, animation, read, shared};
+use super::effects::{LOOK, MASK, Param};
+use super::{Shape, Shared, Unit, Value, animation, picture_box, read, shared};
 use crate::desk::Models;
 use crate::number;
 use crate::parts::{Change, NumberField, Slider};
@@ -201,6 +201,31 @@ fn change_all(
     change(models, to, planned, window, cx);
 }
 
+/// A crop goes as far as the clip does. A side of 0 stands for the whole side, so it starts at 1.
+fn crop_shape(board: &Board, ids: &[Id], param: &'static Param, frame: f64) -> Shape {
+    let shape = Value::Effect(param).shape();
+    let Some(clip) = ids.iter().find_map(|id| board.clip(id)) else {
+        return shape;
+    };
+    let area = picture_box(board, clip, frame).area;
+    let side = |whole: f64| {
+        let whole = whole.round().max(2.0);
+        ((1.0, whole), Some(whole))
+    };
+    let most = param.range.1.min((area.w.min(area.h) / 2.0).round().max(1.0));
+    let (ends, default) = match param.key {
+        "w" => side(area.w),
+        "h" => side(area.h),
+        "radius" | "feather" => ((0.0, most), shape.default),
+        _ => return shape,
+    };
+    Shape {
+        slider: Some(ends),
+        default,
+        ..shape
+    }
+}
+
 /// The slider beside a value's field, for the values that have two ends worth seeing.
 pub fn value_slider(
     models: &Models,
@@ -209,9 +234,12 @@ pub fn value_slider(
     value: Value,
     cx: &App,
 ) -> Option<Slider> {
-    let shape = value.shape();
-    let ends = shape.slider?;
     let frame = models.transport.read(cx).frame();
+    let shape = match value {
+        Value::Effect(param) if param.module == MASK => crop_shape(board, ids, param, frame),
+        _ => value.shape(),
+    };
+    let ends = shape.slider?;
     let now = now_of(board, ids, value, frame).first;
     let (models, ids) = (models.clone(), ids.to_vec());
     let id = ElementId::from(SharedString::from(format!("{} slider", value.id())));

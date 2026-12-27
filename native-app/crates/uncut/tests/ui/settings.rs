@@ -90,10 +90,30 @@ fn snapping_is_one_setting_with_the_button_of_the_timeline() {
     assert!(is_on(&mut app, "Snapping"));
 }
 
+fn write_number(app: &mut App, name: &str, words: &str) {
+    app.focus("AXIncrementor", name);
+    let field = app.find_role("AXIncrementor", name);
+    app.double_click(crate::app::middle(&field));
+    app.click(crate::app::middle(&field));
+    app.key("cmd+a");
+    app.write(words);
+    app.key("return");
+}
+
 #[test]
 fn a_photo_has_the_length_of_the_settings() {
     let mut app = App::film();
     at_page(&mut app, "Editing");
+    for (name, field) in [
+        ("Photo length", "photoSeconds"),
+        ("Text length", "textSeconds"),
+    ] {
+        for (words, seconds) in [("900", 60.0), ("0.1", 0.5)] {
+            write_number(&mut app, name, words);
+            assert_eq!(kept(&mut app)[field], seconds);
+        }
+    }
+    write_number(&mut app, "Photo length", "5");
     app.focus("AXIncrementor", "Photo length");
     app.key("up");
     app.key("up");
@@ -140,6 +160,19 @@ fn a_new_text_and_a_new_transition_have_the_lengths_of_the_settings() {
     app.press("Crossfade");
     let transition = app.state()["item"]["transitionIn"].clone();
     assert_eq!(transition["duration"], 45);
+    let mut last = "1.50 s";
+    for (length, frames) in [("0.25 s", 8), ("0.50 s", 15), ("1.00 s", 30)] {
+        app.key("cmd+z");
+        at_page(&mut app, "Editing");
+        app.press(&format!("Transition length, {last}"));
+        app.press(length);
+        app.key("escape");
+        app.press("Type, None");
+        app.press("Crossfade");
+        let transition = app.state()["item"]["transitionIn"].clone();
+        assert_eq!(transition["duration"], frames, "{length}");
+        last = length;
+    }
 }
 
 #[test]
@@ -228,6 +261,11 @@ fn keys_and_panels_outlive_the_app() {
     let path = file.to_str().unwrap();
     let mut app = App::start(&["--sample", "film", "--preferences", path]);
     app.key("cmd+shift+l");
+    app.press("Snapping");
+    app.press("Inspector");
+    let shot = app.on_lane("V1", 150.0);
+    app.click(shot);
+    app.press("Speed");
     let before = app.state()["panels"].clone();
     assert_eq!(before["library"], 0.0);
     at_page(&mut app, "Shortcuts");
@@ -238,6 +276,10 @@ fn keys_and_panels_outlive_the_app() {
     drop(app);
     let mut app = App::start(&["--sample", "film", "--preferences", path]);
     assert_eq!(app.state()["panels"], before);
+    assert_eq!(app.state()["snapping"], false);
+    let shot = app.on_lane("V1", 150.0);
+    app.click(shot);
+    assert!(app.find("Speed").is_some() && app.find("Keep the pitch").is_none());
     at_page(&mut app, "Shortcuts");
     assert!(app.find("X, change the key for play or pause").is_some());
     app.press("General");

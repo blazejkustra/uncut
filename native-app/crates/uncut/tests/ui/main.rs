@@ -11,6 +11,7 @@ mod chat;
 mod chats;
 mod checks;
 mod context;
+mod controls;
 mod curves;
 mod cuts;
 mod devices;

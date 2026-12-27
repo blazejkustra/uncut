@@ -4,6 +4,8 @@ use std::fs;
 
 use serde_json::{Value, json};
 
+use crate::controls::choose;
+use crate::inspector::flip;
 use crate::real::Place;
 
 fn read(path: &std::path::Path) -> Value {
@@ -72,4 +74,35 @@ fn a_clip_turned_in_the_picture_is_drawn_turned() {
     let turned = app.state()["item"]["transform"]["rotate"].as_f64().unwrap();
     assert!(turned.abs() > 10.0, "{turned}");
     app.picture("clip-turned");
+}
+
+#[test]
+fn another_canvas_takes_things_along_unless_they_stay() {
+    let place = Place::new();
+    let mut app = place.open();
+    app.press("Inspector");
+    choose(&mut app, "Frame rate", "25 fps");
+    assert_eq!(app.state()["canvas"]["fps"], 25);
+    assert!(app.quit());
+
+    add_title(&place);
+    let mut app = place.open();
+    let there = json!({ "x": 200, "y": 800 });
+    let title = |place: &Place| {
+        let project = place.saved();
+        let tracks = project["tracks"].as_array().unwrap();
+        let text = tracks.iter().find(|it| it["kind"] == "text").unwrap();
+        text["items"][0]["transform"].clone()
+    };
+    let is_upright = |place: &Place| place.saved()["canvas"]["height"] == 1920;
+    choose(&mut app, "Canvas", "Vertical, 1080 × 1920");
+    app.until("upright", |_| is_upright(&place));
+    assert_ne!(title(&place), there);
+    app.key("cmd+z");
+    app.until("as it was", |_| !is_upright(&place));
+    assert_eq!(title(&place), there);
+    flip(&mut app, "Keep positions");
+    choose(&mut app, "Canvas", "Vertical, 1080 × 1920");
+    app.until("upright again", |_| is_upright(&place));
+    assert_eq!(title(&place), there);
 }

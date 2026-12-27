@@ -25,6 +25,23 @@ pub fn make(arguments: &[&str], output: &Path) {
     assert!(made.expect("ffmpeg is installed").success());
 }
 
+/// Four seconds of a picture, as a filter of ffmpeg, with a steady tone of 440 Hz.
+pub fn footage(path: &Path, picture: &str) -> PathBuf {
+    let tone = "sine=f=440:r=48000:d=4";
+    let inputs = ["-f", "lavfi", "-i", picture, "-f", "lavfi", "-i", tone];
+    let video = [
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-pix_fmt",
+        "yuv420p",
+    ];
+    let sound = ["-c:a", "aac", "-shortest"];
+    make(&[&inputs[..], &video[..], &sound[..]].concat(), path);
+    path.to_path_buf()
+}
+
 impl Place {
     pub fn new() -> Self {
         let place = Self {
@@ -124,30 +141,7 @@ impl Place {
 
     /// The same with this picture, as a filter of ffmpeg, and a steady tone.
     pub fn with_footage(&self, picture: &str) -> App {
-        let clip = self.path().join("shot.mp4");
-        let tone = "sine=f=440:r=48000:d=4";
-        make(
-            &[
-                "-f",
-                "lavfi",
-                "-i",
-                picture,
-                "-f",
-                "lavfi",
-                "-i",
-                tone,
-                "-c:v",
-                "libx264",
-                "-preset",
-                "ultrafast",
-                "-pix_fmt",
-                "yuv420p",
-                "-c:a",
-                "aac",
-                "-shortest",
-            ],
-            &clip,
-        );
+        let clip = footage(&self.path().join("shot.mp4"), picture);
         self.on_the_timeline(&clip)
     }
 
