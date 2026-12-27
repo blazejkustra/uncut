@@ -17,8 +17,8 @@ const RESTS: &str = "Proxy. The proxy is made. The preview plays the original (S
 /// Goes from dark to light, in 4K.
 fn sunrise(place: &Place) -> PathBuf {
     let path = place.path().join("sunrise.mp4");
-    let picture = "gradients=s=3840x2160:r=30:d=1:c0=black:c1=0x202020:x0=0:x1=3840,\
-                   eq=brightness='t*3/4':eval=frame";
+    let picture = "gradients=s=3840x2160:r=30:d=2:c0=black:c1=0x202020:x0=0:x1=3840,\
+                   eq=brightness='t*3/8':eval=frame";
     let arguments = ["-f", "lavfi", "-i", picture, "-c:v", "libx264"];
     let quick = ["-preset", "ultrafast", "-pix_fmt", "yuv420p"];
     make(&[&arguments[..], &quick[..]].concat(), &path);
@@ -44,6 +44,13 @@ fn film(app: &mut App, frame: f64) -> u8 {
         .0[1]
 }
 
+/// How much of the backwards copy is there, while the viewer says so.
+fn turned(app: &mut App) -> Option<f64> {
+    let notes = app.state()["notes"].to_string();
+    let (_, rest) = notes.split_once("backwards… ")?;
+    rest.split_once(" %")?.0.parse().ok()
+}
+
 #[test]
 fn large_footage_gets_a_proxy_and_a_backwards_clip_shows_when_its_copy_is_there() {
     let place = Place::new();
@@ -62,6 +69,9 @@ fn large_footage_gets_a_proxy_and_a_backwards_clip_shows_when_its_copy_is_there(
         app.state()["notes"].to_string().contains("backwards")
     });
     app.picture("turned-backwards");
+    app.until("the second half of the copy", |app| {
+        turned(app).is_none_or(|percent| percent >= 50.0)
+    });
     app.until("the light end", |app| light(app) > 120);
     assert_eq!(app.state()["notes"], json!([]));
     let end = clips(&mut app, "V1")[0]["duration"].as_f64().unwrap();
