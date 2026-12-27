@@ -255,6 +255,23 @@ fn sounds_of(project: &Project) -> HashSet<&str> {
     sounds.map(|item| item.id.as_str()).collect()
 }
 
+/// Whether the sound still has media to play when it slips as far as its clip.
+fn has_sound_after_slip(project: &Arc<Project>, ops: &[Op], at: usize) -> bool {
+    let before = Desk::new(Arc::clone(project));
+    let after = Desk::new(super::try_ops(project, ops).unwrap());
+    let in_of_clip = |desk: &Desk| in_of(desk.find(&format!("clip-{at}")).unwrap().item);
+    let by = in_of_clip(&after) - in_of_clip(&before);
+    let Some(sound) = before.find(&format!("sound-{at}")).map(|spot| spot.item) else {
+        return true;
+    };
+    let length = known_length(before.media_of(sound).unwrap()).unwrap();
+    let frame = sound
+        .source_frames(1.0)
+        .max(sound.source_span() - sound.source_frames(sound.duration - 1.0));
+    let from = in_of(sound) + by;
+    from + frame <= length && from + sound.source_span() - frame >= 0.0
+}
+
 fn speed_op(id: &str, speed: f64, duration: Frame) -> Op {
     let set = json!({ "speed": speed, "duration": duration });
     super::update_item(id, set.as_object().unwrap().clone())
@@ -313,10 +330,14 @@ fn ops_of(desk: &Desk, step: &Step) -> Option<Result<Vec<Op>, String>> {
         Step::Loop(clip, on) => return only_possible(desk, desk.set_loop(&id(clip), *on)),
         Step::Hold(clip, on) => return only_possible(desk, desk.set_hold(&id(clip), *on)),
         Step::Trim(clip, by) => {
-            desk.find(&id(clip))?;
+            let item = desk.find(&id(clip))?.item;
+            let regrows_a_ramp = *by < 0 && item.speed_keys.is_some();
+            if regrows_a_ramp {
+                return None;
+            }
             let trim = TrimItem::new(id(clip), Edge::End, f64::from(*by)).into();
             let ops = vec![trim];
-            return made(desk.project(), &ops).ok().map(|_| Ok(ops));
+            return is_allowed(desk.project(), &ops).then_some(Ok(ops));
         }
         Step::Delete(clip) => {
             desk.find(&id(clip))?;
@@ -429,6 +450,7 @@ proptest! {
         };
         let ops = [op];
         prop_assume!(is_allowed(&project, &ops));
+        prop_assume!(kind != 2 || has_sound_after_slip(&project, &ops, at));
         let after = made(&project, &ops);
         prop_assert!(after.is_ok(), "{after:?}");
         check_pairs(&project, &after.unwrap())?;
@@ -448,6 +470,18 @@ proptest! {
 fn take(id: &str, frames: u32) -> Value {
     json!({ "id": id, "kind": "video", "name": "take.mp4", "path": "take.mp4",
             "probe": { "frames": frames, "fps": 30, "hasAudio": true } })
+}
+
+#[test]
+fn a_sound_that_outlasts_its_clip_leaves_the_ramp_with_it() {
+    let shot = Shot::plain(519, 0, 519, 1.0).with_sound((0, -2, 0));
+    let steps = [Step::Ramp(0, 0), Step::Trim(0, 75), Step::Speed(0, 0.5)];
+    let done = steps
+        .into_iter()
+        .fold(film(&[shot], 30.0), |now, step| paced(now, &Some(step)));
+    let desk = Desk::new(done);
+    let speed = |id: &str| desk.find(id).unwrap().item.speed;
+    assert_eq!((speed("clip-0"), speed("sound-0")), (Some(0.5), Some(0.5)));
 }
 
 #[test]
@@ -502,4 +536,127 @@ fn a_sound_in_the_way_goes_where_it_sounds_the_same() {
     let moved = after.find("two").unwrap();
     assert_eq!((moved.track.name.as_str(), moved.start), ("Audio 3", 100.0));
     assert_eq!(moved.track.mixer, before.tracks[1].mixer);
+}
+
+/// Two clips with their sounds, and a noise right after the first sound, over the second clip.
+fn crowded(noise: Value, others: &[Value]) -> Arc<Project> {
+    let item = |id: &str, kind: &str, media: &str, start: u32, link: &str| {
+        json!({ "id": id, "type": kind, "media": media, "in": 100, "start": start,
+                "duration": 100, "link": link })
+    };
+    let mut tracks = vec![
+        json!({ "id": "main", "kind": "video", "role": "main", "name": "Main", "items": [
+            { "id": "clip-0", "type": "clip", "media": "m", "in": 100, "duration": 100, "link": "a" },
+            { "id": "clip-1", "type": "clip", "media": "m", "in": 100, "duration": 100, "link": "b" }] }),
+        json!({ "id": "voice", "kind": "audio", "name": "Audio", "items": [
+            item("sound-0", "audio", "m", 0, "a"), noise] }),
+        json!({ "id": "voice-2", "kind": "audio", "name": "Audio 2",
+                "items": [item("sound-1", "audio", "m", 100, "b")] }),
+    ];
+    tracks.extend_from_slice(others);
+    project(json!([take("m", 400)]), json!(tracks), 30.0)
+}
+
+fn noise(start: u32) -> Value {
+    json!({ "id": "noise", "type": "audio", "media": "m", "in": 0, "start": start, "duration": 60 })
+}
+
+fn places(project: &Arc<Project>, ids: &[&str]) -> Vec<(String, Frame)> {
+    let desk = Desk::new(Arc::clone(project));
+    let place = |id: &&str| {
+        let spot = desk.find(id).unwrap();
+        (spot.track.name.clone(), spot.start)
+    };
+    ids.iter().map(place).collect()
+}
+
+#[test]
+fn a_longer_clip_makes_room_for_its_sound() {
+    let before = crowded(noise(110), &[]);
+    let after = made(
+        &before,
+        &[TrimItem::new("clip-0".into(), Edge::End, -50.0).into()],
+    )
+    .unwrap();
+    let now = places(&after, &["sound-0", "noise", "sound-1"]);
+    let at = |track: &str, start| (track.to_owned(), start);
+    assert_eq!(
+        now,
+        [at("Audio", 0.0), at("Audio 3", 110.0), at("Audio 2", 150.0)]
+    );
+}
+
+#[test]
+fn what_moves_up_after_a_delete_makes_room() {
+    let mut early = noise(110);
+    early["link"] = json!("b");
+    let mut before = Project::clone(&crowded(early, &[]));
+    let voice = Arc::make_mut(&mut before.tracks[1]);
+    Arc::make_mut(&mut voice.items[0]).link = None;
+    let before = Arc::new(before);
+    let after = made(
+        &before,
+        &[uncut_model::DeleteItem::new("clip-0".into()).into()],
+    )
+    .unwrap();
+    let now = places(&after, &["clip-1", "noise", "sound-0"]);
+    let at = |track: &str, start| (track.to_owned(), start);
+    assert_eq!(
+        now,
+        [at("Main", 0.0), at("Audio", 10.0), at("Audio 3", 0.0)]
+    );
+}
+
+#[test]
+fn a_moved_clip_makes_room_for_its_sound() {
+    let before = crowded(noise(300), &[]);
+    let set = json!({ "gap": 280 }).as_object().unwrap().clone();
+    let after = made(&before, &[super::update_item("clip-0", set)]).unwrap();
+    let now = places(&after, &["sound-0", "noise", "sound-1"]);
+    let at = |track: &str, start| (track.to_owned(), start);
+    assert_eq!(
+        now,
+        [
+            at("Audio", 280.0),
+            at("Audio 2", 300.0),
+            at("Audio 2", 380.0)
+        ]
+    );
+}
+
+#[test]
+fn a_sound_laid_over_another_by_the_edit_itself_is_refused() {
+    let before = crowded(noise(110), &[]);
+    let ops = [TrimItem::new("sound-0".into(), Edge::End, -50.0).into()];
+    assert_eq!(with_links(&before, &ops).unwrap(), ops);
+    assert!(made(&before, &ops).is_err());
+}
+
+#[test]
+fn a_sound_on_a_new_track_ducks_the_same_music() {
+    let music = json!({ "id": "music", "kind": "audio", "name": "Music", "items": [],
+        "mixer": { "effects": [{ "module": "audio.duck",
+                                 "params": { "under": ["voice"], "amountDb": -9 } }] } });
+    let empty = json!({ "id": "free", "kind": "audio", "name": "Free", "items": [] });
+    let before = crowded(noise(110), &[music, empty]);
+    let after = made(
+        &before,
+        &[TrimItem::new("clip-0".into(), Edge::End, -50.0).into()],
+    )
+    .unwrap();
+    let new = Desk::new(Arc::clone(&after))
+        .find("noise")
+        .unwrap()
+        .track
+        .id
+        .clone();
+    assert!(new != "voice" && new != "free");
+    let music = after
+        .tracks
+        .iter()
+        .find(|track| track.id == "music")
+        .unwrap();
+    let mixer = music.mixer.as_ref().unwrap().to_value();
+    let params = &mixer["effects"][0]["params"];
+    assert_eq!(*params, json!({ "under": ["voice", new], "amountDb": -9 }));
 }

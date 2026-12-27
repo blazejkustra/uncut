@@ -31,8 +31,9 @@ const ROUNDS: usize = 4;
 const SLACK: Frame = 1e-6;
 
 /// The ops, and then those that make every linked item follow: moved, trimmed where the edges lined
-/// up, split, cut, slipped, sped up and deleted with its mate. An op marked `solo`, one that changes
-/// a link, and a locked mate stay out of it. Refused when a mate can't follow.
+/// up, split, cut, slipped, sped up and deleted with its mate. What is in their way then goes to
+/// another track. An op marked `solo`, one that changes a link, and a locked mate stay out of it.
+/// Refused when a mate can't follow.
 pub fn with_links(project: &Arc<Project>, ops: &[Op]) -> Result<Vec<Op>, String> {
     let linked = follow_links(project, ops)?;
     if linked.ops.len() == ops.len() {
@@ -97,7 +98,9 @@ fn follow_links(project: &Arc<Project>, ops: &[Op]) -> Result<Linked, String> {
         all: ops.to_vec(),
     };
     let mut done = follow.run();
-    if changes_speed && let Ok(after) = done {
+    if (changes_speed || follow.all.len() > ops.len())
+        && let Ok(after) = done
+    {
         done = follow.make_room(after);
     }
     let ops_after = follow.all;
@@ -184,7 +187,8 @@ impl<'a> Follow<'a> {
             Some(after) => after,
             None => self.apply_all()?,
         };
-        let moved = make_room(Arc::clone(&after), self.ops, &mut self.taken)?;
+        let followed = &self.all[self.ops.len()..];
+        let moved = make_room(Arc::clone(&after), self.ops, followed, &mut self.taken)?;
         let is_done = moved.is_empty();
         self.all.extend(moved);
         Ok(is_done.then_some(after))

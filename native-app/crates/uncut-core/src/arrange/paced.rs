@@ -15,6 +15,8 @@ const SPEEDS: (f64, f64) = (0.1, 10.0);
 /// Speeds this near to each other count as one.
 const NEAR: f64 = 0.005;
 const ROUNDING: f64 = 1e-9;
+/// A ramp keeps the slowest speeds that there are, so that once can be too little.
+const SLOWDOWNS: usize = 10;
 
 /// The way an item plays its media.
 struct Play<'a> {
@@ -107,9 +109,14 @@ impl Leader<'_> {
             Play::new(self.now, self.length),
         );
         let end = offset + mate.duration;
-        let edges = [before.media_at(offset), before.media_at(end)];
         let rate = self.rate_of(mate, offset);
-        let moment = Play::new(mate, length).media_at(0.0);
+        let own = Play::new(mate, length);
+        let edges = [offset, end].map(|edge| {
+            let shared = edge.clamp(0.0, self.before.duration);
+            let beyond = own.media_at(edge - offset) - own.media_at(shared - offset);
+            before.media_at(shared) + beyond / rate
+        });
+        let moment = own.media_at(0.0);
         let matching = |local: Frame| moment + rate * (now.media_at(local) - edges[0]);
 
         let is_turned = self.now.is_reversed() != self.before.is_reversed();
@@ -142,9 +149,6 @@ impl Leader<'_> {
         }
         part.duration = f64::max(1.0, to - from);
         fit(&mut part, length);
-        part.speed_keys = part
-            .speed_keys
-            .map(|keys| speed_keys_within(keys, part.duration));
         Some(Paced {
             start: self.start + from,
             set: fields_of(mate, &part),
@@ -154,10 +158,13 @@ impl Leader<'_> {
     /// How fast the mate plays beside the leader.
     fn rate_of(&self, mate: &Item, offset: Frame) -> f64 {
         let leader = self.before;
-        let played = |local: Frame| leader.source_frames(local);
-        let span = played(offset + mate.duration) - played(offset);
-        let rate = if is_ramped(mate) || is_ramped(leader) {
-            mate.source_span() / span
+        let from = offset.max(0.0);
+        let to = leader.duration.min(offset + mate.duration);
+        let played = |item: &Item, start: Frame| {
+            item.source_frames(to - start) - item.source_frames(from - start)
+        };
+        let rate = if from < to && (is_ramped(mate) || is_ramped(leader)) {
+            played(mate, offset) / played(leader, 0.0)
         } else {
             speed_of(mate) / speed_of(leader)
         };
@@ -187,24 +194,29 @@ impl Leader<'_> {
     }
 }
 
-/// Ends an item with its media, unless it goes on in a loop or in silence.
+/// Ends an item with its media, unless it goes on in a loop or in silence, and its ramp with it.
 fn fit(part: &mut Item, length: Option<Frame>) {
     let goes_on = part.loops == Some(true) || part.is_held();
-    let Some(length) = length.filter(|_| !goes_on) else {
-        return;
-    };
+    let length = length.filter(|_| !goes_on);
     let from = in_frame(part);
-    let is_past = |part: &Item| from + part.source_span() > length + ROUNDING;
-    if is_past(part) {
+    let is_past =
+        |part: &Item| length.is_some_and(|length| from + part.source_span() > length + ROUNDING);
+    if let Some(length) = length.filter(|_| is_past(part)) {
         part.duration = f64::max(1.0, part.local_frame(length - from).ceil());
         while part.duration > 1.0 && is_past(part) {
             part.duration -= 1.0;
         }
     }
-    if is_past(part) {
-        part.in_frame = Some(f64::max(0.0, (length - part.source_span()).floor()));
-    }
-    if part.source_span() > length {
+    let keys = part.speed_keys.take();
+    part.speed_keys = keys.map(|keys| speed_keys_within(keys, part.duration));
+    let Some(length) = length.filter(|_| is_past(part)) else {
+        return;
+    };
+    part.in_frame = Some(f64::max(0.0, (length - part.source_span()).floor()));
+    for _ in 0..SLOWDOWNS {
+        if part.source_span() <= length {
+            break;
+        }
         slow_down(part, length / part.source_span());
     }
 }

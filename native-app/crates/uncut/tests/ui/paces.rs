@@ -96,6 +96,35 @@ fn every_clip_of_a_film_takes_any_speed() {
     assert_eq!(number(&sounds(&mut app)[0], "duration"), 128.0);
 }
 
+#[test]
+fn sounds_that_move_up_after_a_delete_make_room_for_each_other() {
+    let place = Place::new();
+    let mut app = film(&place);
+    app.unlink("V1", 45.0);
+    select(&mut app, 0);
+    app.key("shift+delete");
+    app.until("one clip less", |app| clips(app, "V1").len() == 5);
+    assert!(app.state()["toast"].is_null(), "{}", app.state()["toast"]);
+    let all = sounds(&mut app);
+    let start = |name: &str| {
+        let sound = all.iter().find(|sound| sound["name"] == name).unwrap();
+        number(sound, "start")
+    };
+    assert_eq!((all.len(), start("take-3.mp4")), (6, 0.0));
+    for clip in clips(&mut app, "V1") {
+        assert_eq!(
+            start(clip["name"].as_str().unwrap()),
+            number(&clip, "start")
+        );
+    }
+    app.press("Fit the project");
+    app.picture("follow-room");
+    app.key("cmd+z");
+    app.until("one step back", |app| clips(app, "V1").len() == 6);
+    assert_eq!(clips(&mut app, "A1").len(), 6);
+    assert!(clips(&mut app, "A2").is_empty());
+}
+
 /// Four seconds that are white and beep a tenth of a second at 0.8 and at 3.6 seconds.
 fn flashes(path: &Path) {
     let is_on = "between(t,0.8,0.899)+between(t,3.6,3.699)";
@@ -115,6 +144,9 @@ fn decoded(file: &str, arguments: &[&str]) -> Vec<u8> {
     assert!(output.status.success());
     output.stdout
 }
+
+/// The flash can have come at any time since the last picture.
+const FRAME: f64 = 1.0 / 30.0;
 
 /// The seconds at which something begins after a pause.
 fn beginnings(is_on: impl Iterator<Item = bool>, rate: f64) -> Vec<f64> {
@@ -163,19 +195,19 @@ fn a_linked_sound_beeps_when_the_picture_flashes_at_any_pace() {
     select(&mut app, 0);
     type Change = fn(&mut App);
     let changes: [(&str, usize, f64, Change); 7] = [
-        ("backwards", 2, 0.01, |app| flip(app, "Backwards")),
-        ("backwards-flash-out", 2, 0.06, |app| {
+        ("backwards", 2, 0.002, |app| flip(app, "Backwards")),
+        ("backwards-flash-out", 2, 0.015, |app| {
             choose(app, "Ramp", "Flash out")
         }),
-        ("flash-out", 2, 0.06, |app| flip(app, "Backwards")),
-        ("hero", 2, 0.06, |app| choose(app, "Ramp", "Hero")),
-        ("bullet", 2, 0.06, |app| choose(app, "Ramp", "Bullet")),
-        ("held", 2, 0.01, |app| {
+        ("flash-out", 2, 0.015, |app| flip(app, "Backwards")),
+        ("hero", 2, 0.015, |app| choose(app, "Ramp", "Hero")),
+        ("bullet", 2, 0.015, |app| choose(app, "Ramp", "Bullet")),
+        ("held", 2, 0.002, |app| {
             choose(app, "Ramp", "None");
             flip(app, "Hold the last frame");
             typed_length(app, "6s");
         }),
-        ("looped", 3, 0.01, |app| {
+        ("looped", 3, 0.002, |app| {
             typed_length(app, "4s");
             flip(app, "Hold the last frame");
             flip(app, "Loop");
@@ -193,7 +225,9 @@ fn a_linked_sound_beeps_when_the_picture_flashes_at_any_pace() {
         println!("{name}: {flashes:?} {beeps:?}");
         assert_eq!((flashes.len(), beeps.len()), (count, count), "{name}");
         for (flash, beep) in flashes.iter().zip(&beeps) {
-            assert!((flash - beep).abs() < apart, "{name}: {flash} and {beep}");
+            let moment = flash - FRAME..=*flash;
+            let is_near = *beep > moment.start() - apart && *beep < moment.end() + apart;
+            assert!(is_near, "{name}: {flash} and {beep}");
         }
     }
 }
