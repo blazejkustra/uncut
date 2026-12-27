@@ -52,10 +52,10 @@ edge = 1
 reason = "A script against the picture a person approved. Only another graphics processor may round differently."
 
 [pictures.scene-size]
-similarity = 0.95
+similarity = 0.97
 colour = 5
 edge = 2
-reason = "The same script at the preview's size and at the export's, the latter made smaller. Letters hold about 1 % less light at a third of the size, 3 to 4.2 of 255 where they fill a region, and dots that touch cover each other's edges, 4.8."
+reason = "JUDGE.md section 5: preview against export keeps the bars of the TypeScript app. The same script at the preview's size and at the export's, the latter made smaller. Curves of small letters are cut shorter by the rasteriser, 3 to 4.2 of 255 where letters fill a region, and dots that touch cover each other's edges, 4.8."
 
 # Mixes, compared by `judge-sounds`. `level` is the most that a 100 ms window may differ on one side,
 # in dB, with everything under -60 dB taken as silence. `offset` is the most a mix may be early or
