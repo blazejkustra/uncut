@@ -9,6 +9,7 @@ use uncut_compat::number::to_fixed;
 use uncut_compat::text::trim;
 use uncut_core::words::describe_op;
 use uncut_model::{JsonField, Media, Op, Project};
+use uncut_protocol::ImportedTimeline;
 use uncut_protocol::agent::TurnEdit;
 
 use super::arguments::given;
@@ -25,6 +26,9 @@ const CLOSED: &str = "Uncut is closing.";
 const COPIED: &str = "These lived inside another project or in .cache/work/, so they were copied into this project's media/imports (D12).";
 const FRAMES: &str =
     "Frames, in and duration are project frames; probe frames is each file's length in them.";
+const LUTS: &str = "To grade a clip, timeline_edit its effects with {\"module\":\"effect.look\",\"params\":{\"look\":\"<the LUT's id>\",\"intensity\":1}}.";
+const TIMELINE: &str =
+    "Its clips are on the timeline now. What they lost on the way is under failed.";
 const CHANGED: &str = "The user or another agent changed the project since your read; the revision above includes their changes. Keep them.";
 
 /// The files as they go into the project.
@@ -176,12 +180,11 @@ fn edit_of(arrived: &Arrived) -> Option<TurnEdit> {
         let (cues, file, track) = (one.cues, basename(&one.path), &one.track);
         format!("Imported {cues} subtitle cue{plural} from {file} as track {track}")
     });
-    let lines: Vec<_> = media.chain(subtitles).collect();
-    let summary = match (arrived.media.as_slice(), arrived.subtitles.as_slice()) {
-        ([only], []) => format!("Imported {}", only.name),
-        ([], [only]) => format!("Imported subtitles {}", basename(&only.path)),
-        _ => format!("Imported {} files", lines.len()),
-    };
+    let luts = arrived.luts.iter();
+    let luts = luts.map(|lut| format!("Imported LUT {}", lut.name));
+    let timeline = arrived.timeline.iter().map(line_of_timeline);
+    let lines: Vec<_> = media.chain(subtitles).chain(luts).chain(timeline).collect();
+    let summary = summary_of(arrived, lines.len());
     let added: Vec<_> = arrived.media.iter().map(|media| media.id.clone()).collect();
     Some(TurnEdit {
         revision: *revision,
@@ -190,6 +193,24 @@ fn edit_of(arrived: &Arrived) -> Option<TurnEdit> {
         at: None,
         media: (!added.is_empty()).then_some(added),
     })
+}
+
+fn line_of_timeline(timeline: &ImportedTimeline) -> String {
+    let plural = if timeline.clips == 1 { "" } else { "s" };
+    let (clips, file) = (timeline.clips, basename(&timeline.path));
+    format!("Imported timeline {file} with {clips} clip{plural}")
+}
+
+fn summary_of(arrived: &Arrived, count: usize) -> String {
+    if let Some(timeline) = &arrived.timeline {
+        return format!("Imported timeline {}", basename(&timeline.path));
+    }
+    match (&*arrived.media, &*arrived.subtitles, &*arrived.luts) {
+        ([only], [], []) => format!("Imported {}", only.name),
+        ([], [only], []) => format!("Imported subtitles {}", basename(&only.path)),
+        ([], [], [only]) => format!("Imported LUT {}", only.name),
+        _ => format!("Imported {count} files"),
+    }
 }
 
 fn in_words(
@@ -221,6 +242,16 @@ fn in_words(
             })
         });
         answer["subtitles"] = subtitles.collect();
+    }
+    if !arrived.luts.is_empty() {
+        let luts = arrived.luts.iter();
+        let luts = luts.map(|lut| json!({ "id": lut.id, "name": lut.name }));
+        answer["luts"] = luts.collect();
+        answer["lutNote"] = LUTS.into();
+    }
+    if let Some(timeline) = &arrived.timeline {
+        answer["timeline"] = json!(timeline);
+        answer["timelineNote"] = TIMELINE.into();
     }
     let of_import = arrived.skipped.iter().map(|one| Skipped {
         media: media_at(project, place, &one.path),

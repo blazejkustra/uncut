@@ -224,6 +224,11 @@ fn a_timeline_an_agent_imports_opens_nothing_outside_its_folder() {
         "{}",
         answer.text
     );
+    assert!(
+        answer.text.contains(r#""timeline":{"path""#),
+        "{}",
+        answer.text
+    );
     let media = media_of(&talk.film);
     assert_eq!(media.len(), 1, "{media:?}");
     assert_eq!(media[0]["path"], json!(near));

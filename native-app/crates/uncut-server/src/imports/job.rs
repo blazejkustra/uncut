@@ -12,12 +12,13 @@ use uncut_core::subtitles::SubtitleFormat;
 use uncut_media::probe::{Probe, check_path, describe_failure, probe_file, project_probe};
 use uncut_media::tools::Tools;
 use uncut_media::{MediaKind, Poster, make_poster};
-use uncut_model::{Canvas, JsonField, Media, Op, Project};
+use uncut_model::{Canvas, JsonField, Media, Op, Project, ProjectLut};
 use uncut_protocol::{
     DropPlace, FailedFile, ImportJob, ImportPhase, ImportResult, ImportedFile, ImportedSubtitles,
     ImportedTimeline, Refusal, SkippedFile,
 };
 
+use super::luts::{self, Lut};
 use super::names::{all_ids, camera_name, media_id};
 use super::place::{Dropped, dropped};
 use super::subtitles::{Subtitles, Tracks};
@@ -60,6 +61,7 @@ struct Added {
 struct Found {
     media: Vec<Probed>,
     subtitles: Vec<Subtitles>,
+    luts: Vec<Lut>,
     timeline: Option<Timeline>,
 }
 
@@ -69,6 +71,7 @@ struct Imported {
     edit: Option<(i64, Arc<Project>)>,
     media: Vec<Added>,
     subtitles: Vec<(usize, ImportedSubtitles)>,
+    luts: Vec<Arc<ProjectLut>>,
     timeline: Option<ImportedTimeline>,
 }
 
@@ -80,7 +83,7 @@ pub(super) struct Left {
 }
 
 impl Left {
-    fn skip(&mut self, at: usize, path: &str) {
+    pub fn skip(&mut self, at: usize, path: &str) {
         let reason = ALREADY_THERE.to_string();
         let path = path.to_string();
         self.skipped.push((at, SkippedFile { path, reason }));
@@ -127,6 +130,7 @@ impl Importer {
         let mut left = Left::default();
         let files = usable(&request.paths, &mut left);
         let (timeline, files) = timelines::take(files, request, &mut left);
+        let (luts, files) = luts::take(files, &mut left);
         let brought_along = files.iter().filter(|file| file.is_of_timeline).count();
         let total = request.paths.len() + brought_along;
         self.update(&request.job, |job| {
@@ -143,6 +147,7 @@ impl Importer {
         let found = Found {
             media,
             subtitles,
+            luts,
             timeline,
         };
         self.update(&request.job, |job| {
@@ -227,6 +232,7 @@ impl Importer {
                 has_matched = plan.canvas.is_some();
                 imported.media = plan.added;
                 imported.subtitles = plan.subtitles.added;
+                imported.luts = plan.luts;
                 imported.timeline = plan.timeline.map(|built| built.timeline);
                 edit
             })?;
@@ -340,6 +346,8 @@ fn came(imported: &Imported, left: &Left) -> Came {
         edit: imported.edit.clone(),
         media: media.collect(),
         subtitles: in_order(imported.subtitles.clone()),
+        luts: imported.luts.clone(),
+        timeline: imported.timeline.clone(),
         skipped: in_order(left.skipped.clone()),
         failed: in_order(left.failed.clone()),
     }
@@ -349,6 +357,7 @@ struct Plan {
     added: Vec<Added>,
     canvas: Option<Canvas>,
     subtitles: Tracks,
+    luts: Vec<Arc<ProjectLut>>,
     timeline: Option<Built>,
     dropped: Option<Dropped>,
 }
@@ -416,6 +425,7 @@ impl Plan {
             timeline.and_then(|timeline| timeline.build(project, &to_play, &mut taken, left));
         let canvas = canvas.filter(|_| timeline.is_some() || !added.is_empty());
         let subtitles = subtitles::tracks(project, &found.subtitles, &mut taken, left);
+        let luts = luts::new_ones(project, found.luts, left);
         let shaped = shaped(project, canvas.as_ref());
         let on_timeline: Vec<&Media> = on_timeline.iter().collect();
         let place = wishes.place.as_ref().filter(|_| timeline.is_none());
@@ -424,6 +434,7 @@ impl Plan {
             added,
             canvas,
             subtitles,
+            luts,
             timeline,
             dropped,
         }
@@ -440,7 +451,7 @@ impl Plan {
         let timeline = self.timeline.iter();
         let timeline = timeline.flat_map(|built| built.ops(project, self.canvas.as_ref()));
         let ops = canvas.into_iter().chain(media).chain(subtitles);
-        let ops = ops.chain(timeline);
+        let ops = ops.chain(luts::op(project, &self.luts)).chain(timeline);
         let Some(dropped) = &self.dropped else {
             return ops.collect();
         };
@@ -459,12 +470,17 @@ impl Plan {
             let name = name_of(Path::new(&built.timeline.path));
             return format!("Import timeline {name}");
         }
-        match (self.added.as_slice(), self.subtitles.added.as_slice()) {
-            ([only], []) => format!("Import {}", only.media.name),
-            ([], [(_, only)]) => {
+        let (media, subtitles, luts) = (&*self.added, &*self.subtitles.added, &*self.luts);
+        match (media, subtitles, luts) {
+            ([only], [], []) => format!("Import {}", only.media.name),
+            ([], [(_, only)], []) => {
                 format!("Import subtitles {}", name_of(Path::new(&only.path)))
             }
-            (media, subtitles) => format!("Import {} files", media.len() + subtitles.len()),
+            ([], [], [only]) => format!("Import LUT {}", only.name),
+            _ => format!(
+                "Import {} files",
+                media.len() + subtitles.len() + luts.len()
+            ),
         }
     }
 }

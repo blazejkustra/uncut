@@ -99,6 +99,8 @@ async fn import(core: &Arc<Core>, asked: ImportAsked) -> Result<Arrived, Refusal
         edit,
         media,
         subtitles,
+        luts,
+        timeline,
         skipped,
         failed,
     } = came.await.map_err(|problem| told(&problem))?;
@@ -106,6 +108,8 @@ async fn import(core: &Arc<Core>, asked: ImportAsked) -> Result<Arrived, Refusal
         edit,
         media,
         subtitles,
+        luts,
+        timeline,
         skipped,
         failed,
     })

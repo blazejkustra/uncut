@@ -4,6 +4,7 @@
 mod adopt;
 mod canvas;
 mod job;
+mod luts;
 mod names;
 mod place;
 mod subtitles;
@@ -19,10 +20,10 @@ use crossbeam_channel::{Sender, bounded};
 use serde_json::Value;
 use tokio::sync::oneshot;
 use uncut_media::tools::Tools;
-use uncut_model::{Media, MediaSource, Project};
+use uncut_model::{Media, MediaSource, Project, ProjectLut};
 use uncut_protocol::{
     Answer, DropPlace, FailedFile, Import, ImportJob, ImportPhase, ImportStarted,
-    ImportedSubtitles, Refusal, SkippedFile,
+    ImportedSubtitles, ImportedTimeline, Refusal, SkippedFile,
 };
 use uuid::Uuid;
 
@@ -101,6 +102,8 @@ pub(crate) struct Came {
     pub edit: Option<(i64, Arc<Project>)>,
     pub media: Vec<Media>,
     pub subtitles: Vec<ImportedSubtitles>,
+    pub luts: Vec<Arc<ProjectLut>>,
+    pub timeline: Option<ImportedTimeline>,
     pub skipped: Vec<SkippedFile>,
     pub failed: Vec<FailedFile>,
 }

@@ -38,6 +38,7 @@ mod skills;
 mod spoken;
 mod subtitles;
 mod text_cut;
+mod timeline_file;
 mod timeline_range;
 
 use std::pin::Pin;
@@ -104,6 +105,7 @@ const TOOLS: &[Tool] = &[
     tool!("project_peek", peek::peek),
     tool!("skill_read", skills::read),
     tool!("subtitles_export", subtitles::export),
+    tool!("timeline_export", timeline_file::export),
     tool!("export_video", export::export),
     tool!("generate_media", generate::generate),
     tool!("render_frames", frames::render),

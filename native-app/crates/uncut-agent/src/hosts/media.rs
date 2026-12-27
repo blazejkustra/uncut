@@ -2,8 +2,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
-use uncut_model::{Media, MediaSource, Project};
-use uncut_protocol::{AddedSound, Answer, FailedFile, ImportedSubtitles, SkippedFile};
+use uncut_model::{Media, MediaSource, Project, ProjectLut};
+use uncut_protocol::{
+    AddedSound, Answer, FailedFile, ImportedSubtitles, ImportedTimeline, SkippedFile,
+};
 
 /// Files for the project a turn works on, as an edit of that turn.
 #[derive(Clone, Debug)]
@@ -25,6 +27,8 @@ pub struct Arrived {
     pub edit: Option<(i64, Arc<Project>)>,
     pub media: Vec<Media>,
     pub subtitles: Vec<ImportedSubtitles>,
+    pub luts: Vec<Arc<ProjectLut>>,
+    pub timeline: Option<ImportedTimeline>,
     pub skipped: Vec<SkippedFile>,
     pub failed: Vec<FailedFile>,
 }
