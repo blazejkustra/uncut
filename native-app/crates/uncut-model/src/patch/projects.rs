@@ -20,6 +20,11 @@ impl Patch {
 }
 
 trait Part: JsonField {
+    /// Whether their JSON is the same.
+    fn is_like(&self, other: &Self) -> bool {
+        json::equal(&self.to_value(), &other.to_value())
+    }
+
     fn compare_to(&self, after: &Self, path: &mut Vec<Step>, changes: &mut Vec<Change>) {
         compare(&self.to_value(), &after.to_value(), path, changes);
     }
@@ -29,6 +34,14 @@ impl Part for Item {}
 impl Part for Media {}
 
 impl Part for Track {
+    fn is_like(&self, other: &Self) -> bool {
+        are_same(&self.items, &other.items)
+            && json::equal(
+                &self.without_items().to_value(),
+                &other.without_items().to_value(),
+            )
+    }
+
     fn compare_to(&self, after: &Self, path: &mut Vec<Step>, changes: &mut Vec<Change>) {
         let (own, theirs) = (self.without_items(), after.without_items());
         compare_fields(&own, &theirs, path, changes, |key, path, changes| {
@@ -42,12 +55,16 @@ impl Part for Track {
 }
 
 impl Part for Sequence {
+    fn is_like(&self, other: &Self) -> bool {
+        are_same(&self.tracks, &other.tracks)
+            && json::equal(
+                &without_tracks(self).to_value(),
+                &without_tracks(other).to_value(),
+            )
+    }
+
     fn compare_to(&self, after: &Self, path: &mut Vec<Step>, changes: &mut Vec<Change>) {
-        let fields = |sequence: &Self| Self {
-            tracks: Vec::new(),
-            ..sequence.clone()
-        };
-        let (own, theirs) = (fields(self), fields(after));
+        let (own, theirs) = (without_tracks(self), without_tracks(after));
         compare_fields(&own, &theirs, path, changes, |key, path, changes| {
             let is_tracks = key == "tracks";
             if is_tracks {
@@ -80,6 +97,13 @@ impl Part for Project {
             }
             true
         });
+    }
+}
+
+fn without_tracks(sequence: &Sequence) -> Sequence {
+    Sequence {
+        tracks: Vec::new(),
+        ..sequence.clone()
     }
 }
 
@@ -138,7 +162,11 @@ fn compare_parts<T: Part>(
 }
 
 fn is_same<T: Part>(a: &Arc<T>, b: &Arc<T>) -> bool {
-    Arc::ptr_eq(a, b) || json::equal(&a.to_value(), &b.to_value())
+    Arc::ptr_eq(a, b) || a.is_like(b)
+}
+
+fn are_same<T: Part>(a: &[Arc<T>], b: &[Arc<T>]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| is_same(a, b))
 }
 
 #[cfg(test)]
@@ -211,6 +239,8 @@ pub(crate) mod tests {
                 let (own, theirs) = (before.to_value(), after.to_value());
                 let expected = Patch::between(&own, &theirs);
                 assert_eq!(Patch::between_projects(before, after), expected);
+                let shares_nothing = Project::from_value(own).unwrap();
+                assert_eq!(Patch::between_projects(&shares_nothing, after), expected);
             }
         }
     }
