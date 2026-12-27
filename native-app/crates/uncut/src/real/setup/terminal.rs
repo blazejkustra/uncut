@@ -14,7 +14,7 @@ fn script(name: &str, command: &str) -> String {
     let needs = match program {
         "brew" => "Homebrew, from https://brew.sh",
         "npm" => "Node.js, from https://nodejs.org",
-        _ => "a program that isn't on this Mac",
+        _ => "a program this Mac lacks",
     };
     format!(
         "#!/bin/zsh -il\n\
