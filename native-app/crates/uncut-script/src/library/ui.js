@@ -25,9 +25,22 @@ const LATER = 1e6;
 const line = (x, y, content, [size, high] = BODY, { color = LOOK.text, weight = 400, ...more } = {}) =>
   text({ x, y, text: content, font: "Inter", size, lineHeight: high / size, weight, color, ...more });
 const oneLine = (x, y, w, content, type, more) => line(x, y, content, type, { w, maxLines: 1, ...more });
-const heightOf = (content, w, [size, high], weight = 400) =>
-  measure(content || " ", { font: "Inter", size, lineHeight: high / size, weight, w }).h;
-const widthOf = (content, [size, high] = BODY, weight = 400) => measure(content, { font: "Inter", size, lineHeight: high / size, weight }).w;
+
+const MOST_KEPT = 1000;
+const kept = (make) => {
+  const known = new Map();
+  return (...asked) => {
+    const key = asked.join("\n");
+    if (!known.has(key)) {
+      if (known.size >= MOST_KEPT) known.clear();
+      known.set(key, make(...asked));
+    }
+    return known.get(key);
+  };
+};
+const boxOf = kept((content, size, high, weight, w) => measure(content, { font: "Inter", size, lineHeight: high / size, weight, w: w || undefined }));
+const heightOf = (content, w, [size, high], weight = 400) => boxOf(content || " ", size, high, weight, w).h;
+const widthOf = (content, [size, high] = BODY, weight = 400) => boxOf(content, size, high, weight, 0).w;
 
 const icon = (name, x, y, { size = 16, color = LOOK.text2 } = {}) => {
   const d = ICONS[name];
@@ -159,7 +172,7 @@ const drawViewer = ({ w = 784, h = 548, frame, canvas = DESIGN, time = 0, fps = 
   return own;
 };
 
-const waveOf = (kind, w, h, seed) => {
+const waveOf = kept((kind, w, h, seed) => {
   const count = Math.max(2, Math.round(w / 3));
   const loud = (i) => {
     const grain = 0.55 + 0.45 * noise(i * 0.9, 7, seed);
@@ -171,7 +184,7 @@ const waveOf = (kind, w, h, seed) => {
   const over = tops.map(([x, high]) => `${x.toFixed(1)} ${(h / 2 - high).toFixed(1)}`);
   const under = tops.map(([x, high]) => `${x.toFixed(1)} ${(h / 2 + high).toFixed(1)}`).reverse();
   return `M${over.join("L")}L${under.join("L")}Z`;
-};
+});
 
 const drawClip = ({ name = "", kind = "video", image: source, isSelected, isChanged, seed }, w, h, i) => {
   const { fill, ink, wave } = KINDS[kind];
