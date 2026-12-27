@@ -97,6 +97,14 @@ impl Popups {
         self.menu.is_some() || self.panel.is_some() || self.sheet.is_some()
     }
 
+    /// What has the keyboard while something lies over the panels.
+    pub fn top(&self, cx: &App) -> Option<FocusHandle> {
+        let menu = self.menu.as_ref().map(|menu| menu.view.focus_handle(cx));
+        let panel = self.panel.as_ref().map(|panel| panel.focus.clone());
+        let sheet = self.sheet.as_ref().map(|sheet| sheet.focus.clone());
+        menu.or(panel).or(sheet)
+    }
+
     /// Opens a menu under a control.
     pub fn menu_under(press: &Press, entries: Vec<Entry>, window: &mut Window, cx: &mut App) {
         let at = press.bounds.bottom_left() + point(px(0.0), px(4.0));

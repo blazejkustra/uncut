@@ -6,6 +6,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::app::{App, At};
+use crate::inspector::press;
 
 const KEY_REPEAT: Duration = Duration::from_millis(30);
 
@@ -57,6 +58,26 @@ fn every_press_of_an_arrow_key_counts() {
     app.key("down");
     assert_eq!(opacity(&app.state_now()), 17.0);
     assert_eq!(opacity(&app.state()), 17.0);
+}
+
+#[test]
+fn a_key_right_after_a_button_that_goes_away_is_heard() {
+    let mut app = App::film();
+    app.press("Inspector");
+    let shot = app.on_lane("V1", 50.0);
+    app.click(shot);
+    press(&mut app, "Add an effect");
+    app.press("Vignette");
+    let effects = app.state()["item"]["effects"].clone();
+    assert!(effects.to_string().contains("vignette"), "{effects}");
+    for next in ["cmd+z", "space"] {
+        app.focus("AXButton", "Remove vignette");
+        app.key("return");
+        app.key(next);
+        let state = app.state_now();
+        assert_eq!(state["playing"], next == "space");
+        assert_eq!(state["item"]["effects"] == effects, next == "cmd+z");
+    }
 }
 
 /// Selects the first title where it is seen, so that arrow keys move it.

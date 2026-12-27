@@ -14,6 +14,7 @@ mod generate;
 mod help;
 mod inspector;
 mod key_form;
+mod keyboard;
 mod keys;
 mod library;
 mod link;
@@ -37,7 +38,6 @@ mod welcome;
 pub mod window_tabs;
 
 use std::any::Any;
-use std::time::Duration;
 
 use gpui::{
     AnyElement, AppContext as _, Context, Div, DragMoveEvent, Entity, ExternalPaths, FocusHandle,
@@ -111,7 +111,6 @@ use crate::words::Words;
 
 /// The smallest window for the welcome screen and for an open project.
 pub const WELCOME_LEAST: (f64, f64) = (760.0, 560.0);
-const FIELD_SHOWS_WITHIN: Duration = Duration::from_millis(150);
 const EDITOR_LEAST: (f64, f64) = (960.0, 600.0);
 
 pub struct Shell {
@@ -133,6 +132,8 @@ pub struct Shell {
     /// The view a new project started in.
     arranged: Option<start::Arranged>,
     has_files_over: bool,
+    /// The last control that went away was in the library.
+    is_left_in_library: bool,
     pub draws: u64,
     /// Since 1970, for the launch time.
     #[cfg(feature = "driver")]
@@ -251,6 +252,7 @@ impl Shell {
             models,
             arranged: None,
             has_files_over: false,
+            is_left_in_library: false,
             draws: 0,
             #[cfg(feature = "driver")]
             first_drawn_ms: None,
@@ -286,20 +288,7 @@ impl Shell {
         cx.defer_in(window, |this, window, cx| {
             first_start::offer(&this.models, window, cx);
         });
-        cx.on_focus_lost(window, |this, window, cx| {
-            let around = window.focus_lost_restore_target(cx);
-            let library = &this.regions.library;
-            let around = around.filter(|it| library.contains(it, window));
-            cx.spawn_in(window, async move |this, cx| {
-                cx.background_executor().timer(FIELD_SHOWS_WITHIN).await;
-                this.update_in(cx, |this, window, cx| {
-                    this.take_lost_focus(around, window, cx)
-                })
-                .ok();
-            })
-            .detach();
-        })
-        .detach();
+        Self::keep_keyboard(window, cx);
         on_preferences(cx, |_, cx| menus::show_preferences(cx));
         let id = window.window_handle().window_id();
         cx.on_release(move |_, cx| menus::note_window(id, false, cx))
@@ -457,25 +446,6 @@ impl Shell {
     #[cfg(feature = "driver")]
     pub fn composer(&self, cx: &gpui::App) -> Entity<Composer> {
         self.chat.read(cx).composer.clone()
-    }
-
-    /// A focused control can go away. A field that is about to show keeps the keyboard, and the
-    /// keys pressed in the library stay there.
-    fn take_lost_focus(
-        &mut self,
-        library: Option<FocusHandle>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let focused = window.focused(cx);
-        let is_lost = focused.is_none_or(|focus| !focus.is_rendered(window));
-        if !is_lost || self.models.popups.read(cx).is_open() {
-            return;
-        }
-        match library.filter(|it| it.is_rendered(window)) {
-            Some(library) => window.focus(&library, cx),
-            None => go_home(window, cx),
-        }
     }
 
     fn name_window(&self, window: &mut Window, cx: &mut Context<Self>) {
