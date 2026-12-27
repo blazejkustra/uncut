@@ -4,6 +4,7 @@
 mod faces;
 mod lead;
 mod matte;
+mod people;
 mod track;
 
 use std::path::Path;
@@ -27,6 +28,7 @@ use crate::decode::{NativePicture, video_reader};
 pub use faces::find_faces;
 pub use lead::find_leads;
 pub use matte::make_mattes;
+pub use people::are_people_in;
 pub use track::follow_object;
 
 /// Calls `see` with each frame of a video that shows between two seconds, until it says to stop.

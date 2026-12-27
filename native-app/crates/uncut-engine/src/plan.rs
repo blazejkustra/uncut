@@ -1,5 +1,6 @@
 //! From a moment of the edit to what the compositor draws, and the pictures it needs for that.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use smallvec::smallvec;
@@ -117,7 +118,9 @@ impl Planner {
             unseen: Vec::new(),
         };
         self.treatments.begin(project);
-        for visual in timeline.visuals_at(frame) {
+        let visuals = timeline.visuals_at(frame);
+        let doubles = doubles_in(&visuals);
+        for visual in visuals {
             let content = match drawn(&visual, project, markup) {
                 Drawn::Nothing => continue,
                 Drawn::Footage(media) => {
@@ -166,6 +169,11 @@ impl Planner {
                     item: item.clone(),
                     needs: *needs,
                 }));
+            let hides_its_double = seen.lacks_matte() && doubles.contains(item);
+            if hides_its_double {
+                planned.pictures.retain(|wanted| wanted.layer.item != *item);
+                continue;
+            }
             let layer = Layer {
                 faces: seen.faces,
                 matte: seen.matte,
@@ -194,6 +202,19 @@ impl Planner {
         let list = node.and_then(|node| self.resolver.resolve(&[node], canvas).ok());
         list.into_iter().collect()
     }
+}
+
+/// The clips that show the same moment of the same footage as one further down, as somebody does who
+/// stands before a title.
+fn doubles_in(visuals: &[Visual]) -> HashSet<Id> {
+    let is_same = |one: &Visual, other: &Visual| {
+        one.item.media.is_some() && one.item.media == other.item.media && one.source == other.source
+    };
+    let doubles = visuals.iter().enumerate().filter(|(index, visual)| {
+        let mut below = visuals[..*index].iter();
+        below.any(|other| is_same(visual, other))
+    });
+    doubles.map(|(_, visual)| visual.item.id.clone()).collect()
 }
 
 impl Planned {

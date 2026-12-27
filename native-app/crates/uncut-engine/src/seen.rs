@@ -26,6 +26,10 @@ pub(crate) struct Seen {
 }
 
 impl Seen {
+    pub fn lacks_matte(&self) -> bool {
+        self.missing.iter().any(|needs| *needs != Need::Faces)
+    }
+
     pub fn of(
         library: &dyn MediaLibrary,
         visual: &Visual,

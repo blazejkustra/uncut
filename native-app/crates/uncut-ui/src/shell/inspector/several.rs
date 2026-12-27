@@ -5,15 +5,15 @@ use uncut_model::{Id, ItemType};
 
 use super::rows::{Items, fact, note};
 use super::section::Section;
-use super::vision::placed;
+use super::vision::{placed, warning};
 use crate::assets::Icon;
 use crate::menus::add_chips;
 use crate::parts::Button;
 use crate::shell::item_chip;
 use crate::theme;
 use crate::timeline::board::{Board, Clip};
-use crate::timeline::plan::{Plan, has_place, sound_of};
-use crate::values::{Keep, Value, apply, is_sound};
+use crate::timeline::plan::{has_place, sound_of};
+use crate::values::{Value, is_sound};
 
 impl<'a> Items<'a> {
     /// Those of the items that fit, led by the first of them.
@@ -104,7 +104,7 @@ impl Items<'_> {
     }
 
     /// How many of what are selected, with what is done with all of them.
-    pub fn count(&self) -> Section {
+    pub fn count(&self, cx: &App) -> Section {
         let clips = self.ids.iter().filter_map(|id| self.board.clip(id));
         let chips: Vec<_> = clips.map(|clip| item_chip(clip, self.board.fps)).collect();
         let models = self.models.clone();
@@ -118,27 +118,33 @@ impl Items<'_> {
             fact("Selected", self.counts()),
             note("A change goes to every item that has the value."),
         ];
-        rows.extend(self.behind_person());
+        let seen = self.models.seen.read(cx);
+        match seen.asked(self.lead.id()) {
+            Some(told) => rows.extend(self.under_way(&told)),
+            None => rows.extend(self.behind_person()),
+        }
+        rows.extend(seen.note(self.lead.id()).map(warning));
         Section::new(format!("{} items", self.ids.len()), rows).beside(add)
     }
 
     /// Texts go behind whoever is in the clip under them, all with one edit.
-    pub fn behind_person(&self) -> Option<AnyElement> {
+    pub fn behind_person(&self) -> Vec<AnyElement> {
         let clips = self.ids.iter().filter_map(|id| self.board.clip(id));
         let mut kinds = clips.map(|clip| clip.item.item_type);
         if !kinds.all(|kind| kind == ItemType::Text) {
-            return None;
+            return Vec::new();
         }
         let why = self.board.desk().put_texts_behind(&self.ids).err();
-        let (models, ids) = (self.models.clone(), self.ids.clone());
+        let first = self.lead.id().to_owned();
+        let others = self.ids.iter().filter(|id| **id != first).cloned();
+        let texts: Vec<Id> = [first.clone()].into_iter().chain(others).collect();
+        let seen = self.models.seen.clone();
         let button = Button::secondary("behind-subject", "Put behind the person")
             .disabled(self.locked.clone().or(why))
-            .on_press(move |_, window, cx| {
-                let planned =
-                    |board: &Board, _| Ok(Plan::from(board.desk().put_texts_behind(&ids)?));
-                apply(&models, Keep::Edit, planned, window, cx);
+            .on_press(move |_, _, cx| {
+                seen.update(cx, |seen, cx| seen.put_behind(texts.clone(), cx));
             });
-        Some(placed(button))
+        vec![placed(button)]
     }
 }
 

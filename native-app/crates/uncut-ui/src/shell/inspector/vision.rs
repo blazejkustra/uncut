@@ -114,7 +114,7 @@ impl Items<'_> {
             return None;
         }
         let seen = self.models.seen.read(cx);
-        rows.extend(seen.note(self.lead.id()).map(note));
+        rows.extend(seen.note(self.lead.id()).map(warning));
         Some(Section::new("Follow", rows))
     }
 
@@ -236,7 +236,7 @@ impl Items<'_> {
         rows
     }
 
-    fn under_way(&self, told: &Told) -> Vec<AnyElement> {
+    pub fn under_way(&self, told: &Told) -> Vec<AnyElement> {
         let (seen, id) = (self.models.seen.clone(), self.lead.id().to_owned());
         let stop = Button::quiet("stop-following", "Cancel")
             .on_press(move |_, _, cx| seen.update(cx, |seen, cx| seen.cancel(&id, cx)));
@@ -252,11 +252,15 @@ pub fn placed(button: Button) -> AnyElement {
         .into_any_element()
 }
 
+/// Why nothing came of it.
+pub fn warning(words: SharedString) -> AnyElement {
+    let notice = Notice::new(words.clone(), words);
+    div().py(px(4.0)).child(notice).into_any_element()
+}
+
 fn line(id: &str, told: &Told) -> AnyElement {
     if told.has_failed {
-        let id = SharedString::from(format!("seen-{id}"));
-        let notice = Notice::new(id, told.text.clone());
-        return div().py(px(4.0)).child(notice).into_any_element();
+        return warning(told.text.clone());
     }
     let text = words(told.text.clone(), theme::SMALL, theme::TEXT_2).whitespace_normal();
     div()

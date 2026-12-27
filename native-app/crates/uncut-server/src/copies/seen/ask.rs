@@ -39,7 +39,8 @@ pub(in crate::copies) struct Asked {
 impl Copies {
     /// Blocks until it was seen. It waits while something plays or is exported.
     pub fn see(&self, asking: &Asking, cancel: &Cancel) -> Result<Sighted, NoCopy> {
-        let (ToSee::Lead { media, .. } | ToSee::Object { media, .. }) = &asking.to_see;
+        let (ToSee::Lead { media, .. } | ToSee::Object { media, .. } | ToSee::People { media, .. }) =
+            &asking.to_see;
         let media = asking
             .project
             .media
@@ -61,6 +62,13 @@ impl Copies {
             }
             ToSee::Object { mark, .. } => {
                 (Task::track(mark), VisionOutput::Track, mark.start, mark.end)
+            }
+            ToSee::People { seconds, .. } => {
+                let start = seconds.iter().copied().fold(f64::MAX, f64::min);
+                let end = seconds.iter().copied().fold(0.0, f64::max);
+                let seconds = seconds.clone();
+                let task = Task::People { seconds };
+                (task, VisionOutput::People, start.min(end), end)
             }
         };
         let part = VisionPart {
@@ -85,7 +93,8 @@ impl Copies {
                     || NoCopy::Failed("What was found in this clip couldn't be read.".into());
                 leads.map(Sighted::Lead).ok_or_else(lost)
             }
-            ToSee::Object { mark, .. } => Ok(Sighted::Object(mark.start, seen)),
+            ToSee::Object { mark, .. } => Ok(Sighted::Object(mark.start, seen.tracked)),
+            ToSee::People { .. } => Ok(Sighted::People(seen.has_people)),
         }
     }
 

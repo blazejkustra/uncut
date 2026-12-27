@@ -7,9 +7,10 @@ use gpui::{AppContext as _, Context, Entity, SharedString, Window};
 use tokio::sync::mpsc;
 use uncut_model::{Id, Item, ModuleUse};
 use uncut_protocol::{
-    Client, DrawnBox, FoundFace, Nothing, ProxyPhase, ProxyState, ProxyStates, ProxyWait, Reframe,
-    Subscription, TrackObject, TrackedItem, VisionEdited, VisionMode, VisionOutput, VisionPart,
-    VisionReframe, VisionTrack, VisionTrackCancel, call, subscribe,
+    Client, DrawnBox, FoundFace, Nothing, ProxyPhase, ProxyState, ProxyStates, ProxyWait,
+    PutBehind, Reframe, Subscription, TrackObject, TrackedItem, VisionBehind, VisionEdited,
+    VisionMode, VisionOutput, VisionPart, VisionReframe, VisionTrack, VisionTrackCancel, call,
+    subscribe,
 };
 
 use crate::session::{Session, Switched};
@@ -175,6 +176,15 @@ impl SeenThings {
         self.wait_for(item, answer, cx);
     }
 
+    /// Nothing changes when nobody is in the clip under the texts.
+    pub fn put_behind(&mut self, texts: Vec<Id>, cx: &mut Context<Self>) {
+        let Some(first) = texts.first().cloned() else {
+            return;
+        };
+        let answer = call::<VisionBehind>(&self.client, PutBehind { item_ids: texts });
+        self.wait_for(&first, answer, cx);
+    }
+
     /// Follows what is in the box from this frame on. The box is in pixels of the canvas.
     pub fn track(&mut self, picking: Picking, frame: f64, area: DrawnBox, cx: &mut Context<Self>) {
         let asked = TrackObject {
@@ -250,6 +260,7 @@ impl Told {
             VisionOutput::Faces => "Finding faces",
             VisionOutput::Track => "Following the object",
             VisionOutput::Lead => "Finding who to follow",
+            VisionOutput::People => "Looking for a person",
         };
         let part = state.progress.unwrap_or_default();
         let text = match (state.phase, state.waiting) {

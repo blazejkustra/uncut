@@ -10,8 +10,13 @@ use crate::vision::{lead_at, steps_seen};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Look {
-    Reframe { item: Id, zoom: Option<f64> },
+    Reframe {
+        item: Id,
+        zoom: Option<f64>,
+    },
     Track(TrackAsk),
+    /// Texts go behind whoever is in the clip under them.
+    Behind(Vec<Id>),
 }
 
 /// What such an edit has to know.
@@ -26,13 +31,21 @@ pub enum ToSee {
         media: Id,
         mark: Mark,
     },
+    /// Whether anybody shows at one of these seconds of the footage.
+    People {
+        media: Id,
+        seconds: Vec<f64>,
+    },
 }
+
+const NOBODY: &str = "Nobody is in the picture under that text, so it stays in front.";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Sighted {
     Lead(Vec<(f64, Option<Rect>)>),
     /// The frames from the mark on.
     Object(f64, Vec<TrackedFrame>),
+    People(bool),
 }
 
 impl Desk {
@@ -52,6 +65,10 @@ impl Desk {
                 mark: self.mark_of(ask)?,
                 media: media_of(&ask.target).ok_or(GONE)?,
             }),
+            Look::Behind(texts) => {
+                let (media, seconds) = self.seconds_behind(texts)?;
+                Ok(ToSee::People { media, seconds })
+            }
         }
     }
 
@@ -63,6 +80,11 @@ impl Desk {
             }
             (Look::Track(ask), Sighted::Object(start, frames)) => {
                 self.track_item(ask, *start, frames)
+            }
+            (Look::Behind(_), Sighted::People(false)) => Err(NOBODY.into()),
+            (Look::Behind(texts), Sighted::People(true)) => {
+                let plan = self.put_texts_behind(texts)?;
+                Ok(Tracked { plan, note: None })
             }
             _ => Err(GONE.into()),
         }

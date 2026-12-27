@@ -10,6 +10,13 @@ pub struct Reframe {
     pub zoom: Option<f64>,
 }
 
+/// Texts that go behind whoever is in the clip under them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PutBehind {
+    pub item_ids: Vec<String>,
+}
+
 /// In pixels of the canvas.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DrawnBox {

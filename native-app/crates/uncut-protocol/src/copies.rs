@@ -56,6 +56,7 @@ pub enum VisionOutput {
     Track,
     /// Whoever a reframed clip keeps in the picture.
     Lead,
+    People,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

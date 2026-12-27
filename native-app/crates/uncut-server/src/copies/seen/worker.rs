@@ -7,7 +7,7 @@ use std::{env, process, thread};
 use rustix::process::{Pid, getppid};
 use uncut_analysis::vision::{SeenFiles, need_called};
 use uncut_core::plan::Mark;
-use uncut_mac::vision::{find_faces, find_leads, follow_object, make_mattes};
+use uncut_mac::vision::{are_people_in, find_faces, find_leads, follow_object, make_mattes};
 use uncut_media::MediaError;
 use uncut_media::tools::Tools;
 
@@ -63,6 +63,11 @@ fn look(order: &Order) -> Result<(), MediaError> {
         }
         Task::Faces { steps } => find_faces(&tools, &files, path, steps.clone(), &mut on_seconds),
         Task::Lead { steps } => find_leads(&tools, &files, path, steps.clone(), &mut on_seconds),
+        Task::People { seconds } => {
+            let found = are_people_in(&tools, path, seconds, &mut on_seconds)?;
+            tell(&Told::People(found));
+            Ok(())
+        }
         Task::Track { start, end, area } => {
             let mark = Mark {
                 start: *start,

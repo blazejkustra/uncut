@@ -281,7 +281,7 @@ impl Inspector {
         });
         let models = self.models.clone();
         let items = Items::new(&models, board, ids, lead);
-        let count = (items.ids.len() > 1).then(|| items.count());
+        let count = (items.ids.len() > 1).then(|| items.count(cx));
         let sections = match kind {
             _ if !is_one_kind => several::sections(&items, cx),
             Kind::Clip => clip_sections(&items, cx),

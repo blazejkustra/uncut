@@ -11,12 +11,15 @@ use crate::arrange::taken_ids;
 use crate::clip_box::Rect;
 use crate::plan::desk::{Desk, Spot};
 use crate::plan::{Look, Plan, Planned, TrackAsk};
-use crate::vision::check_can_be_seen;
+use crate::vision::{check_can_be_seen, seconds_seen};
 
 const BEHIND: &str = "text_behind_subject";
 const REFRAME: &str = "reframe";
 const SUBJECT_OPS: [&str; 3] = [BEHIND, REFRAME, "track"];
 const CUTOUT: &str = "effect.cutout";
+const NO_CLIP: &str = "There's no video clip under that text to put it behind.";
+/// How often it is looked whether anybody is in a clip.
+const LOOKS: u32 = 8;
 
 /// Plans an op that depends on what is seen in the footage.
 pub type PlanLook<'a> = dyn FnMut(&Desk, &Look) -> Result<Vec<Op>, String> + 'a;
@@ -126,10 +129,32 @@ impl Desk {
         let ops = ops.map_err(|_| "The text couldn't be put behind the subject.")?;
         Ok(Plan::new(ops, "Put the text behind the subject"))
     }
+
+    /// The footage under the texts and the seconds of it at which to look for people.
+    pub(in crate::plan) fn seconds_behind(&self, texts: &[Id]) -> Result<(Id, Vec<f64>), String> {
+        let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let under = under_texts(self, &texts)?;
+        let (clip, (from, to)) = (&under.clip, under.shared);
+        let second = |index: u32| {
+            let part = (f64::from(index) + 0.5) / f64::from(LOOKS);
+            let frame = (from + (to - from) * part).floor();
+            seconds_seen(self.project(), clip.item, frame - clip.start)
+        };
+        let media = clip.item.media.clone().ok_or(NO_CLIP)?;
+        Ok((media, (0..LOOKS).map(second).collect()))
+    }
 }
 
-/// The clip under the texts comes once more above them, without its background and without sound.
-fn put_behind(desk: &Desk, texts: &[&str]) -> Result<Vec<Value>, String> {
+struct UnderTexts<'a> {
+    clip: Spot<'a>,
+    /// The frames in which both show.
+    shared: (f64, f64),
+    /// The lane that the clip takes over the texts.
+    top: usize,
+}
+
+/// The clip that shows longest under the texts, unless they are behind its person already.
+fn under_texts<'a>(desk: &'a Desk, texts: &[&str]) -> Result<UnderTexts<'a>, String> {
     let texts = texts.iter().map(|id| {
         desk.find(id)
             .filter(|spot| spot.item.item_type == ItemType::Text)
@@ -167,7 +192,7 @@ fn put_behind(desk: &Desk, texts: &[&str]) -> Result<Vec<Value>, String> {
             best = Some((spot, overlap));
         }
     }
-    let (clip, _) = best.ok_or("There's no video clip under that text to put it behind.")?;
+    let (clip, _) = best.ok_or(NO_CLIP)?;
     check_can_be_seen(project, clip.item, "Background removal")?;
     if desk
         .spots()
@@ -175,7 +200,14 @@ fn put_behind(desk: &Desk, texts: &[&str]) -> Result<Vec<Value>, String> {
     {
         return Err("That text is behind the person already.".to_owned());
     }
+    let shared = (from.max(clip.start), to.min(end_of(&clip)));
+    Ok(UnderTexts { clip, shared, top })
+}
 
+/// The clip under the texts comes once more above them, without its background and without sound.
+fn put_behind(desk: &Desk, texts: &[&str]) -> Result<Vec<Value>, String> {
+    let project = desk.project();
+    let UnderTexts { clip, top, .. } = under_texts(desk, texts)?;
     let mut taken = taken_ids(project);
     let track = fresh_id("cutout", &taken);
     taken.insert(track.clone());

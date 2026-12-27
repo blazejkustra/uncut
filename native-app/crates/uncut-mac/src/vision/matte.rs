@@ -110,7 +110,7 @@ fn look(
     })
 }
 
-enum Looker {
+pub(super) enum Looker {
     People {
         request: Retained<VNGeneratePersonSegmentationRequest>,
         sequence: Retained<VNSequenceRequestHandler>,
@@ -119,7 +119,7 @@ enum Looker {
 }
 
 impl Looker {
-    fn new(needs: Need) -> Self {
+    pub fn new(needs: Need) -> Self {
         if needs == Need::Subject {
             // SAFETY: a plain object without arguments.
             return Self::Subjects(unsafe { VNGenerateForegroundInstanceMaskRequest::new() });
@@ -138,7 +138,7 @@ impl Looker {
     }
 
     /// None when there is nothing to keep.
-    fn look_at(
+    pub fn look_at(
         &self,
         seen: &Seen,
     ) -> Result<Option<objc2_core_foundation::CFRetained<CVPixelBuffer>>, MediaError> {

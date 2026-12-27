@@ -159,7 +159,7 @@ fn cutouts(place: &Place) -> usize {
 }
 
 #[test]
-fn several_texts_go_behind_the_person_with_one_edit() {
+fn a_text_stays_in_front_when_nobody_is_in_the_clip() {
     let place = Place::new();
     assert!(place.with_footage(STILL).quit());
     titles(&place);
@@ -168,10 +168,12 @@ fn several_texts_go_behind_the_person_with_one_edit() {
     app.picture("texts-together");
     let before = app.number_in("/project/revision");
     press(&mut app, "Put behind the person");
-    app.until("the clip over the texts", |_| cutouts(&place) == 1);
-    assert_eq!(app.number_in("/project/revision"), before + 1.0);
-    app.key("cmd+z");
-    app.until("undone", |_| cutouts(&place) == 0);
+    app.until("an answer", |app| {
+        app.says_now("Nobody is in the picture under that text")
+    });
+    app.picture("texts-nobody");
+    assert_eq!(cutouts(&place), 0);
+    assert_eq!(app.number_in("/project/revision"), before);
 }
 
 /// Footage of the still picture that UNCUT_PERSON names, which shows a person's face.
@@ -186,6 +188,25 @@ fn looked(app: &mut App) {
     app.until("a look at the footage", |app| {
         !works.iter().any(|work| app.says_now(work))
     });
+}
+
+#[test]
+#[ignore = "needs a picture of a person"]
+fn several_texts_go_behind_the_person_with_one_edit() {
+    let place = Place::new();
+    assert!(place.with_footage(&person()).quit());
+    titles(&place);
+    let mut app = place.open();
+    select_titles(&mut app);
+    app.picture("texts-together");
+    let before = app.number_in("/project/revision");
+    press(&mut app, "Put behind the person");
+    app.until("the clip over the texts", |_| cutouts(&place) == 1);
+    assert_eq!(app.number_in("/project/revision"), before + 1.0);
+    looked(&mut app);
+    app.picture("texts-behind");
+    app.key("cmd+z");
+    app.until("undone", |_| cutouts(&place) == 0);
 }
 
 #[test]
@@ -231,6 +252,7 @@ fn several_texts_are_seen_behind_the_person() {
     table.app.picture("texts-before-the-person");
     table.keep("behind", |app| {
         press(app, "Put behind the person");
+        app.until("the clip over the texts", |_| cutouts(&place) == 1);
         select(app, "V5");
         looked(app);
     });

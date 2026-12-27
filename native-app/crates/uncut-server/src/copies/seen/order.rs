@@ -43,6 +43,9 @@ pub(super) enum Task {
         end: f64,
         area: [f64; 4],
     },
+    People {
+        seconds: Vec<f64>,
+    },
 }
 
 /// A frame of the footage, and the box of the object unless it was lost there.
@@ -53,6 +56,7 @@ pub(super) type TrackLine = (f64, Option<[f64; 4]>);
 pub(super) enum Told {
     At(f64),
     Tracked(Vec<TrackLine>),
+    People(bool),
     Failed(String),
 }
 
@@ -93,14 +97,20 @@ pub(super) fn area_of([x, y, w, h]: [f64; 4]) -> Rect {
     Rect { x, y, w, h }
 }
 
-/// Has a process of its own look at the footage, and tells the second it has come to. Gives the
-/// frames of a tracked object. Blocks.
+/// What the process found, besides the files it wrote.
+#[derive(Default)]
+pub(super) struct Found {
+    pub tracked: Vec<TrackedFrame>,
+    pub has_people: bool,
+}
+
+/// Has a process of its own look at the footage, and tells the second it has come to. Blocks.
 pub(super) fn follow_order(
     looker: &Looker,
     order: &Order,
     reins: &Reins,
     on_seconds: &mut dyn FnMut(f64),
-) -> Result<Vec<TrackedFrame>, NoCopy> {
+) -> Result<Found, NoCopy> {
     let program = looker.program.ok_or_else(|| failed(NEEDS_A_MAC))?;
     let order = serde_json::to_string(order);
     let order = order.map_err(|_| failed("The path of this footage can't be read."))?;
@@ -109,10 +119,12 @@ pub(super) fn follow_order(
     command.arg(ARGUMENT).arg(order);
 
     let mut tracked = Vec::new();
+    let mut has_people = false;
     let mut why = None;
     let mut hear = |line: &str| match serde_json::from_str(line) {
         Ok(Told::At(seconds)) => on_seconds(seconds),
         Ok(Told::Tracked(frames)) => tracked = frames,
+        Ok(Told::People(found)) => has_people = found,
         Ok(Told::Failed(told)) => why = Some(told),
         Err(_) => {}
     };
@@ -141,7 +153,10 @@ pub(super) fn follow_order(
         seconds,
         area: area.map(area_of),
     });
-    Ok(frames.collect())
+    Ok(Found {
+        tracked: frames.collect(),
+        has_people,
+    })
 }
 
 fn failed(why: &str) -> NoCopy {
