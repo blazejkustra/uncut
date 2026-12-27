@@ -6,7 +6,7 @@ mod likeness;
 
 use uncut_media::MediaError;
 
-use likeness::Matcher;
+use likeness::{FARTHEST, Matcher};
 
 use crate::pace::Pace;
 
@@ -17,6 +17,10 @@ const HOP: usize = 1024;
 const BEFORE: i64 = 3 * HOP as i64;
 /// Slower than this, a piece would sound more than twice, so it is done in two steps.
 const SLOWEST: f64 = 0.5;
+
+/// How much later all sound comes at half its speed, in hops, because sudden sounds are heard early
+/// there. In the middle of what beeps, clicks and voices would need.
+const LATER: f64 = 0.4;
 
 /// Gives samples of the sound from a place on. Places before 0 are never asked for.
 pub type Source<'a> = dyn FnMut(i64, &mut [[f32; 2]]) -> Result<(), MediaError> + 'a;
@@ -106,15 +110,14 @@ impl Stretch {
     fn go_over(&mut self, piece: i64, source: &mut Source) -> Result<(), MediaError> {
         let hop = HOP as i64;
         let here = self.next;
-        let planned = here + hop_of(piece, &self.pace);
+        let belongs = middle_of(piece + 1, &self.pace);
+        let earliest = belongs - FARTHEST - hop;
         let from = middle_of(piece, &self.pace) - BEFORE;
-        self.hold(from, (here + hop).max(planned + 2 * hop), source)?;
+        self.hold(from, (here + hop).max(earliest + 2 * hop), source)?;
         let place = |at: i64| (at - from) as usize;
-        let around = |middle: i64| &self.held[place(middle - hop)..][..2 * HOP];
-        let drift = here - middle_of(piece, &self.pace);
-        let moved = self.matcher.best_move(around(here), around(planned), drift);
-        let after_silence = middle_of(piece + 1, &self.pace) + hop;
-        self.next = moved.map_or(after_silence, |moved| planned + moved);
+        let following = &self.held[place(here)..][..HOP];
+        let coming = &self.held[place(earliest)..][..2 * HOP];
+        self.next = belongs + self.matcher.best_move(following, coming);
         let going_on = &self.held[place(here)..][..HOP];
         let coming = &self.held[place(self.next - hop)..][..HOP];
         for (k, out) in self.out.iter_mut().enumerate() {
@@ -169,17 +172,13 @@ fn steps_of(pace: &Pace) -> Vec<Pace> {
     steps
 }
 
-/// Where in the sound the middle of a piece lies before it is moved.
+/// Where in the sound the middle of a piece belongs. Played slower, a sudden sound is in pieces
+/// before its moment and after it, and the first one is heard: that comes later by so much.
 fn middle_of(piece: i64, pace: &Pace) -> i64 {
-    pace.at(piece as f64 * HOP as f64).round() as i64
-}
-
-/// How far the sound goes on from a piece to the next one.
-fn hop_of(piece: i64, pace: &Pace) -> i64 {
-    match pace {
-        Pace::Steady(_) => pace.at(HOP as f64).round() as i64,
-        Pace::Ramp(_) => middle_of(piece + 1, pace) - middle_of(piece, pace),
-    }
+    let sample = piece as f64 * HOP as f64;
+    let slowed = (1.0 - pace.speed_at(sample)).max(0.0);
+    let back = LATER * HOP as f64 * slowed;
+    (pace.at(sample) - back).max(0.0).round() as i64
 }
 
 /// How much of the next piece sounds, from none to all of it.
@@ -245,21 +244,48 @@ mod tests {
         }
     }
 
-    /// A click is heard early, as with atempo: by 87, 26, 5 and 3 ms at these speeds.
+    fn click(at: f64) -> impl Fn(f64) -> f64 {
+        move |seconds| {
+            let away = seconds - at;
+            (-(away * 400.0).powi(2)).exp() * (away * 9000.0).cos()
+        }
+    }
+
+    fn beep(at: f64) -> impl Fn(f64) -> f64 {
+        move |seconds| {
+            let away = seconds - at;
+            let is_on = (0.0..0.15).contains(&away);
+            if is_on { tone(1000.0)(away) } else { 0.0 }
+        }
+    }
+
+    fn middle_of_power(sound: &[f32]) -> f64 {
+        let power = |sample: &f32| f64::from(*sample).powi(2);
+        let whole: f64 = sound.iter().map(power).sum();
+        let moments = sound.iter().enumerate();
+        moments.map(|(k, it)| power(it) * k as f64).sum::<f64>() / whole
+    }
+
+    fn first_loud(sound: &[f32]) -> f64 {
+        sound.iter().position(|it| it.abs() > 0.2).unwrap() as f64
+    }
+
     #[test]
-    fn a_moment_is_heard_about_when_its_speed_says() {
-        for (speed, earliest) in [(0.3, 0.092), (0.7, 0.031), (1.4, 0.011), (3.0, 0.011)] {
-            let click = |seconds: f64| {
-                let away = seconds - 1.5;
-                (-(away * 400.0).powi(2)).exp() * (away * 9000.0).cos()
-            };
-            let from = 1.5 / speed - 0.25;
-            let sound = stretched(speed, (from * RATE) as i64, 24_000, click);
-            let power = |k: usize| f64::from(sound[k]).powi(2);
-            let whole: f64 = (0..sound.len()).map(power).sum();
-            let middle: f64 = (0..sound.len()).map(|k| power(k) * k as f64).sum::<f64>() / whole;
-            let late = middle / RATE - 0.25;
-            assert!((-earliest..0.02).contains(&late), "{speed}: {late}");
+    fn a_moment_is_heard_when_its_speed_says() {
+        for speed in [0.3, 0.5, 0.7, 0.9, 1.1, 1.4, 3.0] {
+            let (mut clicks, mut beeps) = (0.0, 0.0);
+            let moments = (0..10).map(|n| 1.5 + 0.0537 * f64::from(n));
+            for moment in moments {
+                let from = ((moment / speed - 0.25) * RATE) as i64;
+                let expected = moment / speed * RATE - from as f64;
+                clicks += middle_of_power(&stretched(speed, from, 24_000, click(moment)));
+                beeps += first_loud(&stretched(speed, from, 24_000, beep(moment)));
+                clicks -= expected;
+                beeps -= expected;
+            }
+            for late in [clicks, beeps].map(|late| late / 10.0 / RATE) {
+                assert!(late.abs() < 0.015, "{speed}: {late}");
+            }
         }
     }
 
@@ -268,20 +294,36 @@ mod tests {
         SpeedCurve::new(&keys.iter().map(key).collect::<Vec<_>>()).unwrap()
     }
 
-    /// A click is heard early where it's slow, as at a steady speed, and on its frame elsewhere.
     #[test]
     fn a_ramp_keeps_the_pitch_and_its_moments() {
         let curve = curve(&[(0.0, 1.0), (30.0, 0.2), (60.0, 1.0)]);
         let pace = Pace::ramp(curve.clone(), 0.0, 1600.0);
         let sound = at_pace(&pace, 0, 96_000, tone(440.0));
         assert!((pitch_of(&sound) - 440.0).abs() < 2.5);
-        for (frame, earliest) in [(5.0, 1.0), (30.0, 4.0), (50.0, 1.5), (58.0, 1.0)] {
+        for (frame, farthest) in [(5.0, 0.5), (30.0, 1.0), (50.0, 0.5), (58.0, 0.5)] {
             let moment = curve.source_frames(frame) / 30.0;
             let click = |seconds: f64| (-((seconds - moment) * 400.0).powi(2)).exp();
             let sound = at_pace(&pace, 0, 100_000, click);
             let loudest = (0..sound.len()).max_by(|a, b| sound[*a].total_cmp(&sound[*b]));
             let late = loudest.unwrap() as f64 / 1600.0 - frame;
-            assert!((-earliest..0.5).contains(&late), "{frame}: {late}");
+            assert!(late.abs() < farthest, "{frame}: {late}");
+        }
+    }
+
+    #[test]
+    fn beeps_on_the_named_ramps_are_heard_on_their_frame() {
+        for preset in uncut_core::plan::RAMP_PRESETS {
+            let curve = SpeedCurve::new(&preset.keys(240.0)).unwrap();
+            let pace = Pace::ramp(curve.clone(), 0.0, 1600.0);
+            let late = |frame: f64| {
+                let from = ((frame - 8.0) * 1600.0) as i64;
+                let sound = beep(curve.source_frames(frame) / 30.0);
+                (first_loud(&at_pace(&pace, from, 24_000, sound)) / 1600.0 - 8.0) / 30.0
+            };
+            let lates: Vec<_> = (1..=22).map(|n| late(f64::from(n) * 10.0)).collect();
+            let mean = lates.iter().sum::<f64>() / lates.len() as f64;
+            let is_near = lates.iter().all(|late| late.abs() < 0.055);
+            assert!(mean.abs() < 0.02 && is_near, "{}: {lates:?}", preset.id);
         }
     }
 }

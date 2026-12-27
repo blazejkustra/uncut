@@ -1,4 +1,8 @@
 # Meant differences from the TypeScript app: the case, what the judge says of it, and why. Anything else it says stays a failure.
-pitch-quarter	-3.1 dB more of some frequencies	Accepted on 27 December 2026: the pitch is kept, and a 1:1 match with atempo is not wanted.
-pitch-of-44100	-75.0 cents higher	Accepted on 27 December 2026: the pitch is kept, and a 1:1 match with atempo is not wanted.
 ramp-is-silent	a window is off by more than 0.5 dB, 2182 samples late	a ramp takes the sound through the same curve, where the TypeScript app plays none
+gain-keys-speed	-77 samples late	a kept pitch is heard at its moment, where atempo is early, by 50 ms at a tenth of the speed
+pitch-slowest	2.6 dB louder in a second, 80.0 ms late, 80.0 ms late in a second, 7.9 dB more of some frequencies	a kept pitch is heard at its moment, where atempo is early, by 50 ms at a tenth of the speed
+pitch-quarter	-2.8 dB louder in a second, 46.0 ms late, 65.0 ms late in a second, -8.6 dB more of some frequencies	a kept pitch is heard at its moment, where atempo is early, by 50 ms at a tenth of the speed
+pitch-four-times	45.0 cents higher	a voice that goes up and down is heard at its moment: against the exact sound no second is off by its pitch, atempo's are
+pitch-of-44100	11.0 ms late, 155.0 cents higher	each tick has a pitch of its own, and a kept pitch is heard at its moment, where atempo is early, by 50 ms at a tenth of the speed
+rate-44100	a window is off by more than 0.5 dB	a cut in a sound fades for 3 ms, so that it is no click

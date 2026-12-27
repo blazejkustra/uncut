@@ -10,10 +10,15 @@ const PIECE: usize = 2 * HOP;
 /// Two pieces, so that what goes beyond an end of one doesn't come in at the other.
 const LENGTH: usize = 2 * PIECE;
 
-/// For a piece after one that lies too late: the farthest it may be moved back, and how late it may
-/// then still lie itself.
-const FARTHEST_BACK: f32 = 795.0;
-const LATEST: f32 = 958.0;
+/// How far a piece may lie from where it belongs.
+pub const FARTHEST: i64 = HOP as i64 / 2;
+/// What of a full likeness a piece that far away loses.
+const DISTANCE_COSTS: f32 = 0.5;
+/// Quieter than this, the mean square of a piece is silence.
+const SILENCE: f64 = 1e-9;
+/// A piece with less than this of the sound around it is judged as if it had as much: what the
+/// transform makes of it is rounding.
+const FAINT: f64 = 1e-9;
 
 type Plans = (Arc<dyn RealToComplex<f32>>, Arc<dyn ComplexToReal<f32>>);
 
@@ -26,9 +31,6 @@ static PLANS: LazyLock<Plans> = LazyLock::new(|| {
 });
 
 /// Finds where a piece of sound goes on best from another one.
-///
-/// The numbers above and the weights are fitted to the places that ffmpeg's atempo, which the app
-/// exported with so far, takes its pieces of noise and voices from.
 pub struct Matcher {
     forward: Arc<dyn RealToComplex<f32>>,
     backward: Arc<dyn ComplexToReal<f32>>,
@@ -65,10 +67,10 @@ impl Default for Matcher {
 }
 
 impl Matcher {
-    /// By how much to move the coming piece, so that its first half goes with the last piece's
-    /// second half. The last one lies `drift` after the place it belongs. None when nothing is
-    /// alike, as in silence.
-    pub fn best_move(&mut self, last: &[[f32; 2]], coming: &[[f32; 2]], drift: i64) -> Option<i64> {
+    /// By how much to move a piece from where it belongs, so that it goes on from the last one.
+    /// `last` is what would follow that one, a hop long. `coming` is two hops of the sound, from
+    /// the first place on that the piece may begin at. In silence it stays where it belongs.
+    pub fn best_move(&mut self, last: &[[f32; 2]], coming: &[[f32; 2]]) -> i64 {
         self.correlate(last, coming);
         // What is left of it is a rounding error.
         self.product[0].im = 0.0;
@@ -76,7 +78,7 @@ impl Matcher {
         self.backward
             .process_with_scratch(&mut self.product, &mut self.alike, &mut self.scratch)
             .expect("buffers of the plan's lengths");
-        self.most_alike(drift as f32)
+        self.most_alike(power(last), coming)
     }
 
     fn correlate(&mut self, last: &[[f32; 2]], coming: &[[f32; 2]]) {
@@ -97,18 +99,34 @@ impl Matcher {
         }
     }
 
-    fn most_alike(&self, drift: f32) -> Option<i64> {
-        let hop = HOP as i64;
-        let mut best = (None, 0.0);
-        for moved in 1 - hop..=hop {
-            let shift = (moved - hop).rem_euclid(LENGTH as i64) as usize;
-            let score = self.alike[shift] * weight(moved as f32, drift);
+    fn most_alike(&self, last: f64, coming: &[[f32; 2]]) -> i64 {
+        let silence = SILENCE * HOP as f64;
+        let faint = silence.max(FAINT * power(coming));
+        let last = last.max(silence);
+        let mut there = power(&coming[..HOP]);
+        let mut best = (0, 0.0);
+        for (place, moved) in (-FARTHEST..=FARTHEST).enumerate() {
+            let loudness = (last * there.max(faint)).sqrt() as f32;
+            let alike = self.alike[place] / LENGTH as f32 / loudness;
+            let distance = moved as f32 / FARTHEST as f32;
+            let score = alike * (1.0 - DISTANCE_COSTS * distance * distance);
             if score > best.1 {
-                best = (Some(moved), score);
+                best = (moved, score);
+            }
+            if place < HOP {
+                there += square(coming[place + HOP]) - square(coming[place]);
             }
         }
         best.0
     }
+}
+
+fn power(sound: &[[f32; 2]]) -> f64 {
+    sound.iter().copied().map(square).sum()
+}
+
+fn square(sides: [f32; 2]) -> f64 {
+    f64::from(stronger(sides)).powi(2)
 }
 
 fn stronger([left, right]: [f32; 2]) -> f32 {
@@ -116,18 +134,5 @@ fn stronger([left, right]: [f32; 2]) -> f32 {
         left
     } else {
         right
-    }
-}
-
-/// How much a move is worth: less the farther it takes the piece from where it belongs.
-fn weight(moved: f32, drift: f32) -> f32 {
-    let hop = HOP as f32;
-    let late = drift + moved;
-    if drift < 0.0 {
-        (hop * hop - late * late).max(0.0) * (hop - moved)
-    } else {
-        let from_first = (FARTHEST_BACK + moved).max(0.0);
-        let to_last = (LATEST - late).max(0.0);
-        from_first.powf(0.63) * to_last.powf(1.55)
     }
 }
