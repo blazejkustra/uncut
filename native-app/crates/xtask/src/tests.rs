@@ -22,9 +22,9 @@ const LONG: [&str; 3] = ["uncut ui", "uncut-server all", "uncut-mac all"];
 const ALONE: [&str; 7] = [
     "uncut-mac player",
     "uncut-mac capture",
+    "uncut-mac copies",
     "uncut-engine all",
     "uncut-engine player",
-    "uncut-script attacks",
     "uncut-audio live",
     "uncut-audio realtime",
 ];

@@ -9119,6 +9119,7 @@ version = "0.0.1"
 dependencies = [
  "libm",
  "rquickjs",
+ "rustix",
  "serde_json",
  "smallvec",
  "tempfile",

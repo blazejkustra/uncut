@@ -4,9 +4,16 @@ mod common;
 
 use std::fs;
 use std::os::unix::fs::symlink;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use common::Desk;
+use rustix::time::{ClockId, clock_gettime};
+
+/// What this thread has worked, so that other programs don't count.
+fn processor_time() -> Duration {
+    let time = clock_gettime(ClockId::ThreadCPUTime);
+    Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
+}
 
 fn refused(desk: &Desk, body: &str, part: &str) {
     let message = desk.refusal(body);
@@ -184,11 +191,14 @@ fn endless_work_is_stopped() {
             .to_owned(),
         "/^(a+)+$/.test('a'.repeat(40) + 'b')".to_owned(),
     ] {
-        let started = Instant::now();
+        let started = processor_time();
         let message = desk.refusal(&body);
         let is_known = message.contains(stopped) || message.contains("call stack");
         assert!(is_known, "{body}: {message}");
-        assert!(started.elapsed() < Duration::from_secs(2), "{body}");
+        assert!(
+            processor_time() - started < Duration::from_secs(2),
+            "{body}"
+        );
     }
     for call in [
         "indexOf(1)",
@@ -214,10 +224,10 @@ fn endless_work_is_stopped() {
         "with(0, 1)",
         "find(() => 0)",
     ] {
-        let started = Instant::now();
+        let started = processor_time();
         let message = desk.refusal(&format!("{sparse} list.{call}"));
         assert!(
-            started.elapsed() < Duration::from_secs(2),
+            processor_time() - started < Duration::from_secs(2),
             "{call}: {message}"
         );
         let long = format!(
@@ -226,7 +236,7 @@ fn endless_work_is_stopped() {
         );
         let message = desk.refusal(&long);
         assert!(
-            started.elapsed() < Duration::from_secs(2),
+            processor_time() - started < Duration::from_secs(2),
             "{long}: {message}"
         );
     }
@@ -240,10 +250,10 @@ fn endless_work_is_stopped() {
         "`${list}`",
         "Object.entries(list).length + new Uint8Array(list)",
     ] {
-        let started = Instant::now();
+        let started = processor_time();
         let message = desk.refusal(&format!("{sparse} {body}"));
         assert!(
-            started.elapsed() < Duration::from_secs(3),
+            processor_time() - started < Duration::from_secs(3),
             "{body}: {message}"
         );
     }
@@ -257,13 +267,13 @@ fn a_proxy_cannot_lie_about_its_length() {
 #[test]
 fn endless_loading_is_stopped_too() {
     let desk = Desk::new();
-    let started = Instant::now();
+    let started = processor_time();
     not_loaded(
         &desk,
         "while (true) {} export default () => [];",
         "took longer than 5000 ms",
     );
-    assert!(started.elapsed() < Duration::from_secs(8));
+    assert!(processor_time() - started < Duration::from_secs(8));
 }
 
 #[test]
@@ -318,9 +328,9 @@ fn nodes_have_a_largest_number_and_depth() {
         "more than 64 deep",
     );
     let wide = "const list = [rect({ w: 1, h: 1 })]; for (let i = 0; i < 40; i++) list.push(list.slice()); return list";
-    let started = Instant::now();
+    let started = processor_time();
     let _ = desk.draw(wide, 0.0);
-    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(processor_time() - started < Duration::from_secs(3));
 }
 
 #[test]

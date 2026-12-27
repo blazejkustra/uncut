@@ -24,4 +24,5 @@ uncut-model.workspace = true
 uncut-scene.workspace = true
 
 [dev-dependencies]
+rustix = { workspace = true, features = ["time"] }
 tempfile.workspace = true
