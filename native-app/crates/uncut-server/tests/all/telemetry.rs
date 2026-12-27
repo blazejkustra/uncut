@@ -40,9 +40,18 @@ fn heard(makers: &Web) -> Vec<(String, Facts)> {
 }
 
 fn film(makers: &Web, settings: &Value) -> (Talk, Telemetry) {
+    film_with(makers, settings, &[], |options| options)
+}
+
+fn film_with(
+    makers: &Web,
+    settings: &Value,
+    variables: &[(&str, &str)],
+    change: impl FnOnce(Options) -> Options,
+) -> (Talk, Telemetry) {
     let mut kept = None;
     let plan = json!([[{ "text": "A secret answer" }]]);
-    let talk = Talk::with(&plan, &[], |options| {
+    let talk = Talk::with(&plan, variables, |options| {
         fs::create_dir_all(&options.data_folder).unwrap();
         let file = options.data_folder.join("settings.json");
         fs::write(file, settings.to_string()).unwrap();
@@ -55,7 +64,7 @@ fn film(makers: &Web, settings: &Value) -> (Talk, Telemetry) {
         kept = Some(telemetry.clone());
         Options {
             telemetry: Some(telemetry),
-            ..options
+            ..change(options)
         }
     });
     (talk, kept.unwrap())
@@ -102,6 +111,58 @@ fn an_export_and_a_turn_are_told_in_numbers() {
     assert!(turn.keys().eq(known), "{turn:?}");
     let all: String = makers.asked().into_iter().map(|asked| asked.body).collect();
     assert!(!all.contains("secret") && !all.contains("Users"), "{all}");
+}
+
+fn begin_export(talk: &mut Talk, frames: u32) -> (u64, Value) {
+    let mut title = insert_title("title", 0);
+    title["item"]["duration"] = frames.into();
+    talk.client.ok("project.edit", json!({ "ops": [title] }));
+    let jobs = talk.client.request("export.jobs", json!({}));
+    let output = talk.server.work().join("secret name.mp4");
+    let asked = json!({ "output": output, "quality": "draft", "loudness": "off" });
+    let started = talk.client.ok("export.start", asked);
+    (jobs, started["jobId"].clone())
+}
+
+#[test]
+fn what_fails_is_told_as_a_fixed_word() {
+    let makers = makers();
+    let no_agent = [("UNCUT_CLAUDE", "/usr/bin/false")];
+    let (mut talk, telemetry) = film_with(&makers, &json!({}), &no_agent, |options| Options {
+        export_worker: "/usr/bin/false".into(),
+        ..options
+    });
+    let (jobs, _) = begin_export(&mut talk, 30);
+    let is_over = |jobs: &Value| jobs[0]["finishedAt"].is_string();
+    talk.client.event_where(jobs, is_over);
+    let turn = talk.send("a secret prompt");
+    assert_eq!(talk.over(&turn)["status"], "error");
+    telemetry.finish();
+    let events = heard(&makers);
+    let names: Vec<&str> = events.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["app:start", "export:fail", "agent:turn", "agent:fail"]
+    );
+    assert_eq!(events[1].1["code"], "encode");
+    assert_eq!(events[2].1["outcome"], "error");
+    assert!(events[3].1["code"].is_string());
+    let all: String = makers.asked().into_iter().map(|asked| asked.body).collect();
+    assert!(!all.contains("secret") && !all.contains("/usr"), "{all}");
+}
+
+#[test]
+fn a_cancelled_export_is_told() {
+    let makers = makers();
+    let (mut talk, telemetry) = film(&makers, &json!({}));
+    let (jobs, id) = begin_export(&mut talk, 20_000);
+    let renders = |jobs: &Value| jobs[0]["phase"] == "rendering";
+    talk.client.event_where(jobs, renders);
+    talk.client.ok("export.cancel", json!({ "jobId": id }));
+    let is_over = |jobs: &Value| jobs[0]["finishedAt"].is_string();
+    talk.client.event_where(jobs, is_over);
+    telemetry.finish();
+    assert_eq!(heard(&makers)[1].0, "export:cancel");
 }
 
 #[test]
