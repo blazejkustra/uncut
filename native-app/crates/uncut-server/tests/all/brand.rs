@@ -2,10 +2,15 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::pin::pin;
+use std::sync::Arc;
+use std::task::{Context, Poll, Wake, Waker};
+use std::thread::{self, Thread};
 
 use crate::support::sounds::{Source, say};
-use crate::support::{Connection, Server};
+use crate::support::{Connection, Server, service};
 use serde_json::{Value, json};
+use uncut_protocol::{BrandGet, Nothing, call};
 
 const LOGO: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 20"><path fill="#0a7cff" d="M0 0h80v20H0z"/></svg>"##;
 const PAGE: &str = r##"<html><head><title>Acme</title>
@@ -160,4 +165,32 @@ fn skills_of_a_project_load_after_a_yes_and_ask_again_when_a_file_changes() {
     assert_ne!(again["key"], ask["key"]);
     let refused = client.error("brand.trustProjectSkills", answer);
     assert!(refused.to_string().contains("changed"), "{refused}");
+}
+
+struct Unpark(Thread);
+
+impl Wake for Unpark {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+fn without_a_runtime<T>(work: impl Future<Output = T>) -> T {
+    let mut work = pin!(work);
+    let waker = Waker::from(Arc::new(Unpark(thread::current())));
+    loop {
+        match work.as_mut().poll(&mut Context::from_waker(&waker)) {
+            Poll::Ready(done) => return done,
+            Poll::Pending => thread::park(),
+        }
+    }
+}
+
+#[test]
+fn the_window_can_ask_for_the_brand_before_anything_else() {
+    let folder = tempfile::tempdir().unwrap();
+    let service = service(folder.path());
+    let client = service.client();
+    let state = without_a_runtime(call::<BrandGet>(&client, Nothing {})).unwrap();
+    assert!(state.kits.is_empty());
 }
