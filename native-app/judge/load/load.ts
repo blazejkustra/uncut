@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -9,11 +9,14 @@ import { drawWithScripts, prepareProjects, projectDir, type ProjectName } from "
 import { powerSource, stopOrphans, usageDuring, usageFor } from "./tools.ts";
 
 const USAGE = `node load.ts <row> [--app typescript] [--runs 3]
-rows: prepare, ROWS`;
+rows: prepare, ROWS
+UNCUT_LOAD_PROXIES=on lets the app play small copies of the footage.`;
 const IDLE_SECONDS = 60;
 const SETTLE_MS = 15_000;
 const EDITS_PER_RUN = 20;
 const SPLIT_FRAME = 7;
+const COPY_LIMIT_MS = 5 * 60_000;
+const USES_PROXIES = (process.env.UNCUT_LOAD_PROXIES ?? "off") !== "off";
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 type Sample = Record<string, unknown>;
@@ -56,6 +59,16 @@ async function withApp<T>(app: AppUnderTest, folder: string, name: ProjectName, 
   }
 }
 
+/** Until a small copy is there and none is being made. */
+async function untilCopied(dir: string) {
+  const folder = join(dir, ".cache/proxies");
+  for (const until = Date.now() + COPY_LIMIT_MS; Date.now() < until; await wait(1000)) {
+    const files = existsSync(folder) ? readdirSync(folder) : [];
+    if (files.length && files.every((file) => /^[^.].*\.mp4$/.test(file))) return wait(SETTLE_MS);
+  }
+  throw new Error("the footage never got its small copies");
+}
+
 const idle = (app: AppUnderTest, folder: string) =>
   withApp(app, folder, "heavy", async (running, dir) => {
     await running.openProject(dir);
@@ -69,6 +82,7 @@ const play = (name: ProjectName) => (app: AppUnderTest, folder: string) =>
   withApp(app, folder, name, async (running, dir) => {
     await running.openProject(dir);
     await wait(SETTLE_MS);
+    if (USES_PROXIES) await untilCopied(dir);
     const { usage } = await usageDuring(running.pid, running.playThrough);
     return usage;
   });
@@ -130,6 +144,7 @@ const exportRow = ({ project, request }: (typeof EXPORTS)[string]): Row => ({
 const ROWS: Record<string, Row> = {
   idle: { shown: ["cpuPercent", "gpuPercent", "idleWakeupsPerSecond", "interruptWakeupsPerSecond", "watts", "peakRssMb", "peakFootprintMb"], run: idle },
   play: { shown: USAGE_SHOWN, run: play("heavy") },
+  "play-stack": { shown: USAGE_SHOWN, run: play("stack") },
   "play-motion": { shown: USAGE_SHOWN, run: play("motion") },
   launch: { shown: ["windowMs", "firstPaintMs", "lastPaintMs"], warmUps: 1, run: async (app, folder) => ({ ...(await app.timeLaunch(join(folder, "data"))) }) },
   "open-heavy": { shown: ["firstPictureMs"], warmUps: 1, run: open("heavy") },

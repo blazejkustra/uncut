@@ -7,7 +7,7 @@ import { REPOSITORY } from "./core.ts";
 const APP = join(REPOSITORY, "native-app");
 const COPIED = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo", "c", "crates", "assets"];
 /** What the code takes from the repository around it. */
-const SHARED = ["spec", "assets", "plugins"];
+const SHARED = ["spec", "assets", "plugins", "packages/plugin-sdk/src"];
 
 /** One test: its crate, its file under tests/ (or "lib" for one beside the code) and its name. */
 export type TestName = readonly [crate: string, file: string, test: string];
@@ -30,6 +30,11 @@ export class BrokenCopy {
     mkdirSync(this.#app);
     for (const name of COPIED.filter((name) => existsSync(join(APP, name)))) cpSync(join(APP, name), join(this.#app, name), { recursive: true });
     for (const name of SHARED) cpSync(join(REPOSITORY, name), join(this.#scratch, name), { recursive: true });
+  }
+
+  /** Adds a folder of native-app that only some tests use. */
+  add(name: string) {
+    cpSync(join(APP, name), join(this.#app, name), { recursive: true });
   }
 
   #cargo([crate, file]: TestName, ...more: ReadonlyArray<string>) {
