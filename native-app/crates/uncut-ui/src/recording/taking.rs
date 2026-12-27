@@ -405,6 +405,7 @@ impl Recording {
             && let Some(take) = &mut taking.take
         {
             take.pause();
+            taking.seconds = take.seconds();
             if taking.plays {
                 self.models.transport.read(cx).pause();
             }
