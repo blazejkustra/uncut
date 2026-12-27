@@ -134,7 +134,7 @@ impl Focusable for Menu {
 }
 
 const NARROWEST: f32 = 180.0;
-const WIDEST: f32 = 320.0;
+const WIDEST: f32 = 360.0;
 /// The pointer may cross other entries on its way to the menu beside.
 const TURNS_AFTER: Duration = Duration::from_millis(180);
 /// Letters typed faster than this look for a word together.

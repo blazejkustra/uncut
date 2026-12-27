@@ -193,7 +193,7 @@ fn folder(models: &Models, cx: &App) -> Option<AnyElement> {
         .flex_col()
         .items_start()
         .child(note(shown))
-        .child(button);
+        .child(div().ml(px(-8.0)).child(button));
     Some(rows.into_any_element())
 }
 

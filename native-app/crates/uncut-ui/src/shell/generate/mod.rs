@@ -14,7 +14,7 @@ use gpui::{
     IntoElement, ParentElement as _, Render, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Task, Window, div, px,
 };
-use gpui_kit::component::input::{Enter, InputEvent, Textarea, TextareaState};
+use gpui_kit::component::input::{Enter, InputEvent, TextareaState};
 use uncut_protocol::{GenerateKind, GenerateOptions, GenerateRequest, GeneratorInfo, KeyProvider};
 
 pub use self::again::draft_of;
@@ -26,7 +26,7 @@ use crate::making::{
     Making, about, cost, first_length, is_same, is_voiceover, name_of, options_of, runs,
 };
 use crate::parts::{
-    Button, Look as _, Scrollbar, Segments, bottom_fade, icon, nothing, ring, words,
+    Button, Look as _, Scrollbar, Segments, bare_textarea, bottom_fade, icon, nothing, ring, words,
 };
 use crate::setup::machine;
 use crate::shell::key_form::KeyForm;
@@ -332,10 +332,7 @@ impl Generate {
         let is_focused = self.prompt.read(cx).focus_handle(cx).is_focused(window);
         let label = generator.prompt_label.clone();
         let label = label.unwrap_or_else(|| "What to make".to_string());
-        let field = Textarea::new(&self.prompt)
-            .appearance(false)
-            .bordered(false)
-            .aria_label(label);
+        let field = bare_textarea(label, &self.prompt, theme::BODY);
         div()
             .rounded(theme::RADIUS_BLOCK)
             .bg(theme::RAISED)
@@ -463,7 +460,6 @@ impl Render for Generate {
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .px(px(SIDE))
-                    .pt(px(4.0))
                     .pb(px(16.0))
                     .flex()
                     .flex_col()

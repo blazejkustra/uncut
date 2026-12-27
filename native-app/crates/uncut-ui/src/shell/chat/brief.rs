@@ -4,11 +4,11 @@ use gpui::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use gpui_kit::component::input::{Textarea, TextareaState};
+use gpui_kit::component::input::TextareaState;
 
 use super::PlanPage;
 use crate::agent::{Fact, KINDS, Order, Plan, Topic};
-use crate::parts::{Button, Look as _, Select, words};
+use crate::parts::{Button, Look as _, Select, bare_textarea, words};
 use crate::theme;
 
 const NAMES: f32 = 112.0;
@@ -149,10 +149,7 @@ impl PlanPage {
 
     fn brief_fields(&self, form: &BriefForm, cx: &mut Context<Self>) -> AnyElement {
         let fields = form.fields.iter().map(|(topic, field)| {
-            let field = Textarea::new(field)
-                .appearance(false)
-                .bordered(false)
-                .aria_label(topic.name());
+            let field = bare_textarea(topic.name(), field, theme::BODY);
             let field = div()
                 .rounded(theme::RADIUS_CONTROL)
                 .bg(theme::RAISED)

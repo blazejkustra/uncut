@@ -147,6 +147,8 @@ impl OnPicture {
         let wide = px((bounds.w * sight.scale) as f32).max(px(LEAST_WIDTH));
         let letters = (look.place.size * sight.scale).clamp(LETTERS.0, LETTERS.1) as f32;
         let field = Textarea::new(&self.typing.as_ref()?.input)
+            .text_size(px(letters))
+            .line_height(px(letters * height.max(1.1)))
             .appearance(false)
             .bordered(false)
             .aria_label("Text in the picture");
@@ -161,8 +163,6 @@ impl OnPicture {
             .border_1()
             .border_color(theme::ACCENT)
             .occlude()
-            .text_size(px(letters))
-            .line_height(px(letters * height.max(1.1)))
             .font_weight(gpui::FontWeight(weight))
             .text_color(theme::WHITE)
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())

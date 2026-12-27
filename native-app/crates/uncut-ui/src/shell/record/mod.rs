@@ -198,6 +198,8 @@ impl Record {
         };
         let button = Button::quiet("record-source", shortened(&name, 26))
             .named(format!("Screen or window, {name}"))
+            .size(theme::SMALL)
+            .filled()
             .height(theme::DENSE)
             .chevron()
             .on_press(move |_, window, cx| picker::open(&recording, window, cx));
@@ -278,7 +280,7 @@ impl Record {
             let recording = self.recording.read(cx);
             (recording.choice().clone(), recording.there().clone())
         };
-        let level = (choice.microphone.is_on()).then(|| {
+        let level = choice.microphone.of(&there.microphones).map(|_| {
             let live = &self.recording.read(cx).live;
             meter("record-meter", live.level(), live.peak())
         });
@@ -491,7 +493,6 @@ impl Render for Record {
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .px(px(SIDE))
-            .pt(px(4.0))
             .pb(px(16.0))
             .flex()
             .flex_col()

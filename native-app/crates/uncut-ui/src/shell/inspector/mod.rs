@@ -202,7 +202,7 @@ impl Inspector {
             .flex()
             .flex_none()
             .items_center()
-            .h(px(44.0))
+            .h(px(theme::HEAD))
             .px(px(8.0))
             .child(tab("Inspector", Tab::Values))
             .child(tab("History", Tab::History))

@@ -764,7 +764,7 @@ impl Welcome {
             .flex()
             .flex_col()
             .child(field)
-            .child(div().mt(px(18.0)).ml(px(-2.0)).child(self.actions(cx)))
+            .child(div().mt(px(18.0)).ml(px(-8.0)).child(self.actions(cx)))
             .child(div().mt(px(50.0)).child(projects))
     }
 
@@ -875,11 +875,8 @@ fn agent_state(cx: &App) -> Option<AnyElement> {
         Err(Lack::Program) => "Install Claude Code or Codex".to_string(),
     };
     let button = Button::quiet("agent-setup", missing).with_icon(Icon::Warning);
-    Some(
-        button
-            .on_press(|_, _, cx| open_settings(Page::Agent, cx))
-            .into_any_element(),
-    )
+    let button = button.on_press(|_, _, cx| open_settings(Page::Agent, cx));
+    Some(div().mr(px(-8.0)).child(button).into_any_element())
 }
 
 pub fn choose_project(window: &mut Window, cx: &mut App) {

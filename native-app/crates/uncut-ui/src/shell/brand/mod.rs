@@ -94,7 +94,6 @@ impl Render for BrandLibrary {
                     .flex()
                     .flex_none()
                     .px(px(SIDE))
-                    .pt(px(4.0))
                     .pb(px(10.0))
                     .child(self.shelves(cx)),
             )

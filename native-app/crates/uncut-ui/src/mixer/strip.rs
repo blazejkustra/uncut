@@ -357,6 +357,7 @@ impl Strips {
             .flex_1()
             .min_w_0()
             .h_full()
+            .ml(px(-6.0))
             .pl(px(6.0))
             .overflow_y_scroll()
             .flex()

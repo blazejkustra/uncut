@@ -176,7 +176,7 @@ impl Library {
         let names = div()
             .flex_1()
             .min_w_0()
-            .child(words(media.name.clone(), theme::SMALL, theme::TEXT).truncate())
+            .child(words(media.name.clone(), theme::SMALL, theme::TEXT).file_name())
             .child(words(about, theme::TINY, theme::TEXT_3).truncate());
         let marks = self.marks(media, cx);
         let length = has_length.then(|| {

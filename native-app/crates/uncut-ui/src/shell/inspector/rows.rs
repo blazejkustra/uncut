@@ -18,7 +18,7 @@ use crate::timeline::board::{Board, Clip};
 use crate::timeline::plan::{
     self, Planned, for_all, has_place, is_keyed, key_value, keys_of, property_of,
 };
-use crate::values::effects::Param;
+use crate::values::effects::{MASK, Param};
 use crate::values::{
     Keep, Shared, Value, apply, is_sound, local_frame, named, offered, shared, value_field,
     value_slider,
@@ -35,7 +35,7 @@ pub struct Items<'a> {
 }
 
 pub const NAME: f32 = 84.0;
-pub const FIELD: f32 = 58.0;
+pub const FIELD: f32 = 64.0;
 pub const KEY: f32 = 16.0;
 
 pub fn row(name: impl Into<SharedString>, control: impl IntoElement) -> AnyElement {
@@ -190,7 +190,7 @@ impl<'a> Items<'a> {
                     .width(FIELD)
                     .disabled(self.locked.clone()),
             )
-            .children(self.has_keys().then(|| {
+            .children(self.keeps_room_for_key(value).then(|| {
                 div()
                     .flex_none()
                     .size(px(KEY))
@@ -199,9 +199,14 @@ impl<'a> Items<'a> {
             .into_any_element()
     }
 
-    /// Rows without a key then keep its place, so that the numbers stand in one line.
-    fn has_keys(&self) -> bool {
-        !is_sound(self.board, self.lead)
+    /// A value among others with keys keeps the room of one too, so that the numbers line up.
+    fn keeps_room_for_key(&self, value: Value) -> bool {
+        let is_among_keys = match value {
+            Value::Width | Value::Height | Value::Rotation | Value::Radius => true,
+            Value::Effect(param) => param.module == MASK,
+            _ => false,
+        };
+        (is_among_keys || property_of(value).is_some()) && !is_sound(self.board, self.lead)
     }
 
     /// Two short values side by side.

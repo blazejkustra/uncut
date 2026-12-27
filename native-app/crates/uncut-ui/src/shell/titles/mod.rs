@@ -166,7 +166,18 @@ impl TitleLibrary {
     }
 
     fn heading(group: Group) -> AnyElement {
-        Self::titled("group", group.name(), theme::BODY, theme::TEXT_2)
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .h(px(36.0))
+            .child(Self::titled(
+                "group",
+                group.name(),
+                theme::BODY,
+                theme::TEXT_2,
+            ))
+            .into_any_element()
     }
 
     fn titled(kind: &str, name: &'static str, size: theme::Type, colour: gpui::Rgba) -> AnyElement {
@@ -174,8 +185,6 @@ impl TitleLibrary {
             .id(SharedString::from(format!("{kind}-heading-{name}")))
             .role(Role::Heading)
             .aria_label(name)
-            .pt(px(10.0))
-            .pb(px(6.0))
             .into_any_element()
     }
 
@@ -184,6 +193,11 @@ impl TitleLibrary {
         if group == Group::Stickers {
             let sheets = STICKERS.iter().flat_map(|(name, tiles)| {
                 let label = Self::titled("stickers", name, theme::SMALL, theme::TEXT_3);
+                let label = div()
+                    .pt(px(10.0))
+                    .pb(px(6.0))
+                    .child(label)
+                    .into_any_element();
                 [
                     Some(label),
                     Some(self.stickers(name, tiles, cx)),
@@ -314,7 +328,6 @@ impl Render for TitleLibrary {
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .px(px(SIDE))
-            .pt(px(4.0))
             .pb(px(16.0))
             .flex()
             .flex_col()

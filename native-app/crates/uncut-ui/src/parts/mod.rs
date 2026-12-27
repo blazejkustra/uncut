@@ -14,16 +14,17 @@ mod sheet;
 mod slider;
 mod switch;
 mod text_field;
+mod tip;
 mod toast;
 
 use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
 use gpui::{
-    AnyElement, AnyView, App, AppContext as _, BoxShadow, Context, Div, ElementId, FontFeatures,
-    InteractiveElement as _, IntoElement, MouseButton, ObjectFit, ParentElement as _, Render,
-    RenderImage, Rgba, Role, SharedString, Stateful, StatefulInteractiveElement as _,
-    StyleRefinement, Styled, StyledImage as _, Svg, Window, div, img, point, px, svg,
+    AnyElement, App, BoxShadow, Div, ElementId, FontFeatures, InteractiveElement as _, IntoElement,
+    MouseButton, ObjectFit, ParentElement as _, RenderImage, Rgba, Role, SharedString, Stateful,
+    StatefulInteractiveElement as _, StyleRefinement, Styled, StyledImage as _, Svg, Window, div,
+    img, point, px, svg,
 };
 use gpui_kit::base::SelectableText;
 
@@ -40,7 +41,8 @@ pub use select::Select;
 pub use sheet::{Popups, go_home, leave_after_click, popups, sheet, sheet_with};
 pub use slider::Slider;
 pub use switch::Switch;
-pub use text_field::{TextField, bare_input};
+pub use text_field::{TextField, bare_input, bare_textarea};
+pub use tip::Tip;
 pub use toast::{Toast, Toasts};
 
 use crate::assets::Icon;
@@ -57,6 +59,13 @@ pub trait Look: Styled + Sized {
     /// Digits of one width, for times, sizes and values.
     fn figures(self) -> Self {
         self.font_features(figures())
+    }
+
+    /// Cut short in the middle: the ends of file names tell takes apart.
+    fn file_name(self) -> Self {
+        self.overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis_middle()
     }
 
     fn popover(self) -> Self {
@@ -149,6 +158,7 @@ pub fn nothing(title: impl Into<SharedString>, next: impl Into<SharedString>) ->
         words(text, theme::BODY, colour)
             .whitespace_normal()
             .text_center()
+            .max_w(px(300.0))
     };
     div()
         .id("nothing")
@@ -197,53 +207,4 @@ pub fn kept<T: gpui::Render>(
     let mut around = div();
     *around.style() = place;
     around.child(view.clone()).into_any_element()
-}
-
-pub struct Tip {
-    name: SharedString,
-    key: SharedString,
-    reason: Option<SharedString>,
-}
-
-impl Tip {
-    pub fn view(
-        name: SharedString,
-        key: SharedString,
-        reason: Option<SharedString>,
-    ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
-        move |_, cx| {
-            let tip = Self {
-                name: name.clone(),
-                key: key.clone(),
-                reason: reason.clone(),
-            };
-            cx.new(|_| tip).into()
-        }
-    }
-}
-
-impl Render for Tip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let line =
-            div()
-                .flex()
-                .gap(px(8.0))
-                .child(words(self.name.clone(), theme::SMALL, theme::TEXT));
-        let line = match self.key.is_empty() {
-            true => line,
-            false => line.child(words(self.key.clone(), theme::SMALL, theme::TEXT_2)),
-        };
-        div()
-            .popover()
-            .max_w(px(260.0))
-            .rounded(theme::RADIUS_CONTROL)
-            .px(px(8.0))
-            .py(px(4.0))
-            .child(line)
-            .children(
-                self.reason
-                    .clone()
-                    .map(|reason| words(reason, theme::SMALL, theme::TEXT_2).whitespace_normal()),
-            )
-    }
 }

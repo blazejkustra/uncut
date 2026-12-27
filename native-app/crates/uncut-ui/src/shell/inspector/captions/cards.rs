@@ -283,6 +283,7 @@ impl CaptionCards {
             .child(crate::parts::bare_input(
                 format!("Word: {}", typing.before).into(),
                 &typing.input,
+                theme::BODY,
             ))
             .into_any_element()
     }

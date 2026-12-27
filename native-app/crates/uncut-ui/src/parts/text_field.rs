@@ -1,13 +1,14 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Entity, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
-    RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    RenderOnce, Rgba, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
+    div, px,
 };
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
 
 use super::{Button, Look as _, icon, sentence};
 use crate::assets::Icon;
-use crate::theme;
+use crate::theme::{self, Type};
 
 #[derive(IntoElement)]
 pub struct TextField {
@@ -16,6 +17,7 @@ pub struct TextField {
     icon: Option<Icon>,
     error: Option<SharedString>,
     height: f32,
+    ground: Rgba,
 }
 
 impl TextField {
@@ -26,11 +28,18 @@ impl TextField {
             icon: None,
             error: None,
             height: theme::CONTROL,
+            ground: theme::RAISED,
         }
     }
 
     pub fn with_icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// Lies on a card, which has the ground a field has elsewhere.
+    pub fn on_card(mut self) -> Self {
+        self.ground = theme::HOVER;
         self
     }
 
@@ -40,9 +49,23 @@ impl TextField {
     }
 }
 
+/// The kit's textarea without its own frame, in the text size of what it stands for.
+pub fn bare_textarea(
+    name: impl Into<SharedString>,
+    input: &Entity<TextareaState>,
+    size: Type,
+) -> Textarea {
+    Textarea::new(input)
+        .type_size(size)
+        .appearance(false)
+        .bordered(false)
+        .aria_label(name)
+}
+
 /// The kit's input without its own frame.
-pub fn bare_input(name: SharedString, input: &Entity<InputState>) -> Input {
+pub fn bare_input(name: SharedString, input: &Entity<InputState>, size: Type) -> Input {
     Input::new(input)
+        .type_size(size)
         .appearance(false)
         .bordered(false)
         .focus_bordered(false)
@@ -79,7 +102,7 @@ impl RenderOnce for TextField {
             .h(px(self.height))
             .when(self.icon.is_some(), |it| it.pl(px(8.0)))
             .rounded(theme::RADIUS_CONTROL)
-            .bg(theme::RAISED)
+            .bg(self.ground)
             .border_1()
             .border_color(border)
             .when(!is_focused && self.error.is_none(), |it| {
@@ -87,7 +110,7 @@ impl RenderOnce for TextField {
             })
             .cursor_text()
             .children(self.icon.map(|name| icon(name, 14.0, theme::TEXT_3)))
-            .child(bare_input(self.name, &self.input).flex_1())
+            .child(bare_input(self.name, &self.input, theme::BODY).flex_1())
             .children(clear);
         div()
             .flex()

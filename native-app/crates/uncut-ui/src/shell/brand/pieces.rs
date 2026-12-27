@@ -8,11 +8,13 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Window, div, img, px,
 };
 use gpui::{ObjectFit, StyledImage as _};
-use gpui_kit::component::input::{Textarea, TextareaState};
+use gpui_kit::component::input::TextareaState;
 
 use super::SIDE;
 use crate::assets::Icon;
-use crate::parts::{Button, Look as _, Popups, Scrollbar, bottom_fade, sheet, words};
+use crate::parts::{
+    Button, Look as _, Popups, Scrollbar, bare_textarea, bottom_fade, sheet, words,
+};
 use crate::theme;
 
 /// A page of the panel that scrolls.
@@ -114,10 +116,7 @@ pub fn paper(
 ) -> AnyElement {
     use gpui::Focusable as _;
     let is_focused = input.read(cx).focus_handle(cx).is_focused(window);
-    let field = Textarea::new(input)
-        .appearance(false)
-        .bordered(false)
-        .aria_label(name);
+    let field = bare_textarea(name, input, theme::BODY);
     div()
         .flex()
         .flex_col()

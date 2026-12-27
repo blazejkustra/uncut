@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{AppContext as _, Context, SharedString, Task, Window};
-use uncut_media::capture::{Access, Recorder, Right, Source};
+use uncut_media::capture::{Access, Part, Recorder, Right, Source};
 use uncut_model::Id;
 use uncut_protocol::UnfinishedTake;
 
@@ -144,9 +144,14 @@ impl Recording {
         if let Some(source) = source {
             return source.name.clone();
         }
-        let part = self.wanted().parts().into_iter().next();
-        let device = part.and_then(|part| self.wanted().device(part, &self.there));
-        device.unwrap_or_else(|| "Sound of the Mac".to_string())
+        match self.wanted().parts().first() {
+            Some(Part::System) => "Sound of the Mac".to_string(),
+            Some(part) => {
+                let device = self.wanted().device(*part, &self.there);
+                device.unwrap_or_default()
+            }
+            None => String::new(),
+        }
     }
 
     pub fn keep_bar_place(&mut self, place: BarPlace, cx: &mut Context<Self>) {

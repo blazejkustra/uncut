@@ -308,7 +308,7 @@ impl Chat {
         div()
             .flex_1()
             .min_h_0()
-            .child(nothing(first, second).px(px(40.0)))
+            .child(nothing(first, second).px(px(16.0)))
             .into_any_element()
     }
 

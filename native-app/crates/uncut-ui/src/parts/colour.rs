@@ -435,7 +435,11 @@ impl Render for Picker {
                     .rounded(theme::RADIUS_CONTROL)
                     .bg(theme::RAISED)
                     .type_size(theme::SMALL)
-                    .child(bare_input("Hex".into(), &self.hex).h(px(24.0)).px(px(6.0))),
+                    .child(
+                        bare_input("Hex".into(), &self.hex, theme::SMALL)
+                            .h(px(24.0))
+                            .px(px(6.0)),
+                    ),
             );
         div()
             .id("colour-picker")

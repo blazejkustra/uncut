@@ -201,7 +201,7 @@ impl Chat {
             .flex()
             .flex_none()
             .items_center()
-            .h(px(40.0))
+            .h(px(theme::HEAD))
             .pl(px(17.0))
             .pr(px(8.0))
             .child(dot(colour_of(&agent, place)))

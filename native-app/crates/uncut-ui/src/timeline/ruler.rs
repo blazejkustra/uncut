@@ -13,7 +13,7 @@ use gpui::{
 use super::geometry::{Marks, Scale};
 use super::heard::beats_at;
 use super::lanes::CAP_ABOVE;
-use super::paint::label;
+use super::paint::{paint_line, shaped};
 use super::plan::pull;
 use crate::desk::Models;
 use crate::menus::{On, ruler_menu};
@@ -154,16 +154,11 @@ impl Ruler {
                 continue;
             }
             let text = label_text(frame, &marks, fps);
-            let at = area.origin + point(px(scale.x(frame).round() + 5.0), px(5.0));
-            label(
-                &text.into(),
-                at,
-                11.0,
-                theme::MEDIUM,
-                theme::TEXT_3,
-                window,
-                cx,
-            );
+            let left = px(scale.x(frame).round() + 5.0);
+            let line = shaped(&text.into(), 11.0, theme::MEDIUM, theme::TEXT_3, window);
+            if left + line.width() <= area.size.width {
+                paint_line(&line, area.origin + point(left, px(5.0)), window, cx);
+            }
         }
         self.paint_marked(area, &scale, window, cx);
     }

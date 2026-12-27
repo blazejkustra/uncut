@@ -7,7 +7,7 @@ use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Styled as _, Subscription, Window, div, px,
 };
-use gpui_kit::component::input::{Enter, Escape, InputEvent, Textarea, TextareaState};
+use gpui_kit::component::input::{Enter, Escape, InputEvent, TextareaState};
 use serde_json::Value as Json;
 use uncut_model::{Id, Object};
 use uncut_script::FoundElements;
@@ -15,7 +15,7 @@ use uncut_script::FoundElements;
 use super::Inspector;
 use crate::accent::accent_button;
 use crate::desk::Models;
-use crate::parts::{Button, Look as _, go_home};
+use crate::parts::{Button, Look as _, bare_textarea, go_home};
 use crate::theme;
 use crate::timeline::board::Board;
 use crate::timeline::plan::{
@@ -137,10 +137,14 @@ impl Typed {
         cx: &mut Context<Inspector>,
     ) -> Self {
         let shown = kept.clone();
+        let is_line = target == Target::Name;
         let input = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .auto_grow(1, 6)
-                .default_value(shown)
+            let input = TextareaState::new(window, cx);
+            let input = match is_line {
+                true => input.rows(1).soft_wrap(false),
+                false => input.auto_grow(1, 6),
+            };
+            input.default_value(shown)
         });
         let (models, wanted) = (models.clone(), target.clone());
         let events = cx.subscribe_in(&input, window, move |this, input, event, window, cx| {
@@ -265,10 +269,7 @@ impl Inspector {
         });
         self.typed[at].follow(now, window, cx);
         let (target, own) = (self.typed[at].target.clone(), self.typed[at].target.clone());
-        let field = Textarea::new(&self.typed[at].input)
-            .appearance(false)
-            .bordered(false)
-            .aria_label(name.clone());
+        let field = bare_textarea(name.clone(), &self.typed[at].input, theme::SMALL);
         div()
             .id(name)
             .w_full()

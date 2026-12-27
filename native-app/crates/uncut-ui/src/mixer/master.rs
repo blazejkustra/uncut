@@ -171,17 +171,18 @@ impl Strips {
         div()
             .id("finish")
             .overflow_y_scroll()
+            .ml(px(-6.0))
+            .pl(px(6.0))
             .flex_1()
             .min_w_0()
             .h_full()
-            .pl(px(6.0))
             .flex()
             .flex_col()
             .items_start()
             .gap(px(8.0))
             .child(limiter)
             .child(titled("Target", select.shown(shown)))
-            .child(div().ml(px(-6.0)).child(self.own_target(target)))
+            .child(self.own_target(target))
             .child(titled("Preview", self.preview(cx)))
             .child(self.loudness(cx))
     }
@@ -189,8 +190,10 @@ impl Strips {
 
 fn titled(title: &'static str, choice: Select) -> impl IntoElement {
     div()
-        .ml(px(-6.0))
-        .child(words(title, theme::SMALL, theme::TEXT_3).ml(px(6.0)))
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .child(words(title, theme::SMALL, theme::TEXT_3))
         .child(choice)
 }
 

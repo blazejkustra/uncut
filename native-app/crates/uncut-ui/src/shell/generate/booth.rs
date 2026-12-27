@@ -9,7 +9,7 @@ use gpui::{
     ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     Task, Window, div, px, relative,
 };
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, TextareaState};
 use uncut_media::capture::{
     Access, CaptureProblem, Device, Input, Recorder, Right, Take, TakePlan,
 };
@@ -17,7 +17,7 @@ use uncut_media::capture::{
 use super::options::option_row;
 use crate::assets::Icon;
 use crate::desk::Models;
-use crate::parts::{Button, Look as _, Select, words};
+use crate::parts::{Button, Look as _, Select, bare_textarea, words};
 use crate::shell::record::{clock, meter};
 use crate::sounds::{Heard, Listening};
 use crate::theme;
@@ -295,11 +295,8 @@ impl Booth {
             .height(theme::DENSE)
             .disabled(self.is_busy().then_some("It is being read now"))
             .on_press(cx.listener(|this, _, window, cx| this.other_script(window, cx)));
-        let field = Textarea::new(&self.script)
-            .appearance(false)
-            .bordered(false)
-            .disabled(self.is_busy())
-            .aria_label("Text to read aloud");
+        let field =
+            bare_textarea("Text to read aloud", &self.script, theme::BODY).disabled(self.is_busy());
         let head = div()
             .flex()
             .items_center()

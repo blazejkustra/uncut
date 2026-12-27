@@ -93,6 +93,8 @@ pub const RADIUS_SHEET: Pixels = px(14.0);
 pub const DENSE: f32 = 24.0;
 pub const CONTROL: f32 = 28.0;
 pub const MAIN: f32 = 32.0;
+/// The first row of a panel, so that neighbours stand on one line.
+pub const HEAD: f32 = 44.0;
 
 pub const MENU_IN: Duration = Duration::from_millis(120);
 pub const PANELS: Duration = Duration::from_millis(180);

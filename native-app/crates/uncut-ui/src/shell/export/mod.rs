@@ -516,7 +516,7 @@ impl ExportSheet {
                 false => theme::CLEAR,
             })
             .cursor_text()
-            .child(bare_input("File name".into(), &self.name).flex_1())
+            .child(bare_input("File name".into(), &self.name, theme::BODY).flex_1())
             .child(words(ending, theme::BODY, theme::TEXT_2).pr(px(8.0)))
             .child(place)
     }

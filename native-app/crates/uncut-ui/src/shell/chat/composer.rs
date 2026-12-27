@@ -8,8 +8,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px,
 };
 use gpui_kit::component::input::{
-    Backspace, DeleteToBeginningOfLine, Enter, Escape, InputEvent, MoveDown, MoveUp, Textarea,
-    TextareaState,
+    Backspace, DeleteToBeginningOfLine, Enter, Escape, InputEvent, MoveDown, MoveUp, TextareaState,
 };
 
 use super::super::brand::piece::brief_to_chat;
@@ -23,7 +22,9 @@ use crate::assets::Icon;
 use crate::commands::act;
 use crate::desk::Models;
 use crate::menus::{Act, key_text};
-use crate::parts::{Button, Entry, Item, Look as _, Popups, Press, Tip, go_home, icon, words};
+use crate::parts::{
+    Button, Entry, Item, Look as _, Popups, Press, Tip, bare_textarea, go_home, icon, words,
+};
 use crate::session::Switched;
 use crate::theme;
 
@@ -747,10 +748,7 @@ pub fn composer(
     left: Vec<AnyElement>,
     right: Vec<AnyElement>,
 ) -> impl IntoElement {
-    let field = Textarea::new(draft)
-        .appearance(false)
-        .bordered(false)
-        .aria_label(name);
+    let field = bare_textarea(name, draft, theme::CHAT);
     frame(
         div().min_h(px(lines)).pt(px(4.0)).child(field),
         chips,
@@ -774,7 +772,7 @@ fn frame(
         .child(
             div()
                 .flex()
-                .items_end()
+                .items_center()
                 .justify_between()
                 .child(row(left).flex_1().min_w_0().flex_wrap())
                 .child(row(right).flex_none()),
@@ -814,14 +812,12 @@ pub fn send_button() -> Button {
 impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.weak_entity();
-        let field = Textarea::new(&self.draft)
-            .appearance(false)
-            .bordered(false)
-            .aria_label("Message to the agent")
-            .on_paste(move |item, window, cx| {
+        let field = bare_textarea("Message to the agent", &self.draft, theme::CHAT).on_paste(
+            move |item, window, cx| {
                 this.update(cx, |this, cx| this.paste(item, window, cx))
                     .unwrap_or(false)
-            });
+            },
+        );
         let field = div().min_h(px(28.0)).pt(px(4.0)).child(field);
         let field = self.with_keys(field, cx);
         let add = self.add_menu(cx).into_any_element();

@@ -5,13 +5,13 @@ use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 
 use super::PlanPage;
 use super::plan::{picture_of, still};
 use crate::agent::{Beat, EditedBeat, Order, Status};
 use crate::assets::Icon;
-use crate::parts::{Button, Look as _, TextField, words};
+use crate::parts::{Button, Look as _, TextField, bare_textarea, words};
 use crate::theme;
 
 const NEW_SHOT: f64 = 3.0;
@@ -55,10 +55,7 @@ fn words_field(
 }
 
 fn textarea(field: &Entity<TextareaState>, name: &'static str) -> impl IntoElement + use<> {
-    let field = Textarea::new(field)
-        .appearance(false)
-        .bordered(false)
-        .aria_label(name);
+    let field = bare_textarea(name, field, theme::BODY);
     div()
         .rounded(theme::RADIUS_CONTROL)
         .bg(theme::RAISED)

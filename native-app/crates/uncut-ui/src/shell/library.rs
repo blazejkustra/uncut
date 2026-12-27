@@ -30,6 +30,7 @@ use super::link;
 use super::media_analysis;
 use super::media_copies;
 use super::media_marks;
+use super::media_wave;
 use super::missing;
 use super::notes::NoteList;
 use super::rail;
@@ -465,11 +466,13 @@ impl Library {
         let seconds = frames_of(media) / board.fps;
         let poster = self.poster(media, cx);
         let picture = self.scrubbed(board, media, cx).or_else(|| poster.clone());
+        let wave = media_wave::over(&self.models, media, poster.as_deref(), cx);
         let is_blank = || {
             let pictures = self.models.pictures.read(cx);
             pictures.has_no_poster(&media.id)
         };
         let instead = match media.kind {
+            _ if wave.is_some() => None,
             MediaKind::Audio => Some(Icon::Sound),
             MediaKind::Image if is_blank() => Some(Icon::Generate),
             _ if is_blank() => Some(Icon::Media),
@@ -524,6 +527,7 @@ impl Library {
                 let instead = icon(instead, 20.0, theme::TEXT_3);
                 it.flex().items_center().justify_center().child(instead)
             })
+            .children(wave)
             .children(length)
             .children(self.scrubber(media, cx))
             .child(plus)
@@ -559,7 +563,7 @@ impl Library {
             .child(used_line(board, media))
             .child(
                 words(media.name.clone(), theme::SMALL, theme::TEXT_2)
-                    .truncate()
+                    .file_name()
                     .pt(px(2.0)),
             )
             .into_any_element()

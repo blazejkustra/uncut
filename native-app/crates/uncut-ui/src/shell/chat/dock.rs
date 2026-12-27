@@ -540,7 +540,7 @@ impl Chat {
                 .child(words((index + 1).to_string(), theme::SMALL, theme::TEXT_3).figures())
         });
         let rows: Vec<_> = rows.collect();
-        let own = can_write.then(|| TextField::new("Something else", &self.answer.words));
+        let own = can_write.then(|| TextField::new("Something else", &self.answer.words).on_card());
         div()
             .flex()
             .flex_col()

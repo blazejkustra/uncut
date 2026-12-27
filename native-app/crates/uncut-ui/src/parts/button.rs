@@ -249,6 +249,16 @@ impl Button {
         self
     }
 
+    /// Its words tell what a tooltip would.
+    fn says_it_all(&self) -> bool {
+        let Some(label) = &self.label else {
+            return false;
+        };
+        let is_choice = self.chevron && !self.narrows;
+        let is_told = *label == self.name || (is_choice && self.name.contains(label.as_ref()));
+        is_told && self.key.is_empty() && self.disabled.is_none()
+    }
+
     fn ink(&self) -> Rgba {
         if self.disabled.is_some() {
             return theme::DISABLED;
@@ -265,8 +275,8 @@ impl Button {
     fn ground(&self) -> Rgba {
         match self.tone {
             Tone::Primary if self.disabled.is_none() => theme::TEXT,
-            Tone::Primary | Tone::Secondary => theme::RAISED,
-            _ if self.is_filled => theme::ACTIVE,
+            Tone::Primary | Tone::Secondary => theme::HOVER,
+            _ if self.is_filled => theme::HOVER,
             _ if self.fills && self.state == State::Selected => theme::ACTIVE,
             _ => theme::CLEAR,
         }
@@ -281,18 +291,19 @@ impl RenderOnce for Button {
         let (hover, pressed) = match self.tone {
             Tone::Primary => (theme::PRIMARY_HOVER, theme::PRIMARY_PRESSED),
             _ if ground == theme::ACTIVE => (theme::ACTIVE, theme::ACTIVE),
+            _ if ground == theme::HOVER => (theme::ACTIVE, theme::SEGMENT),
             _ => (theme::HOVER, theme::ACTIVE),
         };
         let place = Rc::new(Cell::new(Bounds::default()));
         let placed = place.clone();
+        let named = place.clone();
         let measure = canvas(move |bounds, _, _| placed.set(bounds), |_, _, _, _| ());
         let enabled = self.disabled.is_none();
         let weight = match self.tone {
             Tone::Quiet if self.colour.is_some() => theme::REGULAR,
             _ => theme::MEDIUM,
         };
-        let tells_more =
-            self.label.as_ref() != Some(&self.name) || !self.key.is_empty() || !enabled;
+        let tells_more = !self.says_it_all();
         let press = self.on_press.filter(|_| enabled);
         let hold = self.on_hold.filter(|_| enabled);
         let is_on = self.state != State::Plain;
@@ -356,7 +367,7 @@ impl RenderOnce for Button {
             })
             .focus_visible(ring)
             .when(tells_more, |it| {
-                it.tooltip(Tip::view(self.name, self.key, self.disabled))
+                it.tooltip(Tip::under(named, self.name, self.key, self.disabled))
                     .tooltip_show_delay(theme::TOOLTIP_AFTER)
             })
             .on_mouse_down(MouseButton::Left, |_, window, cx| {

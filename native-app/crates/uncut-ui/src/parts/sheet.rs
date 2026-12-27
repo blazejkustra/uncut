@@ -12,6 +12,7 @@ use gpui::{
 };
 
 use super::menu::{Closed, Entry, Menu};
+use super::tip::watch_presses;
 use super::{Button, Look as _, Press, Toast, Toasts, give_up_hold, shadow, words};
 use crate::assets::Icon;
 use crate::theme;
@@ -406,6 +407,7 @@ impl Render for Popups {
         div()
             .absolute()
             .inset_0()
+            .child(watch_presses())
             .children(sheets)
             .children(panel)
             .children(menus)

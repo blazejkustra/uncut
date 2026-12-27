@@ -1,10 +1,11 @@
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    App, ClickEvent, ElementId, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
-    ParentElement as _, RenderOnce, Role, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px,
+    App, Bounds, ClickEvent, ElementId, InteractiveElement as _, IntoElement, KeyDownEvent,
+    MouseButton, ParentElement as _, RenderOnce, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
 };
 
 use super::{Look as _, Tip, ring};
@@ -44,8 +45,12 @@ impl Segments {
         let (name, key) = self.choices[index].clone();
         let is_chosen = index == self.chosen;
         let pick = self.on_pick.clone();
+        let place = Rc::new(Cell::new(Bounds::default()));
+        let placed = place.clone();
+        let measure = canvas(move |bounds, _, _| placed.set(bounds), |_, _, _, _| ());
         div()
             .id(index)
+            .relative()
             .role(Role::RadioButton)
             .aria_label(name.clone())
             .aria_toggled(is_chosen.into())
@@ -63,7 +68,7 @@ impl Segments {
                 it.hover(|style| style.text_color(theme::TEXT))
             })
             .when(!key.is_empty(), |it| {
-                it.tooltip(Tip::view(name.clone(), key, None))
+                it.tooltip(Tip::under(place, name.clone(), key, None))
                     .tooltip_show_delay(theme::TOOLTIP_AFTER)
             })
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
@@ -71,6 +76,7 @@ impl Segments {
                 cx.stop_propagation();
             })
             .on_click(move |_: &ClickEvent, window, cx| pick(index, window, cx))
+            .child(measure.absolute().inset_0())
             .child(name)
     }
 }
