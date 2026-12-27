@@ -91,6 +91,58 @@ fn an_edit_that_is_not_saved_can_be_tried_again() {
     assert_eq!(titles(&mut app), before);
 }
 
+/// Deletes the titles that start at these frames, without waiting for an answer.
+fn delete_at_once(app: &mut App, starts: &[f64]) {
+    let places: Vec<_> = starts
+        .iter()
+        .map(|at| app.on_lane("V2", at + 30.0))
+        .collect();
+    for place in places {
+        app.click(place);
+        app.key("delete");
+    }
+}
+
+#[test]
+fn an_undo_waits_for_the_edits_that_are_on_their_way() {
+    let mut app = faulty("film", "slow");
+    let clips = app.state()["lanes"][0]["clips"].clone();
+    let clips = clips.as_array().unwrap();
+    let starts: Vec<f64> = clips
+        .iter()
+        .map(|it| it["start"].as_f64().unwrap())
+        .collect();
+
+    delete_at_once(&mut app, &starts[..1]);
+    app.key("cmd+z");
+    let state = now(&mut app);
+    assert_eq!(state["project"]["revision"], 1);
+    assert_eq!(state["toast"], Value::Null);
+    let state = app.state();
+    assert_eq!(state["project"]["revision"], 3);
+    assert_eq!(state["lanes"][0]["clips"].as_array(), Some(clips));
+    assert_eq!(state["toast"], Value::Null);
+
+    delete_at_once(&mut app, &starts[..3]);
+    for _ in 0..3 {
+        app.key("cmd+z");
+    }
+    app.key("cmd+shift+z");
+    assert_eq!(now(&mut app)["project"]["revision"], 3);
+    let state = app.state();
+    assert_eq!(state["project"]["revision"], 10);
+    assert_eq!(state["toast"], Value::Null);
+    assert_eq!(titles(&mut app), clips.len() - 1);
+
+    app.key("cmd+z");
+    delete_at_once(&mut app, &starts[..1]);
+    app.key("cmd+z");
+    delete_at_once(&mut app, &starts[1..2]);
+    let left = app.state()["lanes"][0]["clips"].clone();
+    assert_eq!(left[0], clips[0]);
+    assert_eq!(left.as_array().unwrap().len(), clips.len() - 1);
+}
+
 #[test]
 fn a_broken_project_file_is_told_until_it_is_mended() {
     let mut app = faulty("film", "file");

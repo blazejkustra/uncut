@@ -1,6 +1,7 @@
 //! The open project as a window sees it: the newest snapshot, what is selected in it, and the
 //! edits on their way.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use gpui::{Context, SharedString, Window};
@@ -53,6 +54,8 @@ pub struct Session {
     begins: bool,
     /// How many answers of the service are still to come.
     asked: usize,
+    /// What the user did after an edit that has no answer yet, oldest first.
+    waiting: VecDeque<Step>,
     _updates: Subscription,
 }
 
@@ -79,6 +82,12 @@ impl Draft {
             timeline,
         }
     }
+}
+
+enum Step {
+    Undo,
+    Redo,
+    Edit(Edit),
 }
 
 struct Unsaved {
@@ -140,6 +149,7 @@ impl Session {
             overlays_follow: true,
             begins: false,
             asked: 0,
+            waiting: VecDeque::new(),
             _updates: updates,
         }
     }
@@ -300,6 +310,7 @@ impl Session {
         (self.gap, self.cut) = (None, None);
         self.draft = None;
         self.unsaved = None;
+        self.waiting.clear();
     }
 
     fn complain(refusal: &Refusal, window: &mut Window, cx: &mut Context<Self>) {
@@ -349,10 +360,49 @@ impl Session {
                         Self::complain(&refusal, window, cx);
                     }
                 }
+                this.go_on(window, cx);
             })
             .ok();
         })
         .detach();
+    }
+
+    /// Takes the steps that waited for an answer, until one of them asks for another.
+    fn go_on(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        while self.asked == 0 {
+            match self.waiting.pop_front() {
+                Some(step) => self.take_step(step, window, cx),
+                None => break,
+            }
+        }
+    }
+
+    fn in_turn(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_sending() {
+            self.waiting.push_back(step);
+        } else {
+            self.take_step(step, window, cx);
+        }
+    }
+
+    fn take_step(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
+        match step {
+            Step::Undo => match self.undo_reason() {
+                Some(reason) => Self::say(reason, window, cx),
+                None => self.ask::<ProjectUndo>(Nothing {}, window, cx),
+            },
+            Step::Redo => match self.redo_reason() {
+                Some(reason) => Self::say(reason, window, cx),
+                None => self.ask::<ProjectRedo>(Nothing {}, window, cx),
+            },
+            Step::Edit(edit) => self.ask_edit(edit, window, cx),
+        }
+    }
+
+    /// The first undo that waits was meant for an edit that was refused.
+    fn drop_undo(&mut self) {
+        let undo = self.waiting.iter().position(|it| matches!(it, Step::Undo));
+        undo.and_then(|at| self.waiting.remove(at));
     }
 
     pub fn create(
@@ -430,27 +480,27 @@ impl Session {
     }
 
     pub fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.undo_reason() {
-            Some(reason) => Self::say(reason, window, cx),
-            None => self.ask::<ProjectUndo>(Nothing {}, window, cx),
-        }
+        self.in_turn(Step::Undo, window, cx);
     }
 
     pub fn redo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.redo_reason() {
-            Some(reason) => Self::say(reason, window, cx),
-            None => self.ask::<ProjectRedo>(Nothing {}, window, cx),
-        }
+        self.in_turn(Step::Redo, window, cx);
     }
 
-    /// Why there is nothing to undo, if so.
+    /// Why there is nothing to undo, if so. Unknown while an edit is on its way.
     pub fn undo_reason(&self) -> Option<SharedString> {
+        if self.is_sending() {
+            return None;
+        }
         let snapshot = &self.open.as_ref()?.snapshot;
         let stop = snapshot.undo_stop.clone();
         (!snapshot.can_undo).then(|| stop.map_or("Nothing to undo".into(), Into::into))
     }
 
     pub fn redo_reason(&self) -> Option<SharedString> {
+        if self.is_sending() {
+            return None;
+        }
         let snapshot = &self.open.as_ref()?.snapshot;
         (!snapshot.can_redo).then(|| "Nothing to redo".into())
     }
@@ -572,8 +622,17 @@ impl Session {
 
     fn send_edit(&mut self, mut edit: Edit, window: &mut Window, cx: &mut Context<Self>) {
         edit.base_revision = self.open.as_ref().map(|open| open.snapshot.revision);
+        if self.waiting.is_empty() {
+            self.ask_edit(edit, window, cx);
+        } else {
+            self.waiting.push_back(Step::Edit(edit));
+        }
+    }
+
+    fn ask_edit(&mut self, edit: Edit, window: &mut Window, cx: &mut Context<Self>) {
         let kept = edit.clone();
         let refused = move |this: &mut Self, refusal: &Refusal, _: &mut Context<Self>| {
+            this.drop_undo();
             if is_about_the_file(refusal) {
                 let why = refusal.message.clone().into();
                 this.unsaved = Some(Unsaved { edit: kept, why });

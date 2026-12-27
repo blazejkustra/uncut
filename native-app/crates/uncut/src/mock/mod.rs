@@ -7,6 +7,7 @@ mod client;
 mod ear;
 mod exports;
 mod imports;
+mod late;
 mod player;
 mod sample;
 mod setup;
@@ -38,7 +39,7 @@ pub enum Fault {
     Open,
     /// The list of projects can't be read the first time.
     Recents,
-    /// Opening and listing projects takes seconds.
+    /// Opening, listing and editing projects takes seconds.
     Slow,
 }
 

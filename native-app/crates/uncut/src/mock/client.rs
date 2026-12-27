@@ -18,6 +18,7 @@ use uncut_protocol::{
 use super::Fault;
 use super::exports::Exports;
 use super::imports::Imports;
+use super::late::Late;
 use super::sample::{self, HOME, Start};
 use super::sounds;
 
@@ -32,6 +33,7 @@ pub struct Memory {
     state: Arc<Mutex<State>>,
     exports: Exports,
     imports: Imports,
+    late: Late,
     /// Goes wrong once, except for `Fault::Open`.
     fault: Arc<Mutex<Option<Fault>>>,
     has_projects: bool,
@@ -117,6 +119,7 @@ impl Memory {
             state: Arc::new(Mutex::new(state)),
             exports: Exports::new(fault == Some(Fault::Export)),
             imports: Imports::default(),
+            late: Late::default(),
             fault: Arc::new(Mutex::new(fault)),
             has_projects: start != Start::New,
         }
@@ -472,15 +475,14 @@ fn object(value: serde_json::Value) -> Object {
 
 impl Client for Memory {
     fn call_any(&self, wire: Wire, input: Payload) -> Answer<Payload> {
-        let is_late = matches!(wire.name, "project.open" | "recents.list");
+        let is_late = matches!(wire.name, "project.open" | "project.edit" | "recents.list");
         if !is_late || !self.is_faulty(Fault::Slow) {
             let answer = self.answer(wire.name, input);
             return Box::pin(async move { answer });
         }
         let (send, answer) = tokio::sync::oneshot::channel();
         let this = self.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(LATE);
+        self.late.after(LATE, move || {
             send.send(this.answer(wire.name, input)).ok();
         });
         let never = || Refusal::new("internal", "Nobody answered.");
