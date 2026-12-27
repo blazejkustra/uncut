@@ -41,6 +41,7 @@ use uncut_protocol::{
     BootedDevice, CaptureStarted, CaptureState, RecordFlow, SaveMulti, SaveTake, SavedMulti,
     SavedTake, StartCapture, WhichDevice,
 };
+use uncut_protocol::{MissingMedia, Relink, Relinked};
 use uncut_protocol::{Reframe, TrackObject, TrackedItem, VisionEdited};
 use uncut_protocol::{
     SaveFilm, SaveTemplate, TemplateFilled, TemplateInfo, UseFilm, WhichTemplate,
@@ -50,6 +51,7 @@ use uncut_store::CopyFormat;
 
 use crate::capture;
 use crate::refusals;
+use crate::relink;
 use crate::service::{Core, Desk, Events};
 use crate::{
     agents, analyses, brand, exports, footage_search, generate, link_imports, plugins,
@@ -112,7 +114,9 @@ macro_rules! feed {
     };
 }
 
-static METHODS: [Method; 114] = [
+static METHODS: [Method; 116] = [
+    call!("media.missing", Nothing => Vec<MissingMedia>, |core, _| relink::missing(core)),
+    call!("media.relink", Relink => Relinked, |core, asked| relink::relink(core, asked)),
     call!("server.hello", Nothing => ServerInfo, |core, _| ready(server_info(core))),
     call!("project.create", NewProject => ProjectSnapshot, |core, new| {
         core.project.ask(move |desk| desk.create(&new_project(new)))

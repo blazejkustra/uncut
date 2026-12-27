@@ -17,6 +17,7 @@ mod link;
 mod media_analysis;
 mod media_copies;
 pub mod menus;
+mod missing;
 mod new_project;
 pub mod record;
 mod sounds;
@@ -51,6 +52,7 @@ use self::inspector::Inspector;
 use self::library::Library;
 pub use self::library::add_to_timeline;
 pub use self::link::{open as import_from_link, open_with as import_this_link};
+pub use self::missing::open as find_missing;
 use self::title_bar::TitleBar;
 pub use self::title_bar::drag_area;
 use self::viewer::Viewer;
@@ -69,8 +71,11 @@ use crate::imports::Imports;
 use crate::keymap::{Command, command_of, key_of};
 use crate::kits::Kits;
 use crate::layout::{Arrangement, Panel, TITLE_BAR};
+use crate::leaving::{self, Generations, Leave};
 use crate::loudness::Loudness;
 use crate::menus::{Act, Ask, copy_text_or_clips};
+use crate::missing::Missing;
+use crate::outside_change::OutsideChanges;
 use crate::parts::{Popups, filling, give_up_hold, go_home, kept, popups, shadow, words};
 use crate::pictures::Pictures;
 use crate::preferences::on_preferences;
@@ -86,6 +91,7 @@ use crate::timeline::panel::TimelinePanel;
 use crate::timeline::strip::Strip;
 use crate::tool_keys::tool_of;
 use crate::transport::{Jumped, Transport};
+use crate::window_size;
 use crate::words::Words;
 
 /// The smallest window for the welcome screen and for an open project.
@@ -168,6 +174,9 @@ impl Shell {
             finder: cx.new(|cx| Finder::new(&session, cx)),
             links: cx.new(|cx| Links::new(&session, window, cx)),
             seen: cx.new(|cx| SeenThings::new(&session, window, cx)),
+            missing: cx.new(|cx| Missing::new(&session, &transport, window, cx)),
+            generations: cx.new(|cx| Generations::new(&session, cx)),
+            _outside: cx.new(|cx| OutsideChanges::new(&session, window, cx)),
             kits: cx.new(|cx| Kits::new(&session, window, cx)),
             analyses,
             sounds: cx.new(|cx| Sounds::new(&session, &transport, cx)),
@@ -264,11 +273,17 @@ impl Shell {
         cx.observe_window_bounds(window, |this, window, cx| {
             let desk = this.models.desk.clone();
             desk.update(cx, |desk, cx| desk.resized(window, cx));
+            window_size::keep(this.is_open(cx), window, cx);
         })
         .detach();
+        let leaves = models.clone();
+        window.on_window_should_close(cx, move |window, cx| {
+            leaving::may_close(&leaves, window, cx)
+        });
         cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.show_in_menu_bar(window, cx);
+                this.read_recents(window, cx);
             } else {
                 this.models.stage.update(cx, Stage::forget_keys);
             }
@@ -341,17 +356,25 @@ impl Shell {
         let is_open = self.is_open(cx);
         let least = if is_open { EDITOR_LEAST } else { WELCOME_LEAST };
         let (host, view) = (self.models.host.clone(), self.view);
-        window.defer(cx, move |_, _| host.set_least_size(view, least));
+        window.defer(cx, move |window, cx| {
+            host.set_least_size(view, least);
+            window_size::fit(is_open, &*host, view, window, cx);
+        });
+        self.read_recents(window, cx);
         if is_open {
             go_home(window, cx);
         } else {
-            self.welcome.update(cx, |welcome, cx| {
-                welcome.refresh(window, cx);
-                welcome.take_focus(window, cx);
-            });
+            self.welcome
+                .update(cx, |welcome, cx| welcome.take_focus(window, cx));
             first_start::offer(&self.models, window, cx);
         }
         cx.notify();
+    }
+
+    /// The menu bar, the Dock and the welcome screen show them.
+    fn read_recents(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.welcome
+            .update(cx, |welcome, cx| welcome.refresh(window, cx));
     }
 
     #[cfg(feature = "driver")]
@@ -898,7 +921,7 @@ fn repeats(command: Command) -> bool {
     )
 }
 
-fn is_typing(window: &Window) -> bool {
+pub fn is_typing(window: &Window) -> bool {
     let contexts = window.context_stack();
     contexts.iter().any(|context| context.contains("Input"))
 }
@@ -963,15 +986,11 @@ impl Render for Shell {
             }))
             .on_action(cx.listener(|this, _: &menus::NewProject, window, cx| {
                 let welcome = this.welcome.clone();
-                welcome.update(cx, |welcome, cx| welcome.new_project(window, cx));
+                leaving::ask(Leave::Project, &this.models, window, cx, move |window, cx| {
+                    welcome.update(cx, |welcome, cx| welcome.new_project(window, cx));
+                });
             }))
-            .on_action(cx.listener(|this, _: &menus::OpenProject, window, cx| {
-                welcome::choose_project(&this.models, window, cx);
-            }))
-            .on_action(cx.listener(|this, open: &menus::OpenRecent, window, cx| {
-                let (session, dir) = (this.models.session.clone(), open.dir.clone());
-                session.update(cx, |session, cx| session.open_at(dir, window, cx));
-            }))
+            .on_action(|_: &menus::OpenProject, window, cx| welcome::choose_project(window, cx))
             .on_action(cx.listener(|this, _: &menus::CloseProject, window, cx| {
                 act(Act::Close, &this.models, window, cx);
             }))

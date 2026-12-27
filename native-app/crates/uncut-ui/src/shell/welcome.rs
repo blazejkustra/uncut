@@ -31,6 +31,7 @@ use crate::parts::{
     nothing, ring, words,
 };
 use crate::pictures::Card;
+use crate::routing;
 use crate::settings::{Page, open_settings, programs};
 use crate::setup::{Lack, machine};
 use crate::theme::{self, Type};
@@ -258,10 +259,8 @@ impl Welcome {
     }
 
     fn open(&self, dir: &str, window: &mut Window, cx: &mut App) {
-        let dir = dir.to_string();
-        self.models
-            .session
-            .update(cx, |session, cx| session.open_at(dir, window, cx));
+        let asks = window.window_handle().window_id();
+        routing::open(dir.to_string(), Some(asks), cx);
     }
 
     /// Asks for a change of a recent project, and reads the list again.
@@ -353,7 +352,7 @@ impl Welcome {
     /// One press on the toast brings it back.
     fn throw_away(&mut self, project: &RecentProject, window: &mut Window, cx: &mut Context<Self>) {
         let (name, dir) = (project.name.clone(), project.dir.clone());
-        if crate::app::is_open_somewhere(&dir, cx) {
+        if crate::routing::is_open_somewhere(&dir, cx) {
             let words = format!("{name} is open in another window. Close it there first.");
             Popups::toast(Toast::error(words), window, cx);
             return;
@@ -491,7 +490,6 @@ impl Welcome {
     fn actions(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let this = cx.entity();
         let record = this.clone();
-        let models = self.models.clone();
         let action = |id: &'static str, name: &'static str, icon: Icon, key: &'static str| {
             Button::quiet(id, name)
                 .with_icon(icon)
@@ -512,7 +510,7 @@ impl Welcome {
             )
             .child(
                 action("open-project", "Open", Icon::FolderOpen, "⌘O")
-                    .on_press(move |_, window, cx| choose_project(&models, window, cx)),
+                    .on_press(|_, window, cx| choose_project(window, cx)),
             )
             .child(action("record", "Record", Icon::Record, "").on_press(
                 move |_, window, cx| {
@@ -905,10 +903,9 @@ fn agent_state(cx: &App) -> Option<AnyElement> {
     )
 }
 
-pub fn choose_project(models: &Models, window: &mut Window, cx: &mut App) {
-    let session = models.session.clone();
+pub fn choose_project(window: &mut Window, cx: &mut App) {
     choose_folder_of_project(window, cx, move |dir, window, cx| {
-        session.update(cx, |session, cx| session.open_at(dir, window, cx));
+        routing::open(dir, Some(window.window_handle().window_id()), cx);
     });
 }
 

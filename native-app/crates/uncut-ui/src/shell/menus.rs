@@ -12,6 +12,7 @@ use uncut_protocol::RecentProject;
 use crate::desk::Models;
 use crate::keymap::Choice;
 use crate::layout::{Panel, ViewKind};
+use crate::leaving::{self, leave_project};
 use crate::menus::{Act, Key, key_text};
 use crate::parts::{Entry, Item};
 use crate::preferences::preferences;
@@ -159,12 +160,12 @@ pub fn install(cx: &mut App) {
         KeyBinding::new("cmd-a", SelectAll, OUTSIDE_FIELDS),
     ]);
     bind_acts(cx);
-    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.on_action(|_: &Quit, cx| cx.defer(leaving::quit));
     cx.on_action(|_: &Hide, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
     cx.on_action(|_: &BringAllToFront, cx| cx.activate(true));
-    cx.on_action(|_: &NewWindow, cx| crate::app::open_window(cx));
+    cx.on_action(|_: &NewWindow, cx| cx.defer(crate::app::open_window));
     cx.on_action(|_: &Settings, cx| open_settings(Page::General, cx));
     cx.on_action(|_: &AgentsAndSetup, cx| open_settings(Page::Agent, cx));
     cx.on_action(|_: &Environments, cx| open_settings(Page::Environments, cx));
@@ -189,6 +190,7 @@ pub fn show_recents(recents: &[RecentProject], cx: &mut App) {
     if cx.global::<Shown>().recents != recents {
         cx.global_mut::<Shown>().recents = recents.to_vec();
         draw(cx);
+        crate::routing::show_in_dock(recents, cx);
     }
 }
 
@@ -427,7 +429,7 @@ pub fn project_entries(models: &Models, cx: &App) -> Vec<Entry> {
         .open()
         .map(|open| open.snapshot.dir.clone())
         .unwrap_or_default();
-    let (shows, opens, closes) = (models.clone(), models.clone(), models.session.clone());
+    let (shows, closes) = (models.clone(), models.clone());
     vec![
         Item::new("Project settings", move |window, cx| {
             show_project_settings(&shows, window, cx);
@@ -439,12 +441,12 @@ pub fn project_entries(models: &Models, cx: &App) -> Vec<Entry> {
         .into(),
         Entry::Line,
         Item::new("Open…", move |window, cx| {
-            super::welcome::choose_project(&opens, window, cx);
+            super::welcome::choose_project(window, cx);
         })
         .key("⌘O")
         .into(),
         Item::new("Close project", move |window, cx| {
-            closes.update(cx, |session, cx| session.close(window, cx));
+            leave_project(&closes, window, cx);
         })
         .key("⌘W")
         .into(),

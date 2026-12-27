@@ -137,6 +137,12 @@ impl WindowHost for MacHost {
         }
     }
 
+    fn set_size(&self, window: WindowView, (width, height): (f64, f64)) {
+        if let Some(view) = gpui_view(window) {
+            view.fit(width, height);
+        }
+    }
+
     fn show_without_focus(&self, window: WindowView) {
         if let Some(view) = gpui_view(window) {
             view.bring_forward_without_focus();

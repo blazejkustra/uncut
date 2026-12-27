@@ -28,6 +28,7 @@ mod plugins;
 mod posters;
 mod recent_media;
 mod refusals;
+mod relink;
 mod service;
 mod setup;
 mod sounds;

@@ -41,6 +41,7 @@ use crate::library::{
     SoundFoldersAsked, WhichFolder, WhichSound,
 };
 use crate::link::{LinkAt, LinkJob, LinkRequest, LinkStarted, LinkTool};
+use crate::missing::{MissingMedia, Relink, Relinked};
 use crate::plugins::{
     AddedComponent, ApprovePlugin, Catalog, InstallPlugin, PluginChecks, PluginContributions,
     PluginInfo, PluginInstalled, WhichPlugin,
@@ -101,6 +102,8 @@ methods! {
     RecentsForget = "recents.forget", ProjectAt => ();
     RecentsList = "recents.list", Nothing => Vec<RecentProject>;
     MediaImport = "media.import", Import => ImportStarted;
+    MediaMissing = "media.missing", Nothing => Vec<MissingMedia>;
+    MediaRelink = "media.relink", Relink => Relinked;
     MediaThumbnails = "media.thumbnails", Nothing => Vec<Id>;
     ExportStart = "export.start", Export => ExportStarted;
     ExportCancel = "export.cancel", ExportAt => ();

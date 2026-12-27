@@ -172,7 +172,8 @@ struct LeaveSheet {
 }
 
 fn is_settled(models: &Models, window: &Window, cx: &App) -> bool {
-    !is_typing(window) && !models.session.read(cx).is_sending()
+    let session = models.session.read(cx);
+    session.open().is_none() || !is_typing(window) && !session.is_sending()
 }
 
 /// Does it when nothing is pending. Else the user decides.
@@ -322,6 +323,7 @@ impl Render for LeaveSheet {
                 .child(
                     words(it.text.clone(), theme::BODY, theme::TEXT)
                         .flex_1()
+                        .min_w_0()
                         .whitespace_normal(),
                 )
         });

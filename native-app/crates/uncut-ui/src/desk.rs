@@ -18,8 +18,11 @@ use crate::finder::{Finder, Links};
 use crate::host::WindowHost;
 use crate::host::Studio;
 use crate::imports::Imports;
+use crate::leaving::Generations;
 use crate::layout::{Arrangement, Divider, Panel, Shape, ViewKind};
 use crate::loudness::Loudness;
+use crate::missing::Missing;
+use crate::outside_change::OutsideChanges;
 use crate::parts::Popups;
 use crate::pictures::Pictures;
 use crate::kits::Kits;
@@ -61,6 +64,10 @@ pub struct Models {
     pub finder: Entity<Finder>,
     pub links: Entity<Links>,
     pub seen: Entity<SeenThings>,
+    pub missing: Entity<Missing>,
+    pub generations: Entity<Generations>,
+    /// Only listens.
+    pub _outside: Entity<OutsideChanges>,
     pub kits: Entity<Kits>,
 }
 

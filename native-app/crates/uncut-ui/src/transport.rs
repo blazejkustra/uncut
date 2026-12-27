@@ -193,6 +193,7 @@ impl Transport {
     /// Asks again for media that changed.
     pub fn forget_troubles(&mut self, cx: &mut Context<Self>) {
         self.troubles.clear();
+        self.player.show(self.timeline.clone());
         cx.notify();
     }
 

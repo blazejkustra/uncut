@@ -13,6 +13,7 @@ use crate::agent::{Access, Effort};
 use crate::keymap::Choice;
 use crate::layout::{Shape, ViewKind};
 use crate::timeline::geometry::LaneSize;
+use crate::window_size::WindowSizes;
 
 /// Where the text of the preferences lies between two starts.
 pub trait Keeper: Send + Sync {
@@ -53,6 +54,7 @@ pub struct Preferences {
     pub keymap: Choice,
     /// The view and the panels a new window starts with. None after a reset.
     pub panels: Option<Panels>,
+    pub window_sizes: WindowSizes,
     /// The newest first.
     pub agent_choices: Vec<AgentChoice>,
     /// The ids of the models that the menu lists first.
@@ -125,6 +127,7 @@ impl Default for Preferences {
             shows_environments: false,
             keymap: Choice::default(),
             panels: None,
+            window_sizes: WindowSizes::default(),
             agent_choices: Vec::new(),
             favourite_models: Vec::new(),
             recording: crate::recording::Choice::default(),

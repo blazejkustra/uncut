@@ -131,6 +131,10 @@ enum Order {
     },
     /// Takes the focus from the field that is typed in, and with it the blinking caret.
     LeaveField,
+    /// What Finder does after a double click.
+    Open {
+        path: String,
+    },
     Menus,
     Menu {
         menu: String,
@@ -354,6 +358,7 @@ impl Driven {
             Order::Resize { width, height } => hands.resize(width, height),
             Order::Motion { on } => cx.update(|cx| cx.set_reduce_motion(!on)),
             Order::LeaveField => self.see(cx, |_, window, cx| window.blur(cx))?,
+            Order::Open { path } => cx.update(|cx| crate::routing::open(path, None, cx)),
             Order::Menus => return self.menus(cx),
             Order::Menu { menu, item } => self.choose(&menu, &item, cx)?,
             Order::WaitIdle => return self.wait_idle(cx).await,

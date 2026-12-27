@@ -153,6 +153,8 @@ pub trait WindowHost: uncut_engine::WindowHost {
     fn key_code(&self) -> Option<u16>;
     /// Also grows the window to it.
     fn set_least_size(&self, window: WindowView, size: (f64, f64));
+    /// Keeps its upper left corner where it can, and stays on the screen.
+    fn set_size(&self, window: WindowView, size: (f64, f64));
     fn show_without_focus(&self, window: WindowView);
     fn take_links(&self, window: WindowView, tell: TellLink);
     /// What macOS calls the window.

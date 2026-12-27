@@ -32,6 +32,7 @@ mod menus;
 mod mixer;
 mod mixing;
 mod on_picture;
+mod projects;
 mod properties;
 mod proxies;
 mod reach;

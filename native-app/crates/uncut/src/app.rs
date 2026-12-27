@@ -99,6 +99,10 @@ impl Arguments {
             .unwrap_or(if is_editor { EDITOR } else { WELCOME })
     }
 
+    fn remembers_sizes(&self) -> bool {
+        self.size.is_none() && (!self.is_driven() || self.preferences.is_some())
+    }
+
     fn keeper(&self) -> KeptFile {
         match (&self.preferences, &self.data) {
             (Some(path), _) => KeptFile::at(path.clone()),
@@ -190,6 +194,7 @@ pub fn main() {
         quit: world.quit,
         project: arguments.project.as_deref().map(whole),
         size: arguments.window(),
+        remembers_sizes: arguments.remembers_sizes(),
         #[cfg(feature = "driver")]
         driver: arguments.driver,
     });

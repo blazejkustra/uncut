@@ -80,7 +80,7 @@ impl MissingSheet {
             .flex_1()
             .min_w_0()
             .child(words(gone.name.clone(), theme::BODY, theme::TEXT).truncate())
-            .child(words(under.clone(), theme::SMALL, ink).truncate());
+            .child(words(under.clone(), theme::SMALL, ink).truncate().text_ellipsis_middle());
         div()
             .id(id("missing"))
             .role(Role::ListItem)
@@ -207,7 +207,7 @@ pub fn badge(models: &Models, media: &Media, cx: &App) -> Option<AnyElement> {
         .justify_center()
         .gap(px(4.0))
         .rounded(theme::RADIUS_CLIP)
-        .bg(theme::faded(0x000000, 0.65))
+        .bg(theme::faded(0x000000, 0.85))
         .child(icon(Icon::Warning, 13.0, theme::WARNING))
         .child(words("Missing", theme::SMALL, theme::TEXT));
     Some(badge.into_any_element())

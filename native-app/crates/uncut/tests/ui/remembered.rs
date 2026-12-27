@@ -78,6 +78,7 @@ fn sections_and_the_side_tab_stay_as_they_were_left() {
     app.click(at);
     app.key("delete");
     app.key("cmd+z");
+    app.press("Inspector");
     app.press("History");
     app.until("the undone step", |app| app.says("not in the project now"));
     app.picture("history");
@@ -119,6 +120,7 @@ fn the_first_clip_gives_a_new_project_its_shape() {
     let place = Place::new();
     let mut app = place.open();
     app.key("cmd+w");
+    app.until("closed", |app| app.state()["project"].is_null());
     app.key("cmd+n");
     app.write("From a clip");
     app.press("Create project");

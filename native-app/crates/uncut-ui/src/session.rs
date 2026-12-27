@@ -9,7 +9,7 @@ use uncut_core::Timeline;
 use uncut_model::{Id, Project};
 use uncut_protocol::{
     CanvasSize, Client, CopyFor, Edit, HistoryJump, Method, NewProject, Nothing, ProjectAt, ProjectClose,
-    ProjectCopy, ProjectCreate, ProjectEdit, ProjectOpen, ProjectRedo, ProjectSnapshot, ProjectSubscribe,
+    ProjectCopy, ProjectCreate, ProjectEdit, ProjectOpen, ProjectRedo, ProjectReload, ProjectSnapshot, ProjectSubscribe,
     ProjectUndo, Refusal, RevisionAt, Subscription, call, subscribe,
 };
 
@@ -50,6 +50,8 @@ pub struct Session {
     overlays_follow: bool,
     /// It was just made, and nothing was done in it.
     begins: bool,
+    /// How many answers of the service are still to come.
+    asked: usize,
     _updates: Subscription,
 }
 
@@ -136,6 +138,7 @@ impl Session {
             names: Names::default(),
             overlays_follow: true,
             begins: false,
+            asked: 0,
             _updates: updates,
         }
     }
@@ -251,6 +254,11 @@ impl Session {
         }
     }
 
+    /// Reads the file again, as somebody else changed it.
+    pub fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ask::<ProjectReload>(Nothing {}, window, cx);
+    }
+
     pub fn begins(&self) -> bool {
         self.begins
     }
@@ -263,9 +271,13 @@ impl Session {
         self.opening.as_deref() == Some(dir)
     }
 
-    #[cfg(feature = "driver")]
-    pub fn is_waiting(&self) -> bool {
+    pub fn is_opening_any(&self) -> bool {
         self.opening.is_some()
+    }
+
+    /// A change of the open project isn't on the disk yet.
+    pub fn is_sending(&self) -> bool {
+        self.asked > 0 && self.opening.is_none() && self.open.is_some()
     }
 
     /// A drag or a sent edit shows in place of the project.
@@ -316,17 +328,19 @@ impl Session {
         M: Method<Output = ProjectSnapshot>,
     {
         let answer = call::<M>(&self.client, input);
+        self.asked += 1;
         cx.spawn_in(window, async move |this, cx| {
             let answer = answer.await;
             this.update_in(cx, |this, window, cx| {
                 this.opening = None;
+                this.asked -= 1;
+                cx.notify();
                 match answer {
                     Ok(snapshot) => this.take(Some(snapshot), cx),
                     Err(refusal) => {
                         this.set_draft(None, cx);
                         refused(this, &refusal, cx);
                         Self::complain(&refusal, window, cx);
-                        cx.notify();
                     }
                 }
             })

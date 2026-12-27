@@ -58,6 +58,27 @@ impl GpuiView {
         }
     }
 
+    /// Keeps the upper left corner where it can, and the window on its screen.
+    pub fn fit(&self, width: f64, height: f64) {
+        let Some(window) = self.0.window() else {
+            return;
+        };
+        let mut frame = window.frame();
+        let top = frame.origin.y + frame.size.height;
+        frame.size = NSSize::new(width, height);
+        frame.origin.y = top - height;
+        if let Some(screen) = window.screen() {
+            let room = screen.visibleFrame();
+            let (right, above) = (room.origin.x + room.size.width, room.origin.y + room.size.height);
+            frame.size.width = width.min(room.size.width);
+            frame.size.height = height.min(room.size.height);
+            let (most_x, most_y) = (right - frame.size.width, above - frame.size.height);
+            frame.origin.x = frame.origin.x.clamp(room.origin.x, most_x);
+            frame.origin.y = (top - frame.size.height).clamp(room.origin.y, most_y);
+        }
+        window.setFrame_display(frame, true);
+    }
+
     /// The window can't get smaller, and grows if it is.
     pub fn set_least_size(&self, width: f64, height: f64) {
         let Some(window) = self.0.window() else {

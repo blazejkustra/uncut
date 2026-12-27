@@ -343,7 +343,7 @@ pub fn of_settings(settings: &Settings, cx: &App) -> Value {
 /// Something was asked for and isn't here yet.
 pub fn is_waiting(shell: &Shell, cx: &App) -> bool {
     let models = &shell.models;
-    models.session.read(cx).is_waiting()
+    models.session.read(cx).is_opening_any()
         || models.stills.read(cx).is_waiting()
         || models.imports.read(cx).is_waiting()
         || models.pictures.read(cx).is_waiting()

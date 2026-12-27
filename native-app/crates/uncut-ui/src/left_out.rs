@@ -25,9 +25,18 @@ struct LeftOut {
 }
 
 pub fn open(name: &str, lost: &[String], window: &mut Window, cx: &mut App) {
+    list(format!("What {name} leaves out"), lost, window, cx);
+}
+
+pub fn list(
+    title: impl Into<SharedString>,
+    lines: &[String],
+    window: &mut Window,
+    cx: &mut App,
+) {
     let view = cx.new(|_| LeftOut {
-        title: format!("What {name} leaves out").into(),
-        lost: lost.iter().map(SharedString::from).collect(),
+        title: title.into(),
+        lost: lines.iter().map(SharedString::from).collect(),
     });
     Popups::open_sheet(view.into(), window, cx);
 }

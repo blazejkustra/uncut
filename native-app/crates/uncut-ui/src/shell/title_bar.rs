@@ -19,6 +19,7 @@ use crate::theme;
 /// The room the window's own three buttons take.
 const TRAFFIC_LIGHTS: f32 = 76.0;
 const EXPORT_WIDTH: f32 = 72.0;
+const LONGEST_NAME: usize = 100;
 
 pub struct TitleBar {
     models: Models,
@@ -45,7 +46,8 @@ impl TitleBar {
                 return;
             }
             cx.notify();
-            let name = input.read(cx).value().trim().to_string();
+            let name = input.read(cx).value();
+            let name: String = name.trim().chars().take(LONGEST_NAME).collect();
             this.set_name(name, window, cx);
             if matches!(event, InputEvent::PressEnter { .. }) {
                 go_home(window, cx);
@@ -105,15 +107,20 @@ impl TitleBar {
             .tooltip(Tip::view(trouble.why, SharedString::default(), None))
             .tooltip_show_delay(theme::TOOLTIP_AFTER);
         let session = self.models.session.clone();
-        let retry = trouble.can_retry.then(|| {
-            Button::quiet("retry-save", "Retry")
+        let help = match trouble.can_retry {
+            true => Button::quiet("retry-save", "Retry")
                 .named("Try to save again")
                 .on_press(move |_, window, cx| {
                     session.update(cx, |session, cx| session.retry(window, cx));
-                })
-        });
+                }),
+            false => Button::quiet("reload", "Reload")
+                .named("Read the project file again")
+                .on_press(move |_, window, cx| {
+                    session.update(cx, |session, cx| session.reload(window, cx));
+                }),
+        };
         let line = div().flex().items_center().pl(px(8.0)).gap(px(2.0));
-        Some(line.child(text).children(retry).into_any_element())
+        Some(line.child(text).child(help).into_any_element())
     }
 
     fn panel(&self, panel: Panel, window: &Window, cx: &Context<Self>) -> Button {

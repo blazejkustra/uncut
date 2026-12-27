@@ -27,6 +27,7 @@ use super::brand::BrandLibrary;
 use super::effects::EffectLibrary;
 use super::generate::Generate;
 use super::link;
+use super::missing;
 use super::media_analysis;
 use super::media_copies;
 use super::sounds::SoundLibrary;
@@ -100,6 +101,7 @@ impl Library {
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.imports, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.missing, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.pictures, |_, _, cx| cx.notify())
             .detach();
         cx.observe(&models.analyses, |_, _, cx| cx.notify())
@@ -523,6 +525,7 @@ impl Library {
             .child(plus)
             .children(media_copies::badge(&self.models, media, cx))
             .children(analysed)
+            .children(missing::badge(&self.models, media, cx))
             .when(is_chosen, |it| {
                 it.child(
                     div()
@@ -661,8 +664,9 @@ fn tile_menu(models: &Models, media: &Media, at: Point<Pixels>, cx: &App) -> Vec
         media: Some(media.id.clone()),
         ..On::here(models, cx).at(at)
     };
-    let analyses = media_analysis::entries(models, media, cx);
-    media_menu(on, analyses, models, cx)
+    let mut own = missing::entries(models, media, cx);
+    own.extend(media_analysis::entries(models, media, cx));
+    media_menu(on, own, models, cx)
 }
 
 /// The keys that open a menu without a pointer, on a Mac's keyboard and on others.
@@ -840,6 +844,7 @@ impl Render for Library {
             .child(self.tabs(cx))
             .child(Self::heading(name, self.beside(section, window, cx)))
             .children(progress.filter(|_| is_media))
+            .children(missing::notice(&self.models, cx).filter(|_| is_media))
             .children(downloads)
             .children(search)
             .children(state)
