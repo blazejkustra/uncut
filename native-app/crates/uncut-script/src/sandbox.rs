@@ -3,12 +3,13 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rquickjs::context::intrinsic;
 use rquickjs::loader::{ImportAttributes, Loader, Resolver};
 use rquickjs::module::Declared;
 use rquickjs::{CaughtError, Context, Ctx, Error, Module, Runtime};
+use rustix::time::{ClockId, clock_gettime};
 
 use crate::folder::Folder;
 
@@ -36,7 +37,7 @@ type Parts = (
 pub(crate) struct Sandbox {
     pub context: Context,
     _runtime: Runtime,
-    ends: Rc<Cell<Option<Instant>>>,
+    ends: Rc<Cell<Option<Duration>>>,
 }
 
 impl Sandbox {
@@ -46,9 +47,9 @@ impl Sandbox {
         runtime.set_max_stack_size(LARGEST_STACK);
         runtime.set_gc_threshold(COLLECT_AFTER);
         runtime.set_loader(Imports(folder.clone()), Imports(folder.clone()));
-        let ends = Rc::new(Cell::new(None::<Instant>));
+        let ends = Rc::new(Cell::new(None::<Duration>));
         let watched = Rc::clone(&ends);
-        let is_over = move || watched.get().is_some_and(|end| Instant::now() > end);
+        let is_over = move || watched.get().is_some_and(|end| worked() > end);
         runtime.set_interrupt_handler(Some(Box::new(is_over)));
         Ok(Self {
             context: Context::custom::<Parts>(&runtime)?,
@@ -57,24 +58,31 @@ impl Sandbox {
         })
     }
 
-    /// Runs something that is stopped when it takes longer.
+    /// Runs something that is stopped when it works longer.
     pub fn within<T>(
         &self,
         most: Duration,
         run: impl FnOnce(&Ctx) -> Result<T, String>,
     ) -> Result<T, String> {
-        let end = Instant::now() + most;
+        let end = worked() + most;
         self.ends.set(Some(end));
         let done = self.context.with(|ctx| run(&ctx));
         self.ends.set(None);
         done.map_err(|message| {
-            if Instant::now() > end {
+            if worked() > end {
                 format!("took longer than {} ms and was stopped", most.as_millis())
             } else {
                 message
             }
         })
     }
+}
+
+/// The processor time of this thread. A script waits for nothing, so more than this passes only while
+/// the machine is busy with other programs, and that is no fault of the script.
+fn worked() -> Duration {
+    let time = clock_gettime(ClockId::ThreadCPUTime);
+    Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
 }
 
 /// Takes away what a script could use to be different every time. The library goes first, before
@@ -185,5 +193,21 @@ mod tests {
         );
         assert_eq!(known("    at map (native)"), None);
         assert_eq!(known("    at mix (uncut:90:3)"), None);
+    }
+
+    #[test]
+    fn only_work_of_the_script_counts() {
+        let sandbox = Sandbox::new(&Folder::new(std::path::PathBuf::new())).unwrap();
+        let most = Duration::from_millis(50);
+        let after_a_pause = |source: &'static str| {
+            sandbox.within(most, |ctx| {
+                std::thread::sleep(most * 2);
+                ctx.eval::<i32, _>(source).map_err(|error| error.to_string())
+            })
+        };
+        let some = "let sum = 0; for (let i = 0; i < 30000; i++) sum += 1; sum";
+        assert_eq!(after_a_pause(some), Ok(30000));
+        let endless = after_a_pause("while (true) {}").unwrap_err();
+        assert_eq!(endless, "took longer than 50 ms and was stopped");
     }
 }

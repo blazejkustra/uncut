@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 libm.workspace = true
 rquickjs.workspace = true
+rustix = { workspace = true, features = ["time"] }
 serde_json.workspace = true
 smallvec.workspace = true
 thiserror.workspace = true
@@ -24,5 +25,4 @@ uncut-model.workspace = true
 uncut-scene.workspace = true
 
 [dev-dependencies]
-rustix = { workspace = true, features = ["time"] }
 tempfile.workspace = true
