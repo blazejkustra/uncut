@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 
 /// "20261227-131500", now.
 pub(crate) fn stamp() -> String {
-    jiff::ZonedDateTime::now().strftime("%Y%m%d-%H%M%S").to_string()
+    jiff::ZonedDateTime::now()
+        .strftime("%Y%m%d-%H%M%S")
+        .to_string()
 }
 
 /// "Take.mp4", or "Take 2.mp4" when that is there.

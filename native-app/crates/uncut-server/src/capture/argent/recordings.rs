@@ -257,7 +257,9 @@ async fn play(
     let flow = flow.display().to_string();
     let arguments = ["flow", "run", &flow, "--device", device, "--json"];
     let played = program.run(&arguments, run).await;
-    played.map(drop).map_err(|problem| format!("The flow failed: {problem}"))
+    played
+        .map(drop)
+        .map_err(|problem| format!("The flow failed: {problem}"))
 }
 
 fn scratch(project: &Path) -> io::Result<TempDir> {

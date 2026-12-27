@@ -15,7 +15,9 @@ use uncut_media::capture::{Access, Device, Right};
 use uncut_protocol::MultiLayout;
 
 use self::devices::Devices;
-pub use self::floating::{Bar, open_bar, open_count, where_is};
+#[cfg(feature = "driver")]
+pub use self::floating::Bar;
+pub use self::floating::{open_bar, open_count, where_is};
 use self::meter::meter;
 pub(crate) use self::picker::open_for_agent;
 use crate::assets::Icon;
@@ -274,12 +276,9 @@ impl Record {
             choice.microphone,
             |choice, pick| choice.microphone = pick,
         );
-        let camera = self.device_row(
-            "Camera",
-            there.cameras,
-            choice.camera,
-            |choice, pick| choice.camera = pick,
-        );
+        let camera = self.device_row("Camera", there.cameras, choice.camera, |choice, pick| {
+            choice.camera = pick
+        });
         rows()
             .child(self.source_row(cx))
             .child(camera)

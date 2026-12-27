@@ -14,9 +14,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use uncut_media::capture::{CaptureProblem, Recorder, Source, SourceKind};
 
 use crate::assets::Icon;
-use crate::parts::{
-    Button, Popups, Scrollbar, TextField, icon, nothing, ring, sheet, words,
-};
+use crate::parts::{Button, Popups, Scrollbar, TextField, icon, nothing, ring, sheet, words};
 use crate::pictures::picture;
 use crate::recording::{Recording, pixels};
 use crate::theme;
