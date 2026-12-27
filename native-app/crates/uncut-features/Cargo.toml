@@ -16,7 +16,6 @@ aho-corasick = "1"
 arrayvec = { version = "0.7", default-features = false, features = ["std"] }
 axum = { version = "0.8", features = ["ws"] }
 bitflags = { version = "2", default-features = false, features = ["std"] }
-block2 = "0.6"
 bytemuck = { version = "1", default-features = false, features = ["aarch64_simd", "derive", "extern_crate_alloc", "min_const_generics"] }
 clap = { version = "4", features = ["derive", "env"] }
 clap_builder = { version = "4", default-features = false, features = ["color", "env", "help", "std", "suggestions", "usage"] }
@@ -78,6 +77,7 @@ zerotrie = { version = "0.2", default-features = false, features = ["alloc", "yo
 zerovec = { version = "0.11", default-features = false, features = ["alloc", "derive", "yoke"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
 dispatch2 = "0.3"
 objc2 = { version = "0.6", features = ["relax-sign-encoding"] }
 objc2-app-kit = { version = "0.3", features = ["objc2-uniform-type-identifiers"] }

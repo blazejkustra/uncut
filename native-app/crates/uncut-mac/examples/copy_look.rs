@@ -16,7 +16,7 @@ use uncut_media::test_support::tools;
 use uncut_media::tools::{Hold, Reins};
 use uncut_media::{Cancel, Codec, Makers, SmallCopy, make_small_copy, weigh};
 
-#[path = "../tests/looks/mod.rs"]
+#[path = "../tests/all/copies/looks/mod.rs"]
 mod looks;
 
 use self::looks::{alike, colour_apart};
