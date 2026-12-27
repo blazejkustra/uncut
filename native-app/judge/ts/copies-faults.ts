@@ -2,8 +2,8 @@ import { COPY_FAULTS } from "./faults/copies.ts";
 import { BrokenCopy } from "./lib/broken-copy.ts";
 
 /** Breaks the copies of footage in a scratch copy, one fault at a time; the tests must notice. Holds nothing: take one of the machine's locks. */
-const only = process.argv[2] ?? "";
-const faults = COPY_FAULTS.filter((fault) => fault.name.includes(only));
+const only = new RegExp(process.argv[2] ?? "");
+const faults = COPY_FAULTS.filter(({ name }) => only.test(name));
 const tests = [...new Map(faults.map(({ caughtBy }) => [caughtBy.join(" "), caughtBy])).values()];
 const copy = new BrokenCopy();
 
