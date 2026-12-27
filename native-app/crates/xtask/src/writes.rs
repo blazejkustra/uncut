@@ -71,6 +71,10 @@ const WRITERS: &[(&str, &str)] = &[
         "a chosen place, checked before the export",
     ),
     (
+        "uncut-server/src/agents/studio/shader.rs",
+        "a temporary folder",
+    ),
+    (
         "uncut-server/src/footage_search.rs",
         "the app's data folder",
     ),
@@ -93,6 +97,10 @@ const WRITERS: &[(&str, &str)] = &[
     ),
     (
         "uncut-server/src/subtitles.rs",
+        "a chosen place, checked before",
+    ),
+    (
+        "uncut-server/src/timelines.rs",
         "a chosen place, checked before",
     ),
     (
