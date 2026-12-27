@@ -19,7 +19,7 @@ use uncut_engine::test_support::{
 };
 use uncut_engine::{Grabber, Platform, Player, Program, Surface, timer_pacer};
 use uncut_mac::encode::{SMALL_COPY_QUALITY, SmallCopyQuality, draw_small_copy};
-use uncut_media::test_support::{Truth, media_set, tools};
+use uncut_media::test_support::{Truth, measured, media_set, tools};
 use uncut_media::tools::{Hold, Reins};
 use uncut_media::{
     BackwardsCopy, BackwardsSource, Cancel, Codec, Decoders, Frame, FrameSource, LaneOptions,
@@ -292,6 +292,10 @@ fn two_shots() -> Arc<Timeline> {
 
 #[test]
 fn a_copy_that_comes_while_it_plays_waits_for_the_next_shot() {
+    measured(copy_comes_while_it_plays);
+}
+
+fn copy_comes_while_it_plays() {
     let stage = Stage::new(Originals::KeepUp);
     let original = stage.click_film();
     stage.put(&original, None, None);
@@ -309,6 +313,10 @@ fn a_copy_that_comes_while_it_plays_waits_for_the_next_shot() {
 
 #[test]
 fn a_lane_that_cant_keep_up_goes_on_with_its_copy_in_the_middle_of_a_shot() {
+    measured(lane_falls_behind);
+}
+
+fn lane_falls_behind() {
     let stage = Stage::new(Originals::FallBehind);
     let original = stage.click_film();
     let copy = small_copy(stage.folder.path(), &original);
@@ -340,6 +348,10 @@ fn of_known_length(timeline: &Timeline, frames: u32) -> Arc<Timeline> {
 
 #[test]
 fn a_backwards_copy_that_comes_late_is_seen_and_heard() {
+    measured(backwards_copy_comes_late);
+}
+
+fn backwards_copy_comes_late() {
     let stage = Stage::new(Originals::KeepUp);
     let original = stage.click_film();
     stage.put(&original, None, None);

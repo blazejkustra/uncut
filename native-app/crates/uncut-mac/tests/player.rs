@@ -15,7 +15,7 @@ use uncut_engine::test_support::{
 };
 use uncut_engine::{Platform, Player, Program, Surface, timer_pacer};
 use uncut_mac::sound::SystemOutput;
-use uncut_media::test_support::{Truth, media_set, tools};
+use uncut_media::test_support::{Truth, measured, media_set, tools};
 use uncut_media::{LanePool, MediaTime};
 use uncut_model::{JsonField, Project};
 
@@ -153,6 +153,10 @@ fn a_fast_drag_ends_on_the_right_frame_in_time() {
 
 #[test]
 fn pictures_and_the_macs_sound_leave_together() {
+    measured(pictures_and_clicks_are_together);
+}
+
+fn pictures_and_clicks_are_together() {
     const RATE: f64 = 28.7;
     let folder = tempfile::tempdir().expect("a folder");
     let path: PathBuf = make_click_film(folder.path().join("clicks.mov"), RATE, 8.0);

@@ -3,7 +3,10 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use crate::tools::Tools;
 use crate::{Frame, MediaAddress, MediaFile, MediaTime, PixelLayout, Pixels, Plane};
@@ -318,3 +321,49 @@ pub const ONLY_FFMPEG: [&str; 5] = [
     "vp9.webm",
     "mirrored.mp4",
 ];
+
+/// Runs a test that measures milliseconds. When it fails while the Mac was too busy to keep time at
+/// all, that says nothing, so it runs again. It never passes without a good run.
+pub fn measured(test: fn()) {
+    const TRIES: usize = 4;
+    for _ in 0..TRIES {
+        let watch = TimeKeeper::start();
+        let outcome = std::panic::catch_unwind(test);
+        let late = watch.worst_delay();
+        match outcome {
+            Ok(()) => return,
+            Err(why) if late < Duration::from_millis(4) => std::panic::resume_unwind(why),
+            Err(_) => println!("again, as the Mac was {late:?} late"),
+        }
+    }
+    panic!("the Mac was too busy to measure anything, {TRIES} times");
+}
+
+/// Wakes up all the time, and notes how late the worst time was.
+struct TimeKeeper {
+    is_over: Arc<AtomicBool>,
+    work: JoinHandle<Duration>,
+}
+
+impl TimeKeeper {
+    fn start() -> Self {
+        const NAP: Duration = Duration::from_millis(5);
+        let is_over = Arc::new(AtomicBool::new(false));
+        let ends = Arc::clone(&is_over);
+        let work = thread::spawn(move || {
+            let mut worst = Duration::ZERO;
+            while !ends.load(Ordering::Relaxed) {
+                let asked = Instant::now();
+                thread::sleep(NAP);
+                worst = worst.max(asked.elapsed().saturating_sub(NAP));
+            }
+            worst
+        });
+        Self { is_over, work }
+    }
+
+    fn worst_delay(self) -> Duration {
+        self.is_over.store(true, Ordering::Relaxed);
+        self.work.join().unwrap_or_default()
+    }
+}

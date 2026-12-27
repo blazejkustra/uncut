@@ -17,7 +17,7 @@ use uncut_engine::test_support::{
 use uncut_engine::{
     EngineError, Grabber, Platform, Player, PlayerEvent, Program, Surface, timer_pacer,
 };
-use uncut_media::test_support::{Truth, media_set, tools};
+use uncut_media::test_support::{Truth, measured, media_set, tools};
 use uncut_media::{
     Decoders, Frame, FrameSource, LaneOptions, LaneState, MediaError, MediaFile, MediaTime,
     SourceInfo, Taken, first_able,
@@ -190,6 +190,10 @@ impl ClickFilm {
 
 #[test]
 fn pictures_and_sound_leave_together() {
+    measured(pictures_and_clicks_are_together);
+}
+
+fn pictures_and_clicks_are_together() {
     let ClickFilm { stage, _folder } = ClickFilm::new(10.0);
     for from in [0.0, 90.0] {
         stage.player.seek(from);
@@ -252,6 +256,10 @@ fn a_drag_shows_pictures_on_the_way_and_the_right_one_at_its_end() {
 
 #[test]
 fn a_drag_shows_the_proxy_and_its_end_the_original() {
+    measured(drag_over_a_proxy);
+}
+
+fn drag_over_a_proxy() {
     let stage = Stage::new();
     let folder = media_set();
     let entry = Entry {
@@ -546,6 +554,10 @@ impl FrameSource for StuckLane {
 
 #[test]
 fn a_drag_leaves_a_picture_that_never_comes() {
+    measured(drag_to_a_picture_that_never_comes);
+}
+
+fn drag_to_a_picture_that_never_comes() {
     let platform = Platform::portable(tools()).expect("a GPU");
     let stuck = Stuck {
         decoders: first_able(platform.decoders.clone()),

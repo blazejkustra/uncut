@@ -13,7 +13,7 @@ use uncut_media::capture::{
     CaptureProblem, Input, Part, Recorded, Recorder, Right, Take, TakePlan,
 };
 use uncut_media::probe::probe_file;
-use uncut_media::test_support::tools;
+use uncut_media::test_support::{measured, tools};
 
 const FPS: f64 = 30.0;
 const CHILD: &str = "UNCUT_TAKE_IN";
@@ -119,6 +119,10 @@ fn apart(flashes: &[f64], beeps: &[f64]) -> Vec<f64> {
 
 #[test]
 fn pictures_and_sounds_of_a_take_with_a_pause_stay_together() {
+    measured(flashes_and_beeps_are_together);
+}
+
+fn flashes_and_beeps_are_together() {
     let folder = tempfile::tempdir().unwrap();
     let mut take = begun(&*allowed(), folder.path());
     seconds(2.6);
