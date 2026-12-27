@@ -20,8 +20,8 @@ use uncut_protocol::agent::{
 use uncut_protocol::{
     AgentApprove, AgentArchive, AgentCancel, AgentCreate, AgentNewThread, AgentPlanSave,
     AgentRedoTurn, AgentRestoreCleanup, AgentSend, AgentUndoEdit, AgentUndoTurn, AgentWatch,
-    BrandGet, BrandState, Client, HistoryJump, HistoryPreview, Method, Nothing, Refusal, RevisionAt,
-    Subscription, call, subscribe,
+    BrandGet, BrandState, Client, HistoryJump, HistoryPreview, Method, Nothing, Refusal,
+    RevisionAt, Subscription, call, subscribe,
 };
 use uncut_ui::agent::{Agents, Focus, Manner, Message, News, Order, Reply, Skill};
 

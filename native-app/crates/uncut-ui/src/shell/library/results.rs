@@ -303,10 +303,10 @@ impl Library {
             moment.name.clone(),
             if has_time { at.clone() } else { String::new() },
             text.clone(),
-            media
-                .is_none()
-                .then(|| format!("from {}", moment.project.name))
-                .unwrap_or_default(),
+            match &media {
+                Some(_) => String::new(),
+                None => format!("from {}", moment.project.name),
+            },
         ];
         let named: Vec<_> = named.into_iter().filter(|it| !it.is_empty()).collect();
         let under = div()
