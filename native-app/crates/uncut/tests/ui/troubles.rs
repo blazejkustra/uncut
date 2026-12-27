@@ -6,6 +6,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::app::App;
+use crate::real::named;
 
 fn faulty(start: &str, fault: &str) -> App {
     App::start(&["--sample", start, "--fault", fault])
@@ -226,7 +227,8 @@ fn a_project_whose_folder_is_gone_can_be_located() {
     assert!(app.find("Continue").is_none());
     assert!(app.find("Locate").is_some());
     app.picture("welcome-lost");
-    app.press("Road trip teaser, Yesterday");
+    let recent = named(&mut app, "Road trip teaser, ");
+    app.click(recent);
     assert_eq!(app.state()["project"]["name"], "Road trip teaser");
 }
 

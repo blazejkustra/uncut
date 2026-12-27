@@ -5,7 +5,7 @@ use std::fs;
 use serde_json::Value;
 
 use crate::app::App;
-use crate::real::Place;
+use crate::real::{Place, named};
 
 #[test]
 fn a_recent_project_opens_and_closing_comes_back() {
@@ -18,7 +18,8 @@ fn a_recent_project_opens_and_closing_comes_back() {
     assert_eq!(state["project"]["name"], "Croatia, day four");
     assert!(state["window"][0].as_f64().unwrap() >= 960.0);
     app.key("cmd+w");
-    app.press("Road trip teaser, Yesterday");
+    let recent = named(&mut app, "Road trip teaser, ");
+    app.click(recent);
     assert_eq!(app.state()["project"]["name"], "Road trip teaser");
 }
 

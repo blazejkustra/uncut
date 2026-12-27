@@ -210,7 +210,7 @@ fn after_a_crash(studio: &Studio, sets_up: impl FnOnce(&mut App)) -> App {
     sets_up(&mut app);
     press_start(&mut app);
     until_recorder(&mut app, "Recording");
-    app.until("three seconds", |app| seconds(app) > 3.0);
+    app.until("four seconds", |app| seconds(app) > 4.0);
     app.kill();
     let mut app = studio.open();
     ready(&mut app);
