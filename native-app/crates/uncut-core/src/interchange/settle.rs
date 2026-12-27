@@ -12,6 +12,8 @@ use super::read::{TimelineClip, TimelineFile, TimelineSource};
 
 /// More than a year. A file that says more has its times wrong.
 const LAST_FRAME: Frame = 1e9;
+/// Part of a frame that a speed's three digits may leave.
+const ROUNDING: Frame = 0.01;
 const MOST_LANES: usize = 100;
 const SIDES: std::ops::RangeInclusive<f64> = 16.0..=8192.0;
 
@@ -161,7 +163,7 @@ impl Settler<'_> {
             }
             let mut clip = clip.clone();
             if clip.start < 0.0 {
-                clip.in_frame -= clip.start;
+                clip.in_frame -= clip.start * clip.speed;
                 clip.duration += clip.start;
                 clip.start = 0.0;
             }
@@ -188,7 +190,8 @@ impl Settler<'_> {
 
     /// False when nothing of the file is left to play.
     fn keep_in_file(&mut self, clip: &mut TimelineClip, length: Frame) -> bool {
-        let past = clip.in_frame + clip.duration - length;
+        let past = (clip.in_frame + clip.duration * clip.speed - length) / clip.speed;
+        let past = (past - ROUNDING).ceil();
         let is_rounded = past == 1.0 && clip.in_frame >= 1.0;
         if past <= 0.0 {
             return true;
@@ -275,12 +278,12 @@ impl Settler<'_> {
             media.filter(|media| media.kind == MediaKind::Video)
         };
         let half = (before.duration.min(clip.duration) / 2.0).floor();
-        let ahead = video_of(clip).map_or(f64::INFINITY, |_| clip.in_frame);
+        let ahead = video_of(clip).map_or(f64::INFINITY, |_| clip.in_frame / clip.speed);
         let behind = video_of(before).and_then(|media| media.frames);
         let behind = behind.map_or(f64::INFINITY, |frames| {
-            frames - before.in_frame - before.duration
+            (frames - before.in_frame) / before.speed - before.duration
         });
-        half.min(2.0 * ahead).min(2.0 * behind)
+        half.min(2.0 * ahead).min(2.0 * behind).floor()
     }
 
     /// Times rounded to frames may put two clips of a lane one frame over each other.

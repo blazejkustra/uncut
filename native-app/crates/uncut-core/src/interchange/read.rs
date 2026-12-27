@@ -12,6 +12,7 @@ use url::Url;
 
 use super::losses::Warnings;
 use super::xml::{self, Element, XmlError};
+use crate::plan::{FASTEST, SLOWEST};
 
 /// A file with more isn't read.
 pub const MOST_CLIPS: usize = 10_000;
@@ -45,6 +46,9 @@ pub struct TimelineClip {
     /// The first frame of the file that plays.
     pub in_frame: Frame,
     pub duration: Frame,
+    pub speed: f64,
+    /// Its picture shows and its sound isn't heard.
+    pub is_muted: bool,
     pub gain_db: Option<f64>,
     /// How long it dissolves in.
     pub dissolve: Option<Frame>,
@@ -193,6 +197,31 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// The second of the file at which a clip starts by its time map, and its speed. A project takes
+    /// an even speed from a file.
+    fn retimed(&mut self, map: &Element, start: f64, name: &str) -> (f64, f64) {
+        let points = map.children.iter().filter(|node| node.name == "timept");
+        let second = |point: &Element, key| seconds(point.attribute(key));
+        let points: Vec<_> = points
+            .map(|point| (second(point, "time"), second(point, "value")))
+            .collect();
+        let after = points.partition_point(|(time, _)| *time <= start);
+        let after = after.min(points.len().saturating_sub(1)).max(1);
+        let (Some(from), Some(to)) = (points.get(after - 1), points.get(after)) else {
+            return (start, 1.0);
+        };
+        let exact = (to.1 - from.1) / (to.0 - from.0);
+        let entry = from.1 + (start - from.0) * exact;
+        let speed = round(exact * 1000.0) / 1000.0;
+        if points.len() == 2 && (SLOWEST..=FASTEST).contains(&speed) {
+            return (entry, speed);
+        }
+        self.warnings.insert(format!(
+            "{name} plays at its normal speed: only an even speed from {SLOWEST}× to {FASTEST}× carries over."
+        ));
+        (if entry.is_finite() { entry } else { 0.0 }, 1.0)
+    }
+
     fn warn_of_nested(&mut self, node: &Element) {
         if NESTED.contains(&node.name) {
             let name = node.attribute("name").unwrap_or(node.name);
@@ -215,6 +244,8 @@ impl<'a> Reader<'a> {
             start: self.frames(at),
             in_frame: 0.0,
             duration,
+            speed: 1.0,
+            is_muted: false,
             gain_db: None,
             dissolve: None,
         };
@@ -238,12 +269,22 @@ impl<'a> Reader<'a> {
         let asset_start = asset.and_then(|asset| asset.attribute("start"));
         let start = node.attribute("start").or_else(|| media.attribute("start"));
         clip.plays = TimelineSource::File(path);
-        clip.in_frame = self.frames((seconds(start) - seconds(asset_start)).max(0.0));
+        let mut from = seconds(start);
+        if let Some(map) = node.child("timeMap") {
+            (from, clip.speed) = self.retimed(map, from, clip_name(&clip));
+        }
+        clip.in_frame = self.frames((from - seconds(asset_start)).max(0.0));
+        let is_off = lane < 0.0 && node.attribute("enabled") == Some("0");
+        clip.is_muted = is_off || node.attribute("srcEnable") == Some("video");
         clip.dissolve = dissolve;
         let volume = node.child("adjust-volume");
         clip.gain_db = volume.and_then(|volume| decibels(volume.attribute("amount")?));
         self.clips.push(clip);
     }
+}
+
+fn clip_name(clip: &TimelineClip) -> &str {
+    clip.name.as_deref().unwrap_or("A clip")
 }
 
 /// A `clip` wraps the element that plays a file.

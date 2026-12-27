@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use uncut_core::interchange::{
-    KnownMedia, SettledImport, TimelineFile, TimelineSource, read_fcpxml, settle_import,
+    KnownMedia, SettledImport, SourceFile, TimelineFile, TimelineFormat, TimelineSource,
+    WrittenTimeline, read_fcpxml, settle_import, write_timeline,
 };
 use uncut_core::plan::Desk;
 use uncut_model::{JsonField, MediaKind, Op, Project};
@@ -149,4 +150,127 @@ fn a_detached_sound_and_a_clip_past_the_end_of_its_file_keep_their_places() {
             clip("audio", "Song", 30.0, 30.0),
         ]
     );
+}
+
+fn film(items: &Value, sounds: &Value) -> Project {
+    let mut project = empty().to_value();
+    project["media"] = json!([{
+        "id": "talk", "kind": "video", "name": "talk.mov", "path": "/x/talk.mov",
+        "probe": { "frames": 300, "fps": 60, "width": 3840, "height": 2160, "hasAudio": true },
+    }]);
+    project["tracks"][0]["items"] = items.clone();
+    let sounds = json!({ "id": "a", "kind": "audio", "name": "Voice", "items": sounds });
+    project["tracks"].as_array_mut().unwrap().push(sounds);
+    Project::from_value(project).unwrap()
+}
+
+fn written(project: &Project, format: TimelineFormat) -> WrittenTimeline {
+    write_timeline(project, format, |media| SourceFile {
+        channels: 1,
+        rate: 44_100,
+        ..SourceFile::new(media.path.clone())
+    })
+}
+
+#[test]
+fn a_detached_sound_and_even_speeds_go_out_and_come_back() {
+    let slow = json!({
+        "id": "s", "type": "clip", "name": "Slow", "media": "talk", "in": 61, "duration": 80,
+        "speed": 0.7, "mute": true, "link": "l",
+    });
+    let mut voice = slow.clone();
+    voice["id"] = json!("v");
+    voice["type"] = json!("audio");
+    voice["start"] = json!(0);
+    voice["mute"] = json!(false);
+    let fast = json!({
+        "id": "f", "type": "clip", "name": "Fast", "media": "talk", "in": 0, "duration": 50, "speed": 4,
+    });
+    let project = film(&json!([slow, fast]), &json!([voice]));
+    let file = written(&project, TimelineFormat::Fcpxml);
+    assert_eq!(file.warnings, [""; 0]);
+    assert!(
+        file.text
+            .contains(r#"frameDuration="100/6000s" width="3840" height="2160""#)
+    );
+    assert!(file.text.contains(r#"audioChannels="1" audioRate="44100""#));
+    assert_eq!(file.text.matches(r#"srcEnable="video""#).count(), 1);
+    assert_eq!(file.text.matches(r#"srcEnable="audio""#).count(), 1);
+
+    let read = read_fcpxml(&file.text).unwrap();
+    let talk = known("talk", MediaKind::Video, true, Some(300.0));
+    let media = HashMap::from([("/x/talk.mov".to_owned(), talk)]);
+    let settled = settled(&read, &media);
+    assert_eq!(settled.warnings, [""; 0]);
+    let back = built(&media, &settled);
+    let items = back.tracks.iter().flat_map(|track| &track.items);
+    let items: Vec<_> = items
+        .map(|item| {
+            let is_muted = item.mute == Some(true);
+            (item.in_frame, item.duration, item.speed, is_muted)
+        })
+        .collect();
+    assert_eq!(
+        items,
+        [
+            (Some(61.0), 80.0, Some(0.7), true),
+            (Some(0.0), 50.0, Some(4.0), false),
+            (Some(61.0), 80.0, Some(0.7), false),
+        ]
+    );
+}
+
+/// The media frames that a clip of a written file plays at frames after its start.
+fn played(clip: &str, frames: &[f64]) -> Vec<f64> {
+    let value = |text: &str, key: &str| -> f64 {
+        let (_, after) = text.split_once(&format!("{key}=\"")).unwrap();
+        let time = after.split('"').next().unwrap().trim_end_matches('s');
+        let (part, whole) = time.split_once('/').unwrap_or((time, "1"));
+        part.parse::<f64>().unwrap() / whole.parse::<f64>().unwrap() * 30.0
+    };
+    let start = value(clip, " start");
+    let points: Vec<_> = clip
+        .split("<timept")
+        .skip(1)
+        .map(|point| (value(point, " time"), value(point, " value")))
+        .collect();
+    let at = |frame: &f64| {
+        let time = start + frame;
+        let after = points.partition_point(|(at, _)| *at <= time);
+        let (from, to) = (
+            points[after - 1],
+            points.get(after).unwrap_or(&points[after - 1]),
+        );
+        let share = (time - from.0) / (to.0 - from.0).max(1e-9);
+        (from.1 + (to.1 - from.1) * share).round()
+    };
+    frames.iter().map(at).collect()
+}
+
+#[test]
+fn ramps_reversed_held_and_looped_clips_play_the_frames_they_play_here() {
+    let project = film(
+        &json!([
+            { "id": "a", "type": "clip", "name": "Back", "media": "talk", "in": 20, "duration": 60, "reverse": true },
+            { "id": "b", "type": "clip", "name": "Held", "media": "talk", "in": 270, "duration": 60, "hold": true },
+            { "id": "c", "type": "clip", "name": "Ramp", "media": "talk", "in": 30, "duration": 60,
+              "speedKeys": [{ "frame": 0, "speed": 1 }, { "frame": 40, "speed": 3 }] },
+            { "id": "d", "type": "clip", "name": "Round", "media": "talk", "in": 280, "duration": 60, "loop": true },
+        ]),
+        &json!([]),
+    );
+    let file = written(&project, TimelineFormat::Fcpxml);
+    assert_eq!(file.warnings, ["Round plays once: its loop is left out."]);
+    let clips: Vec<_> = file.text.split("<asset-clip").skip(1).collect();
+    assert_eq!(played(clips[0], &[0.0, 30.0, 60.0]), [280.0, 250.0, 220.0]);
+    assert_eq!(played(clips[1], &[0.0, 20.0, 40.0]), [270.0, 290.0, 299.0]);
+    let ramp = &project.tracks[0].items[2];
+    let here = [0.0, 13.0, 40.0, 60.0].map(|frame| (30.0 + ramp.source_frames(frame)).round());
+    assert_eq!(played(clips[2], &[0.0, 13.0, 40.0, 60.0]), here);
+    assert!(clips[3].contains(r#"duration="4000/6000s""#));
+    assert!(clips[2].contains(r#"srcEnable="video""#));
+
+    let list = written(&project, TimelineFormat::Edl).text;
+    assert!(list.contains("00:00:07:10 00:00:09:10 00:00:00:00 00:00:02:00\nM2   AX       -030.0"));
+    assert!(list.contains("004  AX       AA/V  C        00:00:09:10 00:00:10:00 00:00:06:00"));
 }

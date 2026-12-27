@@ -1,9 +1,13 @@
 use uncut_compat::number::{round, to_text};
 use uncut_model::timeline::main_starts;
-use uncut_model::{Frame, Item, ItemType, Media, MediaKind, Project, Track};
+use uncut_model::{Frame, Item, ItemType, Media, Project, Track};
 
-use super::WrittenTimeline;
-use super::losses::{Warnings, name_of, warn_of_dissolve, warn_of_losses};
+use super::losses::{Warnings, warn_of_dissolve, warn_of_losses};
+use super::part::Part;
+use super::{SourceFile, WrittenTimeline, has_sound};
+use crate::links::Links;
+use crate::plan::item_name;
+use crate::sound::tracks_on;
 
 /// The clip before the one that is written.
 struct Previous<'a> {
@@ -11,20 +15,51 @@ struct Previous<'a> {
     source_end: Frame,
 }
 
+/// The stretch of its file that an event plays at one even speed, backwards below 0.
+struct Source {
+    from: Frame,
+    to: Frame,
+    speed: f64,
+}
+
+impl Source {
+    fn new(part: &Part) -> Self {
+        let (first, last) = (part.media_frame(0.0), part.media_frame(part.moving));
+        Self {
+            from: first.min(last),
+            to: first.max(last),
+            speed: (last - first) / part.moving,
+        }
+    }
+
+    fn entry(&self) -> Frame {
+        if self.speed < 0.0 {
+            self.to - 1.0
+        } else {
+            self.from
+        }
+    }
+}
+
 struct EdlWriter<'a> {
     project: &'a Project,
-    path: &'a dyn Fn(&Media) -> String,
+    file: &'a dyn Fn(&Media) -> SourceFile,
+    links: Links<'a>,
+    /// The ids of the tracks that aren't heard.
+    silent: Vec<&'a str>,
     lines: Vec<String>,
     warnings: Warnings,
     events: usize,
     previous: Option<Previous<'a>>,
 }
 
-pub(super) fn write(project: &Project, path: &dyn Fn(&Media) -> String) -> WrittenTimeline {
+pub(super) fn write(project: &Project, file: &dyn Fn(&Media) -> SourceFile) -> WrittenTimeline {
     let title = format!("TITLE: {}", on_one_line(&project.name));
     let mut writer = EdlWriter {
         project,
-        path,
+        file,
+        links: Links::new(&project.tracks),
+        silent: silent_tracks(project),
         lines: vec![title, "FCM: NON-DROP FRAME".to_owned(), String::new()],
         warnings: Warnings::new(),
         events: 0,
@@ -43,7 +78,7 @@ impl<'a> EdlWriter<'a> {
     fn add_track(&mut self, track: &'a Track) {
         if track.is_main() {
             for (item, start) in track.items.iter().zip(main_starts(&track.items)) {
-                self.add_item(item, start);
+                self.add_item(track, item, start);
             }
         } else if !track.items.is_empty() {
             let name = &track.name;
@@ -53,50 +88,95 @@ impl<'a> EdlWriter<'a> {
         }
     }
 
-    fn add_item(&mut self, item: &Item, start: Frame) {
-        warn_of_losses(item, &mut self.warnings);
+    fn add_item(&mut self, track: &Track, item: &'a Item, start: Frame) {
+        warn_of_losses(self.project, item, &mut self.warnings);
         let mut all = self.project.media.iter();
         let media = all.find(|media| Some(&media.id) == item.media.as_ref());
         let media = media.filter(|_| item.item_type == ItemType::Clip);
+        let name = item_name(self.project, item);
         let Some(media) = media else {
-            let name = name_of(item);
             self.warnings
                 .insert(format!("{name} isn't in the EDL: it has no source file."));
             self.previous = None;
             return;
         };
-        let from = item.in_frame.unwrap_or(0.0);
-        let to = from + item.duration;
+        let part = Part::new(item, media, &name, &mut self.warnings);
+        if part.moving < 1.0 {
+            self.previous = None;
+            return;
+        }
+        let source = Source::new(&part);
+        if item.speed_curve().is_some() {
+            self.warnings.insert(format!(
+                "{name}'s speed changes are written as one even speed."
+            ));
+        }
+        if part.moving < part.duration {
+            self.warnings
+                .insert(format!("{name}'s held last frame is left out."));
+        }
         let transition = item.transition_in.as_ref();
         if let Some(transition) = transition {
-            warn_of_dissolve(item, transition, &mut self.warnings);
+            warn_of_dissolve(&name, transition, &mut self.warnings);
         }
         self.events += 1;
-        let head = format!("{:03}  AX       {:<5} ", self.events, channels(media));
-        let played = self.times([from, to, start, start + item.duration]);
+        let head = format!(
+            "{:03}  AX       {:<5} ",
+            self.events,
+            self.channels(track, item, media)
+        );
+        let played = self.times([source.from, source.to, start, start + part.moving]);
         let dissolve = transition.map_or(0.0, |transition| transition.duration);
+        let motion = self.motion(&source);
         match self.previous.take().filter(|_| dissolve != 0.0) {
             Some(previous) => {
                 let cut = self.times([previous.source_end, previous.source_end, start, start]);
                 let dissolve = to_text(dissolve);
                 self.lines.extend([
                     format!("{head}C        {cut}"),
-                    format!("{head}D    {dissolve:0>3} {played}"),
+                    format!("{head}D    {dissolve:0>3} {played}{motion}"),
                     format!("* FROM CLIP NAME: {}", on_one_line(previous.name)),
                     format!("* TO CLIP NAME: {}", on_one_line(&media.name)),
                 ]);
             }
             None => self.lines.extend([
-                format!("{head}C        {played}"),
+                format!("{head}C        {played}{motion}"),
                 format!("* FROM CLIP NAME: {}", on_one_line(&media.name)),
             ]),
         }
-        let source = format!("* SOURCE FILE: {}", (self.path)(media));
-        self.lines.extend([source, String::new()]);
+        let path = format!("* SOURCE FILE: {}", (self.file)(media).path);
+        self.lines.extend([path, String::new()]);
         self.previous = Some(Previous {
             name: &media.name,
-            source_end: to,
+            source_end: source.to,
         });
+    }
+
+    /// The line that says how fast the file plays, where it isn't as recorded.
+    fn motion(&self, source: &Source) -> String {
+        if (source.speed - 1.0).abs() < 1e-3 {
+            return String::new();
+        }
+        let fps = self.project.canvas.fps;
+        let sign = if source.speed < 0.0 { "-" } else { "" };
+        let rate = source.speed.abs() * round(fps);
+        let entry = timecode(source.entry(), fps);
+        format!("\nM2   AX       {sign}{rate:05.1}                {entry}")
+    }
+
+    fn channels(&self, track: &Track, item: &Item, media: &Media) -> &'static str {
+        let is_heard = |track: &Track, item: &Item| {
+            let plays_sound = item.mute != Some(true) && item.speed_curve().is_none();
+            plays_sound && !self.silent.contains(&track.id.as_str())
+        };
+        let mut mates = self.links.mates(&item.id);
+        let is_audible = is_heard(track, item)
+            || mates.any(|mate| mate.item.media == item.media && is_heard(mate.track, mate.item));
+        if is_audible && has_sound(media) {
+            "AA/V"
+        } else {
+            "V"
+        }
     }
 
     fn times(&self, frames: [Frame; 4]) -> String {
@@ -105,14 +185,10 @@ impl<'a> EdlWriter<'a> {
     }
 }
 
-fn channels(media: &Media) -> &'static str {
-    let probe = media.probe.as_ref();
-    let is_silent = probe.is_some_and(|probe| probe.has_audio == Some(false));
-    if media.kind == MediaKind::Image || is_silent {
-        "V"
-    } else {
-        "AA/V"
-    }
+fn silent_tracks(project: &Project) -> Vec<&str> {
+    let tracks = project.tracks.iter().zip(tracks_on(project));
+    let silent = tracks.filter(|(_, is_on)| !is_on);
+    silent.map(|(track, _)| track.id.as_str()).collect()
 }
 
 /// Counts the whole frames of the rate, without dropping any: 29.97 has 30 a second.

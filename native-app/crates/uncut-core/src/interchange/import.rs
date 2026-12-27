@@ -186,6 +186,10 @@ impl Planner<'_> {
                     .when(media.kind != MediaKind::Image, |item| {
                         item.number("in", clip.in_frame)
                     })
+                    .when(clip.speed != 1.0, |item| item.number("speed", clip.speed))
+                    .when(clip.is_muted && media.kind != MediaKind::Image, |item| {
+                        item.flag("mute", true)
+                    })
                     .when(gain.is_some(), |item| {
                         item.number("gainDb", gain.unwrap_or_default())
                     })

@@ -276,7 +276,9 @@ LIBRARY. What a search for a sound finds, and who is thanked for it. Nothing is 
 
 INTERCHANGE. Timelines as files of other editors.
   interchange.write  {project, format: "fcpxml" | "edl"} -> {text, warnings}: the file of the project without
-                     its sequences, and what it can't carry
+                     its sequences, and what it can't carry. The native app says more on purpose: which
+                     clips are heard, their speeds, each file's size and rate, and names for ids. Cases
+                     whose source says so expect that; new ones of ts/generate.ts don't.
   interchange.read   {text} -> {name, fps, canvas?, clips, warnings}, or {problem}
   interchange.plan   {project, text, media: [{path, id, kind}]} -> {ops, warnings, clips}, or {problem}. The
                      ops are one text, because the file of a project keeps the order of their fields.

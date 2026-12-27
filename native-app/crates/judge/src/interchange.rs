@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 use uncut_compat::json::{number, stringify};
 use uncut_core::flatten_sequences;
 use uncut_core::interchange::{
-    MediaRef, TimelineClip, TimelineFormat, TimelineSource, import_timeline, read_fcpxml,
-    write_timeline,
+    MediaRef, SourceFile, TimelineClip, TimelineFormat, TimelineSource, import_timeline,
+    read_fcpxml, write_timeline,
 };
 use uncut_model::{JsonField, MediaKind, Project};
 
@@ -24,7 +24,9 @@ pub fn write(input: &Value, project: &Value) -> Result<Value> {
         "edl" => TimelineFormat::Edl,
         _ => TimelineFormat::Fcpxml,
     };
-    let written = write_timeline(&project, format, |media| media.path.clone());
+    let written = write_timeline(&project, format, |media| {
+        SourceFile::new(media.path.clone())
+    });
     Ok(json!({ "text": written.text, "warnings": written.warnings }))
 }
 

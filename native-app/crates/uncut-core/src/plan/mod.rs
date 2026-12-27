@@ -94,6 +94,7 @@ pub use shift::{LayerStep, Move, NewTrackPlace};
 pub use slip::{Shifted, SlipLimits};
 pub use snap::{SNAP_PIXELS, Snap, Snapped, SnappedFrame, blade_frame};
 pub use sound::{level_at_height, level_height, volume_at};
+pub(crate) use speed::{FASTEST, SLOWEST};
 pub use speed::{
     RAMP_PRESETS, Ramp, RampPreset, Retime, SPEED_PRESETS, ramp_part, speed_label, taken_in,
 };

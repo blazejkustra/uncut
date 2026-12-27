@@ -31,6 +31,7 @@ fn a_timeline_is_written_for_another_editor_with_what_it_leaves_out() {
     let clip = &mut main_items(&mut project)[0];
     clip["speed"] = json!(2);
     clip["duration"] = json!(30);
+    clip["animation"] = json!({ "in": { "module": "move.pop", "duration": 10 } });
     clip["transform"] = json!({ "scale": 0.5 });
     fs::write(place.film().join("project.json"), project.to_string()).unwrap();
     let mut app = place.open();
