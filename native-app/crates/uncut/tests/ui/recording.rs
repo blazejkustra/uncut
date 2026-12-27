@@ -174,17 +174,21 @@ fn a_voice_is_recorded_while_the_project_plays_and_a_cancelled_one_leaves_nothin
 fn quitting_asks_first_while_a_voice_is_recorded() {
     let studio = studio("allowed");
     let mut app = studio.open();
-    record(&mut app);
-    press_start(&mut app);
-    until_recorder(&mut app, "Recording");
-    app.until("a second", |app| seconds(app) > 1.0);
-    app.key("cmd+q");
-    app.press("Stop and keep it");
-    app.until("the editor", |app| app.state_now()["project"].is_object());
-    app.until("the question", |app| app.says("Quit Uncut?"));
-    app.picture("quit-recording");
-    app.press("Cancel");
-    app.until("the voice", |app| app.selected().len() == 1);
+    let quits: [fn(&mut App); 2] = [|app| app.key("cmd+q"), |app| app.ask_to_quit_from_outside()];
+    for quit in quits {
+        record(&mut app);
+        press_start(&mut app);
+        until_recorder(&mut app, "Recording");
+        app.until("a second", |app| seconds(app) > 1.0);
+        quit(&mut app);
+        app.press("Stop and keep it");
+        app.until("the editor", |app| app.state_now()["project"].is_object());
+        app.until("the question", |app| app.says("Quit Uncut?"));
+        app.picture("quit-recording");
+        app.press("Cancel");
+        app.until("the voice", |app| app.selected().len() == 1);
+        app.key("escape");
+    }
 }
 
 #[test]

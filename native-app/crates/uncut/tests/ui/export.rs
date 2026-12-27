@@ -140,6 +140,24 @@ fn an_export_runs_on_when_the_sheet_is_closed_and_waits_for_the_one_before() {
 }
 
 #[test]
+fn the_dock_and_a_logout_wait_for_the_answer_while_an_export_runs() {
+    let mut app = sheet();
+    app.press("High, 1080p, 27 MB");
+    app.key("cmd+return");
+    wait_for(&mut app, 0, "rendering");
+    app.key("escape");
+    app.ask_to_quit_from_outside();
+    app.until("the question", |app| app.says("Quit Uncut?"));
+    app.picture("quit-from-the-dock");
+    app.press("Cancel");
+    app.until("no question", |app| !app.says("Quit Uncut?"));
+    app.press("Play");
+    app.until("it plays", |app| app.state_now()["playing"] == true);
+    app.ask_to_quit_from_outside();
+    assert!(app.press_and_quit("Stop and quit"));
+}
+
+#[test]
 fn a_file_that_is_there_is_replaced_only_when_asked() {
     let mut app = sheet();
     app.press("Draft, 720p, 5.1 MB");

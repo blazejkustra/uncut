@@ -43,11 +43,16 @@ pub fn load(folder: &Path) -> AgentPlan {
     }
 }
 
-/// How the window checks a project: as its brief says, without what the user marked as intended.
-pub fn checks_of(folder: &Path) -> ChecksAsked {
-    let plan = load(folder);
+/// How the window checks a project that uses these skills.
+pub fn checks_of(folder: &Path, skills: &[String]) -> ChecksAsked {
+    checks_for(load(folder), skills, "")
+}
+
+/// Every rule, without what the user marked as intended. `request` is what the user asked for in
+/// the chat, if a chat asks.
+pub(crate) fn checks_for(plan: AgentPlan, skills: &[String], request: &str) -> ChecksAsked {
     ChecksAsked {
-        sound: sound_profile(plan.brief.as_ref(), &[], ""),
+        sound: sound_profile(plan.brief.as_ref(), skills, request),
         intended: plan.intended.unwrap_or_default(),
         ..ChecksAsked::default()
     }
@@ -156,6 +161,16 @@ mod tests {
         );
         assert_eq!(saved.skills, Some(vec!["a".to_string()]));
         assert!(saved.updated_at.is_some());
+    }
+
+    #[test]
+    fn the_window_checks_with_the_skills_of_the_project() {
+        let folder = tempfile::tempdir().unwrap();
+        let meme = json!({ "film": "Trains", "type": "meme" });
+        fs::write(folder.path().join(BRIEF), meme.to_string()).unwrap();
+        assert_eq!(checks_of(folder.path(), &[]).sound, "loose");
+        let skills = ["sound-design".to_owned()];
+        assert_eq!(checks_of(folder.path(), &skills).sound, "strict");
     }
 
     #[test]

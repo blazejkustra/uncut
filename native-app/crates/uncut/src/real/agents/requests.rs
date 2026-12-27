@@ -51,8 +51,8 @@ fn kind_of(asked: &Approval) -> RequestKind {
     if let Some(brand) = &asked.brand {
         let changes = brand.changes.iter().map(|change| BrandChange {
             field: change.field.clone(),
-            before: listed(&change.before),
-            after: listed(&change.after),
+            before: change.before.clone(),
+            after: change.after.clone(),
         });
         return RequestKind::Brand {
             kit: brand.kit.clone(),
@@ -100,13 +100,6 @@ fn starting(boot: &BootAsk) -> String {
         "{} on this Mac. It can take a minute, then the agent {then}.",
         boot.kind
     )
-}
-
-fn listed(values: &[String]) -> String {
-    match values {
-        [] => "nothing".to_string(),
-        values => values.join(", "),
-    }
 }
 
 fn question_of(question: &Question) -> RequestKind {

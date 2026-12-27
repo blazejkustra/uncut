@@ -1,7 +1,7 @@
 //! What the access of a chat lets Uncut's own tools do.
 
 use serde_json::Value;
-use uncut_core::words::describe_op;
+use uncut_core::words::{announce_op, describe_op};
 use uncut_model::{JsonField, Op, Project};
 
 use super::Arguments;
@@ -98,7 +98,7 @@ pub(crate) fn big_change(
     let mut lines: Vec<_> = ops
         .iter()
         .take(LINES_SHOWN)
-        .map(|op| in_words(op, project))
+        .map(|op| ahead(op, project))
         .collect();
     if ops.len() > LINES_SHOWN {
         lines.push(format!("and {} more", ops.len() - LINES_SHOWN));
@@ -121,11 +121,19 @@ pub(crate) fn big_change(
     })
 }
 
+fn ahead(op: &Value, project: &Project) -> String {
+    let read = Op::from_value(op.clone());
+    read.map_or_else(|_| name_of(op), |op| announce_op(&op, project))
+}
+
+fn name_of(op: &Value) -> String {
+    op["op"].as_str().unwrap_or("edit").to_string()
+}
+
 /// An op as the history says it, or its name when it can't be read.
 pub(super) fn in_words(op: &Value, project: &Project) -> String {
     let read = Op::from_value(op.clone());
-    let named = || op["op"].as_str().unwrap_or("edit").to_string();
-    read.map_or_else(|_| named(), |op| describe_op(&op, project, None))
+    read.map_or_else(|_| name_of(op), |op| describe_op(&op, project, None))
 }
 
 #[cfg(test)]

@@ -110,9 +110,9 @@ async fn whole(call: &Call, state: &BrandState, kit: &BrandKit, files: &Files) -
     });
     let skills = state.skills.iter();
     let skills = skills.filter(|skill| state.active.skills.contains(&skill.id));
-    let skills = skills.map(|skill| {
-        json!({ "name": skill.id, "title": skill.name, "description": skill.description })
-    });
+    let skills = skills.map(
+        |skill| json!({ "name": skill.id, "title": skill.name, "description": skill.description }),
+    );
     let missing = missing_fonts(call, kit).await;
     let mut about = json!({
         "kit": in_words(state, &kit.id),
@@ -211,7 +211,10 @@ async fn missing_fonts(call: &Call, kit: &BrandKit) -> Option<Vec<String>> {
 }
 
 fn is_there(font: &BrandFont, files: &Files, missing: Option<&[String]>) -> Option<bool> {
-    let has_file = font.file.as_ref().is_some_and(|name| files.contains_key(name));
+    let has_file = font
+        .file
+        .as_ref()
+        .is_some_and(|name| files.contains_key(name));
     match has_file {
         true => Some(true),
         false => missing.map(|missing| !missing.contains(&font.family)),

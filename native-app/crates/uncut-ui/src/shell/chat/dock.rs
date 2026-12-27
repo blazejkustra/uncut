@@ -14,10 +14,9 @@ use gpui_kit::component::input::InputState;
 
 use super::super::brand::trust;
 use super::Chat;
+use super::kit_change::kit_change;
 use super::models::models_menu;
-use crate::agent::{
-    BrandChange, Help, Order, Queued, Reply, Request, RequestKind, Trouble, TurnStatus,
-};
+use crate::agent::{Help, Order, Queued, Reply, Request, RequestKind, Trouble, TurnStatus};
 use crate::assets::Icon;
 use crate::number::clock;
 use crate::parts::{
@@ -28,7 +27,7 @@ use crate::setup::{ProgramState, machine};
 use crate::theme::{self, Type};
 
 const LINES: usize = 4;
-const LIST: f32 = 150.0;
+pub(super) const LIST: f32 = 150.0;
 /// The part of the window's height that what a request asks for may take.
 const MOST: f32 = 0.4;
 const ALWAYS: &str = "Always for this session";
@@ -151,7 +150,9 @@ impl Chat {
         let older = older.map(|newest| self.older_chat(&agent.id, &newest.id));
         let cold = self.cold(cx);
         let kits = self.models.kits.read(cx);
-        let skills = kits.asks_for_skills().then(|| trust::strip(&self.models, cx));
+        let skills = kits
+            .asks_for_skills()
+            .then(|| trust::strip(&self.models, cx));
         let skills = skills.flatten().map(|strip| strip.into_any_element());
         let rows = [older, cold, trouble, refused, skills, first, queued];
         let rows = rows.into_iter().flatten();
@@ -398,7 +399,7 @@ impl Chat {
                 note(cannot.clone().unwrap_or(detail.clone()))
             }
             RequestKind::Edit { lines } => self.lines(lines, cx),
-            RequestKind::Brand { kit, changes } => brand(kit, changes),
+            RequestKind::Brand { kit, changes } => kit_change(kit, changes),
             RequestKind::Question {
                 options,
                 can_choose_many,
@@ -673,8 +674,13 @@ impl Chat {
     /// What a large edit would do, a few lines until it is opened.
     fn lines(&self, lines: &[String], cx: &mut Context<Self>) -> AnyElement {
         let session = self.models.session.read(cx);
-        let rows = lines.iter().map(|line| {
-            words(session.in_words(line), theme::SMALL, theme::TEXT_2).whitespace_normal()
+        let rows = lines.iter().enumerate().map(|(index, line)| {
+            let line = session.in_words(line);
+            words(line.clone(), theme::SMALL, theme::TEXT_2)
+                .whitespace_normal()
+                .id(index)
+                .role(Role::ListItem)
+                .aria_label(line)
         });
         let rows: Vec<_> = rows.collect();
         div()
@@ -689,41 +695,6 @@ impl Chat {
             .children(rows)
             .into_any_element()
     }
-}
-
-fn brand(kit: &str, changes: &[BrandChange]) -> AnyElement {
-    let rows = changes.iter().map(|change| {
-        div()
-            .flex()
-            .gap(px(8.0))
-            .child(
-                words(change.field.clone(), theme::SMALL, theme::TEXT_3)
-                    .w(px(84.0))
-                    .flex_none(),
-            )
-            .child(
-                words(
-                    format!("{} to {}", change.before, change.after),
-                    theme::SMALL,
-                    theme::TEXT_2,
-                )
-                .whitespace_normal()
-                .flex_1()
-                .min_w_0(),
-            )
-    });
-    let rows: Vec<_> = rows.collect();
-    div()
-        .id("brand-changes")
-        .role(Role::List)
-        .aria_label(format!("Changes of {kit}"))
-        .flex()
-        .flex_col()
-        .gap(px(4.0))
-        .max_h(px(LIST))
-        .overflow_y_scroll()
-        .children(rows)
-        .into_any_element()
 }
 
 pub(super) fn is_tight(window: &Window) -> bool {

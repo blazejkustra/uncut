@@ -8,6 +8,7 @@ mod composer;
 mod critic;
 mod dock;
 mod head;
+mod kit_change;
 mod log;
 mod models;
 mod plan;

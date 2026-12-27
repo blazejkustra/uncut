@@ -74,6 +74,11 @@ pub struct App {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct At(pub f64, pub f64);
 
+fn pointer(kind: &str, at: At, clicks: usize, keys: &str) -> Value {
+    let (_, held) = physical(&format!("{keys}+a"));
+    json!({ "do": "pointer", "kind": kind, "x": at.0, "y": at.1, "clicks": clicks, "held": held })
+}
+
 /// "cmd+shift+z", with the names of a US keyboard for the physical keys.
 fn physical(stroke: &str) -> (u16, Value) {
     let mut parts: Vec<&str> = stroke.split('+').collect();
@@ -224,6 +229,9 @@ impl App {
         self.answers.read_line(&mut line).unwrap();
         let name = order["do"].as_str().unwrap_or_default();
         self.times.add(name, asked.elapsed());
+        if line.is_empty() {
+            return Err("the app has quit".into());
+        }
         let mut answer: Value = serde_json::from_str(&line).unwrap();
         match answer.get("error") {
             Some(error) => Err(error.to_string()),
@@ -275,10 +283,7 @@ impl App {
     }
 
     pub fn pointer(&mut self, kind: &str, at: At, clicks: usize, keys: &str) {
-        let (_, held) = physical(&format!("{keys}+a"));
-        self.tell(json!({
-            "do": "pointer", "kind": kind, "x": at.0, "y": at.1, "clicks": clicks, "held": held,
-        }));
+        self.tell(pointer(kind, at, clicks, keys));
     }
 
     pub fn click(&mut self, at: At) {
@@ -523,6 +528,33 @@ impl App {
     /// Quits as from the menu. False when it ended badly.
     pub fn quit(mut self) -> bool {
         self.ask(json!({ "do": "quit" })).ok();
+        self.has_quit()
+    }
+
+    /// As its menu in the Dock and a logout ask for it.
+    pub fn ask_to_quit_from_outside(&self) {
+        let process = self.child.id();
+        let script = format!(
+            "ObjC.import('AppKit'); \
+             $.NSRunningApplication.runningApplicationWithProcessIdentifier({process}).terminate"
+        );
+        let mut asking = Command::new("/usr/bin/osascript");
+        asking.args(["-l", "JavaScript", "-e", &script]);
+        let answer = asking.output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&answer.stdout).trim(), "true");
+    }
+
+    /// For a button that ends the app, maybe before it can answer.
+    pub fn press_and_quit(mut self, name: &str) -> bool {
+        let at = self.place(name);
+        self.pointer("move", at, 0, "");
+        self.pointer("down", at, 1, "");
+        self.ask(pointer("up", at, 1, "")).ok();
+        self.has_quit()
+    }
+
+    /// Waits for the end. False when it ended badly.
+    fn has_quit(mut self) -> bool {
         let start = Instant::now();
         loop {
             if let Some(status) = self.child.try_wait().unwrap() {

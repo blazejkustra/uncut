@@ -14,6 +14,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::assets::{Assets, load_fonts};
 use crate::host::{Outside, WindowHost, WindowView};
+use crate::leaving;
 use crate::preferences::{self, Keeper};
 use crate::routing;
 use crate::setup::{self, Setup};
@@ -87,6 +88,7 @@ pub fn run(options: Options) {
         window_size::install(options.remembers_sizes, cx);
         cx.set_global(Start(options));
         menus::install(cx);
+        leaving::install(cx);
         routing::install(asked, cx);
         open_window(cx);
         #[cfg(feature = "driver")]

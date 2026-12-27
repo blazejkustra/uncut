@@ -334,6 +334,7 @@ fn a_big_edit_waits_for_a_yes_in_ask_first() {
     say(&mut app, "Take it out");
     until(&mut app, "the request", asks);
     assert!(app.says("Take the title out"));
+    assert!(app.says("Delete ") && !app.says("Deleted "));
     app.picture("agent-big-edit");
     app.press("Don't");
     until(&mut app, "the no", are_over(2));

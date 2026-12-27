@@ -2,7 +2,7 @@
 
 use super::{Call, ToolAnswer, arguments};
 use crate::hosts::{ChecksAsked, Edit};
-use crate::plan::sound_profile;
+use crate::plan::checks_for;
 
 pub async fn check(call: Call) -> ToolAnswer {
     let Some(host) = &call.caller.hosts().workshop else {
@@ -26,8 +26,7 @@ pub async fn check(call: Call) -> ToolAnswer {
     let asked = ChecksAsked {
         rules: arguments::texts(&call.arguments, "rules").unwrap_or_default(),
         severity,
-        sound: sound_profile(plan.brief.as_ref(), &brand.active.skills, &request),
-        intended: plan.intended.unwrap_or_default(),
+        ..checks_for(plan, &brand.active.skills, &request)
     };
     match host.check(Edit::of(&call.view), asked).await {
         Ok(found) => ToolAnswer::value(&found),

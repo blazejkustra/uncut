@@ -167,6 +167,11 @@ pub trait WindowHost: uncut_engine::WindowHost {
     fn window_number(&self, window: WindowView) -> Option<u32>;
     /// A bar over the app's icon, 0 to 1. None takes it away.
     fn set_dock_progress(&self, part: Option<f64>);
+    /// `tell` hears when the Dock, a logout or a shutdown wants the app to quit. They wait for
+    /// `answer_quit`.
+    fn listen_for_quit(&self, tell: Box<dyn Fn()>);
+    /// False when nobody outside of the app waits.
+    fn answer_quit(&self, may_quit: bool) -> bool;
     /// Returns where the folder is in the Bin.
     fn move_to_bin(&self, folder: &Path) -> Result<PathBuf, String>;
     /// Of the system, as "27.2".

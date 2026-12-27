@@ -176,6 +176,14 @@ impl WindowHost for MacHost {
         uncut_mac::set_dock_progress(part);
     }
 
+    fn listen_for_quit(&self, tell: Box<dyn Fn()>) {
+        uncut_mac::listen_for_quit(tell);
+    }
+
+    fn answer_quit(&self, may_quit: bool) -> bool {
+        uncut_mac::answer_quit(may_quit)
+    }
+
     fn move_to_bin(&self, folder: &Path) -> Result<PathBuf, String> {
         match std::env::var_os("UNCUT_BIN") {
             Some(bin) => move_into(folder, Path::new(&bin)),

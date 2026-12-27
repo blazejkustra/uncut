@@ -1,5 +1,6 @@
 //! One program for the tests of this crate: each program more takes over 100 MB and its own linking.
 
+mod agent_brand;
 mod agent_graphics;
 mod agent_plans;
 mod agent_processes;

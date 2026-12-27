@@ -42,24 +42,38 @@ async fn write_kit(call: &Call) -> Result<Value, String> {
     let folder = KitFolder {
         call,
         kit: &start.kit,
-        names: state.files.get(&start.kit.id).into_iter().flatten().map(|(name, _)| name.as_str()).collect(),
+        names: state
+            .files
+            .get(&start.kit.id)
+            .into_iter()
+            .flatten()
+            .map(|(name, _)| name.as_str())
+            .collect(),
     };
     let mut notes = folder.fill(&mut given).await?;
-    let (kit, note) = asked(call, &start, &given).await?;
+    let Asked {
+        kit,
+        is_as_before,
+        note,
+    } = asked(call, &start, &given).await?;
+    let keeps = note.is_some();
     notes.extend(note);
+    if is_as_before {
+        say(call, format!("Kept the kit {} as it is", kit.name)).await;
+        return Ok(json!({ "saved": null, "kit": in_words(&state, &kit.id), "notes": notes }));
+    }
     let id = kit.id.clone();
     let saved = ask::<BrandSaveKit>(&call.caller.hosts().client, SaveKit { kit }).await;
     let saved = saved.map_err(|why| format!("Couldn't save the kit: {}", why.message))?;
     let kit = kit_of(&saved, &id).ok_or("Couldn't save the kit: it isn't there.")?;
     let is_chosen = start.is_new && state.active.kit.is_none() && choose(call, &state, &id).await;
-    let what = match (call.arguments.contains_key("style"), start.is_new) {
-        (true, _) => format!("Style guide written into {}", kit.name),
-        (false, true) => format!("New kit {}", kit.name),
-        (false, false) => format!("Saved the kit {}", kit.name),
+    let what = match call.arguments.contains_key("style") {
+        _ if keeps => format!("Saved the kit {} with its old colours and fonts", kit.name),
+        true => format!("Style guide written into {}", kit.name),
+        false if start.is_new => format!("New kit {}", kit.name),
+        false => format!("Saved the kit {}", kit.name),
     };
-    let mut card = ItemCard::new(CardKind::Brand);
-    card.text = Some(what.clone());
-    call.caller.add_card(card, what).await;
+    say(call, what).await;
     let mut answer = json!({
         "saved": id,
         "scope": match kit.scope {
@@ -75,6 +89,12 @@ async fn write_kit(call: &Call) -> Result<Value, String> {
         answer["notes"] = notes.into();
     }
     Ok(answer)
+}
+
+async fn say(call: &Call, what: String) {
+    let mut card = ItemCard::new(CardKind::Brand);
+    card.text = Some(what.clone());
+    call.caller.add_card(card, what).await;
 }
 
 fn start_of(state: &BrandState, arguments: &Arguments) -> Result<Start, String> {
@@ -108,17 +128,31 @@ fn start_of(state: &BrandState, arguments: &Arguments) -> Result<Start, String> 
     })
 }
 
-/// The kit as it will be. The user is asked before a kit loses colours or fonts that it had. Some
-/// text: why they stay.
-async fn asked(
-    call: &Call,
-    start: &Start,
-    given: &Given,
-) -> Result<(BrandKit, Option<String>), String> {
+/// The kit as it will be.
+struct Asked {
+    kit: BrandKit,
+    /// The user said no and nothing else was to change.
+    is_as_before: bool,
+    /// Why its colours and fonts stay.
+    note: Option<String>,
+}
+
+impl Asked {
+    fn allowed(kit: BrandKit) -> Self {
+        Self {
+            kit,
+            is_as_before: false,
+            note: None,
+        }
+    }
+}
+
+/// The user is asked before a kit loses colours or fonts that it had.
+async fn asked(call: &Call, start: &Start, given: &Given) -> Result<Asked, String> {
     let after = given.added_to(&start.kit)?;
     let changed = changes(&start.kit, &after);
     if start.is_new || changed.is_empty() {
-        return Ok((after, None));
+        return Ok(Asked::allowed(after));
     }
     let verdict = ask_about(call, &start.kit.name, changed).await;
     // The user may have changed the kit while the card waited.
@@ -126,7 +160,7 @@ async fn asked(
     let before = kit_of(&state, &start.kit.id).unwrap_or(&start.kit);
     let after = given.added_to(before)?;
     let why = match verdict {
-        Verdict::Allowed => return Ok((after, None)),
+        Verdict::Allowed => return Ok(Asked::allowed(after)),
         Verdict::Refused => format!("The user kept the kit as it is: {DONT_ASK_AGAIN}"),
         Verdict::TimedOut => format!("The user didn't answer: {DONT_ASK_AGAIN}"),
         Verdict::Stopped => STOPPED.to_owned(),
@@ -136,7 +170,11 @@ async fn asked(
         fonts: before.fonts.clone(),
         ..after
     };
-    Ok((kept, Some(why)))
+    Ok(Asked {
+        is_as_before: kept == *before,
+        kit: kept,
+        note: Some(why),
+    })
 }
 
 async fn ask_about(call: &Call, kit: &str, changes: Vec<BrandFieldChange>) -> Verdict {
@@ -181,12 +219,17 @@ impl KitFolder<'_> {
             ("mark", &mut given.logos.mark),
         ];
         for (slot, logo) in logos {
-            let source = arguments.get("logos").and_then(|logos| logos[slot].as_str());
+            let source = arguments
+                .get("logos")
+                .and_then(|logos| logos[slot].as_str());
             if let Some(source) = source.map(str::trim).filter(|source| !source.is_empty()) {
                 *logo = Some(self.logo(source, slot).await?);
             }
         }
-        let fonts = given.arguments.get_mut("fonts").and_then(Value::as_array_mut);
+        let fonts = given
+            .arguments
+            .get_mut("fonts")
+            .and_then(Value::as_array_mut);
         for font in fonts.into_iter().flatten() {
             let family = font["family"].as_str().unwrap_or_default().to_owned();
             let source = font["file"].as_str().map(str::trim).unwrap_or_default();
@@ -214,15 +257,19 @@ impl KitFolder<'_> {
 
     async fn logo(&self, source: &str, slot: &str) -> Result<String, String> {
         let failed = |why| format!("Couldn't bring in the {slot} logo: {why}");
-        let logo = self.one(source, BrandFileKind::Logo).await.map_err(failed)?;
-        logo.ok_or_else(|| {
-            format!("{source} has no logo picture (SVG, PNG, JPEG, WebP, GIF).")
-        })
+        let logo = self
+            .one(source, BrandFileKind::Logo)
+            .await
+            .map_err(failed)?;
+        logo.ok_or_else(|| format!("{source} has no logo picture (SVG, PNG, JPEG, WebP, GIF)."))
     }
 
     async fn font(&self, source: &str, family: &str) -> Result<String, String> {
         let failed = |why| format!("Couldn't bring in the font file for {family}: {why}");
-        let font = self.one(source, BrandFileKind::Font).await.map_err(failed)?;
+        let font = self
+            .one(source, BrandFileKind::Font)
+            .await
+            .map_err(failed)?;
         font.ok_or_else(|| format!("{source} isn't a font file (TTF, OTF)."))
     }
 

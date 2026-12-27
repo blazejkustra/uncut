@@ -21,8 +21,8 @@ use crate::refusals;
 use crate::service::Core;
 use import::{Imported, KitAt};
 pub(crate) use shape::is_id;
-pub(crate) use uncut_compat::text::slug;
 pub(crate) use shelf::Shelf;
+pub(crate) use uncut_compat::text::slug;
 
 const CHANGED: &str = "This project's skills changed. Look at them again.";
 
@@ -55,6 +55,13 @@ pub(crate) async fn palette(core: &Arc<Core>) -> Result<Option<BrandPalette>, Re
             colours: kit.colors.iter().map(|colour| colour.hex.clone()).collect(),
         }))
     });
+    read.await
+}
+
+/// The ids of the skills that the open project uses.
+pub(crate) async fn active_skills(core: &Arc<Core>) -> Result<Vec<String>, Refusal> {
+    let shelf = shelf(core).await?;
+    let read = core.off_the_loop(move || Ok(shelf.state().active.skills));
     read.await
 }
 

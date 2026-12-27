@@ -12,6 +12,7 @@ use tokio::sync::mpsc;
 use uncut_protocol::{GenerateJob, GenerateJobs, GenerateKind, Nothing, Subscription, subscribe};
 
 use crate::agent::{Order, Status};
+use crate::app::host_of_app;
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::exports::{file_name, is_active, short_words};
@@ -262,6 +263,9 @@ impl LeaveSheet {
             let was_cancelled = this.done.is_some();
             if was_cancelled {
                 cx.default_global::<Quitting>().0.clear();
+                if this.leave == Leave::App {
+                    host_of_app(cx).answer_quit(false);
+                }
             }
         })
         .detach();
@@ -403,6 +407,20 @@ struct Quitting(Vec<WindowId>);
 
 impl Global for Quitting {}
 
+/// Asks too when the Dock, a logout or a shutdown quits the app.
+pub fn install(cx: &mut App) {
+    let (send, mut receive) = mpsc::unbounded_channel();
+    host_of_app(cx).listen_for_quit(Box::new(move || {
+        send.send(()).ok();
+    }));
+    cx.spawn(async move |cx| {
+        while receive.recv().await.is_some() {
+            cx.update(quit);
+        }
+    })
+    .detach();
+}
+
 /// Asks in one window after the other, and quits when none has anything left.
 pub fn quit(cx: &mut App) {
     let mut shells = routing::shells(cx);
@@ -416,7 +434,9 @@ pub fn quit(cx: &mut App) {
         !is_free.unwrap_or(true)
     });
     let Some((window, shell)) = waiting else {
-        cx.quit();
+        if !host_of_app(cx).answer_quit(true) {
+            cx.quit();
+        }
         return;
     };
     let models = shell.read(cx).models.clone();

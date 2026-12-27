@@ -582,8 +582,9 @@ pub enum RequestKind {
 #[derive(Clone, Debug, PartialEq)]
 pub struct BrandChange {
     pub field: String,
-    pub before: String,
-    pub after: String,
+    /// A colour starts with its number.
+    pub before: Vec<String>,
+    pub after: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default)]

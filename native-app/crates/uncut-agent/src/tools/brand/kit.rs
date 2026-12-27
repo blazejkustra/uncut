@@ -36,7 +36,10 @@ impl Given {
         }
         if let Some(fonts) = given(&self.arguments, "fonts").and_then(Value::as_array) {
             let known = &kit.fonts;
-            kit.fonts = fonts.iter().filter_map(|asked| font(asked, known)).collect();
+            kit.fonts = fonts
+                .iter()
+                .filter_map(|asked| font(asked, known))
+                .collect();
         }
         if let Some(asked) = given(&self.arguments, "style") {
             kit.style = Some(style(asked)?);
@@ -119,9 +122,9 @@ fn font(asked: &Value, known: &[BrandFont]) -> Option<BrandFont> {
 
 fn style(asked: &Value) -> Result<BrandStyle, String> {
     let style = serde_json::from_value::<BrandStyle>(asked.clone());
-    let mut style = style.map_err(|_| {
-        "style is { palette, type, shotLengths, transitions, camera, grain, notes? }."
-    })?;
+    let mut style = style.map_err(
+        |_| "style is { palette, type, shotLengths, transitions, camera, grain, notes? }.",
+    )?;
     let palette = style.palette.into_iter();
     let palette = palette.filter_map(|colour| {
         let hex = hex(&colour.hex)?;
@@ -190,7 +193,8 @@ mod tests {
         assert_eq!(kit.colors[0].hex, "#aabbcc");
         assert!(changes(&empty, &kit).is_empty());
 
-        let same = given(json!({ "fonts": [{ "family": "inter", "role": "body" }], "tone": "Dry" }));
+        let same =
+            given(json!({ "fonts": [{ "family": "inter", "role": "body" }], "tone": "Dry" }));
         let same = same.added_to(&kit).unwrap();
         assert_eq!(same.fonts[0].file.as_deref(), Some("Inter.ttf"));
         assert!(changes(&kit, &same).is_empty());

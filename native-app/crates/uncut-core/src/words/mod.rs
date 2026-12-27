@@ -1,5 +1,6 @@
 //! What an edit did, in the words the history and the agents read.
 
+mod ahead;
 mod effects;
 mod sound;
 mod update;
@@ -14,6 +15,7 @@ use uncut_model::{Frame, InsertItem, Item, ItemType, MoveItem, Object, Op, Proje
 
 use crate::builtin::component_name;
 use crate::component::SOLID;
+pub use ahead::announce_op;
 use sound::{check_line, in_the_past, master_line, track_line};
 use update::{only_field, text_of, update_line};
 

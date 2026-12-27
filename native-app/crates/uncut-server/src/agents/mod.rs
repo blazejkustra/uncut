@@ -153,7 +153,9 @@ pub(crate) fn check_project(core: &Arc<Core>) -> Answer<ProjectChecks> {
         let open = core.project.ask(move |_| Ok(shown.project())).await?;
         let open = open.ok_or_else(refusals::no_project)?;
         let folder = open.folder.clone();
-        let asked = core.off_the_loop(move || Ok(checks_of(&folder))).await?;
+        let skills = crate::brand::active_skills(&core).await?;
+        let asked = core.off_the_loop(move || Ok(checks_of(&folder, &skills)));
+        let asked = asked.await?;
         let edit = Edit {
             folder: open.folder,
             revision: open.revision,
