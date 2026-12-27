@@ -3,16 +3,18 @@ use std::collections::HashSet;
 use indexmap::IndexMap;
 use serde_json::Value;
 use uncut_compat::text::trim;
-use uncut_model::{Frame, Item, ItemType};
+use uncut_model::{Frame, Id, Item, ItemType, Project};
 
 use super::Findings;
-use crate::check::Finding;
+use crate::check::{Check, Finding};
 use crate::context::{Context, first_of};
 use crate::evidence::{Evidence, Missing};
+use crate::sound::SoundProfile;
 use crate::text::single_spaced;
 
 const HINT: &str = "Use DM Sans, DM Mono, a font of the brand kit or one installed on this Mac, or add the font's file to the kit (brand_write fonts with file).";
 const EMOJI_HINT: &str = "Tell the user to install an emoji font on the computer that Uncut runs on (fonts-noto-color-emoji on Debian and Ubuntu) and to start Uncut again, or leave the emoji out.";
+const OF_THEME: &str = "font-missing:theme:";
 const LONGEST_NAME: usize = 80;
 /// What CSS always draws, and the names every Mac knows for its own fonts.
 const GENERIC: [&str; 20] = [
@@ -66,6 +68,7 @@ pub(crate) fn missing_fonts(context: &Context, evidence: &dyn Evidence, findings
     };
     in_theme(context, &mut shelf, findings);
     in_texts(context, &mut shelf, findings);
+    in_captions(context, &mut shelf, findings);
     in_graphics(context, &mut shelf, findings);
     in_emoji(context, evidence, findings);
 }
@@ -130,22 +133,50 @@ fn in_theme(context: &Context, shelf: &mut Shelf, findings: &mut Findings) {
         let message = format!(
             "The theme's {name} font \"{family}\" isn't bundled, in the brand kit or installed on this Mac: everything set in it falls back to another font."
         );
-        findings.add(Finding::new(format!("font-missing:theme:{name}"), message).hint(HINT));
+        findings.add(Finding::new(format!("{OF_THEME}{name}"), message).hint(HINT));
     }
 }
 
-fn in_texts(context: &Context, shelf: &mut Shelf, findings: &mut Findings) {
+/// Gives the finding about a font of the theme the texts and captions set in it.
+pub fn place_theme_fonts(project: &Project, checks: &mut [Check]) {
+    let context = Context::new(project, None, SoundProfile::default());
+    for Check { finding, .. } in checks {
+        let Some(name) = finding.key.strip_prefix(OF_THEME) else {
+            continue;
+        };
+        let (items, starts) = set_in(&context, name);
+        if !items.is_empty() {
+            finding.frame = Some(first_of(starts.into_iter()));
+            finding.items = Some(items);
+        }
+    }
+}
+
+fn set_in(context: &Context, name: &str) -> (Vec<Id>, Vec<Frame>) {
+    let theme = context.project.theme.as_ref();
+    let family = theme.and_then(|theme| theme.fonts.as_ref()?.get(name));
+    let words = shown_items(context)
+        .filter(|(item, _)| matches!(item.item_type, ItemType::Text | ItemType::Captions));
+    let set = words.filter(|(item, _)| {
+        let font = context.family_of(item);
+        font.token == name || family.is_some_and(|family| font.name == family)
+    });
+    set.map(|(item, start)| (item.id.clone(), start)).unzip()
+}
+
+fn is_themed(context: &Context, family: &str) -> bool {
     let theme = context.project.theme.as_ref();
     let fonts = theme.and_then(|theme| theme.fonts.as_ref());
-    let is_themed = |family: &str| {
-        let mut themed = fonts.into_iter().flat_map(IndexMap::values);
-        themed.any(|font| font == family)
-    };
+    let mut themed = fonts.into_iter().flat_map(IndexMap::values);
+    themed.any(|font| font == family)
+}
+
+fn in_texts(context: &Context, shelf: &mut Shelf, findings: &mut Findings) {
     for text in &context.texts {
         let Some(family) = asked_by_text(context, text.item) else {
             continue;
         };
-        if shelf.has(family, findings) || is_themed(family) {
+        if shelf.has(family, findings) || is_themed(context, family) {
             continue;
         }
         let message = format!(
@@ -156,6 +187,35 @@ fn in_texts(context: &Context, shelf: &mut Shelf, findings: &mut Findings) {
             Finding::new(format!("font-missing:{}", text.item.id), message)
                 .item(&text.item.id)
                 .at(text.start)
+                .hint(HINT),
+        );
+    }
+}
+
+/// One finding for each font: captions are many items that look the same.
+fn in_captions(context: &Context, shelf: &mut Shelf, findings: &mut Findings) {
+    let mut missing: IndexMap<_, Vec<_>> = IndexMap::new();
+    for (item, start) in shown_items(context) {
+        if item.item_type != ItemType::Captions {
+            continue;
+        }
+        let Some(family) = asked_by_text(context, item) else {
+            continue;
+        };
+        if !shelf.has(family, findings) && !is_themed(context, family) {
+            let lacking = missing.entry(family).or_default();
+            lacking.push((item.id.clone(), start));
+        }
+    }
+    for (family, lacking) in missing {
+        let (items, starts): (Vec<_>, Vec<_>) = lacking.into_iter().unzip();
+        let message = format!(
+            "The captions ask for the font \"{family}\", which isn't bundled, in the brand kit or installed on this Mac: they fall back to another font."
+        );
+        findings.add(
+            Finding::new(format!("font-missing:captions:{family}"), message)
+                .items(items)
+                .at(first_of(starts.into_iter()))
                 .hint(HINT),
         );
     }

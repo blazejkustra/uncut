@@ -54,3 +54,37 @@ fn a_finding_goes_to_its_place_and_its_fix_makes_it_go_away() {
     app.until("checked again", |app| finding(app, "0:01, ").is_none());
     app.picture("checks-fixed");
 }
+
+#[test]
+fn a_missing_font_of_the_theme_and_of_captions_goes_to_its_words() {
+    let place = Place::new();
+    assert!(place.with_clip(9).quit());
+    let mut saved = place.saved();
+    saved["theme"]["fonts"]["display"] = "Theme Gone".into();
+    let media = saved["media"][0]["id"].clone();
+    let tracks = saved["tracks"].as_array_mut().unwrap();
+    let texts = tracks.iter_mut().find(|track| track["kind"] == "text");
+    texts.expect("a track for texts")["items"] = json!([
+        { "id": "plain", "type": "text", "start": 0, "duration": 80,
+          "text": "Fine as it is", "style": { "preset": "text.title" } },
+        { "id": "themed", "type": "text", "start": 90, "duration": 80,
+          "text": "In the theme", "style": { "preset": "text.title", "font": "display" } },
+        { "id": "said", "type": "captions", "source": media, "start": 200, "duration": 60,
+          "words": [{ "text": "hello", "start": 0, "end": 1 }],
+          "style": { "preset": "text.captions", "font": "Captions Gone" } },
+    ]);
+    fs::write(place.film().join("project.json"), saved.to_string()).unwrap();
+
+    let mut app = place.open();
+    app.press("Inspector");
+    app.press("Checks");
+    app.until("checked", |app| finding(app, "Theme Gone").is_some());
+    app.picture("checks-fonts");
+    let places = [("Theme Gone", 90.0, "themed"), ("Captions Gone", 200.0, "said")];
+    for (font, frame, words) in places {
+        let found = finding(&mut app, font).expect("the font that isn't there");
+        app.click(found);
+        app.until("at its words", |app| app.number("frame") == frame);
+        assert_eq!(app.selected(), [words]);
+    }
+}

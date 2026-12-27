@@ -6,7 +6,7 @@ use serde_json::{Map, Value, json};
 use uncut_agent::hosts::{self as told, ChecksAsked, Edit};
 use uncut_checks::{
     BrandPalette, Evidence, GraphicFonts, PluginRule, Request, RuleSet, SoundProfile,
-    disabled_rules, run, sound_sheet,
+    disabled_rules, place_theme_fonts, run, sound_sheet,
 };
 use uncut_compat::json::number;
 use uncut_compat::number::{parse, round, to_fixed};
@@ -50,7 +50,8 @@ pub fn check(bench: &mut Bench, edit: &Edit, asked: &ChecksAsked, known: Known) 
         without: &[],
         plugins: &plugins.rules,
     };
-    let own = run(project, &looked, request).checks;
+    let mut own = run(project, &looked, request).checks;
+    place_theme_fonts(project, &mut own);
     let disabled = disabled_rules(project);
     let of_plugins = plugins.found.checks.into_iter();
     let of_plugins = of_plugins.filter(|check| !disabled.iter().any(|id| check["id"] == **id));

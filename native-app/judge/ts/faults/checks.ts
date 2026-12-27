@@ -56,7 +56,7 @@ export const CHECK_FAULTS: ReadonlyArray<RustFault> = [
   ]),
   ...inChecks("rules/fonts.rs", [
     ["font-missing: a font the graphic brings is missing", "let mut seen: HashSet<_> = fonts.own.iter()", "let mut seen: HashSet<_> = fonts.own.iter().take(0)"],
-    ["font-missing: a text repeats what the theme's finding says", "|| is_themed(family) {", "|| false && is_themed(family) {"],
+    ["font-missing: a text repeats what the theme's finding says", "|| is_themed(context, family) {", "|| false && is_themed(context, family) {"],
   ]),
   ...inChecks("rules/layout.rs", [
     ["layout-off-canvas: a box that is wholly outside counts", "if is_outside {", "if false && is_outside {"],
