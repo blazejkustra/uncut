@@ -64,6 +64,9 @@ pub struct ImportResult {
     pub imported: Vec<ImportedFile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subtitles: Option<Vec<ImportedSubtitles>>,
+    /// The timeline that was built. What it lost on the way is in `failed`, under its path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeline: Option<ImportedTimeline>,
     pub skipped: Vec<SkippedFile>,
     pub failed: Vec<FailedFile>,
 }
@@ -84,6 +87,12 @@ pub struct ImportedSubtitles {
     pub path: String,
     pub track: Id,
     pub cues: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportedTimeline {
+    pub path: String,
+    pub clips: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -123,6 +132,22 @@ pub struct Export {
     /// A review page: `output` names a folder with the page and the video.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<bool>,
+}
+
+/// Writes the timeline to a file that other editors read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SaveTimeline {
+    /// A path that ends in `.fcpxml` or `.edl`.
+    pub output: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overwrite: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedTimeline {
+    pub path: String,
+    /// What the file can't carry, a sentence each.
+    pub warnings: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

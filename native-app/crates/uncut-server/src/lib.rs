@@ -28,6 +28,7 @@ mod refusals;
 mod service;
 mod sounds;
 mod subtitles;
+mod timelines;
 mod whole_files;
 
 pub use exports::run_as_export_worker;

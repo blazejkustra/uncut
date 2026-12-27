@@ -15,12 +15,13 @@ use uncut_media::{MediaKind, Poster, make_poster};
 use uncut_model::{Canvas, JsonField, Media, Op, Project};
 use uncut_protocol::{
     DropPlace, FailedFile, ImportJob, ImportPhase, ImportResult, ImportedFile, ImportedSubtitles,
-    Refusal, SkippedFile,
+    ImportedTimeline, Refusal, SkippedFile,
 };
 
 use super::names::{all_ids, camera_name, media_id};
 use super::place::{Dropped, dropped};
 use super::subtitles::{Subtitles, Tracks};
+use super::timelines::{self, Built, Timeline};
 use super::{Brought, Came, Jobs, Request, Tell, TurnImport, canvas, subtitles};
 use crate::paths::name_of;
 use crate::service::ProjectThread;
@@ -40,7 +41,9 @@ pub(super) struct Importer {
 pub(super) struct File {
     pub at: usize,
     pub path: String,
-    real: PathBuf,
+    pub real: PathBuf,
+    /// A clip of an imported timeline plays it.
+    pub is_of_timeline: bool,
 }
 
 struct Probed {
@@ -57,6 +60,7 @@ struct Added {
 struct Found {
     media: Vec<Probed>,
     subtitles: Vec<Subtitles>,
+    timeline: Option<Timeline>,
 }
 
 /// What the edit brought in.
@@ -65,6 +69,7 @@ struct Imported {
     edit: Option<(i64, Arc<Project>)>,
     media: Vec<Added>,
     subtitles: Vec<(usize, ImportedSubtitles)>,
+    timeline: Option<ImportedTimeline>,
 }
 
 /// What didn't come in, with the places in the list.
@@ -121,18 +126,28 @@ impl Importer {
     fn import(&self, request: &Request, tell: &mut Option<Tell>) -> Result<(), Refusal> {
         let mut left = Left::default();
         let files = usable(&request.paths, &mut left);
-        self.update(&request.job, |job| job.phase = ImportPhase::Probing);
+        let (timeline, files) = timelines::take(files, &mut left);
+        let brought_along = files.iter().filter(|file| file.is_of_timeline).count();
+        let total = request.paths.len() + brought_along;
+        self.update(&request.job, |job| {
+            job.phase = ImportPhase::Probing;
+            job.total = total;
+        });
         let (subtitles, files): (Vec<_>, Vec<_>) = files
             .into_iter()
             .partition(|file| SubtitleFormat::of_name(&file.path).is_some());
         let subtitles = subtitles.into_iter();
         let subtitles = subtitles.filter_map(|file| subtitles::read(file, &mut left));
         let subtitles = subtitles.collect();
-        let media = self.probe(request, files, &mut left)?;
-        let found = Found { media, subtitles };
+        let media = self.probe(request, files, total, &mut left)?;
+        let found = Found {
+            media,
+            subtitles,
+            timeline,
+        };
         self.update(&request.job, |job| {
             job.phase = ImportPhase::Adding;
-            job.probed = request.paths.len();
+            job.probed = total;
         });
         let (imported, left) = self.add(request, found, left)?;
         if let Some(tell) = tell.take() {
@@ -144,12 +159,13 @@ impl Importer {
             let paths = subtitles.iter().map(|it| Path::new(&it.path));
             remember_sources(&request.opening.folder, paths);
         }
-        let imported = imported.media.into_iter().map(imported_file).collect();
+        let files = imported.media.into_iter().map(imported_file).collect();
         self.update(&request.job, |job| {
             job.phase = ImportPhase::Done;
             job.result = Some(ImportResult {
-                imported,
+                imported: files,
                 subtitles: (!subtitles.is_empty()).then_some(subtitles),
+                timeline: imported.timeline,
                 skipped: in_order(left.skipped),
                 failed: in_order(left.failed),
             });
@@ -169,9 +185,10 @@ impl Importer {
         &self,
         request: &Request,
         files: Vec<File>,
+        total: usize,
         left: &mut Left,
     ) -> Result<Vec<Probed>, Refusal> {
-        let already = request.paths.len() - files.len();
+        let already = total - files.len();
         let mut probed = Vec::new();
         for (done, file) in files.into_iter().enumerate() {
             self.check_stop()?;
@@ -210,6 +227,7 @@ impl Importer {
                 has_matched = plan.canvas.is_some();
                 imported.media = plan.added;
                 imported.subtitles = plan.subtitles.added;
+                imported.timeline = plan.timeline.map(|built| built.timeline);
                 edit
             })?;
             if has_matched {
@@ -275,7 +293,12 @@ fn usable(paths: &[String], left: &mut Left) -> Vec<File> {
         let real = real(Path::new(path));
         if seen.insert(real.clone()) {
             let path = path.clone();
-            files.push(File { at, path, real });
+            files.push(File {
+                at,
+                path,
+                real,
+                is_of_timeline: false,
+            });
         } else {
             left.skip(at, path);
         }
@@ -283,7 +306,7 @@ fn usable(paths: &[String], left: &mut Left) -> Vec<File> {
     files
 }
 
-fn real(path: &Path) -> PathBuf {
+pub(super) fn real(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
@@ -326,6 +349,7 @@ struct Plan {
     added: Vec<Added>,
     canvas: Option<Canvas>,
     subtitles: Tracks,
+    timeline: Option<Built>,
     dropped: Option<Dropped>,
 }
 
@@ -339,9 +363,13 @@ impl Plan {
     ) -> Self {
         let is_pending = canvas::marker(folder).exists();
         let probes = found.media.iter().map(|it| &it.probe);
-        let canvas = is_pending
-            .then(|| canvas::matched(project, probes))
-            .flatten();
+        let timeline = found.timeline;
+        let is_fitting = timeline.is_some() && timelines::has_room(project);
+        let canvas = match &timeline {
+            Some(timeline) if is_fitting => timeline.canvas(project),
+            _ if is_pending => canvas::matched(project, probes),
+            _ => None,
+        };
         let fps = canvas.as_ref().unwrap_or(&project.canvas).fps;
         let stored = |media: &Arc<Media>| real(&folder.join(&media.path));
         let known = project.media.iter().map(|media| (stored(media), media));
@@ -349,7 +377,15 @@ impl Plan {
         let mut taken = all_ids(project);
         let mut added = Vec::new();
         let mut on_timeline = Vec::new();
+        let mut to_play: HashMap<PathBuf, Media> = HashMap::new();
+        for (real, media) in &known {
+            let media = timelines::at_rate(media, project.canvas.fps, fps);
+            to_play.insert(real.clone(), media);
+        }
         for Probed { file, probe } in found.media {
+            if file.is_of_timeline && !is_fitting {
+                continue;
+            }
             if let Some(media) = known.get(&file.real) {
                 match wishes.place {
                     Some(_) => on_timeline.push(Media::clone(media)),
@@ -372,19 +408,23 @@ impl Plan {
             let mut media = Media::new(id, probe.kind, name, path);
             media.source = wishes.brought.as_ref().map(|it| it.source.clone());
             media.probe = Some(project_probe(&probe, fps));
+            to_play.insert(file.real, media.clone());
             on_timeline.push(media.clone());
             added.push(Added { media, probe });
         }
-        let canvas = canvas.filter(|_| !added.is_empty());
+        let timeline =
+            timeline.and_then(|timeline| timeline.build(project, &to_play, &mut taken, left));
+        let canvas = canvas.filter(|_| timeline.is_some() || !added.is_empty());
         let subtitles = subtitles::tracks(project, &found.subtitles, &mut taken, left);
         let shaped = shaped(project, canvas.as_ref());
         let on_timeline: Vec<&Media> = on_timeline.iter().collect();
-        let place = wishes.place.as_ref();
+        let place = wishes.place.as_ref().filter(|_| timeline.is_none());
         let dropped = place.and_then(|place| dropped(&shaped, &on_timeline, place, &mut taken));
         Self {
             added,
             canvas,
             subtitles,
+            timeline,
             dropped,
         }
     }
@@ -397,7 +437,10 @@ impl Plan {
         let media = self.added.iter();
         let media = media.map(|it| json!({ "op": "add_media", "media": it.media.to_value() }));
         let subtitles = self.subtitles.ops.iter().map(JsonField::to_value);
+        let timeline = self.timeline.iter();
+        let timeline = timeline.flat_map(|built| built.ops(project, self.canvas.as_ref()));
         let ops = canvas.into_iter().chain(media).chain(subtitles);
+        let ops = ops.chain(timeline);
         let Some(dropped) = &self.dropped else {
             return ops.collect();
         };
@@ -411,6 +454,10 @@ impl Plan {
     fn summary(&self) -> String {
         if let Some(dropped) = &self.dropped {
             return dropped.summary.clone();
+        }
+        if let Some(built) = &self.timeline {
+            let name = name_of(Path::new(&built.timeline.path));
+            return format!("Import timeline {name}");
         }
         match (self.added.as_slice(), self.subtitles.added.as_slice()) {
             ([only], []) => format!("Import {}", only.media.name),

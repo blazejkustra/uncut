@@ -7,6 +7,7 @@ mod job;
 mod names;
 mod place;
 mod subtitles;
+mod timelines;
 
 use std::io;
 use std::path::PathBuf;
