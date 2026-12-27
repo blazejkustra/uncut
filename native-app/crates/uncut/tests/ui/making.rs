@@ -306,7 +306,7 @@ fn a_description_and_footage_start_a_project() {
     let state = until(&mut app, "the answer", are_over(1));
     assert_eq!(last(&state)["prompt"], "Calm harbour teaser. Slow cuts");
     assert!(answered(&state, "I see your shot."), "{}", last(&state));
-    assert!(app.says("harbour"), "the footage isn't there");
+    assert!(app.says("harbour.mp4, 0:02"), "the footage isn't there");
     assert!(
         clips(&mut app, "V1").is_empty(),
         "nobody asked for a clip on the timeline"

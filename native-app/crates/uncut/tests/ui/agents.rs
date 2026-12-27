@@ -164,6 +164,19 @@ fn messages_wait_go_out_and_the_agent_stops() {
     let state = until(&mut app, "the stop", are_over(3));
     assert_eq!(last(&state)["status"], "Stopped");
     app.picture("agent-stopped");
+    let at = field(&mut app);
+    app.click(at);
+    app.key("up");
+    assert_eq!(draft(&mut app), "Third");
+    app.key("up");
+    assert_eq!(draft(&mut app), "Second\n\nAnd more of it");
+    app.key("down");
+    app.key("down");
+    assert_eq!(draft(&mut app), "");
+    app.write("One line");
+    app.key("shift+return");
+    app.write("and another");
+    assert_eq!(draft(&mut app), "One line\nand another");
     assert_eq!(studio.prompts().len(), 3);
 }
 
@@ -198,6 +211,9 @@ fn a_question_is_answered_by_choice_in_words_and_by_skipping() {
     say(&mut app, "Again");
     until(&mut app, "the second question", asks);
     app.press("Calm");
+    let skip = app.place("Skip");
+    let over = At(skip.0, skip.1 - 60.0);
+    into_sight(&mut app, "Quick", over, skip.1 - 36.0);
     app.press("Quick");
     app.press("Send");
     until(&mut app, "both", are_over(2));
