@@ -33,6 +33,11 @@ fn views_keep_their_own_panels() {
     assert_eq!(app.state()["view"], "Edit");
 }
 
+fn right_edge(app: &mut App, name: &str) -> f64 {
+    let node = app.find(name).unwrap_or_else(|| panic!("no {name:?}"));
+    node["x"].as_f64().unwrap() + node["width"].as_f64().unwrap()
+}
+
 fn pull_to(app: &mut App, divider: &str, across: f64, down: f64) {
     let at = app.place(divider);
     app.drag(at, At(at.0 + across, at.1 + down), "");
@@ -46,7 +51,13 @@ fn dividers_stop_at_their_limits_and_a_double_click_resets_them() {
         ("Inspector width", "inspector", (240.0, 560.0, 296.0), -1.0),
         ("Chat width", "chat", (240.0, 560.0, 360.0), -1.0),
     ];
-    for (divider, name, (least, most, usual), larger) in limits {
+    let farthest = [
+        ("Brand", 180.0),
+        ("Canvas, Landscape, 1920 × 1080", 1080.0),
+        ("Send", 1440.0),
+    ];
+    for ((divider, name, sizes, larger), (farthest, edge)) in limits.into_iter().zip(farthest) {
+        let (least, most, usual) = sizes;
         if app.find(divider).is_none() {
             app.key("shift+cmd+l");
             app.press("Inspector");
@@ -57,6 +68,7 @@ fn dividers_stop_at_their_limits_and_a_double_click_resets_them() {
         pull_to(&mut app, divider, -600.0 * larger, 0.0);
         assert_eq!(panel(&app.state(), name), least);
         app.picture(&format!("layout-{name}-least"));
+        assert!(right_edge(&mut app, farthest) <= edge, "{farthest}");
         let at = app.place(divider);
         app.double_click(at);
         assert_eq!(panel(&app.state(), name), usual);

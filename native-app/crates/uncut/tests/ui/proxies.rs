@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use image::RgbaImage;
+use image::{ImageFormat, RgbaImage};
 use serde_json::json;
 
 use crate::app::{App, At};
@@ -39,7 +39,9 @@ fn film(app: &mut App, frame: f64) -> u8 {
     let width = app.number_in("/window/0");
     let pixels = app.pixels();
     let scale = f64::from(pixels.width()) / width;
-    pixels.get_pixel((x * scale) as u32, ((y + 8.0) * scale) as u32).0[1]
+    pixels
+        .get_pixel((x * scale) as u32, ((y + 8.0) * scale) as u32)
+        .0[1]
 }
 
 #[test]
@@ -96,7 +98,7 @@ fn bars_in(film: &Path, filters: &str) -> Bars {
         format!("{filters}scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24");
     let input = film.to_str().unwrap();
     make(&["-i", input, "-vf", &filters, "-frames:v", "1"], &shot);
-    let picture = image::load_from_memory(&fs::read(shot).unwrap());
+    let picture = image::load_from_memory_with_format(&fs::read(shot).unwrap(), ImageFormat::Png);
     bars_of(&picture.unwrap().into_rgba8(), WHOLE)
 }
 
@@ -104,7 +106,7 @@ fn bars_in(film: &Path, filters: &str) -> Bars {
 fn bars_seen(app: &mut App) -> Bars {
     let path = app.home().join("seen.png");
     app.tell(json!({ "do": "screenshot", "path": path, "now": true }));
-    let picture = image::load_from_memory(&fs::read(path).unwrap());
+    let picture = image::load_from_memory_with_format(&fs::read(path).unwrap(), ImageFormat::Png);
     let viewer = app
         .tree_now()
         .into_iter()
@@ -181,7 +183,7 @@ fn hdr_looks_alike_everywhere(name: &str, transfer: &str) {
     });
     let still = bars_seen(&mut app);
     app.picture(&format!("hdr-{name}"));
-    app.key("space");
+    app.press("Play");
     app.until("playing", |app| {
         app.state_now()["frame"].as_f64().unwrap() > 20.0
     });

@@ -727,10 +727,10 @@ fn frame(
         .child(
             div()
                 .flex()
-                .items_center()
+                .items_end()
                 .justify_between()
-                .child(row(left))
-                .child(row(right)),
+                .child(row(left).flex_1().min_w_0().flex_wrap())
+                .child(row(right).flex_none()),
         )
 }
 

@@ -80,6 +80,7 @@ impl RenderOnce for Select {
         let button = Button::quiet(self.id, shown)
             .named(format!("{}, {whole}", self.name))
             .height(theme::DENSE)
+            .narrows()
             .chevron()
             .disabled(self.disabled)
             .on_press(move |press, window, cx| {
@@ -94,6 +95,6 @@ impl RenderOnce for Select {
             true => button.colour(theme::TEXT_2),
             false => button.size(theme::SMALL).filled(),
         };
-        div().flex().flex_none().min_w(px(0.0)).child(button)
+        div().flex().flex_initial().min_w(px(0.0)).child(button)
     }
 }

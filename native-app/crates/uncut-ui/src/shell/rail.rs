@@ -124,6 +124,7 @@ pub fn tabs(models: &Models, cx: &App) -> impl IntoElement + use<> {
         .aria_label("Library sections")
         .flex()
         .flex_none()
+        .flex_wrap()
         .gap(px(6.0))
         .px(px(12.0))
         .pt(px(8.0))

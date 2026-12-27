@@ -61,6 +61,7 @@ pub struct Button {
     icon_colour: Option<Rgba>,
     round: bool,
     is_filled: bool,
+    narrows: bool,
     shows_key: bool,
     on_press: Option<OnPress>,
     on_hold: Option<OnHold>,
@@ -89,6 +90,7 @@ impl Button {
             icon_colour: None,
             round: false,
             is_filled: false,
+            narrows: false,
             shows_key: false,
             on_press: None,
             on_hold: None,
@@ -229,6 +231,12 @@ impl Button {
         self
     }
 
+    /// Its label is cut short where the room is too small.
+    pub fn narrows(mut self) -> Self {
+        self.narrows = true;
+        self
+    }
+
     /// Quieter words after the label.
     pub fn second(mut self, words: impl Into<SharedString>) -> Self {
         self.second = Some(words.into());
@@ -288,6 +296,10 @@ impl RenderOnce for Button {
         let press = self.on_press.filter(|_| enabled);
         let hold = self.on_hold.filter(|_| enabled);
         let is_on = self.state != State::Plain;
+        let label = self.label.map(|words| match self.narrows {
+            true => div().min_w_0().truncate().child(words).into_any_element(),
+            false => words.into_any_element(),
+        });
         let second = self
             .second
             .map(|second| div().text_color(theme::TEXT_3).child(second));
@@ -313,7 +325,10 @@ impl RenderOnce for Button {
             .tab_index(0)
             .relative()
             .flex()
-            .flex_none()
+            .map(|it| match self.narrows {
+                true => it.flex_initial().min_w_0(),
+                false => it.flex_none(),
+            })
             .items_center()
             .justify_center()
             .gap(px(4.0))
@@ -358,7 +373,7 @@ impl RenderOnce for Button {
             })
             .child(measure.absolute().inset_0())
             .children(self.icon.map(|(name, size)| icon(name, size, icon_ink)))
-            .children(self.label)
+            .children(label)
             .children(second)
             .children(key)
             .children(self.chevron.then(|| {

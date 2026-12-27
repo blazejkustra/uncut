@@ -108,6 +108,7 @@ impl Pointed {
             .session
             .update(cx, |session, cx| session.preview(Some(plan), cx));
         models.transport.update(cx, |transport, cx| {
+            transport.close_source(cx);
             if !transport.is_playing() {
                 transport.skim(frame, cx);
             }

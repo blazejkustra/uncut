@@ -364,8 +364,14 @@ fn a_tile_over_the_picture_shows_what_it_adds_and_lands_there() {
     let count = items(&studio).len();
     let before = app.pixels();
 
+    app.press("Media");
+    let media = app.place("shot.mp4, 0:04");
+    app.double_click(media);
+    app.until("open on its own", |app| !app.state()["source"].is_null());
+    app.press("Titles");
     let tile = app.place("Add title at the playhead");
     app.pull(tile, left, "");
+    assert_eq!(app.state()["source"], Value::Null, "back to the timeline");
     app.picture("ghost-title-left");
     assert!(
         change_around(&mut app, &before, left) > 8.0,
