@@ -15,7 +15,9 @@ type Done = Rc<dyn Fn(&str, &mut Window, &mut App)>;
 struct Field {
     label: SharedString,
     input: Entity<InputState>,
-    before: String,
+    /// Only another word is taken. None: whatever it is, once Enter says so.
+    before: Option<String>,
+    is_entered: bool,
     done: Option<Done>,
 }
 
@@ -29,25 +31,52 @@ pub fn ask(
     cx: &mut App,
 ) {
     let input = cx.new(|cx| InputState::new(window, cx).default_value(now.clone()));
-    let view = cx.new(|cx| Field::new(label, input.clone(), now, Rc::new(done), window, cx));
-    Popups::panel_at(at, view.into(), window, cx);
+    show(label, &input, Some(now), at, Rc::new(done), window, cx);
     input.update(cx, |input, cx| {
         input.focus(window, cx);
         input.select_all(window, cx);
     });
 }
 
+/// For something that isn't there yet. Enter makes it, with the usual name when none is typed.
+pub fn ask_new(
+    label: &'static str,
+    usual: &'static str,
+    at: Point<Pixels>,
+    done: impl Fn(&str, &mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let input = cx.new(|cx| InputState::new(window, cx).placeholder(usual));
+    show(label, &input, None, at, Rc::new(done), window, cx);
+    input.update(cx, |input, cx| input.focus(window, cx));
+}
+
+fn show(
+    label: &'static str,
+    input: &Entity<InputState>,
+    before: Option<String>,
+    at: Point<Pixels>,
+    done: Done,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let view = cx.new(|cx| Field::new(label, input.clone(), before, done, window, cx));
+    Popups::panel_at(at, view.into(), window, cx);
+}
+
 impl Field {
     fn new(
         label: &'static str,
         input: Entity<InputState>,
-        before: String,
+        before: Option<String>,
         done: Done,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        cx.subscribe_in(&input, window, |_, _, event, window, cx| {
+        cx.subscribe_in(&input, window, |this, _, event, window, cx| {
             if matches!(event, InputEvent::PressEnter { .. }) {
+                this.is_entered = true;
                 window.defer(cx, Popups::close_panel_of);
             }
         })
@@ -57,6 +86,7 @@ impl Field {
             label: label.into(),
             input,
             before,
+            is_entered: false,
             done: Some(done),
         }
     }
@@ -69,7 +99,11 @@ impl Field {
 
     fn finish(&mut self, window: &mut Window, cx: &mut App) {
         let text = self.input.read(cx).value().trim().to_string();
-        if let Some(done) = self.done.take().filter(|_| text != self.before) {
+        let is_taken = match &self.before {
+            Some(before) => text != *before,
+            None => self.is_entered,
+        };
+        if let Some(done) = self.done.take().filter(|_| is_taken) {
             done(&text, window, cx);
         }
     }

@@ -18,7 +18,7 @@ use uncut_model::{Item as Clipped, ItemType, Media, MediaKind};
 
 pub use self::acts::{Act, Key};
 pub use self::cuts::cut_menu;
-pub use self::field::ask as ask_word;
+pub use self::field::{ask as ask_word, ask_new as ask_name_of_new};
 pub use self::on::On;
 pub use self::places::{
     lane_menu, media_menu, note_menu, picture_menu, ruler_menu, section_menu, track_menu,

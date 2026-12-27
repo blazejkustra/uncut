@@ -32,6 +32,7 @@ use crate::parts::{
 };
 use crate::preferences::{on_preferences, preferences};
 use crate::setup::machine;
+use crate::shell::window_tabs::keep_apart;
 use crate::shell::{drag_area, menus};
 use crate::theme;
 
@@ -127,6 +128,7 @@ fn show_window(page: Page, cx: &mut App) {
         }
     }
     let opened = gpui_kit::open_window(options(cx), cx, move |window, cx| {
+        keep_apart(window, cx);
         let host = host_of_app(cx);
         let settings = cx.new(|cx| Settings::new(page, host.clone(), window, cx));
         cx.set_global(Opened {

@@ -1,4 +1,4 @@
-//! What an agent touches, from the service's cursor to what the timeline points at.
+//! What an agent touches, from the service's cursor to where its pointer goes.
 
 use uncut_protocol::agent::{self as wire, CursorPlace, ItemPart};
 use uncut_ui::agent::{Hand, Part, Stop, Whereabouts};
@@ -30,11 +30,16 @@ fn whereabouts(target: &wire::CursorTarget) -> Whereabouts {
             part: part_of(target),
             until_then: target.frame.map(|frame| (target.track.clone(), frame)),
         }),
-        CursorPlace::Time => target
-            .frame
-            .map(|frame| Whereabouts::Time(frame, target.end)),
+        CursorPlace::Time => target.frame.map(|frame| match target.preview {
+            Some(true) => Whereabouts::Picture(frame, target.end.unwrap_or(frame + 1.0)),
+            _ => Whereabouts::Time(frame, target.end),
+        }),
         CursorPlace::Track => target.track.clone().map(Whereabouts::Track),
-        CursorPlace::Words => target.media.clone().map(Whereabouts::Media),
+        CursorPlace::Words => Some(Whereabouts::Words {
+            item: target.item.clone(),
+            media: target.media.clone(),
+            first: target.from.map(|word| word as usize),
+        }),
         CursorPlace::Stay => Some(Whereabouts::Same),
         CursorPlace::Park => None,
     };

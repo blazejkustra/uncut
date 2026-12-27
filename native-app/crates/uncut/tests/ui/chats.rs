@@ -11,8 +11,8 @@ use crate::agents::{command, decisions};
 use crate::app::{App, At, middle};
 use crate::real::Place;
 use crate::studio::{
-    Studio, answered, are_over, asks, choose, draft, edit, field, last, named, read, ready, say,
-    title, turns, until,
+    Studio, answered, are_over, asks, choose, draft, edit, field, last, named, pointer, read,
+    ready, say, title, turns, until,
 };
 
 fn text(words: &str) -> Value {
@@ -238,15 +238,31 @@ fn a_graphic_that_was_cleaned_up_comes_back() {
 #[test]
 fn an_agent_shows_where_it_works_and_a_box_on_the_picture_goes_to_it() {
     let words = |start| edit("Add a title", &[title("Harbour", start)]);
-    let plan = json!([[read(), words(300), { "sleep": 60_000 }], [text("Seen.")]]);
+    let look = json!({ "tool": "render_frames", "args": { "frames": [30, 90] } });
+    let work = [
+        read(),
+        words(300),
+        json!({ "sleep": 4000 }),
+        look,
+        json!({ "sleep": 60_000 }),
+    ];
+    let plan = json!([work, [text("Seen.")]]);
     let studio = Studio::new(&plan);
     let mut app = studio.open();
     ready(&mut app);
     say(&mut app, "Name the place");
     app.until("the title", |app| app.clip("harbour").is_some());
     app.picture_now("agent-changed");
-    app.until("its pointer", |app| app.find("Editor works here").is_some());
-    app.picture("agent-pointer");
+    let lane = app.on_lane("V2", 0.0).1;
+    app.until("its pointer on the lane", |app| {
+        pointer(app).is_some_and(|at| (at.1 - lane).abs() < 40.0)
+    });
+    app.picture_now("agent-pointer");
+    let picture = app.place("Preview");
+    app.until("its pointer over the picture", |app| {
+        pointer(app).is_some_and(|at| (at.1 - picture.1).abs() < 40.0)
+    });
+    app.picture("agent-looks");
     app.press("Stop the agent");
     until(&mut app, "the end", are_over(1));
     assert!(app.find("Editor works here").is_none());

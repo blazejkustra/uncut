@@ -115,18 +115,36 @@ fn the_view_menu_says_what_shows_and_changes_it() {
     assert_eq!(item(&menus, "View", "Full Screen")["on"], true);
 }
 
+/// What an entry does that macOS adds to the menu bar.
+fn perform(app: &mut App, action: &str) {
+    let done = app.tell(json!({ "do": "perform", "action": action }));
+    assert_eq!(done, true, "{action}");
+}
+
 #[test]
-fn the_window_menu_lists_the_windows_by_their_projects() {
+fn windows_become_tabs_and_part_again() {
     let mut app = App::film();
     app.key("shift+cmd+n");
-    app.until("open", |app| app.tell(json!({ "do": "windows" })) == 2);
-    let menus = app.tell(json!({ "do": "menus" }));
-    for name in [
-        "Minimise",
-        "Zoom",
-        "Bring All to Front",
-        "Croatia, day four",
-    ] {
-        assert_eq!(item(&menus, "Window", name)["on"], true, "{name}");
+    let count = |app: &mut App| app.tell(json!({ "do": "windows" }));
+    app.until("a second window", |app| count(app) == 2);
+    app.wait();
+    assert!(!app.says("Close Croatia, day four"));
+    let menu = app.tell(json!({ "do": "windowMenu" }));
+    let menu = menu.as_array().unwrap();
+    for name in ["Croatia, day four", "Uncut", "Minimise"] {
+        let times = menu.iter().filter(|it| *it == name).count();
+        assert_eq!(times, 1, "{name} in {menu:?}");
     }
+
+    perform(&mut app, "mergeAllWindows:");
+    app.until("the tabs", |app| app.says("Close Croatia, day four"));
+    app.picture("window-tabs");
+    perform(&mut app, "moveTabToNewWindow:");
+    app.until("no tabs", |app| !app.says("Close Croatia, day four"));
+
+    perform(&mut app, "mergeAllWindows:");
+    app.until("the tabs again", |app| app.says("Close Croatia, day four"));
+    app.press("Close Croatia, day four");
+    app.until("one window", |app| count(app) == 1);
+    app.until("no strip", |app| !app.says("Close Uncut"));
 }

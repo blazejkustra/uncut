@@ -483,10 +483,14 @@ fn chats_and_agents_live_beside_each_other() {
     app.click(switch);
     app.press("New agent");
     app.press("Graphics");
+    app.wait();
+    app.picture_now("agent-name");
+    app.write("Titles by Mia");
+    app.key("return");
     until(&mut app, "the other agent", |state| {
         state["chat"]["agents"] == 2 && state["chat"]["agent"] != first
     });
-    assert_eq!(app.state_now()["chat"]["agent"], "Graphics");
+    assert_eq!(app.state_now()["chat"]["agent"], "Titles by Mia");
     say(&mut app, "Make the picture better");
     until(&mut app, "the picture", |state| {
         turns(state)

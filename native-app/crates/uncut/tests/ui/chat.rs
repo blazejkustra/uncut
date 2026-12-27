@@ -288,6 +288,8 @@ fn there_can_be_several_agents_and_chats() {
     app.press("New agent");
     app.picture("chat-new-agent");
     app.press("General");
+    app.wait();
+    app.key("return");
     let state = app.state();
     assert_eq!(state["chat"]["agents"], 2);
     assert_eq!(state["chat"]["agent"], "Editor 2");

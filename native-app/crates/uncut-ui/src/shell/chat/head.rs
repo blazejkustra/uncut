@@ -1,11 +1,13 @@
 use gpui::{
-    App, Context, IntoElement, ParentElement as _, Rgba, SharedString, Styled as _, Window, div, px,
+    App, Context, IntoElement, ParentElement as _, Pixels, Point, Rgba, SharedString, Styled as _,
+    Window, div, point, px,
 };
 
 use super::Chat;
 use crate::agent::{Agent, Focus, Order, Status};
 use crate::assets::Icon;
 use crate::desk::Models;
+use crate::menus::ask_name_of_new;
 use crate::parts::{Button, Entry, Item, Look as _, Popups};
 use crate::theme;
 
@@ -36,7 +38,7 @@ fn give(models: &Models, order: Give) -> impl Fn(&mut Window, &mut App) + 'stati
     move |_, cx| talk.read(cx).order_agent(order)
 }
 
-fn agents_menu(models: &Models, cx: &App) -> Vec<Entry> {
+fn agents_menu(models: &Models, at: Point<Pixels>, cx: &App) -> Vec<Entry> {
     let talk = models.talk.read(cx);
     let state = talk.state().clone();
     let shown = talk.agent().map(|agent| agent.id.clone());
@@ -53,8 +55,13 @@ fn agents_menu(models: &Models, cx: &App) -> Vec<Entry> {
     entries.push(Entry::Line);
     let new = Focus::ALL.map(|focus| {
         let talk = models.talk.clone();
-        let item = Item::new(focus.name(), move |_, cx| {
-            talk.update(cx, |talk, _| talk.order_new_agent(focus));
+        let item = Item::new(focus.name(), move |window, cx| {
+            let talk = talk.clone();
+            let add = move |name: &str, _: &mut Window, cx: &mut App| {
+                let name = (!name.is_empty()).then(|| name.to_string());
+                talk.update(cx, |talk, _| talk.order_new_agent(name, focus));
+            };
+            ask_name_of_new("Name of the agent", focus.name(), at, add, window, cx);
         });
         Entry::from(item.key(focus.meaning()))
     });
@@ -134,7 +141,8 @@ impl Chat {
             .on_press({
                 let models = models.clone();
                 move |press, window, cx| {
-                    let entries = agents_menu(&models, cx);
+                    let under = press.bounds.bottom_left() + point(px(0.0), px(4.0));
+                    let entries = agents_menu(&models, under, cx);
                     Popups::menu_under(press, entries, window, cx);
                 }
             });

@@ -5,9 +5,9 @@ use std::sync::atomic::Ordering;
 
 use serde_json::{Value, json};
 
-use crate::app::App;
+use crate::app::{App, At};
 use crate::real::{Place, clips};
-use crate::studio::{NARROW, rests};
+use crate::studio::{NARROW, pointer, ready, rests, say};
 use crate::talk::{MODEL, Talk, answer, count, model_server, revision, text, word};
 
 /// Limits hold for the release build.
@@ -59,6 +59,21 @@ fn words_are_read_picked_and_cut_as_one_edit() {
     app.key("cmd+z");
     app.until("all again", |app| count(app) == 12);
     assert_eq!(lengths(&mut app), [240.0]);
+}
+
+#[test]
+fn an_agent_points_at_the_words_it_reads() {
+    let read = json!({ "tool": "transcript_read", "args": { "media": "m-talk" } });
+    let talk = Talk::new().with_agents(&json!([[read, { "sleep": 60_000 }]]));
+    let mut app = talk.read();
+    ready(&mut app);
+    let first = word(&mut app, 0);
+    say(&mut app, "What is said here?");
+    app.until("its pointer at the first word", |app| {
+        let is_near = |at: At| (at.0 - first.0).abs() < 60.0 && (at.1 - first.1).abs() < 40.0;
+        pointer(app).is_some_and(is_near)
+    });
+    app.picture("agent-reads");
 }
 
 #[test]

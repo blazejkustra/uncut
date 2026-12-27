@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use crate::app::{App, At};
 use crate::real::{Place, clips, import};
+use crate::studio::agents_of;
 
 /// Twelve words in eight seconds, with a second of quiet after the seventh.
 pub const SAID: [(&str, u32, u32); 12] = [
@@ -50,6 +51,7 @@ pub const WIDE: &str = "1440x900";
 pub struct Talk {
     pub place: Place,
     models: String,
+    agents: Vec<(String, String)>,
 }
 
 pub fn answer(words: &[(String, u32, u32)]) -> Value {
@@ -92,7 +94,13 @@ impl Talk {
         Self {
             place,
             models: models.to_string(),
+            agents: Vec::new(),
         }
+    }
+
+    pub fn with_agents(mut self, plan: &Value) -> Self {
+        self.agents = agents_of(&self.place, plan);
+        self
     }
 
     pub fn tool(&self, name: &str) -> PathBuf {
@@ -128,10 +136,12 @@ impl Talk {
             "--size",
             size,
         ];
-        let variables = [
+        let mut variables = vec![
             ("PATH", path.as_str()),
             ("UNCUT_WHISPER_MODEL_URL", &self.models),
         ];
+        let agents = self.agents.iter();
+        variables.extend(agents.map(|(name, value)| (name.as_str(), value.as_str())));
         App::start_with(&arguments, &variables)
     }
 

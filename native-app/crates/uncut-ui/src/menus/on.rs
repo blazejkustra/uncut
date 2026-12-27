@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use gpui::{App, Pixels, Point};
 use uncut_model::{Id, Media, Section, Track};
 
@@ -89,13 +91,13 @@ impl On {
         track.ok_or_else(|| "That track isn't in the project any more.".to_string())
     }
 
-    pub fn media<'a>(&self, board: &'a Board) -> Option<&'a Media> {
+    pub fn media<'a>(&self, board: &'a Board) -> Option<&'a Arc<Media>> {
         let id = match &self.media {
             Some(id) => id,
             None => self.clip(board)?.item.media.as_ref()?,
         };
         let mut media = board.project.media.iter();
-        media.find(|media| media.id == *id).map(|media| &**media)
+        media.find(|media| media.id == *id)
     }
 
     pub fn section<'a>(&self, board: &'a Board) -> Option<&'a Section> {

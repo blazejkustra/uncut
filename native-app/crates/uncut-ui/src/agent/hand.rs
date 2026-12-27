@@ -1,4 +1,4 @@
-//! Where an agent works on the timeline, and how its pointer gets there.
+//! Where an agent works in the project, and how its pointer gets there.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -30,11 +30,18 @@ pub enum Whereabouts {
         until_then: Option<(Option<Id>, f64)>,
     },
     Time(f64, Option<f64>),
+    /// It looks at the picture of a stretch.
+    Picture(f64, f64),
     Track(Id),
-    /// The first clip with it.
-    Media(Id),
-    /// Where it is already.
+    Words {
+        item: Option<Id>,
+        media: Option<Id>,
+        /// The number of the first one it is about.
+        first: Option<usize>,
+    },
+    /// Stays where it is.
     Same,
+    /// Nowhere in the project.
     Away,
 }
 

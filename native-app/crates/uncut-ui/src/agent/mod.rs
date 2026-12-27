@@ -700,6 +700,8 @@ pub enum Order {
     /// The plugins changed, and with them the skills.
     ReadSkills,
     NewAgent {
+        /// None: named after its focus.
+        name: Option<String>,
         focus: Focus,
     },
     BringBack {

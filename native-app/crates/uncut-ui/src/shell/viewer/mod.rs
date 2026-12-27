@@ -16,7 +16,7 @@ use std::time::Duration;
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, Context, Entity, InteractiveElement as _,
     IntoElement, NativeView, ParentElement as _, Pixels, Render, Role,
-    StatefulInteractiveElement as _, Styled as _, Task, Window, canvas, div, px,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, canvas, div, point, px, size,
 };
 use uncut_model::Id;
 
@@ -148,6 +148,13 @@ impl Viewer {
             false => *self.framing.read(cx),
         };
         Some(framing.picture(&room))
+    }
+
+    /// Where the picture is in the window.
+    pub fn picture_place(&self) -> Option<Bounds<Pixels>> {
+        let area = self.picture_area.get()?;
+        let [x, y, w, h] = [area.x, area.y, area.w, area.h].map(|it| px(it as f32));
+        Some(Bounds::new(point(x, y), size(w, h)))
     }
 
     /// Where the player's view starts in the window.

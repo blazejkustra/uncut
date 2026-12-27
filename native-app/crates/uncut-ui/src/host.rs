@@ -161,6 +161,8 @@ pub trait WindowHost: uncut_engine::WindowHost {
     fn set_size(&self, window: WindowView, size: (f64, f64));
     fn show_without_focus(&self, window: WindowView);
     fn take_links(&self, window: WindowView, tell: TellLink);
+    /// As its red button does.
+    fn close(&self, window: WindowView);
     /// What macOS calls the window.
     fn window_number(&self, window: WindowView) -> Option<u32>;
     /// A bar over the app's icon, 0 to 1. None takes it away.

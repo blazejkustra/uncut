@@ -138,9 +138,9 @@ impl Talk {
         }
     }
 
-    pub fn order_new_agent(&mut self, focus: Focus) {
+    pub fn order_new_agent(&mut self, name: Option<String>, focus: Focus) {
         self.awaits_agent = true;
-        self.order(Order::NewAgent { focus });
+        self.order(Order::NewAgent { name, focus });
     }
 
     /// Another project is open. It has its own choices.

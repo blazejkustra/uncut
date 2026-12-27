@@ -62,6 +62,10 @@ pub trait Hands {
     fn key(&self, code: u16, held: Held);
     fn text(&self, text: &str);
     fn resize(&self, width: f64, height: f64);
+    /// With the windows, which macOS adds.
+    fn window_menu(&self) -> Vec<String>;
+    /// What macOS does itself, as "mergeAllWindows:". False when nothing here takes it.
+    fn perform(&self, action: &str) -> bool;
     /// JSON objects with depth, role, name, value and place.
     fn tree(&self) -> Vec<Value>;
     fn screen_is_on(&self) -> bool;
@@ -143,6 +147,10 @@ enum Order {
     Menu {
         menu: String,
         item: String,
+    },
+    WindowMenu,
+    Perform {
+        action: String,
     },
     WaitIdle,
     Screenshot {
@@ -368,6 +376,8 @@ impl Driven {
             Order::LeaveField => self.see(cx, |_, window, cx| window.blur(cx))?,
             Order::Open { path } => cx.update(|cx| crate::routing::open(path, None, cx)),
             Order::Menus => return self.menus(cx),
+            Order::WindowMenu => return Ok(json!(hands.window_menu())),
+            Order::Perform { action } => return Ok(json!(hands.perform(&action))),
             Order::Menu { menu, item } => self.choose(&menu, &item, cx)?,
             Order::WaitIdle => return self.wait_idle(cx).await,
             Order::Screenshot { path, now } => return self.screenshot(&path, now, cx).await,

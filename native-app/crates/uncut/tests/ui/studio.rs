@@ -30,24 +30,35 @@ pub fn helper(name: &str) -> String {
     folder.join(name).display().to_string()
 }
 
+/// The variables with which an app takes the fakes for the real agents.
+pub fn agents_of(place: &Place, plan: &Value) -> Vec<(String, String)> {
+    let path = place.path();
+    fs::write(path.join("plan.json"), plan.to_string()).unwrap();
+    let inside = |name: &str| path.join(name).display().to_string();
+    let variables = [
+        ("UNCUT_CLAUDE", helper("fake-claude.ts")),
+        ("UNCUT_CODEX", helper("fake-codex.ts")),
+        ("FAKE_PLAN", inside("plan.json")),
+        ("FAKE_PROMPT_LOG", inside("prompts.jsonl")),
+        ("FAKE_RESULT_LOG", inside("results.jsonl")),
+    ];
+    variables
+        .map(|(name, value)| (name.to_string(), value))
+        .into()
+}
+
+/// The middle of the name at the pointer of the first agent.
+pub fn pointer(app: &mut App) -> Option<At> {
+    app.find("Editor works here").map(|node| middle(&node))
+}
+
 impl Studio {
     /// Each part of the plan is what the agent does with one message.
     pub fn new(plan: &Value) -> Self {
         let place = Place::new();
-        let path = place.path();
-        fs::write(path.join("plan.json"), plan.to_string()).unwrap();
-        let inside = |name: &str| path.join(name).display().to_string();
-        let variables = [
-            ("UNCUT_CLAUDE", helper("fake-claude.ts")),
-            ("UNCUT_CODEX", helper("fake-codex.ts")),
-            ("FAKE_PLAN", inside("plan.json")),
-            ("FAKE_PROMPT_LOG", inside("prompts.jsonl")),
-            ("FAKE_RESULT_LOG", inside("results.jsonl")),
-        ];
-        let variables = variables.map(|(name, value)| (name.to_string(), value));
         Self {
+            variables: agents_of(&place, plan),
             place,
-            variables: variables.into(),
         }
     }
 

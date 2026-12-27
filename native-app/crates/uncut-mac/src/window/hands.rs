@@ -1,8 +1,11 @@
 //! AppKit events sent to one of our own windows. The user's pointer and keyboard are never touched.
 
-use objc2::msg_send;
+use std::ffi::CString;
+
 use objc2::rc::Retained;
-use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType, NSWindow};
+use objc2::runtime::Sel;
+use objc2::{MainThreadMarker, msg_send};
+use objc2_app_kit::{NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSWindow};
 use objc2_core_graphics::{CGEvent, CGEventFlags, CGEventType, CGMouseButton, CGScrollEventUnit};
 use objc2_foundation::{NSPoint, NSRange, NSString};
 
@@ -143,6 +146,27 @@ impl Hands {
         // SAFETY: GPUI's view implements NSTextInputClient, and a range at NSNotFound means the
         // current selection.
         let _: () = unsafe { msg_send![&*view.0, insertText: &*text, replacementRange: nowhere] };
+    }
+
+    /// macOS adds its entries for tabs only while the menu shows.
+    pub fn window_menu() -> Vec<String> {
+        let app = MainThreadMarker::new().map(NSApplication::sharedApplication);
+        let menu = app.and_then(|app| app.windowsMenu());
+        let items = menu.map(|menu| menu.itemArray());
+        let items = items.iter().flat_map(|items| items.iter());
+        let shown = items.filter(|item| !item.isSeparatorItem() && !item.isHidden());
+        shown.map(|item| item.title().to_string()).collect()
+    }
+
+    /// An action of an entry that macOS adds to the menu bar, such as "mergeAllWindows:". False
+    /// when nothing in the window takes it.
+    pub fn perform(view: &GpuiView, action: &str) -> bool {
+        let first = view.0.window().and_then(|window| window.firstResponder());
+        let Ok(name) = CString::new(action) else {
+            return false;
+        };
+        // SAFETY: an action of a menu may be sent without a sender.
+        first.is_some_and(|first| unsafe { first.tryToPerform_with(Sel::register(&name), None) })
     }
 }
 

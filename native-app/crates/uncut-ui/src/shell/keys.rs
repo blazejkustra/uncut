@@ -2,7 +2,7 @@
 
 use gpui::{Context, KeyDownEvent, KeyUpEvent, Keystroke, Window};
 
-use super::{Shell, rail};
+use super::{Shell, rail, window_tabs};
 use crate::commands::run;
 use crate::keymap::{Command, command_of, key_of};
 use crate::tool_keys::tool_of;
@@ -16,6 +16,11 @@ impl Shell {
     ) {
         let stroke = &event.keystroke;
         let is_covered = self.models.popups.read(cx).is_open();
+        let wants_tab = stroke.key == "tab" && stroke.modifiers.control && !is_covered;
+        if wants_tab && window_tabs::show_next(stroke.modifiers.shift, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         if !self.is_open(cx) || is_covered || is_typing(window) {
             self.keep_from_menu_bar(stroke, window, cx);
             return;

@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use gpui::{
-    Action, AnyWindowHandle, App, Global, KeyBinding, KeyBindingContextPredicate, Menu, MenuItem,
-    OsAction, SharedString, SystemMenuType, Window, WindowId, actions,
+    Action, App, Global, KeyBinding, KeyBindingContextPredicate, Menu, MenuItem, OsAction,
+    SharedString, SystemMenuType, Window, WindowId, actions,
 };
 use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use uncut_protocol::RecentProject;
@@ -57,12 +57,6 @@ pub struct Do {
     key: SharedString,
 }
 
-#[derive(Clone, PartialEq, Action)]
-#[action(namespace = uncut, no_json)]
-struct ShowWindow {
-    id: u64,
-}
-
 /// What the menu bar depends on.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Bar {
@@ -78,8 +72,8 @@ pub struct Bar {
 struct Shown {
     recents: Vec<RecentProject>,
     front: Bar,
-    /// The windows by their names, and which is in front.
-    windows: Vec<(u64, SharedString)>,
+    /// In the order they opened.
+    windows: Vec<u64>,
     active: Option<u64>,
     keymap: Choice,
     has_environments: bool,
@@ -169,21 +163,9 @@ pub fn install(cx: &mut App) {
     cx.on_action(|_: &Settings, cx| open_settings(Page::General, cx));
     cx.on_action(|_: &AgentsAndSetup, cx| open_settings(Page::Agent, cx));
     cx.on_action(|_: &Environments, cx| open_settings(Page::Environments, cx));
-    cx.on_action(|window: &ShowWindow, cx| {
-        if let Some(handle) = handle_of(window.id, cx) {
-            handle
-                .update(cx, |_, window, _| window.activate_window())
-                .ok();
-        }
-    });
     super::help::install(cx);
     cx.set_global(Shown::default());
     draw(cx);
-}
-
-fn handle_of(id: u64, cx: &App) -> Option<AnyWindowHandle> {
-    let mut windows = cx.windows().into_iter();
-    windows.find(|window| window.window_id().as_u64() == id)
 }
 
 pub fn show_recents(recents: &[RecentProject], cx: &mut App) {
@@ -209,21 +191,16 @@ pub fn show_front(front: Bar, window: &Window, cx: &mut App) {
 pub fn is_newest(window: &Window, cx: &App) -> bool {
     let id = window.window_handle().window_id().as_u64();
     let newest = cx.global::<Shown>().windows.last();
-    newest.is_none_or(|(newest, _)| *newest == id)
+    newest.is_none_or(|newest| *newest == id)
 }
 
-/// The name of a window, for the list of windows. None once it is closed.
-pub fn show_window(id: WindowId, name: Option<SharedString>, cx: &mut App) {
+pub fn note_window(id: WindowId, is_open: bool, cx: &mut App) {
     let id = id.as_u64();
     let windows = &mut cx.global_mut::<Shown>().windows;
-    let place = windows.iter().position(|(it, _)| *it == id);
-    match (place, name) {
-        (Some(place), Some(name)) => windows[place].1 = name,
-        (Some(place), None) => drop(windows.remove(place)),
-        (None, Some(name)) => windows.push((id, name)),
-        (None, None) => return,
+    windows.retain(|it| *it != id || is_open);
+    if is_open && !windows.contains(&id) {
+        windows.push(id);
     }
-    draw(cx);
 }
 
 /// Shows the keys the user chose, and Environments once it is on in Labs.
@@ -238,7 +215,7 @@ pub fn show_preferences(cx: &mut App) {
     }
 }
 
-fn draw(cx: &mut App) {
+pub fn draw(cx: &mut App) {
     teach_keys(cx);
     let menus = menus(cx.global::<Shown>(), cx);
     cx.set_menus(menus);
@@ -322,21 +299,14 @@ fn app_menu(has_environments: bool) -> Vec<MenuItem> {
     items
 }
 
-fn window_menu(shown: &Shown) -> Vec<MenuItem> {
-    let mut items = vec![
+/// macOS adds what it has for tabs, and the list of the windows.
+fn window_menu() -> Vec<MenuItem> {
+    vec![
         MenuItem::action("Minimise", Minimise),
         MenuItem::action("Zoom", Zoom),
         MenuItem::separator(),
         MenuItem::action("Bring All to Front", BringAllToFront),
-    ];
-    if !shown.windows.is_empty() {
-        items.push(MenuItem::separator());
-    }
-    items.extend(shown.windows.iter().map(|(id, name)| {
-        let is_active = shown.active == Some(*id);
-        MenuItem::action(name.clone(), ShowWindow { id: *id }).checked(is_active)
-    }));
-    items
+    ]
 }
 
 fn menus(shown: &Shown, cx: &App) -> Vec<Menu> {
@@ -415,7 +385,7 @@ fn menus(shown: &Shown, cx: &App) -> Vec<Menu> {
                 act(Act::FullScreen).disabled(false),
             ],
         ),
-        menu("Window", window_menu(shown)),
+        menu("Window", window_menu()),
         menu(
             "Help",
             super::help::items(act(Act::Shortcuts).disabled(false), cx),

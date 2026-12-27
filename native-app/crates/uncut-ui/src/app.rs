@@ -17,6 +17,7 @@ use crate::host::{Outside, WindowHost, WindowView};
 use crate::preferences::{self, Keeper};
 use crate::routing;
 use crate::setup::{self, Setup};
+use crate::shell::window_tabs::GROUP;
 use crate::shell::{Shell, WELCOME_LEAST, menus};
 use crate::theme;
 use crate::window_size;
@@ -116,6 +117,7 @@ fn window_options(is_driven: bool, wanted: (f32, f32), cx: &mut App) -> WindowOp
         focus: !is_driven,
         show: !is_driven,
         inactive_frame_interval: None,
+        tabbing_identifier: Some(GROUP.to_string()),
         ..WindowOptions::default()
     }
 }

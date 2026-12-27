@@ -4,9 +4,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Role,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
+    AnyElement, App, Bounds, Context, InteractiveElement as _, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point,
+    Role, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
 };
 use uncut_core::transcript::FillerKind;
 
@@ -16,7 +16,7 @@ use super::{Broken, SIDE, Transcript};
 use crate::number::clock;
 use crate::parts::{Look as _, Scrollbar, words};
 use crate::theme;
-use crate::words::Page;
+use crate::words::{Block, Page};
 
 /// Drawn beyond what shows, so that a turn of the wheel finds something there.
 const BEYOND: f32 = 120.0;
@@ -314,6 +314,39 @@ impl Transcript {
             }
             _ => {}
         }
+    }
+
+    /// The part of the window its words show in.
+    pub fn in_sight(&self) -> Bounds<Pixels> {
+        self.scroll.bounds()
+    }
+
+    /// Under the start of a word, in the window: the one with a number in an item, else in any item
+    /// that plays the media, else the first one there.
+    pub fn word_of(
+        &self,
+        item: Option<&str>,
+        media: Option<&str>,
+        number: Option<usize>,
+        cx: &App,
+    ) -> Option<(f32, f32)> {
+        let page = self.page(cx);
+        let plays = |block: &&Block| media.is_none_or(|media| block.media == media);
+        let mut blocks = page.blocks.iter();
+        let block = blocks
+            .find(|block| Some(block.item.as_str()) == item)
+            .or_else(|| page.blocks.iter().find(plays))?;
+        let mut words = block.words.clone();
+        let named = words.find(|place| Some(page.words[*place].index) == number);
+        let place = named.or(block.words.clone().next())?;
+        let rows = &self.broken.rows;
+        let row = &rows.rows[rows.row_of(place)?];
+        let (x, _) = rows.spots.get(place)?;
+        let area = self.area.get();
+        Some((
+            f32::from(area.left()) + SIDE + x + 2.0,
+            f32::from(area.top()) + row.top + row.height - 4.0,
+        ))
     }
 
     /// Where a word is in the window, for the test driver.

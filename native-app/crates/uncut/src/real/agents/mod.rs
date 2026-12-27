@@ -354,8 +354,8 @@ impl Agents for Team {
             }),
             Order::ShowChat { agent, chat } => self.show_chat(&agent, &chat),
             Order::Compact { agent } => self.say_to(agent, "/compact", false),
-            Order::NewAgent { focus } => self.ask::<AgentCreate>(NewAgent {
-                name: None,
+            Order::NewAgent { name, focus } => self.ask::<AgentCreate>(NewAgent {
+                name,
                 focus: focus_of(focus),
             }),
             Order::RemoveAgent { agent } => {

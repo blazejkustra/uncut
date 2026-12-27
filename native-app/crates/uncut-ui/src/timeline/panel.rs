@@ -9,11 +9,11 @@ use gpui::{
     ParentElement as _, Pixels, Render, Styled as _, Window, canvas, div, fill, point, px, size,
 };
 
+use super::changes::Changes;
 use super::edit_bar::EditBar;
 use super::heads::{HEADS, Heads};
 use super::lanes::Lanes;
 use super::markers::{MARKS, MarkStrip, has_marks};
-use super::pointers::Pointers;
 use super::ruler::{RULER, Ruler, StillPlayhead};
 use super::stretches::Stretches;
 use crate::desk::Models;
@@ -33,7 +33,7 @@ pub struct TimelinePanel {
     pub lanes: Entity<Lanes>,
     playhead: Entity<StillPlayhead>,
     scroll: Entity<ScrollMap>,
-    pointers: Entity<Pointers>,
+    changes: Entity<Changes>,
     pub mixer: Entity<Mixer>,
 }
 
@@ -71,7 +71,7 @@ impl TimelinePanel {
             lanes: cx.new(|cx| Lanes::new(models.clone(), cx)),
             playhead: cx.new(|cx| StillPlayhead::new(models.clone(), cx)),
             scroll: cx.new(|cx| ScrollMap::new(models.clone(), cx)),
-            pointers: cx.new(|cx| Pointers::new(models.clone(), cx)),
+            changes: cx.new(|cx| Changes::new(models.clone(), cx)),
             mixer: cx.new(|cx| Mixer::new(&models, cx)),
             models,
         }
@@ -85,6 +85,7 @@ impl TimelinePanel {
                 let (width, height) = (bounds.size.width.into(), bounds.size.height.into());
                 let board = models.session.read(cx).kept_board();
                 models.stage.update(cx, |stage, cx| {
+                    stage.set_corner((bounds.left().into(), bounds.top().into()));
                     stage.set_size(width, height, cx);
                     if let Some(board) = board {
                         let lanes = stage.rows(&board).total();
@@ -141,7 +142,7 @@ impl TimelinePanel {
             .min_h_0()
             .child(self.measure())
             .child(kept(&self.lanes, filling(), window))
-            .child(kept(&self.pointers, filling(), window))
+            .child(kept(&self.changes, filling(), window))
             .child(kept(&self.scroll, filling().top_auto().h(px(10.0)), window));
         let transport = self.models.transport.clone();
         let right = div()

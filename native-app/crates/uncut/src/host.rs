@@ -162,6 +162,12 @@ impl WindowHost for MacHost {
         }
     }
 
+    fn close(&self, window: WindowView) {
+        if let Some(view) = gpui_view(window) {
+            view.close();
+        }
+    }
+
     fn window_number(&self, window: WindowView) -> Option<u32> {
         gpui_view(window)?.number()
     }

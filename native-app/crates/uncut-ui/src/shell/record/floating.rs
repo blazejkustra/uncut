@@ -13,6 +13,7 @@ use crate::app::{is_driven, view_of};
 use crate::assets::Icon;
 use crate::parts::{Button, Look as _, words};
 use crate::recording::{BarPlace, Phase, Recording};
+use crate::shell::window_tabs::keep_apart;
 use crate::theme;
 
 const BAR: (f32, f32) = (288.0, 44.0);
@@ -99,7 +100,8 @@ pub fn open_count(recording: &Entity<Recording>, spot: Spot, cx: &mut App) -> Op
     let screen = spot.screen.map(|screen| DisplayId::new(screen.into()));
     let shown = recording.clone();
     let options = floating(bounds, screen, false, cx);
-    let opening = gpui_kit::open_window(options, cx, move |_, cx| {
+    let opening = gpui_kit::open_window(options, cx, move |window, cx| {
+        keep_apart(window, cx);
         cx.new(|cx| {
             cx.observe(&shown, |_, _, cx| cx.notify()).detach();
             Count(shown)
@@ -147,6 +149,7 @@ pub fn open_bar(
     let shown = recording.clone();
     let options = floating(bounds, screen, true, cx);
     let opening = gpui_kit::open_window(options, cx, move |window, cx| {
+        keep_apart(window, cx);
         let bar = cx.new(|cx| {
             cx.observe(&shown, |_, _, cx| cx.notify()).detach();
             cx.observe_window_bounds(window, Bar::keep_place).detach();

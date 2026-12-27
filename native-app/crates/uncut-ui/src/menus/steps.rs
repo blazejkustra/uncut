@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use gpui::{App, SharedString, Window};
-use uncut_model::Id;
+use uncut_model::{Id, MediaKind};
 use uncut_protocol::GenerateRequest;
 
 use super::chips::{media_chip, range_chip, track_chip};
@@ -129,7 +129,7 @@ pub fn track_to_chat(on: &On, models: &Models, _: &mut Window, cx: &mut App) {
 
 pub fn media_to_chat(on: &On, models: &Models, _: &mut Window, cx: &mut App) {
     let board = board(models, cx);
-    let chip = board.and_then(|board| on.media(&board).map(media_chip));
+    let chip = board.and_then(|board| on.media(&board).map(|media| media_chip(media)));
     add_chips(chip.into_iter().collect(), models, cx);
 }
 
@@ -220,6 +220,17 @@ pub fn edit_prompt(on: &On, models: &Models, window: &mut Window, cx: &mut App) 
     if let Some(draft) = draft(on, models, cx) {
         open_library(Section::Generate, models, window, cx);
         ask_panel(Ask::EditPrompt(draft), models, cx);
+    }
+}
+
+pub fn open_in_viewer(on: &On, models: &Models, _: &mut Window, cx: &mut App) {
+    let Some(board) = board(models, cx) else {
+        return;
+    };
+    if let Some(media) = on.media(&board) {
+        let plays = media.kind != MediaKind::Image;
+        let transport = models.transport.clone();
+        transport.update(cx, |transport, cx| transport.open_source(media, plays, cx));
     }
 }
 

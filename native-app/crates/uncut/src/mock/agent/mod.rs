@@ -368,9 +368,11 @@ impl Agents for Actors {
                     context.talk /= 8.0;
                 }
             }),
-            Order::NewAgent { .. } => self.change(|stage| {
+            Order::NewAgent { name, .. } => self.change(|stage| {
                 let count = stage.state.agents.len() + 1;
-                stage.state.agents.push(new_agent(count));
+                let mut agent = new_agent(count);
+                agent.name = name.unwrap_or(agent.name);
+                stage.state.agents.push(agent);
             }),
             Order::RemoveAgent { agent } => self.remove(&agent),
             Order::BringBack { .. } | Order::ReadSkills => {}

@@ -23,6 +23,7 @@ mod missing;
 mod naming;
 mod new_project;
 mod notes;
+mod pointers;
 mod rail;
 pub mod record;
 mod sounds;
@@ -32,6 +33,7 @@ mod titles;
 mod transcript;
 mod viewer;
 mod welcome;
+pub mod window_tabs;
 
 use std::any::Any;
 use std::time::Duration;
@@ -59,6 +61,7 @@ use self::library::Library;
 pub use self::library::add_to_timeline;
 pub use self::link::{open as import_from_link, open_with as import_this_link};
 pub use self::missing::open as find_missing;
+use self::pointers::Pointers;
 pub use self::rail::Rail;
 use self::notes::paste_notes;
 pub use self::notes::{ask_about_note, choose_notes, take_notes};
@@ -66,6 +69,7 @@ use self::title_bar::TitleBar;
 pub use self::title_bar::drag_area;
 use self::viewer::Viewer;
 use self::welcome::Welcome;
+use self::window_tabs::WindowTabs;
 use crate::agent::Talk;
 use crate::analyses::Analyses;
 use crate::app::is_driven;
@@ -111,6 +115,7 @@ pub struct Shell {
     pub models: Models,
     view: WindowView,
     title: Entity<TitleBar>,
+    tabs: Entity<WindowTabs>,
     library: Entity<Library>,
     viewer: Entity<Viewer>,
     inspector: Entity<Inspector>,
@@ -120,6 +125,7 @@ pub struct Shell {
     welcome: Entity<Welcome>,
     plan: Entity<PlanPage>,
     dividers: Entity<Dividers>,
+    pointers: Entity<Pointers>,
     regions: Regions,
     /// The view a new project started in.
     arranged: Option<start::Arranged>,
@@ -207,13 +213,22 @@ impl Shell {
         Self::connect(&models, window, cx);
         hear_links(&models, view, window, cx);
         cx.defer_in(window, |this, window, cx| this.name_window(window, cx));
+        let tabs = cx.new(|cx| WindowTabs::new(&models, window, cx));
         let welcome = cx.new(|cx| Welcome::new(models.clone(), toasts.clone(), window, cx));
         welcome.update(cx, |welcome, cx| welcome.take_focus(window, cx));
+        let library = cx.new(|cx| Library::new(models.clone(), window, cx));
+        let viewer = cx.new(|cx| Viewer::new(models.clone(), toasts, window, cx));
+        let pointers = {
+            let (viewer, library) = (viewer.clone(), library.clone());
+            cx.new(|cx| Pointers::new(models.clone(), viewer, library, cx))
+        };
         Self {
             view,
             title: cx.new(|cx| TitleBar::new(models.clone(), cx)),
-            library: cx.new(|cx| Library::new(models.clone(), window, cx)),
-            viewer: cx.new(|cx| Viewer::new(models.clone(), toasts, window, cx)),
+            tabs,
+            library,
+            viewer,
+            pointers,
             inspector: cx.new(|cx| Inspector::new(models.clone(), cx)),
             chat: cx.new(|cx| Chat::new(models.clone(), window, cx)),
             timeline: cx.new(|cx| TimelinePanel::new(models.clone(), window, cx)),
@@ -269,7 +284,7 @@ impl Shell {
         .detach();
         on_preferences(cx, |_, cx| menus::show_preferences(cx));
         let id = window.window_handle().window_id();
-        cx.on_release(move |_, cx| menus::show_window(id, None, cx))
+        cx.on_release(move |_, cx| menus::note_window(id, false, cx))
             .detach();
         cx.observe(&models.stage, |this, stage, cx| {
             let follow = stage.read(cx).linking;
@@ -451,7 +466,8 @@ impl Shell {
             false => "Uncut".into(),
         };
         window.set_window_title(&name);
-        menus::show_window(window.window_handle().window_id(), Some(name), cx);
+        menus::note_window(window.window_handle().window_id(), true, cx);
+        cx.defer(|cx| cx.refresh_windows());
         self.show_in_menu_bar(window, cx);
     }
 
@@ -780,12 +796,33 @@ impl Shell {
             filling(),
             window,
         ));
+        let body = self.body(window, cx);
+        let begins = self.models.session.read(cx).begins();
         div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
             .child(title)
-            .child(self.body(window, cx))
+            .child(self.tabs.clone())
+            .child(body)
+            .children((!begins).then(|| kept(&self.pointers, filling(), window)))
+            .into_any_element()
+    }
+
+    /// Tabs lie under the window's own buttons.
+    fn welcome(&self, window: &Window) -> AnyElement {
+        let under = match window_tabs::count(window) {
+            0 => 0.0,
+            _ => TITLE_BAR,
+        };
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(drag_area().flex_none().h(px(under)))
+            .child(self.tabs.clone())
+            .child(div().flex_1().min_h_0().child(self.welcome.clone()))
             .into_any_element()
     }
 
@@ -843,7 +880,7 @@ impl Render for Shell {
                 self.models
                     .transport
                     .update(cx, |transport, _| transport.place_playhead(None));
-                self.welcome.clone().into_any_element()
+                self.welcome(window)
             }
         };
         let home = self.models.popups.read(cx).home.clone();

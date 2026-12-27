@@ -115,6 +115,8 @@ acts! {
     Unlink: "Unlink", None, Edit(|on, board| unlink(board, &on.selected));
     MoveIntoSync: "Move into sync", None, Edit(|on, board| move_into_sync(board, on.first()?));
     ShowInMedia: "Show in Media", None, Step(steps::needs_media, steps::show_in_media);
+    ShowInViewer: "Show in viewer", Of(Command::Play), Step(steps::needs_media, steps::open_in_viewer);
+    PlayInViewer: "Play in viewer", Of(Command::Play), Step(steps::needs_media, steps::open_in_viewer);
     ShowInFinder: "Show in Finder", None, Step(steps::needs_media, steps::show_in_finder);
     ShowKeys: "Show keys", None, Step(steps::always, steps::show_keys);
     HideKeys: "Hide the keys of this track", None, Step(steps::always, steps::show_keys);

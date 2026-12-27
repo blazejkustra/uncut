@@ -158,7 +158,10 @@ pub fn media_menu(on: On, analyses: Vec<Entry>, models: &Models, cx: &App) -> Ve
     let source = media.source.as_ref();
     let is_generated = source.is_some_and(|source| source.module.starts_with("generate."));
     let is_seen = media.kind != MediaKind::Audio;
+    let is_still = media.kind == MediaKind::Image;
     rows.act(Act::MediaToChat)
+        .act_if(is_still, Act::ShowInViewer)
+        .act_if(!is_still, Act::PlayInViewer)
         .line()
         .act(Act::AddMedia)
         .act_if(is_seen && !is_generated, Act::ReplaceMarked)

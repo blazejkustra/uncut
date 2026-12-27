@@ -57,6 +57,14 @@ impl Hands for MacHands {
         self.0.resize(width, height);
     }
 
+    fn window_menu(&self) -> Vec<String> {
+        uncut_mac::window::Hands::window_menu()
+    }
+
+    fn perform(&self, action: &str) -> bool {
+        uncut_mac::window::Hands::perform(&self.0, action)
+    }
+
     fn tree(&self) -> Vec<Value> {
         self.0.access_tree().into_iter().map(node).collect()
     }

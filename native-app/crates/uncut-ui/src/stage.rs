@@ -54,6 +54,8 @@ pub struct Stage {
     /// The size of the lanes' area.
     pub width: f32,
     pub height: f32,
+    /// Where it is in the window.
+    pub corner: (f32, f32),
     end: f64,
     pub mark_in: Option<f64>,
     pub mark_out: Option<f64>,
@@ -79,6 +81,7 @@ impl Default for Stage {
             scroll_y: 0.0,
             width: 0.0,
             height: 0.0,
+            corner: (0.0, 0.0),
             end: 0.0,
             mark_in: None,
             mark_out: None,
@@ -152,6 +155,10 @@ impl Stage {
             self.end = end;
             cx.notify();
         }
+    }
+
+    pub fn set_corner(&mut self, corner: (f32, f32)) {
+        self.corner = corner;
     }
 
     /// While the window draws, when nobody hears of a change: they are told right after.

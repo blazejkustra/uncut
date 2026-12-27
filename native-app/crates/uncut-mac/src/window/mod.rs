@@ -49,6 +49,13 @@ impl GpuiView {
         }
     }
 
+    /// As the red button does: the window is asked first.
+    pub fn close(&self) {
+        if let Some(window) = self.0.window() {
+            window.performClose(None);
+        }
+    }
+
     pub fn resize(&self, width: f64, height: f64) {
         if let Some(window) = self.0.window() {
             let mut frame = window.frame();
