@@ -180,10 +180,7 @@ impl Shared {
     pub(super) async fn brand(&self) -> Brand {
         let brand = call::<BrandGet>(&self.hosts.client, Nothing {}).await;
         let brand = brand.map_err(|refusal| refusal.message);
-        let read = brand.and_then(|brand| {
-            let brand = serde_json::to_value(brand).and_then(serde_json::from_value);
-            brand.map_err(|error| error.to_string())
-        });
+        let read = brand.and_then(|state| Brand::of(&state));
         read.unwrap_or_else(|error| {
             tracing::debug!("the brand kits can't be read: {error}");
             Brand::default()

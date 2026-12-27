@@ -41,6 +41,16 @@ impl GraphicChecker for Studio {
         })
     }
 
+    fn missing_fonts(&self, edit: Edit, families: Vec<String>) -> Answer<Vec<String>> {
+        self.work(move |bench, _| {
+            let inspector = bench.inspector(&edit);
+            let families = families.into_iter();
+            Ok(families
+                .filter(|family| !inspector.has_font(family))
+                .collect())
+        })
+    }
+
     fn elements(&self, edit: Edit, item: Id) -> Answer<Value> {
         self.work(move |bench, _| {
             let placed = Placed::find(&edit, &item)?;

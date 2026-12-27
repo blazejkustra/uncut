@@ -6,6 +6,7 @@ mod answer;
 mod arguments;
 mod ask;
 mod boot;
+mod brand;
 mod brief;
 mod captions;
 mod check;
@@ -117,6 +118,8 @@ const TOOLS: &[Tool] = &[
     tool!("library_add", library::add),
     tool!("project_peek", peek::peek),
     tool!("skill_read", skills::read),
+    tool!("brand_read", brand::read),
+    tool!("brand_write", brand::write),
     tool!("subtitles_export", subtitles::export),
     tool!("timeline_export", timeline_file::export),
     tool!("export_video", export::export),

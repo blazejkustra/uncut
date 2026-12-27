@@ -3,6 +3,8 @@ use std::cmp::Ordering;
 
 use icu_normalizer::{ComposingNormalizer, DecomposingNormalizer};
 
+const LONGEST_SLUG: usize = 48;
+
 /// `text.length`.
 pub fn utf16_len(text: &str) -> usize {
     text.chars().map(char::len_utf16).sum()
@@ -54,4 +56,43 @@ pub fn composed(text: &str) -> Cow<'_, str> {
         return Cow::Borrowed(text);
     }
     ComposingNormalizer::new_nfc().normalize(text)
+}
+
+/// An id out of a name.
+pub fn slug(name: &str, otherwise: &str) -> String {
+    let is_accent = |letter: &char| ('\u{300}'..='\u{36f}').contains(letter);
+    let mut slug = String::new();
+    let lower = name.to_lowercase();
+    for letter in decomposed_to_plain(&lower)
+        .chars()
+        .filter(|one| !is_accent(one))
+    {
+        if letter.is_ascii_lowercase() || letter.is_ascii_digit() {
+            slug.push(letter);
+        } else if !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    let slug: String = slug.trim_matches('-').chars().take(LONGEST_SLUG).collect();
+    if slug.is_empty() {
+        otherwise.to_string()
+    } else {
+        slug
+    }
+}
+
+/// A colour as `#rrggbb` in small letters. None for anything but `#rgb` and `#rrggbb`.
+pub fn hex(text: &str) -> Option<String> {
+    let digits = trim(text).strip_prefix('#')?.to_ascii_lowercase();
+    if !digits.bytes().all(|digit| digit.is_ascii_hexdigit()) {
+        return None;
+    }
+    match digits.len() {
+        3 => Some(digits.chars().fold("#".into(), |mut hex: String, digit| {
+            hex.extend([digit, digit]);
+            hex
+        })),
+        6 => Some(format!("#{digits}")),
+        _ => None,
+    }
 }

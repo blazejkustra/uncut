@@ -6,6 +6,7 @@ use std::path::Path;
 
 use uncut_compat::number::to_fixed;
 use uncut_compat::text::trim;
+use uncut_protocol::LogoSlot;
 
 use super::arguments::{given, text, whole};
 use super::frames::NOT_HERE;
@@ -71,7 +72,7 @@ async fn look_at(call: &Call, host: &dyn FrameRenderer) -> Result<ToolAnswer, St
     }
 }
 
-fn ending_of(path: &str) -> String {
+pub(super) fn ending_of(path: &str) -> String {
     let ending = Path::new(path).extension().unwrap_or_default();
     ending.to_string_lossy().to_lowercase()
 }
@@ -92,7 +93,7 @@ fn size_text(size: Option<(u32, u32)>) -> String {
 
 async fn drawing(host: &dyn FrameRenderer, asked: &Reference) -> Result<ToolAnswer, String> {
     let Reference { real, name } = asked;
-    let drawn = host.draw_svg(real.clone().into()).await;
+    let drawn = host.draw_logo(real.clone().into(), LogoSlot::Mark).await;
     let drawn = drawn.map_err(|refusal| format!("Couldn't draw {name}: {}.", refusal.message))?;
     let text = format!(
         "The reference {name} (an SVG, drawn as a PNG on grey). Read its grammar (palette, type, layout), not its content."

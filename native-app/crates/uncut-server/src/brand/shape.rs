@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use serde_json::Value;
-use uncut_compat::text::{decomposed_to_plain, first_units, trim};
+use uncut_compat::text::{first_units, hex, trim};
 use uncut_protocol::{
     BrandColour, BrandFont, BrandKit, BrandLogos, BrandScope, BrandSkill, BrandStyle, StyleColour,
 };
@@ -15,12 +15,10 @@ pub const LOGO_ENDINGS: [&str; 6] = ["svg", "png", "jpg", "jpeg", "webp", "gif"]
 pub const FILE_ENDINGS: [&str; 11] = [
     "svg", "png", "jpg", "jpeg", "webp", "gif", "ttf", "otf", "mp4", "mov", "webm",
 ];
-const LONGEST_SLUG: usize = 48;
 
 static ID: LazyLock<Regex> = LazyLock::new(|| pattern(r"\A[a-z0-9][a-z0-9-]{0,63}\z"));
 static FILE: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"\A[A-Za-z0-9][A-Za-z0-9._ -]{0,100}\.[A-Za-z0-9]{1,8}\z"));
-static HEX: LazyLock<Regex> = LazyLock::new(|| pattern(r"\A#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})\z"));
 
 fn pattern(text: &str) -> Regex {
     Regex::new(text).expect("a valid pattern")
@@ -45,45 +43,6 @@ pub fn is_font(name: &str) -> bool {
 
 pub fn is_logo(name: &str) -> bool {
     LOGO_ENDINGS.contains(&&*ending_of(name))
-}
-
-/// An id out of a name.
-pub fn slug(name: &str, otherwise: &str) -> String {
-    let is_accent = |letter: &char| ('\u{300}'..='\u{36f}').contains(letter);
-    let mut slug = String::new();
-    let lower = name.to_lowercase();
-    for letter in decomposed_to_plain(&lower)
-        .chars()
-        .filter(|one| !is_accent(one))
-    {
-        if letter.is_ascii_lowercase() || letter.is_ascii_digit() {
-            slug.push(letter);
-        } else if !slug.ends_with('-') {
-            slug.push('-');
-        }
-    }
-    let slug: String = slug.trim_matches('-').chars().take(LONGEST_SLUG).collect();
-    if slug.is_empty() {
-        otherwise.to_string()
-    } else {
-        slug
-    }
-}
-
-/// `#rrggbb` in small letters.
-pub fn hex(text: &str) -> Option<String> {
-    let text = trim(text);
-    if !HEX.is_match(text) {
-        return None;
-    }
-    let digits = text[1..].to_ascii_lowercase();
-    Some(match digits.len() {
-        3 => digits.chars().fold("#".into(), |mut hex: String, digit| {
-            hex.extend([digit, digit]);
-            hex
-        }),
-        _ => format!("#{digits}"),
-    })
 }
 
 fn text(value: &Value, most: usize) -> String {

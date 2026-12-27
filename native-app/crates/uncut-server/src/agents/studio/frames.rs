@@ -11,16 +11,15 @@ use uncut_agent::hosts::{
 };
 use uncut_core::Timeline;
 use uncut_engine::{Inspector, Reading};
-use uncut_media::probe::{describe_failure, probe_file, project_probe, svg_size};
+use uncut_media::probe::{describe_failure, probe_file, project_probe};
 use uncut_media::{Cancel, MediaError};
 use uncut_model::MediaKind;
-use uncut_protocol::Answer;
-use uncut_render::Picture;
-use uncut_scene::{Color, Node, NodeContent};
+use uncut_protocol::{Answer, LogoSlot};
 
+use super::logo::draw_logo;
 use super::measure::{Motion, grey_of};
 use super::one_clip::{file_as_media, film_of};
-use super::pictures::{Filling, jpeg, png};
+use super::pictures::{Filling, jpeg};
 use super::{Bench, Studio, measure};
 
 /// Longer than the graphics of a usual film take.
@@ -28,17 +27,6 @@ const REHEARSAL: Duration = Duration::from_secs(15);
 const STOPPED: &str = "it was stopped";
 /// The frames of a file that is looked at alone, for each second.
 const FILE_RATE: f64 = 30.0;
-
-const LARGEST_SVG: u64 = 5 * 1024 * 1024;
-const SVG_SIZE: (u32, u32) = (640, 360);
-const GREY: Color = Color([
-    0x80 as f32 / 255.0,
-    0x80 as f32 / 255.0,
-    0x80 as f32 / 255.0,
-    1.0,
-]);
-/// How much of the grey a drawing takes at most.
-const SVG_ROOM: (f64, f64) = (0.8, 0.7);
 
 impl FrameRenderer for Studio {
     fn draw(&self, asked: FramesAsked) -> Answer<FramesDrawn> {
@@ -55,8 +43,8 @@ impl FrameRenderer for Studio {
         self.work(move |bench, _| look_at(bench, &file))
     }
 
-    fn draw_svg(&self, file: PathBuf) -> Answer<Encoded> {
-        self.work(move |bench, _| draw_svg(bench, &file))
+    fn draw_logo(&self, file: PathBuf, slot: LogoSlot) -> Answer<Encoded> {
+        self.work(move |bench, _| draw_logo(bench, &file, slot))
     }
 
     fn sample(&self, asked: SamplesAsked) -> Answer<Vec<(i64, Vec<u8>)>> {
@@ -182,7 +170,7 @@ fn draw_file(bench: &mut Bench, asked: &FileFrames, cancel: &Cancel) -> Result<E
     filling.finish()
 }
 
-fn look_at(bench: &Bench, file: &Path) -> Result<FileInfo, String> {
+pub(super) fn look_at(bench: &Bench, file: &Path) -> Result<FileInfo, String> {
     let probe = probe_file(&bench.tools, file);
     let probe = probe.map_err(|error| why_unread(&error))?;
     let shown = project_probe(&probe, FILE_RATE);
@@ -203,37 +191,5 @@ fn why_unread(error: &MediaError) -> String {
         MediaError::NotFound(_) => "no such file".to_owned(),
         MediaError::Unsupported(_) => "not a format Uncut can read yet".to_owned(),
         error => describe_failure(error).trim_end_matches('.').to_owned(),
-    }
-}
-
-fn draw_svg(bench: &mut Bench, file: &Path) -> Result<Encoded, String> {
-    let missing = |_| "the file is missing".to_owned();
-    let length = std::fs::metadata(file).map_err(missing)?.len();
-    if length > LARGEST_SVG {
-        return Err("over 5 MB".to_owned());
-    }
-    let text = std::fs::read(file).map_err(missing)?;
-    let text = String::from_utf8_lossy(&text);
-    let (width, height) = svg_size(&text).ok_or("it has no size of its own")?;
-    let drawn = bench
-        .sketcher()?
-        .draw(&[in_the_middle(&text, (width, height))], GREY, SVG_SIZE);
-    let drawn: Picture = drawn.map_err(|error| error.to_string())?;
-    png(&drawn)
-}
-
-fn in_the_middle(markup: &str, (width, height): (u32, u32)) -> Node {
-    let (width, height) = (f64::from(width.max(1)), f64::from(height.max(1)));
-    let (across, down) = (f64::from(SVG_SIZE.0), f64::from(SVG_SIZE.1));
-    let scale = (across * SVG_ROOM.0 / width).min(down * SVG_ROOM.1 / height);
-    let markup = NodeContent::Svg {
-        markup: markup.into(),
-    };
-    Node {
-        x: (across - width * scale) / 2.0,
-        y: (down - height * scale) / 2.0,
-        w: Some(width * scale),
-        h: Some(height * scale),
-        ..Node::new(markup)
     }
 }

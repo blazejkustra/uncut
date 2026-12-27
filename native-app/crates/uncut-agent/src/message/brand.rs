@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 use uncut_compat::number::to_text;
 use uncut_compat::text::{trim, utf16_len};
+use uncut_protocol::BrandState;
 
 use crate::js::{head, patterns_in_any_case};
 
@@ -45,6 +46,11 @@ pub struct Skill {
 }
 
 impl Brand {
+    pub fn of(state: &BrandState) -> Result<Self, String> {
+        let brand = serde_json::to_value(state).and_then(serde_json::from_value);
+        brand.map_err(|error| error.to_string())
+    }
+
     pub fn skill_ids(&self) -> Vec<String> {
         self.skills.iter().map(|skill| skill.id.clone()).collect()
     }
@@ -115,12 +121,13 @@ impl Brand {
 
     /// The kit of the project in words.
     pub fn kit_text(&self) -> String {
-        let is_active = |kit: &&Value| self.active.kit.as_deref() == kit["id"].as_str();
-        let kit = self
-            .kits
-            .iter()
-            .filter(|kit| kit["id"].is_string())
-            .find(is_active);
+        let active = self.active.kit.as_deref();
+        active.map(|id| self.words_of(id)).unwrap_or_default()
+    }
+
+    /// Any kit in words. Nothing when there is none with the id.
+    pub fn words_of(&self, id: &str) -> String {
+        let kit = self.kits.iter().find(|kit| kit["id"] == id);
         kit.map(|kit| self.kit_lines(kit).join("\n"))
             .unwrap_or_default()
     }

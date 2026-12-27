@@ -20,6 +20,8 @@ pub trait GraphicChecker: Send + Sync {
     /// Draws a file of `graphics/` at several moments without showing it. The same moment has to
     /// come out the same twice.
     fn check(&self, edit: Edit, file: String) -> Answer<GraphicReport>;
+    /// Those of the families that no graphic could be set in.
+    fn missing_fonts(&self, edit: Edit, families: Vec<String>) -> Answer<Vec<String>>;
     /// As `graphic_elements` answers.
     fn elements(&self, edit: Edit, item: Id) -> Answer<Value>;
     /// The op that changes elements as `graphic_element_edit` is asked to.

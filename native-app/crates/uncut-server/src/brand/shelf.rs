@@ -11,6 +11,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use uncut_compat::collation::compare;
 use uncut_compat::json;
+use uncut_compat::text::slug;
 use uncut_plugins::Skill;
 use uncut_protocol::{BrandActive, BrandKit, BrandScope, BrandSkill, BrandState};
 use uncut_store::{folder_in_project, iso_now, place_in_project, write_atomic, write_in_project};
@@ -222,7 +223,7 @@ impl Shelf {
     pub fn save_kit(&self, kit: &BrandKit) -> Result<BrandKit, String> {
         let id = match is_id(&kit.id) {
             true => kit.id.clone(),
-            false => shape::slug(&kit.name, "kit"),
+            false => slug(&kit.name, "kit"),
         };
         let raw = serde_json::to_value(kit).unwrap_or_default();
         let mut kit = shape::kit(&raw, kit.scope, &id).ok_or("That kit isn't valid.")?;
@@ -253,7 +254,7 @@ impl Shelf {
 
     fn free_skill_id(&self, name: &str) -> String {
         let taken: Vec<_> = self.state().skills.into_iter().map(|it| it.id).collect();
-        let stem = shape::slug(name, "skill");
+        let stem = slug(name, "skill");
         let numbered = (2..).map(|number| format!("{stem}-{number}"));
         let mut ids = [stem.clone()].into_iter().chain(numbered);
         ids.find(|id| !taken.contains(id)).unwrap_or(stem)

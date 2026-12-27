@@ -6,11 +6,12 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use reqwest::Response;
+use uncut_compat::text::hex;
 use uncut_protocol::{BrandColour, BrandPage, LogoSlot};
 use url::Url;
 
 use super::import::{Imported, KitAt};
-use super::shape::{self, hex, is_logo};
+use super::shape::is_logo;
 use crate::agents::download::{ending_of, follow, host_of, safe_name, write};
 use crate::sounds::web::{Web, content_type, read as read_text};
 
@@ -324,7 +325,7 @@ pub async fn read(
         found.find_map(|tag| Some(tag.get("content")).filter(|text| !text.is_empty()))
     };
     let about = meta(&["description", "og:description"]).map(str::to_string);
-    let theme = meta(&["theme-color"]).and_then(shape::hex);
+    let theme = meta(&["theme-color"]).and_then(hex);
     let page = BrandPage {
         url: url.to_string(),
         about,

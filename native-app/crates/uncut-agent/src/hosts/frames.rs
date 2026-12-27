@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 use uncut_model::{Frame, Id};
-use uncut_protocol::Answer;
+use uncut_protocol::{Answer, LogoSlot};
 
 use super::{Edit, Picture};
 
@@ -171,8 +171,8 @@ pub trait FrameRenderer: Send + Sync {
     fn draw(&self, asked: FramesAsked) -> Answer<FramesDrawn>;
     fn draw_file(&self, asked: FileFrames) -> Answer<Picture>;
     fn look_at(&self, file: PathBuf) -> Answer<FileInfo>;
-    /// An SVG on grey.
-    fn draw_svg(&self, file: PathBuf) -> Answer<Picture>;
+    /// An SVG, PNG, JPEG, WebP or GIF, alone on the backdrop that the slot is for. The mark's is grey.
+    fn draw_logo(&self, file: PathBuf, slot: LogoSlot) -> Answer<Picture>;
     /// Frames with a byte for each pixel.
     fn sample(&self, asked: SamplesAsked) -> Answer<Vec<(i64, Vec<u8>)>>;
     /// As the tool `measure` answers. None when nothing sounds.

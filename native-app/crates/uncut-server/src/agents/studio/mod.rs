@@ -5,6 +5,7 @@ mod bench;
 mod check;
 mod elements;
 mod frames;
+mod logo;
 mod measure;
 mod one_clip;
 mod pictures;

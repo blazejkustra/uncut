@@ -20,7 +20,8 @@ use uncut_protocol::{
 use crate::refusals;
 use crate::service::Core;
 use import::{Imported, KitAt};
-pub(crate) use shape::{is_id, slug};
+pub(crate) use shape::is_id;
+pub(crate) use uncut_compat::text::slug;
 pub(crate) use shelf::Shelf;
 
 const CHANGED: &str = "This project's skills changed. Look at them again.";
