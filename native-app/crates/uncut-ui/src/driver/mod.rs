@@ -264,7 +264,7 @@ const FRAME: Duration = Duration::from_micros(16_667);
 const TURN: Duration = Duration::from_millis(2);
 /// Turns without work after which nothing is on its way.
 const QUIET_TURNS: usize = 6;
-const LONGEST_WAIT: Duration = Duration::from_secs(10);
+const LONGEST_WAIT: Duration = Duration::from_secs(30);
 
 pub fn listen(socket: &Path, cx: &mut App) {
     let mut orders = server::open(socket);

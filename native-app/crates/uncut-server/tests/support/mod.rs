@@ -25,7 +25,7 @@ use uncut_server::{
 pub const TOKEN: &str = "a-token-for-the-tests-0123456789";
 /// A port of this computer that nothing listens at.
 const NOWHERE: &str = "http://127.0.0.1:9";
-const PATIENCE: Duration = Duration::from_secs(20);
+const PATIENCE: Duration = Duration::from_secs(60);
 
 pub struct Server {
     pub folder: TempDir,

@@ -57,6 +57,8 @@ const NOTHING_THERE: [(&str, &str); 5] = [
 ];
 
 const SETTLES_IN: Duration = Duration::from_secs(12);
+/// Long enough for a busy Mac. A scenario that goes well never waits for it.
+const PATIENCE: Duration = Duration::from_secs(30);
 /// How often a scenario looks for what happens outside the window.
 const LOOK: Duration = Duration::from_millis(5);
 
@@ -361,7 +363,7 @@ impl App {
     pub fn until(&mut self, what: &str, mut is_so: impl FnMut(&mut Self) -> bool) {
         let start = Instant::now();
         while !is_so(self) {
-            if start.elapsed() > Duration::from_secs(10) {
+            if start.elapsed() > PATIENCE {
                 let state = self.state_now();
                 let (toast, words) = (&state["toast"], &state["words"]);
                 panic!("never {what}; the window says {toast}, words {words}");

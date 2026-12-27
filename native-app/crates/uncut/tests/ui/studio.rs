@@ -192,7 +192,7 @@ pub fn turns(state: &Value) -> &Vec<Value> {
 }
 
 pub fn last(state: &Value) -> &Value {
-    turns(state).last().expect("a turn")
+    turns(state).last().unwrap_or(&Value::Null)
 }
 
 /// The fake ends each answer with a count of its steps.

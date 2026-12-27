@@ -19,9 +19,12 @@ const SIDE_BY_SIDE: usize = 4;
 /// They begin first, as nothing else takes as long.
 const LONG: [&str; 3] = ["uncut ui", "uncut-server all", "uncut-mac all"];
 /// They measure time, so they run after the others, each alone.
-const ALONE: [&str; 4] = [
+const ALONE: [&str; 7] = [
     "uncut-mac player",
+    "uncut-mac capture",
+    "uncut-engine all",
     "uncut-engine player",
+    "uncut-script attacks",
     "uncut-audio live",
     "uncut-audio realtime",
 ];
