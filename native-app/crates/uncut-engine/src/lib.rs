@@ -8,6 +8,7 @@ mod files;
 #[cfg(feature = "test-support")]
 pub mod finished;
 mod grabber;
+mod graphics;
 mod host;
 mod library;
 mod pacer;
@@ -24,9 +25,10 @@ pub use export::{
     find_loudness_gain, why_not_writable, would_replace_footage,
 };
 pub use grabber::Grabber;
+pub use graphics::{Insert, Lists};
 pub use host::{Playhead, PlayheadTrack, ViewerView, WindowHost, WindowView};
 pub use library::MediaLibrary;
 pub use pacer::{Pacer, Tick, timer_pacer};
-pub use plan::{Planned, Planner, Wanted};
+pub use plan::{Late, Performance, Planned, Planner, Wanted};
 pub use platform::{MakeImporter, MakeOutput, Platform};
 pub use player::{Player, PlayerEvent, PlayerStats, Position, Program, Surface, TellPlayer, View};

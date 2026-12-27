@@ -5,6 +5,7 @@ mod edit;
 mod loudness;
 mod pictures;
 mod place;
+mod scripts;
 mod times;
 mod write;
 

@@ -6,16 +6,19 @@ use std::time::Duration;
 
 use uncut_core::Timeline;
 use uncut_media::{
-    Decoders, Frame, FrameSource, LaneOptions, MediaAddress, MediaError, MediaTime, first_able,
+    Cancel, Decoders, Frame, FrameSource, LaneOptions, MediaAddress, MediaError, MediaTime,
+    first_able,
 };
 use uncut_model::{Id, Media, Project};
 use uncut_render::{Compositor, FrameSet, Picture};
 use uncut_scene::Fonts;
+use uncut_script::Patience;
 
 use crate::drawings::Drawings;
 use crate::files::Files;
+use crate::graphics::{Cue, Inserts, Performer, Trouble, sentence_of};
 use crate::player::cast::{Part, on_screen};
-use crate::{EngineError, MediaLibrary, Planner, Platform};
+use crate::{EngineError, MediaLibrary, Performance, Planner, Platform};
 
 const DECODE_LIMIT: Duration = Duration::from_secs(20);
 /// Lanes that stay open between calls.
@@ -30,11 +33,19 @@ pub struct Grabber {
     files: Arc<Files>,
     decoders: Arc<dyn Decoders>,
     compositor: Compositor,
-    planner: Option<(Vec<PathBuf>, Planner)>,
+    artists: Option<Artists>,
+    inserts: Inserts,
     drawings: Drawings,
     project: Option<Arc<Project>>,
     /// The one used last comes last.
     lanes: Vec<Open>,
+}
+
+/// What draws with the fonts of a brand.
+struct Artists {
+    fonts: Vec<PathBuf>,
+    planner: Planner,
+    performer: Performer,
 }
 
 struct Open {
@@ -45,12 +56,22 @@ struct Open {
 impl Grabber {
     pub fn new(platform: Platform, library: Arc<dyn MediaLibrary>) -> Result<Self, EngineError> {
         let importer = (platform.importer)()?;
+        let files = Files::new(platform.tools);
+        let decoders = first_able(platform.decoders);
+        let inserts = Inserts::new(
+            Arc::clone(&library),
+            Arc::clone(&files),
+            Arc::clone(&decoders),
+            None,
+            DECODE_LIMIT,
+        );
         Ok(Self {
             library,
-            files: Files::new(platform.tools),
-            decoders: first_able(platform.decoders),
+            files,
+            decoders,
             compositor: Compositor::new(platform.gpu, importer)?,
-            planner: None,
+            artists: None,
+            inserts,
             drawings: Drawings::default(),
             project: None,
             lanes: Vec::new(),
@@ -67,12 +88,27 @@ impl Grabber {
         self.open_project(timeline.project());
         let texts = self.drawings.by_media();
         let markup = |media: &Media| texts.get(&media.id).cloned();
-        let planned = self.planner().plan(timeline, frame, &markup);
-        if let Some((item, error)) = planned.problems.first() {
-            return Err(EngineError::Graphic {
-                item: item.clone(),
-                message: error.to_string(),
+        let project = timeline.project();
+        let mut unreadable = Vec::new();
+        let artists = self.artists();
+        let performer = &mut artists.performer;
+        let planned = artists
+            .planner
+            .plan_with(timeline, frame, &markup, &mut |visual| {
+                let cue = Cue::of(visual);
+                match performer.draw(project, &cue, None) {
+                    Ok(lists) => Performance::Drawn(lists),
+                    Err(trouble) => {
+                        if matches!(trouble, Trouble::Unreadable(_)) {
+                            unreadable.push(visual.item.id.clone());
+                        }
+                        Performance::Failed(sentence_of(project, &cue, &trouble), Vec::new())
+                    }
+                }
             });
+        let mut problems = planned.problems.into_iter();
+        if let Some((item, message)) = problems.find(|(item, _)| !unreadable.contains(item)) {
+            return Err(EngineError::Graphic { item, message });
         }
         let parts = on_screen(timeline, frame);
         let mut frames = FrameSet::default();
@@ -90,6 +126,8 @@ impl Grabber {
             frames.0.push((picture.layer, frame));
         }
         self.keep(used);
+        self.inserts
+            .fill(project, &planned.inserts, &mut frames, &Cancel::default())?;
         Ok(self.compositor.read_back(&planned.plan, &frames, size)?)
     }
 
@@ -104,14 +142,19 @@ impl Grabber {
         }
     }
 
-    fn planner(&mut self) -> &mut Planner {
+    fn artists(&mut self) -> &mut Artists {
         let brand = self.library.brand_fonts();
-        let known = self.planner.take().filter(|(paths, _)| *paths == brand);
-        let planner = known.unwrap_or_else(|| {
-            let planner = Planner::new(Fonts::load(&brand));
-            (brand, planner)
+        let known = self.artists.take().filter(|known| known.fonts == brand);
+        let artists = known.unwrap_or_else(|| {
+            let fonts = Fonts::load(&brand);
+            let library = Arc::clone(&self.library);
+            Artists {
+                fonts: brand,
+                planner: Planner::new(Arc::clone(&fonts)),
+                performer: Performer::new(library, fonts, Patience::Export),
+            }
         });
-        &mut self.planner.insert(planner).1
+        self.artists.insert(artists)
     }
 
     /// `None` for a backwards copy that isn't there.

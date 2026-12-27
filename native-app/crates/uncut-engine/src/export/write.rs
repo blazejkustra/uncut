@@ -111,9 +111,16 @@ impl<'a> Writer<'a> {
     fn new(job: &'a Job<'a>, sink: Box<dyn FrameSink>) -> Result<Self, EngineError> {
         let platform = job.platform;
         let importer = (platform.importer)()?;
-        let library = job.library.as_ref();
         Ok(Self {
-            pictures: Pictures::new(platform, &job.edit.seen, library, &job.files),
+            pictures: Pictures::new(
+                platform,
+                &job.edit.seen,
+                &job.library,
+                &job.files,
+                job.times,
+                job.settings.motion_blur,
+                job.cancel,
+            )?,
             compositor: Compositor::new(Arc::clone(&platform.gpu), importer)?,
             output: (platform.output)(job.settings.size, sink.layout())?,
             drawing: VecDeque::new(),
@@ -124,8 +131,7 @@ impl<'a> Writer<'a> {
     }
 
     fn add(&mut self, picture: u64) -> Result<(), EngineError> {
-        let frame = self.job.times.frame_of(picture);
-        let (mut plan, frames) = self.pictures.at(frame, self.job.cancel)?;
+        let (mut plan, frames) = self.pictures.at(picture, self.job.cancel)?;
         if self.job.settings.alpha {
             plan.background = [0.0; 4];
         }

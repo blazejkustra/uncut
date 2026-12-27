@@ -146,6 +146,7 @@ fn shelf(options: &Options) -> Result<Arc<Shelf>, Failure> {
         shelf.put_file("clicks", options.project.clone());
         return Ok(Arc::new(shelf));
     }
+    shelf.put_graphics(options.project.join("graphics"));
     for media in &project_of(&options.project)?.media {
         let original = options.project.join(&media.path);
         let name = original.file_name().map(PathBuf::from);

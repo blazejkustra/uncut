@@ -42,6 +42,15 @@ impl Finished {
         pictures.map(|rgba| number_of(&picture(rgba))).collect()
     }
 
+    /// The first picture of a video of the test media's size.
+    pub fn picture(&self) -> Picture {
+        let first = ["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgba"];
+        Picture {
+            size: SIZE,
+            rgba: self.decoded(&first),
+        }
+    }
+
     /// How much a picture of the video is like another one of its size: SSIM of the grey pictures.
     pub fn similarity(&self, number: usize, other: &Picture) -> f64 {
         let raw = self.0.with_extension("rgba");

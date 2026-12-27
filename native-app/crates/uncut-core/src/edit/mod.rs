@@ -21,7 +21,8 @@ use serde_json::Value;
 use uncut_compat::text::{trim, utf16_len};
 use uncut_model::{JsonField, Modules, Op, Problem, Project, validate_change, validate_project};
 
-pub(crate) use cut::{graphic_frame, speed_keys_within, whole_source_frames};
+pub use cut::graphic_frame;
+pub(crate) use cut::{speed_keys_within, whole_source_frames};
 pub(crate) use cut_keys::keys_without;
 pub use inert::inert_field_problem;
 pub(crate) use ops::uses_media;

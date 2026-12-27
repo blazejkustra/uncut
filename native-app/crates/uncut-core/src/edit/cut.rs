@@ -211,7 +211,7 @@ pub(crate) fn whole_source_frames(item: &Item, frames: Frame) -> Frame {
 }
 
 /// The frame of its own time a graphic shows at a frame of the item.
-pub(crate) fn graphic_frame(item: &Item, local: Frame) -> Frame {
+pub fn graphic_frame(item: &Item, local: Frame) -> Frame {
     let skips = item.skips.iter().flatten();
     let skipped: Frame = skips
         .filter(|skip| skip.at <= local)

@@ -1,7 +1,7 @@
 //! Where the files of a project are.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use uncut_core::Envelope;
@@ -50,6 +50,13 @@ impl ProjectFiles {
     }
 }
 
+/// A file of the project's graphics. `None` for a name that leads out of their folder.
+pub(crate) fn graphics_file(project: &Path, name: &str) -> Option<PathBuf> {
+    let mut parts = Path::new(name).components();
+    let is_inside = parts.all(|part| matches!(part, Component::Normal(_)));
+    is_inside.then(|| project.join("graphics").join(name))
+}
+
 impl MediaLibrary for ProjectFiles {
     fn original(&self, media: &Id) -> Option<MediaAddress> {
         self.originals.get(media).cloned().map(MediaAddress::File)
@@ -75,8 +82,8 @@ impl MediaLibrary for ProjectFiles {
         self.levels.of(&self.folder, self.path(media)?)
     }
 
-    fn file(&self, _: &str) -> Option<PathBuf> {
-        None
+    fn file(&self, name: &str) -> Option<PathBuf> {
+        graphics_file(&self.folder, name)
     }
 
     fn brand_fonts(&self) -> Vec<PathBuf> {

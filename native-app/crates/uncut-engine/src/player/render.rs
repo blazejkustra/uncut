@@ -1,28 +1,35 @@
 //! The render thread: at every tick the picture that is due, in the window's layer, and the
 //! playhead with it. It never waits for a decoder, a file or a lock.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use uncut_audio::HostTime;
 use uncut_core::clip_box::Rect;
+use uncut_media::first_able;
 use uncut_model::Media;
 use uncut_render::{
     Compositor, FramePlan, FrameSet, Gpu, Picture, PlaneImporter, RenderError, Target as Canvas,
+    upload_importer,
 };
 use uncut_scene::Fonts;
 use wgpu::{TextureFormat, TextureView};
 
 use super::control::Order;
+use super::drawings::Drawings;
 use super::link::{Link, Scene, Task};
+use super::rehearsal::RehearsalParts;
 use super::screen::Screen;
 use super::stats::Counters;
 use super::target::{Gathered, Ledger, Target, gather, is_same_picture, seek};
 use super::transport::{Moment, Transport};
 use super::{PICTURE_LIMIT, View};
-use crate::{EngineError, Pacer, Planned, Planner, Platform, PlayheadTrack, Tick, timer_pacer};
+use crate::files::Files;
+use crate::{
+    EngineError, MediaLibrary, Pacer, Planned, Planner, Platform, PlayheadTrack, Tick, timer_pacer,
+};
 
 /// A cut never flashes: the picture before it stays this long while the next one is missing.
 const HOLD: Duration = Duration::from_millis(150);
@@ -34,6 +41,7 @@ type MakeImporter = Arc<dyn Fn() -> Result<Box<dyn PlaneImporter>, RenderError> 
 
 pub fn start(
     platform: &Platform,
+    (library, files): (Arc<dyn MediaLibrary>, Arc<Files>),
     transport: Arc<Transport>,
     counters: Arc<Counters>,
     control: Sender<Order>,
@@ -50,9 +58,15 @@ pub fn start(
         tasks: asked,
         link: Arc::clone(&link),
     };
+    let drawings = Drawings::new(RehearsalParts {
+        library,
+        files,
+        decoders: first_able(platform.decoders.clone()),
+        link: Arc::clone(&link),
+    });
     thread::Builder::new()
         .name("uncut-render".into())
-        .spawn(move || Renderer::new(parts, pacer).run())
+        .spawn(move || Renderer::new(parts, pacer, drawings).run())
         .map_err(|error| EngineError::Refused(format!("No thread to draw on: {error}")))?;
     Ok(link)
 }
@@ -82,6 +96,7 @@ struct Renderer {
     /// The number of the program the scene is of.
     program: u64,
     planner: Option<(Arc<Fonts>, Planner)>,
+    drawings: Drawings,
     moment: Moment,
     /// The moment is an old one, since somebody was changing the transport.
     is_behind: bool,
@@ -107,8 +122,25 @@ struct Request {
     since: Instant,
 }
 
+/// Once for a format, on a thread and a compositor of its own, so that no picture waits for it. The
+/// system keeps the programs it compiles for all of them.
+fn warm_up(gpu: Arc<Gpu>, format: TextureFormat) {
+    static WARMED: Mutex<Vec<TextureFormat>> = Mutex::new(Vec::new());
+    let mut warmed = WARMED.lock().unwrap_or_else(PoisonError::into_inner);
+    if warmed.contains(&format) {
+        return;
+    }
+    warmed.push(format);
+    let work = move || {
+        let warmed = Compositor::new(gpu, upload_importer());
+        warmed.and_then(|mut compositor| compositor.warm_up(format))
+    };
+    // When this fails the first pictures only take a little longer.
+    let _ = thread::Builder::new().name("uncut-warm".into()).spawn(work);
+}
+
 impl Renderer {
-    fn new(parts: Parts, pacer: Box<dyn Pacer>) -> Self {
+    fn new(parts: Parts, pacer: Box<dyn Pacer>, drawings: Drawings) -> Self {
         Self {
             moment: parts.transport.moment(HostTime::now()),
             parts,
@@ -123,6 +155,7 @@ impl Renderer {
             scene: None,
             program: 0,
             planner: None,
+            drawings,
             is_behind: false,
             target: Target::new(),
             shown: None,
@@ -190,14 +223,13 @@ impl Renderer {
             self.target.renew();
         }
         self.program = scene.program;
+        self.drawings.set_timeline(&scene.timeline);
         self.scene = Some(scene);
     }
 
     fn attach(&mut self, screen: Box<dyn Screen>, pacer: Box<dyn Pacer>) {
-        if let Some(compositor) = &mut self.compositor
-            && let Err(error) = compositor.warm_up(screen.format())
-        {
-            self.tell_failure(&error);
+        if let Some(compositor) = &self.compositor {
+            warm_up(Arc::clone(compositor.gpu()), screen.format());
         }
         self.screen = Some(screen);
         self.size = None;
@@ -291,6 +323,7 @@ impl Renderer {
     /// `gap` is the time since the last tick while it plays, in nanoseconds.
     fn draw(&mut self, gap: Option<u64>) {
         let has_to_seek = self.target.follow(&self.moment);
+        self.drawings.catch_up();
         let Some(planned) = self.plan() else {
             self.draw_nothing();
             return;
@@ -302,7 +335,8 @@ impl Renderer {
             seek(&scene, &planned.pictures);
             self.ledger.clear();
         }
-        let gathered = gather(&scene, &planned.pictures, self.target.stays);
+        let mut gathered = gather(&scene, &planned.pictures, self.target.stays);
+        self.add_drawings(&scene, &planned, &mut gathered);
         self.tell_news(&planned, &gathered);
         if self.moment.is_moving {
             self.account(&planned, &gathered, gap);
@@ -313,6 +347,27 @@ impl Renderer {
         let is_overtaken = self.target.is_reached && !self.target.is_of(&self.moment);
         if is_overtaken && !self.moment.is_moving {
             self.parts.link.wake();
+        }
+    }
+
+    /// The pictures inside graphics and components, from the thread that draws ahead.
+    fn add_drawings(&mut self, scene: &Arc<Scene>, planned: &Planned, gathered: &mut Gathered) {
+        let missing = self.drawings.fill(planned, &mut gathered.frames);
+        gathered.is_exact &= missing.is_exact;
+        gathered.has_gap |= missing.has_gap;
+        for (media, error) in &missing.troubles {
+            self.tell(Order::Trouble(media.clone(), error.clone()));
+        }
+        let rate = if self.moment.is_moving {
+            self.moment.rate
+        } else {
+            0.0
+        };
+        let looked = self
+            .drawings
+            .look_at(scene, self.target.frame, rate, missing);
+        if let Err(error) = looked {
+            self.tell(Order::Failed(error.to_string()));
         }
     }
 
@@ -328,7 +383,9 @@ impl Renderer {
         }
         let (_, planner) = self.planner.as_mut()?;
         let markup = |media: &Media| scene.drawings.get(&media.id).cloned();
-        Some(planner.plan(&scene.timeline, self.target.frame, &markup))
+        let drawings = &mut self.drawings;
+        let perform = &mut |visual: &_| drawings.perform(visual);
+        Some(planner.plan_with(&scene.timeline, self.target.frame, &markup, perform))
     }
 
     fn tell_news(&mut self, planned: &Planned, gathered: &Gathered) {
@@ -347,7 +404,7 @@ impl Renderer {
             self.tell(Order::LaneFailed(item.clone()));
         }
         for (item, error) in &planned.problems {
-            self.tell(Order::Problem(item.clone(), error.to_string()));
+            self.tell(Order::Problem(item.clone(), error.clone()));
         }
     }
 
@@ -552,6 +609,7 @@ impl Renderer {
     fn clear(&mut self, program: u64) {
         self.program = program;
         self.scene = None;
+        self.drawings.clear();
         self.shown = None;
         self.is_dirty = true;
         self.settle();

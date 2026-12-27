@@ -4,8 +4,10 @@
 mod budget;
 pub(crate) mod cast;
 mod control;
+mod drawings;
 mod lanes;
 mod link;
+mod rehearsal;
 mod render;
 mod screen;
 mod source;
@@ -134,6 +136,7 @@ impl Player {
         let counters = Arc::new(Counters::default());
         let link = render::start(
             &platform,
+            (Arc::clone(&library), Arc::clone(&files)),
             Arc::clone(&transport),
             Arc::clone(&counters),
             orders.clone(),

@@ -28,6 +28,12 @@ impl Folder {
         }
     }
 
+    /// The files that were read from it.
+    pub fn files(&self) -> Vec<PathBuf> {
+        let read = self.read.borrow();
+        read.keys().map(|name| self.root.join(name)).collect()
+    }
+
     pub(crate) fn script(&self, name: &str) -> Result<Arc<str>, String> {
         if let Some(known) = self.read.borrow().get(name) {
             return Ok(Arc::clone(known));

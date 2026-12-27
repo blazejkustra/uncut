@@ -1,9 +1,10 @@
 //! The components for scripts that ask for one.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use uncut_core::component::natural_size;
-use uncut_model::{Object, Project};
+use uncut_model::{Media, Object, Project};
 use uncut_scene::{ComponentDrawing, ComponentSource, ComponentUse};
 
 use crate::drawn;
@@ -15,11 +16,19 @@ const PREFIX: &str = "component.";
 /// Draws the components of a project's theme and media.
 pub struct Components {
     project: Arc<Project>,
+    markup: OwnedMarkup,
 }
+
+type OwnedMarkup = Rc<dyn Fn(&Media) -> Option<Arc<str>>>;
 
 impl Components {
     pub fn new(project: Arc<Project>) -> Self {
-        Self { project }
+        Self::with_markup(project, Rc::new(|_| None))
+    }
+
+    /// The same with the SVG files that components show.
+    pub fn with_markup(project: Arc<Project>, markup: OwnedMarkup) -> Self {
+        Self { project, markup }
     }
 }
 
@@ -42,7 +51,7 @@ impl ComponentSource for Components {
             fps: canvas.fps,
             duration: (wanted.duration * canvas.fps).max(1.0),
             theme: &theme,
-            pictures: &|media| crate::shown(&self.project, media, &|_| None),
+            pictures: &|media| crate::shown(&self.project, media, self.markup.as_ref()),
         };
         let node = drawn::draw(&id, &draw)
             .ok_or_else(|| format!("{kind:?} can't be drawn in a graphic"))?;

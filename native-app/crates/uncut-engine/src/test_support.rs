@@ -45,6 +45,7 @@ pub struct Entry {
 pub struct Shelf {
     entries: Mutex<HashMap<Id, Entry>>,
     levels: Mutex<HashMap<Id, Arc<Envelope>>>,
+    graphics: Mutex<Option<PathBuf>>,
 }
 
 impl Shelf {
@@ -72,6 +73,11 @@ impl Shelf {
 
     pub fn put_levels(&self, media: &str, levels: Envelope) {
         locked(&self.levels).insert(media.to_owned(), Arc::new(levels));
+    }
+
+    /// The folder with the scripts of the graphics.
+    pub fn put_graphics(&self, folder: PathBuf) {
+        *locked(&self.graphics) = Some(folder);
     }
 
     fn find(&self, media: &Id, of: impl Fn(&Entry) -> &Option<PathBuf>) -> Option<MediaAddress> {
@@ -105,8 +111,9 @@ impl MediaLibrary for Shelf {
         locked(&self.levels).get(media).cloned()
     }
 
-    fn file(&self, _: &str) -> Option<PathBuf> {
-        None
+    fn file(&self, name: &str) -> Option<PathBuf> {
+        let folder = locked(&self.graphics).clone();
+        folder.map(|folder| folder.join(name))
     }
 
     fn brand_fonts(&self) -> Vec<PathBuf> {

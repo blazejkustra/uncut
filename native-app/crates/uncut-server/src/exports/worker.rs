@@ -188,9 +188,7 @@ fn sentence(error: &EngineError, project: &Project, files: &ProjectFiles) -> Str
         }
         EngineError::Render(error) => format!("The pictures couldn't be drawn: {error}"),
         EngineError::Audio(error) => format!("The sound couldn't be mixed: {error}"),
-        EngineError::Graphic { item, message } => {
-            format!("\"{item}\" couldn't be drawn: {message}")
-        }
+        EngineError::Graphic { message, .. } => message.clone(),
         EngineError::Exists(path) => {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             format!(

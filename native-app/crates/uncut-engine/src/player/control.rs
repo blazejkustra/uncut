@@ -46,6 +46,8 @@ pub enum Order {
     LaneFailed(Id),
     /// An item can't be drawn.
     Problem(Id, String),
+    /// A picture that a component shows can't be read.
+    Trouble(Id, MediaError),
     Failed(String),
     FileOpened,
     Quit,
@@ -194,6 +196,7 @@ impl Control {
                 Order::Promoted(item) => self.lanes.promote(&item),
                 Order::LaneFailed(item) => self.lanes.note_failure(&item),
                 Order::Problem(item, message) => self.tell_problem(item, message),
+                Order::Trouble(media, error) => self.tell_trouble(media, error),
                 Order::Failed(message) => (self.events)(PlayerEvent::Failed(message)),
             }
         }

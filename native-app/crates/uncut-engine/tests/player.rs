@@ -402,7 +402,7 @@ fn the_source_viewer_plays_one_file() {
     };
     stage.player.show(program);
     stage.player.seek(100.0);
-    wait_until("open", || !stage.reel.numbers().is_empty());
+    wait_until("open", || stage.reel.numbers().contains(&100));
     assert_eq!(stage.number_at(100.0), 100);
     assert_eq!(stage.number_at(239.0), 239);
     stage.player.show(Program::Nothing);

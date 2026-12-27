@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use uncut_core::Timeline;
 use uncut_media::{
@@ -11,13 +11,16 @@ use uncut_media::{
 };
 use uncut_model::{Id, Media};
 use uncut_render::{FramePlan, FrameSet};
-use uncut_scene::Fonts;
+use uncut_scene::{Fonts, Shutter};
 
+use super::scripts::{Drawn, Scripts};
+use super::times::Times;
 use crate::drawings::Drawings;
 use crate::files::Files;
+use crate::graphics::{Blur, Inserts, Trouble, ended, sentence_of, wait_for};
 use crate::plan::Wanted;
 use crate::player::cast::{Part, on_screen};
-use crate::{EngineError, MediaLibrary, Planner, Platform};
+use crate::{EngineError, MediaLibrary, Performance, Planner, Platform};
 
 /// Frames kept ready of a clip that shows, and of one that comes.
 const AHEAD: usize = 6;
@@ -26,7 +29,9 @@ const AHEAD_OF_CUT: usize = 2;
 const OPEN_BEFORE: f64 = 1.0;
 /// How long a frame may take. Then the export gives up.
 const DECODE_LIMIT: Duration = Duration::from_secs(60);
-const CANCEL_CHECK: Duration = Duration::from_millis(100);
+/// The most sub-frames of motion blur, with a GPU and without.
+const FINEST: u16 = 32;
+const FINEST_IN_SOFTWARE: u16 = 4;
 
 pub(super) struct Pictures<'a> {
     timeline: Arc<Timeline>,
@@ -34,6 +39,9 @@ pub(super) struct Pictures<'a> {
     files: Arc<Files>,
     decoders: Arc<dyn Decoders>,
     planner: Planner,
+    scripts: Scripts,
+    inserts: Inserts,
+    times: Times,
     texts: Arc<HashMap<Id, Arc<str>>>,
     /// The first one comes last.
     coming: Vec<Entrance>,
@@ -57,47 +65,86 @@ struct Lane {
 }
 
 impl<'a> Pictures<'a> {
+    /// `blur` is the number of sub-frames and the shutter in degrees.
     pub fn new(
         platform: &Platform,
         timeline: &Arc<Timeline>,
-        library: &'a dyn MediaLibrary,
+        library: &'a Arc<dyn MediaLibrary>,
         files: &Arc<Files>,
-    ) -> Self {
+        times: Times,
+        blur: Option<(u16, f64)>,
+        cancel: &Cancel,
+    ) -> Result<Self, EngineError> {
         let mut drawings = Drawings::default();
-        drawings.read(&timeline.project().media, library);
+        drawings.read(&timeline.project().media, library.as_ref());
+        let fonts = Fonts::load(&library.brand_fonts());
+        let decoders = first_able(platform.decoders.clone());
+        let blur = blur.map(|(samples, degrees)| Blur {
+            shutter: Shutter::of(Some(samples.into()), Some(degrees)),
+            most: if platform.gpu.is_software() {
+                FINEST_IN_SOFTWARE
+            } else {
+                FINEST
+            },
+        });
         let everything = timeline.items_in(0.0..f64::INFINITY);
         let coming = everything.into_iter().rev().map(|playing| Entrance {
             item: playing.item.id.clone(),
             from: playing.frames.start,
             to: playing.frames.end,
         });
-        Self {
+        Ok(Self {
+            scripts: Scripts::new(timeline, times, library, &fonts, blur, cancel)?,
+            inserts: Inserts::new(
+                Arc::clone(library),
+                Arc::clone(files),
+                Arc::clone(&decoders),
+                None,
+                DECODE_LIMIT,
+            ),
             timeline: Arc::clone(timeline),
-            library,
+            library: library.as_ref(),
             files: Arc::clone(files),
-            decoders: first_able(platform.decoders.clone()),
-            planner: Planner::new(Fonts::load(&library.brand_fonts())),
+            decoders,
+            planner: Planner::new(fonts),
+            times,
             texts: drawings.by_media(),
             coming: coming.collect(),
             lanes: HashMap::new(),
             left_out: HashSet::new(),
             warnings: Vec::new(),
-        }
+        })
     }
 
-    /// Frames are asked for in order.
+    /// Pictures are asked for in order.
     pub fn at(
         &mut self,
-        frame: f64,
+        picture: u64,
         cancel: &Cancel,
     ) -> Result<(FramePlan, FrameSet), EngineError> {
+        let frame = self.times.frame_of(picture);
         self.lanes.retain(|_, lane| lane.until > frame);
         self.open_coming(frame)?;
         let texts = Arc::clone(&self.texts);
         let markup = |media: &Media| texts.get(&media.id).cloned();
-        let planned = self.planner.plan(&self.timeline, frame, &markup);
-        if let Some((item, error)) = planned.problems.into_iter().next() {
-            let message = error.to_string();
+        let mut drawn = self.scripts.of(picture, cancel)?;
+        self.warn_of_missing(&drawn);
+        let project = self.timeline.project();
+        let planned = self
+            .planner
+            .plan_with(&self.timeline, frame, &markup, &mut |visual| {
+                let known = drawn
+                    .iter()
+                    .position(|(cue, _)| cue.item.id == visual.item.id);
+                match known.map(|known| drawn.swap_remove(known)) {
+                    Some((_, Ok(lists))) => Performance::Drawn(lists),
+                    Some((cue, Err(trouble @ Trouble::Failed { .. }))) => {
+                        Performance::Failed(sentence_of(project, &cue, &trouble), Vec::new())
+                    }
+                    Some((_, Err(Trouble::Unreadable(_)))) | None => Performance::Nothing,
+                }
+            });
+        if let Some((item, message)) = planned.problems.into_iter().next() {
             return Err(EngineError::Graphic { item, message });
         }
         let mut frames = FrameSet::default();
@@ -106,7 +153,30 @@ impl<'a> Pictures<'a> {
                 frames.0.push((wanted.layer, picture));
             }
         }
+        self.inserts.fill(
+            self.timeline.project(),
+            &planned.inserts,
+            &mut frames,
+            cancel,
+        )?;
         Ok((planned.plan, frames))
+    }
+
+    /// A graphic whose file can't be read is left out, and the video is made without it. `Edit` names
+    /// those of the ended format.
+    fn warn_of_missing(&mut self, drawn: &Drawn) {
+        for (cue, lists) in drawn {
+            let Err(trouble @ Trouble::Unreadable(_)) = lists else {
+                continue;
+            };
+            if ended(&cue.item).is_none() && self.left_out.insert(cue.item.id.clone()) {
+                let source = cue.item.src.as_deref().unwrap_or_default();
+                self.warnings.push(format!(
+                    "{}: {source} isn't drawn: {trouble}.",
+                    self.name_of(&cue.item.id)
+                ));
+            }
+        }
     }
 
     fn open_coming(&mut self, frame: f64) -> Result<(), EngineError> {
@@ -192,29 +262,11 @@ impl<'a> Pictures<'a> {
             lane.is_on_screen = true;
         }
         let at = MediaTime::from_seconds(wanted.seconds);
-        let picture = wait(lane.source.as_ref(), at, cancel);
+        let picture = wait_for(lane.source.as_ref(), at, DECODE_LIMIT, cancel);
         picture.map(Some).map_err(|error| match error {
             MediaError::Cancelled => EngineError::Cancelled,
             error => failed(&wanted.media, error),
         })
-    }
-}
-
-/// In short waits, so that a cancel is heard.
-fn wait(
-    source: &dyn FrameSource,
-    at: MediaTime,
-    cancel: &Cancel,
-) -> Result<Arc<Frame>, MediaError> {
-    let start = Instant::now();
-    loop {
-        if cancel.is_cancelled() {
-            return Err(MediaError::Cancelled);
-        }
-        match source.wait(at, CANCEL_CHECK) {
-            Err(MediaError::Stalled(_)) if start.elapsed() < DECODE_LIMIT => {}
-            decided => return decided,
-        }
     }
 }
 

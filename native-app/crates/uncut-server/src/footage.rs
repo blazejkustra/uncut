@@ -1,7 +1,7 @@
 //! The media of the open project, for the window and the player of this process: where the files
 //! are, and the pictures and peaks made of them.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -19,6 +19,7 @@ use uncut_media::{
 use uncut_model::{Id, Media};
 
 use crate::levels::Levels;
+use crate::library::graphics_file;
 use crate::service::{Shown, ShownMedia};
 
 /// Follows the project that is open. Nothing here waits for the project's thread.
@@ -138,11 +139,6 @@ fn seconds_of(media: &Media) -> Option<f64> {
     (fps > 0.0).then_some(frames / fps)
 }
 
-fn is_inside(name: &str) -> bool {
-    let mut parts = Path::new(name).components();
-    parts.all(|part| matches!(part, Component::Normal(_)))
-}
-
 impl MediaLibrary for Footage {
     fn original(&self, media: &Id) -> Option<MediaAddress> {
         self.0.shown.media_file(media).map(MediaAddress::File)
@@ -172,7 +168,7 @@ impl MediaLibrary for Footage {
 
     fn file(&self, name: &str) -> Option<PathBuf> {
         let folder = self.0.shown.folder()?;
-        is_inside(name).then(|| folder.join("graphics").join(name))
+        graphics_file(&folder, name)
     }
 
     fn brand_fonts(&self) -> Vec<PathBuf> {

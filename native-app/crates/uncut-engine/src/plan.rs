@@ -3,16 +3,19 @@
 use std::sync::Arc;
 
 use smallvec::smallvec;
-use uncut_components::{ThemeStyle, nodes, text_opacity, text_rotation};
-use uncut_core::clip_box::{Rect, Size, resting_area};
+use uncut_components::{ThemeStyle, nodes_with, text_opacity, text_rotation};
+use uncut_core::clip_box::{ClipBox, Rect, Size, resting_area};
 use uncut_core::moves::Motion;
 use uncut_core::source::media_of;
 use uncut_core::{Timeline, Visual};
 use uncut_model::{Frame, Id, Item, ItemType, Media, MediaKind, Project, Transform};
 use uncut_render::{Content, FramePlan, Layer, LayerId, Slot};
-use uncut_scene::{Fonts, Node, NodeContent, Resolver, SceneError};
+use uncut_scene::{Fonts, Node, NodeContent, Resolver};
 
+use crate::graphics::{Insert, Lists, is_graphic, placeholder};
 use crate::treatments::{Treatment, Treatments};
+
+type Markup<'a> = &'a dyn Fn(&Media) -> Option<Arc<str>>;
 
 /// Turns moments into plans. One per thread, since it remembers the lines of texts and what effects
 /// draw.
@@ -25,8 +28,30 @@ pub struct Planner {
 pub struct Planned {
     pub plan: FramePlan,
     pub pictures: Vec<Wanted>,
+    /// What the drawings show.
+    pub inserts: Vec<Insert>,
     /// Items that can't be drawn, and why.
-    pub problems: Vec<(Id, SceneError)>,
+    pub problems: Vec<(Id, String)>,
+    /// Graphics whose drawing isn't there yet.
+    pub late: Vec<Late>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Late {
+    pub item: Id,
+    /// An earlier drawing stands in for it.
+    pub has_stand_in: bool,
+}
+
+/// What a graphic shows at a moment. Where something else than its drawing is said, the lists are
+/// what stands in for it, and may be empty.
+pub enum Performance {
+    Drawn(Lists),
+    /// It isn't there yet.
+    Late(Lists),
+    Failed(String, Lists),
+    /// It is left out, and whoever says so has told why.
+    Nothing,
 }
 
 /// A picture of a media that a layer shows.
@@ -46,12 +71,19 @@ impl Planner {
         }
     }
 
-    /// `markup` answers with the text of an SVG file, `None` when it can't be read.
-    pub fn plan(
+    /// `markup` answers with the text of an SVG file, `None` when it can't be read. Graphics are left
+    /// out.
+    pub fn plan(&mut self, timeline: &Timeline, frame: Frame, markup: Markup) -> Planned {
+        self.plan_with(timeline, frame, markup, &mut |_| Performance::Nothing)
+    }
+
+    /// The same with the graphics.
+    pub fn plan_with(
         &mut self,
         timeline: &Timeline,
         frame: Frame,
-        markup: &dyn Fn(&Media) -> Option<Arc<str>>,
+        markup: Markup,
+        perform: &mut dyn FnMut(&Visual) -> Performance,
     ) -> Planned {
         let project = timeline.project();
         let canvas = (project.canvas.width as u32, project.canvas.height as u32);
@@ -62,7 +94,9 @@ impl Planner {
                 layers: Vec::new(),
             },
             pictures: Vec::new(),
+            inserts: Vec::new(),
             problems: Vec::new(),
+            late: Vec::new(),
         };
         self.treatments.begin(project);
         for visual in timeline.visuals_at(frame) {
@@ -82,10 +116,25 @@ impl Planner {
                 Drawn::Nodes(nodes) => match self.resolver.resolve(&nodes, canvas) {
                     Ok(list) => Content::Nodes(smallvec![list]),
                     Err(error) => {
-                        planned.problems.push((visual.item.id.clone(), error));
+                        let id = &visual.item.id;
+                        let name = visual.item.name.as_ref().unwrap_or(id);
+                        let message = format!("\"{name}\" couldn't be drawn: {error}");
+                        planned.problems.push((id.clone(), message));
                         continue;
                     }
                 },
+                Drawn::Graphic => {
+                    let performance = perform(&visual);
+                    let has_failed = matches!(performance, Performance::Failed(..));
+                    let mut lists = planned.performed(&visual.item, performance);
+                    if lists.is_empty() && has_failed {
+                        lists = self.stand_in(&visual.item, canvas);
+                    }
+                    if lists.is_empty() {
+                        continue;
+                    }
+                    Content::Nodes(lists.into())
+                }
             };
             let treatment = match content {
                 Content::Footage => self.treatments.of(&visual, project),
@@ -96,9 +145,39 @@ impl Planner {
                 shaders: treatment.shaders,
                 ..layer_of(visual, content, project)
             };
+            if let Content::Nodes(lists) = &layer.content {
+                planned.inserts.extend(Insert::of(&layer.item, lists));
+            }
             planned.plan.layers.push(layer);
         }
         planned
+    }
+
+    /// For a graphic that never drew anything.
+    fn stand_in(&mut self, item: &Item, canvas: (u32, u32)) -> Lists {
+        let node = placeholder(item, canvas);
+        let list = node.and_then(|node| self.resolver.resolve(&[node], canvas).ok());
+        list.into_iter().collect()
+    }
+}
+
+impl Planned {
+    fn performed(&mut self, item: &Item, performance: Performance) -> Lists {
+        match performance {
+            Performance::Drawn(lists) => lists,
+            Performance::Late(lists) => {
+                self.late.push(Late {
+                    item: item.id.clone(),
+                    has_stand_in: !lists.is_empty(),
+                });
+                lists
+            }
+            Performance::Failed(message, lists) => {
+                self.problems.push((item.id.clone(), message));
+                lists
+            }
+            Performance::Nothing => Lists::new(),
+        }
     }
 }
 
@@ -106,12 +185,16 @@ enum Drawn {
     Nothing,
     Footage(Id),
     Nodes(Vec<Node>),
+    Graphic,
 }
 
-fn drawn(visual: &Visual, project: &Project, markup: &dyn Fn(&Media) -> Option<Arc<str>>) -> Drawn {
+fn drawn(visual: &Visual, project: &Project, markup: Markup) -> Drawn {
     let item = &visual.item;
+    if is_graphic(item) {
+        return Drawn::Graphic;
+    }
     if item.item_type != ItemType::Clip {
-        let nodes = nodes(visual, project);
+        let nodes = nodes_with(visual, project, markup);
         return if nodes.is_empty() {
             Drawn::Nothing
         } else {
@@ -156,6 +239,12 @@ fn layer_of(visual: Visual, content: Content, project: &Project) -> Layer {
         Content::Footage => resting_area_of(&visual, project),
         _ => None,
     };
+    let is_component = visual.item.item_type == ItemType::Component;
+    let clip_box = visual.clip_box.map(|clip_box| ClipBox {
+        // A component has the corners it draws itself, and may draw past its box.
+        radius: if is_component { 0.0 } else { clip_box.radius },
+        ..clip_box
+    });
     let is_text = visual.item.item_type == ItemType::Text;
     let (opacity, motion) = if is_text {
         let turned = text_rotation(&visual.item) + visual.motion.rotate.unwrap_or(0.0);
@@ -170,7 +259,7 @@ fn layer_of(visual: Visual, content: Content, project: &Project) -> Layer {
     Layer {
         item: visual.item.id.clone(),
         content,
-        clip_box: visual.clip_box,
+        clip_box,
         resting_area,
         opacity,
         motion,
