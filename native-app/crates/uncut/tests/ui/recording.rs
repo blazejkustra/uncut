@@ -175,6 +175,17 @@ fn a_simulator_is_recorded_through_argent() {
     let panel = crate::app::At(150.0, 280.0);
     app.scroll(panel, -2000);
     app.picture("record-devices");
+    app.scroll(panel, 150);
+    app.press("Search devices");
+    app.write("ipad");
+    app.until("the iPad alone", |app| {
+        app.says("iPad Air, Off") && !app.says("iPhone 16, Ready")
+    });
+    app.picture("record-devices-search");
+    app.key("cmd+a");
+    app.key("delete");
+    app.until("all of them", |app| app.says("iPhone 16, Ready"));
+    app.scroll(panel, -2000);
     app.press("Record iPhone 16");
     app.until("it records", |app| app.find("Stop").is_some());
     app.scroll(panel, -2000);

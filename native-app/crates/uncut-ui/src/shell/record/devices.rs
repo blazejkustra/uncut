@@ -8,7 +8,7 @@ use gpui::{
     IntoElement, ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _,
     Styled as _, Task, Window, div, px,
 };
-use gpui_kit::component::input::InputState;
+use gpui_kit::component::input::{InputEvent, InputState};
 use uncut_protocol::{
     ARGENT_INSTALL, CaptureBoot, CaptureDevice, CaptureDevices, CaptureOptions, CaptureRecord,
     CaptureStart, CaptureStarted, CaptureState, CaptureStop, DeviceRecording, Nothing, Orientation,
@@ -23,6 +23,8 @@ use crate::parts::{Button, Popups, Select, Switch, TextField, Toast, icon, ring,
 use crate::theme;
 
 const LOOK_AGAIN: Duration = Duration::from_secs(8);
+/// A longer list can be searched.
+const SEEN_AT_ONCE: usize = 5;
 const LENGTHS: [f64; 6] = [15.0, 30.0, 60.0, 120.0, 300.0, 600.0];
 const LENGTH_NAMES: [&str; 6] = [
     "15 seconds",
@@ -48,6 +50,7 @@ pub struct Devices {
     length: usize,
     orientation: usize,
     app: Entity<InputState>,
+    search: Entity<InputState>,
     shows_touches: bool,
     cuts_still_parts: bool,
     /// The device something is asked of now, and what.
@@ -60,6 +63,13 @@ impl Devices {
         cx.observe(&models.desk, |this, _, cx| this.follow_the_section(cx))
             .detach();
         let app = cx.new(|cx| InputState::new(window, cx).placeholder("com.example.app"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        })
+        .detach();
         Self {
             models,
             state: None,
@@ -68,6 +78,7 @@ impl Devices {
             length: 3,
             orientation: 0,
             app,
+            search,
             shows_touches: true,
             cuts_still_parts: false,
             waits: None,
@@ -450,7 +461,16 @@ impl Render for Devices {
                     let text = "No simulator, emulator or phone is connected.";
                     words(text, theme::BODY, theme::TEXT_2).whitespace_normal()
                 });
-                let list: Vec<_> = devices.iter().map(|it| self.device_row(it, cx)).collect();
+                let is_long = devices.len() > SEEN_AT_ONCE;
+                let search = is_long.then(|| {
+                    TextField::new("Search devices", &self.search).with_icon(Icon::Search)
+                });
+                let wanted = self.search.read(cx).value().trim().to_lowercase();
+                let is_wanted = |device: &&CaptureDevice| {
+                    !is_long || device.name.to_lowercase().contains(&wanted)
+                };
+                let list = devices.iter().filter(is_wanted);
+                let list: Vec<_> = list.map(|it| self.device_row(it, cx)).collect();
                 let list = div()
                     .id("devices")
                     .role(Role::RadioGroup)
@@ -467,6 +487,7 @@ impl Render for Devices {
                     .gap(px(10.0))
                     .children(problem)
                     .children(nothing)
+                    .children(search)
                     .child(list)
                     .children(options)
                     .children(self.button(cx).map(|button| div().flex().child(button)))
