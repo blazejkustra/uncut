@@ -252,10 +252,20 @@ impl<'a> Setter<'a> {
             TextWidth::Unbroken => None,
         };
         let wider = shaped_wider(&mut layout);
-        layout.break_all_lines(most.map(|most| {
-            let room = (most - around).max(0.0);
+        let room_of = |most: f64, taken: f64| {
+            let room = (most - taken).max(0.0);
             (room * wider + LEEWAY) as f32
-        }));
+        };
+        // The padding at the end of a line's own panel only counts on the last line.
+        let before_end = around - self.inline[0];
+        layout.break_all_lines(most.map(|most| room_of(most, before_end)));
+        if let Some(most) = most.filter(|_| self.inline[0] > 0.0) {
+            self.make_room_at_the_end(
+                &mut layout,
+                room_of(most, before_end),
+                room_of(most, around),
+            );
+        }
 
         let widths: Vec<f64> = layout.lines().map(|line| inked_width(&line)).collect();
         let widest = widths.iter().copied().fold(0.0, f64::max) + around;
@@ -293,12 +303,31 @@ impl<'a> Setter<'a> {
                 height: extent.ascent + extent.descent,
             };
             top += placed.height;
-            self.add_line(&line, &placed, reach, layout.is_rtl(), &mut laid);
+            self.add_line(&line, &placed, reach, &mut laid);
             laid.lines.push(placed);
         }
         laid.size[1] = top + self.block[1];
         self.add_block_panel(&mut laid);
         laid
+    }
+
+    /// Breaks the last line again when it only fits without the padding at its end.
+    fn make_room_at_the_end(&self, layout: &mut Layout<SpanBrush>, others: f32, last: f32) {
+        let lines = layout.len();
+        let Some(line) = layout.lines().last() else {
+            return;
+        };
+        let metrics = line.metrics();
+        if metrics.advance - metrics.hanging_advance <= last {
+            return;
+        }
+        let mut breaker = layout.break_lines();
+        breaker.state_mut().set_layout_max_advance(others);
+        breaker.state_mut().set_line_max_advance(others);
+        for _ in 1..lines {
+            breaker.break_next();
+        }
+        breaker.break_remaining(last);
     }
 
     /// The share of the free space that lies to the left of a line.
@@ -317,6 +346,10 @@ impl<'a> Setter<'a> {
             let PositionedLayoutItem::GlyphRun(run) = item else {
                 return extent;
             };
+            // Letters that another font stands in for don't make a line higher.
+            if emoji::has_pictures(run.run().font()) {
+                return extent;
+            }
             let scale = self.span_of(&run).map_or(1.0, |(_, span)| span.scale);
             let reach = Reach::new(run.span_metrics());
             extent.union(reach.leaded(in_steps(style.line_height * style.size * scale)))
@@ -328,25 +361,11 @@ impl<'a> Setter<'a> {
         Some((index, &self.node.spans[index]))
     }
 
-    fn add_line(
-        &self,
-        line: &ParleyLine<SpanBrush>,
-        placed: &Line,
-        root: Reach,
-        is_rtl: bool,
-        laid: &mut Laid,
-    ) {
-        // White space at the end of a line hangs out of it, on the left when text runs that way.
-        let hanging = if is_rtl {
-            f64::from(line.metrics().hanging_advance)
-        } else {
-            0.0
-        };
-        let start = placed.x - hanging;
+    fn add_line(&self, line: &ParleyLine<SpanBrush>, placed: &Line, root: Reach, laid: &mut Laid) {
         if self.inline != [0.0; 2] && placed.width > 0.0 {
             laid.panels.push(self.line_panel(placed, root));
         }
-        let mut x = start;
+        let mut x = placed.x;
         for run in line.runs() {
             let clusters: Vec<_> = run.visual_clusters().collect();
             for piece in clusters.chunk_by(|a, b| a.style_index() == b.style_index()) {

@@ -4,11 +4,14 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use parley::style::{
-    FontFamily, FontFeatures, FontStyle, FontVariations, FontWeight, OverflowWrap, StyleProperty,
+    FontFeatures, FontStyle, FontVariations, FontWeight, OverflowWrap, StyleProperty,
 };
-use parley::{CHROMIUM_LINE_BREAK_OVERRIDE, FontContext, Layout, LayoutContext, RangedBuilder};
+use parley::{
+    BaseDirection, CHROMIUM_LINE_BREAK_OVERRIDE, FontContext, Layout, LayoutContext, RangedBuilder,
+};
 
-use super::{FontName, TextNode, TextSpan, TextStyle, emoji};
+use super::interface::{family_list, fonts_for};
+use super::{TextNode, TextSpan, TextStyle, emoji};
 
 /// The index of a span plus one, else 0. Runs with different brushes are never one run.
 pub(super) type SpanBrush = u16;
@@ -21,15 +24,29 @@ pub(super) fn shape(
     node: &TextNode,
 ) -> Layout<SpanBrush> {
     let (text, style) = (&*node.text, &node.style);
+    let interface = fonts_for(fonts, node);
     let mut builder = layouts.ranged_builder(fonts, text, 1.0, false);
     builder.set_line_break_override(Some(CHROMIUM_LINE_BREAK_OVERRIDE));
-    set_text_style(&mut builder, style);
+    // Browsers go by the page, which runs to the right whatever its text is.
+    builder.set_base_direction(BaseDirection::Ltr);
+    set_text_style(&mut builder, style, &interface);
     for (index, span) in node.spans.iter().enumerate() {
-        set_span_style(&mut builder, style, span, index as SpanBrush + 1);
+        set_span_style(
+            &mut builder,
+            style,
+            &interface,
+            span,
+            index as SpanBrush + 1,
+        );
     }
     if cfg!(target_os = "macos") {
-        for range in ranges_of(text, is_arabic) {
-            if weights_in(node, &range).any(|weight| (500.0..600.0).contains(&weight)) {
+        let is_bold_only = if interface.is_empty() {
+            is_arabic
+        } else {
+            is_thai
+        };
+        for range in ranges_of(text, is_bold_only) {
+            if weights_in(node, &range).any(|weight| (500.0..700.0).contains(&weight)) {
                 builder.push(StyleProperty::FontWeight(FontWeight::BOLD), range);
             }
         }
@@ -40,8 +57,9 @@ pub(super) fn shape(
     builder.build(text)
 }
 
-fn set_text_style(builder: &mut Builder, style: &TextStyle) {
-    builder.push_default(StyleProperty::FontFamily(family_list(&style.fonts)));
+fn set_text_style(builder: &mut Builder, style: &TextStyle, interface: &[&'static str]) {
+    let fonts = family_list(&style.fonts, interface);
+    builder.push_default(StyleProperty::FontFamily(fonts));
     builder.push_default(StyleProperty::FontWeight(weight_of(style.weight)));
     if style.italic {
         builder.push_default(StyleProperty::FontStyle(FontStyle::Italic));
@@ -61,7 +79,13 @@ fn set_text_style(builder: &mut Builder, style: &TextStyle) {
     builder.push_default(StyleProperty::FontVariations(variations));
 }
 
-fn set_span_style(builder: &mut Builder, style: &TextStyle, span: &TextSpan, brush: SpanBrush) {
+fn set_span_style(
+    builder: &mut Builder,
+    style: &TextStyle,
+    interface: &[&'static str],
+    span: &TextSpan,
+    brush: SpanBrush,
+) {
     let range = span.range.clone();
     builder.push(StyleProperty::Brush(brush), range.clone());
     if let Some(weight) = span.weight {
@@ -76,7 +100,8 @@ fn set_span_style(builder: &mut Builder, style: &TextStyle, span: &TextSpan, bru
         builder.push(StyleProperty::FontStyle(slope), range.clone());
     }
     if let Some(fonts) = &span.fonts {
-        builder.push(StyleProperty::FontFamily(family_list(fonts)), range.clone());
+        let fonts = family_list(fonts, interface);
+        builder.push(StyleProperty::FontFamily(fonts), range.clone());
     }
     if span.scale != 1.0 {
         let size = style.size * span.scale;
@@ -85,10 +110,6 @@ fn set_span_style(builder: &mut Builder, style: &TextStyle, span: &TextSpan, bru
         builder.push(StyleProperty::FontSize(size as f32), range.clone());
         builder.push(StyleProperty::FontVariations(variations), range);
     }
-}
-
-fn family_list(fonts: &[FontName]) -> FontFamily<'_> {
-    FontFamily::List(fonts.iter().map(FontName::family).collect())
 }
 
 fn weight_of(weight: f64) -> FontWeight {
@@ -120,6 +141,10 @@ fn weights_in<'a>(node: &'a TextNode, range: &'a Range<usize>) -> impl Iterator<
 
 fn is_arabic(letter: char) -> bool {
     ('\u{600}'..='\u{6ff}').contains(&letter)
+}
+
+fn is_thai(letter: char) -> bool {
+    ('\u{e00}'..='\u{e7f}').contains(&letter)
 }
 
 /// The stretches of letters that pass, as byte ranges.

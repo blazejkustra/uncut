@@ -5,6 +5,7 @@ mod drawing_fonts;
 mod emoji;
 mod fonts;
 mod ink;
+mod interface;
 mod layout;
 mod points;
 mod shape;

@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use parley::FontContext;
 use parley::fontique::{Blob, Collection, CollectionOptions, FontInfoOverride, SourceCache};
-use parley::style::{FontFamilyName, GenericFamily};
+use parley::style::{FontFamilyName, FontStyle, GenericFamily};
+use skrifa::FontRef;
+use skrifa::raw::TableProvider as _;
 
 macro_rules! bundled {
     ($family:expr, $file:literal) => {
@@ -45,8 +47,10 @@ const GENERIC: &[(GenericFamily, &str)] = if cfg!(target_os = "macos") {
         (GenericFamily::Monospace, MONO),
     ]
 };
+/// Its upright and its slanted letters are two files, which both call themselves upright.
+const INSTALLED_MONO: &str = ".SF NS Mono";
 const SYSTEM_MONO: &str = if cfg!(target_os = "macos") {
-    ".SF NS Mono"
+    "System Mono"
 } else {
     MONO
 };
@@ -96,6 +100,32 @@ pub fn families_of(font: Vec<u8>) -> Vec<String> {
     names.collect()
 }
 
+fn add_system_mono(collection: &mut Collection) {
+    let installed = collection.family_by_name(INSTALLED_MONO);
+    for font in installed.iter().flat_map(|family| family.fonts()) {
+        let Some(bytes) = font.load(None) else {
+            continue;
+        };
+        let style = if is_slanted(bytes.as_ref(), font.index()) {
+            FontStyle::Italic
+        } else {
+            FontStyle::Normal
+        };
+        let known = FontInfoOverride {
+            family_name: Some(SYSTEM_MONO),
+            style: Some(style),
+            ..Default::default()
+        };
+        collection.register_fonts(bytes, Some(known));
+    }
+}
+
+fn is_slanted(font: &[u8], index: u32) -> bool {
+    let font = FontRef::from_index(font, index);
+    let post = font.and_then(|font| font.post());
+    post.is_ok_and(|post| post.italic_angle().to_f64() != 0.0)
+}
+
 impl Fonts {
     pub fn load(brand: &[PathBuf]) -> Arc<Self> {
         let mut collection = Collection::new(CollectionOptions::default());
@@ -112,6 +142,7 @@ impl Fonts {
             collection.register_fonts(Blob::new(Arc::new(bytes)), Some(name));
             (family, bytes.len()).hash(&mut hasher);
         }
+        add_system_mono(&mut collection);
         for (generic, family) in GENERIC {
             let bundled = collection.family_id(family);
             let installed: Vec<_> = collection.generic_families(*generic).collect();

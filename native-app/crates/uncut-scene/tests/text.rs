@@ -307,6 +307,36 @@ fn a_panel_reserves_its_padding_and_lies_below_the_letters() {
     ));
 }
 
+/// As Chromium breaks a span with `box-decoration-break: clone`.
+#[test]
+fn only_the_last_of_the_panels_around_lines_needs_room_at_its_end() {
+    let mut resolver = resolver();
+    let mut lines = |padding: f64, width: f64| {
+        let panel = Panel {
+            fill: Fill::Solid(Color([0.0, 0.0, 0.0, 1.0])),
+            padding: [padding, 10.0],
+            radius: 8.0,
+            around_lines: true,
+        };
+        let style = style("DM Sans", 48.0, 400.0, TextWidth::Fixed(width));
+        let node = TextNode {
+            panel: Some(panel),
+            ..text("one two\nthree four", style)
+        };
+        drawn(&mut resolver, node)
+    };
+    let wide = lines(20.0, 900.0);
+    let last = laid(&wide).lines[1].width;
+    assert_eq!(laid(&lines(20.0, last + 41.0)).lines.len(), 2);
+    assert_eq!(laid(&lines(20.0, last + 39.0)).lines.len(), 3);
+    let first = laid(&wide).lines[0].width;
+    let narrow = lines(20.0, first + 21.0);
+    assert_eq!(
+        &laid(&narrow).text[laid(&narrow).lines[0].text.clone()],
+        "one two\n"
+    );
+}
+
 #[test]
 fn a_shadow_and_a_stroke_lie_below_the_letters() {
     let mut resolver = resolver();
@@ -332,6 +362,8 @@ fn a_shadow_and_a_stroke_lie_below_the_letters() {
         panic!("{:?}", list.commands);
     };
     assert!((shadow.blur - 9.0).abs() < 1e-9 && (shadow.opacity - 0.45).abs() < 1e-6);
+    let cast = &shadow.commands[..];
+    assert!(matches!(cast, [Command::Letters { stroke: None, .. }]));
 }
 
 #[test]

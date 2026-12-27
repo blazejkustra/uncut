@@ -71,6 +71,11 @@ impl Resolver {
         shade: Shade,
     ) -> Vec<Command> {
         let pieces = pieces_of(node, laid);
+        // Browsers cast the shadow of the letters without their strokes.
+        let layers: &[bool] = match shade {
+            Shade::Own => &[true, false],
+            Shade::Flat(_) => &[false],
+        };
         let mut out = Vec::new();
         // Letters of one word may lie in several runs, but arrive as one.
         for piece in pieces
@@ -93,7 +98,7 @@ impl Resolver {
             let size = f64::from(laid.runs[piece[0].run].size);
             let (place, is_on_quarters) = grid.line(line, size, place);
             let mut commands = Vec::new();
-            for stroke in [true, false] {
+            for &stroke in layers {
                 for piece in piece {
                     let letters = Letters {
                         laid: Arc::clone(laid),
