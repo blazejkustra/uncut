@@ -91,6 +91,7 @@ pub fn project(clips: &[Value], over: &[Value]) -> Arc<Project> {
             media("h264-bframes.mp4", "video", 240),
             media("h264-one-gop.mp4", "video", 240),
             media("still.png", "image", 1),
+            media("clear.png", "image", 1),
         ],
         "tracks": tracks,
     });

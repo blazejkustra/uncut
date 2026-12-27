@@ -293,22 +293,18 @@ fn motion_blur_smears_what_moves_and_keeps_what_doesnt() {
 #[test]
 fn a_component_brings_its_picture() {
     let studio = Studio::new();
-    let frame = json!({
-        "id": "frame", "type": "component", "component": "component.image-frame",
-        "start": 0, "duration": 30, "props": { "image": { "media": "still.png" } },
-        "transform": { "x": 100, "y": 60, "w": 440, "h": 240 },
-    });
     let mut grabber = studio.grabber();
-    let with = grabber.grab(
-        &timeline(&film(30), std::slice::from_ref(&frame)),
-        20.0,
-        SIZE,
-    );
-    let mut without = frame;
-    without["props"] = json!({});
-    let without = grabber.grab(&timeline(&film(30), &[without]), 20.0, SIZE);
-    let (with, without) = (with.expect("a picture"), without.expect("a picture"));
-    let differs = with.rgba.iter().zip(&without.rgba).filter(|(a, b)| a != b);
+    let mut framed = |media: &str| {
+        let frame = json!({
+            "id": "frame", "type": "component", "component": "component.image-frame",
+            "start": 0, "duration": 30, "props": { "image": { "media": media } },
+            "transform": { "x": 100, "y": 60, "w": 440, "h": 240 },
+        });
+        let picture = grabber.grab(&timeline(&film(30), &[frame]), 20.0, SIZE);
+        picture.expect("a picture").rgba
+    };
+    let (one, other) = (framed("still.png"), framed("clear.png"));
+    let differs = one.iter().zip(&other).filter(|(a, b)| a != b);
     assert!(differs.count() > 20_000);
 }
 

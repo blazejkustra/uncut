@@ -237,6 +237,19 @@ fn the_preview_is_the_picture_of_an_export() {
 }
 
 #[test]
+fn an_edit_that_breaks_a_graphic_keeps_its_last_picture() {
+    let stage = Stage::new();
+    let failing = "=> { if (props.more === 2000) throw new Error('no such number'); return cells(frame + props.more, width); }";
+    let picky = NUMBER.replace("=> cells(frame + props.more, width)", failing);
+    stage.studio.write("number.js", &picky);
+    stage.show(&timeline(&film(60), &[number(0, 60, 1000)]));
+    assert_eq!(stage.number_at(12.0), 1012);
+    stage.show(&timeline(&film(60), &[number(0, 60, 2000)]));
+    wait_until("told", || !stage.news.troubles().is_empty());
+    assert_eq!(shown_number(&stage.player), 1012);
+}
+
+#[test]
 fn an_edit_of_something_else_keeps_a_graphic_on_screen() {
     let stage = Stage::new();
     stage.show(&timeline(&film(60), &[number(0, 60, 1000)]));
