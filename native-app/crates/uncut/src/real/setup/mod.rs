@@ -21,7 +21,7 @@ use uncut_ui::setup::{
     SetupState,
 };
 
-use super::Windows;
+use super::{Windows, shipped_programs};
 
 type Tell = Arc<dyn Fn(Arc<SetupState>) + Send + Sync>;
 
@@ -56,7 +56,12 @@ const LOOKS_AGAIN_AFTER: Duration = Duration::from_secs(4);
 const LOOKS_AT_MOST: usize = 150;
 
 fn state_of(check: SetupCheck, kind: ProgramKind) -> ProgramState {
-    let version = || check.version.map(|version| format!("Version {version}"));
+    let shipped = shipped_programs().zip(check.path.as_ref());
+    let word = match shipped {
+        Some((folder, path)) if Path::new(path).starts_with(&folder) => "Comes with Uncut, version",
+        _ => "Version",
+    };
+    let version = || check.version.map(|version| format!("{word} {version}"));
     match check.status {
         SetupStatus::Ready if kind == ProgramKind::Agent => ProgramState::Ready(check.detail),
         SetupStatus::Ready => ProgramState::Ready(version().unwrap_or("Ready".to_string())),

@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleDisplayName</key>
+  <string>{{name}}</string>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeIconFile</key>
+      <string>project.icns</string>
+      <key>CFBundleTypeName</key>
+      <string>Uncut Project</string>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>{{rank}}</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>com.blazejkustra.uncut.project</string>
+      </array>
+      <key>LSTypeIsPackage</key>
+      <true/>
+    </dict>
+  </array>
+  <key>CFBundleExecutable</key>
+  <string>uncut</string>
+  <key>CFBundleIconFile</key>
+  <string>icon.icns</string>
+  <key>CFBundleIdentifier</key>
+  <string>{{id}}</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>{{name}}</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>{{version}}</string>
+  <key>CFBundleVersion</key>
+  <string>{{build}}</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.video</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>13.0</string>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+  </dict>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Uncut records the sound this Mac plays when you ask it to.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Uncut records camera takes for your videos.</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Uncut records voiceovers and the sound of camera and screen takes from your microphone.</string>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>Uncut records your screen or a window when you start a screen take.</string>
+  <key>NSSupportsAutomaticGraphicsSwitching</key>
+  <true/>
+  {{updates}}
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>com.apple.package</string>
+        <string>public.composite-content</string>
+      </array>
+      <key>UTTypeDescription</key>
+      <string>Uncut Project</string>
+      <key>UTTypeIconFile</key>
+      <string>project.icns</string>
+      <key>UTTypeIdentifier</key>
+      <string>com.blazejkustra.uncut.project</string>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>uncut</string>
+        </array>
+      </dict>
+    </dict>
+  </array>
+</dict>
+</plist>

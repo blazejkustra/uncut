@@ -17,6 +17,7 @@ use crate::menus::{Act, Key, key_text};
 use crate::parts::{Entry, Item};
 use crate::preferences::preferences;
 use crate::settings::{Page, open_settings};
+use crate::updates;
 
 actions!(
     uncut,
@@ -160,6 +161,7 @@ pub fn install(cx: &mut App) {
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
     cx.on_action(|_: &BringAllToFront, cx| cx.activate(true));
     cx.on_action(|_: &NewWindow, cx| cx.defer(crate::app::open_window));
+    cx.on_action(|_: &CheckForUpdates, cx| updates::check_now(cx));
     cx.on_action(|_: &Settings, cx| open_settings(Page::General, cx));
     cx.on_action(|_: &AgentsAndSetup, cx| open_settings(Page::Agent, cx));
     cx.on_action(|_: &Environments, cx| open_settings(Page::Environments, cx));
@@ -272,15 +274,11 @@ fn recent_menu(recents: &[RecentProject]) -> Menu {
     }
 }
 
-fn app_menu(has_environments: bool) -> Vec<MenuItem> {
+fn app_menu(has_environments: bool, has_updates: bool) -> Vec<MenuItem> {
     let line = MenuItem::separator;
     let mut items = vec![
         MenuItem::action("About Uncut", About),
-        MenuItem::action(
-            "Check for Updates… (not in this build yet)",
-            CheckForUpdates,
-        )
-        .disabled(true),
+        MenuItem::action("Check for Updates…", CheckForUpdates).disabled(!has_updates),
         line(),
         MenuItem::action("Settings…", Settings),
         MenuItem::action("Agents and Setup…", AgentsAndSetup),
@@ -326,7 +324,13 @@ fn menus(shown: &Shown, cx: &App) -> Vec<Menu> {
         false => "Close Window",
     };
     vec![
-        menu("Uncut", app_menu(preferences(cx).shows_environments)),
+        menu(
+            "Uncut",
+            app_menu(
+                preferences(cx).shows_environments,
+                updates::updates(cx).read(cx).locked().is_none(),
+            ),
+        ),
         menu(
             "File",
             vec![

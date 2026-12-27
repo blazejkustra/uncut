@@ -2,6 +2,7 @@
 
 use gpui::App;
 use uncut_core::captions::CAPTION_STYLES;
+use uncut_core::release::VERSION;
 
 use super::rows::{Group, Row, fact, row};
 use crate::commands::LATER;
@@ -11,6 +12,7 @@ use crate::preferences::{
     PHOTO_SECONDS, Preferences, TEXT_SECONDS, TRANSITION_SECONDS, prefer, preferences,
 };
 use crate::setup::{SetupOrder, machine, order};
+use crate::updates::{check_now, restart, updates};
 
 const PRIVACY: &str = "https://github.com/blazejkustra/uncut#privacy";
 
@@ -26,13 +28,24 @@ fn switch(
     row(name, about, switch)
 }
 
-pub fn general() -> Vec<Group> {
+fn updates_row(cx: &App) -> Row {
+    let updates = updates(cx).read(cx);
+    let button = match updates.is_ready() {
+        true => Button::primary("restart-to-update", "Restart to update")
+            .on_press(|_, _, cx| cx.defer(restart)),
+        false => Button::secondary("check-updates", "Check now")
+            .named("Check for updates")
+            .disabled(updates.locked())
+            .on_press(|_, _, cx| check_now(cx)),
+    };
+    let about = updates.locked().unwrap_or_else(|| updates.status());
+    row("Updates", about, button)
+}
+
+pub fn general(cx: &App) -> Vec<Group> {
     let reset = Button::secondary("reset-panels", "Reset")
         .named("Reset panel sizes")
         .on_press(|_, _, cx| prefer(cx, |it| it.panels = None));
-    let check = Button::secondary("check-updates", "Check now")
-        .named("Check for updates")
-        .disabled(Some(LATER));
     vec![
         Group::untitled(vec![
             row(
@@ -44,10 +57,7 @@ pub fn general() -> Vec<Group> {
         ]),
         Group::new(
             "This copy of Uncut",
-            vec![
-                fact("Version", env!("CARGO_PKG_VERSION")),
-                row("Updates", "", check),
-            ],
+            vec![fact("Version", VERSION), updates_row(cx)],
         ),
     ]
 }

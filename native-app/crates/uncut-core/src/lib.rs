@@ -19,6 +19,7 @@ mod origin;
 mod params;
 pub mod plan;
 pub mod review;
+pub mod release;
 pub mod sound;
 pub mod source;
 mod span;

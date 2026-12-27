@@ -35,6 +35,7 @@ use crate::setup::machine;
 use crate::shell::window_tabs::keep_apart;
 use crate::shell::{drag_area, menus};
 use crate::theme;
+use crate::updates;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Page {
@@ -215,6 +216,8 @@ impl Settings {
             }
             cx.notify();
         });
+        cx.observe(&updates::updates(cx), |_, _, cx| cx.notify())
+            .detach();
         cx.observe_in(&machine(cx), window, |this, _, window, cx| {
             this.find_new_plugin(cx);
             this.ask_for_wanted(window, cx);
@@ -260,7 +263,7 @@ impl Settings {
 
     fn groups(&self, page: Page, cx: &Context<Self>) -> Vec<Group> {
         match page {
-            Page::General => editing::general(),
+            Page::General => editing::general(cx),
             Page::Editing => editing::page(cx),
             Page::Agent => self.agent(cx),
             Page::Plugins if self.shows_guide => make_plugin::guide(cx),

@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use tokio::runtime::{Builder, Handle, Runtime};
 use uncut_agent::environment::Variables;
+use uncut_core::release::VERSION;
 use uncut_media::tools::Tools;
 use uncut_model::Modules;
 use uncut_plugins::generators::{Addresses, Keys};
@@ -149,7 +150,7 @@ impl Options {
         Self {
             data_folder: data_folder.into(),
             modules,
-            version: env!("CARGO_PKG_VERSION").to_string(),
+            version: VERSION.to_string(),
             tools_path: std::env::var_os("PATH").unwrap_or_default(),
             export_worker: std::env::current_exe().unwrap_or_default(),
             makes_small_copies: std::env::var_os("UNCUT_PROXIES")

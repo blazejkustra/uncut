@@ -1,6 +1,7 @@
 //! The Help menu. Its pages open in the browser, and nothing is sent before the user sends it there.
 
 use gpui::{Action, App, MenuItem};
+use uncut_core::release::VERSION;
 
 use super::menus::SetUp;
 use crate::app::host_of_app;
@@ -19,7 +20,7 @@ fn feedback(system: Option<String>) -> String {
     let mac = format!("{mac}, Apple silicon").replace(',', "%2C");
     format!(
         "{PROJECT}/issues/new?template=bug.yml&version={}&macos={}",
-        env!("CARGO_PKG_VERSION"),
+        VERSION,
         mac.replace(' ', "+")
     )
 }

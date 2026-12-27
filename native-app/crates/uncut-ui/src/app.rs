@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{
     App, AppContext as _, Bounds, Global, QuitMode, TitlebarOptions, Window, WindowBounds,
@@ -21,6 +22,7 @@ use crate::setup::{self, Setup};
 use crate::shell::window_tabs::GROUP;
 use crate::shell::{Shell, WELCOME_LEAST, menus};
 use crate::theme;
+use crate::updates::{self, StartUpdates};
 use crate::window_size;
 
 pub struct Options {
@@ -30,6 +32,9 @@ pub struct Options {
     pub host: Rc<dyn WindowHost>,
     pub setup: Arc<dyn Setup>,
     pub keeper: Arc<dyn Keeper>,
+    pub updates: StartUpdates,
+    /// When it looks for the first update, for a rehearsal.
+    pub first_check: Option<Duration>,
     /// Ends what the windows worked with, when the app quits.
     pub quit: Rc<dyn Fn()>,
     /// The folder of the project the first window opens.
@@ -63,7 +68,7 @@ impl Start {
 }
 
 /// Runs until the app quits.
-pub fn run(options: Options) {
+pub fn run(mut options: Options) {
     let app = gpui_platform::application()
         .with_assets(Assets)
         .with_quit_mode(QuitMode::LastWindowClosed);
@@ -85,6 +90,8 @@ pub fn run(options: Options) {
         })
         .detach();
         cx.set_global(Wanted(options.project.clone().into_iter().collect()));
+        let start = std::mem::replace(&mut options.updates, Box::new(|_| Err("".into())));
+        updates::install(start, options.first_check, cx);
         window_size::install(options.remembers_sizes, cx);
         cx.set_global(Start(options));
         menus::install(cx);

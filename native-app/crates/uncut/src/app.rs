@@ -8,6 +8,7 @@ use uncut_ui::Options;
 
 use uncut_ui::host::Outside;
 use uncut_ui::setup::Setup;
+use uncut_ui::updates::StartUpdates;
 
 use crate::host::MacHost;
 use crate::keeper::{KeptFile, data_folder};
@@ -41,6 +42,9 @@ struct Arguments {
     /// What this Mac has for the agents: ready, signed-out, bare or first, for the first start.
     #[arg(long, value_parser = condition)]
     setup: Option<Condition>,
+    /// The newer version of Uncut that a drawn app finds.
+    #[arg(long)]
+    update: Option<String>,
     /// The file with the preferences. A driven app has none of its own.
     #[arg(long)]
     preferences: Option<PathBuf>,
@@ -117,6 +121,7 @@ impl Arguments {
 struct World {
     connect: Rc<dyn Fn() -> Outside>,
     setup: Arc<dyn Setup>,
+    updates: StartUpdates,
     quit: Rc<dyn Fn()>,
 }
 
@@ -128,6 +133,7 @@ fn drawn(arguments: &Arguments) -> World {
     World {
         connect: Rc::new(connect),
         setup: Arc::new(mock::Mac::new(arguments.setup.unwrap_or_default())),
+        updates: mock::updates(arguments.update.clone()),
         quit: Rc::new(|| ()),
     }
 }
@@ -150,6 +156,7 @@ fn real(arguments: &Arguments) -> World {
     World {
         connect: Rc::new(connect),
         setup: Arc::new(mac),
+        updates: real::updates::start(arguments.is_driven()),
         quit: Rc::new(move || quit.end()),
     }
 }
@@ -190,6 +197,8 @@ pub fn main() {
         host: Rc::new(MacHost::new(is_driven)),
         setup: world.setup,
         keeper: Arc::new(arguments.keeper()),
+        updates: world.updates,
+        first_check: real::updates::first_check(),
         connect: Rc::new(connect),
         quit: world.quit,
         project: arguments.project.as_deref().map(whole),

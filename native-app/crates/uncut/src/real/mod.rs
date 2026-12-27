@@ -9,6 +9,7 @@ mod playback;
 pub mod recording;
 mod setup;
 mod stills;
+pub mod updates;
 mod vector;
 
 use std::ffi::OsString;
@@ -32,8 +33,6 @@ pub use setup::Mac;
 const PROGRAM_FOLDERS: [&str; 3] = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"];
 /// The same, in the home folder.
 const OWN_FOLDERS: [&str; 3] = [".local/bin", "bin", ".nix-profile/bin"];
-/// The programs that come with the app, seen from the folder of the app's own program.
-const SHIPPED: &str = "../Resources/tools/bin";
 
 /// Makes what new windows work with, and ends it all when the app quits.
 pub struct Windows {
@@ -96,16 +95,22 @@ impl Drop for EndsWithWindow {
     }
 }
 
-/// The shipped programs come last: an installed ffmpeg can do more than they.
+/// Those that come with the packaged app.
+pub fn shipped_programs() -> Option<PathBuf> {
+    let program = std::env::current_exe().ok()?;
+    let contents = program.parent()?.parent()?;
+    let folder = contents.join("Resources/tools/bin");
+    folder.is_dir().then_some(folder)
+}
+
+/// The shipped programs come first. What only an installed ffmpeg can do finds that one by itself.
 fn program_path() -> OsString {
     let own = std::env::var_os("PATH").unwrap_or_default();
-    let mut all: Vec<PathBuf> = std::env::split_paths(&own).collect();
+    let mut all: Vec<PathBuf> = shipped_programs().into_iter().collect();
     let home = std::env::home_dir().unwrap_or_default();
-    let program = std::env::current_exe().ok();
-    let shipped = program.and_then(|program| Some(program.parent()?.join(SHIPPED)));
     let usual = PROGRAM_FOLDERS.iter().map(PathBuf::from);
     let usual = usual.chain(OWN_FOLDERS.iter().map(|folder| home.join(folder)));
-    for folder in usual.chain(shipped) {
+    for folder in std::env::split_paths(&own).chain(usual) {
         if !all.contains(&folder) {
             all.push(folder);
         }

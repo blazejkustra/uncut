@@ -37,6 +37,7 @@ uncut-script.workspace = true
 uncut-server.workspace = true
 uncut-store.workspace = true
 uncut-ui.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 image = { workspace = true, features = ["png"] }

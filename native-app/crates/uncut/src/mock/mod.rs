@@ -11,6 +11,7 @@ mod player;
 mod sample;
 mod setup;
 mod sounds;
+mod updates;
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -20,6 +21,7 @@ use uncut_ui::host::Outside;
 pub use agent::Scene;
 pub use sample::Start;
 pub use setup::{Condition, Mac};
+pub use updates::updates;
 
 /// What goes wrong, to see what the interface says about it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

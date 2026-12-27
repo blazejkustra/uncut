@@ -103,6 +103,7 @@ use crate::theme;
 use crate::timeline::panel::TimelinePanel;
 use crate::timeline::strip::Strip;
 use crate::transport::{Jumped, Transport};
+use crate::updates;
 use crate::window_size;
 use crate::words::Words;
 
@@ -271,6 +272,8 @@ impl Shell {
             },
         )
         .detach();
+        cx.observe(&updates::updates(cx), |_, _, cx| cx.notify())
+            .detach();
         cx.observe_in(&machine(cx), window, |this, _, window, cx| {
             first_start::offer(&this.models, window, cx);
         })
@@ -956,6 +959,7 @@ impl Render for Shell {
         self.with_edit_actions(root, cx)
             .child(content)
             .children(self.has_files_over.then(|| drop_hint(is_open)))
+            .children(updates::notice(cx))
             .child(self.models.popups.clone())
     }
 }

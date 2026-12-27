@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 use std::{env, process, thread};
+use uncut_core::release::VERSION;
 
 use clap::Parser;
 use serde_json::json;
@@ -103,7 +104,7 @@ fn serve(
         .map_err(|error| format!("can't listen on {}: {error}", arguments.host))?;
     tracing::info!(
         "started, version {}, port {}",
-        env!("CARGO_PKG_VERSION"),
+        VERSION,
         listening.address().port()
     );
     service.watch_liveness();

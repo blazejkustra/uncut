@@ -2,14 +2,14 @@
 
 use std::path::PathBuf;
 
+use uncut_core::release::Channel;
 use uncut_ui::preferences::Keeper;
-
-/// Builds of this app keep away from the data of the released one.
-const FOLDER: &str = "Library/Application Support/Uncut Native Dev";
 
 /// Where this Mac's list of projects and the preferences are.
 pub fn data_folder() -> PathBuf {
-    std::env::home_dir().unwrap_or_default().join(FOLDER)
+    let home = std::env::home_dir().unwrap_or_default();
+    home.join("Library/Application Support")
+        .join(Channel::own().data_folder())
 }
 
 pub struct KeptFile(Option<PathBuf>);

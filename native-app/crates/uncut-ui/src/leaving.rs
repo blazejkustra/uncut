@@ -442,8 +442,25 @@ pub fn install(cx: &mut App) {
     .detach();
 }
 
-/// Asks in one window after the other, and quits when none has anything left.
+/// Whether a window still does something that quitting would end.
+pub fn is_busy(cx: &App) -> bool {
+    let mut shells = routing::shells(cx).into_iter();
+    shells.any(|(_, shell)| {
+        let left = pending(Leave::App, &shell.read(cx).models, cx);
+        left.iter().any(|it| !it.is_unsaved)
+    })
+}
+
 pub fn quit(cx: &mut App) {
+    leave_app(cx, |cx| {
+        if !host_of_app(cx).answer_quit(true) {
+            cx.quit();
+        }
+    });
+}
+
+/// Asks in one window after the other, and does it when none has anything left.
+pub fn leave_app(cx: &mut App, done: fn(&mut App)) {
     let mut shells = routing::shells(cx);
     let asked = cx.default_global::<Quitting>().0.clone();
     shells.retain(|(window, _)| !asked.contains(&window.window_id()));
@@ -455,9 +472,7 @@ pub fn quit(cx: &mut App) {
         !is_free.unwrap_or(true)
     });
     let Some((window, shell)) = waiting else {
-        if !host_of_app(cx).answer_quit(true) {
-            cx.quit();
-        }
+        done(cx);
         return;
     };
     let models = shell.read(cx).models.clone();
@@ -471,7 +486,7 @@ pub fn quit(cx: &mut App) {
             ask(Leave::App, &models, window, cx, move |_, cx| {
                 cx.defer(move |cx| {
                     cx.default_global::<Quitting>().0.push(id);
-                    quit(cx);
+                    leave_app(cx, done);
                 });
             });
         })

@@ -1,6 +1,7 @@
 use gpui::{
     AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px,
 };
+use uncut_core::release::VERSION;
 
 use crate::parts::{Button, Popups, sheet, words};
 use crate::theme;
@@ -14,7 +15,7 @@ pub fn open(window: &mut Window, cx: &mut gpui::App) {
 
 impl Render for About {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let version = format!("Version {}", env!("CARGO_PKG_VERSION"));
+        let version = format!("Version {}", VERSION);
         let text = div()
             .flex()
             .flex_col()

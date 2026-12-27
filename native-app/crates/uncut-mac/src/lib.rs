@@ -15,6 +15,7 @@ mod platform;
 mod quitting;
 pub mod sound;
 mod still;
+pub mod updates;
 pub mod viewer;
 pub mod vision;
 pub mod window;

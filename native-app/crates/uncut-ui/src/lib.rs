@@ -49,6 +49,7 @@ mod theme;
 mod timeline;
 mod tool_keys;
 mod transport;
+pub mod updates;
 mod values;
 mod voices;
 pub mod when;

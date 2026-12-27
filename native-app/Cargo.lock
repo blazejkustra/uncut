@@ -9255,6 +9255,7 @@ dependencies = [
  "uncut-store",
  "uncut-ui",
  "uncut-voice",
+ "url",
 ]
 
 [[package]]
@@ -11412,6 +11413,7 @@ dependencies = [
  "spdx",
  "syn 2.0.119",
  "tempfile",
+ "uncut-core",
  "uncut-features",
 ]
 
