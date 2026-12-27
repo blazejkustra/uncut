@@ -31,6 +31,8 @@ const FUNCTIONS_OF: Readonly<Record<string, ReadonlyArray<string>>> = {
   "arrange.fit-music": ["fitToVideo"],
   "arrange.remove-media": ["removeMedia", "mediaUse"],
   "arrange.background": ["addBackground", "canGoBehind"],
+  "elements.panel": ["addComponent"],
+  "elements.device": ["setDevice", "setScreen", "alignScreen"],
   "agentop.put_on_main": ["putOnMain"],
   "agentop.place_item": ["expand", "fixes", "difference"],
   "agentop.set_speed": ["shapes"],

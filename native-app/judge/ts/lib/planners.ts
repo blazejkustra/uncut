@@ -27,6 +27,8 @@ export interface Planners {
   readonly project: typeof import("../../../../apps/web/src/state/project.ts");
   readonly sound: typeof import("../../../../apps/web/src/audio/sound.ts");
   readonly text: typeof import("../../../../apps/web/src/preview/text.ts");
+  readonly components: typeof import("../../../../apps/web/src/preview/components.ts") & typeof import("../../../../packages/core/src/visual/components.ts");
+  readonly stickers: typeof import("../../../../packages/core/src/visual/stickers.ts");
   readonly expand: typeof import("../../../../apps/server/src/agent/tools/expand.ts");
   readonly shapes: typeof import("../../../../apps/server/src/agent/tools/opShapes.ts");
   readonly store: typeof import("./planStore.ts");
@@ -70,6 +72,8 @@ export async function loadPlanners(root: string): Promise<Planners> {
     project: await web("state/project.ts"),
     sound: await web("audio/sound.ts"),
     text: await web("preview/text.ts"),
+    components: { ...(await load("packages/core/src/visual/components.ts")), ...(await web("preview/components.ts")) },
+    stickers: await load("packages/core/src/visual/stickers.ts"),
     expand: await agent("expand.ts"),
     shapes: await agent("opShapes.ts"),
     store: await import("./planStore.ts"),

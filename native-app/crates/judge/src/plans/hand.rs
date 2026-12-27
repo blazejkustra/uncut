@@ -7,8 +7,8 @@ use uncut_core::arrange::taken_ids;
 use uncut_core::keys::KeyProperty;
 use uncut_core::plan::{
     Copied, DefaultLengths, Desk, DetachTo, Drag, ItemSwitch, LayerStep, LibrarySound,
-    NewTrackPlace, PlaceAt, Plan, PluginLooks, Replacement, TrackSwitch, blade_frame, place_media,
-    plan_for_all, text_presets,
+    NewComponent, NewTrackPlace, PlaceAt, Plan, PluginLooks, Replacement, TrackSwitch, blade_frame,
+    place_media, plan_for_all, text_presets,
 };
 use uncut_model::{Id, Item, TrackKind};
 
@@ -203,6 +203,29 @@ pub const PLANNERS: &[(&str, Planner)] = &[
             g.desk
                 .add_background(props, at, behind, DefaultLengths::default()),
         )
+    }),
+    ("plan.addComponent", |g| {
+        let at = g.input.get("at");
+        let at = at.map(|at| Ok::<_, anyhow::Error>((number(at, "x")?, number(at, "y")?)));
+        let new = NewComponent {
+            component: g.text("component")?.to_owned(),
+            props: g.input["props"].as_object().cloned().unwrap_or_default(),
+            name: g.some_text("name").map(str::to_owned),
+        };
+        show(
+            g,
+            g.desk
+                .add_component(&new, g.number("frame")?, at.transpose()?),
+        )
+    }),
+    ("plan.setDevice", |g| {
+        show(g, g.desk.set_device(g.item()?, g.text("device")?))
+    }),
+    ("plan.setScreen", |g| {
+        show(g, g.desk.set_screen(g.item()?, g.some_text("media")))
+    }),
+    ("plan.alignScreen", |g| {
+        show(g, g.desk.align_screen(g.item()?))
     }),
     ("plan.speedOfAll", |g| {
         let speed = g.number("speed")?;

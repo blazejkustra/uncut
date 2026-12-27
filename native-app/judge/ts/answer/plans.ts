@@ -368,6 +368,10 @@ const PLANNERS: Readonly<Record<string, Planner>> = {
   "plan.addText": (core, { preset, frame, at }, project) =>
     core.planners.project.planAddText(project, core.planners.project.TEXT_PRESETS[preset % core.planners.project.TEXT_PRESETS.length]!, frame, at),
   "plan.addBackground": (core, { props, frame, behind }, project) => core.planners.text.planAddBackground(project, props, frame, behind),
+  "plan.addComponent": (core, { component, props, frame, at }, project) => core.planners.components.planAddComponent(project, component, frame, { at, props }),
+  "plan.setDevice": (core, { item, device }, project) => core.planners.components.planDevice(project, item, device),
+  "plan.setScreen": (core, { item, media }, project) => core.planners.components.planScreenFootage(project, item, media),
+  "plan.alignScreen": (core, { item }, project) => core.planners.components.planAlignScreen(project, item),
   "plan.fitToVideo": (core, { item }, project) => core.planners.media.planFitToVideo(project, item),
   "plan.speedOfAll": (core, input, project) => speedAll(core, project, input),
   "speed.set": (core, input, project) =>

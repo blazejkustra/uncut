@@ -1,6 +1,7 @@
 import type { Item, Project } from "../lib/core.ts";
 import { asJson } from "../lib/core.ts";
 import type { Random } from "../lib/random.ts";
+import { elementDrafts } from "./elements.ts";
 import type { Draft, Generation } from "./families.ts";
 import { GestureWriter, isPossible, MODULES, openedProject, PLUGIN_LOOKS, PROPERTIES, RAMPS } from "./gestures.ts";
 import { planCovers } from "./planFeatures.ts";
@@ -343,5 +344,9 @@ function* drafts({ core, examples, seed }: Generation, rng: Random, family: stri
   }
 }
 
-export const planDrafts = (generation: Generation, rng: Random) => drafts(generation, rng, "plan", gestures);
+export function* planDrafts(generation: Generation, rng: Random): Generator<Draft> {
+  yield* drafts(generation, rng, "plan", gestures);
+  const { core, examples, seed } = generation;
+  if (seed % 3 === 0) yield* elementDrafts(core, openedProject(core, randomProject(core, rng, examples)), seed);
+}
 export const speedDrafts = (generation: Generation, rng: Random) => drafts(generation, rng, "speed", speedGestures);

@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use serde_json::Value;
 use uncut_model::{Canvas, Frame, Item, ItemType, Object, Transform};
 
-use crate::builtin::DRAWN_COMPONENTS;
+pub use crate::builtin::DRAWN_COMPONENTS;
 use crate::clip_box::{ClipBox, Size};
 
 /// The component of a full-frame background.
@@ -65,6 +65,12 @@ fn sticker_mark_size(art: &str) -> Option<Size> {
         _ => return None,
     };
     Some(Size { width, height })
+}
+
+/// Whether a sticker goes around or under something.
+pub(crate) fn is_mark(props: &Object) -> bool {
+    let art = props.get("art").and_then(Value::as_str);
+    art.and_then(sticker_mark_size).is_some()
 }
 
 /// The box a component gets without a width and a height, in canvas pixels. None when Uncut has no

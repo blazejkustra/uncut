@@ -202,6 +202,9 @@ each planner of the TypeScript app the way its window does, and lists the input 
   plan.placeMedia names a track only for a single file: with more, the TypeScript planner looks at the
   track as it was before the first of them, and breaks when they are dropped behind the last clip.
   crates/uncut-core/tests/plans.rs has that case.
+  plan.addComponent, plan.setDevice, plan.setScreen and plan.alignScreen come from ts/gen/elements.ts.
+  No case adds a device frame at a rate like 29.97: the TypeScript app refuses every one there, because
+  the length it gives it isn't a whole number of frames. The native app adds it.
   plan.expand leaves out what the TypeScript planner has no sound answer for:
     set_speed with a speed or ramp and reverse in a project with something locked: the planner throws
     when a lock is touched (Rust: a problem that names the op)
