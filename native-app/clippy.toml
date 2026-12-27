@@ -1,0 +1,19 @@
+[[disallowed-methods]]
+path = "serde_json::Deserializer::disable_recursion_limit"
+reason = "a project from a stranger, nested deeply enough, would end the app"
+
+[[disallowed-methods]]
+path = "image::guess_format"
+reason = "it takes the format from bytes of a stranger; name the one that is expected"
+
+[[disallowed-methods]]
+path = "image::load_from_memory"
+reason = "it takes the format from bytes of a stranger; name the one that is expected"
+
+[[disallowed-methods]]
+path = "image::open"
+reason = "it takes the format from bytes of a stranger; name the one that is expected"
+
+[[disallowed-methods]]
+path = "image::ImageReader::with_guessed_format"
+reason = "it takes the format from bytes of a stranger; name the one that is expected"

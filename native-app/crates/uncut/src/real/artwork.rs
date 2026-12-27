@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use image::RgbImage;
+use image::{ImageFormat, RgbImage};
 use uncut_core::Timeline;
 use uncut_engine::MediaLibrary as _;
 use uncut_media::{Filmstrip, MediaAddress, MediaKind, Poster, StripLayout, find_poster};
@@ -43,7 +43,7 @@ impl Footages {
         let strip = match known {
             Some(index) => strips.remove(index),
             None => Arc::new(Strip {
-                frames: image::open(&found.picture).ok()?.into_rgb8(),
+                frames: jpeg(&found.picture)?,
                 file: found.picture,
                 layout: found.layout,
             }),
@@ -78,7 +78,13 @@ fn pixels(picture: &RgbImage) -> Pixels {
 }
 
 fn read(file: &Path) -> Option<Pixels> {
-    Some(pixels(&image::open(file).ok()?.into_rgb8()))
+    Some(pixels(&jpeg(file)?))
+}
+
+fn jpeg(file: &Path) -> Option<RgbImage> {
+    let bytes = std::fs::read(file).ok()?;
+    let picture = image::load_from_memory_with_format(&bytes, ImageFormat::Jpeg).ok()?;
+    Some(picture.into_rgb8())
 }
 
 impl Artwork for Footages {

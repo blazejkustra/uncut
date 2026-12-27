@@ -13,8 +13,10 @@ const GAP: usize = 8;
 const RAISED: u16 = 8;
 
 pub fn read(path: &Path) -> Result<Picture> {
-    let picture = image::open(path).with_context(|| format!("reading {}", path.display()))?;
-    let picture = picture.into_rgba8();
+    let reading = || format!("reading {}", path.display());
+    let bytes = std::fs::read(path).with_context(reading)?;
+    let picture = image::load_from_memory_with_format(&bytes, ImageFormat::Png);
+    let picture = picture.with_context(reading)?.into_rgba8();
     Ok(Picture {
         size: picture.dimensions(),
         rgba: picture.into_raw(),
