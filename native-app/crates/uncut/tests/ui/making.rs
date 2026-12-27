@@ -265,17 +265,17 @@ fn a_plugin_of_the_catalog_asks_and_goes_back() {
     let mut app = studio.open();
     ready(&mut app);
     plugins_page(&mut app);
-    let tree = app.tree();
-    let mut names = tree.iter().filter_map(|it| it["name"].as_str());
-    let get = names.find(|it| it.starts_with("Get ")).unwrap().to_string();
-    let name = get.trim_start_matches("Get ").to_string();
-    app.press(&get);
-    let asks = format!("Allow {name}?");
-    app.until("what it asks", |app| app.find(&asks).is_some());
+    let (get, asks) = ("Get Example kit", "Allow Example kit?");
+    app.press(get);
+    app.until("what it asks", |app| app.find(asks).is_some());
+    app.picture("plugins-teaches");
+    assert!(app.says("Teaches") && app.says("Lower thirds"), "no skill");
     app.press("Allow");
-    app.until("on", |app| app.find(&asks).is_none() && is_on(app, &name));
-    app.press(&format!("Remove {name}"));
-    app.until("back in the catalog", |app| app.find(&get).is_some());
+    app.until("on", |app| {
+        app.find(asks).is_none() && is_on(app, "Example kit")
+    });
+    app.press("Remove Example kit");
+    app.until("back in the catalog", |app| app.find(get).is_some());
 }
 
 #[test]
