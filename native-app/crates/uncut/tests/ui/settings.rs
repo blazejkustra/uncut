@@ -75,6 +75,18 @@ fn a_search_finds_rows_of_every_page() {
     assert!(app.find("Reset panel sizes").is_some());
 }
 
+/// In a debug build two rows with one id for VoiceOver end the app.
+#[test]
+fn a_search_that_finds_nearly_everything_names_it_all() {
+    let mut app = App::film();
+    app.key("cmd+,");
+    app.press("Search settings");
+    app.write("a");
+    for row in ["Snapping", "Reset panel sizes"] {
+        assert!(app.find(row).is_some(), "{row}");
+    }
+}
+
 #[test]
 fn snapping_is_one_setting_with_the_button_of_the_timeline() {
     let mut app = App::film();

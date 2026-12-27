@@ -72,6 +72,7 @@ impl Group {
     }
 
     pub fn draw(self) -> AnyElement {
+        let place = self.title.clone().unwrap_or_default();
         let title = self.title.map(heading);
         let note = self.note.map(|note| {
             words(note.clone(), theme::SMALL, theme::TEXT_3)
@@ -82,6 +83,7 @@ impl Group {
                 .pb(px(6.0))
         });
         div()
+            .id(place)
             .flex()
             .flex_col()
             .children(title)
