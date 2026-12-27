@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use uncut_core::Timeline;
+use uncut_engine::NodeBox;
 use uncut_media::capture::Recorder;
 use uncut_model::{Id, Item, Media, Modules, Project, Theme};
 use uncut_protocol::{Client, SaveMulti};
@@ -206,6 +207,13 @@ pub trait Grab: Send {
     fn grab(&mut self, timeline: &Arc<Timeline>, frame: f64, height: u32) -> Option<Pixels>;
 }
 
+/// Finds the parts of graphics in the picture, one graphic after another. It keeps the scripts open
+/// meanwhile.
+pub trait Measure: Send {
+    /// The named nodes at a frame of the item, the lowest first. Blocks.
+    fn boxes(&mut self, project: &Arc<Project>, item: &Arc<Item>, local: f64) -> Vec<NodeBox>;
+}
+
 /// Pictures and peaks of the media. Every call blocks and runs on a worker.
 pub trait Artwork: Send + Sync {
     /// The one picture that stands for a media.
@@ -223,6 +231,8 @@ pub trait Artwork: Send + Sync {
     fn elements(&self, project: &Arc<Project>, item: &Item) -> Result<FoundElements, String>;
     /// None where nothing can draw a frame.
     fn grab(&self) -> Option<Box<dyn Grab>>;
+    /// None where nothing can run a graphic.
+    fn measure(&self) -> Option<Box<dyn Measure>>;
     /// What a recent project looks like, without opening it.
     fn project(&self, dir: &str, height: u32) -> Option<ProjectCard>;
     /// A few words in every style of captions, by the style's id.

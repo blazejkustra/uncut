@@ -7,7 +7,7 @@ use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg::{Options, Resolvers, Tree};
 use uncut_model::{Item, Project, Theme};
 use uncut_script::FoundElements;
-use uncut_ui::host::{Artwork, Found, Grab, Peaks, Pixels, ProjectCard};
+use uncut_ui::host::{Artwork, Found, Grab, Measure, Peaks, Pixels, ProjectCard};
 
 use super::sample;
 
@@ -102,6 +102,10 @@ impl Artwork for Drawings {
     }
 
     fn grab(&self) -> Option<Box<dyn Grab>> {
+        None
+    }
+
+    fn measure(&self) -> Option<Box<dyn Measure>> {
         None
     }
 

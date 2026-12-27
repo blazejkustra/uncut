@@ -7,7 +7,7 @@ use std::time::Duration;
 use rquickjs::{
     CatchResultExt, CaughtError, Ctx, Error, Function, Module, Object, Persistent, Value,
 };
-use uncut_scene::{ComponentSource, DrawList, Node, Resolver};
+use uncut_scene::{ComponentSource, DrawList, Node, NodeBox, Resolver};
 
 use crate::decode::{Decoder, Element};
 use crate::elements::{Edits, edited};
@@ -187,6 +187,14 @@ impl Script {
         self.kept.insert(seconds.to_bits(), Arc::clone(&list));
         self.last = Some((nodes, Arc::clone(&list)));
         Ok(list)
+    }
+
+    /// Where its named nodes are at a moment, with the changes of the item.
+    pub fn boxes(&self, seconds: f64) -> Result<Vec<NodeBox>, ScriptError> {
+        let nodes = self.nodes(seconds)?;
+        let canvas = (self.graphic.width, self.graphic.height);
+        let boxes = self.resolver.borrow_mut().boxes(&nodes, canvas);
+        boxes.map_err(|error| self.refusal(seconds, error.to_string()))
     }
 
     pub(crate) fn refusal(&self, seconds: f64, message: String) -> ScriptError {

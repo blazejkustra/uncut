@@ -1,6 +1,6 @@
 //! What there is to know about a script before anyone sees it.
 
-use uncut_scene::{FontName, Form, Node, NodeContent, Solid, TextNode};
+use uncut_scene::{FontName, Form, Node, NodeBox, NodeContent, Solid, TextNode};
 use uncut_script::{FoundElements, check, found_elements};
 
 use super::*;
@@ -53,6 +53,24 @@ impl Performer {
         );
         let found = script.and_then(|script| found_elements(&script));
         found.map_err(|error| error.to_string())
+    }
+
+    /// Where the named nodes of a graphic are at a frame of its item.
+    pub fn boxes(
+        &mut self,
+        project: &Arc<Project>,
+        item: &Arc<Item>,
+        local: f64,
+    ) -> Result<Vec<NodeBox>, String> {
+        self.enter(project);
+        self.turn += 1;
+        let open = self.opened(project, item);
+        let open = open.map_err(|trouble| trouble.to_string())?;
+        let script = open.script.as_ref();
+        let script = script.map_err(ToString::to_string)?;
+        let (_, frame) = shown(item, local);
+        let boxes = script.boxes(frame / project.canvas.fps);
+        boxes.map_err(|error| error.to_string())
     }
 
     fn around(&self, graphic: &Graphic) -> Result<Surroundings, String> {

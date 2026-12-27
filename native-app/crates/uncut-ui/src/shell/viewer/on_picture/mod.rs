@@ -1,5 +1,6 @@
 //! Items taken hold of in the picture: selected, moved, sized and turned where they are seen.
 
+mod element;
 mod handles;
 mod progress;
 mod pull;
@@ -24,10 +25,11 @@ use uncut_core::text::safe_margin;
 use uncut_engine::Outline;
 use uncut_model::Id;
 
+use self::element::HeldElement;
 use self::handles::{Offers, Sight, cursor_of, near, paint_box, paint_guide, paint_handles};
 use self::pull::{Aim, Aimed, Held, Moving, Pull};
 use self::shape::Shape;
-use self::snap::Lines;
+use self::snap::{Guide, Lines};
 use self::typing::Typing;
 use super::framing::{Framing, PictureArea, Room};
 
@@ -54,6 +56,8 @@ const NUDGES_END_AFTER: Duration = Duration::from_millis(400);
 #[derive(Clone, Debug, PartialEq)]
 enum Hover {
     Handle(Pull),
+    /// By its key, of the selected graphic.
+    Element(String),
     Item(Id),
 }
 
@@ -79,6 +83,7 @@ pub struct OnPicture {
     focus: FocusHandle,
     seen: Option<Seen>,
     held: Option<Held>,
+    element: Option<HeldElement>,
     hover: Option<Hover>,
     nudge: Option<Nudge>,
     typing: Option<Typing>,
@@ -97,6 +102,8 @@ impl OnPicture {
         cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.seen, |_, _, cx| cx.notify()).detach();
         cx.observe(&framing, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.elements, |_, _, cx| cx.notify())
+            .detach();
         let mut was_playing = false;
         cx.observe(&models.transport, move |_, transport, cx| {
             let is_playing = transport.read(cx).is_playing();
@@ -115,6 +122,7 @@ impl OnPicture {
             focus: cx.focus_handle(),
             seen: None,
             held: None,
+            element: None,
             hover: None,
             nudge: None,
             typing: None,
@@ -273,6 +281,9 @@ impl OnPicture {
             self.take(pull, None, event.position, &sight, cx);
             return;
         }
+        if self.take_element(event, &sight, cx) {
+            return;
+        }
         let at = sight.on_canvas(event.position);
         let under = self.item_at(at, &board, cx);
         if event.click_count == 2
@@ -334,6 +345,7 @@ impl OnPicture {
 
     fn give_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.held = None;
+        self.element = None;
         self.keep(&Aimed::default(), Keep::Nothing, window, cx);
         cx.notify();
     }
@@ -358,13 +370,15 @@ impl OnPicture {
             return;
         }
         let Some(sight) = self.sight(cx) else { return };
+        if self.element.is_some() {
+            self.carry_element(at, keys, &sight, window, cx);
+            return;
+        }
         let Some(held) = &self.held else {
             self.look_at(at, &sight, cx);
             return;
         };
-        let way = at - held.pressed;
-        let is_pulled = way.x.abs() > px(PULLS_AFTER) || way.y.abs() > px(PULLS_AFTER);
-        if held.items.is_empty() || (held.to.is_none() && !is_pulled) {
+        if held.items.is_empty() || (held.to.is_none() && !is_pulled(at - held.pressed)) {
             return;
         }
         let snapping = self.models.stage.read(cx).snapping;
@@ -398,11 +412,10 @@ impl OnPicture {
         } else {
             let handle = near(&self.handles(cx), at).map(Hover::Handle);
             let board = self.models.session.read(cx).kept_board();
-            handle.or_else(|| {
-                let board = board?;
-                let item = self.item_at(sight.on_canvas(at), &board, cx);
-                item.map(Hover::Item)
-            })
+            let at = sight.on_canvas(at);
+            handle
+                .or_else(|| self.element_at(at, sight, cx).map(Hover::Element))
+                .or_else(|| self.item_at(at, board.as_ref()?, cx).map(Hover::Item))
         };
         if hover != self.hover {
             self.hover = hover;
@@ -413,6 +426,9 @@ impl OnPicture {
     fn let_go(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.pans.take().is_some() {
             cx.notify();
+        }
+        if self.drop_element(window, cx) {
+            return;
         }
         let Some(held) = self.held.take() else {
             return;
@@ -462,6 +478,7 @@ impl OnPicture {
         }
         self.end_nudge(Keep::Edit, window, cx);
         match stroke.key.as_str() {
+            "escape" if self.leave_element(cx) => cx.stop_propagation(),
             "space" if is_plain => {
                 cx.stop_propagation();
                 run(Command::Play, &self.models, window, cx);
@@ -610,6 +627,9 @@ impl OnPicture {
         if is_hand {
             return CursorStyle::OpenHand;
         }
+        if let Some(cursor) = self.element_cursor(cx) {
+            return cursor;
+        }
         let turn = self.offered(cx).map_or(0.0, |(shape, _)| shape.turn);
         if let Some(held) = &self.held {
             return match held.pull {
@@ -623,7 +643,7 @@ impl OnPicture {
             Some(Hover::Handle(pull)) => cursor_of(*pull, turn),
             Some(Hover::Item(id)) if selected.contains(id) => CursorStyle::OpenHand,
             Some(Hover::Item(_)) => CursorStyle::PointingHand,
-            None => CursorStyle::Arrow,
+            Some(Hover::Element(_)) | None => CursorStyle::Arrow,
         }
     }
 
@@ -640,9 +660,15 @@ impl OnPicture {
         {
             paint_box(&sight, &shape, theme::faded(0x4a9eff, 0.7), 1.0, window);
         }
+        let has_element = self.has_element(cx);
         for outline in self.selected(cx) {
-            paint_box(&sight, &Shape::from(&outline), theme::ACCENT, 1.5, window);
+            let colour = match has_element {
+                true => theme::faded(0x4a9eff, 0.4),
+                false => theme::ACCENT,
+            };
+            paint_box(&sight, &Shape::from(&outline), colour, 1.5, window);
         }
+        self.paint_elements(&sight, window, cx);
         let is_moving = matches!(&self.held, Some(held) if held.to.is_some());
         if !is_moving && self.nudge.is_none() {
             paint_handles(&self.handles(cx), window);
@@ -657,14 +683,25 @@ impl OnPicture {
             let size = (canvas.width, canvas.height);
             handles::paint_thirds(sight, size, margin, window);
         }
-        let held = self.held.as_ref().and_then(|held| held.to.as_ref());
-        for guide in held.map_or(&[][..], |to| &to.guides) {
+        for guide in self.guides() {
             paint_guide(sight, *guide, theme::WARNING, window);
         }
     }
 
+    /// What the thing in the hand sticks to.
+    fn guides(&self) -> &[Guide] {
+        let item = self.held.as_ref().and_then(|held| held.to.as_ref());
+        let element = self.element.as_ref().and_then(|held| held.to.as_ref());
+        let guides = item.map(|to| &to.guides);
+        let guides = guides.or(element.map(|to| &to.guides));
+        guides.map_or(&[], Vec::as_slice)
+    }
+
     fn note(&self, window: &Window) -> Option<impl IntoElement> {
-        let to = self.held.as_ref()?.to.as_ref()?;
+        let item = self.held.as_ref().and_then(|held| held.to.as_ref());
+        let element = self.element.as_ref().and_then(|held| held.to.as_ref());
+        let note = item.map(|to| &to.note);
+        let note = note.or(element.map(|to| &to.note))?;
         let at = window.mouse_position() - self.viewer.get().origin + point(px(14.0), px(18.0));
         let plate = div()
             .absolute()
@@ -674,7 +711,7 @@ impl OnPicture {
             .py(px(2.0))
             .rounded(theme::RADIUS_CONTROL)
             .bg(theme::faded(0x000000, 0.8))
-            .child(words(to.note.clone(), theme::SMALL, theme::TEXT));
+            .child(words(note.clone(), theme::SMALL, theme::TEXT));
         Some(plate)
     }
 
@@ -697,11 +734,11 @@ impl OnPicture {
             }))
         });
         let boxes: Vec<_> = boxes.collect();
-        let to = self.held.as_ref().and_then(|held| held.to.as_ref());
         json!({
             "boxes": boxes,
             "handles": handles,
-            "guides": to.map_or(0, |to| to.guides.len()),
+            "guides": self.guides().len(),
+            "elements": self.told_elements(cx),
             "typing": self.typing.is_some(),
             "scale": sight.map(|sight| sight.scale),
             "picture": sight.map(|sight| {
@@ -710,6 +747,10 @@ impl OnPicture {
             }),
         })
     }
+}
+
+fn is_pulled(way: Point<Pixels>) -> bool {
+    way.x.abs() > px(PULLS_AFTER) || way.y.abs() > px(PULLS_AFTER)
 }
 
 impl Nudge {
@@ -724,6 +765,7 @@ impl Nudge {
 
 impl Render for OnPicture {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.measure_elements(cx);
         let is_off = self.is_off(cx);
         let (this, viewer) = (cx.entity(), self.viewer.clone());
         let layer = canvas(

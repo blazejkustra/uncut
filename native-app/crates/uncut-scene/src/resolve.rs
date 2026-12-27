@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use kurbo::{Affine, BezPath, Ellipse, Rect, Shape as _, Vec2};
 
+use crate::boxes::Boxes;
 use crate::digest::Digest;
 use crate::draw::{
     CURVE_TOLERANCE, Command, DrawList, Geometry, ItemFrame, Layer, Paint, PictureRef,
@@ -52,6 +53,7 @@ pub(crate) struct Scene {
     pub(crate) path: Vec<String>,
     pub(crate) grid: Grid,
     pub(crate) counts: Counts,
+    pub(crate) boxes: Option<Boxes>,
 }
 
 /// How large a node is, and what was worked out to know that.
@@ -75,6 +77,17 @@ pub(crate) struct Spot {
 }
 
 impl Scene {
+    pub(crate) fn of((width, height): (u32, u32)) -> Self {
+        Self {
+            canvas: [f64::from(width), f64::from(height)],
+            pictures: Vec::new(),
+            path: Vec::new(),
+            grid: Grid::NONE,
+            counts: Counts::default(),
+            boxes: None,
+        }
+    }
+
     pub(crate) fn refuse(&self, message: impl Into<String>) -> SceneError {
         SceneError {
             path: self.path.join("."),
@@ -137,14 +150,8 @@ impl Resolver {
         nodes: &[Node],
         canvas: (u32, u32),
     ) -> Result<Arc<DrawList>, SceneError> {
-        let canvas = [f64::from(canvas.0), f64::from(canvas.1)];
-        let mut scene = Scene {
-            canvas,
-            pictures: Vec::new(),
-            path: Vec::new(),
-            grid: Grid::NONE,
-            counts: Counts::default(),
-        };
+        let mut scene = Scene::of(canvas);
+        let canvas = scene.canvas;
         let mut commands = Vec::new();
         self.add_all(nodes, Affine::IDENTITY, &mut scene, &mut commands)?;
         let frame = match nodes {
@@ -172,7 +179,7 @@ impl Resolver {
         }))
     }
 
-    fn add_all(
+    pub(crate) fn add_all(
         &mut self,
         nodes: &[Node],
         parent: Affine,
@@ -217,7 +224,10 @@ impl Resolver {
         let around = scene.grid;
         let (grid, place) = around.within(node, at, measured.size, parent, place);
         scene.grid = grid;
+        let begun = scene.begin_box(node, parent);
+        let from = out.len();
         let done = self.draw(node, measured, place, scene, out);
+        scene.end_box(begun, &out[from..]);
         scene.grid = around;
         done
     }
@@ -242,6 +252,7 @@ impl Resolver {
         } else {
             place
         };
+        let within = scene.boxes_so_far();
         let mut commands = Vec::new();
         let has_box_shadow = add_box_shadow(node, size, flat, &mut commands);
         self.add_content(node, measured, flat, scene, &mut commands)?;
@@ -261,6 +272,9 @@ impl Resolver {
                 .map(|tilt| tilted(&tilt, node.anchor, size).then(place)),
             ..Layer::of(commands)
         };
+        if let Some(tilt) = &layer.tilt {
+            scene.tilt_boxes(within, tilt, place);
+        }
         if layer.tilt.is_some() && layer.backdrop.is_some() {
             return Err(scene.refuse("a node that is tilted can't have backdropBlur"));
         }

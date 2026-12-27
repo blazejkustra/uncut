@@ -12,7 +12,7 @@ use uncut_core::transition::TransitionEffect;
 use uncut_media::Cancel;
 use uncut_model::{Item, Project};
 use uncut_scene::kurbo::{Affine, Rect};
-use uncut_scene::{Command, Fill, Fonts, Letters, PictureSource, Shutter, scale_of};
+use uncut_scene::{Command, Fill, Fonts, Letters, NodeBox, PictureSource, Shutter, scale_of};
 use uncut_script::{FoundElements, Patience};
 
 use crate::MediaLibrary;
@@ -81,6 +81,16 @@ impl Inspector {
         item: &Item,
     ) -> Result<FoundElements, String> {
         self.performer.elements(project, item)
+    }
+
+    /// Where the named nodes of a graphic are at a frame of its item, with what the item changes.
+    pub fn boxes(
+        &mut self,
+        project: &Arc<Project>,
+        item: &Arc<Item>,
+        local: f64,
+    ) -> Result<Vec<NodeBox>, String> {
+        self.performer.boxes(project, item, local)
     }
 
     pub fn read(&mut self, timeline: &Timeline, frame: f64) -> Reading {

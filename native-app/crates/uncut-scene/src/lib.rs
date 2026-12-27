@@ -1,6 +1,7 @@
 //! What is drawn beside footage: nodes, the lines of their texts, and the flat list of commands that
 //! the compositor turns into pixels.
 
+mod boxes;
 mod component;
 mod digest;
 mod draw;
@@ -19,6 +20,7 @@ mod sub_frames;
 mod svg;
 mod text;
 
+pub use boxes::NodeBox;
 pub use component::{ComponentDrawing, ComponentSource, ComponentUse};
 pub use draw::{
     BLUR_REACH, Backdrop, Bitmap, CURVE_TOLERANCE, Command, DrawList, Geometry, Homography,

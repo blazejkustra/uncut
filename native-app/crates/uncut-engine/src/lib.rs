@@ -42,3 +42,4 @@ pub use platform::{MakeImporter, MakeOutput, Platform};
 pub use player::{Player, PlayerEvent, PlayerStats, Position, Program, Surface, TellPlayer, View};
 pub use seen::Unseen;
 pub use sketcher::Sketcher;
+pub use uncut_scene::NodeBox;

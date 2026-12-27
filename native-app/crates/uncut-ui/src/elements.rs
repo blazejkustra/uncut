@@ -1,6 +1,8 @@
 //! The elements of the project's graphics: read from their scripts once, the one that is chosen,
 //! and the graphics that show theirs on the timeline.
 
+mod boxes;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
@@ -9,6 +11,7 @@ use uncut_core::edit::graphic_frame;
 use uncut_model::{Id, Item, ItemType, JsonField as _, Project};
 use uncut_script::{FoundElements, GraphicElement, element_blocks};
 
+use self::boxes::Boxes;
 use crate::host::Artwork;
 use crate::session::{Pick, Session};
 use crate::stage::Stage;
@@ -38,6 +41,7 @@ pub struct Elements {
     is_reading: bool,
     chosen: Option<(Id, String)>,
     folded: HashSet<Id>,
+    boxes: Boxes,
 }
 
 /// A graphic of a script. What it shows depends on these alone.
@@ -71,6 +75,7 @@ impl Elements {
             is_reading: false,
             chosen: None,
             folded: HashSet::new(),
+            boxes: Boxes::default(),
         }
     }
 
@@ -85,7 +90,7 @@ impl Elements {
 
     #[cfg(feature = "driver")]
     pub fn is_reading(&self) -> bool {
-        self.is_reading
+        self.is_reading || self.boxes.is_measuring()
     }
 
     /// None for what is no graphic.

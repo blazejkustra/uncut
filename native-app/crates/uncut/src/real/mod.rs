@@ -3,6 +3,7 @@
 
 mod agents;
 mod artwork;
+mod boxes;
 mod captions;
 mod ear;
 mod playback;

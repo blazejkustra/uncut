@@ -10,9 +10,9 @@ use uncut_media::{Filmstrip, MediaAddress, MediaKind, Poster, StripLayout, find_
 use uncut_model::{Item, JsonField as _, Media, Project, Theme};
 use uncut_script::FoundElements;
 use uncut_server::{Footage, LibraryPictures};
-use uncut_ui::host::{Artwork, Found, Grab, Peaks, Pixels, ProjectCard};
+use uncut_ui::host::{Artwork, Found, Grab, Measure, Peaks, Pixels, ProjectCard};
 
-use super::{captions, stills, vector};
+use super::{boxes, captions, stills, vector};
 
 /// How much of the strips stays decoded. A strip is needed as a whole for its first frame, and its
 /// other frames are asked for right after.
@@ -136,6 +136,10 @@ impl Artwork for Footages {
 
     fn grab(&self) -> Option<Box<dyn Grab>> {
         stills::open(&self.footage)
+    }
+
+    fn measure(&self) -> Option<Box<dyn Measure>> {
+        boxes::open(&self.footage)
     }
 
     fn project(&self, dir: &str, _: u32) -> Option<ProjectCard> {

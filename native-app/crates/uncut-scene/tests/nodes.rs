@@ -288,3 +288,26 @@ fn every_look_changes_the_digest() {
         assert!(!others[..index].contains(digest), "{index}");
     }
 }
+
+#[test]
+fn a_named_node_says_where_it_is_and_what_moves_it() {
+    let named = |name: &str, x: f64, node: Node| Node {
+        id: Some(name.into()),
+        x,
+        ..node
+    };
+    let inner = named("inner", 10.0, block(100.0, 50.0));
+    let mut outer = named("outer", 200.0, Node::group(vec![block(20.0, 20.0), inner]));
+    outer.scale = [2.0, 2.0];
+    let nameless = block(30.0, 30.0);
+    let after = named("after", 5.0, block(40.0, 40.0));
+    let boxes = resolver()
+        .boxes(&[outer, nameless, after], CANVAS)
+        .expect("can be drawn");
+    let told: Vec<_> = boxes.iter().map(|one| (&*one.id, one.depth)).collect();
+    assert_eq!(told, [("outer", 0), ("inner", 1), ("after", 0)]);
+    assert_eq!(boxes[1].area.size(), (200.0, 100.0).into());
+    assert_eq!(boxes[1].way(40.0, -20.0), [20.0, -10.0]);
+    assert_eq!(boxes[0].way(40.0, -20.0), [40.0, -20.0]);
+    assert!(boxes[1].holds((boxes[1].area.x1 + 3.0, boxes[1].area.y0), 4.0));
+}

@@ -297,6 +297,98 @@ fn elements_of_a_graphic_move_and_change_on_their_own() {
     assert!(app.quit());
 }
 
+/// Left, top, width and height of an element on the canvas, and its middle in the window.
+fn element_box(app: &mut App, key: &str) -> ([f64; 4], At) {
+    let state = app.state();
+    let boxes = state["onPicture"]["elements"]["boxes"].as_array().unwrap();
+    let one = boxes.iter().find(|one| one["key"] == key).unwrap();
+    let number = |of: &str, index: usize| one[of][index].as_f64().unwrap();
+    let area = [0, 1, 2, 3].map(|index| number("area", index));
+    (area, At(number("at", 0), number("at", 1)))
+}
+
+fn chosen_element(app: &mut App) -> Value {
+    app.state()["onPicture"]["elements"]["chosen"].clone()
+}
+
+#[test]
+fn elements_of_a_graphic_are_picked_and_moved_in_the_picture() {
+    let studio = Studio::new(&json!([]));
+    with_graphic(&studio);
+    let mut app = studio.open();
+    app.until("the elements", |app| {
+        app.says("Headline, element, 1.5 to 3.0 seconds")
+    });
+    let from = block(&mut app, "Headline", 1.5, 3.0);
+    app.click(from);
+    app.key("escape");
+    app.wait();
+    assert_eq!(app.selected(), ["headline"], "the whole graphic stays");
+    assert_eq!(chosen_element(&mut app), Value::Null);
+
+    let scale = app.number_in("/onPicture/scale");
+    let (panel, middle) = element_box(&mut app, "panel");
+    assert_eq!(panel, [180.0, 300.0, 900.0, 320.0]);
+    let (_, words) = element_box(&mut app, "headline");
+    app.click(At(words.0, middle.1 + 100.0 * scale));
+    assert_eq!(chosen_element(&mut app), "panel");
+    app.key("escape");
+    assert_eq!(chosen_element(&mut app), Value::Null);
+    assert_eq!(app.selected(), ["headline"], "Esc leaves the element only");
+    app.click(words);
+    assert_eq!(chosen_element(&mut app), "headline");
+    app.press("Inspector");
+    app.wait();
+    app.picture("element-picked");
+
+    let (before, words) = element_box(&mut app, "headline");
+    let scale = app.number_in("/onPicture/scale");
+    let to_edge = (panel[0] - before[0]) * scale;
+    let to = At(words.0 + to_edge + 3.0, words.1 + 60.0 * scale);
+    app.pull(words, to, "");
+    assert!(app.number_in("/onPicture/guides") >= 1.0);
+    app.picture("element-dragged");
+    app.pointer("up", to, 1, "");
+    app.until("another place", |_| {
+        edit_of(&studio, "headline")["x"].is_number()
+    });
+    app.wait();
+    let x = edit_of(&studio, "headline")["x"].as_f64().unwrap();
+    assert!((x - (panel[0] - before[0])).abs() < 0.1, "{x}");
+    let (after, words) = element_box(&mut app, "headline");
+    assert!((after[0] - panel[0]).abs() < 0.1 && after[1] > before[1] + 40.0);
+
+    let y = edit_of(&studio, "headline")["y"].clone();
+    let aside = At(words.0 + 90.0, words.1 + 20.0);
+    app.pull(words, aside, "");
+    app.pointer("drag", aside, 1, "shift");
+    app.pointer("up", aside, 1, "shift");
+    app.until("further right", |_| {
+        edit_of(&studio, "headline")["x"].as_f64().unwrap() > x + 50.0
+    });
+    app.wait();
+    assert_eq!(edit_of(&studio, "headline")["y"], y, "along one axis");
+    let (after, words) = element_box(&mut app, "headline");
+    app.pull(words, At(words.0 + 90.0, words.1 + 90.0), "");
+    app.key("escape");
+    app.pointer("up", At(words.0 + 90.0, words.1 + 90.0), 1, "");
+    app.wait();
+    assert_eq!(edit_of(&studio, "headline")["y"], y, "given up");
+    assert_eq!(element_box(&mut app, "headline").0, after);
+    assert_eq!(chosen_element(&mut app), "headline");
+
+    app.key("cmd+z");
+    app.key("cmd+z");
+    app.until("back again", |_| edit_of(&studio, "headline").is_null());
+    app.wait();
+    assert_eq!(element_box(&mut app, "headline").0, before);
+    let corner = At(middle.0 + 520.0 * scale, middle.1 + 250.0 * scale);
+    app.click(corner);
+    assert_eq!(chosen_element(&mut app), Value::Null, "nothing is there");
+    assert_eq!(app.selected(), ["headline"]);
+    assert!(app.quit());
+}
+
 #[test]
 #[ignore = "draws pictures to look at"]
 fn titles_in_the_smallest_window() {

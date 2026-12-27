@@ -263,8 +263,7 @@ impl Open {
     fn draw(&mut self, cue: &Cue, blur: Option<Blur>, fps: f64) -> Result<Lists, Trouble> {
         let script = self.script.as_mut().map_err(|trouble| trouble.clone())?;
         let mut draw = |frame: f64| script.draw(frame / fps).map_err(failed);
-        let local = cue.local.min(cue.item.duration - 1.0).max(0.0);
-        let frame = graphic_frame(&cue.item, local);
+        let (local, frame) = shown(&cue.item, cue.local);
         let is_held = local != cue.local;
         let blur = blur.filter(|_| !is_held && cue.item.motion_blur != Some(false));
         match blur {
@@ -272,6 +271,12 @@ impl Open {
             None => Ok(vec![draw(frame)?]),
         }
     }
+}
+
+/// The frame of an item that shows, which its last one does after its end, and that of its script.
+fn shown(item: &Item, local: f64) -> (f64, f64) {
+    let local = local.min(item.duration - 1.0).max(0.0);
+    (local, graphic_frame(item, local))
 }
 
 impl Stamp {
