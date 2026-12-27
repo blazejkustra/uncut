@@ -7,7 +7,7 @@ use anyhow::bail;
 use signal_hook::consts::TERM_SIGNALS;
 
 use crate::lock::MachineLock;
-use crate::{cargo, check_deps, children, licences};
+use crate::{cargo, check_deps, children, licences, writes};
 
 const CARGO_STEPS: [&[&str]; 5] = [
     &["fmt", "--all", "--check"],
@@ -39,6 +39,7 @@ pub fn run() -> anyhow::Result<()> {
     let _lock = MachineLock::acquire("xtask gate", is_interrupted)?;
     let started = Instant::now();
     children::run(&cargo::workspace_root())?;
+    writes::run(&cargo::workspace_root())?;
     for args in CARGO_STEPS {
         println!("gate: cargo {}", args.join(" "));
         run_step(cargo::command(args), is_interrupted)?;

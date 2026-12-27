@@ -30,6 +30,7 @@ fn command(program: &Path, arguments: &[&str], variables: &Variables) -> Command
     give(&mut command, variables);
     command
         .args(arguments)
+        .current_dir("/")
         .stderr(Stdio::null())
         .kill_on_drop(true);
     command

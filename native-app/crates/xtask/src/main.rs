@@ -5,7 +5,9 @@ mod gate;
 mod licences;
 mod lock;
 mod size;
+mod sources;
 mod tone;
+mod writes;
 
 use std::path::PathBuf;
 
@@ -24,13 +26,15 @@ enum Task {
     CheckDeps(ManifestArgs),
     /// Fail if the app starts a program with more of its environment than the program needs
     CheckChildren,
+    /// Fail if the app writes files without the check that keeps them in the project
+    CheckWrites,
     /// Fail if a dependency has a licence outside the permitted list
     Licences(ManifestArgs),
     /// Print the size of the target folder and clean it above 12 GB
     Size,
     /// Make the tables that turn HDR colours into SDR ones, with the ffmpeg on the PATH
     Tone,
-    /// Run fmt, clippy, tests, judges, check-children, check-deps and licences under the machine lock
+    /// Run fmt, clippy, tests, judges, check-children, check-writes, check-deps and licences under the machine lock
     Gate,
 }
 
@@ -51,6 +55,7 @@ fn main() -> anyhow::Result<()> {
     match Cli::parse().task {
         Task::CheckDeps(args) => check_deps::run(&args.path()),
         Task::CheckChildren => children::run(&cargo::workspace_root()),
+        Task::CheckWrites => writes::run(&cargo::workspace_root()),
         Task::Licences(args) => licences::run(&args.path()),
         Task::Size => size::run(),
         Task::Tone => tone::run(),

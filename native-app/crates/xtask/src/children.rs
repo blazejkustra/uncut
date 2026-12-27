@@ -2,22 +2,24 @@
 //! holds the user's keys. Reads the source of every crate that is part of the app.
 
 use std::collections::BTreeSet;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use anyhow::{Context, bail};
+use anyhow::bail;
 use syn::visit::{self, Visit};
-use syn::{Attribute, Expr, ExprCall, ExprMethodCall, File, Item, ItemUse, Macro, UseTree};
+use syn::{Expr, ExprCall, ExprMethodCall, File, Item, ItemUse, Macro, UseTree};
+
+use crate::sources::{each_file_of_the_app, is_only_for_tests};
 
 /// They hand variables to a program with `give`, which clears the environment first: the user's own
-/// Claude Code and Codex get what the user signs in with, and the login shell is asked for it.
-const AGENT_STARTS: [&str; 4] = [
+/// Claude Code and Codex get what the user signs in with, also where the setup page asks them whether
+/// they are signed in, and the login shell is asked for it.
+const AGENT_STARTS: [&str; 5] = [
     "uncut-agent/src/claude_skills/find.rs",
     "uncut-agent/src/environment/shell.rs",
     "uncut-agent/src/team/start.rs",
     "uncut-server/src/generate/claude.rs",
+    "uncut/src/real/setup/programs.rs",
 ];
-const NOT_IN_THE_APP: [&str; 2] = ["judge", "xtask"];
 const STARTS: [&str; 3] = ["spawn", "output", "status"];
 const OTHER_WAYS: [&str; 7] = [
     "NSTask",
@@ -31,13 +33,7 @@ const OTHER_WAYS: [&str; 7] = [
 
 pub fn run(root: &Path) -> anyhow::Result<()> {
     let mut report = Report::default();
-    let crates = root.join("crates");
-    for folder in folders_of_the_app(&crates)? {
-        let lib = ["src/lib.rs", "src/main.rs"].map(|file| folder.join(file));
-        for start in lib.iter().filter(|file| file.is_file()) {
-            read_module(start, &folder.join("src"), &crates, &mut report)?;
-        }
-    }
+    each_file_of_the_app(root, &mut |shown, file| check(file, shown, &mut report))?;
     for start in AGENT_STARTS {
         if !report.agent_starts.contains(start) {
             let problem = format!("{start}: gives no program the user's sign-in any more");
@@ -60,69 +56,6 @@ struct Report {
     problems: BTreeSet<String>,
     agent_starts: BTreeSet<&'static str>,
     starts: usize,
-}
-
-fn folders_of_the_app(crates: &Path) -> anyhow::Result<Vec<PathBuf>> {
-    let mut folders = Vec::new();
-    for entry in fs::read_dir(crates)? {
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if entry.path().is_dir() && !NOT_IN_THE_APP.iter().any(|other| name.starts_with(other)) {
-            folders.push(entry.path());
-        }
-    }
-    Ok(folders)
-}
-
-/// Follows `mod` from file to file, so files that only tests have are left out.
-fn read_module(
-    file: &Path,
-    below: &Path,
-    crates: &Path,
-    report: &mut Report,
-) -> anyhow::Result<()> {
-    let shown = file.strip_prefix(crates).unwrap_or(file);
-    let shown = shown.to_string_lossy().into_owned();
-    let source = fs::read_to_string(file).with_context(|| format!("reading {shown}"))?;
-    let parsed = syn::parse_file(&source).with_context(|| format!("parsing {shown}"))?;
-    check(&parsed, &shown, report);
-    for module in modules_in(&parsed.items, Path::new("")) {
-        let places = [
-            below.join(&module).with_extension("rs"),
-            below.join(&module).join("mod.rs"),
-        ];
-        let next = places.iter().find(|place| place.is_file());
-        let next = next.with_context(|| format!("{shown}: no file for {}", module.display()))?;
-        read_module(next, &below.join(&module), crates, report)?;
-    }
-    Ok(())
-}
-
-fn modules_in(items: &[Item], inside: &Path) -> Vec<PathBuf> {
-    let mut modules = Vec::new();
-    for item in items {
-        let Item::Mod(module) = item else { continue };
-        if is_only_for_tests(&module.attrs) {
-            continue;
-        }
-        let path = inside.join(module.ident.to_string());
-        match &module.content {
-            Some((_, items)) => modules.extend(modules_in(items, &path)),
-            None => modules.push(path),
-        }
-    }
-    modules
-}
-
-fn is_only_for_tests(attributes: &[Attribute]) -> bool {
-    attributes.iter().any(|attribute| {
-        let Ok(list) = attribute.meta.require_list() else {
-            return attribute.path().is_ident("test");
-        };
-        let condition = list.tokens.to_string();
-        list.path.is_ident("cfg")
-            && matches!(condition.as_str(), "test" | "feature = \"test-support\"")
-    })
 }
 
 fn check(file: &File, shown: &str, report: &mut Report) {
@@ -291,6 +224,8 @@ fn is_whole_environment(argument: &Expr) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     fn problems_in(shown: &str, source: &str) -> Vec<String> {
@@ -392,6 +327,10 @@ mod tests {
         );
         write("uncut-server/src/lib.rs", "mod generate;");
         write("uncut-server/src/generate/mod.rs", "mod claude;");
+        write(
+            "uncut/src/lib.rs",
+            "mod real { mod setup { mod programs; } }",
+        );
         write(
             "judge/src/main.rs",
             r#"fn a() { Command::new("a").output(); }"#,
