@@ -18,10 +18,10 @@ use std::thread::JoinHandle;
 use tokio::runtime::Handle;
 use tokio::sync::Notify;
 use uncut_agent::environment::{Environment, Variables};
-use uncut_agent::hosts::Hosts;
-use uncut_agent::{Agents, BRIDGE_ARGUMENT, BridgeProgram, Options, TurnRefusal};
+use uncut_agent::hosts::{Edit, Hosts, Workshop as _};
+use uncut_agent::{Agents, BRIDGE_ARGUMENT, BridgeProgram, Options, TurnRefusal, checks_of};
 use uncut_protocol::agent::{AgentState, EditAt, TurnAt};
-use uncut_protocol::{Answer, ProjectSnapshot};
+use uncut_protocol::{Answer, ProjectChecks, ProjectSnapshot, Refusal};
 use uncut_store::session::Snapshot;
 
 use self::client::LateClient;
@@ -52,6 +52,7 @@ pub(crate) struct AgentDesk {
     pub agents: Agents,
     states: Arc<Hub<Option<AgentState>>>,
     client: Arc<LateClient>,
+    shop: Arc<Shop>,
 }
 
 impl AgentDesk {
@@ -76,10 +77,10 @@ impl AgentDesk {
         };
         let told = Arc::clone(&states);
         let studio = Studio::new(Arc::clone(&client));
-        let shop = Shop {
+        let shop = Arc::new(Shop {
             client: Arc::clone(&client),
             studio: studio.clone(),
-        };
+        });
         let hosts = Hosts {
             frames: Some(Arc::new(studio.clone())),
             graphics: Some(Arc::new(studio)),
@@ -88,7 +89,7 @@ impl AgentDesk {
             media: Some(client.clone()),
             exports: Some(client.clone()),
             skills: Some(client.clone()),
-            workshop: Some(Arc::new(shop)),
+            workshop: Some(shop.clone()),
             ..Hosts::new(Arc::new(desk), client.clone())
         };
         let (agents, thread) = Agents::start(
@@ -102,6 +103,7 @@ impl AgentDesk {
             agents,
             states,
             client,
+            shop,
         };
         Ok((desk, thread))
     }
@@ -140,6 +142,26 @@ pub(crate) fn undo_edit(core: &Arc<Core>, at: EditAt) -> Answer<ProjectSnapshot>
 
 pub(crate) fn redo_turn(core: &Arc<Core>, at: TurnAt) -> Answer<ProjectSnapshot> {
     settled(core, core.agents.agents.redo_turn(at.turn_id))
+}
+
+/// Checks the open project as an agent's `project_check` does.
+pub(crate) fn check_project(core: &Arc<Core>) -> Answer<ProjectChecks> {
+    let shop = Arc::clone(&core.agents.shop);
+    let core = Arc::clone(core);
+    Box::pin(async move {
+        let shown = Arc::clone(&core.shown);
+        let open = core.project.ask(move |_| Ok(shown.project())).await?;
+        let open = open.ok_or_else(refusals::no_project)?;
+        let folder = open.folder.clone();
+        let asked = core.off_the_loop(move || Ok(checks_of(&folder))).await?;
+        let edit = Edit {
+            folder: open.folder,
+            revision: open.revision,
+            project: open.project,
+        };
+        let found = shop.check(edit, asked).await?;
+        serde_json::from_value(found).map_err(|error| Refusal::new("io", error.to_string()))
+    })
 }
 
 /// The project as the turn's undo or redo leaves it.

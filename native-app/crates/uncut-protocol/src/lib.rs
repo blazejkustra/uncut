@@ -2,6 +2,7 @@ pub mod agent;
 mod analysis;
 mod brand;
 mod capture;
+mod checks;
 mod client;
 mod copies;
 mod footage;
@@ -22,6 +23,7 @@ mod vision;
 pub use analysis::*;
 pub use brand::*;
 pub use capture::*;
+pub use checks::*;
 pub use client::{
     Answer, Client, Feed, Issue, Method, Payload, Refusal, Subscription, Wire, call, subscribe,
 };

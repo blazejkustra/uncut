@@ -3,6 +3,7 @@
 mod arranging;
 mod background;
 mod captions;
+mod checks;
 mod drawn;
 mod fonts;
 mod graphic;
@@ -30,6 +31,7 @@ use gpui::{
 use uncut_model::{Id, ItemType};
 
 use self::captions::{CaptionCards, Gallery};
+use self::checks::Checks;
 use self::history::History;
 use self::rows::Items;
 use self::section::Section;
@@ -50,10 +52,19 @@ pub struct Inspector {
     scroll: ScrollHandle,
     /// The other tab, while it shows.
     history: Option<Entity<History>>,
+    shows_checks: bool,
     captions: Entity<CaptionCards>,
     gallery: Entity<Gallery>,
+    checks: Entity<Checks>,
     /// What lies on the canvas stays where it is when the canvas gets another shape.
     keeps_places: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Values,
+    History,
+    Checks,
 }
 
 /// Items that get the same sections.
@@ -86,26 +97,41 @@ impl Inspector {
         Self {
             captions: cx.new(|cx| CaptionCards::new(models.clone(), cx)),
             gallery: cx.new(|_| Gallery::new(models.clone())),
+            checks: cx.new(|cx| Checks::new(models.clone(), cx)),
             models,
             typed: Vec::new(),
             scroll: ScrollHandle::new(),
             history: None,
+            shows_checks: false,
             keeps_places: false,
         }
     }
 
-    fn show_history(&mut self, shows: bool, cx: &mut Context<Self>) {
-        if shows != self.history.is_some() {
-            let models = self.models.clone();
-            self.history = shows.then(|| cx.new(|cx| History::new(models, cx)));
-            cx.notify();
+    fn tab(&self) -> Tab {
+        match (self.shows_checks, &self.history) {
+            (true, _) => Tab::Checks,
+            (false, Some(_)) => Tab::History,
+            (false, None) => Tab::Values,
         }
     }
 
+    fn show(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        if tab == self.tab() {
+            return;
+        }
+        let models = self.models.clone();
+        self.shows_checks = tab == Tab::Checks;
+        self.history = (tab == Tab::History).then(|| cx.new(|cx| History::new(models, cx)));
+        let is_shown = self.shows_checks;
+        self.checks
+            .update(cx, |checks, cx| checks.set_shown(is_shown, cx));
+        cx.notify();
+    }
+
     fn tabs(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let shows_history = self.history.is_some();
-        let tab = |name: &'static str, is_history: bool| {
-            let is_chosen = is_history == shows_history;
+        let shown = self.tab();
+        let tab = |name: &'static str, tab: Tab| {
+            let is_chosen = tab == shown;
             let colour = if is_chosen {
                 theme::TEXT
             } else {
@@ -115,7 +141,7 @@ impl Inspector {
                 .colour(colour)
                 .without_fill()
                 .selected(is_chosen)
-                .on_press(cx.listener(move |this, _, _, cx| this.show_history(is_history, cx)))
+                .on_press(cx.listener(move |this, _, _, cx| this.show(tab, cx)))
         };
         div()
             .id("inspector-tabs")
@@ -126,8 +152,9 @@ impl Inspector {
             .items_center()
             .h(px(44.0))
             .px(px(8.0))
-            .child(tab("Inspector", false))
-            .child(tab("History", true))
+            .child(tab("Inspector", Tab::Values))
+            .child(tab("History", Tab::History))
+            .child(tab("Checks", Tab::Checks))
     }
 
     fn values(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -219,8 +246,11 @@ impl Inspector {
                 let rest = [items.graphic_layout(cx), items.animations(cx)];
                 own.into_iter()
                     .chain(elements)
-                    .chain(rest).chain(items.following(cx)).chain(items.motion_blur())
-                    .chain(items.track()).collect()
+                    .chain(rest)
+                    .chain(items.following(cx))
+                    .chain(items.motion_blur())
+                    .chain(items.track())
+                    .collect()
             }
         }
     }
@@ -276,7 +306,11 @@ impl Inspector {
         let gallery = Section::new("Style", vec![self.gallery.clone().into_any_element()]);
         let mut sections: Vec<Section> = words.into_iter().chain([gallery]).collect();
         sections.extend(items.caption_sections());
-        sections.extend([items.look_of_text(), items.typography(window, cx), items.fill()]);
+        sections.extend([
+            items.look_of_text(),
+            items.typography(window, cx),
+            items.fill(),
+        ]);
         sections.extend(items.decorations(cx));
         sections.push(items.text_layout(cx));
         sections.extend(items.track());
@@ -322,9 +356,10 @@ fn linked_sound(items: &Items, cx: &gpui::App) -> Option<Section> {
 
 impl Render for Inspector {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let body = match self.history.clone() {
-            Some(history) => history.into_any_element(),
-            None => self.values(window, cx),
+        let body = match (self.shows_checks, self.history.clone()) {
+            (true, _) => self.checks.clone().into_any_element(),
+            (false, Some(history)) => history.into_any_element(),
+            (false, None) => self.values(window, cx),
         };
         div()
             .id("inspector")

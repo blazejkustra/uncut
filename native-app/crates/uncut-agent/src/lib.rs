@@ -28,6 +28,7 @@ pub mod tools;
 mod usage;
 
 pub use bridge::{BRIDGE_ARGUMENT, run_as_mcp_bridge};
+pub use plan::checks_of;
 pub use session::BridgeProgram;
 pub use team::{
     Agents, CardAnswer, Options, Patience, Publisher, ToolCaller, TurnRefusal, Verdict,

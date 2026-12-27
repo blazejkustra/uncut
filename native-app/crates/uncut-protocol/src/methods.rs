@@ -23,6 +23,7 @@ use crate::capture::{
     BootedDevice, CaptureStarted, CaptureState, RecordFlow, SaveMulti, SaveTake, SavedMulti,
     SavedTake, StartCapture, WhichDevice,
 };
+use crate::checks::ProjectChecks;
 use crate::client::{Feed, Method};
 use crate::copies::ProxyState;
 use crate::footage::{FootageFound, FootageSearch, FootageStatus};
@@ -94,6 +95,7 @@ methods! {
     ProjectCopy = "project.copy", CopyFor => ProjectSnapshot;
     ProjectDuplicate = "project.duplicate", ProjectAt => ProjectAt;
     ProjectRename = "project.rename", Rename => ();
+    ProjectCheck = "project.check", Nothing => ProjectChecks;
     HistoryPreview = "history.preview", RevisionAt => PastProject;
     HistoryJump = "history.jump", RevisionAt => ProjectSnapshot;
     RecentsForget = "recents.forget", ProjectAt => ();
@@ -350,7 +352,7 @@ pub(crate) mod model_value {
     }
 }
 
-mod model_list {
+pub(crate) mod model_list {
     use super::*;
     use serde::{Deserializer, Serializer, de::Error};
     use uncut_model::JsonField;

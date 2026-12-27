@@ -17,6 +17,8 @@ use uncut_protocol::agent::{
 };
 use uncut_store::{iso_now, write_in_project};
 
+use crate::hosts::ChecksAsked;
+
 pub use read::{brief, intended, is_image_name, review, storyboard};
 pub use sound::{request_of, sound_profile};
 
@@ -36,6 +38,16 @@ pub fn load(folder: &Path) -> AgentPlan {
         storyboard: file(STORYBOARD).as_ref().and_then(storyboard),
         reviews: reviews(&folder.join(REVIEWS)),
         intended: Some(marked).filter(|marked| !marked.is_empty()),
+    }
+}
+
+/// How the window checks a project: as its brief says, without what the user marked as intended.
+pub fn checks_of(folder: &Path) -> ChecksAsked {
+    let plan = load(folder);
+    ChecksAsked {
+        sound: sound_profile(plan.brief.as_ref(), ""),
+        intended: plan.intended.unwrap_or_default(),
+        ..ChecksAsked::default()
     }
 }
 

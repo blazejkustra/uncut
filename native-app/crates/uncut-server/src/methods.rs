@@ -20,7 +20,8 @@ use uncut_protocol::{
 use uncut_protocol::{
     AddedComponent, ApprovePlugin, Catalog, GenerateAt, GenerateJob, GenerateRequest,
     GenerateStarted, GeneratorChoice, GeneratorInfo, InstallPlugin, KeyInfo, PluginChecks,
-    PluginContributions, PluginInfo, PluginInstalled, SetKey, WhichChoices, WhichKey, WhichPlugin,
+    PluginContributions, PluginInfo, PluginInstalled, ProjectChecks, SetKey, WhichChoices,
+    WhichKey, WhichPlugin,
 };
 use uncut_protocol::{
     AddedSound, FolderAt, FootageFound, FootageSearch, FootageStatus, LibraryResult, LibrarySearch,
@@ -111,7 +112,7 @@ macro_rules! feed {
     };
 }
 
-static METHODS: [Method; 113] = [
+static METHODS: [Method; 114] = [
     call!("server.hello", Nothing => ServerInfo, |core, _| ready(server_info(core))),
     call!("project.create", NewProject => ProjectSnapshot, |core, new| {
         core.project.ask(move |desk| desk.create(&new_project(new)))
@@ -233,6 +234,7 @@ static METHODS: [Method; 113] = [
         core.agents.agents.send(message)
     }),
     call!("agent.cancel", WhichAgent => (), |core, which| core.agents.agents.cancel(which)),
+    call!("project.check", Nothing => ProjectChecks, |core, _| agents::check_project(core)),
     call!("agent.undoTurn", TurnAt => ProjectSnapshot, |core, at| agents::undo_turn(core, at)),
     call!("agent.undoEdit", EditAt => ProjectSnapshot, |core, at| agents::undo_edit(core, at)),
     call!("agent.redoTurn", TurnAt => ProjectSnapshot, |core, at| agents::redo_turn(core, at)),
