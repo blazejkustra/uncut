@@ -1,6 +1,6 @@
 //! What of the edit goes into the video.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use uncut_core::edit::{FrameRange, slice_project};
@@ -38,6 +38,7 @@ impl Edit {
         let envelope = |media: &str| library.envelope(&media.to_owned());
         let measured = Measured::of(&heard, &envelope);
         warnings.extend(duck_notes(project, &measured.ducking));
+        warnings.extend(html_graphics(project));
         let seen = if settings.burn_captions {
             Arc::clone(&heard)
         } else {
@@ -84,6 +85,23 @@ fn is_for_subtitles(track: &Track) -> bool {
     track.kind == TrackKind::Text && rest.is_some_and(ends_there)
 }
 
+/// Graphics from the time when Uncut drew them as web pages.
+fn html_graphics(project: &Project) -> Vec<String> {
+    let items = project.tracks.iter().flat_map(|track| &track.items);
+    let sources = items
+        .filter(|item| item.item_type == ItemType::Graphic)
+        .filter_map(|item| item.src.as_deref())
+        .filter(|source| !source.ends_with(".js"));
+    let names = sources.map(|source| source.rsplit('/').next().unwrap_or(source));
+    let unique: BTreeSet<_> = names.collect();
+    let note = |file| {
+        format!(
+            "{file} isn't in the video: HTML graphics are no longer supported. Ask the agent to make it again."
+        )
+    };
+    unique.into_iter().map(note).collect()
+}
+
 fn duck_notes(project: &Project, ducking: &HashMap<Id, DuckCurve>) -> Vec<String> {
     let note = |track: &Arc<Track>| {
         let curve = ducking.get(&track.id)?;
@@ -116,7 +134,29 @@ fn name_of<'a>(project: &'a Project, media: &'a Id) -> &'a str {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+    use uncut_model::JsonField;
+
     use super::*;
+
+    #[test]
+    fn a_graphic_of_the_ended_format_is_named_once() {
+        let graphic = |id: &str, source: &str, start: u32| json!({ "id": id, "type": "graphic", "src": source, "start": start, "duration": 30 });
+        let project = json!({
+            "format": "uncut/0",
+            "name": "Old",
+            "canvas": { "width": 640, "height": 360, "fps": 30 },
+            "media": [],
+            "tracks": [{ "id": "v", "kind": "video", "name": "Graphics", "items": [
+                graphic("a", "graphics/panel.html", 0),
+                graphic("b", "graphics/panel.html", 30),
+                graphic("c", "graphics/chart.js", 60),
+            ] }],
+        });
+        let notes = html_graphics(&Project::from_value(project).unwrap());
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].starts_with("panel.html isn't in the video"));
+    }
 
     #[test]
     fn a_track_for_subtitles_is_known_by_its_name() {
