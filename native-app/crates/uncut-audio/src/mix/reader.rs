@@ -9,6 +9,8 @@ use super::stereo::to_stereo;
 const CHUNK: usize = 2048;
 /// Chunks that wait to be read, 340 ms at 48 kHz. ffmpeg stands still while they do.
 const WAITING: usize = 8;
+/// As many of a sound that is decoded in long parts, one of which takes a moment.
+const WAITING_FOR_PARTS: usize = 64;
 /// What stays readable behind the last read, in seconds: an edit while playing goes back this far.
 const KEPT: f64 = 0.5;
 /// How far ahead of what it has a reader goes on in place of a jump, in seconds.
@@ -44,9 +46,18 @@ struct Chunk {
 impl Reader {
     /// Starts to decode at `from`.
     pub fn new(source: Box<dyn SoundSource>, from: i64) -> Self {
+        Self::with(source, from, WAITING)
+    }
+
+    /// Of a source that is slow now and then, since it reads its file in long parts.
+    pub fn of_parts(source: Box<dyn SoundSource>, from: i64) -> Self {
+        Self::with(source, from, WAITING_FOR_PARTS)
+    }
+
+    fn with(source: Box<dyn SoundSource>, from: i64, waiting: usize) -> Self {
         let info = source.info();
         let (jumps, asked) = unbounded();
-        let (send, chunks) = bounded(WAITING);
+        let (send, chunks) = bounded(waiting);
         thread::Builder::new()
             .name("uncut-sound-source".into())
             .spawn(move || decode(source, &asked, &send))

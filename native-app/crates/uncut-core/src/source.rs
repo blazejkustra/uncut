@@ -57,8 +57,7 @@ pub(crate) struct Stock(Option<Frame>);
 
 impl Stock {
     pub fn of(project: &Project, item: &Item) -> Self {
-        let is_held = item.item_type == ItemType::Clip && item.hold == Some(true);
-        let media = media_of(project, item).filter(|_| item.loops != Some(true) && !is_held);
+        let media = media_of(project, item).filter(|_| item.loops != Some(true) && !item.is_held());
         let media = media.filter(|media| media.kind != MediaKind::Image);
         Self(media.and_then(known_length))
     }
@@ -102,7 +101,8 @@ fn is_reversed(item: &Item) -> bool {
 }
 
 /// Where in its media an item of a track is, in seconds, `local` frames after its start. A reversed
-/// clip reads its reversed copy, so its seconds count from the start of that.
+/// clip reads its reversed copy, so its seconds count from the start of that. Those of a reversed
+/// sound count from the end of its media.
 pub fn seconds_at(project: &Project, track: &Track, index: usize, local: Frame) -> f64 {
     let item = &track.items[index];
     let frames = item.in_frame.unwrap_or(0.0) + item.source_frames(local);
@@ -116,6 +116,18 @@ pub fn seconds_at(project: &Project, track: &Track, index: usize, local: Frame) 
         _ => frames,
     };
     shown / project.canvas.fps
+}
+
+/// The second of its recording that an item plays, also where it plays backwards.
+pub(crate) fn recorded_at(project: &Project, track: &Track, index: usize, local: Frame) -> f64 {
+    let item = &track.items[index];
+    match length_of(project, item).filter(|_| item.is_reversed()) {
+        Some(length) => {
+            let played = item.in_frame.unwrap_or(0.0) + item.source_frames(local);
+            (length - played).max(0.0) / project.canvas.fps
+        }
+        None => seconds_at(project, track, index, local),
+    }
 }
 
 /// The part of its media a reversed clip needs. None for a clip that plays forwards or whose media

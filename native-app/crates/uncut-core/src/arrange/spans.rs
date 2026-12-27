@@ -5,6 +5,7 @@ use uncut_compat::number;
 use uncut_model::{Frame, Item, Object, Op};
 
 use super::gaps::update_item;
+use super::paced::ramp_cut;
 use super::round::{
     Round, Taken, has_same_ramp, in_frame, is_reversed, shows_by_in_point, speed_of,
 };
@@ -109,9 +110,11 @@ fn span_of(round: &Round, item: &Item, piece: &Arc<Item>, is_lone: bool) -> Span
     let is_foreign = piece.media != item.media
         || speed_of(piece) != speed
         || is_reversed(piece) != is_reversed(item)
-        || !has_same_ramp(piece, item);
+        || (!has_same_ramp(piece, item) && ramp_cut(item, piece).is_none());
     let from = if is_foreign {
         now
+    } else if let Some(cut) = ramp_cut(item, piece) {
+        before + cut
     } else if shows_by_in_point(round.before, item) {
         let cut = in_frame(piece) - in_frame(item);
         let near = before + number::round(cut / speed);

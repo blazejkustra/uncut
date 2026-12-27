@@ -166,8 +166,7 @@ impl<'a> EdlWriter<'a> {
 
     fn channels(&self, track: &Track, item: &Item, media: &Media) -> &'static str {
         let is_heard = |track: &Track, item: &Item| {
-            let plays_sound = item.mute != Some(true) && item.speed_curve().is_none();
-            plays_sound && !self.silent.contains(&track.id.as_str())
+            item.mute != Some(true) && !self.silent.contains(&track.id.as_str())
         };
         let mut mates = self.links.mates(&item.id);
         let is_audible = is_heard(track, item)

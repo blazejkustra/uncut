@@ -7,9 +7,10 @@ use uncut_core::source::{ReversedRange, media_of, reversed_range};
 use uncut_core::{Audible, Timeline};
 use uncut_model::{Frame, Id, Item, ItemType, Project, Track};
 
-use super::Tape;
 use super::voice::Passage;
+use super::{Tape, Way};
 use crate::RATE;
+use crate::pace::Pace;
 
 /// Something a project asks for that the mix can't do. It plays without it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,8 +83,18 @@ impl Score {
     pub fn tape(&self, item: &Item) -> Option<Tape> {
         Some(Tape {
             media: item.media.clone()?,
-            reversed: self.reversed.get(&item.id).copied(),
+            way: self.way_of(item),
         })
+    }
+
+    fn way_of(&self, item: &Item) -> Way {
+        if let Some(range) = self.reversed.get(&item.id) {
+            return Way::Copy(*range);
+        }
+        match self.length(item).filter(|_| item.is_reversed()) {
+            Some(length) => Way::Backwards(length / f64::from(RATE)),
+            None => Way::Forwards,
+        }
     }
 
     /// The stretches of a range in which no item begins or ends.
@@ -131,20 +142,38 @@ impl Score {
         let (_, span) = self.items.iter().find(|(id, _)| *id == item.id)?;
         let first = self.heard(span.start);
         let first = first.iter().find(|audible| audible.item.id == item.id)?;
-        let speed = item.speed.unwrap_or(1.0);
         let origin = first.source * f64::from(RATE);
         let pass = (item.loops == Some(true)).then(|| self.length(item));
         Some(Passage {
             start: span.start,
             end: span.end,
             origin: origin.round(),
-            speed,
+            pace: self.pace_of(item, span.start),
             keeps_pitch: item.keep_pitch != Some(false),
             pass: pass.flatten(),
             is_cut: (false, false),
         })
     }
 
+    fn pace_of(&self, item: &Item, first: u64) -> Pace {
+        let Some(curve) = item.speed_curve() else {
+            return Pace::Steady(item.speed.unwrap_or(1.0));
+        };
+        let from = first as f64 / self.samples_per_frame - self.start_of(item);
+        Pace::ramp(curve, from, self.samples_per_frame)
+    }
+
+    fn start_of(&self, item: &Item) -> Frame {
+        let layout = self.timeline.layout();
+        let mut tracks = self.project().tracks.iter().enumerate();
+        let start = tracks.find_map(|(index, track)| {
+            let place = track.items.iter().position(|other| other.id == item.id)?;
+            layout.starts(index).get(place).copied()
+        });
+        start.unwrap_or(0.0)
+    }
+
+    /// Of its media, in samples.
     fn length(&self, item: &Item) -> Option<f64> {
         let frames = media_of(self.project(), item)?.probe.as_ref()?.frames?;
         (frames > 0.0).then(|| (frames * self.samples_per_frame).round())

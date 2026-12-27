@@ -11,7 +11,7 @@ use super::envelope::Envelope;
 use super::level::between;
 use crate::links::name_of;
 use crate::params::Params;
-use crate::source::seconds_at;
+use crate::source::recorded_at;
 use crate::timeline::Timeline;
 
 const DUCK: &str = "audio.duck";
@@ -214,7 +214,7 @@ impl DuckedTrack<'_> {
     ) -> bool {
         let own = &self.project.tracks[track];
         let sound = &self.sounds.tracks[track][place];
-        let level = envelope.level_at(seconds_at(self.project, own, place, local));
+        let level = envelope.level_at(recorded_at(self.project, own, place, local));
         level.is_some_and(|level| level >= threshold)
             && sound.volume.at(local, 0.0) > 0.0
             && !sound.is_held(&own.items[place], local)

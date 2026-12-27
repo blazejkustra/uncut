@@ -44,8 +44,7 @@ impl Cutter<'_> {
 
     /// The length of the media, when the item can run out of it.
     fn length_for(&self, item: &Item) -> Option<Frame> {
-        let is_held = item.item_type == ItemType::Clip && item.hold == Some(true);
-        let id = media_id(item).filter(|_| item.loops != Some(true) && !is_held)?;
+        let id = media_id(item).filter(|_| item.loops != Some(true) && !item.is_held())?;
         let media = self.media.iter().find(|media| media.id() == id)?;
         media.length()
     }

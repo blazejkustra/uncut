@@ -137,13 +137,11 @@ fn set_speed(desk: &Desk, item: &str, op: &Object) -> Result<Vec<Op>, String> {
         ops = desk.set_speed(item, speed, keep_pitch)?.plan.ops;
     } else if let Some(ramp) = ramp {
         ops = match ramp {
-            Value::String(preset) => {
-                desk.apart(item, |desk| desk.set_ramp(item, Ramp::Preset(preset)))?
-            }
+            Value::String(preset) => desk.set_ramp(item, Ramp::Preset(preset))?,
             Value::Array(keys) => {
                 let keys: Option<Vec<_>> = keys.iter().map(speed_key).collect();
                 let keys = keys.unwrap_or_default();
-                desk.apart(item, |desk| desk.set_ramp(item, Ramp::Keys(&keys)))?
+                desk.set_ramp(item, Ramp::Keys(&keys))?
             }
             _ => desk.set_ramp(item, Ramp::None)?,
         }
@@ -157,7 +155,7 @@ fn set_speed(desk: &Desk, item: &str, op: &Object) -> Result<Vec<Op>, String> {
             let after = apply_unchecked_by(Actor::Agent, desk.project(), &ops);
             after.map_err(|error| error.message)?
         };
-        let reversed = Desk::new(now).apart(item, |desk| desk.set_reverse(item, reverse))?;
+        let reversed = Desk::new(now).set_reverse(item, reverse)?;
         ops.extend(reversed.plan.ops);
     }
     Ok(ops)
@@ -191,15 +189,14 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::arrange::with_links;
 
     #[test]
-    fn backwards_and_a_ramp_unlink_the_sound_and_leave_it_as_it_was() {
+    fn backwards_and_a_ramp_take_the_linked_sound_along() {
         let clip = |id: &str| json!({ "id": id, "type": "clip", "media": "m", "duration": 90, "link": "pair" });
         let mut heard = clip("heard");
         heard["type"] = json!("audio");
         heard["start"] = json!(0);
-        let mut as_it_was = heard.clone();
-        as_it_was.as_object_mut().unwrap().remove("link");
         let project = json!({
             "format": "uncut/0", "name": "Linked",
             "canvas": { "width": 1920, "height": 1080, "fps": 30 },
@@ -214,12 +211,19 @@ mod tests {
         for (key, value) in [("reverse", json!(true)), ("ramp", json!("hero"))] {
             let op = json!({ "op": "set_speed", "item": "shot", key: value });
             let ops = expand_arrange(&project, &[op]).unwrap();
-            let after = project_after(&project, &ops);
+            let ops: Vec<_> = ops
+                .into_iter()
+                .map(|op| Op::from_value(op).unwrap())
+                .collect();
+            let ops = with_links(&project, &ops).unwrap();
+            let after = apply_unchecked_by(Actor::Agent, &project, &ops).unwrap();
             let item = |track: usize| after.tracks[track].items[0].to_value();
             let (shot, heard) = (item(0), item(1));
-            assert!(shot.get("link").is_none(), "{shot}");
             assert!(shot.get("reverse").or(shot.get("speedKeys")).is_some());
-            assert_eq!(heard, as_it_was);
+            assert_eq!(heard["in"].as_f64(), shot["in"].as_f64().or(Some(0.0)));
+            for field in ["link", "duration", "reverse", "speedKeys"] {
+                assert_eq!(shot.get(field), heard.get(field), "{key}: {field}");
+            }
         }
     }
 }

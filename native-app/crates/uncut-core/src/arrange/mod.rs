@@ -3,6 +3,7 @@
 mod follow;
 mod gaps;
 mod make_room;
+mod paced;
 mod retime;
 mod round;
 mod spans;

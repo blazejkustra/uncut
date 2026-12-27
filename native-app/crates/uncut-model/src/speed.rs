@@ -2,7 +2,7 @@
 
 use uncut_maths::{Ease, mix};
 
-use crate::project::{Item, RampEase, SpeedKey};
+use crate::project::{Item, ItemType, RampEase, SpeedKey};
 
 /// Speed over a clip's own frames, held outside its keys.
 #[derive(Clone, Debug, PartialEq)]
@@ -55,6 +55,14 @@ impl SpeedCurve {
         let after = self.0.partition_point(|segment| segment.played < played);
         let (from, to) = (&self.0[after - 1], &self.0[after]);
         from.frame + share_at_area(from, to, played) * (to.frame - from.frame)
+    }
+
+    /// The slowest and the fastest speed of its keys.
+    pub fn bounds(&self) -> (f64, f64) {
+        let speeds = self.0.iter().map(|segment| segment.speed);
+        speeds.fold((f64::INFINITY, 0.0), |(least, most), speed| {
+            (least.min(speed), most.max(speed))
+        })
     }
 
     pub fn speed_at(&self, local: f64) -> f64 {
@@ -133,6 +141,16 @@ impl From<RampEase> for Ease {
 }
 
 impl Item {
+    /// Whether it goes on past the end of its media, on the last picture or in silence.
+    pub fn is_held(&self) -> bool {
+        let can_hold = matches!(self.item_type, ItemType::Clip | ItemType::Audio);
+        can_hold && self.hold == Some(true) && self.loops != Some(true)
+    }
+
+    pub fn is_reversed(&self) -> bool {
+        self.reverse == Some(true)
+    }
+
     pub fn speed_curve(&self) -> Option<SpeedCurve> {
         self.speed_keys.as_deref().and_then(SpeedCurve::new)
     }

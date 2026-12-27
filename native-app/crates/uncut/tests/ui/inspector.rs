@@ -68,6 +68,15 @@ pub fn typed(app: &mut App, name: &str, words: &str) {
     app.key("return");
 }
 
+/// In the bar over the timeline.
+pub fn typed_length(app: &mut App, words: &str) {
+    let field = app.find_role("AXIncrementor", "Length");
+    app.click(middle(&field));
+    app.key("cmd+a");
+    app.write(words);
+    app.key("return");
+}
+
 pub fn pick(app: &mut App, name: &str, choice: &str) {
     press(app, name);
     let entry = app.find_role("AXMenuItem", choice);

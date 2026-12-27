@@ -7,6 +7,7 @@ use uncut_core::{Audible, Timeline};
 use uncut_media::{MediaError, SoundSource};
 use uncut_model::{Id, Track};
 
+mod backwards;
 mod bus;
 mod line;
 mod reader;
@@ -39,8 +40,16 @@ pub type OpenSound = Arc<
 #[derive(Clone, Debug, PartialEq)]
 struct Tape {
     media: Id,
-    /// Its backwards copy of this part.
-    reversed: Option<ReversedRange>,
+    way: Way,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Way {
+    Forwards,
+    /// The backwards copy of this part, which the pictures of a reversed clip need too.
+    Copy(ReversedRange),
+    /// The file itself from its end, which is after this many seconds.
+    Backwards(f64),
 }
 
 /// Everything up to and with the master gain. The preview and the export each own one.

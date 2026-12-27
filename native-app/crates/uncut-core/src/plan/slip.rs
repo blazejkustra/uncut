@@ -38,8 +38,7 @@ impl Desk {
             Some(media) => media.kind != MediaKind::Image,
             None => item.in_frame.is_some(),
         };
-        let holds = item.item_type == ItemType::Clip && item.hold == Some(true);
-        let goes_on = item.loops == Some(true) || holds;
+        let goes_on = item.loops == Some(true) || item.is_held();
         let probe = media.and_then(|media| media.probe.as_ref());
         let length = probe.and_then(|probe| probe.frames);
         Supply {

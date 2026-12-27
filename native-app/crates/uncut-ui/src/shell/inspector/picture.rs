@@ -150,13 +150,11 @@ impl Items<'_> {
                 plan::set_reverse,
             ));
         }
-        if !is_ramped(self.item()) {
-            rows.push(self.switch(
-                "Keep the pitch",
-                |clip| clip.item.keep_pitch != Some(false),
-                plan::set_keeps_pitch,
-            ));
-        }
+        rows.push(self.switch(
+            "Keep the pitch",
+            |clip| clip.item.keep_pitch != Some(false),
+            plan::set_keeps_pitch,
+        ));
         rows.extend(self.at_its_end());
         Section::new("Speed", rows)
     }

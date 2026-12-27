@@ -14,19 +14,21 @@ use uncut_model::{
 
 use super::gaps::{clear_transition, gap_ops, shift_main_items, update_item};
 use super::make_room::{changes_speed, make_room};
+use super::paced::{Leader, is_paced};
 use super::retime::retime_set;
 use super::round::starts;
-use super::round::{Round, Taken, in_frame, shows_by_in_point, speed_of};
+use super::round::{Round, Taken, in_frame, is_ramped, shows_by_in_point, speed_of};
 use super::spans::{Span, segments_of, spans_of};
 use super::{check_timeline, try_ops};
 use crate::edit::{EditError, apply_unchecked};
 use crate::links::{Links, Placed};
 use crate::plan::fields::move_to;
-use crate::source::{Stock, whole_frames_in};
+use crate::source::{Stock, known_length, media_of, whole_frames_in};
 use crate::words::{item_label, seconds};
 
 /// A main item that moves can move other linked ones, whose mates follow in the next round.
 const ROUNDS: usize = 4;
+const SLACK: Frame = 1e-6;
 
 /// The ops, and then those that make every linked item follow: moved, trimmed where the edges lined
 /// up, split, cut, slipped, sped up and deleted with its mate. An op marked `solo`, one that changes
@@ -297,6 +299,7 @@ struct Change<'a> {
 
 enum ChangeKind<'a> {
     Deleted,
+    Paced(&'a Item),
     Sped(&'a Item),
     Slipped(&'a Item),
     /// Moved, trimmed or cut.
@@ -307,6 +310,7 @@ impl<'a> Change<'a> {
     fn of(round: &'a Round<'a>, driver: &'a Item, taken: &mut Taken) -> Self {
         let kind = match round.pieces_of(driver) {
             [] => ChangeKind::Deleted,
+            [now] if is_paced(driver, now) => ChangeKind::Paced(now),
             [now] if round.is_speed_changed(driver, now) => ChangeKind::Sped(now),
             [now] if round.is_slipped(driver, now) => ChangeKind::Slipped(now),
             _ => ChangeKind::Cut(spans_of(round, driver, taken)),
@@ -321,6 +325,7 @@ impl<'a> Change<'a> {
     fn follow(&self, mate: &Placed, taken: &mut Taken) -> Result<Vec<Op>, EditError> {
         match &self.kind {
             ChangeKind::Deleted => self.delete(mate),
+            ChangeKind::Paced(now) => self.change_pace(now, mate),
             ChangeKind::Sped(now) => self.change_speed(now, mate),
             ChangeKind::Slipped(now) => Ok(self.slip(now, mate)),
             ChangeKind::Cut(spans) if spans.len() == 1 && spans[0].is_foreign => Ok(Vec::new()),
@@ -346,11 +351,42 @@ impl<'a> Change<'a> {
         Ok(ops)
     }
 
+    /// The mate plays the way the driver does now: backwards, on its ramp, in a loop or held.
+    fn change_pace(&self, now: &Item, mate: &Placed) -> Result<Vec<Op>, EditError> {
+        let project = self.round.before;
+        let Some(media) = media_of(project, mate.item) else {
+            return Ok(Vec::new());
+        };
+        let leader = Leader {
+            before: self.driver,
+            now,
+            length: media_of(project, self.driver).and_then(known_length),
+            start: self.round.start_after(&now.id).unwrap_or(0.0),
+        };
+        let offset = self.round.start_before(mate.item) - self.round.start_before(self.driver);
+        let Some(paced) = leader.followed_by(mate.item, media, offset) else {
+            return Ok(Vec::new());
+        };
+        let mut set = paced.set;
+        let id = &mate.item.id;
+        if !mate.track.is_main() {
+            set.insert("start".to_owned(), json::number(paced.start));
+            return Ok(vec![update_item(id, set)]);
+        }
+        let mut ops = vec![update_item(id, set)];
+        let wanted = HashMap::from([(id.clone(), paced.start)]);
+        ops.extend(self.place_on_main(&ops, &wanted)?);
+        Ok(ops)
+    }
+
     fn slip(&self, now: &Item, mate: &Placed) -> Vec<Op> {
+        let by = in_frame(now) - in_frame(self.driver);
+        if is_ramped(mate.item) {
+            return self.slip_on_ramp(mate, by);
+        }
         if !shows_by_in_point(self.round.before, mate.item) {
             return Vec::new();
         }
-        let by = in_frame(now) - in_frame(self.driver);
         let frames = number::round(by / speed_of(self.driver));
         if frames == 0.0 {
             return Vec::new();
@@ -361,6 +397,25 @@ impl<'a> Change<'a> {
         }
         ops.push(SlipItem::new(mate.item.id.clone(), frames).into());
         ops
+    }
+
+    fn slip_on_ramp(&self, mate: &Placed, by: Frame) -> Vec<Op> {
+        let item = mate.item;
+        let slipped = in_frame(item) + by;
+        let too_early = item.local_frame(f64::max(0.0, -slipped)).ceil();
+        let length = media_of(self.round.before, item).and_then(known_length);
+        let too_late = length.map_or(0.0, |length| {
+            item.duration - (item.local_frame(length - slipped) + SLACK).floor()
+        });
+        let cut = |edge, frames: Frame| {
+            let is_short = frames > 0.0 && frames < item.duration && !mate.track.is_main();
+            is_short.then(|| TrimItem::new(item.id.clone(), edge, frames).into())
+        };
+        let from = f64::max(0.0, slipped + item.source_frames(too_early).round());
+        let set = Object::from_iter([("in".to_owned(), json::number(from))]);
+        let cuts = [cut(Edge::Start, too_early), cut(Edge::End, too_late)];
+        let slip = update_item(&item.id, set);
+        cuts.into_iter().flatten().chain([slip]).collect()
     }
 
     /// A sound that is longer than its picture can have less room to slip. It loses what its media
@@ -603,6 +658,9 @@ fn apart_from(from: Frame, lead: Frame, speed: f64, latest: Frame) -> (Frame, Fr
 
 /// How far an item's edges may grow before its media ends. A still, a loop and a held clip go on.
 fn room_of(project: &Project, item: &Item) -> (Frame, Frame) {
+    if is_ramped(item) {
+        return room_on_ramp(project, item);
+    }
     if !shows_by_in_point(project, item) {
         return (f64::INFINITY, f64::INFINITY);
     }
@@ -612,6 +670,16 @@ fn room_of(project: &Project, item: &Item) -> (Frame, Frame) {
         whole_frames_in(from, speed),
         f64::max(0.0, most - item.duration),
     )
+}
+
+fn room_on_ramp(project: &Project, item: &Item) -> (Frame, Frame) {
+    let from = in_frame(item);
+    let length = media_of(project, item).and_then(known_length);
+    let after = length.map_or(f64::INFINITY, |length| {
+        (item.local_frame(length - from) + SLACK).floor() - item.duration
+    });
+    let before = (SLACK - item.local_frame(-from)).floor();
+    (before.max(0.0), after.max(0.0))
 }
 
 /// The name that the ids of an item's parts start with.

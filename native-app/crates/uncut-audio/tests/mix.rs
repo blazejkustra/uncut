@@ -7,7 +7,9 @@ use serde_json::json;
 use uncut_audio::{BLOCK, Missing, MixEngine};
 use uncut_media::MediaError;
 
-use common::{engine, finished, noise, open, read, sound, timeline, track, unmeasured};
+use common::{MINUTE, engine, finished, noise, open, read, sound, timeline, track, unmeasured};
+use uncut_model::SpeedKey;
+use uncut_model::speed::SpeedCurve;
 
 const FRAME: usize = 1600;
 
@@ -189,4 +191,50 @@ fn a_reversed_clip_plays_its_backwards_copy_and_is_silent_without_one() {
         assert!((sound[k][0] - expected(k)).abs() < 1e-4, "sample {k}");
     }
     assert!(sound_of("steady").iter().all(|sample| *sample == [0.0; 2]));
+}
+
+#[test]
+fn a_backwards_sound_plays_its_file_from_the_end() {
+    let mut item = sound("one", "noise", 1, 600);
+    item["in"] = json!(30);
+    item["reverse"] = json!(true);
+    let mut mix = engine(&[track("a", &[item])]);
+    let last = 48_000 * 59 - 1;
+    for second in [0, 5, 2, 12, 19] {
+        let from = FRAME + 48_000 * second;
+        mix.seek(from as u64);
+        let sound = read(90, |block| mix.read(block));
+        for (k, sample) in sound.iter().enumerate() {
+            let place = last - (48_000 * second + k) as u64;
+            assert_eq!(*sample, [noise(place), noise(place) / 2.0], "{second} {k}");
+        }
+    }
+}
+
+#[test]
+fn a_ramp_takes_the_sound_through_the_same_curve() {
+    let ramps = [
+        [(0.0, 1.0), (60.0, 0.2), (150.0, 1.0)],
+        [(0.0, 0.3), (60.0, 10.0), (150.0, 0.3)],
+    ];
+    for ramp in ramps {
+        let mut item = sound("one", "clock", 2, 150);
+        item["in"] = json!(60);
+        item["keepPitch"] = json!(false);
+        let keys = ramp.map(|(frame, speed)| json!({ "frame": frame, "speed": speed }));
+        item["speedKeys"] = json!(keys);
+        let mut mix = engine(&[track("a", &[item])]);
+        mix.seek(2 * FRAME as u64);
+        let heard = read(150 * FRAME / BLOCK, |block| mix.read(block));
+
+        let curve = SpeedCurve::new(&ramp.map(|(at, speed)| SpeedKey::new(at, speed))).unwrap();
+        for (k, sample) in heard.iter().enumerate() {
+            let shown = 60.0 + curve.source_frames(k as f64 / FRAME as f64);
+            let played = f64::from(sample[0] * MINUTE) / FRAME as f64;
+            assert!(
+                (played - shown).abs() < 0.002,
+                "{ramp:?} {k}: {played} for {shown}"
+            );
+        }
+    }
 }

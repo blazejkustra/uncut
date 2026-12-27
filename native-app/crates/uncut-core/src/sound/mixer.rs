@@ -7,16 +7,14 @@ pub(super) fn sound_of<'a>(media: &MediaById<'a>, item: &Item) -> Option<&'a Med
     sounding(media.of(item)?, item)
 }
 
-/// The media an item sounds with. None for a muted one and for one with a speed ramp, which plays
-/// without its sound.
+/// The media an item sounds with. None for a muted one.
 pub(crate) fn sound_media<'a>(project: &'a Project, item: &Item) -> Option<&'a Media> {
     sounding(media_of(project, item)?, item)
 }
 
 fn sounding<'a>(media: &'a Media, item: &Item) -> Option<&'a Media> {
-    let may_sound = matches!(item.item_type, ItemType::Clip | ItemType::Audio)
-        && item.mute != Some(true)
-        && item.speed_curve().is_none();
+    let may_sound =
+        matches!(item.item_type, ItemType::Clip | ItemType::Audio) && item.mute != Some(true);
     if !may_sound {
         return None;
     }

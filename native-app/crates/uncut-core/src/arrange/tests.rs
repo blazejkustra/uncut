@@ -11,7 +11,7 @@ use uncut_model::{
 
 use super::with_links;
 use crate::edit::apply_unchecked;
-use crate::plan::{Desk, Ramp, Spot};
+use crate::plan::{Desk, Plan, Ramp, Spot};
 use crate::source::known_length;
 
 const RATES: [f64; 5] = [23.976, 25.0, 29.97, 30.0, 59.94];
@@ -191,15 +191,25 @@ fn check_pairs(before: &Arc<Project>, after: &Arc<Project>) -> Result<(), TestCa
                 _ => continue,
             };
             let is_a_frame = mate.item.duration == 1.0;
-            let drift = apart(&spot, &mate) - apart(&was, &was_mate);
-            prop_assert!(is_a_frame || drift.abs() <= 1.5, "{id} drifts by {drift}");
-            if was.start == was_mate.start {
+            let was_apart = apart(&before, &was, &was_mate);
+            for (was, now) in was_apart.iter().zip(apart(&desk, &spot, &mate)) {
+                prop_assert!(
+                    is_a_frame || (now - was).abs() <= 1.5,
+                    "{id} drifts from {was} to {now}"
+                );
+            }
+            let is_early = in_of(mate.item) <= f64::from(u8::from(mate.item.is_reversed()));
+            let mut shared = [was.start == was_mate.start, was.end() == was_mate.end()];
+            if spot.item.is_reversed() != was.item.is_reversed() {
+                shared.reverse();
+            }
+            if shared[0] && !(is_early && mate.start > spot.start) {
                 prop_assert!((spot.start - mate.start).abs() <= 1.0, "{id} starts");
             }
             let length = known_length(desk.media_of(mate.item).unwrap()).unwrap();
-            let speed = mate.item.speed.unwrap_or(1.0);
-            let is_all = in_of(mate.item) + (mate.item.duration + 1.0) * speed > length;
-            if was.end() == was_mate.end() && !(is_all && mate.end() < spot.end()) {
+            let longer = mate.item.source_frames(mate.item.duration + 1.0);
+            let is_all = in_of(mate.item) + longer > length;
+            if shared[1] && !(is_all && mate.end() < spot.end()) {
                 prop_assert!((spot.end() - mate.end()).abs() <= 1.0, "{id} ends");
             }
         }
@@ -207,10 +217,32 @@ fn check_pairs(before: &Arc<Project>, after: &Arc<Project>) -> Result<(), TestCa
     Ok(())
 }
 
-/// Frames of the media by which a sound is ahead of its picture.
-fn apart(clip: &Spot, sound: &Spot) -> Frame {
-    let speed = clip.item.speed.unwrap_or(1.0);
-    in_of(sound.item) - in_of(clip.item) - (sound.start - clip.start) * speed
+/// Frames of the media by which a sound is ahead of its picture, where both begin, in their middle
+/// and where one ends.
+fn apart(desk: &Desk, clip: &Spot, sound: &Spot) -> Vec<Frame> {
+    let from = clip.start.max(sound.start);
+    let to = clip.end().min(sound.end());
+    let at = |frame| Some(moment(desk, sound, frame)? - moment(desk, clip, frame)?);
+    let places = [from, (from + to) / 2.0, to];
+    places
+        .into_iter()
+        .filter(|_| from < to)
+        .filter_map(at)
+        .collect()
+}
+
+/// The frame of its media that an item plays. None in later passes of a loop and past the media.
+fn moment(desk: &Desk, spot: &Spot, frame: Frame) -> Option<Frame> {
+    let length = known_length(desk.media_of(spot.item)?)?;
+    let played = in_of(spot.item) + spot.item.source_frames(frame - spot.start);
+    let is_first_pass = played <= length;
+    is_first_pass.then(|| {
+        if spot.item.is_reversed() {
+            length - played
+        } else {
+            played
+        }
+    })
 }
 
 fn in_of(item: &Item) -> Frame {
@@ -232,7 +264,10 @@ fn speed_op(id: &str, speed: f64, duration: Frame) -> Op {
 enum Step {
     Speed(usize, f64),
     Ramp(usize, usize),
-    Backwards(usize),
+    Backwards(usize, bool),
+    Loop(usize, bool),
+    Hold(usize, bool),
+    Trim(usize, i32),
     Delete(usize),
 }
 
@@ -242,9 +277,18 @@ fn step() -> impl Strategy<Value = Step> {
     prop_oneof![
         5 => (0..6_usize, speed).prop_map(|(clip, speed)| Step::Speed(clip, speed)),
         1 => (0..6_usize, 0..5_usize).prop_map(|(clip, ramp)| Step::Ramp(clip, ramp)),
-        1 => (0..6_usize).prop_map(Step::Backwards),
+        2 => (0..6_usize, any::<bool>()).prop_map(|(clip, on)| Step::Backwards(clip, on)),
+        1 => (0..6_usize, any::<bool>()).prop_map(|(clip, on)| Step::Loop(clip, on)),
+        1 => (0..6_usize, any::<bool>()).prop_map(|(clip, on)| Step::Hold(clip, on)),
+        2 => (0..6_usize, -400..400_i32).prop_map(|(clip, by)| Step::Trim(clip, by)),
         1 => (0..6_usize).prop_map(Step::Delete),
     ]
+}
+
+/// What the timeline refuses for the clip alone is nothing a sound has to follow.
+fn only_possible(desk: &Desk, planned: Result<Plan, String>) -> Option<Result<Vec<Op>, String>> {
+    let ops = planned.ok()?.ops;
+    is_allowed(desk.project(), &ops).then_some(Ok(ops))
 }
 
 fn ops_of(desk: &Desk, step: &Step) -> Option<Result<Vec<Op>, String>> {
@@ -260,12 +304,19 @@ fn ops_of(desk: &Desk, step: &Step) -> Option<Result<Vec<Op>, String>> {
         Step::Ramp(clip, ramp) => {
             let ramp = Ramp::Preset(crate::plan::RAMP_PRESETS[*ramp].id);
             desk.find(&id(clip))?;
-            let planned = desk.apart(&id(clip), |desk| desk.set_ramp(&id(clip), ramp));
-            planned.ok().map(Ok)?
+            desk.set_ramp(&id(clip), ramp).ok().map(Ok)?
         }
-        Step::Backwards(clip) => {
+        Step::Backwards(clip, on) => {
             desk.find(&id(clip))?;
-            desk.apart(&id(clip), |desk| desk.set_reverse(&id(clip), true))
+            desk.set_reverse(&id(clip), *on).ok().map(Ok)?
+        }
+        Step::Loop(clip, on) => return only_possible(desk, desk.set_loop(&id(clip), *on)),
+        Step::Hold(clip, on) => return only_possible(desk, desk.set_hold(&id(clip), *on)),
+        Step::Trim(clip, by) => {
+            desk.find(&id(clip))?;
+            let trim = TrimItem::new(id(clip), Edge::End, f64::from(*by)).into();
+            let ops = vec![trim];
+            return made(desk.project(), &ops).ok().map(|_| Ok(ops));
         }
         Step::Delete(clip) => {
             desk.find(&id(clip))?;
@@ -276,6 +327,28 @@ fn ops_of(desk: &Desk, step: &Step) -> Option<Result<Vec<Op>, String>> {
         }
     };
     Some(retime.map(|retime| retime.plan.ops))
+}
+
+impl Step {
+    fn of(self, clip: usize) -> Self {
+        match self {
+            Self::Speed(_, speed) => Self::Speed(clip, speed),
+            Self::Ramp(_, ramp) => Self::Ramp(clip, ramp),
+            Self::Backwards(..) | Self::Delete(_) => Self::Backwards(clip, true),
+            Self::Loop(_, on) => Self::Loop(clip, on),
+            Self::Hold(_, on) => Self::Hold(clip, on),
+            Self::Trim(_, by) => Self::Trim(clip, by),
+        }
+    }
+}
+
+fn paced(project: Arc<Project>, step: &Option<Step>) -> Arc<Project> {
+    let desk = Desk::new(Arc::clone(&project));
+    let ops = step.as_ref().and_then(|step| ops_of(&desk, step));
+    match ops {
+        Some(ops) => made(&project, &ops.unwrap()).unwrap(),
+        None => project,
+    }
 }
 
 proptest! {
@@ -310,7 +383,7 @@ proptest! {
     }
 
     #[test]
-    fn a_film_takes_one_speed_after_another(
+    fn a_film_takes_one_pace_after_another(
         shots in prop::collection::vec(shot(), 6),
         fps in select(RATES.to_vec()),
         steps in prop::collection::vec(step(), 1..12),
@@ -323,7 +396,8 @@ proptest! {
             let after = ops.and_then(|ops| made(&now, &ops));
             prop_assert!(after.is_ok(), "{step:?}: {}", after.unwrap_err());
             let after = after.unwrap();
-            prop_assert_eq!(sounds_of(&now), sounds_of(&after));
+            let is_cut = matches!(step, Step::Trim(..));
+            prop_assert!(is_cut || sounds_of(&now) == sounds_of(&after), "{step:?}");
             check_pairs(&now, &after)?;
             now = after;
         }
@@ -337,12 +411,15 @@ proptest! {
         kind in 0..4_usize,
         part in 0.0..1.0_f64,
         is_back in any::<bool>(),
+        pace in prop::option::of(step()),
     ) {
         let project = film_on(&shots, fps, &["one", "two", "three"]);
+        prop_assume!(timeline_problems(&project).is_empty());
         let at = at % shots.len();
-        let shot = &shots[at];
         let id = format!("clip-{at}");
-        let frames = (f64::from(shot.duration) * part).floor();
+        let project = paced(project, &pace.map(|step| step.of(at)));
+        let duration = Desk::new(Arc::clone(&project)).find(&id).unwrap().item.duration;
+        let frames = (duration * part).floor();
         let signed = if is_back { -frames } else { frames };
         let op: Op = match kind {
             0 => TrimItem::new(id, Edge::Start, signed).into(),
@@ -351,7 +428,6 @@ proptest! {
             _ => SplitItem::new(id, frames, "piece".into()).into(),
         };
         let ops = [op];
-        prop_assume!(timeline_problems(&project).is_empty());
         prop_assume!(is_allowed(&project, &ops));
         let after = made(&project, &ops);
         prop_assert!(after.is_ok(), "{after:?}");

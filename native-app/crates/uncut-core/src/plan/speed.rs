@@ -162,8 +162,7 @@ impl Desk {
             None => set,
         };
         let summary = match keep_pitch {
-            Some(false) if new == old && !is_ramped => "Pitch follows speed".to_owned(),
-            Some(true) if new == old && !is_ramped => "Keep pitch".to_owned(),
+            Some(keeps) if new == old && !is_ramped => pitch_summary(keeps).to_owned(),
             _ => format!("Speed {}", speed_label(new)),
         };
         let ratio = if is_ramped {
@@ -178,6 +177,15 @@ impl Desk {
             why: "at that speed",
         };
         self.retimed(&spot, change, summary)
+    }
+
+    /// Whether another speed leaves the pitch of an item as it is.
+    pub fn set_keeps_pitch(&self, item: &str, keeps: bool) -> Planned {
+        let set = match keeps {
+            true => Fields::new().null("keepPitch"),
+            false => Fields::new().flag("keepPitch", false),
+        };
+        self.update(item, set, pitch_summary(keeps).to_owned())
     }
 
     /// The new length of an item with everything that follows from it. A transition on the main
@@ -219,7 +227,7 @@ impl Desk {
     }
 
     /// Gives a clip a speed ramp or takes it away. It plays the same part of its media, so its
-    /// length becomes what the ramp takes for that, and it plays without its sound.
+    /// length becomes what the ramp takes for that.
     pub fn set_ramp(&self, item: &str, ramp: Ramp) -> Planned<Retime> {
         let spot = self.editable(item)?;
         let item = spot.item;
@@ -290,19 +298,6 @@ impl Desk {
         })
     }
 
-    /// A change that a linked sound can't play along with: in the same edit the clip leaves its link.
-    pub fn apart(&self, item: &str, change: impl Fn(&Self) -> Planned<Retime>) -> Planned<Retime> {
-        if !self.is_linked(item) {
-            return change(self);
-        }
-        let unlinked = self.unlink(&[item.into()])?;
-        let mut retime = change(&Self::new(self.draft(&unlinked.ops)?))?;
-        if !retime.plan.is_empty() {
-            retime.plan.ops.splice(0..0, unlinked.ops);
-        }
-        Ok(retime)
-    }
-
     /// Why a clip can't play backwards.
     pub fn reverse_problem(&self, item: &Item) -> Option<&'static str> {
         if item.item_type != ItemType::Clip {
@@ -325,9 +320,7 @@ impl Desk {
                 "A clip with its background removed can't play backwards: remove Remove background first.",
             );
         }
-        self.is_linked(&item.id).then_some(
-            "Its detached sound or linked picture would still play forwards: delete or unlink it first.",
-        )
+        None
     }
 
     /// Why a clip can't have a speed ramp.
@@ -340,9 +333,7 @@ impl Desk {
                 "A looped or held clip can't take a speed ramp: turn Loop and Hold off first.",
             );
         }
-        self.is_linked(&item.id).then_some(
-            "Its detached sound or linked picture can't follow a speed ramp: delete or unlink it first.",
-        )
+        None
     }
 
     fn video_of(&self, item: &Item) -> Option<&Media> {
@@ -376,6 +367,14 @@ fn unchanged(item: &Item) -> Retime {
     Retime {
         plan: Plan::default(),
         duration: item.duration,
+    }
+}
+
+fn pitch_summary(keeps: bool) -> &'static str {
+    if keeps {
+        "Keep pitch"
+    } else {
+        "Pitch follows speed"
     }
 }
 

@@ -1,6 +1,7 @@
 use uncut_media::MediaError;
 
 use super::line::{Line, Reel};
+use crate::pace::Pace;
 use crate::stretch::Stretch;
 use crate::{BLOCK, RATE};
 
@@ -12,14 +13,14 @@ const SAME_MOMENT: f64 = 2.0;
 const CUT_FADE: u64 = 3 * RATE as u64 / 1000;
 
 /// Which moment of its media an item plays when. Moments of the media are in samples at 48 kHz.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Passage {
     /// The first sample of the project it's heard at, and the first it isn't any more.
     pub start: u64,
     pub end: u64,
     /// The moment heard at `start`.
     pub origin: f64,
-    pub speed: f64,
+    pub pace: Pace,
     /// Another speed doesn't change its pitch.
     pub keeps_pitch: bool,
     /// The length of a pass of a looped item.
@@ -30,7 +31,9 @@ pub struct Passage {
 
 impl Passage {
     pub fn is_stretched(&self) -> bool {
-        self.keeps_pitch && (self.speed - 1.0).abs() > 1e-9
+        let is_as_recorded =
+            matches!(self.pace, Pace::Steady(speed) if (speed - 1.0).abs() <= 1e-9);
+        self.keeps_pitch && !is_as_recorded
     }
 
     pub fn keeps_its_loop(&self) -> bool {
@@ -67,7 +70,11 @@ impl Passage {
     pub fn reel(&self) -> Reel {
         Reel {
             origin: self.origin,
-            speed: if self.is_stretched() { 1.0 } else { self.speed },
+            pace: if self.is_stretched() {
+                Pace::Steady(1.0)
+            } else {
+                self.pace.clone()
+            },
             pass: self.pass,
         }
     }
@@ -76,7 +83,7 @@ impl Passage {
     pub fn first_needed(&self, sample: u64) -> i64 {
         let played = sample.saturating_sub(self.start) as i64;
         if self.is_stretched() {
-            Stretch::first_place(self.speed, played)
+            Stretch::first_place(&self.pace, played)
         } else {
             played
         }
@@ -94,7 +101,7 @@ pub struct Voice {
 impl Voice {
     pub fn new(passage: Passage, line: Line) -> Self {
         Self {
-            stretch: passage.is_stretched().then(|| Stretch::new(passage.speed)),
+            stretch: passage.is_stretched().then(|| Stretch::new(&passage.pace)),
             passage,
             line,
         }

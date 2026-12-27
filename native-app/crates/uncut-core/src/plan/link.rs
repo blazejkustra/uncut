@@ -118,6 +118,7 @@ impl Desk {
         let mates = self.mates(item).filter(|mate| {
             can_drift(mate.item)
                 && mate.item.media == spot.item.media
+                && mate.item.is_reversed() == spot.item.is_reversed()
                 && speed(mate.item) == own_speed
         });
         let mate = mates.min_by_key(|mate| mate.item.item_type == spot.item.item_type)?;

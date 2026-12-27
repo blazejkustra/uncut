@@ -42,7 +42,8 @@ impl SoundSource for Made {
     }
 }
 
-/// Media by name: `steady` is always 0.5, `noise` never repeats, `tone` is one, `broken` can't be read after a
+/// Media by name: `steady` is always 0.5, `noise` never repeats, `tone` is one, `clock` tells
+/// how far it is, `broken` can't be read after a
 /// second and `none` has no sound. Each lasts a minute.
 pub fn open(opened: Arc<AtomicUsize>) -> OpenSound {
     Arc::new(move |id, reversed| {
@@ -53,6 +54,7 @@ pub fn open(opened: Arc<AtomicUsize>) -> OpenSound {
             "steady" | "broken" => |_| 0.5,
             "noise" | "slow-rate" => noise,
             "tone" => tone,
+            "clock" => |at| at as f32 / MINUTE,
             "none" => return Ok(None),
             _ => return Err(MediaError::NotFound(id.clone())),
         };
@@ -74,6 +76,9 @@ pub const REVERSED: ReversedRange = ReversedRange {
     from: 0.0,
     to: 900.0,
 };
+
+/// In samples.
+pub const MINUTE: f32 = 48_000.0 * 60.0;
 
 fn backwards(at: u64) -> f32 {
     noise(48_000 * 30 - 1 - at)
@@ -129,6 +134,7 @@ pub fn timeline(tracks: &[Value]) -> Arc<Timeline> {
         "steady",
         "noise",
         "tone",
+        "clock",
         "slow-rate",
         "broken",
         "none",

@@ -99,8 +99,7 @@ impl Ending<'_> {
             return Some((DeleteItem::new(item.id.clone()).into(), warning));
         }
         let frames = self.take.probe.frames.filter(|frames| *frames > 0.0)?;
-        let is_held = is_clip && item.hold == Some(true);
-        if self.is_still || is_held || item.loops == Some(true) {
+        if self.is_still || item.is_held() || item.loops == Some(true) {
             return None;
         }
         let from = item.in_frame.unwrap_or(0.0);

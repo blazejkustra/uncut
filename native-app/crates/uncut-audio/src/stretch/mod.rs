@@ -8,6 +8,8 @@ use uncut_media::MediaError;
 
 use likeness::Matcher;
 
+use crate::pace::Pace;
+
 /// Samples from the middle of a piece to that of the next one, 21 ms. Pieces are twice as long.
 const HOP: usize = 1024;
 /// What of the sound before the middle of a piece is held. A piece may lie almost a hop early, and
@@ -21,7 +23,7 @@ pub type Source<'a> = dyn FnMut(i64, &mut [[f32; 2]]) -> Result<(), MediaError> 
 
 #[derive(Debug)]
 pub struct Stretch {
-    speed: f64,
+    pace: Pace,
     /// Plays the sound at half its speed or slower for this one, when it has to be slower still.
     before: Option<Box<Stretch>>,
     matcher: Matcher,
@@ -36,17 +38,17 @@ pub struct Stretch {
 }
 
 impl Stretch {
-    pub fn new(speed: f64) -> Self {
-        let steps = steps_of(speed).into_iter();
-        let made = steps.fold(None, |before, speed| {
-            Some(Self::after(before.map(Box::new), speed))
+    pub fn new(pace: &Pace) -> Self {
+        let steps = steps_of(pace).into_iter();
+        let made = steps.fold(None, |before, pace| {
+            Some(Self::after(before.map(Box::new), pace))
         });
         made.expect("one step or more")
     }
 
-    fn after(before: Option<Box<Self>>, speed: f64) -> Self {
+    fn after(before: Option<Box<Self>>, pace: Pace) -> Self {
         Self {
-            speed,
+            pace,
             before,
             matcher: Matcher::default(),
             piece: None,
@@ -58,11 +60,11 @@ impl Stretch {
     }
 
     /// The first place of the sound that is needed to play from a sample on.
-    pub fn first_place(speed: f64, from: i64) -> i64 {
-        let steps = steps_of(speed).into_iter().rev();
-        steps.fold(from, |from, speed| {
+    pub fn first_place(pace: &Pace, from: i64) -> i64 {
+        let steps = steps_of(pace).into_iter().rev();
+        steps.fold(from, |from, pace| {
             let piece = (from / HOP as i64 - 1).max(0);
-            (middle_of(piece, speed) - BEFORE).max(0)
+            (middle_of(piece, &pace) - BEFORE).max(0)
         })
     }
 
@@ -92,7 +94,7 @@ impl Stretch {
         if self.piece.is_none_or(|last| last + 1 != piece) {
             self.held.clear();
             let first = (piece - 1).max(0);
-            self.next = middle_of(first, self.speed);
+            self.next = middle_of(first, &self.pace);
             if first < piece {
                 self.go_over(first, source)?;
             }
@@ -104,14 +106,14 @@ impl Stretch {
     fn go_over(&mut self, piece: i64, source: &mut Source) -> Result<(), MediaError> {
         let hop = HOP as i64;
         let here = self.next;
-        let planned = here + (HOP as f64 * self.speed).round() as i64;
-        let from = middle_of(piece, self.speed) - BEFORE;
+        let planned = here + hop_of(piece, &self.pace);
+        let from = middle_of(piece, &self.pace) - BEFORE;
         self.hold(from, (here + hop).max(planned + 2 * hop), source)?;
         let place = |at: i64| (at - from) as usize;
         let around = |middle: i64| &self.held[place(middle - hop)..][..2 * HOP];
-        let drift = here - middle_of(piece, self.speed);
+        let drift = here - middle_of(piece, &self.pace);
         let moved = self.matcher.best_move(around(here), around(planned), drift);
-        let after_silence = middle_of(piece + 1, self.speed) + hop;
+        let after_silence = middle_of(piece + 1, &self.pace) + hop;
         self.next = moved.map_or(after_silence, |moved| planned + moved);
         let going_on = &self.held[place(here)..][..HOP];
         let coming = &self.held[place(self.next - hop)..][..HOP];
@@ -155,21 +157,29 @@ impl Stretch {
     }
 }
 
-/// The speeds that follow each other to make one, the first for the sound itself.
-fn steps_of(speed: f64) -> Vec<f64> {
+/// The paces that follow each other to make one, the first for the sound itself.
+fn steps_of(pace: &Pace) -> Vec<Pace> {
     let mut steps = Vec::new();
-    let mut left = speed;
-    while left < SLOWEST {
-        steps.push(SLOWEST);
-        left /= SLOWEST;
+    let mut left = pace.clone();
+    while left.slowest() < SLOWEST {
+        steps.push(Pace::Steady(SLOWEST));
+        left = left.times(1.0 / SLOWEST);
     }
     steps.push(left);
     steps
 }
 
 /// Where in the sound the middle of a piece lies before it is moved.
-fn middle_of(piece: i64, speed: f64) -> i64 {
-    (piece as f64 * HOP as f64 * speed).round() as i64
+fn middle_of(piece: i64, pace: &Pace) -> i64 {
+    pace.at(piece as f64 * HOP as f64).round() as i64
+}
+
+/// How far the sound goes on from a piece to the next one.
+fn hop_of(piece: i64, pace: &Pace) -> i64 {
+    match pace {
+        Pace::Steady(_) => pace.at(HOP as f64).round() as i64,
+        Pace::Ramp(_) => middle_of(piece + 1, pace) - middle_of(piece, pace),
+    }
 }
 
 /// How much of the next piece sounds, from none to all of it.
@@ -180,12 +190,19 @@ fn fade(k: usize) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    use uncut_model::SpeedKey;
+    use uncut_model::speed::SpeedCurve;
+
     use super::*;
 
     const RATE: f64 = 48_000.0;
 
     fn stretched(speed: f64, from: i64, count: usize, sound: impl Fn(f64) -> f64) -> Vec<f32> {
-        let mut stretch = Stretch::new(speed);
+        at_pace(&Pace::Steady(speed), from, count, sound)
+    }
+
+    fn at_pace(pace: &Pace, from: i64, count: usize, sound: impl Fn(f64) -> f64) -> Vec<f32> {
+        let mut stretch = Stretch::new(pace);
         let mut out = vec![[0.0; 2]; count];
         let mut source = |at: i64, into: &mut [[f32; 2]]| {
             assert!(at >= 0);
@@ -243,6 +260,28 @@ mod tests {
             let middle: f64 = (0..sound.len()).map(|k| power(k) * k as f64).sum::<f64>() / whole;
             let late = middle / RATE - 0.25;
             assert!((-earliest..0.02).contains(&late), "{speed}: {late}");
+        }
+    }
+
+    fn curve(keys: &[(f64, f64)]) -> SpeedCurve {
+        let key = |(frame, speed): &(f64, f64)| SpeedKey::new(*frame, *speed);
+        SpeedCurve::new(&keys.iter().map(key).collect::<Vec<_>>()).unwrap()
+    }
+
+    /// A click is heard early where it's slow, as at a steady speed, and on its frame elsewhere.
+    #[test]
+    fn a_ramp_keeps_the_pitch_and_its_moments() {
+        let curve = curve(&[(0.0, 1.0), (30.0, 0.2), (60.0, 1.0)]);
+        let pace = Pace::ramp(curve.clone(), 0.0, 1600.0);
+        let sound = at_pace(&pace, 0, 96_000, tone(440.0));
+        assert!((pitch_of(&sound) - 440.0).abs() < 2.5);
+        for (frame, earliest) in [(5.0, 1.0), (30.0, 4.0), (50.0, 1.5), (58.0, 1.0)] {
+            let moment = curve.source_frames(frame) / 30.0;
+            let click = |seconds: f64| (-((seconds - moment) * 400.0).powi(2)).exp();
+            let sound = at_pace(&pace, 0, 100_000, click);
+            let loudest = (0..sound.len()).max_by(|a, b| sound[*a].total_cmp(&sound[*b]));
+            let late = loudest.unwrap() as f64 / 1600.0 - frame;
+            assert!((-earliest..0.5).contains(&late), "{frame}: {late}");
         }
     }
 }

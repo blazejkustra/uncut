@@ -129,8 +129,9 @@ impl<'a> Round<'a> {
             && self.start_after(&now.id) == Some(self.start_before(item))
             && speed_of(now) == speed_of(item)
             && now.media == item.media
-            && shows_by_in_point(self.before, item)
-            && shows_by_in_point(self.after, now)
+            && is_reversed(now) == is_reversed(item)
+            && has_same_ramp(now, item)
+            && !is_still(self.before, item)
     }
 }
 
@@ -193,13 +194,19 @@ fn is_timed_alike(one: &Item, other: &Item) -> bool {
         && one.media == other.media
         && is_reversed(one) == is_reversed(other)
         && (one.loops == Some(true)) == (other.loops == Some(true))
+        && (one.hold == Some(true)) == (other.hold == Some(true))
         && has_same_ramp(one, other)
 }
 
-/// Whether an item plays its media forwards at one speed, so that its in point says what it shows.
+/// Whether an item plays its media at one speed, so that its in point says what it shows. That of a
+/// reversed one counts from the end of its media.
 pub fn shows_by_in_point(project: &Project, item: &Item) -> bool {
-    let Some(id) = &item.media else { return false };
+    !is_still(project, item) && !is_ramped(item)
+}
+
+/// Whether an item has no time of its own to play.
+fn is_still(project: &Project, item: &Item) -> bool {
+    let Some(id) = &item.media else { return true };
     let media = project.media.iter().find(|media| media.id == *id);
-    let is_still = media.is_some_and(|media| media.kind == MediaKind::Image);
-    !is_still && !is_reversed(item) && !is_ramped(item)
+    media.is_some_and(|media| media.kind == MediaKind::Image)
 }

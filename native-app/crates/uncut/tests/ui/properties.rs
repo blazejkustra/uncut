@@ -6,11 +6,11 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
-use crate::app::{App, middle};
+use crate::app::App;
 use crate::controls::choose;
 use crate::finding::music;
 use crate::formats::add_title;
-use crate::inspector::{at, flip, pick, press, slider, typed};
+use crate::inspector::{at, flip, pick, press, slider, typed, typed_length};
 use crate::real::{Place, clips, import, named};
 
 pub fn open_at(app: &mut App, lane: &str) {
@@ -152,21 +152,12 @@ fn a_clip_plays_faster_slower_on_a_ramp_and_backwards() {
     assert_eq!(length(&mut app), 240.0);
     until_light(&mut app, "half as far", 15.0, 48.0);
     typed(&mut app, "Speed", "1");
-    let is_linked = |app: &mut App| app.state()["item"]["link"].is_string();
     flip(&mut app, "Backwards");
-    let said = app.state()["toast"].clone();
-    assert_eq!(said, "The sound is unlinked and plays forwards");
-    assert!(!is_linked(&mut app));
     until_light(&mut app, "from the other end", 175.0, 212.0);
     app.picture("speed-backwards");
     flip(&mut app, "Backwards");
     until_light(&mut app, "a quarter again", 45.0, 80.0);
-    app.key("cmd+z");
-    app.key("cmd+z");
-    assert!(is_linked(&mut app), "one edit made both");
     choose(&mut app, "Ramp", "Hero");
-    let said = app.state()["toast"].clone();
-    assert_eq!(said, "The sound is unlinked and keeps its speed");
     assert_ne!(length(&mut app), 120.0);
     app.until("another place", |app| !(45.0..=80.0).contains(&light(app)));
     app.picture("speed-ramp");
@@ -411,18 +402,11 @@ fn a_length_is_typed_in_seconds_frames_or_as_a_timecode() {
     let mut app = place.with_clip(6);
     let clip = app.on_lane("V1", 30.0);
     app.click(clip);
-    let retype = |app: &mut App, words: &str| {
-        let field = app.find_role("AXIncrementor", "Length");
-        app.click(middle(&field));
-        app.key("cmd+a");
-        app.write(words);
-        app.key("return");
-    };
     for (words, frames) in [("58f", 58.0), ("2s", 60.0), ("0:03:10", 100.0)] {
-        retype(&mut app, words);
+        typed_length(&mut app, words);
         app.until(words, |app| clips(app, "V1")[0]["duration"] == frames);
     }
-    retype(&mut app, "a while");
+    typed_length(&mut app, "a while");
     app.until("the reason", |app| app.says("Can't read \"a while\""));
     app.picture("length-unread");
     assert_eq!(clips(&mut app, "V1")[0]["duration"], 100.0);

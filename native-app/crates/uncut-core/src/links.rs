@@ -90,7 +90,10 @@ impl<'a> Links<'a> {
         let item = members.iter().find(|placed| placed.item.id == id)?.item;
         let speed = |item: &Item| item.speed.unwrap_or(1.0);
         let is_comparable = |mate: &&Item| {
-            can_drift(mate) && mate.media == item.media && speed(mate) == speed(item)
+            can_drift(mate)
+                && mate.media == item.media
+                && mate.is_reversed() == item.is_reversed()
+                && speed(mate) == speed(item)
         };
         let mates = self.mates(id).map(|placed| placed.item);
         let mate = mates
@@ -161,7 +164,6 @@ pub(crate) fn name_of(item: &Item) -> Option<&str> {
 pub(crate) fn can_drift(item: &Item) -> bool {
     matches!(item.item_type, ItemType::Clip | ItemType::Audio)
         && item.media.as_ref().is_some_and(|media| !media.is_empty())
-        && item.reverse != Some(true)
         && item.speed_keys.as_ref().is_none_or(Vec::is_empty)
 }
 

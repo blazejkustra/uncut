@@ -200,11 +200,6 @@ impl Plan {
         }
     }
 
-    fn noting(self, is_so: bool, note: &'static str) -> Self {
-        let note = (is_so && !self.ops.is_empty()).then_some(note.into());
-        Self { note, ..self }
-    }
-
     fn selecting(self, select: Vec<Id>) -> Self {
         Self { select, ..self }
     }

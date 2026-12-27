@@ -136,10 +136,6 @@ fn check_sound(item: &Item) -> Result<(), String> {
         "Only a clip's sound can be detached."
     } else if item.mute == Some(true) {
         "This clip's sound is already off (detached or muted)."
-    } else if item.speed_curve().is_some() {
-        "A clip with a speed ramp plays without its sound, so there's none to detach."
-    } else if item.reverse == Some(true) {
-        "A reversed clip's sound can't be detached: play it forwards first."
     } else {
         return Ok(());
     };
@@ -148,11 +144,10 @@ fn check_sound(item: &Item) -> Result<(), String> {
 
 /// How long a clip is heard: a held one is silent past the end of its media.
 fn heard_frames(item: &Item, media_length: Option<Frame>) -> Frame {
-    let speed = item.speed.unwrap_or(1.0);
     let from = item.in_frame.unwrap_or(0.0);
     match media_length {
-        Some(length) if from + item.duration * speed > length => {
-            f64::max(1.0, ((length - from) / speed).floor())
+        Some(length) if from + item.source_span() > length => {
+            f64::max(1.0, item.local_frame(length - from).floor())
         }
         _ => item.duration,
     }
@@ -172,6 +167,11 @@ fn with_clip_sound(fields: Fields, clip: &Item, duration: Frame) -> Fields {
         .when(clip.keep_pitch == Some(false), |fields| {
             fields.flag("keepPitch", false)
         })
+        .when(clip.speed_curve().is_some(), |fields| {
+            let keys = clip.speed_keys.clone().unwrap_or_default();
+            fields.value("speedKeys", keys.to_value())
+        })
+        .when(clip.is_reversed(), |fields| fields.flag("reverse", true))
         .when(clip.loops == Some(true), |fields| fields.flag("loop", true))
         .when(gain.is_some(), |fields| {
             fields.number("gainDb", gain.unwrap_or_default())

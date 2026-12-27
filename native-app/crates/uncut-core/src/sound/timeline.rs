@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
-use uncut_model::{Frame, Id, Item, ItemType, Media, Project, Track};
+use uncut_model::{Frame, Id, Item, Media, Project, Track};
 
 use super::ducking::DuckCurve;
 use super::level::{master_gain, pan_gains, track_pan};
@@ -42,7 +42,7 @@ pub(super) struct Sound {
     pub volume: Volume,
     /// The item makes a sound at all.
     pub exists: bool,
-    /// The length of the media of a held clip, which is silent on its last picture.
+    /// The length of the media of a held item, which is silent past it.
     held_from: Option<Frame>,
 }
 
@@ -64,7 +64,7 @@ impl Sound {
         self.exists && (self.from..self.to).contains(&frame)
     }
 
-    /// Whether a held clip shows the last picture of its media.
+    /// Whether a held item is past the end of its media.
     pub fn is_held(&self, item: &Item, local: Frame) -> bool {
         self.held_from.is_some_and(|length| {
             item.in_frame.unwrap_or(0.0) + item.source_frames(local) >= length
@@ -73,9 +73,7 @@ impl Sound {
 }
 
 fn end_of_held(item: &Item, media: &Media) -> Option<Frame> {
-    let holds =
-        item.item_type == ItemType::Clip && item.hold == Some(true) && item.loops != Some(true);
-    known_length(media).filter(|_| holds)
+    known_length(media).filter(|_| item.is_held())
 }
 
 impl Sounds {

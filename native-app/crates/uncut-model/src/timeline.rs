@@ -212,11 +212,10 @@ impl Rules<'_> {
     }
 
     fn check_media_range(&mut self, item: &Item, media: &Media, path: ItemPath) {
-        let is_held = item.item_type == ItemType::Clip && item.hold == Some(true);
         if media.kind == MediaKind::Image
             || item.item_type == ItemType::Captions
             || item.loops == Some(true)
-            || is_held
+            || item.is_held()
         {
             return;
         }
@@ -246,21 +245,22 @@ impl Rules<'_> {
     }
 
     fn check_speed(&mut self, item: &Item, media: &Media, path: ItemPath) {
-        let is_reversed = item.reverse == Some(true);
-        let plays_through = item.item_type == ItemType::Clip
-            && media.kind == MediaKind::Video
-            && item.loops != Some(true)
-            && item.hold != Some(true);
+        let is_reversed = item.is_reversed();
+        let is_sound = item.item_type == ItemType::Audio;
+        let is_video = item.item_type == ItemType::Clip && media.kind == MediaKind::Video;
+        let plays_through =
+            (is_video || is_sound) && item.loops != Some(true) && item.hold != Some(true);
         if (is_reversed || item.speed_curve().is_some()) && !plays_through {
             let what = if is_reversed {
                 "reverse"
             } else {
                 "a speed ramp"
             };
+            let player = if is_sound { "sound" } else { "video clip" };
             self.add(
                 "speed-ramp",
                 path,
-                format!("{what} needs a video clip that doesn't loop or hold"),
+                format!("{what} needs a {player} that doesn't loop or hold"),
             );
         }
         if is_reversed && frames_of(media).is_none() {

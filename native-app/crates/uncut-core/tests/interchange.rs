@@ -268,7 +268,7 @@ fn ramps_reversed_held_and_looped_clips_play_the_frames_they_play_here() {
     let here = [0.0, 13.0, 40.0, 60.0].map(|frame| (30.0 + ramp.source_frames(frame)).round());
     assert_eq!(played(clips[2], &[0.0, 13.0, 40.0, 60.0]), here);
     assert!(clips[3].contains(r#"duration="4000/6000s""#));
-    assert!(clips[2].contains(r#"srcEnable="video""#));
+    assert!(!clips[2].contains("srcEnable"));
 
     let list = written(&project, TimelineFormat::Edl).text;
     assert!(list.contains("00:00:07:10 00:00:09:10 00:00:00:00 00:00:02:00\nM2   AX       -030.0"));

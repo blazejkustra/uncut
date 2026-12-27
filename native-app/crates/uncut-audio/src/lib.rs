@@ -10,6 +10,7 @@ mod live;
 mod loudness;
 mod master;
 mod mix;
+mod pace;
 mod playout;
 mod priority;
 mod silent;

@@ -4,12 +4,14 @@ use std::sync::Arc;
 use uncut_media::MediaError;
 use uncut_model::{Id, Item};
 
-use super::line::Line;
+use super::backwards::Backwards;
+use super::line::{Line, Reel, Resampler};
 use super::reader::Reader;
 use super::score::Score;
 use super::voice::{Passage, Ramp, Voice};
-use super::{OpenSound, Tape};
+use super::{OpenSound, Tape, Way};
 use crate::RATE;
+use crate::pace::Pace;
 use crate::sinc::Sinc;
 
 /// How long a sound that isn't heard any more stays open, in samples. An edit while playing goes
@@ -149,11 +151,13 @@ impl Voices {
         let reader = if is_kept {
             reader.keeping_everything()
         } else {
-            reader.keeping_for(passage.speed)
+            reader.keeping_for(passage.pace.fastest())
         };
-        let step = reel.step(reader.rate());
-        let sinc = (step != 1.0).then(|| self.sinc(step));
-        Ok(Some(Voice::new(passage, Line::new(reel, reader, sinc))))
+        let resampler = self.resampler(&reel, reader.rate());
+        Ok(Some(Voice::new(
+            passage,
+            Line::new(reel, reader, resampler),
+        )))
     }
 
     fn take_spare(
@@ -180,11 +184,34 @@ impl Voices {
         let Some(tape) = tape else {
             return Ok(None);
         };
-        let source = (self.open)(&tape.media, tape.reversed)?;
+        let copy = match tape.way {
+            Way::Copy(range) => Some(range),
+            Way::Forwards | Way::Backwards(_) => None,
+        };
+        let source = (self.open)(&tape.media, copy)?;
         Ok(source.map(|source| {
             let from = place(source.info().rate);
-            Reader::new(source, from)
+            match tape.way {
+                Way::Backwards(seconds) => {
+                    Reader::of_parts(Box::new(Backwards::new(source, seconds)), from)
+                }
+                Way::Forwards | Way::Copy(_) => Reader::new(source, from),
+            }
         }))
+    }
+
+    /// None when the file's samples are played as they are.
+    fn resampler(&mut self, reel: &Reel, rate: u32) -> Option<Resampler> {
+        match &reel.pace {
+            Pace::Steady(_) => {
+                let step = reel.fastest_step(rate);
+                (step != 1.0).then(|| Resampler::steady(self.sinc(step)))
+            }
+            Pace::Ramp(_) => {
+                let steps = Resampler::steps_up_to(reel.fastest_step(rate));
+                Some(Resampler::new(steps.map(|step| self.sinc(step)).collect()))
+            }
+        }
     }
 
     fn sinc(&mut self, step: f64) -> Arc<Sinc> {

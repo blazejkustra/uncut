@@ -84,14 +84,13 @@ impl<'a> Edges<'a> {
 }
 
 fn has_media_before(item: &Item, transition: &TimedModule) -> bool {
-    let needed = transition.duration / 2.0 * item.speed.unwrap_or(1.0);
+    let needed = transition.duration / 2.0 * item.speed_at(0.0);
     !overlaps(&transition.module) || item.in_frame.unwrap_or(0.0) >= needed
 }
 
 fn has_media_after(item: &Item, media: Option<&Media>, transition: &TimedModule) -> bool {
-    let speed = item.speed.unwrap_or(1.0);
-    let end = item.in_frame.unwrap_or(0.0) + item.duration * speed;
-    let needed = transition.duration / 2.0 * speed;
+    let end = item.in_frame.unwrap_or(0.0) + item.source_span();
+    let needed = transition.duration / 2.0 * item.speed_at(item.duration);
     let length = media.and_then(known_length);
     !overlaps(&transition.module)
         || item.loops == Some(true)

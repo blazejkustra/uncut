@@ -36,17 +36,24 @@ impl Desk {
             return Vec::new();
         }
         let fps = self.fps();
-        let speed = item.speed.unwrap_or(1.0);
         let from = item.in_frame.unwrap_or(0.0);
-        let local = |frame: Frame| (frame - from) / speed;
+        let length = self.media_of(item).and_then(known_length);
+        let backwards = length.filter(|_| item.is_reversed());
+        let local = |frame: Frame| {
+            let played = backwards.map_or(frame, |length| length - frame);
+            item.local_frame(played - from)
+        };
         let is_inside = |local: &Frame| (0.0..item.duration).contains(local);
         let looped = item.loops == Some(true);
-        let length = self.media_of(item).and_then(known_length);
         let Some(length) = length.filter(|_| looped) else {
             let locals = beats.iter().map(|beat| local(beat * fps));
-            return locals.filter(is_inside).collect();
+            let mut locals: Vec<_> = locals.filter(is_inside).collect();
+            if backwards.is_some() {
+                locals.reverse();
+            }
+            return locals;
         };
-        let end = from + item.duration * speed;
+        let end = from + item.source_span();
         let mut locals = Vec::new();
         let mut base = 0.0;
         while base < end {
@@ -100,7 +107,10 @@ impl Desk {
     ) -> Vec<Frame> {
         let item = spot.item;
         let moves_content = edge == Edge::Start && spot.is_main();
-        let Some(beats) = beats.filter(|beats| beats.of(item).is_some() && !moves_content) else {
+        let is_even = item.speed_curve().is_none() && !item.is_reversed();
+        let Some(beats) =
+            beats.filter(|beats| beats.of(item).is_some() && !moves_content && is_even)
+        else {
             return Vec::new();
         };
         let speed = item.speed.unwrap_or(1.0);

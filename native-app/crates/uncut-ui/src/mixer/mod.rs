@@ -18,7 +18,7 @@ use gpui::{
     ParentElement as _, Pixels, Render, Role, ScrollHandle, StatefulInteractiveElement as _,
     Styled as _, Window, canvas, div, px,
 };
-use uncut_model::{Id, Item, MediaKind};
+use uncut_model::{Id, MediaKind};
 
 use self::gauge::{Gauge, Meters};
 use crate::desk::Models;
@@ -110,10 +110,9 @@ impl Strips {
     }
 }
 
-/// A clip whose sound its own track plays: linked sounds and ramps leave a picture silent.
+/// A clip whose sound its own track plays: a linked sound leaves a picture silent.
 fn has_sound(clip: &Clip) -> bool {
-    let item: &Item = &clip.item;
-    let is_silent = item.mute == Some(true) || item.speed_keys.is_some();
+    let is_silent = clip.item.mute == Some(true);
     let Some(media) = clip.media.as_ref().filter(|_| !is_silent) else {
         return false;
     };

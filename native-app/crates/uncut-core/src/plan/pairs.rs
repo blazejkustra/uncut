@@ -18,7 +18,7 @@ struct SoundTrack {
 }
 
 /// The ops, and after them those that give each clip in `placed` a linked sound of its own. A clip
-/// that is silent, muted, ramped, reversed or locked stays as it is, and so do ops that can't apply.
+/// that is silent, muted or locked stays as it is, and so do ops that can't apply.
 pub fn with_sound_pairs(project: &Arc<Project>, mut ops: Vec<Op>, placed: &[Id]) -> Vec<Op> {
     let after = || {
         let linked = with_links(project, &ops).ok()?;

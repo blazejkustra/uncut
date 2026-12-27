@@ -48,7 +48,7 @@ fn job(app: &mut App, index: usize) -> Value {
     app.state()["exports"][index].clone()
 }
 
-fn wait_for(app: &mut App, index: usize, phase: &str) -> Value {
+pub fn wait_for(app: &mut App, index: usize, phase: &str) -> Value {
     wait_until(app, index, |job| job["phase"] == phase)
 }
 

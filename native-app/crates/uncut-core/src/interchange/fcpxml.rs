@@ -102,11 +102,10 @@ impl<'a> FcpxmlWriter<'a> {
         } else {
             return None;
         };
-        let plays_sound = item.mute != Some(true) && item.speed_curve().is_none();
         Some(Clip {
             item,
             part,
-            is_heard: plays_sound && self.tracks_on[track],
+            is_heard: item.mute != Some(true) && self.tracks_on[track],
         })
     }
 
