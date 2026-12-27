@@ -46,7 +46,7 @@ use crate::keymap::{Command, command_of, key_of};
 use crate::menus::{Act, Ask, On, media_menu};
 use crate::number::clock;
 use crate::parts::{
-    Button, Entry, Item, Look as _, Popups, Select, TextField, icon, leave_after_click, ring, words,
+    Button, Entry, Item, Look as _, Popups, Select, TextField, glow, icon, leave_after_click, words,
 };
 use crate::preferences::{on_preferences, prefer, preferences};
 use crate::shell::record::Record;
@@ -640,7 +640,7 @@ impl Library {
             )
             .tab_index(0)
             .cursor_pointer()
-            .focus_visible(ring)
+            .focus_visible(glow)
             .on_hover({
                 let (transport, media) = (self.models.transport.clone(), media.clone());
                 move |is_over, _, cx| {

@@ -2,7 +2,7 @@
 
 use gpui::{
     App, IntoElement, ParentElement as _, RenderImage, Styled as _, canvas, div, fill, point, px,
-    size,
+    relative, size,
 };
 use uncut_model::{Media, MediaKind};
 
@@ -55,7 +55,7 @@ pub fn over(
         div()
             .absolute()
             .inset_0()
-            .px(px(10.0))
+            .px(relative(0.08))
             .child(drawn.size_full()),
     )
 }

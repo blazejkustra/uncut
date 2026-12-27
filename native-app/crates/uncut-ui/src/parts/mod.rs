@@ -96,14 +96,26 @@ pub fn shadow(down: f32, blur: f32, alpha: f32) -> BoxShadow {
 
 /// The ring of keyboard focus: 2 points of accent, 2 points outside.
 pub fn ring(style: StyleRefinement) -> StyleRefinement {
-    let band = |colour: Rgba, spread: f32| BoxShadow {
+    style.shadow(vec![band(theme::ACCENT, 4.0), band(theme::PANEL, 2.0)])
+}
+
+/// Keyboard focus in a list whose rows touch, where a ring would be cut off.
+pub fn glow(style: StyleRefinement) -> StyleRefinement {
+    let glow = Rgba {
+        a: 0.28,
+        ..theme::ACCENT
+    };
+    style.shadow(vec![band(glow, 4.0)])
+}
+
+fn band(colour: Rgba, spread: f32) -> BoxShadow {
+    BoxShadow {
         color: colour.into(),
         offset: point(px(0.0), px(0.0)),
         blur_radius: px(0.0),
         spread_radius: px(spread),
         inset: false,
-    };
-    style.shadow(vec![band(theme::ACCENT, 4.0), band(theme::PANEL, 2.0)])
+    }
 }
 
 pub fn icon(icon: Icon, size: f32, colour: Rgba) -> Svg {

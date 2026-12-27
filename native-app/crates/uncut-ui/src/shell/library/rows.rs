@@ -15,6 +15,7 @@ use crate::assets::Icon;
 use crate::glimpse::Glimpse;
 use crate::number::clock;
 use crate::parts::{Look as _, icon, words};
+use crate::shell::media_wave;
 use crate::theme;
 use crate::timeline::board::Board;
 
@@ -143,6 +144,7 @@ impl Library {
             MediaKind::Image => Icon::Generate,
             _ => Icon::Media,
         };
+        let wave = media_wave::over(&self.models, media, poster.as_deref(), cx);
         let picture = div()
             .relative()
             .flex_none()
@@ -161,8 +163,10 @@ impl Library {
                         .object_fit(ObjectFit::Cover)
                         .rounded(theme::RADIUS_CLIP),
                 ),
+                None if wave.is_some() => it,
                 None => it.child(icon(sign, 16.0, theme::TEXT_3)),
             })
+            .children(wave)
             .children(self.scrubber(media, cx));
         let seconds = frames_of(media) / board.fps;
         let has_length = seconds > 0.0 && media.kind != MediaKind::Image;

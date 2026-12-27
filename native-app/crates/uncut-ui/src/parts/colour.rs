@@ -430,16 +430,14 @@ impl Render for Picker {
             .child(words("Hex", theme::SMALL, theme::TEXT_2))
             .child(
                 div()
+                    .flex()
+                    .items_center()
                     .w(px(88.0))
                     .h(px(theme::DENSE))
                     .rounded(theme::RADIUS_CONTROL)
                     .bg(theme::RAISED)
                     .type_size(theme::SMALL)
-                    .child(
-                        bare_input("Hex".into(), &self.hex, theme::SMALL)
-                            .h(px(24.0))
-                            .px(px(6.0)),
-                    ),
+                    .child(bare_input("Hex".into(), &self.hex, theme::SMALL).px(px(6.0))),
             );
         div()
             .id("colour-picker")

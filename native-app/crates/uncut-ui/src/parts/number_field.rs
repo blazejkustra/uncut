@@ -361,11 +361,7 @@ fn typed_box(
                 go_home(window, cx);
             }
         })
-        .child(
-            bare_input(name, input, theme::SMALL)
-                .h(px(22.0))
-                .px(px(5.0)),
-        )
+        .child(bare_input(name, input, theme::SMALL).px(px(5.0)))
 }
 
 impl NumberField {
