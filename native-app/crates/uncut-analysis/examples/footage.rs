@@ -27,6 +27,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let start = Instant::now();
     let indexer = Indexer::start(Store::open(Path::new(index)), surroundings(recents))?;
+    indexer.settle();
     indexer.project_changed(ProjectFootage::read(&folder, &name));
     indexer.settle();
     let build = since(start);

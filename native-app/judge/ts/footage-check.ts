@@ -15,6 +15,8 @@ const USAGE = `node footage-check.ts --native <footage> [--files 5000] [--seed 1
 Makes projects with that many files and their transcripts in a temporary folder. Both apps index
 them and search in them. The hits have to be the same, in the same order, in the index each made and
 in the one the TypeScript app made. Prints how long it took. Hold both slots of the machine.
+Run it with the Electron that the TypeScript app ships in (ELECTRON_RUN_AS_NODE=1 <Electron>): a
+node that has another SQLite, as Homebrew's has, rounds the scores another way.
 Build the Rust side with: cargo build --release -p uncut-analysis --example footage`;
 
 const FILES_A_PROJECT = 100;
@@ -88,7 +90,7 @@ async function tellOriginal(folder: string) {
   const recents = JSON.parse(readFileSync(join(folder, "recents.json"), "utf8"));
   const queries = JSON.parse(readFileSync(join(folder, "queries.json"), "utf8")) as Array<Asked>;
   const read = () => projectMedia(JSON.parse(readFileSync(join(recents[0].dir, "project.json"), "utf8")), recents[0].dir, recents[0].name);
-  let open: ReturnType<typeof read> | undefined = read();
+  let open: ReturnType<typeof read> | undefined;
   const begun = performance.now();
   const store = new FootageStore(join(folder, "original.db"));
   const indexer = new FootageIndexer({
@@ -101,6 +103,9 @@ async function tellOriginal(folder: string) {
     delayMs: 0,
   });
   indexer.schedule();
+  await indexer.settled();
+  open = read();
+  indexer.projectChanged();
   await indexer.settled();
   const build = since(begun);
   const indexed = indexer.status().everywhere;

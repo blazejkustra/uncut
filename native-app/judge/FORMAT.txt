@@ -358,6 +358,8 @@ Run from anywhere with Node 24. Needs the packages of the app: `pnpm install --f
                                        the same hits in the same order, in the index each made and in one
                                        that both read. Prints the times, the memory and the idle CPU.
                                        The program: cargo build --release -p uncut-analysis --example footage
+                                       Run by the Electron of the TypeScript app (ELECTRON_RUN_AS_NODE=1),
+                                       as SQLite in Homebrew's node rounds the scores another way.
 
   node ts/sounds.ts                    the projects, media and mixes of sounds/ (section 10). With
                                        --compare <folder of recorded mixes> it changes nothing and shows
