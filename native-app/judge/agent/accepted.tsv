@@ -33,3 +33,7 @@ measured sound, colour and place	results.12.result.content.0.measured.frames.*	t
 measured sound, colour and place	results.13.result.content.0.measured.*	the picture is the one that our renderer draws; the untouched clip measures as the colours it was made of (44, 88, 152), which the TypeScript app misses by up to 6
 measured sound, colour and place	results.14.result.content.0.measured.frames.0.background	one step of 255 in the red of a flat picture
 measured sound, colour and place	results.15.result.content.0.measured.frames.0.background	one step of 255 in the red of a flat picture
+asking before a big change	card.edit.lines.*	the card says what will be done once the user agrees
+every change when the user says no	card.edit.lines.*	the card says what will be done once the user agrees
+exports that aren't made	card.permission.why	a folder that any message of the chat names counts
+exports for the user	card.permission.why	a folder that any message of the chat names counts

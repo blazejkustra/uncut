@@ -228,7 +228,7 @@ export const LOOKING: ReadonlyArray<Scenario> = [
     plan: [WRONG_FILMS, [film({ folder: "Movies", name: "Refused" })], [film({ folder: "Movies" })]],
     run: async (play) => {
       await shootFilm(play);
-      await asked(play, "Export it", { allow: false });
+      await asked(play, "Make the film", { allow: false });
       await asked(play, "Export it to Movies", { allow: false }, { access: "ask" });
       await asked(play, "Look", { allow: true }, { access: "look" });
     },
@@ -246,7 +246,7 @@ export const LOOKING: ReadonlyArray<Scenario> = [
     ],
     run: async (play) => {
       await shootFilm(play);
-      await asked(play, "Export it");
+      await asked(play, "Make the film");
       await asked(play, "Export the marked part to Desktop", { allow: true }, { ranges: { marks: { from: 0, to: 20 } } });
       await asked(play, "A master in ~/Desktop", { allow: true });
       play.noteFolder("home/Movies");
