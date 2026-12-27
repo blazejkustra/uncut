@@ -518,3 +518,4 @@ app is `uncut-server`, built with --release (UNCUT_NATIVE_SERVER names another o
                                        time and memory, as the rows of BASELINE
   node ts/export-faults.ts             break the exporter in a copy; its tests must notice each. Run it
                                        from a clean checkout and hold the machine's lock, it builds
+  node ts/graphics-faults.ts           the same for scripts, components, shaders and motion blur in the engine
