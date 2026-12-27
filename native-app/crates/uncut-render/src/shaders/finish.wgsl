@@ -23,8 +23,7 @@ struct Finish {
   // Where a vignette begins, as a share of the way to the corners, and how dark it is there.
   vignette: vec2f,
   grain: f32,
-  // Whether `third` holds the lattice of the grain. Else it holds the grain itself.
-  has_lattice: u32,
+  grain_seed: u32,
   // Where the upper bar ends and the lower one begins.
   bars: vec2f,
   // The canvas pixel of the first pixel of the copy of what lies beneath.
@@ -33,10 +32,14 @@ struct Finish {
   blend: u32,
   // 0 lays it on the canvas, 1 keeps colours and alpha apart for the next step, 2 joins them.
   output: u32,
+  // How many pixels one of a canvas with a shorter side of 1080 is.
+  grain_unit: f32,
 }
 
 const LUMA = vec3f(0.2126, 0.7152, 0.0722);
-const GRAIN_FREQUENCY = 0.65;
+// The clumps of film grain on a canvas whose shorter side has 1080 pixels.
+const FINE_CLUMP = 1.5;
+const COARSE_CLUMP = 3.0;
 
 // `scaled` is the same colour, which beside an edge may be greener than green.
 fn keyed(finish: Finish, colour: vec4f, scaled: vec3f) -> vec4f {
@@ -96,38 +99,44 @@ fn masked(finish: Finish, at: vec2f) -> f32 {
   return select(share, 1.0 - share, finish.mask_inverts != 0u);
 }
 
-// The noise of SVG's feTurbulence. `third` holds a gradient for the grey and one for the alpha at each
-// point of its lattice, which repeats.
-fn lattice(cell: vec2i, way: vec2f) -> vec2f {
-  let gradients = textureLoad(third, cell & vec2i(255), 0);
-  return vec2f(dot(gradients.xy, way), dot(gradients.zw, way));
+fn random_at(cell: vec2i, seed: u32) -> f32 {
+  var state = bitcast<vec3u>(vec3i(cell, 0)) + vec3u(0u, 0u, seed);
+  state = state * 1664525u + 1013904223u;
+  state.x += state.y * state.z;
+  state.y += state.z * state.x;
+  state.z += state.x * state.y;
+  state ^= state >> vec3u(16u);
+  state.x += state.y * state.z;
+  return f32(state.x >> 8u) / 8388607.5 - 1.0;
 }
 
-fn noise(at: vec2f) -> vec2f {
-  let cell = vec2i(floor(at));
-  let f = fract(at);
+// Smooth noise around 0 with a deviation of 1, in clumps this many pixels large. Clumps smaller than a
+// pixel melt into it, though less than they really would: a small preview has to show them too.
+fn clumps(at: vec2f, side: f32, seed: u32) -> f32 {
+  let turned = vec2f(0.8 * at.x - 0.6 * at.y, 0.6 * at.x + 0.8 * at.y) / max(side, 1.0);
+  let cell = vec2i(floor(turned));
+  let f = fract(turned);
   let ease = f * f * (3.0 - 2.0 * f);
-  let upper = mix(lattice(cell, f), lattice(cell + vec2i(1, 0), f - vec2f(1.0, 0.0)), ease.x);
-  let lower = mix(lattice(cell + vec2i(0, 1), f - vec2f(0.0, 1.0)), lattice(cell + vec2i(1, 1), f - 1.0), ease.x);
-  return mix(upper, lower, ease.y);
+  let upper = mix(random_at(cell, seed), random_at(cell + vec2i(1, 0), seed), ease.x);
+  let lower = mix(random_at(cell + vec2i(0, 1), seed), random_at(cell + vec2i(1, 1), seed), ease.x);
+  return mix(upper, lower, ease.y) / 0.43 * sqrt(min(side, 1.0));
 }
 
-// Its first pixel is one step into the lattice, as in the browser.
-fn grain_from_lattice(pixel: vec2f) -> vec4f {
-  let place = (pixel + 0.5) * GRAIN_FREQUENCY;
-  let sum = noise(place) + noise(place * 2.0) / 2.0;
-  let grey_and_alpha = clamp(sum * 0.5 + 0.5, vec2f(0.0), vec2f(1.0));
-  let light = grey_and_alpha.x;
-  let grey = select(1.055 * pow(light, 1.0 / 2.4) - 0.055, light * 12.92, light <= 0.0031308);
-  return vec4f(vec3f(grey), 1.0) * grey_and_alpha.y;
-}
-
-fn grain_over(finish: Finish, at: vec2f) -> vec4f {
-  let pixel = at - finish.dressed.xy;
-  if finish.has_lattice != 0u {
-    return grain_from_lattice(pixel) * finish.grain;
+// Film grain makes a colour a bit lighter or darker: not at all in black, most in the middle, little and
+// in smaller clumps in the lights.
+fn grained(finish: Finish, colour: vec3f, at: vec2f) -> vec3f {
+  if finish.grain <= 0.0 {
+    return colour;
   }
-  return textureLoad(third, vec2i(floor(pixel)), 0) * finish.grain;
+  let light = clamp(dot(colour, LUMA), 0.0, 1.0);
+  let place = at - finish.dressed.xy;
+  let fine = clumps(place, FINE_CLUMP * finish.grain_unit, finish.grain_seed);
+  let coarse = clumps(place, COARSE_CLUMP * finish.grain_unit, finish.grain_seed ^ 0x5bd1e995u);
+  let share = mix(0.75, 0.25, light);
+  let noise = (coarse * share + fine * (1.0 - share)) / length(vec2f(share, 1.0 - share));
+  let strength = 1.7 * (1.0 - exp(-3.0 * light)) * (1.0 - 0.85 * light);
+  let change = noise * strength * finish.grain / max(light, 1e-3);
+  return clamp(colour * max(1.0 + change, 0.0), vec3f(0.0), vec3f(1.0));
 }
 
 // A smooth step in 8 straight pieces, as the gradient of the TypeScript app has it.
@@ -141,20 +150,15 @@ fn vignette_at(finish: Finish, at: vec2f) -> f32 {
   return finish.vignette.y * mix(levels.x, levels.y, fract(step));
 }
 
-// Bars over a vignette over grain.
+// Bars over a vignette.
 fn overlay(finish: Finish, at: vec2f) -> vec4f {
   if at.y < finish.bars.x || at.y > finish.bars.y {
     return vec4f(0.0, 0.0, 0.0, 1.0);
   }
-  var above = vec4f(0.0);
-  if finish.grain > 0.0 {
-    above = grain_over(finish, at);
-  }
   if finish.vignette.y > 0.0 {
-    let dark = vignette_at(finish, at);
-    above = vec4f(above.rgb * (1.0 - dark), above.a + dark - above.a * dark);
+    return vec4f(0.0, 0.0, 0.0, vignette_at(finish, at));
   }
-  return above;
+  return vec4f(0.0);
 }
 
 fn mixed_with(mode: u32, below: vec3f, above: vec3f) -> vec3f {
@@ -170,7 +174,8 @@ fn mixed_with(mode: u32, below: vec3f, above: vec3f) -> vec3f {
 
 // The last step of a picture: what is written for a colour with a straight alpha at a point of the
 // canvas texture, of which `share` shows.
-fn finished(finish: Finish, colour: vec4f, at: vec2f, share: f32) -> vec4f {
+fn finished(finish: Finish, plain: vec4f, at: vec2f, share: f32) -> vec4f {
+  let colour = vec4f(grained(finish, plain.rgb, at), plain.a);
   let joined = vec4f(colour.rgb * colour.a, colour.a);
   if finish.output != 0u {
     return select(joined * share, colour, finish.output == 1u);

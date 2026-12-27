@@ -274,6 +274,69 @@ fn a_clip_on_a_see_through_canvas_mixes_with_nothing() {
     }
 }
 
+/// The mean of the greens of a flat colour under grain, and their deviation from it.
+fn speckled(grey: u8, amount: f64, local: f64, size: (u32, u32)) -> (Picture, f64, f64) {
+    let effects = ClipEffects {
+        grain: Some(amount),
+        ..ClipEffects::default()
+    };
+    let layer = Layer {
+        local,
+        ..clip("a", WHOLE, effects)
+    };
+    let ground = flat((64, 36), [grey, grey, grey, 255]);
+    let picture = drawn(&plan(CANVAS, vec![layer]), &[("a", &ground)], size);
+    let greens = || {
+        picture
+            .rgba
+            .iter()
+            .skip(1)
+            .step_by(4)
+            .map(|g| f64::from(*g))
+    };
+    let count = greens().count() as f64;
+    let mean = greens().sum::<f64>() / count;
+    let spread = greens().map(|green| (green - mean).powi(2)).sum::<f64>() / count;
+    (picture, mean, spread.sqrt())
+}
+
+#[test]
+fn film_grain_speckles_colours_and_leaves_them_as_light_as_they_are() {
+    let usual = 0.35;
+    for size in [CANVAS, (960, 540)] {
+        let (_, black, none) = speckled(0, 1.0, 0.0, size);
+        assert_eq!((black, none), (0.0, 0.0), "black stays black");
+        let spreads = [30, 110, 235].map(|grey| {
+            let (_, mean, spread) = speckled(grey, usual, 0.0, size);
+            assert!((mean - f64::from(grey)).abs() < 1.0, "{grey} became {mean}");
+            spread
+        });
+        let [dark, middle, light] = spreads;
+        assert!(middle > 6.0, "it shows: {spreads:?}");
+        assert!(
+            dark < middle && light < middle,
+            "most in the middle: {spreads:?}"
+        );
+    }
+    let [first, next] = [0.0, 1.0].map(|local| speckled(110, usual, local, SMALL).0);
+    assert!(first != next, "every frame has its own");
+}
+
+#[test]
+fn a_blur_leaves_no_dark_edge() {
+    let grey = flat((64, 36), BELOW);
+    let effects = ClipEffects {
+        blur: Some(20.0),
+        ..ClipEffects::default()
+    };
+    let picture = drawn(
+        &plan(CANVAS, vec![clip("a", WHOLE, effects)]),
+        &[("a", &grey)],
+        SMALL,
+    );
+    assert!(is_close(pixel(&picture, 0, 0), BELOW, 1));
+}
+
 #[test]
 fn a_mask_shows_its_shape_or_all_but_it() {
     let white = flat((64, 36), [255; 4]);

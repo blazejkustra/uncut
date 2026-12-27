@@ -2,7 +2,6 @@
 
 mod finish;
 mod grades;
-mod grain;
 mod plate;
 mod recipe;
 mod seen;
@@ -11,7 +10,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
 use uncut_core::clip_box::Size;
-use uncut_core::effects::{BlendMode, ClipEffects};
+use uncut_core::effects::{BlendMode, ClipEffects, grain_frame};
 use uncut_media::Frame;
 use uncut_scene::BLUR_REACH;
 use uncut_scene::kurbo::Rect;
@@ -30,7 +29,6 @@ use crate::{Layer, ShaderUse};
 pub(crate) use finish::Finish;
 use finish::{Mix, is_dressed};
 use grades::Grades;
-use grain::Grain;
 use plate::{Onto, Plate};
 use recipe::Recipe;
 use seen::SeenNow;
@@ -54,7 +52,6 @@ pub(crate) struct Clip<'a> {
 pub(crate) struct Clips {
     shaders: shaded::Effects,
     grades: Grades,
-    grain: Grain,
     kept: HashMap<String, Kept>,
 }
 
@@ -103,7 +100,6 @@ enum Part {
 impl Clips {
     pub fn begin(&mut self) {
         self.grades.begin();
-        self.grain.begin();
         for kept in self.kept.values_mut() {
             kept.is_used = false;
         }
@@ -116,12 +112,10 @@ impl Clips {
             }
             kept.is_used
         });
-        self.grain.forget_unused(textures);
     }
 
     pub fn clear(&mut self) {
         self.grades.clear();
-        self.grain.clear();
         self.kept.clear();
     }
 
@@ -146,7 +140,6 @@ impl Clips {
                 effects,
                 picture: &picture,
                 part: *part,
-                scale: ground.scale,
             };
             self.lay_part(shop, &laid, ground);
         }
@@ -195,7 +188,7 @@ impl Clips {
         let clip = laid.clip;
         let sigma = clip.layer.cut.blur * ground.scale.1;
         let mix = Mixing::of(laid.effects.blend, laid.part);
-        let finish = self.finish(laid, ground.scale);
+        let finish = laid.finish(ground);
         if sigma <= 0.0 {
             let Some(area) = pixels_of(clip.shown.seen, ground.area()) else {
                 return;
@@ -229,21 +222,6 @@ impl Clips {
         lay_mixed(shop, ground, soft, clip.cover(ground), mix);
     }
 
-    fn finish(&self, laid: &Laid, scale: (f64, f64)) -> Finish {
-        let shown = &laid.clip.shown;
-        let mut finish = Finish::plain();
-        if let Picture::Footage { recipe, .. } = laid.picture {
-            finish = recipe.graded(recipe.keyed(finish));
-        }
-        if let Some(mask) = &laid.effects.mask {
-            finish = finish.masked(mask, shown.frame, scale);
-        }
-        if laid.part != Part::Picture && is_dressed(laid.effects) {
-            finish = finish.dressed(laid.effects, shown.seen, scale);
-        }
-        finish
-    }
-
     fn draw(
         &mut self,
         shop: &mut Workshop,
@@ -252,16 +230,9 @@ impl Clips {
         finish: Finish,
         (beneath, blend): (Option<&Region>, Blend),
     ) {
-        let grain = laid.has_grain().then(|| {
-            let clip = laid.clip;
-            self.grain
-                .at(shop, clip.layer.local, clip.shown.seen, laid.scale)
-        });
-        let finish = finish.with_lattice(grain.as_ref().is_some_and(|grain| grain.is_lattice));
         let beside = beneath.map(|region| &region.sheet.view);
-        let beside = beside.or(grain.as_ref().map(|grain| &grain.view));
         if laid.part == Part::Overlay {
-            overlay(shop, place, finish, beside);
+            overlay(shop, place, finish);
             return;
         }
         match laid.picture {
@@ -444,13 +415,26 @@ struct Laid<'a> {
     effects: &'a ClipEffects,
     picture: &'a Picture,
     part: Part,
-    /// Pixels per canvas pixel.
-    scale: (f64, f64),
 }
 
 impl Laid<'_> {
-    fn has_grain(&self) -> bool {
-        self.effects.grain.is_some() && self.part != Part::Picture
+    fn finish(&self, ground: &Ground) -> Finish {
+        let shown = &self.clip.shown;
+        let mut finish = Finish::plain();
+        if let Picture::Footage { recipe, .. } = self.picture {
+            finish = recipe.graded(recipe.keyed(finish));
+        }
+        if let Some(mask) = &self.effects.mask {
+            finish = finish.masked(mask, shown.frame, ground.scale);
+        }
+        if let Some(amount) = self.effects.grain.filter(|_| self.part != Part::Overlay) {
+            let frame = grain_frame(self.clip.layer.local);
+            finish = finish.grained(amount, frame, shown.seen, ground.sheet.size);
+        }
+        if self.part != Part::Picture && is_dressed(self.effects) {
+            finish = finish.dressed(self.effects, shown.seen, ground.scale);
+        }
+        finish
     }
 }
 
@@ -607,16 +591,13 @@ fn lay_mixed(shop: &mut Workshop, ground: &mut Ground, picture: Region, cover: C
     ground.before = Before::Keep;
 }
 
-/// Grain, a vignette and bars alone.
-fn overlay(shop: &mut Workshop, place: &Place, finish: Finish, grain: Option<&TextureView>) {
+/// A vignette and bars alone.
+fn overlay(shop: &mut Workshop, place: &Place, finish: Finish) {
     let values = plate::overlay_values(place.cover.starting_at(place.corner), finish);
-    let pictures = grain.map(|grain| [grain; 3]);
     shop.draw(&Draw {
         program: Program::Overlaid,
         values: &values,
-        pictures: pictures
-            .as_ref()
-            .map_or(&[], |pictures| pictures.as_slice()),
+        pictures: &[],
         volume: None,
         to: place.to,
         format: WORKING,

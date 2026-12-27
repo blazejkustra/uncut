@@ -10,6 +10,10 @@ use crate::theme::ThemeStyle;
 const DOWN: f64 = 180.0;
 /// The side of a tile of film grain, in canvas pixels.
 const GRAIN: f64 = 240.0;
+/// What the noise is multiplied by at full grain on a colour that shows it best.
+const STRONGEST: f64 = 1.4;
+/// The share of that which even black and white show.
+const FAINTEST: f64 = 0.3;
 
 pub fn solid_node(visual: &Visual, project: &Project, theme: &ThemeStyle) -> Node {
     let (width, height) = (project.canvas.width, project.canvas.height);
@@ -21,23 +25,39 @@ pub fn solid_node(visual: &Visual, project: &Project, theme: &ThemeStyle) -> Nod
         None => [0.0, 0.0, width, height],
     };
     let props = visual.item.props.as_ref();
-    let ground = Node::rect(fill(props, theme, [width, height])).at(x, y, width, height);
+    let fill = fill(props, theme, [width, height]);
+    let light = f64::from(fill.luma()).clamp(0.0, 1.0);
+    let ground = Node::rect(fill).at(x, y, width, height);
     let noise = props.and_then(|props| props.get("noise"));
     let noise = noise.and_then(|noise| noise.as_f64()).unwrap_or(0.0);
     if noise <= 0.0 {
         return ground;
     }
-    let children = vec![ground.moved(-x, -y), grain(noise.min(1.0), [width, height])];
+    let specks = grain(noise.min(1.0), light, [width, height]);
+    let children = vec![ground.moved(-x, -y), specks];
     Node::group(children).at(x, y, width, height)
 }
 
-/// Film grain in tiles, the same on every frame. Browsers count the places of its noise from one.
-fn grain(amount: f64, [w, h]: [f64; 2]) -> Node {
+/// Film grain in tiles, the same on every frame: as many light specks as dark ones, so that a ground
+/// this light stays as light as it was. Browsers count the places of its noise from one.
+fn grain(amount: f64, light: f64, [w, h]: [f64; 2]) -> Node {
+    let strength = (1.0 - libm::exp(-3.0 * light)) * (1.0 - 0.85 * light);
+    let step = STRONGEST * amount * strength.max(FAINTEST);
+    let lighter = step / (1.0 - light).max(step);
+    let darker = step / light.max(step);
+    let specks = |id: &str, colour: u8, slope: f64| {
+        format!(
+            r##"<filter id="{id}"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="3" stitchTiles="stitch"/><feOffset dx="-1" dy="-1"/><feColorMatrix values="0 0 0 0 {colour} 0 0 0 0 {colour} 0 0 0 0 {colour} 0 0 0 {slope} {}"/></filter>"##,
+            slope / -2.0
+        )
+    };
     let markup = format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}">
-<filter id="n"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="3" stitchTiles="stitch"/><feOffset dx="-1" dy="-1"/><feColorMatrix type="saturate" values="0"/></filter>
-<pattern id="p" width="{GRAIN}" height="{GRAIN}" patternUnits="userSpaceOnUse"><rect width="{GRAIN}" height="{GRAIN}" filter="url(#n)" opacity="{amount}"/></pattern>
-<rect width="{w}" height="{h}" fill="url(#p)"/></svg>"##
+{}{}
+<pattern id="p" width="{GRAIN}" height="{GRAIN}" patternUnits="userSpaceOnUse"><rect width="{GRAIN}" height="{GRAIN}" filter="url(#l)"/><rect width="{GRAIN}" height="{GRAIN}" filter="url(#d)"/></pattern>
+<rect width="{w}" height="{h}" fill="url(#p)"/></svg>"##,
+        specks("l", 1, lighter),
+        specks("d", 0, -darker),
     );
     drawing(markup, [0.0, 0.0, w, h])
 }

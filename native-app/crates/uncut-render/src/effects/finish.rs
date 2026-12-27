@@ -9,9 +9,11 @@ const GRADES: u32 = 2;
 const CLAMPS: u32 = 4;
 const NO_CHANNEL: u32 = 3;
 const LUMA: [f64; 3] = [0.2126, 0.7152, 0.0722];
-/// How opaque grain and the corners of a vignette are at the most.
-const GRAIN: f64 = 0.4;
+/// How far grain moves a colour at the most, as a deviation.
+const GRAIN: f64 = 0.11;
+/// How opaque the corners of a vignette are at the most.
 const VIGNETTE: f64 = 0.9;
+const USUAL_SIDE: f64 = 1080.0;
 
 /// The same as `Finish` in `finish.wgsl`.
 #[repr(C)]
@@ -30,12 +32,13 @@ pub(crate) struct Finish {
     mask_feather: f32,
     vignette: [f32; 2],
     grain: f32,
-    has_lattice: u32,
+    grain_seed: u32,
     bars: [f32; 2],
     below: [f32; 2],
     blend: u32,
     output: u32,
-    rest: [u32; 2],
+    grain_unit: f32,
+    rest: u32,
 }
 
 /// What a draw leaves behind.
@@ -124,11 +127,10 @@ impl Finish {
         }
     }
 
-    /// Grain, a vignette and bars on the part of the picture that is seen.
+    /// A vignette and bars on the part of the picture that is seen.
     pub fn dressed(self, effects: &ClipEffects, seen: Rect, (across, down): (f64, f64)) -> Self {
         let mut dressed = Self {
-            dressed: [seen.x0, seen.y0, seen.x1, seen.y1].map(|value| value as f32),
-            grain: effects.grain.map_or(0.0, |amount| GRAIN * amount) as f32,
+            dressed: corners(seen),
             ..self
         };
         if let Some(vignette) = effects.vignette {
@@ -145,19 +147,14 @@ impl Finish {
         dressed
     }
 
-    /// Grain alone, at full strength, over a picture of this size.
-    pub fn grain((width, height): (f64, f64)) -> Self {
+    /// Grain on the part of the picture that is seen, for a frame of the clip on a canvas texture of
+    /// this size.
+    pub fn grained(self, amount: f64, frame: u32, seen: Rect, (width, height): (u32, u32)) -> Self {
         Self {
-            dressed: [0.0, 0.0, width as f32, height as f32],
-            grain: 1.0,
-            has_lattice: 1,
-            ..Self::plain()
-        }
-    }
-
-    pub fn with_lattice(self, has_lattice: bool) -> Self {
-        Self {
-            has_lattice: u32::from(has_lattice),
+            dressed: corners(seen),
+            grain: (GRAIN * amount) as f32,
+            grain_seed: frame,
+            grain_unit: (f64::from(width.min(height)) / USUAL_SIDE) as f32,
             ..self
         }
     }
@@ -179,9 +176,13 @@ impl Finish {
     }
 }
 
+fn corners(rect: Rect) -> [f32; 4] {
+    [rect.x0, rect.y0, rect.x1, rect.y1].map(|value| value as f32)
+}
+
 /// Whether anything lies on the picture.
 pub(crate) fn is_dressed(effects: &ClipEffects) -> bool {
-    effects.grain.is_some() || effects.vignette.is_some() || effects.letterbox.is_some()
+    effects.vignette.is_some() || effects.letterbox.is_some()
 }
 
 fn chroma_of([red, green, blue]: [f64; 3]) -> (f64, f64) {

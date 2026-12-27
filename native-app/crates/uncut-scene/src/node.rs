@@ -65,7 +65,7 @@ pub enum Fill {
 
 impl Fill {
     /// How light it is on average, 0 to 1.
-    pub(crate) fn luma(&self) -> f32 {
+    pub fn luma(&self) -> f32 {
         match self {
             Self::Solid(color) => color.luma(),
             Self::Linear { stops, .. } | Self::Radial { stops, .. } | Self::Conic { stops, .. } => {

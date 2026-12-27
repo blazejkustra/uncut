@@ -112,22 +112,22 @@ transition-boxed-treated-blur-early	474	transition	transitions-boxed
 transition-boxed-treated-clock-early	514	transition	transitions-boxed
 transition-boxed-treated-zoom-early	554	transition	transitions-boxed
 transition-boxed-treated-slide-up-early	594	transition	transitions-boxed
-effect-blur	3	effect	effects-alone
-effect-blur-next	4	effect	effects-alone
+effect-blur	3	effect	effects-alone	meant: a blur goes up to the edge of its picture, the TypeScript app darkens it there
+effect-blur-next	4	effect	effects-alone	meant: a blur goes up to the edge of its picture, the TypeScript app darkens it there
 effect-blur-least	9	effect	effects-alone
-effect-blur-most	15	effect	effects-alone
+effect-blur-most	15	effect	effects-alone	meant: a blur goes up to the edge of its picture, the TypeScript app darkens it there
 effect-sharpen	21	effect	effects-alone
 effect-sharpen-least	27	effect	effects-alone
 effect-sharpen-most	33	effect	effects-alone
 effect-vignette	39	effect	effects-alone
 effect-vignette-least	45	effect	effects-alone
 effect-vignette-most	51	effect	effects-alone
-effect-grain	57	effect	effects-alone
+effect-grain	57	effect	effects-alone	meant: grain speckles the colours under it, the TypeScript app lays a grey veil over them
 effect-grain-least	63	effect	effects-alone
-effect-grain-most	69	effect	effects-alone
-effect-glow	75	effect	effects-alone
+effect-grain-most	69	effect	effects-alone	meant: grain speckles the colours under it, the TypeScript app lays a grey veil over them
+effect-glow	75	effect	effects-alone	meant: a glow shows at its default, the TypeScript app leaves it faint
 effect-glow-least	81	effect	effects-alone
-effect-glow-most	87	effect	effects-alone
+effect-glow-most	87	effect	effects-alone	meant: a glow shows at its default, the TypeScript app leaves it faint
 effect-rgb-split	93	effect	effects-alone
 effect-rgb-split-least	99	effect	effects-alone
 effect-rgb-split-most	105	effect	effects-alone
@@ -216,36 +216,36 @@ effect-chroma-key-blue	165	effect	effects-composites
 effect-chroma-key-red	171	effect	effects-composites
 effect-chroma-key-dressed	177	effect	effects-composites
 effect-chroma-key-sharp	183	effect	effects-composites
-effect-chroma-key-glow	189	effect	effects-composites
-effect-stack-eight	3	effect	effects-together
-effect-stack-eight-next	4	effect	effects-together
-effect-stack-full	9	effect	effects-together
-effect-stack-all	15	effect	effects-together
-effect-stack-rounded	21	effect	effects-together
+effect-chroma-key-glow	189	effect	effects-composites	meant: a glow shows at its default, the TypeScript app leaves it faint
+effect-stack-eight	3	effect	effects-together	meant: its grain, its glow and the edge of its blur differ, as in the cases of each alone
+effect-stack-eight-next	4	effect	effects-together	meant: its grain, its glow and the edge of its blur differ, as in the cases of each alone
+effect-stack-full	9	effect	effects-together	meant: its grain, its glow and the edge of its blur differ, as in the cases of each alone
+effect-stack-all	15	effect	effects-together	meant: its grain, its glow and the edge of its blur differ, as in the cases of each alone
+effect-stack-rounded	21	effect	effects-together	meant: its grain, its glow and the edge of its blur differ, as in the cases of each alone
 effect-zoomed-blur	27	effect	effects-together
 effect-zoomed-pixelate	33	effect	effects-together
 effect-zoomed-sharpen	39	effect	effects-together
 effect-zoomed-look	45	effect	effects-together
-effect-zoomed-stack	51	effect	effects-together
-effect-covering-stack	57	effect	effects-together
+effect-zoomed-stack	51	effect	effects-together	meant: its grain, its glow and the edge of its blur differ, as in the cases of each alone
+effect-covering-stack	57	effect	effects-together	meant: its grain, its glow and the edge of its blur differ, as in the cases of each alone
 effect-covering-mirror	63	effect	effects-together
 effect-mirror-shake	69	effect	effects-together
 effect-pulse-blur	75	effect	effects-together
-effect-still-glow	81	effect	effects-together
-effect-portrait-letterbox	87	effect	effects-together
+effect-still-glow	81	effect	effects-together	meant: a glow shows at its default, the TypeScript app leaves it faint
+effect-portrait-letterbox	87	effect	effects-together	meant: its grain, its glow and the edge of its blur differ, as in the cases of each alone
 effect-shader	93	effect	effects-together
-effect-shader-stack	99	effect	effects-together
+effect-shader-stack	99	effect	effects-together	meant: its grain, its glow and the edge of its blur differ, as in the cases of each alone
 effect-faded	105	effect	effects-together
-effect-twenty-overlays	3	effect	effects-overlays
+effect-twenty-overlays	3	effect	effects-overlays	meant: its grain, its glow and the edge of its blur differ, as in the cases of each alone
 effect-bt601-plain	3	effect	effects-sources
 effect-bt601-look	9	effect	effects-sources
 effect-bt601-blur	15	effect	effects-sources
 effect-untagged-plain	21	effect	effects-sources
 effect-untagged-look	27	effect	effects-sources
-effect-untagged-blur	33	effect	effects-sources
+effect-untagged-blur	33	effect	effects-sources	meant: a blur goes up to the edge of its picture, the TypeScript app darkens it there
 effect-hlg-look	3	effect	effects-hdr
-effect-hlg-blur	9	effect	effects-hdr
-effect-hlg-glow	15	effect	effects-hdr
+effect-hlg-blur	9	effect	effects-hdr	meant: a blur goes up to the edge of its picture, the TypeScript app darkens it there
+effect-hlg-glow	15	effect	effects-hdr	meant: a glow shows at its default, the TypeScript app leaves it faint
 effect-hlg-sharpen-split	21	effect	effects-hdr
 effect-hlg-pixelate	27	effect	effects-hdr
 effect-hlg-shake	33	effect	effects-hdr
@@ -255,8 +255,8 @@ effect-hlg-key	51	effect	effects-hdr
 effect-hlg-shader	57	effect	effects-hdr
 effect-hlg-zoomed	63	effect	effects-hdr
 effect-pq-mastered-look	69	effect	effects-hdr
-effect-pq-mastered-blur	75	effect	effects-hdr
-effect-pq-mastered-glow	81	effect	effects-hdr
+effect-pq-mastered-blur	75	effect	effects-hdr	meant: a blur goes up to the edge of its picture, the TypeScript app darkens it there
+effect-pq-mastered-glow	81	effect	effects-hdr	meant: a glow shows at its default, the TypeScript app leaves it faint
 effect-pq-mastered-sharpen-split	87	effect	effects-hdr
 effect-pq-mastered-pixelate	93	effect	effects-hdr
 effect-pq-mastered-shake	99	effect	effects-hdr
@@ -274,13 +274,13 @@ effect-pq-quarter-size	33	effect	effects-hdr-sizes
 effect-pq-mastered-full-size	39	effect	effects-hdr-sizes
 effect-pq-mastered-half-size	45	effect	effects-hdr-sizes
 effect-pq-mastered-quarter-size	51	effect	effects-hdr-sizes
-effect-smaller-blur	3	effect	effects-smaller
+effect-smaller-blur	3	effect	effects-smaller	meant: a blur goes up to the edge of its picture, the TypeScript app darkens it there
 effect-smaller-sharpen	9	effect	effects-smaller
-effect-smaller-glow	15	effect	effects-smaller
+effect-smaller-glow	15	effect	effects-smaller	meant: a glow shows at its default, the TypeScript app leaves it faint
 effect-smaller-rgb-split	21	effect	effects-smaller
 effect-smaller-pixelate	27	effect	effects-smaller
 effect-smaller-shake	33	effect	effects-smaller
-effect-smaller-grain	39	effect	effects-smaller
+effect-smaller-grain	39	effect	effects-smaller	meant: grain speckles the colours under it, the TypeScript app lays a grey veil over them
 effect-smaller-letterbox	45	effect	effects-smaller
 effect-smaller-mask	51	effect	effects-smaller
 move-blur-in	5	effect	moves

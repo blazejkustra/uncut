@@ -38,7 +38,7 @@ pub(crate) enum Program {
     Blocks,
     /// The bright parts of a picture, in half its size.
     Bright,
-    /// Grain, a vignette and bars without the picture under them.
+    /// A vignette and bars without the picture under them.
     Overlaid,
     Lay,
     Solid,

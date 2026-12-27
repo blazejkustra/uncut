@@ -169,7 +169,7 @@ pub(crate) struct Look<'a> {
     pub finish: Finish,
     /// The clip's own colour table, for a finish that looks colours up.
     pub grades: Option<&'a TextureView>,
-    /// The lattice of its grain, or a copy of what is beneath for a finish that mixes with it.
+    /// A copy of what is beneath for a finish that mixes with it.
     pub beside: Option<&'a TextureView>,
     pub blend: Blend,
 }

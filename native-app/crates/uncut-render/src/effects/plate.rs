@@ -105,7 +105,7 @@ impl Plate {
             plate.glow = Some((plate.glowing(shop, glow, around), glow.amount));
         }
         if recipe.blur > 0.0 {
-            let part = part_of(shop, seen, seen.expand(), 1.0);
+            let part = part_of(shop, seen, whole_picture, 1.0);
             let sharp = plate.redrawn(shop, part, Output::Joined);
             let soft = shop.blurred(&sharp.picture.sheet, recipe.blur);
             plate = Self {

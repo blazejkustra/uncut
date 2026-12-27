@@ -24,6 +24,9 @@ struct Values {
 }
 @group(0) @binding(0) var<uniform> values: Values;
 
+// How bright the light around the brightest parts gets, before it nears white.
+const GLOW_GAIN = 2.2;
+
 fn picture_at(at: vec2i) -> vec4f {
   let inside = clamp(at, vec2i(0), vec2i(values.size) - 1);
   return textureLoad(first, inside / i32(values.block) - vec2i(values.corner), 0);
@@ -57,7 +60,8 @@ fn treated(at: vec2i) -> vec4f {
 
 fn glowing(colour: vec3f, at: vec2f) -> vec3f {
   let place = (at - values.glow_corner) / 2.0 / vec2f(textureDimensions(second));
-  let light = textureSampleLevel(second, smooth_sampler, place, 0.0).rgb * values.glow;
+  let bright = textureSampleLevel(second, smooth_sampler, place, 0.0).rgb;
+  let light = 1.0 - exp(-GLOW_GAIN * values.glow * bright);
   return colour + light - colour * light;
 }
 

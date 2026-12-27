@@ -168,7 +168,7 @@ moves-keyed-70	370	component	film-6
 background-plain-70	70	component	film-7
 background-linear-70	145	component	film-7
 background-radial-70	220	component	film-7
-background-grain-70	295	component	film-7
+background-grain-70	295	component	film-7	meant: grain speckles the colours under it, the TypeScript app lays a grey veil over them
 rounded-solid-70	70	component	film-8
 rounded-grown-70	145	component	film-8
 rounded-popping-70	220	component	film-8
