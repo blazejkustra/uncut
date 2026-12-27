@@ -332,7 +332,7 @@ fn a_change_is_written_while_others_follow() {
     let mut keys = ["up", "down"].into_iter().cycle();
     app.until("written", |app| {
         app.key(keys.next().unwrap());
-        file.exists()
+        std::fs::read_to_string(&file).is_ok_and(|text| text.contains("\"snapping\": false"))
     });
     app.kill();
     let mut app = App::start(&["--sample", "film", "--preferences", path]);
