@@ -17,7 +17,10 @@ export type Plan = ReadonlyArray<ReadonlyArray<Record<string, unknown>>>;
 export interface Scenario {
   readonly name: string;
   readonly plan: Plan;
+  /** `<scratch>` as in the plan. */
   readonly variables?: Record<string, string>;
+  /** What the server finds when it starts. */
+  readonly prepare?: (play: Play) => void;
   readonly run: (play: Play) => Promise<void>;
 }
 
@@ -67,6 +70,7 @@ export class Play {
   }
 
   async begin() {
+    this.scenario.prepare?.(this);
     this.server = await this.start({ dataFolder: this.path("data"), variables: this.variables() });
     this.server.follow("agent.subscribe", (state) => this.see(state));
     this.watched = new Watched();
@@ -85,8 +89,13 @@ export class Play {
       FAKE_PLAN: this.path("plan.json"),
       FAKE_PROMPT_LOG: this.path("prompts.jsonl"),
       FAKE_RESULT_LOG: this.path("results.jsonl"),
-      ...this.scenario.variables,
+      ...this.scenarioVariables(),
     };
+  }
+
+  private scenarioVariables() {
+    const given = Object.entries(this.scenario.variables ?? {});
+    return Object.fromEntries(given.map(([name, value]) => [name, value.replaceAll("<scratch>", this.scratch)]));
   }
 
   private see(state: any) {

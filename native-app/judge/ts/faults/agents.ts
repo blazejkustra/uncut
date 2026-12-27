@@ -191,4 +191,18 @@ export const AGENT_FAULTS: ReadonlyArray<SourceFault> = [
     replace: "edits_by_hand(&changes(&|edit| reader.is_own(edit)), revision)",
     caughtBy: recorded,
   },
+  {
+    name: "a beat is told without where its clip starts",
+    file: "uncut-analysis/src/agent_tools/beats.rs",
+    find: "round(self.start + (seconds * fps - self.first) / speed)",
+    replace: "round((seconds * fps - self.first) / speed)",
+    caughtBy: recorded,
+  },
+  {
+    name: "an agent can't start an analysis",
+    file: "uncut-server/src/agents/mod.rs",
+    find: "            analyzer: Some(Arc::new(analyzer)),\n",
+    replace: "",
+    caughtBy: recorded,
+  },
 ];

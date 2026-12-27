@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { ANALYSES } from "./analyses.ts";
 import type { Scenario } from "./play.ts";
 
 const READ = { tool: "project_read", args: {} };
@@ -635,4 +636,5 @@ export const SCENARIOS: ReadonlyArray<Scenario> = [
       await play.over(4);
     },
   },
+  ...ANALYSES,
 ];
