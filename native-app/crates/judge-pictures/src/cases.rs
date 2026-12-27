@@ -9,10 +9,12 @@ pub struct Case {
     pub rule: String,
     /// The folder of the project.
     pub project: String,
+    /// Why it is known to be outside its rule. It neither passes nor fails until it is right.
+    pub open: Option<String>,
 }
 
-/// Lines of a name, a frame, a rule and a project, which is called as the case when it isn't given.
-/// A `#` starts a note.
+/// Lines of a name, a frame, a rule, a project, which is called as the case when it isn't given, and
+/// why the case is open. A `#` starts a note.
 pub fn read(path: &Path) -> Result<Vec<Case>> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
@@ -35,7 +37,8 @@ fn case(line: &str) -> Result<Case> {
     Ok(Case {
         frame: next()?.parse()?,
         rule: next()?.to_owned(),
-        project: format!("{}.uncut", next().unwrap_or(&name)),
+        project: format!("{}.uncut", fields.next().unwrap_or(&name)),
+        open: fields.next().map(str::to_owned),
         name,
     })
 }

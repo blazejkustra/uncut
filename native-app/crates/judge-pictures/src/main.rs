@@ -125,7 +125,10 @@ fn judge_scenes(cli: &Cli, tolerances: &Tolerances) -> Result<Option<bool>> {
         let verdict = verdict.with_context(|| scene.name.clone())?;
         let is_right = verdict.faults.is_empty();
         let mark = if is_right { "ok  " } else { "FAIL" };
-        println!("{mark} {:<24} {}", scene.name, verdict.worst);
+        println!(
+            "{mark} {:<24} {}   as an export {}",
+            scene.name, verdict.worst, verdict.worst_size
+        );
         for fault in &verdict.faults {
             println!("     {}: {}", fault.moment, fault.what);
         }
@@ -161,18 +164,34 @@ fn judge_films(cli: &Cli, tolerances: &Tolerances, set: &Set) -> Result<Option<b
     results.sort_by(|a, b| a.2.similarity.total_cmp(&b.2.similarity));
     println!("worst first: similarity, largest difference of a region, difference of the box");
     for (case, faults, likeness) in &results {
-        let verdict = if faults.is_empty() { "ok  " } else { "FAIL" };
+        let verdict = Verdict::of(case, faults);
         println!(
-            "{verdict} {:<24} {likeness}  {}",
+            "{} {:<24} {likeness}  {}",
+            verdict.mark(),
             case.name,
             faults.join(", ")
         );
+        match (verdict, &case.open) {
+            (Verdict::Open, Some(why)) => println!("     known and open: {why}"),
+            (Verdict::Right, Some(_)) => println!("     no longer open: its note can go"),
+            _ => {}
+        }
     }
-    let passed = results
-        .iter()
-        .filter(|(_, faults, _)| faults.is_empty())
-        .count();
+    let count = |wanted| {
+        let verdicts = results
+            .iter()
+            .map(|(case, faults, _)| Verdict::of(case, faults));
+        verdicts.filter(|verdict| *verdict == wanted).count()
+    };
+    let (passed, open, failed) = (
+        count(Verdict::Right),
+        count(Verdict::Open),
+        count(Verdict::Wrong),
+    );
     println!("{passed} of {} within their tolerances", results.len());
+    if open > 0 {
+        println!("{open} known and open, which don't count as passed");
+    }
     if skipped > 0 {
         println!(
             "SKIPPED {skipped} cases: there is no {}. {} makes it.",
@@ -185,8 +204,34 @@ fn judge_films(cli: &Cli, tolerances: &Tolerances, set: &Set) -> Result<Option<b
         println!("FAIL {name}: another picture when drawn in another order");
     }
     Ok(Some(
-        passed == results.len() && !results.is_empty() && changed.is_empty(),
+        failed == 0 && !results.is_empty() && changed.is_empty(),
     ))
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Verdict {
+    Right,
+    /// Outside its rule, as the list of the cases says.
+    Open,
+    Wrong,
+}
+
+impl Verdict {
+    fn of(case: &Case, faults: &[String]) -> Self {
+        match (faults.is_empty(), &case.open) {
+            (true, _) => Self::Right,
+            (false, Some(_)) => Self::Open,
+            (false, None) => Self::Wrong,
+        }
+    }
+
+    fn mark(self) -> &'static str {
+        match self {
+            Self::Right => "ok  ",
+            Self::Open => "OPEN",
+            Self::Wrong => "FAIL",
+        }
+    }
 }
 
 /// The cases whose picture depends on what was drawn before them.

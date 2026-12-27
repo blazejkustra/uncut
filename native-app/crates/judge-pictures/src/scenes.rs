@@ -73,6 +73,8 @@ pub struct Fault {
 
 pub struct Verdict {
     pub worst: Likeness,
+    /// The preview against the export made as small.
+    pub worst_size: Likeness,
     pub faults: Vec<Fault>,
 }
 
@@ -150,7 +152,7 @@ impl Stage {
     ) -> Result<Verdict> {
         let (approved, shrunk) = (tolerances.of(APPROVED)?, tolerances.of(SHRUNK)?);
         let mut faults = Vec::new();
-        let mut worst: Option<Likeness> = None;
+        let (mut likenesses, mut sizes) = (Vec::new(), Vec::new());
         let mut forwards = self.load(scene)?;
         let mut drawn = Vec::new();
         for seconds in &scene.moments {
@@ -176,12 +178,8 @@ impl Stage {
                 sheet::write(&sheet, &out.join(file_name(scene, *seconds)))?;
                 sheet::write(&large, &out.join("large").join(file_name(scene, *seconds)))?;
             }
-            if worst
-                .as_ref()
-                .is_none_or(|worst| likeness.similarity < worst.similarity)
-            {
-                worst = Some(likeness);
-            }
+            likenesses.push(likeness);
+            sizes.push(from_large);
             drawn.push((*seconds, picture));
         }
         let mut backwards = self.load(scene)?;
@@ -195,7 +193,8 @@ impl Stage {
             }
         }
         Ok(Verdict {
-            worst: worst.context("no moments")?,
+            worst: worst_of(likenesses).context("no moments")?,
+            worst_size: worst_of(sizes).context("no moments")?,
             faults,
         })
     }
@@ -203,6 +202,16 @@ impl Stage {
     fn picture_of(&self, scene: &Scene, seconds: f64) -> PathBuf {
         self.folder.join(file_name(scene, seconds))
     }
+}
+
+/// The least similarity and the largest differences of all.
+fn worst_of(all: Vec<Likeness>) -> Option<Likeness> {
+    all.into_iter().reduce(|one, other| Likeness {
+        similarity: one.similarity.min(other.similarity),
+        colour: one.colour.max(other.colour),
+        edge: one.edge.max(other.edge),
+        ..one
+    })
 }
 
 fn file_name(scene: &Scene, seconds: f64) -> String {
