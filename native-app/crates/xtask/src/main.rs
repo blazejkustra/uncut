@@ -1,7 +1,7 @@
 mod cargo;
 mod check_deps;
 mod children;
-mod dist;
+mod packing;
 mod gate;
 mod licences;
 mod lock;
@@ -39,7 +39,7 @@ enum Task {
     /// Run the tests of all crates, several test files side by side
     Test,
     /// Make the app, its disk image and the zip for updates out of a release build
-    Dist(dist::Args),
+    Dist(packing::Args),
     /// Run fmt, clippy, tests, judges, check-children, check-writes, check-deps and licences under the machine lock
     Gate,
 }
@@ -66,7 +66,7 @@ fn main() -> anyhow::Result<()> {
         Task::Size => size::run(),
         Task::Tone => tone::run(),
         Task::Test => tests::run(),
-        Task::Dist(args) => dist::run(&args),
+        Task::Dist(args) => packing::run(&args),
         Task::Gate => gate::run(),
     }
 }
