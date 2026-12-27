@@ -91,11 +91,12 @@ impl EncodeSettings {
     }
 
     /// How many pictures the Mac's encoder makes from one that can be decoded on its own to the
-    /// next. In a calm video those are nearly all of the file, so Standard has as few as x264.
+    /// next. In a calm video those are nearly all of the file, so Draft and Standard have as few as
+    /// x264, which makes High.
     pub fn group_on_the_mac(&self) -> u32 {
-        let is_standard = self.codec == Codec::H264 && self.quality == Quality::Standard;
+        let is_below_high = self.codec == Codec::H264 && self.quality != Quality::High;
         match self.bitrate {
-            None if is_standard => 250,
+            None if is_below_high => 250,
             _ => 12,
         }
     }
