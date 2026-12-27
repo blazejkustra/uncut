@@ -3,6 +3,7 @@
 
 mod adopt;
 mod canvas;
+mod folders;
 mod job;
 mod luts;
 mod names;
@@ -28,8 +29,8 @@ use uncut_protocol::{
 };
 use uuid::Uuid;
 
-pub(crate) use adopt::{Adopted, Adoption, NotAdopted};
 pub(crate) use adopt::stored_path;
+pub(crate) use adopt::{Adopted, Adoption, NotAdopted};
 pub(crate) use takes::{AddedTake, NewTake, TakeFile};
 
 use crate::refusals;
@@ -153,7 +154,10 @@ impl Imports {
             .spawn(move || {
                 for message in waiting {
                     match message {
-                        Message::Import(request, tell) => importer.run(&request, tell),
+                        Message::Import(mut request, tell) => {
+                            request.paths = folders::opened(request.paths);
+                            importer.run(&request, tell);
+                        }
                         Message::Stop => break,
                     }
                 }

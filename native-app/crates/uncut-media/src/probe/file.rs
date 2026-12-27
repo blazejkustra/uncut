@@ -57,9 +57,7 @@ pub fn check_path(path: &Path) -> Result<(), &'static str> {
     }
     match fs::metadata(path) {
         Err(_) => Err("The file doesn't exist."),
-        Ok(metadata) if metadata.is_dir() => {
-            Err("Folders can't be imported yet; drop the files inside.")
-        }
+        Ok(metadata) if metadata.is_dir() => Err("There is no footage in this folder."),
         Ok(metadata) if !metadata.is_file() => Err("Not a regular file."),
         Ok(_) => Ok(()),
     }
