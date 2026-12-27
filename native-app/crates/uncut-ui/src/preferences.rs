@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use gpui::{App, Global};
@@ -219,17 +219,30 @@ impl Preferences {
 
 struct Shared {
     now: Preferences,
-    keeper: Arc<dyn Keeper>,
-    has_changed: bool,
+    writer: Arc<Writer>,
+    /// How often they changed since the start.
+    changes: u64,
     /// The next write has the changes until then.
     is_write_due: Cell<bool>,
 }
 
-impl Shared {
-    fn write(now: &Preferences, keeper: &dyn Keeper) {
+/// Writes one state at a time, and none that is older than what is written.
+struct Writer {
+    keeper: Arc<dyn Keeper>,
+    /// The change up to which all is written.
+    written: Mutex<u64>,
+}
+
+impl Writer {
+    fn write(&self, now: &Preferences, change: u64) {
+        let mut written = self.written.lock().unwrap_or_else(PoisonError::into_inner);
+        if change <= *written {
+            return;
+        }
         let text = serde_json::to_string_pretty(now).map_err(|error| error.to_string());
-        if let Err(error) = text.and_then(|text| keeper.write(&text)) {
-            eprintln!("The preferences were not kept: {error}");
+        match text.and_then(|text| self.keeper.write(&text)) {
+            Ok(()) => *written = change,
+            Err(error) => eprintln!("The preferences were not kept: {error}"),
         }
     }
 }
@@ -251,15 +264,16 @@ pub fn install(keeper: Arc<dyn Keeper>, cx: &mut App) {
     let now = keeper.read().map(|text| Preferences::from_text(&text));
     cx.set_global(Shared {
         now: now.unwrap_or_default(),
-        keeper,
-        has_changed: false,
+        writer: Arc::new(Writer {
+            keeper,
+            written: Mutex::new(0),
+        }),
+        changes: 0,
         is_write_due: Cell::new(false),
     });
     cx.on_app_quit(|cx| {
         let shared = cx.global::<Shared>();
-        if shared.has_changed {
-            Shared::write(&shared.now, &*shared.keeper);
-        }
+        shared.writer.write(&shared.now, shared.changes);
         async {}
     })
     .detach();
@@ -278,7 +292,7 @@ pub fn prefer(cx: &mut App, change: impl FnOnce(&mut Preferences)) {
     }
     let shared = cx.global_mut::<Shared>();
     shared.now = next;
-    shared.has_changed = true;
+    shared.changes += 1;
     if !shared.is_write_due.replace(true) {
         write_soon(cx);
     }
@@ -288,12 +302,12 @@ fn write_soon(cx: &App) {
     cx.spawn(async move |cx| {
         let worker = cx.background_executor().clone();
         worker.timer(WRITE_AFTER).await;
-        let (now, keeper) = cx.update(|cx| {
+        let (now, change, writer) = cx.update(|cx| {
             let shared = cx.global::<Shared>();
             shared.is_write_due.set(false);
-            (shared.now.clone(), shared.keeper.clone())
+            (shared.now.clone(), shared.changes, shared.writer.clone())
         });
-        let write = async move { Shared::write(&now, &*keeper) };
+        let write = async move { writer.write(&now, change) };
         worker.spawn(write).await;
     })
     .detach();
@@ -309,6 +323,8 @@ pub fn on_preferences<V: 'static>(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::{Receiver, Sender, channel};
+
     use super::*;
     use crate::keymap::{Command, Preset};
 
@@ -327,6 +343,60 @@ mod tests {
         });
         let text = serde_json::to_string(&kept).unwrap();
         assert_eq!(Preferences::from_text(&text), kept);
+    }
+
+    /// Its first write goes on until it is told to end.
+    struct SlowKeeper {
+        kept: Mutex<Vec<String>>,
+        started: Sender<()>,
+        may_end: Mutex<Receiver<()>>,
+    }
+
+    impl Keeper for SlowKeeper {
+        fn read(&self) -> Option<String> {
+            None
+        }
+
+        fn write(&self, text: &str) -> Result<(), String> {
+            if self.kept.lock().unwrap().is_empty() {
+                self.started.send(()).unwrap();
+                self.may_end.lock().unwrap().recv().unwrap();
+            }
+            self.kept.lock().unwrap().push(text.to_owned());
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_slow_write_ends_before_a_newer_one_and_an_older_one_never_follows() {
+        let (started, has_started) = channel();
+        let (end, may_end) = channel();
+        let keeper = Arc::new(SlowKeeper {
+            kept: Mutex::default(),
+            started,
+            may_end: Mutex::new(may_end),
+        });
+        let writer = Writer {
+            keeper: keeper.clone(),
+            written: Mutex::new(0),
+        };
+        let lasting = |seconds| Preferences {
+            photo_seconds: seconds,
+            ..Preferences::default()
+        };
+        std::thread::scope(|scope| {
+            scope.spawn(|| writer.write(&lasting(1.0), 1));
+            has_started.recv().unwrap();
+            scope.spawn(|| writer.write(&lasting(3.0), 3));
+            std::thread::sleep(Duration::from_millis(50));
+            end.send(()).unwrap();
+        });
+        writer.write(&lasting(2.0), 2);
+        let kept = keeper.kept.lock().unwrap();
+        let seconds = kept
+            .iter()
+            .map(|text| Preferences::from_text(text).photo_seconds);
+        assert_eq!(seconds.collect::<Vec<_>>(), [1.0, 3.0]);
     }
 
     #[test]
