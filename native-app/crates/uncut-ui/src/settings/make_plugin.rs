@@ -14,7 +14,7 @@ use super::plugins::problem_of;
 use super::programs::to_run;
 use super::rows::{Group, Row, free, row, strip};
 use crate::assets::Icon;
-use crate::parts::{Button, Popups, Segments, TextField, sheet, words};
+use crate::parts::{Button, Look as _, Popups, Segments, TextField, sheet, words};
 use crate::setup::{SetupOrder, machine, order};
 use crate::theme;
 
@@ -252,7 +252,7 @@ fn fact((name, about): &Fact) -> Row {
         .py(px(4.0))
         .child(
             words(*name, theme::SMALL, theme::TEXT)
-                .font_family(theme::MONO)
+                .code()
                 .w(px(NAMES))
                 .flex_none(),
         )
@@ -279,7 +279,7 @@ fn code(text: &'static str) -> Row {
         .id(text)
         .role(Role::Label)
         .aria_label(text)
-        .font_family(theme::MONO)
+        .code()
         .my(px(4.0))
         .px(px(10.0))
         .py(px(7.0))

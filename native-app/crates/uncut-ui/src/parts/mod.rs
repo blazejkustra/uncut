@@ -61,6 +61,12 @@ pub trait Look: Styled + Sized {
         self.font_features(figures())
     }
 
+    /// Text to read or copy character by character: the font would join "--" into one line.
+    fn code(self) -> Self {
+        self.font_family(theme::MONO)
+            .font_features(FontFeatures::disable_ligatures())
+    }
+
     /// Cut short in the middle: the ends of file names tell takes apart.
     fn file_name(self) -> Self {
         self.overflow_hidden()

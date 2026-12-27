@@ -8,7 +8,7 @@ use gpui::{
 use uncut_protocol::{AskedSkill, BrandTrustProjectSkills, ProjectSkillsAsk, TrustSkills};
 
 use crate::desk::Models;
-use crate::parts::{Button, Popups, Scrollbar, bottom_fade, sheet, words};
+use crate::parts::{Button, Look as _, Popups, Scrollbar, bottom_fade, sheet, words};
 use crate::theme;
 
 const WIDTH: f32 = 560.0;
@@ -108,7 +108,7 @@ fn code(lines: impl IntoIterator<Item = String>) -> AnyElement {
         words(line, theme::SMALL, theme::TEXT_2).whitespace_normal()
     });
     div()
-        .font_family(theme::MONO)
+        .code()
         .px(px(10.0))
         .py(px(8.0))
         .rounded(theme::RADIUS_CONTROL)

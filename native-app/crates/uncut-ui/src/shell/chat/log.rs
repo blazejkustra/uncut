@@ -24,11 +24,7 @@ pub fn prose() -> TextViewStyle {
         ..Default::default()
     };
     let mut block = gpui::StyleRefinement::default();
-    block = block
-        .bg(theme::LANE)
-        .p(px(10.0))
-        .font_family(theme::MONO)
-        .text_size(px(12.0));
+    block = block.bg(theme::LANE).p(px(10.0)).code().text_size(px(12.0));
     TextViewStyle::default()
         .paragraph_gap(rems(0.5))
         .heading_font_size(|level, _| if level <= 2 { px(15.0) } else { px(14.0) })
@@ -171,7 +167,7 @@ impl Chat {
     fn inside(&self, id: &str, step: &Step, cx: &mut Context<Self>) -> AnyElement {
         let input = (!step.input.is_empty()).then(|| {
             let id = SharedString::from(format!("{id}-input"));
-            readable(id, step.input.clone(), theme::SMALL, theme::TEXT_2).font_family(theme::MONO)
+            readable(id, step.input.clone(), theme::SMALL, theme::TEXT_2).code()
         });
         let colour = match step.is_thinking {
             true => theme::TEXT_2,

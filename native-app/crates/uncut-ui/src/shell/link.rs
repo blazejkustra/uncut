@@ -228,7 +228,7 @@ impl LinkDialog {
             .pr(px(4.0))
             .rounded(theme::RADIUS_CONTROL)
             .bg(theme::RAISED)
-            .child(words(INSTALL, theme::BODY, theme::TEXT).font_family(theme::MONO))
+            .child(words(INSTALL, theme::BODY, theme::TEXT).code())
             .child(
                 Button::icon("copy-command", Icon::Copy, "Copy the command").on_press(
                     |_, window, cx| {

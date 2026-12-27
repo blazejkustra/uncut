@@ -11,7 +11,7 @@ use super::Settings;
 use super::plugins::problem_of;
 use super::programs::{agents, tools};
 use super::rows::{Group, Row, free, row};
-use crate::parts::{Button, Segments, Switch, TextField, words};
+use crate::parts::{Button, Look as _, Segments, Switch, TextField, words};
 use crate::setup::{OutsideAgents, Secret, ServiceKey, SetupOrder, machine, order};
 use crate::theme;
 
@@ -192,7 +192,7 @@ impl Settings {
                 .id("setup-text")
                 .role(Role::Label)
                 .aria_label(shown)
-                .font_family(theme::MONO)
+                .code()
                 .whitespace_normal()
                 .p(px(10.0))
                 .rounded(theme::RADIUS_CONTROL)

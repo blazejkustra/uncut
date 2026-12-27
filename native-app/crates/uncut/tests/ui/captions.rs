@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use crate::app::{App, At, middle};
 use crate::real::clips;
+use crate::settings::at_page;
 use crate::studio::named;
 use crate::talk::{Talk, revision};
 
@@ -115,6 +116,22 @@ fn each_of_the_eight_styles_shows_and_is_one_edit() {
         ));
     }
     assert_eq!(looks.len(), STYLES.len());
+}
+
+#[test]
+fn new_captions_get_the_style_chosen_in_the_settings() {
+    let talk = Talk::new();
+    let mut app = talk.read();
+    at_page(&mut app, "Editing");
+    app.press("Default style, As chosen when making them");
+    app.press("Karaoke");
+    app.key("escape");
+    make(&mut app);
+    select(&mut app);
+    let made = item(&mut app)["style"].clone();
+    app.press("Karaoke");
+    app.wait();
+    assert_eq!(item(&mut app)["style"], made);
 }
 
 #[test]

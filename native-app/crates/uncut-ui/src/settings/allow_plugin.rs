@@ -8,7 +8,7 @@ use gpui::{
 };
 
 use crate::assets::Icon;
-use crate::parts::{Button, Popups, Scrollbar, bottom_fade, icon, sheet, words};
+use crate::parts::{Button, Look as _, Popups, Scrollbar, bottom_fade, icon, sheet, words};
 use crate::setup::{Plugin, PluginState, SetupOrder, Terms, machine, order};
 use crate::theme;
 
@@ -103,7 +103,7 @@ fn runs(command: &[String]) -> AnyElement {
             .pl(px(if index == 0 { 0.0 } else { 14.0 }))
     });
     let block = div()
-        .font_family(theme::MONO)
+        .code()
         .px(px(10.0))
         .py(px(7.0))
         .rounded(theme::RADIUS_CONTROL)

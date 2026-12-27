@@ -7,7 +7,7 @@ use gpui::{
 
 use super::rows::{Group, Row, free};
 use crate::assets::Icon;
-use crate::parts::{Button, icon, words};
+use crate::parts::{Button, Look as _, icon, words};
 use crate::setup::{Program, ProgramKind, ProgramState, SetupOrder, SetupState, machine, order};
 use crate::theme;
 
@@ -65,7 +65,7 @@ pub fn to_run(program: &str, command: impl Into<SharedString>) -> AnyElement {
         .id(command.clone())
         .role(Role::Label)
         .aria_label(format!("Run this in Terminal: {command}"))
-        .font_family(theme::MONO)
+        .code()
         .whitespace_normal()
         .flex_1()
         .min_w_0();

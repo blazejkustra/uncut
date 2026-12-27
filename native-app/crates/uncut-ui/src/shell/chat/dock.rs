@@ -468,7 +468,7 @@ impl Chat {
                 .on_press(move |_, _, cx| talk.update(cx, |talk, cx| talk.toggle(&id, cx)))
         });
         let code = readable("command", shown, Type(12.0, 17.0), theme::TEXT_2)
-            .font_family(theme::MONO)
+            .code()
             .px(px(10.0))
             .py(px(8.0))
             .rounded(theme::RADIUS_ROW)

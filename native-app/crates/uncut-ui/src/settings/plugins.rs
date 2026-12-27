@@ -213,7 +213,7 @@ impl Settings {
             .with_icon(Icon::Plus)
             .named("Add a plugin from a folder or from git")
             .on_press(move |_, window, cx| add_plugin::open(&view, window, cx));
-        let guide = Button::quiet("plugin-guide", "Read the guide")
+        let guide = Button::secondary("plugin-guide", "Read the guide")
             .named("Read how to make a plugin")
             .on_press(cx.listener(|this, _, _, cx| this.show_guide(true, cx)));
         groups.push(Group::new(

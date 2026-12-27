@@ -19,7 +19,9 @@ use super::{row, rows};
 use crate::assets::Icon;
 use crate::desk::{Models, Section};
 use crate::menus::show_media;
-use crate::parts::{Button, Popups, Select, Switch, TextField, Toast, icon, ring, words};
+use crate::parts::{
+    Button, Look as _, Popups, Select, Switch, TextField, Toast, icon, ring, words,
+};
 use crate::theme;
 
 const LOOK_AGAIN: Duration = Duration::from_secs(8);
@@ -263,7 +265,7 @@ impl Devices {
             .bg(theme::RAISED)
             .child(
                 words(ARGENT_INSTALL, theme::SMALL, theme::TEXT)
-                    .font_family(theme::MONO)
+                    .code()
                     .truncate(),
             )
             .child(

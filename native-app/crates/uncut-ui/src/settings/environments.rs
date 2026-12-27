@@ -14,7 +14,7 @@ use crate::assets::Icon;
 use crate::environments::{
     Adding, Environment, EnvironmentOrder, Reach, SshSteps, use_environment, use_this_mac,
 };
-use crate::parts::{Button, Entry, Item, Popups, TextField, sentence, sheet, words};
+use crate::parts::{Button, Entry, Item, Look as _, Popups, TextField, sentence, sheet, words};
 use crate::setup::{Secret, SetupOrder, machine, order};
 use crate::theme;
 
@@ -45,7 +45,7 @@ fn about(known: &Environment) -> String {
         Reach::Unknown => address.clone(),
         Reach::Checking => format!("{address}. Connecting…"),
         Reach::Reachable(who) => format!("{address}. {who}."),
-        Reach::Unreachable(why) => format!("{address}. Can't connect: {why}"),
+        Reach::Unreachable(why) => format!("{address}. {why}"),
     };
     let warning = known.warning.iter().map(|warning| format!(" {warning}"));
     state + &warning.collect::<String>()
@@ -155,10 +155,8 @@ impl Settings {
                 ssh,
             ),
         ];
-        let known = Group::untitled(rows).note(
-            "Projects, footage and agents stay on the machine in use. The picture and the sound \
-             play here.",
-        );
+        let known = Group::untitled(rows)
+            .note("Projects, footage and agents stay on the machine in use. You watch from here.");
         let problem = problem_of(&state);
         problem
             .into_iter()
@@ -309,11 +307,12 @@ fn command(id: &'static str, about: &'static str, text: &str) -> impl IntoElemen
         .id(shown.clone())
         .role(Role::Label)
         .aria_label(shown)
-        .font_family(theme::MONO)
+        .code()
         .whitespace_normal()
         .flex_1()
         .min_w_0()
-        .p(px(10.0))
+        .px(px(10.0))
+        .py(px(6.0))
         .rounded(theme::RADIUS_CONTROL)
         .bg(theme::LANE);
     div()

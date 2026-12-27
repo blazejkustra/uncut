@@ -11,6 +11,7 @@ use crate::preferences::{
     PHOTO_SECONDS, Preferences, TEXT_SECONDS, TRANSITION_SECONDS, prefer, preferences,
 };
 use crate::setup::{SetupOrder, machine, order};
+use crate::shell::Rail;
 use crate::updates::{check_now, restart, updates};
 
 const PRIVACY: &str = "https://github.com/blazejkustra/uncut#privacy";
@@ -45,12 +46,22 @@ pub fn general(cx: &App) -> Vec<Group> {
     let reset = Button::secondary("reset-panels", "Reset")
         .named("Reset panel sizes")
         .on_press(|_, _, cx| prefer(cx, |it| it.panels = None));
+    let is_usual = preferences(cx).rail == Rail::default();
+    let sections = Button::secondary("reset-sections", "Reset")
+        .named("Reset library sections")
+        .disabled(is_usual.then_some("They are as usual"))
+        .on_press(|_, _, cx| prefer(cx, |it| it.rail = Rail::default()));
     vec![
         Group::untitled(vec![
             row(
                 "Panel sizes",
                 "The library, the Inspector, the chat and the timeline as they were at first.",
                 reset,
+            ),
+            row(
+                "Library sections",
+                "In their first order, with none of them hidden.",
+                sections,
             ),
             fact("Autosave", "Every change, to project.json"),
         ]),
@@ -165,7 +176,7 @@ pub fn privacy(cx: &App) -> Vec<Group> {
     })
     .disabled(usage.locked.clone());
     let about = |what: &str| usage.locked.clone().unwrap_or_else(|| what.to_string());
-    let page = Button::quiet("privacy-page", "Read more")
+    let page = Button::secondary("privacy-page", "Read more")
         .named("Read more about privacy")
         .on_press(|_, _, cx| cx.open_url(PRIVACY));
     vec![Group::untitled(vec![
