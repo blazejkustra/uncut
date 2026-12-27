@@ -41,8 +41,8 @@ use uncut_protocol::{
     BootedDevice, CaptureStarted, CaptureState, RecordFlow, SaveMulti, SaveTake, SavedMulti,
     SavedTake, StartCapture, WhichDevice,
 };
-use uncut_protocol::{MissingMedia, Relink, Relinked};
 use uncut_protocol::{CloneVoice, VoiceStarted, VoicesState, WhichVoice};
+use uncut_protocol::{MissingMedia, Relink, Relinked};
 use uncut_protocol::{Reframe, TrackObject, TrackedItem, VisionEdited};
 use uncut_protocol::{
     SaveFilm, SaveTemplate, TemplateFilled, TemplateInfo, UseFilm, WhichTemplate,
@@ -115,7 +115,7 @@ macro_rules! feed {
     };
 }
 
-static METHODS: [Method; 117] = [
+static METHODS: [Method; 121] = [
     call!("media.missing", Nothing => Vec<MissingMedia>, |core, _| relink::missing(core)),
     call!("media.relink", Relink => Relinked, |core, asked| relink::relink(core, asked)),
     call!("server.hello", Nothing => ServerInfo, |core, _| ready(server_info(core))),
