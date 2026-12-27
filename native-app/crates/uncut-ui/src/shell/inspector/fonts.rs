@@ -405,11 +405,13 @@ mod tests {
     }
 
     fn names(lines: &[Line]) -> Vec<&str> {
-        let name = |line| match line {
-            &Line::Heading(ref name) => *name,
-            Line::Font(font) => font.name.as_ref(),
-        };
-        lines.iter().map(name).collect()
+        let lines = lines.iter();
+        lines
+            .map(|line| match line {
+                Line::Heading(name) => name,
+                Line::Font(font) => font.name.as_ref(),
+            })
+            .collect()
     }
 
     #[test]

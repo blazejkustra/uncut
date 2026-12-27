@@ -314,6 +314,7 @@ impl Render for TitleLibrary {
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .px(px(SIDE))
+            .pt(px(4.0))
             .pb(px(16.0))
             .flex()
             .flex_col()

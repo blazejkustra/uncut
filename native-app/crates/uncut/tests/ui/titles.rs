@@ -208,6 +208,7 @@ fn a_plugin_adds_its_text_style_and_its_component() {
     assert!(studio.place.film().join(script).is_file());
     app.key("cmd+z");
     app.until("the undo", |_| items(&studio).len() == 1);
+    app.wait();
     app.key("cmd+shift+z");
     app.until("the redo", |_| items(&studio).len() == 2);
     app.wait();

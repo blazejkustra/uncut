@@ -269,8 +269,10 @@ pub static TILES: LazyLock<Vec<Arc<Tile>>> = LazyLock::new(|| {
     all.map(Arc::new).collect()
 });
 
-/// The stickers by their group.
-pub static STICKERS: LazyLock<Vec<(&'static str, Vec<Arc<Tile>>)>> = LazyLock::new(|| {
+/// A group of stickers by its name.
+type Sheet = (&'static str, Vec<Arc<Tile>>);
+
+pub static STICKERS: LazyLock<Vec<Sheet>> = LazyLock::new(|| {
     let group = |name: &'static str| {
         let own = stickers().iter().filter(|sticker| sticker.group == name);
         (name, own.map(Tile::of_sticker).map(Arc::new).collect())
@@ -325,7 +327,7 @@ mod tests {
     fn every_word_of_a_search_starts_a_word_of_the_tile() {
         assert_eq!(names("gradient"), ["Background"]);
         assert_eq!(names("lower th"), ["Lower third", "Lower third"]);
-        assert_eq!(names("youtube subscribe"), ["Subscribe"]);
+        assert_eq!(names("youtube subscribe"), ["Subscribe button"]);
         assert!(names("gradient phone").is_empty());
     }
 

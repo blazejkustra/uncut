@@ -9,14 +9,14 @@ use image::imageops::{self, FilterType};
 use image::{Rgba, RgbaImage};
 use serde_json::{Value, json};
 use uncut_core::Timeline;
-use uncut_core::plan::{DefaultLengths, NewComponent, PluginLooks};
+use uncut_core::plan::{DefaultLengths, PluginLooks};
 use uncut_model::{JsonField as _, Project, Theme};
 
 use super::catalogue::{Adds, Group, Tile};
 use crate::host::{Artwork, Grab, Pixels};
 use crate::pictures::picture;
 use crate::timeline::board::Board;
-use crate::timeline::plan::{New, Spot, add_new};
+use crate::timeline::plan::{Spot, add_new};
 
 const CANVAS: (u32, u32) = (1920, 1080);
 /// A sticker is a third of the canvas, which is plenty for its small tile at half the size.
@@ -167,17 +167,9 @@ fn sample(tile: &Tile, theme: Option<&Theme>, looks: &PluginLooks) -> Option<(Ti
     let project = Arc::new(Project::from_value(project).ok()?);
     let board = Board::new(&Timeline::new(&project));
     let (frame, props) = tile.sample();
-    let new = match &**new {
-        New::Component(new) => {
-            let mut new: NewComponent = new.clone();
-            new.props.extend(props);
-            New::Component(new)
-        }
-        other => other.clone(),
-    };
     let (plan, show) = add_new(
         &board,
-        &new,
+        new,
         looks,
         0.0,
         &Spot::Usual,
@@ -188,6 +180,9 @@ fn sample(tile: &Tile, theme: Option<&Theme>, looks: &PluginLooks) -> Option<(Ti
     let mut made = made.to_value();
     for item in items_of(&mut made) {
         item["duration"] = LENGTH.into();
+        for (name, value) in &props {
+            item["props"][name] = value.clone();
+        }
     }
     let made = Arc::new(Project::from_value(made).ok()?);
     Some((Timeline::new(&made), show.unwrap_or(frame)))
@@ -237,18 +232,18 @@ fn extent(picture: &RgbaImage) -> Option<(u32, u32, u32, u32)> {
         if plain == Some(row) {
             continue;
         }
-        let is_drawn = |pixel: &[u8]| {
+        let is_drawn = |pixel: &[u8; 4]| {
             let levels = pixel.iter().zip(&GROUND);
             levels
                 .into_iter()
                 .any(|(level, ground)| level.abs_diff(*ground) > FROM_GROUND)
         };
-        let mut pixels = row.chunks_exact(4);
-        let Some(first) = pixels.position(is_drawn) else {
+        let (pixels, _) = row.as_chunks();
+        let Some(first) = pixels.iter().position(is_drawn) else {
             plain = Some(row);
             continue;
         };
-        let last = row.chunks_exact(4).rposition(is_drawn).unwrap_or(first);
+        let last = pixels.iter().rposition(is_drawn).unwrap_or(first);
         let (first, last) = (first as u32, last as u32);
         around = Some(match around {
             None => (first, y, last, y),
