@@ -60,7 +60,7 @@ fn it_imports_transcribes_and_exports_with_its_own_programs() {
     let arguments = [film.to_str().unwrap(), "--data", data.to_str().unwrap()];
     let mut app = App::start_with(&arguments, &[("PATH", "")]);
     import(&mut app, &[&clip]);
-    app.press("Add talk.mp4 at the playhead");
+    app.press("Add talk.mp4 to the end of the main track");
     app.until("on the timeline", |app| clips(app, "V1").len() == 1);
     app.press("Transcript");
     app.press("Transcribe talk.mp4");
@@ -130,7 +130,7 @@ fn pass_on(app: TcpStream, server: TcpStream) {
 #[test]
 #[ignore = "needs a packaged app, and UNCUT_UPDATE_FEED with a list that has a newer one"]
 fn it_looks_for_a_newer_version_only_after_an_export() {
-    const FIRST_LOOK: Duration = Duration::from_secs(12);
+    const FIRST_LOOK: Duration = Duration::from_secs(40);
     let (feed, looks) = overheard(&std::env::var("UNCUT_UPDATE_FEED").unwrap());
     let place = Place::new();
     let clip = place.path().join("long.mp4");
@@ -149,18 +149,20 @@ fn it_looks_for_a_newer_version_only_after_an_export() {
     let started = Instant::now();
     let mut app = App::start_with(&arguments, &variables);
     import(&mut app, &[&clip]);
-    app.press("Add long.mp4 at the playhead");
+    app.press("Add long.mp4 to the end of the main track");
     app.until("on the timeline", |app| clips(app, "V1").len() == 1);
     app.press("Export");
     app.key("cmd+return");
     until(&mut app, "an export", |state| {
         state["exports"][0]["phase"].is_string()
     });
-    assert!(started.elapsed() < FIRST_LOOK, "the export began too late");
+    let begun = started.elapsed();
+    assert!(begun < FIRST_LOOK, "the export began after {begun:?}");
 
     until(&mut app, "past the first look", |_| {
         started.elapsed() > FIRST_LOOK + Duration::from_secs(3)
     });
+    app.move_things(false);
     app.picture_now("update-waits-for-export");
     until(&mut app, "the video", |state| {
         state["exports"][0]["phase"] == "done"
@@ -169,7 +171,7 @@ fn it_looks_for_a_newer_version_only_after_an_export() {
     assert!(done - started > FIRST_LOOK + Duration::from_secs(3));
     let look = looks.recv_timeout(Duration::from_secs(20)).unwrap();
     println!(
-        "due {FIRST_LOOK:?}, export done {:?}, looked {:?} after the start",
+        "export from {begun:?}, look due {FIRST_LOOK:?}, export done {:?}, looked {:?} after the start",
         done - started,
         look - started
     );

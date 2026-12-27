@@ -1,7 +1,7 @@
 use gpui::{
     AppContext as _, Context, IntoElement, ParentElement as _, Render, Styled as _, Window, div, px,
 };
-use uncut_core::release::VERSION;
+use uncut_core::release::{Channel, VERSION};
 
 use crate::parts::{Button, Popups, sheet, words};
 use crate::theme;
@@ -28,6 +28,6 @@ impl Render for About {
             ));
         let done = Button::secondary("done", "Done")
             .on_press(|_, window, cx| Popups::close_sheet(window, cx));
-        sheet("Uncut", 320.0, text, vec![done.into_any_element()])
+        sheet(Channel::own().product(), 320.0, text, vec![done.into_any_element()])
     }
 }
