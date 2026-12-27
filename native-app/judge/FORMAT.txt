@@ -10,7 +10,8 @@ only ever written by ts/generate.ts, ts/harvest.ts and ts/shrink.ts.
   FORMAT.txt              this file
   tolerances.toml         the only place a tolerance may be set
   cases/<family>/         committed cases, *.jsonl (families: edit, apply, validate, timeline, audio,
-                          checks, plan, speed, transcript, captions, library)
+                          checks, plan, speed, transcript, captions, library,
+                          interchange)
     random.jsonl            written by generate.ts from low seeds
     tests.jsonl             calls recorded from the TypeScript app's own tests (test/core)
   cases/regressions/      one line per bug found by random cases, made small by shrink.ts (may be absent)
@@ -261,6 +262,15 @@ LIBRARY. What a search for a sound finds, and who is thanked for it. Nothing is 
   library.words      {seconds: [n], limits: [{source, scope, left}]} -> {lengths, limits}: lengths as they
                      are shown, and what is said when a source takes no more searches for `left` ms
 
+INTERCHANGE. Timelines as files of other editors.
+  interchange.write  {project, format: "fcpxml" | "edl"} -> {text, warnings}: the file of the project without
+                     its sequences, and what it can't carry
+  interchange.read   {text} -> {name, fps, canvas?, clips, warnings}, or {problem}
+  interchange.plan   {project, text, media: [{path, id, kind}]} -> {ops, warnings, clips}, or {problem}. The
+                     ops are one text, because the file of a project keeps the order of their fields.
+  A file nested deeper than 200 elements, or with more than 400,000 of them or 10,000 clips, is refused by
+  the native app only. No case has one.
+
 
 5. COMPARING
 
@@ -378,6 +388,7 @@ The committed random cases are made again with
   node ts/generate.ts --family checks --seeds 110 --out cases/checks/random.jsonl
   node ts/generate.ts --family plan --seeds 100 --out cases/plan/random.jsonl
   node ts/generate.ts --family speed --seeds 40 --out cases/speed/random.jsonl
+  node ts/generate.ts --family interchange --seeds 25 --out cases/interchange/random.jsonl
 
 
 9. WHAT THESE CASES DON'T REACH

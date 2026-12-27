@@ -8682,11 +8682,13 @@ dependencies = [
  "base64 0.23.1",
  "indexmap",
  "libm",
+ "percent-encoding",
  "rustc-hash 2.1.5",
  "serde_json",
  "uncut-compat",
  "uncut-maths",
  "uncut-model",
+ "url",
 ]
 
 [[package]]

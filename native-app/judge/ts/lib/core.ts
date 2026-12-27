@@ -32,11 +32,16 @@ export interface Core {
   readonly fonts: typeof import("../../../../packages/core/src/visual/fonts.ts");
   readonly contributions: typeof import("../../../../packages/core/src/plugins/contributions.ts");
   readonly library: typeof import("../../../../packages/core/src/audio/library.ts");
+  readonly interchange: Interchange;
   readonly pluginAnswers: Pick<typeof import("../../../../apps/server/src/plugins/contributions.ts"), "parseFindings">;
   readonly patches: typeof import("../../../../apps/server/src/project/jsonPatch.ts");
   readonly planners: Planners;
   readonly spoken: Spoken;
 }
+
+type Interchange = typeof import("../../../../packages/core/src/timeline/interchange/edl.ts") &
+  typeof import("../../../../packages/core/src/timeline/interchange/fcpxml.ts") &
+  typeof import("../../../../packages/core/src/timeline/interchange/readFcpxml.ts");
 
 export async function loadCore(root: string = REPOSITORY): Promise<Core> {
   const load = (path: string) => import(pathToFileURL(join(root, path)).href);
@@ -62,6 +67,11 @@ export async function loadCore(root: string = REPOSITORY): Promise<Core> {
     fonts: await source("visual/fonts.ts"),
     contributions: await source("plugins/contributions.ts"),
     library: await source("audio/library.ts"),
+    interchange: {
+      ...(await source("timeline/interchange/edl.ts")),
+      ...(await source("timeline/interchange/fcpxml.ts")),
+      ...(await source("timeline/interchange/readFcpxml.ts")),
+    },
     pluginAnswers: await load("apps/server/src/plugins/contributions.ts"),
     patches: await load("apps/server/src/project/jsonPatch.ts"),
     planners: await loadPlanners(root),

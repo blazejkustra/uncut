@@ -26,6 +26,9 @@ export const RECORDED = [
   "soundSheet",
   "soundRoles",
   "planDisableCheck",
+  "writeFcpxml",
+  "writeEdl",
+  "readFcpxml",
 ];
 
 export interface Harvested {
@@ -154,6 +157,9 @@ const RECORDERS: Readonly<Record<string, (args: ReadonlyArray<any>, result: any)
   soundSheet: ([project, options]) => ask("checks.soundSheet", { project, ...soundInput(options) }),
   soundRoles: ([project, options]) => ask("checks.soundRoles", { project, ...soundInput(options) }),
   planDisableCheck: ([project, id, off]) => ask("checks.switch", { project, id, on: off === false }),
+  writeFcpxml: ([project]) => ask("interchange.write", { project, format: "fcpxml" }),
+  writeEdl: ([project]) => ask("interchange.write", { project, format: "edl" }),
+  readFcpxml: ([text]) => ask("interchange.read", { text }),
 };
 
 function record(name: string, args: ReadonlyArray<any>, result: unknown) {

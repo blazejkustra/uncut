@@ -5,6 +5,7 @@ import type { Projects } from "../lib/cases.ts";
 import { pluginFindings, ruleTexts, runChecks, soundRoles, soundSheet, switchRule } from "./checks.ts";
 import { responsesOf, stagesOf } from "./effects.ts";
 import { audibleAt, duckCurves, flatten, layoutOf, outputGains, visualsAt } from "./frames.ts";
+import { INTERCHANGE_ANSWERERS } from "./interchange.ts";
 import { LIBRARY_ANSWERERS } from "./library.ts";
 import { PLAN_ANSWERERS } from "./plans.ts";
 import { SPOKEN_ANSWERERS } from "./spoken.ts";
@@ -67,6 +68,7 @@ const ANSWERERS: Readonly<Record<string, Answerer>> = {
   ...PLAN_ANSWERERS,
   ...SPOKEN_ANSWERERS,
   ...LIBRARY_ANSWERERS,
+  ...INTERCHANGE_ANSWERERS,
 };
 
 export const FUNCTIONS = Object.keys(ANSWERERS);
