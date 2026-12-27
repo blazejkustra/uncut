@@ -23,6 +23,7 @@ libm.workspace = true
 naga = { workspace = true, features = ["wgsl-in"] }
 pollster.workspace = true
 resvg.workspace = true
+skrifa.workspace = true
 smallvec.workspace = true
 thiserror.workspace = true
 vello_gpu.workspace = true

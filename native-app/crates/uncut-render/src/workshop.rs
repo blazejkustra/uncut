@@ -127,16 +127,10 @@ impl Workshop {
         self.textures.lend(&self.gpu.device, size)
     }
 
-    /// The picture with a Gaussian blur, `sigma` in its own pixels.
-    pub fn blurred(&mut self, sheet: &Sheet, sigma: f64) -> Sheet {
-        self.softened(sheet, sigma, SHARP)
-    }
-
-    /// The same, halved only as long as the sigma stays at least `finest` of the small pixels.
-    pub fn softened(&mut self, sheet: &Sheet, sigma: f64, finest: f64) -> Sheet {
-        let halvings = halvings(sigma, finest);
+    /// The picture half as large, so many times. Every pixel is the mean of those it stands for.
+    pub fn halved(&mut self, sheet: &Sheet, times: u32) -> Sheet {
         let mut small = sheet.clone();
-        for _ in 0..halvings {
+        for _ in 0..times {
             let size = (small.size.0.div_ceil(2), small.size.1.div_ceil(2));
             let values = BlurValues {
                 way: [0.0; 2],
@@ -145,6 +139,18 @@ impl Workshop {
             };
             small = self.blur_pass(Program::Halve, &small, size, values);
         }
+        small
+    }
+
+    /// The picture with a Gaussian blur, `sigma` in its own pixels.
+    pub fn blurred(&mut self, sheet: &Sheet, sigma: f64) -> Sheet {
+        self.softened(sheet, sigma, SHARP)
+    }
+
+    /// The same, halved only as long as the sigma stays at least `finest` of the small pixels.
+    pub fn softened(&mut self, sheet: &Sheet, sigma: f64, finest: f64) -> Sheet {
+        let halvings = halvings(sigma, finest);
+        let mut small = self.halved(sheet, halvings);
         let own = sigma_left(sigma, halvings);
         for way in [[1.0, 0.0], [0.0, 1.0]] {
             let values = BlurValues {

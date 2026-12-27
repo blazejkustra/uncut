@@ -4,6 +4,7 @@
 
 mod gradient;
 mod layers;
+mod outlines;
 mod pictures;
 mod pieces;
 mod region;
@@ -34,6 +35,7 @@ pub(crate) use region::{Region, region};
 
 pub(crate) use pictures::rasterised;
 
+use outlines::{Outlines, Pen, has_colours};
 use pictures::{Patch, Rasters, Sitting, fitted};
 use pieces::PiecePress;
 
@@ -52,6 +54,7 @@ pub(crate) struct Painter {
     resources: Resources,
     spare: Vec<Scene>,
     rasters: Rasters,
+    outlines: Outlines,
     pieces: PiecePress,
     textures: u64,
     /// `Manner::grown` of what is being painted.
@@ -100,6 +103,7 @@ impl Painter {
             resources,
             spare: Vec::new(),
             rasters: Rasters::default(),
+            outlines: Outlines::default(),
             pieces: PiecePress::new(&gpu.device),
             textures: 0,
             grown: 1.0,
@@ -108,6 +112,7 @@ impl Painter {
 
     pub fn clear(&mut self) {
         self.rasters.clear();
+        self.outlines.clear();
         self.spare.clear();
         self.renderer.reset_and_shrink(&mut self.resources);
     }
@@ -280,7 +285,8 @@ impl Painter {
                 stroke,
             } => {
                 if self.set_paint(shop, command, (paint, *place), base, canvas) {
-                    canvas.scene.set_transform(canvas.base * *place);
+                    let on_canvas = canvas.base * *place;
+                    canvas.scene.set_transform(on_canvas);
                     let size = f64::from(letters.laid.runs[letters.run].size);
                     let growth = match stroke {
                         Some(_) => 0.0,
@@ -292,6 +298,7 @@ impl Painter {
                     } else {
                         base * *place
                     };
+                    let seen = (seen, scale_of(on_canvas));
                     self.write(&mut canvas.scene, letters, seen, growth, *stroke)?;
                 }
             }
@@ -353,9 +360,18 @@ impl Painter {
                 else {
                     return Ok(());
                 };
-                let place = region.to_canvas().inverse() * base * *place;
-                self.pieces
-                    .draw(shop, pieces, place, *opacity, &region.sheet);
+                let finer = halvings_to(scale_of(base));
+                let (width, height) = region.sheet.size;
+                let fine = shop.lend((width << finer, height << finer));
+                let place = Affine::scale(f64::from(1_u32 << finer))
+                    * region.to_canvas().inverse()
+                    * base
+                    * *place;
+                self.pieces.draw(shop, pieces, place, *opacity, &fine);
+                let region = Region {
+                    sheet: shop.halved(&fine, finer),
+                    ..region
+                };
                 self.lay_region(canvas, &region, 1.0);
             }
             Command::Clip { geometry, place } => {
@@ -478,7 +494,7 @@ impl Painter {
         &mut self,
         scene: &mut Scene,
         letters: &Letters,
-        place: Affine,
+        (place, scale): (Affine, f64),
         growth: f64,
         stroke: Option<f64>,
     ) -> Result<(), RenderError> {
@@ -500,6 +516,21 @@ impl Painter {
                 },
                 y: glyph.y - lift as f32,
             });
+        if !has_colours(run) {
+            let pen = Pen {
+                grown: embolden(run, growth),
+                stroke,
+                scale,
+            };
+            let upright = Affine::new([1.0, 0.0, run.skew, -1.0, 0.0, 0.0]);
+            for glyph in glyphs {
+                if let Some(outline) = self.outlines.of(run, glyph.id, &pen) {
+                    let place = Affine::translate((f64::from(glyph.x), f64::from(glyph.y)));
+                    scene.fill_path(&(place * upright * &*outline));
+                }
+            }
+            return Ok(());
+        }
         if let Some(width) = stroke {
             scene.set_stroke(
                 Stroke::new(width)
@@ -515,7 +546,9 @@ impl Painter {
             .font_size(run.size)
             .hint(false)
             .normalized_coords(&run.coords)
-            .font_embolden(embolden(run, growth));
+            .font_embolden(
+                FontEmbolden::new(embolden(run, growth)).with_tolerance(CURVE_TOLERANCE),
+            );
         let builder = if run.skew == 0.0 {
             builder
         } else {
@@ -529,6 +562,13 @@ impl Painter {
     }
 }
 
+/// How often a picture about as fine as the canvas is halved until it is as small as it is shown.
+/// Pieces that touch cover each other's edges, more so the smaller they are drawn.
+fn halvings_to(scale: f64) -> u32 {
+    const MOST: f64 = 2.0;
+    (-libm::log2(scale.max(1e-3))).round().clamp(0.0, MOST) as u32
+}
+
 /// The nearest place across the canvas at a quarter of a pixel.
 fn on_a_quarter(x: f32, place: Affine) -> f32 {
     let [across, _, _, _, left, _] = place.as_coeffs();
@@ -537,7 +577,7 @@ fn on_a_quarter(x: f32, place: Affine) -> f32 {
 }
 
 /// Letters grow a little on each side, and more where a font has no bold of its own.
-fn embolden(run: &Run, growth: f64) -> FontEmbolden {
+fn embolden(run: &Run, growth: f64) -> Diagonal2 {
     let size = f64::from(run.size);
     let bold = if run.is_emboldened {
         // As Skia does it: a 24th of the size up to 9 pixels, a 32nd from 36 on.
@@ -546,8 +586,7 @@ fn embolden(run: &Run, growth: f64) -> FontEmbolden {
     } else {
         0.0
     };
-    let grown = Diagonal2::new(growth + bold, growth * run.lift + bold);
-    FontEmbolden::new(grown).with_tolerance(CURVE_TOLERANCE)
+    Diagonal2::new(growth + bold, growth * run.lift + bold)
 }
 
 fn pen(line: &StrokeLine, geometry: &Geometry) -> Stroke {
