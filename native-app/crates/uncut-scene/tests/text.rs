@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use uncut_scene::kurbo::Vec2;
 use uncut_scene::{
     Color, Command, DrawList, Fill, FontName, Fonts, Laid, Letters, Node, NodeContent, Panel,
     PictureSource, Resolver, Shadow, Stroke, TextAlign, TextNode, TextPart, TextSpan, TextStyle,
@@ -358,6 +359,43 @@ fn words_on_their_way_leave_the_lines_as_they_are() {
             .count(),
         1
     );
+}
+
+/// Where the word that grows lies when its text is moved to `x`, `y`.
+fn place_of_a_growing_word(x: f64, y: f64, is_on_pixels: bool) -> Vec2 {
+    let part = TextPart {
+        scale: 1.3,
+        ..TextPart::still(4..7)
+    };
+    let growing = TextNode {
+        parts: vec![part],
+        ..plain("one two three")
+    };
+    let node = Node {
+        x,
+        y,
+        is_on_pixels,
+        ..Node::new(NodeContent::Text(Box::new(growing)))
+    };
+    let list = resolver()
+        .resolve(&[node], CANVAS)
+        .expect("a text can be drawn");
+    let mut places = list.commands.iter().filter_map(|command| match command {
+        Command::Letters { place, .. } if place.as_coeffs()[0] != 1.0 => Some(place.translation()),
+        _ => None,
+    });
+    places.next_back().expect("a word grows")
+}
+
+#[test]
+fn a_word_of_a_script_moves_by_parts_of_a_pixel_and_one_of_a_text_item_by_whole_ones() {
+    let moved = |is_on_pixels: bool| {
+        place_of_a_growing_word(10.3, 20.2, is_on_pixels)
+            - place_of_a_growing_word(10.0, 20.0, is_on_pixels)
+    };
+    assert!((moved(false) - Vec2::new(0.3, 0.2)).hypot() < 1e-6);
+    let by_whole = moved(true);
+    assert!((by_whole - by_whole.round()).hypot() < 1e-6);
 }
 
 #[test]

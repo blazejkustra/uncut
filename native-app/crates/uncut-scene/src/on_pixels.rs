@@ -62,12 +62,14 @@ impl Grid {
     /// The place of a line of letters `size` pixels tall, up or down by less than a pixel, and
     /// whether each of them stands on a quarter of a pixel too.
     pub(crate) fn line(self, line: &Line, size: f64, place: Affine) -> (Affine, bool) {
-        let Some(offset) = self.offset(place) else {
+        if !self.is_kept {
             return (place, false);
-        };
-        let block = nearest(offset.y) - offset.y;
-        let baseline = (line.exact_baseline + EXACT).floor();
-        let place = place * Affine::translate((0.0, block + baseline - line.baseline));
+        }
+        let place = self.offset(place).map_or(place, |offset| {
+            let block = nearest(offset.y) - offset.y;
+            let baseline = (line.exact_baseline + EXACT).floor();
+            place * Affine::translate((0.0, block + baseline - line.baseline))
+        });
         let [across, down_across, across_down, down, _, top] = place.as_coeffs();
         let is_level = down_across == 0.0 && across_down == 0.0 && across > 0.0 && down > 0.0;
         if !is_level || size * down > LARGEST {
@@ -109,23 +111,19 @@ impl Grid {
         if !self.is_kept {
             return None;
         }
-        self.level_offset(place)
-    }
-
-    /// How far a place in a node is from the whole pixel next to it.
-    pub(crate) fn onto_pixel(self, corner: Point, place: Affine) -> Vec2 {
-        let Some(offset) = self.level_offset(place) else {
-            return Vec2::ZERO;
-        };
-        let corner = corner.to_vec2() + offset;
-        Vec2::new(nearest(corner.x), nearest(corner.y)) - corner
-    }
-
-    fn level_offset(self, place: Affine) -> Option<Vec2> {
         let [across, b, c, down, x, y] = (self.pixels.inverse() * place).as_coeffs();
         let gaps = [across - 1.0, b, c, down - 1.0];
         let is_level = gaps.iter().all(|gap| gap.abs() <= EXACT);
         is_level.then_some(Vec2::new(x, y))
+    }
+
+    /// How far a place in a node is from the whole pixel next to it.
+    pub(crate) fn onto_pixel(self, corner: Point, place: Affine) -> Vec2 {
+        let Some(offset) = self.offset(place) else {
+            return Vec2::ZERO;
+        };
+        let corner = corner.to_vec2() + offset;
+        Vec2::new(nearest(corner.x), nearest(corner.y)) - corner
     }
 }
 
@@ -248,8 +246,9 @@ mod tests {
     #[test]
     fn the_corner_of_a_box_in_a_node_goes_to_the_nearest_pixel() {
         let corner = Point::new(0.5, 0.5);
-        assert_eq!(Grid::NONE.onto_pixel(corner, PLACE), Vec2::new(0.25, -0.25));
+        assert_eq!(KEPT.onto_pixel(corner, PLACE), Vec2::new(0.25, -0.25));
+        assert_eq!(Grid::NONE.onto_pixel(corner, PLACE), Vec2::ZERO);
         let turned = PLACE * Affine::rotate(0.1);
-        assert_eq!(Grid::NONE.onto_pixel(corner, turned), Vec2::ZERO);
+        assert_eq!(KEPT.onto_pixel(corner, turned), Vec2::ZERO);
     }
 }
