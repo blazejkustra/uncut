@@ -362,6 +362,7 @@ export const SCENARIOS: ReadonlyArray<Scenario> = [
       await play.turn("Talk");
       play.noteState();
       await play.turn("/compact");
+      await play.until("the count after the compaction", (state) => state.agents[0].context?.used === 18_000);
       play.noteState("after the compaction");
       await play.turn("And now?");
     },
