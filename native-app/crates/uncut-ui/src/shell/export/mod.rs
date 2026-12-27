@@ -40,7 +40,7 @@ use crate::desk::Models;
 use crate::exports::is_active;
 use crate::number::{clock, timecode_text};
 use crate::parts::{Button, Entry, Item, Look as _, Notice, Popups, bare_input, sheet_with, words};
-use crate::preferences::{prefer, preferences};
+use crate::preferences::{ProjectExport, prefer, preferences};
 use crate::shell::ended;
 use crate::theme;
 use crate::timeline::board::Board;
@@ -105,6 +105,11 @@ fn open_with(range: RangeKind, models: &Models, window: &mut Window, cx: &mut Ap
     let focus = view.read(cx).focus.clone();
     Popups::open_sheet(view.into(), window, cx);
     window.focus(&focus, cx);
+}
+
+fn project_folder(models: &Models, cx: &App) -> Option<String> {
+    let open = models.session.read(cx).open()?;
+    Some(open.snapshot.dir.clone())
 }
 
 fn film_of(models: &Models, cx: &App) -> Option<Film> {
@@ -218,11 +223,10 @@ impl ExportSheet {
         let folder = models.exports.read(cx).folder(cx);
         let last = (film.end - 1.0).max(0.0);
         let shown = models.transport.read(cx).frame().clamp(0.0, last);
+        let project = project_folder(&models, cx);
+        let kept = project.and_then(|folder| preferences(cx).export_of(&folder));
         Self {
-            choices: match &preferences(cx).export {
-                Some(kept) => kept.for_film(&film),
-                None => Choices::new(&film),
-            },
+            choices: kept.map_or_else(|| Choices::new(&film), |kept| kept.for_film(&film)),
             film,
             name,
             folder,
@@ -326,8 +330,7 @@ impl ExportSheet {
         self.is_asking = true;
         self.problem = None;
         self.lossy = None;
-        let kept = KeptExport::of(&self.choices, &self.film);
-        prefer(cx, |it| it.export = Some(kept));
+        self.keep_choices(cx);
         let exports = self.models.exports.clone();
         exports.update(cx, |exports, cx| exports.remember(&self.folder, cx));
         let started = self
@@ -349,6 +352,14 @@ impl ExportSheet {
             .ok();
         })
         .detach();
+    }
+
+    fn keep_choices(&self, cx: &mut Context<Self>) {
+        let Some(project) = project_folder(&self.models, cx) else {
+            return;
+        };
+        let choices = KeptExport::of(&self.choices, &self.film);
+        prefer(cx, |it| it.keep_export(ProjectExport { project, choices }));
     }
 
     fn choose_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {

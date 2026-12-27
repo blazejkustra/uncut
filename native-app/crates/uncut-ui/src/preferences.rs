@@ -60,8 +60,8 @@ pub struct Preferences {
     pub rail: Rail,
     /// The folders of projects whose History was open last, the newest first.
     pub shows_history: Vec<String>,
-    /// As the last export was made.
-    pub export: Option<KeptExport>,
+    /// The newest first.
+    pub exports: Vec<ProjectExport>,
     pub export_folder: Option<String>,
     /// The newest first.
     pub agent_choices: Vec<AgentChoice>,
@@ -79,6 +79,14 @@ pub struct AgentChoice {
     pub model: Option<String>,
     pub effort: Effort,
     pub access: Access,
+}
+
+/// How a project was exported last.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ProjectExport {
+    /// The project's folder.
+    pub project: String,
+    pub choices: KeptExport,
 }
 
 /// How tall the lanes of a project are.
@@ -136,7 +144,7 @@ impl Default for Preferences {
             window_sizes: WindowSizes::default(),
             rail: Rail::default(),
             shows_history: Vec::new(),
-            export: None,
+            exports: Vec::new(),
             export_folder: None,
             agent_choices: Vec::new(),
             favourite_models: Vec::new(),
@@ -151,6 +159,17 @@ impl Preferences {
             .retain(|kept| kept.project != choice.project);
         self.agent_choices.insert(0, choice);
         self.agent_choices.truncate(MOST_CHOICES);
+    }
+
+    pub fn export_of(&self, project: &str) -> Option<&KeptExport> {
+        let kept = self.exports.iter().find(|kept| kept.project == project);
+        kept.map(|kept| &kept.choices)
+    }
+
+    pub fn keep_export(&mut self, export: ProjectExport) {
+        self.exports.retain(|kept| kept.project != export.project);
+        self.exports.insert(0, export);
+        self.exports.truncate(MOST_CHOICES);
     }
 
     pub fn keep_history_open(&mut self, project: String, is_open: bool) {

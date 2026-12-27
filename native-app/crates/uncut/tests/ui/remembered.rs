@@ -27,7 +27,7 @@ fn press_last(app: &mut App, start: &str) {
 }
 
 #[test]
-fn an_export_starts_as_the_last_one_was_and_can_be_made_again() {
+fn an_export_starts_as_the_last_one_of_its_project_and_can_be_made_again() {
     let place = Place::new();
     let mut app = place.with_clip(1);
     let folder = place.path().join("Movies");
@@ -64,6 +64,16 @@ fn an_export_starts_as_the_last_one_was_and_can_be_made_again() {
     let mut app = place.open();
     app.press("Export");
     assert!(app.says("HEVC"));
+    app.key("escape");
+    app.key("cmd+n");
+    app.until("the sheet", |app| app.find("Create project").is_some());
+    app.press("Create project");
+    app.until("another project", |app| {
+        app.state()["project"]["name"] == "Untitled"
+    });
+    app.press("Export");
+    app.until("Standard", |app| app.says("30 fps, H.264"));
+    app.picture("export-new-project");
 }
 
 #[test]
