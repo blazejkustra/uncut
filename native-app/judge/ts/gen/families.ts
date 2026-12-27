@@ -14,6 +14,7 @@ import { interchangeDrafts } from "./interchange.ts";
 import { keymapDrafts } from "./keymap.ts";
 import { libraryDrafts } from "./library.ts";
 import { planDrafts, speedDrafts } from "./plans.ts";
+import { framesOfSameCaptions, isSameEdit, projectOfSameEdits } from "./meant.ts";
 import { sampleManifest, sampleOp, sampleProject, sampleProps } from "./schemas.ts";
 import { captionDrafts, transcriptDrafts } from "./spoken.ts";
 import { breakRules, breakShape } from "./spoil.ts";
@@ -24,6 +25,8 @@ export interface Generation {
   readonly examples: ReadonlyArray<Project>;
   readonly seed: number;
   readonly steps: number;
+  /** Asks for nothing that the native app does in another way on purpose. */
+  readonly native: boolean;
 }
 
 type Question = Omit<Case, "expect" | "source" | "feature">;
@@ -107,9 +110,10 @@ class SessionWriter {
   }
 }
 
-function* sessionDrafts({ core, examples, seed, steps }: Generation, family: "edit" | "apply"): Generator<Draft> {
+function* sessionDrafts({ core, examples, seed, steps, native }: Generation, family: "edit" | "apply"): Generator<Draft> {
   const rng = randomFor(family, seed);
-  const project = randomProject(core, rng, examples);
+  const drawn = randomProject(core, rng, examples);
+  const project = native ? projectOfSameEdits(drawn) : drawn;
   const linksFollow = family === "edit";
   const session = new EditingSession(core, structuredClone(project), AGENTS, { linksFollow });
   const writer = new SessionWriter(rng, session, family === "edit" ? `s${seed}` : `a${seed}`);
@@ -117,10 +121,13 @@ function* sessionDrafts({ core, examples, seed, steps }: Generation, family: "ed
   const answers = script.map((step) => answerStep(core, session, step));
   for (let index = 0; index < steps; index++) {
     const step = asJson(linksFollow ? writer.next() : writer.apply());
+    if (native && !isSameEdit(session.snapshot.project, step)) continue;
     script.push(step);
     answers.push(answerStep(core, session, step));
     if (index % 6 !== 5) continue;
-    script.push({ do: "look", frames: tellingFrames(core, session.snapshot.project, rng, 2) });
+    const now = session.snapshot.project;
+    const frames = tellingFrames(core, now, rng, 2);
+    script.push(native ? { do: "look", frames: framesOfSameCaptions(core, now, frames), native } : { do: "look", frames });
     answers.push(undefined);
   }
   yield {

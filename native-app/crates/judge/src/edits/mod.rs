@@ -80,7 +80,7 @@ fn answer(session: &mut EditingSession<History>, step: &Value) -> Result<Value> 
     let before = Arc::clone(session.project());
     let turn = || Ok::<_, anyhow::Error>((text(step, "turnId")?, text(step, "label")?));
     let done = match text(step, "do")? {
-        "look" => return look(&before.to_value(), &step["frames"]),
+        "look" => return look(&before.to_value(), step),
         "edit" => session.edit(&edit(step)?),
         "convertLinks" => session.convert_links(),
         "undo" => session.undo().map_err(SessionError::from),
@@ -142,13 +142,15 @@ pub fn refusal(refusal: &EditRefusal) -> Value {
     })
 }
 
-fn look(project: &Value, at: &Value) -> Result<Value> {
+/// A `native` look leaves out what sounds.
+fn look(project: &Value, step: &Value) -> Result<Value> {
+    let at = &step["frames"];
     let mut looks = Map::new();
     looks.insert("layout".to_owned(), frames::layout(project)?);
     looks.insert("visualsAt".to_owned(), frames::visuals_at(project, at)?);
-    looks.insert(
-        "audibleAt".to_owned(),
-        sounds::audible_at(project, at, None)?,
-    );
+    if step.get("native") != Some(&Value::Bool(true)) {
+        let heard = sounds::audible_at(project, at, None)?;
+        looks.insert("audibleAt".to_owned(), heard);
+    }
     Ok(Value::Object(looks))
 }

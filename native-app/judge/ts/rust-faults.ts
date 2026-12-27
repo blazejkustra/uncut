@@ -10,7 +10,8 @@ import { REPOSITORY } from "./lib/core.ts";
 
 const USAGE = `node rust-faults.ts
 Breaks a scratch copy of the Rust crates, one fault at a time, and shows whether the judge catches it:
-first with the committed cases and the regressions, then with random ones. Every fault is a build.
+first with the committed cases and the regressions, then with random ones, but for the families the
+TypeScript app no longer measures (COMMITTED_ONLY). Every fault is a build.
   --seeds <n>   random seeds per family (default 1000)
   --family <f>  only the faults of one family
   --only <text> only the faults whose name contains the text`;
@@ -27,6 +28,13 @@ if (values.help) {
   console.log(USAGE);
   process.exit(0);
 }
+
+/**
+ * What these answer was changed in the native app on purpose: sound goes along with the time of its
+ * picture, words and captions follow the sound, and timeline files carry more. Their committed cases
+ * say what is meant; a random one would only ask the TypeScript app about its old ways.
+ */
+const COMMITTED_ONLY: ReadonlySet<Family> = new Set(["audio", "plan", "speed", "transcript", "captions", "interchange"]);
 
 const APP = join(REPOSITORY, "native-app");
 const JUDGE = join(APP, "judge");
@@ -74,6 +82,11 @@ function writeRandomCases(family: Family): string {
   return file;
 }
 
+function casesFor(family: Family): ReadonlyArray<string> {
+  const committed = [join(JUDGE, "cases", family), join(JUDGE, "cases/regressions")];
+  return COMMITTED_ONLY.has(family) ? committed : [...committed, writeRandomCases(family)];
+}
+
 function firstDifference(family: Family): string | undefined {
   for (const cases of casesOf.get(family)!) {
     const { ok, output } = judge(["check", "--stop-after", "1", cases]);
@@ -112,7 +125,7 @@ let missed = 0;
 try {
   copyCrates();
   build();
-  for (const family of families) casesOf.set(family, [join(JUDGE, "cases", family), join(JUDGE, "cases/regressions"), writeRandomCases(family)]);
+  for (const family of families) casesOf.set(family, casesFor(family));
   requireClean("before any fault");
   for (const fault of chosen) {
     const found = inject(fault);

@@ -4,7 +4,7 @@ import type { Answer, Case } from "../lib/cases.ts";
 import type { Projects } from "../lib/cases.ts";
 import { pluginFindings, ruleTexts, runChecks, soundRoles, soundSheet, switchRule } from "./checks.ts";
 import { responsesOf, stagesOf } from "./effects.ts";
-import { audibleAt, duckCurves, flatten, layoutOf, outputGains, visualsAt } from "./frames.ts";
+import { audibleAt, duckCurves, flatten, layoutOf, outputGains, visualsAt, withMoves } from "./frames.ts";
 import { INTERCHANGE_ANSWERERS } from "./interchange.ts";
 import { KEYMAP_ANSWERERS } from "./keymap.ts";
 import { LIBRARY_ANSWERERS } from "./library.ts";
@@ -12,16 +12,22 @@ import { PLAN_ANSWERERS } from "./plans.ts";
 import { SPOKEN_ANSWERERS } from "./spoken.ts";
 import { EditingSession, Refused, type SessionStep } from "./session.ts";
 
-type LookStep = { readonly do: "look"; readonly frames: ReadonlyArray<number> };
+type LookStep = { readonly do: "look"; readonly frames: ReadonlyArray<number>; readonly native?: true };
 export type Step = SessionStep | LookStep;
 
 export function look(core: Core, project: Project, frames: ReadonlyArray<number>) {
   return { layout: layoutOf(core, project), visualsAt: visualsAt(core, project, frames), audibleAt: audibleAt(core, project, frames) };
 }
 
+/** What shows, as the native app means it, and nothing of what sounds. */
+const nativeLook = (core: Core, project: Project, frames: ReadonlyArray<number>) => ({
+  layout: layoutOf(core, project),
+  visualsAt: withMoves(core, core.nesting.flattenSequences(project), frames),
+});
+
 export function answerStep(core: Core, session: EditingSession, step: Step): unknown {
   const { project: before } = session.snapshot;
-  if (step.do === "look") return asJson(look(core, before, step.frames));
+  if (step.do === "look") return asJson((step.native ? nativeLook : look)(core, before, step.frames));
   try {
     const { project, ...state } = session.run(step);
     return { ok: { ...state, patch: core.patches.diff(before, project) } };

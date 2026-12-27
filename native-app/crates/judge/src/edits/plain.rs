@@ -55,7 +55,7 @@ impl<'a> Session<'a> {
     pub fn answer(&mut self, step: &Value) -> Result<Value> {
         match step["do"].as_str() {
             Some("edit") => Ok(self.edit(step).unwrap_or_else(|refusal| refused(&refusal))),
-            Some("look") => look(&self.project.to_value(), &step["frames"]),
+            Some("look") => look(&self.project.to_value(), step),
             _ => bail!("a step this can't take yet: {}", step["do"]),
         }
     }

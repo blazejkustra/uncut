@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { parseArgs } from "node:util";
 import { firedRules } from "./answer/checks.ts";
 import { answer } from "./answer/index.ts";
-import { visualsAsMeant } from "./gen/meant.ts";
+import { inNativeWords, namesOtherTakes, visualsAsMeant } from "./gen/meant.ts";
 import { GENERATORS } from "./gen/families.ts";
 import { FEATURE_OF } from "./gen/features.ts";
 import { exampleProjects } from "./gen/world.ts";
@@ -17,7 +17,7 @@ const USAGE = `node generate.ts --family <${FAMILIES.join("|")}|all>
   --steps <n>          edits in one editing session (default 50)
   --out <file>         default: standard output
   --core <repository>  the TypeScript repository to ask (default: this one)
-  --native             visualsAt as the native app means it (gen/meant.ts)`;
+  --native             expects what the native app does in another way on purpose (gen/meant.ts)`;
 
 const { values } = parseArgs({
   options: {
@@ -49,7 +49,7 @@ async function write(line: Line) {
 async function generate(family: Family, seed: number) {
   const projects = new Projects(core);
   const source = `generate --family ${family} --seed ${seed} --seeds 1 --steps ${values.steps}`;
-  for (const draft of GENERATORS[family]({ core, examples, seed, steps: Number(values.steps) })) {
+  for (const draft of GENERATORS[family]({ core, examples, seed, steps: Number(values.steps), native: values.native })) {
     if (isDefinition(draft as Line)) {
       projects.define(draft as Extract<Line, { define: string }>);
       await write(draft as Line);
@@ -61,10 +61,11 @@ async function generate(family: Family, seed: number) {
       for (const meant of visualsAsMeant(core, projects.resolve(task.input.project), task)) await write({ ...task, ...meant, source });
       continue;
     }
+    if (values.native && namesOtherTakes(task)) continue;
     const expect = answer(core, projects, task);
     if ("crash" in expect) throw new Error(`${task.id} has no answer: ${expect.crash}`);
     const covers = task.fn === "checks.run" && "ok" in expect ? { covers: firedRules(expect.ok as Parameters<typeof firedRules>[0]) } : {};
-    await write({ ...task, ...covers, source, expect });
+    await write({ ...task, ...covers, source, expect: values.native ? inNativeWords(expect) : expect });
   }
 }
 

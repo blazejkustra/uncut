@@ -1,7 +1,8 @@
 import type { Answer, Case } from "../lib/cases.ts";
 import type { Core, Item, Project } from "../lib/core.ts";
 import { asJson } from "../lib/core.ts";
-import { visualsAt } from "../answer/frames.ts";
+import { visualsAt, withMoves } from "../answer/frames.ts";
+import type { Step } from "../answer/index.ts";
 
 type Question = Pick<Case, "id" | "fn" | "input">;
 type Card = ReturnType<Core["captions"]["captionCards"]>[number];
@@ -13,12 +14,8 @@ type Card = ReturnType<Core["captions"]["captionCards"]>[number];
  */
 export function visualsAsMeant(core: Core, project: Project, question: Question): Array<Question & { expect: Answer }> {
   const flat = core.nesting.flattenSequences(project);
-  const splits = flat.tracks.flatMap((track) => track.items.filter((item) => item.type === "captions")).map((item) => ({ item, spans: splitSpans(core, flat, item) }));
-  const byCaptions = Map.groupBy(question.input.frames as ReadonlyArray<number>, (frame) => {
-    const at = Math.floor(frame + 1e-9);
-    const isSplit = splits.filter(({ spans }) => spans.some(([from, to]) => at >= from && at < to));
-    return isSplit.map(({ item }) => item.id).join(" ");
-  });
+  const isSplitAt = splitCaptions(core, flat);
+  const byCaptions = Map.groupBy(question.input.frames as ReadonlyArray<number>, (frame) => isSplitAt(frame).join(" "));
   return [...byCaptions].map(([hidden, frames]) => {
     const seen = hidden ? without(flat, new Set(hidden.split(" "))) : flat;
     const id = hidden ? `${question.id}.without.${hidden.replaceAll(" ", ".")}` : question.id;
@@ -27,27 +24,59 @@ export function visualsAsMeant(core: Core, project: Project, question: Question)
   });
 }
 
+/** The captions that are split another way at a frame. */
+function splitCaptions(core: Core, flat: Project): (frame: number) => Array<string> {
+  const captions = flat.tracks.flatMap((track) => track.items.filter((item) => item.type === "captions"));
+  const splits = captions.map((item) => ({ item, spans: splitSpans(core, flat, item) }));
+  return (frame) => {
+    const at = Math.floor(frame + 1e-9);
+    return splits.filter(({ spans }) => spans.some(([from, to]) => at >= from && at < to)).map(({ item }) => item.id);
+  };
+}
+
+/** The frames whose captions are split as in the TypeScript app. */
+export function framesOfSameCaptions(core: Core, project: Project, frames: ReadonlyArray<number>): Array<number> {
+  const isSplitAt = splitCaptions(core, core.nesting.flattenSequences(project));
+  return frames.filter((frame) => !isSplitAt(frame).length);
+}
+
+const TIMES = ["speed", "speedKeys", "reverse", "loop", "hold"] as const;
+
+/**
+ * A project to edit without what the native app does in another way: linked sound always goes along and
+ * makes room, and a locked section can hold captions that are split by what is said after it.
+ */
+export function projectOfSameEdits(project: Project): Project {
+  const unlink = ({ link, linkedTo, ...item }: Item): Item => item;
+  const tracks = project.tracks.map((track) => ({ ...track, items: track.items.map(unlink) }));
+  const { sections, ...open } = project;
+  return { ...(hasCaptions(project) ? open : project), tracks };
+}
+
+const hasCaptions = (project: Project) => project.tracks.some((track) => track.items.some((item) => item.type === "captions"));
+
+/**
+ * Whether both apps make the edit in the same way. It links nothing, leaves the time of sounds alone and
+ * locks nothing beside captions.
+ */
+export function isSameEdit(project: Project, step: Step): boolean {
+  if (step.do !== "edit") return true;
+  if (/"link(edTo)?":"/.test(JSON.stringify(step.ops))) return false;
+  const items = new Map(project.tracks.flatMap((track) => track.items.map((item) => [item.id, item])));
+  const ops = step.ops as ReadonlyArray<any>;
+  const differs = (op: any) => {
+    const item = items.get(op?.item);
+    if (!item) return hasCaptions(project) && !!op?.set?.sections;
+    const setsTime = TIMES.some((key) => key in (op.set ?? {}));
+    const slipsTimed = op.op === "slip_item" && TIMES.some((key) => item[key]);
+    return slipsTimed || (setsTime && (item.type === "audio" || ops.length > 1));
+  };
+  return !ops.some(differs);
+}
+
 const without = (project: Project, ids: ReadonlySet<string>): Project => ({
   ...project,
   tracks: project.tracks.map((track) => ({ ...track, items: track.items.filter((item) => !ids.has(item.id)) })),
-});
-
-const takesMoves = ({ type, animation }: Item) => (type === "graphic" || type === "component") && (animation?.in || animation?.out || animation?.loop);
-
-/** The keys of a text move it too, while those of a component move its box: only its opacity takes both. */
-function withMoves(core: Core, project: Project, frames: ReadonlyArray<number>) {
-  const moving = new Set(project.tracks.flatMap((track) => track.items.filter(takesMoves).map((item) => item.id)));
-  const seen = visualsAt(core, changed(project, moving, { text: "" }), frames);
-  const unkeyed = visualsAt(core, changed(project, moving, { text: "", keys: undefined }), frames);
-  return seen.map(({ frame, visuals }, index) => ({
-    frame,
-    visuals: visuals.map((visual, layer) => (moving.has(visual.item) ? { ...visual, motion: unkeyed[index]!.visuals[layer]!.motion } : visual)),
-  }));
-}
-
-const changed = (project: Project, ids: ReadonlySet<string>, change: object): Project => ({
-  ...project,
-  tracks: project.tracks.map((track) => ({ ...track, items: track.items.map((item) => (ids.has(item.id) ? { ...item, ...change } : item)) })),
 });
 
 /** The frames of every run of words that takes several cards or lines, or has a word alone after a short pause. */
@@ -78,4 +107,22 @@ function splitSpans(core: Core, project: Project, item: Item): Array<readonly [n
 function endsSentence(core: Core, word: string): boolean {
   const { SENTENCE_END, ABBREVIATIONS } = core.captionRules;
   return SENTENCE_END.test(word) && !ABBREVIATIONS.has(word.toLowerCase().replace(/["'”’)\]]+$/, ""));
+}
+
+const MIXED_SPEEDS = "; mixed speeds in one demo read as dishonest.";
+const MIXED_SPEEDS_NOW = ". In a demo, viewers can't tell what runs at its real speed.";
+const ONE_SPEED = /"Use (one speed for all footage and say it once in the post \(.*?\)\.)"/g;
+const ONE_SPEED_NOW = '"If this is a demo, use $1 In other videos this is fine."';
+
+/** The answer with the sentences that have other words in the native app. */
+export function inNativeWords(answer: Answer): Answer {
+  return JSON.parse(JSON.stringify(answer).replaceAll(MIXED_SPEEDS, MIXED_SPEEDS_NOW).replace(ONE_SPEED, ONE_SPEED_NOW));
+}
+
+/** Whether captions name a media for single words: the native app looks for that media too. */
+export function namesOtherTakes({ fn, input }: Question): boolean {
+  if (fn !== "validate.project") return false;
+  const lists = (value: any, key: string): Array<any> => (Array.isArray(value?.[key]) ? value[key] : []);
+  const items = lists(input.project, "tracks").flatMap((track) => lists(track, "items"));
+  return items.some((item) => item?.type === "captions" && lists(item, "words").some((word) => word?.source));
 }

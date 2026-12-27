@@ -17,6 +17,28 @@ export function visualsAt(core: Core, project: Project, frames: ReadonlyArray<nu
   return frames.map((frame) => ({ frame, visuals: core.timeline.visualsAt(flat, starts, frame).map(describe) }));
 }
 
+const takesMoves = ({ type, animation }: Item) => (type === "graphic" || type === "component") && (animation?.in || animation?.out || animation?.loop);
+
+/**
+ * Graphics and components take the moves of texts in the native app, so the TypeScript app's own moves of
+ * a text say where they are. The keys of a text move it too, while those of a component move its box: only its
+ * opacity takes both.
+ */
+export function withMoves(core: Core, project: Project, frames: ReadonlyArray<number>) {
+  const moving = new Set(project.tracks.flatMap((track) => track.items.filter(takesMoves).map((item) => item.id)));
+  const seen = visualsAt(core, changed(project, moving, { text: "" }), frames);
+  const unkeyed = visualsAt(core, changed(project, moving, { text: "", keys: undefined }), frames);
+  return seen.map(({ frame, visuals }, index) => ({
+    frame,
+    visuals: visuals.map((visual, layer) => (moving.has(visual.item) ? { ...visual, motion: unkeyed[index]!.visuals[layer]!.motion } : visual)),
+  }));
+}
+
+const changed = (project: Project, ids: ReadonlySet<string>, change: object): Project => ({
+  ...project,
+  tracks: project.tracks.map((track) => ({ ...track, items: track.items.map((item) => (ids.has(item.id) ? { ...item, ...change } : item)) })),
+});
+
 export function decodeEnvelopes(envelopes: Envelopes): Map<string, SpeechEnvelope | null> {
   return new Map(Object.entries(envelopes).map(([id, envelope]) => [id, envelope && decodeEnvelope(envelope)]));
 }
