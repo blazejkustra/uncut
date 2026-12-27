@@ -13,7 +13,7 @@ workspace = true
 [features]
 default = ["driver"]
 # The test driver. The released build is made without it.
-driver = ["uncut-ui/driver"]
+driver = ["uncut-engine/test-support", "uncut-ui/driver"]
 
 [dependencies]
 base64.workspace = true
@@ -29,6 +29,7 @@ uncut-agent.workspace = true
 uncut-audio.workspace = true
 uncut-core.workspace = true
 uncut-engine.workspace = true
+uncut-features.workspace = true
 uncut-mac.workspace = true
 uncut-media.workspace = true
 uncut-model.workspace = true

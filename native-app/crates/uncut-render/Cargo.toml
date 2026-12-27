@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 uncut-core.workspace = true
+uncut-features.workspace = true
 uncut-maths.workspace = true
 uncut-media.workspace = true
 uncut-model.workspace = true

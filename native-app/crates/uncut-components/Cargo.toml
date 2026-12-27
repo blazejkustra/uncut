@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 uncut-compat.workspace = true
 uncut-core.workspace = true
+uncut-features.workspace = true
 uncut-model.workspace = true
 uncut-scene.workspace = true
 libm.workspace = true

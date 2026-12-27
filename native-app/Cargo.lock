@@ -1693,6 +1693,7 @@ checksum = "1e0e367e4e7da84520dedcac1901e4da967309406d1e51017ae1abfb97adbd38"
 dependencies = [
  "bitflags 2.13.2",
  "block2 0.6.2",
+ "libc",
  "objc2 0.6.5",
 ]
 
@@ -4322,6 +4323,7 @@ dependencies = [
  "uncut-checks",
  "uncut-compat",
  "uncut-core",
+ "uncut-features",
  "uncut-keymap",
  "uncut-model",
  "uncut-store",
@@ -4337,6 +4339,7 @@ dependencies = [
  "serde_json",
  "uncut-agent",
  "uncut-compat",
+ "uncut-features",
 ]
 
 [[package]]
@@ -4348,6 +4351,7 @@ dependencies = [
  "image",
  "uncut-core",
  "uncut-engine",
+ "uncut-features",
  "uncut-mac",
  "uncut-media",
  "uncut-model",
@@ -4368,6 +4372,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio-tungstenite",
+ "uncut-features",
  "uncut-media",
  "uncut-server",
 ]
@@ -4384,6 +4389,7 @@ dependencies = [
  "tempfile",
  "uncut-audio",
  "uncut-core",
+ "uncut-features",
  "uncut-media",
  "uncut-model",
 ]
@@ -8568,6 +8574,7 @@ dependencies = [
  "uncut-audio",
  "uncut-core",
  "uncut-engine",
+ "uncut-features",
  "uncut-mac",
  "uncut-media",
  "uncut-model",
@@ -8597,6 +8604,7 @@ dependencies = [
  "tracing",
  "uncut-compat",
  "uncut-core",
+ "uncut-features",
  "uncut-model",
  "uncut-protocol",
  "uncut-store",
@@ -8621,6 +8629,7 @@ dependencies = [
  "tracing",
  "uncut-compat",
  "uncut-core",
+ "uncut-features",
  "uncut-media",
  "uncut-model",
  "uncut-store",
@@ -8640,6 +8649,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "uncut-core",
+ "uncut-features",
  "uncut-media",
  "uncut-model",
 ]
@@ -8652,6 +8662,7 @@ dependencies = [
  "serde_json",
  "uncut-compat",
  "uncut-core",
+ "uncut-features",
  "uncut-model",
 ]
 
@@ -8664,6 +8675,7 @@ dependencies = [
  "ryu-js",
  "serde_json",
  "thiserror 2.0.24",
+ "uncut-features",
 ]
 
 [[package]]
@@ -8675,6 +8687,7 @@ dependencies = [
  "serde_json",
  "uncut-compat",
  "uncut-core",
+ "uncut-features",
  "uncut-model",
  "uncut-scene",
 ]
@@ -8690,6 +8703,7 @@ dependencies = [
  "rustc-hash 2.1.5",
  "serde_json",
  "uncut-compat",
+ "uncut-features",
  "uncut-maths",
  "uncut-model",
  "url",
@@ -8709,6 +8723,7 @@ dependencies = [
  "uncut-components",
  "uncut-core",
  "uncut-engine",
+ "uncut-features",
  "uncut-media",
  "uncut-model",
  "uncut-render",
@@ -8718,11 +8733,103 @@ dependencies = [
 ]
 
 [[package]]
+name = "uncut-features"
+version = "0.0.1"
+dependencies = [
+ "aho-corasick",
+ "arrayvec",
+ "axum",
+ "bitflags 2.13.2",
+ "block2 0.6.2",
+ "bytemuck",
+ "cc",
+ "clap",
+ "clap_builder",
+ "color",
+ "crossbeam-utils",
+ "derive_more-impl",
+ "dispatch2",
+ "either",
+ "errno",
+ "euclid",
+ "foldhash",
+ "form_urlencoded",
+ "futures-channel",
+ "futures-io",
+ "futures-sink",
+ "futures-util",
+ "getrandom 0.4.4",
+ "half",
+ "hashbrown 0.17.2",
+ "hyper",
+ "hyper-util",
+ "icu_locale_core",
+ "icu_provider",
+ "image",
+ "indexmap",
+ "kurbo",
+ "litemap",
+ "log",
+ "memchr",
+ "num-traits",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-image 0.3.2",
+ "objc2-core-text",
+ "objc2-core-video",
+ "objc2-foundation 0.3.2",
+ "objc2-metal 0.3.2",
+ "objc2-quartz-core 0.3.2",
+ "objc2-uniform-type-identifiers",
+ "once_cell",
+ "peniko",
+ "potential_utf",
+ "proc-macro2",
+ "profiling",
+ "quote",
+ "rand 0.9.5",
+ "regex",
+ "regex-automata",
+ "regex-syntax",
+ "rust-embed",
+ "rust-embed-impl",
+ "rust-embed-utils",
+ "rustc-hash 2.1.5",
+ "rustix",
+ "serde",
+ "serde_core",
+ "serde_json",
+ "slab",
+ "slotmap",
+ "smallvec",
+ "stable_deref_trait",
+ "syn 2.0.119",
+ "syn 3.0.10",
+ "sync_wrapper",
+ "tinystr",
+ "tokio",
+ "tokio-util",
+ "tower",
+ "tracing",
+ "tracing-core",
+ "typenum",
+ "uuid",
+ "writeable",
+ "yoke",
+ "zerofrom",
+ "zerotrie",
+ "zerovec",
+]
+
+[[package]]
 name = "uncut-keymap"
 version = "0.0.1"
 dependencies = [
  "serde",
  "serde_json",
+ "uncut-features",
 ]
 
 [[package]]
@@ -8754,6 +8861,7 @@ dependencies = [
  "uncut-audio",
  "uncut-core",
  "uncut-engine",
+ "uncut-features",
  "uncut-media",
  "uncut-model",
  "uncut-render",
@@ -8785,6 +8893,7 @@ dependencies = [
  "thiserror 2.0.24",
  "tokio",
  "uncut-compat",
+ "uncut-features",
  "uncut-media",
  "uncut-model",
  "uncut-store",
@@ -8800,6 +8909,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.24",
  "uncut-compat",
+ "uncut-features",
  "uncut-maths",
 ]
 
@@ -8824,6 +8934,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uncut-compat",
+ "uncut-features",
  "uncut-media",
  "uncut-model",
  "uncut-protocol",
@@ -8839,6 +8950,7 @@ dependencies = [
  "indexmap",
  "serde",
  "serde_json",
+ "uncut-features",
  "uncut-model",
 ]
 
@@ -8857,6 +8969,7 @@ dependencies = [
  "smallvec",
  "thiserror 2.0.24",
  "uncut-core",
+ "uncut-features",
  "uncut-maths",
  "uncut-media",
  "uncut-model",
@@ -8879,6 +8992,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "uncut-compat",
+ "uncut-features",
  "uncut-maths",
  "unicode-segmentation",
  "usvg 0.51.0",
@@ -8895,6 +9009,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "uncut-compat",
+ "uncut-features",
  "uncut-maths",
  "uncut-model",
  "uncut-scene",
@@ -8936,6 +9051,7 @@ dependencies = [
  "uncut-compat",
  "uncut-core",
  "uncut-engine",
+ "uncut-features",
  "uncut-mac",
  "uncut-media",
  "uncut-model",
@@ -8965,6 +9081,7 @@ dependencies = [
  "tracing",
  "uncut-compat",
  "uncut-core",
+ "uncut-features",
  "uncut-model",
  "uuid",
 ]
@@ -8985,6 +9102,7 @@ dependencies = [
  "tokio",
  "uncut-core",
  "uncut-engine",
+ "uncut-features",
  "uncut-model",
  "uncut-protocol",
 ]
@@ -10567,6 +10685,7 @@ dependencies = [
  "spdx",
  "syn 2.0.119",
  "tempfile",
+ "uncut-features",
 ]
 
 [[package]]

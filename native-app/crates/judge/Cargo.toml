@@ -19,6 +19,7 @@ serde_json.workspace = true
 uncut-checks.workspace = true
 uncut-compat.workspace = true
 uncut-core.workspace = true
+uncut-features.workspace = true
 uncut-keymap.workspace = true
 uncut-model.workspace = true
 uncut-store.workspace = true

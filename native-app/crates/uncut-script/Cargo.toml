@@ -16,6 +16,7 @@ rquickjs = { workspace = true, features = ["loader"] }
 serde_json.workspace = true
 smallvec.workspace = true
 thiserror.workspace = true
+uncut-features.workspace = true
 unicode-segmentation.workspace = true
 uncut-compat.workspace = true
 uncut-maths.workspace = true

@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 uncut-compat.workspace = true
 uncut-core.workspace = true
+uncut-features.workspace = true
 uncut-media.workspace = true
 uncut-model.workspace = true
 uncut-store.workspace = true
@@ -29,3 +30,6 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tracing.workspace = true
 uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+uncut-media = { workspace = true, features = ["test-support"] }

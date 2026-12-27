@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 uncut-compat.workspace = true
+uncut-features.workspace = true
 uncut-maths.workspace = true
 indexmap.workspace = true
 rustc-hash.workspace = true

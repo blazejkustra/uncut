@@ -19,5 +19,6 @@ serde_json.workspace = true
 tempfile.workspace = true
 uncut-audio.workspace = true
 uncut-core.workspace = true
-uncut-media.workspace = true
+uncut-features.workspace = true
+uncut-media = { workspace = true, features = ["test-support"] }
 uncut-model.workspace = true

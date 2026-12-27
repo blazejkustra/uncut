@@ -15,4 +15,5 @@ indexmap.workspace = true
 serde_json.workspace = true
 uncut-compat.workspace = true
 uncut-core.workspace = true
+uncut-features.workspace = true
 uncut-model.workspace = true

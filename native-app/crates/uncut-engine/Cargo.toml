@@ -23,6 +23,7 @@ thiserror.workspace = true
 uncut-audio.workspace = true
 uncut-components.workspace = true
 uncut-core.workspace = true
+uncut-features.workspace = true
 uncut-media.workspace = true
 uncut-model.workspace = true
 uncut-render.workspace = true

@@ -15,7 +15,8 @@ anyhow.workspace = true
 clap = { workspace = true, features = ["env"] }
 image = { workspace = true, features = ["png"] }
 uncut-core.workspace = true
-uncut-engine.workspace = true
+uncut-engine = { workspace = true, features = ["test-support"] }
+uncut-features.workspace = true
 uncut-media = { workspace = true, features = ["test-support"] }
 uncut-model.workspace = true
 uncut-render.workspace = true

@@ -15,6 +15,7 @@ uncut-analysis.workspace = true
 uncut-audio.workspace = true
 uncut-core.workspace = true
 uncut-engine.workspace = true
+uncut-features.workspace = true
 uncut-media.workspace = true
 uncut-render.workspace = true
 uncut-scene.workspace = true

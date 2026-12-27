@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 uncut-compat.workspace = true
+uncut-features.workspace = true
 uncut-model.workspace = true
 uncut-store.workspace = true
 base64.workspace = true

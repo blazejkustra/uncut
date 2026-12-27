@@ -35,6 +35,7 @@ tokio-util.workspace = true
 tracing.workspace = true
 uncut-compat.workspace = true
 uncut-core.workspace = true
+uncut-features.workspace = true
 uncut-model.workspace = true
 uncut-protocol.workspace = true
 uncut-store.workspace = true

@@ -18,6 +18,7 @@ uncut-checks.workspace = true
 uncut-compat.workspace = true
 uncut-core.workspace = true
 uncut-engine.workspace = true
+uncut-features.workspace = true
 uncut-media.workspace = true
 uncut-model.workspace = true
 uncut-plugins.workspace = true
@@ -56,5 +57,6 @@ uncut-mac.workspace = true
 libc.workspace = true
 
 [dev-dependencies]
+uncut-engine = { workspace = true, features = ["test-support"] }
 uncut-media = { workspace = true, features = ["test-support"] }
 tokio-tungstenite.workspace = true

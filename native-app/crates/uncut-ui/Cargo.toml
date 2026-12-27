@@ -27,5 +27,6 @@ serde_json.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 uncut-core.workspace = true
 uncut-engine.workspace = true
+uncut-features.workspace = true
 uncut-model.workspace = true
 uncut-protocol.workspace = true

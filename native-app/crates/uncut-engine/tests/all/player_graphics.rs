@@ -1,13 +1,11 @@
 //! Graphics written as scripts while they play: they are drawn ahead by a thread of their own, and
 //! whatever goes wrong in one never stops the rest.
 
-mod common;
-
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use common::{NUMBER, Studio, graphic, timeline};
+use crate::common::{NUMBER, Studio, graphic, timeline};
 use serde_json::{Value, json};
 use uncut_core::Timeline;
 use uncut_engine::test_support::{

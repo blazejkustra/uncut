@@ -32,6 +32,7 @@ uncut-compat = { path = "crates/uncut-compat" }
 uncut-components = { path = "crates/uncut-components" }
 uncut-core = { path = "crates/uncut-core" }
 uncut-engine = { path = "crates/uncut-engine" }
+uncut-features = { path = "crates/uncut-features" }
 uncut-keymap = { path = "crates/uncut-keymap" }
 uncut-mac = { path = "crates/uncut-mac" }
 uncut-maths = { path = "crates/uncut-maths" }
@@ -170,9 +171,6 @@ syn = "=2.0.119"
 png = "=0.18.1"
 
 [profile.dev]
-debug = "line-tables-only"
-
-[profile.dev.package."*"]
 debug = false
 
 [profile.dev.package.judge-pictures]
@@ -180,43 +178,30 @@ opt-level = 2
 
 [profile.dev.package.gpui]
 opt-level = 2
-debug = false
 
 [profile.dev.package.gpui_platform_macos]
 opt-level = 2
-debug = false
 
 [profile.dev.package.gpui-component]
 opt-level = 2
-debug = false
 
 [profile.dev.package.gpui-kit]
 opt-level = 2
-debug = false
 
 [profile.dev.package.taffy]
 opt-level = 2
-debug = false
 
 [profile.dev.package.tiny-skia]
 opt-level = 2
-debug = false
 
 [profile.dev.package.tiny-skia-path]
 opt-level = 2
-debug = false
 
 [profile.dev.package.image]
 opt-level = 2
-debug = false
 
 [profile.dev.package.png]
 opt-level = 2
-debug = false
 
 [profile.dev.package.fdeflate]
 opt-level = 2
-debug = false
-
-[profile.dev.build-override]
-debug = false
