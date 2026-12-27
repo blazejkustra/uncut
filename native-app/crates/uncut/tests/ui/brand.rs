@@ -16,7 +16,7 @@ fn with_title(place: &Place) {
     let tracks = project["tracks"].as_array_mut().unwrap();
     let texts = tracks.iter_mut().find(|track| track["kind"] == "text");
     let mut item = title("Hello", 0)["item"].clone();
-    item["style"] = json!({ "color": "#ffffff" });
+    item["style"] = json!({ "color": "#2288ff" });
     texts.unwrap()["items"] = json!([item]);
     fs::write(file, project.to_string()).unwrap();
 }
@@ -51,9 +51,9 @@ fn a_kit_a_template_and_a_skill_are_used_from_the_window() {
     app.press("Make a kit");
     app.until("the kit's colours", |app| app.says("#FF5A1F"));
     app.press("Apply to the edit");
-    app.until("the kit on the title", |_| colour(place) != "#ffffff");
+    app.until("the kit on the title", |_| colour(place) != "#2288ff");
     app.key("cmd+z");
-    app.until("the old colour", |_| colour(place) == "#ffffff");
+    app.until("the old colour", |_| colour(place) == "#2288ff");
 
     part(&mut app, "Templates");
     app.press("Save this edit as a template…");

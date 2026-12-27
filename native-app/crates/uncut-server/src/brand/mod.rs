@@ -201,7 +201,7 @@ async fn bring(
             kit: &kit,
             scope,
         };
-        let imported = into.from_web(core.sounds.web(), &address).await;
+        let imported = into.take_from_web(core.sounds.web(), &address).await;
         return Ok((imported.map_err(refused)?, shelf));
     }
     let path = expanded(&source);
@@ -216,7 +216,7 @@ async fn bring(
             kit: &kit,
             scope,
         };
-        let files = into.from_disk(&path).map_err(refused)?;
+        let files = into.take_from_disk(&path).map_err(refused)?;
         let page = import::colours_of(&path);
         Ok((Imported { files, page }, shelf))
     });

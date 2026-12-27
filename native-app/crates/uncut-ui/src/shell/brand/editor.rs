@@ -529,11 +529,11 @@ impl KitEditor {
         let font = &self.kit.fonts[index];
         let this = cx.entity();
         let role = font.role.trim().to_string();
-        let is_it = |name: &&str| {
+        let is_it = |name: &str| {
             let (name, role) = (name.to_lowercase(), role.to_lowercase());
             !role.is_empty() && (name.starts_with(&role) || role.starts_with(&name))
         };
-        let chosen = FONT_ROLES.iter().position(|name| is_it(&name));
+        let chosen = FONT_ROLES.iter().position(|name| is_it(name));
         let select = Select::new(
             ("font-role", index),
             "What the font is for",

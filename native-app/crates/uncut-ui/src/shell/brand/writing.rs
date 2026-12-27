@@ -38,15 +38,16 @@ impl Writing {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let line = |value: &str, hint: &'static str, window: &mut Window, cx: &mut Context<Self>| {
-            let input = cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder(hint)
-                    .default_value(value.to_string())
-            });
-            cx.subscribe_in(&input, window, Self::typed).detach();
-            input
-        };
+        let line =
+            |value: &str, hint: &'static str, window: &mut Window, cx: &mut Context<Self>| {
+                let input = cx.new(|cx| {
+                    InputState::new(window, cx)
+                        .placeholder(hint)
+                        .default_value(value.to_string())
+                });
+                cx.subscribe_in(&input, window, Self::typed).detach();
+                input
+            };
         let name = line(&piece.name, "Name", window, cx);
         let description = line(&piece.description, "What it is for", window, cx);
         let body = cx.new(|cx| {
@@ -147,12 +148,10 @@ impl Writing {
     fn buttons(&self, cx: &Context<Self>) -> AnyElement {
         let (piece, kits) = (self.piece.clone(), self.models.kits.clone());
         let this = cx.entity();
-        let to_chat = Button::secondary("to-chat", "Use in chat").on_press(
-            move |_, window, cx| {
-                this.update(cx, |this, cx| this.settle(window, cx));
-                piece.to_chat(&kits, window, cx);
-            },
-        );
+        let to_chat = Button::secondary("to-chat", "Use in chat").on_press(move |_, window, cx| {
+            this.update(cx, |this, cx| this.settle(window, cx));
+            piece.to_chat(&kits, window, cx);
+        });
         let copy = Button::quiet("duplicate", "Duplicate")
             .on_press(cx.listener(|this, _, window, cx| this.become_copy(window, cx)));
         let delete = self.piece.is_own().then(|| {

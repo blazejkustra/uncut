@@ -153,10 +153,6 @@ impl Kits {
         self.refused.as_ref()
     }
 
-    pub fn kit(&self, id: &str) -> Option<&BrandKit> {
-        self.state.as_ref()?.kits.iter().find(|kit| kit.id == id)
-    }
-
     pub fn active(&self) -> Option<&BrandKit> {
         self.state.as_ref()?.active_kit()
     }
@@ -375,6 +371,8 @@ pub fn apply_kit(models: &Models, kit: &BrandKit, window: &mut Window, cx: &mut 
     };
     let planned = board.desk().apply_brand(&look, &props_of);
     let planned = planned.map(Into::into);
+    // Undo belongs to the edit now, and no longer to the field that was written in.
+    window.blur(cx);
     models
         .session
         .update(cx, |session, cx| session.edit(planned, window, cx));

@@ -1,11 +1,11 @@
 //! The lists of skills and of templates.
 
+use gpui::AppContext as _;
 use gpui::{
     AnyElement, Context, Entity, InteractiveElement as _, IntoElement, MouseButton,
-    ParentElement as _, Render, Role, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    ParentElement as _, Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
-use gpui::AppContext as _;
 use uncut_protocol::{BrandScope, TemplateInfo};
 
 use super::film::{self, FilmPage};
@@ -24,6 +24,8 @@ enum Open {
     Piece(Entity<Writing>),
     Film(Entity<FilmPage>),
 }
+
+type OnClose = Box<dyn Fn(&mut Window, &mut gpui::App)>;
 
 pub struct ListPage {
     models: Models,
@@ -80,7 +82,7 @@ impl ListPage {
         }
     }
 
-    fn close(cx: &Context<Self>) -> Box<dyn Fn(&mut Window, &mut gpui::App)> {
+    fn close(cx: &Context<Self>) -> OnClose {
         let this = cx.weak_entity();
         Box::new(move |_, cx| {
             this.update(cx, |this, cx| {
@@ -98,12 +100,7 @@ impl ListPage {
         cx.notify();
     }
 
-    fn show_film(
-        &mut self,
-        template: TemplateInfo,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn show_film(&mut self, template: TemplateInfo, window: &mut Window, cx: &mut Context<Self>) {
         let (models, close) = (self.models.clone(), Self::close(cx));
         let view = cx.new(|cx| FilmPage::new(models, template, close, window, cx));
         self.open = Some(Open::Film(view));
@@ -158,8 +155,7 @@ impl ListPage {
 
     /// The user's own first, then those of each that brings some.
     fn groups(&self, cx: &Context<Self>) -> Vec<AnyElement> {
-        let (own, others): (Vec<_>, Vec<_>) =
-            self.pieces(cx).into_iter().partition(Piece::is_own);
+        let (own, others): (Vec<_>, Vec<_>) = self.pieces(cx).into_iter().partition(Piece::is_own);
         let mut owners: Vec<String> = Vec::new();
         for owner in others.iter().filter_map(|piece| piece.owner.clone()) {
             if !owners.contains(&owner) {
@@ -167,14 +163,22 @@ impl ListPage {
             }
         }
         let mut groups = Vec::new();
-        let new = Button::icon("write-new", Icon::Plus, format!("Write a {}", self.kind.word()))
-            .height(theme::DENSE)
-            .on_press(cx.listener(|this, _, window, cx| this.write_new(window, cx)));
+        let new = Button::icon(
+            "write-new",
+            Icon::Plus,
+            format!("Write a {}", self.kind.word()),
+        )
+        .height(theme::DENSE)
+        .on_press(cx.listener(|this, _, window, cx| this.write_new(window, cx)));
         let own: Vec<_> = own.into_iter().map(|it| self.piece_row(it, cx)).collect();
         let own = match own.is_empty() {
             true => vec![hint(match self.kind {
-                Kind::Skill => "Write down how you want something done, then call it with / in the chat.",
-                Kind::Template => "A brief that Uncut fills from the project. Write one, or duplicate one below.",
+                Kind::Skill => {
+                    "Write down how you want something done, then call it with / in the chat."
+                }
+                Kind::Template => {
+                    "A brief that Uncut fills from the project. Write one, or duplicate one below."
+                }
             })],
             false => own,
         };
@@ -281,4 +285,3 @@ impl Render for ListPage {
         page(name, &self.scroll, refused.into_iter().chain(content))
     }
 }
-

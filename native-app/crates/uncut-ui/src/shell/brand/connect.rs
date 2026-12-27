@@ -14,13 +14,17 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        cx.subscribe_in(&models.kits, window, |this, _, more: &ToChat, window, cx| {
-            this.write_message(window, cx);
-            let composer = this.chat.read(cx).composer.clone();
-            composer.update(cx, |composer, cx| {
-                composer.restore(&more.text, &more.chips, window, cx);
-            });
-        })
+        cx.subscribe_in(
+            &models.kits,
+            window,
+            |this, _, more: &ToChat, window, cx| {
+                this.write_message(window, cx);
+                let composer = this.chat.read(cx).composer.clone();
+                composer.update(cx, |composer, cx| {
+                    composer.restore(&more.text, &more.chips, window, cx);
+                });
+            },
+        )
         .detach();
         cx.subscribe(&models.kits, |this, _, _: &Repaint, cx| {
             this.models.transport.update(cx, Transport::show_again);

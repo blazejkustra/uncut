@@ -177,11 +177,13 @@ pub fn choose_paths<T: 'static>(
     .detach();
 }
 
+type Run = Box<dyn FnOnce(&mut Window, &mut App)>;
+
 struct Sure {
     title: SharedString,
     text: SharedString,
     yes: SharedString,
-    run: Option<Box<dyn FnOnce(&mut Window, &mut App)>>,
+    run: Option<Run>,
 }
 
 impl gpui::Render for Sure {

@@ -100,7 +100,11 @@ fn part(name: &'static str, content: AnyElement) -> AnyElement {
 
 fn code(lines: impl IntoIterator<Item = String>) -> AnyElement {
     let lines = lines.into_iter().map(|line| {
-        let line = if line.is_empty() { " ".to_string() } else { line };
+        let line = if line.is_empty() {
+            " ".to_string()
+        } else {
+            line
+        };
         words(line, theme::SMALL, theme::TEXT_2).whitespace_normal()
     });
     div()
@@ -149,8 +153,7 @@ fn skill(skill: &AskedSkill) -> AnyElement {
         .child(
             div()
                 .child(
-                    words(skill.name.clone(), theme::BODY, theme::TEXT)
-                        .font_weight(theme::MEDIUM),
+                    words(skill.name.clone(), theme::BODY, theme::TEXT).font_weight(theme::MEDIUM),
                 )
                 .child(line(skill.description.clone(), theme::TEXT_2)),
         )
@@ -231,7 +234,8 @@ impl Trust {
 
 impl Render for Trust {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let has_changed = !self.is_asked && self.now(cx).is_none_or(|now| now.key != self.shown.key);
+        let has_changed =
+            !self.is_asked && self.now(cx).is_none_or(|now| now.key != self.shown.key);
         let refused = self.refused.clone().filter(|_| !has_changed);
         let intro = "A skill tells the agent what to do, and can have programs that the agent runs on your Mac. Allow it if you trust whoever made this project. Uncut asks again when a file changes.";
         let list = div()
@@ -261,10 +265,12 @@ impl Render for Trust {
             (false, true) => Some("Keeping your answer"),
             (false, false) => None,
         };
-        let not_now = Button::secondary("not-now", "Not now")
-            .on_press(cx.listener(|this, _, window, cx| {
+        let not_now =
+            Button::secondary("not-now", "Not now").on_press(cx.listener(|this, _, window, cx| {
                 let key = this.shown.key.clone();
-                this.models.kits.update(cx, |kits, cx| kits.put_off(key, cx));
+                this.models
+                    .kits
+                    .update(cx, |kits, cx| kits.put_off(key, cx));
                 window.defer(cx, Popups::close_sheet);
             }));
         let allow = Button::primary("allow-skills", "Allow")

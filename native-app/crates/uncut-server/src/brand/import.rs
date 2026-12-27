@@ -85,7 +85,7 @@ impl KitAt<'_> {
         })
     }
 
-    pub fn from_disk(&self, path: &Path) -> Result<Vec<BrandFile>, String> {
+    pub fn take_from_disk(&self, path: &Path) -> Result<Vec<BrandFile>, String> {
         let shown = path.display();
         let about = fs::metadata(path).map_err(|_| format!("There's nothing at {shown}."))?;
         if about.is_file() {
@@ -109,7 +109,7 @@ impl KitAt<'_> {
         files.map(|file| self.add(file)).collect()
     }
 
-    pub async fn from_web(&self, web: &Web, address: &str) -> Result<Imported, String> {
+    pub async fn take_from_web(&self, web: &Web, address: &str) -> Result<Imported, String> {
         let (response, url) = follow(web, address).await?;
         let host = host_of(&url);
         let status = response.status().as_u16();
@@ -134,7 +134,7 @@ impl KitAt<'_> {
             .join(format!("{}.{ending}", safe_name(&name_in(&url))));
         part.persist(&file).map_err(|error| error.to_string())?;
         Ok(Imported {
-            files: vec![self.from_disk(&file)?.remove(0)],
+            files: vec![self.take_from_disk(&file)?.remove(0)],
             page: None,
         })
     }

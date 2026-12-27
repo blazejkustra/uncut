@@ -379,7 +379,7 @@ impl KitPage {
         };
         vec![
             Item::new("Use in this project", move |window, cx| {
-                let kit = Some(id.clone()).filter(|_| !is_active);
+                let kit = (!is_active).then(|| id.clone());
                 choose.update(cx, |kits, cx| kits.choose(kit, window, cx));
             })
             .checked(is_active)
