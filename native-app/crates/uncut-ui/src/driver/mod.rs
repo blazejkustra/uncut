@@ -23,6 +23,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::app::host_of_app;
+use crate::clipboard::import_copied;
 use crate::host::{WindowHost, WindowView};
 use crate::settings::Settings;
 use crate::shell::Shell;
@@ -120,6 +121,9 @@ enum Order {
         /// A PNG file whose picture is pasted without its path.
         #[serde(default)]
         picture: Option<String>,
+        /// Into the project instead, as when no field has the focus.
+        #[serde(default)]
+        outside: bool,
     },
     Resize {
         width: f64,
@@ -354,7 +358,11 @@ impl Driven {
                 paths,
                 hovers,
             } => self.drop_files((x, y), &paths, hovers, cx)?,
-            Order::Paste { paths, picture } => self.paste(&paths, picture.as_deref(), cx)?,
+            Order::Paste {
+                paths,
+                picture,
+                outside,
+            } => self.paste(&paths, picture.as_deref(), outside, cx)?,
             Order::Resize { width, height } => hands.resize(width, height),
             Order::Motion { on } => cx.update(|cx| cx.set_reduce_motion(!on)),
             Order::LeaveField => self.see(cx, |_, window, cx| window.blur(cx))?,
@@ -561,6 +569,7 @@ impl Driven {
         &self,
         paths: &[String],
         picture: Option<&str>,
+        outside: bool,
         cx: &mut AsyncApp,
     ) -> Result<(), String> {
         let files = paths.iter().map(Into::into).collect();
@@ -571,8 +580,13 @@ impl Driven {
             entries = vec![ClipboardEntry::Image(picture)];
         }
         let item = ClipboardItem { entries };
-        self.see(cx, |shown, _, cx| {
+        self.see(cx, |shown, window, cx| {
             if let Shown::Project(shell) = shown {
+                if outside {
+                    let models = shell.read(cx).models.clone();
+                    import_copied(Some(item), &models, window, cx);
+                    return;
+                }
                 shell.read(cx).composer(cx).update(cx, |composer, cx| {
                     composer.paste(&item, cx);
                 });

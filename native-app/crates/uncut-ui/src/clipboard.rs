@@ -1,15 +1,20 @@
 //! The items that were cut or copied. All windows share them; macOS's own clipboard keeps its
 //! text, as items are no text.
 
-use gpui::{App, Global, Window};
+use gpui::{App, ClipboardEntry, ClipboardItem, Global, Window};
+use uncut_protocol::Import;
 
+use crate::app::is_driven;
 use crate::desk::Models;
 use crate::session::Session;
+use crate::timeline::lanes::import_files;
 use crate::timeline::plan::{Copied, delete, paste};
 
 #[derive(Default)]
 pub struct Clipboard {
     copied: Vec<Copied>,
+    /// What macOS's clipboard had then. Files that were copied later are newer than the items.
+    system: Option<ClipboardItem>,
 }
 
 impl Global for Clipboard {}
@@ -34,9 +39,41 @@ pub fn copy_selected(models: &Models, cx: &mut App) -> bool {
     let copied = board.desk().copy(&session.selected);
     let has_any = !copied.is_empty();
     if has_any {
-        cx.default_global::<Clipboard>().copied = copied;
+        let system = of_system(cx);
+        *cx.default_global::<Clipboard>() = Clipboard { copied, system };
     }
     has_any
+}
+
+/// A driven app leaves the clipboard of the person at this Mac alone.
+pub fn of_system(cx: &App) -> Option<ClipboardItem> {
+    (!is_driven(cx)).then(|| cx.read_from_clipboard()).flatten()
+}
+
+fn files_of(item: &ClipboardItem) -> Vec<String> {
+    let paths = item.entries().iter().filter_map(|entry| match entry {
+        ClipboardEntry::ExternalPaths(paths) => Some(paths.paths()),
+        _ => None,
+    });
+    let paths = paths.flatten().map(|path| path.display().to_string());
+    paths.collect()
+}
+
+/// Imports files that were copied in Finder. False when there are none, or items are newer.
+pub fn import_copied(
+    item: Option<ClipboardItem>,
+    models: &Models,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    let clipboard = cx.try_global::<Clipboard>();
+    let is_older = clipboard.is_some_and(|it| !it.copied.is_empty() && it.system == item);
+    let paths = item.as_ref().map(files_of).unwrap_or_default();
+    if is_older || paths.is_empty() || models.session.read(cx).open().is_none() {
+        return false;
+    }
+    import_files(models, Import { paths, drop: None }, window, cx);
+    true
 }
 
 pub fn cut_selected(models: &Models, window: &mut Window, cx: &mut App) {

@@ -116,3 +116,12 @@ fn a_name_has_at_most_a_hundred_letters() {
     );
     assert_eq!(app.state()["trouble"], Value::Null);
 }
+
+#[test]
+fn files_copied_in_finder_are_pasted_into_the_library() {
+    let place = Place::new();
+    let mut app = place.open();
+    let clip = place.clip("shot.mp4", 1);
+    app.tell(json!({ "do": "paste", "paths": [clip], "outside": true }));
+    app.until("in the project", |_| place.saved()["media"][0]["name"] == "shot.mp4");
+}

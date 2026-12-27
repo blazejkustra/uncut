@@ -65,6 +65,7 @@ use self::welcome::Welcome;
 use crate::agent::Talk;
 use crate::analyses::Analyses;
 use crate::app::is_driven;
+use crate::clipboard::{import_copied, of_system};
 use crate::commands::{act, from_menu_bar, run};
 use crate::copies::Copies;
 use crate::desk::{Desk, Models, Section, keep_panels};
@@ -897,7 +898,10 @@ impl Shell {
             copy_text_or_clips(&this.models, window, cx);
         }))
         .on_action(cx.listener(|this, _: &Paste, window, cx| {
-            act(Act::Paste, &this.models, window, cx);
+            let copied = of_system(cx);
+            if !import_copied(copied, &this.models, window, cx) {
+                act(Act::Paste, &this.models, window, cx);
+            }
         }))
         .on_action(cx.listener(|this, _: &SelectAll, window, cx| {
             act(Act::SelectAll, &this.models, window, cx);
