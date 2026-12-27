@@ -11,7 +11,7 @@ use tempfile::TempDir;
 use uncut_agent::permissions::{Access, Decision, RealDisk, Run, Scope, decide, decide_run};
 
 const SECRET: &str = "outside-text";
-const LINES: usize = 20_000;
+const LINES: usize = 40_000;
 const SHELLS: [&str; 3] = ["/bin/sh", "/bin/bash", "/bin/zsh"];
 
 const STARTS: [&str; 14] = [
@@ -98,7 +98,7 @@ const PIECES: [&str; 68] = [
     " 2>&1",
     "X=1 ",
     "command mark",
-    " # it's\nmark # '",
+    " # 'a\nmark # '",
     " \\link/key.txt",
 ];
 
