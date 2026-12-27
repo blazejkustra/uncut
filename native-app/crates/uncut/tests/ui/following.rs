@@ -104,7 +104,7 @@ fn title_has_no_keys(place: &Place) -> bool {
 #[test]
 fn a_clip_says_on_its_picture_how_far_its_cutout_is() {
     let place = Place::new();
-    let mut app = place.with_clip(8);
+    let mut app = place.with_clip(2);
     let mut saved = place.saved();
     let tracks = saved["tracks"].as_array_mut().unwrap();
     let main = tracks.iter_mut().find(|track| track["role"] == "main");

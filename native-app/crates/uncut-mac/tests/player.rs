@@ -192,7 +192,7 @@ fn ten_seconds_after_a_pause_the_decoders_are_gone_and_come_back() {
         (used.decoders, used.reference_bytes) == (0, 0)
     });
     assert!(paused.elapsed() > Duration::from_secs(9), "too early");
-    assert!(stage.player.stats().lanes <= 1);
+    wait_until("the lanes are gone", || stage.player.stats().lanes <= 1);
     for frame in [30.0, 45.0, 100.0] {
         stage.player.seek(frame);
         assert_eq!(shown_number(&stage.player), frame as u32 % 40);

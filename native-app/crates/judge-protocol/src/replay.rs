@@ -230,6 +230,10 @@ impl<'a> Session<'a> {
             return self.wait_until_settled(line, method, expected);
         }
         let frame = self.next_frame(line, method)?;
+        if method == EXPORT_FEED && was_cancelled_in_the_queue(expected, &frame.value) {
+            self.connection_of(line)?.put_back(frame);
+            return Ok(());
+        }
         self.note_fingerprints(&frame.value);
         let found = self
             .misplaced(line, method, &frame)
@@ -474,6 +478,12 @@ fn is_export_in_between(job: &Value) -> bool {
         Some("rendering") => job["progress"].as_f64().is_some_and(|share| share > 0.0),
         _ => false,
     }
+}
+
+/// Whether the cancel of a client was faster than the start of the export, which the recording has.
+fn was_cancelled_in_the_queue(expected: &Value, jobs: &Value) -> bool {
+    let is_in = |jobs: &Value, phase: &str| last_job(jobs).is_some_and(|job| job["phase"] == phase);
+    is_in(expected, "preparing") && is_in(jobs, "cancelled")
 }
 
 fn share_of(jobs: &Value) -> Option<f64> {

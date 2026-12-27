@@ -70,6 +70,11 @@ impl Connection {
         }
     }
 
+    /// Makes this the next thing again.
+    pub fn put_back(&mut self, frame: Frame) {
+        self.waiting.push_front(frame);
+    }
+
     /// What was said and not asked for, after a moment for more to come.
     pub fn leftovers(&mut self) -> Result<Vec<Frame>> {
         self.socket.get_ref().set_read_timeout(Some(QUIET))?;
