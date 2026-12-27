@@ -30,6 +30,7 @@ uncut-maths.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+uncut-voice = { path = ".", features = ["test-support"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 candle-core = { workspace = true, features = ["metal"] }
