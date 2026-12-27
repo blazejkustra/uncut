@@ -13,10 +13,15 @@ fn a_storyboard_is_the_agents_plan_and_what_the_user_changes_reaches_the_agent_a
         let storyboard = json!({ "summary": "One shot", "beats": beats });
         call("storyboard_propose", storyboard)
     };
+    let drawn = ["One", "Two", "Three", "Four", "Five"].map(|title| {
+        let mut beat = beat(title);
+        beat["still"] = 0.into();
+        beat
+    });
     let steps = json!([
         [
             call("brief_write", brief.clone()),
-            propose(&[beat("Open")]),
+            propose(&drawn),
             propose(&[]),
             { "await": "<scratch>/changed.json" },
         ],
@@ -52,7 +57,9 @@ fn a_storyboard_is_the_agents_plan_and_what_the_user_changes_reaches_the_agent_a
 
     let answers = talk.answers();
     assert_eq!(answers[0].expect_ok().json()["type"], "launch-promo");
-    assert_eq!(answers[1].expect_ok().json()["shots"], 1);
+    let proposed = answers[1].expect_ok().json();
+    assert_eq!(proposed["shots"], 5);
+    assert_eq!(proposed["stills"], "Only the first 4 stills were drawn.");
     answers[2].expect_refused("at least one");
     let told = answers[3].expect_refused("the user changed the storyboard");
     assert!(told.text.contains("Start with the sea"), "{}", told.text);
@@ -61,7 +68,18 @@ fn a_storyboard_is_the_agents_plan_and_what_the_user_changes_reaches_the_agent_a
     let more = talk.prompts()[1]["prompt"].as_str().unwrap().to_string();
     assert!(more.contains("The user changed the brief"), "{more}");
     assert!(more.contains("duration: 8 s"), "{more}");
-    let cards = turn["items"].as_array().unwrap().iter();
+    let items = turn["items"].as_array().unwrap();
+    let first = items.iter().find(|it| it["card"]["type"] == "storyboard");
+    let beats = first.unwrap()["card"]["storyboard"]["beats"]
+        .as_array()
+        .unwrap();
+    let stills = beats.iter().filter_map(|beat| beat["still"].as_str());
+    let widths = stills.map(|still| {
+        let still = talk.film.join(".cache/agent-images").join(still);
+        image::image_dimensions(still).unwrap().0
+    });
+    assert_eq!(widths.collect::<Vec<_>>(), [480; 4], "{first:?}");
+    let cards = items.iter();
     let cards: Vec<_> = cards
         .filter_map(|item| item["card"]["type"].as_str())
         .collect();
