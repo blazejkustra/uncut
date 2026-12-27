@@ -89,6 +89,9 @@ impl Agents {
             return ToolAnswer::refused(ENDED);
         };
         let name = short_name(name).to_string();
+        if self.shared.options.environment.logs_calls() {
+            caller.log_unannounced(&name, &arguments).await;
+        }
         let work = caller.work.clone();
         let answer = tokio::select! {
             biased;
@@ -138,6 +141,23 @@ impl ToolCaller {
     /// Ends when the user stops the turn.
     pub fn work(&self) -> &CancellationToken {
         &self.work
+    }
+
+    /// A call that the agent's own stream hasn't shown runs all the same.
+    async fn log_unannounced(&self, name: &str, arguments: &Arguments) {
+        let call = (name.to_owned(), Value::Object(arguments.clone()));
+        let is_announced = self.with_running(move |running| {
+            let place = running.announced.iter().position(|known| *known == call);
+            place
+                .map(|place| running.announced.swap_remove(place))
+                .is_some()
+        });
+        if is_announced.await == Some(false) {
+            let turn = &self.turn;
+            eprintln!(
+                "[uncut] agent call {name} wasn't announced in the stream of turn {turn} (run anyway)"
+            );
+        }
     }
 
     async fn run(self, name: &str, arguments: Arguments) -> ToolAnswer {

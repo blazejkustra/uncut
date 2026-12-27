@@ -54,6 +54,7 @@ pub use http::{Access, Listening};
 pub use library::ProjectFiles;
 pub use library_pictures::LibraryPictures;
 pub use modules::modules;
+pub use plugins::run_as_plugin_check;
 pub use service::{Options, Service};
 pub use sounds::SoundPlaces;
 pub use telemetry::{Destination, Telemetry, Wishes};

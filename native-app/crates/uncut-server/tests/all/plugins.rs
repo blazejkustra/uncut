@@ -2,10 +2,12 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Instant;
 
 use crate::support::{Connection, Server, read_project};
 use serde_json::{Value, json};
+use uncut_server::{Starter, write_starter};
 
 const STICKER: &str = "taste.extra.sticker";
 const TASTE: &str = "taste.extra";
@@ -362,4 +364,55 @@ fn processes_in(folder: &str) -> usize {
         .lines()
         .filter(|line| line.strip_prefix('n') == Some(folder))
         .count()
+}
+
+fn check(folder: &Path) -> (bool, String) {
+    let checked = Command::new(env!("CARGO_BIN_EXE_uncut-server"))
+        .arg("check-plugin")
+        .arg(folder)
+        .output()
+        .unwrap();
+    let said = [checked.stdout, checked.stderr].concat();
+    (checked.status.success(), String::from_utf8(said).unwrap())
+}
+
+#[test]
+fn an_author_is_told_what_is_wrong_with_a_plugin() {
+    let place = tempfile::tempdir().unwrap();
+    for starter in [Starter::Pack, Starter::Tool] {
+        let name = format!("{starter:?}");
+        let folder = write_starter(starter, "Acme", &name, place.path()).unwrap();
+        let fine = format!("acme.{} has no problems.\n", name.to_lowercase());
+        assert_eq!(check(&folder), (true, fine));
+    }
+
+    let pack = place.path().join("acme-pack");
+    let file = pack.join("uncut.module.json");
+    let manifest = fs::read_to_string(&file).unwrap();
+    let manifest = manifest
+        .replace("move.fade", "move.wobble")
+        .replace("frame(uv).rgb;", "frame(uv).rgb + nothing;");
+    fs::write(&file, manifest).unwrap();
+    let badge = pack.join("acme.pack.badge.js");
+    fs::write(&badge, "export default () => missing();").unwrap();
+    let (is_fine, said) = check(&pack);
+    assert!(!is_fine);
+    let lines: Vec<_> = said.lines().collect();
+    let told = [
+        "Its look acme.pack.headline is left out: its move move.wobble",
+        "Its shader effect acme.pack.soft-edges fails: the shader",
+        "Its component acme.pack.badge fails: ",
+    ];
+    for start in told {
+        assert!(lines.iter().any(|line| line.starts_with(start)), "{said}");
+    }
+
+    let tool = place.path().join("acme-tool");
+    fs::remove_file(tool.join("server.ts")).unwrap();
+    assert_eq!(
+        check(&tool).1,
+        "Its program server.ts isn't in the folder.\n"
+    );
+    fs::write(tool.join("uncut.module.json"), "{").unwrap();
+    assert!(check(&tool).1.contains("isn't valid JSON"));
 }

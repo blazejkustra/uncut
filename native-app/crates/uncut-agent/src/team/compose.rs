@@ -352,6 +352,7 @@ impl Team {
             trail: Default::default(),
             limits: Default::default(),
             tools: HashMap::new(),
+            announced: Vec::new(),
             bare_calls: Vec::new(),
             added_tracks: BTreeSet::new(),
             grants: HashSet::new(),

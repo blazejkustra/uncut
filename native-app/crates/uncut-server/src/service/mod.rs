@@ -77,6 +77,8 @@ pub struct Options {
     /// The environment that the agents' programs are found and started with.
     pub agent_variables: Variables,
     pub plugin_places: Places,
+    /// Skills of plugins that this run does without.
+    pub skills_off: Vec<String>,
     /// Where the services that generate are.
     pub service_addresses: Addresses,
     /// Where the user's keys for them are kept.
@@ -164,6 +166,7 @@ impl Options {
             agent_bridge: std::env::current_exe().unwrap_or_default(),
             agent_variables: Variables::of_this_process(),
             plugin_places: plugin_places(),
+            skills_off: skills_off(),
             service_addresses: Addresses::default(),
             key_place: KeyPlace::of_this_process(),
             sound_places: SoundPlaces::default(),
@@ -175,6 +178,16 @@ impl Options {
 fn address(variable: &str) -> Option<String> {
     let address = std::env::var(variable).ok();
     address.filter(|address| !address.is_empty())
+}
+
+/// `UNCUT_SKILLS_OFF="motion-film,sound-design"` shows what they are worth.
+fn skills_off() -> Vec<String> {
+    let listed = std::env::var("UNCUT_SKILLS_OFF").unwrap_or_default();
+    let names = listed.split(',').map(str::trim);
+    names
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The folders that development and tests name in place of the usual ones.
@@ -214,6 +227,7 @@ impl Service {
             options.plugin_places,
             &options.modules,
             &programs,
+            options.skills_off,
         );
         let (project, project_thread) = ProjectThread::start(projects, Arc::clone(&shown))?;
         let tools = Tools::find_in(&options.tools_path);

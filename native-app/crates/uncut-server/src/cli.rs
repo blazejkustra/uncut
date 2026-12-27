@@ -16,7 +16,7 @@ use crate::http::is_loopback;
 use crate::pairing::{Pairing, TOKEN_FILE, load_or_make_token};
 use crate::{
     Access, Listening, Options, Service, Telemetry, modules, run_as_export_worker,
-    run_as_mcp_bridge, server_log,
+    run_as_mcp_bridge, run_as_plugin_check, server_log,
 };
 
 const SHORTEST_TOKEN: usize = 24;
@@ -24,7 +24,12 @@ const TIME_TO_STOP: Duration = Duration::from_secs(1);
 
 /// Serves Uncut projects to an Uncut on another computer.
 #[derive(Debug, Parser)]
-#[command(name = "uncut-server", version, args_override_self = true)]
+#[command(
+    name = "uncut-server",
+    version,
+    args_override_self = true,
+    after_help = "uncut-server check-plugin FOLDER says what is wrong with a plugin."
+)]
 struct Arguments {
     /// The address to listen on; 0.0.0.0 lets other computers in
     #[arg(long, default_value = "127.0.0.1")]
@@ -46,7 +51,10 @@ pub fn run() -> ExitCode {
 
 /// The same with other options than an installed server has, for programs that check it.
 pub fn run_with(change: impl FnOnce(Options) -> Options) -> ExitCode {
-    if let Some(code) = run_as_export_worker().or_else(run_as_mcp_bridge) {
+    if let Some(code) = run_as_export_worker()
+        .or_else(run_as_mcp_bridge)
+        .or_else(run_as_plugin_check)
+    {
         return code;
     }
     let given_token = take_token();

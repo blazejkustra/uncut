@@ -264,14 +264,21 @@ fn fact((name, about): &Fact) -> Row {
     free(*name, *about, view.into_any_element())
 }
 
-fn code(text: &'static str) -> Row {
+/// How a terminal starts this program to check a plugin.
+fn check_command() -> SharedString {
+    let program = std::env::current_exe().unwrap_or_default();
+    format!("\"{}\" check-plugin FOLDER", program.display()).into()
+}
+
+fn code(text: impl Into<SharedString>) -> Row {
+    let text = text.into();
     let lines = text
         .lines()
         .map(|line| words(line.replace(' ', "\u{a0}"), theme::SMALL, theme::TEXT));
     let block = div()
-        .id("code")
+        .id(text.clone())
         .role(Role::Label)
-        .aria_label(text)
+        .aria_label(text.clone())
         .font_family(theme::MONO)
         .my(px(4.0))
         .px(px(10.0))
@@ -351,6 +358,16 @@ pub fn guide(cx: &Context<Settings>) -> Vec<Group> {
                     "It gets the project's folder when it asks for project:read, and never writes \
                      into project.json. What it prints for you goes to stderr.",
                 ),
+            ],
+        ),
+        Group::new(
+            "Check it",
+            vec![
+                told(
+                    "In a terminal, this command says what is wrong with a plugin: its manifest, \
+                     the scripts of its components, the WGSL of its effects and missing files.",
+                ),
+                code(check_command()),
             ],
         ),
         Group::new(

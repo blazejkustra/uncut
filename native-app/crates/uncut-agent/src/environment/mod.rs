@@ -170,6 +170,12 @@ impl Environment {
         &self.own
     }
 
+    /// `UNCUT_AGENT_DEBUG` is for one who looks into what the agents' programs do.
+    pub fn logs_calls(&self) -> bool {
+        let asked = self.own.text("UNCUT_AGENT_DEBUG");
+        asked.is_some_and(|asked| !asked.is_empty())
+    }
+
     pub fn version(&self) -> &str {
         &self.version
     }

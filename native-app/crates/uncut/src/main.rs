@@ -18,9 +18,11 @@ mod real;
 use std::process::ExitCode;
 
 /// An export runs in a process of its own, and so does the bridge between an agent and Uncut's
-/// tools. Both are this program again.
+/// tools. Both are this program again, and so is the check of a plugin in a terminal.
 fn main() -> ExitCode {
-    let helper = uncut_server::run_as_export_worker().or_else(uncut_server::run_as_mcp_bridge);
+    let helper = uncut_server::run_as_export_worker()
+        .or_else(uncut_server::run_as_mcp_bridge)
+        .or_else(uncut_server::run_as_plugin_check);
     if let Some(code) = helper {
         return code;
     }

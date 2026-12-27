@@ -1,5 +1,6 @@
 //! What plugins need of the service, and the methods that also need the open project.
 
+mod checker;
 mod component;
 mod programs;
 
@@ -14,6 +15,7 @@ use uncut_protocol::{AddedComponent, Answer, PluginChecks, PluginContributions, 
 use crate::refusals;
 use crate::service::Core;
 
+pub use checker::run_as_plugin_check;
 pub(crate) use programs::Programs;
 
 pub(crate) fn start(
@@ -21,21 +23,26 @@ pub(crate) fn start(
     places: Places,
     modules: &Modules,
     programs: &Arc<Programs>,
+    skills_off: Vec<String>,
 ) -> Arc<Plugins> {
     let programs = Arc::clone(programs);
     Arc::new(Plugins::new(Start {
         data_folder: data_folder.to_path_buf(),
         places,
-        reserved: Reserved {
-            modules: modules.iter().map(|module| module.id.clone()).collect(),
-            is_tool: Some(uncut_agent::tools::is_known),
-        },
+        reserved: reserved(modules),
         variables: Arc::new(move || {
             let programs = Arc::clone(&programs);
             Box::pin(async move { programs.variables_of_plugins().await })
         }),
-        skills_off: Vec::new(),
+        skills_off,
     }))
+}
+
+fn reserved(modules: &Modules) -> Reserved {
+    Reserved {
+        modules: modules.iter().map(|module| module.id.clone()).collect(),
+        is_tool: Some(uncut_agent::tools::is_known),
+    }
 }
 
 /// Asks the plugins without holding up the thread that answers.

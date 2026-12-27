@@ -332,10 +332,15 @@ impl Team {
     /// The agent's cursor goes to what the call touches.
     pub(super) fn point_at(&mut self, agent: &str, call: &Called) {
         let words = self.words();
+        let is_logged = self.shared.options.environment.logs_calls();
         let running = self
             .member_mut(agent)
             .and_then(|member| member.running.as_mut());
         if let Some(running) = running {
+            if is_logged {
+                let announced = (call.tool.clone(), call.input.clone());
+                running.announced.push(announced);
+            }
             let call = Call {
                 id: &call.id,
                 step: call.place,

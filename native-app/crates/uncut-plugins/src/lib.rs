@@ -2,6 +2,7 @@
 //! work of the plugins that are part of Uncut. Making sounds and pictures with the user's keys.
 
 mod approval;
+mod checker;
 mod contributions;
 mod discovery;
 mod folder;
@@ -16,6 +17,7 @@ mod shipped;
 mod starter;
 
 pub use approval::{approval_of, asks, infos, is_approved, refusal, skills_hash};
+pub use checker::check_plugin;
 pub use contributions::{
     Component, Contributions, MOST_SCENE_BYTES, Reserved, Rule, Skill, read_contributions,
 };

@@ -4,6 +4,7 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::Instant;
 
+use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use uncut_protocol::agent::{
     AgentImage, AgentUi, ContextUse, ExportSpans, QueuedMessage, Review, Turn,
@@ -123,6 +124,8 @@ pub(super) struct Running {
     pub limits: Limits,
     /// The tools of the calls by their ids.
     pub tools: HashMap<String, String>,
+    /// Calls it said it makes and Uncut hasn't got yet.
+    pub announced: Vec<(String, Value)>,
     /// Tools of Uncut it called by a name that doesn't work.
     pub bare_calls: Vec<String>,
     pub added_tracks: BTreeSet<String>,

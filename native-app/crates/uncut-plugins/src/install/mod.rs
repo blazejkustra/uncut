@@ -1,7 +1,7 @@
 //! Installs a plugin from a folder or a git repository. Everything is checked and copied beside
 //! its place first, and then swapped in. Installing never allows a plugin.
 
-mod files;
+pub(crate) mod files;
 mod git;
 mod source;
 
