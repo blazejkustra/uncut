@@ -3,8 +3,8 @@ use std::sync::{Arc, OnceLock, Weak};
 use uncut_agent::hosts::{InstalledSkill, InstalledSkills};
 use uncut_protocol::{Answer, Client, Payload, Refusal, Subscription, Wire};
 
+use crate::refusals;
 use crate::service::{Core, LocalClient};
-use crate::{plugins, refusals};
 
 /// Asks the service that the agents are a part of. It doesn't keep the service alive.
 #[derive(Default)]
@@ -15,21 +15,41 @@ impl LateClient {
         let _ = self.0.set(Arc::downgrade(core));
     }
 
+    pub fn core(&self) -> Result<Arc<Core>, Refusal> {
+        let core = self.0.get().and_then(Weak::upgrade);
+        core.ok_or_else(refusals::closing)
+    }
+
+    /// Runs with the service on its own threads.
+    pub fn with_core<T, F>(&self, work: impl FnOnce(Arc<Core>) -> F) -> Answer<T>
+    where
+        T: Send + 'static,
+        F: Future<Output = Result<T, Refusal>> + Send + 'static,
+    {
+        let core = match self.core() {
+            Ok(core) => core,
+            Err(refusal) => return Box::pin(async { Err(refusal) }),
+        };
+        let runtime = core.runtime.clone();
+        let working = runtime.spawn(work(core));
+        Box::pin(async move { working.await.map_err(|_| refusals::closing())? })
+    }
+
     fn local(&self) -> Option<LocalClient> {
-        self.0.get()?.upgrade().map(LocalClient::new)
+        self.core().ok().map(LocalClient::new)
     }
 }
 
 impl InstalledSkills for LateClient {
     fn installed(&self) -> Answer<Vec<InstalledSkill>> {
-        let Some(core) = self.0.get().and_then(Weak::upgrade) else {
-            return Box::pin(async { Err(refusals::closing()) });
-        };
-        plugins::ask(&core, async |plugins| {
-            let skills = plugins.skills().await.into_iter();
+        self.with_core(async |core| {
+            let skills = core.plugins.skills().await.into_iter();
             let told = skills.map(|skill| InstalledSkill {
                 name: skill.name,
+                title: skill.title,
                 description: skill.description,
+                instructions: skill.instructions,
+                plugin: skill.plugin_name,
             });
             Ok(told.collect())
         })

@@ -1,0 +1,177 @@
+# Writing a graphic
+
+A graphic is one JavaScript file that graphic_write puts into graphics/ (name.js). It exports a function that takes the time and returns what to draw. There is no page, no CSS and no DOM: only the nodes below.
+
+```js
+import { rect, text, spring } from "uncut";
+export const props = { title: "Hello" };                       // editable in the inspector
+export default function render(t, { width, height, fps, duration, props }) {
+  return [ rect({ w: width, h: height, fill: "#101114" }), text({ x: 120, y: 120, text: props.title, size: 96, weight: 700 }) ];
+}
+```
+
+**Rules**
+
+- `t` is seconds from the graphic's start. The same `t` must give the same picture: no `Math.random`, `Date`, timers, `fetch`, `async`, or variables changed between calls. Work done once at the top of the file is fine.
+- Import only from `"uncut"` and from `"./other.js"` in the same folder. A file has at most 256 KB, with all it imports 1 MB.
+- Draw only what is on screen, at most about 2,000 nodes: a moment has 250 ms. Later nodes cover earlier ones. A frame takes at most 32 blurs (blur, backdropBlur, glow, the shadow of anything but a box), each up to 200 px, and 16 pictures of footage.
+- The background is transparent. Draw a full-size `rect` only when the graphic should cover the video.
+- An unknown field, a wrong type or `NaN` stops the graphic with an error that names the node.
+- `props` can't be changed: copy a list before you sort it (`[...props.items].sort()`).
+- Units are pixels and degrees. Positions are the canvas's, y down. Size things from `width` and `height` so the graphic fits every format.
+
+## Every node
+
+| Field | Meaning (default) |
+|---|---|
+| `id`, `name` | Names the element in the editor. Give both to the parts a person may want to change. |
+| `at`, `out` | Seconds: the node isn't drawn before `at` or from `out` on. |
+| `x`, `y` | Where the anchor point goes (0, 0). Inside a group: from the group's top left corner. |
+| `w`, `h` | Size. Required for `rect` and `ellipse`. |
+| `anchor` | The point of the box that sits at `x`, `y`, and the pivot for scale and rotation: `"top-left"` (default), `"top"`, `"center"`, `"right"`, `"bottom-right"`, …, or `[0.5, 0.5]`. A `group` without `w` and `h` has size 0, so its anchor changes nothing: give it both to scale or turn it about its middle. |
+| `scale` | A number or `[x, y]` (1) |
+| `rotate`, `skewX` | Degrees, clockwise (0) |
+| `rotateX`, `rotateY`, `perspective` | Tilts a flat node in depth. `perspective` is the viewer's distance (1200). |
+| `opacity` | 0 to 1 (1). A group fades as one picture. |
+| `blur`, `backdropBlur` | Pixels: blurs the node, or what the graphic drew behind its box. The video behind the graphic stays sharp. `backdropBlur` can't be combined with `rotateX` or `rotateY`. |
+| `shadow` | `{ x: 0, y: 12, blur: 40, color: "#00000066" }` |
+| `glow` | `{ blur: 40, color, strength: 1 }`: light in the node's own shape, added behind it. Without a `color` it shines in the node's own colours. Works over the video too. |
+| `blend` | Mixes with what the same graphic drew beneath (`add` also with the video): `multiply`, `screen`, `overlay`, `darken`, `lighten`, `add`, `difference`, `soft-light`, `hard-light` |
+
+**Colours**: `"#rgb"`, `"#rrggbb"`, `"#rrggbbaa"`, `"rgb(0 0 0 / 40%)"`, `"hsl(220 60% 14%)"`, `"white"`, `"black"`, `"transparent"`.
+**Fills**: a colour, `{ linear: 90, stops: ["#4a9eff", "#8fc4ff"] }` (degrees: 90 = left to right, 180 = top to bottom), `{ radial: [0.5, 0.5], stops }` or `{ conic: 0, stops }`, with two stops or more. A stop is a colour or `[0.3, "#fff"]`. No other colour names are known.
+A radial fill reaches the edges of the node's box and **stretches with it**: in a wide box the glow is an ellipse. For a round glow use a square box. The box of a `path` is its bounds.
+**Strokes**: `{ width: 4, color: "#fff", cap: "round" }`. The colour can be any fill. `cap` is `"round"` (default), `"butt"` (flat, ends exactly at the end) or `"square"`, for the ends of lines, of trimmed strokes and of every dash. Round and square ends reach half the width beyond the end. So with them a trim that has only just begun shows as a dot, and dashes need a gap longer than the stroke is wide.
+
+## Nodes
+
+| Node | Own fields |
+|---|---|
+| `group(props, [children])` | Children may stick out of `w` × `h`: they are cut **only** with `clip: true` or `clip: { radius: 24 }`, and that needs `w` and `h`. `mask: node` shows children only where that node is opaque |
+| `row(props, [children])`, `column(…)` | Lays children out: `gap`, `padding` (number or `[x, y]`), `align` and `justify` (`start`, `center`, `end`, `between`; `align` also `stretch`), `wrap`. With `fill`, `stroke`, `radius`, `shadow` it is a card. Children keep their size; `x` and `y` move a child from its place. Children never lie over each other: for a bar on its track, put both in one `group({ w, h }, […])`. A child outside its `at` and `out` keeps its place. |
+| `rect` | `fill`, `stroke`, `radius` (number or four, from the top left clockwise), `dash: [12, 8]`, `trim` (starts at the top left, runs clockwise) |
+| `ellipse` | `fill`, `stroke`, `dash`, `trim` (starts at 3 o'clock, runs clockwise) |
+| `path` | `d` (SVG path data), `fill`, `stroke`, `dash`, `trim: [0, 0.6]` draws that share of the stroke and leaves the fill alone. `x`, `y` move its origin. |
+| `arc` | `r`, `from` (0), `to` (360) in degrees clockwise from the top, `inner` (0), `radius` of the corners, `fill`, `stroke`. Its anchor is its centre. With `fill` it is a pie piece, with `inner` above 0 a ring piece with flat ends (a donut chart). With only a `stroke` and no `inner` it is the curve alone (a gauge). |
+| `text` | `text`, `size` (48), `weight` 100 to 1000 (400), `font` (`"DM Sans"` is the default; `"Inter"`, `"DM Mono"` and `"JetBrains Mono"` are there too), `color` (any fill, white), `w` wraps the lines, `align` (`start`, `center`, `end`), `lineHeight` (1.2), `letterSpacing` (share of the size: -0.02), `maxLines` (ends in …), `italic`, `tabular` (digits of equal width: works in Inter, the two Mono fonts have them anyway, DM Sans has none), `stroke`, `background: { fill, padding, radius }` (one panel per line, its padding takes space), `words` or `chars`. `text` may be a list of strings and runs `{ text, color, weight, italic, font }`: one paragraph, wrapped as one |
+| `image` | `src`: the id of a media (project_read lists them; a video shows its first frame) or a file that lies directly in graphics/ (`"photo.png"`), `fit` (`cover`, `contain`, `fill`), `focus: [0.5, 0.5]` (the point that stays in sight when it is cut), `radius`, `tint` (one colour for the whole picture; needs `w` and `h`) |
+| `footage` | `media` (id of a video, as project_read lists it), `time` (seconds in the media; the graphic's own time when left out), `fit`, `focus`, `radius` |
+| `svg` | `src`: a file in graphics/ or the markup itself, `fit` (`contain`), `tint` |
+| `shader` | `wgsl`: must define `fn effect(uv: vec2f, t: f32, size: vec2f) -> vec4f` (straight alpha); `params: [..]` (up to 16), read with `param(0)` |
+| `component` | One of Uncut's drawn components inside the graphic: `type` (`"lower-third"`, `"quote"`, … as modules_list names them, without `component.`), `props` as on the timeline, `time` (the graphic's own) |
+| `confetti` | `time` since the burst (nothing before 0), `seed`, `count` (160), `origin: [0.5, 0.7]`, `angle` (90 is up), `spread` (70), `velocity` (1.8), `size` (1), `colors` |
+| `particles` | `points`: up to 5,000 `[x, y]`, `size` of the dots (4), `colors`. Dots around the node's origin, for `textPoints`, dust and stars |
+
+`words` or `chars` (one of them) animates parts of a text: `words: (i, word, count) => ({ x, y, scale, rotate, opacity, color })`. All are optional and relative to the part's own place and centre.
+
+## Motion
+
+| Helper | Gives |
+|---|---|
+| `progress(t, start, length, ease)` | 0 to 1, never outside. **Linear** when no `ease` is given: name one for anything that moves. |
+| `spring(t - start, "spring.settle")` | From 0 to rest at 1, and **past 1 on the way** (table below). 0 before its start. |
+| `keys(t, [{ at: 0, value: 0 }, { at: 1, value: 5 }], ease)` | A value between keys: numbers, lists, colours, or several named fields in place of `value`. Without an `ease`: `ease.inOut`. |
+| `mix(a, b, p)` | Between numbers, lists, colours or objects |
+| `ease.out`, `ease.in`, `ease.inOut`, `ease.glide`, `ease.back`, `ease.linear` | Curves. `out` for things arriving, `glide` for cameras. `back` goes to 1.10 before it rests at 1. |
+| `clamp(v, 0, 1)`, `random(seed)` (then `rnd()`, `rnd.range(a, b)`, `rnd.int(a, b)`, `rnd.pick(list)`), `noise(x, y, seed)` | -1 to 1 for `noise` |
+| `measure(text, { size, weight, font, w, letterSpacing })` | `{ w, h, lines, baseline, xHeight, capHeight }` in pixels. `lines` is how many there are, `baseline` is measured from the top of the box to the first line's, the last two are heights above it. Takes runs too. Pass the same style as the text has. |
+| `textPoints(text, { size, weight, font, count: 1000, seed })` | Up to 5,000 `[x, y]` spread evenly inside the letters, around the middle of the text's box. Call it at the top of the file. `mix(a, b, p)` moves one list into another. |
+| `typewriter(text, t, perSecond)`, `formatNumber(12500, 0)` | `"12,500"` |
+| `countUp(value, t, { from: 0, start: 0, length: 1.2, digits: 0, ease })` | The text of a number on its way to `value` |
+| `springs(t, [{ at: 0, value: 0 }, { at: 1, value: 80 }], preset)` | One value that springs from stop to stop, also when the next one comes early |
+| `camera.at(t, [{ at, x, y, zoom, length }], { height })` | A 2D camera gliding between stops. `group({ ...camera.look(cam, width, height) }, […])` shows the world through it, `camera.frame(box, { width, height, fit, pad })` finds the stop that shows a box, `camera.toScreen(cam, [x, y], width, height)` where a point lands |
+| `cursorPath(t, [{ x, y, at }, { x, y, click: 1.2 }])` | `{ x, y, press, scale, button }` of a pointer that travels and clicks. Give `scale` to the pointer and `button` to what it presses |
+
+| Preset | Highest value | At rest | Use for |
+|---|---|---|---|
+| `spring.snap` | 1.00 | 0.25 s | buttons, small moves |
+| `spring.settle` | 1.02 at 0.38 s | 0.5 s | text, cards, bars |
+| `spring.land` | 1.11 at 0.26 s | 0.6 s | things that drop into place |
+| `spring.calm` | 1.00 | 0.6 s | large, slow things |
+| `spring.bounce` | 1.43 at 0.19 s, then back down to 0.82 | 1 s | stickers, small badges |
+
+**Clamp what must not pass its end**: `Math.min(1, spring(…))` for widths and heights that fill a frame, for counters, for a `clip` that reveals text, and for anything that lands beside something else. `opacity`, `trim` and mixed colours are clamped for you. With `bounce` leave 43 % of room around a scaled node.
+
+**Where letters sit in a line**: `measure` tells it for every font. (DM Sans at `lineHeight` 1.2, from the top of the text's box: the baseline at 0.94 × `size`, capitals 0.70 × `size` high, small letters 0.53 × `size`.)
+
+## Idioms
+
+- **In and out**: `const p = spring(t - 0.2) * (1 - progress(t, duration - 0.4, 0.4))`, then `opacity: p, y: y + 40 * (1 - p)`.
+- **One after another**: `items.map((item, i) => { const p = progress(t, 0.2 + 0.08 * i, 0.5, ease.out); … })`.
+- **Words arriving**: `words: (i) => { const p = progress(t, 0.06 * i, 0.5, ease.out); return { opacity: p, y: 20 * (1 - p) }; }`.
+- **Text rising from a line**: put it in a `group` with `clip: true` and move its `y`.
+- **A counter**: `text: formatNumber(value * progress(t, 0.3, 1.2, ease.out))`, anchored at its left so only the right end moves.
+- **A donut chart**: `arc({ r: 300, inner: 180, from: 360 * a, to: 360 * b * p, radius: 12, fill })` for every share.
+- **A line drawing itself**: `path({ d, stroke: { width: 6, color }, trim: [0, p] })`.
+- **A button being pressed**: `scale: 1 - 0.06 * progress(t, 2, 0.1) + 0.06 * progress(t, 2.1, 0.2)`.
+- **A soft card**: `column({ padding: [40, 32], gap: 12, radius: 28, fill: "#ffffff", shadow: { y: 18, blur: 48, color: "#00000047" } }, […])`.
+- **Centre on the canvas**: `x: width / 2, y: height / 2, anchor: "center"`.
+- **Keep text readable**: at least 32 px on 1080 lines, and 5 % away from every edge.
+
+## Two examples
+
+A lower third:
+
+```js
+import { group, rect, text, progress, spring, ease } from "uncut";
+
+export const props = { name: "Ada Novak", role: "Lighthouse keeper", accent: "#e6b84a" };
+
+export default function render(t, { width: W, height: H, duration, props }) {
+  const leave = progress(t, duration - 0.5, 0.5, ease.inOut);
+  const open = spring(t - 0.1, "spring.land") * (1 - leave);
+  return group({ x: W * 0.06, y: H * 0.8, opacity: 1 - leave }, [
+    rect({ id: "bar", name: "Accent bar", at: 0.1, w: 8, h: 120 * open, y: 60, anchor: "left", radius: 4, fill: props.accent }),
+    group({ x: 32, w: W * 0.5, h: 130, clip: true }, [
+      text({ id: "name", name: "Name", at: 0.2, y: 70 * (1 - spring(t - 0.2, "spring.settle")), text: props.name, font: "DM Sans", size: 64, weight: 700 }),
+      text({ id: "role", name: "Role", at: 0.35, y: 78 + 50 * (1 - spring(t - 0.35, "spring.settle")), text: props.role, font: "DM Sans", size: 34, color: "#c9c9c9" }),
+    ]),
+  ]);
+}
+```
+
+A chart:
+
+```js
+import { column, row, rect, text, spring, progress, ease } from "uncut";
+
+export const props = {
+  title: "Exports per second",
+  bars: [{ label: "Before", value: 3.4 }, { label: "Now", value: 11.8 }],
+};
+
+export default function render(t, { width: W, height: H, props }) {
+  const max = Math.max(...props.bars.map((b) => b.value));
+  return column({ x: W * 0.1, y: H * 0.18, w: W * 0.8, gap: 56 }, [
+    text({ id: "title", name: "Title", at: 0, text: props.title, size: 72, weight: 700, words: (i) => {
+      const p = progress(t, 0.08 * i, 0.5, ease.out);
+      return { opacity: p, y: 24 * (1 - p) };
+    } }),
+    ...props.bars.map((bar, i) => {
+      const at = 0.6 + 0.35 * i;
+      const grown = spring(t - at, "spring.settle");
+      return row({ id: `bar-${i}`, name: bar.label, at, gap: 28, align: "center" }, [
+        text({ text: bar.label, w: 220, size: 40, color: "#a6a6a6" }),
+        rect({ w: Math.max(0, W * 0.5 * (bar.value / max) * grown), h: 88, radius: 14,
+          fill: { linear: 90, stops: ["#4a9eff", "#8fc4ff"] } }),
+        text({ text: (bar.value * Math.min(1, grown)).toFixed(1), size: 56, weight: 600, tabular: true }),
+      ]);
+    }),
+  ]);
+}
+```
+
+## In the project
+
+- Insert the file with timeline_edit: `{"op":"insert_item","track":"<a video track>","item":{"id":"…","type":"graphic","src":"graphics/<name>.js","start":0,"duration":90}}`. Prefer components and text for what they can do. A motion film is one graphic that spans it.
+- **Elements**: every part that comes and goes (a title, a card, a line, a logo) gets an `id`, a `name` and `at` (and `out` when it leaves before the end). The timeline shows them as blocks that the user can select, retime, move, restyle and delete, and graphic_elements and graphic_element_edit do the same for you without a new file. Once one part has `at` or `out`, only the parts with them are listed, so give them to all of them. A graphic needs two parts or more that come and go to show any.
+- **`props`** are the item's own: `{"props":{"title":"…"}}` on the item, or update_item later, changes them without a new file.
+- **Files are never overwritten**, because earlier revisions use them. For a change pass `from` (the graphic's file) and `edits` [{old, new}] to graphic_write: only the changed lines travel, and the result is a new revision (`name`, or `<file>-2.js`, `-3`, …). Then point the item's `src` at it.
+- **Fonts**: "DM Sans", "Inter", "DM Mono" and "JetBrains Mono" are always there, and fonts installed on this Mac work by name. media_download of a TTF or OTF file (an OFL font such as Geist or Archivo) puts it into the project's fonts folder; then its family works in graphics and text styles, in the preview and the export alike. Any other family is a project_check error, so never ask for one that isn't there.
+- **Motion blur**: the export draws every frame of a graphic with it, by default for Standard and High. A frame averages 4 moments over a quarter of its time, more on a fast move so that it smears. `update_project {"motionBlur":{"on":false}}` changes the default, `{"samples":2–16,"shutter":1–360}` the look, and an item's `"motionBlur":false` keeps that graphic sharp. The preview and render_frames draw none.
+- **Look at it**: render_frames shows moments as the export draws them, lists the words that are too small to read, and says when the script fails on any frame. With `run: {start, count}` it shows up to 48 frames in a row and measures text shaking by a pixel and lines along the edges.
+- **Cuts**: a cut that ripples Main (trim_item or delete_item on Main clips, transcript_edit) takes the same stretch out of every graphic off Main that runs across it: the item gets shorter and its own time skips the cut, so its beats stay on the footage. The edit's result lists them under graphicsRetimed: don't shift their times by hand after a cut.
+
+## generate_media
+
+`generate.svg` needs no key (it runs on the user's Claude Code): write the SVG (a still) or an HTML page (a still, or an animation of up to 12 s: window.render(t, info) or CSS/SMIL animations; encoded as an opaque MP4, so paint a background) and pass it as content, kind image or video, size "canvas" or WIDTHxHEIGHT. generate.gpt-image, generate.veo (4, 6 or 8 s with sound, 16:9 or 9:16) and generate.sound (0.5 to 30 s) bill the user's own API keys, as do the plugins' generators (modules_list kind generator: generate.elevenlabs.voiceover reads the prompt as its script, with options voice (a name or id from the user's ElevenLabs voices, default George), model, speed, stability and similarity; generate.elevenlabs.music makes a track of seconds 30 to 180 (default 30), option instrumental): use them only when the user asks for that kind of media and say what it cost. generate.reverb.voiceover is a voiceover made on this Mac (no key; Reverb's weights are for non-commercial use): options voice (an id from voice_list, a preset or one the user cloned) and language (auto, en, de, fr, es, it, pl or pt); voice_clone makes a voice from a few seconds of a project clip, after the user confirms on a card. A voiceover is a sound like any other: place it on an audio track, and captions_make can caption it. Without the key the result says so: tell the user to add it in Settings › Keys, never ask for a key in chat. If they don't allow a paid call, don't retry in this turn.

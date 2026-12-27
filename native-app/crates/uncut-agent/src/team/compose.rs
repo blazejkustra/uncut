@@ -358,6 +358,7 @@ impl Team {
             is_reminded: false,
             is_usage_old: false,
             shown_uis: 0,
+            used: Default::default(),
             started: Instant::now(),
         });
     }

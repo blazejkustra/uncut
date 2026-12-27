@@ -34,3 +34,36 @@ fn installed(skills: &[InstalledSkill]) -> String {
         lines.concat()
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use uncut_compat::text::utf16_len;
+
+    use super::*;
+
+    #[test]
+    fn the_core_prompt_stays_short_and_names_every_topic() {
+        for prompt in [CLAUDE, CODEX] {
+            assert!(utf16_len(prompt) < 8000, "{}", utf16_len(prompt));
+            for needed in [
+                "edits (every timeline_edit op's fields",
+                "production, text, picture, sound, components, graphics, footage",
+                "Never invent facts",
+                "never draw a placeholder screen",
+                "words ÷ 3 s (2 s minimum",
+                "never ·, • or * between words",
+                "export_video saves the file when asked for an export, never unasked",
+                "run project_check and fix each warning",
+                "never /tmp or media/",
+                "Never ask for a key in chat",
+                "never search the disk",
+                "Ask once about one that looks like a mistake, then leave it",
+                "<directions> (the user's earlier messages word for word",
+            ] {
+                assert!(prompt.contains(needed), "{needed}");
+            }
+            assert!(!prompt.contains('—') && !prompt.contains("html"));
+        }
+        assert!(CLAUDE.contains("never graphic_write"));
+    }
+}

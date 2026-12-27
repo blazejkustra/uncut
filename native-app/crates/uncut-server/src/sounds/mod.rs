@@ -8,7 +8,7 @@ mod limits;
 mod music_app;
 mod saving;
 mod sources;
-mod web;
+pub(crate) mod web;
 
 use std::borrow::Cow;
 use std::fs::File;
@@ -153,6 +153,11 @@ impl Memory {
 }
 
 impl Sounds {
+    /// Checks every address like the library does.
+    pub fn web(&self) -> &Web {
+        &self.web
+    }
+
     pub fn new(start: Start) -> Self {
         let places = start.places;
         Self {

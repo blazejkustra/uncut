@@ -20,7 +20,7 @@ use uncut_model::{Id, Media};
 
 use crate::copies::Copies;
 use crate::levels::Levels;
-use crate::library::graphics_file;
+use crate::library::{fonts_of, graphics_file};
 use crate::service::{Shown, ShownMedia};
 
 /// Follows the project that is open. Nothing here waits for the project's thread.
@@ -169,6 +169,7 @@ impl MediaLibrary for Footage {
     }
 
     fn brand_fonts(&self) -> Vec<PathBuf> {
-        Vec::new()
+        let folder = self.0.shown.folder();
+        folder.map(|folder| fonts_of(&folder)).unwrap_or_default()
     }
 }

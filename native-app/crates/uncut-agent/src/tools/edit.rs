@@ -6,18 +6,23 @@ use serde_json::{Value, json};
 use uncut_compat::json::{is_truthy, number};
 use uncut_compat::text::{trim, utf16_len};
 use uncut_core::arrange::{link_lines, with_links};
-use uncut_core::plan::agent::{expand_ops, project_diff, refusal_fixes, shape_hint, unknown_op};
-use uncut_core::plan::{PluginLooks, retime_notes, with_graphic_retime};
+use uncut_core::plan::agent::{
+    expand_ops, expand_shaders, expand_subjects, project_diff, refusal_fixes, shape_hint,
+    unknown_op,
+};
+use uncut_core::plan::{retime_notes, with_graphic_retime};
 use uncut_model::{JsonField, Op, Project};
 use uncut_protocol::agent::TurnEdit;
 use uncut_store::EditingSession;
 use uncut_store::session::{AgentEdit, Edit, SessionError};
 
 use super::gate::in_words;
+use super::made::{Edited, Editor};
 use super::outline::{end_of, seconds};
-use super::{Arguments, Call, ToolAnswer};
+use super::{Arguments, Call, ToolAnswer, ToolPart};
+use crate::hosts::Kit;
 use crate::js::head;
-use crate::notes::{Reader, note_since};
+use crate::notes::note_since;
 
 /// The words of an op in a dry run.
 const LONGEST_LINE: usize = 200;
@@ -25,36 +30,59 @@ const MOST_FIXES: usize = 6;
 const CHANGED: &str = "The user or another agent changed the project since your read: userChanges shows what. Keep their changes.";
 
 #[derive(Debug)]
-pub(crate) struct EditAsked {
+struct EditAsked {
     ops: Vec<Value>,
     base_revision: i64,
     summary: String,
     is_dry_run: bool,
 }
 
-/// Whose edit it is.
-pub(crate) struct Editor {
-    pub turn: String,
-    pub reader: Reader,
-    /// The agent was given the revision it edits from.
-    pub knows_base: bool,
-}
-
-/// What came of it.
-#[derive(Debug, Default)]
-pub(crate) struct Edited {
-    pub answer: ToolAnswer,
-    /// The answer shows the agent the project at this revision.
-    pub given: Option<i64>,
-    pub edit: Option<TurnEdit>,
-    pub added_tracks: Vec<String>,
-}
-
 pub async fn edit(call: Call) -> ToolAnswer {
-    match EditAsked::of(&call.arguments) {
-        Ok(asked) => call.caller.edit(asked).await,
-        Err(problem) => ToolAnswer::refused(problem),
+    let asked = match EditAsked::of(&call.arguments) {
+        Ok(asked) => asked,
+        Err(problem) => return ToolAnswer::refused(problem),
+    };
+    let kit = match &call.caller.hosts().workshop {
+        Some(host) => host.kit(crate::hosts::Edit::of(&call.view)).await,
+        None => Ok(Kit::default()),
+    };
+    let kit = match kit {
+        Ok(kit) => kit,
+        Err(refusal) => return ToolAnswer::refused(refusal.message),
+    };
+    let ducks = !asked.is_dry_run && asked.ops.iter().any(changes_mixer);
+    let make = move |session: &mut EditingSession, by: &Editor| asked.make(session, by, &kit);
+    let answer = call.caller.edit(Box::new(make)).await;
+    if ducks && !answer.is_error {
+        return with_ducking(&call, answer).await;
     }
+    answer
+}
+
+fn changes_mixer(op: &Value) -> bool {
+    op["op"] == "update_track" && op["set"].get("mixer").is_some()
+}
+
+/// Ducking needs to know how loud the sounds are that it follows.
+async fn with_ducking(call: &Call, answer: ToolAnswer) -> ToolAnswer {
+    let hosts = call.caller.hosts();
+    let (Some(host), Some(view)) = (&hosts.analyzer, hosts.desk.shown()) else {
+        return answer;
+    };
+    let measured = host.measure_ducking(crate::hosts::Edit::of(&view)).await;
+    let Ok(Some(told)) = measured else {
+        return answer;
+    };
+    let [ToolPart::Text(text), ..] = answer.parts.as_slice() else {
+        return answer;
+    };
+    let Ok(Value::Object(mut fields)) = serde_json::from_str(text) else {
+        return answer;
+    };
+    let place = fields.keys().position(|key| key == "userChanges");
+    let place = place.unwrap_or(fields.len());
+    fields.shift_insert(place, "ducking".to_owned(), told.into());
+    ToolAnswer::value(&Value::Object(fields))
 }
 
 impl EditAsked {
@@ -79,18 +107,14 @@ impl EditAsked {
         })
     }
 
-    pub(crate) fn base_revision(&self) -> i64 {
-        self.base_revision
-    }
-
     /// Runs where the project is edited, so it is planned on the project it changes.
-    pub(crate) fn make(&self, session: &mut EditingSession, by: &Editor) -> Edited {
+    fn make(&self, session: &mut EditingSession, by: &Editor, kit: &Kit) -> Edited {
         let before = Arc::clone(session.project());
-        let planned = match plan(&before, &self.ops) {
+        let planned = match plan(&before, &self.ops, kit) {
             Ok(planned) => planned,
             Err(problem) => return refused_early(&problem, session.revision()),
         };
-        if !by.knows_base {
+        if !by.given.contains(&self.base_revision) {
             return unknown_base(self.base_revision, session.revision());
         }
         let edit = Edit {
@@ -239,11 +263,14 @@ impl Planned {
     }
 }
 
-fn plan(project: &Arc<Project>, ops: &[Value]) -> Result<Planned, String> {
+fn plan(project: &Arc<Project>, ops: &[Value], kit: &Kit) -> Result<Planned, String> {
     if let Some(problem) = unknown_op(ops) {
         return Err(problem);
     }
-    let placed = expand_ops(project, ops, &PluginLooks::new())?;
+    let expand = |ops: &[Value]| expand_ops(project, ops, &kit.looks);
+    let ops = expand_subjects(project, ops, |ops| Ok(expand(ops)?.ops))?;
+    let mut placed = expand(&ops)?;
+    placed.ops = expand_shaders(placed.ops, &kit.shaders)?;
     let notes = placed.notes.iter().map(|note| note.to_value()).collect();
     let read = placed.ops.iter().map(|op| Op::from_value(op.clone()));
     // Ops of a wrong shape go on as they are: the edit is refused with what is wrong.

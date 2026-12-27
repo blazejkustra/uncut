@@ -3,6 +3,7 @@
 
 pub mod projects;
 pub mod sounds;
+pub mod talk;
 pub mod web;
 
 use std::collections::VecDeque;

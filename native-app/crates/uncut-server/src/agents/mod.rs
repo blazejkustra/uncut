@@ -2,7 +2,13 @@
 
 mod client;
 mod desk;
+mod download;
+mod media;
+mod module_rows;
+mod shaders;
+mod studio;
 mod watch;
+mod workshop;
 
 use std::io;
 use std::path::PathBuf;
@@ -20,7 +26,9 @@ use uncut_store::session::Snapshot;
 
 use self::client::LateClient;
 use self::desk::OpenProject;
+use self::studio::Studio;
 use self::watch::Watch;
+use self::workshop::Shop;
 use crate::analyses::{Analyses, ForAgents};
 use crate::refusals;
 use crate::service::{Core, Desk, Events, Hub, Order, ProjectThread, Shown};
@@ -61,9 +69,20 @@ impl AgentDesk {
             environment: Environment::new(start.variables, start.version),
         };
         let told = Arc::clone(&states);
+        let studio = Studio::new(Arc::clone(&client));
+        let shop = Shop {
+            client: Arc::clone(&client),
+            studio: studio.clone(),
+        };
         let hosts = Hosts {
+            frames: Some(Arc::new(studio.clone())),
+            graphics: Some(Arc::new(studio)),
             analyzer: Some(Arc::new(analyzer)),
+            generators: Some(client.clone()),
+            media: Some(client.clone()),
+            exports: Some(client.clone()),
             skills: Some(client.clone()),
+            workshop: Some(Arc::new(shop)),
             ..Hosts::new(Arc::new(desk), client.clone())
         };
         let (agents, thread) = Agents::start(

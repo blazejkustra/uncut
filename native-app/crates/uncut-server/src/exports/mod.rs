@@ -33,6 +33,7 @@ use crate::refusals;
 use crate::service::{Core, Hub, Order, ShownProject};
 
 pub(crate) use self::loudness::measure_loudness;
+pub(crate) use self::system::platform_with;
 pub use self::worker::run_as_export_worker;
 
 const FINISHED_KEPT: usize = 10;
@@ -83,6 +84,16 @@ pub(crate) fn start(core: &Arc<Core>, asked: Export) -> Answer<ExportStarted> {
     core.with_project(checks::no_project, move |open| exports.begin(&open, &asked))
 }
 
+/// The same for an agent. The user sees who asked.
+pub(crate) fn start_for_agent(core: &Arc<Core>, asked: Export) -> Answer<ExportStarted> {
+    let exports = Arc::clone(&core.exports);
+    core.with_project(checks::no_project, move |open| {
+        let started = exports.begin(&open, &asked)?;
+        exports.update(&started.job_id, |job| job.agent = Some(true));
+        Ok(started)
+    })
+}
+
 /// Whether an export runs or waits.
 pub(crate) fn is_busy(jobs: &[ExportJob]) -> bool {
     !jobs.iter().all(is_over)
@@ -115,6 +126,10 @@ impl Exports {
             .name("uncut-export".to_string())
             .spawn(move || line.run(&waiting))?;
         Ok((exports, thread))
+    }
+
+    pub fn tools(&self) -> &Tools {
+        &self.tools
     }
 
     pub fn jobs(&self) -> &Jobs {

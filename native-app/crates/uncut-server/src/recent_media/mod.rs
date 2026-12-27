@@ -23,6 +23,7 @@ use crate::refusals;
 use crate::service::{Core, OpeningId, Shown, ShownProject};
 pub(crate) use entry::id_of;
 use entry::{Entry, Listed};
+pub(crate) use reuse::reuse;
 use search::Open;
 
 const MOST_KEPT: usize = 500;
@@ -181,9 +182,7 @@ async fn bring(
     entry: RecentMedia,
 ) -> Result<RecentMediaImported, Refusal> {
     let (file, folder) = (PathBuf::from(&entry.path), opening.folder.clone());
-    let copying = core
-        .runtime
-        .spawn_blocking(move || reuse::reuse(&file, &folder));
+    let copying = core.runtime.spawn_blocking(move || reuse(&file, &folder));
     let reused = copying.await.map_err(|_| refusals::closing())?;
     let reused = reused.map_err(|error| {
         refusals::not_brought(&format!("Couldn't copy {}: {error}", entry.name))

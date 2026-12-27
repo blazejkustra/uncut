@@ -3,14 +3,42 @@
 
 mod analyses;
 mod answer;
+mod arguments;
 mod ask;
+mod captions;
+mod check;
+mod contact_sheet;
 mod credits;
+mod docs;
+mod download;
 mod edit;
+mod export;
+mod export_place;
+mod footage;
+mod frames;
 mod gate;
+mod generate;
+mod graphic;
+mod graphic_file;
+mod import;
+mod import_plan;
+mod legible;
+mod library;
+mod made;
+mod measure;
+mod modules;
 mod outline;
+mod peek;
 mod plan;
 mod project;
+mod reference;
+mod sheets;
 mod show;
+mod skills;
+mod spoken;
+mod subtitles;
+mod text_cut;
+mod timeline_range;
 
 use std::pin::Pin;
 use std::sync::LazyLock;
@@ -18,8 +46,8 @@ use std::sync::LazyLock;
 use serde_json::{Map, Value};
 
 pub use answer::{ToolAnswer, ToolPart};
-pub(crate) use edit::{EditAsked, Edited, Editor};
 pub(crate) use gate::{Gate, gate};
+pub(crate) use made::{Edited, Editor, Making, Others};
 pub use show::Shown;
 
 use crate::hosts::ProjectView;
@@ -43,43 +71,49 @@ struct Tool {
     run: fn(Call) -> Answering,
 }
 
-const TOOLS: [Tool; 9] = [
-    Tool {
-        name: "project_read",
-        run: |call| Box::pin(project::read(call)),
-    },
-    Tool {
-        name: "timeline_edit",
-        run: |call| Box::pin(edit::edit(call)),
-    },
-    Tool {
-        name: "ui_show",
-        run: |call| Box::pin(show::show(call)),
-    },
-    Tool {
-        name: "ask_user",
-        run: |call| Box::pin(ask::ask(call)),
-    },
-    Tool {
-        name: "plan_read",
-        run: |call| Box::pin(plan::read(call)),
-    },
-    Tool {
-        name: "media_analyze",
-        run: |call| Box::pin(analyses::analyze(call)),
-    },
-    Tool {
-        name: "media_rank",
-        run: |call| Box::pin(analyses::rank(call)),
-    },
-    Tool {
-        name: "beat_grid",
-        run: |call| Box::pin(analyses::beat_grid(call)),
-    },
-    Tool {
-        name: "transcript_read",
-        run: |call| Box::pin(analyses::read_transcript(call)),
-    },
+macro_rules! tool {
+    ($name:literal, $run:path) => {
+        Tool {
+            name: $name,
+            run: |call| Box::pin($run(call)),
+        }
+    };
+}
+
+const TOOLS: &[Tool] = &[
+    tool!("project_read", project::read),
+    tool!("timeline_edit", edit::edit),
+    tool!("modules_list", modules::list),
+    tool!("shader_write", modules::write_shader),
+    tool!("project_check", check::check),
+    tool!("ui_show", show::show),
+    tool!("ask_user", ask::ask),
+    tool!("plan_read", plan::read),
+    tool!("media_analyze", analyses::analyze),
+    tool!("media_rank", analyses::rank),
+    tool!("beat_grid", analyses::beat_grid),
+    tool!("transcript_read", analyses::read_transcript),
+    tool!("transcript_edit", text_cut::edit),
+    tool!("captions_make", captions::make),
+    tool!("media_import", import::import),
+    tool!("media_download", download::download),
+    tool!("media_search", footage::search),
+    tool!("media_describe", footage::describe),
+    tool!("library_search", library::search),
+    tool!("library_add", library::add),
+    tool!("project_peek", peek::peek),
+    tool!("skill_read", skills::read),
+    tool!("subtitles_export", subtitles::export),
+    tool!("export_video", export::export),
+    tool!("generate_media", generate::generate),
+    tool!("render_frames", frames::render),
+    tool!("contact_sheet", contact_sheet::draw),
+    tool!("measure", measure::measure),
+    tool!("reference_frames", reference::look),
+    tool!("graphic_write", graphic::write),
+    tool!("graphic_elements", graphic::elements),
+    tool!("graphic_element_edit", graphic::edit_elements),
+    tool!("docs_read", docs::read),
 ];
 
 /// Every tool of Uncut as the agents are told of it: name, description and schema.
@@ -102,7 +136,12 @@ pub fn is_known(name: &str) -> bool {
 pub(crate) async fn run(name: &str, call: Call) -> ToolAnswer {
     match TOOLS.iter().find(|tool| tool.name == name) {
         Some(tool) => (tool.run)(call).await,
-        None => ToolAnswer::refused(format!("Unknown tool {name}")),
+        None if is_known(name) => {
+            ToolAnswer::refused(format!("{name} isn't in this build of Uncut yet."))
+        }
+        None => modules::of_plugin(name, call)
+            .await
+            .unwrap_or_else(|| ToolAnswer::refused(format!("Unknown tool {name}"))),
     }
 }
 

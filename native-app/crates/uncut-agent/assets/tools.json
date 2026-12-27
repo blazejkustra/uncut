@@ -1383,31 +1383,31 @@
  },
  {
   "name": "graphic_write",
-  "description": "Write a graphic's HTML into graphics/, for what components can't do. It defines render(t, info), called every frame with t = seconds from the item's start and info {frame, fps, duration, width, height, props}, drawing a transparent canvas-size page within 5 s a frame. Each piece that comes and goes is an element with an id, data-at and data-out (a block of its own on the timeline). No network; fonts, project media, elements: docs_read graphics. Files are never overwritten: write a new name, or pass from (its file) and edits [{old, new}] instead of html for a new revision. Then insert {\"type\":\"graphic\",\"src\":\"graphics/<name>\"} on a video track. A graphic for the whole film is ONE item spanning it.",
+  "description": "Write a graphic into graphics/, for what components can't do: a scene script in JavaScript. It imports its nodes from \"uncut\" and exports default function render(t, info), which returns what to draw at t = seconds from the item's start, with info {frame, fps, duration, width, height, props}, on a transparent canvas. The same t gives the same picture. Each part that comes and goes has an id, a name and at and out (a block of its own on the timeline). Read docs_read graphics before the first one: it lists every node and helper, fonts and project media. The script is run before it is kept, and what is wrong comes back. Files are never overwritten: write a new name, or pass from (its file) and edits [{old, new}] instead of script for a new revision. Then insert {\"type\":\"graphic\",\"src\":\"graphics/<name>\"} on a video track. A graphic for the whole film is ONE item spanning it.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
    "properties": {
     "name": {
      "type": "string",
-     "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\\.html$",
-     "description": "The file name, e.g. counter.html (it becomes graphics/counter.html). Required with html; with from, optional (default: the next free <file>-<n>.html)."
+     "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\\.js$",
+     "description": "The file name, e.g. counter.js (it becomes graphics/counter.js). Required with script; with from, optional (default: the next free <file>-<n>.js)."
     },
-    "html": {
+    "script": {
      "type": "string",
      "minLength": 1,
      "maxLength": 262144,
-     "description": "The document's body: markup, <style> and a <script> defining render(t, info)."
+     "description": "The whole scene script: imports, props and export default function render(t, info)."
     },
     "from": {
      "type": "string",
-     "description": "Edit mode: an existing graphic's file name (film.html or graphics/film.html) to start from instead of html."
+     "description": "Edit mode: an existing graphic's file name (film.js or graphics/film.js) to start from instead of script."
     },
     "edits": {
      "type": "array",
      "minItems": 1,
      "maxItems": 64,
-     "description": "Edit mode: replacements applied in order to from's HTML; each old is copied exactly from the file and must occur exactly once (else nothing is written).",
+     "description": "Edit mode: replacements applied in order to from's script; each old is copied exactly from the file and must occur exactly once (else nothing is written).",
      "items": {
       "type": "object",
       "additionalProperties": false,
@@ -1551,7 +1551,7 @@
  },
  {
   "name": "graphic_elements",
-  "description": "A graphic item's elements with their timeline frames; none, and why, if it's drawn on one canvas.",
+  "description": "A graphic item's elements with their timeline frames; none, and why, if it has no parts with an id that come and go.",
   "inputSchema": {
    "type": "object",
    "required": [
@@ -2112,7 +2112,7 @@
         "description": "The beat, downbeat or hit it lands on."
        },
        "still": {
-        "description": "A timeline frame (an integer from 0), or {\"graphic\": \"film.html\", \"t\": 12.5} (seconds) drawn alone without placing it.",
+        "description": "A timeline frame (an integer from 0), or {\"graphic\": \"film.js\", \"t\": 12.5} (seconds) drawn alone without placing it.",
         "oneOf": [
          {
           "type": "integer",
@@ -2202,7 +2202,7 @@
  },
  {
   "name": "docs_read",
-  "description": "Uncut's reference for one area, with exact JSON examples and limits. edits: every timeline_edit op; production: the steps for a new video (brand, brief, storyboard, build, sound, critic, checks), skills, styles; text; picture (also effects, shaders); sound (also music, the sound library); components; graphics (graphic_write, the bundled libraries, fonts, generate_media); footage (import, transcripts, captions, subtitles, recording). Read a topic before first working in that area.",
+  "description": "Uncut's reference for one area, with exact JSON examples and limits. edits: every timeline_edit op; production: the steps for a new video (brand, brief, storyboard, build, sound, critic, checks), skills, styles; text; picture (also effects, shaders); sound (also music, the sound library); components; graphics (graphic_write, its nodes and motion, fonts, generate_media); footage (import, transcripts, captions, subtitles, recording). Read a topic before first working in that area.",
   "inputSchema": {
    "type": "object",
    "required": [
@@ -2221,10 +2221,6 @@
       "graphics",
       "footage"
      ]
-    },
-    "library": {
-     "type": "string",
-     "description": "With topic graphics: one bundled library's full API (motion, spring, random, confetti, globe, ui)."
     }
    }
   }

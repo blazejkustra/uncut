@@ -27,11 +27,15 @@ pub(crate) struct Adoption {
     pub source: Value,
     /// Where on the timeline it goes in the same edit.
     pub at: Option<(Frame, TakeKind)>,
+    /// The turn of an agent that asked. The edit is a part of it.
+    pub turn: Option<String>,
 }
 
 pub(crate) struct Adopted {
     pub media: Media,
     pub is_placed: bool,
+    /// The revision and the project after it.
+    pub edit: Option<(i64, Arc<Project>)>,
     folder: PathBuf,
     probe: Probe,
 }
@@ -55,12 +59,16 @@ impl Adoption {
         let source = MediaSource::from_value(self.source)
             .map_err(|error| NotAdopted::Refused(error.to_string()))?;
         let Self {
-            opening, name, at, ..
+            opening,
+            name,
+            at,
+            turn,
+            ..
         } = self;
         let added = project.ask_and_wait(move |desk| {
-            let mut added = None;
+            let mut added: Option<Adopted> = None;
             let mut has_matched = false;
-            desk.edit_in(&opening, |project, folder| {
+            let edit = desk.edit_in(&opening, turn.as_deref(), |project, folder| {
                 let names = project.media.iter().map(|media| media.name.clone());
                 let mut taken = all_ids(project);
                 let name = name(&names.collect());
@@ -98,6 +106,7 @@ impl Adoption {
                 added = Some(Adopted {
                     media,
                     is_placed: place.is_some(),
+                    edit: None,
                     folder: folder.to_path_buf(),
                     probe,
                 });
@@ -105,6 +114,9 @@ impl Adoption {
             })?;
             if has_matched {
                 let _ = fs::remove_file(canvas::marker(&opening.folder));
+            }
+            if let Some(added) = &mut added {
+                added.edit = edit;
             }
             Ok(added)
         });

@@ -9,6 +9,11 @@ use crate::hosts::Picture;
 pub enum ToolPart {
     Text(String),
     Picture(Picture),
+    /// In base64 already.
+    Encoded {
+        kind: String,
+        data: String,
+    },
 }
 
 /// What a call gives back. An error is for the agent to read: it can try another way.
@@ -49,6 +54,9 @@ impl ToolAnswer {
             ToolPart::Picture(picture) => {
                 let data = STANDARD.encode(&picture.bytes);
                 json!({ "type": "image", "data": data, "mimeType": picture.kind })
+            }
+            ToolPart::Encoded { kind, data } => {
+                json!({ "type": "image", "data": data, "mimeType": kind })
             }
         });
         let mut answer = json!({ "content": parts.collect::<Vec<_>>() });

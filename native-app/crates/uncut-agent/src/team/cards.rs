@@ -58,6 +58,8 @@ pub enum Patience {
     Approval,
     /// The user may think a question or a storyboard over.
     Question,
+    /// Of a file or folder, for as long as the user is away.
+    Permission,
 }
 
 impl Agents {

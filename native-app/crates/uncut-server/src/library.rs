@@ -57,6 +57,22 @@ pub(crate) fn graphics_file(project: &Path, name: &str) -> Option<PathBuf> {
     is_inside.then(|| project.join("graphics").join(name))
 }
 
+/// The font files of a project, in the order of their names.
+pub(crate) fn fonts_of(project: &Path) -> Vec<PathBuf> {
+    let folder = project.join("fonts");
+    let is_own = folder.symlink_metadata().is_ok_and(|found| found.is_dir());
+    let entries = is_own.then(|| folder.read_dir().ok()).flatten();
+    let files = entries.into_iter().flatten().flatten().filter(|entry| {
+        let path = entry.path();
+        let ending = path.extension().unwrap_or_default().to_ascii_lowercase();
+        let is_font = ending == "ttf" || ending == "otf";
+        is_font && entry.file_type().is_ok_and(|kind| kind.is_file())
+    });
+    let mut files: Vec<_> = files.map(|entry| entry.path()).collect();
+    files.sort();
+    files
+}
+
 impl MediaLibrary for ProjectFiles {
     fn original(&self, media: &Id) -> Option<MediaAddress> {
         self.originals.get(media).cloned().map(MediaAddress::File)
@@ -89,6 +105,6 @@ impl MediaLibrary for ProjectFiles {
     }
 
     fn brand_fonts(&self) -> Vec<PathBuf> {
-        Vec::new()
+        fonts_of(&self.folder)
     }
 }

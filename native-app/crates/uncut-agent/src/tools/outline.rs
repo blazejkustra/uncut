@@ -20,7 +20,7 @@ use crate::message::lines;
 /// Lines of items for each track. The rest is a range away.
 const MOST_LINES: usize = 40;
 const LONGEST_TEXT: usize = 40;
-const MOST_CARDS: usize = 40;
+pub const MOST_CARDS: usize = 40;
 
 const NOTE: &str = "Outline. Item lines: id type start+duration, then in, media, text and flags, in frames. items [ids] gives every field: read an item that way before update_item. range lists the lines in those frames. detail \"items\" gives every field of every item (with range, of those); detail \"full\" gives project.json.";
 const SECTIONS_NOTE: &str = "Redo the NOT OK sections. A LOCKED section's picture and sound must stay exactly as they are: change things around it only without shifting it (replace_range or update_item, never a ripple trim, delete or insert on Main before it).";
@@ -445,7 +445,7 @@ fn head_of(track: &Value) -> Value {
     shown
 }
 
-fn hdr(media: &Value) -> Option<String> {
+pub(super) fn hdr(media: &Value) -> Option<String> {
     let kind = match media["probe"]["colour"]["transfer"].as_str()? {
         "arib-std-b67" => "HLG",
         "smpte2084" => "PQ",

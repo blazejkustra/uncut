@@ -1,6 +1,12 @@
 //! What the agents need of the rest of Uncut. The service layer has it, tests give their own.
 
+mod exports;
+mod frames;
+mod generate;
+mod graphics;
+mod media;
 mod traits;
+mod workshop;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -9,7 +15,13 @@ use uncut_model::Project;
 use uncut_protocol::Client;
 use uncut_store::EditingSession;
 
+pub use exports::*;
+pub use frames::*;
+pub use generate::*;
+pub use graphics::*;
+pub use media::*;
 pub use traits::*;
+pub use workshop::*;
 
 /// The open project at a moment.
 #[derive(Clone, Debug)]
@@ -60,7 +72,10 @@ pub struct Hosts {
     pub graphics: Option<Arc<dyn GraphicChecker>>,
     pub analyzer: Option<Arc<dyn Analyzer>>,
     pub generators: Option<Arc<dyn Generators>>,
+    pub media: Option<Arc<dyn MediaDesk>>,
+    pub exports: Option<Arc<dyn ExportDesk>>,
     pub skills: Option<Arc<dyn InstalledSkills>>,
+    pub workshop: Option<Arc<dyn Workshop>>,
 }
 
 impl Hosts {
@@ -73,7 +88,10 @@ impl Hosts {
             graphics: None,
             analyzer: None,
             generators: None,
+            media: None,
+            exports: None,
             skills: None,
+            workshop: None,
         }
     }
 }

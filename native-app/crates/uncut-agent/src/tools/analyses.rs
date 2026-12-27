@@ -37,11 +37,7 @@ async fn ask(
     let Some(host) = &call.caller.hosts().analyzer else {
         return ToolAnswer::refused(NOT_HERE);
     };
-    let edit = Edit {
-        folder: call.view.folder.clone(),
-        revision: call.view.revision,
-        project: call.view.project.clone(),
-    };
+    let edit = Edit::of(&call.view);
     match tool(host, edit, Value::Object(call.arguments)).await {
         Ok(told) => ToolAnswer::value(&told),
         Err(refusal) => ToolAnswer::refused(refusal.message),

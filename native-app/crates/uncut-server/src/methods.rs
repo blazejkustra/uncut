@@ -340,7 +340,7 @@ pub(crate) fn host_name() -> String {
 }
 
 /// Where New project suggests saving: ~/Movies where there is one, else home.
-fn default_parent() -> Option<PathBuf> {
+pub(crate) fn default_parent() -> Option<PathBuf> {
     let home = std::env::home_dir()?;
     let movies = home.join("Movies");
     Some(if movies.exists() { movies } else { home })

@@ -22,6 +22,8 @@ pub(super) struct Times {
     /// A permission waits for as long as the user is away.
     pub permission: Option<Duration>,
     pub publish: Duration,
+    /// A tool waits so long for its export, which goes on after that.
+    pub export: Duration,
 }
 
 impl Times {
@@ -41,6 +43,7 @@ impl Times {
             question: answer.unwrap_or(15 * MINUTE),
             permission: answer,
             publish: Duration::from_millis(80),
+            export: set("UNCUT_EXPORT_WAIT_MS").unwrap_or(25 * MINUTE),
         }
     }
 }

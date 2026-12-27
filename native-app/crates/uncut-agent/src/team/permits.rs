@@ -18,7 +18,7 @@ use crate::session::SessionId;
 
 pub(super) const STOPPED: &str = "Not done: the turn was stopped.";
 const NO_TURN: &str = "Not done: no turn is running in Uncut.";
-const HIDDEN: &str = "Secret-looking text is hidden here.";
+pub(super) const HIDDEN: &str = "Secret-looking text is hidden here.";
 const MOST_FOLDERS: usize = 16;
 
 /// A tool that waits for a yes.
@@ -79,12 +79,33 @@ impl Team {
         })
     }
 
-    fn refused_before(&self, agent: &str, card: &permissions::Card) -> Option<String> {
+    pub(super) fn refused_before(&self, agent: &str, card: &permissions::Card) -> Option<String> {
         let running = self.member(agent)?.running.as_ref()?;
         running.refusals.get(card.turn_key.as_ref()?).cloned()
     }
 
     fn judge(&self, agent: &str, permit: &Permit) -> Decision {
+        self.judge_with(agent, permit.session, |scope| match &permit.question {
+            Question::CodexCommand { folder, wants, .. } => {
+                let run = Run {
+                    command: text_at(&permit.input, "command"),
+                    folder: folder.as_deref(),
+                    wants: wants.as_deref(),
+                };
+                decide_run(&run, scope)
+            }
+            Question::Claude { .. } | Question::CodexFiles { .. } => {
+                permissions::decide(&permit.tool, &permit.input, scope)
+            }
+        })
+    }
+
+    pub(super) fn judge_with(
+        &self,
+        agent: &str,
+        session: SessionId,
+        decide: impl FnOnce(&Scope) -> Decision,
+    ) -> Decision {
         let (Some(member), Some(folder)) = (self.member(agent), self.folder()) else {
             return Decision::Deny(NO_TURN.to_string());
         };
@@ -95,7 +116,7 @@ impl Team {
         let home = options.environment.home().display().to_string();
         let folder = folder.display().to_string();
         let set = options.environment.own().text("CLAUDE_CONFIG_DIR");
-        let session = self.sessions.get(&permit.session);
+        let session = self.sessions.get(&session);
         let mut sanctioned = self.shared.sanctioned(&folder, &home);
         sanctioned.extend(
             session
@@ -119,19 +140,7 @@ impl Team {
             data_folder: options.data_folder.to_str(),
             disk: &RealDisk,
         };
-        match &permit.question {
-            Question::CodexCommand { folder, wants, .. } => {
-                let run = Run {
-                    command: text_at(&permit.input, "command"),
-                    folder: folder.as_deref(),
-                    wants: wants.as_deref(),
-                };
-                decide_run(&run, &scope)
-            }
-            Question::Claude { .. } | Question::CodexFiles { .. } => {
-                permissions::decide(&permit.tool, &permit.input, &scope)
-            }
-        }
+        decide(&scope)
     }
 
     fn ask_for(&mut self, agent: &str, permit: Permit, card: permissions::Card) {
@@ -314,7 +323,7 @@ impl Team {
 }
 
 /// "Always for this session". A folder is one the agent may work in from now on.
-fn give(member: &mut Member, grant: String) {
+pub(super) fn give(member: &mut Member, grant: String) {
     let Some(folder) = grant.strip_prefix("Root:") else {
         member.rights.grants.insert(grant);
         return;

@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 uncut-agent.workspace = true
 uncut-analysis.workspace = true
+uncut-audio.workspace = true
 uncut-checks.workspace = true
 uncut-compat.workspace = true
 uncut-core.workspace = true
@@ -21,12 +22,16 @@ uncut-media.workspace = true
 uncut-model.workspace = true
 uncut-plugins.workspace = true
 uncut-protocol.workspace = true
+uncut-render.workspace = true
+uncut-scene.workspace = true
+uncut-script.workspace = true
 uncut-store.workspace = true
 axum = { workspace = true, features = ["ws"] }
 base64.workspace = true
 clap = { workspace = true, features = ["env"] }
 crossbeam-channel.workspace = true
 httpdate.workspace = true
+image = { workspace = true, features = ["jpeg", "png"] }
 indexmap.workspace = true
 jiff.workspace = true
 percent-encoding.workspace = true

@@ -21,7 +21,7 @@ use uncut_protocol::{
 use super::names::{all_ids, camera_name, media_id};
 use super::place::{Dropped, dropped};
 use super::subtitles::{Subtitles, Tracks};
-use super::{Brought, Jobs, Request, Taken, Tell, canvas, subtitles};
+use super::{Brought, Came, Jobs, Request, Tell, TurnImport, canvas, subtitles};
 use crate::paths::name_of;
 use crate::service::ProjectThread;
 use crate::subtitles::remember_sources;
@@ -62,6 +62,7 @@ struct Found {
 /// What the edit brought in.
 #[derive(Default)]
 struct Imported {
+    edit: Option<(i64, Arc<Project>)>,
     media: Vec<Added>,
     subtitles: Vec<(usize, ImportedSubtitles)>,
 }
@@ -135,7 +136,7 @@ impl Importer {
         });
         let (imported, left) = self.add(request, found, left)?;
         if let Some(tell) = tell.take() {
-            let _ = tell.send(Ok(taken(&imported, &left)));
+            let _ = tell.send(Ok(came(&imported, &left)));
         }
         self.make_posters(request, &imported.media);
         let subtitles = in_order(imported.subtitles);
@@ -193,13 +194,17 @@ impl Importer {
         let opening = request.opening.clone();
         let wishes = Wishes {
             brought: request.brought.clone(),
-            is_relative: request.brought.is_some() || are_uploads(&request.paths, &opening.folder),
+            is_relative: request.brought.is_some()
+                || request.turn.as_ref().is_some_and(|turn| turn.is_relative)
+                || are_uploads(&request.paths, &opening.folder),
             place: request.place.clone(),
+            turn: request.turn.clone(),
         };
         let result = self.project.ask_and_wait(move |desk| {
             let mut imported = Imported::default();
             let mut has_matched = false;
-            desk.edit_in(&opening, |project, folder| {
+            let turn = wishes.turn.as_ref().map(|asked| asked.turn.as_str());
+            imported.edit = desk.edit_in(&opening, turn, |project, folder| {
                 let plan = Plan::new(project, folder, found, &wishes, &mut left);
                 let edit = (plan.ops(project), plan.summary());
                 has_matched = plan.canvas.is_some();
@@ -296,15 +301,24 @@ struct Wishes {
     /// Files in the project's folder are named from there.
     is_relative: bool,
     place: Option<DropPlace>,
+    turn: Option<TurnImport>,
 }
 
-/// What came of a file that was brought, for the one who brought it.
-fn taken(imported: &Imported, left: &Left) -> Taken {
-    let failed = left.failed.first().map(|(_, file)| &file.message);
-    let skipped = left.skipped.first().map(|(_, file)| &file.reason);
-    Taken {
-        media: imported.media.first().map(|added| added.media.clone()),
-        problem: failed.or(skipped).cloned(),
+impl Wishes {
+    fn name(&self) -> Option<&String> {
+        let brought = self.brought.as_ref().map(|brought| &brought.name);
+        brought.or_else(|| self.turn.as_ref()?.name.as_ref())
+    }
+}
+
+fn came(imported: &Imported, left: &Left) -> Came {
+    let media = imported.media.iter().map(|added| added.media.clone());
+    Came {
+        edit: imported.edit.clone(),
+        media: media.collect(),
+        subtitles: in_order(imported.subtitles.clone()),
+        skipped: in_order(left.skipped.clone()),
+        failed: in_order(left.failed.clone()),
     }
 }
 
@@ -345,8 +359,8 @@ impl Plan {
             }
             let base = Path::new(&file.path).file_name().unwrap_or_default();
             let base = base.to_string_lossy();
-            let name = match &wishes.brought {
-                Some(brought) => brought.name.clone(),
+            let name = match wishes.name() {
+                Some(name) => name.clone(),
                 None => camera_name(&base).unwrap_or_else(|| base.into_owned()),
             };
             let id = media_id(&name, &mut taken);

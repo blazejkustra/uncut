@@ -5,8 +5,10 @@ use std::time::Duration;
 
 use serde_json::Value;
 use uncut_agent::environment::Variables;
-use uncut_agent::hosts::{Analyzer, Edit};
-use uncut_analysis::agent_tools::{AgentTools, Asked, Told};
+use uncut_agent::hosts::{Analyzer, Edit, Heard, Shots};
+use uncut_analysis::Target;
+use uncut_analysis::agent_tools::{self, AgentTools, Asked, Told};
+use uncut_model::Id;
 use uncut_protocol::{Answer, Refusal};
 
 use super::Analyses;
@@ -52,6 +54,16 @@ impl ForAgents {
     }
 }
 
+fn target_of(edit: &Edit, media: &Id) -> Result<Target, Refusal> {
+    let found = edit.project.media.iter().find(|other| other.id == *media);
+    let gone = || Refusal::new("refused", format!("There's no media \"{media}\"."));
+    Ok(Target::of(
+        &edit.folder,
+        &edit.project,
+        found.ok_or_else(gone)?,
+    ))
+}
+
 impl Analyzer for ForAgents {
     fn analyze(&self, edit: Edit, arguments: Value) -> Answer<Value> {
         self.ask(edit, arguments, |tools, asked| async move {
@@ -74,6 +86,42 @@ impl Analyzer for ForAgents {
     fn transcript(&self, edit: Edit, arguments: Value) -> Answer<Value> {
         self.ask(edit, arguments, |tools, asked| async move {
             tools.transcript_read(asked).await
+        })
+    }
+
+    fn speech(&self, edit: Edit, media: Id) -> Answer<Heard> {
+        let tools = self.tools.clone();
+        Box::pin(async move {
+            let heard = tools.speech(target_of(&edit, &media)?).await;
+            let heard = heard.map_err(|why| Refusal::new("refused", why))?;
+            Ok(match heard {
+                agent_tools::Heard::Speech(speech) => Heard::Speech(speech),
+                agent_tools::Heard::Nothing { has_sound } => Heard::Nothing { has_sound },
+                agent_tools::Heard::NotYet { state, waited } => Heard::NotYet { state, waited },
+                agent_tools::Heard::Failed(why) => Heard::Failed(why),
+            })
+        })
+    }
+
+    fn shots(&self, edit: Edit, media: Id) -> Answer<Shots> {
+        let tools = self.tools.clone();
+        Box::pin(async move {
+            let found = tools.shots(target_of(&edit, &media)?).await;
+            let found = found.map_err(|why| Refusal::new("refused", why))?;
+            Ok(match found {
+                agent_tools::Shots::Found(shots) => Shots::Found(shots),
+                agent_tools::Shots::NoPicture => Shots::NoPicture,
+                agent_tools::Shots::NotYet { state, waited } => Shots::NotYet { state, waited },
+                agent_tools::Shots::Failed(why) => Shots::Failed(why),
+            })
+        })
+    }
+
+    fn measure_ducking(&self, edit: Edit) -> Answer<Option<String>> {
+        let tools = self.tools.clone();
+        Box::pin(async move {
+            let measured = tools.measure_ducking(edit.folder, edit.project).await;
+            measured.map_err(|why| Refusal::new("refused", why))
         })
     }
 

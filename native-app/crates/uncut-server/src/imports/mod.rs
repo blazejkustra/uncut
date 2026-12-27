@@ -18,8 +18,11 @@ use crossbeam_channel::{Sender, bounded};
 use serde_json::Value;
 use tokio::sync::oneshot;
 use uncut_media::tools::Tools;
-use uncut_model::{Media, MediaSource};
-use uncut_protocol::{Answer, DropPlace, Import, ImportJob, ImportPhase, ImportStarted, Refusal};
+use uncut_model::{Media, MediaSource, Project};
+use uncut_protocol::{
+    Answer, DropPlace, FailedFile, Import, ImportJob, ImportPhase, ImportStarted,
+    ImportedSubtitles, Refusal, SkippedFile,
+};
 use uuid::Uuid;
 
 pub(crate) use adopt::{Adopted, Adoption, NotAdopted};
@@ -53,6 +56,18 @@ struct Request {
     place: Option<DropPlace>,
     /// For the one file that Uncut itself brings in.
     brought: Option<Brought>,
+    /// The turn of an agent that asked. The edit is a part of it.
+    turn: Option<TurnImport>,
+}
+
+/// How an agent's files come in.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct TurnImport {
+    pub turn: String,
+    /// For a single file.
+    pub name: Option<String>,
+    /// Files in the project's folder are named from there.
+    pub is_relative: bool,
 }
 
 /// What Uncut knows of a file that it brings into the project.
@@ -78,6 +93,17 @@ impl Brought {
     }
 }
 
+/// What an import brought, for the one who asked.
+#[derive(Debug, Default)]
+pub(crate) struct Came {
+    /// The revision and the project after it. None when nothing was added.
+    pub edit: Option<(i64, Arc<Project>)>,
+    pub media: Vec<Media>,
+    pub subtitles: Vec<ImportedSubtitles>,
+    pub skipped: Vec<SkippedFile>,
+    pub failed: Vec<FailedFile>,
+}
+
 /// What became of a file that was brought.
 #[derive(Debug)]
 pub(crate) struct Taken {
@@ -87,7 +113,18 @@ pub(crate) struct Taken {
     pub problem: Option<String>,
 }
 
-type Tell = oneshot::Sender<Result<Taken, String>>;
+type Tell = oneshot::Sender<Result<Came, String>>;
+
+impl Taken {
+    fn of(came: Came) -> Self {
+        let failed = came.failed.into_iter().next().map(|file| file.message);
+        let skipped = came.skipped.into_iter().next().map(|file| file.reason);
+        Self {
+            media: came.media.into_iter().next(),
+            problem: failed.or(skipped),
+        }
+    }
+}
 
 impl Imports {
     pub fn start(
@@ -142,6 +179,7 @@ impl Imports {
                 paths: import.paths,
                 place: import.drop,
                 brought: None,
+                turn: None,
             };
             put(&jobs, &queue, job, request, None)?;
             Ok(ImportStarted { job_id: id })
@@ -168,7 +206,42 @@ impl Imports {
             paths: vec![path.display().to_string()],
             place,
             brought: Some(brought),
+            turn: None,
         };
+        self.wait_for(job, request, tell, told).await.map(Taken::of)
+    }
+
+    /// Adds files for a turn of an agent, as an edit of that turn.
+    pub async fn import_for(
+        &self,
+        opening: OpeningId,
+        paths: Vec<String>,
+        turn: TurnImport,
+        brought: Option<Brought>,
+    ) -> Result<Came, String> {
+        let job = ImportJob {
+            agent: Some(true),
+            ..queued(&opening, paths.len())
+        };
+        let (tell, told) = oneshot::channel();
+        let request = Request {
+            job: job.id.clone(),
+            opening,
+            paths,
+            place: None,
+            brought,
+            turn: Some(turn),
+        };
+        self.wait_for(job, request, tell, told).await
+    }
+
+    async fn wait_for(
+        &self,
+        job: ImportJob,
+        request: Request,
+        tell: Tell,
+        told: oneshot::Receiver<Result<Came, String>>,
+    ) -> Result<Came, String> {
         let put = put(&self.jobs, &self.queue, job, request, Some(tell));
         put.map_err(|refusal| refusal.message)?;
         let stopped = |_| Err("Uncut is closing.".to_string());

@@ -3,7 +3,9 @@
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderValue, LOCATION, RANGE};
+use reqwest::header::{
+    ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue, LOCATION, RANGE,
+};
 use reqwest::{Client, Request, Response, StatusCode};
 use uncut_media::remote::{MOST_REDIRECTS, Reach, client, reason_of};
 use uncut_store::Secret;
@@ -86,6 +88,16 @@ impl Web {
             url = next.ok_or("it redirected without saying where")?;
         }
         Err("too many redirects".into())
+    }
+
+    /// One answer, which may be a redirect.
+    pub async fn get(&self, url: Url, headers: HeaderMap) -> Result<Response, String> {
+        if let Some(problem) = self.reach.problem(&url) {
+            return Err(problem);
+        }
+        let request = self.client()?.get(url).headers(headers).build();
+        let request = request.map_err(reason_of)?;
+        self.send(request).await.map_err(Unanswered::into_reason)
     }
 
     /// Once more when a kept connection turned out to be closed.

@@ -3,7 +3,7 @@
 
 mod access;
 mod commands;
-mod paths;
+pub(crate) mod paths;
 mod settings;
 pub mod shell;
 mod web;

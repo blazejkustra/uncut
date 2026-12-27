@@ -2,6 +2,7 @@
 //! `project.json` that people may edit too.
 
 mod read;
+mod sound;
 
 use std::fs;
 use std::io;
@@ -17,6 +18,7 @@ use uncut_protocol::agent::{
 use uncut_store::{iso_now, write_in_project};
 
 pub use read::{brief, intended, is_image_name, review, storyboard};
+pub use sound::{request_of, sound_profile};
 
 const BRIEF: &str = "brief.json";
 const STORYBOARD: &str = "storyboard.json";

@@ -126,6 +126,7 @@ pub(super) struct Running {
     /// Its last count of tokens is from before a compaction.
     pub is_usage_old: bool,
     pub shown_uis: usize,
+    pub used: Used,
     pub started: Instant,
 }
 
@@ -135,6 +136,15 @@ pub(super) struct WorkDone {
     pub reviews: usize,
     pub graphic_writes: usize,
     pub has_planned: bool,
+}
+
+/// What a turn may do only so often.
+#[derive(Debug, Default)]
+pub(super) struct Used {
+    /// By the part of the timeline.
+    pub exports: HashMap<String, usize>,
+    pub downloads: usize,
+    pub downloaded_bytes: u64,
 }
 
 impl Held {

@@ -9,13 +9,13 @@ use uncut_protocol::agent::ListedFolder;
 
 const MOST_NAMES: usize = 40;
 
-const VIDEOS: [&str; 12] = [
+pub const VIDEOS: [&str; 12] = [
     "mp4", "mov", "m4v", "mkv", "webm", "avi", "mts", "m2ts", "mxf", "3gp", "insv", "lrv",
 ];
-const SOUNDS: [&str; 10] = [
+pub const SOUNDS: [&str; 10] = [
     "wav", "mp3", "m4a", "aac", "aif", "aiff", "flac", "ogg", "opus", "caf",
 ];
-const IMAGES: [&str; 10] = [
+pub const IMAGES: [&str; 10] = [
     "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "heic", "svg",
 ];
 
@@ -99,7 +99,7 @@ fn list(folder: &Path) -> Option<Listing> {
 }
 
 /// As people sort: "clip 2" comes before "Clip 10".
-fn by_name(a: &str, b: &str) -> Ordering {
+pub fn by_name(a: &str, b: &str) -> Ordering {
     let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
     loop {
         let order = match (a.peek().copied(), b.peek().copied()) {

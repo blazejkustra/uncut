@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use uncut_media::Cancel;
 use uncut_model::{Media, Project};
 use uncut_protocol::{HistoryState, PastProject, ProjectSnapshot, Refusal};
-use uncut_store::session::{Edit, EditingSession, SessionError, Snapshot};
+use uncut_store::session::{AgentEdit, Edit, EditingSession, SessionError, Snapshot};
 use uncut_store::{CopyFormat, NewProject, OpenProject, ProjectError, Projects};
 
 use super::history;
@@ -286,23 +286,33 @@ impl Desk {
         Ok(publish(&self.shown, open))
     }
 
-    /// Edits the project if it is still the same opening. Nothing happens without ops.
+    /// Edits the project if it is still the same opening, for the user or as a part of an agent's
+    /// turn. Gives the revision and the project after it. Nothing happens without ops.
     pub fn edit_in(
         &mut self,
         opening: &OpeningId,
+        turn: Option<&str>,
         plan: impl FnOnce(&Arc<Project>, &Path) -> (Vec<Value>, String),
-    ) -> Result<(), Refusal> {
+    ) -> Result<Option<(i64, Arc<Project>)>, Refusal> {
         let open = self.open.as_ref().filter(|open| open.id == opening.id);
         let open = open.ok_or_else(refusals::project_was_closed)?;
         let (ops, summary) = plan(open.session.project(), &opening.folder);
         if ops.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let edit = Edit {
             summary: Some(summary),
+            agent: turn.map(AgentEdit::new),
             ..Edit::new(Value::Array(ops))
         };
-        self.edit(&edit).map(drop)
+        self.edit(&edit)?;
+        let session = self.open.as_ref().map(|open| &open.session);
+        Ok(session.map(|session| (session.revision(), Arc::clone(session.project()))))
+    }
+
+    /// The open project, when it is still the opening with this number.
+    pub fn opening_of(&self, opening: u64) -> Option<OpeningId> {
+        self.opening().filter(|open| open.id == opening)
     }
 
     /// Works on the project if it is still the same opening, and shows what changed. False when it

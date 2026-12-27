@@ -1,6 +1,9 @@
 # Meant differences of the agents, for agent-check.ts. Columns: conversation, path, why. * stands for anything.
-*	*context.systemTools	waits 3b: an estimate from the length of the tools, and not all of them are there yet
-*	*context.conversation	waits 3b: what is left of the context after the tools
-*	*context.message	waits 3b: the same
+*	*context.systemTools	an estimate from the length of the tools, whose texts about graphics are others
+*	*context.conversation	what is left of the context after the prompt and the tools, which are shorter
 Claude Code isn't there	last state.turns.0.error	the system's own words for a program that isn't there
 the user edits beside the agent	*state.turns.0.undo.reason	it names what can't be done without the turn too
+*	prompts.*.argv.23	the prompt has fewer than 8,000 characters now, and graphics are scene scripts in it
+*	prompts.*.system	the prompt has fewer than 8,000 characters now, and graphics are scene scripts in it
+*	prompts.*.threadConfig.developerInstructions	the prompt has fewer than 8,000 characters now, and graphics are scene scripts in it
+*	system prompt	the prompt has fewer than 8,000 characters now, and graphics are scene scripts in it

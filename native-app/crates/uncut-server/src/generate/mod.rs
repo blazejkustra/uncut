@@ -1,6 +1,7 @@
 //! Making sounds and pictures for the open project, one job for each.
 
 mod claude;
+mod for_agents;
 mod keys;
 
 use std::collections::HashMap;
@@ -201,7 +202,10 @@ impl Making {
         }
         (target.status)("Adding it to Media…");
         let cost = made.cost;
-        let adopted = self.adopt(plan, made, destination.opening, place).await;
+        let place = place.map(|frame| (frame, take_of(plan.kind)));
+        let adopted = self
+            .adopt(plan, made, destination.opening, place, None)
+            .await;
         let adopted =
             adopted.map_err(|problem| format!("It was made but couldn't be added: {problem}"))?;
         Ok((adopted, cost))
@@ -214,13 +218,15 @@ impl Making {
         plan: Plan,
         made: Made,
         opening: OpeningId,
-        place: Option<f64>,
+        at: Option<(f64, TakeKind)>,
+        turn: Option<String>,
     ) -> Result<Adopted, String> {
         let adoption = Adoption {
             opening,
             path: made.file.path().to_path_buf(),
             source: source_of(&plan, &made),
-            at: place.map(|frame| (frame, take_of(plan.kind))),
+            at,
+            turn,
             name: Box::new(move |taken| display_name(plan.name.as_deref(), &plan.prompt, taken)),
         };
         let (tools, project) = (self.tools.clone(), self.project.clone());

@@ -1,7 +1,9 @@
 //! Uncut's tools for the turns that run. A call belongs to the session whose token it brings, and
 //! counts only while that session works on a turn.
 
+use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::Value;
 use tokio::sync::oneshot;
@@ -21,7 +23,7 @@ use crate::permissions::Access;
 use crate::process::GroupId;
 use crate::session::{SessionId, writing::short_name};
 use crate::tools::{
-    self, Arguments, Call, EditAsked, Edited, Editor, Gate, Shown, ToolAnswer, ToolPart,
+    self, Arguments, Call, Edited, Editor, Gate, Making, Shown, ToolAnswer, ToolPart,
 };
 
 const ENDED: &str = "Uncut refused the call: this agent turn has ended.";
@@ -31,7 +33,7 @@ const CLOSED: &str = "The project was closed.";
 /// The running turn that calls a tool.
 #[derive(Clone)]
 pub struct ToolCaller {
-    agents: Agents,
+    pub(super) agents: Agents,
     agent: String,
     turn: String,
     access: Access,
@@ -57,7 +59,10 @@ impl Agents {
 
     /// What an agent's program may call. None when no session has this token.
     pub(crate) async fn tools_of(&self, token: String) -> Option<Vec<Value>> {
-        let listed = tools::listed();
+        let mut listed = tools::listed();
+        if let Some(workshop) = &self.shared.hosts.workshop {
+            listed.extend(workshop.plugin_tools().await.unwrap_or_default());
+        }
         let length = utf16_len(&uncut_compat::json::stringify(&Value::Array(
             listed.clone(),
         )));
@@ -101,8 +106,26 @@ impl ToolCaller {
         self.access
     }
 
+    pub fn agent(&self) -> &str {
+        &self.agent
+    }
+
     pub fn turn(&self) -> &str {
         &self.turn
+    }
+
+    pub fn home(&self) -> String {
+        let home = self.agents.shared.options.environment.home();
+        home.to_string_lossy().into_owned()
+    }
+
+    /// Uncut's own data.
+    pub fn data_folder(&self) -> &Path {
+        &self.agents.shared.options.data_folder
+    }
+
+    pub fn export_wait(&self) -> Duration {
+        self.agents.shared.times.export
     }
 
     /// What an export may be limited to.
@@ -152,7 +175,7 @@ impl ToolCaller {
     }
 
     /// Works for the turn, unless it ended or was stopped.
-    async fn with_turn<T: Send + 'static>(
+    pub(super) async fn with_turn<T: Send + 'static>(
         &self,
         work: impl FnOnce(&mut Team, &str) -> T + Send + 'static,
     ) -> Option<T> {
@@ -163,7 +186,7 @@ impl ToolCaller {
         done.await.flatten()
     }
 
-    async fn view(&self) -> Option<ProjectView> {
+    pub async fn view(&self) -> Option<ProjectView> {
         let view = self.with_turn(|team, _| {
             team.look();
             team.loaded.as_ref().map(|loaded| loaded.view.clone())
@@ -188,15 +211,16 @@ impl ToolCaller {
         let show = move |team: &mut Team, agent: &str| {
             let times = team.shared.times;
             let wait = match patience {
-                Patience::Approval => times.approval,
-                Patience::Question => times.question,
+                Patience::Approval => Some(times.approval),
+                Patience::Question => Some(times.question),
+                Patience::Permission => times.permission,
             };
             let purpose = Purpose::Tool(tell);
             team.show(
                 agent,
                 Card {
                     shown,
-                    wait: Some(wait),
+                    wait,
                     purpose,
                 },
             );
@@ -273,8 +297,8 @@ impl ToolCaller {
     }
 
     /// Makes an edit of the turn. A turn that was stopped makes none any more.
-    pub(crate) async fn edit(&self, asked: EditAsked) -> ToolAnswer {
-        let edited = self.with_turn(move |team, agent| team.edit(agent, asked));
+    pub(crate) async fn edit(&self, making: Making) -> ToolAnswer {
+        let edited = self.with_turn(move |team, agent| team.edit(agent, making));
         let answer = edited
             .await
             .map(|edited| edited.map(|edited| edited.answer));
@@ -358,17 +382,26 @@ impl Team {
         running.is_some_and(|it| it.turn == turn && !it.is_stopped && !it.is_ending)
     }
 
-    fn edit(&mut self, agent: &str, asked: EditAsked) -> Option<Edited> {
-        let opening = self.loaded.as_ref()?.view.opening;
-        let reader = self.reader(agent);
+    /// Reads the project as the agent knows it, for no turn yet.
+    pub(super) fn editor(&self, agent: &str) -> Option<Editor> {
         let member = self.member(agent)?;
+        Some(Editor {
+            turn: String::new(),
+            reader: self.reader(agent),
+            seen_to: member.seen_to,
+            given: member.given.clone(),
+        })
+    }
+
+    fn edit(&mut self, agent: &str, making: Making) -> Option<Edited> {
+        let opening = self.loaded.as_ref()?.view.opening;
+        let turn = self.member(agent)?.running.as_ref()?.turn.clone();
         let editor = Editor {
-            turn: member.running.as_ref()?.turn.clone(),
-            reader,
-            knows_base: member.given.contains(&asked.base_revision()),
+            turn,
+            ..self.editor(agent)?
         };
         let desk = &*self.shared.hosts.desk;
-        let edited = on_project(desk, opening, move |session| asked.make(session, &editor))?;
+        let edited = on_project(desk, opening, move |session| making(session, &editor))?;
         if let Some(member) = self.member_mut(agent) {
             member.given.extend(edited.given);
             if let Some(running) = &mut member.running {
