@@ -77,10 +77,17 @@ impl Talk {
             .ok("agent.send", json!({ "prompt": prompt, "queue": true }))
     }
 
+    /// Waits as long as something of the turn changes.
     pub fn over(&mut self, turn: &str) -> Value {
-        let state =
-            self.state(|state| turn_of(state, turn).is_some_and(|it| it["status"] != "running"));
-        turn_of(&state, turn).unwrap().clone()
+        let mut last = None;
+        loop {
+            let state = self.state(|state| turn_of(state, turn) != last.as_ref());
+            let now = turn_of(&state, turn).cloned();
+            match now {
+                Some(turn) if turn["status"] != "running" => return turn,
+                now => last = now,
+            }
+        }
     }
 
     pub fn lines(&self, name: &str) -> Vec<Value> {

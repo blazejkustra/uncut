@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::ops::Range;
+use std::sync::Arc;
 
 use uncut_compat::number::round;
 use uncut_core::Timeline;
@@ -67,6 +68,22 @@ fn is_footage(project: &Project, item: &Item) -> bool {
     let media = item.media.as_ref();
     let media = media.and_then(|id| project.media.iter().find(|it| it.id == *id));
     item.item_type == ItemType::Clip && media.is_some_and(|it| it.kind != MediaKind::Audio)
+}
+
+/// The project with the tracks hidden that hold only videos, which take long to decode.
+pub fn without_footage(project: &Project) -> Project {
+    let is_video = |item: &Item| {
+        let media = item.media.as_ref();
+        let media = media.and_then(|id| project.media.iter().find(|it| it.id == *id));
+        media.is_some_and(|it| it.kind == MediaKind::Video)
+    };
+    let mut bare = project.clone();
+    for track in &mut bare.tracks {
+        if track.items.iter().all(|item| is_video(item)) {
+            Arc::make_mut(track).hidden = Some(true);
+        }
+    }
+    bare
 }
 
 /// The share of the canvas that the largest footage on screen covers. None without footage.

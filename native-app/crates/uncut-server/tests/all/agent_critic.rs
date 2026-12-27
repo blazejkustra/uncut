@@ -9,7 +9,7 @@ use crate::support::insert_title;
 use crate::support::talk::{Talk, call, edit, read};
 
 /// The frame of the footage where it is another shot.
-const CUT: u32 = 135;
+const CUT: u32 = 60;
 
 /// Something that moves, with a cut in it.
 fn moving(file: &Path, frames: u32) {
@@ -35,6 +35,15 @@ fn scores(score: f64) -> Value {
 /// Every round of the critic by what it was sent, and a film that it can look at.
 fn judged_film(critic: &Value, plan: &Value) -> (Talk, tempfile::TempDir) {
     film_of(120, critic, plan)
+}
+
+/// The same with a picture that is drawn quickly.
+fn small_film(frames: u32, plan: &Value) -> (Talk, tempfile::TempDir) {
+    let (mut talk, folder) = film_of(frames, &json!([content(), content()]), plan);
+    let canvas = json!({ "width": 640, "height": 360, "fps": 30 });
+    let ops = json!([{ "op": "update_project", "set": { "canvas": canvas } }]);
+    talk.client.ok("project.edit", json!({ "ops": ops }));
+    (talk, folder)
 }
 
 fn film_of(frames: u32, critic: &Value, plan: &Value) -> (Talk, tempfile::TempDir) {
@@ -272,13 +281,13 @@ fn found(round: &Value) -> Vec<String> {
 
 const THROWS_ONCE: &str = "export default (t, { width }) => {
   if (BAD && Math.round(t * 30) === 47) throw new Error(\"no such layer\");
-  return rect({ x: t * 100, y: 100, w: width / 2, h: 400, fill: \"#e8b04a\" });
+  return rect({ x: t * 100, y: 100, w: width / 2, h: 140, fill: \"#e8b04a\" });
 };";
 
 #[test]
 fn a_graphic_that_stops_the_export_fails_the_round_at_its_frame() {
-    let steps = rounds_of(&both(THROWS_ONCE), 120);
-    let (mut talk, folder) = judged_film(&json!([content()]), &json!([steps]));
+    let steps = rounds_of(&both(THROWS_ONCE), 60);
+    let (mut talk, folder) = small_film(60, &json!([steps]));
     let turn = talk.send("Add a card");
     talk.over(&turn);
     let rounds = rounds(&talk);
@@ -298,20 +307,20 @@ const WEAK: &str = "export default (t, { width, height }) => {
   const frame = Math.round(t * 30);
   const ground = rect({ x: BAD && frame > 60 ? 1 : 0, w: width, h: height, fill: \"#203040\" });
   if (BAD && frame >= 80 && frame < 100)
-    return [ground, text({ text: \"a tiny line of words that says next to nothing\", x: 300 + frame, y: 500, size: 14, color: \"#ffffff\" })];
+    return [ground, text({ text: \"a tiny line of words that says next to nothing\", x: 100 + frame / 3, y: 170, size: 5, color: \"#ffffff\" })];
   const place = Math.sin((BAD ? Math.max(0, frame - 40) : frame) / 12);
   return [
     rect({ w: width, h: height, fill: \"#ffffff\" }),
     ground,
-    rect({ x: 800 + 600 * place, y: 600, w: 400, h: 400, radius: 20, fill: \"#e8b04a\" }),
-    text({ text: \"A title that stands still\", x: 160, y: 200 + (BAD && frame === 70 ? 1 : 0), size: 90, color: \"#ffffff\" }),
+    rect({ x: 260 + 200 * place, y: 200, w: 130, h: 130, radius: 7, fill: \"#e8b04a\" }),
+    text({ text: \"A title that stands still\", x: 50, y: 66 + (BAD && frame === 70 ? 1 : 0), size: 30, color: \"#ffffff\" }),
   ];
 };";
 
 #[test]
 fn a_late_start_shaking_words_an_edge_line_and_a_thin_stretch_are_found() {
     let steps = rounds_of(&both(WEAK), 120);
-    let (mut talk, _folder) = judged_film(&json!([content(), content()]), &json!([steps]));
+    let (mut talk, _folder) = small_film(120, &json!([steps]));
     let turn = talk.send("Add a card, all in one take");
     talk.over(&turn);
     let rounds = rounds(&talk);
@@ -330,28 +339,28 @@ fn a_late_start_shaking_words_an_edge_line_and_a_thin_stretch_are_found() {
 
 const GROWS_AT_ONCE: &str = "export default (t, { height }) => {
   const frame = Math.round(t * 30);
-  const grown = BAD ? Number(frame >= 200) : Math.min(1, Math.max(0, (frame - 190) / 20));
-  const swept = BAD ? Math.max(0, Math.min(6, frame - 239)) * 500 - 1000 : -1000;
+  const grown = BAD ? Number(frame >= 110) : Math.min(1, Math.max(0, (frame - 100) / 20));
+  const swept = BAD ? Math.max(0, Math.min(6, frame - 139)) * 160 - 320 : -320;
   return [
-    rect({ x: 200 + 40 * Math.sin(frame / 9), y: 100, w: 300 + 900 * grown, h: height - 200, fill: \"#f4f4f4\" }),
-    rect({ x: swept, y: 0, w: 1000, h: height, fill: \"#101010\" }),
+    rect({ x: 66 + 13 * Math.sin(frame / 9), y: 33, w: 100 + 300 * grown, h: height - 66, fill: \"#f4f4f4\" }),
+    rect({ x: swept, y: 0, w: 320, h: height, fill: \"#101010\" }),
   ];
 };";
 
 #[test]
 fn a_jump_and_a_fast_move_have_their_frames_and_the_cut_of_footage_is_none() {
-    let steps = rounds_of(&both(GROWS_AT_ONCE), 300);
-    let (mut talk, folder) = film_of(300, &json!([content(), content()]), &json!([steps]));
+    let steps = rounds_of(&both(GROWS_AT_ONCE), 180);
+    let (mut talk, folder) = small_film(180, &json!([steps]));
     let turn = talk.send("Add a card, in one take");
     talk.over(&turn);
     let rounds = rounds(&talk);
     assert_eq!(
         found(&rounds[0]),
-        ["motion:jump 6.67", "motion:fast 7.97"],
+        ["motion:jump 3.67", "motion:fast 4.63"],
         "{}",
         rounds[0]
     );
-    assert!(rounds[0].to_string().contains("It cuts at f 200 (6.67 s)"));
+    assert!(rounds[0].to_string().contains("It cuts at f 110 (3.67 s)"));
     assert_eq!(found(&rounds[1]), [""; 0], "{}", rounds[1]);
     let asked = asked(&folder);
     let strip = "with the motion blur of the export";
@@ -377,12 +386,12 @@ fn footage_in_a_small_window_on_a_flat_ground_is_found() {
     };
     let steps = [
         read(),
-        place(560.0, 800.0),
+        place(187.0, 267.0),
         call("review_submit", json!({})),
-        place(0.0, 1920.0),
+        place(0.0, 640.0),
         call("review_submit", json!({})),
     ];
-    let (mut talk, _folder) = judged_film(&json!([content(), content()]), &json!([steps]));
+    let (mut talk, _folder) = small_film(60, &json!([steps]));
     let turn = talk.send("Give it a place");
     talk.over(&turn);
     let rounds = rounds(&talk);

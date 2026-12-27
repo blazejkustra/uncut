@@ -15,7 +15,7 @@ mod typed;
 
 pub use answer::{Said, read};
 pub use ask::{Asked, message};
-pub use cast::{Cast, footage_share};
+pub use cast::{Cast, footage_share, without_footage};
 pub use intent::Intent;
 pub use judge::{Judging, judge, score_of};
 pub use moments::{anchors, closer_frames, drop_of, promised_words, runs, scan_frames, strips};
