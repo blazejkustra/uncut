@@ -413,7 +413,8 @@ fn a_project_on_a_disk_that_is_away_keeps_its_clips_and_removed_media_goes() {
     let path = room.add_video("drone");
     room.describe(&path, "lighthouse at dusk");
     room.indexer.project_changed(None);
-    fs::remove_dir_all(room.folder.path()).unwrap();
+    let away = tempfile::tempdir().unwrap();
+    fs::rename(room.folder.path(), away.path().join("disk")).unwrap();
     room.indexer.settle();
     assert_eq!(room.stored("lighthouse"), 1);
 
