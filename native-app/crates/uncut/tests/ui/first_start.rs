@@ -167,7 +167,7 @@ fn a_plugin_made_from_the_guide_gives_a_look_and_an_effect() {
 
     let shot = studio.place.clip("harbour.mp4", 3);
     crate::real::import(&mut app, &[&shot]);
-    app.press("Add harbour.mp4 at the playhead");
+    app.press("Add harbour.mp4 to the end of the main track");
     app.wait();
     app.press("Effects");
     crate::effects::show_group(&mut app, "All effects", "Looks");

@@ -8,7 +8,7 @@ use super::{On, Rows};
 use crate::desk::Models;
 use crate::parts::{Entry, Item};
 use crate::preferences::{TRANSITION_SECONDS, preferences};
-use crate::timeline::cuts::put_transition;
+use crate::timeline::cuts::put_on_cut;
 use crate::timeline::plan::set_transition;
 
 pub fn cut_menu(id: &Id, models: &Models, cx: &App) -> Vec<Entry> {
@@ -24,9 +24,13 @@ pub fn cut_menu(id: &Id, models: &Models, cx: &App) -> Vec<Entry> {
         for info in &TRANSITIONS {
             let is_now = now.as_ref().is_some_and(|now| now.module == info.module);
             let id = id.clone();
-            rows.choice(info.name, Some(is_now), move |board| {
-                put_transition(board, &id, info.module, usual)
+            let session = models.session.clone();
+            let put = Item::new(info.name, move |window, cx| {
+                session.update(cx, |session, cx| {
+                    put_on_cut(session, (&id, info.module), usual, window, cx);
+                });
             });
+            rows.entries.push(put.checked(is_now).into());
         }
     });
     let name = match &now {

@@ -358,7 +358,9 @@ pub fn add_media(on: &On, models: &Models, window: &mut Window, cx: &mut App) {
 
 pub fn replace_marked(on: &On, board: &Board) -> Planned {
     let media = on.media.as_deref().unwrap_or_default();
-    in_marks(board, media, on.marks, on.items.first().map(String::as_str))
+    let from = on.skimmed.unwrap_or(0.0);
+    let selected = on.items.first().map(String::as_str);
+    in_marks(board, (media, from), on.marks, selected)
 }
 
 pub fn remove_media(on: &On, models: &Models, window: &mut Window, cx: &mut App) {

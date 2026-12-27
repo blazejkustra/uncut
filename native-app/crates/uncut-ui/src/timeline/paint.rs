@@ -1,6 +1,7 @@
 //! The clips of the lanes, painted straight into the window.
 
 mod cards;
+mod signs;
 mod sound;
 mod source;
 
@@ -12,10 +13,11 @@ use gpui::{
     PathBuilder, Pixels, Point, Rgba, ShapedLine, SharedString, TextAlign, TextRun, Window, fill,
     font, outline, pattern_slash, point, px, size,
 };
-use uncut_core::plan::{BeatMap, drift_label};
+use uncut_core::plan::BeatMap;
 use uncut_model::{Id, MediaKind};
 
 pub use self::cards::{Blocks, block_at, blocks, captions_of};
+pub use self::signs::signs_of;
 use self::source::Source;
 use super::board::{Board, Clip, ClipKind, Lane, LaneKind};
 use super::geometry::{BARE_BELOW, FLAT_BELOW, NAME_STRIP, Rows, Scale, clip_box};
@@ -160,8 +162,12 @@ impl Scene<'_> {
         }
         window.paint_layer(|window| {
             for look in looks.iter().filter(|look| look.is_wide()) {
-                if !look.paint_cards(self, window, cx) {
-                    look.paint_name(self, window, cx);
+                match look.paint_cards(self, window, cx) {
+                    true => {
+                        let (left, top) = (look.name_left(), look.name_top());
+                        look.paint_signs(self, left, top, window, cx);
+                    }
+                    false => look.paint_name(self, window, cx),
                 }
             }
         });
@@ -280,50 +286,33 @@ impl Look<'_> {
 
     /// The name stays at the left edge that shows.
     fn paint_name(&self, scene: &Scene, window: &mut Window, cx: &mut App) {
-        let (_, name, _) = colours(self.clip.kind);
-        let colour = match self.is_selected {
-            true => theme::WHITE,
-            false => theme::faded(name, self.alpha),
-        };
-        let left = self.visible.left() + px(7.0);
-        let mut right = self.bounds.right() - px(6.0);
-        let top = match self.is_tall() {
-            true => self.bounds.top() + px(1.5),
-            false => self.bounds.center().y - px(7.0),
-        };
-        let drift =
-            drift_of(scene.board, self.clip).map(|drift| SharedString::from(drift_label(drift)));
-        let ink = match drift {
-            Some(_) => theme::faded(0xf2994a, self.alpha),
-            None => colour,
-        };
-        if let Some(badge) = drift.or_else(|| self.badge()) {
-            let line = shaped(&badge, 11.0, theme::MEDIUM, ink, window);
-            let at = point(right - line.width() - px(2.0), top);
-            if at.x > left + px(24.0) {
-                let pill = Bounds::new(
-                    point(at.x - px(4.0), top),
-                    size(line.width() + px(8.0), px(13.0)),
-                );
-                let dark = theme::faded(0x000000, 0.45 * self.alpha);
-                window.paint_quad(fill(pill, dark).corner_radii(px(3.0)));
-                line.paint(at, px(14.0), TextAlign::Left, None, window, cx)
-                    .ok();
-                right = at.x - px(10.0);
-            }
-        }
+        let left = self.name_left();
+        let top = self.name_top();
+        let right = self.paint_signs(scene, left, top, window, cx);
         let room = right - left;
         if room > px(12.0) {
-            short_label(&self.clip.name, point(left, top), room, colour, window, cx);
+            let at = point(left, top);
+            short_label(&self.clip.name, at, room, self.ink(), window, cx);
         }
     }
 
-    fn badge(&self) -> Option<SharedString> {
-        let speed = self.clip.speed();
-        if self.clip.item.speed_keys.is_some() {
-            return Some("ramp".into());
+    fn name_left(&self) -> Pixels {
+        self.visible.left() + px(7.0)
+    }
+
+    fn name_top(&self) -> Pixels {
+        match self.is_tall() {
+            true => self.bounds.top() + px(1.5),
+            false => self.bounds.center().y - px(7.0),
         }
-        (speed != 1.0).then(|| crate::number::speed(speed).into())
+    }
+
+    fn ink(&self) -> Rgba {
+        let (_, name, _) = colours(self.clip.kind);
+        match self.is_selected {
+            true => theme::WHITE,
+            false => theme::faded(name, self.alpha),
+        }
     }
 
     fn body(&self) -> Bounds<Pixels> {

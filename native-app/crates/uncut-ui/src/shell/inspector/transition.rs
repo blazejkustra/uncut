@@ -1,14 +1,15 @@
 //! The transition into a clip: its kind, which way it goes and how long it is.
 
-use gpui::App;
+use gpui::{App, Window};
 use uncut_model::Item;
 
-use super::rows::Items;
+use super::rows::{Items, row};
 use super::section::Section;
 use crate::parts::Button;
 use crate::preferences::preferences;
-use crate::timeline::cuts::put_transition;
-use crate::timeline::plan::set_transition;
+use crate::timeline::board::Board;
+use crate::timeline::cuts::{put_on_cut, put_transition};
+use crate::timeline::plan::{for_all, set_transition};
 use crate::values::{Value, transition_cut};
 
 struct Kind {
@@ -101,29 +102,53 @@ fn known(item: &Item) -> Option<(usize, usize)> {
 }
 
 impl Items<'_> {
+    /// Puts a transition on the cut of every item.
+    fn puts(&self, seconds: Option<f64>) -> impl Fn(&'static str, &mut Window, &mut App) + 'static {
+        let (session, ids) = (self.models.session.clone(), self.ids.clone());
+        move |module, window, cx| {
+            session.update(cx, |session, cx| match ids.as_slice() {
+                [id] => put_on_cut(session, (id, module), seconds, window, cx),
+                _ => {
+                    if let Some(board) = session.kept_board() {
+                        let put =
+                            |board: &Board, id: &str| put_transition(board, id, module, seconds);
+                        session.edit(for_all(&board, &ids, put), window, cx);
+                    }
+                }
+            });
+        }
+    }
+
     pub fn transition(&self, cx: &App) -> Option<Section> {
         transition_cut(self.board, self.lead)?;
         let usual = preferences(cx).transition_seconds;
         let names = std::iter::once("None").chain(KINDS.iter().map(|kind| kind.name));
-        let mut rows = vec![self.select(
-            "Type",
+        let (take_off, put) = (
+            self.edit(|board, id| set_transition(board, id, None)),
+            self.puts(usual),
+        );
+        let kinds = self.choice_of(
+            "Type".into(),
             names,
             |clip| match clip.item.transition_in {
                 None => Some(0),
                 Some(_) => known(&clip.item).map(|(kind, _)| kind + 1),
             },
-            move |board, id, index| match index.checked_sub(1) {
-                None => set_transition(board, id, None),
-                Some(index) => put_transition(board, id, KINDS[index].ways[0].1, usual),
+            move |index, window, cx| match index.checked_sub(1) {
+                None => take_off(window, cx),
+                Some(index) => put(KINDS[index].ways[0].1, window, cx),
             },
-        )];
+        );
+        let mut rows = vec![row("Type", kinds)];
         if let Some((kind, _)) = known(self.item()).filter(|(at, _)| KINDS[*at].ways.len() > 1) {
-            rows.push(self.select(
-                KINDS[kind].turn,
-                KINDS[kind].ways.iter().map(|(name, _)| *name),
+            let (Kind { turn, ways, .. }, put) = (&KINDS[kind], self.puts(usual));
+            let ways = self.choice_of(
+                (*turn).into(),
+                ways.iter().map(|(name, _)| *name),
                 move |clip| known(&clip.item).filter(|at| at.0 == kind).map(|at| at.1),
-                move |board, id, way| put_transition(board, id, KINDS[kind].ways[way].1, usual),
-            ));
+                move |way, window, cx| put(KINDS[kind].ways[way].1, window, cx),
+            );
+            rows.push(row(*turn, ways));
         }
         if self.item().transition_in.is_none() {
             return Some(Section::new("Transition", rows));

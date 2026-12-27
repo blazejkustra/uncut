@@ -1,9 +1,10 @@
 //! The keys of a window with an open project.
 
-use gpui::{Context, KeyDownEvent, KeyUpEvent, Keystroke, Window};
+use gpui::{App, Context, KeyDownEvent, KeyUpEvent, Keystroke, Window};
 
 use super::{Shell, rail, window_tabs};
 use crate::commands::run;
+use crate::desk::Section;
 use crate::keymap::{Command, command_of, key_of};
 use crate::tool_keys::tool_of;
 
@@ -58,6 +59,9 @@ impl Shell {
         if event.is_held && !repeats(command) {
             return;
         }
+        if self.is_in_library(window, cx) && self.is_kept_from_timeline(command, cx) {
+            return;
+        }
         if command == Command::Deselect && self.leave(window, cx) {
             return;
         }
@@ -67,6 +71,23 @@ impl Shell {
                 .stage
                 .update(cx, |stage, cx| stage.press_tool_key(tool, &stroke.key, cx)),
             None => run(command, &self.models, window, cx),
+        }
+    }
+
+    pub(super) fn is_in_library(&self, window: &Window, cx: &App) -> bool {
+        self.regions.library.contains_focused(window, cx)
+    }
+
+    /// What a key pressed in the library can't do to the clips selected on the timeline. The
+    /// transcript is the timeline in words, so there the picked words go and the playhead splits.
+    fn is_kept_from_timeline(&self, command: Command, cx: &App) -> bool {
+        let is_transcript = self.models.desk.read(cx).section == Section::Transcript;
+        match command {
+            Command::Delete | Command::RippleDelete => {
+                !(is_transcript && self.models.words.read(cx).has_picked())
+            }
+            Command::Duplicate | Command::Split | Command::SplitAll => !is_transcript,
+            _ => false,
         }
     }
 

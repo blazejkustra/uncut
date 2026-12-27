@@ -31,7 +31,8 @@ fn text(node: &Value, field: &str) -> String {
 /// The buttons of a tile show under the pointer. With the keyboard Return on the tile adds it, and
 /// Control and Return open its menu.
 fn is_of_a_tile(name: &str) -> bool {
-    let is_add = name.starts_with("Add ") && name.ends_with(" at the playhead");
+    let places = [" at the playhead", " to the end of the main track"];
+    let is_add = name.starts_with("Add ") && places.iter().any(|place| name.ends_with(place));
     is_add || name.starts_with("More for ")
 }
 

@@ -251,18 +251,29 @@ impl<'a> Items<'a> {
         chosen: impl Fn(&Clip) -> Option<usize>,
         plan: impl Fn(&Board, &str, usize) -> Planned + 'static,
     ) -> Select {
-        let now = self.all(chosen);
         let (models, ids) = (self.models.clone(), self.ids.clone());
+        self.choice_of(name, choices, chosen, move |index, window, cx| {
+            let planned =
+                |board: &Board, _| for_all(board, &ids, |board, id| plan(board, id, index));
+            apply(&models, Keep::Edit, planned, window, cx);
+        })
+    }
+
+    /// The same, for a choice that is more than one edit.
+    pub fn choice_of(
+        &self,
+        name: SharedString,
+        choices: impl IntoIterator<Item = impl Into<SharedString>>,
+        chosen: impl Fn(&Clip) -> Option<usize>,
+        choose: impl Fn(usize, &mut Window, &mut App) + 'static,
+    ) -> Select {
+        let now = self.all(chosen);
         let select = Select::new(
             name.clone(),
             name.clone(),
             choices,
             now.first.filter(|_| now.is_same),
-            move |index, window, cx| {
-                let planned =
-                    |board: &Board, _| for_all(board, &ids, |board, id| plan(board, id, index));
-                apply(&models, Keep::Edit, planned, window, cx);
-            },
+            choose,
         );
         let select = match now.is_same {
             true => select.otherwise("Custom"),

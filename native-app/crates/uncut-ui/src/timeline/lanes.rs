@@ -29,7 +29,7 @@ use super::heard::{Heard, beats_at};
 use super::incoming::{EffectDrag, Incoming, MediaDrag, NewDrag, SoundDrag, What};
 use super::key_lanes::KeyLanes;
 use super::overlay::Overlay;
-use super::paint::Scene;
+use super::paint::{Scene, signs_of};
 use super::plan::{Snap, blade, move_into_sync, pull};
 use super::sound_line::Part;
 use crate::desk::Models;
@@ -832,7 +832,12 @@ fn spoken(board: &Board, clip: &Clip) -> String {
         false => ", linked",
     };
     let (kind, from, to) = (clip.kind.name(), at(clip.start), at(clip.end()));
-    format!("{}, {kind}, {from} to {to} seconds{linked}", clip.name)
+    let signs = signs_of(board, clip).into_iter();
+    let signs: String = signs.map(|(_, name)| format!(", {name}")).collect();
+    format!(
+        "{}, {kind}, {from} to {to} seconds{linked}{signs}",
+        clip.name
+    )
 }
 
 pub fn names_of(paths: &ExternalPaths) -> Vec<String> {

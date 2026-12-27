@@ -58,14 +58,14 @@ pub fn remove_media(board: &Board, media: &str) -> Planned {
     Ok(board.desk().remove_media(media)?.plan.into())
 }
 
-/// Plays a media from its start between In and Out.
+/// Plays a media from one of its frames between In and Out.
 pub fn replace_marked(
     board: &Board,
-    media: &str,
+    (media, from): (&str, f64),
     marks: (Option<f64>, Option<f64>),
     selected: Option<&str>,
 ) -> Planned {
-    let replaced = board.desk().replace_marks(media, marks, selected, 0.0)?;
+    let replaced = board.desk().replace_marks(media, marks, selected, from)?;
     Ok(Plan::from(replaced.plan).selecting(vec![replaced.piece]))
 }
 

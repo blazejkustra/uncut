@@ -353,7 +353,7 @@ fn a_tile_over_the_picture_shows_what_it_adds_and_lands_there() {
     let mut app = studio.open();
     let shot = studio.place.clip("shot.mp4", 4);
     import(&mut app, &[&shot]);
-    app.press("Add shot.mp4 at the playhead");
+    app.press("Add shot.mp4 to the end of the main track");
     app.until("the shot", |_| {
         items(&studio).iter().any(|it| it["type"] == "clip")
     });
@@ -421,7 +421,7 @@ fn an_effect_dropped_on_the_picture_goes_on_the_clip_there() {
     let mut app = studio.open();
     let shot = studio.place.clip("shot.mp4", 4);
     import(&mut app, &[&shot]);
-    app.press("Add shot.mp4 at the playhead");
+    app.press("Add shot.mp4 to the end of the main track");
     app.until("the shot", |_| {
         items(&studio).iter().any(|it| it["type"] == "clip")
     });

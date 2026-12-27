@@ -132,7 +132,7 @@ impl Place {
     fn on_the_timeline(&self, clip: &Path) -> App {
         let mut app = self.open();
         import(&mut app, &[clip]);
-        app.press("Add shot.mp4 at the playhead");
+        app.press("Add shot.mp4 to the end of the main track");
         app.until("on the timeline", |app| clips(app, "V1").len() == 1);
         let lane = app.on_lane("V1", 0.0);
         app.pointer("move", lane, 0, "");

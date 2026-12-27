@@ -12,6 +12,7 @@ use uncut_model::{Media, MediaKind};
 
 use super::{Library, SIDE, frames_of};
 use crate::assets::Icon;
+use crate::glimpse::Glimpse;
 use crate::number::clock;
 use crate::parts::{Look as _, icon, words};
 use crate::theme;
@@ -30,17 +31,54 @@ pub struct Scrub {
     part: f64,
 }
 
+impl Scrub {
+    pub fn is_in(&self, board: &Board) -> bool {
+        let mut media = board.project.media.iter();
+        media.any(|media| *media.id == *self.media)
+    }
+}
+
 impl Library {
-    fn scrub(&mut self, media: &SharedString, part: Option<f64>, cx: &mut Context<Self>) {
-        let was_here = self.scrub.as_ref().is_some_and(|it| it.media == *media);
+    fn scrub(&mut self, media: &Arc<Media>, part: Option<f64>, cx: &mut Context<Self>) {
+        let was_here = self.scrub.as_ref().is_some_and(|it| *it.media == *media.id);
         let next = part.map(|part| Scrub {
-            media: media.clone(),
+            media: media.id.clone().into(),
             part: (part * FRAMES).round() / FRAMES,
         });
         if (next.is_some() || was_here) && next != self.scrub {
             self.scrub = next;
+            self.show_large(media, cx);
             cx.notify();
         }
+    }
+
+    /// The viewer shows the frame too, while nothing plays and the media isn't open in it.
+    fn show_large(&self, media: &Arc<Media>, cx: &mut Context<Self>) {
+        let transport = self.models.transport.read(cx);
+        let is_open = transport
+            .source()
+            .is_some_and(|source| source.media.id == media.id);
+        let can_look = !transport.runs() && !is_open && !self.models.popups.read(cx).is_open();
+        let (frame, fps) = (self.skimmed(media).filter(|_| can_look), transport.fps());
+        self.models.glimpse.update(cx, |glimpse, cx| match frame {
+            Some(frame) => glimpse.look(media, frame, fps, cx),
+            None => glimpse.leave(cx),
+        });
+    }
+
+    /// Nothing is under the pointer any more, though it didn't move.
+    pub(super) fn forget_scrub(&mut self, cx: &mut Context<Self>) {
+        if self.scrub.take().is_some() {
+            cx.notify();
+        }
+        self.models.glimpse.update(cx, Glimpse::close);
+    }
+
+    /// The frame of a media under the pointer.
+    pub(super) fn skimmed(&self, media: &Media) -> Option<f64> {
+        let scrub = self.scrub.as_ref();
+        let scrub = scrub.filter(|scrub| *scrub.media == *media.id)?;
+        Some((scrub.part * (frames_of(media) - 1.0)).round())
     }
 
     /// The frame of the video under the pointer.
@@ -50,9 +88,7 @@ impl Library {
         media: &Media,
         cx: &mut Context<Self>,
     ) -> Option<Arc<RenderImage>> {
-        let scrub = self.scrub.as_ref();
-        let scrub = scrub.filter(|scrub| *scrub.media == *media.id)?;
-        let seconds = scrub.part * (frames_of(media) - 1.0) / board.fps;
+        let seconds = self.skimmed(media)? / board.fps;
         self.models.pictures.update(cx, |pictures, cx| {
             pictures.frame(&media.id, seconds, FRAME_HEIGHT, cx)
         })
@@ -61,14 +97,15 @@ impl Library {
     /// Goes over the picture of a video. A line shows where in it the pointer is.
     pub(super) fn scrubber(
         &self,
-        media: &Media,
+        media: &Arc<Media>,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
         if media.kind != MediaKind::Video || frames_of(media) < 2.0 {
             return None;
         }
-        let id = SharedString::from(media.id.clone());
-        let scrub = self.scrub.as_ref().filter(|scrub| scrub.media == id);
+        let media = media.clone();
+        let scrub = self.scrub.as_ref();
+        let scrub = scrub.filter(|scrub| *scrub.media == *media.id);
         let part = scrub.map(|scrub| scrub.part as f32);
         let this = cx.entity();
         let over = canvas(
@@ -81,10 +118,10 @@ impl Library {
                     window.paint_quad(fill(line, theme::WHITE));
                 }
                 window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-                    if phase == DispatchPhase::Bubble {
+                    if phase == DispatchPhase::Bubble && !event.dragging() {
                         let is_over = hitbox.is_hovered(window) && !cx.has_active_drag();
                         let part = is_over.then(|| part_at(bounds, event.position.x));
-                        this.update(cx, |this, cx| this.scrub(&id, part, cx));
+                        this.update(cx, |this, cx| this.scrub(&media, part, cx));
                     }
                 });
             },
@@ -154,7 +191,7 @@ impl Library {
             .rounded(theme::RADIUS_CONTROL)
             .invisible()
             .group_hover(group.clone(), |style| style.visible())
-            .children(self.acts(media));
+            .children(self.acts(media, cx));
         self.holding(board, media, poster, cx)
             .group(group)
             .w_full()

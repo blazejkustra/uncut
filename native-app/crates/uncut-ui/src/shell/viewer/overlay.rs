@@ -259,6 +259,7 @@ impl Render for Overlay {
             .child(self.follow.clone())
             .child(self.source.clone())
             .child(corner)
+            .child(self.models.glimpse.clone())
             .child(self.change.clone())
             .child(self.toasts.clone());
         takes_files(over, &self.models)

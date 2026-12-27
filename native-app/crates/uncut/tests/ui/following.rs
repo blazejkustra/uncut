@@ -58,7 +58,7 @@ fn a_title_follows_the_object_in_the_box_as_one_edit() {
     let patch = moving_patch(&place);
     let mut app = place.open();
     import(&mut app, &[&patch]);
-    app.press("Add patch.mp4 at the playhead");
+    app.press("Add patch.mp4 to the end of the main track");
     app.until("on the timeline", |app| clips(app, "V1").len() == 1);
     app.key("home");
     app.press("Titles");

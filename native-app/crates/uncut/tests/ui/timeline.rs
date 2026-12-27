@@ -217,12 +217,12 @@ fn scrolling_with_command_zooms_around_the_pointer() {
 }
 
 #[test]
-fn plus_adds_a_media_at_the_playhead() {
+fn plus_adds_a_media_at_the_end() {
     let mut app = App::film();
     app.key("end");
     let tile = app.place("Morning talk, 4:08");
     app.pointer("move", tile, 0, "");
-    app.press("Add Morning talk at the playhead");
+    app.press("Add Morning talk to the end of the main track");
     let state = app.state();
     let main = state["lanes"][1]["clips"].as_array().unwrap().clone();
     assert_eq!(main.len(), 7);

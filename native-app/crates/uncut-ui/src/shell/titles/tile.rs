@@ -18,7 +18,7 @@ use super::samples::FPS;
 use super::{GAP, PAGE, SIDE, TitleLibrary, place};
 use crate::assets::Icon;
 use crate::desk::Models;
-use crate::parts::{Entry, Item, Popups, Tip, icon, ring, words};
+use crate::parts::{Entry, Item, Popups, Tip, icon, leave_after_click, ring, words};
 use crate::preferences::prefer;
 use crate::session::Session;
 use crate::theme;
@@ -198,7 +198,10 @@ impl TitleLibrary {
             .cursor_pointer()
             .focus_visible(ring)
             .tooltip(Tip::view(label, from, None))
-            .on_click(move |event, window, cx| add(event.position(), window, cx))
+            .on_click(move |event, window, cx| {
+                leave_after_click(window, cx);
+                add(event.position(), window, cx);
+            })
             .when_some(carried, |it, carried| {
                 it.on_drag(carried, |drag, grip, _, cx| {
                     cx.new(|_| Carried::new_item(drag, grip))

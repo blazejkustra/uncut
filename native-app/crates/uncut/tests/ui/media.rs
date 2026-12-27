@@ -30,7 +30,7 @@ fn media_are_sorted_listed_scrubbed_and_removed() {
     app.pointer("move", picture, 0, "");
     app.picture("media-list");
 
-    app.press("Add beach.mp4 at the playhead");
+    app.press("Add beach.mp4 to the end of the main track");
     app.wait();
     assert_eq!(clips(&mut app, "V1").len(), 1);
     app.press("More for beach.mp4");

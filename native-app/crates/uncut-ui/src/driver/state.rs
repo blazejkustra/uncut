@@ -117,6 +117,7 @@ pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value 
         "sounds": sounds(shell, cx),
         "loudness": loudness(shell, cx),
         "stills": shell.models.stills.read(cx).shown().map(stills),
+        "glimpse": shell.models.glimpse.read(cx).told(),
         "exports": models.exports.read(cx).all(),
         "playhead": transport.place().map(|(origin, per_frame, clip)| {
             json!({
@@ -346,6 +347,7 @@ pub fn is_waiting(shell: &Shell, cx: &App) -> bool {
     let models = &shell.models;
     models.session.read(cx).is_opening_any()
         || models.stills.read(cx).is_waiting()
+        || models.glimpse.read(cx).is_waiting()
         || models.imports.read(cx).is_waiting()
         || models.pictures.read(cx).is_waiting()
         || models.analyses.read(cx).is_waiting()

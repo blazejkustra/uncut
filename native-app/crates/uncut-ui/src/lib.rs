@@ -15,6 +15,7 @@ pub mod driver;
 mod elements;
 mod exports;
 mod finder;
+mod glimpse;
 pub mod host;
 mod imports;
 mod keymap;

@@ -48,6 +48,7 @@ mod track;
 mod tracks;
 mod transitions;
 mod trim;
+mod trim_to_fit;
 mod view;
 
 use uncut_model::{Id, Item, Op, Track};

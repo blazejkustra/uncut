@@ -1,6 +1,7 @@
 //! What the lanes do with things that are dragged onto them from elsewhere.
 
-use gpui::{Context, ExternalPaths, MouseMoveEvent, Window};
+use gpui::{App, Context, ExternalPaths, MouseMoveEvent, Window};
+use uncut_model::Id;
 use uncut_protocol::{DropPlace, Import};
 
 use super::{Lanes, import_files, names_of};
@@ -8,7 +9,9 @@ use crate::parts::go_home;
 use crate::preferences::new_lengths;
 use crate::shell::{import_this_link, link_of};
 use crate::sounds::Goes;
+use crate::timeline::applied::Applied;
 use crate::timeline::board::LaneKind;
+use crate::timeline::cuts::{cut_near, put_on_cut};
 use crate::timeline::drag::drop_at;
 use crate::timeline::incoming::{Incoming, SoundDrag, What};
 
@@ -54,13 +57,34 @@ impl Lanes {
     }
 
     pub(super) fn take_planned(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let plan = self.incoming.take().and_then(|incoming| incoming.plan);
-        if let Some(plan) = plan {
+        if let Some(incoming) = self.incoming.take() {
+            let cut = self.refused_cut(&incoming, cx);
             let session = self.models.session.clone();
-            session.update(cx, |session, cx| session.edit(plan, window, cx));
+            session.update(cx, |session, cx| match (cut, incoming.plan) {
+                (Some((cut, module, seconds)), _) => {
+                    put_on_cut(session, (&cut, module), seconds, window, cx);
+                }
+                (None, Some(plan)) => session.edit(plan, window, cx),
+                (None, None) => {}
+            });
         }
         go_home(window, cx);
         cx.notify();
+    }
+
+    /// The cut that couldn't take a transition, with the transition.
+    fn refused_cut(
+        &self,
+        incoming: &Incoming,
+        cx: &App,
+    ) -> Option<(Id, &'static str, Option<f64>)> {
+        let What::Effect(Applied::Transition(module), seconds) = incoming.carried else {
+            return None;
+        };
+        incoming.plan.as_ref().filter(|plan| plan.is_err())?;
+        let frame = self.scale(cx).frame(self.local(incoming.pointer, cx).0);
+        let cut = cut_near(&*self.board(cx)?, module, frame).ok()?;
+        Some((cut, module, seconds))
     }
 
     /// The sound is copied into the project first, then it lands where it was let go.

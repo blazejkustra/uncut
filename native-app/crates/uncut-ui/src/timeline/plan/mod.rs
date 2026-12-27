@@ -40,7 +40,7 @@ use uncut_model::{Id, Op, Project};
 use super::board::{At, Board, Place, name_of};
 
 pub use aligning::{Side, align_in_picture};
-pub use arrange::{add_media, drop_media};
+pub use arrange::{add_media, drop_media, is_generated, place_of_added};
 pub use boxes::{
     is_keyed, key_value, keys_of, property_of, reset_box, set_box, set_fit, toggle_key,
 };
@@ -87,7 +87,7 @@ pub use style::{
     Around, Letters, set_align, set_animation, set_animation_length, set_around, set_letters,
     set_look_of_text, set_style, set_text, set_text_number, switch_around,
 };
-pub use trim::{Along, set_length, trim};
+pub use trim::{Along, set_length, trim, trim_to_fit};
 pub use uncut_core::plan::{Copied, Snap, TrackSwitch as Switch};
 pub use value::{Fade, delete_track, flip, rename_track, set_fade, set_volume, sound_of};
 

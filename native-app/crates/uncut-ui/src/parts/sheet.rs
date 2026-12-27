@@ -38,6 +38,13 @@ pub fn go_home(window: &mut Window, cx: &mut App) {
     window.focus(&home, cx);
 }
 
+/// The next key is for what a click just put on the timeline. By keyboard the place is kept.
+pub fn leave_after_click(window: &mut Window, cx: &mut App) {
+    if !window.last_input_was_keyboard() {
+        go_home(window, cx);
+    }
+}
+
 pub struct Popups {
     /// The keyboard goes here when nothing else has it.
     pub home: FocusHandle,

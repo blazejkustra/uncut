@@ -262,7 +262,7 @@ impl EffectLibrary {
         }
         vec![
             self.heading(group, cx),
-            self.sheet(group.name(), &shown, target, cx),
+            self.sheet(group.name(), &shown, (board, target), cx),
         ]
     }
 }

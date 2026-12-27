@@ -1,8 +1,8 @@
-//! Putting media on the timeline. With one press pictures go to the end of the main track and
-//! sounds on the first free sound track at the playhead; a drag puts them where it lets go.
+//! Putting media on the timeline. With one press pictures go to the end of the main track, and
+//! sounds and what was generated to the playhead; a drag puts them where it lets go.
 
 use uncut_core::plan::{Added, DefaultLengths, MediaPart, Snap, placed_length};
-use uncut_model::Media;
+use uncut_model::{Media, MediaKind};
 
 use super::super::board::Board;
 use super::{Drop, Plan, Planned};
@@ -11,6 +11,19 @@ fn lengths(photo: f64) -> DefaultLengths {
     DefaultLengths {
         still: photo,
         ..DefaultLengths::default()
+    }
+}
+
+pub fn is_generated(media: &Media) -> bool {
+    let source = media.source.as_ref();
+    source.is_some_and(|source| source.module.starts_with("generate."))
+}
+
+/// Where one press puts a media, for the names of what does it.
+pub fn place_of_added(media: &Media) -> &'static str {
+    match media.kind == MediaKind::Audio || is_generated(media) {
+        true => "at the playhead",
+        false => "to the end of the main track",
     }
 }
 
@@ -23,7 +36,10 @@ pub fn add_media(
     playhead: f64,
 ) -> Planned {
     let desk = board.desk();
-    let added = desk.add_media(&media.id, playhead, part, lengths(photo))?;
+    let added = match part.is_none() && is_generated(media) {
+        true => desk.add_at_playhead(&media.id, playhead, lengths(photo))?,
+        false => desk.add_media(&media.id, playhead, part, lengths(photo))?,
+    };
     Ok(Plan::from(added.plan).selecting(vec![added.item]))
 }
 

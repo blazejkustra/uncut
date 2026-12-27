@@ -9,7 +9,7 @@ use crate::desk::Models;
 use crate::parts::Entry;
 use crate::timeline::board::Board;
 use crate::timeline::markers::mark_entries;
-use crate::timeline::plan::{Switch, has_own_sound};
+use crate::timeline::plan::{Switch, has_own_sound, is_generated};
 
 const NEW_TRACKS: [Act; 3] = [Act::AddVideoTrack, Act::AddTextTrack, Act::AddAudioTrack];
 const RANGE: [Act; 3] = [Act::RangeToChat, Act::ExportRange, Act::ClearRange];
@@ -155,8 +155,7 @@ pub fn media_menu(on: On, analyses: Vec<Entry>, models: &Models, cx: &App) -> Ve
     let Some(media) = rows.on.media(&board) else {
         return Vec::new();
     };
-    let source = media.source.as_ref();
-    let is_generated = source.is_some_and(|source| source.module.starts_with("generate."));
+    let is_generated = is_generated(media);
     let is_seen = media.kind != MediaKind::Audio;
     let is_still = media.kind == MediaKind::Image;
     rows.act(Act::MediaToChat)

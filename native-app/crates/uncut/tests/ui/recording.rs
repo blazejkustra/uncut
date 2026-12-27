@@ -133,7 +133,7 @@ fn a_voice_is_recorded_while_the_project_plays_and_a_cancelled_one_leaves_nothin
     let mut app = studio.open();
     ready(&mut app);
     import(&mut app, &[&clip]);
-    app.press("Add shot.mp4 at the playhead");
+    app.press("Add shot.mp4 to the end of the main track");
     app.until("on the timeline", |app| clips(app, "V1").len() == 1);
     record(&mut app);
     app.until("the question", |app| app.says("Ask macOS"));

@@ -82,7 +82,7 @@ pub fn transition_name(module: &str) -> &str {
 }
 
 impl TransitionInfo {
-    fn default_frames(&self, fps: f64) -> Frame {
+    pub(super) fn default_frames(&self, fps: f64) -> Frame {
         let frames = round(self.default_seconds * fps);
         frames.max(self.least_frames).min(self.most_frames)
     }
@@ -213,7 +213,7 @@ impl Desk {
     }
 
     /// The frames of video before an item's first. Endless for anything else.
-    fn spare_before(&self, item: &Item) -> Frame {
+    pub(super) fn spare_before(&self, item: &Item) -> Frame {
         let is_video = self
             .media_of(item)
             .is_some_and(|media| media.kind == MediaKind::Video);
@@ -224,7 +224,7 @@ impl Desk {
         }
     }
 
-    fn spare_after(&self, item: &Item) -> Frame {
+    pub(super) fn spare_after(&self, item: &Item) -> Frame {
         let video = self.media_of(item);
         let video = video.filter(|media| media.kind == MediaKind::Video);
         let length = video.and_then(known_length);
@@ -281,7 +281,7 @@ impl Desk {
         self.set_transition(item, &transition.module, Some(length))
     }
 
-    fn cut_before(&self, item: &str) -> Result<Spot<'_>, String> {
+    pub(super) fn cut_before(&self, item: &str) -> Result<Spot<'_>, String> {
         let spot = self.find(item).filter(Spot::is_main).ok_or(BETWEEN_CLIPS)?;
         let previous = spot.previous().ok_or(NOTHING_BEFORE)?;
         spot.check_unlocked()?;

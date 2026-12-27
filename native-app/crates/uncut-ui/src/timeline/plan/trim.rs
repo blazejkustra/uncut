@@ -59,6 +59,12 @@ pub fn trim(
     Ok(Plan::landing(board, plan)?.stuck_to(trimmed.snap_at))
 }
 
+/// Trims the clips at a cut for a transition they lack footage for.
+pub fn trim_to_fit(board: &Board, id: &str, module: &str, length: Option<f64>) -> Planned {
+    let plan = board.desk().trim_to_fit(id, module, length)?;
+    Ok(Plan::from(plan).moving_footage(board, id))
+}
+
 /// Moves the end. What lies over the footage follows if it is to.
 pub fn set_length(board: &Board, id: &str, length: f64) -> Planned {
     let clip = board

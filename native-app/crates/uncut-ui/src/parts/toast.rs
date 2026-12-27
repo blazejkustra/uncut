@@ -11,6 +11,11 @@ use super::{Button, Look as _, Run, icon, words};
 use crate::assets::Icon;
 use crate::theme;
 
+/// Wider lines are hard to read.
+const WIDEST: f32 = 520.0;
+/// Of a message from elsewhere that never ends.
+const MOST_LINES: usize = 6;
+
 pub struct Toast {
     text: SharedString,
     is_error: bool,
@@ -143,7 +148,10 @@ impl Render for Toasts {
             .flex()
             .items_center()
             .gap(px(8.0))
-            .h(px(36.0))
+            .max_w(px(WIDEST))
+            .min_w_0()
+            .min_h(px(36.0))
+            .py(px(8.0))
             .pl(px(12.0))
             .pr(px(6.0))
             .rounded(theme::RADIUS_BLOCK)
@@ -152,7 +160,12 @@ impl Render for Toasts {
                     .is_error
                     .then(|| icon(Icon::Warning, 14.0, theme::ERROR)),
             )
-            .child(words(toast.text.clone(), theme::BODY, theme::TEXT).truncate())
+            .child(
+                words(toast.text.clone(), theme::BODY, theme::TEXT)
+                    .min_w_0()
+                    .whitespace_normal()
+                    .line_clamp(MOST_LINES),
+            )
             .children(action)
             .when(!toast.is_error, |it| it.pr(px(12.0)))
             .when(toast.is_error, |it| {

@@ -12,12 +12,13 @@ use crate::commands::{run, select_all};
 use crate::desk::Models;
 use crate::keymap::Command;
 use crate::layout::{Panel, ViewKind};
+use crate::number::clock;
 use crate::settings::{Page, open_settings};
 use crate::timeline::board::Board;
 use crate::timeline::plan::{
     Planned, Switch, add_track_beside, close_gap, delete, delete_track, detach_audio, duplicate,
     fit_to_video, flip, group, link, lock_around_stretch, lock_the_rest, mark_stretch,
-    move_into_sync, move_layer, nest, put_on_main, reset_position, ripple_delete,
+    move_into_sync, move_layer, nest, place_of_added, put_on_main, reset_position, ripple_delete,
     set_keeps_pitch, split, split_all, switch_item, ungroup, unlink, unmark_stretch, unnest,
 };
 
@@ -175,11 +176,11 @@ acts! {
     });
 
     ShootAgain: "Shoot again", None, Step(steps::needs_media, steps::shoot_again);
-    MediaToChat: "Add to chat", None, Step(steps::always, steps::media_to_chat);
-    AddMedia: "Add at the playhead", None, Step(steps::needs_media, steps::add_media);
+    MediaToChat: "Add to chat", Of(Command::AddToChat), Step(steps::always, steps::media_to_chat);
+    AddMedia: "Add to the timeline", None, Step(steps::needs_media, steps::add_media);
     ReplaceMarked: "Replace In to Out with this", None, Edit(steps::replace_marked);
     RenameMedia: "Rename", None, Step(steps::needs_media, steps::rename_media);
-    RemoveMedia: "Remove from the project", None, Step(steps::needs_media, steps::remove_media);
+    RemoveMedia: "Remove from the project", Of(Command::Delete), Step(steps::needs_media, steps::remove_media);
     MakeAgain: "Make again", None, Step(steps::needs_prompt, steps::make_again);
     EditPrompt: "Edit the prompt", None, Step(steps::always, steps::edit_prompt);
 
@@ -271,6 +272,17 @@ impl Act {
             },
             Self::ResolveNote if steps::is_resolved(board, on.note.as_deref().unwrap_or("")) => {
                 "Reopen"
+            }
+            Self::ReplaceMarked => match on.skimmed.filter(|frame| *frame > 0.0) {
+                Some(frame) => {
+                    let from = clock(frame / board.fps);
+                    return format!("Replace In to Out with this, from {from}").into();
+                }
+                None => self.row().name,
+            },
+            Self::AddMedia => {
+                let place = on.media(board).map(|media| place_of_added(media));
+                return format!("Add {}", place.unwrap_or("to the timeline")).into();
             }
             _ => self.row().name,
         };

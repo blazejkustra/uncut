@@ -10,8 +10,8 @@ use std::sync::Arc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, ClickEvent, Context, Div, Entity,
-    InteractiveElement as _, IntoElement, KeyDownEvent, Keystroke, MouseButton, ObjectFit,
-    ParentElement as _, PathPromptOptions, Pixels, Point, Render, RenderImage, Role,
+    InteractiveElement as _, IntoElement, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent,
+    ObjectFit, ParentElement as _, PathPromptOptions, Pixels, Point, Render, RenderImage, Role,
     ScrollStrategy, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
     StyledImage as _, UniformListScrollHandle, Window, canvas, div, img, px, relative,
     uniform_list,
@@ -39,17 +39,20 @@ use crate::assets::Icon;
 use crate::commands::LATER;
 use crate::desk::{Models, Section};
 use crate::finder::Question;
-use crate::keymap::Command;
-use crate::menus::{Ask, On, media_menu};
+use crate::glimpse::Glimpse;
+use crate::keymap::{Command, command_of, key_of};
+use crate::menus::{Act, Ask, On, media_menu};
 use crate::number::clock;
-use crate::parts::{Button, Entry, Item, Look as _, Popups, Select, TextField, icon, ring, words};
+use crate::parts::{
+    Button, Entry, Item, Look as _, Popups, Select, TextField, icon, leave_after_click, ring, words,
+};
 use crate::preferences::{on_preferences, prefer, preferences};
 use crate::shell::record::Record;
 use crate::theme;
 use crate::timeline::board::Board;
 use crate::timeline::incoming::{Carried, MediaDrag};
 use crate::timeline::lanes::import_files;
-use crate::timeline::plan::add_media;
+use crate::timeline::plan::{add_media, place_of_added};
 
 const SIDE: f32 = 16.0;
 const GAP: f32 = 8.0;
@@ -101,8 +104,22 @@ pub struct Library {
 
 impl Library {
     pub fn new(models: Models, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
-        cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.session, |this, _, cx| {
+            this.forget_gone(cx);
+            cx.notify();
+        })
+        .detach();
+        cx.observe(&models.desk, |this, _, cx| {
+            this.forget_scrub(cx);
+            cx.notify();
+        })
+        .detach();
+        cx.observe(&models.transport, |this, transport, cx| {
+            if transport.read(cx).runs() {
+                this.models.glimpse.update(cx, Glimpse::close);
+            }
+        })
+        .detach();
         cx.observe(&models.imports, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.missing, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.pictures, |_, _, cx| cx.notify())
@@ -139,6 +156,15 @@ impl Library {
             scrub: None,
             scroll: UniformListScrollHandle::new(),
             width: 0.0,
+        }
+    }
+
+    fn forget_gone(&mut self, cx: &mut Context<Self>) {
+        let Some(scrub) = &self.scrub else { return };
+        let board = self.models.session.read(cx).kept_board();
+        let is_here = board.is_some_and(|board| scrub.is_in(&board));
+        if !is_here {
+            self.forget_scrub(cx);
         }
     }
 
@@ -471,7 +497,7 @@ impl Library {
             .bg(theme::faded(0x000000, 0.65))
             .invisible()
             .group_hover(group.clone(), |style| style.visible())
-            .children(self.acts(media));
+            .children(self.acts(media, cx));
         let analysed = media_analysis::over(&self.models, media, cx);
         let length = length.filter(|_| analysed.is_none());
         let frame = div()
@@ -529,23 +555,25 @@ impl Library {
     }
 
     /// The buttons of a media, which show while the pointer is over it.
-    fn acts(&self, media: &Arc<Media>) -> [Button; 2] {
+    fn acts(&self, media: &Arc<Media>, cx: &mut Context<Self>) -> [Button; 2] {
         let id = &media.id;
         let (models, added) = (self.models.clone(), media.clone());
         let add = Button::icon(
             SharedString::from(format!("add-{id}")),
             Icon::Plus,
-            format!("Add {} at the playhead", media.name),
+            format!("Add {} {}", media.name, place_of_added(media)),
         )
         .on_press(move |_, window, cx| add_to_timeline(&models, &added, window, cx));
-        let (models, held) = (self.models.clone(), media.clone());
+        let (this, held) = (cx.weak_entity(), media.clone());
         let more = Button::icon(
             SharedString::from(format!("more-{id}")),
             Icon::More,
             format!("More for {}", media.name),
         )
         .on_press(move |press, window, cx| {
-            let entries = tile_menu(&models, &held, press.bounds.bottom_left(), cx);
+            let Some(this) = this.upgrade() else { return };
+            let (this, at) = (this.read(cx), press.bounds.bottom_left());
+            let entries = tile_menu(&this.models, &held, this.skimmed(&held), at, cx);
             Popups::menu_under(press, entries, window, cx);
         });
         [add, more].map(|it| it.height(theme::DENSE).colour(theme::TEXT))
@@ -569,8 +597,8 @@ impl Library {
             picture: poster,
         };
         let (models, held) = (self.models.clone(), media.clone());
-        let menu = Rc::new(move |at: Point<Pixels>, cx: &App| tile_menu(&models, &held, at, cx));
-        let typed = menu.clone();
+        let typed = move |at: Point<Pixels>, cx: &App| tile_menu(&models, &held, None, at, cx);
+        let pointed = media.clone();
         let place = Rc::new(Cell::new(Bounds::default()));
         let placed = place.clone();
         let (models, added) = (self.models.clone(), media.clone());
@@ -608,16 +636,31 @@ impl Library {
                     }
                 }
             }))
-            .on_mouse_down(MouseButton::Right, move |event, window, cx| {
-                cx.stop_propagation();
-                let entries = menu(event.position, cx);
-                Popups::menu_of("Media", event.position, entries, window, cx);
-            })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.models.glimpse.update(cx, Glimpse::close);
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    let (at, skimmed) = (event.position, this.skimmed(&pointed));
+                    let entries = tile_menu(&this.models, &pointed, skimmed, at, cx);
+                    Popups::menu_of("Media", at, entries, window, cx);
+                }),
+            )
             .on_drag(carried, |drag, grip, _, cx| {
                 cx.new(|_| Carried::media(drag, grip))
             })
             .on_key_down(move |event: &KeyDownEvent, window, cx| {
-                if asks_for_menu(&event.keystroke) {
+                if let Some(act) = act_of(event, &models, window, cx) {
+                    cx.stop_propagation();
+                    if !event.is_held {
+                        act.run(&on_media(&models, &added, cx), &models, window, cx);
+                    }
+                } else if asks_for_menu(&event.keystroke) {
                     cx.stop_propagation();
                     let at = place.get().center();
                     Popups::menu_of("Media", at, typed(at, cx), window, cx);
@@ -636,10 +679,33 @@ impl Library {
     }
 }
 
-fn tile_menu(models: &Models, media: &Media, at: Point<Pixels>, cx: &App) -> Vec<Entry> {
-    let on = On {
+fn on_media(models: &Models, media: &Media, cx: &App) -> On {
+    On {
         media: Some(media.id.clone()),
-        ..On::here(models, cx).at(at)
+        ..On::here(models, cx)
+    }
+}
+
+/// What a key of the timeline does to a media.
+fn act_of(event: &KeyDownEvent, models: &Models, window: &Window, cx: &App) -> Option<Act> {
+    let key = key_of(&event.keystroke, models.host.key_code(), window);
+    match command_of(&key, cx)? {
+        Command::Delete => Some(Act::RemoveMedia),
+        Command::AddToChat => Some(Act::MediaToChat),
+        _ => None,
+    }
+}
+
+fn tile_menu(
+    models: &Models,
+    media: &Media,
+    skimmed: Option<f64>,
+    at: Point<Pixels>,
+    cx: &App,
+) -> Vec<Entry> {
+    let on = On {
+        skimmed,
+        ..on_media(models, media, cx).at(at)
     };
     let mut own = missing::entries(models, media, cx);
     own.extend(media_analysis::entries(models, media, cx));
@@ -757,6 +823,8 @@ pub fn add_part_to_timeline(
             session.edit(add_media(&board, media, part, photo, playhead), window, cx);
         }
     });
+    models.glimpse.update(cx, Glimpse::close);
+    leave_after_click(window, cx);
 }
 
 pub fn choose_files(models: &Models, window: &mut Window, cx: &mut App) {

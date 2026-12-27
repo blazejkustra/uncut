@@ -80,6 +80,7 @@ use crate::desk::{Desk, Models, Section, keep_panels};
 use crate::elements::Elements;
 use crate::exports::Exports;
 use crate::finder::{Finder, Links};
+use crate::glimpse::Glimpse;
 use crate::host::{Outside, WindowView};
 use crate::imports::Imports;
 use crate::kits::Kits;
@@ -175,6 +176,7 @@ impl Shell {
             cx.new(|cx| Elements::new(artwork, session, stage, cx))
         };
         let stills = cx.new(|_| Stills::new(artwork.clone()));
+        let glimpse = cx.new(|_| Glimpse::new(artwork.clone()));
         let pictures = cx.new(|_| Pictures::new(artwork));
         let slip = {
             let (session, stills, pictures) = (session.clone(), stills.clone(), pictures.clone());
@@ -202,6 +204,7 @@ impl Shell {
             transport,
             pictures,
             stills,
+            glimpse,
             slip,
             desk: cx.new(Desk::new),
             popups: popups(window, cx),
@@ -281,10 +284,16 @@ impl Shell {
         cx.defer_in(window, |this, window, cx| {
             first_start::offer(&this.models, window, cx);
         });
-        cx.on_focus_lost(window, |_, window, cx| {
+        cx.on_focus_lost(window, |this, window, cx| {
+            let around = window.focus_lost_restore_target(cx);
+            let library = &this.regions.library;
+            let around = around.filter(|it| library.contains(it, window));
             cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(FIELD_SHOWS_WITHIN).await;
-                this.update_in(cx, Self::take_lost_focus).ok();
+                this.update_in(cx, |this, window, cx| {
+                    this.take_lost_focus(around, window, cx)
+                })
+                .ok();
             })
             .detach();
         })
@@ -470,12 +479,22 @@ impl Shell {
         composer.update(cx, |composer, cx| composer.focus(window, cx));
     }
 
-    /// A focused control can go away. A field that is about to show keeps the keyboard.
-    fn take_lost_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// A focused control can go away. A field that is about to show keeps the keyboard, and the
+    /// keys pressed in the library stay there.
+    fn take_lost_focus(
+        &mut self,
+        library: Option<FocusHandle>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let focused = window.focused(cx);
         let is_lost = focused.is_none_or(|focus| !focus.is_rendered(window));
-        if is_lost && !self.models.popups.read(cx).is_open() {
-            go_home(window, cx);
+        if !is_lost || self.models.popups.read(cx).is_open() {
+            return;
+        }
+        match library.filter(|it| it.is_rendered(window)) {
+            Some(library) => window.focus(&library, cx),
+            None => go_home(window, cx),
         }
     }
 
@@ -865,7 +884,9 @@ impl Shell {
             session.update(cx, |session, cx| session.redo(window, cx));
         }))
         .on_action(cx.listener(|this, _: &Cut, window, cx| {
-            act(Act::Cut, &this.models, window, cx);
+            if !this.is_in_library(window, cx) {
+                act(Act::Cut, &this.models, window, cx);
+            }
         }))
         .on_action(cx.listener(|this, _: &Copy, window, cx| {
             copy_text_or_clips(&this.models, window, cx);

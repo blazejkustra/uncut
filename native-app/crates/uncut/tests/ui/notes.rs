@@ -50,7 +50,7 @@ fn a_reviewers_notes_are_seen_resolved_and_handed_to_the_agent() {
     let mut app = studio.open();
     ready(&mut app);
     import(&mut app, &[&clip]);
-    app.press("Add shot.mp4 at the playhead");
+    app.press("Add shot.mp4 to the end of the main track");
     app.until("on the timeline", |app| clips(app, "V1").len() == 1);
     assert!(app.find("Review notes").is_none());
     let page = page(&mut app);

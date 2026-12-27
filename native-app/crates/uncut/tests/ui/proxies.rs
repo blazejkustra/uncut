@@ -58,7 +58,7 @@ fn large_footage_gets_a_proxy_and_a_backwards_clip_shows_when_its_copy_is_there(
     let mut app = place.open();
     import(&mut app, &[&file]);
     app.until("a proxy", |app| app.find(PLAYS).is_some());
-    app.press("Add sunrise.mp4 at the playhead");
+    app.press("Add sunrise.mp4 to the end of the main track");
     app.until("on the timeline", |app| clips(app, "V1").len() == 1);
     app.until("the dark start", |app| light(app) < 60);
     if app.find("Backwards").is_none() {
@@ -173,7 +173,7 @@ fn looks_alike_everywhere(place: &Place, film: &Path, wanted: &Bars) {
     let mut app = place.open();
     import(&mut app, &[film]);
     app.until("a proxy", |app| app.find(PLAYS).is_some());
-    app.press(&format!("Add {name}.mp4 at the playhead"));
+    app.press(&format!("Add {name}.mp4 to the end of the main track"));
     app.until("on the timeline", |app| clips(app, "V1").len() == 1);
     app.until("the still picture", |app| {
         apart(&bars_seen(app), wanted) <= 8

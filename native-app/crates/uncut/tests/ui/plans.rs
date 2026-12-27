@@ -177,7 +177,7 @@ fn the_rounds_of_the_critic_say_what_it_found_and_what_was_fixed() {
     let mut app = studio.open();
     ready(&mut app);
     import(&mut app, &[&clip]);
-    app.press("Add shot.mp4 at the playhead");
+    app.press("Add shot.mp4 to the end of the main track");
     app.until("on the timeline", |app| clips(app, "V1").len() == 1);
     say(&mut app, "Make a teaser");
     until(&mut app, "the end", |state| {

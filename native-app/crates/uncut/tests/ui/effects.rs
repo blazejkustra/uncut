@@ -38,10 +38,10 @@ fn effects_go_on_by_a_click_and_by_a_drag() {
     let first = studio.place.clip("first.mp4", 3);
     let second = studio.place.clip("second.mp4", 3);
     import(&mut app, &[&first, &second]);
-    app.press("Add first.mp4 at the playhead");
+    app.press("Add first.mp4 to the end of the main track");
     app.wait();
     app.key("end");
-    app.press("Add second.mp4 at the playhead");
+    app.press("Add second.mp4 to the end of the main track");
     app.wait();
     app.press("Effects");
     app.wait();
@@ -111,7 +111,7 @@ fn a_cube_file_becomes_a_look() {
     let mut app = studio.open();
     let clip = studio.place.clip("first.mp4", 3);
     import(&mut app, &[&clip]);
-    app.press("Add first.mp4 at the playhead");
+    app.press("Add first.mp4 to the end of the main track");
     app.press("Effects");
     let folder = tempfile::tempdir().unwrap();
     let viewer = app.place("Viewer");

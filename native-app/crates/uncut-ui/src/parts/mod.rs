@@ -37,7 +37,7 @@ pub use number_field::{Change, NumberField};
 pub use scroll::{Scrollbar, bottom_fade};
 pub use segments::Segments;
 pub use select::Select;
-pub use sheet::{Popups, go_home, popups, sheet, sheet_with};
+pub use sheet::{Popups, go_home, leave_after_click, popups, sheet, sheet_with};
 pub use slider::Slider;
 pub use switch::Switch;
 pub use text_field::{TextField, bare_input};

@@ -55,6 +55,7 @@ mod source;
 mod speed;
 mod studio;
 mod talk;
+mod tiles;
 mod timeline;
 mod times;
 mod titles;

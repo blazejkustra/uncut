@@ -150,7 +150,7 @@ impl Talk {
         let clip = self.clip();
         let mut app = self.open_at(WIDE);
         import(&mut app, &[&clip]);
-        app.press("Add talk.mp4 at the playhead");
+        app.press("Add talk.mp4 to the end of the main track");
         app.until("on the timeline", |app| clips(app, "V1").len() == 1);
         app.press("Transcript");
         app

@@ -23,6 +23,8 @@ pub struct On {
     pub section: Option<Id>,
     pub note: Option<Id>,
     pub media: Option<Id>,
+    /// The frame of that media under the pointer.
+    pub skimmed: Option<f64>,
 }
 
 impl On {

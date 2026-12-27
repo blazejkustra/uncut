@@ -16,6 +16,7 @@ use crate::copies::Copies;
 use crate::elements::Elements;
 use crate::exports::Exports;
 use crate::finder::{Finder, Links};
+use crate::glimpse::Glimpse;
 use crate::host::Studio;
 use crate::host::WindowHost;
 use crate::imports::Imports;
@@ -58,6 +59,7 @@ pub struct Models {
     pub analyses: Entity<Analyses>,
     pub words: Entity<Words>,
     pub stills: Entity<Stills>,
+    pub glimpse: Entity<Glimpse>,
     pub slip: Entity<Slip>,
     pub sounds: Entity<Sounds>,
     pub listening: Entity<Listening>,

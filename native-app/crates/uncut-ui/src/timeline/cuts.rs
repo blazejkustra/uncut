@@ -1,7 +1,11 @@
 //! The cuts of the main track and the transitions on them: what is under the pointer, how they are
 //! drawn, and which cut a transition that is dragged in would go to.
 
-use gpui::{App, BorderStyle, Bounds, PathBuilder, Pixels, Window, fill, outline, point, px, size};
+use std::rc::Rc;
+
+use gpui::{
+    App, BorderStyle, Bounds, Context, PathBuilder, Pixels, Window, fill, outline, point, px, size,
+};
 use uncut_core::plan::{CutFit, seconds_label, transition_info, transition_name};
 use uncut_model::Id;
 
@@ -9,7 +13,9 @@ use super::board::{Board, Clip, Lane};
 use super::geometry::{Box, Edge, FLAT_BELOW, NAME_STRIP, Scale, Target, clip_box};
 use super::overlay::Overlay;
 use super::paint::shaped;
-use super::plan::{Plan, Planned};
+use super::plan::{Plan, Planned, trim_to_fit};
+use crate::parts::{Popups, Run, Toast};
+use crate::session::Session;
 use crate::theme;
 
 /// A short one is still wide enough to take hold of.
@@ -102,21 +108,87 @@ fn with_names(board: &Board, problem: &str) -> String {
     })
 }
 
-/// A transition on a cut. The one that is there gives its length to the new one.
+/// The one that is on a cut gives its length to the new one.
+fn length_on(board: &Board, id: &str, module: &str, seconds: Option<f64>) -> Option<f64> {
+    let there = board.clip(id)?.item.transition_in.as_ref();
+    there
+        .map(|there| there.duration)
+        .or_else(|| usual_length(module, board.fps, seconds))
+}
+
+/// A transition on a cut.
 pub fn put_transition(board: &Board, id: &str, module: &str, seconds: Option<f64>) -> Planned {
-    let clip = board.clip(id);
-    let has_one = clip.is_some_and(|clip| clip.item.transition_in.is_some());
-    let length = match has_one {
-        true => None,
-        false => usual_length(module, board.fps, seconds),
-    };
+    let length = length_on(board, id, module, seconds);
     let plan = board.desk().set_transition(id, module, length);
     let plan = plan.map_err(|problem| with_names(board, &problem))?;
     Ok(Plan::from(plan))
 }
 
-/// Puts a dragged transition on the cut nearest to a frame that can take it.
-pub fn drop_transition(board: &Board, module: &str, seconds: Option<f64>, frame: f64) -> Planned {
+/// What a transition would do on a cut, in a few words for its tile.
+pub enum Fit {
+    Goes(String),
+    Not { short: String, problem: String },
+}
+
+/// The length `put_transition` gives there, or why it can't.
+pub fn fit_of(board: &Board, id: &str, module: &str, seconds: Option<f64>) -> Fit {
+    let desk = board.desk();
+    let wanted = length_on(board, id, module, seconds);
+    if let CutFit::Misfit { short, problem } = desk.cut_fit(id, module, wanted) {
+        let problem = with_names(board, &problem);
+        return Fit::Not { short, problem };
+    }
+    if let Err(problem) = desk.set_transition(id, module, wanted) {
+        let short = "Locked".to_string();
+        return Fit::Not { short, problem };
+    }
+    let label = |frames| seconds_label(frames, board.fps);
+    let limits = desk.transition_limits(id, module).ok();
+    Fit::Goes(match (limits, wanted) {
+        (Some(limits), Some(wanted)) if wanted > limits.most => {
+            format!("{} at most", label(limits.most))
+        }
+        (Some(limits), wanted) => label(wanted.unwrap_or(limits.least).max(limits.least)),
+        (None, _) => String::new(),
+    })
+}
+
+/// Puts a transition on a cut. When the clips lack footage for it, the refusal offers to trim them.
+pub fn put_on_cut(
+    session: &mut Session,
+    (id, module): (&str, &str),
+    seconds: Option<f64>,
+    window: &mut Window,
+    cx: &mut Context<Session>,
+) {
+    let Some(board) = session.kept_board() else {
+        return;
+    };
+    let problem = match put_transition(&board, id, module, seconds) {
+        Err(problem) if trimmed(&board, id, module, seconds).is_ok() => problem,
+        plan => return session.edit(plan, window, cx),
+    };
+    session.preview(None, cx);
+    let (this, id, module) = (cx.entity(), id.to_string(), module.to_string());
+    let trim: Run = Rc::new(move |window, cx| {
+        this.update(cx, |session, cx| {
+            if let Some(board) = session.kept_board() {
+                session.edit(trimmed(&board, &id, &module, seconds), window, cx);
+            }
+        });
+    });
+    let toast = Toast::new(problem).action("Trim to fit", trim);
+    window.defer(cx, move |window, cx| {
+        Popups::toast(toast, window, cx);
+    });
+}
+
+fn trimmed(board: &Board, id: &str, module: &str, seconds: Option<f64>) -> Planned {
+    trim_to_fit(board, id, module, length_on(board, id, module, seconds))
+}
+
+/// The cut nearest to a frame that can take a transition, else the nearest one.
+pub fn cut_near(board: &Board, module: &str, frame: f64) -> Result<Id, String> {
     let desk = board.desk();
     let nearest = desk
         .nearest_cut(frame)
@@ -128,9 +200,13 @@ pub fn drop_transition(board: &Board, module: &str, seconds: Option<f64>, frame:
     let cut = fitting
         .into_iter()
         .min_by(|a, b| away(a.frame).total_cmp(&away(b.frame)));
-    let cut = cut.unwrap_or(nearest);
+    Ok(cut.unwrap_or(nearest).item)
+}
+
+pub fn drop_transition(board: &Board, module: &str, seconds: Option<f64>, frame: f64) -> Planned {
+    let cut = cut_near(board, module, frame)?;
     let length = usual_length(module, board.fps, seconds);
-    let plan = desk.set_transition(&cut.item, module, length);
+    let plan = board.desk().set_transition(&cut, module, length);
     let plan = plan.map_err(|problem| with_names(board, &problem))?;
     Ok(Plan::from(plan))
 }

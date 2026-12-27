@@ -5,7 +5,7 @@ use uncut_core::plan::TRANSITIONS;
 use uncut_model::Id;
 
 use super::board::Board;
-use super::cuts::put_transition;
+use super::cuts::put_on_cut;
 use super::plan::set_transition;
 use crate::desk::Models;
 use crate::parts::Select;
@@ -33,14 +33,12 @@ pub fn cut_values(models: &Models, board: &Board, cut: &Id, cx: &App) -> Vec<Any
         move |index, window, cx| {
             let usual = preferences(cx).transition_seconds;
             session.update(cx, |session, cx| {
-                let Some(board) = session.kept_board() else {
-                    return;
-                };
-                let plan = match index.checked_sub(1) {
-                    Some(at) => put_transition(&board, &id, TRANSITIONS[at].module, usual),
-                    None => set_transition(&board, &id, None),
-                };
-                session.edit(plan, window, cx);
+                if let Some(at) = index.checked_sub(1) {
+                    let put = (id.as_str(), TRANSITIONS[at].module);
+                    put_on_cut(session, put, usual, window, cx);
+                } else if let Some(board) = session.kept_board() {
+                    session.edit(set_transition(&board, &id, None), window, cx);
+                }
             });
         },
     );
