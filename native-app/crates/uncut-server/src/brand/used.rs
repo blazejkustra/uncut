@@ -6,7 +6,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::{fs, time::SystemTime};
 
-use uncut_protocol::BrandKit;
+use uncut_protocol::{BrandFont, BrandKit};
+use uncut_scene::is_family;
 use uncut_store::{folder_in_project, place_in_project};
 
 use super::shape::{ending_of, is_font};
@@ -25,11 +26,19 @@ fn wanted(kit: &BrandKit, files: &Files) -> Vec<(String, PathBuf)> {
         let path = files.get(name)?;
         Some((format!("{slot}.{}", ending_of(name)), path.into()))
     });
-    let fonts = kit.fonts.iter().filter_map(|font| {
+    let fonts = kit.fonts.iter().enumerate().filter_map(|(place, font)| {
         let name = font.file.as_ref().filter(|name| is_font(name))?;
-        Some((name.clone(), files.get(name)?.into()))
+        Some((name_of(font, place, name), files.get(name)?.into()))
     });
     logos.chain(fonts).collect()
+}
+
+/// Texts ask for a font by the family that the kit gives it, which they find in the file's name.
+fn name_of(font: &BrandFont, place: usize, file: &str) -> String {
+    if !is_family(&font.family) || font.family.contains(['-', '_']) {
+        return file.to_owned();
+    }
+    format!("{}-{place}.{}", font.family, ending_of(file))
 }
 
 fn look(file: &Path) -> io::Result<(u64, SystemTime)> {

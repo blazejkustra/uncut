@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use uncut_compat::collation::compare;
 use uncut_protocol::{BrandFile, BrandFileKind, BrandPage, BrandScope, LogoSlot};
-use uncut_scene::families_of;
+use uncut_scene::family_in;
 
 use super::shape::{is_font, is_logo};
 use super::shelf::Shelf;
@@ -67,7 +67,12 @@ impl KitAt<'_> {
         {
             return Err(format!("{shown}: {problem}"));
         }
-        let family = is_font(&shown).then(|| family_in(file)).flatten();
+        let family = match is_font(&shown) {
+            true => {
+                Some(family_in(file, &shown).map_err(|problem| format!("{shown}: {problem}."))?)
+            }
+            false => None,
+        };
         let name = self.shelf.add_file(self.kit, self.scope, file)?;
         Ok(match is_font(&name) {
             true => BrandFile {
@@ -90,11 +95,9 @@ impl KitAt<'_> {
         let about = fs::metadata(path).map_err(|_| format!("There's nothing at {shown}."))?;
         if about.is_file() {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            let ending = super::shape::ending_of(&name);
-            let is_web_font = ["woff", "woff2"].contains(&&*ending);
-            if !is_logo(&name) && !is_font(&name) && !is_web_font {
+            if !is_logo(&name) && !is_font(&name) {
                 return Err(format!(
-                    "{name} isn't a logo picture (SVG, PNG, JPEG, WebP, GIF) or a font file (TTF, OTF)."
+                    "{name} isn't a logo picture (SVG, PNG, JPEG, WebP, GIF) or a font file (TTF, OTF, WOFF, WOFF2)."
                 ));
             }
             return Ok(vec![self.add(path)?]);
@@ -102,7 +105,7 @@ impl KitAt<'_> {
         let files = logos_and_fonts_in(path);
         if files.is_empty() {
             return Err(format!(
-                "{shown} has no logo pictures or font files (TTF, OTF)."
+                "{shown} has no logo pictures or font files (TTF, OTF, WOFF, WOFF2)."
             ));
         }
         let files = files.iter().take(MOST_IN_FOLDER);
@@ -138,11 +141,6 @@ impl KitAt<'_> {
             page: None,
         })
     }
-}
-
-fn family_in(font: &Path) -> Option<String> {
-    let family = families_of(fs::read(font).ok()?).into_iter().next()?;
-    Some(family.trim().to_string())
 }
 
 /// The colours that drawn logos are filled with.

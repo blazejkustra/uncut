@@ -76,7 +76,7 @@ fn fonts_note(missing: &[String]) -> String {
     let names: Vec<_> = missing.iter().map(|name| format!("\"{name}\"")).collect();
     let they = if missing.len() == 1 { "it" } else { "they" };
     format!(
-        "Not available: {} (not bundled, not in the project's fonts folder, not installed), so {they} would fall back to another font and project_check fails. Use DM Sans, Inter, DM Mono or JetBrains Mono, or media_download the font's TTF or OTF (an OFL font) into the project's fonts folder.",
+        "Not available: {} (not bundled, not in the project's fonts folder, not installed), so {they} would fall back to another font and project_check fails. Use DM Sans, Inter, DM Mono or JetBrains Mono, or media_download the font's file (TTF, OTF, WOFF or WOFF2 of an OFL font) into the project's fonts folder.",
         names.join(", ")
     )
 }

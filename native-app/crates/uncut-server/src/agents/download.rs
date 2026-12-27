@@ -13,7 +13,7 @@ use tokio::io::AsyncWriteExt;
 use uncut_agent::hosts::{DownloadAsked, Downloaded};
 use uncut_compat::text::decomposed_to_plain;
 use uncut_media::remote::{MOST_REDIRECTS, reason_of};
-use uncut_scene::families_of;
+use uncut_scene::{FONT_ENDINGS, family_in};
 use uncut_store::folder_in_project;
 use url::Url;
 
@@ -71,8 +71,6 @@ static ACTIVE_SVG: LazyLock<Regex> = LazyLock::new(|| {
     )
     .expect("a valid pattern")
 });
-static FAMILY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9 _.-]{1,80}\z").expect("a valid pattern"));
 static SVG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)<svg[\s>]").expect("a valid pattern"));
 
@@ -96,12 +94,6 @@ async fn fetch(web: &Web, asked: DownloadAsked) -> Result<Downloaded, String> {
     }
     let kind = content_type(&response);
     let ending = ending_of(&kind, &url).ok_or_else(|| not_media(&host, &kind))?;
-    if ["woff", "woff2"].contains(&ending) {
-        let kind = ending.to_uppercase();
-        return Err(format!(
-            "{host} sent a {kind} font, which Uncut can't read. Find the family's TTF or OTF file."
-        ));
-    }
     let most = LARGEST.min(asked.most_bytes);
     let length = response.headers().get(CONTENT_LENGTH);
     let length = length.and_then(|length| length.to_str().ok()?.parse::<u64>().ok());
@@ -125,7 +117,7 @@ async fn fetch(web: &Web, asked: DownloadAsked) -> Result<Downloaded, String> {
     let saving = tokio::task::spawn_blocking(move || {
         let problem = wrong_bytes(part.path(), ending);
         problem.map_or(Ok(()), |problem| Err((false, problem)))?;
-        if ["ttf", "otf"].contains(&ending) {
+        if FONT_ENDINGS.contains(&ending) {
             let saved = save_font(&part, bytes, &folder, &stem, ending);
             return saved.map_err(|problem| (true, problem));
         }
@@ -331,15 +323,8 @@ fn save_font(
             LARGEST_FONT / MB
         ));
     }
-    let font = fs::read(part.path()).map_err(|error| error.to_string())?;
-    let family = families_of(font).into_iter().next();
-    let family = family.unwrap_or_default().trim().to_owned();
-    if !FAMILY.is_match(&family) {
-        return Err(format!(
-            "\"{}\" isn't a family name fonts are used by (letters, digits, spaces, _ . -; up to 80).",
-            cut(&family, 100)
-        ));
-    }
+    let family = family_in(part.path(), &format!("{stem}.{ending}"));
+    let family = family.map_err(|problem| format!("{problem}."))?;
     let place = folder_in_project(project, "fonts").map_err(|error| error.to_string())?;
     let named = |number| match number {
         1 => format!("{stem}.{ending}"),
@@ -399,6 +384,8 @@ fn has_signature(bytes: &[u8], ending: &str) -> bool {
         "flac" => at(0, b"fLaC"),
         "ttf" => at(0, b"\0\x01\0\0") || at(0, b"true") || at(0, b"ttcf"),
         "otf" => at(0, b"OTTO") || at(0, b"\0\x01\0\0"),
+        "woff" => at(0, b"wOFF"),
+        "woff2" => at(0, b"wOF2"),
         _ => false,
     }
 }
@@ -417,6 +404,8 @@ mod tests {
     use super::*;
 
     const PNG: &str = "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n";
+
+    const WEB_FONT: &[u8] = include_bytes!("../../../uncut-scene/tests/fonts/nameless.woff2");
 
     /// Answers each address with what follows, and hangs up.
     fn serve(answers: &'static [(&'static str, &'static str, usize)]) -> String {
@@ -441,6 +430,9 @@ mod tests {
             bytes.extend(b"\x89PNG");
             bytes.resize(bytes.len() + padding, 0);
         }
+        if head.contains("font/woff2") {
+            bytes.extend(WEB_FONT);
+        }
         let _ = stream.write_all(&bytes);
     }
 
@@ -462,6 +454,18 @@ mod tests {
         let mut names: Vec<_> = names.collect();
         names.sort();
         names
+    }
+
+    #[tokio::test]
+    async fn a_web_font_goes_to_the_fonts_of_the_project() {
+        const FONT: &str = "HTTP/1.1 200 OK\r\nContent-Type: font/woff2\r\n";
+        let project = tempfile::tempdir().unwrap();
+        let address = serve(&[("/Geist-Medium.woff2", FONT, 0)]);
+        let got = get(&project, format!("{address}/Geist-Medium.woff2")).await;
+        let got = got.unwrap();
+        assert_eq!(got.family.as_deref(), Some("Geist"));
+        assert!(got.path.ends_with("fonts/Geist-Medium.woff2"));
+        assert!(uncut_scene::Fonts::load(&[got.path]).has("Geist"));
     }
 
     #[tokio::test]

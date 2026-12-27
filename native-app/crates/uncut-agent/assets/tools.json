@@ -1207,7 +1207,7 @@
  },
  {
   "name": "media_download",
-  "description": "Download a picture, video or sound from the web (a logo, a screenshot, a demo video found with WebSearch or WebFetch) into the project's media/downloads folder and import it into Media. Public https only; image, video and audio files up to 300 MB. Pass the file's own address, not the page it's on. Undo turn removes the import (the file stays in media/downloads). A font file (TTF or OTF) goes to the project's fonts folder instead, named after its family (docs_read graphics).",
+  "description": "Download a picture, video or sound from the web (a logo, a screenshot, a demo video found with WebSearch or WebFetch) into the project's media/downloads folder and import it into Media. Public https only; image, video and audio files up to 300 MB. Pass the file's own address, not the page it's on. Undo turn removes the import (the file stays in media/downloads). A font file (TTF, OTF, WOFF or WOFF2) goes to the project's fonts folder instead, named after its family (docs_read graphics).",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -2334,7 +2334,7 @@
        },
        "file": {
         "type": "string",
-        "description": "The font's file (TTF or OTF): a file of the kit, a path or an https address. Graphics, texts and components then load it."
+        "description": "The font's file (TTF, OTF, WOFF or WOFF2): a file of the kit, a path or an https address. Graphics, texts and components then load it."
        }
       }
      }

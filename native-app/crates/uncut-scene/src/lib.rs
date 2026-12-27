@@ -40,9 +40,9 @@ pub use space::{
 pub use sub_frames::Shutter;
 pub use svg::Drawing;
 pub use text::{
-    FontName, Fonts, Laid, LetterHeights, Line, Marker, Panel, PanelRect, PlacedGlyph, Run,
-    STEM_ROOM, TextAlign, TextNode, TextPart, TextSpan, TextStyle, TextWidth, families_of,
-    stem_growth,
+    FONT_ENDINGS, FontName, FontProblem, Fonts, Laid, LetterHeights, Line, Marker, Panel,
+    PanelRect, PlacedGlyph, Run, STEM_ROOM, TextAlign, TextNode, TextPart, TextSpan, TextStyle,
+    TextWidth, family_in, has_names, is_family, is_font_file, read_font, stem_growth,
 };
 
 /// The versions this crate's types are made of.

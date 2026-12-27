@@ -1,10 +1,14 @@
 //! What the open project may be made with: brand kits, skills and templates.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use gpui::{App, Context, Entity, EventEmitter, Global, SharedString, Window, WindowId};
+use gpui::{
+    App, AppContext as _, Context, Entity, EventEmitter, Global, SharedString, Window, WindowId,
+};
 use uncut_core::plan::BrandLook;
+use uncut_engine::{has_names, is_font_file, read_font};
 use uncut_model::ItemType;
 use uncut_protocol::{
     BrandActive, BrandGet, BrandKit, BrandSaveKit, BrandScope, BrandSetActive, BrandState, Method,
@@ -219,19 +223,29 @@ impl Kits {
     }
 
     /// The lists set each family in its own letters.
-    fn load_fonts(&mut self, state: &BrandState, cx: &App) {
+    fn load_fonts(&mut self, state: &BrandState, cx: &mut Context<Self>) {
         let files = state.files.values().flat_map(|files| files.values());
-        let fonts = files.filter(|path| path.ends_with(".ttf") || path.ends_with(".otf"));
-        let new: Vec<PathBuf> = fonts
-            .map(PathBuf::from)
-            .filter(|path| !self.loaded.contains(path))
-            .collect();
-        let read = new.iter().filter_map(|path| std::fs::read(path).ok());
-        let read: Vec<_> = read.map(std::borrow::Cow::Owned).collect();
-        self.loaded.extend(new);
-        if !read.is_empty() {
-            cx.text_system().add_fonts(read).ok();
+        let fonts = files.map(PathBuf::from).filter(|path| is_font_file(path));
+        let new: Vec<_> = fonts.filter(|path| !self.loaded.contains(path)).collect();
+        if new.is_empty() {
+            return;
         }
+        self.loaded.extend(new.iter().cloned());
+        let read = cx.background_spawn(async move {
+            let read = new.iter().filter_map(|path| read_font(path).ok());
+            read.filter(|font| has_names(font))
+                .map(Cow::Owned)
+                .collect()
+        });
+        cx.spawn(async move |this, cx| {
+            let fonts = read.await;
+            this.update(cx, |_, cx| {
+                cx.text_system().add_fonts(fonts).ok();
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Asks for a change and shows what is there after it. A refusal is said.

@@ -24,8 +24,10 @@ peniko.workspace = true
 skrifa.workspace = true
 taffy.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
 unicode-segmentation.workspace = true
 usvg.workspace = true
+wuff.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

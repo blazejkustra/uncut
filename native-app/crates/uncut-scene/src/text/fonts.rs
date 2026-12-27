@@ -8,6 +8,8 @@ use parley::style::{FontFamilyName, FontStyle, GenericFamily};
 use skrifa::FontRef;
 use skrifa::raw::TableProvider as _;
 
+use super::font_files::{family_by_name, read_font};
+
 macro_rules! bundled {
     ($family:expr, $file:literal) => {
         (
@@ -88,13 +90,17 @@ pub struct Fonts {
     digest: u64,
 }
 
-/// The families that a font file names itself. Its text is found by them.
-pub fn families_of(font: Vec<u8>) -> Vec<String> {
+/// The families that a font is found by: the given one, else those it names itself.
+pub(super) fn families_of(font: Vec<u8>, family_name: Option<&str>) -> Vec<String> {
     let mut collection = Collection::new(CollectionOptions {
         system_fonts: false,
         ..Default::default()
     });
-    let families = collection.register_fonts(Blob::from(font), None);
+    let known = FontInfoOverride {
+        family_name,
+        ..Default::default()
+    };
+    let families = collection.register_fonts(Blob::from(font), Some(known));
     let names = families.iter();
     let names = names.filter_map(|(family, _)| collection.family_name(*family).map(str::to_owned));
     names.collect()
@@ -126,6 +132,36 @@ fn is_slanted(font: &[u8], index: u32) -> bool {
     post.is_ok_and(|post| post.italic_angle().to_f64() != 0.0)
 }
 
+/// Each goes by the family it names itself, and by that of its file's name where no other font has
+/// it: the fonts of a kit are files named after the family that the kit gives them.
+fn add_files(collection: &mut Collection, files: &[PathBuf], hasher: &mut DefaultHasher) {
+    let mut others = collection.clone();
+    for file in files {
+        let font = match read_font(file) {
+            Ok(font) => font,
+            Err(problem) => {
+                tracing::warn!("{} isn't used: {problem}", file.display());
+                continue;
+            }
+        };
+        let family = family_by_name(file);
+        (&font, &family).hash(hasher);
+        let font = Blob::from(font);
+        let own = collection.register_fonts(font.clone(), None);
+        let Some(family) = family.filter(|family| others.family_id(family).is_none()) else {
+            continue;
+        };
+        let known_as = collection.family_id(&family);
+        if !own.iter().any(|(own, _)| known_as == Some(*own)) {
+            let known = FontInfoOverride {
+                family_name: Some(&family),
+                ..Default::default()
+            };
+            collection.register_fonts(font, Some(known));
+        }
+    }
+}
+
 impl Fonts {
     pub fn load(brand: &[PathBuf]) -> Arc<Self> {
         let mut collection = Collection::new(CollectionOptions::default());
@@ -149,10 +185,7 @@ impl Fonts {
             let families = bundled.into_iter().chain(installed);
             collection.set_generic_families(*generic, families);
         }
-        for bytes in brand.iter().filter_map(|path| std::fs::read(path).ok()) {
-            bytes.hash(&mut hasher);
-            collection.register_fonts(Blob::from(bytes), None);
-        }
+        add_files(&mut collection, brand, &mut hasher);
         Arc::new(Self {
             collection,
             digest: hasher.finish(),

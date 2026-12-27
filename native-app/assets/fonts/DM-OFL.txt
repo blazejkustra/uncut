@@ -3,6 +3,7 @@ Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fo
 
 DM Mono (DMMono-Regular.woff2, DMMono-Medium.woff2):
 Copyright 2020 The DM Mono Project Authors (https://www.github.com/googlefonts/dm-mono)
+crates/uncut-scene/tests/fonts holds DM Mono Medium with its ASCII letters only, for tests.
 
 These Font Software are licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

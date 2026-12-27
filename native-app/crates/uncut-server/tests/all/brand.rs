@@ -11,18 +11,23 @@ use crate::support::sounds::{Source, say};
 use crate::support::{Connection, Server, service};
 use serde_json::{Value, json};
 use uncut_protocol::{BrandGet, Nothing, PluginsAddComponent, WhichPlugin, call};
+use uncut_scene::Fonts;
 
 const LOGO: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 20"><path fill="#0a7cff" d="M0 0h80v20H0z"/></svg>"##;
 const PAGE: &str = r##"<html><head><title>Acme</title>
 <meta name="description" content="Rockets for everyone.">
 <meta name="theme-color" content="#0a7cff">
 <link rel="icon" href="/icon.svg">
-<style>:root { --accent: #ff5a1f } h1 { font-family: "Space Grotesk", sans-serif; color: #ff5a1f }</style>
+<style>@font-face { font-family: "Space Grotesk"; src: url(/fonts/grotesk.woff2) format("woff2") }
+:root { --accent: #ff5a1f } h1 { font-family: "Space Grotesk", sans-serif; color: #ff5a1f }</style>
 </head><body><img class="logo" src="/acme-logo.svg" alt="Acme"></body></html>"##;
 
 fn font() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts/DMMono-Regular.ttf")
 }
+
+/// Its name is taken out, as many sites do.
+const WEB_FONT: &[u8] = include_bytes!("../../../uncut-scene/tests/fonts/nameless.woff2");
 
 fn kit(changes: Value) -> Value {
     let mut kit = json!({ "id": "acme", "name": "Acme", "scope": "global" });
@@ -101,6 +106,7 @@ fn a_web_page_gives_a_kit_its_logo_colours_and_words() {
             &[("content-type", "image/svg+xml")],
             LOGO.as_bytes(),
         ),
+        "/fonts/grotesk.woff2" => say(stream, 200, &[("content-type", "font/woff2")], WEB_FONT),
         _ => say(stream, 404, &[], b""),
     });
     let places = site.places();
@@ -109,6 +115,7 @@ fn a_web_page_gives_a_kit_its_logo_colours_and_words() {
         options
     });
     let mut client = server.connect();
+    let project = server.film(&mut client);
     client.ok("brand.saveKit", kit(json!({})));
     let asked = json!({ "kit": "acme", "scope": "global", "source": site.address });
     let imported = client.ok("brand.import", asked);
@@ -123,6 +130,35 @@ fn a_web_page_gives_a_kit_its_logo_colours_and_words() {
     let colours = page["colors"].as_array().unwrap();
     let has = |hex: &str| colours.iter().any(|colour| colour["hex"] == hex);
     assert!(has("#0a7cff") && has("#ff5a1f"), "{page}");
+
+    let files = imported["files"].as_array().unwrap();
+    let font = files.iter().find(|file| file["kind"] == "font").unwrap();
+    assert_eq!(font["family"], "Space Grotesk");
+    let fonts = json!([{ "family": "Space Grotesk", "role": "headline", "file": font["name"] }]);
+    client.ok("brand.saveKit", kit(json!({ "fonts": fonts })));
+    client.ok("brand.setActive", json!({ "kit": "acme", "skills": [] }));
+    let fonts: Vec<_> = used(&project)
+        .iter()
+        .map(|name| project.join("brand/used").join(name))
+        .collect();
+    assert!(Fonts::load(&fonts).has("Space Grotesk"), "{fonts:?}");
+}
+
+#[test]
+fn a_damaged_font_is_refused_in_plain_words() {
+    let server = Server::start();
+    let mut client = server.connect();
+    client.ok("brand.saveKit", kit(json!({})));
+    let file = server.work().join("Acme.woff2");
+    fs::write(&file, &WEB_FONT[..WEB_FONT.len() / 2]).unwrap();
+    let asked = json!({ "kit": "acme", "scope": "global", "source": file });
+    let refused = client.error("brand.import", asked);
+    assert!(
+        refused
+            .to_string()
+            .contains("Acme.woff2: the font file is damaged."),
+        "{refused}"
+    );
 }
 
 fn asked(client: &mut Connection) -> Value {

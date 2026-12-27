@@ -12,6 +12,7 @@ use url::Url;
 
 use super::import::{Imported, KitAt};
 use super::shape::is_logo;
+use super::typefaces::{Face, bring, faces};
 use crate::agents::download::{ending_of, follow, host_of, safe_name, write};
 use crate::sounds::web::{Web, content_type, read as read_text};
 
@@ -238,21 +239,22 @@ async fn text_of(response: Response) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-async fn styles(web: &Web, tags: &[Tag], page: &Url) -> String {
+async fn styles(web: &Web, tags: &[Tag], page: &Url) -> (String, Vec<Face>) {
     let sheets = tags
         .iter()
         .filter(|tag| tag.name == "link" && tag.get("rel") == "stylesheet");
     let sheets = sheets.filter_map(|tag| page.join(tag.get("href")).ok());
-    let mut styles = String::new();
+    let (mut styles, mut declared) = (String::new(), Vec::new());
     for sheet in sheets.take(MOST_SHEETS) {
-        if let Ok((response, _)) = follow(web, sheet.as_str()).await
+        if let Ok((response, sheet)) = follow(web, sheet.as_str()).await
             && response.status() == 200
             && let Some(text) = text_of(response).await
         {
+            declared.extend(faces(&text, &sheet));
             styles.push_str(&text);
         }
     }
-    styles
+    (styles, declared)
 }
 
 async fn picture(
@@ -316,7 +318,12 @@ pub async fn read(
     }
     let inline = PATTERNS.style.captures_iter(&page);
     let mut looks: String = inline.map(|style| style[1].to_string()).collect();
-    looks.push_str(&styles(web, &tags, &url).await);
+    let mut declared = faces(&looks, &url);
+    let (linked, others) = styles(web, &tags, &url).await;
+    looks.push_str(&linked);
+    declared.extend(others);
+    let families = families(&looks);
+    files.extend(bring(into, web, &families, &declared, folder.path()).await);
     let meta = |names: &[&str]| {
         let mut found = tags
             .iter()
@@ -330,7 +337,7 @@ pub async fn read(
         url: url.to_string(),
         about,
         colors: colours(&looks, theme),
-        fonts: families(&looks),
+        fonts: families,
     };
     if files.is_empty() && page.colors.is_empty() && page.fonts.is_empty() {
         return Err(format!(

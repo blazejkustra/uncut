@@ -22,7 +22,7 @@ use crate::whole_files::copy_new;
 
 const MB: u64 = 1024 * 1024;
 const LARGEST_FILE: u64 = 200 * MB;
-const LARGEST_FONT: u64 = 2 * MB;
+pub(super) const LARGEST_FONT: u64 = 2 * MB;
 const MOST_ACTIVE: usize = 20;
 const NOT_A_PROJECT: &str = "Open a project first.";
 
@@ -312,11 +312,6 @@ impl Shelf {
         }
         let shown = path.file_name().unwrap_or_default().to_string_lossy();
         let ending = ending_of(&shown);
-        if ["woff", "woff2"].contains(&&*ending) {
-            return Err(format!(
-                "{shown} is a web font, which Uncut can't read. Take the family's TTF or OTF file."
-            ));
-        }
         if !FILE_ENDINGS.contains(&&*ending) {
             return Err(format!(
                 "{shown} can't go in a kit. It keeps pictures, fonts and short clips ({}).",

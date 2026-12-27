@@ -13,6 +13,7 @@ use uncut_engine::MediaLibrary;
 use uncut_media::tools::Tools;
 use uncut_media::{Cancel, Matte, MediaAddress, find_backwards_copy};
 use uncut_model::{Id, Project};
+use uncut_scene::is_font_file;
 
 use crate::brand::used;
 use crate::levels::Levels;
@@ -71,10 +72,7 @@ pub(crate) fn fonts_of(project: &Path) -> Vec<PathBuf> {
     let is_own = folder.symlink_metadata().is_ok_and(|found| found.is_dir());
     let entries = is_own.then(|| folder.read_dir().ok()).flatten();
     let files = entries.into_iter().flatten().flatten().filter(|entry| {
-        let path = entry.path();
-        let ending = path.extension().unwrap_or_default().to_ascii_lowercase();
-        let is_font = ending == "ttf" || ending == "otf";
-        is_font && entry.file_type().is_ok_and(|kind| kind.is_file())
+        is_font_file(&entry.path()) && entry.file_type().is_ok_and(|kind| kind.is_file())
     });
     let mut files: Vec<_> = files.map(|entry| entry.path()).collect();
     files.sort();

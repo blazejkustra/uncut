@@ -7,7 +7,7 @@ use uncut_scene::kurbo::Vec2;
 use uncut_scene::{
     Color, Command, DrawList, Fill, FontName, Fonts, Laid, Letters, Node, NodeContent, Panel,
     PictureSource, Resolver, Shadow, Stroke, TextAlign, TextNode, TextPart, TextSpan, TextStyle,
-    TextWidth,
+    TextWidth, family_in,
 };
 
 const CANVAS: (u32, u32) = (1920, 1080);
@@ -471,6 +471,45 @@ fn the_font_of_a_brand_wins_over_a_bundled_one() {
     assert_ne!(own.digest(), plain.digest());
     assert!(plain.has("DM Sans") && plain.has("Inter") && plain.has("JetBrains Mono"));
     assert!(!plain.has("Surely Not Installed"));
+}
+
+#[test]
+fn a_web_font_draws_by_its_own_name_or_that_of_its_file() {
+    let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fonts");
+    let folder = tempfile::tempdir().expect("a folder");
+    let stripped = folder.path().join("Acme_Sans-Medium.woff2");
+    std::fs::copy(files.join("nameless.woff2"), &stripped).expect("a font");
+    let width = |brand: &[PathBuf], family| {
+        let mut resolver = Resolver::new(Fonts::load(brand));
+        let style = style(family, 48.0, 500.0, TextWidth::UpTo(900.0));
+        laid(&drawn(&mut resolver, text("Wide iii", style))).lines[0].width
+    };
+    let wanted = width(&[], "DM Mono");
+    assert_ne!(width(&[], "Uncut Test Mono"), wanted);
+    assert_eq!(width(&[files.join("mono.woff")], "Uncut Test Mono"), wanted);
+    assert_eq!(
+        width(&[files.join("mono.woff2")], "Uncut Test Mono"),
+        wanted
+    );
+    assert_eq!(width(&[stripped], "Acme Sans"), wanted);
+}
+
+#[test]
+fn a_font_file_that_cant_be_unpacked_says_why() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let problem = |font: &[u8]| {
+        let file = folder.path().join("font.woff2");
+        std::fs::write(&file, font).expect("a file");
+        family_in(&file, "font.woff2")
+            .expect_err("a problem")
+            .to_string()
+    };
+    let font = include_bytes!("fonts/mono.woff2");
+    assert_eq!(problem(&font[..3000]), "the font file is damaged");
+    assert_eq!(problem(b"not a font"), "the font file is damaged");
+    let mut huge = font.to_vec();
+    huge[16..20].copy_from_slice(&u32::MAX.to_be_bytes());
+    assert_eq!(problem(&huge), "the font is over 64 MB when it is unpacked");
 }
 
 #[test]

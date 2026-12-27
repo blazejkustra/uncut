@@ -3,6 +3,7 @@
 mod advances;
 mod drawing_fonts;
 mod emoji;
+mod font_files;
 mod fonts;
 mod ink;
 mod interface;
@@ -13,7 +14,10 @@ mod shape;
 use std::ops::Range;
 use std::sync::Arc;
 
-pub use fonts::{FontName, Fonts, families_of};
+pub use font_files::{
+    FONT_ENDINGS, FontProblem, family_in, has_names, is_family, is_font_file, read_font,
+};
+pub use fonts::{FontName, Fonts};
 pub use layout::{Laid, Line, PanelRect, PlacedGlyph, Run};
 pub(crate) use points::{outline_of, points_in};
 

@@ -5,6 +5,7 @@ mod import;
 mod shape;
 mod shelf;
 mod site;
+mod typefaces;
 pub(crate) mod used;
 
 use std::path::PathBuf;

@@ -9,11 +9,11 @@ use uncut_compat::text::{first_units, hex, trim};
 use uncut_protocol::{
     BrandColour, BrandFont, BrandKit, BrandLogos, BrandScope, BrandSkill, BrandStyle, StyleColour,
 };
+use uncut_scene::is_font_file;
 
-pub const FONT_ENDINGS: [&str; 2] = ["ttf", "otf"];
 pub const LOGO_ENDINGS: [&str; 6] = ["svg", "png", "jpg", "jpeg", "webp", "gif"];
-pub const FILE_ENDINGS: [&str; 11] = [
-    "svg", "png", "jpg", "jpeg", "webp", "gif", "ttf", "otf", "mp4", "mov", "webm",
+pub const FILE_ENDINGS: [&str; 13] = [
+    "svg", "png", "jpg", "jpeg", "webp", "gif", "ttf", "otf", "woff", "woff2", "mp4", "mov", "webm",
 ];
 
 static ID: LazyLock<Regex> = LazyLock::new(|| pattern(r"\A[a-z0-9][a-z0-9-]{0,63}\z"));
@@ -38,7 +38,7 @@ pub fn ending_of(name: &str) -> String {
 }
 
 pub fn is_font(name: &str) -> bool {
-    FONT_ENDINGS.contains(&&*ending_of(name))
+    is_font_file(Path::new(name))
 }
 
 pub fn is_logo(name: &str) -> bool {

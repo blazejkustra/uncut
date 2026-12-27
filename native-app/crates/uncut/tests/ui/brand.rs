@@ -5,7 +5,8 @@ use std::fs;
 use serde_json::{Value, json};
 
 use crate::app::{App, middle};
-use crate::real::Place;
+use crate::properties::seek;
+use crate::real::{Place, make, named};
 use crate::studio::{Studio, are_over, asks, field, ready, say, title, until};
 
 const LOGO: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 20"><path fill="#ff5a1f" d="M0 0h80v20H0z"/></svg>"##;
@@ -140,4 +141,110 @@ fn a_kit_changes_its_colours_only_when_the_user_says_so() {
     let kit = kit_file(&studio.place);
     assert!(kit.contains("#f4efe6") && kit.contains("Inter"), "{kit}");
     app.picture("brand-change-applied");
+}
+
+/// A font without a name of its own, as the old app kept it for a kit and for a project.
+const WEB_FONT: &[u8] = include_bytes!("../../../uncut-scene/tests/fonts/nameless.woff2");
+
+fn with_web_fonts(place: &Place) {
+    let kit = place.data().join("brand/kits/acme");
+    let own = place.film().join("fonts");
+    let brand = place.film().join("brand");
+    for folder in [&kit, &own, &brand] {
+        fs::create_dir_all(folder).unwrap();
+    }
+    let font = json!({ "family": "Acme Headline", "role": "headline", "weight": 500, "file": "AcmeHeadline-Medium.woff2" });
+    let about = json!({ "id": "acme", "name": "Acme", "logos": {}, "fonts": [font] });
+    fs::write(kit.join("kit.json"), about.to_string()).unwrap();
+    fs::write(kit.join("AcmeHeadline-Medium.woff2"), WEB_FONT).unwrap();
+    fs::write(own.join("Acme_Sans-Medium.woff2"), WEB_FONT).unwrap();
+    fs::write(
+        brand.join("active.json"),
+        json!({ "kit": "acme", "skills": [] }).to_string(),
+    )
+    .unwrap();
+}
+
+/// The same words in one font after another, two seconds each.
+fn with_words_in(place: &Place, fonts: &[&str]) {
+    let mut project = place.saved();
+    let tracks = project["tracks"].as_array_mut().unwrap();
+    let texts = tracks.iter_mut().find(|track| track["kind"] == "text");
+    let items = fonts.iter().enumerate().map(|(index, font)| {
+        json!({
+            "id": format!("words-{index}"), "type": "text", "start": index * 60, "duration": 60,
+            "text": "Quick brown fox", "style": { "font": font, "weight": 500, "size": 120 },
+        })
+    });
+    texts.unwrap()["items"] = items.collect();
+    fs::write(place.film().join("project.json"), project.to_string()).unwrap();
+}
+
+/// The film's picture in the window.
+fn viewer(app: &mut App) -> Vec<u8> {
+    let state = app.state();
+    let read = |path: String| state.pointer(&path).unwrap().as_f64().unwrap();
+    let shot = app.pixels();
+    let density = f64::from(shot.width()) / read("/window/0".to_string());
+    let [x, y, width, height] =
+        [0, 1, 2, 3].map(|index| (read(format!("/onPicture/picture/{index}")) * density) as u32);
+    let shown = image::imageops::crop_imm(&shot, x, y, width, height).to_image();
+    shown.into_raw()
+}
+
+#[test]
+fn a_film_of_the_old_app_draws_in_its_web_fonts() {
+    let place = Place::new();
+    with_web_fonts(&place);
+    with_words_in(
+        &place,
+        &["Acme Headline", "Acme Sans", "DM Mono", "Nobody Has It"],
+    );
+    let mut app = place.open();
+    let mut shown = |time: &str| {
+        seek(&mut app, time);
+        app.picture(&format!("web-font-{time}"));
+        viewer(&mut app)
+    };
+    let [kit, own, wanted, missing] = ["1", "3", "5", "7"].map(&mut shown);
+    assert!(wanted != missing);
+    assert!(kit == wanted, "the font of the kit");
+    assert!(own == wanted, "the font of the project");
+
+    app.press("Export");
+    let draft = named(&mut app, "Draft, ");
+    app.click(draft);
+    app.key("cmd+return");
+    app.until("exported", |app| {
+        app.state()["exports"][0]["phase"] == "done"
+    });
+    let output = app.state()["exports"][0]["output"].clone();
+    let frame = |second: &str| {
+        let picture = place.path().join(format!("{second}.png"));
+        make(
+            &[
+                "-ss",
+                second,
+                "-i",
+                output.as_str().unwrap(),
+                "-frames:v",
+                "1",
+            ],
+            &picture,
+        );
+        let bytes = fs::read(picture).unwrap();
+        let read = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png);
+        read.unwrap().into_luma8()
+    };
+    let [kit, own, wanted, missing] = ["1", "3", "5", "7"].map(frame);
+    assert!(difference(&missing, &wanted) > 2.0);
+    assert!(difference(&kit, &wanted) < 0.5);
+    assert!(difference(&own, &wanted) < 0.5);
+}
+
+/// How far two pictures are apart, of 255 on average.
+fn difference(one: &image::GrayImage, other: &image::GrayImage) -> f64 {
+    let pairs = one.iter().zip(other.iter());
+    let sum: u64 = pairs.map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
+    sum as f64 / one.len() as f64
 }
