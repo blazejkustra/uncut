@@ -307,9 +307,26 @@ fn closing_the_project_stops_its_copies() {
     }
 }
 
+/// It ends with the test, also when that fails.
+struct Program(Child);
+
+impl Program {
+    fn kill(&mut self) {
+        self.0.kill().unwrap();
+        self.0.wait().unwrap();
+    }
+}
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 /// A server in a process of its own, with its token.
-fn start_program(folder: &Path) -> (Child, Connection) {
-    let mut process = Command::new(env!("CARGO_BIN_EXE_uncut-server"))
+fn start_program(folder: &Path) -> (Program, Connection) {
+    let process = Command::new(env!("CARGO_BIN_EXE_uncut-server"))
         .env("UNCUT_SHELL_ENV", "off")
         .env("UNCUT_TOKEN", TOKEN)
         .arg("--data-dir")
@@ -317,13 +334,14 @@ fn start_program(folder: &Path) -> (Child, Connection) {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
+    let mut program = Program(process);
     let mut line = String::new();
-    let output = process.stdout.as_mut().unwrap();
+    let output = program.0.stdout.as_mut().unwrap();
     BufReader::new(output).read_line(&mut line).unwrap();
     let ready: Value = serde_json::from_str(&line).unwrap();
     let port = ready["port"].as_u64().unwrap().try_into().unwrap();
     let client = Connection::to(SocketAddr::from(([127, 0, 0, 1], port)), TOKEN);
-    (process, client)
+    (program, client)
 }
 
 fn frames_in(video: &Path) -> String {
@@ -377,8 +395,7 @@ fn a_server_that_is_killed_while_it_makes_a_copy_leaves_nothing_that_is_used() {
     });
     let copies = film.join(".cache/proxies");
     wait_until("begun", || !names_in(&copies).is_empty());
-    first.kill().unwrap();
-    first.wait().unwrap();
+    first.kill();
     let left = names_in(&copies);
     assert!(!left.is_empty());
     let is_unfinished = |name: &String| name.starts_with(".heavy--") && name.contains(".tmp-");
@@ -387,13 +404,11 @@ fn a_server_that_is_killed_while_it_makes_a_copy_leaves_nothing_that_is_used() {
         wait_until("without a worker", || !is_running_with(&copies));
     }
 
-    let (mut second, mut client) = start_program(&work);
+    let (_second, mut client) = start_program(&work);
     client.ok("project.open", json!({ "dir": film }));
     let states = client.request("media.proxies", json!({}));
     let done = client.event_where(states, |states| states[0]["phase"] == "done");
     let name = format!("heavy--{}.mp4", done[0]["key"].as_str().unwrap());
     assert_eq!(names_in(&copies), std::slice::from_ref(&name));
     assert_eq!(frames_in(&copies.join(name)), frames_in(&heavy));
-    second.kill().unwrap();
-    second.wait().unwrap();
 }

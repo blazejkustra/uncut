@@ -62,6 +62,13 @@ impl Headless {
     }
 }
 
+impl Drop for Headless {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
 fn token(folder: &Path) -> String {
     let text = fs::read_to_string(folder.join("data/server-token")).unwrap();
     text.trim().to_string()

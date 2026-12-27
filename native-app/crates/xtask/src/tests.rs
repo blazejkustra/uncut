@@ -2,9 +2,10 @@
 //! of them leave the processor idle.
 
 use std::collections::VecDeque;
+use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::PathBuf;
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -32,33 +33,32 @@ struct TestFile {
 }
 
 impl TestFile {
+    /// Its words go to a file: a process that a failed test left behind would keep a pipe open.
     fn run(&self) -> anyhow::Result<bool> {
         let started = Instant::now();
-        let output = Command::new(&self.program)
+        let said = self.program.with_extension("log");
+        let writer = File::create(&said)?;
+        let status = Command::new(&self.program)
             .arg("--quiet")
             .current_dir(&self.folder)
             .env("CARGO_MANIFEST_DIR", &self.folder)
             .stdin(Stdio::null())
-            .output()
+            .stderr(writer.try_clone()?)
+            .stdout(writer)
+            .status()
             .with_context(|| format!("starting {}", self.name))?;
-        self.report(&output, started.elapsed());
-        Ok(output.status.success())
+        let said = String::from_utf8_lossy(&fs::read(said)?).into_owned();
+        self.report(status, &said, started.elapsed());
+        Ok(status.success())
     }
 
-    fn report(&self, output: &Output, took: Duration) {
+    fn report(&self, status: ExitStatus, said: &str, took: Duration) {
         let seconds = took.as_secs_f64();
-        if output.status.success() {
+        if status.success() {
             println!("{seconds:7.1} s  {}", self.name);
-            return;
+        } else {
+            println!("{seconds:7.1} s  {} FAILED, {status}\n{said}", self.name);
         }
-        let (said, errors) = (&output.stdout, &output.stderr);
-        println!(
-            "{seconds:7.1} s  {} FAILED, {}\n{}{}",
-            self.name,
-            output.status,
-            String::from_utf8_lossy(said),
-            String::from_utf8_lossy(errors),
-        );
     }
 
     fn is_one_of(&self, names: &[&str]) -> bool {
