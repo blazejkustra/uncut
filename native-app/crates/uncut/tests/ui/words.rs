@@ -1,0 +1,269 @@
+//! The transcript: reading it, cutting by it, and what it says when there is none.
+
+use std::fs;
+use std::sync::atomic::Ordering;
+
+use serde_json::{Value, json};
+
+use crate::app::App;
+use crate::real::{Place, clips};
+use crate::studio::{NARROW, rests};
+use crate::talk::{MODEL, Talk, answer, count, model_server, revision, text, word};
+
+/// Limits hold for the release build.
+const IS_FAST: bool = cfg!(not(debug_assertions));
+
+fn lengths(app: &mut App) -> Vec<f64> {
+    let clips = clips(app, "V1");
+    let lengths = clips.iter().map(|clip| clip["duration"].as_f64().unwrap());
+    lengths.collect()
+}
+
+fn job(app: &mut App) -> Value {
+    let state = app.state_now();
+    let jobs = state["analyses"]["jobs"].as_array().cloned();
+    let mut jobs = jobs.unwrap_or_default().into_iter();
+    jobs.rfind(|job| job["analyzer"] == "transcript")
+        .unwrap_or_default()
+}
+
+#[test]
+fn words_are_read_picked_and_cut_as_one_edit() {
+    let talk = Talk::new();
+    let mut app = talk.open();
+    assert_eq!(count(&mut app), 0);
+    app.picture("words-none");
+    app.press("Transcribe talk.mp4");
+    app.until("the words", |app| count(app) == 12);
+    assert!(text(&mut app).starts_with("So um welcome to the quiet harbour."));
+    app.until("the pauses", |app| {
+        !app.state()["words"]["pauses"].is_null()
+    });
+    app.picture("words");
+    let (from, to) = (word(&mut app, 5), word(&mut app, 6));
+    let before = revision(&mut app);
+    app.drag(from, to, "");
+    assert_eq!(
+        app.state()["words"]["picked"],
+        json!({ "start": 5, "end": 7 })
+    );
+    assert!(app.says("2 words"));
+    app.picture("words-picked");
+    app.press("Cut the selected words");
+    app.until("the cut", |app| count(app) == 10);
+    assert_eq!(revision(&mut app), before + 1.0);
+    let after = lengths(&mut app);
+    assert_eq!(after.len(), 2, "{after:?}");
+    let left: f64 = after.iter().sum();
+    assert!((205.0..228.0).contains(&left), "{left} frames are left");
+    app.key("cmd+z");
+    app.until("all again", |app| count(app) == 12);
+    assert_eq!(lengths(&mut app), [240.0]);
+}
+
+#[test]
+fn a_press_on_a_word_goes_there_and_playing_marks_the_word_alone() {
+    let talk = Talk::new();
+    let mut app = talk.read();
+    let at = word(&mut app, 7);
+    app.click(at);
+    let frame = app.number("frame");
+    assert!((126.0..=130.0).contains(&frame), "Boats is at {frame}");
+    app.key("escape");
+    let first = word(&mut app, 0);
+    app.click(first);
+    let draws = |app: &mut App| {
+        let rest = app.tell(json!({ "do": "rest", "seconds": 0.0 }));
+        rest["after"]["window"].clone()
+    };
+    app.key("space");
+    app.until("the third word", |app| {
+        app.state_now()["words"]["spoken"] == json!(2)
+    });
+    let before = draws(&mut app);
+    app.until("the sixth word", |app| {
+        app.state_now()["words"]["spoken"] == json!(5)
+    });
+    assert_eq!(draws(&mut app), before, "the window stays as it is");
+    app.key("space");
+}
+
+#[test]
+fn it_works_from_the_keyboard() {
+    let talk = Talk::new();
+    let mut app = talk.read();
+    let at = word(&mut app, 0);
+    app.click(at);
+    app.key("shift+right");
+    app.key("shift+right");
+    assert_eq!(
+        app.state()["words"]["picked"],
+        json!({ "start": 0, "end": 3 })
+    );
+    app.key("delete");
+    app.until("the cut", |app| count(app) == 9);
+    assert!(text(&mut app).starts_with("to the quiet"));
+    app.key("cmd+z");
+    app.until("back", |app| count(app) == 12);
+}
+
+#[test]
+fn fillers_and_pauses_go_at_once() {
+    let talk = Talk::new();
+    let mut app = talk.read();
+    assert_eq!(app.state()["words"]["fillers"][0], 1);
+    app.press("Remove fillers");
+    app.until("no filler", |app| count(app) == 11);
+    assert!(text(&mut app).starts_with("So welcome"));
+    let long: f64 = lengths(&mut app).iter().sum();
+    app.until("found again", |app| {
+        app.state()["words"]["pauses"][0]
+            .as_u64()
+            .is_some_and(|it| it > 0)
+    });
+    app.press("Remove pauses");
+    app.until("shorter", |app| {
+        lengths(app).iter().sum::<f64>() < long - 20.0
+    });
+    assert_eq!(count(&mut app), 11, "no word goes with a pause");
+    app.picture("words-swept");
+}
+
+#[test]
+fn a_locked_main_track_says_why_nothing_can_be_cut() {
+    let talk = Talk::new();
+    let mut app = talk.read();
+    let head = app.place("V1, Main");
+    app.pointer("move", head, 0, "");
+    app.press("Lock track");
+    assert!(app.says("The main track is locked"));
+    let (from, to) = (word(&mut app, 2), word(&mut app, 3));
+    app.drag(from, to, "");
+    app.key("delete");
+    app.wait();
+    assert_eq!(lengths(&mut app), [240.0]);
+    app.picture("words-locked");
+}
+
+#[test]
+fn a_transcript_that_fails_says_why_and_is_tried_again() {
+    let talk = Talk::new();
+    fs::write(talk.tool("broken"), "").unwrap();
+    let mut app = talk.open();
+    app.press("Transcribe talk.mp4");
+    app.until("the failure", |app| job(app)["phase"] == "Failed");
+    assert!(app.find("Try again talk.mp4").is_some());
+    app.picture("words-failed");
+    fs::remove_file(talk.tool("broken")).unwrap();
+    app.press("Try again talk.mp4");
+    app.until("the words", |app| count(app) == 12);
+}
+
+#[test]
+fn a_transcription_is_stopped_and_started_again() {
+    let talk = Talk::new();
+    fs::write(talk.tool("slow"), "").unwrap();
+    let mut app = talk.open();
+    app.press("Transcribe talk.mp4");
+    app.until("on its way", |app| job(app)["phase"] == "Running");
+    app.picture_now("words-working");
+    app.press("Stop transcribing talk.mp4");
+    app.until("stopped", |app| job(app)["phase"] == "Cancelled");
+    fs::remove_file(talk.tool("slow")).unwrap();
+    app.press("Transcribe talk.mp4");
+    app.until("the words", |app| count(app) == 12);
+}
+
+#[test]
+fn a_model_is_downloaded_stopped_resumed_and_used() {
+    let (address, asked) = model_server(false);
+    let talk = Talk::without_model(&address);
+    let mut app = talk.open();
+    assert!(app.says("downloads the speech model, 574 MB"));
+    app.press("Change the speech model");
+    app.picture("words-models");
+    let state = |app: &mut App| app.state_now()["analyses"]["downloads"][0].clone();
+    let name = {
+        let nodes = app.tree();
+        let names = nodes.iter().filter_map(|node| node["name"].as_str());
+        let mut names = names.filter(|name| name.starts_with("Download "));
+        names.next().expect("a model to download").to_string()
+    };
+    let model = name.trim_start_matches("Download ").to_string();
+    app.press(&name);
+    let half = talk.place.data().join("models");
+    app.until("half of it", |_| {
+        let mut files = fs::read_dir(&half).into_iter().flatten().flatten();
+        files.any(|file| file.metadata().is_ok_and(|it| it.len() == 10))
+    });
+    app.picture_now("words-model-downloading");
+    app.press(&format!("Stop {model}"));
+    app.until("stopped", |app| state(app)["phase"] == "cancelled");
+    app.press(&format!("Resume {model}"));
+    app.until("the model", |app| {
+        app.state_now()["analyses"]["ready"] == true
+    });
+    assert_eq!(asked.load(Ordering::SeqCst), 2);
+    let file = talk.place.data().join(format!("models/ggml-{MODEL}.bin"));
+    assert_eq!(fs::read(file).unwrap(), b"twenty bytes of mode");
+}
+
+#[test]
+fn a_model_that_cannot_come_says_so() {
+    let talk = Talk::without_model("http://127.0.0.1:9");
+    let mut app = talk.open();
+    app.press("Transcribe talk.mp4");
+    app.until("the failure", |app| job(app)["phase"] == "Failed");
+    assert!(app.find("Try again talk.mp4").is_some());
+    app.picture("words-no-model");
+}
+
+#[test]
+fn a_silent_or_empty_edit_says_what_to_do() {
+    let place = Place::new();
+    let mut app = place.open();
+    app.press("Transcript");
+    assert!(app.says("No transcript yet"));
+    app.picture("words-empty");
+}
+
+#[test]
+fn a_transcript_of_twenty_thousand_words_scrolls_and_rests() {
+    let talk = Talk::new();
+    let word_at = |index: u32| {
+        let from = index * 2 / 5;
+        (format!("word{index}"), from, from + 1)
+    };
+    let words: Vec<_> = (0..20_000).map(word_at).collect();
+    fs::write(talk.tool("answer.json"), answer(&words).to_string()).unwrap();
+    let mut app = talk.open();
+    app.press("Transcribe talk.mp4");
+    app.until("the words", |app| count(app) > 10_000);
+    let at = word(&mut app, 10);
+    app.scroll(at, 4000);
+    let frames = app.tell(json!({
+        "do": "frames", "count": 300, "x": at.0, "y": at.1, "down": 40,
+    }));
+    println!("twenty thousand words: {frames}");
+    if IS_FAST {
+        assert!(frames["p95_ms"].as_f64().unwrap() < 4.0, "{frames}");
+    }
+    app.picture("words-long");
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    rests(&mut app);
+}
+
+#[test]
+fn the_transcript_fits_a_small_window() {
+    let talk = Talk::new();
+    talk.read().quit();
+    let mut app = talk.open_at(NARROW);
+    app.press("Library");
+    app.press("Transcript");
+    app.until("the words", |app| count(app) == 12);
+    assert!(app.find("Remove fillers").is_none());
+    app.picture("words-narrow");
+    app.press("Show the transcript tools");
+    assert!(app.find("Remove fillers").is_some());
+    app.picture("words-narrow-tools");
+}

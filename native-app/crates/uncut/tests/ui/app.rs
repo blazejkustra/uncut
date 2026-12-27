@@ -64,6 +64,7 @@ fn physical(stroke: &str) -> (u16, Value) {
         "e" => 14,
         "w" => 13,
         "v" => 9,
+        "y" => 16,
         "f" => 3,
         "t" => 17,
         "0" => 29,
@@ -288,7 +289,11 @@ impl App {
     pub fn until(&mut self, what: &str, mut is_so: impl FnMut(&mut Self) -> bool) {
         let start = Instant::now();
         while !is_so(self) {
-            assert!(start.elapsed() < Duration::from_secs(10), "never {what}");
+            if start.elapsed() > Duration::from_secs(10) {
+                let state = self.state_now();
+                let (toast, words) = (&state["toast"], &state["words"]);
+                panic!("never {what}; the window says {toast}, words {words}");
+            }
             std::thread::sleep(Duration::from_millis(50));
         }
     }
@@ -407,6 +412,10 @@ impl App {
     pub fn scroll(&mut self, at: At, down: i32) {
         self.tell(json!({ "do": "scroll", "x": at.0, "y": at.1, "down": down }));
         self.wait();
+    }
+
+    pub fn home(&self) -> &std::path::Path {
+        self.folder.path()
     }
 
     /// Quits as from the menu. False when it ended badly.
