@@ -177,6 +177,7 @@ pub enum What {
     /// With the seconds of a new transition.
     Effect(Applied, Option<f64>),
     Files(usize),
+    Link,
 }
 
 impl What {
@@ -195,7 +196,7 @@ impl What {
             Self::Sound(drag) => drop_sound(board, &drag.planned, start, drop, snap),
             Self::Effect(applied, seconds) => applied.drop_on(board, drop, start, *seconds),
             Self::New(drag) => drop_new(board, &drag.new, &drag.looks, start, snap, lengths),
-            Self::Files(_) => {
+            Self::Files(_) | Self::Link => {
                 let hit = snap.and_then(|snap| snap.nearest([start]));
                 Ok(Plan {
                     snapped: Some(hit.map_or(start.round(), |hit| hit.at)),
@@ -224,6 +225,7 @@ impl Incoming {
                 Some(Note::change(at(ghost.start), Some(length)))
             }
             What::Effect(applied, _) => Some(Note::change(applied.name().to_string(), None)),
+            What::Link => Some(Note::change("Link".to_string(), Some(at(plan.snapped?)))),
             What::Files(count) => {
                 let files = match count {
                     1 => "1 file".to_string(),

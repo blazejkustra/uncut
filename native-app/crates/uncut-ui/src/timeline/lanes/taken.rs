@@ -6,6 +6,7 @@ use uncut_protocol::{DropPlace, Import};
 use super::{Lanes, import_files, names_of};
 use crate::parts::go_home;
 use crate::preferences::new_lengths;
+use crate::shell::{import_this_link, link_of};
 use crate::sounds::Goes;
 use crate::timeline::board::LaneKind;
 use crate::timeline::drag::drop_at;
@@ -109,14 +110,19 @@ impl Lanes {
             let lane = &board.lanes[self.rows(&board, cx).at(at.1)?];
             (lane.kind != LaneKind::Text).then(|| lane.track.id.clone())
         });
-        let import = Import {
-            paths: names_of(paths),
-            drop: Some(DropPlace { frame, track: lane }),
-        };
+        let place = Some(DropPlace { frame, track: lane });
         self.models
             .session
             .update(cx, |session, cx| session.preview(None, cx));
-        import_files(&self.models, import, window, cx);
+        if let Some(link) = link_of(paths) {
+            import_this_link(&self.models, &link, place, window, cx);
+        } else {
+            let import = Import {
+                paths: names_of(paths),
+                drop: place,
+            };
+            import_files(&self.models, import, window, cx);
+        }
         cx.notify();
     }
 }

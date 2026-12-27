@@ -4,6 +4,7 @@ mod beginning;
 mod brand;
 mod chat;
 mod divider;
+mod dropping;
 mod effects;
 mod export;
 mod first_start;
@@ -32,24 +33,24 @@ use std::time::Duration;
 use gpui::{
     AnyElement, AppContext as _, Context, Div, DragMoveEvent, Entity, ExternalPaths, FocusHandle,
     InteractiveElement as _, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, MouseDownEvent,
-    MouseMoveEvent, ParentElement as _, PlatformInput, Render, Role, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    ParentElement as _, Render, Role, Stateful, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px,
 };
 use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
-
-use uncut_protocol::Import;
 
 #[cfg(feature = "driver")]
 use self::chat::Composer;
 use self::chat::{Chat, PlanPage};
 pub use self::chat::{item_chip, moment_chip, words_chip};
 use self::divider::Dividers;
+use self::dropping::{drop_hint, hear_links, hover_again};
+pub use self::dropping::{link_of, takes_files};
 pub use self::export::{open as export, open_marked as export_marked};
 pub use self::generate::draft_of;
 use self::inspector::Inspector;
 use self::library::Library;
 pub use self::library::add_to_timeline;
-pub use self::link::open as import_from_link;
+pub use self::link::{open as import_from_link, open_with as import_this_link};
 use self::title_bar::TitleBar;
 pub use self::title_bar::drag_area;
 use self::viewer::Viewer;
@@ -70,9 +71,7 @@ use crate::kits::Kits;
 use crate::layout::{Arrangement, Panel, TITLE_BAR};
 use crate::loudness::Loudness;
 use crate::menus::{Act, Ask, copy_text_or_clips};
-use crate::parts::{
-    Look as _, Popups, filling, give_up_hold, go_home, kept, popups, shadow, words,
-};
+use crate::parts::{Popups, filling, give_up_hold, go_home, kept, popups, shadow, words};
 use crate::pictures::Pictures;
 use crate::preferences::on_preferences;
 use crate::seen::SeenThings;
@@ -83,7 +82,6 @@ use crate::sounds::{Listening, Sounds};
 use crate::stage::Stage;
 use crate::stills::Stills;
 use crate::theme;
-use crate::timeline::lanes::{import_files, names_of};
 use crate::timeline::panel::TimelinePanel;
 use crate::timeline::strip::Strip;
 use crate::tool_keys::tool_of;
@@ -190,6 +188,7 @@ impl Shell {
         };
         let toasts = models.popups.read(cx).toasts.clone();
         Self::connect(&models, window, cx);
+        hear_links(&models, view, window, cx);
         cx.defer_in(window, |this, window, cx| this.name_window(window, cx));
         let welcome = cx.new(|cx| Welcome::new(models.clone(), toasts.clone(), window, cx));
         welcome.update(cx, |welcome, cx| welcome.take_focus(window, cx));
@@ -876,59 +875,6 @@ impl Shell {
             act(Act::SelectAll, &this.models, window, cx);
         }))
     }
-}
-
-/// Files dropped on the element are imported.
-fn takes_files<E: gpui::InteractiveElement>(element: E, models: &Models) -> E {
-    let models = models.clone();
-    element.on_drop(move |paths: &ExternalPaths, window, cx| {
-        let import = Import {
-            paths: names_of(paths),
-            drop: None,
-        };
-        import_files(&models, import, window, cx);
-    })
-}
-
-/// After a key GPUI takes nothing for hovered until the mouse moves, and files from another app
-/// don't count as that: nobody would take them.
-fn hover_again(moved: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Shell>) {
-    if window.last_input_was_keyboard() {
-        let moved = PlatformInput::MouseMove(moved.clone());
-        window.defer(cx, move |window, cx| {
-            window.dispatch_event(moved, cx);
-        });
-    }
-}
-
-/// Shows while files are held over the window.
-fn drop_hint(is_open: bool) -> impl IntoElement {
-    let (what, more) = match is_open {
-        true => (
-            "Drop to add to the project",
-            "On the timeline it also goes where you let go",
-        ),
-        false => (
-            "Drop to start with this footage",
-            "Then say what to make of it, or leave that for later",
-        ),
-    };
-    let plate = div()
-        .popover()
-        .rounded(theme::RADIUS_BLOCK)
-        .px(px(16.0))
-        .py(px(10.0))
-        .child(words(what, theme::BODY, theme::TEXT))
-        .child(words(more, theme::SMALL, theme::TEXT_2));
-    div()
-        .absolute()
-        .inset_0()
-        .border_2()
-        .border_color(theme::ACCENT)
-        .flex()
-        .justify_center()
-        .pt(px(64.0))
-        .child(div().child(plate))
 }
 
 /// These go on while their key is held.

@@ -4,19 +4,20 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, AppContext as _, Bounds, ClipboardEntry, Context, Entity, ExternalPaths,
     Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, PathBuilder,
-    PathPromptOptions, Pixels, Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, canvas, div, point, px,
+    PathPromptOptions, Pixels, Render, Role, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px,
 };
 use gpui_kit::component::input::{
     Backspace, DeleteToBeginningOfLine, Enter, Escape, InputEvent, MoveDown, MoveUp, Textarea,
     TextareaState,
 };
 
+use super::super::brand::piece::brief_to_chat;
+use super::super::link_of;
 use super::dock::is_tight;
 use super::models::{model_button, pick_by_key};
 use super::suggest::{self, detail_of, query};
 use super::thread::chip;
-use super::super::brand::piece::brief_to_chat;
 use crate::agent::{Access, Chip, ChipKind, Context as Fill, Order, Place, Returned};
 use crate::assets::Icon;
 use crate::commands::act;
@@ -220,6 +221,15 @@ impl Composer {
         for path in paths.paths() {
             self.add(file_chip(path), cx);
         }
+    }
+
+    fn add_words(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.draft.read(cx).value();
+        let text = match now.trim_end() {
+            "" => words.to_string(),
+            now => format!("{now} {words}"),
+        };
+        self.set_text(&text, window, cx);
     }
 
     fn step(&mut self, down: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -786,7 +796,10 @@ impl Render for Composer {
             .when(is_tight(window), |it| it.py(px(6.0)).gap(px(2.0)))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 cx.stop_propagation();
-                this.add_files(paths, cx);
+                match link_of(paths) {
+                    Some(link) => this.add_words(&link, window, cx),
+                    None => this.add_files(paths, cx),
+                }
                 this.focus(window, cx);
             }));
         div()

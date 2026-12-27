@@ -4,6 +4,7 @@
 mod access;
 mod hands;
 mod layers;
+mod links;
 
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -18,6 +19,7 @@ use objc2_foundation::{NSProcessInfo, NSSize, NSUserDefaults, ns_string};
 pub use access::AccessNode;
 pub use hands::{Hands, MouseKind};
 pub use layers::{Line, PictureSurface, PictureView};
+pub use links::{LinkDrag, TellLink};
 
 /// GPUI's view in an open window. Main thread only.
 #[derive(Clone)]
@@ -68,6 +70,13 @@ impl GpuiView {
             frame.size.width = frame.size.width.max(width);
             frame.size.height = frame.size.height.max(height);
             window.setFrame_display(frame, true);
+        }
+    }
+
+    /// Hears of the links that are dragged over the window from now on.
+    pub fn take_links(&self, tell: TellLink) {
+        if let Some(main) = MainThreadMarker::new() {
+            links::catch(&self.0, main, tell);
         }
     }
 

@@ -8,8 +8,8 @@ use gpui::{
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use uncut_protocol::{
-    LinkCheck, LinkJob, LinkKind, LinkPhase, LinkQuality, LinkRequest, LinkStart, LinkStarted,
-    LinkTool, Nothing, Refusal, call,
+    DropPlace, LinkCheck, LinkJob, LinkKind, LinkPhase, LinkQuality, LinkRequest, LinkStart,
+    LinkStarted, LinkTool, Nothing, Refusal, call,
 };
 
 use crate::assets::Icon;
@@ -51,12 +51,32 @@ pub struct LinkDialog {
     url: Entity<InputState>,
     kind: LinkKind,
     quality: LinkQuality,
+    /// Where on the timeline it goes too.
+    place: Option<DropPlace>,
     problem: Option<SharedString>,
     is_starting: bool,
 }
 
 pub fn open(models: &Models, window: &mut Window, cx: &mut App) {
     let view = cx.new(|cx| LinkDialog::new(models.clone(), window, cx));
+    Popups::open_sheet(view.into(), window, cx);
+}
+
+/// For a link that was dropped.
+pub fn open_with(
+    models: &Models,
+    link: &str,
+    place: Option<DropPlace>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let view = cx.new(|cx| {
+        let mut dialog = LinkDialog::new(models.clone(), window, cx);
+        dialog.place = place;
+        let url = dialog.url.clone();
+        url.update(cx, |url, cx| url.set_value(link.to_string(), window, cx));
+        dialog
+    });
     Popups::open_sheet(view.into(), window, cx);
 }
 
@@ -93,6 +113,7 @@ impl LinkDialog {
             url,
             kind: LinkKind::Video,
             quality: LinkQuality::default(),
+            place: None,
             problem: None,
             is_starting: false,
         };
@@ -146,7 +167,7 @@ impl LinkDialog {
             url,
             kind: self.kind,
             quality: (self.kind == LinkKind::Video).then_some(self.quality),
-            drop: None,
+            drop: self.place.clone(),
         };
         let client = self.models.session.read(cx).client.clone();
         let answer = call::<LinkStart>(&client, request);

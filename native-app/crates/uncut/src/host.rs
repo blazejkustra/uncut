@@ -8,8 +8,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use uncut_engine::{Player, timer_pacer};
 use uncut_mac::viewer::{Paced, VideoView};
-use uncut_mac::window::{GpuiView, PictureSurface, PictureView, current_key_code, screen_is_on};
-use uncut_ui::host::{EngineError, Playhead, ViewerView, WindowHost, WindowView};
+use uncut_mac::window::{
+    self, GpuiView, PictureSurface, PictureView, current_key_code, screen_is_on,
+};
+use uncut_ui::host::{
+    EngineError, LinkDrag, Playhead, TellLink, ViewerView, WindowHost, WindowView,
+};
 
 /// Where the pictures of a window go, once its viewer is open.
 #[derive(Clone, Default)]
@@ -136,6 +140,19 @@ impl WindowHost for MacHost {
     fn show_without_focus(&self, window: WindowView) {
         if let Some(view) = gpui_view(window) {
             view.bring_forward_without_focus();
+        }
+    }
+
+    fn take_links(&self, window: WindowView, tell: TellLink) {
+        if let Some(view) = gpui_view(window) {
+            view.take_links(Box::new(move |drag| {
+                tell(match drag {
+                    window::LinkDrag::Entered { link, at } => LinkDrag::Entered { link, at },
+                    window::LinkDrag::Moved { at } => LinkDrag::Moved { at },
+                    window::LinkDrag::Dropped { at } => LinkDrag::Dropped { at },
+                    window::LinkDrag::Left => LinkDrag::Left,
+                })
+            }));
         }
     }
 

@@ -133,6 +133,18 @@ pub struct Outside {
 /// The events come from any thread.
 pub type MakePlayer = Box<dyn FnOnce(TellPlayer) -> Arc<dyn Playback>>;
 
+/// A link from a browser over the window. The places are in points from its top left.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LinkDrag {
+    Entered { link: String, at: (f64, f64) },
+    Moved { at: (f64, f64) },
+    Dropped { at: (f64, f64) },
+    Left,
+}
+
+/// Answers whether the link can be let go here.
+pub type TellLink = Box<dyn Fn(LinkDrag) -> bool>;
+
 /// The Mac's windows. Main thread only.
 pub trait WindowHost: uncut_engine::WindowHost {
     /// The physical key of the key event being handled.
@@ -140,6 +152,7 @@ pub trait WindowHost: uncut_engine::WindowHost {
     /// Also grows the window to it.
     fn set_least_size(&self, window: WindowView, size: (f64, f64));
     fn show_without_focus(&self, window: WindowView);
+    fn take_links(&self, window: WindowView, tell: TellLink);
     /// What macOS calls the window.
     fn window_number(&self, window: WindowView) -> Option<u32>;
     /// Returns where the folder is in the Bin.

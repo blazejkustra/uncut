@@ -37,6 +37,7 @@ use crate::host::Rect;
 use crate::parts::go_home;
 use crate::preferences::preferences;
 use crate::session::{Pick, Session};
+use crate::shell::link_of;
 use crate::stage::{PickedKey, Tool};
 use crate::stills::Stills;
 use crate::theme;
@@ -892,8 +893,12 @@ impl Render for Lanes {
             )
             .on_drag_move(
                 cx.listener(|this, moved: &DragMoveEvent<ExternalPaths>, _, cx| {
-                    let count = moved.drag(cx).paths().len();
-                    this.bring(What::Files(count), &moved.event, cx);
+                    let paths = moved.drag(cx);
+                    let what = match link_of(paths) {
+                        Some(_) => What::Link,
+                        None => What::Files(paths.paths().len()),
+                    };
+                    this.bring(what, &moved.event, cx);
                 }),
             )
             .on_drop(cx.listener(|this, _: &MediaDrag, window, cx| this.take_planned(window, cx)))

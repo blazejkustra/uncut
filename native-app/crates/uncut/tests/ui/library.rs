@@ -213,6 +213,28 @@ fn a_link_comes_in_through_the_persons_own_yt_dlp() {
         starting(app, "Sunset over the sea, 0:0").is_some()
     });
     app.until("no dialog", |app| app.state()["sheet"] == false);
+    let at = app.on_lane("V1", 45.0);
+    let link = ["https://example.com/v"];
+    app.tell(json!({ "do": "drop", "x": at.0, "y": at.1, "paths": link, "hovers": true }));
+    app.picture_now("link-over");
+    app.tell(json!({ "do": "drop", "x": at.0, "y": at.1, "paths": link }));
+    app.until("the rights for it", |app| app.find("Continue").is_some());
+    app.press("Continue");
+    app.picture("link-dropped");
+    app.press("Import");
+    app.until("the video on the timeline", |app| {
+        clips(app, "V1").len() == 1
+    });
+    let first = clips(&mut app, "V1")[0]["id"].clone();
+    app.until("no dialog", |app| app.state()["sheet"] == false);
+    let front = app.on_lane("V1", 2.0);
+    app.tell(json!({ "do": "drop", "x": front.0, "y": front.1, "paths": link }));
+    app.until("the rights once more", |app| app.find("Continue").is_some());
+    app.press("Continue");
+    app.press("Import");
+    app.until("a second video", |app| clips(app, "V1").len() == 2);
+    let both = clips(&mut app, "V1");
+    assert_eq!(both[1]["id"], first, "{both:?}");
     let runs = fs::read_to_string(studio.place.path().join("yt-dlp.jsonl")).unwrap();
     assert!(runs.contains("--no-cookies"), "{runs}");
     assert!(runs.contains("--no-playlist"), "{runs}");

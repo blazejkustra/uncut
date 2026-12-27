@@ -1,21 +1,79 @@
-//! Files from other apps over the window.
+//! Files and links from other apps over the window.
+
+use std::path::PathBuf;
 
 use gpui::{
-    Context, ExternalPaths, IntoElement, MouseMoveEvent, ParentElement as _, PlatformInput,
-    Styled as _, Window, div, px,
+    App, Context, ExternalPaths, FileDropEvent, IntoElement, MouseMoveEvent, ParentElement as _,
+    PlatformInput, Styled as _, Window, div, point, px,
 };
 use uncut_protocol::Import;
 
-use super::Shell;
+use super::{Shell, link};
 use crate::desk::Models;
+use crate::host::{LinkDrag, WindowView};
 use crate::parts::{Look as _, words};
 use crate::theme;
 use crate::timeline::lanes::{import_files, names_of};
+
+/// GPUI has drops of files only, so a link comes as the path of one.
+pub fn link_of(paths: &ExternalPaths) -> Option<String> {
+    let [path] = paths.paths() else { return None };
+    let text = path.to_str()?;
+    let is_link = text.starts_with("https://") || text.starts_with("http://");
+    is_link.then(|| text.to_string())
+}
+
+/// Links dragged over the window go where files do.
+pub fn hear_links(models: &Models, view: WindowView, window: &Window, cx: &mut Context<Shell>) {
+    let (handle, cx_now) = (window.window_handle(), cx.to_async());
+    let (session, popups) = (models.session.downgrade(), models.popups.downgrade());
+    let can_take = move |cx: &App| {
+        let is_open = session
+            .upgrade()
+            .is_some_and(|it| it.read(cx).open().is_some());
+        is_open && !popups.upgrade().is_some_and(|it| it.read(cx).has_sheet())
+    };
+    let tell = move |drag: LinkDrag| {
+        let event = as_file(drag);
+        let is_over = !matches!(event, FileDropEvent::Exited);
+        let mut cx = cx_now.clone();
+        let taken = handle.update(&mut cx, |_, window, cx| {
+            let takes = !is_over || can_take(cx);
+            if takes {
+                window.dispatch_event(PlatformInput::FileDrop(event), cx);
+            }
+            takes
+        });
+        taken.unwrap_or(false)
+    };
+    models.host.take_links(view, Box::new(tell));
+}
+
+fn as_file(drag: LinkDrag) -> FileDropEvent {
+    let place = |(x, y): (f64, f64)| point(px(x as f32), px(y as f32));
+    match drag {
+        LinkDrag::Entered { link, at } => FileDropEvent::Entered {
+            position: place(at),
+            paths: ExternalPaths([PathBuf::from(link)].into_iter().collect()),
+        },
+        LinkDrag::Moved { at } => FileDropEvent::Pending {
+            position: place(at),
+        },
+        LinkDrag::Dropped { at } => FileDropEvent::Submit {
+            position: place(at),
+        },
+        LinkDrag::Left => FileDropEvent::Exited,
+    }
+}
 
 /// Files dropped on the element are imported.
 pub fn takes_files<E: gpui::InteractiveElement>(element: E, models: &Models) -> E {
     let models = models.clone();
     element.on_drop(move |paths: &ExternalPaths, window, cx| {
+        if let Some(dropped) = link_of(paths) {
+            link::open_with(&models, &dropped, None, window, cx);
+            return;
+        }
         let import = Import {
             paths: names_of(paths),
             drop: None,
