@@ -187,7 +187,19 @@ fn only(key: &str, value: &Value) -> Object {
 }
 
 fn project_lines(before: &Project, after: &Project) -> Vec<Change> {
-    let set = changed_fields(&before.to_value(), &after.to_value(), &["tracks", "media"]);
+    let own_fields = |project: &Project| {
+        let project = Project {
+            tracks: Vec::new(),
+            media: Vec::new(),
+            ..project.clone()
+        };
+        project.to_value()
+    };
+    let set = changed_fields(
+        &own_fields(before),
+        &own_fields(after),
+        &["tracks", "media"],
+    );
     let line = |(key, value): (&String, &Value)| {
         let op = UpdateProject::new(only(key, value));
         Change::plain(describe_op(&op.into(), after, None))
