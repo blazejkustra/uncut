@@ -1,10 +1,11 @@
 //! What this Mac remembers about how Uncut is used. None of it is in a project.
 
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{App, AppContext as _, Global, Task};
+use gpui::{App, Global};
 use serde::{Deserialize, Serialize};
 use uncut_core::plan::DefaultLengths;
 use uncut_model::Id;
@@ -200,8 +201,9 @@ impl Preferences {
 struct Shared {
     now: Preferences,
     keeper: Arc<dyn Keeper>,
-    /// Waits a little, as a drag changes a size many times.
-    writes: Option<Task<()>>,
+    has_changed: bool,
+    /// The next write has the changes until then.
+    is_write_due: Cell<bool>,
 }
 
 impl Shared {
@@ -215,6 +217,7 @@ impl Shared {
 
 impl Global for Shared {}
 
+/// Counts from the first change, as a drag changes a size many times.
 const WRITE_AFTER: Duration = Duration::from_millis(400);
 
 pub fn new_lengths(cx: &App) -> DefaultLengths {
@@ -230,11 +233,12 @@ pub fn install(keeper: Arc<dyn Keeper>, cx: &mut App) {
     cx.set_global(Shared {
         now: now.unwrap_or_default(),
         keeper,
-        writes: None,
+        has_changed: false,
+        is_write_due: Cell::new(false),
     });
     cx.on_app_quit(|cx| {
-        let shared = cx.global_mut::<Shared>();
-        if shared.writes.take().is_some() {
+        let shared = cx.global::<Shared>();
+        if shared.has_changed {
             Shared::write(&shared.now, &*shared.keeper);
         }
         async {}
@@ -253,15 +257,27 @@ pub fn prefer(cx: &mut App, change: impl FnOnce(&mut Preferences)) {
     if next == *preferences(cx) {
         return;
     }
-    let keeper = cx.global::<Shared>().keeper.clone();
-    let (worker, written) = (cx.background_executor().clone(), next.clone());
-    let writes = cx.background_spawn(async move {
-        worker.timer(WRITE_AFTER).await;
-        Shared::write(&written, &*keeper);
-    });
     let shared = cx.global_mut::<Shared>();
     shared.now = next;
-    shared.writes = Some(writes);
+    shared.has_changed = true;
+    if !shared.is_write_due.replace(true) {
+        write_soon(cx);
+    }
+}
+
+fn write_soon(cx: &App) {
+    cx.spawn(async move |cx| {
+        let worker = cx.background_executor().clone();
+        worker.timer(WRITE_AFTER).await;
+        let (now, keeper) = cx.update(|cx| {
+            let shared = cx.global::<Shared>();
+            shared.is_write_due.set(false);
+            (shared.now.clone(), shared.keeper.clone())
+        });
+        let write = async move { Shared::write(&now, &*keeper) };
+        worker.spawn(write).await;
+    })
+    .detach();
 }
 
 /// Calls after every change, for as long as the view lives.

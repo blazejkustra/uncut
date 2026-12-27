@@ -289,6 +289,25 @@ fn keys_and_panels_outlive_the_app() {
 }
 
 #[test]
+fn a_change_is_written_while_others_follow() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("ui.json");
+    let path = file.to_str().unwrap();
+    let mut app = App::start(&["--sample", "film", "--preferences", path]);
+    at_page(&mut app, "Editing");
+    app.press("Snapping");
+    app.focus("AXIncrementor", "Photo length");
+    let mut keys = ["up", "down"].into_iter().cycle();
+    app.until("written", |app| {
+        app.key(keys.next().unwrap());
+        file.exists()
+    });
+    app.kill();
+    let mut app = App::start(&["--sample", "film", "--preferences", path]);
+    assert_eq!(app.state()["snapping"], false);
+}
+
+#[test]
 fn a_broken_file_of_preferences_opens_as_a_new_one() {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("ui.json");
