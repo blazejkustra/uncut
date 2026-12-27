@@ -2,16 +2,24 @@
 
 use std::borrow::Cow;
 
+use base64::Engine as _;
+use base64::prelude::BASE64_STANDARD as BASE64;
 use gpui::{App, AssetSource, Result, SharedString};
 
 #[derive(rust_embed::RustEmbed)]
 #[folder = "assets"]
 struct Files;
 
+/// The icon of a plugin comes in its address.
+const DATA_SVG: &str = "data:image/svg+xml;base64,";
+
 pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if let Some(picture) = path.strip_prefix(DATA_SVG) {
+            return Ok(Some(BASE64.decode(picture)?.into()));
+        }
         Ok(Files::get(path).map(|file| file.data))
     }
 

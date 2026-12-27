@@ -478,7 +478,10 @@ pub(crate) fn default_parent() -> Option<PathBuf> {
 fn new_project(new: NewProject) -> uncut_store::NewProject {
     let made = uncut_store::NewProject::new(new.parent_dir, new.name);
     let canvas = new.canvas;
-    let canvas = canvas.map(|canvas| Canvas::new(canvas.width, canvas.height, canvas.fps));
+    let canvas = canvas.map(|canvas| Canvas {
+        background: canvas.background,
+        ..Canvas::new(canvas.width, canvas.height, canvas.fps)
+    });
     uncut_store::NewProject {
         canvas: canvas.unwrap_or_else(|| made.canvas.clone()),
         matches_first_clip: new.match_first_clip.unwrap_or_default(),

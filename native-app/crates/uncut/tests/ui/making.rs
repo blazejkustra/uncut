@@ -63,6 +63,7 @@ fn a_drawing_is_made_and_goes_on_the_timeline() {
             .any(|lane| !lane["clips"].as_array().unwrap().is_empty())
     });
     app.press("Show in Media");
+    assert!(app.says("Generated with SVG drawing, Claude Code"));
     app.picture("generate-in-media");
     choose_for_made(&mut app, "Make again");
     app.until("another drawing", |_| generated(&studio).len() == 2);
@@ -143,7 +144,7 @@ fn a_key_goes_in_from_generate_and_never_comes_back() {
     let sound = app.find_role("AXRadioButton", "Sound");
     app.click(middle(&sound));
     app.picture("generate-sounds");
-    let effects = named(&mut app, "Sound effects, ");
+    let effects = named(&mut app, "Sound effects by ");
     app.click(effects);
     app.until("the missing key", |app| {
         app.find("Key for ElevenLabs").is_some()

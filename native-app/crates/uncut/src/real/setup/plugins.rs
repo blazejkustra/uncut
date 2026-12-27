@@ -38,6 +38,7 @@ fn plugin(plugin: &PluginInfo) -> Plugin {
             &plugin.id,
             plugin.description.as_deref().unwrap_or_default(),
         ),
+        icon: plugin.icon.clone(),
         state: state(plugin),
         terms: Terms {
             asks: plugin.asks.clone(),
@@ -110,6 +111,7 @@ fn offer(entry: &CatalogEntry) -> Plugin {
         author: entry.author.clone().unwrap_or_default(),
         version: entry.version.clone(),
         about: about(&entry.id, &entry.description),
+        icon: entry.icon.clone(),
         state: PluginState::Offered,
         terms: Terms {
             asks: entry.asks.clone().unwrap_or_default(),

@@ -178,6 +178,7 @@ impl Library {
             .min_w_0()
             .child(words(media.name.clone(), theme::SMALL, theme::TEXT).truncate())
             .child(words(about, theme::TINY, theme::TEXT_3).truncate());
+        let marks = self.marks(media, cx);
         let length = has_length.then(|| {
             words(clock(seconds), theme::TINY, theme::TEXT_2)
                 .figures()
@@ -210,6 +211,7 @@ impl Library {
                     .hover(|it| it.bg(theme::HOVER))
                     .child(picture)
                     .child(names)
+                    .children(marks)
                     .children(length)
                     .child(acts),
             )

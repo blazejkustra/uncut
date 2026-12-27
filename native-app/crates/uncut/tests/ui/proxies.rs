@@ -184,6 +184,8 @@ fn looks_alike_everywhere(place: &Place, film: &Path, wanted: &Bars) {
         !made_in(&project, "filmstrips", "jpg").is_empty()
     });
     app.picture(&format!("colours-{name}"));
+    let hlg = "HDR (HLG): tone-mapped to SDR in the preview and the export";
+    assert_eq!(app.says(hlg), name == "hlg");
     app.press("Play");
     app.until("playing", |app| {
         app.state_now()["frame"].as_f64().unwrap() > 20.0

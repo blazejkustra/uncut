@@ -15,6 +15,7 @@ workspace = true
 driver = ["gpui/test-support", "gpui_platform/test-support"]
 
 [dependencies]
+base64.workspace = true
 gpui.workspace = true
 gpui-kit.workspace = true
 gpui_platform.workspace = true

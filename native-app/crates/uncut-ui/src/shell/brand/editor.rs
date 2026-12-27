@@ -1,11 +1,12 @@
 //! One brand kit: its logos, colours, fonts, words and examples. Every change is saved.
 
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Task, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FontWeight, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, Role, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Task, Window, div, px,
 };
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use uncut_protocol::{
@@ -16,17 +17,21 @@ use uncut_protocol::{
 use super::pieces::{ask_before, back, choose_paths, group, hint, page, paper, picture};
 use crate::assets::Icon;
 use crate::desk::Models;
-use crate::kits::apply_kit;
+use crate::kits::{ReadAgain, apply_kit};
+use crate::menus::{Ask, ask_panel};
 use crate::parts::{
-    Button, ColourField, Entry, Item, Named, Paint, Popups, Press, Select, TextField, icon,
-    parse_hex, ring, words,
+    Button, Change, ColourField, Entry, Item, Named, NumberField, Paint, Popups, Press, Select,
+    TextField, icon, parse_hex, ring, words,
 };
+use crate::session::Session;
+use crate::shell::chat::place_of;
 use crate::theme;
 
 const SAVED_AFTER: Duration = Duration::from_millis(400);
 const LOGO: f32 = 56.0;
 const COLOUR_ROLES: [&str; 5] = ["Accent", "Text", "Background", "Muted", "Second"];
 const FONT_ROLES: [&str; 4] = ["Headline", "Body", "Captions", "Mono"];
+const PLAIN_WEIGHT: u16 = 400;
 const NEW_COLOURS: [&str; 6] = [
     "#4a9eff", "#111111", "#ffffff", "#ff5a1f", "#4cc38a", "#c08ae6",
 ];
@@ -72,6 +77,14 @@ impl KitEditor {
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&models.kits, |_, _, cx| cx.notify()).detach();
+        cx.subscribe_in(
+            &models.kits,
+            window,
+            |this, _, _: &ReadAgain, window, cx| {
+                this.follow(window, cx);
+            },
+        )
+        .detach();
         let line =
             |value: String, hint: &'static str, window: &mut Window, cx: &mut Context<Self>| {
                 cx.new(|cx| {
@@ -141,6 +154,51 @@ impl KitEditor {
             close: Box::new(close),
             scroll: ScrollHandle::new(),
         }
+    }
+
+    /// An agent may have changed the kit. What the user is typing goes first.
+    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let kits = self.models.kits.read(cx).state();
+        let mut kits = kits.into_iter().flat_map(|state| &state.kits);
+        let kit = kits.find(|kit| kit.id == self.kit.id && kit.scope == self.kit.scope);
+        let Some(kit) = kit.filter(|kit| self.saving.is_none() && **kit != self.kit) else {
+            return;
+        };
+        let (now, before) = (kit.clone(), std::mem::replace(&mut self.kit, kit.clone()));
+        if now.name != before.name {
+            self.name
+                .update(cx, |input, cx| input.set_value(now.name, window, cx));
+        }
+        let papers = [
+            (
+                &self.words.about,
+                before.about.unwrap_or_default(),
+                now.about.unwrap_or_default(),
+            ),
+            (&self.words.tone, before.tone, now.tone),
+            (
+                &self.words.taglines,
+                before.taglines.join("\n"),
+                now.taglines.join("\n"),
+            ),
+            (&self.words.dos, before.dos.join("\n"), now.dos.join("\n")),
+            (
+                &self.words.donts,
+                before.donts.join("\n"),
+                now.donts.join("\n"),
+            ),
+            (
+                &self.words.urls,
+                before.urls.join("\n"),
+                now.urls.join("\n"),
+            ),
+        ];
+        for (input, before, now) in papers {
+            if now != before {
+                input.update(cx, |input, cx| input.set_value(now, window, cx));
+            }
+        }
+        cx.notify();
     }
 
     fn take_words(&mut self, cx: &mut Context<Self>) {
@@ -235,7 +293,7 @@ impl KitEditor {
     /// Copies a file into the kit, which then has it by a name of its own.
     fn add(
         &mut self,
-        path: std::path::PathBuf,
+        path: PathBuf,
         then: impl FnOnce(&mut Self, String) + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -485,19 +543,17 @@ impl KitEditor {
     }
 
     fn choose_font(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let take = |this: &mut Self,
-                    paths: Vec<std::path::PathBuf>,
-                    window: &mut Window,
-                    cx: &mut Context<Self>| {
-            for path in paths.into_iter().take(1) {
-                this.read_font(path, window, cx);
-            }
-        };
+        let take =
+            |this: &mut Self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>| {
+                for path in paths.into_iter().take(1) {
+                    this.read_font(path, window, cx);
+                }
+            };
         choose_paths("Add the font", false, take, window, cx);
     }
 
     /// Goes through the import, which reads the family out of the file.
-    fn read_font(&mut self, path: std::path::PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    fn read_font(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let input = ImportBrand {
             kit: self.kit.id.clone(),
             scope: self.kit.scope,
@@ -565,6 +621,7 @@ impl KitEditor {
             },
         );
         let family = SharedString::from(font.family.clone());
+        let weight = font.weight.unwrap_or(PLAIN_WEIGHT);
         div()
             .flex()
             .items_center()
@@ -573,13 +630,40 @@ impl KitEditor {
             .child(
                 words(family.clone(), theme::TITLE, theme::TEXT)
                     .font_family(family)
+                    .font_weight(FontWeight(f32::from(weight)))
                     .flex_1()
                     .min_w_0()
                     .truncate(),
             )
+            .child(self.weight(index, weight, cx))
             .child(select)
             .child(gone)
             .into_any_element()
+    }
+
+    fn weight(&self, index: usize, now: u16, cx: &Context<Self>) -> NumberField {
+        let this = cx.entity();
+        NumberField::new(
+            ("font-weight", index),
+            format!("Weight of {}", self.kit.fonts[index].family),
+            f64::from(now),
+            now.to_string(),
+            move |change, _, cx| {
+                let (Change::Drag(weight) | Change::Set(weight)) = change else {
+                    return;
+                };
+                this.update(cx, |this, cx| {
+                    if let Some(font) = this.kit.fonts.get_mut(index) {
+                        font.weight = Some(weight.round() as u16);
+                        this.save_soon(cx);
+                        cx.notify();
+                    }
+                });
+            },
+        )
+        .without_label()
+        .step(100.0)
+        .range(100.0, 900.0)
     }
 
     fn fonts(&self, cx: &Context<Self>) -> AnyElement {
@@ -661,8 +745,54 @@ impl KitEditor {
         group("Examples", Some(add.into_any_element()), rows)
     }
 
-    /// What an agent read out of a film.
-    fn style(&self) -> Option<AnyElement> {
+    /// Asks the agent to read the style out of a film or a picture into this kit.
+    fn read_style(&mut self, reference: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        self.save(cx);
+        let (name, id) = (self.kit.name.trim(), &self.kit.id);
+        let asked = format!(
+            "Make a style guide for the kit \"{name}\" ({id}) from this reference: {}",
+            reference.display()
+        );
+        let place = place_of(&self.models, cx);
+        let is_sent = self
+            .models
+            .talk
+            .update(cx, |talk, cx| talk.send_with(&asked, Vec::new(), place, cx));
+        ask_panel(Ask::WriteMessage, &self.models, cx);
+        if !is_sent {
+            let problem = "No agent is ready yet. Set one up in the chat.";
+            let session = self.models.session.clone();
+            session.update(cx, |_, cx| Session::say(problem, window, cx));
+        }
+    }
+
+    fn style(&self, cx: &Context<Self>) -> AnyElement {
+        let read = Button::quiet("style-from-reference", "Make from a reference…")
+            .named("Make a style from a reference")
+            .size(theme::SMALL)
+            .height(theme::DENSE)
+            .on_press(cx.listener(|_, _, window, cx| {
+                let take = |this: &mut Self,
+                            paths: Vec<PathBuf>,
+                            window: &mut Window,
+                            cx: &mut Context<Self>| {
+                    if let Some(path) = paths.first() {
+                        this.read_style(path, window, cx);
+                    }
+                };
+                choose_paths("Read its style", false, take, window, cx);
+            }));
+        let known = self.known_style();
+        let rows = known.unwrap_or_else(|| {
+            let text = "An agent reads the colours, type, cuts and camera out of a film or a \
+                        picture, for your next edits to follow.";
+            vec![hint(text)]
+        });
+        group("Style", Some(read.into_any_element()), rows)
+    }
+
+    /// What an agent read out of a reference.
+    fn known_style(&self) -> Option<Vec<AnyElement>> {
         let style = self.kit.style.as_ref()?;
         let facts = [
             ("Type", &style.typography),
@@ -674,6 +804,9 @@ impl KitEditor {
         let facts = facts.into_iter().filter(|(_, text)| !text.is_empty());
         let rows = facts.map(|(name, text)| {
             div()
+                .id(name)
+                .role(Role::Note)
+                .aria_label(format!("{name}: {text}"))
                 .flex()
                 .gap(px(8.0))
                 .child(
@@ -698,11 +831,7 @@ impl KitEditor {
             .children(palette.map(|colour| div().flex_1().h_full().bg(colour)));
         let palette = std::iter::once(palette.into_any_element());
         let notes = style.notes.clone().map(hint);
-        Some(group(
-            "Style of the reference",
-            None,
-            palette.chain(rows).chain(notes),
-        ))
+        Some(palette.chain(rows).chain(notes).collect())
     }
 
     fn bring_in(&self) -> AnyElement {
@@ -793,7 +922,7 @@ impl Render for KitEditor {
             Some(self.fonts(cx)),
             Some(self.voice(window, cx)),
             Some(self.examples(cx)),
-            self.style(),
+            Some(self.style(cx)),
             Some(self.bring_in()),
         ];
         div()

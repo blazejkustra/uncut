@@ -158,7 +158,7 @@ async fn make(
                 1 => name.clone(),
                 count => format!("{name} {count}"),
             },
-            canvas: Some(wish.size),
+            canvas: Some(wish.size.clone()),
             match_first_clip: Some(wish.matches_first_clip),
         };
         match call::<ProjectCreate>(client, project).await {

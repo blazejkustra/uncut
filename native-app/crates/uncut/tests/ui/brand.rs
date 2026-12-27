@@ -143,6 +143,54 @@ fn a_kit_changes_its_colours_only_when_the_user_says_so() {
     app.picture("brand-change-applied");
 }
 
+#[test]
+fn a_kit_gets_the_weight_of_its_font_and_a_style_from_a_reference() {
+    let write = |kit: Value| json!([{ "tool": "brand_write", "args": kit }]);
+    let start = write(json!({
+        "name": "Acme",
+        "fonts": [{ "family": "Inter", "role": "headline" }],
+    }));
+    let style = write(json!({
+        "kit": "acme",
+        "style": {
+            "palette": [{ "hex": "#0b1d3a" }, { "hex": "#f4efe6" }],
+            "type": "Large, tight headlines", "shotLengths": "2 to 4 s",
+            "transitions": "Hard cuts on the beat", "camera": "Slow pushes", "grain": "Fine",
+        },
+    }));
+    let studio = Studio::new(&json!([start, style]));
+    let reference = studio.place.clip("reference.mp4", 1);
+    let reference = reference.to_str().unwrap();
+    let studio = studio.with("UNCUT_TEST_CHOOSES", reference);
+    let mut app = studio.open();
+    ready(&mut app);
+    say(&mut app, "Save our brand");
+    until(&mut app, "the kit", are_over(1));
+    app.press("Brand");
+    app.until("the kit", |app| app.find("Acme, 1 font").is_some());
+    app.press("Acme, 1 font");
+    app.press("Weight of Inter");
+    app.key("cmd+a");
+    app.write("700");
+    app.key("return");
+    app.until("the weight", |_| kit_file(&studio.place).contains("700"));
+    app.picture("brand-weight");
+    let fonts = middle(&app.find("Weight of Inter").unwrap());
+    app.scroll(fonts, -4000);
+    app.picture("brand-no-style");
+    app.press("Make a style from a reference");
+    until(&mut app, "the style", are_over(2));
+    let asked = studio.prompts()[1]["prompt"].to_string();
+    assert!(asked.contains("style guide for the kit"), "{asked}");
+    assert!(asked.contains("(acme) from this reference") && asked.contains("reference.mp4"));
+    app.until("the style in the kit", |app| {
+        app.says("Hard cuts on the beat")
+    });
+    app.picture("brand-style");
+    let kit = kit_file(&studio.place);
+    assert!(kit.contains("700") && kit.contains("Slow pushes"), "{kit}");
+}
+
 /// A font without a name of its own, as the old app kept it for a kit and for a project.
 const WEB_FONT: &[u8] = include_bytes!("../../../uncut-scene/tests/fonts/nameless.woff2");
 

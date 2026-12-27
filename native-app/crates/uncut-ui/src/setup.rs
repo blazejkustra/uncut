@@ -214,6 +214,8 @@ pub struct Plugin {
     pub author: String,
     pub version: String,
     pub about: String,
+    /// Its icon as a data address, in one colour.
+    pub icon: Option<String>,
     pub state: PluginState,
     pub terms: Terms,
 }

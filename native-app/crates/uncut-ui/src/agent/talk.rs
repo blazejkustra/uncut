@@ -327,6 +327,12 @@ impl Talk {
             .is_some_and(|agent| agent.status != Status::Idle)
     }
 
+    /// How many agents aren't done.
+    pub fn at_work(&self) -> usize {
+        let agents = self.state.agents.iter();
+        agents.filter(|agent| agent.status != Status::Idle).count()
+    }
+
     pub fn is_any_waiting(&self) -> bool {
         let mut agents = self.state.agents.iter();
         agents.any(|agent| agent.status == Status::Waiting)

@@ -2,7 +2,7 @@
 
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, point, px,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, point, px, svg,
 };
 
 use super::rows::{Group, Row, free, row, strip};
@@ -93,6 +93,16 @@ fn added(terms: &Terms) -> String {
     }
 }
 
+/// The plugin's own icon in the colour of the text, or the one that all have.
+fn sign(plugin: &Plugin) -> impl IntoElement + use<> {
+    let path = plugin.icon.clone().map(SharedString::from);
+    svg()
+        .path(path.unwrap_or_else(|| Icon::Plugins.path().into()))
+        .size(px(20.0))
+        .flex_none()
+        .text_color(theme::TEXT_2)
+}
+
 fn plugin(plugin: &Plugin, cx: &Context<Settings>) -> Row {
     let made = [plugin.author.as_str(), plugin.version.as_str()];
     let made: Vec<&str> = made.into_iter().filter(|it| !it.is_empty()).collect();
@@ -125,8 +135,9 @@ fn plugin(plugin: &Plugin, cx: &Context<Settings>) -> Row {
     let line = div()
         .flex()
         .items_center()
-        .gap(px(16.0))
+        .gap(px(12.0))
         .py(px(7.0))
+        .child(sign(plugin))
         .child(text)
         .child(controls(plugin, cx));
     let words = format!("{} {}", plugin.author, plugin.about);

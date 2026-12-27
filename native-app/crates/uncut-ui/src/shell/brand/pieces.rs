@@ -161,6 +161,13 @@ pub fn choose_paths<T: 'static>(
     window: &mut Window,
     cx: &mut Context<T>,
 ) {
+    #[cfg(feature = "driver")]
+    if let Some(path) = std::env::var_os("UNCUT_TEST_CHOOSES") {
+        cx.defer_in(window, |this, window, cx| {
+            then(this, vec![path.into()], window, cx);
+        });
+        return;
+    }
     let chosen = cx.prompt_for_paths(PathPromptOptions {
         files: true,
         directories: folders,

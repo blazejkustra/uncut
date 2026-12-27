@@ -4,7 +4,7 @@ use gpui::{Context, Window};
 
 use crate::agent::Order;
 use crate::desk::Models;
-use crate::kits::{OtherSkills, Repaint, ToChat};
+use crate::kits::{Kits, OtherSkills, Repaint, ToChat};
 use crate::shell::Shell;
 use crate::transport::Transport;
 
@@ -34,6 +34,14 @@ impl Shell {
             this.models
                 .talk
                 .update(cx, |talk, _| talk.order(Order::ReadSkills));
+        })
+        .detach();
+        let mut at_work = 0;
+        cx.observe(&models.talk, move |this, talk, cx| {
+            let before = std::mem::replace(&mut at_work, talk.read(cx).at_work());
+            if at_work < before {
+                this.models.kits.update(cx, Kits::read);
+            }
         })
         .detach();
     }

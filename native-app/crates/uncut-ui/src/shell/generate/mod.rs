@@ -3,6 +3,7 @@
 mod again;
 mod booth;
 mod cloning;
+mod maker;
 mod options;
 mod voice;
 mod work;
@@ -18,6 +19,7 @@ use uncut_protocol::{GenerateKind, GenerateOptions, GenerateRequest, GeneratorIn
 
 pub use self::again::draft_of;
 use self::cloning::CloneForm;
+use self::maker::{lab_of, mark};
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::making::{
@@ -282,7 +284,7 @@ impl Generate {
             div()
                 .id(SharedString::from(generator.id.clone()))
                 .role(Role::RadioButton)
-                .aria_label(format!("{name}, {about}"))
+                .aria_label(format!("{name} by {}, {about}", lab_of(&generator)))
                 .aria_toggled(is_chosen.into())
                 .tab_index(0)
                 .flex()
@@ -298,6 +300,7 @@ impl Generate {
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.choose(id.clone(), window, cx);
                 }))
+                .child(mark(&generator))
                 .child(
                     div()
                         .flex_1()

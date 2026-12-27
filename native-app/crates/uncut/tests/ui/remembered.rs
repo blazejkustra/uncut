@@ -118,6 +118,39 @@ fn a_window_with_a_project_and_one_without_keep_their_own_sizes() {
 }
 
 #[test]
+fn a_size_of_ones_own_keeps_its_shape_and_has_a_background() {
+    let place = Place::new();
+    let mut app = place.open();
+    app.key("cmd+n");
+    app.write("Own size");
+    let type_in = |app: &mut App, name: &str, words: &str| {
+        app.press(name);
+        app.key("cmd+a");
+        app.write(words);
+        app.key("return");
+        app.wait();
+    };
+    type_in(&mut app, "Width", "1280");
+    app.press("Background, #000000");
+    app.picture("new-project-background");
+    type_in(&mut app, "Hex", "0b1d3a");
+    app.key("escape");
+    app.picture("new-project-own-size");
+    app.press("Keep the shape");
+    type_in(&mut app, "Height", "800");
+    app.press("Match the first clip");
+    app.press("Create project");
+    app.until("made", |app| app.state()["project"]["name"] == "Own size");
+    let saved = app.home().join("Movies/Own size.uncut/project.json");
+    let project: Value = serde_json::from_str(&fs::read_to_string(saved).unwrap()).unwrap();
+    let canvas = &project["canvas"];
+    assert_eq!(
+        (&canvas["width"], &canvas["height"], &canvas["background"]),
+        (&json!(1280), &json!(800), &json!("#0b1d3a")),
+    );
+}
+
+#[test]
 fn the_first_clip_gives_a_new_project_its_shape() {
     let place = Place::new();
     let mut app = place.open();

@@ -8,9 +8,12 @@ use gpui::{
 use gpui_kit::component::input::{InputEvent, InputState};
 use uncut_protocol::CanvasSize;
 
+use crate::assets::Icon;
 use crate::desk::Models;
-use crate::parts::Change;
-use crate::parts::{Button, Item, Look as _, NumberField, Popups, TextField, ring, sheet, words};
+use crate::parts::{
+    Button, Change, ColourField, Item, Look as _, Named, NumberField, Paint, Popups, TextField,
+    parse_hex, ring, sheet, words,
+};
 use crate::theme;
 
 pub struct Preset {
@@ -51,6 +54,8 @@ pub struct NewProject {
     folder: SharedString,
     home: Option<String>,
     size: CanvasSize,
+    /// Width by height, which stays when one of them changes. None when both are free.
+    ratio: Option<f64>,
     /// `None` is a size of one's own.
     preset: Option<usize>,
     matches_first_clip: bool,
@@ -73,6 +78,21 @@ pub fn open(
         name.focus(window, cx);
         name.select_all(window, cx);
     });
+}
+
+fn size_of(shape: &Preset) -> CanvasSize {
+    CanvasSize {
+        width: shape.width,
+        height: shape.height,
+        fps: shape.fps,
+        background: None,
+    }
+}
+
+/// A picture of video has even sides.
+fn whole_side(side: f64) -> f64 {
+    let even = (side / 2.0).round() * 2.0;
+    even.clamp(LEAST_SIDE, MOST_SIDE)
 }
 
 impl NewProject {
@@ -100,11 +120,8 @@ impl NewProject {
             name,
             folder,
             home,
-            size: CanvasSize {
-                width: shape.width,
-                height: shape.height,
-                fps: shape.fps,
-            },
+            size: size_of(shape),
+            ratio: Some(shape.width / shape.height),
             preset: Some(preset),
             matches_first_clip: true,
             problem: None,
@@ -118,7 +135,11 @@ impl NewProject {
             cx.notify();
             return;
         }
-        let (folder, size, matches) = (self.folder.to_string(), self.size, self.matches_first_clip);
+        let (folder, size, matches) = (
+            self.folder.to_string(),
+            self.size.clone(),
+            self.matches_first_clip,
+        );
         let session = self.models.session.clone();
         window.defer(cx, move |window, cx| {
             Popups::close_sheet(window, cx);
@@ -188,10 +209,10 @@ impl NewProject {
             .on_click(cx.listener(move |this, _, _, cx| {
                 let shape = &PRESETS[index];
                 this.preset = Some(index);
+                this.ratio = this.ratio.map(|_| shape.width / shape.height);
                 this.size = CanvasSize {
-                    width: shape.width,
-                    height: shape.height,
-                    fps: shape.fps,
+                    background: this.size.background.take(),
+                    ..size_of(shape)
                 };
                 cx.notify();
             }))
@@ -207,6 +228,62 @@ impl NewProject {
             )
             .child(words(shape.name, theme::SMALL, theme::TEXT).font_weight(theme::MEDIUM))
             .child(words(size, theme::TINY, theme::TEXT_2).figures())
+    }
+
+    fn set_side(&mut self, value: f64, is_width: bool) {
+        let (size, value) = (&mut self.size, whole_side(value));
+        match is_width {
+            true => {
+                size.width = value;
+                size.height = self.ratio.map_or(size.height, |it| whole_side(value / it));
+            }
+            false => {
+                size.height = value;
+                size.width = self.ratio.map_or(size.width, |it| whole_side(value * it));
+            }
+        }
+        self.preset = None;
+    }
+
+    fn lock(&self, cx: &Context<Self>) -> Button {
+        let says = match self.ratio {
+            Some(_) => "The height follows the width",
+            None => "Width and height are free",
+        };
+        Button::icon("keep-shape", Icon::Link, says)
+            .named("Keep the shape")
+            .selected(self.ratio.is_some())
+            .icon_size(14.0)
+            .on_press(cx.listener(|this, _, _, cx| {
+                let now = this.size.width / this.size.height;
+                this.ratio = this.ratio.is_none().then_some(now);
+                cx.notify();
+            }))
+    }
+
+    fn background(&self, cx: &Context<Self>) -> ColourField {
+        let now = self.size.background.as_deref().unwrap_or("#000000");
+        let now = Named {
+            name: now.to_uppercase().into(),
+            value: now.to_string(),
+            colour: parse_hex(now).unwrap_or(theme::DISABLED),
+        };
+        let this = cx.entity();
+        ColourField::new(
+            "background",
+            "Background",
+            now,
+            Vec::new(),
+            move |paint, _, cx| {
+                let (Paint::Drag(colour) | Paint::Set(colour)) = paint else {
+                    return;
+                };
+                this.update(cx, |this, cx| {
+                    this.size.background = Some(colour.to_lowercase());
+                    cx.notify();
+                });
+            },
+        )
     }
 
     fn side(&self, name: &'static str, is_width: bool, cx: &Context<Self>) -> NumberField {
@@ -225,13 +302,7 @@ impl NewProject {
                     return;
                 };
                 this.update(cx, |this, cx| {
-                    // A picture of video has even sides.
-                    let value = (value / 2.0).round() * 2.0;
-                    match is_width {
-                        true => this.size.width = value,
-                        false => this.size.height = value,
-                    }
-                    this.preset = None;
+                    this.set_side(value, is_width);
                     cx.notify();
                 })
                 .ok();
@@ -267,8 +338,7 @@ impl NewProject {
 
     fn matching(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let on = self.matches_first_clip;
-        let mark =
-            on.then(|| crate::parts::icon(crate::assets::Icon::Check, 12.0, theme::ON_PRIMARY));
+        let mark = on.then(|| crate::parts::icon(Icon::Check, 12.0, theme::ON_PRIMARY));
         div()
             .id("match-first-clip")
             .role(Role::CheckBox)
@@ -336,10 +406,18 @@ impl Render for NewProject {
         let numbers = div()
             .flex()
             .items_center()
-            .gap(px(16.0))
+            .gap(px(8.0))
             .child(self.side("Width", true, cx))
+            .child(self.lock(cx))
             .child(self.side("Height", false, cx))
-            .child(self.rate(cx))
+            .child(div().flex_1())
+            .child(self.rate(cx));
+        let more = div()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(words("Background", theme::BODY, theme::TEXT_2))
+            .child(self.background(cx))
             .child(div().flex_1())
             .child(self.matching(cx));
         let folder = Button::secondary(
@@ -347,7 +425,7 @@ impl Render for NewProject {
             super::welcome::short_path(&self.folder, self.home.as_deref()),
         )
         .named("Folder")
-        .with_icon(crate::assets::Icon::Folder)
+        .with_icon(Icon::Folder)
         .on_press({
             let this = cx.entity();
             move |_, window, cx| {
@@ -361,6 +439,7 @@ impl Render for NewProject {
             .gap(px(16.0))
             .child(grid)
             .child(numbers)
+            .child(more)
             .child(
                 div()
                     .flex()

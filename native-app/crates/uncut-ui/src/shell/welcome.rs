@@ -185,6 +185,7 @@ impl Welcome {
                 width: shape.width,
                 height: shape.height,
                 fps: shape.fps,
+                background: None,
             },
             matches_first_clip: !self.is_shape_chosen,
         };

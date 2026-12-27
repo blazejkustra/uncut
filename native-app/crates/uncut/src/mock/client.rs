@@ -365,6 +365,7 @@ fn create(state: &mut State, new: &NewProject) -> Result<(), Refusal> {
     }
     let (width, height, fps) = new
         .canvas
+        .as_ref()
         .map_or((1920.0, 1080.0, 30.0), |it| (it.width, it.height, it.fps));
     let project = sample::empty(name, width, height, fps)
         .ok_or_else(|| Refusal::new("invalid", "That size doesn't work."))?;

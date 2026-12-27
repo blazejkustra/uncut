@@ -17,11 +17,14 @@ use uncut_protocol::{
 
 use crate::agent::Chip;
 use crate::desk::Models;
-use crate::parts::{Named, Popups, Toast, parse_hex};
+use crate::parts::{Named, Popups, Toast, go_home, parse_hex};
 use crate::session::{Session, Switched};
 
 /// The project's kit changed what its film looks like.
 pub struct Repaint;
+
+/// The kits came from the disk, where an agent may have written them.
+pub struct ReadAgain;
 /// Other skills and templates are there than before.
 pub struct OtherSkills;
 
@@ -45,6 +48,7 @@ pub struct Kits {
 }
 
 impl EventEmitter<Repaint> for Kits {}
+impl EventEmitter<ReadAgain> for Kits {}
 impl EventEmitter<OtherSkills> for Kits {}
 impl EventEmitter<ToChat> for Kits {}
 
@@ -183,7 +187,10 @@ impl Kits {
                     this.take_templates(templates, cx);
                 }
                 match brand {
-                    Ok(state) => this.take(state, cx),
+                    Ok(state) => {
+                        this.take(state, cx);
+                        cx.emit(ReadAgain);
+                    }
                     Err(refusal) => this.refused = Some(refusal.message.into()),
                 }
                 cx.notify();
@@ -386,7 +393,7 @@ pub fn apply_kit(models: &Models, kit: &BrandKit, window: &mut Window, cx: &mut 
     let planned = board.desk().apply_brand(&look, &props_of);
     let planned = planned.map(Into::into);
     // Undo belongs to the edit now, and no longer to the field that was written in.
-    window.blur(cx);
+    go_home(window, cx);
     models
         .session
         .update(cx, |session, cx| session.edit(planned, window, cx));

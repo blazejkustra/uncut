@@ -98,6 +98,7 @@ fn plugin(id: &str, name: &str, about: &str, asks: &[&str], state: PluginState) 
         author: "Uncut".to_string(),
         version: "1.0.0".to_string(),
         about: about.to_string(),
+        icon: None,
         state,
         terms: Terms {
             asks: asks.iter().map(|it| it.to_string()).collect(),

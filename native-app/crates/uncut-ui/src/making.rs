@@ -15,7 +15,7 @@ use crate::session::Session;
 use crate::setup::machine;
 
 /// The generator of drawings, which works with the user's Claude Code.
-const DRAWING: &str = "generate.svg";
+pub const DRAWING: &str = "generate.svg";
 
 pub struct Making {
     session: Entity<Session>,

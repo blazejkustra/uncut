@@ -19,7 +19,7 @@ use super::pieces::{ask_before, back, group, hint, page};
 use crate::desk::Models;
 use crate::kits::Kits;
 use crate::number::clock;
-use crate::parts::{Button, Popups, Select, TextField, Toast, sheet, words};
+use crate::parts::{Button, Popups, Select, TextField, Toast, go_home, sheet, words};
 use crate::theme;
 
 type Close = Box<dyn Fn(&mut Window, &mut App)>;
@@ -211,7 +211,7 @@ impl FilmPage {
                     cx.notify();
                 });
                 if answer.is_ok() {
-                    window.blur(cx);
+                    go_home(window, cx);
                 }
                 let toast = match answer {
                     Ok(_) => Toast::new(format!("{name} is on the timeline.")),

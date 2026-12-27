@@ -29,6 +29,7 @@ use super::generate::Generate;
 use super::link;
 use super::media_analysis;
 use super::media_copies;
+use super::media_marks;
 use super::missing;
 use super::notes::NoteList;
 use super::rail;
@@ -527,6 +528,16 @@ impl Library {
             .children(self.scrubber(media, cx))
             .child(plus)
             .children(media_copies::badge(&self.models, media, cx))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(4.0))
+                    .bottom(px(4.0))
+                    .max_w(relative(0.68))
+                    .flex()
+                    .gap(px(4.0))
+                    .children(self.marks(media, cx)),
+            )
             .children(analysed)
             .children(missing::badge(&self.models, media, cx))
             .when(is_chosen, |it| {
@@ -552,6 +563,13 @@ impl Library {
                     .pt(px(2.0)),
             )
             .into_any_element()
+    }
+
+    /// The first look at a generated media asks which models there are, to name its own.
+    fn marks(&self, media: &Media, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let generate = self.generate.clone();
+        let credit = generate.update(cx, |generate, cx| generate.credit(media, cx));
+        media_marks::marks(media, credit.as_deref())
     }
 
     /// The buttons of a media, which show while the pointer is over it.

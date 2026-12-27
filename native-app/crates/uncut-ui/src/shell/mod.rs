@@ -20,6 +20,7 @@ mod library;
 mod link;
 mod media_analysis;
 mod media_copies;
+mod media_marks;
 pub mod menus;
 mod missing;
 mod naming;
