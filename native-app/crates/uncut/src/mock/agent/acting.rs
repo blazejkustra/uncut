@@ -373,13 +373,6 @@ impl Actors {
         });
         let Some(turn) = turn else { return };
         self.change_turn(&turn, |turn| turn.pieces.push(outcome(&request, reply)));
-        if matches!(request.kind, RequestKind::Storyboard) && is_approval(reply) {
-            self.change(|stage| {
-                if let Some(plan) = &mut stage.state.plan {
-                    Arc::make_mut(plan).is_approved = true;
-                }
-            });
-        }
         if !is_last {
             return;
         }
@@ -419,25 +412,11 @@ impl Actors {
     }
 }
 
-fn is_approval(reply: &Reply) -> bool {
-    matches!(reply, Reply::Storyboard { is_approved, .. } if *is_approved)
-}
-
 fn outcome(request: &Request, reply: &Reply) -> Piece {
     match &request.kind {
         RequestKind::Question { options, .. } => Piece::Answered {
             question: request.text.clone(),
             answer: in_words(reply, options),
-        },
-        RequestKind::Storyboard => Piece::Answered {
-            question: request.text.clone(),
-            answer: match reply {
-                _ if is_approval(reply) => "Approved".to_string(),
-                Reply::Storyboard {
-                    note: Some(note), ..
-                } => note.clone(),
-                _ => "Not yet".to_string(),
-            },
         },
         _ => {
             let is_yes = matches!(reply, Reply::Yes | Reply::Always);

@@ -194,10 +194,6 @@ pub struct CardReply {
     pub source: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<QuestionAnswer>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub beats: Option<Vec<StoryboardBeat>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
     /// Always for this session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub always: Option<bool>,

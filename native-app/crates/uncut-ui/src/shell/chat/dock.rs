@@ -56,17 +56,13 @@ impl Draft {
 
     /// Starts empty for another request.
     pub fn switch(&mut self, top: Option<&Request>, window: &mut Window, cx: &mut App) {
-        let hint = match top.map(|request| &request.kind) {
-            Some(RequestKind::Storyboard) => "What should be different",
-            _ => "Something else",
-        };
         let top = top.map(|request| request.id.clone());
         if top != self.request {
             self.request = top;
             self.chosen.clear();
             self.scroll = ScrollHandle::new();
             self.words.update(cx, |words, cx| {
-                words.set_placeholder(hint, window, cx);
+                words.set_placeholder("Something else", window, cx);
                 words.set_value("", window, cx);
             });
         }
@@ -405,7 +401,6 @@ impl Chat {
                 can_choose_many,
                 can_write,
             } => self.question(options, *can_choose_many, *can_write, window, cx),
-            RequestKind::Storyboard => self.storyboard(request, cx),
         };
         div()
             .id(SharedString::from(format!("request-{}", request.id)))
@@ -603,20 +598,6 @@ impl Chat {
             }
             RequestKind::Edit { .. } => [no("Don't"), yes("Allow".to_string())],
             RequestKind::Brand { .. } => [no("Keep the kit"), yes("Apply".to_string())],
-            RequestKind::Storyboard => {
-                let has_words = !self.answer.words.read(cx).value().trim().is_empty();
-                let missing = (!has_words).then_some("Say what should be different first");
-                let change = small(Button::secondary("no", "Ask for changes"))
-                    .key("⌘⌫")
-                    .filled()
-                    .disabled(missing);
-                let approve = small(Button::primary("yes", "Approve")).key("⌘↩");
-                let reply = |is_yes| self.storyboard_reply(request, is_yes, cx);
-                [
-                    self.reply_button(change, request, reply(false)),
-                    self.reply_button(approve, request, reply(true)),
-                ]
-            }
             RequestKind::Question { .. } => {
                 let skip = small(Button::secondary("skip", "Skip")).key("⌘⌫").filled();
                 let ready = self.answer.reply(request, cx);
@@ -642,35 +623,6 @@ impl Chat {
 }
 
 impl Chat {
-    /// The shots are beside the chat. Here is room for words about them.
-    fn storyboard(&self, request: &Request, cx: &mut Context<Self>) -> AnyElement {
-        let is_edited = self.models.talk.read(cx).plan_edit(&request.id).is_some();
-        let line = match is_edited {
-            true => "Your changed shots go along with Approve.",
-            false => "It is open beside the chat. You can edit the shots there.",
-        };
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(8.0))
-            .child(note(line.to_string()))
-            .child(TextField::new(
-                "What should be different",
-                &self.answer.words,
-            ))
-            .into_any_element()
-    }
-
-    pub(super) fn storyboard_reply(&self, request: &Request, is_yes: bool, cx: &App) -> Reply {
-        let words = self.answer.words.read(cx).value().trim().to_string();
-        let edited = self.models.talk.read(cx).plan_edit(&request.id).cloned();
-        Reply::Storyboard {
-            is_approved: is_yes,
-            beats: edited,
-            note: (!words.is_empty()).then_some(words),
-        }
-    }
-
     /// What a large edit would do, a few lines until it is opened.
     fn lines(&self, lines: &[String], cx: &mut Context<Self>) -> AnyElement {
         let session = self.models.session.read(cx);

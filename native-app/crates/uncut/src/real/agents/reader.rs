@@ -16,7 +16,8 @@ use uncut_ui::when::on_day;
 use super::cooling::cooling;
 use super::hand::hand;
 use super::screens::Screens;
-use super::turns::{Around, Times, agent_of, ended, turn};
+use super::storyboard::seen_in;
+use super::turns::{Around, Times, agent_of, turn};
 use super::{brief, message, requests};
 use crate::models;
 
@@ -90,6 +91,10 @@ impl Reader {
 
     pub fn brief(&self) -> Option<&wire::Brief> {
         self.state.as_ref()?.plan.as_ref()?.brief.as_ref()
+    }
+
+    pub fn storyboard(&self) -> Option<&wire::Storyboard> {
+        self.state.as_ref()?.plan.as_ref()?.storyboard.as_ref()
     }
 
     pub fn close(&mut self) {
@@ -493,19 +498,8 @@ fn plan(plan: &wire::AgentPlan, folder: &str) -> Option<Plan> {
         facts: brief.map(brief::facts).unwrap_or_default(),
         skills: brief.and_then(|it| it.skills.clone()).unwrap_or_default(),
         beats: beats.collect(),
-        is_approved: storyboard.is_some_and(|it| it.status == wire::StoryboardStatus::Approved),
+        is_users: storyboard.is_some_and(|it| it.approved_by == Some(wire::ApprovedBy::User)),
     })
-}
-
-/// What a shot shows, from its beginning to its end.
-pub fn seen_in(beat: &wire::StoryboardBeat) -> String {
-    let parts = [&beat.entry, &beat.exit].map(|part| part.trim());
-    let parts = parts.iter().filter(|part| !part.is_empty());
-    let sentences: Vec<_> = parts.map(|part| ended(part)).collect();
-    match sentences.is_empty() {
-        true => beat.purpose.clone(),
-        false => sentences.join(" "),
-    }
 }
 
 /// A picture that the agent's tools drew.

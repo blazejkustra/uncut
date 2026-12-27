@@ -93,7 +93,6 @@ pub(super) fn new_card(turn: &str, text: impl Into<String>) -> Approval {
         screen: None,
         edit: None,
         question: None,
-        storyboard: None,
         brand: None,
         permission: None,
         boot: None,

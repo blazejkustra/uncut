@@ -131,6 +131,9 @@ pub(super) struct Running {
     pub refusals: HashMap<String, String>,
     pub work_done: WorkDone,
     pub is_reminded: bool,
+    /// It was given more to do after its first end.
+    pub has_gone_on: bool,
+    pub plan_news: PlanNews,
     /// Its last count of tokens is from before a compaction.
     pub is_usage_old: bool,
     pub shown_uis: usize,
@@ -144,6 +147,13 @@ pub(super) struct WorkDone {
     pub reviews: usize,
     pub graphic_writes: usize,
     pub has_planned: bool,
+}
+
+/// What the user changed in the plan while the agent worked, until it is told.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct PlanNews {
+    pub brief: bool,
+    pub storyboard: bool,
 }
 
 /// A round of the critic and what the film was then.

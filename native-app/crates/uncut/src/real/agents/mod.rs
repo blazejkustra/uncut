@@ -7,6 +7,7 @@ mod message;
 mod reader;
 mod requests;
 mod screens;
+mod storyboard;
 mod turns;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -24,7 +25,9 @@ use uncut_protocol::{
     BrandGet, BrandState, Client, HistoryJump, HistoryPreview, Method, Nothing, Refusal,
     RevisionAt, Subscription, call, subscribe,
 };
-use uncut_ui::agent::{Agents, Fact, Focus, Manner, Message, News, Order, Reply, Skill};
+use uncut_ui::agent::{
+    Agents, EditedBeat, Fact, Focus, Manner, Message, News, Order, Reply, Skill,
+};
 
 use self::reader::Reader;
 
@@ -256,6 +259,14 @@ impl Team {
         });
     }
 
+    fn save_storyboard(&self, beats: Option<Vec<EditedBeat>>, note: Option<String>) {
+        let before = self.shared.reader().storyboard().cloned();
+        self.ask::<AgentPlanSave>(PlanChange {
+            storyboard: Some(storyboard::written(beats, note, before.unwrap_or_default())),
+            ..PlanChange::default()
+        });
+    }
+
     fn show_chat(&self, agent: &str, chat: &str) {
         self.shared.reader().show_chat(agent, chat);
         self.shared.show();
@@ -349,6 +360,7 @@ impl Agents for Team {
                 is_intended,
             } => self.intend(&turn, &finding, is_intended),
             Order::Brief { facts } => self.save_brief(facts),
+            Order::Storyboard { beats, note } => self.save_storyboard(beats, note),
             Order::BringBack { turn } => {
                 self.ask::<AgentRestoreCleanup>(TurnAt { turn_id: turn });
             }

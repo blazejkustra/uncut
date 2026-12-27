@@ -13,7 +13,7 @@ use uncut_model::MediaKind;
 use super::brief::BriefForm;
 use super::plan_edit::Editing;
 use super::thread::go_to;
-use crate::agent::{Beat, Plan, RequestKind, Still};
+use crate::agent::{Beat, Plan, Still};
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::number::clock;
@@ -73,11 +73,7 @@ pub(super) fn picture_of(models: &Models, beat: &Beat, cx: &App) -> Option<Still
 
 impl PlanPage {
     pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
-        cx.observe(&models.talk, |this, _, cx| {
-            this.forget_edits(cx);
-            cx.notify();
-        })
-        .detach();
+        cx.observe(&models.talk, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.pictures, |_, _, cx| cx.notify())
             .detach();
         Self {
@@ -88,55 +84,25 @@ impl PlanPage {
         }
     }
 
-    /// The storyboard request that waits for an answer.
-    fn asked(&self, cx: &App) -> Option<String> {
-        let request = self.models.talk.read(cx).agent()?.requests.first()?;
-        matches!(request.kind, RequestKind::Storyboard).then(|| request.id.clone())
-    }
-
-    fn forget_edits(&mut self, cx: &App) {
-        let asked = self.asked(cx);
-        if self.editing.as_ref().map(|it| &it.request) != asked.as_ref() {
-            self.editing = None;
-        }
-    }
-
-    fn edit_button(&self, plan: &Arc<Plan>, cx: &mut Context<Self>) -> Option<Button> {
-        let request = self.asked(cx)?;
+    fn edit_button(plan: &Plan, cx: &mut Context<Self>) -> Option<Button> {
         let page = cx.entity();
-        if self.editing.is_some() {
-            let button = Button::quiet("plan-as-proposed", "Back to the proposal");
-            return Some(button.on_press(move |_, _, cx| {
-                page.update(cx, |page, cx| {
-                    page.editing = None;
-                    let talk = page.models.talk.clone();
-                    talk.update(cx, |talk, cx| talk.set_plan_edit(None, cx));
-                    cx.notify();
-                });
-            }));
-        }
-        let plan = plan.clone();
+        let beats = plan.beats.clone();
         let button = Button::secondary("edit-plan", "Edit the shots");
-        Some(button.on_press(move |_, window, cx| {
+        let button = button.on_press(move |_, window, cx| {
             page.update(cx, |page, cx| {
-                let editing = Editing::new(request.clone(), &plan.beats, window, cx);
-                page.editing = Some(editing);
+                page.editing = Some(Editing::new(beats.clone(), window, cx));
                 cx.notify();
             });
-        }))
+        });
+        (!plan.beats.is_empty()).then_some(button)
     }
 
     fn state_of(&self, plan: &Plan, cx: &App) -> String {
-        if self.asked(cx).is_none() {
-            return match plan.is_approved {
-                true => "Approved",
-                false => "Not approved",
-            }
-            .to_string();
-        }
-        match self.edited_length(&plan.beats, cx) {
-            Some(length) => format!("Your version, {}", clock(length)),
-            None => "Waiting for your approval".to_string(),
+        let edited = self.editing.as_ref().and_then(|it| it.beats(cx));
+        match edited.as_ref().and_then(|beats| beats.last()) {
+            Some(last) => format!("Your version, {}", clock(last.end)),
+            None if plan.is_users => "Changed by you".to_string(),
+            None => "The agent's plan".to_string(),
         }
     }
 
@@ -193,8 +159,8 @@ impl PlanPage {
     }
 
     fn page(&self, plan: &Arc<Plan>, cx: &mut Context<Self>) -> AnyElement {
-        let beats: Vec<_> = match self.editing {
-            Some(_) => self.edited_rows(&plan.beats, cx),
+        let beats: Vec<_> = match &self.editing {
+            Some(editing) => self.edited_rows(editing, cx),
             None => {
                 let beats = plan.beats.iter().enumerate();
                 beats
@@ -203,7 +169,8 @@ impl PlanPage {
             }
         };
         let state = self.state_of(plan, cx);
-        let edit = self.edit_button(plan, cx);
+        let edit = Self::edit_button(plan, cx).filter(|_| self.editing.is_none());
+        let save = self.editing.as_ref().map(|it| self.saving(it, cx));
         let storyboard = div()
             .child(
                 div()
@@ -229,14 +196,10 @@ impl PlanPage {
                     .gap(px(4.0))
                     .children(beats),
             )
+            .children(save)
             .into_any_element();
         let brief = self.brief(plan, cx);
-        let is_asked = self.asked(cx).is_some();
-        let parts = if is_asked {
-            [storyboard, brief]
-        } else {
-            [brief, storyboard]
-        };
+        let storyboard = (!plan.beats.is_empty()).then_some(storyboard);
         div()
             .mx_auto()
             .max_w(px(COLUMN))
@@ -251,7 +214,8 @@ impl PlanPage {
                     .font_weight(theme::SEMIBOLD)
                     .whitespace_normal(),
             )
-            .children(parts)
+            .child(brief)
+            .children(storyboard)
             .into_any_element()
     }
 }

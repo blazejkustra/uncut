@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use super::Message;
-use super::plan::{AgentPlan, Storyboard};
+use super::plan::AgentPlan;
 use super::turn::{Question, Turn};
 
 /// The agent every project has.
@@ -226,8 +226,6 @@ pub struct Approval {
     pub edit: Option<EditAsk>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question: Option<Question>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub storyboard: Option<Storyboard>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub brand: Option<BrandAsk>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

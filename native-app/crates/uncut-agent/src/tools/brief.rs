@@ -89,7 +89,7 @@ fn answer(brief: &Brief, rubric: &Rubric, suggested: &[&Skill], has_storyboard: 
             "If the brief changed the plan, propose the storyboard again with storyboard_propose."
         }
         false => {
-            "Now propose the storyboard with storyboard_propose. The user approves it, then you build it."
+            "Now propose the storyboard with storyboard_propose, then build it. Nobody has to approve either."
         }
     };
     json!({

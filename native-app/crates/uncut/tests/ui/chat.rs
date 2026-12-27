@@ -148,16 +148,12 @@ fn a_question_is_answered_by_number_or_in_words() {
 }
 
 #[test]
-fn a_storyboard_opens_to_be_read_and_approved() {
+fn a_storyboard_is_read_while_the_agent_works() {
     let mut app = open("storyboard");
+    assert_eq!(app.state()["chat"]["plan"], false);
+    app.press("Open the plan");
     assert_eq!(app.state()["chat"]["plan"], true);
     app.picture("chat-storyboard");
-    app.press("Approve");
-    let state = until(&mut app, "the end", is_idle);
-    assert_eq!(state["chat"]["planApproved"], true);
-    assert_eq!(state["chat"]["plan"], false);
-    app.press("Plan");
-    assert_eq!(app.state()["chat"]["plan"], true);
     app.key("escape");
     app.key("escape");
     assert_eq!(app.state()["chat"]["plan"], false);

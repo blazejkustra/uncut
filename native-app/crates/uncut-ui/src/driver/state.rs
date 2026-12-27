@@ -286,7 +286,7 @@ fn chat(shell: &Shell, cx: &App) -> Value {
         "chips": talk.chips.iter().map(|chip| &chip.label).collect::<Vec<_>>(),
         "nextModel": talk.model().map(|it| &it.name), "effort": talk.effort().name(),
         "refused": talk.refused(), "access": talk.access().name(), "plan": desk.shows_plan,
-        "planApproved": talk.state().plan.as_ref().map(|plan| plan.is_approved),
+        "planIsUsers": talk.state().plan.as_ref().map(|plan| plan.is_users),
         "compared": desk.compared, "marked": desk.marked,
         "follows": shell.chat().read(cx).follows(),
     })

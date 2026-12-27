@@ -591,8 +591,6 @@ pub enum RequestKind {
         can_choose_many: bool,
         can_write: bool,
     },
-    /// The storyboard in the plan waits for a yes.
-    Storyboard,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -611,10 +609,11 @@ pub struct Plan {
     /// The ids of those that would help.
     pub skills: Vec<String>,
     pub beats: Vec<Beat>,
-    pub is_approved: bool,
+    /// The user changed the shots, and the agent follows them.
+    pub is_users: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Beat {
     pub start: f64,
     pub end: f64,
@@ -629,8 +628,8 @@ pub struct Beat {
 /// A shot as the user wants it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EditedBeat {
-    /// Its place in the storyboard as it was proposed. None for a new one.
-    pub of: Option<usize>,
+    /// The shot as it was. None for a new one.
+    pub of: Option<Beat>,
     pub start: f64,
     pub end: f64,
     pub title: String,
@@ -652,13 +651,6 @@ pub enum Reply {
     Choices(Vec<usize>),
     Text(String),
     Skip,
-    Storyboard {
-        is_approved: bool,
-        /// None: as they were proposed.
-        beats: Option<Vec<EditedBeat>>,
-        /// What should be different.
-        note: Option<String>,
-    },
 }
 
 #[derive(Clone, Debug)]
@@ -715,6 +707,13 @@ pub enum Order {
     /// The brief as the user wrote it.
     Brief {
         facts: Vec<Fact>,
+    },
+    /// The storyboard as the user wants it.
+    Storyboard {
+        /// None: as they are.
+        beats: Option<Vec<EditedBeat>>,
+        /// What should be different.
+        note: Option<String>,
     },
     /// The plugins changed, and with them the skills.
     ReadSkills,

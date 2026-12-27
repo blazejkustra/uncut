@@ -2,12 +2,13 @@
 //! with the fake Claude Code.
 
 use std::fs;
+use std::path::Path;
 
 use serde_json::{Value, json};
 
 use crate::app::{App, At, middle};
 use crate::real::{clips, import};
-use crate::studio::{Studio, asks, edit, is_idle, last, reach, read, ready, say, title, until};
+use crate::studio::{Studio, edit, is_idle, reach, read, ready, say, title, until};
 
 fn beat(start: f64, end: f64, title: &str, entry: &str) -> Value {
     json!({ "start": start, "end": end, "title": title, "entry": entry, "exit": "It rests",
@@ -37,22 +38,43 @@ fn rewrite(app: &mut App, role: &str, name: &str, place: usize, words: &str) {
     app.write(words);
 }
 
+/// The fake reads the file as soon as it is there, so it has to be whole then.
+fn play(path: &Path, steps: &Value) {
+    let aside = path.with_extension("part");
+    fs::write(&aside, steps.to_string()).unwrap();
+    fs::rename(aside, path).unwrap();
+}
+
+/// What the user wrote reached the agent, with the answer of its next tool.
+fn told_of(studio: &Studio, words: &str) -> bool {
+    let results = studio.results();
+    results
+        .last()
+        .is_some_and(|it| it.to_string().contains(words))
+}
+
 #[test]
-fn a_storyboard_and_a_brief_are_changed_by_hand() {
+fn a_storyboard_and_a_brief_are_changed_by_hand_while_the_agent_works() {
     let brief = json!({ "tool": "brief_write", "args": {
         "film": "A road trip in 15 seconds", "type": "vlog", "duration": "15 s", "audience": "Friends",
         "formats": ["16:9"], "assets": [], "visual": "Warm and calm", "hardLines": [], "deliverables": [],
     } });
     let propose = json!({ "tool": "storyboard_propose", "args": storyboard() });
-    let plan = json!([[brief, propose, { "text": "I build it now." }], [propose, { "text": "I change it." }]]);
-    let studio = Studio::new(&plan);
+    let studio = Studio::new(&json!([]));
+    let go = studio.place.path().join("go.json");
+    let more = studio.place.path().join("more.json");
+    let plan = json!([[brief, propose, { "text": "I build it now." }, { "await": go }]]);
+    fs::write(studio.place.path().join("plan.json"), plan.to_string()).unwrap();
     let clip = studio.place.clip("shot.mp4", 4);
     let mut app = studio.open();
     ready(&mut app);
     import(&mut app, &[&clip]);
     say(&mut app, "Make a film of my road trip");
-    until(&mut app, "the storyboard", asks);
-    app.picture("plan-asked");
+    app.until("the storyboard", |app| {
+        app.says_now("Storyboard with 3 shots")
+    });
+    app.picture("plan-in-the-chat");
+    app.press("Plan");
     app.press("Edit the shots");
     rewrite(
         &mut app,
@@ -65,31 +87,31 @@ fn a_storyboard_and_a_brief_are_changed_by_hand() {
     app.picture("plan-edited");
     reach(&mut app, "Add a shot", 570.0);
     app.press("Add a shot");
-    reach(&mut app, "Add a shot", 570.0);
+    reach(&mut app, "Save the shots", 640.0);
     rewrite(&mut app, "AXTextField", "Name of the shot", 3, "Home");
-    app.press("Approve");
-    let state = until(&mut app, "the end", is_idle);
-    assert_eq!(state["chat"]["planApproved"], true, "{}", last(&state));
+    let wish = "What should be different";
+    rewrite(&mut app, "AXTextArea", wish, 0, "Start with the sea");
+    app.picture("plan-wish");
+    app.press("Save the shots");
+    let state = until(&mut app, "the user's plan", |state| {
+        state["chat"]["planIsUsers"] == true
+    });
+    assert_eq!(state["chat"]["status"], "Working");
     let saved = planned(&studio);
-    let titles: Vec<_> = saved["beats"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|beat| &beat["title"])
-        .collect();
+    let beats = saved["beats"].as_array().unwrap().iter();
+    let titles: Vec<_> = beats.map(|beat| &beat["title"]).collect();
     assert_eq!(titles, ["The road", "The harbour", "The evening", "Home"]);
     assert_eq!(
         (&saved["beats"][0]["end"], &saved["beats"][1]["start"]),
         (&json!(2.5), &json!(2.5))
     );
-    let told = &studio.results()[1]["result"]["content"][0]["text"];
-    let told: Value = serde_json::from_str(told.as_str().unwrap()).unwrap();
-    assert_eq!(
-        (&told["approved"], &told["changedByUser"]),
-        (&json!(true), &json!(true))
-    );
-    app.picture("plan-approved");
-    app.press("Plan");
+    assert_eq!(saved["beats"][1]["purpose"], "Say where we are");
+    play(&go, &json!([read(), { "await": more }]));
+    app.until("the shots at the agent", |_| {
+        told_of(&studio, "The harbour")
+    });
+    assert!(told_of(&studio, "Start with the sea"));
+    app.picture("plan-changed");
     app.press("Edit the brief");
     rewrite(&mut app, "AXTextArea", "For", 0, "My family");
     rewrite(&mut app, "AXTextArea", "Never", 0, "No voice-over");
@@ -114,25 +136,11 @@ fn a_storyboard_and_a_brief_are_changed_by_hand() {
             &json!("vlog")
         )
     );
-    app.press("Close the plan");
-    say(&mut app, "Show me another plan");
-    until(&mut app, "the storyboard", asks);
-    rewrite(
-        &mut app,
-        "AXTextField",
-        "What should be different",
-        0,
-        "Start with the sea",
-    );
-    app.press("Ask for changes");
+    play(&more, &json!([read()]));
+    app.until("the brief at the agent", |_| {
+        told_of(&studio, "No voice-over")
+    });
     until(&mut app, "the end", is_idle);
-    let told = &studio.results()[2]["result"]["content"][0]["text"];
-    let told: Value = serde_json::from_str(told.as_str().unwrap()).unwrap();
-    assert_eq!(
-        (&told["approved"], &told["userSaid"]),
-        (&json!(false), &json!("Start with the sea"))
-    );
-    assert_eq!(planned(&studio)["status"], "declined");
 }
 
 fn scores(readability: f64) -> Value {

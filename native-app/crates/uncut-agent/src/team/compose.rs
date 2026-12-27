@@ -358,6 +358,8 @@ impl Team {
             refusals: HashMap::new(),
             work_done: WorkDone::default(),
             is_reminded: false,
+            has_gone_on: false,
+            plan_news: Default::default(),
             is_usage_old: false,
             shown_uis: 0,
             used: Default::default(),

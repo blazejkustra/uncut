@@ -2040,7 +2040,7 @@
  },
  {
   "name": "storyboard_propose",
-  "description": "Show the user your storyboard / shot list (your plan for the film) and wait for their answer: they may change the beats, approve it, or say what should be different. Build only what is approved, with the beats as the answer gives them back. Each beat: start and end in seconds, entry and exit states, purpose, real assets, the sound it lands on, and optionally a still shown with it (up to 4; docs_read production). Propose again when beats come, go or change a lot.",
+  "description": "Record your storyboard / shot list (your plan for the film) and show it in the thread. It returns at once and nobody approves it, so go on building. The user may change shots while you work: a later tool's answer then gives you theirs, which you follow. Each beat: start and end in seconds, entry and exit states, purpose, real assets, the sound it lands on, and optionally a still shown with it (up to 4; docs_read production). Propose again when the plan changes.",
   "inputSchema": {
    "type": "object",
    "required": [

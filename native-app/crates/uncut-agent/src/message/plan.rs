@@ -1,7 +1,9 @@
 //! The `<plan>` block: the brief, the storyboard and the last review.
 
 use uncut_compat::number::to_text;
-use uncut_protocol::agent::{AgentPlan, Author, Brief, Review, ReviewScores, Reviewer, Storyboard};
+use uncut_protocol::agent::{
+    AgentPlan, ApprovedBy, Author, Brief, Review, ReviewScores, Reviewer, Storyboard,
+};
 
 use super::brand::{line, listed};
 
@@ -17,6 +19,24 @@ pub fn block(plan: &AgentPlan) -> String {
         return String::new();
     }
     format!("<plan>\n{}\n</plan>", parts.join("\n"))
+}
+
+/// For an agent at work: what the user changed meanwhile.
+pub fn changed_by_user(plan: &AgentPlan, brief: bool, storyboard: bool) -> Option<String> {
+    let brief = plan.brief.as_ref().filter(|_| brief).map(self::brief);
+    let storyboard = plan.storyboard.as_ref().filter(|_| storyboard);
+    let storyboard = storyboard.map(self::storyboard);
+    let what = match (&brief, &storyboard) {
+        (Some(_), Some(_)) => "brief and the storyboard",
+        (Some(_), None) => "brief",
+        (None, Some(_)) => "storyboard",
+        (None, None) => return None,
+    };
+    let now: Vec<_> = brief.into_iter().chain(storyboard).collect();
+    Some(format!(
+        "The user changed the {what} while you work. Follow it from now on, over what you planned:\n<plan>\n{}\n</plan>",
+        now.join("\n")
+    ))
 }
 
 fn brief(brief: &Brief) -> String {
@@ -46,6 +66,10 @@ fn storyboard(storyboard: &Storyboard) -> String {
     let note = note
         .map(|note| format!("; the user said: {note}"))
         .unwrap_or_default();
+    let whose = match storyboard.approved_by {
+        Some(ApprovedBy::User) => "your plan, changed by the user",
+        _ => "your plan",
+    };
     let beats = storyboard.beats.iter().enumerate().map(|(index, beat)| {
         let assets = match beat.assets.is_empty() {
             true => String::new(),
@@ -68,7 +92,7 @@ fn storyboard(storyboard: &Storyboard) -> String {
     });
     let beats = beats.collect::<Vec<_>>().join("\n");
     format!(
-        "Storyboard (your plan{note}): {}\n{beats}",
+        "Storyboard ({whose}{note}): {}\n{beats}",
         storyboard.summary
     )
 }

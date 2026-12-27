@@ -428,12 +428,12 @@ impl Team {
             let why = known.unwrap_or_else(|| format!("Codex stopped: {said}"));
             return self.finish(agent, Ended::failed(why));
         }
-        let was_reminded = running.is_reminded;
+        let has_gone_on = running.has_gone_on;
         if let Some(reminder) = self.reminder(agent) {
             let input = json!([{ "type": "text", "text": reminder, "text_elements": [] }]);
             return self.start_codex_turn(id, input);
         }
-        let seconds = result["durationMs"].as_f64().filter(|_| !was_reminded);
+        let seconds = result["durationMs"].as_f64().filter(|_| !has_gone_on);
         self.tidy_up(agent, seconds);
     }
 

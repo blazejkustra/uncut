@@ -360,7 +360,15 @@ impl ToolCaller {
         }
     }
 
-    /// The agent's next answer from Uncut says which calls failed because of their short names.
+    /// Whether the user changed the shots and the agent hasn't been told.
+    pub async fn has_unread_storyboard(&self) -> bool {
+        self.with_running(|running| running.plan_news.storyboard)
+            .await
+            .unwrap_or_default()
+    }
+
+    /// The agent's next answer from Uncut says which calls failed because of their short names, and
+    /// what the user changed in the plan meanwhile.
     async fn with_note(&self, mut answer: ToolAnswer) -> ToolAnswer {
         let bare = self.with_turn(|team, agent| {
             let running = team
@@ -368,12 +376,13 @@ impl ToolCaller {
                 .and_then(|member| member.running.as_mut());
             let bare = running.map(|running| std::mem::take(&mut running.bare_calls));
             team.publish();
-            bare.unwrap_or_default()
+            (bare.unwrap_or_default(), team.take_plan_news(agent))
         });
-        let bare = bare.await.unwrap_or_default();
+        let (bare, changed) = bare.await.unwrap_or_default();
         if !bare.is_empty() {
             answer.parts.push(ToolPart::Text(short_names_failed(&bare)));
         }
+        answer.parts.extend(changed.map(ToolPart::Text));
         answer
     }
 }

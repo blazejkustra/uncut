@@ -167,11 +167,17 @@ impl Team {
     fn save_plan(&mut self, change: PlanChange) -> Result<AgentPlan, Refusal> {
         self.look();
         let folder = self.folder().ok_or_else(refusals::no_project)?;
+        let (brief, storyboard) = (change.brief.is_some(), change.storyboard.is_some());
         plan::save(&folder, change)
             .map_err(|error| refusals::failed(format!("Couldn't save the plan: {error}")))?;
         let saved = plan::load(&folder);
         if let Some(loaded) = &mut self.loaded {
             loaded.plan = Arc::new(saved.clone());
+            let members = loaded.members.iter_mut();
+            for running in members.filter_map(|member| member.running.as_mut()) {
+                running.plan_news.brief |= brief;
+                running.plan_news.storyboard |= storyboard;
+            }
         }
         self.publish();
         Ok(saved)

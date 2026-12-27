@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use uncut_compat::number::{to_fixed, to_text};
 use uncut_model::Canvas;
 use uncut_protocol::agent::{
-    AgentPlan, Brief, IntendedFinding, Review, Storyboard, StoryboardStatus, Weight,
+    AgentPlan, ApprovedBy, Brief, IntendedFinding, Review, Storyboard, Weight,
 };
 
 use super::{Claim, Measured, Shown};
@@ -151,13 +151,16 @@ fn of_storyboard(storyboard: &Storyboard) -> String {
             sound.unwrap_or_default()
         )
     });
-    let status = match storyboard.status {
-        StoryboardStatus::Approved => "approved",
-        StoryboardStatus::Declined => "declined",
-        StoryboardStatus::Proposed => "proposed",
+    let is_users = storyboard.approved_by == Some(ApprovedBy::User);
+    let whose = match is_users {
+        true => "The maker's plan, as the user changed it: the film has to follow it.",
+        false => "The maker's own plan for the film.",
     };
+    let note = storyboard.note.as_deref().filter(|note| !note.is_empty());
+    let note = note.map(|note| format!("\nThe user said about it: {}", data(note)));
     format!(
-        "<storyboard {status}>\n{}\n{}\n</storyboard>",
+        "<storyboard>\n{whose}{}\n{}\n{}\n</storyboard>",
+        note.unwrap_or_default(),
         data(&storyboard.summary),
         beats.collect::<Vec<_>>().join("\n")
     )

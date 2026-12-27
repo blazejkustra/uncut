@@ -4,9 +4,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use uncut_ui::agent::{
-    Beat, Chip, ChipKind, Context, Critic, CriticStatus, EditUndo, Fact, Finding, Fix, Help, Now,
-    Piece, Plan, ProjectChange, Queued, Request, RequestKind, Round, Status, Still, Topic, Trouble,
-    Turn, TurnEdit, TurnStatus, UndoState,
+    Beat, Chip, ChipKind, Context, Critic, CriticStatus, EditUndo, Fact, Finding, Fix, Help, Note,
+    Now, Offer, Piece, Plan, ProjectChange, Queued, Request, RequestKind, Round, Status, Still,
+    Topic, Trouble, Turn, TurnEdit, TurnStatus, UndoState,
 };
 
 use super::acting::{passed, step};
@@ -149,7 +149,7 @@ fn plan() -> Plan {
                 "blue-hour",
             ),
         ],
-        is_approved: false,
+        is_users: false,
     }
 }
 
@@ -393,7 +393,11 @@ impl Actors {
                     "media_look",
                     "Six of them are steady enough.",
                 )),
-                said("I would tell it in six shots, in the order of the light."),
+                said("I tell it in six shots, in the order of the light."),
+                Piece::Note(Note {
+                    text: "Storyboard with 6 shots".to_string(),
+                    offer: Some(Offer::ShowPlan),
+                }),
             ],
         );
         asked.status = TurnStatus::Running;
@@ -401,10 +405,8 @@ impl Actors {
             stage.count = 1;
             stage.state.plan = Some(Arc::new(plan()));
             stage.state.turns.push(Arc::new(asked));
+            stage.state.agents[0].status = Status::Working;
         });
-        let kind = RequestKind::Storyboard;
-        let text = "Build this storyboard?".to_string();
-        self.ask("agent-1", request("storyboard", (text, kind, None)));
     }
 
     fn set_limit(&self) {

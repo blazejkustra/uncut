@@ -16,8 +16,12 @@ use super::alarms::Alarm;
 use crate::cleanup;
 use crate::hosts::{TurnEnd, on_project};
 use crate::message::nudge::{self, Finished};
+use crate::message::plan::changed_by_user;
 use crate::notes::note_since;
 use crate::session::writing::{is_uncuts, settle_items};
+
+const FOLLOW_THE_PLAN: &str =
+    "Change what no longer follows it, then finish. Say in your reply what you changed for it.";
 
 /// How a turn ended.
 #[derive(Debug)]
@@ -150,13 +154,34 @@ impl Team {
         Some(shown.map_or(loaded.view.revision, |view| view.revision))
     }
 
-    /// What a turn that built a video without the critic is told, once.
+    /// What a turn at its end still has to do: follow what the user changed in the plan, or ask the
+    /// critic, once.
     pub(super) fn reminder(&mut self, agent: &str) -> Option<String> {
+        if self.member(agent)?.running.as_ref()?.is_stopped {
+            return None;
+        }
+        let changed = self.take_plan_news(agent);
+        let more = changed
+            .map(|changed| format!("{changed}\n{FOLLOW_THE_PLAN}"))
+            .or_else(|| self.critic_reminder(agent))?;
+        self.member_mut(agent)?.running.as_mut()?.has_gone_on = true;
+        Some(more)
+    }
+
+    /// What the user changed in the plan and the agent doesn't know yet, in words.
+    pub(super) fn take_plan_news(&mut self, agent: &str) -> Option<String> {
+        let plan = self.loaded.as_ref()?.plan.clone();
+        let running = self.member_mut(agent)?.running.as_mut()?;
+        let news = std::mem::take(&mut running.plan_news);
+        changed_by_user(&plan, news.brief, news.storyboard)
+    }
+
+    fn critic_reminder(&mut self, agent: &str) -> Option<String> {
         let plan = self.loaded.as_ref()?.plan.clone();
         let member = self.member_mut(agent)?;
         let turn = member.running_turn()?.clone();
         let running = member.running.as_mut()?;
-        if running.is_reminded || running.is_stopped {
+        if running.is_reminded {
             return None;
         }
         let done = running.work_done;

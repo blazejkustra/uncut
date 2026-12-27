@@ -35,7 +35,7 @@ pub use self::composer::{
 pub use self::models::model_button;
 pub use self::plan::PlanPage;
 pub use self::suggest::{item_chip, moment_chip, words_chip};
-use crate::agent::{Agent, Piece, Reply, Request, RequestKind, Turn, linked, whole_words};
+use crate::agent::{Agent, Piece, Reply, Request, Turn, linked, whole_words};
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::parts::{Button, Look as _, Scrollbar, nothing};
@@ -58,8 +58,6 @@ pub struct Chat {
     texts: HashMap<(String, usize), Written>,
     answer: dock::Draft,
     clock: Option<Task<()>>,
-    /// The storyboard request that opened the plan.
-    plan_asked: Option<String>,
     /// The answer after which the user doesn't want to hear of a forgotten chat.
     is_told: Option<String>,
 }
@@ -108,7 +106,6 @@ impl Chat {
             texts: HashMap::new(),
             answer: dock::Draft::new(words),
             clock: None,
-            plan_asked: None,
             is_told: None,
         }
     }
@@ -136,22 +133,7 @@ impl Chat {
         let top = self.request(cx);
         self.answer.switch(top.as_deref(), window, cx);
         self.tick(window, cx);
-        self.open_plan(cx);
         cx.notify();
-    }
-
-    /// A storyboard that waits for a yes opens by itself, once.
-    fn open_plan(&mut self, cx: &mut Context<Self>) {
-        let asks = self
-            .request(cx)
-            .filter(|it| matches!(it.kind, RequestKind::Storyboard))
-            .map(|it| it.id.clone());
-        if asks != self.plan_asked {
-            let shows = asks.is_some();
-            self.plan_asked = asks;
-            let desk = self.models.desk.clone();
-            desk.update(cx, |desk, cx| desk.show_plan(shows, cx));
-        }
     }
 
     fn follow(&self, turns: &[Arc<Turn>]) {
@@ -247,7 +229,6 @@ impl Chat {
             return false;
         };
         let reply = match (&request.kind, is_yes) {
-            (RequestKind::Storyboard, _) => Some(self.storyboard_reply(&request, is_yes, cx)),
             (_, true) => self.answer.reply(&request, cx),
             (_, false) => Some(Reply::No),
         };

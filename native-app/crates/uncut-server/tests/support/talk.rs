@@ -112,6 +112,11 @@ impl Talk {
         }
     }
 
+    /// The steps that a turn awaits under this name.
+    pub fn play(&self, name: &str, steps: &Value) {
+        play_at(&self.server.folder.path().join(name), steps);
+    }
+
     /// What the tools answered so far.
     pub fn answers(&self) -> Vec<Answered> {
         let lines = self.lines("results.jsonl").into_iter();
@@ -121,6 +126,13 @@ impl Talk {
     pub fn prompts(&self) -> Vec<Value> {
         self.lines("prompts.jsonl")
     }
+}
+
+/// The fake reads the file as soon as it is there, so it has to be whole then.
+fn play_at(path: &Path, steps: &Value) {
+    let aside = path.with_extension("part");
+    fs::write(&aside, steps.to_string()).unwrap();
+    fs::rename(aside, path).unwrap();
 }
 
 /// What a tool answered.
