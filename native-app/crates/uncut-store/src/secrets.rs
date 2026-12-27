@@ -2,14 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs::{self, File, OpenOptions};
-use std::io::{ErrorKind, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
-
-use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
 /// Doesn't print itself.
 #[derive(Clone, PartialEq, Eq)]
@@ -40,7 +33,7 @@ pub struct SecretProblem(pub String);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SecretPlace {
     Keychain,
-    File,
+    /// Never in a file: where there is no Keychain, keys are asked for again.
     Memory,
 }
 
@@ -91,114 +84,6 @@ impl SecretStore for SecretsInMemory {
     }
 }
 
-/// A file that only its user can read, for systems without a Keychain.
-pub struct SecretFile {
-    path: PathBuf,
-    /// Held while the file is read, changed and written.
-    changing: Mutex<()>,
-}
-
-#[derive(Default, Serialize, Deserialize)]
-struct Kept {
-    version: u32,
-    secrets: BTreeMap<String, String>,
-}
-
-const USER_ONLY: u32 = 0o600;
-const OTHERS: u32 = 0o077;
-
-impl SecretFile {
-    pub fn at(path: PathBuf) -> Self {
-        Self {
-            path,
-            changing: Mutex::default(),
-        }
-    }
-
-    fn read(&self) -> Result<Kept, SecretProblem> {
-        let metadata = match fs::symlink_metadata(&self.path) {
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Kept::default()),
-            metadata => metadata.map_err(|error| self.problem(&error))?,
-        };
-        if !metadata.is_file() {
-            return Err(self.problem(&"it isn't a regular file"));
-        }
-        if metadata.permissions().mode() & OTHERS != 0 {
-            let user_only = fs::Permissions::from_mode(USER_ONLY);
-            fs::set_permissions(&self.path, user_only).map_err(|error| self.problem(&error))?;
-            tracing::warn!("others could read {}: not any more", self.path.display());
-        }
-        let text = fs::read_to_string(&self.path).map_err(|error| self.problem(&error))?;
-        serde_json::from_str(&text).map_err(|_| self.problem(&"it's damaged"))
-    }
-
-    fn change(&self, edit: impl FnOnce(&mut Kept)) -> Result<(), SecretProblem> {
-        let _changing = self.changing.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut kept = self.read()?;
-        edit(&mut kept);
-        kept.version = 1;
-        let text =
-            serde_json::to_string(&kept).map_err(|_| self.problem(&"it can't be written"))?;
-        replace(&self.path, &text).map_err(|error| self.problem(&error))
-    }
-
-    fn problem(&self, reason: &dyn fmt::Display) -> SecretProblem {
-        SecretProblem(format!("{}: {reason}", self.path.display()))
-    }
-}
-
-/// The new file has its permissions before it has its text.
-fn replace(path: &Path, text: &str) -> std::io::Result<()> {
-    let folder = path.parent().ok_or(ErrorKind::InvalidInput)?;
-    fs::create_dir_all(folder)?;
-    let temporary = folder.join(format!(".secrets.tmp-{}", Uuid::new_v4()));
-    let mut options = OpenOptions::new();
-    let written = options
-        .write(true)
-        .create_new(true)
-        .mode(USER_ONLY)
-        .open(&temporary)
-        .and_then(|mut file| {
-            file.write_all(text.as_bytes())?;
-            file.sync_all()
-        })
-        .and_then(|()| fs::rename(&temporary, path));
-    if written.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    written?;
-    File::open(folder)?.sync_all()
-}
-
-impl SecretStore for SecretFile {
-    fn place(&self) -> SecretPlace {
-        SecretPlace::File
-    }
-
-    fn has(&self, name: &str) -> Result<bool, SecretProblem> {
-        Ok(self.read()?.secrets.contains_key(name))
-    }
-
-    fn get(&self, name: &str) -> Result<Option<Secret>, SecretProblem> {
-        Ok(self.read()?.secrets.remove(name).map(Secret))
-    }
-
-    fn set(&self, name: &str, secret: &Secret) -> Result<(), SecretProblem> {
-        self.change(|kept| {
-            kept.secrets.insert(name.into(), secret.0.clone());
-        })
-    }
-
-    fn remove(&self, name: &str) -> Result<(), SecretProblem> {
-        if !self.has(name)? {
-            return Ok(());
-        }
-        self.change(|kept| {
-            kept.secrets.remove(name);
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,43 +103,12 @@ mod tests {
     }
 
     #[test]
-    fn memory_and_file_keep_secrets() {
-        let folder = tempfile::tempdir().unwrap();
+    fn memory_keeps_secrets() {
         keeps_secrets(&SecretsInMemory::default());
-        keeps_secrets(&SecretFile::at(folder.path().join("data/secrets.json")));
     }
 
     #[test]
     fn a_secret_never_prints_itself() {
         assert_eq!(format!("{:?}", Some(Secret::new("sk-1"))), "Some(Secret)");
-    }
-
-    #[test]
-    fn only_the_user_reads_the_file() {
-        let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("secrets.json");
-        let store = SecretFile::at(path.clone());
-        let mode = || fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-        store.set("openai", &Secret::new("sk-1")).unwrap();
-        assert_eq!(mode(), USER_ONLY);
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
-        assert!(store.has("openai").unwrap());
-        assert_eq!(mode(), USER_ONLY);
-        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
-    }
-
-    #[test]
-    fn a_damaged_file_or_a_link_is_never_written_over() {
-        let folder = tempfile::tempdir().unwrap();
-        let path = folder.path().join("secrets.json");
-        fs::write(&path, "sk-not-json").unwrap();
-        let store = SecretFile::at(path.clone());
-        let problem = store.set("openai", &Secret::new("sk-1")).unwrap_err();
-        assert!(!problem.to_string().contains("sk-"));
-        assert_eq!(fs::read_to_string(&path).unwrap(), "sk-not-json");
-
-        let link = folder.path().join("link.json");
-        std::os::unix::fs::symlink(&path, &link).unwrap();
-        assert!(SecretFile::at(link).has("openai").is_err());
     }
 }

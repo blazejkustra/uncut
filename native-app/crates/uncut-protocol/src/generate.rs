@@ -25,9 +25,7 @@ pub enum KeyProvider {
 #[serde(rename_all = "lowercase")]
 pub enum KeyStorage {
     Keychain,
-    /// Only the user can read it. Where there is no Keychain.
-    File,
-    /// Gone when Uncut quits.
+    /// Gone when Uncut quits. Where there is no Keychain, this is all there is.
     Memory,
 }
 

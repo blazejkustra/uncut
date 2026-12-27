@@ -142,7 +142,6 @@ fn info(known: &Known, store: &dyn SecretStore) -> KeyInfo {
         set: store.has(entry_of(known.provider)).unwrap_or_default(),
         storage: match store.place() {
             SecretPlace::Keychain => KeyStorage::Keychain,
-            SecretPlace::File => KeyStorage::File,
             SecretPlace::Memory => KeyStorage::Memory,
         },
         used_by: known.used_by.iter().map(|user| (*user).into()).collect(),

@@ -210,7 +210,7 @@ impl Service {
         index.follow(&analyses, runtime.handle());
         let recent_media = RecentMediaIndex::new(&options.data_folder, Arc::clone(&shown));
         let links = LinkImports::new(Arc::clone(&plugins), Arc::clone(&programs), &order);
-        let keys = options.key_place.store(&options.data_folder);
+        let keys = options.key_place.store();
         let sounds = Sounds::new(sounds::Start {
             data_folder: &options.data_folder,
             places: options.sound_places,

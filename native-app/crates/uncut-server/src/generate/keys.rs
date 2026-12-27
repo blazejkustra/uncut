@@ -1,15 +1,11 @@
-use std::path::Path;
 use std::sync::Arc;
 
 use uncut_store::{SecretStore, SecretsInMemory};
 
-#[cfg(not(target_os = "macos"))]
-const FILE: &str = "service-keys.json";
-
 /// Where the user's keys are kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyPlace {
-    /// The Keychain, or a file that only the user can read where there is none.
+    /// The Keychain. Where there is none, the same as `Memory`.
     OfTheSystem,
     /// Gone with the service.
     Memory,
@@ -25,9 +21,9 @@ impl KeyPlace {
     }
 
     /// Nothing is opened before a key is asked for.
-    pub(crate) fn store(self, data_folder: &Path) -> Arc<dyn SecretStore> {
+    pub(crate) fn store(self) -> Arc<dyn SecretStore> {
         match self {
-            Self::OfTheSystem => of_the_system(data_folder),
+            Self::OfTheSystem => of_the_system(),
             Self::Memory => Arc::new(SecretsInMemory::default()),
         }
     }
@@ -35,7 +31,7 @@ impl KeyPlace {
 
 /// Development builds never meet the keys of an installed Uncut.
 #[cfg(target_os = "macos")]
-fn of_the_system(_: &Path) -> Arc<dyn SecretStore> {
+fn of_the_system() -> Arc<dyn SecretStore> {
     Arc::new(if option_env!("UNCUT_RELEASE").is_some() {
         uncut_mac::Keychain::of_uncut()
     } else {
@@ -44,6 +40,18 @@ fn of_the_system(_: &Path) -> Arc<dyn SecretStore> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn of_the_system(data_folder: &Path) -> Arc<dyn SecretStore> {
-    Arc::new(uncut_store::SecretFile::at(data_folder.join(FILE)))
+fn of_the_system() -> Arc<dyn SecretStore> {
+    Arc::new(SecretsInMemory::default())
+}
+
+#[cfg(all(test, not(target_os = "macos")))]
+mod tests {
+    use uncut_store::SecretPlace;
+
+    use super::*;
+
+    #[test]
+    fn keys_are_never_written_down_without_a_keychain() {
+        assert_eq!(KeyPlace::OfTheSystem.store().place(), SecretPlace::Memory);
+    }
 }

@@ -25,6 +25,6 @@ pub use open_project::{HistoryEntry, Loaded, OpenProject, Restored};
 pub use outside::outside_lines;
 pub use projects::{NewProject, Projects};
 pub use recents::{RecentProject, Recents};
-pub use secrets::{Secret, SecretFile, SecretPlace, SecretProblem, SecretStore, SecretsInMemory};
+pub use secrets::{Secret, SecretPlace, SecretProblem, SecretStore, SecretsInMemory};
 pub use session::EditingSession;
 pub use settings::{InstallKind, PluginApproval, PluginInstall, Settings, SettingsError};
