@@ -13,6 +13,7 @@ mod generate;
 mod help;
 mod inspector;
 mod key_form;
+mod keys;
 mod library;
 mod link;
 mod media_analysis;
@@ -36,9 +37,8 @@ use std::time::Duration;
 
 use gpui::{
     AnyElement, AppContext as _, Context, Div, DragMoveEvent, Entity, ExternalPaths, FocusHandle,
-    InteractiveElement as _, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, MouseDownEvent,
-    ParentElement as _, Render, Role, Stateful, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    InteractiveElement as _, IntoElement, MouseDownEvent, ParentElement as _, Render, Role,
+    Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 
@@ -53,6 +53,7 @@ pub use self::export::KeptExport;
 pub use self::export::{open as export, open_marked as export_marked};
 pub use self::generate::draft_of;
 use self::inspector::Inspector;
+pub use self::keys::is_typing;
 use self::library::Library;
 pub use self::library::add_to_timeline;
 pub use self::link::{open as import_from_link, open_with as import_this_link};
@@ -66,7 +67,7 @@ use crate::agent::Talk;
 use crate::analyses::Analyses;
 use crate::app::is_driven;
 use crate::clipboard::{import_copied, of_system};
-use crate::commands::{act, from_menu_bar, run};
+use crate::commands::{act, from_menu_bar};
 use crate::copies::Copies;
 use crate::desk::{Desk, Models, Section, keep_panels};
 use crate::elements::Elements;
@@ -74,7 +75,6 @@ use crate::exports::Exports;
 use crate::finder::{Finder, Links};
 use crate::host::{Outside, WindowView};
 use crate::imports::Imports;
-use crate::keymap::{Command, command_of, key_of};
 use crate::kits::Kits;
 use crate::layout::{Arrangement, Panel, TITLE_BAR};
 use crate::leaving::{self, Generations, Leave};
@@ -95,7 +95,6 @@ use crate::stills::Stills;
 use crate::theme;
 use crate::timeline::panel::TimelinePanel;
 use crate::timeline::strip::Strip;
-use crate::tool_keys::tool_of;
 use crate::transport::{Jumped, Transport};
 use crate::window_size;
 use crate::words::Words;
@@ -417,92 +416,6 @@ impl Shell {
 
     pub fn is_open(&self, cx: &gpui::App) -> bool {
         self.models.session.read(cx).open().is_some()
-    }
-
-    fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let stroke = &event.keystroke;
-        let is_covered = self.models.popups.read(cx).is_open();
-        if !self.is_open(cx) || is_covered || is_typing(window) {
-            self.keep_from_menu_bar(stroke, window, cx);
-            return;
-        }
-        if stroke.key == "tab" && stroke.modifiers.control {
-            cx.stop_propagation();
-            self.next_region(stroke.modifiers.shift, window, cx);
-            return;
-        }
-        if stroke.key == "menu" || (stroke.key == "f10" && stroke.modifiers.shift) {
-            cx.stop_propagation();
-            let lanes = self.timeline.read(cx).lanes.clone();
-            lanes.update(cx, |lanes, cx| lanes.open_selection_menu(window, cx));
-            return;
-        }
-        if self.answers_agent(stroke, cx) || rail::key(stroke, &self.models, window, cx) {
-            cx.stop_propagation();
-            return;
-        }
-        let presses_control = matches!(stroke.key.as_str(), "space" | "enter");
-        if presses_control && !self.is_between_controls(window, cx) {
-            return;
-        }
-        if self.models.slip.read(cx).is_open() {
-            cx.stop_propagation();
-            let slip = self.models.slip.clone();
-            slip.update(cx, |slip, cx| slip.key(stroke, event.is_held, window, cx));
-            return;
-        }
-        let key = key_of(stroke, self.models.host.key_code(), window);
-        let Some(command) = command_of(&key, cx) else {
-            return;
-        };
-        cx.stop_propagation();
-        if event.is_held && !repeats(command) {
-            return;
-        }
-        if command == Command::Deselect && self.leave(window, cx) {
-            return;
-        }
-        match tool_of(command) {
-            Some(tool) => self
-                .models
-                .stage
-                .update(cx, |stage, cx| stage.press_tool_key(tool, &stroke.key, cx)),
-            None => run(command, &self.models, window, cx),
-        }
-    }
-
-    /// macOS gives a key that nobody takes to the menu bar. The commands wait until the typing is
-    /// over.
-    fn keep_from_menu_bar(&self, stroke: &Keystroke, window: &Window, cx: &mut Context<Self>) {
-        let key = key_of(stroke, self.models.host.key_code(), window);
-        if stroke.modifiers.platform && command_of(&key, cx).is_some() {
-            cx.stop_propagation();
-        }
-    }
-
-    fn key_up(&mut self, event: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let key = &event.keystroke.key;
-        self.models
-            .stage
-            .update(cx, |stage, cx| stage.release_key(key, cx));
-        if matches!(key.as_str(), "left" | "right") {
-            self.models.slip.update(cx, |slip, _| slip.end());
-        }
-    }
-
-    /// The keys of a request that waits in the chat.
-    fn answers_agent(&self, stroke: &Keystroke, cx: &mut Context<Self>) -> bool {
-        let held = &stroke.modifiers;
-        let chat = self.chat.clone();
-        match stroke.key.as_str() {
-            "enter" if held.platform => chat.update(cx, |chat, cx| chat.reply(true, cx)),
-            "backspace" if held.platform => chat.update(cx, |chat, cx| chat.reply(false, cx)),
-            key if !held.modified() => match key.parse::<usize>() {
-                Ok(number @ 1..=9) => chat.update(cx, |chat, cx| chat.choose(number - 1, cx)),
-                _ => false,
-            },
-            _ => false,
-        }
     }
 
     #[cfg(feature = "driver")]
@@ -907,29 +820,6 @@ impl Shell {
             act(Act::SelectAll, &this.models, window, cx);
         }))
     }
-}
-
-/// These go on while their key is held.
-fn repeats(command: Command) -> bool {
-    use Command::{
-        FrameBack, FrameForward, NextEdit, PreviousEdit, SecondBack, SecondForward, ZoomIn, ZoomOut,
-    };
-    matches!(
-        command,
-        FrameBack
-            | FrameForward
-            | SecondBack
-            | SecondForward
-            | PreviousEdit
-            | NextEdit
-            | ZoomIn
-            | ZoomOut
-    )
-}
-
-pub fn is_typing(window: &Window) -> bool {
-    let contexts = window.context_stack();
-    contexts.iter().any(|context| context.contains("Input"))
 }
 
 impl Render for Shell {
