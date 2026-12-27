@@ -5,10 +5,14 @@ use serde_json::{Map, Value};
 
 const CLOCK_SLACK_MS: i64 = 1000;
 const DAY_MS: i64 = 86_400_000;
+const ID_FROM_PATH_LENGTH: usize = 16;
+/// Before the id of a sound in one of the user's folders.
+const IN_FOLDER: &str = "folder:";
 
 /// Compares answers. What is different in every run has to be right in its own way: an id stands for
 /// the same thing all through the session, a process id is that of the first server, a time is now,
-/// and what took time took no longer than the run.
+/// what took time took no longer than the run, and a limit ends within a day.
+#[derive(Clone)]
 pub struct Comparer {
     ids: HashMap<String, String>,
     pid: u32,
@@ -25,8 +29,12 @@ impl Comparer {
     }
 
     /// The id the server gave to what has this id in the recording.
-    pub fn own_id<'a>(&'a self, recorded: &'a str) -> &'a str {
-        self.ids.get(recorded).map_or(recorded, String::as_str)
+    pub fn own_id(&self, recorded: &str) -> String {
+        if let Some(id) = recorded.strip_prefix(IN_FOLDER) {
+            return format!("{IN_FOLDER}{}", self.own_id(id));
+        }
+        let own = self.ids.get(recorded);
+        own.cloned().unwrap_or_else(|| recorded.to_owned())
     }
 
     /// Where two answers differ first.
@@ -77,12 +85,20 @@ impl Comparer {
                     .is_some_and(|taken| self.can_have_taken(taken)),
                 _ => expected.as_f64() == actual.as_f64(),
             },
-            (Value::String(expected), Value::String(actual)) if is_uuid(expected) => {
+            (Value::String(expected), Value::String(actual)) if expected.starts_with(IN_FOLDER) => {
+                self.own_id(expected) == *actual
+            }
+            (Value::String(expected), Value::String(actual)) if is_id(expected) => {
                 self.is_same_id(expected, actual)
             }
             (Value::String(expected), Value::String(actual)) if time_of(expected).is_some() => {
-                let allowed = self.started - CLOCK_SLACK_MS..=now() + CLOCK_SLACK_MS;
-                time_of(actual).is_some_and(|time| allowed.contains(&time))
+                let latest = if key == "until" {
+                    DAY_MS
+                } else {
+                    CLOCK_SLACK_MS
+                };
+                let allowed = self.started - CLOCK_SLACK_MS..=now() + latest;
+                expected == actual || time_of(actual).is_some_and(|time| allowed.contains(&time))
             }
             _ => expected == actual,
         }
@@ -97,7 +113,7 @@ impl Comparer {
         if let Some(known) = self.ids.get(expected) {
             return known == actual;
         }
-        let is_new = is_uuid(actual) && !self.ids.values().any(|known| known == actual);
+        let is_new = is_id(actual) && !self.ids.values().any(|known| known == actual);
         self.ids.insert(expected.to_string(), actual.to_string());
         is_new
     }
@@ -106,6 +122,18 @@ impl Comparer {
 fn now() -> i64 {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
     since.map_or(0, |since| since.as_millis() as i64)
+}
+
+fn is_id(text: &str) -> bool {
+    is_uuid(text) || is_made_from_path(text)
+}
+
+/// Such an id is the start of the hash of a path, and every run has folders of its own.
+fn is_made_from_path(text: &str) -> bool {
+    text.len() == ID_FROM_PATH_LENGTH
+        && text
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn is_uuid(text: &str) -> bool {

@@ -18,5 +18,5 @@ serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 tokio-tungstenite.workspace = true
-uncut-media.workspace = true
+uncut-media = { workspace = true, features = ["test-support"] }
 uncut-server.workspace = true

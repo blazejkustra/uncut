@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -9,15 +10,28 @@ use tempfile::TempDir;
 use crate::accepted::Accepted;
 use crate::compare::Comparer;
 use crate::connection::{Connection, Frame, Kind};
-use crate::recording::{Line, Said};
-use crate::server::Server;
+use crate::recording::{Line, Placed, Said};
+use crate::server::{Around, Server};
+use crate::sounds;
 
 const FIRST: &str = "first";
 const PROJECT_FEED: &str = "project.subscribe";
 const IMPORT_FEED: &str = "media.jobs";
 const EXPORT_FEED: &str = "export.jobs";
 const MAKING_FEED: &str = "generate.jobs";
-const FEEDS: [&str; 4] = [PROJECT_FEED, IMPORT_FEED, EXPORT_FEED, MAKING_FEED];
+const LINK_FEED: &str = "link.jobs";
+const FOOTAGE_FEED: &str = "footage.status";
+const FEEDS: [&str; 6] = [
+    PROJECT_FEED,
+    IMPORT_FEED,
+    EXPORT_FEED,
+    MAKING_FEED,
+    LINK_FEED,
+    FOOTAGE_FEED,
+];
+/// How many states these tell on the way depends on the speed of the machine. The recording has
+/// those it waited for.
+const FEEDS_THAT_SETTLE: [&str; 2] = [LINK_FEED, FOOTAGE_FEED];
 /// Where the plugins inside the native app are shown to be.
 const BUNDLED: &str = "builtin:";
 
@@ -27,10 +41,9 @@ type RequestId<'a> = (&'a str, u64);
 pub struct Replay<'a> {
     accepted: &'a Accepted,
     program: Option<&'a Path>,
-    judge: PathBuf,
+    around: Around,
     work: TempDir,
-    /// The home of the servers, with their data in it.
-    home: TempDir,
+    _home: TempDir,
     places: Vec<(&'static str, String)>,
 }
 
@@ -60,21 +73,30 @@ impl<'a> Replay<'a> {
         fs::create_dir(home.path().join("Movies"))?;
         let judge = judge.canonicalize()?;
         let data = home.path().canonicalize()?.join(FIRST);
+        let work_folder = work.path().canonicalize()?;
+        let around = Around {
+            judge: judge.clone(),
+            home: home.path().to_path_buf(),
+            programs: work_folder.join("bin"),
+            media: media.join("media"),
+            sounds: sounds::start(&judge.join("sounds.json"))?,
+        };
         let places = vec![
-            ("<work>", text_of(&work.path().canonicalize()?)),
+            ("<work>", text_of(&work_folder)),
             ("<reference>", text_of(&media.canonicalize()?)),
             ("<home>", text_of(home.path())),
             ("<data>", text_of(&data)),
             ("<judge>", text_of(&judge)),
             ("<bundled>", BUNDLED.into()),
             ("<host>", host_name()),
+            ("<sounds>", around.sounds.clone()),
         ];
         Ok(Self {
             accepted,
             program,
-            judge,
+            around,
             work,
-            home,
+            _home: home,
             places,
         })
     }
@@ -103,7 +125,7 @@ impl<'a> Replay<'a> {
     }
 
     fn start_server(&self, name: &str) -> Result<Server> {
-        Server::start(self.program, &self.judge, self.home.path(), name)
+        Server::start(self.program, &self.around, name)
     }
 
     /// Puts this run's folders in place of `<work>` and the like.
@@ -122,6 +144,23 @@ impl<'a> Replay<'a> {
             }
             _ => value.clone(),
         }
+    }
+
+    fn place(&self, file: &Placed) -> Result<()> {
+        let path = self.filled(&json!(file.path));
+        let path = Path::new(path.as_str().context("no path")?);
+        fs::create_dir_all(path.parent().context("no folder")?)?;
+        match &file.text {
+            Some(text) => {
+                let text = self.filled(&json!(text));
+                fs::write(path, text.as_str().unwrap_or_default())?;
+            }
+            None => fs::write(path, sounds::tone())?,
+        }
+        if file.runs {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
+        }
+        Ok(())
     }
 
     /// The projects the recorded session broke by hand before it opened them.
@@ -169,6 +208,7 @@ impl<'a> Session<'a> {
             Said::Reply(value) => (Kind::Reply, value),
             Said::Error(value) => (Kind::Error, value),
             Said::Event(value) => (Kind::Event, value),
+            Said::File(file) => return self.replay.place(file),
         };
         let method = *self.methods.get(&request).context("an answer to nothing")?;
         if self.replay.accepted.waits(method) {
@@ -176,6 +216,9 @@ impl<'a> Session<'a> {
         }
         if is_in_between(method, expected) {
             return Ok(());
+        }
+        if FEEDS_THAT_SETTLE.contains(&method) {
+            return self.wait_until_settled(line, method, expected);
         }
         let frame = self.next_frame(line, method)?;
         let found = self
@@ -190,8 +233,10 @@ impl<'a> Session<'a> {
             self.replay.write_broken_projects()?;
         }
         let mut payload = self.replay.filled(payload);
-        if let Some(id) = payload["jobId"].as_str() {
-            payload["jobId"] = json!(self.comparer.own_id(id));
+        for key in ["jobId", "id"] {
+            if let Some(id) = payload[key].as_str() {
+                payload[key] = json!(self.comparer.own_id(id));
+            }
         }
         self.connection_of(line)?.request(line.id, method, &payload)
     }
@@ -223,6 +268,34 @@ impl<'a> Session<'a> {
                 self.follow_import(&frame.value)?;
             } else {
                 self.follow_export(&frame.value)?;
+            }
+        }
+    }
+
+    /// Passes over what is told until it is what the recording waited for.
+    fn wait_until_settled(&mut self, line: &Line, method: &str, expected: &Value) -> Result<()> {
+        let mut expected = self.replay.filled(expected);
+        for key in self.replay.accepted.absent_from(method) {
+            for item in expected.as_array_mut().into_iter().flatten() {
+                item.as_object_mut().map(|item| item.remove(key));
+            }
+        }
+        let mut last = None;
+        loop {
+            let Ok(frame) = self.connection_of(line)?.next_for(line.id) else {
+                let last = last.unwrap_or_else(|| "nothing came".to_owned());
+                self.count(line, method, Some(format!("never settled: {last}")));
+                return Ok(());
+            };
+            let mut comparer = self.comparer.clone();
+            last = comparer.difference(
+                &without_revision(&expected),
+                &without_revision(&frame.value),
+            );
+            if last.is_none() {
+                self.comparer = comparer;
+                self.count(line, method, None);
+                return Ok(());
             }
         }
     }
@@ -299,6 +372,9 @@ impl<'a> Session<'a> {
     fn require_silence(&mut self) -> Result<()> {
         for frame in self.first.leftovers()? {
             let method = self.methods.get(&(FIRST, frame.id)).copied();
+            if method.is_some_and(|method| FEEDS_THAT_SETTLE.contains(&method)) {
+                continue;
+            }
             let shown = format!(
                 "at the end {} said more than in the recording: {}",
                 method.unwrap_or("nothing asked for"),
@@ -308,6 +384,15 @@ impl<'a> Session<'a> {
         }
         Ok(())
     }
+}
+
+/// A revision counts the changes, also those on the way.
+fn without_revision(state: &Value) -> Value {
+    let mut state = state.clone();
+    if let Some(fields) = state.as_object_mut() {
+        fields.remove("revision");
+    }
+    state
 }
 
 /// Which counts between the first and the last are told depends on the speed of the machine.

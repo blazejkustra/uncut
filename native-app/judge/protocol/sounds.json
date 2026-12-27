@@ -1,0 +1,108 @@
+{
+  "tone": "A square wave of 440 Hz and half a second as a WAV file: 8000 samples a second, 8 bits, mono. A sample is 200 when (sample * 880 / 8000) rounded down is even, else 56.",
+  "answers": [
+    {
+      "path": "/v1/audio/",
+      "with": "q=quiet",
+      "json": { "result_count": 0, "page_count": 0, "results": [] }
+    },
+    {
+      "path": "/v1/audio/",
+      "with": "q=broken",
+      "status": 500,
+      "json": { "detail": "no" }
+    },
+    {
+      "path": "/v1/audio/",
+      "with": "q=odd",
+      "json": { "result_count": "many", "results": [7, { "id": "../../x", "license": "cc0", "url": "{base}/tone.wav" }, { "id": "a1", "license": ["cc0"], "url": "{base}/tone.wav" }] }
+    },
+    {
+      "path": "/v1/audio/",
+      "with": "q=enough",
+      "status": 429,
+      "headers": { "retry-after": "40" },
+      "json": { "detail": "Request was throttled." }
+    },
+    {
+      "path": "/v1/audio/",
+      "headers": { "x-ratelimit-available-anon_sustained": "142", "x-ratelimit-available-anon_burst": "18" },
+      "json": {
+        "result_count": 240,
+        "page_count": 12,
+        "results": [
+          {
+            "id": "eab8a6e2-0ac8-4615-9e0d-ebde30523783",
+            "title": "Deep Whoosh #1",
+            "foreign_landing_url": "https://freesound.org/people/Kinoton/sounds/351256",
+            "url": "{base}/tone.wav",
+            "creator": "Kinoton",
+            "creator_url": "https://freesound.org/people/Kinoton",
+            "license": "cc0",
+            "license_version": "1.0",
+            "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+            "provider": "freesound",
+            "filetype": "wav",
+            "duration": 3155,
+            "tags": [{ "name": "whoosh" }, { "name": "swoosh" }],
+            "attribution": "\"Deep Whoosh #1\" by Kinoton is marked with CC0 1.0."
+          },
+          {
+            "id": "b0000000-0000-0000-0000-000000000001",
+            "title": "Bôom / ../ of <b>doom</b>",
+            "foreign_landing_url": "https://example.com/boom",
+            "url": "{base}/tone.wav",
+            "creator": "Zoë",
+            "license": "by",
+            "license_version": "4.0",
+            "license_url": "https://creativecommons.org/licenses/by/4.0/",
+            "provider": "jamendo",
+            "filetype": "wav",
+            "duration": 500,
+            "tags": null
+          },
+          { "id": "c0000000-0000-0000-0000-000000000002", "title": "Not for sale", "foreign_landing_url": "https://example.com/c", "url": "{base}/tone.wav", "license": "by-nc", "license_version": "4.0" },
+          { "id": "c0000000-0000-0000-0000-000000000003", "title": "Sampled", "foreign_landing_url": "https://example.com/d", "url": "{base}/tone.wav", "license": "sampling+", "license_version": "1.0" },
+          { "id": "c0000000-0000-0000-0000-000000000004", "title": "Shared alike", "foreign_landing_url": "https://example.com/e", "url": "{base}/tone.wav", "license": "by-sa", "license_version": "4.0" },
+          { "id": "c0000000-0000-0000-0000-000000000005", "title": "Nobody says", "foreign_landing_url": "https://example.com/f", "url": "{base}/tone.wav" },
+          { "id": "c0000000-0000-0000-0000-000000000006", "title": "In the open", "foreign_landing_url": "https://example.com/g", "url": "http://cdn.example.com/x.mp3", "license": "cc0", "license_version": "1.0" }
+        ]
+      }
+    },
+    {
+      "path": "/v1/audio/c0000000-0000-0000-0000-000000000002/",
+      "json": { "id": "c0000000-0000-0000-0000-000000000002", "title": "Not for sale", "foreign_landing_url": "https://example.com/c", "url": "{base}/tone.wav", "license": "by-nc", "license_version": "4.0" }
+    },
+    {
+      "path": "/v1/audio/d0000000-0000-0000-0000-000000000001/",
+      "json": { "id": "d0000000-0000-0000-0000-000000000001", "title": "Asked for by its id", "foreign_landing_url": "https://example.com/h", "url": "{base}/moved.wav", "creator": "Somebody", "license": "by", "license_version": "3.0", "license_url": "https://creativecommons.org/licenses/by/3.0/", "filetype": "wav", "duration": 500 }
+    },
+    {
+      "path": "/v1/audio/d0000000-0000-0000-0000-000000000002/",
+      "json": { "id": "d0000000-0000-0000-0000-000000000002", "title": "A page and no sound", "foreign_landing_url": "https://example.com/i", "url": "{base}/page.wav", "license": "cc0", "license_version": "1.0", "filetype": "wav" }
+    },
+    {
+      "path": "/apiv2/search/text/",
+      "json": {
+        "count": 3,
+        "results": [
+          {
+            "id": 534387,
+            "name": "bruh.wav",
+            "username": "Autellaem",
+            "license": "http://creativecommons.org/licenses/by/4.0/",
+            "previews": { "preview-hq-mp3": "{base}/tone.wav" },
+            "url": "https://freesound.org/people/Autellaem/sounds/534387/",
+            "duration": 0.5,
+            "tags": ["meme", "voice"]
+          },
+          { "id": 2, "name": "nc", "username": "x", "license": "https://creativecommons.org/licenses/by-nc/4.0/", "previews": { "preview-hq-mp3": "{base}/tone.wav" }, "url": "https://freesound.org/people/x/sounds/2/" },
+          { "id": 3, "name": "no licence", "username": "x", "previews": { "preview-hq-mp3": "{base}/tone.wav" }, "url": "https://freesound.org/people/x/sounds/3/" }
+        ]
+      }
+    },
+    { "path": "/moved.wav", "status": 302, "headers": { "location": "{base}/tone.wav" } },
+    { "path": "/page.wav", "headers": { "content-type": "text/html" }, "json": "<html>" },
+    { "path": "/tone.wav", "tone": true }
+  ]
+}

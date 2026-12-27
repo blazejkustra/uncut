@@ -20,6 +20,17 @@ pub enum Said {
     Reply(Value),
     Error(Value),
     Event(Value),
+    File(Placed),
+}
+
+/// A file that has to be there from now on.
+#[derive(Deserialize)]
+pub struct Placed {
+    pub path: String,
+    /// None is the tone of protocol/sounds.json.
+    pub text: Option<String>,
+    #[serde(default)]
+    pub runs: bool,
 }
 
 /// One line of a recording. Its number counts from 1.

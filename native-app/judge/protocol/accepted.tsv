@@ -3,3 +3,4 @@
 # "waits <lane>": the method is refused as not available until that lane builds it. The line has to go then.
 server.hello	absent node	DESIGN.md section 13, item 7: there is no Node to name.
 server.hello	absent graphicToken	DESIGN.md section 13, item 1: graphics are drawn natively, so no page needs a token.
+link.jobs	absent status	A job that ended has no status. The TypeScript server writes it as null, against its own contract.

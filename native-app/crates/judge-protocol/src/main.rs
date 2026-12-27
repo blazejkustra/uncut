@@ -8,6 +8,7 @@ mod media;
 mod recording;
 mod replay;
 mod server;
+mod sounds;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -19,6 +20,8 @@ use crate::accepted::Accepted;
 use crate::replay::Replay;
 
 const SESSIONS: [&str; 2] = ["session.jsonl", "plugins.jsonl"];
+/// Needs a server that asks the judge for sounds, which only the one built into it does.
+const LIBRARY: &str = "library.jsonl";
 const JUDGE_FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../judge");
 
 #[derive(Parser)]
@@ -39,7 +42,7 @@ fn main() -> ExitCode {
         return code;
     }
     if server::is_asked_to_serve() {
-        return uncut_server::cli::run();
+        return uncut_server::cli::run_with(server::with_sounds_of_the_judge);
     }
     match run(Cli::parse()) {
         Ok(true) => ExitCode::SUCCESS,
@@ -56,7 +59,9 @@ fn run(cli: Cli) -> Result<bool> {
     let accepted = Accepted::read(&folder.join("accepted.tsv"))?;
     let media = media::make(&folder.join("media.json"))?;
     let recordings = if cli.recordings.is_empty() {
-        SESSIONS.map(|name| folder.join(name)).to_vec()
+        let library = cli.server.is_none().then_some(LIBRARY);
+        let names = SESSIONS.into_iter().chain(library);
+        names.map(|name| folder.join(name)).collect()
     } else {
         cli.recordings
     };

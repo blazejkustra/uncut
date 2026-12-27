@@ -446,6 +446,15 @@ everything it answered, recorded by load/record-rpc.ts through its real WebSocke
 
 The frames differ on purpose (DESIGN.md section 7), so their contents are compared: the kind (reply,
 error or event) and the value, by the rules of section 5 with whole numbers, texts and keys exact.
+  library.jsonl   the same for the sound library, the media of other projects, the footage index and
+                  imports from links, recorded by load/record-library.ts. A line {file: {path, text?, runs?}}
+                  is a file that is there from then on; without a text it is the tone of sounds.json.
+                  test/helpers/fake-yt-dlp.ts plays yt-dlp. A sound's id with 16 hex digits is made from its
+                  path, so it is compared as an id. Of link.jobs and footage.status it has only the states
+                  the recorder waited for: the native server has to come to the same ones, in any steps.
+  sounds.json     [{path, with?, status?, headers?, json?, tone?}]: how Openverse and Freesound answer in
+                  that recording. A server on this computer plays them for both apps; {base} is its address,
+                  and <sounds> is the same in the recording.
 Only this is different in every run, and it is still checked:
   - An id of the form of a UUID may be another one, and has to stand for the same thing in the whole
     session. Requests send the server's own.
@@ -465,6 +474,7 @@ is a difference.
   node ts/player-seeks.ts              write crates/uncut-mac/tests/seeks.json: 500 places in films of the
                                        media set and what the TypeScript core shows there
   node ts/player-faults.ts             break the player in a copy; the tests of uncut-engine and uncut-mac
+  - "until", when a source takes searches again, is no more than a day away.
                                        must notice. Hold the machine's lock, it builds
 
   node ts/protocol-faults.ts           break the source of uncut-server in a copy; judge-protocol must
