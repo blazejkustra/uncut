@@ -50,8 +50,37 @@ fn check(app: &mut App) {
 }
 
 fn check_page(app: &mut App, least: usize) {
+    check_all_but(app, least, &[]);
+}
+
+fn is_same(one: &Value, other: &Value) -> bool {
+    ["role", "name", "x", "y"]
+        .iter()
+        .all(|key| one[key] == other[key])
+}
+
+/// What lies over the window: all of it is reached, and nothing of what it covers.
+fn check_over(app: &mut App, covered: &[Value]) {
+    let reached = check_all_but(app, 6, covered);
+    for control in covered
+        .iter()
+        .filter(|control| !text(control, "name").is_empty())
+    {
+        let name = text(control, "name");
+        let is_only_covered = !controls(&app.tree())
+            .iter()
+            .any(|it| text(it, "name") == name && !covered.iter().any(|one| is_same(one, it)));
+        assert!(
+            !(is_only_covered && reached.contains(&name)),
+            "Tab left for {name}"
+        );
+    }
+}
+
+fn check_all_but(app: &mut App, least: usize, covered: &[Value]) -> BTreeSet<String> {
     let tree = app.tree();
-    let controls = controls(&tree);
+    let mut controls = controls(&tree);
+    controls.retain(|control| !covered.iter().any(|it| is_same(it, control)));
     assert!(controls.len() >= least);
     for control in &controls {
         assert!(!text(control, "name").is_empty(), "no name: {control}");
@@ -78,6 +107,7 @@ fn check_page(app: &mut App, least: usize) {
         .filter(|name| !is_of_a_tile(name))
         .collect();
     assert!(missed.is_empty(), "Tab never reached {missed:?}");
+    reached
 }
 
 #[test]
@@ -100,15 +130,17 @@ fn the_mixer_and_its_panels_work_by_keyboard() {
     app.press("Add an effect to Voice");
     app.press("Voice preset, EQ and compressor");
     check(&mut app);
+    let covered = controls(&app.tree());
     app.press("EQ on Voice");
-    check(&mut app);
+    check_over(&mut app, &covered);
 }
 
 #[test]
 fn the_export_sheet_works_by_keyboard() {
     let mut app = App::film();
+    let covered = controls(&app.tree());
     app.key("cmd+e");
-    check(&mut app);
+    check_over(&mut app, &covered);
 }
 
 #[test]
@@ -157,4 +189,67 @@ fn the_timeline_is_walked_with_the_arrows() {
     assert_eq!(app.selected(), ["shot-2", "voice-2"]);
     app.key("up");
     assert_eq!(app.selected(), ["title-2"]);
+}
+
+fn focused(app: &mut App) -> String {
+    let tree = app.tree();
+    let node = tree.iter().rfind(|node| node["focused"] == true);
+    node.map_or_else(String::new, |node| text(node, "name"))
+}
+
+/// All that Tab reaches in either direction, until it has been around twice.
+fn round_trip(app: &mut App) -> BTreeSet<String> {
+    let mut reached = BTreeSet::new();
+    for key in ["tab", "shift+tab"] {
+        for _ in 0..50 {
+            app.key(key);
+            reached.insert(focused(app));
+        }
+    }
+    reached
+}
+
+#[test]
+fn a_sheet_keeps_the_keyboard_until_it_closes_and_gives_it_back() {
+    let mut app = App::film();
+    let clip = app.on_lane("V2", 40.0);
+    app.click(clip);
+    app.key("delete");
+    let revision = app.state()["project"]["revision"].clone();
+    app.focus("AXButton", "Undo");
+    let sheets = [
+        ("cmd+e", "Loudness, Normal, −14 LUFS"),
+        ("cmd+n", "Create project"),
+    ];
+    for (key, inside) in sheets {
+        app.key(key);
+        assert!(app.says(inside), "{key}");
+        let reached = round_trip(&mut app);
+        assert!(reached.contains(inside), "{key}: {reached:?}");
+        for outside in ["Undo", "Library", "Play", "Timeline"] {
+            assert!(
+                !reached.contains(outside),
+                "{key} let {outside} have the keyboard"
+            );
+        }
+        app.key("escape");
+        assert!(!app.says(inside), "{key}");
+        assert_eq!(focused(&mut app), "Undo", "{key}");
+    }
+    assert_eq!(app.state()["project"]["revision"], revision);
+}
+
+#[test]
+fn escape_closes_the_topmost_of_a_menu_over_a_sheet() {
+    let mut app = App::film();
+    app.key("cmd+e");
+    app.press("Loudness, Normal, −14 LUFS");
+    let menu = |app: &mut App| app.tree().iter().any(|node| node["role"] == "AXMenu");
+    assert!(menu(&mut app));
+    app.key("tab");
+    app.key("escape");
+    assert!(!menu(&mut app));
+    assert!(app.says("Loudness, Normal, −14 LUFS"));
+    app.key("escape");
+    assert!(!app.says("Loudness, Normal, −14 LUFS"));
 }

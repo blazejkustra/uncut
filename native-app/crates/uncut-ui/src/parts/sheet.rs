@@ -11,6 +11,8 @@ use gpui::{
     deferred, div, point, px,
 };
 
+use gpui_kit::component::FocusTrapElement as _;
+
 use super::menu::{Closed, Entry, Menu};
 use super::tip::watch_presses;
 use super::{Button, Look as _, Press, Toast, Toasts, give_up_hold, shadow, words};
@@ -105,6 +107,18 @@ impl Popups {
         let panel = self.panel.as_ref().map(|panel| panel.focus.clone());
         let sheet = self.sheets.last().map(|sheet| sheet.focus.clone());
         menu.or(panel).or(sheet)
+    }
+
+    /// Whether the keyboard is in the topmost of what lies over the panels.
+    pub fn have_focus(&self, window: &Window, cx: &App) -> bool {
+        let within = |focus: &FocusHandle| focus.contains_focused(window, cx);
+        match (&self.menu, &self.panel, self.sheets.last()) {
+            (Some(menu), ..) => menu.view.read(cx).has_focus(window, cx),
+            (None, panel, sheet) => {
+                panel.as_ref().is_some_and(|it| within(&it.focus))
+                    || sheet.is_some_and(|it| within(&it.focus))
+            }
+        }
     }
 
     /// Opens a menu under a control.
@@ -270,8 +284,6 @@ impl Popups {
 
     fn draw_panel(&self, panel: &OpenPanel, cx: &mut Context<Self>) -> AnyElement {
         let body = div()
-            .id("panel")
-            .track_focus(&panel.focus)
             .occlude()
             .popover()
             .rounded(theme::RADIUS_BLOCK)
@@ -284,7 +296,8 @@ impl Popups {
                     }
                 }
             }))
-            .child(panel.view.clone());
+            .child(panel.view.clone())
+            .focus_trap("panel", &panel.focus);
         let place = anchored()
             .position(panel.at)
             .anchor(panel.corner)
@@ -334,43 +347,22 @@ impl Popups {
         toasts.update(cx, |toasts, cx| toasts.withdraw(number, cx));
     }
 
-    fn keep_focus(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(sheet) = self.sheets.last() else {
-            return;
-        };
-        match event.keystroke.key.as_str() {
-            "tab" => {
-                let focus = sheet.focus.clone();
-                let is_back = event.keystroke.modifiers.shift;
-                cx.stop_propagation();
-                for _ in 0..MOST_CONTROLS {
-                    match is_back {
-                        true => window.focus_prev(cx),
-                        false => window.focus_next(cx),
-                    }
-                    if focus.contains_focused(window, cx) {
-                        break;
-                    }
-                }
+    fn key_in_sheet(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if event.keystroke.key == "escape" && !self.sheets.is_empty() {
+            cx.stop_propagation();
+            if !give_up_hold(window, cx) {
+                window.defer(cx, Self::close_sheet);
             }
-            "escape" => {
-                cx.stop_propagation();
-                if !give_up_hold(window, cx) {
-                    window.defer(cx, Self::close_sheet);
-                }
-            }
-            _ => {}
         }
     }
 
     fn draw_sheet(&self, sheet: &OpenSheet, cx: &mut Context<Self>) -> AnyElement {
         let entry = || Animation::new(theme::SHEET_IN).with_easing(theme::ease);
         let body = div()
-            .id("sheet")
-            .track_focus(&sheet.focus)
             .occlude()
-            .on_key_down(cx.listener(Self::keep_focus))
+            .on_key_down(cx.listener(Self::key_in_sheet))
             .child(sheet.view.clone())
+            .focus_trap("sheet", &sheet.focus)
             .with_animation("sheet-in", entry(), |it, part| {
                 it.opacity(part).mt(px(8.0 - 8.0 * part))
             });
@@ -387,9 +379,6 @@ impl Popups {
         deferred(scrim).with_priority(1).into_any_element()
     }
 }
-
-/// More than any window has, so that a sheet without controls ends the search.
-const MOST_CONTROLS: usize = 400;
 
 impl Render for Popups {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

@@ -5,9 +5,12 @@ use std::time::Duration;
 use gpui::{App, Context, FocusHandle, Keystroke, Window};
 
 use super::Shell;
+use crate::parts::popups;
 
 const FIELD_SHOWS_WITHIN: Duration = Duration::from_millis(150);
 
+/// Keys go to the topmost of what lies over the panels, wherever the keyboard was left.
+///
 /// GPUI sends the keys of a window without a focused control past everything in it. Such a key goes
 /// to who gets the keyboard next. A field that is about to show gets the keys after it.
 pub fn catch_keys<T: 'static>(
@@ -18,7 +21,10 @@ pub fn catch_keys<T: 'static>(
     let (this, here) = (cx.weak_entity(), window.window_handle());
     let keys = cx.intercept_keystrokes(move |event, window, cx| {
         let focused = window.focused(cx);
-        let has_it = focused.as_ref().is_some_and(|it| it.is_rendered(window));
+        let popups = popups(window, cx).read(cx);
+        let is_covered = popups.is_open() && !popups.have_focus(window, cx);
+        let is_there = focused.as_ref().is_some_and(|it| it.is_rendered(window));
+        let has_it = is_there && !is_covered;
         if window.window_handle() != here || has_it || event.keystroke.is_modifier_key() {
             return;
         }
@@ -27,7 +33,8 @@ pub fn catch_keys<T: 'static>(
         };
         if next.is_rendered(window) {
             cx.stop_propagation();
-            hand_over(&event.keystroke, next, focused, window, cx);
+            let about_to_show = focused.filter(|_| !is_there);
+            hand_over(&event.keystroke, next, about_to_show, window, cx);
         }
     });
     cx.on_release(move |_, _| drop(keys)).detach();

@@ -13,6 +13,8 @@ use gpui::{
     canvas, div, point, px,
 };
 
+use gpui_kit::component::FocusTrapElement as _;
+
 use super::{Look as _, Run, Tip, icon, words};
 use crate::assets::Icon;
 use crate::theme;
@@ -315,7 +317,7 @@ impl Menu {
             "left" => cx.emit(Back),
             "escape" if self.is_beside => cx.emit(Back),
             "enter" | "space" => self.press(window, cx),
-            "escape" | "tab" => cx.emit(Closed),
+            "escape" => cx.emit(Closed),
             letter if letter.chars().count() == 1 => self.find(letter),
             _ => {}
         }
@@ -521,7 +523,6 @@ impl Render for Menu {
             .id("menu")
             .role(Role::Menu)
             .aria_label(self.name.clone())
-            .track_focus(&self.focus)
             .occlude()
             .on_key_down(cx.listener(Self::key))
             .popover()
@@ -541,5 +542,6 @@ impl Render for Menu {
                     .whitespace_nowrap()
                     .children(rows),
             )
+            .focus_trap("menu", &self.focus)
     }
 }
