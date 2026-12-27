@@ -1,7 +1,7 @@
 //! What an agent touches, from the service's cursor to where its pointer goes.
 
 use uncut_protocol::agent::{self as wire, CursorPlace, ItemPart};
-use uncut_ui::agent::{Hand, Part, Stop, Whereabouts};
+use uncut_ui::agent::{Hand, Helper, Part, Stop, Whereabouts};
 
 use super::turns::agent_of;
 
@@ -15,7 +15,15 @@ pub fn hand(agent: &wire::AgentInfo, state: &wire::AgentState) -> Hand {
             at: whereabouts(&stop.target),
         })
     });
+    let helpers = agent.cursor.iter().flat_map(|cursor| {
+        cursor.children.iter().map(|child| Helper {
+            id: child.id.clone(),
+            name: child.label.clone(),
+            at: child.target.as_ref().map(whereabouts),
+        })
+    });
     Hand {
+        helpers: helpers.collect(),
         stops: stops.collect(),
         revisions: edits
             .filter_map(|edit| u64::try_from(edit.revision).ok())

@@ -32,6 +32,8 @@ pub type Why = Option<SharedString>;
 pub enum Ask {
     /// The message field has the keyboard, in a chat that shows.
     WriteMessage,
+    /// The chat of an agent shows the turn it does now.
+    ShowWork(Id),
     /// The track's name is typed in its head.
     RenameTrack(Id),
     /// The media is chosen and in sight in the library.

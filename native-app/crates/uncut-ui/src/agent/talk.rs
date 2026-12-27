@@ -8,7 +8,7 @@ use tokio::sync::mpsc;
 
 use super::{
     Access, Agent, AgentState, Agents, Chip, EditedBeat, Effort, Focus, Manner, Message, News,
-    Order, Place, Status, Strip, Turn, strip,
+    Order, Place, Status, Strip, Turn, TurnStatus, strip,
 };
 use crate::preferences::{AgentChoice, prefer, preferences};
 use crate::setup::machine;
@@ -269,6 +269,19 @@ impl Talk {
     pub fn show(&mut self, agent: &str, cx: &mut Context<Self>) {
         self.shown = Some(agent.to_string());
         cx.notify();
+    }
+
+    /// Shows the turn that an agent does now, also when an older chat of it was open.
+    pub fn show_work(&mut self, agent: &str, cx: &mut Context<Self>) {
+        self.show(agent, cx);
+        let mut turns = self.state.turns.iter().rev();
+        let turn = turns.find(|turn| turn.agent == agent && turn.status == TurnStatus::Running);
+        let chat = turn.map(|turn| turn.chat.clone());
+        let shown = self.agent().map(|agent| &agent.chat);
+        if let Some(chat) = chat.filter(|chat| Some(chat) != shown) {
+            let agent = agent.to_string();
+            self.order(Order::ShowChat { agent, chat });
+        }
     }
 
     /// The chat that shows, oldest turn first.

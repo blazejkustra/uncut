@@ -145,6 +145,7 @@ icons! {
     Italic = "italic",
     Reset = "rotate-ccw",
     Area = "square-dashed-mouse-pointer",
+    Follow = "locate-fixed",
 }
 
 #[cfg(test)]

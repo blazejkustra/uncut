@@ -95,6 +95,21 @@ impl Lay {
         ))
     }
 
+    /// Whether no clip lies in a part of the lanes.
+    pub fn is_free(&self, (x, y): (f32, f32), (width, height): (f32, f32)) -> bool {
+        let (from, until) = (self.scale.frame(x), self.scale.frame(x + width));
+        let lanes = self.board.lanes.iter().enumerate();
+        let mut crossed = lanes.filter(|(index, _)| {
+            let (top, tall) = self.rows.get(*index);
+            let top = top - self.down;
+            top < y + height && top + tall > y
+        });
+        crossed.all(|(_, lane)| {
+            let mut clips = lane.clips.iter();
+            clips.all(|clip| clip.end() <= from || clip.start >= until)
+        })
+    }
+
     /// The left and the right end of a stretch, as far as it shows.
     pub fn stretch(&self, from: f64, until: f64) -> (f32, f32) {
         let left = self.scale.x(from).max(0.0);

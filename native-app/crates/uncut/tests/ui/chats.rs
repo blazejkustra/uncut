@@ -282,6 +282,78 @@ fn an_agent_shows_where_it_works_and_a_box_on_the_picture_goes_to_it() {
     assert!(sent.contains("1920x1080 canvas"), "{sent}");
 }
 
+const TASKS: [&str; 6] = [
+    "Find the best take",
+    "Check the captions",
+    "Read the brief",
+    "Name the places",
+    "Look for music",
+    "Compare the cuts",
+];
+
+fn helper_calls(calls: &[(usize, &str, Value)], parent: Option<usize>) -> Value {
+    let calls = calls.iter().map(|(id, name, input)| {
+        json!({ "type": "tool_use", "id": format!("task-{id}"), "name": name, "input": input })
+    });
+    let content: Vec<Value> = calls.collect();
+    json!({ "raw": {
+        "type": "assistant",
+        "parent_tool_use_id": parent.map(|parent| format!("task-{parent}")),
+        "message": { "id": format!("m-{parent:?}"), "role": "assistant", "content": content },
+    } })
+}
+
+fn helpers_end(ids: std::ops::Range<usize>) -> Value {
+    let ends = ids.map(|id| {
+        json!({ "type": "tool_result", "tool_use_id": format!("task-{id}"), "content": "Done." })
+    });
+    let content: Vec<Value> = ends.collect();
+    json!({ "raw": { "type": "user", "message": { "role": "user", "content": content } } })
+}
+
+#[test]
+fn helpers_have_small_pointers_until_they_are_done_and_a_name_opens_the_chat() {
+    let tasks = TASKS.iter().enumerate();
+    let tasks = tasks.map(|(id, task)| (id, "Task", json!({ "description": task })));
+    let look = (10, "mcp__uncut__render_frames", json!({ "frames": [60] }));
+    let plan = json!([[
+        read(),
+        edit("Add a title", &[title("Harbour", 300)]),
+        helper_calls(&tasks.collect::<Vec<_>>(), None),
+        helper_calls(&[look], Some(0)),
+        { "sleep": 5000 },
+        helpers_end(0..5),
+        { "sleep": 60_000 },
+    ]]);
+    let studio = Studio::new(&plan);
+    let mut app = studio.open();
+    ready(&mut app);
+    say(&mut app, "Work on it together");
+    let shown = |app: &mut App| {
+        let mut tasks = TASKS.to_vec();
+        tasks.retain(|task| app.find(&format!("{task} works here")).is_some());
+        tasks
+    };
+    let picture = app.place("Preview").1;
+    app.until("one of them at the picture", |app| {
+        let first = app.find("Find the best take works here");
+        first.is_some_and(|node| (middle(&node).1 - picture).abs() < 40.0)
+    });
+    assert_eq!(shown(&mut app), TASKS[..4]);
+    app.picture_now("agent-helpers");
+    app.until("the last one alone", |app| shown(app) == TASKS[5..]);
+
+    app.tell(json!({ "do": "menu", "menu": "View", "item": "Chat" }));
+    app.until("no chat", |app| app.state()["panels"]["chat"] == 0.0);
+    app.wait();
+    let name = pointer(&mut app).unwrap();
+    app.click(name);
+    app.until("its chat", |app| {
+        app.state()["panels"]["chat"].as_f64() > Some(0.0)
+    });
+    assert!(app.says("Work on it together"));
+}
+
 #[test]
 fn always_ends_the_asking_and_the_words_of_the_chat_can_be_selected() {
     let folder = || command("mkdir titles");

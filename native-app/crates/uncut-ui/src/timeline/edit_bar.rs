@@ -25,7 +25,7 @@ use crate::transport::redraw_when_still;
 use crate::values::{Value, fitting, is_sound, leader, value_field, values_of};
 
 const TOOLS_ROOM: f32 = 184.0;
-const LOOK_ROOM: f32 = 384.0;
+const LOOK_ROOM: f32 = 414.0;
 const NAME_ROOM: f32 = 130.0;
 
 pub struct EditBar {
@@ -38,6 +38,15 @@ impl EditBar {
         redraw_unless_scrolled(&models.stage, cx);
         on_preferences(cx, |_, cx| cx.notify());
         redraw_when_still(&models.transport, cx);
+        let mut followed = false;
+        cx.observe(&models.talk, move |_, talk, cx| {
+            let follows = talk.read(cx).follows;
+            if follows != followed {
+                followed = follows;
+                cx.notify();
+            }
+        })
+        .detach();
         Self { models }
     }
 
@@ -230,6 +239,7 @@ impl EditBar {
                     .on(preferences(cx).skimming)
                     .on_press(|_, _, cx| prefer(cx, |it| it.skimming = !it.skimming)),
             )
+            .child(self.follow(cx))
             .child(
                 Button::icon("lanes-size", Icon::Lanes, "Lane size").on_press(
                     move |press, window, cx| {
@@ -275,6 +285,14 @@ impl EditBar {
                     .on_press(move |_, window, cx| run(Command::Fit, &fitted, window, cx)),
             )
             .child(self.mixer(false))
+    }
+
+    fn follow(&self, cx: &App) -> impl IntoElement + use<> {
+        let talk = self.models.talk.clone();
+        let follows = talk.read(cx).follows;
+        Button::icon("follow", Icon::Follow, "Follow agent")
+            .on(follows)
+            .on_press(move |_, _, cx| talk.update(cx, |talk, cx| talk.follow(!follows, cx)))
     }
 
     fn mixer(&self, is_on: bool) -> impl IntoElement + use<> {

@@ -1,24 +1,26 @@
 //! The agents at work: a pointer for each one at what it touches, on the lanes, over the picture or
 //! at a word of the transcript. With no such place its name waits beside the chat.
 
+mod marks;
+
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, App, Bounds, Context, DispatchPhase, Entity, InteractiveElement as _, IntoElement,
-    MouseButton, MouseDownEvent, MouseUpEvent, ParentElement as _, PathBuilder, Pixels, Point,
-    Render, Rgba, Role, ScrollEvent, StatefulInteractiveElement as _, Styled as _, Window, canvas,
-    div, fill, point, px, size,
+    MouseButton, MouseDownEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, Rgba,
+    ScrollEvent, StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px,
+    size,
 };
 
+use self::marks::{NAME_HIGH, Name, Seat, arrow, band};
 use super::library::Library;
 use super::viewer::Viewer;
-use crate::agent::{Glide, Status, Whereabouts};
+use crate::agent::{Agent, Glide, Status, Whereabouts, helper_progress};
 use crate::assets::Icon;
 use crate::desk::{Models, Section};
 use crate::layout::TITLE_BAR;
-use crate::menus::Ask;
-use crate::parts::{Look as _, icon};
+use crate::menus::{Ask, ask_panel};
 use crate::theme;
 use crate::timeline::lay::Lay;
 
@@ -26,12 +28,13 @@ use crate::timeline::lay::Lay;
 const RESTS_AFTER_TOUCH: Duration = Duration::from_secs(3);
 /// How far from an edge a pointer stays that points out of view.
 const INSIDE: f32 = 10.0;
-/// Nearer to the right edge the name goes to the pointer's left.
-const NAME_ROOM: f32 = 130.0;
 /// The first name beside the chat, the way down to the next one, and the space to the chat.
 const WAITS_AT: f32 = TITLE_BAR + 84.0;
 const WAITS_EVERY: f32 = 34.0;
 const BESIDE_CHAT: f32 = 8.0;
+const MOST_HELPERS: usize = 4;
+/// From one name of a helper to the next.
+const STACKED_EVERY: f32 = 20.0;
 
 type Spot = (f32, f32);
 
@@ -41,6 +44,44 @@ struct Pointer {
     place: Option<Whereabouts>,
     from: Option<Spot>,
     shown: Option<Spot>,
+    helpers: HashMap<String, Small>,
+}
+
+/// The pointer of a helper: the corner of its name.
+struct Small {
+    place: Option<Whereabouts>,
+    from: Spot,
+    since: Instant,
+    shown: Spot,
+}
+
+/// An agent's own pointer as it is drawn, for what stacks at its name.
+struct Shown {
+    site: Site,
+    seat: Seat,
+    corner: Spot,
+    width: f32,
+    drawn: Vec<AnyElement>,
+}
+
+impl Shown {
+    fn stacked(&self, index: usize, width: f32, goes_up: bool) -> Spot {
+        let (left, top) = self.corner;
+        let further = STACKED_EVERY * index as f32;
+        let left = match self.seat.is_left {
+            true => left + self.width - width,
+            false => left,
+        };
+        match goes_up {
+            true => (left, top - STACKED_EVERY - further),
+            false => (left, top + NAME_HIGH + 4.0 + further),
+        }
+    }
+}
+
+fn between(from: Spot, to: Spot, part: f32) -> Spot {
+    let at = |from: f32, to: f32| from + (to - from) * part;
+    (at(from.0, to.0), at(from.1, to.1))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -59,6 +100,7 @@ struct Sites {
     transcript: Option<Bounds<Pixels>>,
     chat: Option<f32>,
     width: f32,
+    height: f32,
 }
 
 struct Goal {
@@ -75,6 +117,8 @@ pub struct Pointers {
     pointers: HashMap<String, Pointer>,
     touched: Option<Instant>,
     pressed: Option<Site>,
+    /// A helper's pointer is on its way.
+    is_gliding: bool,
 }
 
 fn within(site: Site, (x, y): Spot, area: Bounds<Pixels>) -> Goal {
@@ -96,13 +140,13 @@ fn within(site: Site, (x, y): Spot, area: Bounds<Pixels>) -> Goal {
 }
 
 impl Sites {
-    fn beside_chat(&self, row: usize) -> Goal {
+    fn beside_chat(&self, y: f32) -> Goal {
         let right = self
             .chat
             .map_or(self.width - 2.0 * BESIDE_CHAT, |left| left - BESIDE_CHAT);
         Goal {
             site: Site::Chat,
-            at: (right, WAITS_AT + row as f32 * WAITS_EVERY),
+            at: (right, y),
             beyond: None,
         }
     }
@@ -145,6 +189,7 @@ impl Pointers {
             pointers: HashMap::new(),
             touched: None,
             pressed: None,
+            is_gliding: false,
         }
     }
 
@@ -165,9 +210,15 @@ impl Pointers {
             cx.notify();
         }
         let now = Instant::now();
+        let mut has_helpers = false;
         for agent in working {
             let pointer = self.pointers.entry(agent.id.clone()).or_default();
             pointer.glide.take(&agent.hand.stops, now);
+            let shown = pointer.helpers.len();
+            has_helpers |= shown > 0 || !agent.hand.helpers.is_empty();
+        }
+        if has_helpers {
+            cx.notify();
         }
         self.go_on(cx);
     }
@@ -241,7 +292,8 @@ impl Pointers {
         let has_lanes =
             size_of_panels.timeline > 0.0 && !size_of_panels.is_chat && !stage.shows_mixer;
         let is_read = size_of_panels.library > 0.0 && desk.section == Section::Transcript;
-        let width = f32::from(window.viewport_size().width);
+        let room = window.viewport_size();
+        let width = f32::from(room.width);
         let picture = self.viewer.read(cx).picture_place();
         Sites {
             lanes: has_lanes.then(|| {
@@ -252,6 +304,7 @@ impl Pointers {
             transcript: is_read.then(|| self.library.read(cx).transcript().read(cx).in_sight()),
             chat: (size_of_panels.chat > 0.0).then_some(width - size_of_panels.chat),
             width,
+            height: room.height.into(),
         }
     }
 
@@ -281,13 +334,6 @@ impl Pointers {
         let (x, y) = lay.spot(place)?;
         let (left, top) = lay.corner;
         Some(within(Site::Lanes, (left + x, top + y), lanes))
-    }
-
-    fn show_agent(&self, id: &str, cx: &mut Context<Self>) {
-        self.models.talk.update(cx, |talk, cx| talk.show(id, cx));
-        self.models
-            .desk
-            .update(cx, |_, cx| cx.emit(Ask::WriteMessage));
     }
 
     /// Hears presses, and sees when the panels were drawn elsewhere than the pointers thought.
@@ -340,154 +386,161 @@ impl Pointers {
         }
     }
 
-    fn pointers(&mut self, sites: &Sites, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn pointers(
+        &mut self,
+        sites: &Sites,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let state = self.models.talk.read(cx).state().clone();
         let lay = Lay::now(&self.models, cx);
-        let now = Instant::now();
+        let mut waits_at = WAITS_AT;
         let mut all = Vec::new();
         for (row, agent) in state.agents.iter().enumerate() {
-            let pointer = self.pointers.get(&agent.id);
-            let Some((place, leg)) =
-                pointer.and_then(|it| it.place.as_ref().zip(it.glide.leg.as_ref()))
-            else {
+            let waits = sites.beside_chat(waits_at);
+            waits_at += WAITS_EVERY;
+            let ink = theme::agent(row);
+            let Some(shown) = self.main(agent, waits, ink, sites, lay.as_ref(), window, cx) else {
                 continue;
             };
-            let waits = sites.beside_chat(row);
-            let from = pointer.and_then(|it| it.from).unwrap_or(waits.at);
-            let goal = self.goal(place, sites, lay.as_ref(), cx);
-            let goal = goal.unwrap_or(waits);
-            let part = leg.progress(now);
-            let between = |from: f32, to: f32| from + (to - from) * part;
-            let spot = (between(from.0, goal.at.0), between(from.1, goal.at.1));
-            let stretch = match place {
-                Whereabouts::Time(from, Some(until)) | Whereabouts::Picture(from, until) => {
-                    Some((*from, *until))
-                }
-                _ => None,
-            };
-            if let Some(pointer) = self.pointers.get_mut(&agent.id) {
-                pointer.shown = Some(spot);
+            if shown.site == Site::Chat {
+                waits_at += STACKED_EVERY * agent.hand.helpers.len().min(MOST_HELPERS) as f32;
             }
-            let ink = theme::agent(row);
-            let has_room = |site| self.pressed != Some(site);
-            if let Some(((from, until), lay)) = stretch.zip(lay.as_ref())
-                && sites.lanes.is_some()
-                && has_room(Site::Lanes)
-            {
-                all.push(band(lay, lay.stretch(from, until), ink));
-            }
-            if has_room(goal.site) {
-                all.push(self.mark(&agent.id, &agent.name, spot, &goal, sites.width, ink, cx));
-            }
+            all.extend(self.helpers(agent, &shown, ink, sites, lay.as_ref(), window, cx));
+            all.extend(shown.drawn);
         }
         all
     }
 
     #[expect(clippy::too_many_arguments)]
-    fn mark(
-        &self,
-        id: &str,
-        name: &str,
-        (x, y): Spot,
-        goal: &Goal,
-        width: f32,
+    fn main(
+        &mut self,
+        agent: &Agent,
+        waits: Goal,
         ink: Rgba,
+        sites: &Sites,
+        lay: Option<&Lay>,
+        window: &Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let agent = id.to_string();
-        let waits = goal.site == Site::Chat;
-        let pill = div()
-            .id(gpui::SharedString::from(format!("pointer-{id}")))
-            .role(Role::Button)
-            .aria_label(format!("{name} works here"))
-            .absolute()
-            .top(px(if waits { y } else { y + 12.0 }))
-            .h(px(20.0))
-            .px(px(7.0))
-            .flex()
-            .items_center()
-            .gap(px(3.0))
-            .rounded_full()
-            .bg(ink)
-            .cursor_pointer()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_click(cx.listener(move |this, _, _, cx| this.show_agent(&agent, cx)))
-            .children(goal.beyond.map(|face| icon(face, 11.0, theme::ON_PRIMARY)))
-            .child(
-                div()
-                    .type_size(theme::SMALL)
-                    .font_weight(theme::MEDIUM)
-                    .text_color(theme::ON_PRIMARY)
-                    .child(name.to_string()),
-            );
-        let pill = match waits || x > width - NAME_ROOM {
-            true => pill.right(px(width - x)),
-            false => pill.left(px(x + 10.0)),
+    ) -> Option<Shown> {
+        let pointer = self.pointers.get(&agent.id)?;
+        let part = pointer.glide.leg.as_ref()?.progress(Instant::now());
+        let place = pointer.place.as_ref();
+        let from = pointer.from.unwrap_or(waits.at);
+        let goal = place.and_then(|place| self.goal(place, sites, lay, cx));
+        let goal = goal.unwrap_or(waits);
+        let spot = between(from, goal.at, part);
+        let stretch = match place {
+            Some(Whereabouts::Time(from, Some(until)) | Whereabouts::Picture(from, until)) => {
+                Some((*from, *until))
+            }
+            _ => None,
         };
-        let has_tip = goal.beyond.is_none() && !waits;
-        div()
-            .absolute()
-            .inset_0()
-            .children(has_tip.then(|| arrow((x, y), ink)))
-            .child(pill)
-            .into_any_element()
-    }
-}
-
-/// The stretch an agent looks at, along the upper edge of the lanes.
-fn band(lay: &Lay, (left, right): (f32, f32), ink: Rgba) -> AnyElement {
-    let paint = move |area: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
-        window.paint_quad(fill(area, ink));
-    };
-    canvas(|_, _, _| (), paint)
-        .absolute()
-        .left(px(lay.corner.0 + left))
-        .top(px(lay.corner.1))
-        .w(px(right - left))
-        .h(px(2.0))
-        .into_any_element()
-}
-
-fn arrow((x, y): Spot, ink: Rgba) -> impl IntoElement {
-    const SHAPE: [(f32, f32); 7] = [
-        (0.0, 0.0),
-        (0.0, 15.0),
-        (3.9, 11.4),
-        (6.5, 17.2),
-        (9.0, 16.1),
-        (6.5, 10.5),
-        (11.6, 10.3),
-    ];
-    let paint = move |area: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
-        let at = |(x, y): (f32, f32)| area.origin + point(px(x + 1.0), px(y + 1.0));
-        let border = theme::faded(0x000000, 0.7);
-        for (path, colour) in [
-            (PathBuilder::stroke(px(2.0)), border),
-            (PathBuilder::fill(), ink),
-        ] {
-            paint_shape(path, SHAPE.map(at), colour, window);
+        let mut drawn = Vec::new();
+        if let Some(((from, until), lay)) = stretch.zip(lay)
+            && sites.lanes.is_some()
+            && self.pressed != Some(Site::Lanes)
+        {
+            drawn.push(band(lay, lay.stretch(from, until), ink));
         }
-    };
-    canvas(|_, _, _| (), paint)
-        .absolute()
-        .left(px(x - 1.0))
-        .top(px(y - 1.0))
-        .size(px(20.0))
-}
-
-fn paint_shape(
-    mut path: PathBuilder,
-    corners: [Point<Pixels>; 7],
-    colour: Rgba,
-    window: &mut Window,
-) {
-    path.move_to(corners[0]);
-    for corner in &corners[1..] {
-        path.line_to(*corner);
+        let others = agent.hand.helpers.len().saturating_sub(MOST_HELPERS);
+        let name = Name::new(&agent.name, others, goal.beyond, window);
+        let width = name.width;
+        let seat = Seat::find(&goal, width, sites, lay);
+        if let Some(pointer) = self.pointers.get_mut(&agent.id) {
+            pointer.shown = Some(spot);
+        }
+        let corner = seat.corner(spot, width);
+        if self.pressed != Some(goal.site) {
+            let takes_clicks = seat.is_free && part >= 1.0;
+            let has_tip = goal.beyond.is_none() && goal.site != Site::Chat;
+            drawn.extend(has_tip.then(|| arrow(spot, 1.0, ink).into_any_element()));
+            let pill = name.pill(&agent.id, corner, ink);
+            drawn.push(match takes_clicks {
+                true => {
+                    let id = agent.id.clone();
+                    pill.cursor_pointer()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            ask_panel(Ask::ShowWork(id.clone()), &this.models, cx);
+                        }))
+                        .into_any_element()
+                }
+                false => pill.into_any_element(),
+            });
+        }
+        Some(Shown {
+            site: goal.site,
+            seat,
+            corner,
+            width,
+            drawn,
+        })
     }
-    path.close();
-    if let Ok(path) = path.build() {
-        window.paint_path(path, colour);
+
+    /// Smaller ones for those that work for the agent: where they work, else in a stack at its name.
+    #[expect(clippy::too_many_arguments)]
+    fn helpers(
+        &mut self,
+        agent: &Agent,
+        main: &Shown,
+        ink: Rgba,
+        sites: &Sites,
+        lay: Option<&Lay>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let (now, jumps) = (Instant::now(), cx.reduce_motion());
+        let helpers = agent.hand.helpers.iter().take(MOST_HELPERS);
+        let mut all = Vec::new();
+        let mut kept = HashMap::new();
+        let count = agent.hand.helpers.len().min(MOST_HELPERS);
+        let goes_up = main.seat.is_above
+            || main.corner.1 + NAME_HIGH + STACKED_EVERY * count as f32 > sites.height;
+        let mut stacked = 0;
+        for helper in helpers {
+            let name = Name::small(&helper.name, window);
+            let place = helper.at.as_ref();
+            let own = place.and_then(|place| self.goal(place, sites, lay, cx));
+            let corner = match &own {
+                Some(goal) => (goal.at.0 + 7.0, goal.at.1 + 9.0),
+                None => {
+                    stacked += 1;
+                    main.stacked(stacked - 1, name.width, goes_up)
+                }
+            };
+            let before = self.pointers.get(&agent.id);
+            let before = before.and_then(|it| it.helpers.get(&helper.id));
+            let set_out = match before {
+                Some(before) if before.place == helper.at => (before.from, before.since),
+                Some(before) => (before.shown, now),
+                None => (main.corner, now),
+            };
+            let part = helper_progress(set_out.1, now, jumps);
+            let shown = between(set_out.0, corner, part);
+            kept.insert(
+                helper.id.clone(),
+                Small {
+                    place: helper.at.clone(),
+                    from: set_out.0,
+                    since: set_out.1,
+                    shown,
+                },
+            );
+            self.is_gliding |= part < 1.0;
+            let site = own.as_ref().map_or(main.site, |goal| goal.site);
+            if self.pressed == Some(site) {
+                continue;
+            }
+            let has_tip = own.is_some_and(|goal| goal.beyond.is_none());
+            let tip = (shown.0 - 7.0, shown.1 - 9.0);
+            all.extend(has_tip.then(|| arrow(tip, 0.7, ink).into_any_element()));
+            all.push(name.pill(&helper.id, shown, ink).into_any_element());
+        }
+        if let Some(pointer) = self.pointers.get_mut(&agent.id) {
+            pointer.helpers = kept;
+        }
+        all
     }
 }
 
@@ -499,11 +552,12 @@ impl Render for Pointers {
         }
         let now = Instant::now();
         let is_gliding = self.pointers.values().any(|it| it.glide.is_gliding(now));
-        if is_gliding || self.models.desk.read(cx).is_moving() {
+        let sites = self.sites_now(window, cx);
+        self.is_gliding = is_gliding;
+        let marks = self.pointers(&sites, window, cx);
+        if self.is_gliding || self.models.desk.read(cx).is_moving() {
             window.request_animation_frame();
         }
-        let sites = self.sites_now(window, cx);
-        let marks = self.pointers(&sites, cx);
         ground.child(self.ground(sites, cx)).children(marks)
     }
 }

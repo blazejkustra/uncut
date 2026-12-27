@@ -17,7 +17,7 @@ use uncut_model::{Id, Project};
 
 pub use brief::{Fact, KINDS, Topic, lines};
 pub use focus::Focus;
-pub use hand::{Glide, Hand, Part, Stop, Whereabouts};
+pub use hand::{Glide, Hand, Helper, Part, Stop, Whereabouts, helper_progress};
 pub use strip::{Block, Strip, strip};
 pub use talk::{Returned, Talk};
 pub use text::{linked, whole_words};

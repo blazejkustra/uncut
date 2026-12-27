@@ -272,6 +272,12 @@ impl Chat {
         self.list.is_following_tail()
     }
 
+    /// Down to the turn that runs, and along with it.
+    pub fn to_latest(&self) {
+        self.list.set_follow_mode(FollowMode::Tail);
+        self.list.scroll_to_end();
+    }
+
     fn latest(&self) -> Option<AnyElement> {
         if self.turns.is_empty() || self.list.is_following_tail() {
             return None;

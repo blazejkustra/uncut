@@ -12,6 +12,15 @@ pub struct Hand {
     pub stops: Vec<Stop>,
     /// The project's revisions after its edits.
     pub revisions: Vec<u64>,
+    /// Its subagents and the critic, while they work.
+    pub helpers: Vec<Helper>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Helper {
+    pub id: String,
+    pub name: String,
+    pub at: Option<Whereabouts>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -67,14 +76,24 @@ pub struct Leg {
     takes: Duration,
 }
 
+/// From 0 to 1, slower towards the end.
+fn slowing(began: Instant, takes: Duration, now: Instant) -> f32 {
+    if takes.is_zero() {
+        return 1.0;
+    }
+    let part = now.duration_since(began).as_secs_f32() / takes.as_secs_f32();
+    1.0 - (1.0 - part.min(1.0)).powi(3)
+}
+
+/// How far a helper's pointer is that set out then.
+pub fn helper_progress(began: Instant, now: Instant, jumps: bool) -> f32 {
+    slowing(began, if jumps { Duration::ZERO } else { GLIDE }, now)
+}
+
 impl Leg {
-    /// How far along it is, from 0 to 1, slower towards the end.
+    /// How far along it is.
     pub fn progress(&self, now: Instant) -> f32 {
-        if self.takes.is_zero() {
-            return 1.0;
-        }
-        let part = now.duration_since(self.began).as_secs_f32() / self.takes.as_secs_f32();
-        1.0 - (1.0 - part.min(1.0)).powi(3)
+        slowing(self.began, self.takes, now)
     }
 
     fn ends(&self) -> Instant {

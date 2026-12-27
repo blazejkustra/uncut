@@ -64,7 +64,9 @@ fn words_are_read_picked_and_cut_as_one_edit() {
 #[test]
 fn an_agent_points_at_the_words_it_reads() {
     let read = json!({ "tool": "transcript_read", "args": { "media": "m-talk" } });
-    let talk = Talk::new().with_agents(&json!([[read, { "sleep": 60_000 }]]));
+    let look = json!({ "tool": "measure", "args": { "items": ["clip-1"] } });
+    let work = json!([[read, { "sleep": 4000 }, look, { "sleep": 60_000 }]]);
+    let talk = Talk::new().with_agents(&work);
     let mut app = talk.read();
     ready(&mut app);
     let first = word(&mut app, 0);
@@ -73,7 +75,22 @@ fn an_agent_points_at_the_words_it_reads() {
         let is_near = |at: At| (at.0 - first.0).abs() < 60.0 && (at.1 - first.1).abs() < 40.0;
         pointer(app).is_some_and(is_near)
     });
-    app.picture("agent-reads");
+    app.picture_now("agent-reads");
+
+    let empty = app.on_lane("V2", 60.0);
+    app.click(empty);
+    let lane = app.on_lane("V1", 0.0).1;
+    app.until("its pointer on the clip", |app| {
+        pointer(app).is_some_and(|at| at.1 > lane)
+    });
+    app.wait();
+    assert!(app.selected().is_empty());
+    let name = pointer(&mut app).unwrap();
+    app.click(name);
+    assert!(
+        !app.selected().is_empty(),
+        "the click is for what lies under"
+    );
 }
 
 #[test]

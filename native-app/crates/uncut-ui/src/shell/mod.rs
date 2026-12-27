@@ -262,8 +262,10 @@ impl Shell {
         })
         .detach();
         cx.subscribe_in(&models.desk, window, |this, _, ask: &Ask, window, cx| {
-            if *ask == Ask::WriteMessage {
-                this.write_message(window, cx);
+            match ask {
+                Ask::WriteMessage => this.write_message(window, cx),
+                Ask::ShowWork(agent) => this.show_work(agent, window, cx),
+                _ => {}
             }
         })
         .detach();
@@ -442,11 +444,23 @@ impl Shell {
     }
 
     /// The message field gets the keyboard, in a chat that shows.
-    fn write_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn show_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let is_shown = self.models.desk.read(cx).goal(window).chat > 0.0;
         if !is_shown {
             act(Act::Chat, &self.models, window, cx);
         }
+    }
+
+    fn show_work(&mut self, agent: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_chat(window, cx);
+        self.models
+            .talk
+            .update(cx, |talk, cx| talk.show_work(agent, cx));
+        self.chat.read(cx).to_latest();
+    }
+
+    fn write_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_chat(window, cx);
         let composer = self.chat.read(cx).composer.clone();
         composer.update(cx, |composer, cx| composer.focus(window, cx));
     }
