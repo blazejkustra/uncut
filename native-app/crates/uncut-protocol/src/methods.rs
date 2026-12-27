@@ -51,6 +51,7 @@ use crate::recent_media::{
     RecentMediaFound, RecentMediaImported, RecentMediaSearch, WhichRecentMedia,
 };
 use crate::setup::{SetupAsked, SetupCheck, SetupDone};
+use crate::telemetry::{ClientCrash, SetTelemetry, TelemetryState};
 use crate::templates::{
     SaveFilm, SaveTemplate, TemplateFilled, TemplateInfo, UseFilm, WhichTemplate,
 };
@@ -176,6 +177,9 @@ methods! {
     CaptureBoot = "capture.boot", WhichDevice => BootedDevice;
     CaptureSave = "capture.save", SaveTake => SavedTake;
     CaptureSaveMulti = "capture.saveMulti", SaveMulti => SavedMulti;
+    TelemetryNow = "telemetry.state", Nothing => TelemetryState;
+    TelemetrySet = "telemetry.set", SetTelemetry => TelemetryState;
+    TelemetryCrash = "telemetry.crash", ClientCrash => ();
     VoicesClone = "voices.clone", CloneVoice => VoiceStarted;
     VoicesCancel = "voices.cancel", Nothing => ();
     VoicesRemove = "voices.remove", WhichVoice => ();

@@ -13,7 +13,7 @@ use uncut_engine::clean_up_after;
 use uncut_media::Cancel;
 use uncut_media::tools::tool_environment;
 
-use super::order::{Told, WorkOrder};
+use super::order::{Stage, Told, WorkOrder};
 use super::worker::ARGUMENT;
 
 const CANCEL_CHECK: Duration = Duration::from_millis(50);
@@ -61,7 +61,10 @@ pub(super) fn run(
         Ok(worker) => worker,
         Err(error) => {
             let message = format!("The export couldn't start: {error}");
-            return Told::Failed { message };
+            return Told::Failed {
+                message,
+                at: Stage::Unknown,
+            };
         }
     };
     let last = worker.listen(cancel, patience, &mut news);
@@ -78,6 +81,7 @@ pub(super) fn run(
         };
         Told::Failed {
             message: message.into(),
+            at: Stage::default(),
         }
     })
 }
@@ -263,7 +267,7 @@ mod tests {
     }
 
     fn is_stuck(told: &Told) -> bool {
-        matches!(told, Told::Failed { message } if message.starts_with("The export got stuck"))
+        matches!(told, Told::Failed { message, .. } if message.starts_with("The export got stuck"))
     }
 
     #[test]

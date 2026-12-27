@@ -187,6 +187,11 @@ impl FirstStart {
                 "Transcripts need the speech model. Uncut offers it when you first ask for one.";
             shown.push(point(Icon::Transcript, theme::TEXT_2, text));
         }
+        if state.usage.is_sent {
+            let text = "Uncut sends anonymous usage counts, never your footage or prompts. You can \
+                        turn it off in Settings.";
+            shown.push(point(Icon::Info, theme::TEXT_2, text));
+        }
         shown.push(point(
             Icon::Info,
             theme::TEXT_2,

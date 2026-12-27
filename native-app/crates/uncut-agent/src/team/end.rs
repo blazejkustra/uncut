@@ -3,18 +3,18 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use uncut_model::JsonField;
-use uncut_protocol::agent::{Cleanup, StepStatus, TurnEdit, TurnItem, TurnStatus};
+use uncut_protocol::agent::{Cleanup, ItemKind, StepStatus, TurnEdit, TurnItem, TurnStatus};
 use uncut_store::session::{AgentEdit, Edit};
 use uncut_store::{EditingSession, iso_now};
 
 use super::Team;
 use super::alarms::Alarm;
 use crate::cleanup;
-use crate::hosts::on_project;
+use crate::hosts::{TurnEnd, on_project};
 use crate::message::nudge::{self, Finished};
 use crate::notes::note_since;
 use crate::session::writing::{is_uncuts, settle_items};
@@ -92,20 +92,41 @@ impl Team {
         if let Some(held) = member.held_mut(&running.turn) {
             held.bounds.end = revision;
         }
-        let lasted = running.started.elapsed().as_millis() as f64;
+        let lasted = running.started.elapsed();
         member.change_turn(&running.turn, |turn| {
             turn.status = ended.status;
             turn.error = ended.error;
             turn.finished_at = Some(iso_now());
-            turn.seconds = Some(ended.seconds.unwrap_or_else(|| as_seconds(lasted)));
+            turn.seconds = Some(
+                ended
+                    .seconds
+                    .unwrap_or_else(|| as_seconds(lasted.as_millis() as f64)),
+            );
             let steps = match ended.status {
                 TurnStatus::Done => StepStatus::Done,
                 _ => StepStatus::Error,
             };
             settle_items(turn, steps);
         });
+        self.tell_end(agent, &running.turn, lasted);
         self.rest(running.session, &running.turn);
         true
+    }
+
+    fn tell_end(&self, agent: &str, turn: &str, lasted: Duration) {
+        let turns = self.member(agent).map(|member| member.turns.as_slice());
+        let mut turns = turns.unwrap_or_default().iter().map(|held| &held.turn);
+        let turn = turns.find(|it| it.id == turn);
+        if let (Some(tell), Some(turn)) = (&self.shared.hosts.turn_ended, turn) {
+            let steps = turn.items.iter();
+            tell(&TurnEnd {
+                status: turn.status,
+                error: turn.error.as_deref(),
+                lasted,
+                edits: turn.edits.len(),
+                steps: steps.filter(|it| it.kind == ItemKind::Step).count(),
+            });
+        }
     }
 
     /// The session waits for the next message, for a while.

@@ -14,7 +14,7 @@ fn kept(app: &mut App) -> Value {
     app.state()["preferences"].clone()
 }
 
-fn is_on(app: &mut App, switch: &str) -> bool {
+pub fn is_on(app: &mut App, switch: &str) -> bool {
     app.find_role("AXCheckBox", switch)["value"] == "1"
 }
 
@@ -317,7 +317,7 @@ fn environments_show_with_their_lab() {
 fn usage_that_goes_nowhere_cannot_be_turned_on() {
     let mut app = App::film();
     at_page(&mut app, "Privacy");
-    let name = "Send anonymous usage data and crash reports";
+    let name = "Send anonymous usage data";
     app.press(name);
     assert!(!is_on(&mut app, name));
     let help = app.find(name).unwrap()["help"].to_string();

@@ -5,7 +5,7 @@ use std::fs;
 use serde_json::{Value, json};
 
 use crate::app::App;
-use crate::settings::at_page;
+use crate::settings::{at_page, is_on};
 use crate::studio::{Studio, into_sight, path_text, reach, ready};
 
 const SIGNED_IN: &str = r#"case "$1 $2" in
@@ -81,6 +81,31 @@ fn it_shows_once_on_a_new_mac_and_says_what_is_really_there() {
     let mut app = studio.welcome();
     app.until("the agent", |app| app.says("is ready"));
     assert_eq!(app.state()["sheet"], false);
+}
+
+#[test]
+fn usage_is_told_until_it_is_turned_off_and_crashes_only_when_asked_for() {
+    let studio = Studio::new(&json!([]))
+        .with("UNCUT_FIRST_START", "1")
+        .with("UNCUT_TELEMETRY_ENDPOINT", "http://127.0.0.1:9/v1/logs")
+        .with("UNCUT_TELEMETRY_TOKEN", "made-up");
+    let mut app = studio.welcome();
+    app.until("the first start", |app| app.find("Skip setup").is_some());
+    app.press("Next");
+    app.press("Next");
+    assert!(app.says("Uncut sends anonymous usage counts"));
+    app.picture("first-start-usage");
+    app.press("Start");
+    let (usage, crashes) = ("Send anonymous usage data", "Send crash reports");
+    at_page(&mut app, "Privacy");
+    assert!(is_on(&mut app, usage) && !is_on(&mut app, crashes));
+    app.press(usage);
+    app.press(crashes);
+    app.picture("privacy");
+    drop(app);
+    let mut app = studio.welcome();
+    at_page(&mut app, "Privacy");
+    assert!(!is_on(&mut app, usage) && is_on(&mut app, crashes));
 }
 
 /// The Dock gives an app neither the user's `PATH` nor their variables.

@@ -10,9 +10,11 @@ mod workshop;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use uncut_model::Project;
 use uncut_protocol::Client;
+use uncut_protocol::agent::TurnStatus;
 use uncut_store::EditingSession;
 
 pub use exports::*;
@@ -76,6 +78,20 @@ pub struct Hosts {
     pub exports: Option<Arc<dyn ExportDesk>>,
     pub skills: Option<Arc<dyn InstalledSkills>>,
     pub workshop: Option<Arc<dyn Workshop>>,
+    /// Hears of each turn that is over.
+    pub turn_ended: Option<TellTurnEnd>,
+}
+
+pub type TellTurnEnd = Arc<dyn Fn(&TurnEnd<'_>) + Send + Sync>;
+
+/// A turn that is over, in numbers.
+#[derive(Clone, Copy, Debug)]
+pub struct TurnEnd<'a> {
+    pub status: TurnStatus,
+    pub error: Option<&'a str>,
+    pub lasted: Duration,
+    pub edits: usize,
+    pub steps: usize,
 }
 
 impl Hosts {
@@ -92,6 +108,7 @@ impl Hosts {
             exports: None,
             skills: None,
             workshop: None,
+            turn_ended: None,
         }
     }
 }

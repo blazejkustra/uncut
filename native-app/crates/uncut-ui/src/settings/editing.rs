@@ -170,22 +170,34 @@ pub fn environments() -> Vec<Group> {
 
 pub fn privacy(cx: &App) -> Vec<Group> {
     let usage = machine(cx).read(cx).state().usage.clone();
-    let name = "Send anonymous usage data and crash reports";
+    let name = "Send anonymous usage data";
     let switch = Switch::new("usage", name, usage.is_sent, |on, _, cx| {
         order(SetupOrder::SendUsage(on), cx);
     })
     .disabled(usage.locked.clone());
-    let about = match &usage.locked {
-        Some(reason) => reason.clone(),
-        None => "Counts, timings and kinds of errors, without anything that points to you. Never \
-                 footage, prompts, file names or paths."
-            .to_string(),
-    };
+    let crashes = "Send crash reports";
+    let crash_switch = Switch::new("crashes", crashes, usage.are_crashes_sent, |on, _, cx| {
+        order(SetupOrder::SendCrashes(on), cx);
+    })
+    .disabled(usage.locked.clone());
+    let about = |what: &str| usage.locked.clone().unwrap_or_else(|| what.to_string());
     let page = Button::quiet("privacy-page", "Read more")
         .named("Read more about privacy")
         .on_press(|_, _, cx| cx.open_url(PRIVACY));
     vec![Group::untitled(vec![
-        row(name, about, switch),
+        row(
+            name,
+            about(
+                "Counts, timings and kinds of errors, without anything that points to you. Never \
+                 footage, prompts, file names or paths.",
+            ),
+            switch,
+        ),
+        row(
+            crashes,
+            about("What kind of crash it was and where in Uncut's code, at the next start."),
+            crash_switch,
+        ),
         row(
             "What goes where",
             "Which services get what, and when.",

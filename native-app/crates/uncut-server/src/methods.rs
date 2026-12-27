@@ -41,6 +41,7 @@ use uncut_protocol::{
     BootedDevice, CaptureStarted, CaptureState, RecordFlow, SaveMulti, SaveTake, SavedMulti,
     SavedTake, ShootAgain, ShotAgain, StartCapture, UnfinishedTake, WhichDevice, WhichTake,
 };
+use uncut_protocol::{ClientCrash, SetTelemetry, TelemetryState};
 use uncut_protocol::{CloneVoice, VoiceStarted, VoicesState, WhichVoice};
 use uncut_protocol::{MissingMedia, Relink, Relinked};
 use uncut_protocol::{Reframe, TrackObject, TrackedItem, VisionEdited};
@@ -348,6 +349,18 @@ static METHODS: [Method; 124] = [
         generate::ask(core, async move |generators| generators.choices(&which).await)
     }),
     feed!("voices.state", VoicesState, |core| core.voices.state()),
+    call!("telemetry.state", Nothing => TelemetryState, |core, _| ready(core.telemetry.state())),
+    call!("telemetry.set", SetTelemetry => TelemetryState, |core, asked| {
+        let telemetry = core.telemetry.clone();
+        core.off_the_loop(move || {
+            let kept = telemetry.set(asked);
+            kept.map_err(|error| Refusal::new("disk", error.to_string()))
+        })
+    }),
+    call!("telemetry.crash", ClientCrash => (), |core, crash| {
+        core.telemetry.client_crashed(&crash);
+        ready(())
+    }),
     call!("voices.clone", CloneVoice => VoiceStarted, |core, asked| voices::clone(core, asked)),
     call!("voices.cancel", Nothing => (), |core, _| {
         core.voices.cancel();

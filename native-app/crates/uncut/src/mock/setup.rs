@@ -180,6 +180,7 @@ impl Mac {
             keys: keys(),
             usage: Usage {
                 is_sent: false,
+                are_crashes_sent: false,
                 locked: Some("This build has nowhere to send it to.".to_string()),
             },
             outside: Some(OutsideAgents {
@@ -280,6 +281,7 @@ impl Setup for Mac {
                 self.change(|state| store_key(state, service, false));
             }
             SetupOrder::SendUsage(on) => self.change(|state| state.usage.is_sent = on),
+            SetupOrder::SendCrashes(on) => self.change(|state| state.usage.are_crashes_sent = on),
             SetupOrder::LetIn(on) => self.change(|state| {
                 if let Some(outside) = &mut state.outside {
                     outside.are_let_in = on;

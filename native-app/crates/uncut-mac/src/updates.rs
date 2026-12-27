@@ -32,6 +32,7 @@ pub enum Update {
 }
 
 pub type Tell = Box<dyn Fn(Update)>;
+type Reply = RcBlock<dyn Fn(isize)>;
 
 struct Facts {
     tell: Tell,
@@ -40,7 +41,7 @@ struct Facts {
     version: RefCell<String>,
     expected: Cell<u64>,
     received: Cell<u64>,
-    ready: RefCell<Option<RcBlock<dyn Fn(isize)>>>,
+    ready: RefCell<Option<Reply>>,
 }
 
 impl Facts {

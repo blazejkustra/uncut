@@ -52,12 +52,12 @@ tokio-util = { workspace = true, features = ["io"] }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 url.workspace = true
+libc.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 uncut-mac.workspace = true
 uncut-voice.workspace = true
-libc.workspace = true
 
 [dev-dependencies]
 uncut-engine = { workspace = true, features = ["test-support"] }

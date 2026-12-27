@@ -27,6 +27,7 @@ mod remote_client;
 mod seen;
 mod setup;
 mod subtitles;
+mod telemetry;
 mod templates;
 #[cfg(target_os = "macos")]
 mod voices;

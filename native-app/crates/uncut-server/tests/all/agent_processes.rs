@@ -14,13 +14,13 @@ use serde_json::{Value, json};
 
 const PATIENCE: Duration = Duration::from_secs(15);
 
-struct Running {
+pub struct Running {
     process: Child,
     folder: PathBuf,
 }
 
 impl Running {
-    fn start(folder: &Path, variables: &[(&str, &str)]) -> (Self, Connection) {
+    pub fn start(folder: &Path, variables: &[(&str, &str)]) -> (Self, Connection) {
         let folder = folder.canonicalize().unwrap();
         fs::create_dir_all(folder.join("home")).unwrap();
         let mut command = Command::new(env!("CARGO_BIN_EXE_uncut-server"));
@@ -50,7 +50,7 @@ impl Running {
         (Self { process, folder }, client)
     }
 
-    fn end(&mut self, signal: &str) {
+    pub fn end(&mut self, signal: &str) {
         let id = self.process.id().to_string();
         assert!(
             Command::new("kill")

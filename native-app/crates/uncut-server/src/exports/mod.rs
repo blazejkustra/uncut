@@ -32,9 +32,11 @@ use self::order::{Told, WorkOrder, codec_of, encoder_of, name_of};
 use crate::copies::{Copies, NoCopy, Pins};
 use crate::refusals;
 use crate::service::{Core, Hub, Order, ShownProject};
+use crate::telemetry::{self, Telemetry};
 
 pub(crate) use self::loudness::measure_loudness;
 pub(crate) use self::movie::{Drawer, Movie};
+pub(crate) use self::order::Stage;
 pub(crate) use self::system::platform_with;
 pub use self::worker::run_as_export_worker;
 
@@ -107,6 +109,7 @@ impl Exports {
         tools: Tools,
         program: PathBuf,
         order: &Arc<Order>,
+        telemetry: Telemetry,
     ) -> io::Result<(Arc<Self>, JoinHandle<()>)> {
         let (queue, waiting) = unbounded();
         let exports = Arc::new(Self {
@@ -122,6 +125,7 @@ impl Exports {
             copies,
             program,
             tools,
+            telemetry,
         };
         let thread = thread::Builder::new()
             .name("uncut-export".to_string())
@@ -219,6 +223,7 @@ struct Line {
     copies: Arc<Copies>,
     program: PathBuf,
     tools: Tools,
+    telemetry: Telemetry,
 }
 
 impl Line {
@@ -238,11 +243,17 @@ impl Line {
         let begun = Instant::now();
         let mut news = News::new(&self.exports, work);
         let told = self.make(work, &mut news);
+        let stage = match &told {
+            Told::Failed { at, .. } => *at,
+            _ => Stage::default(),
+        };
         self.exports.open().remove(&work.job);
         self.exports.update(&work.job, |job| {
             finish(job, told);
             job.finished_at = Some(now());
             job.elapsed_seconds = Some((begun.elapsed().as_secs_f64() * 10.0).round() / 10.0);
+            let event = telemetry::exported(job, begun.elapsed(), stage);
+            self.telemetry.tell(event);
         });
     }
 
@@ -250,12 +261,22 @@ impl Line {
         let _backwards = match self.ready_backwards(work, news) {
             Ok(pins) => pins,
             Err(NoCopy::Cancelled) => return Told::Cancelled,
-            Err(NoCopy::Failed(message)) => return Told::Failed { message },
+            Err(NoCopy::Failed(message)) => {
+                return Told::Failed {
+                    message,
+                    at: Stage::Encode,
+                };
+            }
         };
         match self.ready_vision(work, news) {
             Ok(()) => {}
             Err(NoCopy::Cancelled) => return Told::Cancelled,
-            Err(NoCopy::Failed(message)) => return Told::Failed { message },
+            Err(NoCopy::Failed(message)) => {
+                return Told::Failed {
+                    message,
+                    at: Stage::Encode,
+                };
+            }
         }
         child::run(
             &self.program,
@@ -322,7 +343,7 @@ fn finish(job: &mut ExportJob, told: Told) {
             job.warnings = (!warnings.is_empty()).then_some(warnings);
         }
         Told::Cancelled => job.phase = ExportPhase::Cancelled,
-        Told::Failed { message } => {
+        Told::Failed { message, .. } => {
             tracing::error!("export {} failed: {message}", job.id);
             job.phase = ExportPhase::Failed;
             job.error = Some(message);

@@ -15,7 +15,7 @@ use uncut_model::{Id, Project};
 use uncut_protocol::{ExportStep, ExportStepKind};
 use uncut_store::write_atomic;
 
-use super::order::{Told, WorkOrder, name_of};
+use super::order::{Stage, Told, WorkOrder, name_of};
 use super::system;
 #[cfg(target_os = "macos")]
 use crate::copies::{run_as_copy_worker, run_as_vision_worker};
@@ -74,6 +74,7 @@ fn run() -> ExitCode {
         let working = scope.spawn(|| work(order, &cancel));
         working.join().unwrap_or_else(|_| Told::Failed {
             message: "The export stopped after an error of its own.".into(),
+            at: Stage::Unknown,
         })
     });
     let is_done = matches!(told, Told::Done { .. });
@@ -102,7 +103,12 @@ fn work(mut order: WorkOrder, cancel: &Cancel) -> Told {
     let subtitles_file = order.subtitles_file.take();
     let (folder, settings) = match order.settings() {
         Ok(settings) => settings,
-        Err(message) => return Told::Failed { message },
+        Err(message) => {
+            return Told::Failed {
+                message,
+                at: Stage::Measure,
+            };
+        }
     };
     let files = ProjectFiles::new(&folder, &settings.project);
     let files = Arc::new(files.measuring(Tools::from_environment(), cancel.clone()));
@@ -132,6 +138,7 @@ fn work(mut order: WorkOrder, cancel: &Cancel) -> Told {
         Err(_) if cancel.is_cancelled() => Told::Cancelled,
         Err(error) => Told::Failed {
             message: sentence(&error, &settings.project, &files),
+            at: stage_of(&error),
         },
     }
 }
@@ -193,6 +200,22 @@ impl Progress {
 fn tell(told: &Told) {
     if let Ok(line) = serde_json::to_string(told) {
         let _ = writeln!(io::stdout(), "{line}");
+    }
+}
+
+fn stage_of(error: &EngineError) -> Stage {
+    match error {
+        EngineError::Media {
+            error: MediaError::MissingTool(_),
+            ..
+        } => Stage::NoFfmpeg,
+        EngineError::Media { media: Some(_), .. } => Stage::MissingMedia,
+        EngineError::Media { media: None, .. } | EngineError::Cancelled => Stage::Encode,
+        EngineError::Render(_) => Stage::Shader,
+        EngineError::Audio(_) => Stage::Loudness,
+        EngineError::Graphic { .. } => Stage::Rasterise,
+        EngineError::Exists(_) => Stage::Move,
+        EngineError::Refused(_) => Stage::Measure,
     }
 }
 

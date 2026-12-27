@@ -183,6 +183,7 @@ impl std::fmt::Debug for Secret {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Usage {
     pub is_sent: bool,
+    pub are_crashes_sent: bool,
     /// Why it can't be turned on here.
     pub locked: Option<String>,
 }
@@ -289,6 +290,7 @@ pub enum SetupOrder {
     },
     ForgetKey(&'static str),
     SendUsage(bool),
+    SendCrashes(bool),
     LetIn(bool),
     NewToken,
     /// Copies one of the catalog here. Nothing of it runs yet.

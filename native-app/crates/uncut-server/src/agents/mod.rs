@@ -18,7 +18,7 @@ use std::thread::JoinHandle;
 use tokio::runtime::Handle;
 use tokio::sync::Notify;
 use uncut_agent::environment::{Environment, Variables};
-use uncut_agent::hosts::{Edit, Hosts, Workshop as _};
+use uncut_agent::hosts::{Edit, Hosts, TellTurnEnd, Workshop as _};
 use uncut_agent::{Agents, BRIDGE_ARGUMENT, BridgeProgram, Options, TurnRefusal, checks_of};
 use uncut_protocol::agent::{AgentState, EditAt, TurnAt};
 use uncut_protocol::{Answer, ProjectChecks, ProjectSnapshot, Refusal};
@@ -33,6 +33,7 @@ use crate::analyses::{Analyses, ForAgents};
 use crate::copies::Copies;
 use crate::refusals;
 use crate::service::{Core, Desk, Events, Hub, Order, ProjectThread, Shown};
+use crate::telemetry::{self, Telemetry};
 
 pub(crate) struct Start<'a> {
     pub data_folder: PathBuf,
@@ -46,6 +47,7 @@ pub(crate) struct Start<'a> {
     pub runtime: &'a Handle,
     pub analyses: &'a Arc<Analyses>,
     pub copies: &'a Arc<Copies>,
+    pub telemetry: Telemetry,
 }
 
 pub(crate) struct AgentDesk {
@@ -81,6 +83,12 @@ impl AgentDesk {
             client: Arc::clone(&client),
             studio: studio.clone(),
         });
+        let telemetry = start.telemetry;
+        let turn_ended: TellTurnEnd = Arc::new(move |turn| {
+            for event in telemetry::turned(turn) {
+                telemetry.tell(event);
+            }
+        });
         let hosts = Hosts {
             frames: Some(Arc::new(studio.clone())),
             graphics: Some(Arc::new(studio)),
@@ -90,6 +98,7 @@ impl AgentDesk {
             exports: Some(client.clone()),
             skills: Some(client.clone()),
             workshop: Some(shop.clone()),
+            turn_ended: Some(turn_ended),
             ..Hosts::new(Arc::new(desk), client.clone())
         };
         let (agents, thread) = Agents::start(

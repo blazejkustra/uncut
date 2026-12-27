@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use indexmap::IndexMap;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use uncut_compat::json::{self, Object};
 use uncut_model::file_text;
 
@@ -98,8 +98,29 @@ impl Settings {
         self.read().get("telemetry")?.get("enabled")?.as_bool()
     }
 
-    pub fn set_telemetry_enabled(&self, is_enabled: bool) -> Result<(), SettingsError> {
-        self.set("telemetry", json!({"enabled": is_enabled}))
+    /// Whether the user agreed to send reports of crashes.
+    pub fn sends_crashes(&self) -> bool {
+        let telemetry = self.read();
+        let telemetry = telemetry.get("telemetry");
+        telemetry.and_then(|it| it.get("crashes")) == Some(&Value::Bool(true))
+    }
+
+    /// None keeps what was chosen before.
+    pub fn set_telemetry(
+        &self,
+        usage: Option<bool>,
+        crashes: Option<bool>,
+    ) -> Result<(), SettingsError> {
+        self.update(|settings| {
+            let chosen = settings.get("telemetry").and_then(Value::as_object);
+            let mut chosen = chosen.cloned().unwrap_or_default();
+            for (key, choice) in [("enabled", usage), ("crashes", crashes)] {
+                if let Some(choice) = choice {
+                    json::insert(&mut chosen, key, choice.into());
+                }
+            }
+            json::insert(settings, "telemetry", chosen.into());
+        })
     }
 
     pub fn plugin_approvals(&self) -> IndexMap<String, PluginApproval> {

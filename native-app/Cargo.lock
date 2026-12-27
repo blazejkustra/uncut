@@ -9801,6 +9801,7 @@ dependencies = [
  "uncut-protocol",
  "uncut-script",
  "uncut-ui",
+ "url",
 ]
 
 [[package]]

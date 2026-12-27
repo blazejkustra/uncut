@@ -6,7 +6,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 use std::{env, process, thread};
-use uncut_core::release::VERSION;
+use uncut_core::release::{Channel, VERSION};
 
 use clap::Parser;
 use serde_json::json;
@@ -15,8 +15,8 @@ use tokio::signal::unix::{Signal, SignalKind, signal};
 use crate::http::is_loopback;
 use crate::pairing::{Pairing, TOKEN_FILE, load_or_make_token};
 use crate::{
-    Access, Listening, Options, Service, modules, run_as_export_worker, run_as_mcp_bridge,
-    server_log,
+    Access, Listening, Options, Service, Telemetry, modules, run_as_export_worker,
+    run_as_mcp_bridge, server_log,
 };
 
 const SHORTEST_TOKEN: usize = 24;
@@ -91,7 +91,9 @@ fn serve(
         }
     };
     refuse_weak_token(&arguments.host, &token)?;
-    let service = start_service(&data_folder, change)?;
+    let telemetry = Telemetry::start(&data_folder, true);
+    telemetry.watch_for_crashes();
+    let service = start_service(&data_folder, telemetry.clone(), change)?;
     let stops = Stops::listen(&service).map_err(|error| error.to_string())?;
     let access = Access {
         host: arguments.host.clone(),
@@ -112,6 +114,7 @@ fn serve(
     stops.wait(&service);
     tracing::info!("asked to stop");
     stop(service, listening);
+    telemetry.finish();
     Ok(())
 }
 
@@ -128,12 +131,16 @@ fn refuse_weak_token(host: &str, token: &str) -> Result<(), String> {
 
 fn start_service(
     data_folder: &Path,
+    telemetry: Telemetry,
     change: impl FnOnce(Options) -> Options,
 ) -> Result<Service, String> {
     let folder = env::var_os("UNCUT_MODULES_DIR").filter(|folder| !folder.is_empty());
     let modules = modules(folder.as_deref().map(Path::new));
     let modules = modules.map_err(|error| format!("can't read the modules: {error}"))?;
-    let options = Options::new(data_folder, Arc::new(modules));
+    let options = Options {
+        telemetry: Some(telemetry),
+        ..Options::new(data_folder, Arc::new(modules))
+    };
     Service::start(change(options)).map_err(|error| format!("can't start: {error}"))
 }
 
@@ -202,11 +209,7 @@ fn stop(service: Service, listening: Listening) {
 fn default_data_folder() -> Option<PathBuf> {
     let home = env::home_dir()?;
     if cfg!(target_os = "macos") {
-        let name = if option_env!("UNCUT_RELEASE").is_some() {
-            "Uncut"
-        } else {
-            "Uncut Native Dev"
-        };
+        let name = Channel::own().data_folder();
         return Some(home.join("Library/Application Support").join(name));
     }
     let shared = env::var_os("XDG_DATA_HOME").map(PathBuf::from);

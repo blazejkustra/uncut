@@ -66,7 +66,7 @@ impl Drawer {
             Patience::default(),
             news,
         ) {
-            Told::Failed { message } => Err(message),
+            Told::Failed { message, .. } => Err(message),
             Told::Cancelled => Err("Cancelled.".into()),
             _ => Ok(()),
         }

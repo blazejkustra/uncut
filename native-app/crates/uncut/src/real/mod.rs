@@ -22,7 +22,7 @@ use uncut_mac::sound::SystemOutput;
 use uncut_media::tools::{Tools, end_all_tools};
 use uncut_model::Modules;
 use uncut_protocol::Client;
-use uncut_server::{KeyPlace, Service};
+use uncut_server::{KeyPlace, Service, Telemetry};
 use uncut_ui::host::{Outside, Playback, PlayerEvent, TellPlayer};
 
 use crate::host::MacHost;
@@ -40,6 +40,7 @@ pub struct Windows {
     /// Plays in time without a sound.
     pub is_muted: bool,
     pub is_driven: bool,
+    pub telemetry: Telemetry,
     modules: Arc<Modules>,
     keys: KeyPlace,
     services: Mutex<Vec<Weak<Running>>>,
@@ -124,8 +125,11 @@ impl Windows {
             tracing::error!("the built-in modules didn't load: {error}");
             Modules::default()
         });
+        let telemetry = Telemetry::start(&data_folder, false);
+        telemetry.watch_for_crashes();
         Self {
             data_folder,
+            telemetry,
             is_muted,
             is_driven,
             modules: Arc::new(modules),
@@ -140,6 +144,7 @@ impl Windows {
         let options = uncut_server::Options {
             tools_path: tools_path.clone(),
             key_place: self.keys.clone(),
+            telemetry: Some(self.telemetry.clone()),
             ..uncut_server::Options::new(&self.data_folder, self.modules.clone())
         };
         let service = Service::start(options)?;
@@ -219,5 +224,6 @@ impl Windows {
             service.end();
         }
         end_all_tools();
+        self.telemetry.finish();
     }
 }

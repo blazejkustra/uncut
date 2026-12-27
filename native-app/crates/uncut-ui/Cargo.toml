@@ -34,6 +34,7 @@ uncut-media.workspace = true
 uncut-model.workspace = true
 uncut-protocol.workspace = true
 uncut-script.workspace = true
+url.workspace = true
 
 # So that -p uncut-ui builds the same files as the workspace.
 [dev-dependencies]

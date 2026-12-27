@@ -38,12 +38,14 @@ fn settings_keep_what_they_do_not_know() {
     assert_eq!(settings.whisper_model().as_deref(), Some("base"));
     settings.set_onboarded().unwrap();
     settings.set_whisper_model("small").unwrap();
-    settings.set_telemetry_enabled(false).unwrap();
+    settings.set_telemetry(None, Some(true)).unwrap();
+    settings.set_telemetry(Some(false), None).unwrap();
     assert!(settings.is_onboarded());
     assert_eq!(settings.telemetry_enabled(), Some(false));
+    assert!(settings.sends_crashes());
     assert_eq!(
         fs::read_to_string(&file).unwrap(),
-        "{\n  \"future\": [\n    1\n  ],\n  \"whisperModel\": \"small\",\n  \"onboarded\": true,\n  \"telemetry\": {\n    \"enabled\": false\n  }\n}\n"
+        "{\n  \"future\": [\n    1\n  ],\n  \"whisperModel\": \"small\",\n  \"onboarded\": true,\n  \"telemetry\": {\n    \"crashes\": true,\n    \"enabled\": false\n  }\n}\n"
     );
     fs::write(&file, "{ broken").unwrap();
     assert!(!settings.is_onboarded());

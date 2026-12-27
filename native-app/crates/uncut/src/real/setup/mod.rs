@@ -12,13 +12,14 @@ use tokio::runtime::Runtime;
 use uncut_protocol::{
     Client, InstallPlugin, KeyInfo, KeyProvider, KeyStorage, KeysList, KeysRemove, KeysSet, Method,
     Nothing, PluginsApprove, PluginsCatalog, PluginsDisable, PluginsEnable, PluginsInstall,
-    PluginsList, PluginsRevoke, PluginsUninstall, Refusal, SetKey, SetupAsked, SetupCheck,
-    SetupCheckNow, SetupComplete, SetupStatus, WhichKey, WhichPlugin, call,
+    PluginsList, PluginsRevoke, PluginsUninstall, Refusal, SetKey, SetTelemetry, SetupAsked,
+    SetupCheck, SetupCheckNow, SetupComplete, SetupStatus, TelemetrySource, TelemetryState,
+    WhichKey, WhichPlugin, call,
 };
 use uncut_server::{Starter, write_starter};
 use uncut_ui::setup::{
     PluginState, Problem, Program, ProgramKind, ProgramState, ServiceKey, Setup, SetupOrder,
-    SetupState,
+    SetupState, Usage,
 };
 
 use super::{Windows, shipped_programs};
@@ -91,6 +92,20 @@ fn keys(infos: &[KeyInfo]) -> Vec<ServiceKey> {
     keys.collect()
 }
 
+fn usage(state: TelemetryState) -> Usage {
+    let locked = match state.source {
+        TelemetrySource::DoNotTrack => Some("Off because DO_NOT_TRACK is set."),
+        TelemetrySource::Env => Some("Off because UNCUT_TELEMETRY is set to off."),
+        _ if !state.configured => Some("This build has nowhere to send it to."),
+        TelemetrySource::Settings | TelemetrySource::Default => None,
+    };
+    Usage {
+        is_sent: state.enabled && locked.is_none(),
+        are_crashes_sent: state.crashes && locked.is_none(),
+        locked: locked.map(str::to_string),
+    }
+}
+
 fn name_of(provider: KeyProvider) -> &'static str {
     match provider {
         KeyProvider::OpenAi => "OpenAI",
@@ -109,6 +124,7 @@ impl Mac {
             .build()?;
         let state = SetupState {
             programs: Program::all(),
+            usage: usage(windows.telemetry.state()),
             ..SetupState::default()
         };
         Ok(Self(Arc::new(Shared {
@@ -339,6 +355,16 @@ impl Mac {
         });
     }
 
+    fn send(&self, asked: SetTelemetry) {
+        let kept = self.0.windows.telemetry.set(asked);
+        self.change(|state| match kept {
+            Ok(now) => state.usage = usage(now),
+            Err(error) => {
+                state.problem = Some(Problem::new(format!("That wasn't saved: {error}.")))
+            }
+        });
+    }
+
     fn install(&self, source: String, branch: Option<String>, replaces: bool) {
         let again = SetupOrder::InstallPlugin {
             source: source.clone(),
@@ -463,7 +489,15 @@ impl Setup for Mac {
             }
             SetupOrder::StopPlugin(id) => self.once::<PluginsRevoke>(WhichPlugin { id }),
             SetupOrder::RemovePlugin(id) => self.remove(id),
-            SetupOrder::SendUsage(_) | SetupOrder::LetIn(_) | SetupOrder::NewToken => {}
+            SetupOrder::SendUsage(on) => self.send(SetTelemetry {
+                enabled: Some(on),
+                ..SetTelemetry::default()
+            }),
+            SetupOrder::SendCrashes(on) => self.send(SetTelemetry {
+                crashes: Some(on),
+                ..SetTelemetry::default()
+            }),
+            SetupOrder::LetIn(_) | SetupOrder::NewToken => {}
         }
     }
 }

@@ -46,6 +46,7 @@ use crate::plugins::{self, Programs};
 use crate::recent_media::RecentMediaIndex;
 use crate::refusals;
 use crate::sounds::{self, SoundPlaces, Sounds};
+use crate::telemetry::Telemetry;
 use crate::uploads::Uploads;
 use crate::voices::{self, Voices};
 
@@ -81,6 +82,8 @@ pub struct Options {
     /// Where the user's keys for them are kept.
     pub key_place: KeyPlace,
     pub sound_places: SoundPlaces,
+    /// None for a service that tells nobody anything.
+    pub telemetry: Option<Telemetry>,
 }
 
 /// The service layer of one running Uncut. Dropping it closes the open project.
@@ -115,6 +118,7 @@ pub(crate) struct Core {
     pub uploads: Uploads,
     pub material: Footage,
     pub voices: Arc<Voices>,
+    pub telemetry: Telemetry,
     pub runtime: Handle,
 }
 
@@ -163,6 +167,7 @@ impl Options {
             service_addresses: Addresses::default(),
             key_place: KeyPlace::of_this_process(),
             sound_places: SoundPlaces::default(),
+            telemetry: None,
         }
     }
 }
@@ -188,6 +193,8 @@ fn plugin_places() -> Places {
 impl Service {
     pub fn start(options: Options) -> io::Result<Self> {
         let data_folder = options.data_folder.clone();
+        let telemetry = options.telemetry;
+        let telemetry = telemetry.unwrap_or_else(|| Telemetry::nowhere(&data_folder));
         let runtime = Builder::new_multi_thread()
             .worker_threads(WORKERS)
             .max_blocking_threads(BLOCKING_WORKERS)
@@ -227,6 +234,7 @@ impl Service {
             tools.clone(),
             options.export_worker,
             &order,
+            telemetry.clone(),
         )?;
         let analyses = Analyses::start(analyses::Start {
             data_folder: &options.data_folder,
@@ -295,6 +303,7 @@ impl Service {
             runtime: runtime.handle(),
             analyses: &analyses,
             copies: &copies,
+            telemetry: telemetry.clone(),
         })?;
         let uploads = Uploads::new(Arc::clone(&shown));
         let core = Arc::new(Core {
@@ -319,6 +328,7 @@ impl Service {
             uploads,
             material: footage.clone(),
             voices,
+            telemetry,
             runtime: runtime.handle().clone(),
         });
         core.agents.connect(&core);

@@ -58,7 +58,26 @@ pub(super) enum Told {
     Cancelled,
     Failed {
         message: String,
+        at: Stage,
     },
+}
+
+/// Where an export failed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum Stage {
+    NoFfmpeg,
+    /// The settings and the length.
+    Measure,
+    MissingMedia,
+    /// The graphics.
+    Rasterise,
+    Shader,
+    Loudness,
+    #[default]
+    Encode,
+    Move,
+    Unknown,
 }
 
 impl WorkOrder {
