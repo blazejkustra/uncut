@@ -1,14 +1,16 @@
 //! The imports of the server: how far they are, and which files it couldn't take.
 
+use std::rc::Rc;
 use std::time::Duration;
 
-use gpui::{Context, Entity, Window};
+use gpui::{App, Context, Entity, Window};
 use tokio::sync::mpsc;
 use uncut_protocol::{
-    ImportJob, ImportPhase, ImportResult, MediaJobs, Nothing, Subscription, subscribe,
+    ImportJob, ImportPhase, ImportResult, ImportedTimeline, MediaJobs, Nothing, Subscription, subscribe,
 };
 
 use crate::exports::file_name;
+use crate::left_out;
 use crate::parts::{Popups, Toast};
 use crate::session::Session;
 
@@ -44,10 +46,40 @@ fn left_out(result: &ImportResult) -> Option<String> {
     })
 }
 
+/// What a timeline that was built has lost, and which files its clips miss.
+fn lost(timeline: &ImportedTimeline, result: &ImportResult) -> Vec<String> {
+    let failed = result.failed.iter().map(|it| {
+        if it.path == timeline.path {
+            it.message.clone()
+        } else {
+            format!("{}: {}", file_name(&it.path), it.message)
+        }
+    });
+    failed.collect()
+}
+
+fn built(job: &ImportJob) -> Option<(String, Vec<String>)> {
+    let result = job.result.as_ref()?;
+    let timeline = result.timeline.as_ref()?;
+    let name = file_name(&timeline.path).to_string();
+    Some((name, lost(timeline, result)))
+}
+
+fn announce_timeline(name: String, lost: Vec<String>, window: &mut Window, cx: &mut App) {
+    let done = format!("{name} is on the timeline.");
+    let toast = Toast::new(left_out::summary(&done, &lost));
+    let toast = if lost.is_empty() {
+        toast
+    } else {
+        let see = Rc::new(move |window: &mut Window, cx: &mut App| {
+            left_out::open(&name, &lost, window, cx);
+        });
+        toast.action("See all", see)
+    };
+    Popups::toast(toast, window, cx);
+}
+
 fn trouble(job: &ImportJob) -> Option<String> {
-    if job.agent == Some(true) {
-        return None;
-    }
     match job.phase {
         ImportPhase::Failed => {
             let why = job.error.as_deref().unwrap_or("Try again.");
@@ -85,7 +117,12 @@ impl Imports {
     fn take(&mut self, jobs: Vec<ImportJob>, window: &mut Window, cx: &mut Context<Self>) {
         for job in &jobs {
             let was_active = self.jobs.iter().any(|it| it.id == job.id && is_active(it));
-            if let Some(trouble) = trouble(job).filter(|_| was_active) {
+            if !was_active || job.agent == Some(true) {
+                continue;
+            }
+            if let Some((name, lost)) = built(job) {
+                announce_timeline(name, lost, window, cx);
+            } else if let Some(trouble) = trouble(job) {
                 Popups::toast(Toast::error(trouble), window, cx);
             }
         }

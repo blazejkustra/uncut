@@ -12,6 +12,7 @@ use crate::parts::{Popups, Toast};
 pub enum Asked {
     Film,
     Subtitles,
+    Timeline,
 }
 
 pub fn ending(format: SubtitleFormat) -> &'static str {

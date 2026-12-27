@@ -1,6 +1,7 @@
 //! What is chosen in the Export sheet, and what it means for the file. The sizes, rates and
 //! bitrates are those of the reference app's `packages/core/src/export.ts`.
 
+use uncut_core::interchange::TimelineFormat;
 use uncut_model::{Item, ItemType, Project};
 use uncut_protocol::{
     Export, ExportCodec, ExportEncoder, ExportLoudness, ExportQuality, ExportRange,
@@ -102,6 +103,8 @@ pub struct Choices {
     /// A place in `LANGUAGES`.
     pub language: usize,
     pub subtitles: Option<SubtitleFormat>,
+    /// Written by itself, never with the video.
+    pub timeline: Option<TimelineFormat>,
     pub motion_blur: Option<bool>,
     pub review: bool,
     pub range: RangeKind,
@@ -264,6 +267,7 @@ impl Choices {
             captions: Captions::BurnedIn,
             language: 0,
             subtitles: None,
+            timeline: None,
             motion_blur: None,
             review: false,
             range: RangeKind::All,

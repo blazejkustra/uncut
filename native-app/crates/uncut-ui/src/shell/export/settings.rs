@@ -20,7 +20,6 @@ use crate::theme;
 
 const NO_CAPTIONS: &str = "This video has no captions";
 const NO_GRAPHICS: &str = "Only graphics blur, and this video has none";
-const NO_EXCHANGE: &str = "Files for other editors can't be written yet";
 const FOR_REVIEW: &str = "A review page is always H.264";
 const FOR_PRORES: &str = "ProRes sets this by itself";
 
@@ -67,7 +66,7 @@ fn side_in(id: &'static str, from: f32, content: impl IntoElement) -> AnyElement
 }
 
 impl ExportSheet {
-    fn select(
+    pub(super) fn select(
         &self,
         id: &'static str,
         name: &'static str,
@@ -307,16 +306,7 @@ impl ExportSheet {
             cx,
             |to, it| it.review = to,
         );
-        let other = self
-            .select(
-                "other-editor",
-                "For another editor",
-                vec!["None".to_string()],
-                0,
-                cx,
-                |_, _| {},
-            )
-            .disabled(Some(NO_EXCHANGE));
+        let other = self.other_editor(cx);
         let content = div()
             .flex()
             .flex_col()

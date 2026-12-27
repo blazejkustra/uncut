@@ -11,6 +11,7 @@ mod curves;
 mod export;
 mod finding;
 mod inspector;
+mod interchange;
 mod keys;
 mod lacks;
 mod looks;

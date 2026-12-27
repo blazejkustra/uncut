@@ -6,6 +6,7 @@ mod queue;
 mod settings;
 mod strip;
 mod subtitles;
+mod timeline;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -23,6 +24,7 @@ use self::choices::{
 };
 use self::strip::Held;
 use self::subtitles::Asked;
+use self::timeline::Lossy;
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::exports::is_active;
@@ -52,6 +54,7 @@ struct ExportSheet {
     shows_settings: bool,
     is_asking: bool,
     problem: Option<Problem>,
+    lossy: Option<Lossy>,
     focus: FocusHandle,
 }
 
@@ -188,6 +191,7 @@ impl ExportSheet {
             shows_settings: false,
             is_asking: false,
             problem: None,
+            lossy: None,
             focus: cx.focus_handle(),
             models,
         }
@@ -208,6 +212,7 @@ impl ExportSheet {
     fn change(&mut self, change: impl FnOnce(&mut Choices), cx: &mut Context<Self>) {
         change(&mut self.choices);
         self.problem = None;
+        self.lossy = None;
         cx.notify();
     }
 
@@ -240,6 +245,7 @@ impl ExportSheet {
         let request = self.choices.request(&self.film, output, replaces);
         self.is_asking = true;
         self.problem = None;
+        self.lossy = None;
         let started = self.models.exports.update(cx, |exports, _| {
             exports.remember(&self.folder);
             exports.start(request)
@@ -463,11 +469,16 @@ impl ExportSheet {
                     this.update(cx, |this, cx| match of {
                         Asked::Film => this.write(true, window, cx),
                         Asked::Subtitles => this.save_subtitles(true, window, cx),
+                        Asked::Timeline => this.save_timeline(true, window, cx),
                     });
                 })
             });
             let line = frame(theme::ERROR, problem.words.clone()).children(replace);
             return Some(line.into_any_element());
+        }
+        if let Some(lossy) = &self.lossy {
+            let line = frame(theme::WARNING, lossy.words().into());
+            return Some(line.child(lossy.see_all()).into_any_element());
         }
         let notes = self.choices.notes(&self.film);
         (!notes.is_empty())
