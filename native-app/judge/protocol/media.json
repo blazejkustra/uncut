@@ -47,5 +47,27 @@
    "-c:a",
    "pcm_s16le"
   ]
+ },
+ {
+  "file": "speech.wav",
+  "arguments": [
+   "-f",
+   "lavfi",
+   "-i",
+   "aevalsrc=exprs='0.35*sin(2*PI*180*t)*between(mod(t\\,3)\\,0.5\\,1.9)*(0.7+0.3*sin(2*PI*4*t))':s=48000:d=10",
+   "-c:a",
+   "pcm_s16le"
+  ]
+ },
+ {
+  "file": "loud.wav",
+  "arguments": [
+   "-f",
+   "lavfi",
+   "-i",
+   "aevalsrc=exprs='0.95*sin(2*PI*100*t)+0.3*sin(2*PI*1500*t)*between(mod(t\\,1)\\,0\\,0.1)':s=48000:d=10",
+   "-c:a",
+   "pcm_s16le"
+  ]
  }
 ]

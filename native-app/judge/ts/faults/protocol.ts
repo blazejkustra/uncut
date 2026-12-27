@@ -35,4 +35,11 @@ export const PROTOCOL_FAULTS: ReadonlyArray<ProtocolFault> = [
     ["the revision an edit was made on is dropped", "base_revision: edit.base_revision,\n        summary", "base_revision: edit.base_revision.map(|_| i64::MAX),\n        summary"],
     ["new projects are suggested in the home folder", "if movies.exists() { movies } else { home }", "if movies.exists() { home } else { home }"],
   ]),
+  ...faults("uncut-server/src/exports/loudness.rs", [
+    ["a newer question doesn't end the one before it", "newest.cancel.cancel();\n        newest.cancel = Cancel::default();", "newest.cancel = Cancel::default();"],
+    ["an empty timeline has no loudness", "return Err(refusal(\"empty\", EMPTY));", "return Ok(MeasuredLoudness::default());"],
+    ["the loudness is told with the gain", "gain.map(|gain| gain.mix_lufs)", "gain.map(|gain| gain.mix_lufs + gain.gain_db)"],
+    ["every loudness is measured for the web", "asked.target_lufs, &cancel", "asked.target_lufs.max(-14.0), &cancel"],
+  ]),
+  ...faults("uncut-server/src/levels.rs", [["measured levels aren't found", "None => cached_envelope(project_folder, file),", "None => cached_envelope(file, project_folder),"]]),
 ];

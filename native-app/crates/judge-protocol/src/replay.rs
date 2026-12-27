@@ -21,17 +21,19 @@ const EXPORT_FEED: &str = "export.jobs";
 const MAKING_FEED: &str = "generate.jobs";
 const LINK_FEED: &str = "link.jobs";
 const FOOTAGE_FEED: &str = "footage.status";
-const FEEDS: [&str; 6] = [
+const ANALYSIS_FEED: &str = "analysis.jobs";
+const FEEDS: [&str; 7] = [
     PROJECT_FEED,
     IMPORT_FEED,
     EXPORT_FEED,
     MAKING_FEED,
     LINK_FEED,
     FOOTAGE_FEED,
+    ANALYSIS_FEED,
 ];
 /// How many states these tell on the way depends on the speed of the machine. The recording has
 /// those it waited for.
-const FEEDS_THAT_SETTLE: [&str; 2] = [LINK_FEED, FOOTAGE_FEED];
+const FEEDS_THAT_SETTLE: [&str; 3] = [LINK_FEED, FOOTAGE_FEED, ANALYSIS_FEED];
 const APPROVE: &str = "plugins.approve";
 /// Where the plugins inside the native app are shown to be.
 const BUNDLED: &str = "builtin:";

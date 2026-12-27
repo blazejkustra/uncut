@@ -440,6 +440,9 @@ everything it answered, recorded by load/record-rpc.ts through its real WebSocke
                   server that finds the plugins of protocol/plugins and gets test/helpers/fake-claude.ts
                   as Claude Code. <data> is the server's data folder, <judge> is protocol/, and
                   <bundled> is where the shipped plugins are: a folder there, "builtin:" here.
+  loudness.jsonl  the same for export.loudness, recorded by load/record-loudness.ts: without a project, with
+                  an empty and a silent one, over edits, before and after an analysis has measured what
+                  the music ducks under, and with two questions at once, where the first is cancelled.
   accepted.tsv    what the native server answers differently on purpose, with the reason: a key that is
                   absent or added, what differs in an item of a list, or a method that waits for the lane
                   that builds it. The judge fails when an absent key is there after all, and when a method
@@ -458,8 +461,8 @@ error or event) and the value, by the rules of section 5 with whole numbers, tex
                   imports from links, recorded by load/record-library.ts. A line {file: {path, text?, runs?}}
                   is a file that is there from then on; without a text it is the tone of sounds.json.
                   test/helpers/fake-yt-dlp.ts plays yt-dlp. A sound's id with 16 hex digits is made from its
-                  path, so it is compared as an id. Of link.jobs and footage.status it has only the states
-                  the recorder waited for: the native server has to come to the same ones, in any steps.
+                  path, so it is compared as an id. Of link.jobs, footage.status and analysis.jobs it has only the
+                  states the recorder waited for: the native server has to come to the same ones, in any steps.
   sounds.json     [{path, with?, status?, headers?, json?, tone?}]: how Openverse and Freesound answer in
                   that recording. A server on this computer plays them for both apps; {base} is its address,
                   and <sounds> is the same in the recording.

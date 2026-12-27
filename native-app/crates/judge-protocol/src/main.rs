@@ -19,7 +19,7 @@ use clap::Parser;
 use crate::accepted::Accepted;
 use crate::replay::Replay;
 
-const SESSIONS: [&str; 2] = ["session.jsonl", "plugins.jsonl"];
+const SESSIONS: [&str; 3] = ["session.jsonl", "plugins.jsonl", "loudness.jsonl"];
 /// Needs a server that asks the judge for sounds, which only the one built into it does.
 const LIBRARY: &str = "library.jsonl";
 const JUDGE_FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../judge");
