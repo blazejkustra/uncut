@@ -90,6 +90,12 @@ pub struct PluginInfo {
     /// Whether it starts a program.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub runs: Option<bool>,
+    /// The program it starts and its arguments. Shown whole before the user allows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<Vec<String>>,
+    /// Stands for all that an approval is for. Goes back with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
     /// An SVG as a data address. Only its shape is drawn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
@@ -104,6 +110,9 @@ pub struct ApprovePlugin {
     pub capabilities: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skills: Option<String>,
+    /// Of the plugin as it was shown. Without it nothing is allowed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

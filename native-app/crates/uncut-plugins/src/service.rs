@@ -15,7 +15,9 @@ use uncut_protocol::{
 };
 use uncut_store::{InstallKind, PluginApproval, PluginInstall, Settings, iso_now};
 
-use crate::approval::{approval_of, asks, infos, is_approved, refusal, skills_hash, status};
+use crate::approval::{
+    approval_of, asks, fingerprint, infos, is_approved, refusal, skills_hash, status,
+};
 use crate::contributions::{Contributions, Reserved, Rule, Skill};
 use crate::discovery::{Broken, Discovery, Place, Plugin, Root, Tool, discover};
 use crate::folder::Folder;
@@ -301,8 +303,8 @@ impl Plugins {
         })
     }
 
-    /// Only for what the user was shown: the same folder, nothing asked for beyond it, the same
-    /// skills.
+    /// Only for what the user was shown: the same folder, program, version and skills, and nothing
+    /// asked for beyond it.
     pub async fn approve(&self, shown: &ApprovePlugin) -> Result<Vec<PluginInfo>, PluginError> {
         let (found, plugin) = self.find(&shown.id).await?;
         let skills = skills_hash(&plugin.contributions);
@@ -314,6 +316,7 @@ impl Plugins {
         if plugin.folder.shown() != shown.dir
             || asks_for_more
             || (skills.is_some() && shown.skills != skills)
+            || shown.fingerprint != Some(fingerprint(&plugin))
         {
             return Err(PluginError::new(
                 PluginReason::Changed,

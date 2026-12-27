@@ -157,6 +157,7 @@ pub fn as_shown(plugin: &PluginInfo) -> ApprovePlugin {
         dir: plugin.dir.clone(),
         capabilities: plugin.capabilities.clone(),
         skills: plugin.skills_hash.clone(),
+        fingerprint: plugin.fingerprint.clone(),
     }
 }
 

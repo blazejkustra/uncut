@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use indexmap::IndexMap;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uncut_compat::json::stringify;
 use uncut_protocol::{PluginInfo, PluginOrigin, PluginOriginKind, PluginStatus};
@@ -23,7 +24,7 @@ pub fn skills_hash(contributions: &Contributions) -> Option<String> {
     if contributions.skills.is_empty() {
         return None;
     }
-    let texts = |skill: &Skill| -> serde_json::Value {
+    let texts = |skill: &Skill| -> Value {
         [
             &skill.name,
             &skill.title,
@@ -35,9 +36,27 @@ pub fn skills_hash(contributions: &Contributions) -> Option<String> {
         .collect()
     };
     let all = contributions.skills.iter().map(texts).collect();
-    let hash = Sha256::digest(stringify(&all));
+    Some(short_hash(&all))
+}
+
+fn short_hash(value: &Value) -> String {
+    let hash = Sha256::digest(stringify(value));
     let hash: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
-    Some(hash[..HASH_LENGTH].to_string())
+    hash[..HASH_LENGTH].to_string()
+}
+
+/// The same for as long as an approval of the plugin would say the same.
+pub fn fingerprint(plugin: &Plugin) -> String {
+    let approval = approval_of(plugin);
+    short_hash(&json!([
+        plugin.id(),
+        approval.dir,
+        approval.version,
+        approval.command,
+        approval.args,
+        approval.capabilities,
+        approval.skills,
+    ]))
 }
 
 /// What the user is told before allowing it.
@@ -197,8 +216,16 @@ fn info(plugin: &Plugin, approval: Option<&PluginApproval>) -> PluginInfo {
         skills_hash: skills_hash(&plugin.contributions),
         author: manifest.author.clone(),
         runs: Some(plugin.runs()),
+        command: command_of(plugin),
+        fingerprint: Some(fingerprint(plugin)),
         icon: plugin.icon.clone(),
     }
+}
+
+fn command_of(plugin: &Plugin) -> Option<Vec<String>> {
+    let program = plugin.manifest.program.as_ref()?;
+    let command = [&program.command].into_iter().chain(&program.arguments);
+    Some(command.cloned().collect())
 }
 
 pub(crate) fn status(is_ready: bool) -> PluginStatus {
@@ -230,6 +257,8 @@ fn broken_info(broken: &Broken) -> PluginInfo {
         skills_hash: None,
         author: None,
         runs: None,
+        command: None,
+        fingerprint: None,
         icon: None,
     }
 }

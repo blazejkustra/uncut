@@ -81,9 +81,18 @@ fn listed(client: &mut Connection, id: &str) -> Option<Value> {
     find(&client.ok("plugins.list", json!({})), id)
 }
 
+fn approval_of(row: &Value) -> Value {
+    json!({
+        "id": row["id"],
+        "dir": row["dir"],
+        "capabilities": row["capabilities"],
+        "fingerprint": row["fingerprint"],
+    })
+}
+
 fn allow(client: &mut Connection, id: &str) {
     let row = listed(client, id).unwrap();
-    let mut shown = json!({ "id": id, "dir": row["dir"], "capabilities": row["capabilities"] });
+    let mut shown = approval_of(&row);
     if let Some(skills) = row.get("skillsHash") {
         shown["skills"] = skills.clone();
     }
@@ -311,9 +320,10 @@ fn an_approval_names_what_was_shown() {
     for changes in [
         json!({ "dir": "/tmp/elsewhere" }),
         json!({ "capabilities": ["network"] }),
+        json!({ "fingerprint": null }),
+        json!({ "fingerprint": "0123456789abcdef0123456789abcdef" }),
     ] {
-        let mut shown =
-            json!({ "id": CHECKER, "dir": row["dir"], "capabilities": row["capabilities"] });
+        let mut shown = approval_of(&row);
         for (key, value) in changes.as_object().unwrap() {
             shown[key] = value.clone();
         }

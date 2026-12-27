@@ -190,6 +190,41 @@ async fn only_what_was_shown_is_allowed() {
     );
 }
 
+/// Each of these is another program under the same name, folder and rights.
+#[tokio::test]
+async fn an_approval_is_for_the_program_that_was_shown() {
+    let home = Home::new();
+    let folder = home.fake("dev/fake", json!({}));
+    let plugins = home.plugins();
+    let first = find(&plugins.list().await, "fake.capture").clone();
+    let command = first.command.clone().unwrap();
+    assert!(
+        command.len() > 1,
+        "the program with its arguments: {command:?}"
+    );
+    for (key, value) in [
+        ("runtime", json!({ "type": "process", "command": "other" })),
+        (
+            "runtime",
+            json!({ "type": "process", "command": command[0], "args": ["other.ts"] }),
+        ),
+        ("version", json!("9.9.9")),
+    ] {
+        let shown = as_shown(find(&plugins.list().await, "fake.capture"));
+        change(&folder, key, value.clone());
+        let refused = plugins.approve(&shown).await.unwrap_err();
+        assert_eq!(refused.reason, PluginReason::Changed, "{key}: {value}");
+        assert_eq!(
+            status(&plugins, "fake.capture").await,
+            PluginStatus::NeedsApproval
+        );
+    }
+    let mut unseen = as_shown(find(&plugins.list().await, "fake.capture"));
+    unseen.fingerprint = None;
+    let refused = plugins.approve(&unseen).await.unwrap_err();
+    assert_eq!(refused.reason, PluginReason::Changed);
+}
+
 #[tokio::test]
 async fn an_approval_taken_back_stops_the_program() {
     let home = Home::new();
