@@ -3,9 +3,12 @@
 
 use std::time::{Duration, Instant};
 
+use image::imageops::crop_imm;
+use image::{Rgba, RgbaImage};
 use serde_json::{Value, json};
 
 use crate::app::{App, At, middle};
+use crate::real::Place;
 
 fn sheet() -> App {
     let mut app = App::start(&["--sample", "film", "--size", "1440x900"]);
@@ -205,4 +208,62 @@ fn what_a_video_does_not_have_cannot_be_chosen() {
     assert_eq!(export["help"], "Unavailable. Give the file a name");
     app.key("cmd+return");
     assert!(job(&mut app, 0).is_null());
+}
+
+/// What the line under the sheet promises, in megabytes.
+fn promised(app: &mut App) -> f64 {
+    let line = names(app, "1920×1080, 30 fps, H.264. About ").remove(0);
+    let size = line.rsplit("About ").next().unwrap();
+    size.trim_end_matches(" MB.").parse().unwrap()
+}
+
+fn sheets_picture(app: &mut App) -> RgbaImage {
+    let node = app.find_role("AXImage", "Picture");
+    let window = app.state()["window"][0].as_f64().unwrap();
+    let pixels = app.pixels();
+    let scale = f64::from(pixels.width()) / window;
+    let side = |name: &str| (node[name].as_f64().unwrap() * scale) as u32;
+    let (x, y) = (side("x"), side("y"));
+    crop_imm(&pixels, x, y, side("width"), side("height")).to_image()
+}
+
+/// Whether the sheet's picture has the white letters of a title.
+fn has_title(app: &mut App) -> bool {
+    let picture = sheets_picture(app);
+    let is_white = |pixel: &&Rgba<u8>| pixel.0[..3].iter().all(|part| *part > 230);
+    picture.pixels().filter(is_white).count() > 700
+}
+
+#[test]
+fn the_sheet_shows_the_film_as_it_will_be_and_promises_its_size() {
+    let place = Place::new();
+    let mut empty = place.open();
+    assert_eq!(empty.find("End time").unwrap()["value"], "00:00:00:00");
+    empty.quit();
+    let mut app = place.with_footage("mandelbrot=s=1920x1080:r=30");
+    app.press("Titles");
+    app.press("Add big title at the playhead");
+    app.press("Export");
+    let guess = promised(&mut app);
+    app.until("the title", has_title);
+    app.until("a measured size", |app| promised(app) != guess);
+    let promise = promised(&mut app);
+    app.picture("export-real-frame");
+    let before = sheets_picture(&mut app);
+    let start = middle(&app.find_role("AXSlider", "Start"));
+    app.drag(start, At(start.0 + 300.0, start.1), "");
+    app.until("the frame at the handle", |app| {
+        sheets_picture(app) != before && has_title(app)
+    });
+    app.picture("export-frame-at-the-handle");
+    pick(&mut app, "Range, Custom", "Whole timeline");
+    app.until("the size of all of it", |app| promised(app) == promise);
+    app.key("cmd+return");
+    let saved = wait_for(&mut app, 0, "done");
+    let bytes = std::fs::metadata(saved["output"].as_str().unwrap()).unwrap();
+    let real = bytes.len() as f64 / 1e6;
+    assert!(
+        (promise / real - 1.0).abs() < 0.25,
+        "{promise} of {real} MB"
+    );
 }

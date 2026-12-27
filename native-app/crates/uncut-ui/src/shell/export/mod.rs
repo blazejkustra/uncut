@@ -5,9 +5,13 @@ mod choices;
 mod kept;
 mod queue;
 mod settings;
+mod sizes;
+mod still;
 mod strip;
 mod subtitles;
 mod timeline;
+
+use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -18,17 +22,21 @@ use gpui::{
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use uncut_core::captions::Cards;
-use uncut_model::ItemType;
+use uncut_model::{ItemType, Project};
 
-use self::choices::{Choices, DEFAULT_LUFS, Film, RangeKind, Span, clean_name, has_captions};
+use self::choices::{
+    Captions, Choices, DEFAULT_LUFS, Film, QUALITIES, RangeKind, Span, clean_name, has_captions,
+};
 pub use self::kept::KeptExport;
+use self::sizes::Sizes;
+use self::still::Still;
 use self::strip::Held;
 use self::subtitles::Asked;
 use self::timeline::Lossy;
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::exports::{Exports, is_active};
-use crate::number::clock;
+use crate::number::{clock, timecode_text};
 use crate::parts::{Button, Entry, Item, Look as _, Popups, bare_input, icon, sheet_with, words};
 use crate::preferences::{prefer, preferences};
 use crate::theme;
@@ -51,6 +59,10 @@ struct ExportSheet {
     folder: String,
     /// The frame of the picture.
     shown: f64,
+    still: Entity<Still>,
+    sizes: Entity<Sizes>,
+    /// What the sizes were measured of.
+    project: Option<Arc<Project>>,
     held: Option<Held>,
     shows_settings: bool,
     is_asking: bool,
@@ -81,7 +93,10 @@ fn open_with(range: RangeKind, models: &Models, window: &mut Window, cx: &mut Ap
     };
     let models = models.clone();
     let view = cx.new(|cx| ExportSheet::new(models, film, window, cx));
-    view.update(cx, |sheet, _| sheet.choices.range = range);
+    view.update(cx, |sheet, cx| {
+        sheet.choices.range = range;
+        sheet.refresh(cx);
+    });
     let focus = view.read(cx).focus.clone();
     Popups::open_sheet(view.into(), window, cx);
     window.focus(&focus, cx);
@@ -189,6 +204,12 @@ impl ExportSheet {
             this.follow(window, cx);
         })
         .detach();
+        let artwork = models.pictures.read(cx).artwork();
+        // Two pixels to a point.
+        let still = cx.new(|cx| Still::new(artwork, PICTURE.1 as u32 * 2, cx));
+        let sizes = cx.new(|cx| Sizes::new(models.exports.clone(), cx));
+        cx.observe(&still, |_, _, cx| cx.notify()).detach();
+        cx.observe(&sizes, |_, _, cx| cx.notify()).detach();
         let folder = models.exports.read(cx).folder(cx);
         let last = (film.end - 1.0).max(0.0);
         let shown = models.transport.read(cx).frame().clamp(0.0, last);
@@ -201,6 +222,9 @@ impl ExportSheet {
             name,
             folder,
             shown,
+            still,
+            sizes,
+            project: None,
             held: None,
             shows_settings: false,
             is_asking: false,
@@ -214,10 +238,12 @@ impl ExportSheet {
     /// Someone else, an agent for one, changed the project under the sheet.
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match film_of(&self.models, cx) {
-            Some(film) if film == self.film => {}
             Some(film) => {
-                self.film = film;
-                cx.notify();
+                if film != self.film {
+                    self.film = film;
+                    cx.notify();
+                }
+                self.refresh(cx);
             }
             None => window.defer(cx, Popups::close_sheet),
         }
@@ -227,7 +253,39 @@ impl ExportSheet {
         change(&mut self.choices);
         self.problem = None;
         self.lossy = None;
+        self.refresh(cx);
         cx.notify();
+    }
+
+    /// The picture and the sizes, for what is chosen now.
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        let Some(board) = self.models.session.read(cx).kept_board() else {
+            return;
+        };
+        let project = &board.project;
+        let is_same = |known: &Arc<Project>| Arc::ptr_eq(known, project);
+        if !self.project.as_ref().is_some_and(is_same) {
+            self.project = Some(project.clone());
+            self.sizes.update(cx, |sizes, _| sizes.forget());
+        }
+        if self.film.end <= 0.0 {
+            return;
+        }
+        let has_captions = self.choices.captions == Captions::BurnedIn;
+        let shown = self.shown.min(self.film.end - 1.0).max(0.0);
+        self.still.update(cx, |still, cx| {
+            still.show(project, has_captions, shown, cx);
+        });
+        let presets = QUALITIES.map(|(quality, ..)| self.choices.preset(quality));
+        let wanted = [&self.choices].into_iter().chain(&presets);
+        let wanted = wanted.filter_map(|it| it.sample(&self.film)).collect();
+        self.sizes.update(cx, |sizes, cx| sizes.want(wanted, cx));
+    }
+
+    fn megabytes(&self, choices: &Choices, cx: &App) -> f64 {
+        let sample = choices.sample(&self.film);
+        let measured = sample.and_then(|sample| self.sizes.read(cx).of(&sample));
+        choices.megabytes(&self.film, measured)
     }
 
     fn file(&self, cx: &App) -> String {
@@ -312,11 +370,16 @@ impl ExportSheet {
     }
 
     fn picture(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let picture = self.frame_at(self.shown, PICTURE.1, cx);
+        let drawn = self.still.read(cx).image();
+        let picture = drawn.or_else(|| self.frame_at(self.shown, PICTURE.1, cx));
         let (width, height) = self.film.size;
         let part = (f64::from(PICTURE.0) / width).min(f64::from(PICTURE.1) / height) as f32;
         let sized = (width as f32 * part, height as f32 * part);
         div()
+            .id("export-picture")
+            .role(Role::Image)
+            .aria_label("Picture")
+            .aria_value(timecode_text(self.shown, self.film.fps))
             .w(px(PICTURE.0))
             .h(px(PICTURE.1))
             .flex()
@@ -550,6 +613,7 @@ impl Render for ExportSheet {
             .colour(theme::TEXT_2)
             .key("Esc")
             .on_press(|_, window, cx| Popups::close_sheet(window, cx));
+        let megabytes = self.megabytes(&self.choices, cx);
         let this = cx.entity();
         let export = Button::primary("write", "Export")
             .key("⌘↩")
@@ -566,7 +630,7 @@ impl Render for ExportSheet {
             .child(sheet_with(
                 "Export",
                 880.0,
-                Some(self.choices.sentence(&self.film).into()),
+                Some(self.choices.sentence(&self.film, megabytes).into()),
                 content,
                 vec![cancel.into_any_element(), export.into_any_element()],
             ))

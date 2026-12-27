@@ -4,12 +4,12 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use gpui::{Context, Entity, SharedString, Window};
+use gpui::{AppContext as _, Context, Entity, SharedString, Window};
 use tokio::sync::mpsc;
 use uncut_protocol::{
-    Answer, Client, Export, ExportAt, ExportCancel, ExportJob, ExportJobs, ExportPhase,
-    ExportStart, ExportStarted, ExportStepKind, Nothing, ServerHello, ServerInfo, Subscription,
-    call, subscribe,
+    Answer, Client, Export, ExportAt, ExportCancel, ExportJob, ExportJobs, ExportMeasure,
+    ExportPhase, ExportStart, ExportStarted, ExportStepKind, ExportStopMeasuring, MeasuredExport,
+    Nothing, ServerHello, ServerInfo, Subscription, call, subscribe,
 };
 
 use crate::dock_progress;
@@ -155,6 +155,17 @@ impl Exports {
             Ok(started)
         });
         Box::pin(started)
+    }
+
+    /// About how large the file becomes. Takes a few seconds.
+    pub fn measure(&self, export: Export) -> Answer<MeasuredExport> {
+        call::<ExportMeasure>(&self.client, export)
+    }
+
+    pub fn stop_measuring(&self, cx: &gpui::App) {
+        let stopped = call::<ExportStopMeasuring>(&self.client, Nothing {});
+        cx.background_spawn(async move { stopped.await.ok() })
+            .detach();
     }
 
     pub fn can_repeat(&self, id: &str) -> bool {

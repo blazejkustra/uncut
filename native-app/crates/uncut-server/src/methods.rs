@@ -32,7 +32,7 @@ use uncut_protocol::{
 use uncut_protocol::{
     AnalysisAt, AnalysisJob, AnalysisResult, AnalysisStarted, Analyze, Answer, AnyModel,
     CachedAnalysis, CopyFor, Export, ExportAt, ExportJob, ExportStarted, HistoryState, Import,
-    ImportJob, ImportStarted, MeasureLoudness, MeasuredLoudness, NewProject, Nothing, PastProject,
+    ImportJob, ImportStarted, MeasureLoudness, MeasuredExport, MeasuredLoudness, NewProject, Nothing, PastProject,
     Payload, ProjectAt, ProjectSnapshot, ProxyState, RecentProject, Refusal, Rename, RevisionAt,
     SaveSubtitles, SaveTimeline, SavedSubtitles, SavedTimeline, ServerInfo, TranscriptionState,
     WhichModel,
@@ -116,7 +116,7 @@ macro_rules! feed {
     };
 }
 
-static METHODS: [Method; 127] = [
+static METHODS: [Method; 129] = [
     call!("media.missing", Nothing => Vec<MissingMedia>, |core, _| relink::missing(core)),
     call!("media.relink", Relink => Relinked, |core, asked| relink::relink(core, asked)),
     call!("server.hello", Nothing => ServerInfo, |core, _| ready(server_info(core))),
@@ -184,6 +184,13 @@ static METHODS: [Method; 127] = [
     call!("export.start", Export => ExportStarted, |core, asked| exports::start(core, asked)),
     call!("export.cancel", ExportAt => (), |core, at| {
         core.exports.cancel(&at.job_id);
+        ready(())
+    }),
+    call!("export.measure", Export => MeasuredExport, |core, asked| {
+        exports::measure_size(core, asked)
+    }),
+    call!("export.stopMeasuring", Nothing => (), |core, _| {
+        exports::stop_measuring(core);
         ready(())
     }),
     feed!("export.jobs", Vec<ExportJob>, |core| core.exports.jobs()),

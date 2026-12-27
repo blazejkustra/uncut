@@ -242,6 +242,7 @@ mod tests {
             subtitles_file: None,
             subtitle_track: None,
             review: None,
+            is_measured: false,
         }
     }
 

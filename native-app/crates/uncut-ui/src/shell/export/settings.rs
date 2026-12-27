@@ -155,15 +155,11 @@ impl ExportSheet {
 
     fn quality(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
         let (quality, name, suits) = QUALITIES[index];
-        let alone = Choices {
-            quality,
-            is_custom: false,
-            ..self.choices.clone()
-        };
+        let alone = self.choices.preset(quality);
         let size = alone.size(&self.film);
         let facts = (
             format!("{}p", size.0.min(size.1)),
-            size_words(alone.megabytes(&self.film)),
+            size_words(self.megabytes(&alone, cx)),
         );
         let is_chosen = !self.choices.is_custom && self.choices.quality == quality;
         self.choice(

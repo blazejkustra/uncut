@@ -76,6 +76,7 @@ impl ExportSheet {
             self.choices.custom = custom;
             self.problem = None;
         }
+        self.refresh(cx);
         cx.notify();
     }
 

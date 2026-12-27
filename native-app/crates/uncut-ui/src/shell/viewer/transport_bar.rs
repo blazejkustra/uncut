@@ -206,7 +206,11 @@ impl TransportBar {
 
     fn end_time(&self, cx: &App) -> impl IntoElement + use<> {
         let transport = self.models.transport.read(cx);
-        let end = timecode_text(transport.end(), transport.fps());
+        let board = self.models.session.read(cx).kept_board();
+        let is_empty = board.is_none_or(|board| board.clips().next().is_none());
+        // The player holds at least one frame.
+        let end = if is_empty { 0.0 } else { transport.end() };
+        let end = timecode_text(end, transport.fps());
         words(format!("/ {end}"), theme::BODY, theme::TEXT_3)
             .figures()
             .id("end-time")

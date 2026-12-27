@@ -28,14 +28,14 @@ struct Newest {
 }
 
 impl Questions {
-    fn ask(&self) -> u64 {
+    pub fn ask(&self) -> u64 {
         let mut newest = self.newest();
         newest.asked += 1;
         newest.asked
     }
 
     /// None when a newer one has begun already.
-    fn begin(&self, number: u64) -> Option<Cancel> {
+    pub fn begin(&self, number: u64) -> Option<Cancel> {
         let mut newest = self.newest();
         if number < newest.begun {
             return None;
@@ -44,6 +44,12 @@ impl Questions {
         newest.cancel.cancel();
         newest.cancel = Cancel::default();
         Some(newest.cancel.clone())
+    }
+
+    /// Those that were asked so far.
+    pub fn cancel(&self) {
+        let number = self.ask();
+        self.begin(number);
     }
 
     /// For good.

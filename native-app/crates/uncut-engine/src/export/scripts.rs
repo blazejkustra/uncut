@@ -84,9 +84,10 @@ impl Scripts {
         })
     }
 
-    /// Pictures are asked for in order. Waits until the drawings of this one are there.
+    /// Pictures are asked for in order, and some may be left out. Waits until the drawings of this one are there.
     pub fn of(&mut self, picture: u64, cancel: &Cancel) -> Result<Drawn, EngineError> {
         self.ahead.retain(|stretch| stretch.end > picture);
+        while self.to_do.pop_if(|next| next.end <= picture).is_some() {}
         while self.ahead.len() < AHEAD
             && let Some(next) = self.to_do.pop()
         {

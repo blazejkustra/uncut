@@ -52,6 +52,7 @@ impl Drawer {
             subtitles_file: None,
             subtitle_track: None,
             review: None,
+            is_measured: false,
         };
         let news = |told| {
             if let Told::Rendering { progress, .. } = told {

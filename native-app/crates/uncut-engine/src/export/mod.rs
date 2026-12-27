@@ -7,6 +7,7 @@ mod page;
 mod pictures;
 mod place;
 mod scripts;
+mod size;
 mod times;
 mod traces;
 mod write;
@@ -17,22 +18,21 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use uncut_media::{
-    Cancel, Codec, EncodeSettings, Encoder, Encoders, MediaError, Quality, SoftSubtitles,
-    add_subtitles,
+    Cancel, Codec, Encoder, Encoders, MediaError, Quality, SoftSubtitles, add_subtitles,
 };
 use uncut_model::Project;
 
 use self::edit::Edit;
+pub use self::edit::without_captions;
 use self::page::into_page;
 use self::place::{WorkFolder, put_in_place, replaces_media};
-use self::times::Times;
 use self::write::Job;
-use crate::files::Files;
 use crate::{EngineError, MediaLibrary, Platform};
 
 pub use loudness::find_loudness_gain;
 pub use page::Page;
 pub use place::{clean_up_after, why_not_writable};
+pub use size::measure_size;
 pub use traces::trace_mix;
 
 const HARDWARE_FAILED: &str =
@@ -112,17 +112,7 @@ pub fn export(
         return Err(EngineError::Refused(would_replace_footage(output)));
     }
     let folder = WorkFolder::beside(output)?;
-    let times = Times::new(edit.frames, edit.heard.project().canvas.fps, settings.fps);
-    let mut job = Job {
-        platform,
-        files: Files::new(platform.tools.clone()),
-        library,
-        settings,
-        edit,
-        times,
-        loudness_gain_db: None,
-        cancel,
-    };
+    let mut job = Job::new(platform, library, settings, edit, cancel);
     if let Some(target_lufs) = settings.target_lufs {
         progress(ExportProgress {
             step: ExportStep::Loudness,
@@ -132,11 +122,7 @@ pub fn export(
         });
         job.loudness_gain_db = job.find_loudness_gain(target_lufs)?;
     }
-    let encoder = encoder_for(&platform.encoders, settings.codec, settings.encoder);
-    let encoder = encoder.ok_or_else(|| {
-        let codec = settings.codec.name();
-        EngineError::Refused(format!("This ffmpeg can't make {codec} videos."))
-    })?;
+    let encoder = job.encoder()?;
     if encoder != settings.encoder && encoder == Encoder::Hardware {
         warnings.push(NO_SOFTWARE_ENCODER.into());
     }
@@ -151,7 +137,7 @@ pub fn export(
     put_in_place(&file, output, settings.overwrite)?;
     Ok(ExportReport {
         encoder,
-        frames: times.pictures,
+        frames: job.times.pictures,
         loudness_gain_db: job.loudness_gain_db,
         warnings,
     })
@@ -184,17 +170,7 @@ fn encode(
 ) -> Result<(PathBuf, Encoder), EngineError> {
     let settings = job.settings;
     let path = folder.file(&format!("video.{}", settings.codec.extension()));
-    let encode_settings = |encoder| EncodeSettings {
-        path: path.clone(),
-        size: settings.size,
-        rate: job.times.rate,
-        codec: settings.codec,
-        encoder,
-        quality: settings.quality,
-        bitrate: settings.bitrate,
-        alpha: settings.alpha,
-        sound: settings.sound,
-    };
+    let encode_settings = |encoder| job.encode_settings(path.clone(), encoder);
     let made = job.write(&encode_settings(encoder), progress);
     let (made, encoder) = match made {
         Err(error) if encoder == Encoder::Hardware && is_of_encoder(&error) => {

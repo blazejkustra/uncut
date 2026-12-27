@@ -1,11 +1,12 @@
 //! Pictures and sound into an encoder, side by side.
 
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use uncut_audio::{BLOCK, FinishedMix, loudness_gain};
-use uncut_media::{Cancel, EncodeSettings, FrameSink, MediaError};
+use uncut_media::{Cancel, EncodeSettings, Encoder, FrameSink, MediaError};
 use uncut_render::{Compositor, OutputPool, Planes};
 use wgpu::SubmissionIndex;
 
@@ -13,7 +14,7 @@ use super::edit::Edit;
 use super::loudness::of_loudness;
 use super::pictures::Pictures;
 use super::times::Times;
-use super::{ExportProgress, ExportSettings, ExportStep};
+use super::{ExportProgress, ExportSettings, ExportStep, encoder_for};
 use crate::files::Files;
 use crate::player::open_sounds;
 use crate::{EngineError, MediaLibrary, Platform};
@@ -34,7 +35,61 @@ pub(super) struct Job<'a> {
     pub cancel: &'a Cancel,
 }
 
-impl Job<'_> {
+impl<'a> Job<'a> {
+    pub fn new(
+        platform: &'a Platform,
+        library: Arc<dyn MediaLibrary>,
+        settings: &'a ExportSettings,
+        edit: Edit,
+        cancel: &'a Cancel,
+    ) -> Self {
+        Self {
+            platform,
+            files: Files::new(platform.tools.clone()),
+            library,
+            settings,
+            times: Times::new(edit.frames, edit.heard.project().canvas.fps, settings.fps),
+            edit,
+            loudness_gain_db: None,
+            cancel,
+        }
+    }
+
+    /// The encoder that was asked for, or the only one there is.
+    pub fn encoder(&self) -> Result<Encoder, EngineError> {
+        let settings = self.settings;
+        let known = encoder_for(&self.platform.encoders, settings.codec, settings.encoder);
+        known.ok_or_else(|| {
+            let codec = settings.codec.name();
+            EngineError::Refused(format!("This ffmpeg can't make {codec} videos."))
+        })
+    }
+
+    pub fn encode_settings(&self, path: PathBuf, encoder: Encoder) -> EncodeSettings {
+        let settings = self.settings;
+        EncodeSettings {
+            path,
+            size: settings.size,
+            rate: self.times.rate,
+            codec: settings.codec,
+            encoder,
+            quality: settings.quality,
+            bitrate: settings.bitrate,
+            alpha: settings.alpha,
+            sound: settings.sound,
+        }
+    }
+
+    pub fn open(&self, settings: &EncodeSettings) -> Result<Box<dyn FrameSink>, EngineError> {
+        let mut encoders = self.platform.encoders.iter();
+        let wanted = (settings.codec, settings.encoder);
+        let able = encoders.find(|encoders| encoders.available().contains(&wanted));
+        let able = able.ok_or_else(|| {
+            of_encoder(MediaError::Unsupported("there is no such encoder".into()))
+        })?;
+        able.open(settings).map_err(of_encoder)
+    }
+
     fn mix(&self) -> FinishedMix {
         let files = Arc::clone(&self.files);
         let mut mix = FinishedMix::new(open_sounds(files, Arc::clone(&self.library)));
@@ -66,16 +121,8 @@ impl Job<'_> {
         settings: &EncodeSettings,
         progress: &mut dyn FnMut(ExportProgress),
     ) -> Result<Vec<String>, EngineError> {
-        let encoders = self.platform.encoders.iter();
-        let encoders = encoders.filter(|encoders| {
-            let known = encoders.available();
-            known.contains(&(settings.codec, settings.encoder))
-        });
-        let encoders = encoders.into_iter().next().ok_or_else(|| {
-            of_encoder(MediaError::Unsupported("there is no such encoder".into()))
-        })?;
         // Before any other program starts: one that inherited the pipes of ours would keep them open.
-        let sink = encoders.open(settings).map_err(of_encoder)?;
+        let sink = self.open(settings)?;
         let mut writer = Writer::new(self, sink)?;
         let start = Instant::now();
         let total = self.times.pictures;
@@ -91,7 +138,7 @@ impl Job<'_> {
     }
 }
 
-struct Writer<'a> {
+pub(super) struct Writer<'a> {
     job: &'a Job<'a>,
     pictures: Pictures<'a>,
     compositor: Compositor,
@@ -102,13 +149,14 @@ struct Writer<'a> {
 }
 
 struct Drawing {
-    picture: u64,
+    /// In the file.
+    index: u64,
     planes: Planes,
     drawn: SubmissionIndex,
 }
 
 impl<'a> Writer<'a> {
-    fn new(job: &'a Job<'a>, sink: Box<dyn FrameSink>) -> Result<Self, EngineError> {
+    pub fn new(job: &'a Job<'a>, sink: Box<dyn FrameSink>) -> Result<Self, EngineError> {
         let platform = job.platform;
         let importer = (platform.importer)()?;
         Ok(Self {
@@ -131,6 +179,13 @@ impl<'a> Writer<'a> {
     }
 
     fn add(&mut self, picture: u64) -> Result<(), EngineError> {
+        self.draw(picture, picture)?;
+        let samples = self.job.times.samples_through(picture);
+        self.sound.write(samples, self.sink.as_mut())
+    }
+
+    /// The picture becomes the one at `index` of the file.
+    pub fn draw(&mut self, picture: u64, index: u64) -> Result<(), EngineError> {
         let (mut plan, frames) = self.pictures.at(picture, self.job.cancel)?;
         if self.job.settings.alpha {
             plan.background = [0.0; 4];
@@ -142,12 +197,25 @@ impl<'a> Writer<'a> {
         let planes = self.output.acquire(gpu)?;
         let drawn = self.compositor.compose_planes(&plan, &frames, &planes)?;
         self.drawing.push_back(Drawing {
-            picture,
+            index,
             planes,
             drawn,
         });
-        let samples = self.job.times.samples_through(picture);
-        self.sound.write(samples, self.sink.as_mut())
+        Ok(())
+    }
+
+    /// Closes the file, and goes on in another one.
+    pub fn change_file(&mut self, sink: Box<dyn FrameSink>) -> Result<(), EngineError> {
+        self.hand_over_all()?;
+        let full = std::mem::replace(&mut self.sink, sink);
+        full.finish().map_err(of_encoder)
+    }
+
+    fn hand_over_all(&mut self) -> Result<(), EngineError> {
+        while !self.drawing.is_empty() {
+            self.hand_over()?;
+        }
+        Ok(())
     }
 
     /// Gives the oldest picture to the encoder once the GPU is done with it.
@@ -157,13 +225,11 @@ impl<'a> Writer<'a> {
         };
         let gpu = &self.job.platform.gpu;
         let frame = self.output.finish(gpu, oldest.planes, oldest.drawn)?;
-        self.sink.frame(oldest.picture, frame).map_err(of_encoder)
+        self.sink.frame(oldest.index, frame).map_err(of_encoder)
     }
 
-    fn finish(mut self) -> Result<Vec<String>, EngineError> {
-        while !self.drawing.is_empty() {
-            self.hand_over()?;
-        }
+    pub fn finish(mut self) -> Result<Vec<String>, EngineError> {
+        self.hand_over_all()?;
         self.sink.finish().map_err(of_encoder)?;
         self.sound.check()?;
         Ok(self.pictures.warnings)

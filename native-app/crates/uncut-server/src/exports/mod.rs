@@ -7,6 +7,7 @@ mod loudness;
 mod movie;
 mod order;
 mod review_page;
+mod size;
 mod system;
 mod worker;
 
@@ -37,6 +38,7 @@ use crate::telemetry::{self, Telemetry};
 pub(crate) use self::loudness::measure_loudness;
 pub(crate) use self::movie::{Drawer, Movie};
 pub(crate) use self::order::Stage;
+pub(crate) use self::size::{measure_size, stop_measuring};
 pub(crate) use self::system::platform_with;
 pub use self::worker::run_as_export_worker;
 
@@ -61,6 +63,9 @@ pub(crate) struct Exports {
     /// The jobs that aren't over. Held while one is checked, so that no two get the same file.
     open: Mutex<HashMap<String, Open>>,
     loudness: Questions,
+    sizes: Questions,
+    /// What runs the workers.
+    program: PathBuf,
 }
 
 struct Open {
@@ -119,6 +124,8 @@ impl Exports {
             queue,
             open: Mutex::default(),
             loudness: Questions::default(),
+            sizes: Questions::default(),
+            program: program.clone(),
         });
         let line = Line {
             exports: Arc::clone(&exports),
@@ -172,6 +179,7 @@ impl Exports {
             has_begun: false,
         };
         open.insert(id.clone(), waiting);
+        self.sizes.cancel();
         self.jobs.update(|jobs| add(jobs, job));
         let sent = self.queue.send(Message::Export(Box::new(work)));
         sent.map_err(|_| refusals::closing())?;
@@ -197,6 +205,7 @@ impl Exports {
     /// What runs is cancelled, and what waits doesn't begin.
     pub fn stop(&self) {
         self.loudness.stop();
+        self.sizes.stop();
         for open in self.open().values() {
             open.cancel.cancel();
         }
@@ -348,7 +357,7 @@ fn finish(job: &mut ExportJob, told: Told) {
             job.phase = ExportPhase::Failed;
             job.error = Some(message);
         }
-        Told::Preparing { .. } | Told::Rendering { .. } => {}
+        Told::Preparing { .. } | Told::Rendering { .. } | Told::Measured { .. } => {}
     }
 }
 
@@ -402,7 +411,7 @@ impl<'a> News<'a> {
                         eta.map_or(job.eta_seconds, |eta| Some(eta.as_secs_f64().round()));
                 });
             }
-            Told::Done { .. } | Told::Cancelled | Told::Failed { .. } => {}
+            Told::Done { .. } | Told::Measured { .. } | Told::Cancelled | Told::Failed { .. } => {}
         }
     }
 

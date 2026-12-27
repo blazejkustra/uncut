@@ -10,7 +10,7 @@ use uncut_core::{Actor, Base, Timeline, apply_edit};
 use uncut_model::{AddMedia, InsertItem, JsonField as _, Modules, Object, Op, Project};
 use uncut_protocol::{
     Answer, Client, DropPlace, Edit, Export, ExportAt, FailedFile, FootageFound, HistoryState,
-    Import, ImportResult, ImportStarted, MeasureLoudness, MeasuredLoudness, NewProject, Payload,
+    Import, ImportResult, ImportStarted, MeasureLoudness, MeasuredExport, MeasuredLoudness, NewProject, Payload,
     ProjectAt, ProjectSnapshot, RecentMediaFound, RecentProject, Refusal, ServerInfo, Subscription,
     Wire,
 };
@@ -315,6 +315,8 @@ impl Memory {
                     cancelled: None,
                 }))
             }
+            "export.measure" => Ok(Box::new(MeasuredExport::default())),
+            "export.stopMeasuring" => Ok(Box::new(())),
             "export.cancel" => {
                 self.exports.cancel(&typed::<ExportAt>(input)?.job_id)?;
                 Ok(Box::new(()))

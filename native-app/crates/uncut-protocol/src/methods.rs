@@ -35,7 +35,7 @@ use crate::generate::{
 use crate::history::{HistoryState, PastProject, RevisionAt};
 use crate::jobs::{
     Export, ExportAt, ExportJob, ExportStarted, Import, ImportJob, ImportStarted, MeasureLoudness,
-    MeasuredLoudness, SaveTimeline, SavedTimeline,
+    MeasuredExport, MeasuredLoudness, SaveTimeline, SavedTimeline,
 };
 use crate::library::{
     AddedSound, FolderAt, LibraryResult, LibrarySearch, LibraryState, SoundFolder,
@@ -110,6 +110,8 @@ methods! {
     MediaThumbnails = "media.thumbnails", Nothing => Vec<Id>;
     ExportStart = "export.start", Export => ExportStarted;
     ExportCancel = "export.cancel", ExportAt => ();
+    ExportMeasure = "export.measure", Export => MeasuredExport;
+    ExportStopMeasuring = "export.stopMeasuring", Nothing => ();
     AgentSend = "agent.send", SendMessage => MessageSent;
     AgentCancel = "agent.cancel", WhichAgent => ();
     AgentUndoTurn = "agent.undoTurn", TurnAt => ProjectSnapshot;

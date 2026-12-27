@@ -50,9 +50,9 @@ pub const QUALITIES: [(ExportQuality, &str, &str); 3] = [
 ];
 
 pub const DEFAULT_LUFS: f64 = -14.0;
-/// AAC of the sound, in megabits a second.
 /// How much larger a video gets as the text of a page.
 const AS_TEXT: f64 = 4.0 / 3.0;
+/// AAC of the sound, in megabits a second.
 const SOUND_MBPS: f64 = 0.256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -279,6 +279,15 @@ impl Choices {
         }
     }
 
+    /// One of the qualities, with what counts for all of them.
+    pub fn preset(&self, quality: ExportQuality) -> Self {
+        Self {
+            quality,
+            is_custom: false,
+            ..self.clone()
+        }
+    }
+
     /// A review page always holds H.264, which every browser plays.
     pub fn codec(&self) -> ExportCodec {
         match self.is_custom && !self.review {
@@ -339,19 +348,38 @@ impl Choices {
         }
     }
 
-    pub fn megabytes(&self, film: &Film) -> f64 {
-        let bitrate = self.own_bitrate().unwrap_or_else(|| {
-            preset_bitrate(self.quality, self.codec(), self.size(film), self.fps(film))
-        });
-        let megabytes = (bitrate + SOUND_MBPS) * film.seconds(self.span(film).1) / 8.0;
+    /// `measured` is what `sample` was found to weigh. Until then it is a guess that doesn't know
+    /// what is in the picture.
+    pub fn megabytes(&self, film: &Film, measured: Option<f64>) -> f64 {
+        let megabytes = measured.unwrap_or_else(|| self.guessed_megabytes(film));
         match self.review {
             true => megabytes * AS_TEXT,
             false => megabytes,
         }
     }
 
+    fn guessed_megabytes(&self, film: &Film) -> f64 {
+        let bitrate = self.own_bitrate().unwrap_or_else(|| {
+            preset_bitrate(self.quality, self.codec(), self.size(film), self.fps(film))
+        });
+        (bitrate + SOUND_MBPS) * film.seconds(self.span(film).1) / 8.0
+    }
+
+    /// The export that tells how large the file becomes. None when it aims at a bitrate, which
+    /// tells it already.
+    pub fn sample(&self, film: &Film) -> Option<Export> {
+        let aims_at_bitrate = self.own_bitrate().is_some() || self.codec() == ExportCodec::Hevc;
+        (!aims_at_bitrate).then(|| Export {
+            loudness: ExportLoudness::Off,
+            target_lufs: None,
+            subtitles: None,
+            review: None,
+            ..self.request(film, String::new(), false)
+        })
+    }
+
     /// What will be written, in one sentence.
-    pub fn sentence(&self, film: &Film) -> String {
+    pub fn sentence(&self, film: &Film, megabytes: f64) -> String {
         let (width, height) = self.size(film);
         let clear = if self.is_transparent() {
             ", transparent"
@@ -359,14 +387,14 @@ impl Choices {
             ""
         };
         if self.review {
-            let size = size_words(self.megabytes(film));
+            let size = size_words(megabytes);
             return format!("A web page with the video in it, {width}×{height}. About {size}.");
         }
         format!(
             "{width}×{height}, {}, {}{clear}. About {}.",
             rate_words(self.fps(film)),
             codec_name(self.codec()),
-            size_words(self.megabytes(film)),
+            size_words(megabytes),
         )
     }
 
@@ -480,7 +508,7 @@ mod tests {
                     "motionBlur": true })
         );
         assert_eq!(
-            plain.sentence(&film()),
+            plain.sentence(&film(), plain.megabytes(&film(), None)),
             "1920×1080, 30 fps, H.264. About 16 MB."
         );
     }

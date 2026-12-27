@@ -65,7 +65,8 @@ fn part_of(settings: &ExportSettings) -> Result<Arc<Project>, EngineError> {
     Ok(Arc::new(part))
 }
 
-fn without_captions(project: &Project) -> Project {
+/// What is drawn when the captions stay out of the picture.
+pub fn without_captions(project: &Project) -> Project {
     let mut project = project.clone();
     for track in &mut project.tracks {
         let is_for_subtitles = is_for_subtitles(track);

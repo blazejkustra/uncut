@@ -168,6 +168,7 @@ impl Checks<'_> {
             subtitles_file: subtitles.file,
             subtitle_track: subtitles.track,
             review,
+            is_measured: false,
         };
         Ok(Accepted {
             job,

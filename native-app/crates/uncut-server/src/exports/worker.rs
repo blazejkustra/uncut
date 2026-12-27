@@ -8,7 +8,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 use std::{env, sync::Arc};
 
-use uncut_engine::{EngineError, ExportProgress, ExportStep as Step, export, why_not_writable};
+use uncut_engine::{
+    EngineError, ExportProgress, ExportStep as Step, export, measure_size, why_not_writable,
+};
 use uncut_media::tools::{Tools, stop_all_tools};
 use uncut_media::{Cancel, MediaError};
 use uncut_model::{Id, Project};
@@ -77,7 +79,7 @@ fn run() -> ExitCode {
             at: Stage::Unknown,
         })
     });
-    let is_done = matches!(told, Told::Done { .. });
+    let is_done = matches!(told, Told::Done { .. } | Told::Measured { .. });
     tell(&told);
     if is_done {
         ExitCode::SUCCESS
@@ -98,8 +100,9 @@ fn stop_at_end_of_input(cancel: Cancel) {
 }
 
 fn work(mut order: WorkOrder, cancel: &Cancel) -> Told {
+    let is_measured = order.is_measured;
     #[cfg(target_os = "macos")]
-    let _awake = uncut_mac::KeepAwake::new("Exporting a video");
+    let _awake = (!is_measured).then(|| uncut_mac::KeepAwake::new("Exporting a video"));
     let subtitles_file = order.subtitles_file.take();
     let (folder, settings) = match order.settings() {
         Ok(settings) => settings,
@@ -113,8 +116,21 @@ fn work(mut order: WorkOrder, cancel: &Cancel) -> Told {
     let files = ProjectFiles::new(&folder, &settings.project);
     let files = Arc::new(files.measuring(Tools::from_environment(), cancel.clone()));
     let mut progress = Progress::default();
+    let failed = |error: EngineError| match error {
+        EngineError::Cancelled => Told::Cancelled,
+        _ if cancel.is_cancelled() => Told::Cancelled,
+        error => Told::Failed {
+            message: sentence(&error, &settings.project, &files),
+            at: stage_of(&error),
+        },
+    };
+    let library = Arc::clone(&files) as _;
+    if is_measured {
+        let measured = system::platform()
+            .and_then(|platform| measure_size(&platform, library, &settings, cancel));
+        return measured.map_or_else(failed, |bytes| Told::Measured { bytes });
+    }
     let made = system::platform().and_then(|platform| {
-        let library = Arc::clone(&files) as _;
         export(
             &platform,
             library,
@@ -134,12 +150,7 @@ fn work(mut order: WorkOrder, cancel: &Cancel) -> Told {
             encoder: name_of(report.encoder),
             warnings: report.warnings,
         },
-        Err(EngineError::Cancelled) => Told::Cancelled,
-        Err(_) if cancel.is_cancelled() => Told::Cancelled,
-        Err(error) => Told::Failed {
-            message: sentence(&error, &settings.project, &files),
-            at: stage_of(&error),
-        },
+        Err(error) => failed(error),
     }
 }
 

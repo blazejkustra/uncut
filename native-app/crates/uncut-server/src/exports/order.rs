@@ -38,6 +38,8 @@ pub(super) struct WorkOrder {
     pub subtitle_track: Option<(String, String)>,
     /// The output is a page for a reviewer, which has to know this.
     pub review: Option<Value>,
+    /// Nothing is saved: only how large the file becomes is asked for.
+    pub is_measured: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -54,6 +56,9 @@ pub(super) enum Told {
     Done {
         encoder: ExportEncoder,
         warnings: Vec<String>,
+    },
+    Measured {
+        bytes: u64,
     },
     Cancelled,
     Failed {
