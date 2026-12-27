@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 
@@ -35,6 +35,16 @@ const CASES = [
 
 const withSoftware = (entry: ExportCase): ExportCase => ({ ...entry, request: { ...entry.request, video: { ...entry.request.video, encoder: "software" } } });
 
+/** Titles are in the font of the system's interface, which only a Mac has. The bundled fonts have to look the same everywhere. */
+function withBundledFont(entry: ExportCase, folder: string): ExportCase {
+  if (entry.pictures !== "text") return entry;
+  const project = join(folder, basename(entry.project));
+  cpSync(entry.project, project, { recursive: true });
+  const file = join(project, "project.json");
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), theme: { fonts: { sans: "DM Sans" } } }));
+  return { ...entry, project };
+}
+
 async function startLinuxServer(folder: string) {
   const mounts = ["-v", `${folder}:${folder}`, "-v", `${OUTPUT}:${OUTPUT}:ro`, "-v", `${options.target}:/target:ro`];
   const server = [`/target/${options.program}`, "--host", "0.0.0.0", "--port", String(PORT), "--data-dir", "/tmp/data"];
@@ -56,9 +66,9 @@ async function startLinuxServer(folder: string) {
 }
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "uncut-linux-")));
-const [macFolder, linuxFolder] = [join(scratch, "mac"), join(scratch, "linux")];
-for (const folder of [macFolder, linuxFolder]) mkdirSync(folder);
-const entries = EXPORT_CASES.filter(({ name }) => CASES.includes(name) && name.includes(options.only)).map(withSoftware);
+const [macFolder, linuxFolder, projects] = [join(scratch, "mac"), join(scratch, "linux"), join(scratch, "projects")];
+for (const folder of [macFolder, linuxFolder, projects]) mkdirSync(folder);
+const entries = EXPORT_CASES.filter(({ name }) => CASES.includes(name) && name.includes(options.only)).map((entry) => withBundledFont(withSoftware(entry), projects));
 let agreeing = 0;
 try {
   const mac = await startNativeServer(macFolder);
