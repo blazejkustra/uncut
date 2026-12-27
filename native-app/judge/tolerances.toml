@@ -39,6 +39,18 @@ colour = 3
 edge = 2
 reason = "JUDGE.md section 5, text: another rasteriser smooths edges in its own way. Lines and places must be the same."
 
+[pictures.effect]
+similarity = 0.98
+colour = 3
+edge = 2
+reason = "JUDGE.md section 5, shaders and effects: ffmpeg works in 8-bit steps between its filters."
+
+[pictures.transition]
+similarity = 0.97
+colour = 3
+edge = 2
+reason = "JUDGE.md section 5, transitions."
+
 [pictures.component]
 similarity = 0.93
 colour = 3
