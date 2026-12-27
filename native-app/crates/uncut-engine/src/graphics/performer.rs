@@ -1,3 +1,5 @@
+mod study;
+
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -18,6 +20,8 @@ use super::placeholder::ended;
 use super::{Blur, Cue, Lists, Trouble};
 use crate::MediaLibrary;
 use crate::drawings::Drawings;
+
+pub use self::study::Study;
 
 const FOLDER: &str = "graphics/";
 /// Scripts that stay loaded. The one used least lately goes first.

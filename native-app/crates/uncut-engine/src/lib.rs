@@ -10,11 +10,13 @@ pub mod finished;
 mod grabber;
 mod graphics;
 mod host;
+mod inspector;
 mod library;
 mod pacer;
 mod plan;
 mod platform;
 mod player;
+mod sketcher;
 #[cfg(feature = "test-support")]
 pub mod test_support;
 mod treatments;
@@ -22,13 +24,15 @@ mod treatments;
 pub use error::EngineError;
 pub use export::{
     ExportProgress, ExportReport, ExportSettings, ExportStep, clean_up_after, encoder_for, export,
-    find_loudness_gain, why_not_writable, would_replace_footage,
+    find_loudness_gain, trace_mix, why_not_writable, would_replace_footage,
 };
 pub use grabber::Grabber;
-pub use graphics::{Insert, Lists};
+pub use graphics::{Insert, Lists, Study};
 pub use host::{Playhead, PlayheadTrack, ViewerView, WindowHost, WindowView};
+pub use inspector::{Inspector, Reading, Wording};
 pub use library::MediaLibrary;
 pub use pacer::{Pacer, Tick, timer_pacer};
 pub use plan::{Late, Performance, Planned, Planner, Wanted};
 pub use platform::{MakeImporter, MakeOutput, Platform};
 pub use player::{Player, PlayerEvent, PlayerStats, Position, Program, Surface, TellPlayer, View};
+pub use sketcher::Sketcher;

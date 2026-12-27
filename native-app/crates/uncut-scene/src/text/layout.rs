@@ -79,6 +79,8 @@ pub struct PanelRect {
 /// A text in lines. Everything counts from the top left corner of its box.
 #[derive(Debug)]
 pub struct Laid {
+    /// With the ellipsis of one that was cut.
+    pub text: Arc<str>,
     pub size: [f64; 2],
     pub lines: Vec<Line>,
     pub runs: Vec<Run>,
@@ -268,6 +270,7 @@ impl<'a> Setter<'a> {
             .root_span_metrics()
             .map_or(Reach::default(), Reach::new);
         let mut laid = Laid {
+            text: Arc::clone(&self.node.text),
             size: [width, 0.0],
             lines: Vec::with_capacity(widths.len()),
             runs: Vec::new(),

@@ -3,6 +3,7 @@
 mod kept;
 mod meter;
 mod search;
+mod trace;
 
 use std::io;
 use std::ops::RangeInclusive;
@@ -16,6 +17,7 @@ use uncut_model::Id;
 pub use kept::KeptMix;
 pub use meter::{Loudness, LoudnessMeter, MomentaryMeter};
 pub use search::{LoudnessGain, find_loudness_gain};
+pub use trace::LoudnessTrace;
 
 use crate::{Block, MixEngine, OpenSound};
 

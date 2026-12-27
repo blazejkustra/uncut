@@ -7,6 +7,7 @@ mod pictures;
 mod place;
 mod scripts;
 mod times;
+mod traces;
 mod write;
 
 use std::ops::Range;
@@ -29,6 +30,7 @@ use crate::{EngineError, MediaLibrary, Platform};
 
 pub use loudness::find_loudness_gain;
 pub use place::{clean_up_after, why_not_writable};
+pub use traces::trace_mix;
 
 const HARDWARE_FAILED: &str =
     "The hardware encoder failed on this Mac, so the software one made the video.";

@@ -2,9 +2,12 @@
 //! that tell it how to do better.
 
 mod arrange;
+mod device_frame;
 mod fixes;
 mod placement;
+mod shaders;
 mod shapes;
+mod subject;
 mod texts;
 
 use std::sync::Arc;
@@ -14,9 +17,12 @@ use uncut_compat::number::to_text;
 use uncut_model::{Id, JsonField, Object, Op, Project};
 
 pub use arrange::expand_arrange;
+pub use device_frame::expand_device_frames;
 pub use fixes::{FixedProblem, project_diff, refusal_fixes};
 pub use placement::{Placed, PlacementNote, expand_placement};
+pub use shaders::{ShaderDef, expand_shaders};
 pub use shapes::{op_shape, shape_hint, unknown_op};
+pub use subject::expand_subjects;
 pub use texts::expand_texts;
 
 use super::insert_text::PluginLooks;
@@ -25,16 +31,16 @@ use crate::Actor;
 use crate::captions::expand_captions;
 use crate::edit::apply_unchecked_by;
 
-/// Plain ops for `insert_text`, `edit_captions`, `put_on_main`, `detach_audio`, `set_speed`,
+/// Plain ops for `insert_device_frame`, `insert_text`, `edit_captions`, `put_on_main`, `detach_audio`, `set_speed`,
 /// `replace_range`, `place_item` and a transition with `allowTrim`. New clips get their sound on an audio track.
-/// Others are left as they are: what an edit makes of them is checked when it's applied. The ops
-/// for device frames come before this.
+/// Others are left as they are: what an edit makes of them is checked when it's applied.
 pub fn expand_ops(
     project: &Arc<Project>,
     ops: &[Value],
     plugins: &PluginLooks,
 ) -> Result<Placed, String> {
-    let texts = expand_texts(project, ops, plugins)?;
+    let framed = expand_device_frames(project, ops)?;
+    let texts = expand_texts(project, &framed, plugins)?;
     let captioned = expand_captions(project, &texts)?;
     let arranged = expand_arrange(project, &captioned)?;
     let mut placed = expand_placement(project, &arranged)?;

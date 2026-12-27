@@ -86,7 +86,7 @@ pub fn shader_problems(params: &[Value], wgsl: &str) -> Vec<String> {
     problems
 }
 
-fn param_problems(params: &[Value]) -> Vec<String> {
+pub fn param_problems(params: &[Value]) -> Vec<String> {
     let mut problems = Vec::new();
     if params.len() > MAX_PARAMS {
         problems.push(format!("A shader takes at most {MAX_PARAMS} params."));
@@ -157,7 +157,7 @@ fn is_label(label: Option<&Value>) -> bool {
     })
 }
 
-fn is_colour(value: Option<&Value>) -> bool {
+pub fn is_colour(value: Option<&Value>) -> bool {
     value
         .and_then(Value::as_str)
         .is_some_and(|colour| HEX_COLOUR.is_match(colour))

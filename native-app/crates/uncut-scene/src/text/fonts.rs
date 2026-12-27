@@ -84,6 +84,18 @@ pub struct Fonts {
     digest: u64,
 }
 
+/// The families that a font file names itself. Its text is found by them.
+pub fn families_of(font: Vec<u8>) -> Vec<String> {
+    let mut collection = Collection::new(CollectionOptions {
+        system_fonts: false,
+        ..Default::default()
+    });
+    let families = collection.register_fonts(Blob::from(font), None);
+    let names = families.iter();
+    let names = names.filter_map(|(family, _)| collection.family_name(*family).map(str::to_owned));
+    names.collect()
+}
+
 impl Fonts {
     pub fn load(brand: &[PathBuf]) -> Arc<Self> {
         let mut collection = Collection::new(CollectionOptions::default());

@@ -75,17 +75,17 @@ impl MomentaryMeter {
     }
 }
 
-fn meter(mode: Mode) -> EbuR128 {
+pub(super) fn meter(mode: Mode) -> EbuR128 {
     EbuR128::new(2, RATE, mode).expect("a stereo meter at 48 kHz")
 }
 
-fn add_to(meter: &mut EbuR128, sound: &[[f32; 2]]) {
+pub(super) fn add_to(meter: &mut EbuR128, sound: &[[f32; 2]]) {
     for block in sound.chunks(BLOCK) {
         let added = meter.add_frames_f32(block.as_flattened());
         added.expect("whole samples for both sides");
     }
 }
 
-fn tenths(value: f64) -> f64 {
+pub(super) fn tenths(value: f64) -> f64 {
     (value * 10.0).round() / 10.0
 }

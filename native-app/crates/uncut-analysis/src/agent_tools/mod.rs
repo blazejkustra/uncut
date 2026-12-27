@@ -6,7 +6,9 @@ mod beats;
 mod picture;
 mod rank;
 mod shape;
+mod shots;
 mod sound;
+mod speech;
 mod words;
 
 use std::path::PathBuf;
@@ -19,6 +21,8 @@ use uncut_model::{Media, Project};
 
 use self::arguments::{Problem, given, whole_range};
 use self::shape::{Fields, Frames, Range};
+pub use self::shots::Shots;
+pub use self::speech::Heard;
 use crate::analyzer::Analyzer;
 use crate::cache::cached_result;
 use crate::queue::{JobPhase, Outcome, Queue, Stage, Target};

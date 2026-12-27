@@ -14,6 +14,7 @@ use uncut_scene::{DrawList, Shutter};
 pub use inserts::Insert;
 pub(crate) use inserts::{InsertError, Inserts, wait_for};
 pub(crate) use performer::Performer;
+pub use performer::Study;
 pub(crate) use placeholder::{ended, placeholder};
 
 /// What a graphic shows in one picture: a drawing, or the sub-frames of motion blur.

@@ -22,8 +22,8 @@ pub use finished::FinishedMix;
 pub use levels::{Level, Levels, Meters};
 pub use live::{LiveMix, MakeDevice, SoundEvent};
 pub use loudness::{
-    KeptMix, Loudness, LoudnessError, LoudnessGain, LoudnessMeter, MixBlocks, find_loudness_gain,
-    loudness_gain,
+    KeptMix, Loudness, LoudnessError, LoudnessGain, LoudnessMeter, LoudnessTrace, MixBlocks,
+    find_loudness_gain, loudness_gain,
 };
 pub use master::MasterChain;
 pub use mix::{Missing, MixEngine, OpenSound};
