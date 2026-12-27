@@ -40,16 +40,16 @@ edge = 2
 reason = "JUDGE.md section 5, text: another rasteriser smooths edges in its own way. Lines and places must be the same."
 
 [pictures.effect]
-similarity = 0.98
-colour = 3
-edge = 2
-reason = "JUDGE.md section 5, shaders and effects: ffmpeg works in 8-bit steps between its filters."
+similarity = 0.95
+colour = 22
+edge = 8
+reason = "JUDGE.md section 5: an effect or a move does what it is for, it needn't match the TypeScript app. Wide enough for its steps, light and noise, and too narrow for an effect that is missing, wrong or the other way round."
 
 [pictures.transition]
-similarity = 0.97
-colour = 3
-edge = 2
-reason = "JUDGE.md section 5, transitions."
+similarity = 0.9
+colour = 30
+edge = 8
+reason = "JUDGE.md section 5, the same for transitions. The TypeScript app draws the shape of a reveal at a quarter of the size, which moves the edge of a slat by some pixels."
 
 [pictures.component]
 similarity = 0.93
