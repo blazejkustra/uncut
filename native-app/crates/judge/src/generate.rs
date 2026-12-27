@@ -42,6 +42,7 @@ impl Seeds {
         command.args(["--seed", &self.seed.to_string()]);
         command.args(["--seeds", &self.seeds.to_string()]);
         command.args(["--steps", &self.steps.to_string()]);
+        command.arg("--native");
         command
     }
 }

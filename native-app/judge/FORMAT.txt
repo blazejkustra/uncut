@@ -87,8 +87,10 @@ TIMELINE. These work on the project as it plays: sequences flattened first, exce
                       (the whole item) when the item isn't stored in the project: a caption card, the
                       colour layer of a dip or flash ("dip:<item>").
                       In the native app graphics and components take every animation but those of words
-                      and letters, on purpose. Cases whose source says so expect that; new ones of
-                      ts/generate.ts expect the fade only.
+                      and letters, and captions share out the words of a sentence evenly, on purpose.
+                      With --native, as judge generate asks for it, ts/generate.ts expects the moves
+                      the TypeScript app gives a text, and asks for frames where the captions are
+                      split another way without those captions (<id>.without.<captions>).
 
 AUDIO, on the flattened project too.
   audio.audibleAt     {project, frames, envelopes?} -> [{frame, heard: [{item, track, gain, source, muted}]}]
@@ -415,7 +417,7 @@ Checkpoint, 100,000 seeds, nothing kept on disk, one line per process and as man
 The committed random cases are made again with
   node ts/generate.ts --family edit --seeds 25 --out cases/edit/random.jsonl
   node ts/generate.ts --family apply --seeds 20 --out cases/apply/random.jsonl
-  node ts/generate.ts --family <validate|timeline|audio> --seeds 20 --out cases/<family>/random.jsonl
+  node ts/generate.ts --family <validate|timeline|audio> --seeds 20 --out cases/<family>/random.jsonl (timeline with --native)
   node ts/generate.ts --family checks --seeds 110 --out cases/checks/random.jsonl
   node ts/generate.ts --family plan --seeds 100 --out cases/plan/random.jsonl
   node ts/generate.ts --family speed --seeds 40 --out cases/speed/random.jsonl

@@ -4,6 +4,7 @@ import { dirname } from "node:path";
 import { parseArgs } from "node:util";
 import { firedRules } from "./answer/checks.ts";
 import { answer } from "./answer/index.ts";
+import { visualsAsMeant } from "./gen/meant.ts";
 import { GENERATORS } from "./gen/families.ts";
 import { FEATURE_OF } from "./gen/features.ts";
 import { exampleProjects } from "./gen/world.ts";
@@ -15,7 +16,8 @@ const USAGE = `node generate.ts --family <${FAMILIES.join("|")}|all>
   --seeds <n>          how many seeds (default 200)
   --steps <n>          edits in one editing session (default 50)
   --out <file>         default: standard output
-  --core <repository>  the TypeScript repository to ask (default: this one)`;
+  --core <repository>  the TypeScript repository to ask (default: this one)
+  --native             visualsAt as the native app means it (gen/meant.ts)`;
 
 const { values } = parseArgs({
   options: {
@@ -25,6 +27,7 @@ const { values } = parseArgs({
     steps: { type: "string", default: "50" },
     out: { type: "string" },
     core: { type: "string", default: REPOSITORY },
+    native: { type: "boolean", default: false },
   },
 });
 
@@ -54,6 +57,10 @@ async function generate(family: Family, seed: number) {
     }
     const { id, ...question } = draft as Omit<Case, "feature">;
     const task: Case = { id, feature: FEATURE_OF[question.fn]!, ...question };
+    if (values.native && task.fn === "timeline.visualsAt") {
+      for (const meant of visualsAsMeant(core, projects.resolve(task.input.project), task)) await write({ ...task, ...meant, source });
+      continue;
+    }
     const expect = answer(core, projects, task);
     if ("crash" in expect) throw new Error(`${task.id} has no answer: ${expect.crash}`);
     const covers = task.fn === "checks.run" && "ok" in expect ? { covers: firedRules(expect.ok as Parameters<typeof firedRules>[0]) } : {};

@@ -23,6 +23,7 @@ export interface Core {
   readonly nesting: typeof import("../../../../packages/core/src/timeline/nesting.ts");
   readonly timeline: typeof import("../../../../packages/core/src/timeline/timeline.ts");
   readonly captions: typeof import("../../../../packages/core/src/text/captions/cards.ts");
+  readonly captionRules: typeof import("../../../../packages/core/src/text/captions/settings.ts");
   readonly audio: typeof import("../../../../packages/core/src/audio/audio.ts");
   readonly ducking: typeof import("../../../../packages/core/src/audio/ducking.ts");
   readonly effects: typeof import("../../../../packages/core/src/audio/effects.ts");
@@ -59,6 +60,7 @@ export async function loadCore(root: string = REPOSITORY): Promise<Core> {
     nesting: await source("timeline/nesting.ts"),
     timeline: await source("timeline/timeline.ts"),
     captions: await source("text/captions/cards.ts"),
+    captionRules: await source("text/captions/settings.ts"),
     audio: await source("audio/audio.ts"),
     ducking: await source("audio/ducking.ts"),
     effects: await source("audio/effects.ts"),
