@@ -181,7 +181,7 @@ png = "=0.18.1"
 inherits = "release"
 codegen-units = 1
 lto = "thin"
-strip = "symbols"
+strip = "none"
 
 [profile.dev]
 debug = false

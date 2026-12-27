@@ -47,7 +47,7 @@ fn until(app: &mut App, what: &str, is_so: impl Fn(&Value) -> bool) -> Value {
 }
 
 #[test]
-#[ignore = "needs a packaged app, and downloads a speech model of 78 MB"]
+#[ignore = "needs a packaged app, and UNCUT_TESTS_ONLINE=1 for a speech model of 78 MB"]
 fn it_imports_transcribes_and_exports_with_its_own_programs() {
     let place = Place::new();
     let clip = talk(&place);

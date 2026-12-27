@@ -20,7 +20,10 @@ pub fn assemble(plan: &Plan, program: &Path) -> anyhow::Result<PathBuf> {
     let resources = contents.join("Resources");
     fs::create_dir_all(contents.join("MacOS"))?;
     fs::create_dir_all(&resources)?;
-    fs::copy(program, contents.join("MacOS/uncut"))?;
+    let inside = contents.join("MacOS/uncut");
+    fs::copy(program, &inside)?;
+    // Rust's own strip needs a library path that macOS drops on the way here, and then only warns.
+    run_tool(Command::new("/usr/bin/strip").arg(&inside))?;
     fs::write(contents.join("Info.plist"), information(plan)?)?;
     fs::write(contents.join("PkgInfo"), "APPL????")?;
 
