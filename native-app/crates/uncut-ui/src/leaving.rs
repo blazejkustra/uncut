@@ -447,7 +447,7 @@ pub fn is_busy(cx: &App) -> bool {
     let mut shells = routing::shells(cx).into_iter();
     shells.any(|(_, shell)| {
         let left = pending(Leave::App, &shell.read(cx).models, cx);
-        left.iter().any(|it| !it.is_unsaved)
+        left.iter().any(|it| !it.is_lost())
     })
 }
 
