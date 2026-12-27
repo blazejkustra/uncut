@@ -3,12 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { Item } from "../../../packages/core/src/timeline/types.ts";
-import { startExactServer } from "./ffmpeg-shim.ts";
 import { exportProject, savePicture, writeCase } from "./frame-exports.ts";
 import { OUTPUT } from "./paths.ts";
 import type { FrameCase } from "./reference-cases.ts";
 import { makeReferenceMedia, type MediaId } from "./reference-media.ts";
-import { connect } from "./reference-server.ts";
+import { connect, startReferenceServer } from "./reference-server.ts";
 
 /** Pictures of every shader effect of the catalogue by the TypeScript app, and the lines of judge/shaders.tsv for them. */
 
@@ -92,7 +91,7 @@ const film: FrameCase = {
 
 const media = makeReferenceMedia(join(OUTPUT, "media"));
 const folder = realpathSync(mkdtempSync(join(tmpdir(), "uncut-shaders-")));
-const server = await startExactServer(folder);
+const server = await startReferenceServer(folder);
 const client = await connect(server.ready.port, server.ready.token);
 try {
   mkdirSync(TO, { recursive: true });

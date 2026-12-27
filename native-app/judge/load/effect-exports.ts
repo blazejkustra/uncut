@@ -2,15 +2,14 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { EFFECT_FILMS, OPEN, type EffectFilm } from "./effect-cases.ts";
-import { startExactServer } from "./ffmpeg-shim.ts";
+import { EFFECT_FILMS, type EffectFilm } from "./effect-cases.ts";
 import { exportProject, writeCase } from "./frame-exports.ts";
 import { ffmpeg } from "./media.ts";
 import { OUTPUT } from "./paths.ts";
 import { makeReferenceMedia } from "./reference-media.ts";
-import { connect } from "./reference-server.ts";
+import { connect, startReferenceServer } from "./reference-server.ts";
 
-/** Pictures of transitions, effects and moves by the TypeScript app without the short cuts of its export, and the lines of judge/effects.tsv for them. */
+/** Pictures of transitions, effects and moves out of exports of the TypeScript app, and the lines of judge/effects.tsv for them. */
 
 const TO = join(OUTPUT, "effects");
 const TO_RGB = "scale=in_color_matrix=bt709:in_range=tv:out_range=pc:flags=accurate_rnd+full_chroma_int,format=rgb24";
@@ -27,7 +26,7 @@ const [only = ""] = process.argv.slice(2);
 const films = EFFECT_FILMS.filter((film) => film.name.includes(only));
 const media = makeReferenceMedia(join(OUTPUT, "media"));
 const folder = realpathSync(mkdtempSync(join(tmpdir(), "uncut-effects-")));
-const server = await startExactServer(folder);
+const server = await startReferenceServer(folder);
 const client = await connect(server.ready.port, server.ready.token);
 try {
   mkdirSync(TO, { recursive: true });
@@ -46,8 +45,7 @@ try {
     const scratch = mkdtempSync(join(folder, "pictures-"));
     for (const { shot, file } of savePictures(movie, film, scratch)) {
       ffmpeg(["-i", file, join(TO, `${shot.name}.png`)]);
-      const why = OPEN[shot.name];
-      console.log([shot.name, shot.frame, shot.rule, film.name, ...(why ? [why] : [])].join("\t"));
+      console.log([shot.name, shot.frame, shot.rule, film.name].join("\t"));
     }
     rmSync(movie);
   }

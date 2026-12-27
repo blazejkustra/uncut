@@ -9,7 +9,7 @@ import type { MediaId } from "./reference-media.ts";
 export interface Shot {
   readonly name: string;
   readonly frame: number;
-  readonly rule: "transition" | "effect" | "text";
+  readonly rule: "transition" | "effect";
 }
 export interface EffectFilm {
   readonly name: string;
@@ -352,7 +352,7 @@ function moves(): EffectFilm {
   const both = MOVES.map((name): Partial<Item> => ({ animation: { in: { module: `move.${name}`, duration: 16 }, out: { module: `move.${name}`, duration: 16 } } }));
   const loops = LOOPS.map((name): Partial<Item> => ({ animation: { loop: { module: `move.${name}`, duration: 30 } } }));
   const items = [...both, ...loops].map((more, index): Item => ({ id: `text-${index}`, start: index * MOVE_LENGTH, ...words, ...more }));
-  const shot = (name: string, index: number, at: number): Shot => ({ name: `move-${name}`, frame: index * MOVE_LENGTH + at, rule: "text" });
+  const shot = (name: string, index: number, at: number): Shot => ({ name: `move-${name}`, frame: index * MOVE_LENGTH + at, rule: "effect" });
   const shots = [
     ...MOVES.flatMap((name, index) => [shot(`${name}-in`, index, 5), shot(`${name}-out`, index, 32)]),
     ...LOOPS.flatMap((name, index) => [shot(`${name}-early`, MOVES.length + index, 8), shot(`${name}-late`, MOVES.length + index, 21)]),
@@ -362,12 +362,6 @@ function moves(): EffectFilm {
 
 const REVEALS = ["wipe", "iris", "clock", "blinds", "push-left", "zoom", "blur"];
 const withLuts = (one: EffectFilm): EffectFilm => ({ ...one, project: { ...one.project, luts: LUTS } });
-
-/** Pictures outside their rule, and why. */
-export const OPEN: Readonly<Record<string, string>> = {
-  "move-pop-in": "letters of 120 pixels are 0.04 px a side lighter than in Chromium",
-  "transition-boxed-card-diagonal-early": "letters of a component stand on their line, but lie up to 0.2 px higher within it than in Chromium",
-};
 
 export const EFFECT_FILMS: ReadonlyArray<EffectFilm> = [
   transitions("transitions-1", TRANSITIONS.slice(0, 14), ["pattern", "colours"]),
