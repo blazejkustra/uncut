@@ -5,9 +5,9 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use uncut_audio::{LoudnessMeter, loudness_gain};
-use uncut_media::Cancel;
+use uncut_audio::{LoudnessError, LoudnessMeter, loudness_gain};
 use uncut_media::tools::Tools;
+use uncut_media::{Cancel, MediaError};
 
 use common::{noise, opened, sound, timeline, tone, track, unmeasured};
 
@@ -115,6 +115,27 @@ fn silence_and_a_cancelled_search_have_no_gain() {
     let tracks = timeline(&[track("a", &[sound("one", "tone", 0, 300)])]);
     let gain = loudness_gain(opened(), &tracks, Arc::default(), 48_000, -14.0, &cancelled);
     assert_eq!(gain.unwrap(), None);
+}
+
+#[test]
+fn a_mix_without_one_of_its_sounds_has_no_loudness() {
+    let tracks = [
+        track("a", &[sound("one", "tone", 0, 300)]),
+        track("b", &[sound("two", "lost", 0, 300)]),
+    ];
+    let never = Cancel::default();
+    let gain = loudness_gain(
+        opened(),
+        &timeline(&tracks),
+        unmeasured(),
+        48_000,
+        -14.0,
+        &never,
+    );
+    let Err(LoudnessError::Media(media, MediaError::NotFound(_))) = gain else {
+        panic!("{gain:?}");
+    };
+    assert_eq!(media, "lost");
 }
 
 #[test]

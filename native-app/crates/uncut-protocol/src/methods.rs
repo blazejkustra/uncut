@@ -22,7 +22,10 @@ use crate::generate::{
     KeyInfo, SetKey, WhichChoices, WhichKey,
 };
 use crate::history::{HistoryState, PastProject, RevisionAt};
-use crate::jobs::{Export, ExportAt, ExportJob, ExportStarted, Import, ImportJob, ImportStarted};
+use crate::jobs::{
+    Export, ExportAt, ExportJob, ExportStarted, Import, ImportJob, ImportStarted, MeasureLoudness,
+    MeasuredLoudness,
+};
 use crate::library::{
     AddedSound, FolderAt, LibraryResult, LibrarySearch, LibraryState, SoundFolder,
     SoundFoldersAsked, WhichFolder, WhichSound,
@@ -83,6 +86,7 @@ methods! {
     AgentArchive = "agent.archive", AgentAt => ();
     AgentPlanSave = "agent.planSave", PlanChange => AgentPlan;
     ExportSubtitlesFile = "export.subtitles", SaveSubtitles => SavedSubtitles;
+    ExportLoudnessGain = "export.loudness", MeasureLoudness => MeasuredLoudness;
     AnalysisStart = "analysis.start", Analyze => Vec<AnalysisStarted>;
     AnalysisCancel = "analysis.cancel", AnalysisAt => ();
     AnalysisCached = "analysis.cached", CachedAnalysis => AnalysisResult;

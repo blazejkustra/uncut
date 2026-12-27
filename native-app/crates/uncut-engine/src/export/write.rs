@@ -10,7 +10,7 @@ use uncut_render::{Compositor, OutputPool, Planes};
 use wgpu::SubmissionIndex;
 
 use super::edit::Edit;
-use super::loudness::of_file;
+use super::loudness::of_loudness;
 use super::pictures::Pictures;
 use super::times::Times;
 use super::{ExportProgress, ExportSettings, ExportStep};
@@ -57,7 +57,7 @@ impl Job<'_> {
         let measured = Arc::clone(&self.edit.measured);
         let (heard, length) = (&self.edit.heard, self.samples());
         let gain = loudness_gain(sounds, heard, measured, length, target_lufs, self.cancel);
-        Ok(gain.map_err(of_file)?.map(|gain| gain.gain_db))
+        Ok(gain.map_err(of_loudness)?.map(|gain| gain.gain_db))
     }
 
     /// Makes the whole file. Returns what isn't as it should be in it.

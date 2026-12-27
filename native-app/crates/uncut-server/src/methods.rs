@@ -27,9 +27,9 @@ use uncut_protocol::{
 use uncut_protocol::{
     AnalysisAt, AnalysisJob, AnalysisResult, AnalysisStarted, Analyze, Answer, AnyModel,
     CachedAnalysis, CopyFor, Export, ExportAt, ExportJob, ExportStarted, HistoryState, Import,
-    ImportJob, ImportStarted, NewProject, Nothing, PastProject, Payload, ProjectAt,
-    ProjectSnapshot, RecentProject, Refusal, Rename, RevisionAt, SaveSubtitles, SavedSubtitles,
-    ServerInfo, TranscriptionState, WhichModel,
+    ImportJob, ImportStarted, MeasureLoudness, MeasuredLoudness, NewProject, Nothing, PastProject,
+    Payload, ProjectAt, ProjectSnapshot, RecentProject, Refusal, Rename, RevisionAt, SaveSubtitles,
+    SavedSubtitles, ServerInfo, TranscriptionState, WhichModel,
 };
 use uncut_store::CopyFormat;
 
@@ -96,7 +96,7 @@ macro_rules! feed {
     };
 }
 
-static METHODS: [Method; 82] = [
+static METHODS: [Method; 83] = [
     call!("server.hello", Nothing => ServerInfo, |core, _| ready(server_info(core))),
     call!("project.create", NewProject => ProjectSnapshot, |core, new| {
         core.project.ask(move |desk| desk.create(&new_project(new)))
@@ -166,6 +166,9 @@ static METHODS: [Method; 82] = [
     feed!("export.jobs", Vec<ExportJob>, |core| core.exports.jobs()),
     call!("export.subtitles", SaveSubtitles => SavedSubtitles, |core, asked| {
         subtitles::save(core, asked)
+    }),
+    call!("export.loudness", MeasureLoudness => MeasuredLoudness, |core, asked| {
+        exports::measure_loudness(core, asked)
     }),
     call!("analysis.start", Analyze => Vec<AnalysisStarted>, |core, asked| {
         analyses::start(core, asked)

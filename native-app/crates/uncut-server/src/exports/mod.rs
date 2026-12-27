@@ -3,6 +3,7 @@
 
 mod checks;
 mod child;
+mod loudness;
 mod order;
 mod system;
 mod worker;
@@ -23,10 +24,12 @@ use uncut_protocol::{
 };
 
 use self::checks::{Accepted, Checks};
+use self::loudness::Questions;
 use self::order::{Told, WorkOrder, codec_of, encoder_of, name_of};
 use crate::refusals;
 use crate::service::{Core, Hub, Order, ShownProject};
 
+pub(crate) use self::loudness::measure_loudness;
 pub use self::worker::run_as_export_worker;
 
 const FINISHED_KEPT: usize = 10;
@@ -49,6 +52,7 @@ pub(crate) struct Exports {
     queue: Sender<Message>,
     /// The jobs that aren't over. Held while one is checked, so that no two get the same file.
     open: Mutex<HashMap<String, Open>>,
+    loudness: Questions,
 }
 
 struct Open {
@@ -94,6 +98,7 @@ impl Exports {
             tools,
             queue,
             open: Mutex::default(),
+            loudness: Questions::default(),
         });
         let line = Line {
             exports: Arc::clone(&exports),
@@ -160,6 +165,7 @@ impl Exports {
 
     /// What runs is cancelled, and what waits doesn't begin.
     pub fn stop(&self) {
+        self.loudness.stop();
         for open in self.open().values() {
             open.cancel.cancel();
         }

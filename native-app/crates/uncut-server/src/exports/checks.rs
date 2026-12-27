@@ -29,7 +29,7 @@ const USUAL_LUFS: f64 = -14.0;
 const BLUR_SAMPLES: f64 = 4.0;
 /// In degrees.
 const BLUR_SHUTTER: f64 = 90.0;
-const EMPTY: &str = "The timeline is empty: there's nothing to export yet.";
+pub(super) const EMPTY: &str = "The timeline is empty: there's nothing to export yet.";
 const BAD_SETTINGS: &str = "Those video settings can't be used: a bitrate of 0.1 to 500 Mb/s, a \
                             size of 16 to 8192 px and 1 to 120 fps.";
 const NO_ALPHA: &str =

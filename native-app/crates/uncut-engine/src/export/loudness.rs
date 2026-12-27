@@ -1,19 +1,20 @@
 use std::sync::Arc;
 
-use uncut_audio::{LoudnessGain, RATE, loudness_gain};
+use uncut_audio::{LoudnessError, LoudnessGain, RATE, loudness_gain};
 use uncut_core::Timeline;
 use uncut_core::sound::Measured;
 use uncut_media::Cancel;
+use uncut_media::tools::Tools;
 use uncut_model::Project;
 
 use crate::files::Files;
 use crate::player::open_sounds;
-use crate::{EngineError, MediaLibrary, Platform};
+use crate::{EngineError, MediaLibrary};
 
 /// The gain with which a project plays at a loudness, as its export would find it, and how loud its
 /// mix is without. None for silence, and when it is cancelled. Takes a while: it mixes all of it.
 pub fn find_loudness_gain(
-    platform: &Platform,
+    tools: &Tools,
     library: Arc<dyn MediaLibrary>,
     project: &Arc<Project>,
     target_lufs: f64,
@@ -24,16 +25,17 @@ pub fn find_loudness_gain(
     let measured = Arc::new(Measured::of(&timeline, &envelope));
     let seconds = timeline.layout().duration / project.canvas.fps;
     let length = (seconds * f64::from(RATE)).round() as u64;
-    let files = Files::new(platform.tools.clone());
+    let files = Files::new(tools.clone());
     let sounds = open_sounds(files, library);
     let gain = loudness_gain(sounds, &timeline, measured, length, target_lufs, cancel);
-    gain.map_err(of_file)
+    gain.map_err(of_loudness)
 }
 
-/// Of the temporary file that the mix is in.
-pub(super) fn of_file(error: std::io::Error) -> EngineError {
-    EngineError::Media {
-        media: None,
-        error: error.into(),
-    }
+pub(super) fn of_loudness(error: LoudnessError) -> EngineError {
+    let (media, error) = match error {
+        LoudnessError::File(error) => (None, error.into()),
+        LoudnessError::Media(media, error) => (Some(media), error),
+        LoudnessError::Target(_) => return EngineError::Refused(error.to_string()),
+    };
+    EngineError::Media { media, error }
 }
