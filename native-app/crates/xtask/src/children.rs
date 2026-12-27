@@ -11,10 +11,11 @@ use syn::{Expr, ExprCall, ExprMethodCall, File, Item, ItemUse, Macro, UseTree};
 use crate::sources::{each_file_of_the_app, is_only_for_tests};
 
 /// They hand variables to a program with `give`, which clears the environment first: the user's own
-/// Claude Code and Codex get what the user signs in with, also where the setup page asks them whether
-/// they are signed in, and the login shell is asked for it.
-const AGENT_STARTS: [&str; 5] = [
+/// Claude Code (the critic's too) and Codex get what the user signs in with, also where the setup page
+/// asks them whether they are signed in, and the login shell is asked for it.
+const AGENT_STARTS: [&str; 6] = [
     "uncut-agent/src/claude_skills/find.rs",
+    "uncut-agent/src/critic/run.rs",
     "uncut-agent/src/environment/shell.rs",
     "uncut-agent/src/team/start.rs",
     "uncut-server/src/generate/claude.rs",
@@ -323,7 +324,7 @@ mod tests {
         }
         write(
             "uncut-agent/src/lib.rs",
-            "mod claude_skills { mod find; } mod environment { mod shell; } mod team { mod start; }",
+            "mod claude_skills { mod find; } mod critic { mod run; } mod environment { mod shell; } mod team { mod start; }",
         );
         write(
             "uncut-server/src/lib.rs",

@@ -24,4 +24,6 @@ uncut-server.workspace = true
 
 [dev-dependencies]
 uncut-engine = { workspace = true, features = ["test-support"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
 uncut-voice = { workspace = true, features = ["test-support"] }

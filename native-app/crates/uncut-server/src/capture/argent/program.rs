@@ -12,7 +12,7 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::{Child, Command};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
-use uncut_agent::environment::{Environment, Variables, give};
+use uncut_agent::environment::{Environment, Variables};
 use uncut_compat::text::first_units;
 use uncut_protocol::ARGENT_INSTALL;
 
@@ -125,8 +125,9 @@ impl Program {
             return Err(CANCELLED.to_owned());
         }
         let mut command = Command::new(&found.file);
-        give(&mut command, &found.variables);
         command
+            .env_clear()
+            .envs(found.variables.iter())
             .args(arguments)
             .current_dir(run.folder)
             .stdin(Stdio::null())
