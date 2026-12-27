@@ -237,7 +237,7 @@ export const COMPONENT_FILMS: ReadonlyArray<ReadonlyArray<ComponentCase>> = [
   [
     look("rounded-solid", "solid", [900, 600], { color: "accent" }, [], { transform: { x: 510, y: 240, w: 900, h: 600, radius: 120 } }),
     look("rounded-grown", "steps", [820, 560], { ...CARD, start: 0 }, [], { transform: { x: 550, y: 260, w: 820, h: 560, scale: 1.3, radius: 120 } }),
-    look("rounded-popping", "price-tag", [460, 270], { price: "$29", was: "$49", label: "SALE", style: "burst", color: "#FF3B30", text: "#FFFFFF" }, [5, 12], {
+    look("rounded-popping", "price-tag", [460, 270], { price: "$29", was: "$49", label: "SALE", style: "burst", color: "#FF3B30", text: "#FFFFFF" }, [], {
       transform: { x: 730, y: 405, w: 460, h: 270, radius: 90 },
       animation: { in: { module: "move.pop", duration: 16 } },
     }),
