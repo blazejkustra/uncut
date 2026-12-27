@@ -463,3 +463,21 @@ fn a_text_comes_in_loops_and_leaves_with_moves_of_its_own() {
     pick(&mut app, "Loop, Pulse", "None");
     assert_eq!(app.state()["item"]["animation"]["loop"], Value::Null);
 }
+
+#[test]
+fn another_kind_of_item_is_read_from_the_top_and_the_same_kind_keeps_its_place() {
+    let mut app = open_on("V1", 50.0);
+    let scale = |app: &mut App| app.find_role("AXSlider", "Scale")["y"].as_f64().unwrap();
+    let fresh = scale(&mut app);
+    let inside = middle(&app.find_role("AXSlider", "Scale"));
+    app.scroll(At(inside.0, 300.0), -120);
+    let scrolled = scale(&mut app);
+    assert!(scrolled < fresh, "{scrolled} {fresh}");
+    let next = app.on_lane("V1", 150.0);
+    app.click(next);
+    assert_eq!(scale(&mut app), scrolled);
+    let title = app.on_lane("V2", 40.0);
+    app.click(title);
+    app.click(next);
+    assert_eq!(scale(&mut app), fresh);
+}

@@ -27,8 +27,8 @@ use std::sync::Arc;
 
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, Role, ScrollHandle, SharedString, StatefulInteractiveElement as _,
-    Styled as _, Window, div, px,
+    ParentElement as _, Point, Render, Role, ScrollHandle, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use uncut_model::{Id, ItemType};
 
@@ -54,6 +54,8 @@ pub struct Inspector {
     models: Models,
     typed: Vec<Typed>,
     scroll: ScrollHandle,
+    /// What the sections were about when they were last drawn.
+    subject: Option<Subject>,
     /// The other tab, while it shows.
     history: Option<Entity<History>>,
     shows_checks: bool,
@@ -93,6 +95,31 @@ fn kind_of(board: &Board, clip: &Clip) -> Kind {
     }
 }
 
+/// Another subject has other sections, which are read from the top.
+#[derive(Clone, PartialEq, Eq)]
+struct Subject {
+    /// None for items of several kinds.
+    kind: Option<Kind>,
+    component: Option<Id>,
+}
+
+impl Subject {
+    fn of(board: &Board, selected: &[Id]) -> Option<Self> {
+        let lead = leader(board, selected)?;
+        let kind = kind_of(board, lead);
+        let chosen = Inspector::chosen(board, selected);
+        Some(Self {
+            kind: are_all(board, &chosen, kind).then_some(kind),
+            component: lead.item.component.clone(),
+        })
+    }
+}
+
+fn are_all(board: &Board, ids: &[Id], kind: Kind) -> bool {
+    let mut clips = ids.iter().filter_map(|id| board.clip(id));
+    clips.all(|clip| kind_of(board, clip) == kind)
+}
+
 impl Inspector {
     pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
@@ -120,6 +147,7 @@ impl Inspector {
             models,
             typed: Vec::new(),
             scroll: ScrollHandle::new(),
+            subject: None,
             history: None,
             shows_checks: false,
             keeps_places: false,
@@ -213,6 +241,13 @@ impl Inspector {
         let session = self.models.session.read(cx);
         let selected = session.selected.clone();
         let board = session.board();
+        let subject = board
+            .as_ref()
+            .and_then(|board| Subject::of(board, &selected));
+        if subject != self.subject {
+            self.scroll.set_offset(Point::default());
+            self.subject = subject;
+        }
         let sections = match &board {
             Some(board) => match leader(board, &selected) {
                 Some(lead) => {
@@ -275,10 +310,7 @@ impl Inspector {
         cx: &mut Context<Self>,
     ) -> Vec<Section> {
         let kind = kind_of(board, lead);
-        let is_one_kind = ids.iter().all(|id| {
-            let clip = board.clip(id);
-            clip.is_none_or(|clip| kind_of(board, clip) == kind)
-        });
+        let is_one_kind = are_all(board, &ids, kind);
         let models = self.models.clone();
         let items = Items::new(&models, board, ids, lead);
         let count = (items.ids.len() > 1).then(|| items.count(cx));
