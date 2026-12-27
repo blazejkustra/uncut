@@ -54,7 +54,7 @@ impl Program {
         let id = group.id();
         let (input, lines) = mpsc::channel(MOST_WAITING);
         if let Some(stdin) = group.child().stdin.take() {
-            runtime.spawn(write(stdin, lines));
+            runtime.spawn(write(stdin, lines, id));
         }
         runtime.spawn(follow(group, listener));
         Ok(Self {
@@ -83,9 +83,11 @@ impl Program {
     }
 }
 
-async fn write(mut stdin: ChildStdin, mut lines: mpsc::Receiver<String>) {
+/// A program that stopped reading is ended, so that its message can go to another one.
+async fn write(mut stdin: ChildStdin, mut lines: mpsc::Receiver<String>, id: GroupId) {
     while let Some(line) = lines.recv().await {
         if stdin.write_all(line.as_bytes()).await.is_err() || stdin.flush().await.is_err() {
+            id.kill();
             return;
         }
     }

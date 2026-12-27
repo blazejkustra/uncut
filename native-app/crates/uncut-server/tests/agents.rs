@@ -471,6 +471,26 @@ fn a_quiet_session_closes_and_its_conversation_goes_on() {
 }
 
 #[test]
+fn a_message_to_a_program_that_is_leaving_goes_to_another_one_once() {
+    for leaves in ["next", "deaf"] {
+        let one = json!([{ "text": "One." }, { "exit": leaves }]);
+        let plan = json!([one, [{ "text": "Two." }], [{ "text": "Three." }]]);
+        let mut talk = Talk::new(&plan, &[]);
+        for prompt in ["One", "Two", "Three"] {
+            let turn = talk.send(prompt);
+            let over = talk.over(&turn);
+            assert_eq!(over["status"], "done", "{leaves}: {over}");
+            assert_eq!(over["items"][0]["text"], format!("{prompt}."));
+        }
+        let prompts = talk.prompts();
+        assert_eq!(prompts.len(), 3, "{leaves}");
+        assert_ne!(prompts[1]["pid"], prompts[0]["pid"]);
+        assert_eq!(prompts[1]["resume"], "fake-session");
+        assert_eq!(prompts[2]["pid"], prompts[1]["pid"]);
+    }
+}
+
+#[test]
 fn an_edit_from_a_turn_that_was_stopped_changes_nothing() {
     let mut talk = Talk::new(&json!([[{ "text": "Busy" }, { "sleep": 600_000 }]]), &[]);
     let turn = talk.send("Work long");

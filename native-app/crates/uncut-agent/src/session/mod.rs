@@ -61,6 +61,8 @@ pub struct Session {
     pub has_fresh_prompt: bool,
     /// Its program has said that it started.
     pub has_started: bool,
+    /// A turn of it is over.
+    pub has_worked: bool,
     /// Its first question to be answered.
     pub handshake: Option<String>,
     pub is_ready: bool,
@@ -97,6 +99,7 @@ impl Session {
             thinking: None,
             has_fresh_prompt: false,
             has_started: false,
+            has_worked: false,
             handshake: None,
             is_ready: false,
             waiting: None,

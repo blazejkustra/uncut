@@ -146,6 +146,10 @@ impl Team {
         if let Some(failure) = running.failure.clone() {
             return self.finish(&agent, Ended::failed(failure));
         }
+        // The program was leaving when the message came. A new one that leaves too has failed.
+        if session.has_worked && !running.is_delivered {
+            return self.work_in_new_session(&agent, session.setup);
+        }
         if !session.has_started && self.start_again(&session, ending) {
             return;
         }

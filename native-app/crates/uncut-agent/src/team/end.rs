@@ -142,6 +142,7 @@ impl Team {
         };
         session.turn = None;
         session.waiting = None;
+        session.has_worked = true;
         if !session.is_closed {
             self.set_alarm(self.shared.times.idle, Alarm::Idle(id));
         }
