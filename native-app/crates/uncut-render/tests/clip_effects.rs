@@ -356,17 +356,18 @@ fn a_reveal_shows_its_share_of_the_canvas() {
         (RevealShape::Diagonal, (5, 5), (470, 265)),
         (RevealShape::Clock, (400, 135), (100, 135)),
     ];
-    for (shape, shown, hidden) in shapes {
-        let at = |share: f64| {
-            let layer = Layer {
-                cut: TransitionEffect {
-                    reveal: Some(Reveal { shape, share }),
-                    ..TransitionEffect::default()
-                },
-                ..clip("a", WHOLE, ClipEffects::default())
-            };
-            drawn(&plan(CANVAS, vec![layer]), &[("a", &white)], SMALL)
+    let revealed = |shape, share, size| {
+        let layer = Layer {
+            cut: TransitionEffect {
+                reveal: Some(Reveal { shape, share }),
+                ..TransitionEffect::default()
+            },
+            ..clip("a", WHOLE, ClipEffects::default())
         };
+        drawn(&plan(CANVAS, vec![layer]), &[("a", &white)], size)
+    };
+    for (shape, shown, hidden) in shapes {
+        let at = |share: f64| revealed(shape, share, SMALL);
         let half = at(0.4);
         assert_eq!(pixel(&half, shown.0, shown.1)[0], 255, "{shape:?}");
         assert_eq!(pixel(&half, hidden.0, hidden.1)[0], 0, "{shape:?}");
@@ -376,4 +377,7 @@ fn a_reveal_shows_its_share_of_the_canvas() {
             assert_eq!(pixel(&everything, x, y)[0], 255, "{shape:?} at its end");
         }
     }
+    let odd = revealed(RevealShape::Clock, 0.4, (480, 271));
+    let row = [100, 400].map(|x| pixel(&odd, x, 135)[0]);
+    assert_eq!(row, [0, 255], "a clock in the row through its middle");
 }

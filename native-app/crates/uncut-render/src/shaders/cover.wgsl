@@ -36,7 +36,9 @@ fn share_between(at: vec2f, edges: vec4f) -> f32 {
 // The angle from a point to the nearer edge of what a clock's hand has passed, at most 90 degrees.
 fn angle_to_hand(share: f32, from_middle: vec2f) -> f32 {
   let round = 4.0 * QUARTER;
-  let turned = atan2(from_middle.x, -from_middle.y);
+  // Metal's atan2 is wrong for a second argument of 0.
+  let up = select(-from_middle.y, 1e-4, from_middle.y == 0.0);
+  let turned = atan2(from_middle.x, up);
   let point = select(turned, turned + round, turned < 0.0);
   let hand = round * share;
   let angle = select(-min(point - hand, round - point), min(point, hand - point), point < hand);

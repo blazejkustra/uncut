@@ -32,7 +32,9 @@ fn place(at: vec2f) -> f32 {
   if values.kind == RADIAL {
     return length(from_center / (values.radius * size));
   }
-  return fract((atan2(from_center.x, -from_center.y) - values.angle) / 6.2831853);
+  // Metal's atan2 is wrong for a second argument of 0.
+  let up = select(-from_center.y, 1e-4, from_center.y == 0.0);
+  return fract((atan2(from_center.x, up) - values.angle) / 6.2831853);
 }
 
 @fragment

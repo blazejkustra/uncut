@@ -205,11 +205,12 @@ fn an_adjustment_is_seen_has_keys_and_goes_back() {
     app.picture("effect-vignette");
 }
 
-/// The film in a file of this name, at the lowest quality.
+/// The film in a file of this name, at the lowest quality and as loud as it was mixed.
 fn exported(app: &mut App, name: &str) -> PathBuf {
     app.press("Export");
     let draft = named(app, "Draft, ");
     app.click(draft);
+    choose(app, "Loudness", "As mixed");
     let field = app.place("File name");
     app.click(field);
     app.key("cmd+a");
@@ -271,9 +272,14 @@ fn volume_has_its_ends_and_mute_and_pitch_are_heard_in_the_export() {
         });
     }
     typed(&mut app, "Speed", "2");
-    assert_eq!(pitch(&exported(&mut app, "Kept")), 440.0);
+    let kept = exported(&mut app, "Kept");
+    assert_eq!(pitch(&kept), 440.0);
     flip(&mut app, "Keep the pitch");
-    assert_eq!(pitch(&exported(&mut app, "Follows")), 880.0);
+    typed(&mut app, "Volume", "-20");
+    let follows = exported(&mut app, "Follows");
+    assert_eq!(pitch(&follows), 880.0);
+    let quieter = loudness(&kept, "0.5", "1") - loudness(&follows, "0.5", "1");
+    assert!((18.0..22.0).contains(&quieter), "{quieter}");
     flip(&mut app, "Mute");
     let silent = loudness(&exported(&mut app, "Silent"), "0", "1.5");
     assert!(silent < -80.0, "{silent}");
