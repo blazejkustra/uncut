@@ -8,9 +8,9 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use gpui::{
-    App, BorderStyle, Bounds, ContentMask, Corners, Entity, FontWeight, Hsla, PathBuilder, Pixels,
-    Point, Rgba, ShapedLine, SharedString, TextAlign, TextRun, Window, fill, font, outline,
-    pattern_slash, point, px, size,
+    App, Background, BorderStyle, Bounds, ContentMask, Corners, Entity, FontWeight, Hsla,
+    PathBuilder, Pixels, Point, Rgba, ShapedLine, SharedString, TextAlign, TextRun, Window, fill,
+    font, outline, pattern_slash, point, px, size,
 };
 use uncut_core::plan::{BeatMap, drift_label};
 use uncut_model::{Id, MediaKind};
@@ -30,6 +30,11 @@ const RADIUS: Pixels = theme::RADIUS_CLIP;
 /// Lines of the volume show from this height.
 const LINE_FROM: f32 = 40.0;
 const PICTURE_HEIGHTS: [u32; 4] = [64, 96, 160, 320];
+
+/// Over what is locked.
+pub fn hatch() -> Background {
+    pattern_slash(theme::faded(0xffffff, 0.16), 1.0, 7.0)
+}
 
 /// Fill, name and wave of a kind.
 fn colours(kind: ClipKind) -> (u32, u32, u32) {
@@ -265,8 +270,7 @@ impl Look<'_> {
 
     fn paint_marks(&self, window: &mut Window) {
         if self.lane.is_locked() || self.clip.is_locked() {
-            let hatch = pattern_slash(theme::faded(0xffffff, 0.16), 1.0, 7.0);
-            window.paint_quad(fill(self.bounds, hatch).corner_radii(RADIUS));
+            window.paint_quad(fill(self.bounds, hatch()).corner_radii(RADIUS));
         }
         if self.is_selected {
             let ring = outline(self.bounds, theme::ACCENT, BorderStyle::Solid);

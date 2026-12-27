@@ -54,7 +54,7 @@ fn at_lane(app: &mut App, id: &str, frame: f64) -> At {
     app.on_lane(&number, frame)
 }
 
-fn at_ruler(app: &mut App, frame: f64) -> At {
+pub fn at_ruler(app: &mut App, frame: f64) -> At {
     let ruler = middle(&app.find_role("AXSlider", "Playhead"));
     let state = app.state();
     let read = |value: &Value| value.as_f64().unwrap();

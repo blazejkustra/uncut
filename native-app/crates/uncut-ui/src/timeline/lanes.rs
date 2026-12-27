@@ -668,6 +668,7 @@ impl Lanes {
             lifted: self.drag.as_ref().map_or(&[], Drag::dragged),
         };
         self.painted.set(scene.paint(area, window, cx));
+        over.locked(&board, window);
         if let Some(gap) = gap {
             over.gap(&board, &gap, window, cx);
         }

@@ -1,7 +1,7 @@
 //! What the menus change about items, tracks and marked stretches.
 
 use serde_json::Value;
-use uncut_core::edit::{SectionPlan, lock_rest, mark_section, remove_section};
+use uncut_core::edit::{SectionPlan, lock_around, lock_rest, mark_section, remove_section};
 use uncut_core::plan::{ItemSwitch, LayerStep};
 use uncut_model::{Id, ItemType, JsonField, Object, ResolveReviewNotes, SectionState, TrackKind};
 
@@ -124,6 +124,10 @@ pub fn unmark_stretch(board: &Board, id: &str) -> Planned {
 /// Locks everything that isn't marked to be made again.
 pub fn lock_the_rest(board: &Board) -> Planned {
     Ok(lock_rest(&board.project)?.into())
+}
+
+pub fn lock_around_stretch(board: &Board, span: (f64, f64)) -> Planned {
+    Ok(lock_around(&board.project, span)?.into())
 }
 
 pub fn resolve_note(id: &str, resolved: bool) -> Plan {

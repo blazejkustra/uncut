@@ -15,9 +15,9 @@ use crate::settings::{Page, open_settings};
 use crate::timeline::board::Board;
 use crate::timeline::plan::{
     Planned, Switch, add_track_beside, close_gap, delete, delete_track, detach_audio, duplicate,
-    fit_to_video, flip, group, link, lock_the_rest, mark_stretch, move_into_sync, move_layer, nest,
-    put_on_main, reset_position, resolve_note, ripple_delete, set_keeps_pitch, split, split_all,
-    switch_item, ungroup, unlink, unmark_stretch, unnest,
+    fit_to_video, flip, group, link, lock_around_stretch, lock_the_rest, mark_stretch,
+    move_into_sync, move_layer, nest, put_on_main, reset_position, resolve_note, ripple_delete,
+    set_keeps_pitch, split, split_all, switch_item, ungroup, unlink, unmark_stretch, unnest,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,6 +150,9 @@ acts! {
     });
     RedoRange: "Mark In to Out as not OK", None, Edit(|on, board| {
         mark_stretch(board, on.marked(board)?, SectionState::Redo)
+    });
+    LockAround: "Lock all but In to Out", None, Edit(|on, board| {
+        lock_around_stretch(board, on.marked(board)?)
     });
     LockRest: "Lock the rest", None, Edit(|_, board| lock_the_rest(board));
     SectionToChat: "Add to chat", None, Step(steps::always, steps::section_to_chat);

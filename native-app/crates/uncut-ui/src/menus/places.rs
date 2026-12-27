@@ -91,7 +91,7 @@ pub fn ruler_menu(on: On, models: &Models, cx: &App) -> Vec<Entry> {
     if is_marked {
         rows.acts(&RANGE)
             .line()
-            .acts(&[Act::LockRange, Act::RedoRange])
+            .acts(&[Act::LockRange, Act::LockAround, Act::RedoRange])
             .line();
     }
     if is_inside {

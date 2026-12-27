@@ -26,7 +26,7 @@ pub(crate) use cut::{speed_keys_within, whole_source_frames};
 pub(crate) use cut_keys::keys_without;
 pub use inert::inert_field_problem;
 pub(crate) use ops::uses_media;
-pub use section_plans::{SectionPlan, lock_rest, mark_section, remove_section};
+pub use section_plans::{SectionPlan, lock_around, lock_rest, mark_section, remove_section};
 pub(crate) use slice::try_slice;
 pub use slice::{FrameRange, slice_project};
 pub use turns::{

@@ -2,11 +2,12 @@
 //! the words beside the pointer.
 
 use gpui::{App, BorderStyle, Bounds, Pixels, Point, Window, fill, outline, point, px, size};
+use uncut_model::SectionState;
 
 use super::board::{Board, Gap};
 use super::drag::{Drag, Kind, Note};
 use super::geometry::{Box, Edge, Rows, Scale, Target, clip_box};
-use super::paint::{label, paint_line, shaped};
+use super::paint::{hatch, label, paint_line, shaped};
 use super::plan::{Ghost, Plan};
 use super::stretches::ink;
 use crate::number;
@@ -58,6 +59,28 @@ impl Overlay<'_> {
             let mut ink = ink(section.state);
             ink.a = 0.05;
             window.paint_quad(fill(wash.intersect(&self.area), ink));
+        }
+    }
+
+    /// The hatch of a locked clip, on the part of every clip that a locked stretch covers.
+    pub fn locked(&self, board: &Board, window: &mut Window) {
+        let sections = board.project.sections.iter().flatten();
+        for section in sections.filter(|section| section.state == SectionState::Locked) {
+            let (left, right) = (self.scale.x(section.start), self.scale.x(section.end));
+            let stretch = Bounds::new(
+                self.area.origin + point(px(left), px(0.0)),
+                size(px(right - left), self.area.size.height),
+            );
+            let shown = stretch.intersect(&self.area);
+            for (at, lane) in board.lanes.iter().enumerate() {
+                for clip in &lane.clips {
+                    let place = clip_box(self.rows.get(at), &self.scale, clip.start, clip.duration);
+                    let part = self.placed(place).intersect(&shown);
+                    if part.size.width > px(0.0) && part.size.height > px(0.0) {
+                        window.paint_quad(fill(part, hatch()).corner_radii(px(4.0)));
+                    }
+                }
+            }
         }
     }
 
