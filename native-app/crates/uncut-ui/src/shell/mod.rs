@@ -1,17 +1,24 @@
 //! A window: the welcome screen, or an open project with its panels.
 
 mod beginning;
+mod brand;
 mod chat;
 mod divider;
+mod effects;
 mod export;
 mod generate;
 mod inspector;
+mod key_form;
 mod library;
+mod link;
 mod media_analysis;
 mod media_copies;
 pub mod menus;
 mod new_project;
+pub mod record;
 mod sounds;
+mod titles;
+mod start;
 mod title_bar;
 mod transcript;
 mod viewer;
@@ -29,30 +36,43 @@ use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 
 use uncut_protocol::Import;
 
+#[cfg(feature = "driver")]
+use self::chat::Composer;
 use self::chat::{Chat, PlanPage};
+pub use self::chat::{item_chip, moment_chip, words_chip};
 use self::divider::Dividers;
+pub use self::export::{open as export, open_marked as export_marked};
+pub use self::generate::draft_of;
 use self::inspector::Inspector;
 use self::library::Library;
+pub use self::library::add_to_timeline;
+pub use self::link::open as import_from_link;
 use self::title_bar::TitleBar;
 pub use self::title_bar::drag_area;
 use self::viewer::Viewer;
 use self::welcome::Welcome;
-use crate::agent::Talk;
+use crate::agent::{Order, Talk};
 use crate::analyses::Analyses;
-use crate::clipboard::{copy_selected, cut_selected, paste_at_playhead};
-use crate::commands::{run, select_all};
+use crate::app::is_driven;
+use crate::commands::{act, from_menu_bar, run};
 use crate::copies::Copies;
 use crate::desk::{Desk, Models, Section, keep_panels};
+use crate::elements::Elements;
 use crate::exports::Exports;
+use crate::finder::{Finder, Links};
 use crate::host::{Outside, WindowView};
 use crate::imports::Imports;
 use crate::keymap::{Command, command_of, key_of};
-use crate::layout::{Arrangement, Panel, TITLE_BAR, ViewKind};
+use crate::kits::{Kits, OtherSkills, Repaint};
+use crate::layout::{Arrangement, Panel, TITLE_BAR};
 use crate::loudness::Loudness;
+use crate::menus::{Act, Ask, copy_text_or_clips};
 use crate::parts::{
     Look as _, Popups, filling, give_up_hold, go_home, kept, popups, shadow, words,
 };
 use crate::pictures::Pictures;
+use crate::preferences::on_preferences;
+use crate::seen::SeenThings;
 use crate::session::{Drafted, Edited, Session, Switched};
 use crate::slip::Slip;
 use crate::sounds::{Listening, Sounds};
@@ -84,6 +104,8 @@ pub struct Shell {
     plan: Entity<PlanPage>,
     dividers: Entity<Dividers>,
     regions: Regions,
+    /// The view a new project started in.
+    arranged: Option<start::Arranged>,
     has_files_over: bool,
     pub draws: u64,
     /// Since 1970, for the launch time.
@@ -115,6 +137,7 @@ impl Shell {
             artwork,
             host,
             ear,
+            studio,
             player,
             kept,
         } = outside;
@@ -122,6 +145,11 @@ impl Shell {
         let session = cx.new(|cx| Session::new(client, window, cx));
         let transport = cx.new(|cx| Transport::new(player, line, window, cx));
         let analyses = cx.new(|cx| Analyses::new(&session, window, cx));
+        let stage = cx.new(Stage::new);
+        let elements = {
+            let (artwork, session, stage) = (artwork.clone(), session.clone(), stage.clone());
+            cx.new(|cx| Elements::new(artwork, session, stage, cx))
+        };
         let stills = cx.new(|_| Stills::new(artwork.clone()));
         let pictures = cx.new(|_| Pictures::new(artwork));
         let slip = {
@@ -134,11 +162,16 @@ impl Shell {
             copies: cx.new(|cx| Copies::new(&session, window, cx)),
             imports: cx.new(|cx| Imports::new(&session, window, cx)),
             loudness: cx.new(|cx| Loudness::new(&session, &analyses, &transport, cx)),
+            finder: cx.new(|cx| Finder::new(&session, cx)),
+            links: cx.new(|cx| Links::new(&session, window, cx)),
+            seen: cx.new(|cx| SeenThings::new(&session, window, cx)),
+            kits: cx.new(|cx| Kits::new(&session, window, cx)),
             analyses,
             sounds: cx.new(|cx| Sounds::new(&session, &transport, cx)),
             listening: cx.new(|cx| Listening::new(ear, transport.clone(), cx)),
             session,
-            stage: cx.new(Stage::new),
+            stage,
+            elements,
             transport,
             pictures,
             stills,
@@ -146,11 +179,13 @@ impl Shell {
             desk: cx.new(Desk::new),
             popups: popups(window, cx),
             host,
+            studio,
             modules,
             talk: cx.new(|cx| Talk::new(agents, window, cx)),
         };
         let toasts = models.popups.read(cx).toasts.clone();
         Self::connect(&models, window, cx);
+        cx.defer_in(window, |this, window, cx| this.name_window(window, cx));
         let welcome = cx.new(|cx| Welcome::new(models.clone(), toasts.clone(), window, cx));
         welcome.update(cx, |welcome, cx| welcome.take_focus(window, cx));
         Self {
@@ -160,7 +195,7 @@ impl Shell {
             viewer: cx.new(|cx| Viewer::new(models.clone(), toasts, window, cx)),
             inspector: cx.new(|cx| Inspector::new(models.clone(), cx)),
             chat: cx.new(|cx| Chat::new(models.clone(), window, cx)),
-            timeline: cx.new(|cx| TimelinePanel::new(models.clone(), cx)),
+            timeline: cx.new(|cx| TimelinePanel::new(models.clone(), window, cx)),
             strip: cx.new(|cx| Strip::new(models.clone(), cx)),
             welcome,
             plan: cx.new(|cx| PlanPage::new(models.clone(), cx)),
@@ -173,6 +208,7 @@ impl Shell {
                 timeline: cx.focus_handle(),
             },
             models,
+            arranged: None,
             has_files_over: false,
             draws: 0,
             #[cfg(feature = "driver")]
@@ -183,12 +219,28 @@ impl Shell {
 
     /// Keeps the player, the timeline's scroll and the pictures with the open project.
     fn connect(models: &Models, window: &mut Window, cx: &mut Context<Self>) {
-        cx.observe(&models.desk, |_, desk, cx| {
+        cx.observe_in(&models.desk, window, |this, desk, window, cx| {
             cx.notify();
+            this.show_in_menu_bar(window, cx);
             cx.defer(move |cx| keep_panels(&desk, cx));
         })
         .detach();
-        menus::show_open(false, cx);
+        cx.subscribe_in(&models.desk, window, |this, _, ask: &Ask, window, cx| {
+            if *ask == Ask::WriteMessage {
+                this.write_message(window, cx);
+            }
+        })
+        .detach();
+        cx.on_focus_lost(window, |this, window, cx| {
+            if !this.models.popups.read(cx).is_open() {
+                go_home(window, cx);
+            }
+        })
+        .detach();
+        on_preferences(cx, |_, cx| menus::show_keys(cx));
+        let id = window.window_handle().window_id();
+        cx.on_release(move |_, cx| menus::show_window(id, None, cx))
+            .detach();
         cx.observe(&models.stage, |this, stage, cx| {
             let follow = stage.read(cx).linking;
             this.models
@@ -203,7 +255,7 @@ impl Shell {
         .detach();
         cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
-                menus::show_open(this.is_open(cx), cx);
+                this.show_in_menu_bar(window, cx);
             } else {
                 this.models.stage.update(cx, Stage::forget_keys);
             }
@@ -226,6 +278,16 @@ impl Shell {
         .detach();
         cx.subscribe(&models.session, |this, _, _: &Drafted, cx| {
             this.show_timeline(cx);
+        })
+        .detach();
+        cx.subscribe(&models.kits, |this, _, _: &Repaint, cx| {
+            this.models.transport.update(cx, Transport::show_again);
+        })
+        .detach();
+        cx.subscribe(&models.kits, |this, _, _: &OtherSkills, cx| {
+            this.models
+                .talk
+                .update(cx, |talk, _| talk.order(Order::ReadSkills));
         })
         .detach();
         cx.subscribe(&models.transport, |this, transport, _: &Jumped, cx| {
@@ -261,17 +323,18 @@ impl Shell {
 
     fn switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let end = self.show_timeline(cx);
+        let open = self.models.session.read(cx).open();
+        let project = open.map(|open| open.snapshot.dir.clone());
         self.models
             .stage
-            .update(cx, |stage, cx| stage.switch(end, cx));
+            .update(cx, |stage, cx| stage.switch(project, end, cx));
+        self.models.elements.update(cx, Elements::switch);
         self.models.pictures.update(cx, Pictures::switch);
         self.models
             .desk
             .update(cx, |desk, cx| desk.show_full(false, window, cx));
-        let name = self.models.session.read(cx).name();
+        self.name_window(window, cx);
         let is_open = self.is_open(cx);
-        window.set_window_title(if is_open { &name } else { "Uncut" });
-        menus::show_open(is_open, cx);
         let least = if is_open { EDITOR_LEAST } else { WELCOME_LEAST };
         let (host, view) = (self.models.host.clone(), self.view);
         window.defer(cx, move |_, _| host.set_least_size(view, least));
@@ -316,18 +379,31 @@ impl Shell {
         self.viewer.read(cx).notes(cx)
     }
 
+    #[cfg(feature = "driver")]
+    pub fn on_picture(&self, cx: &mut gpui::App) -> serde_json::Value {
+        self.viewer.update(cx, |viewer, cx| viewer.on_picture(cx))
+    }
+
     pub fn is_open(&self, cx: &gpui::App) -> bool {
         self.models.session.read(cx).open().is_some()
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.is_open(cx) || self.models.popups.read(cx).is_open() || is_typing(window) {
+        let stroke = &event.keystroke;
+        let is_covered = self.models.popups.read(cx).is_open();
+        if !self.is_open(cx) || is_covered || is_typing(window) {
+            self.keep_from_menu_bar(stroke, window, cx);
             return;
         }
-        let stroke = &event.keystroke;
         if stroke.key == "tab" && stroke.modifiers.control {
             cx.stop_propagation();
             self.next_region(stroke.modifiers.shift, window, cx);
+            return;
+        }
+        if stroke.key == "menu" || (stroke.key == "f10" && stroke.modifiers.shift) {
+            cx.stop_propagation();
+            let lanes = self.timeline.read(cx).lanes.clone();
+            lanes.update(cx, |lanes, cx| lanes.open_selection_menu(window, cx));
             return;
         }
         if self.answers_agent(stroke, cx) {
@@ -344,7 +420,7 @@ impl Shell {
             slip.update(cx, |slip, cx| slip.key(stroke, event.is_held, window, cx));
             return;
         }
-        let key = key_of(stroke, self.models.host.key_code());
+        let key = key_of(stroke, self.models.host.key_code(), window);
         let Some(command) = command_of(&key, cx) else {
             return;
         };
@@ -361,6 +437,15 @@ impl Shell {
                 .stage
                 .update(cx, |stage, cx| stage.press_tool_key(tool, &stroke.key, cx)),
             None => run(command, &self.models, window, cx),
+        }
+    }
+
+    /// macOS gives a key that nobody takes to the menu bar. The commands wait until the typing is
+    /// over.
+    fn keep_from_menu_bar(&self, stroke: &Keystroke, window: &Window, cx: &mut Context<Self>) {
+        let key = key_of(stroke, self.models.host.key_code(), window);
+        if stroke.modifiers.platform && command_of(&key, cx).is_some() {
+            cx.stop_propagation();
         }
     }
 
@@ -389,21 +474,50 @@ impl Shell {
         }
     }
 
-    /// Points the next message at what is selected, and shows the chat for it.
-    fn add_to_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let is_shown = {
-            let desk = self.models.desk.read(cx);
-            desk.goal(window).chat > 0.0
-        };
+    #[cfg(feature = "driver")]
+    pub fn composer(&self, cx: &gpui::App) -> Entity<Composer> {
+        self.chat.read(cx).composer.clone()
+    }
+
+    /// The message field gets the keyboard, in a chat that shows.
+    fn write_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let is_shown = self.models.desk.read(cx).goal(window).chat > 0.0;
         if !is_shown {
-            self.toggle(Panel::Chat, window, cx);
+            act(Act::Chat, &self.models, window, cx);
         }
         let composer = self.chat.read(cx).composer.clone();
-        let quote = self.models.words.read(cx).quote();
-        composer.update(cx, |composer, cx| match quote {
-            Some((text, from)) => composer.add_words(&text, from, window, cx),
-            None => composer.add_selection(window, cx),
-        });
+        composer.update(cx, |composer, cx| composer.focus(window, cx));
+    }
+
+    fn name_window(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = match self.is_open(cx) {
+            true => self.models.session.read(cx).name(),
+            false => "Uncut".into(),
+        };
+        window.set_window_title(&name);
+        menus::show_window(window.window_handle().window_id(), Some(name), cx);
+        self.show_in_menu_bar(window, cx);
+    }
+
+    /// What the menu bar says about this window while it is in front.
+    fn show_in_menu_bar(&self, window: &Window, cx: &mut Context<Self>) {
+        let is_in_front = match is_driven(cx) {
+            true => menus::is_newest(window, cx),
+            false => window.is_window_active(),
+        };
+        if !is_in_front {
+            return;
+        }
+        let desk = self.models.desk.read(cx);
+        let bar = menus::Bar {
+            is_open: self.is_open(cx),
+            view: desk.view(),
+            library: desk.is_open(Panel::Library, window),
+            inspector: desk.is_open(Panel::Inspector, window),
+            chat: desk.is_open(Panel::Chat, window),
+            timeline: desk.shape().timeline,
+        };
+        menus::show_front(bar, window, cx);
     }
 
     /// What Esc does before it deselects.
@@ -638,6 +752,12 @@ impl Shell {
     }
 
     fn body(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        if let Some(start) = self.start(window, cx) {
+            self.models
+                .transport
+                .update(cx, |transport, _| transport.place_playhead(None));
+            return div().flex_1().min_h_0().child(start);
+        }
         let size = self.arrangement(window, cx);
         if size.timeline <= 0.0 {
             self.models
@@ -708,69 +828,6 @@ impl Shell {
             .into_any_element()
     }
 
-    fn show(&mut self, view: ViewKind, window: &mut Window, cx: &mut Context<Self>) {
-        let still = self.models.is_still(cx);
-        self.models
-            .desk
-            .update(cx, |desk, cx| desk.show(view, still, window, cx));
-    }
-
-    fn toggle(&mut self, panel: Panel, window: &mut Window, cx: &mut Context<Self>) {
-        let still = self.models.is_still(cx);
-        self.models
-            .desk
-            .update(cx, |desk, cx| desk.toggle(panel, still, window, cx));
-    }
-
-    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.models.popups.read(cx).has_sheet() {
-            Popups::close_sheet(window, cx);
-        } else if self.is_open(cx) {
-            let session = self.models.session.clone();
-            session.update(cx, |session, cx| session.close(window, cx));
-        } else {
-            window.remove_window();
-        }
-    }
-
-    fn with_view_actions(&self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
-        use menus::{
-            ShowChat, ShowEdit, ShowTimeline, ToggleChat, ToggleChatView, ToggleInspector,
-            ToggleLibrary, ToggleTimeline,
-        };
-        if !self.is_open(cx) {
-            return root;
-        }
-        root.on_action(cx.listener(|this, _: &ToggleLibrary, window, cx| {
-            this.toggle(Panel::Library, window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &ToggleInspector, window, cx| {
-            this.toggle(Panel::Inspector, window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &ToggleChat, window, cx| {
-            this.toggle(Panel::Chat, window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &ToggleTimeline, window, cx| {
-            let still = this.models.is_still(cx);
-            let desk = this.models.desk.clone();
-            desk.update(cx, |desk, cx| desk.toggle_timeline(still, window, cx));
-        }))
-        .on_action(cx.listener(|this, _: &ToggleChatView, window, cx| {
-            let still = this.models.is_still(cx);
-            let desk = this.models.desk.clone();
-            desk.update(cx, |desk, cx| desk.toggle_chat_view(still, window, cx));
-        }))
-        .on_action(cx.listener(|this, _: &ShowChat, window, cx| {
-            this.show(ViewKind::Chat, window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &ShowEdit, window, cx| {
-            this.show(ViewKind::Edit, window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &ShowTimeline, window, cx| {
-            this.show(ViewKind::Timeline, window, cx);
-        }))
-    }
-
     fn with_edit_actions(&self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         if !self.is_open(cx) {
             return root;
@@ -791,25 +848,17 @@ impl Shell {
             let session = this.models.session.clone();
             session.update(cx, |session, cx| session.redo(window, cx));
         }))
-        .on_action(cx.listener(|this, _: &Cut, window, cx| cut_selected(&this.models, window, cx)))
-        .on_action(cx.listener(|this, _: &Copy, _, cx| {
-            copy_selected(&this.models, cx);
+        .on_action(cx.listener(|this, _: &Cut, window, cx| {
+            act(Act::Cut, &this.models, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &Copy, window, cx| {
+            copy_text_or_clips(&this.models, window, cx);
         }))
         .on_action(cx.listener(|this, _: &Paste, window, cx| {
-            paste_at_playhead(&this.models, window, cx);
+            act(Act::Paste, &this.models, window, cx);
         }))
-        .on_action(cx.listener(|this, _: &menus::Duplicate, window, cx| {
-            run(Command::Duplicate, &this.models, window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &menus::DeleteSelected, window, cx| {
-            run(Command::Delete, &this.models, window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &SelectAll, _, cx| select_all(&this.models, cx)))
-        .on_action(cx.listener(|this, _: &menus::AddToChat, window, cx| {
-            this.add_to_chat(window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &menus::ExportProject, window, cx| {
-            export::open(&this.models, window, cx);
+        .on_action(cx.listener(|this, _: &SelectAll, window, cx| {
+            act(Act::SelectAll, &this.models, window, cx);
         }))
     }
 }
@@ -957,9 +1006,13 @@ impl Render for Shell {
                 session.update(cx, |session, cx| session.open_at(dir, window, cx));
             }))
             .on_action(cx.listener(|this, _: &menus::CloseProject, window, cx| {
-                this.close(window, cx);
+                act(Act::Close, &this.models, window, cx);
             }))
-            .on_action(cx.listener(|_, _: &menus::Minimise, window, _| window.minimize_window()));
+            .on_action(|_: &menus::Minimise, window, _| window.minimize_window())
+            .on_action(|_: &menus::Zoom, window, _| window.zoom_window())
+            .on_action(cx.listener(|this, wanted: &menus::Do, window, cx| {
+                from_menu_bar(wanted.act, &this.models, window, cx);
+            }));
         let root = root.on_drag_move(cx.listener(
             |this, drag: &DragMoveEvent<ExternalPaths>, window, cx| {
                 hover_again(&drag.event, window, cx);
@@ -978,7 +1031,6 @@ impl Render for Shell {
                 })
             }
         };
-        let root = self.with_view_actions(root, cx);
         self.with_edit_actions(root, cx)
             .child(content)
             .children(self.has_files_over.then(|| drop_hint(is_open)))

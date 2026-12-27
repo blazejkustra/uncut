@@ -34,7 +34,7 @@ exec "{}" -e '
     studio.program("claude-signed-out", &lines)
 }
 
-fn node() -> String {
+pub fn node() -> String {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let mut folders = std::env::split_paths(&path);
     let found = folders.find_map(|folder| {
@@ -164,7 +164,7 @@ fn a_reached_limit_offers_another_model() {
     assert!(app.says("Claude usage limit reached"));
     app.picture("lack-limit");
     app.press("Switch model");
-    app.press("GPT-6 Astra");
+    app.press("GPT-6.2 Astra");
     choose(&mut app, "What the agent may do", "Auto");
     say(&mut app, "Give it a title");
     let state = until(&mut app, "the answer of Codex", are_over(2));

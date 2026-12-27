@@ -54,6 +54,7 @@ pub fn turn(value: &Value) -> Option<Turn> {
             .is_object()
             .then(|| cleanup(&value["cleanup"])),
         agent_id: text("agentId"),
+        thread_start: text("threadStart"),
     };
     let was_running = turn.status == TurnStatus::Running;
     end_cut_off(&mut turn);

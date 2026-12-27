@@ -5517,6 +5517,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-core-ml"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "201b055e6acfa0f9f15568255d3f03ce2b54bc86d1814442dc69138e36813e18"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
 name = "objc2-core-services"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5676,6 +5686,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-screen-capture-kit"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "74b7c5390f477482f001bc354d6571a70db7e4f8d5288e860c45521fbce11394"
+dependencies = [
+ "bitflags 2.13.2",
+ "block2 0.6.2",
+ "dispatch2",
+ "libc",
+ "objc2 0.6.5",
+ "objc2-av-foundation",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-media",
+ "objc2-foundation 0.3.2",
+ "objc2-uniform-type-identifiers",
+]
+
+[[package]]
 name = "objc2-security"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5735,6 +5764,25 @@ dependencies = [
  "objc2-core-video",
  "objc2-foundation 0.3.2",
  "objc2-metal 0.3.2",
+]
+
+[[package]]
+name = "objc2-vision"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bfc194758a2d5d7540b1ad283bfb9ca318ec608991892326e95b428230b2689b"
+dependencies = [
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-av-foundation",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-image 0.3.2",
+ "objc2-core-media",
+ "objc2-core-ml",
+ "objc2-core-video",
+ "objc2-foundation 0.3.2",
+ "objc2-image-io",
 ]
 
 [[package]]
@@ -8571,6 +8619,7 @@ dependencies = [
  "tokio",
  "tracing",
  "uncut-agent",
+ "uncut-analysis",
  "uncut-audio",
  "uncut-core",
  "uncut-engine",
@@ -8579,6 +8628,7 @@ dependencies = [
  "uncut-media",
  "uncut-model",
  "uncut-protocol",
+ "uncut-script",
  "uncut-server",
  "uncut-store",
  "uncut-ui",
@@ -8634,6 +8684,7 @@ dependencies = [
  "uncut-model",
  "uncut-store",
  "uuid",
+ "zstd",
 ]
 
 [[package]]
@@ -8836,7 +8887,9 @@ dependencies = [
 name = "uncut-mac"
 version = "0.0.1"
 dependencies = [
+ "block2 0.6.2",
  "crossbeam-channel",
+ "dispatch2",
  "libc",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -8852,7 +8905,9 @@ dependencies = [
  "objc2-image-io",
  "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",
+ "objc2-screen-capture-kit",
  "objc2-video-toolbox",
+ "objc2-vision",
  "security-framework",
  "serde_json",
  "smallvec",
@@ -9100,11 +9155,15 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "uncut-components",
  "uncut-core",
  "uncut-engine",
  "uncut-features",
+ "uncut-keymap",
+ "uncut-media",
  "uncut-model",
  "uncut-protocol",
+ "uncut-script",
 ]
 
 [[package]]
@@ -11140,6 +11199,34 @@ dependencies = [
  "tracing",
  "windows-sys 0.61.2",
  "zocket",
+]
+
+[[package]]
+name = "zstd"
+version = "0.14.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d25f36787002b70aac879a442581115c6e081666bcb8c3ed9e84ce39d7808e7f"
+dependencies = [
+ "zstd-safe",
+]
+
+[[package]]
+name = "zstd-safe"
+version = "8.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0f95732a2aa71ff534f91aeeab9563307c63f6cf74e84c6dac899e6bcdec8fcc"
+dependencies = [
+ "zstd-sys",
+]
+
+[[package]]
+name = "zstd-sys"
+version = "2.2.1+zstd.1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f2942abde77c8e89708627091e1001f664c8f50e4979ca99d0d30a4ee5f40127"
+dependencies = [
+ "cc",
+ "pkg-config",
 ]
 
 [[package]]

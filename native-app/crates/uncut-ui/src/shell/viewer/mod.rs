@@ -1,6 +1,11 @@
 //! The viewer: a place for the player's own view, with GPUI's layer over it, and the transport.
 
+mod area;
+mod follow;
+mod framing;
+mod on_picture;
 mod overlay;
+mod pointed;
 mod transport_bar;
 mod volume;
 
@@ -12,6 +17,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Task, Window, canvas, div, px,
 };
 
+use self::framing::{Framing, PictureArea, Room};
 use self::overlay::Overlay;
 use self::transport_bar::TransportBar;
 use crate::desk::Models;
@@ -30,10 +36,10 @@ pub struct Viewer {
     problem: Option<String>,
     overlay: Entity<Overlay>,
     transport: Entity<TransportBar>,
-    /// Points per picture point. `None` fits.
-    zoom: Entity<Option<f64>>,
+    framing: Entity<Framing>,
     height: f32,
     corner: std::cell::Cell<Option<(f64, f64)>>,
+    picture_area: PictureArea,
     /// Shows the transport over a full screen until it ends.
     awake: Option<Task<()>>,
 }
@@ -59,8 +65,8 @@ impl Viewer {
             Ok(native) => (Some(native), None),
             Err(problem) => (None, Some(problem)),
         };
-        let zoom = cx.new(|_| None);
-        cx.observe(&zoom, |_, _, cx| cx.notify()).detach();
+        let framing = cx.new(|_| Framing::default());
+        cx.observe(&framing, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.desk, |this, desk, cx| {
             if !desk.read(cx).is_full() {
@@ -68,15 +74,20 @@ impl Viewer {
             }
         })
         .detach();
+        let picture_area = PictureArea::default();
         Self {
             native,
             problem,
-            overlay: cx.new(|cx| Overlay::new(models.clone(), toasts, cx)),
-            transport: cx.new(|cx| TransportBar::new(models.clone(), zoom.clone(), cx)),
+            overlay: cx.new(|cx| {
+                let area = picture_area.clone();
+                Overlay::new(models.clone(), toasts, area, framing.clone(), cx)
+            }),
+            transport: cx.new(|cx| TransportBar::new(models.clone(), framing.clone(), cx)),
             models,
-            zoom,
+            framing,
             height: 44.0,
             corner: std::cell::Cell::default(),
+            picture_area,
             awake: None,
         }
     }
@@ -101,18 +112,17 @@ impl Viewer {
         let board = self.models.session.read(cx).kept_board()?;
         let canvas = &board.project.canvas;
         let is_full = self.models.desk.read(cx).is_full();
-        let inset = if is_full { 0.0 } else { f64::from(INSET) * 2.0 };
-        let room = ((area.0 - inset).max(1.0), (area.1 - inset).max(1.0));
-        let fit = (room.0 / canvas.width).min(room.1 / canvas.height);
-        let zoom = self.zoom.read(cx).filter(|_| !is_full);
-        let factor = zoom.map_or(fit, |zoom| zoom / scale);
-        let (w, h) = (canvas.width * factor, canvas.height * factor);
-        Some(Rect {
-            x: (area.0 - w) / 2.0,
-            y: (area.1 - h) / 2.0,
-            w,
-            h,
-        })
+        let room = Room {
+            size: area,
+            canvas: (canvas.width, canvas.height),
+            inset: if is_full { 0.0 } else { f64::from(INSET) },
+            density: scale,
+        };
+        let framing = match is_full {
+            true => Framing::default(),
+            false => *self.framing.read(cx),
+        };
+        Some(framing.picture(&room))
     }
 
     /// Where the player's view starts in the window.
@@ -127,6 +137,12 @@ impl Viewer {
         notes.map(ToString::to_string).collect()
     }
 
+    #[cfg(feature = "driver")]
+    pub fn on_picture(&self, cx: &mut App) -> serde_json::Value {
+        let picture = self.overlay.read(cx).on_picture.clone();
+        picture.update(cx, |picture, cx| picture.told(cx))
+    }
+
     /// Tells the player where the picture goes, in the pixels of its layer.
     fn place(&self, bounds: Bounds<Pixels>, window: &Window, cx: &App) {
         self.corner
@@ -136,6 +152,11 @@ impl Viewer {
         let Some(picture) = self.picture(area, scale, cx) else {
             return;
         };
+        self.picture_area.set(Some(Rect {
+            x: picture.x + f64::from(bounds.left()),
+            y: picture.y + f64::from(bounds.top()),
+            ..picture
+        }));
         let pixels = |points: f64| (points * scale).round();
         let letterbox = match self.models.desk.read(cx).is_full() {
             true => [0.0, 0.0, 0.0, 1.0],

@@ -12,7 +12,9 @@ use uncut_model::{Frame, Id, Item, ItemType, Media, MediaKind, Project, Transfor
 use uncut_render::{Content, FramePlan, Layer, LayerId, Slot};
 use uncut_scene::{Fonts, Node, NodeContent, Resolver};
 
+use crate::MediaLibrary;
 use crate::graphics::{Insert, Lists, is_graphic, placeholder};
+use crate::seen::{Seen, Unseen};
 use crate::treatments::{Treatment, Treatments};
 
 type Markup<'a> = &'a dyn Fn(&Media) -> Option<Arc<str>>;
@@ -22,6 +24,7 @@ type Markup<'a> = &'a dyn Fn(&Media) -> Option<Arc<str>>;
 pub struct Planner {
     resolver: Resolver,
     treatments: Treatments,
+    library: Option<Arc<dyn MediaLibrary>>,
 }
 
 /// What shows at a moment.
@@ -34,6 +37,7 @@ pub struct Planned {
     pub problems: Vec<(Id, String)>,
     /// Graphics whose drawing isn't there yet.
     pub late: Vec<Late>,
+    pub unseen: Vec<Unseen>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,6 +72,15 @@ impl Planner {
         Self {
             resolver: Resolver::new(fonts),
             treatments: Treatments::default(),
+            library: None,
+        }
+    }
+
+    /// Cutouts and blurred faces come from what the library knows of the footage.
+    pub fn seeing(self, library: Arc<dyn MediaLibrary>) -> Self {
+        Self {
+            library: Some(library),
+            ..self
         }
     }
 
@@ -97,6 +110,7 @@ impl Planner {
             inserts: Vec::new(),
             problems: Vec::new(),
             late: Vec::new(),
+            unseen: Vec::new(),
         };
         self.treatments.begin(project);
         for visual in timeline.visuals_at(frame) {
@@ -140,7 +154,17 @@ impl Planner {
                 Content::Footage => self.treatments.of(&visual, project),
                 _ => Treatment::default(),
             };
+            let seen = self.seen(&visual, project, &treatment);
+            let item = &visual.item.id;
+            planned
+                .unseen
+                .extend(seen.missing.iter().map(|needs| Unseen {
+                    item: item.clone(),
+                    needs: *needs,
+                }));
             let layer = Layer {
+                faces: seen.faces,
+                matte: seen.matte,
                 effects: treatment.effects,
                 shaders: treatment.shaders,
                 ..layer_of(visual, content, project)
@@ -151,6 +175,13 @@ impl Planner {
             planned.plan.layers.push(layer);
         }
         planned
+    }
+
+    fn seen(&self, visual: &Visual, project: &Project, treatment: &Treatment) -> Seen {
+        match (&self.library, &treatment.effects) {
+            (Some(library), Some(effects)) => Seen::of(library.as_ref(), visual, project, effects),
+            _ => Seen::default(),
+        }
     }
 
     /// For a graphic that never drew anything.
@@ -254,7 +285,7 @@ fn layer_of(visual: Visual, content: Content, project: &Project) -> Layer {
         };
         (visual.opacity * text_opacity(&visual.item), motion)
     } else {
-        (visual.opacity, Motion::default())
+        (visual.opacity, turned_with_its_box(&visual))
     };
     Layer {
         item: visual.item.id.clone(),
@@ -266,10 +297,24 @@ fn layer_of(visual: Visual, content: Content, project: &Project) -> Layer {
         cut: visual.cut,
         effects: None,
         faces: Vec::new(),
+        matte: None,
         shaders: Vec::new(),
         local: visual.local,
         seconds: visual.local / project.canvas.fps,
     }
+}
+
+fn turned_with_its_box(visual: &Visual) -> Motion {
+    let degrees = visual.clip_box.and_then(|_| rotation_of(&visual.item));
+    Motion {
+        rotate: degrees.filter(|degrees| *degrees != 0.0),
+        ..Motion::default()
+    }
+}
+
+/// How far an item itself is turned, in degrees.
+pub(crate) fn rotation_of(item: &Item) -> Option<f64> {
+    item.transform.as_ref()?.rotate
 }
 
 fn resting_area_of(visual: &Visual, project: &Project) -> Option<Rect> {

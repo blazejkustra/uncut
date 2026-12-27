@@ -9,9 +9,13 @@ use serde_json::Value;
 use tokio::sync::Notify;
 use uncut_model::{Canvas, JsonField};
 use uncut_protocol::agent::{
-    AgentAt, AgentInfo, AgentPlan, AgentState, AgentStateChange, CardAccepted, CardReply,
+    AgentAt, AgentInfo, AgentPlan, AgentState, AgentStateChange, CardAccepted, CardReply, EditAt,
     MessageSent, NewAgent, PlanChange, Restored, ScreenTake, SendMessage, ThreadStarted, TurnAt,
     WhichAgent,
+};
+use uncut_protocol::{
+    BootedDevice, CaptureStarted, CaptureState, RecordFlow, SaveMulti, SaveTake, SavedMulti,
+    SavedTake, StartCapture, WhichDevice,
 };
 use uncut_protocol::{
     AddedComponent, ApprovePlugin, Catalog, GenerateAt, GenerateJob, GenerateRequest,
@@ -32,13 +36,22 @@ use uncut_protocol::{
     SaveSubtitles, SaveTimeline, SavedSubtitles, SavedTimeline, ServerInfo, TranscriptionState,
     WhichModel,
 };
+use uncut_protocol::{
+    AddBrandFile, BrandActive, BrandFileAdded, BrandImported, BrandState, ImportBrand, SaveKit,
+    SaveSkill, TrustSkills, WhichBrand,
+};
+use uncut_protocol::{Reframe, TrackObject, TrackedItem, VisionEdited};
+use uncut_protocol::{
+    SaveFilm, SaveTemplate, TemplateFilled, TemplateInfo, UseFilm, WhichTemplate,
+};
 use uncut_store::CopyFormat;
 
+use crate::capture;
 use crate::refusals;
 use crate::service::{Core, Desk, Events};
 use crate::{
     agents, analyses, brand, exports, footage_search, generate, link_imports, plugins,
-    recent_media, sounds, subtitles, timelines,
+    recent_media, sounds, subtitles, templates, timelines, vision,
 };
 
 pub(crate) struct Method {
@@ -97,7 +110,7 @@ macro_rules! feed {
     };
 }
 
-static METHODS: [Method; 85] = [
+static METHODS: [Method; 110] = [
     call!("server.hello", Nothing => ServerInfo, |core, _| ready(server_info(core))),
     call!("project.create", NewProject => ProjectSnapshot, |core, new| {
         core.project.ask(move |desk| desk.create(&new_project(new)))
@@ -197,6 +210,12 @@ static METHODS: [Method; 85] = [
         core.analyses.models.cancel(which.model.as_deref());
         ready(())
     }),
+    call!("vision.reframe", Reframe => VisionEdited, |core, asked| vision::reframe(core, asked)),
+    call!("vision.track", TrackObject => VisionEdited, |core, asked| vision::track(core, asked)),
+    call!("vision.trackCancel", TrackedItem => (), |core, which| {
+        core.copies.stop_seeing_for(&which.item_id);
+        ready(())
+    }),
     call!("transcription.selectModel", WhichModel => (), |core, which| {
         analyses::select_model(core, which)
     }),
@@ -214,11 +233,14 @@ static METHODS: [Method; 85] = [
     }),
     call!("agent.cancel", WhichAgent => (), |core, which| core.agents.agents.cancel(which)),
     call!("agent.undoTurn", TurnAt => ProjectSnapshot, |core, at| agents::undo_turn(core, at)),
+    call!("agent.undoEdit", EditAt => ProjectSnapshot, |core, at| agents::undo_edit(core, at)),
     call!("agent.redoTurn", TurnAt => ProjectSnapshot, |core, at| agents::redo_turn(core, at)),
     call!("agent.approve", CardReply => CardAccepted, |core, reply| {
         core.agents.agents.approve(reply)
     }),
-    call!("agent.screenTake", ScreenTake => (), |_, _| ready(())),
+    call!("agent.screenTake", ScreenTake => (), |core, take| {
+        core.agents.agents.screen_take(take)
+    }),
     call!("agent.restoreCleanup", TurnAt => Restored, |core, at| {
         core.agents.agents.restore_cleanup(at.turn_id)
     }),
@@ -230,7 +252,45 @@ static METHODS: [Method; 85] = [
     call!("agent.planSave", PlanChange => AgentPlan, |core, change| {
         core.agents.agents.save_plan(change)
     }),
-    call!("brand.get", Nothing => serde_json::Value, |core, _| plugins::ask(core, brand::get)),
+    call!("brand.get", Nothing => BrandState, |core, _| brand::get(core)),
+    call!("brand.saveKit", SaveKit => BrandState, |core, asked| brand::save_kit(core, asked)),
+    call!("brand.deleteKit", WhichBrand => BrandState, |core, which| {
+        brand::delete_kit(core, which)
+    }),
+    call!("brand.saveSkill", SaveSkill => BrandState, |core, asked| {
+        brand::save_skill(core, asked)
+    }),
+    call!("brand.deleteSkill", WhichBrand => BrandState, |core, which| {
+        brand::delete_skill(core, which)
+    }),
+    call!("brand.setActive", BrandActive => BrandState, |core, active| {
+        brand::set_active(core, active)
+    }),
+    call!("brand.trustProjectSkills", TrustSkills => BrandState, |core, asked| {
+        brand::trust_project_skills(core, asked)
+    }),
+    call!("brand.addFile", AddBrandFile => BrandFileAdded, |core, asked| {
+        brand::add_file(core, asked)
+    }),
+    call!("brand.import", ImportBrand => BrandImported, |core, asked| {
+        brand::import(core, asked)
+    }),
+    call!("templates.list", Nothing => Vec<TemplateInfo>, |core, _| templates::list(core)),
+    call!("templates.save", SaveTemplate => Vec<TemplateInfo>, |core, asked| {
+        templates::save(core, asked)
+    }),
+    call!("templates.delete", WhichTemplate => Vec<TemplateInfo>, |core, which| {
+        templates::delete(core, which)
+    }),
+    call!("templates.fill", WhichTemplate => TemplateFilled, |core, which| {
+        templates::fill(core, which)
+    }),
+    call!("templates.saveFilm", SaveFilm => Vec<TemplateInfo>, |core, asked| {
+        templates::save_film(core, asked)
+    }),
+    call!("templates.useFilm", UseFilm => ProjectSnapshot, |core, asked| {
+        templates::use_film(core, asked)
+    }),
     call!("plugins.list", Nothing => Vec<PluginInfo>, |core, _| {
         plugins::ask(core, async |plugins| Ok(plugins.list().await))
     }),
@@ -326,6 +386,21 @@ static METHODS: [Method; 85] = [
     call!("link.cancel", LinkAt => (), |core, at| {
         core.links.cancel(&at.job_id);
         ready(())
+    }),
+    call!("capture.devices", Nothing => CaptureState, |core, _| capture::devices(core)),
+    call!("capture.start", StartCapture => CaptureStarted, |core, asked| {
+        capture::start(core, asked)
+    }),
+    call!("capture.stop", WhichDevice => SavedTake, |core, which| {
+        capture::stop(core, which.device)
+    }),
+    call!("capture.record", RecordFlow => SavedTake, |core, asked| capture::record(core, asked)),
+    call!("capture.boot", WhichDevice => BootedDevice, |core, which| {
+        capture::boot(core, which.device)
+    }),
+    call!("capture.save", SaveTake => SavedTake, |core, asked| capture::save(core, asked)),
+    call!("capture.saveMulti", SaveMulti => SavedMulti, |core, asked| {
+        capture::save_multi(core, asked)
     }),
 ];
 

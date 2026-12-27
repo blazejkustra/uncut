@@ -1,0 +1,321 @@
+//! Titles: what the section puts on the film, its properties, fonts and the elements of graphics.
+
+use std::fs;
+
+use serde_json::{Value, json};
+
+use crate::app::{App, At, middle};
+use crate::real::import;
+use crate::studio::{NARROW, Studio};
+
+const HEADLINE: &str = r##"
+import { rect, text, group } from "uncut";
+export default function render(t, { width, height }) {
+  return [
+    rect({ id: "panel", name: "Panel", at: 0.2, out: 3.6, x: 180, y: 300, w: 900, h: 320, radius: 28, fill: "#14181f" }),
+    text({ id: "headline", name: "Headline", at: 0.5, out: 2, x: 240, y: 350, text: "Fly the coast", size: 96, weight: 700 }),
+    text({ id: "detail", name: "Detail", at: 2, out: 3.4, x: 240, y: 480, text: "Low and slow", size: 56 }),
+  ];
+}
+"##;
+
+/// Every item of the project on the disk.
+fn items(studio: &Studio) -> Vec<Value> {
+    let saved = studio.place.saved();
+    let tracks = saved["tracks"].as_array().cloned().unwrap_or_default();
+    let items = tracks.iter().flat_map(|track| track["items"].as_array());
+    items.flatten().cloned().collect()
+}
+
+fn saved_as(app: &mut App, studio: &Studio, what: &str, holds: impl Fn(&Value) -> bool) -> Value {
+    let find = |studio: &Studio| items(studio).into_iter().find(|item| holds(item));
+    app.until(what, |_| find(studio).is_some());
+    find(studio).unwrap()
+}
+
+fn is_component(item: &Value, name: &str) -> bool {
+    item["component"] == format!("component.{name}")
+}
+
+fn search(app: &mut App, words: &str) {
+    let field = app.place("Search titles");
+    app.click(field);
+    app.key("cmd+a");
+    app.write(words);
+    app.wait();
+}
+
+/// The control, scrolled into the Inspector's sight.
+fn control(app: &mut App, role: &str, name: &str) -> At {
+    let bottom = app.number_in("/window/1") - app.number_in("/panels/timeline") - 16.0;
+    for _ in 0..60 {
+        let at = middle(&app.find_role(role, name));
+        let down = match at.1 {
+            y if y < 96.0 => 50,
+            y if y > bottom => -50,
+            _ => return at,
+        };
+        app.scroll(At(at.0, 300.0), down);
+    }
+    panic!("{name} never came into sight");
+}
+
+fn retype(app: &mut App, name: &str, words: &str) {
+    let at = control(app, "AXTextArea", name);
+    app.click(at);
+    app.key("cmd+a");
+    app.write(words);
+    app.key("escape");
+    app.wait();
+}
+
+fn pick(app: &mut App, name: &str, now: &str, choice: &str) {
+    let at = control(app, "AXButton", &format!("{name}, {now}"));
+    app.click(at);
+    app.press(choice);
+}
+
+#[test]
+fn titles_go_on_the_film_and_change_in_the_inspector() {
+    let studio = Studio::new(&json!([]));
+    let mut app = studio.open();
+    let shot = studio.place.clip("shot.mp4", 2);
+    import(&mut app, &[&shot]);
+    app.press("Inspector");
+    app.press("Titles");
+    app.picture("titles");
+    app.press("Add big title at the playhead");
+    let title = saved_as(&mut app, &studio, "the title", |it| it["type"] == "text");
+    assert_eq!(title["style"]["preset"], "text.big-title");
+    assert!(title["style"]["size"].is_number(), "the look is copied");
+
+    search(&mut app, "speaker");
+    assert!(app.find("Add steps at the playhead").is_none());
+    app.press("Add lower third at the playhead");
+    let is_third = |item: &Value| is_component(item, "lower-third");
+    saved_as(&mut app, &studio, "the lower third", is_third);
+    retype(&mut app, "Name", "Ada Moss");
+    pick(&mut app, "Style", "Bar", "Pill");
+    let named = saved_as(&mut app, &studio, "the new style", |it| {
+        is_third(it) && it["props"]["style"] == "pill"
+    });
+    assert_eq!(named["props"]["name"], "Ada Moss");
+    app.picture("lower-third");
+    let reset = control(&mut app, "AXButton", "Reset style");
+    app.click(reset);
+    saved_as(&mut app, &studio, "the style of the look", |it| {
+        is_third(it) && it["props"]["style"] == "bar"
+    });
+
+    search(&mut app, "graph");
+    app.press("Add chart at the playhead");
+    let is_chart = |item: &Value| is_component(item, "chart");
+    saved_as(&mut app, &studio, "the chart", is_chart);
+    let add = control(&mut app, "AXButton", "Add bar");
+    app.click(add);
+    retype(&mut app, "Bar 3, label", "Later");
+    let chart = saved_as(&mut app, &studio, "the third bar", |it| {
+        is_chart(it) && it["props"]["bars"][2]["label"] == "Later"
+    });
+    assert_eq!(chart["props"]["bars"][2]["value"], 0);
+    let remove = control(&mut app, "AXButton", "Remove bar 1");
+    app.click(remove);
+    saved_as(&mut app, &studio, "two bars", |it| {
+        is_chart(it)
+            && it["props"]["bars"]
+                .as_array()
+                .is_some_and(|bars| bars.len() == 2)
+    });
+    app.picture("chart");
+
+    search(&mut app, "phone");
+    app.press("Add device frame at the playhead");
+    let is_frame = |item: &Value| is_component(item, "device-frame");
+    let phone = saved_as(&mut app, &studio, "the phone", is_frame);
+    pick(
+        &mut app,
+        "Footage",
+        "Empty, shows what is under it",
+        "shot.mp4",
+    );
+    let under = |items: &[Value]| items.iter().filter(|it| it["type"] == "clip").count();
+    app.until("footage on the screen", |_| under(&items(&studio)) == 1);
+    pick(&mut app, "Device", "Phone", "Browser");
+    let browser = saved_as(&mut app, &studio, "the browser", |it| {
+        is_frame(it) && it["props"]["device"] == "browser"
+    });
+    assert_ne!(phone["transform"], browser["transform"]);
+    app.picture("device");
+    app.resize(960, 640);
+    app.picture("device-small");
+    assert!(app.quit());
+}
+
+#[test]
+fn a_font_is_found_by_its_name() {
+    let studio = Studio::new(&json!([]));
+    let mut app = studio.open();
+    app.press("Inspector");
+    app.press("Titles");
+    app.press("Add title at the playhead");
+    let is_text = |item: &Value| item["type"] == "text";
+    saved_as(&mut app, &studio, "the title", is_text);
+    let font = control(&mut app, "AXButton", "Font, As in the look");
+    app.click(font);
+    app.wait();
+    app.picture("fonts");
+    app.write("georgia");
+    app.wait();
+    app.picture("fonts-found");
+    app.key("return");
+    saved_as(&mut app, &studio, "the font", |it| {
+        is_text(it) && it["style"]["font"] == "Georgia"
+    });
+    assert!(app.quit());
+}
+
+#[test]
+fn a_plugin_adds_its_text_style_and_its_component() {
+    let studio = Studio::new(&json!([]));
+    let mut app = studio.open();
+    app.press("Titles");
+    app.key("cmd+,");
+    app.press("Plugins");
+    let asks = "Allow Taste extra?";
+    app.until("the catalog", |app| app.find("Get Taste extra").is_some());
+    app.press("Get Taste extra");
+    app.until("what it asks", |app| app.find(asks).is_some());
+    app.press("Allow");
+    app.until("the yes", |app| app.find(asks).is_none());
+    app.key("escape");
+    let card = "Add soft card at the playhead";
+    app.until("the plugin's style", |app| app.find(card).is_some());
+    search(&mut app, "taste extra");
+    app.wait();
+    app.press(card);
+    let text = saved_as(&mut app, &studio, "the card", |it| it["type"] == "text");
+    assert_eq!(text["text"], "Soft card");
+    assert!(
+        text["style"]["background"].is_object(),
+        "the look is copied"
+    );
+    app.press("Add corner sticker at the playhead");
+    let sticker = saved_as(&mut app, &studio, "the sticker", |it| {
+        it["type"] == "graphic"
+    });
+    assert_eq!(sticker["props"]["label"], "New");
+    let script = sticker["src"].as_str().unwrap();
+    assert!(studio.place.film().join(script).is_file());
+    app.key("cmd+z");
+    app.until("the undo", |_| items(&studio).len() == 1);
+    app.key("cmd+shift+z");
+    app.until("the redo", |_| items(&studio).len() == 2);
+    app.wait();
+    app.picture("titles-plugin");
+    assert!(app.quit());
+}
+
+fn with_graphic(studio: &Studio) {
+    let film = studio.place.film();
+    fs::create_dir_all(film.join("graphics")).unwrap();
+    fs::write(film.join("graphics/headline.js"), HEADLINE).unwrap();
+    let mut saved = studio.place.saved();
+    let graphic = json!({
+        "id": "headline", "type": "graphic", "start": 30, "duration": 120,
+        "src": "graphics/headline.js",
+    });
+    let above = json!({ "id": "over", "kind": "video", "name": "Over", "items": [graphic] });
+    saved["tracks"].as_array_mut().unwrap().insert(0, above);
+    fs::write(film.join("project.json"), saved.to_string()).unwrap();
+}
+
+fn edit_of(studio: &Studio, element: &str) -> Value {
+    let item = items(studio).into_iter().find(|it| it["id"] == "headline");
+    item.map_or(Value::Null, |item| item["elements"][element].clone())
+}
+
+fn block(app: &mut App, name: &str, from: f64, to: f64) -> At {
+    let name = format!("{name}, element, {from:.1} to {to:.1} seconds");
+    middle(&app.find_role("AXCell", &name))
+}
+
+#[test]
+fn elements_of_a_graphic_move_and_change_on_their_own() {
+    let studio = Studio::new(&json!([]));
+    with_graphic(&studio);
+    let mut app = studio.open();
+    app.until("the elements", |app| {
+        app.says("Headline, element, 1.5 to 3.0 seconds")
+    });
+    let from = block(&mut app, "Headline", 1.5, 3.0);
+    app.click(from);
+    app.press("Inspector");
+    app.picture("elements");
+    assert_eq!(app.selected(), ["headline"]);
+    let frame = app.number("frame");
+    assert!(
+        (45.0..90.0).contains(&frame),
+        "the playhead stays outside: {frame}"
+    );
+
+    let step = 15.0 * app.number("perFrame");
+    app.drag(from, At(from.0 + step, from.1), "cmd");
+    app.until("another time", |_| edit_of(&studio, "headline")["in"] == 30);
+    assert_eq!(edit_of(&studio, "headline")["out"], 75);
+
+    retype(&mut app, "Element text", "Fly the cliffs");
+    app.until("other words", |_| {
+        edit_of(&studio, "headline")["text"] == "Fly the cliffs"
+    });
+    app.picture("elements-changed");
+
+    let detail = block(&mut app, "Detail", 3.0, 4.4);
+    app.click(detail);
+    app.key("delete");
+    app.until("deleted", |_| edit_of(&studio, "detail")["hidden"] == true);
+    assert!(app.find("Detail, Deleted").is_some());
+    app.key("cmd+z");
+    app.until("back again", |_| edit_of(&studio, "detail").is_null());
+    assert_eq!(items(&studio).len(), 1, "the graphic itself stays");
+
+    app.press("Hide the elements");
+    assert!(app.find("Panel, element, 1.2 to 4.6 seconds").is_none());
+    app.press("Show the elements");
+    app.resize(960, 640);
+    app.picture("elements-small");
+    let panel = block(&mut app, "Panel", 1.2, 4.6);
+    app.right_click(panel);
+    app.picture("element-menu");
+    app.press("Delete element");
+    app.until("without its panel", |_| {
+        edit_of(&studio, "panel")["hidden"] == true
+    });
+    assert!(app.quit());
+}
+
+#[test]
+#[ignore = "draws pictures to look at"]
+fn titles_in_the_smallest_window() {
+    let studio = Studio::new(&json!([]));
+    let mut saved = studio.place.saved();
+    let tracks = saved["tracks"].as_array_mut().unwrap();
+    let texts = tracks.iter_mut().find(|track| track["kind"] == "text");
+    texts.expect("a track for texts")["items"] = json!([{
+        "id": "gone", "type": "text", "start": 0, "duration": 90,
+        "text": "مرحبا بالعالم 👋 and so on", "style": { "preset": "text.title", "font": "Papyrus Gone" },
+    }]);
+    fs::write(studio.place.film().join("project.json"), saved.to_string()).unwrap();
+    let mut app = studio.open_at(NARROW);
+    let text = app.on_lane("V2", 45.0);
+    app.click(text);
+    app.press("Inspector");
+    app.picture("font-missing");
+    if app.find("Titles").is_none() {
+        app.press("Library");
+    }
+    app.press("Titles");
+    app.picture("titles-small");
+    search(&mut app, "arrow");
+    app.picture("titles-found");
+    assert!(app.find("Add callout at the playhead").is_some());
+}

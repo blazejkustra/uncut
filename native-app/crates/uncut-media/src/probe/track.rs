@@ -23,6 +23,8 @@ pub struct Track {
     pub mirrored: bool,
     id: u32,
     length: u64,
+    /// What the sample table holds.
+    listed: u64,
     durations: DurationCounts,
     /// What the edit list plays, in the movie's time units.
     edited: Option<u64>,
@@ -51,6 +53,9 @@ impl Track {
             track.durations = child(stbl, b"stts")
                 .map(duration_counts)
                 .unwrap_or_default();
+            let lengths = track.durations.iter();
+            let lengths = lengths.map(|(duration, count)| u64::from(*duration) * count);
+            track.listed = lengths.fold(0, u64::saturating_add);
         }
         track
     }
@@ -84,15 +89,16 @@ impl Track {
 
     /// Fills in what a fragmented file's empty sample table lacks.
     pub fn complete(&mut self, fragments: &Fragments, movie_scale: u32) {
+        let summed = fragments.lengths.get(&self.id).copied();
+        let summed = summed.filter(|length| *length > 0);
         if self.length != 0 && !self.durations.is_empty() {
+            if let Some(more) = summed.filter(|_| self.length <= self.listed) {
+                self.append(more, movie_scale);
+            }
             return;
         }
-        let summed = fragments
-            .lengths
-            .get(&self.id)
-            .filter(|length| **length > 0);
         if let Some(length) = summed {
-            self.length = *length;
+            self.length = length;
         } else if let Some(total) = fragments.total
             && movie_scale > 0
             && self.timescale > 0
@@ -109,6 +115,17 @@ impl Track {
             && *duration > 0
         {
             self.durations.insert(*duration, 1);
+        }
+    }
+
+    /// A recording that was cut off lists its first second and has the rest in fragments.
+    fn append(&mut self, more: u64, movie_scale: u32) {
+        self.length = self.length.saturating_add(more);
+        if let Some(edited) = self.edited.filter(|edited| *edited > 0)
+            && self.timescale > 0
+        {
+            let more = u128::from(more) * u128::from(movie_scale) / u128::from(self.timescale);
+            self.edited = Some(edited.saturating_add(more as u64));
         }
     }
 

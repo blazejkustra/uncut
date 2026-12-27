@@ -1,8 +1,9 @@
 //! Copies of the open project's footage, made in the background: small ones of what is heavy to
-//! play, and backwards ones for reversed clips. Exports and playback go first.
+//! play, backwards ones for reversed clips, and what is seen in it. Exports and playback go first.
 
 mod backwards;
 mod runs;
+mod seen;
 mod small;
 mod table;
 #[cfg(target_os = "macos")]
@@ -24,8 +25,12 @@ use uncut_protocol::{ExportJob, ProxyState};
 
 use self::runs::{Asker, Runs};
 pub(crate) use self::runs::{NoCopy, Pins};
+pub(crate) use self::seen::Asking;
+#[cfg(target_os = "macos")]
+pub(crate) use self::seen::run_as_vision_worker;
+use self::seen::{Asked, FaceLists, Looker, Sight};
 use self::small::{Small, Weights};
-use self::table::{Copy, Line};
+use self::table::{Copy, Line, Needed, Turn};
 #[cfg(target_os = "macos")]
 pub(crate) use self::worker::run_as_copy_worker;
 use crate::exports::is_busy;
@@ -54,12 +59,18 @@ pub(crate) struct Copies {
     look: Arc<Notify>,
     /// Stops the small copy that is being made for as long as something else goes first.
     small_waits: Hold,
+    vision_waits: Hold,
+    faces: FaceLists,
+    /// Without one there is no Vision here.
+    vision_program: Option<PathBuf>,
 }
 
 #[derive(Default)]
 struct Table {
     small: Line<Small>,
     backwards: Line<BackwardsCopy>,
+    vision: Line<Sight>,
+    asked: Vec<Asked>,
     is_exporting: bool,
     is_playing: bool,
     is_closed: bool,
@@ -82,6 +93,7 @@ impl Copies {
             states: Hub::new(start.order, Vec::new()),
             runs: Runs::new(start.tools.clone()),
             tools: start.tools,
+            vision_program: cfg!(target_os = "macos").then(|| start.worker.clone()),
             drawer: drawer(start.worker),
             shown: start.shown,
             makes_small: start.makes_small,
@@ -90,6 +102,8 @@ impl Copies {
             changed: Condvar::new(),
             look: Arc::default(),
             small_waits: Hold::default(),
+            vision_waits: Hold::default(),
+            faces: FaceLists::default(),
         });
         let small = copies.spawn("uncut-small-copies", |copies| {
             copies.work(|table| &mut table.small, Self::make_small);
@@ -97,7 +111,10 @@ impl Copies {
         let backwards = copies.spawn("uncut-backwards-copies", |copies| {
             copies.work(|table| &mut table.backwards, Self::make_backwards);
         })?;
-        Ok((copies, vec![small, backwards]))
+        let vision = copies.spawn("uncut-vision", |copies| {
+            copies.work(|table| &mut table.vision, Self::make_seen);
+        })?;
+        Ok((copies, vec![small, backwards, vision]))
     }
 
     fn spawn(
@@ -133,7 +150,12 @@ impl Copies {
                     return;
                 };
                 if let Some(jobs) = jobs.newest() {
-                    copies.change(|table| table.is_exporting = is_busy(&jobs));
+                    copies.change(|table| {
+                        table.is_exporting = is_busy(&jobs);
+                        if table.is_exporting {
+                            table.vision.stop();
+                        }
+                    });
                 }
             }
         });
@@ -149,6 +171,8 @@ impl Copies {
             table.is_closed = true;
             table.small.stop();
             table.backwards.stop();
+            table.vision.stop();
+            table.asked.iter().for_each(Asked::stop);
         });
         self.runs.close();
     }
@@ -205,13 +229,57 @@ impl Copies {
         Ok(pins)
     }
 
+    /// Has everything seen that the effects of a project need and that nobody has seen yet, and
+    /// tells which of how many comes next. Blocks.
+    pub fn ready_vision(
+        &self,
+        folder: &Path,
+        project: &Arc<Project>,
+        cancel: &Cancel,
+        on_next: &mut dyn FnMut(usize, usize),
+    ) -> Result<(), NoCopy> {
+        let needed = seen::needed(folder, project).into_iter();
+        let missing: Vec<_> = needed.filter(|needed| !needed.is_there).collect();
+        for (index, Needed { copy, .. }) in missing.iter().enumerate() {
+            let mut on_progress = |share: f64| {
+                on_next(index * 100 + (share * 100.0) as usize, missing.len() * 100);
+            };
+            on_progress(0.0);
+            match copy.make(&self.looker(), cancel, &Hold::default(), &mut on_progress) {
+                // The export says that these clips keep their background.
+                Err(NoCopy::Failed(why)) if copy.is_matte() => tracing::warn!("no mattes: {why}"),
+                made => made?,
+            }
+        }
+        Ok(())
+    }
+
+    /// Waits a while for what is being looked for, so that a picture shows it.
+    pub fn wait_for_vision(&self, patience: Duration, cancel: &Cancel) {
+        let until = Instant::now() + patience;
+        let mut table = self.table();
+        while table.vision.is_busy() && !cancel.is_cancelled() && Instant::now() < until {
+            let waited = self.changed.wait_timeout(table, PROGRESS_EVERY);
+            table = waited.unwrap_or_else(PoisonError::into_inner).0;
+        }
+    }
+
+    fn looker(&self) -> Looker<'_> {
+        Looker {
+            tools: &self.tools,
+            program: self.vision_program.as_deref(),
+        }
+    }
+
     /// Reads the files' headers, so it may take a moment. Called by one at a time.
     fn look_at_project(&self) {
         let open = self.shown.project();
-        let (mut small, mut backwards) = (Vec::new(), Vec::new());
+        let (mut small, mut backwards, mut sights) = (Vec::new(), Vec::new(), Vec::new());
         if let Some(open) = &open {
             backwards = backwards::needed(&open.folder, &open.project);
             backwards::sweep(&open.folder, &backwards, &self.runs);
+            sights = seen::needed(&open.folder, &open.project);
+            seen::sweep(&open.folder, &open.project);
             if self.makes_small {
                 small = self.weights.needed(&self.tools, open);
                 small::sweep(open, &small);
@@ -220,6 +288,7 @@ impl Copies {
         self.change(|table| {
             table.small.replace(small);
             table.backwards.replace(backwards);
+            table.vision.replace(sights);
         });
     }
 
@@ -248,7 +317,7 @@ impl Copies {
             if table.is_closed {
                 return None;
             }
-            if table.lets_begin(C::GOES_LAST)
+            if table.lets_begin(C::TURN)
                 && let Some(begun) = line(&mut table).begin()
             {
                 self.publish(&table);
@@ -272,6 +341,15 @@ impl Copies {
         copy.make(&makers, cancel, &self.small_waits, on_progress)
     }
 
+    fn make_seen(
+        &self,
+        sight: &Sight,
+        cancel: &Cancel,
+        on_progress: &mut dyn FnMut(f64),
+    ) -> Result<(), NoCopy> {
+        sight.make(&self.looker(), cancel, &self.vision_waits, on_progress)
+    }
+
     fn make_backwards(
         &self,
         copy: &BackwardsCopy,
@@ -292,15 +370,27 @@ impl Copies {
 
     /// Clients hear only of what is new.
     fn publish(&self, table: &Table) {
-        self.runs.hold(!table.lets_begin(false));
-        self.small_waits.set(!table.lets_begin(true));
+        self.runs.hold(!table.lets_begin(Turn::Backwards));
+        self.vision_waits.set(!table.lets_begin(Turn::Vision));
+        self.small_waits.set(!table.lets_begin(Turn::Small));
         let small = table.small.states(table.is_exporting);
         let states: Vec<_> = small
             .chain(table.backwards.states(table.is_exporting))
+            .chain(self.vision_states(table))
+            .chain(table.asked.iter().map(|asked| asked.state.clone()))
             .collect();
         if states != self.states.now() {
             self.states.set(states);
         }
+    }
+
+    fn vision_states(&self, table: &Table) -> Vec<ProxyState> {
+        let told = table.vision.told(table.is_exporting);
+        let states = told.map(|(sight, mut state)| {
+            self.faces.add_to(sight, &mut state);
+            state
+        });
+        states.collect()
     }
 
     fn table(&self) -> MutexGuard<'_, Table> {
@@ -309,10 +399,16 @@ impl Copies {
 }
 
 impl Table {
-    /// One heavy job at a time: exports, playback, backwards copies and then the small ones.
-    fn lets_begin(&self, goes_last: bool) -> bool {
-        let is_needed_elsewhere = self.is_exporting || self.is_playing;
-        !is_needed_elsewhere && !(goes_last && self.backwards.is_busy())
+    /// One heavy job at a time: exports, playback, backwards copies, vision and then the small ones.
+    fn lets_begin(&self, turn: Turn) -> bool {
+        if self.is_exporting || self.is_playing {
+            return false;
+        }
+        match turn {
+            Turn::Backwards => true,
+            Turn::Vision => !self.backwards.is_busy(),
+            Turn::Small => !self.backwards.is_busy() && !self.vision.is_busy(),
+        }
     }
 }
 
@@ -346,7 +442,6 @@ fn remove(file: &CopyFile) {
 mod tests {
     use uncut_media::BackwardsSource;
 
-    use super::table::Needed;
     use super::*;
 
     fn backwards_copy() -> Needed<BackwardsCopy> {
@@ -367,7 +462,12 @@ mod tests {
 
     #[test]
     fn exports_playback_and_backwards_copies_go_first() {
-        let begins = |table: &Table| (table.lets_begin(false), table.lets_begin(true));
+        let begins = |table: &Table| {
+            (
+                table.lets_begin(Turn::Backwards),
+                table.lets_begin(Turn::Small),
+            )
+        };
         let mut table = Table::default();
         assert_eq!(begins(&table), (true, true));
         table.is_exporting = true;

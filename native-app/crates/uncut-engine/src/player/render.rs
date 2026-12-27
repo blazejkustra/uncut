@@ -49,6 +49,7 @@ pub fn start(
     let (tasks, asked) = unbounded();
     let pacer = timer_pacer(TICKS_WITHOUT_SCREEN);
     let link = Link::new(tasks, pacer.waker());
+    let seen = Arc::clone(&library);
     let parts = Parts {
         gpu: Arc::clone(&platform.gpu),
         importer: Arc::clone(&platform.importer),
@@ -57,6 +58,7 @@ pub fn start(
         control,
         tasks: asked,
         link: Arc::clone(&link),
+        library: seen,
     };
     let drawings = Drawings::new(RehearsalParts {
         library,
@@ -79,6 +81,7 @@ struct Parts {
     control: Sender<Order>,
     tasks: Receiver<Task>,
     link: Arc<Link>,
+    library: Arc<dyn MediaLibrary>,
 }
 
 struct Renderer {
@@ -378,7 +381,8 @@ impl Renderer {
             .as_ref()
             .is_none_or(|(fonts, _)| !Arc::ptr_eq(fonts, &scene.fonts));
         if is_planner_old {
-            let planner = Planner::new(Arc::clone(&scene.fonts));
+            let library = Arc::clone(&self.parts.library);
+            let planner = Planner::new(Arc::clone(&scene.fonts)).seeing(library);
             self.planner = Some((Arc::clone(&scene.fonts), planner));
         }
         let (_, planner) = self.planner.as_mut()?;

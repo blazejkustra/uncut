@@ -7,7 +7,9 @@ use super::rows::{Group, Row, fact, row};
 use crate::commands::LATER;
 use crate::number;
 use crate::parts::{Button, Change, NumberField, Select, Switch};
-use crate::preferences::{PHOTO_SECONDS, Preferences, prefer, preferences};
+use crate::preferences::{
+    PHOTO_SECONDS, Preferences, TEXT_SECONDS, TRANSITION_SECONDS, prefer, preferences,
+};
 use crate::setup::{SetupOrder, machine, order};
 
 const PRIVACY: &str = "https://github.com/blazejkustra/uncut#privacy";
@@ -50,12 +52,15 @@ pub fn general() -> Vec<Group> {
     ]
 }
 
-fn photo_length(now: f64) -> Row {
-    let (least, usual, most) = PHOTO_SECONDS;
-    let name = "Photo length";
-    let field = NumberField::new(name, name, now, number::seconds(now), |to, _, cx| {
+fn length(
+    name: &'static str,
+    now: f64,
+    (least, usual, most): (f64, f64, f64),
+    set: fn(&mut Preferences, f64),
+) -> Row {
+    let field = NumberField::new(name, name, now, number::seconds(now), move |to, _, cx| {
         if let Change::Set(seconds) = to {
-            prefer(cx, |it| it.photo_seconds = seconds);
+            prefer(cx, |it| set(it, seconds));
         }
     });
     let field = field
@@ -80,10 +85,17 @@ fn caption_style(now: Option<&str>) -> Row {
     row(name, "What new captions look like.", select)
 }
 
-fn later(name: &'static str, shown: &'static str) -> Row {
-    let nothing: [&str; 0] = [];
-    let select = Select::new(name, name, nothing, None, |_, _, _| {});
-    row(name, "", select.otherwise(shown).disabled(Some(LATER)))
+fn transition_length(now: Option<f64>) -> Row {
+    let name = "Transition length";
+    let lengths = TRANSITION_SECONDS.map(number::seconds);
+    let names = std::iter::once("Each transition's own".to_string()).chain(lengths);
+    let known = now.and_then(|now| TRANSITION_SECONDS.iter().position(|it| *it == now));
+    let chosen = known.map_or(0, |index| index + 1);
+    let select = Select::new(name, name, names, Some(chosen), |index, _, cx| {
+        let seconds = index.checked_sub(1).map(|index| TRANSITION_SECONDS[index]);
+        prefer(cx, |it| it.transition_seconds = seconds);
+    });
+    row(name, "", select)
 }
 
 pub fn page(cx: &App) -> Vec<Group> {
@@ -101,9 +113,18 @@ pub fn page(cx: &App) -> Vec<Group> {
         Group::new(
             "New items",
             vec![
-                photo_length(now.photo_seconds),
-                later("Text length", "3 s"),
-                later("Transition length", "Each transition's own"),
+                length(
+                    "Photo length",
+                    now.photo_seconds,
+                    PHOTO_SECONDS,
+                    |it, to| {
+                        it.photo_seconds = to;
+                    },
+                ),
+                length("Text length", now.text_seconds, TEXT_SECONDS, |it, to| {
+                    it.text_seconds = to;
+                }),
+                transition_length(now.transition_seconds),
             ],
         ),
         Group::new(

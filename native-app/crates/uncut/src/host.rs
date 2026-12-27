@@ -139,6 +139,10 @@ impl WindowHost for MacHost {
         }
     }
 
+    fn window_number(&self, window: WindowView) -> Option<u32> {
+        gpui_view(window)?.number()
+    }
+
     fn move_to_bin(&self, folder: &Path) -> Result<PathBuf, String> {
         match std::env::var_os("UNCUT_BIN") {
             Some(bin) => move_into(folder, Path::new(&bin)),

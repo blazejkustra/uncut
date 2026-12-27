@@ -6,6 +6,7 @@ use std::sync::{Arc, OnceLock};
 
 use gpui::SharedString;
 use uncut_core::Timeline;
+use uncut_core::component::DRAWN_COMPONENTS;
 use uncut_core::plan::Desk;
 use uncut_model::{Id, Item, ItemType, Media, MediaKind, Project, Track, TrackKind};
 
@@ -496,8 +497,14 @@ pub fn name_of(item: &Item, media: Option<&Media>) -> SharedString {
         .or_else(text)
         .or_else(file)
         .or_else(captions)
+        .or_else(|| component_name(item.component.as_deref()?))
         .unwrap_or_else(|| item.id.clone())
         .into()
+}
+
+fn component_name(id: &str) -> Option<String> {
+    let known = DRAWN_COMPONENTS.iter().find(|known| known["id"] == id)?;
+    known["name"].as_str().map(str::to_owned)
 }
 
 fn one_line(text: &str) -> String {

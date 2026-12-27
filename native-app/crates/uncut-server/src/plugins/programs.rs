@@ -24,6 +24,11 @@ impl Programs {
         &self.environment
     }
 
+    /// Without what the login shell says when it wasn't asked yet.
+    pub fn known_environment(&self) -> &Environment {
+        &self.environment
+    }
+
     /// Without any key.
     pub async fn variables_of_plugins(&self) -> Vec<(String, OsString)> {
         let variables = self.environment().await.of_plugins();

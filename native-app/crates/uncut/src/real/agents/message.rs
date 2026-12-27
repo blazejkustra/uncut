@@ -6,11 +6,12 @@ use std::path::Path;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use uncut_protocol::agent::{
-    AgentImage, ExportSpans, ImageType, Mention, MentionKind, MentionLabel, Message, Span,
+    AgentImage, Area, ExportSpans, ImageType, Mention, MentionKind, MentionLabel, Message, Range,
+    Span,
 };
 use uncut_ui::agent::{self as ui, Chip, ChipKind};
 
-use super::models;
+use crate::models;
 
 pub const MOST_IMAGES: usize = 4;
 pub const LARGEST_IMAGE: u64 = 5 * 1024 * 1024;
@@ -40,18 +41,49 @@ fn mention_of(chip: &Chip) -> Option<Mention> {
         ChipKind::Media(id) => (MentionKind::Media, id.clone()),
         ChipKind::Item(id) => (MentionKind::Item, id.clone()),
         ChipKind::Track(id) => (MentionKind::Track, id.clone()),
+        ChipKind::Effect(item, module) => (MentionKind::Effect, format!("{item}/{module}")),
+        ChipKind::Transition(item) => (MentionKind::Transition, item.clone()),
         ChipKind::Marker => (MentionKind::Marker, at_frame()?),
         ChipKind::Moment => (MentionKind::Moment, at_frame()?),
+        ChipKind::Range(from, to) => (MentionKind::Range, format!("range:{from}-{to}")),
+        ChipKind::Area(area, until) => {
+            let (x, y) = (area.x.round(), area.y.round());
+            let when = match until {
+                Some(until) => format!("{}-{until}", frame?),
+                None => frame?.to_string(),
+            };
+            (MentionKind::Region, format!("region:{when}:{x},{y}"))
+        }
         _ => return None,
     };
-    let has_frame = matches!(kind, MentionKind::Marker | MentionKind::Moment);
+    let is_stretch = matches!(chip.kind, ChipKind::Area(_, Some(_)));
+    let has_frame = matches!(kind, MentionKind::Marker | MentionKind::Moment)
+        || (kind == MentionKind::Region && !is_stretch);
     Some(Mention {
         kind,
         id,
         label: chip.label.clone(),
-        range: None,
+        range: match chip.kind {
+            ChipKind::Range(from, to) => Some(Range {
+                start: from.floor() as i64,
+                end: to.floor() as i64,
+            }),
+            ChipKind::Area(_, Some(until)) => frame.map(|start| Range {
+                start,
+                end: until.floor() as i64,
+            }),
+            _ => None,
+        },
         frame: frame.filter(|_| has_frame),
-        area: None,
+        area: match chip.kind {
+            ChipKind::Area(area, _) => Some(Area {
+                x: area.x.round() as i64,
+                y: area.y.round() as i64,
+                w: area.w.round() as i64,
+                h: area.h.round() as i64,
+            }),
+            _ => None,
+        },
     })
 }
 

@@ -48,7 +48,8 @@ const OF_THE_PERSON: [&str; 8] = [
     "ELEVENLABS_API_KEY",
 ];
 
-const NOTHING_THERE: [(&str, &str); 4] = [
+const NOTHING_THERE: [(&str, &str); 5] = [
+    ("UNCUT_DRAWN_CAPTURE", "allowed"),
     ("UNCUT_KEYS", "memory"),
     ("UNCUT_SHELL_ENV", "off"),
     ("UNCUT_CLAUDE", "/nowhere/claude"),
@@ -95,11 +96,13 @@ fn physical(stroke: &str) -> (u16, Value) {
         "v" => 9,
         "y" => 16,
         "f" => 3,
+        "f10" => 109,
         "t" => 17,
         "0" => 29,
         "1" => 18,
         "2" => 19,
         "3" => 20,
+        "4" => 21,
         "7" => 26,
         "=" => 24,
         "[" => 33,

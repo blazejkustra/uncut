@@ -158,7 +158,7 @@ async fn fetch(web: &Web, asked: DownloadAsked) -> Result<Downloaded, String> {
 }
 
 /// Each address on the way is checked like the first.
-async fn follow(web: &Web, asked: &str) -> Result<(Response, Url), String> {
+pub(crate) async fn follow(web: &Web, asked: &str) -> Result<(Response, Url), String> {
     let shown = cut(asked, 200);
     let url = Url::parse(asked).map_err(|_| format!("{shown} isn't a web address."));
     let mut url = url?;
@@ -185,7 +185,7 @@ async fn follow(web: &Web, asked: &str) -> Result<(Response, Url), String> {
     Err(format!("Too many redirects from {shown}."))
 }
 
-fn host_of(url: &Url) -> String {
+pub(crate) fn host_of(url: &Url) -> String {
     let host = url.host_str().unwrap_or_default();
     match url.port() {
         Some(port) => format!("{host}:{port}"),
@@ -193,11 +193,11 @@ fn host_of(url: &Url) -> String {
     }
 }
 
-fn cut(text: &str, most: usize) -> String {
+pub(crate) fn cut(text: &str, most: usize) -> String {
     text.chars().take(most).collect()
 }
 
-fn ending_of(kind: &str, url: &Url) -> Option<&'static str> {
+pub(crate) fn ending_of(kind: &str, url: &Url) -> Option<&'static str> {
     let known = KINDS.iter().find(|(known, _)| *known == kind);
     if let Some((_, ending)) = known {
         return Some(ending);
@@ -227,7 +227,7 @@ fn not_media(host: &str, kind: &str) -> String {
 }
 
 /// The last part of the address, without its ending.
-fn name_in(url: &Url) -> String {
+pub(crate) fn name_in(url: &Url) -> String {
     let last = url.path().rsplit('/').next().unwrap_or_default();
     let last = percent_decode_str(last).decode_utf8_lossy().into_owned();
     match last.rsplit_once('.') {
@@ -242,7 +242,7 @@ fn name_in(url: &Url) -> String {
 }
 
 /// Letters, digits, spaces, dots, dashes and underscores.
-fn safe_name(raw: &str) -> String {
+pub(crate) fn safe_name(raw: &str) -> String {
     let is_accent = |letter: &char| ('\u{300}'..='\u{36f}').contains(letter);
     let mut name = String::new();
     for letter in decomposed_to_plain(raw)
@@ -264,7 +264,7 @@ fn safe_name(raw: &str) -> String {
     }
 }
 
-async fn write(
+pub(crate) async fn write(
     mut response: Response,
     folder: &Path,
     most: u64,
@@ -350,7 +350,7 @@ fn save_font(
 
 /// Why a file isn't what its type says, by its first bytes. A text playlist or a web page labelled
 /// as a video is refused, and so is a drawing that does more than draw.
-fn wrong_bytes(file: &Path, ending: &str) -> Option<String> {
+pub(crate) fn wrong_bytes(file: &Path, ending: &str) -> Option<String> {
     let Ok(bytes) = first_bytes(file, ending) else {
         return Some("the file couldn't be read".into());
     };

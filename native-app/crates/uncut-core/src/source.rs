@@ -39,7 +39,7 @@ impl<'a> MediaById<'a> {
 }
 
 /// How long a media is. None when nobody knows.
-pub(crate) fn known_length(media: &Media) -> Option<Frame> {
+pub fn known_length(media: &Media) -> Option<Frame> {
     let frames = media.probe.as_ref()?.frames;
     frames.filter(|frames| *frames > 0.0)
 }

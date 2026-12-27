@@ -14,6 +14,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 
 use super::text_field::bare_input;
 use super::{Look as _, Popups, Press, Tip, hold, release_hold, ring, words};
+use crate::kits::offer;
 use crate::theme;
 
 /// What a picker does to a colour, as the project writes it.
@@ -497,8 +498,10 @@ impl RenderOnce for ColourField {
         let (now, named, paint) = (self.now.clone(), self.named, self.on_paint);
         let open = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
             cx.stop_propagation();
-            let (now, named, paint) = (now.clone(), named.clone(), paint.clone());
-            let picker = cx.new(|cx| Picker::new(now, named, paint, window, cx));
+            let mut all = offer(window, cx).colours;
+            all.extend(named.iter().cloned());
+            let (now, paint) = (now.clone(), paint.clone());
+            let picker = cx.new(|cx| Picker::new(now, all, paint, window, cx));
             let bounds = place.get();
             Popups::panel_under(&Press { bounds }, picker.into(), window, cx);
         };

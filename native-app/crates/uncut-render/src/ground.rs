@@ -245,7 +245,7 @@ impl Shown {
 
 /// A drawing that was laid out in the box itself may draw past it, as the shadow of a component does.
 /// One that was placed in it like a picture is cut off at the box.
-fn reaches_beyond(content: &Content, clip_box: &ClipBox) -> bool {
+pub(crate) fn reaches_beyond(content: &Content, clip_box: &ClipBox) -> bool {
     let Content::Nodes(lists) = content else {
         return false;
     };

@@ -151,30 +151,55 @@ pub fn undo_turn(
         let message = format!("Turn \"{turn_id}\" has no edits in this session");
         return Err(TurnError::Refused(message));
     }
-    let kept = log.iter().filter(|edit| !edit.is_of(turn_id));
+    let is_out = |edit: &LoggedEdit| edit.is_of(turn_id);
+    without(initial, current, log, is_out, "this turn", modules)
+}
+
+/// The project without the edit that led to a revision, and the edits that stay.
+pub fn undo_edit(
+    initial: &Arc<Project>,
+    current: &Arc<Project>,
+    log: &[LoggedEdit],
+    revision: i64,
+    modules: &Modules,
+) -> Result<(Arc<Project>, Vec<LoggedEdit>), TurnError> {
+    if !log.iter().any(|edit| edit.revision == revision) {
+        let message = "The edit isn't in the project's history any more";
+        return Err(TurnError::Refused(message.to_owned()));
+    }
+    let is_out = |edit: &LoggedEdit| edit.revision == revision;
+    without(initial, current, log, is_out, "this edit", modules)
+}
+
+fn without(
+    initial: &Arc<Project>,
+    current: &Arc<Project>,
+    log: &[LoggedEdit],
+    is_out: impl Fn(&LoggedEdit) -> bool,
+    what: &str,
+    modules: &Modules,
+) -> Result<(Arc<Project>, Vec<LoggedEdit>), TurnError> {
+    let kept = log.iter().filter(|edit| !is_out(edit));
     let mut project = Arc::clone(initial);
     let mut loops = SharedLoops::default();
     for edit in kept.clone() {
         let base = Base::Project(&project);
         let applied = apply_after(&mut loops, base, &edit.ops, edit.actor(), modules);
-        project = applied.map_err(|error| TurnError::Depends(dependency(edit, &error)))?;
+        project = applied.map_err(|error| TurnError::Depends(dependency(edit, what, &error)))?;
     }
     let changed = section_problem(current, &project, Actor::User);
     let changed = changed.map_err(|error| TurnError::Refused(error.message))?;
     if changed.is_some() {
-        let message = "Undoing this turn would change a locked section";
-        return Err(TurnError::Refused(message.to_owned()));
+        let message = format!("Undoing {what} would change a locked section");
+        return Err(TurnError::Refused(message));
     }
     Ok((project, kept.cloned().collect()))
 }
 
-fn dependency(edit: &LoggedEdit, error: &EditError) -> String {
+fn dependency(edit: &LoggedEdit, what: &str, error: &EditError) -> String {
     let summary = edit.summary.as_deref().filter(|text| !text.is_empty());
     let summary = summary.map_or_else(String::new, |text| format!(" (\"{text}\")"));
-    format!(
-        "A later edit builds on this turn{summary}: {}",
-        error.message
-    )
+    format!("A later edit builds on {what}{summary}: {}", error.message)
 }
 
 /// The one edit by the user that puts back a turn which was undone at a revision.

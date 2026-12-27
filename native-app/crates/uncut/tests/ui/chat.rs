@@ -286,6 +286,8 @@ fn there_can_be_several_agents_and_chats() {
     assert_eq!(last_turn(&state)["prompt"], "Sort the footage by place");
     app.press("Agent, Editor");
     app.press("New agent");
+    app.picture("chat-new-agent");
+    app.press("General");
     let state = app.state();
     assert_eq!(state["chat"]["agents"], 2);
     assert_eq!(state["chat"]["agent"], "Editor 2");

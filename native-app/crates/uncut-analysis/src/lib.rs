@@ -19,6 +19,7 @@ pub mod scores;
 mod speaking;
 pub mod transcript;
 mod video;
+pub mod vision;
 
 pub use analyzer::Analyzer;
 pub use beats::{Bars, Drop, bars_of, find_beats};

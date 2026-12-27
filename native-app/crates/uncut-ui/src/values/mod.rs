@@ -5,6 +5,7 @@ mod colours;
 pub mod effects;
 mod fields;
 mod read;
+pub mod shaders;
 
 use uncut_core::keys::KeyProperty;
 use uncut_model::{ItemType, TrackKind};
@@ -65,6 +66,12 @@ pub enum Value {
     BoxOpacity,
     TransitionLength,
     AnimationLength(Slot),
+    /// The size a zoom starts from, or ends at.
+    ZoomSize(Slot),
+    /// How much a pulse grows.
+    Pulse,
+    /// How far a wiggle tilts.
+    Wiggle,
     /// A number of an effect on the item.
     Effect(&'static Param),
     /// A number of an effect on the item's track.
@@ -149,10 +156,14 @@ impl Value {
             Self::BoxPadding => "Padding",
             Self::BoxRadius => "Box radius",
             Self::BoxOpacity => "Box opacity",
-            Self::TransitionLength => "Transition length",
+            Self::TransitionLength => "Length",
             Self::AnimationLength(Slot::In) => "In length",
             Self::AnimationLength(Slot::Out) => "Out length",
             Self::AnimationLength(Slot::Loop) => "Loop length",
+            Self::ZoomSize(Slot::Out) => "To size",
+            Self::ZoomSize(_) => "From size",
+            Self::Pulse => "Grow by",
+            Self::Wiggle => "Tilt by",
             Self::Effect(param) | Self::TrackEffect(param) => param.name,
         }
     }
@@ -200,6 +211,9 @@ impl Value {
             Self::ShadowX | Self::ShadowY => Shape::plain((-500.0, 500.0), 1.0, 0.0, "px"),
             Self::ShadowBlur => Shape::plain((0.0, 500.0), 1.0, 0.0, "px"),
             Self::BoxPadding | Self::BoxRadius => Shape::plain((0.0, 1000.0), 1.0, 0.0, "px"),
+            Self::ZoomSize(_) => Shape::slid((5.0, 400.0), 5.0, 70.0, "%"),
+            Self::Pulse => Shape::slid((1.0, 50.0), 1.0, 8.0, "%"),
+            Self::Wiggle => Shape::slid((0.5, 30.0), 0.5, 4.0, "°"),
             Self::Effect(param) | Self::TrackEffect(param) => Shape {
                 slider: (param.range.1 - param.range.0 <= FAR / 5.0 && param.range.0 > -1000.0)
                     .then_some(param.range),
@@ -221,6 +235,16 @@ impl Value {
             Unit::Speed => number::speed(now),
             Unit::Decibels => number::decibels(now),
             Unit::Named(unit) => number::with_unit(now, shape.step, unit),
+        }
+    }
+
+    /// The option of a move that it is, how the move calls it and how many of its units one is.
+    pub fn move_option(self) -> Option<(Slot, &'static str, f64)> {
+        match self {
+            Self::ZoomSize(slot) => Some((slot, "scale", 0.01)),
+            Self::Pulse => Some((Slot::Loop, "amount", 0.01)),
+            Self::Wiggle => Some((Slot::Loop, "amount", 1.0)),
+            _ => None,
         }
     }
 

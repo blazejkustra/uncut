@@ -1,0 +1,66 @@
+//! What a window records with, and where its takes go.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use uncut_media::capture::Recorder;
+use uncut_protocol::CAPTURE_FOLDER;
+use uncut_ui::host::{Studio, TakeFolders};
+
+struct InProject;
+
+impl TakeFolders for InProject {
+    fn make(&self, project: &Path, take: Option<&str>) -> Result<PathBuf, String> {
+        let folder = match take {
+            Some(take) => Path::new(CAPTURE_FOLDER).join(take),
+            None => PathBuf::from(CAPTURE_FOLDER),
+        };
+        uncut_store::folder_in_project(project, folder)
+            .map_err(|error| format!("The project's folder can't be written to: {error}"))
+    }
+
+    fn remove(&self, take: &Path) {
+        let is_ours = take
+            .ancestors()
+            .skip(1)
+            .any(|folder| folder.ends_with(CAPTURE_FOLDER));
+        if !is_ours {
+            return;
+        }
+        let removed = match take.is_dir() {
+            true => fs::remove_dir_all(take),
+            false => fs::remove_file(take),
+        };
+        if let Err(error) = removed
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!("a take that wasn't kept is still there: {error}");
+        }
+    }
+}
+
+/// Tests draw a Mac of their own: `UNCUT_DRAWN_CAPTURE` is allowed, unasked or refused.
+#[cfg(feature = "driver")]
+fn drawn() -> Option<Arc<dyn Recorder>> {
+    use uncut_mac::capture::{DrawnAccess, drawn_recorder};
+    let access = match std::env::var("UNCUT_DRAWN_CAPTURE").ok()?.as_str() {
+        "unasked" => DrawnAccess::NotAsked,
+        "refused" => DrawnAccess::Refused,
+        _ => DrawnAccess::Allowed,
+    };
+    let closed = std::env::var_os("UNCUT_DRAWN_CLOSED").map(PathBuf::from);
+    Some(drawn_recorder(access, closed))
+}
+
+#[cfg(not(feature = "driver"))]
+fn drawn() -> Option<Arc<dyn Recorder>> {
+    None
+}
+
+pub fn studio() -> Studio {
+    Studio {
+        recorder: drawn().unwrap_or_else(uncut_mac::capture::recorder),
+        folders: Arc::new(InProject),
+    }
+}

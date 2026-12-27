@@ -1,4 +1,4 @@
-//! What is dragged onto the lanes from elsewhere: a media of the library, or files.
+//! What is dragged onto the lanes from elsewhere: a media or a title of the library, or files.
 
 use std::sync::Arc;
 
@@ -6,12 +6,13 @@ use gpui::{
     Context, IntoElement, ObjectFit, ParentElement as _, Pixels, Point, Render, RenderImage,
     SharedString, Styled as _, StyledImage as _, Window, div, img, prelude::FluentBuilder as _, px,
 };
-use uncut_core::plan::LibrarySound;
+use uncut_core::plan::{DefaultLengths, LibrarySound, MediaPart, PluginLooks};
 use uncut_model::Media;
 
+use super::applied::Applied;
 use super::board::Board;
 use super::drag::Note;
-use super::plan::{Drop, Plan, Planned, Snap, drop_media, drop_sound};
+use super::plan::{Drop, New, Plan, Planned, Snap, drop_media, drop_new, drop_sound};
 use crate::assets::Icon;
 use crate::number;
 use crate::parts::{icon, shadow, words};
@@ -21,6 +22,8 @@ use crate::theme;
 #[derive(Clone)]
 pub struct MediaDrag {
     pub media: Arc<Media>,
+    /// Only this stretch of it.
+    pub part: Option<MediaPart>,
     pub picture: Option<Arc<RenderImage>>,
 }
 
@@ -29,6 +32,22 @@ pub struct MediaDrag {
 pub struct SoundDrag {
     pub sound: Arc<Sound>,
     pub planned: Arc<LibrarySound>,
+}
+
+/// A tile of the Titles section.
+#[derive(Clone)]
+pub struct NewDrag {
+    pub new: Arc<New>,
+    pub looks: Arc<PluginLooks>,
+    pub name: SharedString,
+    pub picture: Option<Arc<RenderImage>>,
+}
+
+/// A tile of the Effects section.
+#[derive(Clone)]
+pub struct EffectDrag {
+    pub applied: Applied,
+    pub picture: Option<Arc<RenderImage>>,
 }
 
 /// The sound under the pointer while it is dragged.
@@ -62,11 +81,43 @@ impl Render for CarriedSound {
     }
 }
 
-/// The media under the pointer while it is dragged.
+/// The tile under the pointer while it is dragged.
 pub struct Carried {
-    pub drag: MediaDrag,
+    pub name: SharedString,
+    pub picture: Option<Arc<RenderImage>>,
+    /// In place of a picture.
+    pub icon: Icon,
     /// Where in the tile it was taken.
     pub grip: Point<Pixels>,
+}
+
+impl Carried {
+    pub fn media(drag: &MediaDrag, grip: Point<Pixels>) -> Self {
+        Self {
+            name: drag.media.name.clone().into(),
+            picture: drag.picture.clone(),
+            icon: Icon::Sound,
+            grip,
+        }
+    }
+
+    pub fn effect(drag: &EffectDrag, grip: Point<Pixels>) -> Self {
+        Self {
+            name: drag.applied.name().into(),
+            picture: drag.picture.clone(),
+            icon: Icon::Effects,
+            grip,
+        }
+    }
+
+    pub fn new_item(drag: &NewDrag, grip: Point<Pixels>) -> Self {
+        Self {
+            name: drag.name.clone(),
+            picture: drag.picture.clone(),
+            icon: Icon::Titles,
+            grip,
+        }
+    }
 }
 
 const CARRIED: (f32, f32) = (96.0, 54.0);
@@ -82,16 +133,16 @@ impl Render for Carried {
             .flex()
             .items_center()
             .justify_center()
-            .map(|it| match self.drag.picture.clone() {
+            .map(|it| match self.picture.clone() {
                 Some(picture) => it.child(
                     img(picture)
                         .size_full()
                         .object_fit(ObjectFit::Cover)
                         .rounded(theme::RADIUS_CLIP),
                 ),
-                None => it.child(icon(Icon::Sound, 18.0, theme::TEXT_2)),
+                None => it.child(icon(self.icon, 18.0, theme::TEXT_2)),
             });
-        let name = words(self.drag.media.name.clone(), theme::TINY, theme::TEXT);
+        let name = words(self.name.clone(), theme::TINY, theme::TEXT);
         div()
             .relative()
             .left(self.grip.x + px(12.0))
@@ -120,8 +171,11 @@ pub struct Incoming {
 
 #[derive(Clone)]
 pub enum What {
-    Media(Arc<Media>),
+    Media(Arc<Media>, Option<MediaPart>),
     Sound(SoundDrag),
+    New(NewDrag),
+    /// With the seconds of a new transition.
+    Effect(Applied, Option<f64>),
     Files(usize),
 }
 
@@ -129,14 +183,18 @@ impl What {
     pub fn plan(
         &self,
         board: &Board,
-        photo: f64,
+        lengths: DefaultLengths,
         start: f64,
         drop: Drop,
         snap: Option<&Snap>,
     ) -> Planned {
         match self {
-            Self::Media(media) => drop_media(board, media, photo, start, drop, snap),
+            Self::Media(media, part) => {
+                drop_media(board, media, *part, lengths.still, start, drop, snap)
+            }
             Self::Sound(drag) => drop_sound(board, &drag.planned, start, drop, snap),
+            Self::Effect(applied, seconds) => applied.drop_on(board, drop, start, *seconds),
+            Self::New(drag) => drop_new(board, &drag.new, &drag.looks, start, snap, lengths),
             Self::Files(_) => {
                 let hit = snap.and_then(|snap| snap.nearest([start]));
                 Ok(Plan {
@@ -160,11 +218,12 @@ impl Incoming {
         };
         let at = |frame: f64| number::timecode_text(frame, fps);
         match &self.carried {
-            What::Media(_) | What::Sound(_) => {
+            What::Media(..) | What::Sound(_) | What::New(_) => {
                 let ghost = plan.ghosts.first()?;
                 let length = number::seconds(ghost.duration / fps);
                 Some(Note::change(at(ghost.start), Some(length)))
             }
+            What::Effect(applied, _) => Some(Note::change(applied.name().to_string(), None)),
             What::Files(count) => {
                 let files = match count {
                     1 => "1 file".to_string(),

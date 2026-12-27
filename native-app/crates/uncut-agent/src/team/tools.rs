@@ -225,10 +225,7 @@ impl ToolCaller {
                 },
             );
         };
-        let stopped = CardAnswer {
-            verdict: Verdict::Stopped,
-            reply: CardReply::default(),
-        };
+        let stopped = CardAnswer::new(Verdict::Stopped, CardReply::default());
         match self.with_turn(show).await {
             Some(()) => answer.await.unwrap_or(stopped),
             None => stopped,

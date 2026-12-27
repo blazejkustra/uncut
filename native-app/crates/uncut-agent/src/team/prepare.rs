@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use uncut_protocol::agent::{AgentImage, AgentPlan, AgentProvider, ListedFolder};
-use uncut_protocol::{BrandGet, Nothing, Refusal, call};
+use uncut_protocol::{BrandGet, Nothing, ProjectSkillsAsk, Refusal, call};
 use uncut_store::new_file_in_project;
 
 use super::Shared;
@@ -65,7 +65,7 @@ pub(super) async fn prepare(shared: Arc<Shared>, accepted: Accepted) -> Result<P
     let installed_skills = shared.installed_skills().await;
     let brand = shared.brand().await;
     let home = environment.home().display().to_string();
-    let read = tokio::task::spawn_blocking(move || {
+    let read = shared.runtime.spawn_blocking(move || {
         let folder = accepted.folder.display().to_string();
         let named = named_folders(&accepted.message.prompt, &folder, &home, &RealDisk);
         let (folders, folder_block) = folders::block(&named, &folder, &home);
@@ -109,12 +109,23 @@ impl Shared {
     /// The user's own Claude Code skills, those of the project only when the user trusts them.
     async fn claude_skills(&self, program: &Path, project: &Path) -> Vec<ClaudeSkill> {
         let plugins = self.plugins(program).await;
+        self.skills_with(plugins, Some(project)).await.0
+    }
+
+    pub(super) async fn skills_with(
+        &self,
+        plugins: Vec<InstalledPlugin>,
+        project: Option<&Path>,
+    ) -> (Vec<ClaudeSkill>, Option<ProjectSkillsAsk>) {
         let environment = &self.options.environment;
         let (home, claude) = (environment.home(), environment.claude_folder());
         let is_claude_moved = claude != home.join(".claude");
         let data_folder = self.options.data_folder.clone();
-        let project = project.to_path_buf();
-        let found = tokio::task::spawn_blocking(move || {
+        let project = project.unwrap_or(&home);
+        let project = project
+            .canonicalize()
+            .unwrap_or_else(|_| project.to_path_buf());
+        let found = self.runtime.spawn_blocking(move || {
             let places = Places {
                 project: &project,
                 home: &home,
@@ -122,9 +133,23 @@ impl Shared {
                 is_claude_moved,
             };
             let all = claude_skills::find(&places, &plugins);
-            claude_skills::trusted(all, &data_folder, &project).0
+            claude_skills::trusted(all, &data_folder, &project)
         });
         found.await.unwrap_or_default()
+    }
+
+    /// The plugins as Claude Code listed them last. It is asked again behind the back of the caller.
+    pub(super) fn plugins_known(self: &Arc<Self>) -> Vec<InstalledPlugin> {
+        let known = self.plugins.try_lock().ok();
+        let known = known.and_then(|known| known.as_ref().map(|(_, _, plugins)| plugins.clone()));
+        let shared = Arc::clone(self);
+        self.runtime.spawn(async move {
+            shared.options.environment.ready().await;
+            if let Ok(program) = shared.program(AgentProvider::Claude) {
+                shared.plugins(&program).await;
+            }
+        });
+        known.unwrap_or_default()
     }
 
     async fn plugins(&self, program: &Path) -> Vec<InstalledPlugin> {
@@ -154,8 +179,10 @@ impl Shared {
     async fn brand(&self) -> Brand {
         let brand = call::<BrandGet>(&self.hosts.client, Nothing {}).await;
         let brand = brand.map_err(|refusal| refusal.message);
-        let read = brand
-            .and_then(|brand| serde_json::from_value(brand).map_err(|error| error.to_string()));
+        let read = brand.and_then(|brand| {
+            let brand = serde_json::to_value(brand).and_then(serde_json::from_value);
+            brand.map_err(|error| error.to_string())
+        });
         read.unwrap_or_else(|error| {
             tracing::debug!("the brand kits can't be read: {error}");
             Brand::default()

@@ -110,7 +110,7 @@ fn is_opaque(image: &CGImage) -> bool {
 }
 
 /// The picture in sRGB, drawn into memory of our own.
-fn pixels(image: &CGImage, (width, height): (u32, u32)) -> Result<Plane, MediaError> {
+pub(crate) fn pixels(image: &CGImage, (width, height): (u32, u32)) -> Result<Plane, MediaError> {
     let stride = width as usize * 4;
     let mut bytes = vec![0_u8; stride * height as usize];
     let refused = || MediaError::Unreadable("the picture can't be drawn".into());

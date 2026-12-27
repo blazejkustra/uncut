@@ -28,9 +28,11 @@ fn text(node: &Value, field: &str) -> String {
     node[field].as_str().unwrap_or_default().to_string()
 }
 
-/// The plus of a tile shows under the pointer. With the keyboard Return on the tile does the same.
+/// The buttons of a tile show under the pointer. With the keyboard Return on the tile adds it, and
+/// Control and Return open its menu.
 fn is_of_a_tile(name: &str) -> bool {
-    name.starts_with("Add ") && name.ends_with(" at the playhead")
+    let is_add = name.starts_with("Add ") && name.ends_with(" at the playhead");
+    is_add || name.starts_with("More for ")
 }
 
 /// A group with radio buttons of their own gives them the focus.
@@ -119,7 +121,7 @@ fn every_page_of_the_settings_works_by_keyboard() {
 }
 
 #[test]
-fn return_on_a_tile_adds_it_at_the_playhead() {
+fn a_tile_is_added_and_opens_its_menu_from_the_keyboard() {
     let mut app = App::film();
     app.key("end");
     let is_tile = |node: &Value| node["name"] == "Sunset at sea, 0:55" && node["focused"] == true;
@@ -129,6 +131,9 @@ fn return_on_a_tile_adds_it_at_the_playhead() {
         presses += 1;
         assert!(presses < 100);
     }
+    app.key("ctrl+return");
+    assert!(app.says("Find silences and loudness"));
+    app.key("escape");
     app.key("return");
     let state = app.state();
     assert_eq!(state["lanes"][1]["clips"][6]["name"], "Sunset at sea");

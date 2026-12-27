@@ -49,6 +49,11 @@ const TOPICS: [Topic; 8] = [
     ),
 ];
 
+/// How a scene script is written.
+pub fn graphics_guide() -> &'static str {
+    include_str!("../../assets/docs/graphics.txt")
+}
+
 pub async fn read(call: Call) -> ToolAnswer {
     topic_of(&call.arguments).map_or_else(ToolAnswer::refused, ToolAnswer::text)
 }

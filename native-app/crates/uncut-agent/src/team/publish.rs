@@ -95,7 +95,7 @@ pub(super) fn info_of(member: &Member) -> AgentInfo {
         running: running.map(|running| running.turn.clone()),
         approvals: cards.collect(),
         approval,
-        screen_take: None,
+        screen_take: member.take.as_ref().map(|take| take.card.clone()),
         warning: member.warning.clone(),
         context: member.context.clone(),
         thread_start: member.thread_start.clone(),

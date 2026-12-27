@@ -7,11 +7,13 @@ use uncut_model::Id;
 
 use super::board::{Board, LaneKind};
 use super::curves::{Axis, Curve, Knot};
+use super::cuts::told;
 use super::geometry::{Box, Edge, Rows, Scale, clip_box};
 use super::plan::{
     Along, Copied, Drop, Plan, Planned, Snap, move_clips, move_knot, paste, roll, slip_by_drag,
     trim,
 };
+use super::sound_line::Hold;
 use crate::number;
 use crate::session::Pick;
 use crate::slip::{cut_of, ends_of};
@@ -53,6 +55,11 @@ pub enum Kind {
         /// The frame of the item and the value it goes to.
         to: (f64, f64),
     },
+    /// The length of the transition into an item.
+    Stretch {
+        id: Id,
+    },
+    Sound(Hold),
     Marquee {
         before: Vec<Id>,
     },
@@ -159,6 +166,10 @@ impl Drag {
         if let Kind::Key { .. } = self.kind {
             return self.plan_key(board, frames, modifiers);
         }
+        if let Kind::Sound(hold) = &mut self.kind {
+            let down = self.now.1 - self.from.1;
+            return Some(hold.plan(board, (frames, down), modifiers));
+        }
         if let Kind::Slip { .. } | Kind::Roll { .. } = self.kind {
             return self.slide(board, frames, modifiers.alt || !linking);
         }
@@ -182,8 +193,12 @@ impl Drag {
                 }))
             }
             Kind::Trim { id, edge } => Some(trim(board, id, *edge, frames, snap, along)),
+            Kind::Stretch { id } => {
+                let to = self.now.0 / scale.per_frame;
+                Some(board.desk().stretch_transition(id, to).map(Plan::from))
+            }
             Kind::Slip { .. } | Kind::Roll { .. } | Kind::Key { .. } => None,
-            Kind::Marquee { .. } | Kind::Pan => None,
+            Kind::Sound(_) | Kind::Marquee { .. } | Kind::Pan => None,
         }
     }
 
@@ -311,6 +326,14 @@ impl Drag {
                 let at = number::seconds(to.0 / board.fps);
                 Some(Note::change(curve.words(to.1), Some(at)))
             }
+            Kind::Stretch { id } => {
+                let made = plan.made(board).map(|timeline| Board::new(&timeline));
+                let clip = made.as_ref().unwrap_or(board).clip(id)?;
+                let transition = clip.item.transition_in.as_ref()?;
+                let words = told(&transition.module, transition.duration, board.fps);
+                Some(Note::change(words, None))
+            }
+            Kind::Sound(hold) => Some(Note::change(hold.words.clone(), None)),
             Kind::Marquee { .. } | Kind::Pan => None,
         }
     }

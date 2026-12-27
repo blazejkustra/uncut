@@ -12,8 +12,16 @@ const WORKERS: usize = 3;
 /// About 60 MB of filmstrip.
 const MOST_FRAMES: usize = 1500;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Of {
+    Media,
+    Recent,
+    Moment,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct FrameKey {
+    of: Of,
     media: SharedString,
     /// Thousandths of a second. None is the poster, which has one size.
     at: Option<i64>,
@@ -23,6 +31,7 @@ struct FrameKey {
 impl FrameKey {
     fn new(media: &str, seconds: f64, height: u32) -> Self {
         Self {
+            of: Of::Media,
             media: media.to_string().into(),
             at: Some((seconds * 1000.0).round() as i64),
             height,
@@ -31,17 +40,40 @@ impl FrameKey {
 
     fn poster(media: &str) -> Self {
         Self {
+            of: Of::Media,
             media: media.to_string().into(),
             at: None,
             height: 0,
         }
     }
 
+    fn recent(id: &str) -> Self {
+        Self {
+            of: Of::Recent,
+            ..Self::poster(id)
+        }
+    }
+
+    fn moment(fingerprint: &str, second: u32) -> Self {
+        Self {
+            of: Of::Moment,
+            ..Self::new(fingerprint, f64::from(second), 0)
+        }
+    }
+
     /// Blocks.
     fn fetch(&self, artwork: &dyn Artwork) -> Kept<Arc<RenderImage>> {
-        let Some(at) = self.at else {
-            return Kept::of(artwork.poster(&self.media).and_then(picture));
+        let at = self.at.unwrap_or(0);
+        let small = match self.of {
+            Of::Media if self.at.is_some() => return self.fetch_frame(artwork, at),
+            Of::Media => artwork.poster(&self.media),
+            Of::Recent => artwork.recent(&self.media),
+            Of::Moment => artwork.moment(&self.media, (at / 1000) as u32),
         };
+        Kept::of(small.and_then(picture))
+    }
+
+    fn fetch_frame(&self, artwork: &dyn Artwork, at: i64) -> Kept<Arc<RenderImage>> {
         match artwork.frame(&self.media, at as f64 / 1000.0, self.height) {
             Found::Here(pixels) => Kept::of(picture(pixels)),
             Found::Meanwhile(pixels) => Kept::Meanwhile(pixels.and_then(picture)),
@@ -161,6 +193,21 @@ impl Pictures {
     /// The picture that stands for a media.
     pub fn poster(&mut self, media: &str, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
         self.get(FrameKey::poster(media), cx)
+    }
+
+    /// Of a media of any project, by its id in the list of recent media.
+    pub fn recent(&mut self, id: &str, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
+        self.get(FrameKey::recent(id), cx)
+    }
+
+    /// Of a second of a clip that the search in the footage found.
+    pub fn moment(
+        &mut self,
+        fingerprint: &str,
+        second: u32,
+        cx: &mut Context<Self>,
+    ) -> Option<Arc<RenderImage>> {
+        self.get(FrameKey::moment(fingerprint, second), cx)
     }
 
     /// The picture if it is here. If not it is fetched, and this entity tells when it came.

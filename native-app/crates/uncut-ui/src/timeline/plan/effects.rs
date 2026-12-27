@@ -1,6 +1,7 @@
 //! Effects on an item's picture and on a track's sound.
 
 use serde_json::Value as Json;
+use uncut_model::shader::SHADER_EFFECT;
 use uncut_model::{Item, JsonField as _, Mixer, ModuleUse, Object, Track};
 
 use super::super::board::Board;
@@ -148,6 +149,17 @@ pub fn remove_effect(board: &Board, id: &str, module: &str) -> Planned {
     effects.retain(|it| it.module != module);
     let name = crate::values::effects::effect(module).map_or("an effect", |it| it.name);
     let summary = format!("Remove {} from {}", name.to_lowercase(), clip.name);
+    set_item(board, id, field(effects), summary)
+}
+
+/// Puts a shader on a clip in place of the one it has: a clip is drawn through one of them.
+pub fn set_shader(board: &Board, id: &str, shader: Option<ModuleUse>, name: &str) -> Planned {
+    let clip = board.at(placed(board, id)?);
+    let mut effects = on_item(&clip.item).to_vec();
+    effects.retain(|it| it.module != SHADER_EFFECT);
+    let verb = if shader.is_some() { "Add" } else { "Remove" };
+    effects.extend(shader);
+    let summary = format!("{verb} {} on {}", name.to_lowercase(), clip.name);
     set_item(board, id, field(effects), summary)
 }
 

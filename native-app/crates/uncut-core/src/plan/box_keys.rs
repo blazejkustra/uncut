@@ -113,18 +113,28 @@ fn without_key(item: &Item, property: KeyProperty, frame: Frame) -> Vec<Keyframe
     for key in keys.iter_mut().filter(|key| key.frame == frame) {
         property.clear(key);
     }
-    let says_something = |key: &Keyframe| {
-        KeyProperty::ALL
-            .iter()
-            .any(|property| property.of(key).is_some())
-    };
     keys.retain(says_something);
     keys
 }
 
+/// Whether a key keeps any property.
+pub(super) fn says_something(key: &Keyframe) -> bool {
+    let mut properties = KeyProperty::ALL.iter();
+    properties.any(|property| property.of(key).is_some())
+}
+
+/// Sets the keys of an item, or removes the field when there are none.
+pub(super) fn set_keys(fields: Fields, keys: &[Keyframe]) -> Fields {
+    if keys.is_empty() {
+        fields.null("keys")
+    } else {
+        fields.value("keys", keys.to_vec().to_value())
+    }
+}
+
 impl Desk {
     /// The box of a clip or a drawn component at one of its frames.
-    fn box_at(&self, item: &Item, local: Frame) -> Option<ClipBox> {
+    pub(super) fn box_at(&self, item: &Item, local: Frame) -> Option<ClipBox> {
         let canvas = &self.project().canvas;
         if item.item_type != ItemType::Clip {
             return component_box(item, canvas, local);
@@ -187,12 +197,7 @@ impl Desk {
             let keys = with_key(spot.item, property, local, value);
             (keys, format!("Add {name} key at {at} s"))
         };
-        let set = if keys.is_empty() {
-            Fields::new().null("keys")
-        } else {
-            Fields::new().value("keys", keys.to_value())
-        };
-        self.update(item, set, summary)
+        self.update(item, set_keys(Fields::new(), &keys), summary)
     }
 
     /// Sets how an item moves on from its key at a frame of its own to the next one.

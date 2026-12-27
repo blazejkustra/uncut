@@ -55,7 +55,7 @@ impl Section {
             .child(icon(arrow, 12.0, theme::TEXT_3))
             .child(words(name.clone(), theme::BODY, theme::TEXT).font_weight(theme::SEMIBOLD))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.toggle(&name);
+                this.toggle(&name, cx);
                 cx.notify();
             }));
         let head = div()

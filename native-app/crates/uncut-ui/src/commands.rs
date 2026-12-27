@@ -2,26 +2,21 @@
 
 use std::sync::Arc;
 
-use gpui::{App, SharedString, Window};
+use gpui::{App, Window};
 use uncut_core::keys::KeyProperty;
-use uncut_core::plan::drift_label;
 use uncut_model::Id;
 
-use crate::clipboard::{
-    copy_selected, cut_selected, duplicate_selected, has_items, paste_at_playhead,
-};
 use crate::desk::Models;
-use crate::keymap::{Command, key_for};
-use crate::parts::{Entry, Item};
+use crate::keymap::Command;
+use crate::menus::{Act, Key, On, add_chips};
 use crate::settings::{Page, open_settings};
+use crate::shell::words_chip;
 use crate::stage::{PickedKey, Tool};
-use crate::timeline::board::{Board, LaneKind};
+use crate::timeline::board::{Board, Lane, LaneKind};
 use crate::timeline::curves::Curve;
+use crate::timeline::element_rows::delete_chosen;
 use crate::timeline::geometry::marks_of;
-use crate::timeline::plan::{
-    Planned, close_gap, delete, detach_audio, has_own_sound, link, move_into_sync, remove_knot,
-    ripple_delete, split, split_all, unlink,
-};
+use crate::timeline::plan::{Planned, remove_knot, set_transition};
 
 /// Shown on controls whose feature isn't in this build.
 pub const LATER: &str = "Not in this build yet";
@@ -29,10 +24,10 @@ pub const LATER: &str = "Not in this build yet";
 pub fn run(command: Command, models: &Models, window: &mut Window, cx: &mut App) {
     let transport = &models.transport;
     match command {
-        Command::Play => transport.read(cx).toggle(),
+        Command::Play => transport.update(cx, |transport, _| transport.toggle()),
         Command::Pause => transport.read(cx).pause(),
-        Command::ShuttleBack => transport.read(cx).shuttle(-1.0),
-        Command::ShuttleForward => transport.read(cx).shuttle(1.0),
+        Command::ShuttleBack => transport.update(cx, |transport, _| transport.shuttle(-1.0)),
+        Command::ShuttleForward => transport.update(cx, |transport, _| transport.shuttle(1.0)),
         Command::FrameBack => models.step_frames(-1.0, cx),
         Command::FrameForward => models.step_frames(1.0, cx),
         Command::SecondBack => models.step_frames(-transport.read(cx).fps().round(), cx),
@@ -44,15 +39,12 @@ pub fn run(command: Command, models: &Models, window: &mut Window, cx: &mut App)
         Command::PreviousKey => seek_key(models, false, cx),
         Command::NextKey => seek_key(models, true, cx),
         Command::MarkIn | Command::MarkOut => mark(command == Command::MarkIn, models, cx),
-        Command::Split => edit(models, window, cx, |board, selected, frame| {
-            split(board, selected, frame)
-        }),
-        Command::SplitAll => edit(models, window, cx, |board, _, frame| {
-            split_all(board, frame)
-        }),
-        Command::Delete => delete_selected(models, false, window, cx),
-        Command::RippleDelete => delete_selected(models, true, window, cx),
-        Command::Duplicate => duplicate_selected(models, window, cx),
+        Command::Split => act(Act::Split, models, window, cx),
+        Command::SplitAll => act(Act::SplitAll, models, window, cx),
+        Command::Delete => delete_selected(Act::Delete, models, window, cx),
+        Command::RippleDelete => delete_selected(Act::RippleDelete, models, window, cx),
+        Command::Duplicate => act(Act::Duplicate, models, window, cx),
+        Command::AddToChat => add_to_chat(models, window, cx),
         Command::Deselect => deselect(models, cx),
         Command::ZoomIn | Command::ZoomOut => {
             let playhead = transport.read(cx).frame();
@@ -67,6 +59,29 @@ pub fn run(command: Command, models: &Models, window: &mut Window, cx: &mut App)
         Command::ToolRoll => pick(models, Tool::Roll, cx),
         Command::ToolHand => pick(models, Tool::Hand, cx),
         Command::Shortcuts => open_settings(Page::Shortcuts, cx),
+    }
+}
+
+/// Does an act of the menus to what is selected.
+pub fn act(act: Act, models: &Models, window: &mut Window, cx: &mut App) {
+    let on = On::here(models, cx);
+    act.run(&on, models, window, cx);
+}
+
+/// An act of the menu bar. One with a key of its own does what the key does.
+pub fn from_menu_bar(it: Act, models: &Models, window: &mut Window, cx: &mut App) {
+    match it.row().key {
+        Key::Of(command) => run(command, models, window, cx),
+        _ => act(it, models, window, cx),
+    }
+}
+
+/// The picked words of the transcript, else what is selected.
+fn add_to_chat(models: &Models, window: &mut Window, cx: &mut App) {
+    let fps = models.transport.read(cx).fps();
+    match models.words.read(cx).quote() {
+        Some((text, from)) => add_chips(vec![words_chip(&text, from, fps)], models, cx),
+        None => act(Act::AddToChat, models, window, cx),
     }
 }
 
@@ -148,10 +163,12 @@ fn key_frames(models: &Models, cx: &App) -> Vec<f64> {
         return Vec::new();
     };
     let stage = models.stage.read(cx);
+    let is_open = |lane: &Lane| !stage.curves(lane.id()).is_empty();
+    let has_open = board.clips().any(|(lane, _)| is_open(lane));
     let clips = board
         .clips()
         .filter(|(lane, clip)| match session.selected.is_empty() {
-            true => !stage.curves(lane.id()).is_empty(),
+            true => !has_open || is_open(lane),
             false => session.selected.contains(&clip.item.id),
         });
     let frames = clips.flat_map(|(_, clip)| {
@@ -176,7 +193,7 @@ pub fn seek_key(models: &Models, forwards: bool, cx: &mut App) {
 }
 
 /// Opens the lanes of an item's keys, or closes all lanes of keys of its track.
-fn show_keys(models: &Models, id: &str, cx: &mut App) {
+pub fn show_keys(models: &Models, id: &str, cx: &mut App) {
     let Some(board) = models.session.read(cx).kept_board() else {
         return;
     };
@@ -203,8 +220,8 @@ fn show_keys(models: &Models, id: &str, cx: &mut App) {
     });
 }
 
-fn delete_selected(models: &Models, ripples: bool, window: &mut Window, cx: &mut App) {
-    if delete_key(models, window, cx) {
+fn delete_selected(how: Act, models: &Models, window: &mut Window, cx: &mut App) {
+    if delete_key(models, window, cx) || delete_chosen(models, window, cx) {
         return;
     }
     if models.words.read(cx).has_picked() {
@@ -213,19 +230,16 @@ fn delete_selected(models: &Models, ripples: bool, window: &mut Window, cx: &mut
             .update(cx, |words, cx| words.cut_picked(window, cx));
         return;
     }
-    if let Some(gap) = models.session.read(cx).gap.clone() {
+    let session = models.session.read(cx);
+    if let Some(cut) = session.cut.clone() {
         edit(models, window, cx, |board, _, _| {
-            close_gap(board, &gap.track, &gap.next)
+            set_transition(board, &cut, None)
         });
-        return;
+    } else if session.gap.is_some() {
+        act(Act::CloseGap, models, window, cx);
+    } else if !session.selected.is_empty() {
+        act(how, models, window, cx);
     }
-    if models.session.read(cx).selected.is_empty() {
-        return;
-    }
-    edit(models, window, cx, |board, selected, _| match ripples {
-        true => ripple_delete(board, selected),
-        false => delete(board, selected),
-    });
 }
 
 fn deselect(models: &Models, cx: &mut App) {
@@ -237,6 +251,13 @@ fn deselect(models: &Models, cx: &mut App) {
         models
             .stage
             .update(cx, |stage, cx| stage.pick_key(None, cx));
+        return;
+    }
+    let picked = models.elements.read(cx).picked(models.session.read(cx));
+    if let Some((item, ..)) = picked {
+        models
+            .elements
+            .update(cx, |elements, cx| elements.choose(&item, None, cx));
         return;
     }
     models.session.update(cx, |session, cx| {
@@ -253,147 +274,4 @@ pub fn select_all(models: &Models, cx: &mut App) {
         let all = clips.map(|(_, clip)| clip.item.id.clone()).collect();
         session.set_selection(all, cx);
     });
-}
-
-/// For items that go together, or could.
-fn link_rows(models: &Models, cx: &App) -> Vec<Entry> {
-    let session = models.session.read(cx);
-    let Some(board) = session.kept_board() else {
-        return Vec::new();
-    };
-    let row = |name: String, plan: fn(&Board, &[Id]) -> Planned| -> Entry {
-        let models = models.clone();
-        Item::new(name, move |window, cx| {
-            edit(&models, window, cx, |board, selected, _| {
-                plan(board, selected)
-            });
-        })
-        .into()
-    };
-    let selected = &session.selected;
-    let desk = board.desk();
-    let mut rows = Vec::new();
-    if selected.iter().any(|id| desk.is_linked(id)) {
-        rows.push(row("Unlink".to_string(), unlink));
-    }
-    if link(&board, selected).is_ok() {
-        rows.push(row(format!("Link {} items", selected.len()), link));
-    }
-    let drift = selected.first().and_then(|id| desk.drift(id));
-    if let Some(drift) = drift.filter(|drift| *drift != 0.0) {
-        let name = format!("Move into sync ({})", drift_label(drift));
-        rows.push(row(name, |board, selected| {
-            let first = selected.first().ok_or("Select something first")?;
-            move_into_sync(board, first)
-        }));
-    }
-    if !rows.is_empty() {
-        rows.push(Entry::Line);
-    }
-    rows
-}
-
-/// For one clip of a video with sound.
-fn detach_row(models: &Models, cx: &App) -> Option<Entry> {
-    let session = models.session.read(cx);
-    let board = session.kept_board()?;
-    let id = session.selected.first()?.clone();
-    let clip = board.clip(&id).filter(|clip| has_own_sound(clip))?;
-    let is_alone = board.with_mates(&id).len() >= session.selected.len();
-    let is_detached = clip.item.mute == Some(true);
-    let name = match is_detached {
-        true => "Audio detached",
-        false => "Detach audio",
-    };
-    let reason = match () {
-        () if is_detached => Some("Its sound is an item of its own or muted".into()),
-        () if !is_alone => Some("Select one clip".into()),
-        () => board.find(&id).and_then(|at| board.lock_of(at)),
-    };
-    let models = models.clone();
-    let run = move |window: &mut Window, cx: &mut App| {
-        edit(&models, window, cx, |board, _, _| detach_audio(board, &id));
-    };
-    Some(Item::new(name, run).disabled(reason).into())
-}
-
-/// What a right-click on the lanes offers for the selection.
-pub fn timeline_menu(models: &Models, cx: &App) -> Vec<Entry> {
-    let session = models.session.read(cx);
-    let item = |name: &'static str, command: Command, reason: Option<&'static str>| -> Entry {
-        let models = models.clone();
-        Item::new(name, move |window, cx| run(command, &models, window, cx))
-            .key(SharedString::from(key_for(command, cx)))
-            .disabled(reason)
-            .into()
-    };
-    if session.gap.is_some() {
-        return vec![item("Close gap", Command::Delete, None)];
-    }
-    let nothing = session
-        .selected
-        .is_empty()
-        .then_some("Select something first");
-    let empty = (!has_items(cx)).then_some("Copy something first");
-    let one = match session.selected.as_slice() {
-        [first, ..] => Some(first.clone()),
-        [] => None,
-    };
-    let has_lanes = one.as_ref().is_some_and(|id| {
-        let board = session.kept_board();
-        let lane = board.as_ref().and_then(|board| board.lane_of(id));
-        lane.is_some_and(|lane| !models.stage.read(cx).curves(lane.id()).is_empty())
-    });
-    let keys = match has_lanes {
-        true => "Hide the keys of this track",
-        false => "Show keys",
-    };
-    let keyed = models.clone();
-    let (all, cuts, copies, pastes) = (
-        models.clone(),
-        models.clone(),
-        models.clone(),
-        models.clone(),
-    );
-    let mut entries = vec![
-        Item::new("Cut", move |window, cx| cut_selected(&cuts, window, cx))
-            .key("⌘X")
-            .disabled(nothing)
-            .into(),
-        Item::new("Copy", move |_, cx| {
-            copy_selected(&copies, cx);
-        })
-        .key("⌘C")
-        .disabled(nothing)
-        .into(),
-        Item::new("Paste at the playhead", move |window, cx| {
-            paste_at_playhead(&pastes, window, cx);
-        })
-        .key("⌘V")
-        .disabled(empty)
-        .into(),
-        item("Duplicate", Command::Duplicate, nothing),
-        Entry::Line,
-        item("Split at the playhead", Command::Split, None),
-        item("Split all tracks", Command::SplitAll, None),
-        Item::new(keys, move |_, cx| {
-            if let Some(id) = &one {
-                show_keys(&keyed, id, cx);
-            }
-        })
-        .disabled(nothing)
-        .into(),
-        Entry::Line,
-    ];
-    entries.extend(detach_row(models, cx));
-    entries.extend(link_rows(models, cx));
-    entries.extend([
-        item("Delete", Command::Delete, nothing),
-        item("Ripple delete", Command::RippleDelete, nothing),
-        Entry::Line,
-        Item::new("Select all", move |_, cx| select_all(&all, cx))
-            .key("⌘A")
-            .into(),
-    ]);
-    entries
 }

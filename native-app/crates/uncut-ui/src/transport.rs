@@ -27,6 +27,8 @@ pub struct Transport {
     ticks: Option<Task<()>>,
     playhead: Option<Arc<dyn Playhead>>,
     place: Option<(f64, f64, Rect)>,
+    /// Where the playhead stays while the preview shows the frame under the pointer.
+    home: Option<f64>,
     volume: f32,
     /// The volume from before it was muted.
     heard_at: f32,
@@ -88,6 +90,7 @@ impl Transport {
             ticks: None,
             playhead,
             place: None,
+            home: None,
             volume: 1.0,
             heard_at: 1.0,
             troubles: BTreeMap::new(),
@@ -155,6 +158,14 @@ impl Transport {
         cx.notify();
     }
 
+    /// Draws the same edit again, because files it is drawn with changed.
+    pub fn show_again(&mut self, cx: &mut Context<Self>) {
+        if let Some(timeline) = &self.timeline {
+            let again = Timeline::new(timeline.project());
+            self.show(Some(Arc::new(again)), self.end, cx);
+        }
+    }
+
     pub fn timeline(&self) -> Option<&Arc<Timeline>> {
         self.timeline.as_ref()
     }
@@ -170,8 +181,40 @@ impl Transport {
         cx.notify();
     }
 
+    /// Where the playhead is.
     pub fn frame(&self) -> f64 {
-        self.position.frame.floor()
+        self.home.unwrap_or(self.position.frame).floor()
+    }
+
+    /// The frame under the pointer that the preview shows in place of the playhead's.
+    pub fn skimmed(&self) -> Option<f64> {
+        self.home.map(|_| self.position.frame.floor())
+    }
+
+    /// Shows a frame without moving the playhead. None goes back to it.
+    pub fn skim(&mut self, frame: Option<f64>, cx: &mut Context<Self>) {
+        match (frame, self.home) {
+            (Some(frame), None) => {
+                self.home = Some(self.position.frame);
+                self.player.set_playhead(None);
+                self.player.scrub(frame);
+            }
+            (Some(frame), Some(_)) if self.position.frame != frame => self.player.scrub(frame),
+            (None, Some(home)) => {
+                self.leave_skimming();
+                self.player.seek(home);
+            }
+            _ => return,
+        }
+        self.read(cx);
+        cx.notify();
+    }
+
+    fn leave_skimming(&mut self) {
+        if self.home.take().is_some() {
+            self.player.end_scrub();
+            self.send_place();
+        }
     }
 
     pub fn fps(&self) -> f64 {
@@ -221,7 +264,9 @@ impl Transport {
         &self.player
     }
 
-    pub fn toggle(&self) {
+    /// Plays from the frame that shows, or pauses.
+    pub fn toggle(&mut self) {
+        self.leave_skimming();
         match self.is_playing() {
             true => self.player.pause(),
             false => self.player.play(1.0),
@@ -233,7 +278,8 @@ impl Transport {
     }
 
     /// Playing that way already goes twice as fast.
-    pub fn shuttle(&self, direction: f64) {
+    pub fn shuttle(&mut self, direction: f64) {
+        self.leave_skimming();
         let rate = self.position.rate;
         let next = match rate * direction > 0.0 {
             true => (rate * 2.0).clamp(-FASTEST, FASTEST),
@@ -258,6 +304,7 @@ impl Transport {
     }
 
     fn move_to(&mut self, frame: f64, is_drag: bool, cx: &mut Context<Self>) {
+        self.leave_skimming();
         let frame = frame.round().clamp(0.0, self.end);
         match is_drag {
             true => self.player.scrub(frame),
@@ -277,7 +324,13 @@ impl Transport {
             return;
         }
         self.place = place;
-        let track = self.playhead.clone().zip(place);
+        if self.home.is_none() {
+            self.send_place();
+        }
+    }
+
+    fn send_place(&self) {
+        let track = self.playhead.clone().zip(self.place);
         let track = track.map(|(layer, (origin, per_frame, clip))| PlayheadTrack {
             layer,
             origin,

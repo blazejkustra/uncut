@@ -1,28 +1,45 @@
 //! What lies over the picture. It takes the pointer, so nothing reaches the player's view.
 
 use gpui::{
-    AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px,
 };
 use uncut_core::source::media_of;
 use uncut_model::{Item, ItemType};
 
+use super::area::AreaPick;
+use super::follow::FollowPick;
+use super::framing::{Framing, PictureArea};
+use super::on_picture::OnPicture;
+use super::pointed::Pointed;
 use crate::assets::Icon;
 use crate::copies::Copies;
 use crate::desk::Models;
 use crate::parts::{Toasts, go_home, icon, words};
 use crate::shell::takes_files;
 use crate::theme;
+use crate::timeline::incoming::NewDrag;
 use crate::transport::Transport;
 
 pub struct Overlay {
     models: Models,
     toasts: Entity<Toasts>,
+    pointed: Pointed,
+    area: Entity<AreaPick>,
+    follow: Entity<FollowPick>,
+    pub on_picture: Entity<OnPicture>,
     pub notes: Vec<SharedString>,
 }
 
 impl Overlay {
-    pub fn new(models: Models, toasts: Entity<Toasts>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        models: Models,
+        toasts: Entity<Toasts>,
+        picture: PictureArea,
+        framing: Entity<Framing>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.stills, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.slip, |_, _, cx| cx.notify()).detach();
@@ -31,8 +48,14 @@ impl Overlay {
         cx.observe(&models.copies, |this, _, cx| this.renew_notes(cx))
             .detach();
         Self {
+            on_picture: cx.new(|cx| {
+                OnPicture::new(models.clone(), picture.clone(), framing, cx)
+            }),
+            area: cx.new(|cx| AreaPick::new(models.clone(), picture.clone(), cx)),
+            follow: cx.new(|cx| FollowPick::new(models.clone(), picture.clone(), cx)),
             models,
             toasts,
+            pointed: Pointed::new(picture),
             notes: Vec::new(),
         }
     }
@@ -151,8 +174,23 @@ impl Render for Overlay {
             .size_full()
             .occlude()
             .on_mouse_down(gpui::MouseButton::Left, |_, window, cx| go_home(window, cx))
+            .on_mouse_down(
+                gpui::MouseButton::Right,
+                cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
+                    this.pointed
+                        .open_menu(event.position, &this.models, window, cx);
+                }),
+            )
+            .drag_over::<NewDrag>(|style, _, _, _| style.border_2().border_color(theme::ACCENT))
+            .on_drop(cx.listener(|this, drag: &NewDrag, window, cx| {
+                this.pointed.take(drag, &this.models, window, cx);
+                go_home(window, cx);
+            }))
+            .child(self.on_picture.clone())
             .child(corner)
             .children(self.frames(cx))
+            .child(self.area.clone())
+            .child(self.follow.clone())
             .child(self.toasts.clone());
         takes_files(over, &self.models)
     }

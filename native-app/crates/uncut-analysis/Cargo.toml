@@ -30,6 +30,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tracing.workspace = true
 uuid = { workspace = true, features = ["v4"] }
+zstd.workspace = true
 
 [dev-dependencies]
 uncut-media = { workspace = true, features = ["test-support"] }

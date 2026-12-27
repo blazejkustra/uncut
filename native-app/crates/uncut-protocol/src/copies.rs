@@ -54,6 +54,8 @@ pub enum VisionOutput {
     Matte,
     Faces,
     Track,
+    /// Whoever a reframed clip keeps in the picture.
+    Lead,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,11 +73,22 @@ pub struct VisionPart {
     pub mode: Option<VisionMode>,
     pub start: f64,
     pub end: f64,
-    /// The overlay that follows a track, and the clip it follows it in.
+    /// The item that is changed after it, and the clip it follows something in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
+    /// Those that were found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub faces: Option<Vec<FoundFace>>,
+}
+
+/// A face and the seconds of the media in which it is seen.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FoundFace {
+    pub id: u32,
+    pub from: f64,
+    pub to: f64,
 }
 
 #[cfg(test)]

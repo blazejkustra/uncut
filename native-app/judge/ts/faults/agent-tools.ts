@@ -1,7 +1,7 @@
 import type { SourceFault, TestName } from "../lib/broken-copy.ts";
 
-const tools = (test: string): TestName => ["uncut-server", "agent_tools", test];
-const graphics = (test: string): TestName => ["uncut-server", "agent_graphics", test];
+const tools = (test: string): TestName => ["uncut-server", "all", `agent_tools::${test}`];
+const graphics = (test: string): TestName => ["uncut-server", "all", `agent_graphics::${test}`];
 
 const undo = tools("a_turns_undo_takes_back_what_every_tool_changed");
 const unseen = tools("an_edit_on_a_revision_that_was_never_given_is_refused");

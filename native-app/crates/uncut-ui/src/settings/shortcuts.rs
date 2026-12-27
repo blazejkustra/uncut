@@ -50,10 +50,11 @@ fn fixed(kind: Kind) -> impl Iterator<Item = Row> {
         let why = match why {
             Fixed::Menu => "Belongs to the menu bar",
             Fixed::Pointer => "Mouse or trackpad",
+            Fixed::Place(place) => place,
         };
         let caps = keys.iter().map(|key| cap(*key).bg(theme::CLEAR));
         let shown = div()
-            .id(*does)
+            .id(SharedString::from(format!("{does}, fixed")))
             .role(Role::Label)
             .aria_label(format!("{does}, {}, {why}", keys.join(" or ")))
             .flex()
@@ -99,7 +100,7 @@ impl Settings {
                 return;
             }
             cx.stop_propagation();
-            let key = key_of(&event.keystroke, host.key_code());
+            let key = key_of(&event.keystroke, host.key_code(), window);
             this.update(cx, |this, cx| this.heard(place, &key, cx)).ok();
         });
         self.keys.listening = Some((place, keys));

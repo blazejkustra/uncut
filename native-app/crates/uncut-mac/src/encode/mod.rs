@@ -1,10 +1,10 @@
 //! Encoding with the Mac's own encoders, and the file AVFoundation writes from it.
 
 mod compressor;
-mod sample;
+pub(crate) mod sample;
 mod sink;
 mod small_copy;
-mod writer;
+pub(crate) mod writer;
 
 use std::sync::{Arc, OnceLock};
 

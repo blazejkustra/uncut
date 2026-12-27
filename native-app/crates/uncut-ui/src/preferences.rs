@@ -1,15 +1,18 @@
 //! What this Mac remembers about how Uncut is used. None of it is in a project.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{App, AppContext as _, Global, Task};
 use serde::{Deserialize, Serialize};
+use uncut_core::plan::DefaultLengths;
+use uncut_model::Id;
 
 use crate::agent::{Access, Effort};
 use crate::keymap::Choice;
 use crate::layout::{Shape, ViewKind};
+use crate::timeline::geometry::LaneSize;
 
 /// Where the text of the preferences lies between two starts.
 pub trait Keeper: Send + Sync {
@@ -24,12 +27,27 @@ pub struct Preferences {
     pub snapping: bool,
     /// How long a photo is when it comes to the timeline.
     pub photo_seconds: f64,
+    pub text_seconds: f64,
+    /// The sections of the Inspector that are closed, by name.
+    pub closed_sections: BTreeSet<String>,
+    /// The media are a list in place of tiles.
+    pub lists_media: bool,
+    /// The preview shows the frame under the pointer over the lanes.
+    pub skimming: bool,
+    /// How long a new transition is. None for the length each one has of its own.
+    pub transition_seconds: Option<f64>,
+    /// The newest first.
+    pub lane_heights: Vec<LaneHeights>,
     /// The style new captions get. None for the look chosen when they are made.
     pub caption_style: Option<String>,
     /// The preview is as loud as the export will be.
     pub plays_at_target: bool,
     /// Where music and effects were looked for last, by "music" and "sfx".
     pub sound_sources: HashMap<String, String>,
+    /// The tiles of the Titles section that were put away.
+    pub hidden_titles: Vec<String>,
+    /// The families picked last, the newest first.
+    pub recent_fonts: Vec<String>,
     pub uses_proxies: bool,
     pub shows_environments: bool,
     pub keymap: Choice,
@@ -37,6 +55,9 @@ pub struct Preferences {
     pub panels: Option<Panels>,
     /// The newest first.
     pub agent_choices: Vec<AgentChoice>,
+    /// The ids of the models that the menu lists first.
+    pub favourite_models: Vec<String>,
+    pub recording: crate::recording::Choice,
 }
 
 /// How the agent works on a project.
@@ -50,6 +71,17 @@ pub struct AgentChoice {
     pub access: Access,
 }
 
+/// How tall the lanes of a project are.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LaneHeights {
+    /// The project's folder.
+    pub project: String,
+    pub size: LaneSize,
+    /// Of the tracks that were made taller or lower.
+    pub own: HashMap<Id, f32>,
+}
+
 const MOST_CHOICES: usize = 50;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -59,20 +91,43 @@ pub struct Panels {
 }
 
 pub const PHOTO_SECONDS: (f64, f64, f64) = (0.5, 5.0, 60.0);
+pub const TEXT_SECONDS: (f64, f64, f64) = (0.5, 3.0, 60.0);
+pub const TRANSITION_SECONDS: [f64; 4] = [0.25, 0.5, 1.0, 1.5];
+
+/// Made for product videos, which few films are.
+const HIDDEN_TITLES: [&str; 5] = [
+    "component.device-frame",
+    "component.code-block",
+    "component.terminal",
+    "component.agent-log",
+    "component.compare-table",
+];
 
 impl Default for Preferences {
     fn default() -> Self {
         Self {
             snapping: true,
             photo_seconds: PHOTO_SECONDS.1,
+            text_seconds: TEXT_SECONDS.1,
+            closed_sections: ["Adjust", "Animation", "Track"]
+                .map(str::to_string)
+                .into(),
+            lists_media: false,
+            skimming: true,
+            transition_seconds: None,
+            lane_heights: Vec::new(),
             caption_style: None,
             plays_at_target: true,
             sound_sources: HashMap::new(),
+            recent_fonts: Vec::new(),
+            hidden_titles: HIDDEN_TITLES.map(str::to_string).into(),
             uses_proxies: true,
             shows_environments: false,
             keymap: Choice::default(),
             panels: None,
             agent_choices: Vec::new(),
+            favourite_models: Vec::new(),
+            recording: crate::recording::Choice::default(),
         }
     }
 }
@@ -83,6 +138,16 @@ impl Preferences {
             .retain(|kept| kept.project != choice.project);
         self.agent_choices.insert(0, choice);
         self.agent_choices.truncate(MOST_CHOICES);
+    }
+
+    pub fn keep_lane_heights(&mut self, heights: LaneHeights) {
+        self.lane_heights
+            .retain(|kept| kept.project != heights.project);
+        let is_usual = heights.own.is_empty() && heights.size == LaneSize::default();
+        if !is_usual {
+            self.lane_heights.insert(0, heights);
+            self.lane_heights.truncate(MOST_CHOICES);
+        }
     }
 
     /// A field that doesn't fit is as if it wasn't there.
@@ -103,6 +168,10 @@ impl Preferences {
         let mut read: Self = read.unwrap_or_default();
         let (least, _, most) = PHOTO_SECONDS;
         read.photo_seconds = read.photo_seconds.clamp(least, most);
+        let (least, _, most) = TEXT_SECONDS;
+        read.text_seconds = read.text_seconds.clamp(least, most);
+        let is_offered = |seconds: &f64| TRANSITION_SECONDS.contains(seconds);
+        read.transition_seconds = read.transition_seconds.filter(is_offered);
         read.keymap = read.keymap.cleaned();
         read
     }
@@ -127,6 +196,14 @@ impl Shared {
 impl Global for Shared {}
 
 const WRITE_AFTER: Duration = Duration::from_millis(400);
+
+pub fn new_lengths(cx: &App) -> DefaultLengths {
+    let now = preferences(cx);
+    DefaultLengths {
+        still: now.photo_seconds,
+        text: now.text_seconds,
+    }
+}
 
 pub fn install(keeper: Arc<dyn Keeper>, cx: &mut App) {
     let now = keeper.read().map(|text| Preferences::from_text(&text));

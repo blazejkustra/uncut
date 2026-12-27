@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Uncut records the camera when you start a recording with it.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Uncut records the microphone when you start a recording with it.</string>
+</dict>
+</plist>

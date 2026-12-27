@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bytemuck::{Pod, Zeroable};
+use uncut_core::effects::BlendMode;
 use uncut_scene::kurbo::{Affine, Point, Rect, Vec2};
 use uncut_scene::{DrawList, scale_of, turn};
 use wgpu::{SubmissionIndex, TextureFormat, TextureUsages, TextureView};
@@ -11,13 +12,14 @@ use wgpu::{SubmissionIndex, TextureFormat, TextureUsages, TextureView};
 use crate::baselines::on_whole_pixels;
 use crate::colour::{rows_to_yuv, step_of};
 use crate::cover::Cover;
-use crate::effects::{Clip, Clips};
+use crate::effects::{Clip, Clips, lay_blended, seen_in};
 pub(crate) use crate::ground::lay_into;
 use crate::ground::{Ground, Shown, lay_region, pixels_of, round, solid};
 use crate::painter::{Manner, Painter, Region, region};
 use crate::passes::{Before, Blend, Draw, Program};
 use crate::readback::Readback;
 use crate::textures::Sheet;
+use crate::turned::Turned;
 use crate::workshop::Workshop;
 use crate::{
     Content, FramePlan, FrameSet, Gpu, Layer, Picture, PlaneImporter, Planes, RenderError, Slot,
@@ -213,6 +215,28 @@ impl Compositor {
         ground: &mut Ground,
         opacity: f64,
     ) -> Result<(), RenderError> {
+        let Some(mut turned) = Turned::of(&mut self.shop, layer, ground) else {
+            return self.lay_straight(layer, frames, ground, opacity);
+        };
+        self.lay_straight(&turned.layer, frames, &mut turned.room, opacity)?;
+        turned.room.begin(&mut self.shop);
+        if let Some(region) = turned.finish(&mut self.shop, ground) {
+            let cover = Cover::of(region.area(), 1.0);
+            let cover = cover.with_reveal(layer.cut.reveal, ground.sheet.size);
+            let mode = layer.effects.as_ref().map(|effects| effects.blend);
+            let mode = mode.unwrap_or(BlendMode::Normal);
+            lay_blended(&mut self.shop, ground, region, cover, mode);
+        }
+        Ok(())
+    }
+
+    fn lay_straight(
+        &mut self,
+        layer: &Layer,
+        frames: &FrameSet,
+        ground: &mut Ground,
+        opacity: f64,
+    ) -> Result<(), RenderError> {
         let shown = Shown::of(layer, ground, opacity);
         let cover = shown
             .cover()
@@ -227,7 +251,14 @@ impl Compositor {
             Content::Footage => {
                 if let Some(frame) = frames.get(&layer.item, Slot::Picture) {
                     let footage = self.shop.import(frame)?;
-                    let toned = footage.toned_for(&mut self.shop, shown.content);
+                    let seen = seen_in(
+                        &mut self.shop,
+                        &footage,
+                        layer,
+                        shown.content,
+                        ground.scale.1,
+                    );
+                    let toned = seen.or_else(|| footage.toned_for(&mut self.shop, shown.content));
                     let clip = Clip {
                         footage: toned.unwrap_or(footage),
                         frame,

@@ -54,11 +54,6 @@ pub fn delete_track(board: &Board, track: &Id) -> Planned {
     board.desk().delete_track(track).map(Plan::from)
 }
 
-/// Pictures and text go on top, sounds below everything.
-pub fn add_track(board: &Board, kind: TrackKind) -> Plan {
-    board.desk().add_track(kind, None).into()
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::super::board::tests::sample;
@@ -70,15 +65,6 @@ mod tests {
         let board = sample();
         let main = &board.lanes[board.main().unwrap()].track;
         assert!(delete_track(&board, &main.id).is_err());
-    }
-
-    #[test]
-    fn a_new_sound_track_goes_to_the_bottom() {
-        let board = sample();
-        let plan = add_track(&board, TrackKind::Audio);
-        let after = plan.preview(&board);
-        assert_eq!(after.lanes.len(), board.lanes.len() + 1);
-        assert_eq!(after.lanes.last().unwrap().track.kind, TrackKind::Audio);
     }
 
     #[test]

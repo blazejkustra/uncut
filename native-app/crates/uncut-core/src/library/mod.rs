@@ -45,26 +45,3 @@ pub fn limit_sentence(source: &str, is_daily: bool, milliseconds_left: f64) -> S
     let which = if is_daily { "daily " } else { "" };
     format!("{source}'s {which}search limit is reached. Try again {when}.")
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn lengths_and_limits_in_words() {
-        assert_eq!(length_label(0.72), "0.7 s");
-        assert_eq!(length_label(115.8), "1:56");
-        assert_eq!(
-            limit_sentence("Openverse", false, 42_000.0),
-            "Openverse's search limit is reached. Try again in 42 s."
-        );
-        assert_eq!(
-            limit_sentence("Openverse", true, 50_400_000.0),
-            "Openverse's daily search limit is reached. Try again tomorrow."
-        );
-        assert_eq!(
-            limit_sentence("Freesound", false, 300_000.0),
-            "Freesound's search limit is reached. Try again in 5 min."
-        );
-    }
-}

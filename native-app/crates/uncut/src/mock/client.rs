@@ -9,9 +9,10 @@ use uncut_core::arrange::with_links;
 use uncut_core::{Actor, Base, Timeline, apply_edit};
 use uncut_model::{AddMedia, InsertItem, JsonField as _, Modules, Object, Op, Project};
 use uncut_protocol::{
-    Answer, Client, DropPlace, Edit, Export, ExportAt, FailedFile, HistoryState, Import,
-    ImportResult, ImportStarted, MeasureLoudness, MeasuredLoudness, NewProject, Payload, ProjectAt,
-    ProjectSnapshot, RecentProject, Refusal, ServerInfo, Subscription, Wire,
+    Answer, Client, DropPlace, Edit, Export, ExportAt, FailedFile, FootageFound, HistoryState,
+    Import, ImportResult, ImportStarted, MeasureLoudness, MeasuredLoudness, NewProject, Payload,
+    ProjectAt, ProjectSnapshot, RecentMediaFound, RecentProject, Refusal, ServerInfo, Subscription,
+    Wire,
 };
 
 use super::Fault;
@@ -298,6 +299,10 @@ impl Memory {
                 let started = self.exports.start(dir, &project, export)?;
                 Ok(Box::new(started))
             }
+            "footage.search" => Ok(Box::new(FootageFound { hits: Vec::new() })),
+            "media.recent" => Ok(Box::new(RecentMediaFound {
+                entries: Vec::new(),
+            })),
             name if name.starts_with("library.") => sounds::answer(name, input),
             "export.loudness" => {
                 let asked = typed::<MeasureLoudness>(input)?;

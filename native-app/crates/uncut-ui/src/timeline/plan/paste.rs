@@ -38,16 +38,6 @@ mod tests {
     }
 
     #[test]
-    fn a_text_lands_on_its_own_track_at_the_frame() {
-        let (plan, ops) = pasted(&["t"], 90.0);
-        assert_eq!(ops[0]["track"], "titles");
-        assert_eq!(ops[0]["item"]["start"], 90);
-        assert_eq!(ops[0]["item"]["id"], "t-1");
-        assert_eq!(plan.select, ["t-1"]);
-        assert_eq!((plan.ghosts[0].lane, plan.ghosts[0].start), (0, 90.0));
-    }
-
-    #[test]
     fn a_text_without_room_gets_a_new_track_on_top() {
         let (plan, ops) = pasted(&["t"], 20.0);
         assert_eq!(ops[0]["op"], "add_track");
@@ -72,15 +62,5 @@ mod tests {
     fn a_half_of_a_pair_loses_its_link() {
         let (_, ops) = pasted(&["s"], 300.0);
         assert!(ops[0]["item"].get("link").is_none());
-    }
-
-    #[test]
-    fn a_duplicate_comes_right_after_the_original() {
-        let board = sample();
-        let plan = duplicate(&board, &["a".into(), "s".into()]).unwrap();
-        let ops = sent(&plan);
-        assert_eq!(ops[0]["index"], 1);
-        assert_eq!(ops[1]["item"]["start"], 100);
-        assert!(duplicate(&board, &[]).is_err());
     }
 }

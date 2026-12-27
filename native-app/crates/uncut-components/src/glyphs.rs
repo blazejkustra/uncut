@@ -19,6 +19,7 @@ const GLYPH_SHARE: f64 = 0.56;
 
 #[derive(Deserialize)]
 struct Brand {
+    title: String,
     hex: String,
     /// Fills a box of 24 by 24.
     path: String,
@@ -27,6 +28,14 @@ struct Brand {
 static BRANDS: LazyLock<HashMap<String, Brand>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../assets/brands.json")).unwrap_or_default()
 });
+
+/// What a platform of a handle calls itself.
+pub fn platform_name(id: &str) -> Option<&'static str> {
+    match id {
+        LINKEDIN => Some("LinkedIn"),
+        _ => BRANDS.get(id).map(|brand| brand.title.as_str()),
+    }
+}
 
 struct Kind {
     name: &'static str,

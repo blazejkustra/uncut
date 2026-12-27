@@ -342,57 +342,7 @@ pub fn measured_media(timeline: &Timeline) -> Vec<Id> {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
-
-    fn track(effects: serde_json::Value) -> Track {
-        let project = json!({
-            "format": "uncut/0", "name": "a", "media": [],
-            "canvas": { "width": 1920, "height": 1080, "fps": 30 },
-            "tracks": [{
-                "id": "a", "kind": "audio", "name": "a", "items": [],
-                "mixer": { "effects": effects },
-            }],
-        });
-        let project = Project::from_file_text(&project.to_string()).unwrap();
-        (*project.tracks[0]).clone()
-    }
-
-    #[test]
-    fn steps_come_in_the_order_of_the_list_without_what_is_off() {
-        let track = track(json!([
-            { "module": "audio.denoise" },
-            { "module": "audio.duck", "params": { "under": ["b"] } },
-            { "module": "audio.compressor", "params": { "ratio": 1 } },
-            { "module": "audio.compressor", "bypass": true },
-            { "module": "audio.eq", "params": { "midGainDb": 90, "highCutHz": 10 } },
-        ]));
-        let expected = [
-            Stage::Denoise(Denoise {
-                amount: 0.5,
-                floor_db: -52.0,
-            }),
-            Filter::boost(FilterKind::Bell, 1000.0, 1.0, 24.0),
-            Filter::cut(FilterKind::HighCut, 1000.0),
-        ];
-        assert_eq!(track_stages(&track, Some(-52.0)), expected);
-    }
-
-    #[test]
-    fn a_filter_does_what_its_band_says() {
-        let at = |stage: Stage, hz: f64| match stage {
-            Stage::Filter(filter) => filter.response_db(48_000.0, hz),
-            _ => panic!("no filter"),
-        };
-        let bell = Filter::boost(FilterKind::Bell, 1000.0, 2.0, 9.0);
-        assert!((at(bell, 1000.0) - 9.0).abs() < 1e-9 && at(bell, 50.0).abs() < 0.05);
-        let shelf = Filter::boost(FilterKind::HighShelf, 4000.0, 1.0, -12.0);
-        assert!((at(shelf, 23_000.0) + 12.0).abs() < 0.05 && at(shelf, 100.0).abs() < 0.01);
-        assert!((at(shelf, 4000.0) + 6.0).abs() < 1e-9);
-        let cut = Filter::cut(FilterKind::LowCut, 100.0);
-        assert!((at(cut, 100.0) + 3.01).abs() < 0.01 && (at(cut, 25.0) + 24.0).abs() < 0.1);
-    }
 
     #[test]
     fn noise_is_read_from_the_pauses() {

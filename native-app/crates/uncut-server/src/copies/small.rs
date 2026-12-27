@@ -13,7 +13,7 @@ use uncut_model::Media;
 use uncut_protocol::{ProxyPhase, ProxyState};
 
 use super::runs::NoCopy;
-use super::table::{Copy, Needed};
+use super::table::{Copy, Needed, Turn};
 use crate::service::ShownProject;
 
 /// The length of the key in the name of a copy.
@@ -28,7 +28,7 @@ pub(super) struct Small {
 }
 
 impl Copy for Small {
-    const GOES_LAST: bool = true;
+    const TURN: Turn = Turn::Small;
 
     fn is(&self, other: &Self) -> bool {
         (&self.folder, &self.media_id, &self.key) == (&other.folder, &other.media_id, &other.key)

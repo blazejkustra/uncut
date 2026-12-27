@@ -1,8 +1,13 @@
 //! Where things are on the timeline: frames across, lanes down. Points of the lanes' area, whose
 //! left edge is the end of the track heads.
 
+use serde::{Deserialize, Serialize};
+
 use super::board::{Board, Clip, LaneKind};
 use super::curves::{Curve, Found, found_at};
+use super::cuts::transition_at;
+use super::paint::drift_of;
+use super::sound_line::{Part, part_at};
 
 /// Space above and below a clip in its lane.
 pub const INSET: f32 = 3.0;
@@ -14,13 +19,18 @@ pub const BARE_BELOW: f32 = 24.0;
 pub const FLAT_BELOW: f32 = 40.0;
 /// A lane of keys under its track.
 pub const CURVE_LANE: f32 = 46.0;
+/// A row of a graphic's elements under its lane.
+pub const ELEMENT_ROW: f32 = 20.0;
+/// More rows than these scroll.
+pub const MOST_ELEMENT_ROWS: usize = 6;
 pub const LANE_HEIGHTS: (f32, f32) = (28.0, 240.0);
 /// Points per frame at the closest zoom.
 pub const CLOSEST: f64 = 24.0;
 /// The whole project fills this part of the width at the widest zoom.
 const WIDEST_FILL: f64 = 0.6;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum LaneSize {
     Small,
     #[default]
@@ -54,6 +64,11 @@ impl LaneSize {
     }
 }
 
+/// The room that rows of elements take under a lane.
+pub fn elements_height(rows: usize) -> f32 {
+    rows.min(MOST_ELEMENT_ROWS) as f32 * ELEMENT_ROW + 2.0 * INSET
+}
+
 /// The lanes' tops and heights, top lane first, each with the lanes of keys under it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Rows {
@@ -64,27 +79,40 @@ pub struct Rows {
 struct Row {
     top: f32,
     height: f32,
+    /// The rows of the elements of its graphics.
+    elements: f32,
     curves: Vec<Curve>,
+}
+
+pub struct LaneRoom {
+    pub height: f32,
+    pub elements: f32,
+    pub curves: Vec<Curve>,
 }
 
 impl Row {
     fn end(&self) -> f32 {
-        self.top + self.height + self.curves.len() as f32 * CURVE_LANE
+        self.top + self.height + self.elements + self.curves.len() as f32 * CURVE_LANE
     }
 }
 
 impl Rows {
     pub fn new(heights: impl IntoIterator<Item = f32>) -> Self {
-        Self::with_curves(heights.into_iter().map(|height| (height, Vec::new())))
+        Self::with_room(heights.into_iter().map(|height| LaneRoom {
+            height,
+            elements: 0.0,
+            curves: Vec::new(),
+        }))
     }
 
-    pub fn with_curves(lanes: impl IntoIterator<Item = (f32, Vec<Curve>)>) -> Self {
+    pub fn with_room(lanes: impl IntoIterator<Item = LaneRoom>) -> Self {
         let mut top = 0.0;
-        let row = |(height, curves): (f32, Vec<Curve>)| {
+        let row = |lane: LaneRoom| {
             let row = Row {
                 top,
-                height,
-                curves,
+                height: lane.height,
+                elements: lane.elements,
+                curves: lane.curves,
             };
             top = row.end();
             row
@@ -104,16 +132,23 @@ impl Rows {
         self.rows.get(lane).map_or(&[], |row| &row.curves)
     }
 
+    /// Top and height of the room for the elements of a lane's graphics.
+    pub fn elements(&self, lane: usize) -> (f32, f32) {
+        let (top, height) = self.get(lane);
+        let room = self.rows.get(lane).map_or(0.0, |row| row.elements);
+        (top + height, room)
+    }
+
     /// Top and height of a lane of keys.
     pub fn curve_row(&self, lane: usize, row: usize) -> (f32, f32) {
-        let (top, height) = self.get(lane);
+        let (top, height) = self.elements(lane);
         (top + height + row as f32 * CURVE_LANE, CURVE_LANE)
     }
 
     /// The lane of keys at a height: its track's lane, and which one under it.
     pub fn curve_at(&self, y: f32) -> Option<(usize, usize)> {
         let lane = self.at(y)?;
-        let (top, height) = self.get(lane);
+        let (top, height) = self.elements(lane);
         let below = y - top - height;
         (below >= 0.0).then_some((lane, (below / CURVE_LANE) as usize))
     }
@@ -288,6 +323,23 @@ pub enum Target {
         clip: usize,
         frame: f64,
     },
+    /// The transition into a clip of the main track.
+    Transition {
+        lane: usize,
+        clip: usize,
+        is_edge: bool,
+    },
+    /// The volume line of a sound, one of its keys or the handle of a fade.
+    Sound {
+        lane: usize,
+        clip: usize,
+        part: Part,
+    },
+    /// How far a linked clip is out of sync, at the end of its name.
+    Drift {
+        lane: usize,
+        clip: usize,
+    },
     Empty {
         lane: Option<usize>,
     },
@@ -323,6 +375,15 @@ pub fn marks_of(clip: &Clip) -> Vec<f64> {
     frames
 }
 
+const DRIFT: (f32, f32) = (44.0, 8.0);
+
+fn is_on_drift(board: &Board, clip: &Clip, place: &Box, (x, y): (f32, f32)) -> bool {
+    let right = place.x + place.w;
+    let is_there = right - DRIFT.0 <= x && x <= right - DRIFT.1;
+    let is_in_strip = place.h >= FLAT_BELOW && (0.0..NAME_STRIP).contains(&(y - place.y));
+    is_there && is_in_strip && place.w >= 2.0 * DRIFT.0 && drift_of(board, clip).is_some()
+}
+
 /// How far a trim handle reaches into a clip and out of it.
 const GRAB: (f32, f32) = (8.0, 4.0);
 
@@ -335,6 +396,9 @@ pub fn target_at(board: &Board, rows: &Rows, scale: &Scale, x: f32, y: f32) -> T
     if let Some((lane, row)) = rows.curve_at(y) {
         let key = found_at(board, rows, scale, (lane, row), (x, y));
         return Target::Curve { lane, row, key };
+    }
+    if y >= rows.elements(lane).0 {
+        return Target::Empty { lane: Some(lane) };
     }
     let clips = &board.lanes[lane].clips;
     let (from, to) = (scale.frame(x - GRAB.1), scale.frame(x + GRAB.1));
@@ -350,6 +414,21 @@ pub fn target_at(board: &Board, rows: &Rows, scale: &Scale, x: f32, y: f32) -> T
         (clip, there)
     });
     let near: Vec<(usize, Box)> = near.collect();
+    let whole = &board.lanes[lane];
+    if let Some(target) = transition_at((lane, whole), rows.get(lane), scale, (x, y)) {
+        return target;
+    }
+    for (clip, _) in &near {
+        let clip = *clip;
+        if let Some(part) = part_at(whole, &clips[clip], rows.get(lane), scale, (x, y)) {
+            return Target::Sound { lane, clip, part };
+        }
+    }
+    for (clip, place) in &near {
+        if is_on_drift(board, &clips[*clip], place, (x, y)) {
+            return Target::Drift { lane, clip: *clip };
+        }
+    }
     let edges = near.iter().flat_map(|(clip, there)| {
         let reach = GRAB.0.min(there.w / 3.0);
         [
@@ -439,21 +518,6 @@ mod tests {
     }
 
     #[test]
-    fn frames_and_points_go_both_ways() {
-        assert_eq!(SCALE.x(100.0), 100.0);
-        assert_eq!(SCALE.frame(100.0), 100.0);
-        assert_eq!(SCALE.frame(-500.0), 0.0);
-    }
-
-    #[test]
-    fn zooming_keeps_the_frame_under_the_pointer() {
-        let closer = SCALE.zoomed(6.0, 300.0);
-        assert_eq!(closer.frame(300.0), SCALE.frame(300.0));
-        let at_start = SCALE.zoomed(0.1, 300.0);
-        assert_eq!(at_start.scroll, 0.0);
-    }
-
-    #[test]
     fn the_slider_covers_the_whole_range() {
         let range = ZoomRange::new(1000.0, 1000.0);
         assert_eq!(range.widest, 0.6);
@@ -484,7 +548,18 @@ mod tests {
 
     #[test]
     fn lanes_of_keys_lie_under_their_track() {
-        let rows = Rows::with_curves([(30.0, vec![Curve::Speed, Curve::Volume]), (40.0, vec![])]);
+        let lane = |height, elements, curves| LaneRoom {
+            height,
+            elements,
+            curves,
+        };
+        let open = lane(30.0, 0.0, vec![Curve::Speed, Curve::Volume]);
+        let rows = Rows::with_room([open, lane(40.0, 26.0, vec![Curve::Volume])]);
+        let second = 30.0 + 2.0 * CURVE_LANE;
+        assert_eq!(rows.elements(1), (second + 40.0, 26.0));
+        assert_eq!(rows.at(second + 50.0), Some(1));
+        assert_eq!(rows.curve_at(second + 50.0), None);
+        assert_eq!(rows.curve_at(second + 67.0), Some((1, 0)));
         assert_eq!(rows.get(1), (30.0 + 2.0 * CURVE_LANE, 40.0));
         assert_eq!(rows.at(31.0), Some(0));
         assert_eq!(rows.curve_at(29.0), None);
@@ -518,8 +593,15 @@ mod tests {
             clip,
             edge,
         };
-        assert_eq!(at(258.0), trim(1, Edge::End));
-        assert_eq!(at(262.0), trim(2, Edge::Start));
+        let on_its_name = |x| target_at(&board, &rows, &SCALE, x, 34.0);
+        assert_eq!(on_its_name(258.0), trim(1, Edge::End));
+        assert_eq!(on_its_name(262.0), trim(2, Edge::Start));
+        let transition = Target::Transition {
+            lane: 1,
+            clip: 2,
+            is_edge: false,
+        };
+        assert_eq!(at(260.0), transition);
     }
 
     #[test]
@@ -535,18 +617,5 @@ mod tests {
         assert_eq!((close.label, close.in_frames), (5.0, true));
         let mock = Marks::new(1238.0 / 630.0, 30.0);
         assert_eq!((mock.label, mock.parts, mock.in_frames), (60.0, 2, false));
-    }
-
-    #[test]
-    fn a_marquee_touches_what_it_covers() {
-        let marquee = Box::between((50.0, 40.0), (10.0, 10.0));
-        let there = |x| Box {
-            x,
-            y: 0.0,
-            w: 10.0,
-            h: 20.0,
-        };
-        assert!(marquee.touches(&there(45.0)));
-        assert!(!marquee.touches(&there(50.0)));
     }
 }

@@ -1,5 +1,7 @@
 pub mod agent;
 mod analysis;
+mod brand;
+mod capture;
 mod client;
 mod copies;
 mod footage;
@@ -13,8 +15,12 @@ mod methods;
 mod names;
 mod plugins;
 mod recent_media;
+mod templates;
+mod vision;
 
 pub use analysis::*;
+pub use brand::*;
+pub use capture::*;
 pub use client::{
     Answer, Client, Feed, Issue, Method, Payload, Refusal, Subscription, Wire, call, subscribe,
 };
@@ -30,3 +36,5 @@ pub use methods::*;
 pub use names::ALL_METHODS;
 pub use plugins::*;
 pub use recent_media::*;
+pub use templates::*;
+pub use vision::*;

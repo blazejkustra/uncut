@@ -6,6 +6,7 @@ mod artwork;
 mod captions;
 mod ear;
 mod playback;
+pub mod recording;
 mod setup;
 mod stills;
 mod vector;
@@ -20,7 +21,7 @@ use uncut_mac::sound::SystemOutput;
 use uncut_media::tools::{Tools, end_all_tools};
 use uncut_model::Modules;
 use uncut_protocol::Client;
-use uncut_server::Service;
+use uncut_server::{KeyPlace, Service};
 use uncut_ui::host::{Outside, Playback, PlayerEvent, TellPlayer};
 
 use crate::host::MacHost;
@@ -37,6 +38,7 @@ pub struct Windows {
     pub is_muted: bool,
     pub is_driven: bool,
     modules: Arc<Modules>,
+    keys: KeyPlace,
     services: Mutex<Vec<Weak<Running>>>,
     connected: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
@@ -110,6 +112,7 @@ impl Windows {
             is_muted,
             is_driven,
             modules: Arc::new(modules),
+            keys: KeyPlace::of_this_process().shared(),
             services: Mutex::default(),
             connected: Mutex::default(),
         }
@@ -119,11 +122,13 @@ impl Windows {
         let tools_path = program_path();
         let options = uncut_server::Options {
             tools_path: tools_path.clone(),
+            key_place: self.keys.clone(),
             ..uncut_server::Options::new(&self.data_folder, self.modules.clone())
         };
         let service = Service::start(options)?;
         let (client, footage) = (service.client(), service.footage());
         let heard_sounds = service.heard_sounds();
+        let library = service.library_pictures();
         let running = Arc::new(Running(Mutex::new(Some(service))));
         self.keep(&running);
         let agents = agents::Team::new(client.clone())?;
@@ -142,9 +147,10 @@ impl Windows {
             client,
             modules: self.modules.clone(),
             agents: Arc::new(agents),
-            artwork: Arc::new(artwork::Footages::new(footage)),
+            artwork: Arc::new(artwork::Footages::new(footage, library)),
             host: Rc::new(MacHost::new(self.is_driven)),
             ear: Arc::new(ear),
+            studio: recording::studio(),
             player: Box::new(move |tell| -> Arc<dyn Playback> {
                 let heard = ours.clone();
                 let told = with_room_to_play(ours, tell);

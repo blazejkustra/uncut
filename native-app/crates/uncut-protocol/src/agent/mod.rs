@@ -1,11 +1,13 @@
 //! The agents that work on the open project: Claude Code and Codex.
 
+mod models;
 mod plan;
 mod state;
 mod turn;
 
 use serde::{Deserialize, Serialize};
 
+pub use models::*;
 pub use plan::*;
 pub use state::*;
 pub use turn::*;
@@ -172,6 +174,14 @@ pub struct AgentAt {
 #[serde(rename_all = "camelCase")]
 pub struct TurnAt {
     pub turn_id: String,
+}
+
+/// One edit of a turn, by the revision it led to.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditAt {
+    pub turn_id: String,
+    pub revision: i64,
 }
 
 /// The user's answer to a card.

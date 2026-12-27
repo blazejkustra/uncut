@@ -5,7 +5,7 @@ use uncut_core::Envelope;
 use uncut_core::clip_box::Rect;
 use uncut_core::effects::Cutout;
 use uncut_core::source::ReversedRange;
-use uncut_media::MediaAddress;
+use uncut_media::{Matte, MediaAddress};
 use uncut_model::Id;
 
 /// Where the project's files are. `uncut-server` implements it, and answers from memory.
@@ -16,8 +16,8 @@ pub trait MediaLibrary: Send + Sync {
     /// The backwards copy of that part. Missing copies draw nothing in the viewer, and the service
     /// layer makes them before an export.
     fn reversed(&self, media: &Id, part: ReversedRange) -> Option<MediaAddress>;
-    /// The matte as a video with the source's frame times.
-    fn matte(&self, media: &Id, cutout: &Cutout) -> Option<MediaAddress>;
+    /// What a cutout keeps at a time in the source. `None` when nobody has looked there yet.
+    fn matte(&self, media: &Id, cutout: &Cutout, seconds: f64) -> Option<Arc<Matte>>;
     /// Face ids and boxes at a time in the source, 0 to 1 in the picture. `None` when not analysed.
     fn faces(&self, media: &Id, seconds: f64) -> Option<Vec<(u32, Rect)>>;
     fn envelope(&self, media: &Id) -> Option<Arc<Envelope>>;

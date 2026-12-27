@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tokio::sync::oneshot;
 use uncut_protocol::Answer;
-use uncut_protocol::agent::{Approval, CardAccepted, CardReply};
+use uncut_protocol::agent::{Approval, CardAccepted, CardReply, ScreenTake};
 use uncut_store::iso;
 
 use super::alarms::Alarm;
@@ -21,11 +21,23 @@ pub enum Verdict {
     Stopped,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub struct CardAnswer {
     pub verdict: Verdict,
     /// What the user chose, when it is their answer.
     pub reply: CardReply,
+    /// Where the recording arrives that the user allowed.
+    pub(super) take: Option<oneshot::Receiver<ScreenTake>>,
+}
+
+impl CardAnswer {
+    pub(super) fn new(verdict: Verdict, reply: CardReply) -> Self {
+        Self {
+            verdict,
+            reply,
+            take: None,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -126,16 +138,15 @@ impl Team {
             Verdict::Refused
         };
         let id = reply.id.clone();
-        self.settle_card(&id, CardAnswer { verdict, reply })
+        self.settle_card(&id, CardAnswer::new(verdict, reply))
     }
 
     pub(super) fn card_timed_out(&mut self, id: &str) {
-        let reply = CardReply::default();
-        let verdict = Verdict::TimedOut;
-        self.settle_card(id, CardAnswer { verdict, reply });
+        let answer = CardAnswer::new(Verdict::TimedOut, CardReply::default());
+        self.settle_card(id, answer);
     }
 
-    fn settle_card(&mut self, id: &str, answer: CardAnswer) -> bool {
+    fn settle_card(&mut self, id: &str, mut answer: CardAnswer) -> bool {
         let Some((agent, card)) = self.take_card(id) else {
             return false;
         };
@@ -144,6 +155,9 @@ impl Team {
                 self.settle_permit(&agent, asked.permit, asked.card, &answer);
             }
             Purpose::Tool(tell) => {
+                if card.shown.screen.is_some() && answer.verdict == Verdict::Allowed {
+                    answer.take = self.expect_take(&agent, id);
+                }
                 let _ = tell.send(answer);
             }
         }
@@ -172,17 +186,17 @@ impl Team {
 
     /// No card outlives its turn.
     pub(super) fn drop_cards(&mut self, agent: &str) {
-        let cards = self
-            .member_mut(agent)
-            .map(|member| std::mem::take(&mut member.cards));
+        let cards = self.member_mut(agent).map(|member| {
+            member.take = None;
+            std::mem::take(&mut member.cards)
+        });
         for card in cards.into_iter().flatten() {
             self.alarms.cancel(&Alarm::Card(card.shown.id));
             match card.purpose {
                 Purpose::Permission(asked) => self.refuse(&asked.permit, super::permits::STOPPED),
                 Purpose::Tool(tell) => {
-                    let reply = CardReply::default();
-                    let verdict = Verdict::Stopped;
-                    let _ = tell.send(CardAnswer { verdict, reply });
+                    let answer = CardAnswer::new(Verdict::Stopped, CardReply::default());
+                    let _ = tell.send(answer);
                 }
             }
         }

@@ -247,6 +247,17 @@ impl<'a> Items<'a> {
         plan: impl Fn(&Board, &str, usize) -> Planned + 'static,
     ) -> AnyElement {
         let name = name.into();
+        row(name.clone(), self.choice(name, choices, chosen, plan))
+    }
+
+    /// The control of `select`, for a row with more in it.
+    pub fn choice(
+        &self,
+        name: SharedString,
+        choices: impl IntoIterator<Item = impl Into<SharedString>>,
+        chosen: impl Fn(&Clip) -> Option<usize>,
+        plan: impl Fn(&Board, &str, usize) -> Planned + 'static,
+    ) -> Select {
         let now = self.all(chosen);
         let (models, ids) = (self.models.clone(), self.ids.clone());
         let select = Select::new(
@@ -264,7 +275,7 @@ impl<'a> Items<'a> {
             true => select.otherwise("Custom"),
             false => select.otherwise("Mixed"),
         };
-        row(name, select.disabled(self.locked.clone()))
+        select.disabled(self.locked.clone())
     }
 
     pub fn colour(
@@ -274,9 +285,22 @@ impl<'a> Items<'a> {
         plan: impl Fn(&Board, &str, &str) -> Planned + 'static,
     ) -> AnyElement {
         let name = name.into();
+        row(name.clone(), self.paint(name, read, plan))
+    }
+
+    /// The control of `colour`, for a row with more in it.
+    pub fn paint(
+        &self,
+        name: SharedString,
+        read: impl Fn(&Clip) -> String,
+        plan: impl Fn(&Board, &str, &str) -> Planned + 'static,
+    ) -> ColourField {
         let project = &self.board.project;
         let now = self.all(read);
         let mut shown = named(project, &now.first);
+        if now.first.is_empty() {
+            shown.name = "Default".into();
+        }
         if !now.is_same {
             shown.name = "Mixed".into();
         }
@@ -293,7 +317,7 @@ impl<'a> Items<'a> {
                 apply(&models, keep, planned, window, cx);
             },
         );
-        row(name, field.disabled(self.locked.clone()))
+        field.disabled(self.locked.clone())
     }
 }
 

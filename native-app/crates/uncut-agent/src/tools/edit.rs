@@ -10,7 +10,7 @@ use uncut_core::plan::agent::{
     expand_ops, expand_shaders, expand_subjects, project_diff, refusal_fixes, shape_hint,
     unknown_op,
 };
-use uncut_core::plan::{retime_notes, with_graphic_retime};
+use uncut_core::plan::{Desk, Look, retime_notes, with_graphic_retime};
 use uncut_model::{JsonField, Op, Project};
 use uncut_protocol::agent::TurnEdit;
 use uncut_store::EditingSession;
@@ -19,6 +19,7 @@ use uncut_store::session::{AgentEdit, Edit, SessionError};
 use super::gate::in_words;
 use super::made::{Edited, Editor};
 use super::outline::{end_of, seconds};
+use super::sights::Sights;
 use super::{Arguments, Call, ToolAnswer, ToolPart};
 use crate::hosts::Kit;
 use crate::js::head;
@@ -50,8 +51,13 @@ pub async fn edit(call: Call) -> ToolAnswer {
         Ok(kit) => kit,
         Err(refusal) => return ToolAnswer::refused(refusal.message),
     };
+    let sights = match Sights::gather(&call, &asked.ops, &kit).await {
+        Ok(sights) => sights,
+        Err(problem) => return refused_early(&problem, call.view.revision).answer,
+    };
     let ducks = !asked.is_dry_run && asked.ops.iter().any(changes_mixer);
-    let make = move |session: &mut EditingSession, by: &Editor| asked.make(session, by, &kit);
+    let make =
+        move |session: &mut EditingSession, by: &Editor| asked.make(session, by, &kit, &sights);
     let answer = call.caller.edit(Box::new(make)).await;
     if ducks && !answer.is_error {
         return with_ducking(&call, answer).await;
@@ -108,9 +114,15 @@ impl EditAsked {
     }
 
     /// Runs where the project is edited, so it is planned on the project it changes.
-    fn make(&self, session: &mut EditingSession, by: &Editor, kit: &Kit) -> Edited {
+    fn make(
+        &self,
+        session: &mut EditingSession,
+        by: &Editor,
+        kit: &Kit,
+        sights: &Sights,
+    ) -> Edited {
         let before = Arc::clone(session.project());
-        let planned = match plan(&before, &self.ops, kit) {
+        let planned = match plan(&before, &self.ops, kit, sights) {
             Ok(planned) => planned,
             Err(problem) => return refused_early(&problem, session.revision()),
         };
@@ -247,6 +259,8 @@ struct Planned {
     retimed: Vec<String>,
     /// Lines about linked items that went along.
     followed: Vec<String>,
+    /// Lines about objects that were lost on the way.
+    tracked: Vec<String>,
 }
 
 impl Planned {
@@ -255,6 +269,7 @@ impl Planned {
             ("placed", Value::from(self.placed.clone())),
             ("graphicsRetimed", self.retimed.clone().into()),
             ("linkedFollowed", self.followed.clone().into()),
+            ("tracked", self.tracked.clone().into()),
         ] {
             if notes.as_array().is_some_and(|notes| !notes.is_empty()) {
                 answer[key] = notes;
@@ -263,12 +278,19 @@ impl Planned {
     }
 }
 
-fn plan(project: &Arc<Project>, ops: &[Value], kit: &Kit) -> Result<Planned, String> {
+fn plan(
+    project: &Arc<Project>,
+    ops: &[Value],
+    kit: &Kit,
+    sights: &Sights,
+) -> Result<Planned, String> {
     if let Some(problem) = unknown_op(ops) {
         return Err(problem);
     }
     let expand = |ops: &[Value]| expand_ops(project, ops, &kit.looks);
-    let ops = expand_subjects(project, ops, |ops| Ok(expand(ops)?.ops))?;
+    let mut tracked = Vec::new();
+    let mut look = |desk: &Desk, look: &Look| sights.plan(desk, look, &mut tracked);
+    let ops = expand_subjects(project, ops, |ops| Ok(expand(ops)?.ops), &mut look)?;
     let mut placed = expand(&ops)?;
     placed.ops = expand_shaders(placed.ops, &kit.shaders)?;
     let notes = placed.notes.iter().map(|note| note.to_value()).collect();
@@ -278,6 +300,7 @@ fn plan(project: &Arc<Project>, ops: &[Value], kit: &Kit) -> Result<Planned, Str
         return Ok(Planned {
             ops: placed.ops,
             placed: notes,
+            tracked,
             ..Planned::default()
         });
     };
@@ -293,6 +316,7 @@ fn plan(project: &Arc<Project>, ops: &[Value], kit: &Kit) -> Result<Planned, Str
         placed: notes,
         retimed: retime_notes(&retimed.graphics, project.canvas.fps),
         followed,
+        tracked,
     })
 }
 

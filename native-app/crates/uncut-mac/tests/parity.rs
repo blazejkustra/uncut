@@ -91,6 +91,7 @@ fn the_viewer_shows_what_the_export_has() {
         quality: Quality::High,
         bitrate: None,
         alpha: false,
+        sound: true,
         target_lufs: None,
         motion_blur: None,
         burn_captions: true,

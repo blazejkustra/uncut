@@ -6,18 +6,21 @@ use std::sync::{Arc, LazyLock};
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 use uncut_agent::hosts::{
-    ChecksAsked, Edit, Kit, PluginAnswered, PluginCall, PluginSaid, Workshop, WrittenShader,
+    ChecksAsked, Edit, Kit, PluginAnswered, PluginCall, PluginRecorded, PluginSaid, TakeAdded,
+    TakeMade, Workshop, WrittenShader,
 };
 use uncut_checks::{PluginRule, RuleSpec, Severity};
 use uncut_core::plan::agent::ShaderDef;
 use uncut_model::Modules;
-use uncut_plugins::{Call, Content, Rule};
+use uncut_plugins::{Call, Called, Content, Rule};
 use uncut_protocol::{Answer, ContributedShader, Refusal};
 use uncut_render::check_effect_shader;
 
 use super::client::LateClient;
-use super::studio::{FromPlugins, Studio, check, try_on_a_picture};
+use super::studio::{FromPlugins, Known, Studio, check, try_on_a_picture};
 use super::{module_rows, shaders};
+use crate::capture::Declared;
+use crate::service::{Core, OpeningId};
 
 static MODULES: LazyLock<Modules> = LazyLock::new(|| crate::modules(None).unwrap_or_default());
 
@@ -108,8 +111,10 @@ impl Workshop for Shop {
                 rules: added.rules.iter().filter_map(rule_of).collect(),
                 found: crate::plugins::check(&core).await?,
             };
+            let brand = crate::brand::palette(&core).await?;
+            let known = Known { plugins, brand };
             studio
-                .work(move |bench, _| Ok(check(bench, &edit, &asked, plugins)))
+                .work(move |bench, _| Ok(check(bench, &edit, &asked, known)))
                 .await
         })
     }
@@ -137,6 +142,10 @@ impl Workshop for Shop {
                 ..Call::default()
             };
             let called = core.plugins.call_tool(asked, Some(&call.folder)).await;
+            let recorded = match &called {
+                Some(called) => bring(&core, called, call.opening, call.turn).await,
+                None => None,
+            };
             Ok(called.map(|called| {
                 let said = called
                     .result
@@ -149,11 +158,59 @@ impl Workshop for Shop {
                 PluginAnswered {
                     said: said.collect(),
                     is_error: called.result.is_error,
-                    has_recorded: called.result.declared.is_some(),
+                    recorded,
                 }
             }))
         })
     }
+
+    fn add_take(&self, take: TakeMade) -> Answer<TakeAdded> {
+        self.client.with_core(async move |core| {
+            let opening = opening_of(&core, take.opening).await.map_err(refused)?;
+            let captures = Arc::clone(&core.captures);
+            let work = move || captures.add_for_turn(take.path, take.source, opening, take.turn);
+            let added = tokio::task::spawn_blocking(work).await;
+            let added = added.map_err(|error| refused(error.to_string()))?;
+            let added = added.map_err(refused)?;
+            Ok(TakeAdded {
+                saved: added.saved,
+                revision: added.revision,
+            })
+        })
+    }
+}
+
+async fn opening_of(core: &Core, opening: u64) -> Result<OpeningId, String> {
+    let opening = core.project.ask(move |desk| Ok(desk.opening_of(opening)));
+    let opening = opening.await.ok().flatten();
+    opening.ok_or_else(|| "The project was closed.".to_owned())
+}
+
+/// Brings in what a plugin recorded, when it asks for that.
+async fn bring(
+    core: &Arc<Core>,
+    called: &Called,
+    opening: u64,
+    turn: String,
+) -> Option<Result<PluginRecorded, String>> {
+    if called.result.is_error {
+        return None;
+    }
+    let declared = Declared::read(called.result.declared.as_ref()?, &called.plugin.manifest.id)?;
+    let opening = match opening_of(core, opening).await {
+        Ok(opening) => opening,
+        Err(why) => return Some(Err(why)),
+    };
+    let captures = Arc::clone(&core.captures);
+    let work = move || captures.apply(declared, opening, turn);
+    let applied = tokio::task::spawn_blocking(work).await;
+    let applied = applied.unwrap_or_else(|error| Err(error.to_string()));
+    Some(applied.map(|applied| PluginRecorded {
+        note: applied.note,
+        revision: applied.revision,
+        summary: applied.summary,
+        added: applied.added,
+    }))
 }
 
 /// By id. One of a plugin wins over the copy that a clip carries.

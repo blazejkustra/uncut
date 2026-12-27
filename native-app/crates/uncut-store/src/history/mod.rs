@@ -27,7 +27,7 @@ use uncut_model::{JsonField, Op, Project};
 
 pub use agents::{AgentChange, AgentField, AgentRecord, DEFAULT_AGENT_ID, TurnRecord};
 pub use problem::HistoryError;
-pub use row::{Author, Cursor, Log, NewRow, Row, RowKind};
+pub use row::{Author, Cursor, Log, NewRow, Row, RowKind, one_edit};
 pub use schema::SCHEMA_VERSION;
 pub use states::State;
 pub use uncut_core::edit::LoggedEdit;
@@ -312,22 +312,30 @@ impl History {
         Ok(stored.unwrap_or_default())
     }
 
-    /// The edits since the last boundary that a revision still has, without the undone turns.
+    /// The edits since the last boundary that were taken back one by one, by revision.
+    pub fn undone_edits_at(&self, revision: i64) -> Result<HashSet<i64>, HistoryError> {
+        let chain = self.chain(revision)?.into_iter();
+        Ok(chain.filter_map(Row::undone_edit).collect())
+    }
+
+    /// The edits since the last boundary that a revision still has, without the undone ones.
     pub fn log_at(&self, revision: i64) -> Result<Log, HistoryError> {
         let chain = self.chain(revision)?;
         let (initial, chain) = chain
             .split_last()
             .ok_or(HistoryError::NoRevision(revision))?;
+        let undone_edits = self.undone_edits_at(revision)?;
         let mut undone = HashSet::new();
         let mut kept = Vec::new();
         for row in chain {
             if row.kind == RowKind::UndoTurn {
                 undone.extend(row.undo_turn.as_ref());
             }
-            let is_undone = row
-                .turn_id
-                .as_ref()
-                .is_some_and(|turn| undone.contains(turn));
+            let is_undone = undone_edits.contains(&row.revision)
+                || row
+                    .turn_id
+                    .as_ref()
+                    .is_some_and(|turn| undone.contains(turn));
             if row.kind == RowKind::Edit && !is_undone {
                 kept.push(*row);
             }

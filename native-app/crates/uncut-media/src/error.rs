@@ -38,7 +38,7 @@ impl MediaError {
         }
     }
 
-    pub(crate) fn unsupported(text: impl Into<String>) -> Self {
+    pub fn unsupported(text: impl Into<String>) -> Self {
         Self::Unsupported(text.into())
     }
 

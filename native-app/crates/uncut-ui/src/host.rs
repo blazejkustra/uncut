@@ -8,8 +8,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use uncut_core::Timeline;
-use uncut_model::{Id, Modules, Theme};
+use uncut_media::capture::Recorder;
+use uncut_model::{Id, Item, Modules, Project, Theme};
 use uncut_protocol::Client;
+use uncut_script::FoundElements;
 
 pub use uncut_core::clip_box::Rect;
 pub use uncut_engine::{
@@ -98,6 +100,21 @@ pub trait Ear: Send + Sync {
     fn outline(&self, sound: &str, slices: usize) -> Option<Vec<f32>>;
 }
 
+/// Where the takes of a project go. Calls are short and may come from any thread.
+pub trait TakeFolders: Send + Sync {
+    /// The folder of a take with several files, or the one for all takes.
+    fn make(&self, project: &Path, take: Option<&str>) -> Result<PathBuf, String>;
+    /// A take that isn't kept: its folder or its file.
+    fn remove(&self, take: &Path);
+}
+
+/// What a window records this Mac with.
+#[derive(Clone)]
+pub struct Studio {
+    pub recorder: Arc<dyn Recorder>,
+    pub folders: Arc<dyn TakeFolders>,
+}
+
 /// Everything one window works with.
 pub struct Outside {
     pub client: Arc<dyn Client>,
@@ -107,6 +124,7 @@ pub struct Outside {
     pub artwork: Arc<dyn Artwork>,
     pub host: Rc<dyn WindowHost>,
     pub ear: Arc<dyn Ear>,
+    pub studio: Studio,
     pub player: MakePlayer,
     /// What ends with the window, after everything else of it.
     pub kept: Box<dyn Any>,
@@ -122,6 +140,8 @@ pub trait WindowHost: uncut_engine::WindowHost {
     /// Also grows the window to it.
     fn set_least_size(&self, window: WindowView, size: (f64, f64));
     fn show_without_focus(&self, window: WindowView);
+    /// What macOS calls the window.
+    fn window_number(&self, window: WindowView) -> Option<u32>;
     /// Returns where the folder is in the Bin.
     fn move_to_bin(&self, folder: &Path) -> Result<PathBuf, String>;
     #[cfg(feature = "driver")]
@@ -163,6 +183,12 @@ pub trait Artwork: Send + Sync {
     /// Makes the frames along a media that `frame` had to replace. True when they are there.
     fn make_frames(&self, media: &str) -> bool;
     fn peaks(&self, media: &str) -> Option<Peaks>;
+    /// Of a media of any project, by its id in the list of recent media.
+    fn recent(&self, id: &str) -> Option<Pixels>;
+    /// Of a second of a clip that the search in the footage found.
+    fn moment(&self, fingerprint: &str, second: u32) -> Option<Pixels>;
+    /// The elements in the script of a graphic, without what the item changes. Blocks.
+    fn elements(&self, project: &Arc<Project>, item: &Item) -> Result<FoundElements, String>;
     /// None where nothing can draw a frame.
     fn grab(&self) -> Option<Box<dyn Grab>>;
     /// What a recent project looks like, without opening it.

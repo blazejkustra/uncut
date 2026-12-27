@@ -150,7 +150,7 @@ impl Grabber {
             let library = Arc::clone(&self.library);
             Artists {
                 fonts: brand,
-                planner: Planner::new(Arc::clone(&fonts)),
+                planner: Planner::new(Arc::clone(&fonts)).seeing(Arc::clone(&library)),
                 performer: Performer::new(library, fonts, Patience::Export),
             }
         });

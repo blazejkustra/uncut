@@ -320,6 +320,7 @@ impl Team {
             compacted: None,
             redone_at: None,
             agent_id: Some(accepted.agent.clone()),
+            thread_start: member.thread_start.clone(),
         };
         member.turns.push(Held::new(turn, revision));
         let is_queued = member.queued.as_ref().is_some_and(|queued| {

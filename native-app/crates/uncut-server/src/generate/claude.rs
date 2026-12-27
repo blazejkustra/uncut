@@ -1,4 +1,4 @@
-//! Drawings by the user's own Claude Code, asked once and without tools.
+//! Drawings and animations by the user's own Claude Code, asked without tools.
 
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -12,9 +12,12 @@ use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 use uncut_agent::environment::{Environment, give};
 use uncut_compat::text::first_units;
-use uncut_plugins::generators::Draws;
+use uncut_plugins::generators::drawn::script_in;
+use uncut_plugins::generators::{Draws, Film, Status};
 use uncut_plugins::{Group, Guard};
 
+use super::animate;
+use crate::exports::Drawer;
 use crate::plugins::Programs;
 
 const LONGEST: Duration = Duration::from_secs(4 * 60);
@@ -23,13 +26,17 @@ const LONGEST_REASON: usize = 300;
 const NOT_INSTALLED: &str = "Claude Code isn't installed: the SVG generator writes its pictures \
                              with your Claude Code (Settings shows how to install it).";
 
+const NO_SCRIPT: &str =
+    "Claude's answer had no animation in it. Try again, or say more about what to draw.";
+
 pub(super) struct Claude {
     programs: Arc<Programs>,
+    drawer: Drawer,
 }
 
 impl Claude {
-    pub fn new(programs: Arc<Programs>) -> Self {
-        Self { programs }
+    pub fn new(programs: Arc<Programs>, drawer: Drawer) -> Self {
+        Self { programs, drawer }
     }
 }
 
@@ -44,13 +51,43 @@ impl Draws for Claude {
         Box::pin(async move {
             tokio::select! {
                 () = cancel.cancelled() => Err("Cancelled.".into()),
-                answer = tokio::time::timeout(LONGEST, ask(&programs, &question, rules)) => {
-                    let too_late = || Err("Claude didn't answer in 4 minutes.".into());
-                    answer.unwrap_or_else(|_| too_late())
-                }
+                answer = ask_in_time(&programs, &question, rules) => answer,
             }
         })
     }
+
+    fn animate(
+        &self,
+        film: Film,
+        status: Status,
+    ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> {
+        let (programs, drawer) = (Arc::clone(&self.programs), self.drawer.clone());
+        Box::pin(async move {
+            if let Some(script) = &film.script {
+                return animate::draw(&drawer, &film, script, &status).await;
+            }
+            status("Claude writes it…");
+            let rules = animate::rules();
+            let script = script_of(&programs, &animate::question(&film), &rules).await?;
+            let Err(problem) = animate::draw(&drawer, &film, &script, &status).await else {
+                return Ok(());
+            };
+            status("Claude corrects it…");
+            let question = animate::question_again(&film, &script, &problem);
+            let script = script_of(&programs, &question, &rules).await?;
+            animate::draw(&drawer, &film, &script, &status).await
+        })
+    }
+}
+
+async fn script_of(programs: &Programs, question: &str, rules: &str) -> Result<String, String> {
+    let answer = ask_in_time(programs, question, rules).await?;
+    script_in(&answer).ok_or_else(|| NO_SCRIPT.into())
+}
+
+async fn ask_in_time(programs: &Programs, question: &str, rules: &str) -> Result<String, String> {
+    let answer = tokio::time::timeout(LONGEST, ask(programs, question, rules)).await;
+    answer.unwrap_or_else(|_| Err("Claude didn't answer in 4 minutes.".into()))
 }
 
 async fn ask(programs: &Programs, question: &str, rules: &str) -> Result<String, String> {

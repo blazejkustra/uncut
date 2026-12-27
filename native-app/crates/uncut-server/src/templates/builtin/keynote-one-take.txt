@@ -1,0 +1,86 @@
+---
+name: Keynote one take
+description: A product launch film rebuilt from the product's own UI: one unbroken take, a person asks and the AI does the editing, the camera pushes in so each moment fills the frame, on the beat.
+---
+
+<inputs>
+Everything the film needs is in this project. Use only what is listed here; don't invent anything and don't stop to ask.
+- Project: {{project}}
+- The request typed on screen at the open, word for word (it is the user's own ask; edit it here before sending if you like):
+  "Create a promo video for {{product|the product}} from this {{footage-kind}}"
+  If it says just "footage", you may name the footage by what the clips show once you've looked at them (drone footage, a screen recording, product shots); change nothing else in it.
+- Canvas: {{canvas}}. Length: {{length|the song's length}}.
+- Song: {{music}}
+- Beat grid: {{grid}}
+- Footage (every file appears at least once):
+{{footage}}
+- Brand: {{kit}}
+- The product's real screens. Open and study each one before drawing anything; the film is rebuilt from them:
+{{screens}}
+</inputs>
+
+<look>
+Rebuild the interface as flat vector graphics, measured from the screenshots: the same layout, proportions, labels and icons. Never approximate it from memory. UI labels are copied verbatim from the screenshots (if the model picker reads "Claude Default" with the Claude mark before it, it says exactly that); if a label doesn't fit, reframe or resize the element, never rename or truncate it.
+- Colours by role. The accent marks only the one thing selected or active at a time:
+{{palette}}
+- Type: {{fonts}}. Interface labels in the body face, timecodes and numbers in the mono face if the kit has one, big statements in the heading face with tight tracking.
+- Logos: {{logos}}. Placed as files, never traced or recoloured.
+- The model picker under the composer, when the product has one, shows the model's name with Claude's mark before it: {{claude-mark}}.
+- How this product's interface is built and what to show, from the kit. Follow its look exactly; the words, counts and results it quotes are examples, not a script (see Honesty below):
+{{look}}
+</look>
+
+<direction>
+A launch reveal told only with the product's own interface, in one unbroken take. Nothing cuts and nothing fades: every scene is made from a piece of the one before it. A button swells into a panel, a card becomes a row, a row stretches into a clip, a preview grows until it is the whole frame.
+It must look like AI is editing. The cursor is the person, and it appears only where a person acts: typing the request into the composer and pressing send at the open, and pressing Export at the end. There it travels on an eased arc, settles, then types or clicks, and what it touched answers on that beat. After its last human act (the Export click) the cursor leaves the frame on its own motion, gliding off an edge or fading itself out (never a fade of the scene), and stays gone through the render, the logo and the close; it comes back only if the loop needs it on frame 0, at the same spot as on the first frame. Everything in between is the agent's work and happens with no cursor on screen: a step line of the agent ticks in, and on the next beat the edit it names appears by itself (a clip lands, a trim tightens, a look washes over the footage, a caption or a title writes itself in). Every change answers a step line; nothing moves without a visible cause.
+The camera behaves like a screen-recording zoom: it pushes in until the moment that matters fills most of the frame, glides to the next one, and pulls back to the whole window at most once, for one bar, to show where things live. The cursor, while it is on screen, scales with it.
+Readability floor, judged at phone size: any word the viewer has to read is at least 3 % of the frame's height on screen. The typed request is the biggest type in the film until the logo: the composer spans the frame's width and its text is at least 6 % of the frame's height. Whole windows at desktop scale with 1 % text are scenery, never the message; push in instead.
+Every frame is full. The panel the camera is on always holds real content: no stretch of empty panel, no lone icon on a blank field, no dark frame waiting for the next thing.
+Honesty: show only what the product has and what this run really did. Labels come from the screenshots. Numbers come from the inputs above (how many files, the song's length, the canvas) or from your own work in this turn (the beats of the storyboard you wrote). Labels, counts and results quoted in the kit's notes show the style only; the words and numbers on screen come from this run. Never show an outcome that hasn't happened: the critic's review comes after the film exists, so show it starting (its criteria rows appearing, bars beginning to fill), never a verdict, a final score or a made-up percentage. The export at the end may run to the product's own saved message, with no invented file size or time.
+</direction>
+
+<structure>
+Plan in bars of the beat grid: count the bars below on the measured grid, start on a downbeat, change something on every beat and make one big change per bar.
+1. Open, bars 1 to 2: the composer (or the product's first screen if it has none) fills the frame's width, already moving on frame 0. The cursor clicks into it and the request from the inputs is typed in big type, a word or two per beat, exactly as written: a user's plain ask, never edit instructions or a description of the film.
+2. Send, bar 3: the cursor clicks send; the send control grows and carries the request into the agent's panel as its first message, landing large with the first step line already ticking under it: never one small bubble in a big empty panel, and the picture behind never drops to black.
+3. Work, bars 4 to 5, no cursor from here: true step lines of this run tick in one per beat, with real counts (the files imported, the brief, the storyboard with its real number of beats). The cards the product has slide in under them. The camera stays pushed in so every line reads.
+4. Build, up to the drop: one bar on the whole window, then a glide to the timeline: a step line names the cut, and the footage snaps onto the track one clip per beat with thumbnail strips, the song draws across with its waveform, the playhead starts to run. Then a dive into the preview that reaches full frame exactly on the drop.
+5. Drop, 2 to 3 bars from {{drop|the drop found in the beat analysis}}: the real footage edge to edge, a new shot every one or two beats, each one arriving as a shape (inset, full bleed, pill, split), never as a cut. Only the best stretch of each clip.
+6. Features, 2 to 3 bars: the footage shrinks back into the preview and one shape travels through 2 to 4 of the product's features, each a beat or two, each shown as the agent using it on this project: its step line ticks in, then the result fills the frame. Pick only what the product really has (its screens, or the kit's about and notes, name it) and what reads as motion at phone size and says the product's value at a glance. Good picks, when the product has them:
+   - a look or effect visibly changing the footage (the plain shot, then the graded one)
+   - captions appearing word by word on the video
+   - a title or text animating in over the footage
+   - clips trimming or snapping onto the timeline on the beat (if not already shown in the build)
+   - the agent's review starting, its criteria rows appearing and their bars beginning to fill
+   - one undo putting a whole turn back
+   Steer away from dense panels and forms (settings, mixer faders, brand kit forms, file lists, capture setup) unless one is a single big, legible moment.
+7. Close, the last 2 to 3 bars: the cursor comes back for the one last human act: it clicks Export, the product's export control answers, the progress runs and lands on its saved message. Then the last thing on screen folds into the logo while the tagline {{tagline|(none in the kit: leave it out)}} and {{url|(no URL in the kit: leave it out)}} rise out of a mask line, landing on the last downbeat. The logo never sits alone on an empty frame for more than a beat. Once Export is pressed the cursor glides off the frame (or fades itself out) and isn't seen through the render, the logo and the close. The last frame equals the first (the empty composer, and the cursor only if frame 0 has it, at the same spot), so the film loops.
+</structure>
+
+<never>
+Crossfades, blur-ins, fades from or to black, brightness ramps that develop an image, 3D flips, particles, glows, lens flares, gradients on interface chrome, a theme the product doesn't use, panels, buttons or features missing from the screenshots, invented numbers, quotes or results, a hold over a second, near-empty frames, text too small for a phone, anything that looks like a stock template. And from the kit:
+{{avoid}}
+</never>
+
+<build>
+- One graphic at the canvas size for the whole film: a script in `graphics/` whose `render(t)` gives the nodes of any moment from t alone. Nothing is carried over from the frame before.
+- Motion settles on `spring`. A property that is moved several times is the sum of one spring per move, each starting at its own time, so every frame stands alone.
+- Typing is computed from t as well: show `text.slice(0, n)` with n a function of t, and the caret blinks on the grid.
+- Clips landing on the timeline put their left and right edges on slightly different springs, so they stretch as they arrive.
+- Footage goes in as `footage` nodes with the media's id and the second to show. Uncut decodes it at the size it is drawn.
+- The interface is built from the `ui` parts where they fit, and from plain nodes where the screenshots differ.
+- The song only, no sound effects unless asked, mastered around -14 LUFS.
+- Leave the finished film on the timeline with the song under it, at the length above.
+</build>
+
+<gotchas>
+- A shape that grows to fill the frame must overshoot the corners and take about a third of a second to get there; a fill that completes in one frame reads as a cut.
+- Text that changes while its shape morphs belongs in a group with `clip`, or it spills out.
+- While the cursor is on screen it stays inside the frame and above everything else; between send and Export, and after the Export click, it is gone, not parked by the button or in a corner.
+- Compare the first and last frames, cursor included; any difference shows as a jump when the film loops.
+- If you're not sure the product has something, leave it out.
+</gotchas>
+
+<start>
+Don't ask questions; decide. First write the beat map: one line per bar with its time on the grid, what is on screen, what causes each change (the cursor, or the agent step line that names it) and where the camera is. Render four stills (the open with the request typed, the agent's work, the drop, the close) and check each against the readability floor and this brief. Then build the whole film, render a still per beat, scan for one-frame pops (a frame that changes far more than the frames around it) and fix them, and finish with the film and the song on the timeline.
+</start>

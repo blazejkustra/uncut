@@ -13,6 +13,7 @@ use uncut_media::{
 };
 
 pub use self::picture::NativePicture;
+pub(crate) use self::picture::copy_grey;
 use self::reader::VideoReader;
 use self::session::{Format, Session};
 use crate::still::StillReader;

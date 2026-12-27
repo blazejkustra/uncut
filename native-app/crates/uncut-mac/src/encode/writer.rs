@@ -179,7 +179,7 @@ impl Writer {
     }
 }
 
-fn sound_settings(bitrate: u32) -> Retained<NSDictionary<NSString, AnyObject>> {
+pub(crate) fn sound_settings(bitrate: u32) -> Retained<NSDictionary<NSString, AnyObject>> {
     let keys = [
         ns_string!("AVFormatIDKey"),
         ns_string!("AVSampleRateKey"),
@@ -197,7 +197,7 @@ fn sound_settings(bitrate: u32) -> Retained<NSDictionary<NSString, AnyObject>> {
 }
 
 /// The reason often lies one deeper.
-fn problem_of(error: &NSError) -> MediaError {
+pub(crate) fn problem_of(error: &NSError) -> MediaError {
     let mut reason = error.localizedDescription().to_string();
     let mut next = Some(error.retain());
     while let Some(error) = next {

@@ -4,10 +4,11 @@ use std::{fs, io};
 
 use serde_json::json;
 
-use super::{ClaudeSkill, text};
+use super::{ClaudeSkill, OF_PROJECT, files, text};
 
 /// Writes the skills as plugins into `root`: a folder for each plugin with its manifest and its
-/// skills, and links to the skills' other files. The folders of the plugins.
+/// skills, and links to the skills' other files. A project's skills get copies, so that a link in
+/// them leads nowhere. The folders of the plugins.
 pub fn write_plugins(root: &Path, skills: &[ClaudeSkill]) -> io::Result<Vec<PathBuf>> {
     let mut plugins: Vec<PathBuf> = Vec::new();
     for skill in skills {
@@ -32,6 +33,9 @@ fn write_skill(to: &Path, skill: &ClaudeSkill) -> io::Result<()> {
     fs::create_dir(to)?;
     let text = text::plain(&skill.text, &skill.name, skill.is_own());
     fs::write(to.join("SKILL.md"), text)?;
+    if skill.plugin == OF_PROJECT {
+        return files::copy(&files::read(&skill.folder), &skill.folder, to);
+    }
     for entry in fs::read_dir(&skill.folder)?.flatten() {
         let name = entry.file_name();
         if !name.eq_ignore_ascii_case("skill.md") {

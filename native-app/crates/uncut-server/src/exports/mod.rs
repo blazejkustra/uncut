@@ -4,6 +4,7 @@
 mod checks;
 mod child;
 mod loudness;
+mod movie;
 mod order;
 mod system;
 mod worker;
@@ -33,6 +34,7 @@ use crate::refusals;
 use crate::service::{Core, Hub, Order, ShownProject};
 
 pub(crate) use self::loudness::measure_loudness;
+pub(crate) use self::movie::{Drawer, Movie};
 pub(crate) use self::system::platform_with;
 pub use self::worker::run_as_export_worker;
 
@@ -251,6 +253,11 @@ impl Line {
             Err(NoCopy::Cancelled) => return Told::Cancelled,
             Err(NoCopy::Failed(message)) => return Told::Failed { message },
         };
+        match self.ready_vision(work, news) {
+            Ok(()) => {}
+            Err(NoCopy::Cancelled) => return Told::Cancelled,
+            Err(NoCopy::Failed(message)) => return Told::Failed { message },
+        }
         child::run(
             &self.program,
             &self.tools_path,
@@ -274,6 +281,21 @@ impl Line {
         let folder = &work.order.folder;
         self.copies
             .ready_backwards(folder, &work.project, &work.cancel, &mut on_next)
+    }
+
+    /// Has people and faces found that the preview hasn't got to yet.
+    fn ready_vision(&self, work: &Work, news: &mut News) -> Result<(), NoCopy> {
+        let mut on_next = |done: usize, all: usize| {
+            let step = ExportStep {
+                kind: ExportStepKind::Vision,
+                done: Some(done as f64),
+                total: Some(all as f64),
+            };
+            news.tell(Told::Preparing { step });
+        };
+        let folder = &work.order.folder;
+        self.copies
+            .ready_vision(folder, &work.project, &work.cancel, &mut on_next)
     }
 
     /// False for a job that was cancelled while it waited.

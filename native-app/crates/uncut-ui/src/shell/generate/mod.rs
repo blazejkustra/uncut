@@ -1,5 +1,6 @@
 //! The library's Generate section: what to make, with what, and what it costs.
 
+mod again;
 mod options;
 mod work;
 
@@ -9,20 +10,20 @@ use gpui::{
     IntoElement, ParentElement as _, Render, Role, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled as _, Task, Window, div, px,
 };
-use gpui_kit::component::input::{Enter, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{Enter, InputEvent, Textarea, TextareaState};
 use uncut_protocol::{GenerateKind, GenerateOptions, GenerateRequest, GeneratorInfo, KeyProvider};
 
+pub use self::again::draft_of;
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::making::{
     Making, about, cost, first_length, is_same, is_voiceover, name_of, options_of, runs,
-    service_name,
 };
 use crate::parts::{
-    Button, Look as _, Scrollbar, Segments, TextField, bottom_fade, icon, nothing, ring, words,
+    Button, Look as _, Scrollbar, Segments, bottom_fade, icon, nothing, ring, words,
 };
-use crate::settings::{Page, open_settings};
-use crate::setup::{Secret, SetupOrder, machine, order};
+use crate::setup::machine;
+use crate::shell::key_form::KeyForm;
 use crate::theme;
 
 const SIDE: f32 = 16.0;
@@ -44,7 +45,7 @@ pub struct Generate {
     options: GenerateOptions,
     /// A voiceover goes on the timeline at the playhead.
     places_voice: bool,
-    key: Entity<InputState>,
+    key: Entity<KeyForm>,
     scroll: ScrollHandle,
     clock: Option<Task<()>>,
     /// The newest job, and whether it still runs.
@@ -61,6 +62,10 @@ impl Generate {
         })
         .detach();
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
+        cx.subscribe_in(&models.desk, window, |this, _, ask, window, cx| {
+            this.answer(ask, window, cx);
+        })
+        .detach();
         cx.observe(&machine(cx), |_, _, cx| cx.notify()).detach();
         let prompt = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -73,17 +78,7 @@ impl Generate {
             }
         })
         .detach();
-        let key = cx.new(|cx| {
-            InputState::new(window, cx)
-                .placeholder("Paste the key")
-                .masked(true)
-        });
-        cx.subscribe_in(&key, window, |this, _, event, window, cx| match event {
-            InputEvent::PressEnter { .. } => this.store_key(window, cx),
-            InputEvent::Change => cx.notify(),
-            _ => {}
-        })
-        .detach();
+        let key = cx.new(|cx| KeyForm::new(KeyProvider::OpenAi, window, cx));
         Self {
             models,
             making,
@@ -150,7 +145,7 @@ impl Generate {
     fn choose(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.chosen = Some(id);
         self.start_over();
-        self.key.update(cx, |key, cx| key.set_value("", window, cx));
+        self.key.update(cx, |key, cx| key.clear(window, cx));
         self.show_example(window, cx);
         cx.notify();
     }
@@ -241,17 +236,6 @@ impl Generate {
         }
     }
 
-    fn store_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let provider = self.generator(cx).and_then(|it| it.provider);
-        let key = self.key.read(cx).value().trim().to_string();
-        self.key.update(cx, |key, cx| key.set_value("", window, cx));
-        if let Some(service) = provider.map(service_id).filter(|_| !key.is_empty()) {
-            let key = Secret(key);
-            order(SetupOrder::StoreKey { service, key }, cx);
-        }
-        cx.notify();
-    }
-
     fn kinds(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let view = cx.entity();
         let names = KINDS.map(|(_, name)| (name.into(), SharedString::default()));
@@ -316,60 +300,6 @@ impl Generate {
             .gap(px(2.0))
             .children(rows)
             .into_any_element()
-    }
-
-    /// The key of the service, pasted where it is missing.
-    fn missing_key(
-        &self,
-        provider: KeyProvider,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let service = service_name(provider);
-        let is_empty = self.key.read(cx).value().trim().is_empty();
-        let save = Button::secondary("save-key", "Save")
-            .disabled(is_empty.then_some("Paste the key first"))
-            .on_press(cx.listener(|this, _, window, cx| this.store_key(window, cx)));
-        let row = div()
-            .flex()
-            .gap(px(6.0))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(TextField::new(format!("Key for {service}"), &self.key)),
-            )
-            .child(save);
-        let state = machine(cx).read(cx).state().clone();
-        let problem = state.problem.as_ref().map(|problem| {
-            words(problem.text.clone(), theme::SMALL, theme::ERROR).whitespace_normal()
-        });
-        let text = format!("Uses your own {service} key. It goes to {service} alone.");
-        let all = Button::quiet("all-keys", "All keys")
-            .size(theme::SMALL)
-            .height(theme::DENSE)
-            .on_press(|_, _, cx| open_settings(Page::Agent, cx));
-        div()
-            .id("missing-key")
-            .role(Role::Group)
-            .aria_label(format!("{service} key"))
-            .flex()
-            .flex_col()
-            .gap(px(6.0))
-            .child(row)
-            .children(problem)
-            .child(
-                div()
-                    .flex()
-                    .items_start()
-                    .gap(px(4.0))
-                    .child(
-                        words(text, theme::SMALL, theme::TEXT_3)
-                            .whitespace_normal()
-                            .flex_1()
-                            .min_w_0(),
-                    )
-                    .child(all),
-            )
     }
 
     fn field(
@@ -448,7 +378,11 @@ impl Generate {
             };
         };
         let missing = generator.provider.filter(|_| !generator.ready);
-        let missing = missing.map(|provider| self.missing_key(provider, cx).into_any_element());
+        let missing = missing.map(|provider| {
+            self.key
+                .update(cx, |key, cx| key.ask_for(provider, window, cx));
+            self.key.clone()
+        });
         let options = self.options(&generator, cx);
         div()
             .flex()
@@ -481,19 +415,10 @@ impl Generate {
     }
 }
 
-fn service_id(provider: KeyProvider) -> &'static str {
-    match provider {
-        KeyProvider::OpenAi => "openai",
-        KeyProvider::Google => "google",
-        KeyProvider::ElevenLabs => "elevenlabs",
-        KeyProvider::Freesound => "freesound",
-    }
-}
-
 fn example(kind: GenerateKind) -> &'static str {
     match kind {
         GenerateKind::Image => "A phone on a desk, soft light",
-        GenerateKind::Video => "A logo drawing itself on a dark background",
+        GenerateKind::Video => "A logo drawing itself",
         GenerateKind::Audio => "A short whoosh as a card slides in",
     }
 }

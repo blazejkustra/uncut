@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use uncut_core::Timeline;
+use uncut_core::vision::Need;
 use uncut_media::{
     Cancel, Decoders, Frame, FrameSource, LaneOptions, MediaAddress, MediaError, MediaTime,
     first_able,
@@ -20,6 +21,7 @@ use crate::files::Files;
 use crate::graphics::{Blur, Inserts, Trouble, ended, sentence_of, wait_for};
 use crate::plan::Wanted;
 use crate::player::cast::{Part, on_screen};
+use crate::seen::Unseen;
 use crate::{EngineError, MediaLibrary, Performance, Planner, Platform};
 
 /// Frames kept ready of a clip that shows, and of one that comes.
@@ -106,7 +108,7 @@ impl<'a> Pictures<'a> {
             library: library.as_ref(),
             files: Arc::clone(files),
             decoders,
-            planner: Planner::new(fonts),
+            planner: Planner::new(fonts).seeing(Arc::clone(library)),
             times,
             texts: drawings.by_media(),
             coming: coming.collect(),
@@ -147,6 +149,7 @@ impl<'a> Pictures<'a> {
         if let Some((item, message)) = planned.problems.into_iter().next() {
             return Err(EngineError::Graphic { item, message });
         }
+        self.check_seen(&planned.unseen)?;
         let mut frames = FrameSet::default();
         for wanted in planned.pictures {
             if let Some(picture) = self.decode(&wanted, frame, cancel)? {
@@ -160,6 +163,25 @@ impl<'a> Pictures<'a> {
             cancel,
         )?;
         Ok((planned.plan, frames))
+    }
+
+    /// A face that should be blurred mustn't show. A background that stays is only told about.
+    fn check_seen(&mut self, unseen: &[Unseen]) -> Result<(), EngineError> {
+        for Unseen { item, needs } in unseen {
+            let name = self.name_of(item);
+            if *needs == Need::Faces {
+                return Err(EngineError::Refused(format!(
+                    "The faces in {name} couldn't be found, so they can't be blurred. Turn the \
+                     face blur off to export without it."
+                )));
+            }
+            if self.left_out.insert(item.clone()) {
+                self.warnings.push(format!(
+                    "The background of {name} couldn't be removed, so it shows."
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// A graphic whose file can't be read is left out, and the video is made without it. `Edit` names

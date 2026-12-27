@@ -10,10 +10,10 @@ use uncut_model::{Media, Project};
 use uncut_protocol::{ProxyPhase, ProxyState, ReversedPart};
 
 use super::runs::Runs;
-use super::table::{Copy, Needed};
+use super::table::{Copy, Needed, Turn};
 
 impl Copy for BackwardsCopy {
-    const GOES_LAST: bool = false;
+    const TURN: Turn = Turn::Backwards;
 
     fn is(&self, other: &Self) -> bool {
         self == other

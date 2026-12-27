@@ -5,10 +5,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use image::{ImageFormat, RgbImage};
 use uncut_core::Timeline;
-use uncut_engine::MediaLibrary as _;
+use uncut_engine::{Inspector, MediaLibrary as _};
 use uncut_media::{Filmstrip, MediaAddress, MediaKind, Poster, StripLayout, find_poster};
-use uncut_model::{JsonField as _, Media, Project, Theme};
-use uncut_server::Footage;
+use uncut_model::{Item, JsonField as _, Media, Project, Theme};
+use uncut_script::FoundElements;
+use uncut_server::{Footage, LibraryPictures};
 use uncut_ui::host::{Artwork, Found, Grab, Peaks, Pixels, ProjectCard};
 
 use super::{captions, stills, vector};
@@ -25,14 +26,16 @@ struct Strip {
 
 pub struct Footages {
     footage: Footage,
+    library: LibraryPictures,
     /// The last one used is last.
     strips: Mutex<Vec<Arc<Strip>>>,
 }
 
 impl Footages {
-    pub fn new(footage: Footage) -> Self {
+    pub fn new(footage: Footage, library: LibraryPictures) -> Self {
         Self {
             footage,
+            library,
             strips: Mutex::default(),
         }
     }
@@ -115,6 +118,20 @@ impl Artwork for Footages {
             per_second: peaks.per_second,
             values: Arc::new(peaks.values),
         })
+    }
+
+    fn recent(&self, id: &str) -> Option<Pixels> {
+        read(&self.library.recent(id)?)
+    }
+
+    fn moment(&self, fingerprint: &str, second: u32) -> Option<Pixels> {
+        let picture = self.library.moment(fingerprint, second)?;
+        let picture = image::load_from_memory_with_format(&picture, ImageFormat::Jpeg).ok()?;
+        Some(pixels(&picture.into_rgb8()))
+    }
+
+    fn elements(&self, project: &Arc<Project>, item: &Item) -> Result<FoundElements, String> {
+        Inspector::new(Arc::new(self.footage.clone())).elements(project, item)
     }
 
     fn grab(&self) -> Option<Box<dyn Grab>> {

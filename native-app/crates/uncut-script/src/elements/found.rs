@@ -46,6 +46,8 @@ pub struct FoundElements {
     pub elements: Vec<GraphicElement>,
     /// Why the graphic stays one block, in words for the UI.
     pub reason: Option<&'static str>,
+    /// What the graphic is drawn with, its script's own values included.
+    pub props: serde_json::Map<String, serde_json::Value>,
 }
 
 const ONE_BLOCK: &str = "This graphic has no elements with an id that come and go, so it stays one block. Edit it as a whole, or ask the agent to rebuild it with separate elements.";
@@ -94,7 +96,10 @@ pub fn found_elements(script: &Script) -> Result<FoundElements, ScriptError> {
         };
         Some([start, end])
     };
-    Ok(listed(&list.seen, span, frames))
+    Ok(FoundElements {
+        props: script.props(),
+        ..listed(&list.seen, span, frames)
+    })
 }
 
 #[derive(Default)]
@@ -234,12 +239,12 @@ fn listed(all: &[Seen], span: impl Fn(&Seen) -> Option<Span>, duration: f64) -> 
     if timed.count() >= 2 {
         return FoundElements {
             elements,
-            reason: None,
+            ..FoundElements::default()
         };
     }
     FoundElements {
-        elements: Vec::new(),
         reason: Some(ONE_BLOCK),
+        ..FoundElements::default()
     }
 }
 

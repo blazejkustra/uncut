@@ -5,11 +5,11 @@ use std::collections::HashMap;
 use gpui::{Context, Entity};
 use uncut_model::Id;
 
-use crate::preferences::{on_preferences, preferences};
+use crate::preferences::{LaneHeights, on_preferences, prefer, preferences};
 use crate::timeline::board::{Board, LaneKind};
 use crate::timeline::curves::Curve;
 use crate::timeline::geometry::{
-    CURVE_LANE, LANE_HEIGHTS, LaneSize, Rows, Scale, ZoomRange, is_empty, scroll_limit,
+    LANE_HEIGHTS, LaneRoom, LaneSize, Rows, Scale, ZoomRange, is_empty, scroll_limit,
 };
 use crate::tool_keys::ToolKeys;
 
@@ -40,8 +40,12 @@ pub struct Stage {
     pub linking: bool,
     pub lane_size: LaneSize,
     heights: HashMap<Id, f32>,
+    /// The folder of the open project, for what is kept of each.
+    project: Option<String>,
     /// The lanes of keys that are open under each track.
     curves: HashMap<Id, Vec<Curve>>,
+    /// What the rows of elements take under each track.
+    element_rooms: HashMap<Id, f32>,
     pub picked: Option<PickedKey>,
     /// Points per frame. `None` fits the project.
     zoom: Option<f64>,
@@ -66,7 +70,9 @@ impl Default for Stage {
             linking: true,
             lane_size: LaneSize::Medium,
             heights: HashMap::new(),
+            project: None,
             curves: HashMap::new(),
+            element_rooms: HashMap::new(),
             picked: None,
             zoom: None,
             scroll: 0.0,
@@ -117,13 +123,18 @@ impl Stage {
     }
 
     /// Forgets what belonged to the project before.
-    pub fn switch(&mut self, end: f64, cx: &mut Context<Self>) {
+    pub fn switch(&mut self, project: Option<String>, end: f64, cx: &mut Context<Self>) {
+        let mut kept = preferences(cx).lane_heights.iter();
+        let kept = kept.find(|it| Some(&it.project) == project.as_ref());
+        let kept = kept.cloned().unwrap_or_default();
         *self = Self {
             tool: self.tool,
             keys: self.keys.clone(),
             snapping: self.snapping,
             linking: self.linking,
-            lane_size: self.lane_size,
+            lane_size: kept.size,
+            heights: kept.own,
+            project,
             width: self.width,
             height: self.height,
             end,
@@ -143,10 +154,12 @@ impl Stage {
         }
     }
 
+    /// While the window draws, when nobody hears of a change: they are told right after.
     pub fn set_size(&mut self, width: f32, height: f32, cx: &mut Context<Self>) {
         if (self.width, self.height) != (width, height) {
             (self.width, self.height) = (width, height);
-            cx.notify();
+            let stage = cx.entity();
+            cx.defer(move |cx| stage.update(cx, |_, cx| cx.notify()));
         }
     }
 
@@ -165,10 +178,18 @@ impl Stage {
     }
 
     pub fn rows(&self, board: &Board) -> Rows {
-        Rows::with_curves(board.lanes.iter().map(|lane| {
-            let height = self.lane_height(lane.id(), lane.kind);
-            (height, self.curves(lane.id()).to_vec())
+        Rows::with_room(board.lanes.iter().map(|lane| LaneRoom {
+            height: self.lane_height(lane.id(), lane.kind),
+            elements: self.element_rooms.get(lane.id()).copied().unwrap_or(0.0),
+            curves: self.curves(lane.id()).to_vec(),
         }))
+    }
+
+    pub fn set_element_rooms(&mut self, rooms: HashMap<Id, f32>, cx: &mut Context<Self>) {
+        if self.element_rooms != rooms {
+            self.element_rooms = rooms;
+            cx.notify();
+        }
     }
 
     pub fn curves(&self, track: &str) -> &[Curve] {
@@ -197,8 +218,8 @@ impl Stage {
             return;
         };
         let rows = self.rows(board);
-        let (top, height) = rows.get(lane);
-        let bottom = top + height + self.curves(track).len() as f32 * CURVE_LANE;
+        let top = rows.get(lane).0;
+        let bottom = rows.curve_row(lane, self.curves(track).len()).0;
         let deepest = top.max(0.0);
         self.scroll_y = self.scroll_y.max((bottom - self.height).min(deepest));
     }
@@ -228,9 +249,28 @@ impl Stage {
         cx.notify();
     }
 
+    pub fn grow_lane(&mut self, id: &str, kind: LaneKind, by: f32, cx: &mut Context<Self>) {
+        let height = self.lane_height(id, kind) + by;
+        self.set_lane_height(id, Some(height), cx);
+        self.keep_heights(cx);
+    }
+
+    pub fn keep_heights(&self, cx: &mut Context<Self>) {
+        let Some(project) = self.project.clone() else {
+            return;
+        };
+        let heights = LaneHeights {
+            project,
+            size: self.lane_size,
+            own: self.heights.clone(),
+        };
+        prefer(cx, |it| it.keep_lane_heights(heights));
+    }
+
     pub fn set_lane_size(&mut self, size: LaneSize, cx: &mut Context<Self>) {
         self.lane_size = size;
         self.heights.clear();
+        self.keep_heights(cx);
         cx.notify();
     }
 

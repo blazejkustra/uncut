@@ -214,6 +214,22 @@ fn the_rate_is_the_most_used_duration_over_all_runs() {
 }
 
 #[test]
+fn a_recording_that_was_cut_off_has_all_its_fragments() {
+    let tables = [hevc_entry(640, 360, 1), stts(&[30, 1000])];
+    let head = cat(&[tkhd(1, UPRIGHT, 640, 360), elst(&[(1000, 0)])]);
+    let track = trak(head, mdhd(30_000, 30_000), b"vide", &tables);
+    let defaults = full(b"trex", 0, &longs(&[1, 1, 1000, 0, 0]));
+    let movie = [mvhd(1000, 1000, 0), track, atom(b"mvex", &defaults)];
+    let runs = [
+        full(b"tfhd", 0, &longs(&[1])),
+        full(b"trun", 0, &longs(&[30])),
+    ];
+    let fragment = atom(b"moof", &atom(b"traf", &cat(&runs)));
+    let file = cat(&[file(b"iso6", &movie), fragment.clone(), fragment]);
+    assert_eq!(probe(&file).unwrap().duration_seconds, Some(3.0));
+}
+
+#[test]
 fn fragments_give_the_length_and_the_rate() {
     let tables = [hevc_entry(640, 360, 1), stts(&[])];
     let head = tkhd(1, UPRIGHT, 640, 360);

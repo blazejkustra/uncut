@@ -7,30 +7,40 @@ use gpui::{
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 
+use super::framing::Framing;
 use super::volume::Volume;
 use crate::assets::Icon;
 use crate::commands::{run, seek_edit};
 use crate::desk::Models;
-use crate::keymap::Command;
+use crate::keymap::{Command, key_for};
 use crate::number::{leading_zeros, timecode_text, typed_time};
-use crate::parts::{Button, Item, Look as _, Popups, TextField, go_home, ring, words};
+use crate::parts::{Button, Entry, Item, Look as _, Popups, TextField, go_home, ring, words};
 use crate::theme;
 
 pub struct TransportBar {
     models: Models,
-    zoom: Entity<Option<f64>>,
+    framing: Entity<Framing>,
     typing: Option<Entity<InputState>>,
 }
 
 impl TransportBar {
-    pub fn new(models: Models, zoom: Entity<Option<f64>>, cx: &mut Context<Self>) -> Self {
+    pub fn new(models: Models, framing: Entity<Framing>, cx: &mut Context<Self>) -> Self {
         cx.observe(&models.transport, |_, _, cx| cx.notify())
             .detach();
-        cx.observe(&zoom, |_, _, cx| cx.notify()).detach();
+        cx.observe(&framing, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
+        let mut was_on = false;
+        cx.observe(&models.talk, move |_, talk, cx| {
+            let is_on = talk.read(cx).points_at_picture;
+            if was_on != is_on {
+                was_on = is_on;
+                cx.notify();
+            }
+        })
+        .detach();
         Self {
             models,
-            zoom,
+            framing,
             typing: None,
         }
     }
@@ -128,12 +138,12 @@ impl TransportBar {
             .gap(px(7.0))
             .child(
                 Button::icon("previous-edit", Icon::PreviousEdit, "Previous edit")
-                    .key("↑")
+                    .key(key_for(Command::PreviousEdit, cx))
                     .on_press(move |_, _, cx| seek_edit(&back, false, cx)),
             )
             .child(
                 Button::icon("play", face, name)
-                    .key("Space")
+                    .key(key_for(Command::Play, cx))
                     .icon_size(14.0)
                     .height(30.0)
                     .round()
@@ -143,10 +153,25 @@ impl TransportBar {
             )
             .child(
                 Button::icon("next-edit", Icon::NextEdit, "Next edit")
-                    .key("↓")
+                    .key(key_for(Command::NextEdit, cx))
                     .on_press(move |_, _, cx| seek_edit(&next, true, cx)),
             )
             .children(speed)
+    }
+
+    fn point_at_area(&self, cx: &App) -> Button {
+        let is_on = self.models.talk.read(cx).points_at_picture;
+        let talk = self.models.talk.clone();
+        Button::icon(
+            "point-at-area",
+            Icon::Area,
+            "Point the agent at a part of the picture",
+        )
+        .colour(theme::TEXT_2)
+        .selected(is_on)
+        .on_press(move |_, _, cx| {
+            talk.update(cx, |talk, cx| talk.point_at_picture(!is_on, cx));
+        })
     }
 
     fn volume(&self, cx: &App) -> Button {
@@ -178,30 +203,37 @@ impl TransportBar {
     }
 
     fn zoom_menu(&self, cx: &App) -> Button {
-        let zoom = *self.zoom.read(cx);
+        let framing = *self.framing.read(cx);
+        let zoom = framing.zoom;
         let name = |zoom: Option<f64>| match zoom {
             None => "Fit".to_string(),
             Some(zoom) => crate::number::percent(zoom),
         };
-        let choice = self.zoom.clone();
+        let choice = self.framing.clone();
         Button::quiet("zoom-menu", name(zoom))
             .named("Preview size")
             .size(theme::SMALL)
             .colour(theme::TEXT_2)
             .chevron()
             .on_press(move |press, window, cx| {
-                let entries = [None, Some(0.5), Some(1.0), Some(2.0)].map(|it| {
+                let set = |framing: Framing| {
                     let choice = choice.clone();
-                    Item::new(name(it), move |_, cx| {
-                        choice.update(cx, |zoom, cx| {
-                            *zoom = it;
+                    move |_: &mut Window, cx: &mut App| {
+                        choice.update(cx, |now, cx| {
+                            *now = framing;
                             cx.notify();
                         });
-                    })
-                    .checked(it == zoom)
-                    .into()
+                    }
+                };
+                let sizes = [None, Some(0.5), Some(1.0), Some(2.0)];
+                let entries = sizes.map(|it| {
+                    let item = Item::new(name(it), set(framing.zoomed(it)));
+                    item.checked(it == zoom).into()
                 });
-                Popups::menu_above_right(press, entries.into(), window, cx);
+                let guides = Item::new("Guides", set(framing.with_guides(!framing.has_guides)))
+                    .checked(framing.has_guides);
+                let entries = entries.into_iter().chain([Entry::Line, guides.into()]);
+                Popups::menu_above_right(press, entries.collect(), window, cx);
             })
     }
 }
@@ -234,6 +266,7 @@ impl Render for TransportBar {
                     .items_center()
                     .justify_end()
                     .gap(px(8.0))
+                    .child(self.point_at_area(cx))
                     .child(self.volume(cx))
                     .child(self.zoom_menu(cx))
                     .child(self.full_screen(cx))

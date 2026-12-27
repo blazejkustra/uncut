@@ -142,29 +142,10 @@ impl Painter {
             return Ok(None);
         };
         let to_flat = seen.then(region.to_canvas().inverse()).inverse();
-        let Some(Homography([x, y, start])) = to_flat else {
+        let Some(to_flat) = to_flat else {
             return Ok(None);
         };
-        let (left, top) = flat.corner;
-        let row =
-            |[a, b, w]: [f64; 3]| [(a - left * w) as f32, (b - top * w) as f32, w as f32, 0.0];
-        let values = TiltValues {
-            x: row(x),
-            y: row(y),
-            start: row(start),
-        };
-        let (width, height) = region.sheet.size;
-        shop.draw(&Draw {
-            program: Program::Tilt,
-            values: &values,
-            pictures: &[&flat.sheet.view],
-            volume: None,
-            to: &region.sheet.view,
-            format: WORKING,
-            area: [0, 0, width, height],
-            before: Before::EMPTY,
-            blend: Blend::Replace,
-        });
+        seen_through(shop, &flat, &to_flat, &region);
         Ok(Some(region))
     }
 
@@ -290,6 +271,35 @@ impl Painter {
         self.spare.push(inner.scene);
         Ok(inner.region)
     }
+}
+
+/// Draws a flat picture onto a region. `to_flat` leads from the region's pixels to the canvas pixels
+/// of the picture.
+pub(crate) fn seen_through(
+    shop: &mut Workshop,
+    flat: &Region,
+    Homography([x, y, start]): &Homography,
+    region: &Region,
+) {
+    let (left, top) = flat.corner;
+    let row = |[a, b, w]: &[f64; 3]| [(a - left * w) as f32, (b - top * w) as f32, *w as f32, 0.0];
+    let values = TiltValues {
+        x: row(x),
+        y: row(y),
+        start: row(start),
+    };
+    let (width, height) = region.sheet.size;
+    shop.draw(&Draw {
+        program: Program::Tilt,
+        values: &values,
+        pictures: &[&flat.sheet.view],
+        volume: None,
+        to: &region.sheet.view,
+        format: WORKING,
+        area: [0, 0, width, height],
+        before: Before::EMPTY,
+        blend: Blend::Replace,
+    });
 }
 
 /// None for what a plain draw does. The numbers are those of `mixture` in dress.wgsl.

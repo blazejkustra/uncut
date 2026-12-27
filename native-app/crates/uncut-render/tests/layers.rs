@@ -341,3 +341,17 @@ fn a_picture_of_its_own_size_is_untouched() {
     let likeness = likeness(&picture, &common::packed(&shades), 4);
     assert!(likeness.mean < 0.01, "{}", likeness.mean);
 }
+
+#[test]
+fn a_turned_box_lies_turned_about_its_middle() {
+    let red = flat((64, 36), RED);
+    let mut turned = clip("a", [760.0, 440.0, 400.0, 200.0]);
+    turned.motion.rotate = Some(90.0);
+    let picture = drawn(&plan(CANVAS, vec![turned]), &[("a", &red)], CANVAS);
+    for (x, y) in [(960, 540), (870, 540), (960, 350), (960, 730)] {
+        assert!(close(pixel(&picture, x, y), RED, 2), "{x}, {y}");
+    }
+    for (x, y) in [(850, 540), (1070, 540), (960, 330), (960, 750)] {
+        assert_eq!(pixel(&picture, x, y), [0, 0, 0, 255], "{x}, {y}");
+    }
+}

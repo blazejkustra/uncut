@@ -11,7 +11,7 @@ mod write;
 use std::path::PathBuf;
 
 pub use find::{InstalledPlugin, Places, enabled_plugins, find};
-pub use trust::{Asked, answer, trusted};
+pub use trust::{answer, trusted};
 pub use write::write_plugins;
 
 const OF_USER: &str = "user";

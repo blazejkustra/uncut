@@ -66,17 +66,26 @@ fn origin(origin: &PluginOrigin) -> String {
     format!("{}{more}", origin.source)
 }
 
-/// Its own description speaks to people who write plugins, in a file that the TypeScript app shares.
-const EXAMPLE: (&str, &str) = (
-    "uncut.example-kit",
-    "A text look, a component, a skill and an effect to try out, or to start your own plugin from.",
-);
+/// Their own descriptions speak to people who write plugins, in files that the TypeScript app
+/// shares.
+const IN_PLAIN_WORDS: [(&str, &str); 3] = [
+    (
+        "uncut.example-kit",
+        "A text look, a component, a skill and an effect to try out, or to start your own plugin from.",
+    ),
+    (
+        "taste.extra",
+        "A soft card for short lines, a corner sticker, and two checks: a proper ending and no empty marketing words.",
+    ),
+    (
+        "typegpu.effects",
+        "Four effects for your footage: water ripples, split colours, printed dots and an old TV screen.",
+    ),
+];
 
 fn about(id: &str, description: &str) -> String {
-    match id == EXAMPLE.0 {
-        true => EXAMPLE.1.to_string(),
-        false => description.to_string(),
-    }
+    let plain = IN_PLAIN_WORDS.iter().find(|it| it.0 == id);
+    plain.map_or(description, |it| it.1).to_string()
 }
 
 fn offer(entry: &CatalogEntry) -> Plugin {

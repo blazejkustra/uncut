@@ -22,7 +22,7 @@ use uncut_protocol::{
 };
 use uncut_store::{Secret, folder_in_project};
 
-pub use drawn::Draws;
+pub use drawn::{Draws, Film};
 pub use error::{GenerateError, GenerateReason};
 pub use grants::{FETCH, GRANT, Grant, Grants, OpenGrant};
 pub use keys::{Keys, provider_name};
@@ -45,6 +45,9 @@ const VOICE: &str = "voice";
 /// Music may take minutes.
 const LONGEST_CALL: Duration = Duration::from_secs(15 * 60);
 const LONGEST_CHOICES: Duration = Duration::from_secs(20);
+
+const NOBODY_DRAWS: &str = "Drawing needs Claude Code, which isn't set up here.";
+const NO_SCRIPT: &str = "content must be a scene script for kind video: one JavaScript file with a default export (docs_read graphics). An SVG makes a still, kind image.";
 
 pub struct Generators {
     plugins: Arc<Plugins>,
@@ -150,7 +153,9 @@ impl Generators {
     fn drawn_info(&self) -> GeneratorInfo {
         let sizes = drawn::SIZES.map(String::from);
         GeneratorInfo {
+            kinds: vec![GenerateKind::Image, GenerateKind::Video],
             sizes: sizes.into(),
+            seconds: Some(drawn::LENGTHS.into()),
             ready: true,
             ..info(
                 drawn::ID,
@@ -218,7 +223,10 @@ impl Generators {
         }
         if plan.generator == drawn::ID {
             let place = self.reserve(plan, &target.project).await?;
-            let made = self.draw(plan, target, &place.out).await;
+            let made = match plan.kind {
+                GenerateKind::Video => self.animate(plan, target, &place.out).await,
+                _ => self.draw(plan, target, &place.out).await,
+            };
             return made.map_err(GenerateError::failed);
         }
         let generators = self.of_plugins().await;
@@ -407,14 +415,12 @@ impl Generators {
     }
 
     async fn draw(&self, plan: &Plan, target: &Target, out: &Path) -> Result<Made, String> {
-        let size = drawn::pixels(plan.size.as_deref(), target.canvas);
-        let size = size.ok_or("That size can't be drawn.")?;
+        let size = pixels_of(plan, target)?;
         let (markup, model) = match &plan.content {
             Some(content) => (content.clone(), "written by the agent"),
             None => {
                 (target.status)("Drawing it…");
-                let draws = self.draws.as_ref();
-                let draws = draws.ok_or("Drawing needs Claude Code, which isn't set up here.")?;
+                let draws = self.draws.as_ref().ok_or(NOBODY_DRAWS)?;
                 let wanted = Wanted {
                     prompt: plan.prompt.clone(),
                     size,
@@ -434,6 +440,32 @@ impl Generators {
         };
         Ok(Made {
             file: drawn::write(&markup, size, out).await?,
+            model: model.into(),
+            cost: 0.0,
+        })
+    }
+
+    async fn animate(&self, plan: &Plan, target: &Target, out: &Path) -> Result<Made, String> {
+        let script = match &plan.content {
+            Some(content) => Some(drawn::script_in(content).ok_or(NO_SCRIPT)?),
+            None => None,
+        };
+        let model = match script {
+            Some(_) => "written by the agent",
+            None => "claude",
+        };
+        let file = NewFile::at(services::with_extension(out, "mp4"));
+        let film = Film {
+            prompt: plan.prompt.clone(),
+            script,
+            size: drawn::film_size(pixels_of(plan, target)?),
+            seconds: plan.seconds.unwrap_or(drawn::USUAL_LENGTH),
+            out: file.path().to_path_buf(),
+        };
+        let draws = self.draws.as_ref().ok_or(NOBODY_DRAWS)?;
+        draws.animate(film, Arc::clone(&target.status)).await?;
+        Ok(Made {
+            file,
             model: model.into(),
             cost: 0.0,
         })
@@ -554,6 +586,10 @@ impl From<Generated> for Made {
             cost: made.cost,
         }
     }
+}
+
+fn pixels_of(plan: &Plan, target: &Target) -> Result<(u32, u32), &'static str> {
+    drawn::pixels(plan.size.as_deref(), target.canvas).ok_or("That size can't be drawn.")
 }
 
 pub fn needs_key(provider: KeyProvider) -> String {

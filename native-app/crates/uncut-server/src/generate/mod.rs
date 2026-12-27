@@ -1,5 +1,6 @@
 //! Making sounds and pictures for the open project, one job for each.
 
+mod animate;
 mod claude;
 mod for_agents;
 mod keys;
@@ -22,6 +23,7 @@ use uncut_protocol::{
 use uncut_store::{SecretStore, iso_now};
 use uuid::Uuid;
 
+use crate::exports::Drawer;
 use crate::imports::{Adopted, Adoption, NotAdopted};
 use crate::plugins::Programs;
 use crate::refusals;
@@ -48,6 +50,7 @@ pub(crate) struct Start<'a> {
     pub addresses: Addresses,
     pub keys: Arc<dyn SecretStore>,
     pub tools: Tools,
+    pub drawer: Drawer,
     pub project: ProjectThread,
     pub order: &'a Arc<Order>,
 }
@@ -60,7 +63,7 @@ struct Destination {
 
 impl Making {
     pub fn start(start: Start<'_>) -> Arc<Self> {
-        let draws = Arc::new(claude::Claude::new(start.programs));
+        let draws = Arc::new(claude::Claude::new(start.programs, start.drawer));
         let keys = Keys::new(start.keys);
         let generators = Generators::new(start.plugins, keys, start.addresses, Some(draws));
         Arc::new(Self {

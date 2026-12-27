@@ -66,11 +66,21 @@ struct Problem {
 }
 
 pub fn open(models: &Models, window: &mut Window, cx: &mut App) {
+    open_with(RangeKind::All, models, window, cx);
+}
+
+/// From In to Out.
+pub fn open_marked(models: &Models, window: &mut Window, cx: &mut App) {
+    open_with(RangeKind::Marks, models, window, cx);
+}
+
+fn open_with(range: RangeKind, models: &Models, window: &mut Window, cx: &mut App) {
     let Some(film) = film_of(models, cx) else {
         return;
     };
     let models = models.clone();
     let view = cx.new(|cx| ExportSheet::new(models, film, window, cx));
+    view.update(cx, |sheet, _| sheet.choices.range = range);
     let focus = view.read(cx).focus.clone();
     Popups::open_sheet(view.into(), window, cx);
     window.focus(&focus, cx);

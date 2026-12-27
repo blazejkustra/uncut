@@ -218,6 +218,7 @@ fn grown(context: Option<Context>) -> Context {
             tools: 38_000.0,
             talk: 9_000.0,
             message: 2_000.0,
+            shortened_at: None,
         },
     }
 }

@@ -7,17 +7,35 @@ use std::{fs, io};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use uncut_compat::json;
+use uncut_protocol::{AskedSkill, ProjectSkillsAsk, SkillFile};
 use uncut_store::write_atomic;
 
-use super::{ClaudeSkill, OF_PROJECT, files};
+use super::files::{self, SkillFiles};
+use super::{ClaudeSkill, OF_PROJECT};
+use crate::js::cut;
 
 const FILE: &str = "claude-skill-trust.json";
 
-/// Skills of a project that wait for the user's yes, and the key to answer with.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Asked {
-    pub key: String,
-    pub names: Vec<String>,
+const LONGEST_SHOWN: usize = 4000;
+
+fn shown(skill: &ClaudeSkill, files: &SkillFiles) -> AskedSkill {
+    let of_file = |file: &files::SkillFile| SkillFile {
+        path: file.path.display().to_string(),
+        bytes: file.bytes,
+    };
+    AskedSkill {
+        name: skill.name.clone(),
+        description: skill.description.clone(),
+        folder: skill.folder.display().to_string(),
+        instructions: cut(&skill.text, LONGEST_SHOWN),
+        files: files.files.iter().map(of_file).collect(),
+        left_out: files
+            .links
+            .iter()
+            .map(|link| link.display().to_string())
+            .collect(),
+        problem: files.problem.clone(),
+    }
 }
 
 fn hash(text: &str) -> String {
@@ -28,13 +46,11 @@ fn hash(text: &str) -> String {
 }
 
 /// Changes with the name of any of the skills, with its text and with every file beside it.
-fn key_of<'a>(skills: impl Iterator<Item = &'a ClaudeSkill>) -> String {
-    let mut lines: Vec<_> = skills
-        .map(|skill| {
-            let files = files::digest(&skill.folder);
-            format!("{}:{}:{files}", skill.name, hash(&skill.text))
-        })
-        .collect();
+fn key_of(skills: &[(&ClaudeSkill, SkillFiles)]) -> String {
+    let line = |(skill, files): &(&ClaudeSkill, SkillFiles)| {
+        format!("{}:{}:{}", skill.name, hash(&skill.text), files.digest)
+    };
+    let mut lines: Vec<_> = skills.iter().map(line).collect();
     lines.sort_by(|a, b| uncut_compat::text::compare(a, b));
     hash(&lines.join("\n"))[..32].to_string()
 }
@@ -47,28 +63,49 @@ fn answers(data_folder: &Path) -> Map<String, Value> {
     }
 }
 
-/// The skills a session may load, and those it may not because nobody was asked yet.
+/// The skills a session may load, and those it may not because nobody was asked yet. One whose
+/// folder couldn't be read to its end never loads.
 pub fn trusted(
-    all: Vec<ClaudeSkill>,
+    mut all: Vec<ClaudeSkill>,
     data_folder: &Path,
     project: &Path,
-) -> (Vec<ClaudeSkill>, Option<Asked>) {
-    let of_project = || all.iter().filter(|skill| skill.plugin == OF_PROJECT);
-    if of_project().next().is_none() {
+) -> (Vec<ClaudeSkill>, Option<ProjectSkillsAsk>) {
+    let of_project = all.iter().filter(|skill| skill.plugin == OF_PROJECT);
+    let of_project: Vec<_> = of_project
+        .map(|skill| (skill, files::read(&skill.folder)))
+        .collect();
+    if of_project.is_empty() {
         return (all, None);
     }
-    let key = key_of(of_project());
+    let key = key_of(&of_project);
+    let asked = ProjectSkillsAsk {
+        key: key.clone(),
+        names: of_project
+            .iter()
+            .map(|(skill, _)| skill.name.clone())
+            .collect(),
+        skills: of_project
+            .iter()
+            .map(|(skill, files)| shown(skill, files))
+            .collect(),
+    };
     let answers = answers(data_folder);
     let answer = answers
         .get(&*project.to_string_lossy())
         .filter(|answer| answer["key"] == *key);
     match answer.map(|answer| answer["load"] == true) {
-        Some(true) => return (all, None),
-        Some(false) => return (without_project(all), None),
-        None => {}
+        Some(true) => {
+            let is_whole = |skill: &ClaudeSkill| {
+                let mut asked = asked.skills.iter();
+                let found = asked.find(|it| Path::new(&it.folder) == skill.folder);
+                found.is_none_or(|asked| asked.problem.is_none())
+            };
+            all.retain(|skill| skill.plugin != OF_PROJECT || is_whole(skill));
+            (all, None)
+        }
+        Some(false) => (without_project(all), None),
+        None => (without_project(all), Some(asked)),
     }
-    let names = of_project().map(|skill| skill.name.clone()).collect();
-    (without_project(all), Some(Asked { key, names }))
 }
 
 fn without_project(mut skills: Vec<ClaudeSkill>) -> Vec<ClaudeSkill> {
@@ -92,13 +129,13 @@ pub fn answer(data_folder: &Path, project: &Path, key: &str, load: bool) -> io::
 mod tests {
     use super::*;
 
-    fn skill(plugin: &str, text: &str) -> ClaudeSkill {
+    fn skill(plugin: &str, text: &str, folder: &Path) -> ClaudeSkill {
         ClaudeSkill {
             id: "cut".to_string(),
             plugin: plugin.to_string(),
             name: "cut".to_string(),
             description: String::new(),
-            folder: "/s".into(),
+            folder: folder.to_path_buf(),
             text: text.to_string(),
         }
     }
@@ -112,10 +149,7 @@ mod tests {
         fs::write(&script, "echo one").unwrap();
         let project = Path::new("/p");
         let all = || {
-            vec![ClaudeSkill {
-                folder: folder.path().into(),
-                ..skill(OF_PROJECT, "text")
-            }]
+            vec![skill(OF_PROJECT, "text", folder.path())]
         };
         let asked = trusted(all(), data.path(), project).1.unwrap();
         answer(data.path(), project, &asked.key, true).unwrap();
@@ -128,10 +162,12 @@ mod tests {
     #[test]
     fn a_changed_skill_of_a_project_asks_again() {
         let data = tempfile::tempdir().unwrap();
+        let folder = tempfile::tempdir().unwrap();
         let project = Path::new("/p");
-        let all = |text| vec![skill(OF_PROJECT, text), skill("user", "u")];
+        let of_user = || skill("user", "u", folder.path());
+        let all = |text| vec![skill(OF_PROJECT, text, folder.path()), of_user()];
         let (loaded, asked) = trusted(all("one"), data.path(), project);
-        assert_eq!(loaded, [skill("user", "u")]);
+        assert_eq!(loaded, [of_user()]);
         let asked = asked.unwrap();
         answer(data.path(), project, &asked.key, true).unwrap();
         assert_eq!(
@@ -142,7 +178,7 @@ mod tests {
         answer(data.path(), project, &asked.key, false).unwrap();
         assert_eq!(
             trusted(all("one"), data.path(), project),
-            (vec![skill("user", "u")], None)
+            (vec![of_user()], None)
         );
     }
 }

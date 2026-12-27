@@ -1,0 +1,185 @@
+//! Items taken hold of where they are seen: moved, sized, turned and typed in the picture.
+
+use serde_json::Value;
+
+use crate::app::{App, At};
+
+fn film_at(frame: f64, lane: &str) -> App {
+    let mut app = App::start(&["--sample", "film", "--size", "1440x900"]);
+    let ruler = app.on_lane(lane, frame);
+    app.click(ruler);
+    app
+}
+
+fn point(value: &Value) -> At {
+    At(value[0].as_f64().unwrap(), value[1].as_f64().unwrap())
+}
+
+fn handle(app: &mut App, name: &str) -> At {
+    let state = app.state();
+    let handles = &state["onPicture"]["handles"];
+    assert!(handles[name].is_array(), "no handle {name} in {handles}");
+    point(&handles[name])
+}
+
+fn box_at(app: &mut App) -> At {
+    point(&app.state()["onPicture"]["boxes"][0]["at"])
+}
+
+/// Left, top, width and height of the first box, on the canvas.
+fn area(app: &mut App) -> [f64; 4] {
+    let state = app.state();
+    let area = &state["onPicture"]["boxes"][0]["area"];
+    [0, 1, 2, 3].map(|index| area[index].as_f64().unwrap())
+}
+
+fn revision(app: &mut App) -> f64 {
+    app.number_in("/project/revision")
+}
+
+fn by(at: At, across: f64, down: f64) -> At {
+    At(at.0 + across, at.1 + down)
+}
+
+fn near(a: f64, b: f64, by: f64) -> bool {
+    (a - b).abs() <= by
+}
+
+#[test]
+fn a_clip_is_sized_moved_and_turned_in_the_picture() {
+    let mut app = film_at(50.0, "V1");
+    let whole = area(&mut app);
+    let before = revision(&mut app);
+    let corner = handle(&mut app, "Size(Grip(1, 1))");
+    let to = by(corner, -200.0, -112.0);
+    app.pull(corner, to, "");
+    assert_eq!(app.state()["item"]["transform"], Value::Null);
+    app.picture("on-picture-size");
+    app.pointer("up", to, 1, "");
+    let small = area(&mut app);
+    assert!(small[2] < whole[2] * 0.8, "{small:?}");
+    assert!(near(small[2] / small[3], whole[2] / whole[3], 0.02));
+    assert_eq!(revision(&mut app), before + 1.0);
+
+    let middle = box_at(&mut app);
+    app.drag(middle, by(middle, 60.0, 30.0), "");
+    let moved = area(&mut app);
+    assert!(moved[0] > small[0] && moved[1] > small[1], "{moved:?}");
+    assert!(near(moved[2], small[2], 1.0));
+
+    let turn = handle(&mut app, "Turn");
+    let middle = box_at(&mut app);
+    let arm = middle.1 - turn.1;
+    app.drag(turn, At(middle.0 + arm.abs(), middle.1), "shift");
+    let state = app.state();
+    assert_eq!(
+        state["item"]["transform"]["rotate"].as_f64().unwrap().abs(),
+        90.0
+    );
+    app.picture("on-picture-turned");
+    app.key("cmd+z");
+    app.key("cmd+z");
+    app.key("cmd+z");
+    assert_eq!(area(&mut app), whole);
+}
+
+#[test]
+fn a_box_sticks_to_the_middle_of_the_canvas_and_says_so() {
+    let mut app = film_at(50.0, "V1");
+    let corner = handle(&mut app, "Size(Grip(1, 1))");
+    app.drag(corner, by(corner, -240.0, -135.0), "");
+    let state = app.state();
+    let scale = state["onPicture"]["scale"].as_f64().unwrap();
+    let [x, y, w, h] = area(&mut app);
+    let from = box_at(&mut app);
+    let away = (
+        (960.0 - x - w / 2.0) * scale + 3.0,
+        (540.0 - y - h / 2.0) * scale + 3.0,
+    );
+    let to = by(from, away.0, away.1);
+    app.pull(from, to, "");
+    assert_eq!(app.number_in("/onPicture/guides"), 2.0);
+    app.picture("on-picture-guides");
+    app.pointer("up", to, 1, "");
+    let [x, y, w, h] = area(&mut app);
+    assert!(near(x + w / 2.0, 960.0, 1.0), "{x} {w}");
+    assert!(near(y + h / 2.0, 540.0, 1.0), "{y} {h}");
+}
+
+#[test]
+fn arrow_keys_nudge_the_box_as_one_edit() {
+    let mut app = film_at(50.0, "V1");
+    let corner = handle(&mut app, "Size(Grip(1, 1))");
+    app.drag(corner, by(corner, -240.0, -135.0), "");
+    let middle = box_at(&mut app);
+    app.click(middle);
+    let (before, [x, y, ..]) = (revision(&mut app), area(&mut app));
+    for stroke in ["right", "right", "shift+down"] {
+        app.key(stroke);
+    }
+    app.until("kept", |app| revision(app) > before);
+    let [now_x, now_y, ..] = area(&mut app);
+    assert_eq!((now_x - x, now_y - y), (2.0, 10.0));
+    assert_eq!(revision(&mut app), before + 1.0);
+}
+
+#[test]
+fn a_text_is_typed_and_sized_where_it_is_seen() {
+    let mut app = film_at(40.0, "V2");
+    let before = app.state()["item"].clone();
+    let middle = box_at(&mut app);
+    app.double_click(middle);
+    assert_eq!(app.state()["onPicture"]["typing"], true);
+    app.write("Hello");
+    app.picture("on-picture-typing");
+    app.key("return");
+    let state = app.state();
+    assert_eq!(state["onPicture"]["typing"], false);
+    assert_eq!(state["item"]["text"], "Hello");
+
+    let corner = handle(&mut app, "Size(Grip(1, 1))");
+    app.drag(corner, by(corner, 80.0, 40.0), "");
+    let size = app.state()["item"]["style"]["size"].as_f64().unwrap();
+    assert!(size > 20.0, "{size}");
+    app.key("cmd+z");
+    let middle = box_at(&mut app);
+    app.double_click(middle);
+    app.write("Gone");
+    app.key("escape");
+    assert_eq!(app.state()["item"]["text"], "Hello");
+    app.key("cmd+z");
+    assert_eq!(app.state()["item"]["text"], before["text"]);
+}
+
+/// Left, top, width and height of the picture in the window.
+fn picture(app: &mut App) -> [f64; 4] {
+    let state = app.state();
+    let picture = &state["onPicture"]["picture"];
+    [0, 1, 2, 3].map(|index| picture[index].as_f64().unwrap())
+}
+
+#[test]
+fn the_picture_is_made_larger_moved_and_shown_alone() {
+    let mut app = film_at(50.0, "V1");
+    let fitted = picture(&mut app);
+    app.press("Preview size");
+    app.press("200 %");
+    let large = picture(&mut app);
+    assert!(large[2] > fitted[2] * 1.5, "{fitted:?} {large:?}");
+    app.key("h");
+    let middle = app.place("Viewer");
+    app.drag(middle, by(middle, 90.0, 40.0), "");
+    let moved = picture(&mut app);
+    assert!(near(moved[0] - large[0], 90.0, 1.0), "{large:?} {moved:?}");
+    assert!(near(moved[1] - large[1], 40.0, 1.0), "{large:?} {moved:?}");
+    app.picture("view-large");
+    app.key("v");
+    app.press("Preview size");
+    app.press("Fit");
+    assert_eq!(picture(&mut app), fitted);
+    app.press("Full screen");
+    app.picture("view-full");
+    assert!(picture(&mut app)[2] > fitted[2]);
+    app.key("escape");
+    assert_eq!(picture(&mut app), fitted);
+}

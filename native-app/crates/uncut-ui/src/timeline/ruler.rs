@@ -16,8 +16,9 @@ use super::lanes::CAP_ABOVE;
 use super::paint::label;
 use super::plan::pull;
 use crate::desk::Models;
+use crate::menus::{On, ruler_menu};
 use crate::number::{clock, timecode_text};
-use crate::parts::{Item, Popups, go_home, ring};
+use crate::parts::{Popups, go_home, ring};
 use crate::theme;
 
 pub const RULER: f32 = 24.0;
@@ -119,19 +120,14 @@ impl Ruler {
     }
 
     fn open_menu(&self, event: &MouseDownEvent, window: &mut Window, cx: &mut App) {
-        let stage = self.models.stage.read(cx);
-        let has_marks = stage.mark_in.is_some() || stage.mark_out.is_some();
-        let reason = (!has_marks).then_some("Nothing is marked");
-        let stage = self.models.stage.clone();
-        let clear = Item::new("Clear In and Out", move |_, cx| {
-            stage.update(cx, |stage, cx| stage.set_marks(None, None, cx));
-        });
-        Popups::menu_at(
-            event.position,
-            vec![clear.disabled(reason).into()],
-            window,
-            cx,
-        );
+        let scale = self.models.stage.read(cx).scale();
+        let x = event.position.x - self.bounds.get().left();
+        let on = On {
+            frame: scale.frame(x.into()).round().max(0.0),
+            ..On::here(&self.models, cx).at(event.position)
+        };
+        let entries = ruler_menu(on, &self.models, cx);
+        Popups::menu_of("Ruler", event.position, entries, window, cx);
     }
 
     fn paint(&self, area: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
@@ -272,31 +268,43 @@ impl Render for Ruler {
 /// Draws the playhead itself while a menu or a sheet lies over the timeline.
 pub struct StillPlayhead {
     models: Models,
+    is_drawn: bool,
 }
 
 impl StillPlayhead {
     pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
         cx.observe(&models.popups, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.transport, |this, _, cx| {
-            if this.models.popups.read(cx).is_open() {
+            let is_skimming = this.models.transport.read(cx).skimmed().is_some();
+            if this.is_drawn || is_skimming || this.models.popups.read(cx).is_open() {
                 cx.notify();
             }
         })
         .detach();
-        Self { models }
+        Self {
+            models,
+            is_drawn: false,
+        }
     }
 }
 
 impl Render for StillPlayhead {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let is_drawn = self.models.popups.read(cx).is_open();
+        let transport = self.models.transport.read(cx);
+        let skimmed = transport.skimmed();
+        let is_drawn = skimmed.is_some() || self.models.popups.read(cx).is_open();
+        self.is_drawn = is_drawn;
         let scale = self.models.stage.read(cx).scale();
-        let x = scale.x(self.models.transport.read(cx).frame());
+        let x = scale.x(transport.frame());
+        let skimmed = skimmed.map(|frame| scale.x(frame));
         let line = canvas(
             |_, _, _| (),
             move |area, (), window, _| {
                 if (0.0..=f32::from(area.size.width)).contains(&x) {
                     paint_playhead(area, x, window);
+                }
+                if let Some(x) = skimmed {
+                    paint_skimmer(area, x, window);
                 }
             },
         );
@@ -304,6 +312,12 @@ impl Render for StillPlayhead {
             .size_full()
             .children(is_drawn.then(|| line.size_full()))
     }
+}
+
+fn paint_skimmer(area: Bounds<Pixels>, x: f32, window: &mut Window) {
+    let at = point(area.left() + px(x), area.top() + px(RULER));
+    let line = Bounds::from_corners(at, point(at.x + px(1.0), area.bottom()));
+    window.paint_quad(fill(line, theme::faded(0xffffff, 0.45)));
 }
 
 /// `area` is the ruler with the lanes below it.

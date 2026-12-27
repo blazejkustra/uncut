@@ -127,28 +127,39 @@ impl Adoption {
 }
 
 impl Adopted {
+    /// In frames of the project, with its rate.
+    pub fn length(&self) -> (Frame, f64) {
+        let frames = self.media.probe.as_ref().and_then(|probe| probe.frames);
+        let project = self.edit.as_ref().map(|(_, project)| project.canvas.fps);
+        (frames.unwrap_or_default(), project.unwrap_or(30.0))
+    }
+
     pub fn make_poster(&self, tools: &Tools) {
-        if self.media.kind == MediaKind::Audio {
-            return;
-        }
-        let made = make_poster(
-            tools,
-            &Poster {
-                project: &self.folder,
-                media_id: &self.media.id,
-                path: &self.folder.join(&self.media.path),
-                kind: self.media.kind,
-                seconds: self.probe.duration_seconds,
-                colour: self.probe.colour.as_ref(),
-            },
-        );
-        if let Err(error) = made {
-            tracing::warn!("no poster for {}: {error}", self.media.id);
-        }
+        make_poster_of(tools, &self.folder, &self.media, &self.probe);
     }
 }
 
-fn matched(project: &Arc<Project>, folder: &Path, probe: &Probe) -> Option<uncut_model::Canvas> {
+pub(super) fn make_poster_of(tools: &Tools, project: &Path, media: &Media, probe: &Probe) {
+    if media.kind == MediaKind::Audio {
+        return;
+    }
+    let made = make_poster(
+        tools,
+        &Poster {
+            project,
+            media_id: &media.id,
+            path: &project.join(&media.path),
+            kind: media.kind,
+            seconds: probe.duration_seconds,
+            colour: probe.colour.as_ref(),
+        },
+    );
+    if let Err(error) = made {
+        tracing::warn!("no poster for {}: {error}", media.id);
+    }
+}
+
+pub(super) fn matched(project: &Arc<Project>, folder: &Path, probe: &Probe) -> Option<uncut_model::Canvas> {
     let is_pending = canvas::marker(folder).exists();
     is_pending
         .then(|| canvas::matched(project, [probe]))
@@ -156,7 +167,7 @@ fn matched(project: &Arc<Project>, folder: &Path, probe: &Probe) -> Option<uncut
 }
 
 /// Relative to the project, so that the file moves along with it.
-fn stored_path(path: &Path, folder: &Path) -> Result<String, String> {
+pub(crate) fn stored_path(path: &Path, folder: &Path) -> Result<String, String> {
     let real = |path: &Path| path.canonicalize().map_err(|error| error.to_string());
     let (path, folder) = (real(path)?, real(folder)?);
     let inside = path.strip_prefix(&folder);

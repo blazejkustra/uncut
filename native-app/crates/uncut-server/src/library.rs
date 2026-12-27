@@ -4,15 +4,17 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+use uncut_analysis::vision::Shelf;
 use uncut_core::Envelope;
 use uncut_core::clip_box::Rect;
 use uncut_core::effects::Cutout;
 use uncut_core::source::ReversedRange;
 use uncut_engine::MediaLibrary;
 use uncut_media::tools::Tools;
-use uncut_media::{Cancel, MediaAddress, find_backwards_copy};
+use uncut_media::{Cancel, Matte, MediaAddress, find_backwards_copy};
 use uncut_model::{Id, Project};
 
+use crate::brand::used;
 use crate::levels::Levels;
 
 /// The originals of a project that doesn't change.
@@ -20,6 +22,7 @@ pub struct ProjectFiles {
     folder: PathBuf,
     originals: HashMap<Id, PathBuf>,
     levels: Levels,
+    seen: Shelf,
 }
 
 impl ProjectFiles {
@@ -30,6 +33,7 @@ impl ProjectFiles {
             folder: folder.to_path_buf(),
             originals: files.collect(),
             levels: Levels::default(),
+            seen: Shelf::default(),
         }
     }
 
@@ -50,14 +54,18 @@ impl ProjectFiles {
     }
 }
 
-/// A file of the project's graphics. `None` for a name that leads out of their folder.
+/// A file of the project's graphics or a logo of its kit. `None` for a name that leads out of their
+/// folder.
 pub(crate) fn graphics_file(project: &Path, name: &str) -> Option<PathBuf> {
+    if let Some(logo) = name.strip_prefix("brand:") {
+        return used::logo(project, logo);
+    }
     let mut parts = Path::new(name).components();
     let is_inside = parts.all(|part| matches!(part, Component::Normal(_)));
     is_inside.then(|| project.join("graphics").join(name))
 }
 
-/// The font files of a project, in the order of their names.
+/// The font files of a project and of its kit, each in the order of their names.
 pub(crate) fn fonts_of(project: &Path) -> Vec<PathBuf> {
     let folder = project.join("fonts");
     let is_own = folder.symlink_metadata().is_ok_and(|found| found.is_dir());
@@ -70,6 +78,7 @@ pub(crate) fn fonts_of(project: &Path) -> Vec<PathBuf> {
     });
     let mut files: Vec<_> = files.map(|entry| entry.path()).collect();
     files.sort();
+    files.extend(used::fonts(project));
     files
 }
 
@@ -88,12 +97,14 @@ impl MediaLibrary for ProjectFiles {
         copy.map(MediaAddress::File)
     }
 
-    fn matte(&self, _: &Id, _: &Cutout) -> Option<MediaAddress> {
-        None
+    fn matte(&self, media: &Id, cutout: &Cutout, seconds: f64) -> Option<Arc<Matte>> {
+        let of = (&*self.folder, media.as_str(), self.path(media)?);
+        self.seen.matte(of, cutout.needs(), seconds)
     }
 
-    fn faces(&self, _: &Id, _: f64) -> Option<Vec<(u32, Rect)>> {
-        None
+    fn faces(&self, media: &Id, seconds: f64) -> Option<Vec<(u32, Rect)>> {
+        let of = (&*self.folder, media.as_str(), self.path(media)?);
+        self.seen.faces(of, seconds)
     }
 
     fn envelope(&self, media: &Id) -> Option<Arc<Envelope>> {

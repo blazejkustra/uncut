@@ -13,12 +13,12 @@ use crate::theme;
 use crate::timeline::board::Board;
 use crate::timeline::plan::{
     self, SPEEDS, add_effect, bypass_effect, is_active, is_ramped, remove_effect,
-    set_effect_choice, set_look, set_transition, used,
+    set_effect_choice, set_look, used,
 };
+use crate::values::Value;
 use crate::values::effects::{
     ADJUSTMENTS, CROP, Choice, EFFECTS, Effect, LOOK, LOOK_STRENGTH, LOOKS,
 };
-use crate::values::{Value, transition_cut};
 use uncut_core::plan::{RAMP_PRESETS, RampPreset};
 
 const FITS: [(Fit, &str); 3] = [
@@ -39,6 +39,7 @@ impl Items<'_> {
             self.pair(Value::X, Value::Y, cx),
             self.pair(Value::Width, Value::Height, cx),
             self.value(Value::Scale, cx),
+            self.value(Value::Rotation, cx),
             self.value(Value::Opacity, cx),
         ];
         if is_clip {
@@ -54,6 +55,9 @@ impl Items<'_> {
                 |board, id, index| plan::set_fit(board, id, FITS[index].0),
             ));
         }
+        rows.push(self.alignment());
+        rows.extend(self.layer());
+        rows.extend(self.keys(cx));
         let reset = self.edit(plan::reset_box);
         let is_moved = self.item().transform.is_some() || self.item().keys.is_some();
         let button = Button::icon("reset-transform", Icon::Reset, "Reset the transform")
@@ -149,6 +153,7 @@ impl Items<'_> {
                 plan::set_keeps_pitch,
             ));
         }
+        rows.extend(self.at_its_end());
         Section::new("Speed", rows)
     }
 
@@ -235,6 +240,7 @@ impl Items<'_> {
                 effect.module,
             ) {
                 rows.extend(self.effect_rows(effect, cx));
+                rows.extend(self.seen_for(effect.module, cx));
             }
         }
         rows.push(self.add_effect());
@@ -308,33 +314,6 @@ impl Items<'_> {
     }
 
     /// None where nothing lies right before the clip.
-    pub fn transition(&self, cx: &App) -> Option<Section> {
-        transition_cut(self.board, self.lead)?;
-        let names = std::iter::once("None").chain(TRANSITIONS.iter().map(|(_, name)| *name));
-        let length = (self.board.fps / 2.0).round();
-        let mut rows = vec![self.select(
-            "Type",
-            names,
-            |clip| match &clip.item.transition_in {
-                None => Some(0),
-                Some(now) => {
-                    let mut all = TRANSITIONS.iter();
-                    all.position(|(id, _)| *id == now.module).map(|it| it + 1)
-                }
-            },
-            move |board, id, index| {
-                let known = board.clip(id).and_then(|it| it.item.transition_in.clone());
-                let length = known.map_or(length, |it| it.duration);
-                let module = index.checked_sub(1).map(|index| TRANSITIONS[index].0);
-                set_transition(board, id, module.map(|module| (module, length)))
-            },
-        )];
-        if self.item().transition_in.is_some() {
-            rows.push(self.value(Value::TransitionLength, cx));
-        }
-        Some(Section::new("Transition", rows))
-    }
-
     pub fn track(&self) -> Option<Section> {
         let lane = self.board.lane_of(self.lead.id())?;
         let track = &lane.track;
@@ -363,49 +342,5 @@ impl Items<'_> {
         }
         rows.push(switch("Lock", plan::Switch::Locked));
         Some(Section::new("Track", rows))
-    }
-}
-
-pub static TRANSITIONS: [(&str, &str); 28] = [
-    ("transition.crossfade", "Crossfade"),
-    ("transition.dip-to-black", "Dip to black"),
-    ("transition.dip-to-white", "Dip to white"),
-    ("transition.flash", "Flash"),
-    ("transition.blur", "Blur"),
-    ("transition.zoom", "Zoom in"),
-    ("transition.zoom-out", "Zoom out"),
-    ("transition.wipe", "Wipe right"),
-    ("transition.wipe-left", "Wipe left"),
-    ("transition.wipe-up", "Wipe up"),
-    ("transition.wipe-down", "Wipe down"),
-    ("transition.push-left", "Push left"),
-    ("transition.push-right", "Push right"),
-    ("transition.push-up", "Push up"),
-    ("transition.push-down", "Push down"),
-    ("transition.slide-left", "Slide left"),
-    ("transition.slide-right", "Slide right"),
-    ("transition.slide-up", "Slide up"),
-    ("transition.slide-down", "Slide down"),
-    ("transition.iris", "Iris"),
-    ("transition.circle-close", "Circle"),
-    ("transition.clock", "Clock"),
-    ("transition.split", "Split"),
-    ("transition.split-horizontal", "Split, horizontal"),
-    ("transition.box", "Box"),
-    ("transition.diamond", "Diamond"),
-    ("transition.diagonal", "Diagonal"),
-    ("transition.blinds", "Blinds"),
-];
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_transition_has_a_module() {
-        let modules = crate::values::effects::builtin();
-        for (id, _) in &TRANSITIONS {
-            assert!(modules.get(id).is_some(), "{id}");
-        }
     }
 }

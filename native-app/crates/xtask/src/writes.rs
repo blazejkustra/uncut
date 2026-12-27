@@ -39,12 +39,28 @@ const WRITERS: &[(&str, &str)] = &[
     ),
     ("uncut-analysis/src/transcript/mod.rs", "a temporary folder"),
     (
+        "uncut-analysis/src/vision/boxes.rs",
+        "a new file in a checked folder",
+    ),
+    (
+        "uncut-analysis/src/vision/matte_file.rs",
+        "a new file in a checked folder",
+    ),
+    (
+        "uncut-analysis/src/vision/mod.rs",
+        "renames a file in a checked folder",
+    ),
+    (
         "uncut-engine/src/export/mod.rs",
         "the folder of the export's own files",
     ),
     (
         "uncut-engine/src/export/place.rs",
         "a chosen place, which the server checked",
+    ),
+    (
+        "uncut-mac/src/vision/matte.rs",
+        "renames a file in a checked folder",
     ),
     (
         "uncut-media/src/cache.rs",
@@ -73,6 +89,31 @@ const WRITERS: &[(&str, &str)] = &[
     (
         "uncut-server/src/agents/studio/shader.rs",
         "a temporary folder",
+    ),
+    ("uncut-server/src/generate/animate.rs", "a temporary folder"),
+    (
+        "uncut-agent/src/claude_skills/files.rs",
+        "a temporary folder",
+    ),
+    (
+        "uncut-server/src/brand/shelf.rs",
+        "the app's data folder, and checked places of the project",
+    ),
+    (
+        "uncut-server/src/brand/site.rs",
+        "a temporary folder",
+    ),
+    (
+        "uncut-server/src/brand/used.rs",
+        "a checked folder",
+    ),
+    (
+        "uncut-server/src/capture/argent/flows.rs",
+        "a checked place",
+    ),
+    (
+        "uncut-server/src/capture/argent/recordings.rs",
+        "a temporary folder, then a checked folder",
     ),
     (
         "uncut-server/src/footage_search.rs",

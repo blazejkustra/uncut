@@ -47,6 +47,7 @@ fn entries_follow_what_is_on_screen() {
     assert_eq!(app.state()["project"]["name"], "Night harbour");
     let menus = app.tell(json!({ "do": "menus" }));
     assert_eq!(item(&menus, "File", "Export")["on"], true);
+    assert_eq!(item(&menus, "File", "Import from Link")["on"], true);
     choose(&mut app, "File", "Close Project");
     assert!(app.state()["project"].is_null());
 }
@@ -75,4 +76,45 @@ fn select_all_and_undo_go_to_the_field_that_is_typed_in() {
     assert!(app.selected().is_empty());
     assert!(app.find("The coast road, 0:46").is_some());
     assert!(app.find("Morning talk, 4:08").is_none());
+}
+
+#[test]
+fn the_view_menu_says_what_shows_and_changes_it() {
+    let mut app = App::film();
+    let on = |app: &mut App, panel: &str| app.state()["panels"][panel].as_f64() > Some(0.0);
+    for (name, panel) in [("Inspector", "inspector"), ("Timeline", "timeline")] {
+        let before = on(&mut app, panel);
+        choose(&mut app, "View", name);
+        assert_eq!(on(&mut app, panel), !before, "{name}");
+    }
+    choose(&mut app, "View", "Chat View");
+    assert_eq!(app.state()["view"], "Chat");
+    choose(&mut app, "View", "Edit View");
+    assert_eq!(app.state()["view"], "Edit");
+    choose(&mut app, "View", "Picture on the Whole Screen");
+    assert_eq!(app.state()["full"], true);
+    app.key("escape");
+    assert_eq!(app.state()["full"], false);
+
+    choose(&mut app, "File", "Close Project");
+    let menus = app.tell(json!({ "do": "menus" }));
+    assert_eq!(item(&menus, "View", "Inspector")["on"], false);
+    assert_eq!(item(&menus, "Edit", "Split at the Playhead")["on"], false);
+    assert_eq!(item(&menus, "View", "Full Screen")["on"], true);
+}
+
+#[test]
+fn the_window_menu_lists_the_windows_by_their_projects() {
+    let mut app = App::film();
+    app.key("shift+cmd+n");
+    app.until("open", |app| app.tell(json!({ "do": "windows" })) == 2);
+    let menus = app.tell(json!({ "do": "menus" }));
+    for name in [
+        "Minimise",
+        "Zoom",
+        "Bring All to Front",
+        "Croatia, day four",
+    ] {
+        assert_eq!(item(&menus, "Window", name)["on"], true, "{name}");
+    }
 }

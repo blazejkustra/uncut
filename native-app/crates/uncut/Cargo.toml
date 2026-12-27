@@ -34,12 +34,14 @@ uncut-mac.workspace = true
 uncut-media.workspace = true
 uncut-model.workspace = true
 uncut-protocol.workspace = true
+uncut-script.workspace = true
 uncut-server.workspace = true
 uncut-store.workspace = true
 uncut-ui.workspace = true
 
 [dev-dependencies]
 image = { workspace = true, features = ["png"] }
+uncut-analysis.workspace = true
 tempfile.workspace = true
 
 [[test]]

@@ -3,8 +3,8 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClickEvent, ClipboardItem, Context, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, px, relative,
+    MouseButton, ParentElement as _, Role, SharedString, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px, relative,
 };
 use gpui_kit::component::text::TextView;
 
@@ -15,8 +15,9 @@ use crate::agent::{
 };
 use crate::assets::Icon;
 use crate::desk::Models;
+use crate::menus::open_text_menu;
 use crate::number::clock;
-use crate::parts::{Button, Look as _, icon, ring, words};
+use crate::parts::{Button, Look as _, icon, readable, ring, sentence, words};
 use crate::theme;
 
 const PICTURE: f32 = 20.0;
@@ -37,7 +38,10 @@ pub fn chip(
         Some(picture) => crate::parts::thumbnail(picture, PICTURE * 1.5, PICTURE),
         None => icon(chip_icon(&chip.kind), 13.0, theme::TEXT_2).into_any_element(),
     };
-    let shows_time = !matches!(chip.kind, ChipKind::Moment);
+    let shows_time = !matches!(
+        chip.kind,
+        ChipKind::Moment | ChipKind::Range(..) | ChipKind::Area(..)
+    );
     let time = chip
         .frame
         .filter(|_| shows_time)
@@ -63,9 +67,11 @@ pub fn chip_icon(kind: &ChipKind) -> Icon {
         ChipKind::Media(_) => Icon::Media,
         ChipKind::Item(_) => Icon::Titles,
         ChipKind::Track(_) => Icon::Lanes,
-        ChipKind::Marker | ChipKind::Moment => Icon::History,
+        ChipKind::Effect(..) | ChipKind::Transition(_) => Icon::Effects,
+        ChipKind::Marker | ChipKind::Moment | ChipKind::Range(..) => Icon::History,
         ChipKind::File(_) | ChipKind::Image { .. } => Icon::File,
         ChipKind::Skill(_) => Icon::Generate,
+        ChipKind::Area(..) => Icon::Area,
         ChipKind::Earlier => Icon::Select,
     }
 }
@@ -181,8 +187,7 @@ impl Chat {
                 .children(chips)
         });
         let text = (!turn.prompt.is_empty()).then(|| {
-            words(turn.prompt.clone(), theme::CHAT, theme::TEXT)
-                .whitespace_normal()
+            readable("prompt", turn.prompt.clone(), theme::CHAT, theme::TEXT)
                 .px(px(12.0))
                 .py(px(8.0))
                 .rounded(px(12.0))
@@ -263,6 +268,7 @@ impl Chat {
             .id(("reply", at))
             .type_size(theme::CHAT)
             .text_color(theme::TEXT)
+            .on_mouse_down(MouseButton::Right, open_text_menu)
             .child(text);
         Some(row.into_any_element())
     }
@@ -399,7 +405,7 @@ impl Chat {
             .items_center()
             .h(px(24.0))
             .gap(px(4.0))
-            .child(words(facts, theme::SMALL, theme::TEXT_3).figures())
+            .child(sentence(facts, theme::SMALL, theme::TEXT_3).figures())
             .children(copy)
             .into_any_element()
     }
@@ -413,8 +419,18 @@ fn answered(at: usize, question: &str, answer: &str) -> AnyElement {
         .flex()
         .flex_col()
         .gap(px(2.0))
-        .child(words(question.to_string(), theme::BODY, theme::TEXT_3).whitespace_normal())
-        .child(words(answer.to_string(), theme::BODY, theme::TEXT_2).whitespace_normal())
+        .child(readable(
+            "question",
+            question.to_string(),
+            theme::BODY,
+            theme::TEXT_3,
+        ))
+        .child(readable(
+            "answer",
+            answer.to_string(),
+            theme::BODY,
+            theme::TEXT_2,
+        ))
         .into_any_element()
 }
 

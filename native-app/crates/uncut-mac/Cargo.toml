@@ -22,7 +22,9 @@ uncut-scene.workspace = true
 uncut-store.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+block2.workspace = true
 crossbeam-channel.workspace = true
+dispatch2.workspace = true
 libc.workspace = true
 objc2.workspace = true
 objc2-app-kit.workspace = true
@@ -38,7 +40,9 @@ objc2-foundation.workspace = true
 objc2-image-io.workspace = true
 objc2-metal.workspace = true
 objc2-quartz-core.workspace = true
+objc2-screen-capture-kit.workspace = true
 objc2-video-toolbox.workspace = true
+objc2-vision = { workspace = true, features = ["objc2-core-foundation", "objc2-core-video", "objc2-image-io"] }
 security-framework.workspace = true
 smallvec.workspace = true
 wgpu.workspace = true

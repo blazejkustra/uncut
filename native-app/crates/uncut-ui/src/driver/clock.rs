@@ -63,7 +63,7 @@ impl Driven {
     fn seen(&self, cx: &mut AsyncApp) -> Result<Seen, String> {
         self.see(cx, |shown, _, cx| match shown {
             Shown::Project(shell) => Ok(seen(shell.read(cx), cx)),
-            Shown::Settings(_) => Err("This window has no project".to_string()),
+            Shown::Settings(_) | Shown::Recorder(_) => Err("This window has no project".to_string()),
         })?
     }
 
@@ -135,14 +135,14 @@ impl Driven {
     fn is_playing(&self, cx: &mut AsyncApp) -> Result<bool, String> {
         self.see(cx, |shown, _, cx| match shown {
             Shown::Project(shell) => shell.read(cx).models.transport.read(cx).is_playing(),
-            Shown::Settings(_) => false,
+            Shown::Settings(_) | Shown::Recorder(_) => false,
         })
     }
 
     pub async fn call(&self, method: &str, payload: Value, cx: &mut AsyncApp) -> Reply {
         let client = self.see(cx, |shown, _, cx| match shown {
             Shown::Project(shell) => Some(shell.read(cx).models.session.read(cx).client.clone()),
-            Shown::Settings(_) => None,
+            Shown::Settings(_) | Shown::Recorder(_) => None,
         })?;
         let client = client.ok_or("This window has no project")?;
         // On the main thread the answer would wait for the window to draw what it changed.

@@ -7,6 +7,7 @@ use gpui::{
 use uncut_model::Id;
 
 use super::Lanes;
+use crate::menus::{Act, key_text};
 use crate::parts::{Entry, Item, Popups};
 use crate::session::Pick;
 use crate::stage::PickedKey;
@@ -173,7 +174,7 @@ impl Lanes {
             Some(found) => {
                 let clip = &lane.clips[found.clip];
                 self.take_key(&clip.item.id, curve, clip.start, found.knot.frame, cx);
-                self.entries_of(clip.id(), curve, found)
+                self.entries_of(clip.id(), curve, found, cx)
             }
             None => {
                 let clip = lane.clips.iter().find(|clip| clip.holds(frame));
@@ -267,7 +268,7 @@ impl Lanes {
         })
     }
 
-    fn entries_of(&self, id: &str, curve: Curve, found: Found) -> Vec<Entry> {
+    fn entries_of(&self, id: &str, curve: Curve, found: Found, cx: &App) -> Vec<Entry> {
         let frame = found.knot.frame;
         let mut entries: Vec<Entry> = eases(curve)
             .iter()
@@ -282,10 +283,11 @@ impl Lanes {
             entries.push(Entry::Line);
         }
         let id = id.to_string();
+        let key = key_text(Act::Delete, cx);
         let delete = self.item("Delete key", move |board| {
             remove_knot(board, &id, curve, frame)
         });
-        entries.push(delete.key("⌫").danger().into());
+        entries.push(delete.key(key).danger().into());
         entries
     }
 }

@@ -3,7 +3,7 @@ use gpui::{
 };
 
 use super::Chat;
-use crate::agent::{Agent, Order, Status};
+use crate::agent::{Agent, Focus, Order, Status};
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::parts::{Button, Entry, Item, Look as _, Popups};
@@ -51,10 +51,14 @@ fn agents_menu(models: &Models, cx: &App) -> Vec<Entry> {
     }
     let is_alone = state.agents.len() < 2;
     entries.push(Entry::Line);
-    let talk = models.talk.clone();
-    let new = Item::new("New agent", move |_, cx| {
-        talk.update(cx, |talk, _| talk.order_new_agent());
+    let new = Focus::ALL.map(|focus| {
+        let talk = models.talk.clone();
+        let item = Item::new(focus.name(), move |_, cx| {
+            talk.update(cx, |talk, _| talk.order_new_agent(focus));
+        });
+        Entry::from(item.key(focus.meaning()))
     });
+    let new = Item::more("New agent", new.into());
     entries.push(new.icon(Icon::Plus).into());
     let removal = Item::new(
         "Remove this agent",
@@ -98,6 +102,12 @@ fn more_menu(models: &Models, cx: &App) -> Vec<Entry> {
     let nothing = talk.turns().is_empty().then_some("Nothing was said yet");
     let busy = (!is_idle).then_some("The agent is working");
     entries.push(compact.disabled(nothing.or(busy)).into());
+    let follows = talk.follows;
+    let follow = models.talk.clone();
+    let follow = Item::new("Follow agent", move |_, cx| {
+        follow.update(cx, |talk, cx| talk.follow(!follows, cx));
+    });
+    entries.push(follow.checked(follows).into());
     let agents = &talk.state().agents;
     let all_idle = agents.iter().all(|agent| agent.status == Status::Idle);
     entries.push(

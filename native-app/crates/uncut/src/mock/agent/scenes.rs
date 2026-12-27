@@ -341,6 +341,7 @@ impl Actors {
                 tools: 38_000.0,
                 talk: 82_000.0,
                 message: 4_000.0,
+                shortened_at: None,
             });
             let mut yesterday = fresh_chat("chat-1-0");
             yesterday.title = "Sort the footage by place".to_string();
@@ -414,6 +415,7 @@ impl Actors {
                 tools: 38_000.0,
                 talk: 121_000.0,
                 message: 6_000.0,
+                shortened_at: None,
             });
             agent.trouble = Some(Trouble {
                 text:

@@ -20,11 +20,12 @@ use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
 use gpui::{
-    AnyElement, AnyView, App, AppContext as _, BoxShadow, Context, Div, FontFeatures,
-    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, Render, RenderImage, Rgba,
-    Role, SharedString, Stateful, StatefulInteractiveElement as _, StyleRefinement, Styled,
-    StyledImage as _, Svg, Window, div, img, point, px, svg,
+    AnyElement, AnyView, App, AppContext as _, BoxShadow, Context, Div, ElementId, FontFeatures,
+    InteractiveElement as _, IntoElement, MouseButton, ObjectFit, ParentElement as _, Render,
+    RenderImage, Rgba, Role, SharedString, Stateful, StatefulInteractiveElement as _,
+    StyleRefinement, Styled, StyledImage as _, Svg, Window, div, img, point, px, svg,
 };
+use gpui_kit::base::SelectableText;
 
 pub use button::{Button, Press};
 pub use colour::{ColourField, Named, Paint, parse_hex};
@@ -43,6 +44,7 @@ pub use text_field::{TextField, bare_input};
 pub use toast::{Toast, Toasts};
 
 use crate::assets::Icon;
+use crate::menus::open_text_menu;
 use crate::theme::{self, Type};
 
 pub type Run = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -109,6 +111,35 @@ pub fn words(text: impl Into<SharedString>, size: Type, colour: Rgba) -> Div {
         .text_color(colour)
         .whitespace_nowrap()
         .child(text.into())
+}
+
+/// Text that wraps, and can be selected and copied.
+pub fn readable(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    size: Type,
+    colour: Rgba,
+) -> Stateful<Div> {
+    let id = id.into();
+    div()
+        .id(id.clone())
+        .type_size(size)
+        .text_color(colour)
+        .whitespace_normal()
+        .min_w_0()
+        .cursor_text()
+        .on_mouse_down(MouseButton::Right, open_text_menu)
+        .child(SelectableText::new(id, text))
+}
+
+/// A sentence that wraps, and that a screen reader reads.
+pub fn sentence(text: impl Into<SharedString>, size: Type, colour: Rgba) -> Stateful<Div> {
+    let text = text.into();
+    words(text.clone(), size, colour)
+        .whitespace_normal()
+        .id(text.clone())
+        .role(Role::Note)
+        .aria_label(text)
 }
 
 /// Stands in the middle of an empty panel: what is so, and what to do about it.

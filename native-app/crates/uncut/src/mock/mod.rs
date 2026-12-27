@@ -69,6 +69,7 @@ pub fn connect(start: Start, scene: Scene, fault: Option<Fault>) -> Outside {
         artwork: drawings.clone(),
         host: Rc::new(MacHost::new(false)),
         ear: Arc::new(ear::Clock::default()),
+        studio: crate::real::recording::studio(),
         player: Box::new(move |tell| Arc::new(player::Clock::new(drawings, screen, tell))),
         kept: Box::new(()),
     }

@@ -26,6 +26,7 @@ pub mod text;
 mod timeline;
 pub mod transcript;
 pub mod transition;
+pub mod vision;
 pub mod words;
 
 pub use edit::{Actor, Base, EditError, apply_edit};

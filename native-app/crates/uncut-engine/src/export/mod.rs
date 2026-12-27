@@ -53,6 +53,7 @@ pub struct ExportSettings {
     pub quality: Quality,
     pub bitrate: Option<u64>,
     pub alpha: bool,
+    pub sound: bool,
     /// `None` leaves the mix as it is, behind the limiter.
     pub target_lufs: Option<f64>,
     /// Sub-frames per frame and the shutter in degrees. `None` draws none.
@@ -184,7 +185,7 @@ fn encode(
         quality: settings.quality,
         bitrate: settings.bitrate,
         alpha: settings.alpha,
-        sound: true,
+        sound: settings.sound,
     };
     let made = job.write(&encode_settings(encoder), progress);
     let (made, encoder) = match made {

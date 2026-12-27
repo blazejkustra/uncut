@@ -2,7 +2,7 @@
 
 mod client;
 mod desk;
-mod download;
+pub(crate) mod download;
 mod media;
 mod module_rows;
 mod shaders;
@@ -20,7 +20,7 @@ use tokio::sync::Notify;
 use uncut_agent::environment::{Environment, Variables};
 use uncut_agent::hosts::Hosts;
 use uncut_agent::{Agents, BRIDGE_ARGUMENT, BridgeProgram, Options, TurnRefusal};
-use uncut_protocol::agent::{AgentState, TurnAt};
+use uncut_protocol::agent::{AgentState, EditAt, TurnAt};
 use uncut_protocol::{Answer, ProjectSnapshot};
 use uncut_store::session::Snapshot;
 
@@ -30,6 +30,7 @@ use self::studio::Studio;
 use self::watch::Watch;
 use self::workshop::Shop;
 use crate::analyses::{Analyses, ForAgents};
+use crate::copies::Copies;
 use crate::refusals;
 use crate::service::{Core, Desk, Events, Hub, Order, ProjectThread, Shown};
 
@@ -44,6 +45,7 @@ pub(crate) struct Start<'a> {
     pub order: &'a Arc<Order>,
     pub runtime: &'a Handle,
     pub analyses: &'a Arc<Analyses>,
+    pub copies: &'a Arc<Copies>,
 }
 
 pub(crate) struct AgentDesk {
@@ -57,7 +59,11 @@ impl AgentDesk {
     pub fn start(start: Start<'_>) -> io::Result<(Self, JoinHandle<()>)> {
         let states = Hub::new(start.order, None);
         let client = Arc::<LateClient>::default();
-        let analyzer = ForAgents::new(start.analyses, &start.variables);
+        let analyzer = ForAgents::new(
+            start.analyses,
+            (start.runtime, start.copies),
+            &start.variables,
+        );
         let desk = OpenProject::new(Arc::clone(&start.shown), start.project);
         let options = Options {
             data_folder: start.data_folder,
@@ -126,6 +132,10 @@ async fn follow(shown: Arc<Shown>, agents: Agents) {
 
 pub(crate) fn undo_turn(core: &Arc<Core>, at: TurnAt) -> Answer<ProjectSnapshot> {
     settled(core, core.agents.agents.undo_turn(at.turn_id))
+}
+
+pub(crate) fn undo_edit(core: &Arc<Core>, at: EditAt) -> Answer<ProjectSnapshot> {
+    settled(core, core.agents.agents.undo_edit(at))
 }
 
 pub(crate) fn redo_turn(core: &Arc<Core>, at: TurnAt) -> Answer<ProjectSnapshot> {

@@ -1,0 +1,146 @@
+//! `screen_record`: the user allows it on a card, the window records.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use uncut_model::Project;
+use uncut_protocol::agent::{ScreenAsk, TurnEdit};
+use uncut_protocol::{SavedPart, TakeKind};
+
+use super::modules::NOT_HERE;
+use super::{Arguments, Call, ToolAnswer, arguments};
+use crate::hosts::{TakeAdded, TakeMade};
+use crate::js::head;
+use crate::team::{Patience, Verdict};
+
+const LONGEST: f64 = 300.0;
+/// For asking macOS, counting down and saving the file.
+const AROUND_A_TAKE: f64 = 123.0;
+const LONGEST_SOURCE: usize = 200;
+const LONGEST_NAME: usize = 120;
+
+pub async fn record(call: Call) -> ToolAnswer {
+    let Some(asked) = asked_of(&call.arguments) else {
+        return ToolAnswer::refused("seconds must be more than 0 and at most 300.");
+    };
+    let Some(workshop) = &call.caller.hosts().workshop else {
+        return ToolAnswer::refused(NOT_HERE);
+    };
+    let longest = Duration::from_secs_f64(asked.seconds + AROUND_A_TAKE);
+    let text = text_of(&asked);
+    let answer = call.caller.ask(&text, Patience::Approval, |card| {
+        card.screen = Some(asked);
+    });
+    let answer = answer.await;
+    if let Some(refusal) = refusal_of(answer.verdict) {
+        return ToolAnswer::refused_with(&refusal);
+    }
+    let nothing = |why: &str| ToolAnswer::refused(format!("Nothing was recorded: {why}"));
+    let take = match call.caller.take(answer, longest).await {
+        Ok(take) => take,
+        Err(why) => return nothing(&why),
+    };
+    let (path, problem) = (take.path, take.problem);
+    let Some(path) = path.filter(|_| problem.is_none()) else {
+        return nothing(problem.as_deref().unwrap_or("no file came back"));
+    };
+    let source = take
+        .source
+        .as_deref()
+        .map(|name| head(name.trim(), LONGEST_NAME));
+    let source = source.filter(|name| !name.is_empty());
+    let made = TakeMade {
+        path: PathBuf::from(path),
+        source: source.clone(),
+        opening: call.view.opening,
+        turn: call.caller.turn().to_string(),
+    };
+    let added = match workshop.add_take(made).await {
+        Ok(added) => added,
+        Err(refusal) => {
+            return ToolAnswer::refused(format!("The recording wasn't added: {}", refusal.message));
+        }
+    };
+    if let Some(revision) = added.revision {
+        let summary = format!("Recorded {}", added.saved.name);
+        let media = added.saved.media.iter().map(|part| part.media_id.clone());
+        let edit = TurnEdit {
+            revision,
+            lines: vec![summary.clone()],
+            summary,
+            at: None,
+            media: Some(media.collect()),
+        };
+        call.caller.note_edit(edit, true).await;
+    }
+    let view = call.caller.view().await;
+    let mut answer = answer_of(&added, view.as_ref().map(|view| &*view.project));
+    if let Some(source) = source {
+        answer["source"] = source.into();
+    }
+    ToolAnswer::value(&answer)
+}
+
+fn answer_of(added: &TakeAdded, project: Option<&Project>) -> Value {
+    let saved = &added.saved;
+    let part = |kind| saved.media.iter().find(|part| part.kind == kind);
+    let row =
+        |part: &SavedPart| json!({ "id": part.media_id, "name": part.name, "path": part.file });
+    let mut answer = part(TakeKind::Screen).map(row).unwrap_or_default();
+    answer["seconds"] = saved.seconds.into();
+    let probe = project.and_then(|project| {
+        let media = project.media.iter().find(|media| answer["id"] == *media.id);
+        media?.probe.as_ref()
+    });
+    if let Some(probe) = probe {
+        answer["frames"] = json!(probe.frames);
+        answer["width"] = json!(probe.width);
+        answer["height"] = json!(probe.height);
+    }
+    answer["revision"] = added.revision.into();
+    let mut note = "The recording is in Media (an edit of this turn: Undo turn removes it). Place it with timeline_edit.".to_owned();
+    if let Some(microphone) = part(TakeKind::Voiceover) {
+        answer["microphone"] = row(microphone);
+        note += " The microphone is a media of its own that begins at the same moment and is as long: place both at the same frame.";
+    }
+    answer["note"] = note.into();
+    answer
+}
+
+fn asked_of(arguments: &Arguments) -> Option<ScreenAsk> {
+    let seconds = arguments.get("seconds")?.as_f64()?;
+    let source = arguments::words(arguments, "source");
+    (seconds > 0.0 && seconds <= LONGEST).then(|| ScreenAsk {
+        source: source.map(|source| head(source, LONGEST_SOURCE)),
+        seconds: (seconds * 10.0).round() / 10.0,
+        with_mic: arguments::is_on(arguments, "withMic"),
+    })
+}
+
+fn text_of(asked: &ScreenAsk) -> String {
+    let source = asked.source.as_ref().map(|source| format!("\"{source}\""));
+    let source = source.as_deref().unwrap_or("your screen");
+    let microphone = if asked.with_mic {
+        " with the microphone"
+    } else {
+        ""
+    };
+    format!("Record {source} for {} s{microphone}", asked.seconds)
+}
+
+fn refusal_of(verdict: Verdict) -> Option<Value> {
+    let message = match verdict {
+        Verdict::Allowed => return None,
+        Verdict::Refused => "The user didn't want the screen recorded. Nothing was recorded.",
+        Verdict::TimedOut => {
+            "Nobody answered the card in the Agent tab within 2 minutes, so nothing was recorded."
+        }
+        Verdict::Stopped => "The turn was stopped, so nothing was recorded.",
+    };
+    Some(json!({
+        "approved": false,
+        "message": message,
+        "next": "Don't ask again in this turn unless the user asks.",
+    }))
+}

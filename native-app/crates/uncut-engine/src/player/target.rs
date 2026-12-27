@@ -211,7 +211,14 @@ fn has_same_effects(one: &Layer, other: &Layer) -> bool {
         }
         _ => false,
     };
+    let has_same_matte = match (&one.matte, &other.matte) {
+        (None, None) => true,
+        (Some(own), Some(theirs)) => Arc::ptr_eq(own, theirs),
+        _ => false,
+    };
     is_same
+        && has_same_matte
+        && one.faces == other.faces
         && one.shaders == other.shaders
         && (one.shaders.is_empty() || one.seconds == other.seconds)
 }

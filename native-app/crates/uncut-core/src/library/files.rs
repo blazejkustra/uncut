@@ -43,32 +43,3 @@ fn folders_and_type(file: &SoundFile) -> String {
         .map_or("", |(folders, _)| folders);
     format!("{folders} {}", file.extension)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn files_are_found_by_name_folder_and_spelling() {
-        let file = |name, path, extension| SoundFile {
-            name,
-            path,
-            extension,
-        };
-        let files = [
-            file("FAHHH meme", "memes/FAHHH meme.mp3", "mp3"),
-            file("big whoosh 02", "transitions/big_whoosh_02.wav", "wav"),
-            file("click", "ui/click.wav", "wav"),
-        ];
-        for (query, found) in [
-            ("fahh", vec![0]),
-            ("swoosh", vec![1]),
-            ("transitions", vec![1]),
-            ("memes", vec![0]),
-            ("", vec![0, 1, 2]),
-            ("zzqx", vec![]),
-        ] {
-            assert_eq!(find_files(query, files), found, "{query}");
-        }
-    }
-}

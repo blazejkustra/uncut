@@ -1,6 +1,8 @@
 //! The agents of the open project as the chat needs them. The `agent.*` methods stand behind
 //! `Agents`.
 
+mod focus;
+mod hand;
 mod strip;
 mod talk;
 mod text;
@@ -11,6 +13,8 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 use uncut_model::{Id, Project};
 
+pub use focus::Focus;
+pub use hand::{Glide, Hand, Part, Stop, Whereabouts};
 pub use strip::{Block, Strip, strip};
 pub use talk::{Returned, Talk};
 pub use text::{linked, whole_words};
@@ -24,6 +28,24 @@ pub trait Agents: Send + Sync {
     fn before(&self, turn: &str) -> Option<Arc<Project>>;
     /// As the turn left it. Blocks and runs on a worker.
     fn after(&self, turn: &str) -> Option<Arc<Project>>;
+}
+
+/// A recording of this Mac that the user allowed an agent.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TakeAsked {
+    pub card: String,
+    /// The screen or window by its name.
+    pub source: Option<String>,
+    pub seconds: f64,
+    pub with_microphone: bool,
+}
+
+/// What came of it: the file with the picture, or why there is none.
+#[derive(Clone, Debug)]
+pub struct TakeMade {
+    pub card: String,
+    pub source: Option<String>,
+    pub made: Result<std::path::PathBuf, String>,
 }
 
 pub enum News {
@@ -44,6 +66,8 @@ pub struct AgentState {
     /// Of every agent, oldest first. A turn that didn't change stays the same `Arc`.
     pub turns: Vec<Arc<Turn>>,
     pub plan: Option<Arc<Plan>>,
+    /// The window records it now.
+    pub take: Option<TakeAsked>,
     pub models: Vec<Model>,
     pub skills: Vec<Skill>,
 }
@@ -71,6 +95,7 @@ pub struct Agent {
     pub cooling: Option<Cooling>,
     pub trouble: Option<Trouble>,
     pub now: Option<Now>,
+    pub hand: Hand,
 }
 
 impl Agent {
@@ -125,11 +150,30 @@ pub struct Context {
     pub tools: f64,
     pub talk: f64,
     pub message: f64,
+    /// Where the chat is made shorter by itself.
+    pub shortened_at: Option<f64>,
 }
 
+const LETTERS_IN_TOKEN: f64 = 4.0;
+
 impl Context {
+    fn used(&self) -> f64 {
+        self.tools + self.talk + self.message
+    }
+
     pub fn part(&self) -> f64 {
-        ((self.tools + self.talk + self.message) / self.window).clamp(0.0, 1.0)
+        (self.used() / self.window).clamp(0.0, 1.0)
+    }
+
+    /// How near it is to where something has to go.
+    pub fn pressure(&self) -> f64 {
+        self.used() / self.shortened_at.unwrap_or(self.window)
+    }
+
+    /// What a message adds: its words, and as much around them as the last one had.
+    pub fn added_by(&self, draft: &str) -> Option<f64> {
+        let letters = draft.trim().chars().count();
+        (letters > 0).then(|| (letters as f64 / LETTERS_IN_TOKEN).round() + self.message)
     }
 }
 
@@ -181,6 +225,8 @@ pub struct Model {
     pub name: String,
     pub detail: String,
     pub provider: Provider,
+    /// Only shown with the others that newer ones took the place of.
+    pub is_older: bool,
 }
 
 /// What `/` finds.
@@ -250,8 +296,16 @@ pub enum ChipKind {
     Media(Id),
     Item(Id),
     Track(Id),
+    /// Of an item, by its module.
+    Effect(Id, String),
+    /// Into an item.
+    Transition(Id),
     Marker,
     Moment,
+    /// From one frame to another.
+    Range(f64, f64),
+    /// Of the picture at its frame, or from there to another.
+    Area(Area, Option<f64>),
     File(String),
     Image {
         /// Its media type.
@@ -262,6 +316,15 @@ pub enum ChipKind {
     Skill(String),
     /// What a message from an earlier start of Uncut pointed at. Only its name is left.
     Earlier,
+}
+
+/// In points of the canvas.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Area {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
 }
 
 /// What the user had in front of them when they sent it.
@@ -552,6 +615,7 @@ pub enum Order {
         request: String,
         reply: Reply,
     },
+    TakeMade(TakeMade),
     UndoTurn {
         turn: String,
         with_later: bool,
@@ -580,7 +644,9 @@ pub enum Order {
     },
     /// The plugins changed, and with them the skills.
     ReadSkills,
-    NewAgent,
+    NewAgent {
+        focus: Focus,
+    },
     BringBack {
         turn: String,
     },

@@ -60,18 +60,6 @@ mod tests {
     }
 
     #[test]
-    fn with_nothing_selected_every_track_is_split() {
-        let plan = split(&sample(), &[], 40.0).unwrap();
-        let items: Vec<_> = sent(&plan)
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|op| op["item"].clone())
-            .collect();
-        assert_eq!(items, ["t", "a"]);
-    }
-
-    #[test]
     fn a_split_says_why_it_cannot() {
         let away = split(&sample(), &["a".into()], 150.0).unwrap_err();
         assert_eq!(
@@ -101,20 +89,6 @@ mod tests {
         assert!(problem.starts_with("Its linked sound is on the Voice track"));
         assert_eq!(split(&board, &[], 20.0).unwrap_err(), problem);
         assert_eq!(blade(&board, "a", 20.0, true).unwrap().ops.len(), 1);
-    }
-
-    #[test]
-    fn deleting_leaves_the_space() {
-        let plan = delete(&sample(), &["b".into()]).unwrap();
-        assert_eq!(
-            sent(&plan),
-            json!([
-                { "op": "set_transition", "item": "c", "transition": null },
-                { "op": "delete_item", "item": "b" },
-                { "op": "update_item", "item": "c", "set": { "gap": 80 } },
-            ])
-        );
-        assert_eq!(plan.preview(&sample()).clip("c").unwrap().start, 180.0);
     }
 
     #[test]

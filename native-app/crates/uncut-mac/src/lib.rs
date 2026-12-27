@@ -1,6 +1,7 @@
 //! Everything that needs macOS.
 #![cfg(target_os = "macos")]
 
+pub mod capture;
 mod awake;
 mod bin;
 pub mod decode;
@@ -13,6 +14,7 @@ mod platform;
 pub mod sound;
 mod still;
 pub mod viewer;
+pub mod vision;
 pub mod window;
 
 pub use awake::KeepAwake;

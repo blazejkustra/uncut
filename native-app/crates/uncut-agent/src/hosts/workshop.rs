@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 use uncut_core::plan::PluginLooks;
 use uncut_core::plan::agent::ShaderDef;
-use uncut_protocol::Answer;
+use uncut_protocol::{Answer, SavedMulti};
 use uncut_protocol::agent::IntendedFinding;
 
 use super::{Edit, Picture};
@@ -48,7 +48,38 @@ pub struct PluginCall {
     pub tool: String,
     pub arguments: Map<String, Value>,
     pub folder: PathBuf,
+    pub opening: u64,
+    pub turn: String,
     pub work: CancellationToken,
+}
+
+/// A recording of a plugin that is in the project now.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PluginRecorded {
+    /// As the agent reads it.
+    pub note: Value,
+    /// Of the edit, if the project changed.
+    pub revision: Option<i64>,
+    pub summary: String,
+    /// The id of a media that is new.
+    pub added: Option<String>,
+}
+
+/// A recording that the window made for a turn. It lies in the project's folder.
+#[derive(Clone, Debug)]
+pub struct TakeMade {
+    pub path: PathBuf,
+    /// The screen or window, as the user knows it.
+    pub source: Option<String>,
+    pub opening: u64,
+    pub turn: String,
+}
+
+/// The recording in the project's media: the screen, and the microphone when it was recorded too.
+#[derive(Clone, Debug)]
+pub struct TakeAdded {
+    pub saved: SavedMulti,
+    pub revision: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -61,8 +92,8 @@ pub enum PluginSaid {
 pub struct PluginAnswered {
     pub said: Vec<PluginSaid>,
     pub is_error: bool,
-    /// It asks Uncut to bring in what it recorded.
-    pub has_recorded: bool,
+    /// What it recorded, or why that isn't in the project.
+    pub recorded: Option<Result<PluginRecorded, String>>,
 }
 
 /// What there is to make a film with, besides media.
@@ -80,4 +111,6 @@ pub trait Workshop: Send + Sync {
     fn plugin_tools(&self) -> Answer<Vec<Value>>;
     /// None when no plugin has the tool.
     fn call_plugin(&self, call: PluginCall) -> Answer<Option<PluginAnswered>>;
+    /// Puts it into the project's media.
+    fn add_take(&self, take: TakeMade) -> Answer<TakeAdded>;
 }

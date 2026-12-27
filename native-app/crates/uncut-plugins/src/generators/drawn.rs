@@ -1,6 +1,7 @@
-//! Pictures drawn as SVG by the agent, or by Claude when the user asks in the Generate tab.
+//! Pictures and short animations that the agent writes as code, or Claude when the user asks in the
+//! Generate tab.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::LazyLock;
 
@@ -8,10 +9,14 @@ use regex::Regex;
 use tokio_util::sync::CancellationToken;
 use uncut_media::probe::svg_size;
 
-use super::services::{NewFile, with_extension};
+use super::services::{NewFile, Status, with_extension};
 
 pub const ID: &str = "generate.svg";
 pub const SIZES: [&str; 5] = ["canvas", "1920x1080", "1080x1920", "1080x1350", "1024x1024"];
+/// How long an animation may be asked to be in the Generate tab, in seconds.
+pub const LENGTHS: [f64; 4] = [3.0, 5.0, 8.0, 10.0];
+pub const USUAL_LENGTH: f64 = 5.0;
+pub const LONGEST: f64 = 12.0;
 const SMALLEST_SIDE: u32 = 16;
 const LARGEST_SIDE: u32 = 4096;
 const LARGEST_DRAWING: usize = 512 * 1024;
@@ -25,7 +30,7 @@ static BEFORE_SVG: LazyLock<Regex> = LazyLock::new(|| {
 });
 static OPENING: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)^<svg\b[^>]*>"));
 static FENCED: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"(?is)```(?:svg|html|xml)?\s*\n(.*?)```"));
+    LazyLock::new(|| pattern(r"(?is)```(?:svg|html|xml|js|javascript)?\s*\n(.*?)```"));
 static DRAWING: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?is)<svg\b.*</svg>"));
 static SIZE: LazyLock<Regex> = LazyLock::new(|| pattern(r"^([0-9]{2,4})x([0-9]{2,4})$"));
 static HAS_SIZE: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)\b(viewBox|width)\s*="));
@@ -37,6 +42,17 @@ pub struct Wanted {
     pub size: (u32, u32),
 }
 
+/// An animation, and the file it goes to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Film {
+    pub prompt: String,
+    /// The scene script, when the agent wrote it already.
+    pub script: Option<String>,
+    pub size: (u32, u32),
+    pub seconds: f64,
+    pub out: PathBuf,
+}
+
 /// Asks the user's own Claude for a drawing, without tools.
 pub trait Draws: Send + Sync {
     /// Everything it answered.
@@ -46,6 +62,13 @@ pub trait Draws: Send + Sync {
         rules: &'static str,
         cancel: CancellationToken,
     ) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send>>;
+
+    /// Draws an animation into its file.
+    fn animate(
+        &self,
+        film: Film,
+        status: Status,
+    ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>>;
 }
 
 pub const RULES: &str = "\
@@ -84,6 +107,20 @@ pub fn drawing_in(answer: &str) -> Option<String> {
     let fenced = FENCED.captures(answer).and_then(|found| found.get(1));
     let text = fenced.map_or(answer, |fenced| fenced.as_str());
     Some(DRAWING.find(text)?.as_str().to_string())
+}
+
+/// The scene script inside an answer.
+pub fn script_in(answer: &str) -> Option<String> {
+    let fenced = FENCED.captures(answer).and_then(|found| found.get(1));
+    let script = fenced.map_or(answer, |fenced| fenced.as_str());
+    script
+        .contains("export default")
+        .then(|| script.to_string())
+}
+
+/// Even sides, which a video needs.
+pub fn film_size((width, height): (u32, u32)) -> (u32, u32) {
+    (width.next_multiple_of(2), height.next_multiple_of(2))
 }
 
 /// Checks a drawing and writes it. One without a size of its own gets the asked one.
@@ -141,6 +178,15 @@ mod tests {
             assert_eq!(drawing_in(&answer).as_deref(), Some(drawing));
         }
         assert_eq!(drawing_in("I can't draw that."), None);
+    }
+
+    #[test]
+    fn a_script_is_found_in_an_answer() {
+        let script = "export default () => [];";
+        let fenced = format!("Here it is:\n```js\n{script}\n```");
+        assert_eq!(script_in(&fenced).unwrap().trim(), script);
+        assert_eq!(script_in(script).as_deref(), Some(script));
+        assert_eq!(script_in("<svg></svg>"), None);
     }
 
     #[test]

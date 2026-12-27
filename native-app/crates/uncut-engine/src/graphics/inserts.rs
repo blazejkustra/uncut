@@ -88,7 +88,7 @@ impl Insert {
     fn sample(&self) -> u16 {
         match self.layer.slot {
             Slot::Node { sample, .. } => sample,
-            Slot::Picture | Slot::Cutout => 0,
+            Slot::Picture => 0,
         }
     }
 }

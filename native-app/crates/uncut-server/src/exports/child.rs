@@ -231,6 +231,7 @@ mod tests {
             quality: ExportQuality::Draft,
             bitrate: None,
             alpha: false,
+            sound: true,
             target_lufs: None,
             motion_blur: None,
             burn_captions: true,

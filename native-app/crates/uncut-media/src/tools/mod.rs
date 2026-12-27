@@ -87,7 +87,7 @@ impl Tools {
     }
 
     /// Another program, which finds these same tools.
-    pub(crate) fn other_program(&self, program: &Path) -> Result<Command, MediaError> {
+    pub fn other_program(&self, program: &Path) -> Result<Command, MediaError> {
         let folders = [&self.ffmpeg, &self.ffprobe].map(|tool| tool.as_deref()?.parent());
         let path = env::join_paths(folders.into_iter().flatten());
         let path = path.map_err(|error| MediaError::unsupported(error.to_string()))?;

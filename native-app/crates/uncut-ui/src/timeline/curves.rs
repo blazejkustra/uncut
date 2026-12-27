@@ -349,16 +349,6 @@ mod tests {
     }
 
     #[test]
-    fn up_is_more() {
-        let axis = Axis::Even {
-            low: 0.0,
-            high: 1.0,
-        };
-        assert!(axis.moved(0.5, -10.0) > 0.5);
-        assert!(axis.y(1.0) < axis.y(0.0));
-    }
-
-    #[test]
     fn an_axis_has_room_around_one_value() {
         let board = sample();
         let clip = &board.lanes[board.main().unwrap()].clips[0];

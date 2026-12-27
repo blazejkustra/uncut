@@ -1,10 +1,12 @@
 //! What `@` and `/` find while you type.
 
+use uncut_core::plan::transition_name;
 use uncut_model::MediaKind;
 
 use crate::agent::{Chip, ChipKind, Skill};
 use crate::number::{clock, typed_time};
 use crate::timeline::board::{Board, Clip, ClipKind};
+use crate::values::effects::effect;
 
 const MOST: usize = 7;
 
@@ -47,6 +49,26 @@ pub fn item_chip(clip: &Clip, fps: f64) -> Chip {
         frame: Some(clip.start),
         picture: picture_of(clip, fps),
     }
+}
+
+/// The effects of a clip and how it comes in.
+fn made_to(clip: &Clip, fps: f64) -> Vec<Chip> {
+    let chip = |kind, label| Chip {
+        kind,
+        label,
+        ..item_chip(clip, fps)
+    };
+    let effects = clip.item.effects.iter().flatten().filter_map(|used| {
+        let name = effect(&used.module)?.name;
+        let kind = ChipKind::Effect(clip.id().to_string(), used.module.clone());
+        Some(chip(kind, format!("{name} on {}", clip.name)))
+    });
+    let transition = clip.item.transition_in.as_ref().map(|used| {
+        let name = transition_name(&used.module);
+        let kind = ChipKind::Transition(clip.id().to_string());
+        chip(kind, format!("{name} into {}", clip.name))
+    });
+    effects.chain(transition).collect()
 }
 
 const MOST_QUOTED: usize = 80;
@@ -92,7 +114,13 @@ fn all_of(board: &Board, fps: f64) -> Vec<Chip> {
         picture: None,
     });
     let items = board.clips().map(|(_, clip)| item_chip(clip, fps));
-    media.chain(tracks).chain(markers).chain(items).collect()
+    let made = board.clips().flat_map(|(_, clip)| made_to(clip, fps));
+    media
+        .chain(tracks)
+        .chain(markers)
+        .chain(items)
+        .chain(made)
+        .collect()
 }
 
 /// Those whose names start with the words come first.
@@ -136,7 +164,10 @@ pub fn detail_of(chip: &Chip, fps: f64) -> String {
     match (&chip.kind, time) {
         (ChipKind::Media(_), _) => "Media".to_string(),
         (ChipKind::Track(_), _) => "Track".to_string(),
+        (ChipKind::Effect(..), _) => "Effect".to_string(),
+        (ChipKind::Transition(_), _) => "Transition".to_string(),
         (ChipKind::Moment, _) => "Moment".to_string(),
+        (ChipKind::Range(..), _) => "Stretch".to_string(),
         (_, Some(time)) => time,
         _ => String::new(),
     }
@@ -146,6 +177,7 @@ pub fn detail_of(chip: &Chip, fps: f64) -> String {
 mod tests {
     use super::*;
     use crate::timeline::board::tests::sample;
+    use uncut_model::JsonField;
 
     #[test]
     fn a_sign_at_the_start_of_a_word_asks() {
@@ -166,5 +198,19 @@ mod tests {
         let lane = board.lanes[0].track.name.clone();
         let found = points(&board, 30.0, &lane.to_lowercase());
         assert!(found.iter().any(|chip| chip.label == lane));
+    }
+
+    #[test]
+    fn transitions_and_effects_are_found_by_name() {
+        let board = sample();
+        let mut clip = board.clip("c").unwrap().clone();
+        let found = points(&board, 30.0, "fade into");
+        assert_eq!(found[0].kind, ChipKind::Transition("c".into()));
+        let mut item = clip.item.as_ref().clone();
+        let face_blur = serde_json::json!({ "module": "effect.face-blur" });
+        item.effects = Some(vec![JsonField::from_value(face_blur).unwrap()]);
+        clip.item = std::sync::Arc::new(item);
+        let of_clip = ChipKind::Effect("c".into(), "effect.face-blur".into());
+        assert_eq!(made_to(&clip, 30.0)[0].kind, of_clip);
     }
 }

@@ -116,7 +116,7 @@ impl Chat {
     }
 
     /// The text with the names of items in place of their ids.
-    fn named(&self, text: &str, cx: &Context<Self>) -> String {
+    pub(super) fn named(&self, text: &str, cx: &Context<Self>) -> String {
         self.models.session.read(cx).in_words(text)
     }
 
@@ -298,7 +298,7 @@ impl Chat {
             })
             .children(time.map(|time| div().w(px(30.0)).flex_none().child(time)))
             .child(
-                words(text, theme::SMALL, ink)
+                words(text.clone(), theme::SMALL, ink)
                     .whitespace_normal()
                     .min_w_0()
                     .flex_1()
@@ -320,7 +320,7 @@ impl Chat {
             Button::icon(
                 "undo-edit",
                 crate::assets::Icon::Undo,
-                "Undo this edit alone",
+                format!("Undo this edit alone: {text}"),
             )
             .icon_size(13.0)
             .height(theme::DENSE)

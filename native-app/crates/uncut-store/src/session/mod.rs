@@ -7,10 +7,10 @@ mod refusal;
 mod storage;
 mod unlogged;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use uncut_core::edit::{LoggedEdit, RedoneTurn, redo_turn, undo_turn};
+use uncut_core::edit::{LoggedEdit, RedoneTurn, redo_turn, undo_edit, undo_turn};
 use uncut_core::links::legacy_link_ops;
 use uncut_model::{JsonField, Modules, Problem, Project, validate_project};
 
@@ -20,7 +20,7 @@ pub use storage::Storage;
 pub use unlogged::{StepNote, UnloggedChange};
 
 use crate::clock::iso_now;
-use crate::history::{Author, Cursor, History, HistoryError, NewRow, RowKind};
+use crate::history::{Author, Cursor, History, HistoryError, NewRow, RowKind, one_edit};
 use crate::{OpenProject, ProjectError, Reason, Restored};
 use authors::Authors;
 
@@ -343,6 +343,37 @@ impl<S: Storage> EditingSession<S> {
         self.undone
             .insert(turn_id.to_owned(), UndoneTurn { edits, revision });
         Ok(self.snapshot())
+    }
+
+    /// Takes back one edit and keeps the later ones, as one step of undo. Refused when a later edit
+    /// builds on it.
+    pub fn undo_edit(&mut self, revision: i64, label: &str) -> Result<Snapshot, SessionError> {
+        let (initial, log) = (&self.initial, &self.log);
+        let (project, log) = undo_edit(initial, &self.project, log, revision, &self.modules)
+            .map_err(EditRefusal::of_undone_turn)?;
+        self.require_valid(&project, "Undoing the edit would make the project invalid")?;
+        let row = NewRow {
+            undo_turn: Some(one_edit(revision)),
+            ..self.new_row(RowKind::UndoTurn, label)
+        };
+        let cursor = self.next_step();
+        self.commit(Next {
+            project,
+            log,
+            row,
+            cursor,
+        })?;
+        self.finish_turn(label);
+        Ok(self.snapshot())
+    }
+
+    /// The edits that `undo_edit` took out of the project as it is, by revision.
+    pub fn undone_edits(&self) -> HashSet<i64> {
+        let undone = self.storage.history().undone_edits_at(self.revision);
+        undone.unwrap_or_else(|error| {
+            tracing::warn!("can't tell which edits were undone: {error}");
+            HashSet::new()
+        })
     }
 
     /// Puts back a turn that `undo_turn` took out since the project was opened, as one edit by the

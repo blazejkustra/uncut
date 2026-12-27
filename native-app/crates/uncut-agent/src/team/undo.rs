@@ -1,9 +1,11 @@
 //! Undo and redo of a whole turn: whether it can be done, and doing it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use uncut_core::edit::{TurnError, redo_turn};
-use uncut_protocol::agent::{RedoState, Restored, Turn, TurnStatus, TurnUndo, UndoState};
+use uncut_protocol::agent::{
+    EditAt, NeededEdit, RedoState, Restored, Turn, TurnEdit, TurnStatus, TurnUndo, UndoState,
+};
 use uncut_protocol::{Answer, Refusal};
 use uncut_store::session::{RefusalKind, SessionError, Snapshot};
 use uncut_store::{EditingSession, iso_now};
@@ -15,6 +17,7 @@ use crate::js::head;
 use crate::refusals;
 
 const GONE: &str = "Its edits aren't in the project's history any more: project.json was changed outside Uncut after it, an earlier version was restored from History, or they were undone with ⌘Z.";
+const ONE_BY_ONE: &str = "Its edits were undone one by one.";
 const PARTLY_GONE: &str =
     "Part of it is older than the history keeps, so it can't be undone as a whole any more.";
 
@@ -26,6 +29,8 @@ pub(super) struct EditFacts {
     redo: HashMap<String, Result<(), String>>,
     /// Undoing these was refused, for this reason.
     blocked: HashMap<String, String>,
+    undone_edits: HashSet<i64>,
+    needed_edits: HashMap<i64, String>,
 }
 
 /// Why a turn wasn't undone or redone.
@@ -64,23 +69,45 @@ impl EditFacts {
             redo: redo.collect(),
             logged,
             blocked: HashMap::new(),
+            undone_edits: session.undone_edits(),
+            needed_edits: HashMap::new(),
         }
     }
 
     pub fn state_of(&self, turn: &Turn) -> TurnUndo {
+        let revisions: BTreeSet<i64> = turn.edits.iter().map(|edit| edit.revision).collect();
+        let needed = revisions.iter().filter_map(|revision| {
+            let reason = self.needed_edits.get(revision)?.clone();
+            let revision = *revision;
+            Some(NeededEdit { revision, reason })
+        });
+        let undone = revisions
+            .iter()
+            .filter(|revision| self.undone_edits.contains(revision));
+        TurnUndo {
+            needed_edits: needed.collect(),
+            undone_edits: undone.copied().collect(),
+            ..self.state_of_whole(turn)
+        }
+    }
+
+    fn state_of_whole(&self, turn: &Turn) -> TurnUndo {
         if turn.status == TurnStatus::Running || turn.edits.is_empty() {
             return TurnUndo::new(UndoState::None);
         }
         let Some(logged) = self.logged.get(&turn.id) else {
             return match turn.undone_at {
                 Some(_) => self.undone(&turn.id),
+                None if turn.edits.iter().all(|it| self.is_undone(it)) => {
+                    TurnUndo::because(UndoState::Unavailable, ONE_BY_ONE)
+                }
                 None => TurnUndo::because(UndoState::Unavailable, GONE),
             };
         };
         if !turn
             .edits
             .iter()
-            .all(|edit| logged.contains(&edit.revision))
+            .all(|edit| logged.contains(&edit.revision) || self.is_undone(edit))
         {
             return TurnUndo::because(UndoState::Unavailable, PARTLY_GONE);
         }
@@ -88,6 +115,10 @@ impl EditFacts {
             Some(reason) => TurnUndo::because(UndoState::Blocked, reason),
             None => TurnUndo::new(UndoState::Available),
         }
+    }
+
+    fn is_undone(&self, edit: &TurnEdit) -> bool {
+        self.undone_edits.contains(&edit.revision)
     }
 
     fn undone(&self, turn: &str) -> TurnUndo {
@@ -113,6 +144,15 @@ fn why_not_redone(error: &TurnError) -> String {
     }
 }
 
+fn why_needed(error: &SessionError) -> String {
+    match error {
+        SessionError::Refused(refusal) if refusal.kind == RefusalKind::Depends => {
+            format!("{refusal}. Undo that first.")
+        }
+        error => error.to_string(),
+    }
+}
+
 fn name(prompt: &str) -> String {
     match uncut_compat::text::utf16_len(prompt) > 80 {
         true => format!("\"{}...\"", head(prompt, 77)),
@@ -124,6 +164,11 @@ impl Agents {
     /// Takes back all edits of a turn, or none.
     pub fn undo_turn(&self, turn: String) -> Answer<Result<Snapshot, TurnRefusal>> {
         self.ask(move |team| Ok(team.undo_turn(&turn)))
+    }
+
+    /// Takes back one edit of a turn and keeps the others.
+    pub fn undo_edit(&self, edit: EditAt) -> Answer<Result<Snapshot, TurnRefusal>> {
+        self.ask(move |team| Ok(team.undo_edit(&edit)))
     }
 
     pub fn redo_turn(&self, turn: String) -> Answer<Result<Snapshot, TurnRefusal>> {
@@ -197,6 +242,29 @@ impl Team {
         Ok(snapshot)
     }
 
+    fn undo_edit(&mut self, at: &EditAt) -> Result<Snapshot, TurnRefusal> {
+        let (agent, turn) = self.find_turn(&at.turn_id)?;
+        self.refuse_if_busy(&agent, "undoing its edit")?;
+        let edit = turn.edits.iter().find(|edit| edit.revision == at.revision);
+        let edit =
+            edit.ok_or_else(|| refusals::unknown_turn("That edit isn't in the turn any more."))?;
+        let label = format!("Undid your edit {}", name(&edit.summary));
+        let revision = at.revision;
+        let undone = self.on_open(&turn.id, move |session, _| {
+            session.undo_edit(revision, &label)
+        })?;
+        if let Err(error) = &undone
+            && let Some(loaded) = &mut self.loaded
+        {
+            loaded
+                .facts
+                .needed_edits
+                .insert(revision, why_needed(error));
+        }
+        self.settle_change(&agent);
+        undone.map_err(TurnRefusal::Session)
+    }
+
     fn redo_turn(&mut self, id: &str) -> Result<Snapshot, TurnRefusal> {
         let (agent, turn) = self.find_turn(id)?;
         self.refuse_if_busy(&agent, "redoing its turn")?;
@@ -209,10 +277,14 @@ impl Team {
         );
         let snapshot = self.on_open(id, move |session, id| session.redo_turn(id, &label))?;
         let snapshot = snapshot.map_err(TurnRefusal::Session)?;
+        let stay_undone = self.loaded.as_ref().map(|it| it.facts.undone_edits.clone());
+        let stay_undone = stay_undone.unwrap_or_default();
         if let Some(member) = self.member_mut(&agent) {
             member.change_turn(id, |turn| {
                 turn.undone_at = None;
                 turn.redone_at = Some(iso_now());
+                turn.edits
+                    .retain(|edit| !stay_undone.contains(&edit.revision));
                 turn.edits
                     .iter_mut()
                     .for_each(|edit| edit.revision = snapshot.revision);
@@ -255,12 +327,7 @@ impl Team {
 
     /// The turn's card says why it can't be undone, until the project changes.
     fn block(&mut self, turn: &str, error: &SessionError) {
-        let reason = match error {
-            SessionError::Refused(refusal) if refusal.kind == RefusalKind::Depends => {
-                format!("{refusal}. Undo that first.")
-            }
-            error => error.to_string(),
-        };
+        let reason = why_needed(error);
         if let Some(loaded) = &mut self.loaded {
             loaded.facts.blocked.insert(turn.to_string(), reason);
         }

@@ -263,15 +263,8 @@ impl Sounds {
         self.shelf().is_busy
     }
 
-    /// Those that can be chosen now: Freesound needs the user's key.
-    pub fn sources(&self) -> Vec<Source> {
-        let is_there = |source: &Source| match source {
-            Source::Online(source) => self.keyed.contains(source),
-            _ => true,
-        };
-        let all = Source::all(self.kind).into_iter();
-        all.filter(|source| is_there(source) || *source == self.source())
-            .collect()
+    pub fn sources(&self) -> [Source; 4] {
+        Source::all(self.kind)
     }
 
     pub fn needs_key(&self) -> bool {

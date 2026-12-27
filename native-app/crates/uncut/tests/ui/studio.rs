@@ -25,7 +25,7 @@ fn size() -> String {
     std::env::var("UNCUT_STUDIO_SIZE").unwrap_or_else(|_| WIDE.into())
 }
 
-fn helper(name: &str) -> String {
+pub fn helper(name: &str) -> String {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test/helpers");
     folder.join(name).display().to_string()
 }

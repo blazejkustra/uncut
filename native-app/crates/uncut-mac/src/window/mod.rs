@@ -71,6 +71,12 @@ impl GpuiView {
         }
     }
 
+    /// What macOS calls the window.
+    pub fn number(&self) -> Option<u32> {
+        let number = self.0.window()?.windowNumber();
+        u32::try_from(number).ok().filter(|number| *number > 0)
+    }
+
     /// The pixels per point of the window.
     pub fn scale(&self) -> f64 {
         self.0

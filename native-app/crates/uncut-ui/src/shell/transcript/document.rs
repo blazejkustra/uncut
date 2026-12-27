@@ -151,6 +151,7 @@ impl Transcript {
                     .into_any_element()
             }
             Kind::Note => place
+                .id(("note", row.block))
                 .child(self.note(&page.blocks[row.block], cx))
                 .into_any_element(),
             Kind::After => place.into_any_element(),
@@ -299,7 +300,9 @@ impl Transcript {
             }
             "space" => {
                 cx.stop_propagation();
-                self.models.transport.read(cx).toggle();
+                self.models
+                    .transport
+                    .update(cx, |transport, _| transport.toggle());
             }
             "backspace" | "delete" if model.read(cx).has_picked() && !held.modified() => {
                 cx.stop_propagation();

@@ -3,14 +3,11 @@
 use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
-use uncut_protocol::agent::ContextUse;
+use uncut_protocol::agent::{ContextUse, model};
 use uncut_ui::agent::Cooling;
 
 const KEPT_FOR_MS: i64 = 60 * 60_000;
 const LARGE: f64 = 200_000.0;
-/// Fitted to what Claude Code said its turns on Opus 5.5 cost. No other rate was measured.
-const DOLLARS_PER_MILLION: f64 = 8.0;
-const PRICED: &str = "claude-opus-5-5";
 
 /// None while the chat is short, and for agents that don't say when they answered.
 pub fn cooling(context: &ContextUse, now: Timestamp) -> Option<Cooling> {
@@ -21,17 +18,21 @@ pub fn cooling(context: &ContextUse, now: Timestamp) -> Option<Cooling> {
     }
     let end = answered.as_millisecond() + KEPT_FOR_MS;
     let left = u64::try_from(end - now.as_millisecond()).unwrap_or(0);
-    let is_priced = context.billed_to_key == Some(true)
-        && context
-            .model
-            .as_ref()
-            .is_some_and(|it| it.starts_with(PRICED));
+    let pays = context.billed_to_key == Some(true);
+    let model = context.model.as_deref().filter(|_| pays);
+    let price = model.and_then(price);
     Some(Cooling {
         answer,
         forgotten_at: Instant::now() + Duration::from_millis(left),
         tokens: context.used,
-        dollars: is_priced.then(|| context.used * DOLLARS_PER_MILLION / 1_000_000.0),
+        dollars: price.map(|price| context.used * price / 1_000_000.0),
     })
+}
+
+/// Of a million tokens, for a model as Claude Code names it: with its window behind it.
+fn price(named: &str) -> Option<f64> {
+    let id = named.split('[').next().unwrap_or(named);
+    model(id)?.dollars_to_remember
 }
 
 #[cfg(test)]
@@ -88,7 +89,7 @@ mod tests {
             };
             cooling(&context, after(61)).unwrap().dollars
         };
-        assert_eq!(dollars(Some(true), "claude-opus-5-5[1m]"), Some(3.6));
+        assert_eq!(dollars(Some(true), "claude-opus-5-6[1m]"), Some(3.6));
         assert_eq!(dollars(Some(true), "claude-haiku-5"), None);
         assert_eq!(dollars(None, "claude-opus-5-5"), None);
     }

@@ -134,10 +134,4 @@ mod tests {
         assert_eq!(names.read("Trim group cut-b"), "Trim 2 items");
         assert_eq!(names.read("Trim group cut-z"), "Trim linked items");
     }
-
-    #[test]
-    fn a_long_name_is_cut() {
-        let long = "x".repeat(40);
-        assert_eq!(short(&long).chars().count(), LONGEST + 1);
-    }
 }

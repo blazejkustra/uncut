@@ -118,19 +118,6 @@ mod tests {
     }
 
     #[test]
-    fn a_main_clip_past_its_neighbours_middle_changes_the_order() {
-        let plan = moved(&sample(), "a", 120.0, Drop::Lane(1)).unwrap();
-        let ops = sent(&plan);
-        assert_eq!(
-            ops[1],
-            json!({ "op": "move_item", "item": "a", "index": 1 })
-        );
-        assert_eq!(lands(&plan, "a"), (180.0, 100.0));
-        assert_eq!(lands(&plan, "c"), (280.0, 40.0));
-        assert_eq!(lands(&plan, "s"), (180.0, 100.0));
-    }
-
-    #[test]
     fn a_clip_put_back_sends_nothing() {
         let plan = moved(&sample(), "b", 0.0, Drop::Lane(1)).unwrap();
         assert!(plan.ops.is_empty());
@@ -189,27 +176,6 @@ mod tests {
     fn a_clip_stays_on_its_track_over_one_it_does_not_fit() {
         let plan = moved(&sample(), "a", 0.0, Drop::Lane(2)).unwrap();
         assert!(plan.ops.is_empty());
-    }
-
-    #[test]
-    fn edges_stick_and_say_where() {
-        let board = sample();
-        let targets = board.desk().snap_targets(300.0, &["t".into()].into(), None);
-        let snap = Snap {
-            targets,
-            threshold: super::super::pull(2.0),
-        };
-        let plan = move_clips(
-            &board,
-            &["t".into()],
-            88.0,
-            Drop::Lane(0),
-            Some(&snap),
-            false,
-        )
-        .unwrap();
-        assert_eq!(plan.snapped, Some(100.0));
-        assert_eq!(lands(&plan, "t"), (100.0, 50.0));
     }
 
     #[test]

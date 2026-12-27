@@ -58,8 +58,8 @@ impl History {
         oldest_of(&changes, limit).max(oldest_of(&all, 4 * limit))
     }
 
-    /// The kept revisions built on a dropped one, and the undone turns that lose some of their
-    /// edits: the log could no longer leave those out.
+    /// The kept revisions built on a dropped one, and the undone turns and edits that lose something
+    /// of theirs: the log could no longer leave those out.
     fn revisions_losing_their_start(&self, added: &Row, cut: i64) -> Vec<i64> {
         let rows = || self.rows.values().chain([added]);
         let cut_turns: HashSet<_> = rows()
@@ -74,7 +74,8 @@ impl History {
                         .undo_turn
                         .as_deref()
                         .is_some_and(|turn| cut_turns.contains(turn));
-                undid_cut_turn || row.parent.is_some_and(|parent| parent < cut)
+                let undid_cut_edit = row.undone_edit().is_some_and(|edit| edit < cut);
+                undid_cut_turn || undid_cut_edit || row.parent.is_some_and(|parent| parent < cut)
             })
             .map(|row| row.revision)
             .collect()

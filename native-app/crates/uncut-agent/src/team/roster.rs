@@ -154,6 +154,7 @@ impl Team {
         if let Some(member) = self.member_mut(&agent) {
             member.conversation = None;
             member.context = None;
+            member.note_chat_of_old_turns();
             member.thread_start = Some(thread_start.clone());
             member.rights = Rights::default();
             member.told = Told::default();

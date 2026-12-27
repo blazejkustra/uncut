@@ -147,6 +147,7 @@ impl Checks<'_> {
             quality: asked.quality,
             bitrate: video.bitrate_mbps.map(bits_of),
             alpha: video.alpha.unwrap_or(false),
+            sound: true,
             target_lufs,
             motion_blur: motion_blur.then(|| blur_of(&project)),
             burn_captions,

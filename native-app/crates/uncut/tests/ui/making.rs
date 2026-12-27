@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 use crate::app::{App, At, middle};
 use crate::real::clips;
 use crate::studio::{
-    Studio, answered, are_over, into_sight, is_file, last, named, path_text, reach, ready,
-    timeline_top, turns, until,
+    Studio, answered, are_over, asks, into_sight, is_file, last, named, path_text, reach, ready,
+    say, timeline_top, turns, until,
 };
 
 const KEY: &str = "made-up-key-1234567890";
@@ -63,6 +63,26 @@ fn a_drawing_is_made_and_goes_on_the_timeline() {
     });
     app.press("Show in Media");
     app.picture("generate-in-media");
+    choose_for_made(&mut app, "Make again");
+    app.until("another drawing", |_| generated(&studio).len() == 2);
+    let prompts = studio.prompts();
+    assert_eq!(prompts.len(), 2);
+    assert_eq!(
+        prompts[0]["prompt"], prompts[1]["prompt"],
+        "not made from the same words"
+    );
+    app.press("Media");
+    choose_for_made(&mut app, "Edit the prompt");
+    app.until("the words to change", |app| app.says("Made with"));
+    let field = app.find_role("AXTextArea", "What to make");
+    assert_eq!(field["value"], "A phone on a desk");
+}
+
+fn choose_for_made(app: &mut App, entry: &str) {
+    let tile = named(app, "Phone on a desk");
+    app.right_click(tile);
+    let item = app.find_role("AXMenuItem", entry);
+    app.click(middle(&item));
 }
 
 #[test]
@@ -155,6 +175,33 @@ fn a_key_goes_in_from_generate_and_never_comes_back() {
     let mut found = Vec::new();
     files_with(&studio.place.path(), KEY, &mut found);
     assert_eq!(found, Vec::<PathBuf>::new(), "the key is on the disk");
+}
+
+#[test]
+fn freesound_asks_for_its_key_where_the_sounds_are() {
+    let studio = Studio::new(&json!([]));
+    let mut app = studio.open();
+    ready(&mut app);
+    if app.find("Sound").is_none() {
+        app.press("Library");
+    }
+    app.press("Sound");
+    let source = named(&mut app, "Where from");
+    app.click(source);
+    let freesound = app.find_role("AXMenuItem", "Freesound");
+    app.click(middle(&freesound));
+    app.until("the missing key", |app| {
+        app.find("Key for Freesound").is_some()
+    });
+    app.picture("sound-needs-key");
+    app.press("Key for Freesound");
+    app.write(KEY);
+    app.key("return");
+    app.until("no key is missing", |app| {
+        app.find("Key for Freesound").is_none()
+    });
+    app.picture("sound-with-key");
+    assert!(!all_of(&mut app).contains(KEY));
 }
 
 fn manifest(folder: &std::path::Path, version: &str) {
@@ -266,6 +313,15 @@ fn a_plugin_of_the_catalog_asks_and_goes_back() {
     ready(&mut app);
     plugins_page(&mut app);
     let (get, asks) = ("Get Example kit", "Allow Example kit?");
+    app.key("cmd+f");
+    app.write("nothing like this");
+    app.until("no plugin", |app| app.says("No setting is called that"));
+    app.key("cmd+a");
+    app.write("example");
+    app.until("the one plugin", |app| {
+        app.find(get).is_some() && app.find("Get TypeGPU effects").is_none()
+    });
+    app.picture("plugins-search");
     app.press(get);
     app.until("what it asks", |app| app.find(asks).is_some());
     app.picture("plugins-teaches");
@@ -312,4 +368,66 @@ fn a_description_and_footage_start_a_project() {
         "nobody asked for a clip on the timeline"
     );
     app.picture("welcome-answered");
+}
+
+#[test]
+fn an_agent_asks_before_it_spends_more_than_a_dollar() {
+    let video = json!({ "generator": "generate.veo", "prompt": "a lake at dawn", "seconds": 4 });
+    let studio = Studio::new(&json!([[{ "tool": "generate_media", "args": video }]]));
+    let mut app = studio.open();
+    generate(&mut app);
+    let video = app.find_role("AXRadioButton", "Video");
+    app.click(middle(&video));
+    let veo = named(&mut app, "Veo");
+    app.click(veo);
+    app.until("the missing key", |app| {
+        app.find("Key for Google").is_some()
+    });
+    let edge = timeline_top(&mut app) - 16.0;
+    into_sight(&mut app, "Save", LIBRARY, edge);
+    app.press("Key for Google");
+    app.write(KEY);
+    app.press("Save");
+    app.until("no key is missing", |app| {
+        app.find("Key for Google").is_none()
+    });
+    say(&mut app, "Make a lake");
+    until(&mut app, "the request", asks);
+    assert!(app.says("about $1.60 on your Google key"));
+    app.picture("agent-spend");
+    app.press("Don't");
+    until(&mut app, "the end", are_over(1));
+    assert_eq!(generated(&studio), Vec::<PathBuf>::new());
+}
+
+const RISING: &str = "import { rect, ellipse, spring } from \"uncut\";
+export default (t, { width, height }) => [
+  rect({ w: width, h: height, fill: \"#0b1d3a\" }),
+  ellipse({ x: width / 2, y: height * (1.2 - 0.7 * spring(t)), w: 240, h: 240, anchor: \"center\", fill: \"#f5a524\" }),
+];";
+
+#[test]
+fn an_animation_is_drawn_from_words() {
+    let studio = Studio::new(&json!([]));
+    let answer = studio.place.path().join("answer.txt");
+    fs::write(&answer, RISING).unwrap();
+    let studio = studio.with("FAKE_SVG", &path_text(&answer));
+    let mut app = studio.open();
+    generate(&mut app);
+    let video = app.find_role("AXRadioButton", "Video");
+    app.click(middle(&video));
+    describe(&mut app, "A sun that rises over a dark sea");
+    app.picture("generate-animation");
+    app.key("cmd+return");
+    app.until("the video", |app| app.says("is in Media."));
+    app.press("Add to timeline");
+    app.until("on the timeline", |app| {
+        app.state()["shownEnd"]
+            .as_f64()
+            .is_some_and(|end| end == 90.0)
+    });
+    app.key("end");
+    app.picture("generate-animated");
+    let made = &generated(&studio)[0];
+    assert!(made.extension().is_some_and(|it| it == "mp4"));
 }

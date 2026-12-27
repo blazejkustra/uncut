@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use uncut_analysis::vision::Shelf;
 use uncut_core::Envelope;
 use uncut_core::clip_box::Rect;
 use uncut_core::effects::Cutout;
@@ -13,7 +14,7 @@ use uncut_engine::MediaLibrary;
 use uncut_media::probe::probe_file;
 use uncut_media::tools::Tools;
 use uncut_media::{
-    Filmstrip, MediaAddress, MediaKind, Peaks, Poster, StripOf, find_filmstrip, find_poster,
+    Filmstrip, Matte, MediaAddress, MediaKind, Peaks, Poster, StripOf, find_filmstrip, find_poster,
     make_filmstrip, make_poster, waveform_json,
 };
 use uncut_model::{Id, Media};
@@ -35,6 +36,7 @@ struct Inner {
     strips: Mutex<()>,
     uses_proxies: AtomicBool,
     levels: Levels,
+    seen: Shelf,
 }
 
 impl Footage {
@@ -46,6 +48,7 @@ impl Footage {
             strips: Mutex::default(),
             uses_proxies: AtomicBool::new(true),
             levels: Levels::default(),
+            seen: Shelf::default(),
         }))
     }
 
@@ -150,12 +153,16 @@ impl MediaLibrary for Footage {
         copy.map(MediaAddress::File)
     }
 
-    fn matte(&self, _: &Id, _: &Cutout) -> Option<MediaAddress> {
-        None
+    fn matte(&self, media: &Id, cutout: &Cutout, seconds: f64) -> Option<Arc<Matte>> {
+        let shown = self.0.shown.media(media)?;
+        let of = (&*shown.folder, media.as_str(), &*shown.path());
+        self.0.seen.matte(of, cutout.needs(), seconds)
     }
 
-    fn faces(&self, _: &Id, _: f64) -> Option<Vec<(u32, Rect)>> {
-        None
+    fn faces(&self, media: &Id, seconds: f64) -> Option<Vec<(u32, Rect)>> {
+        let shown = self.0.shown.media(media)?;
+        let of = (&*shown.folder, media.as_str(), &*shown.path());
+        self.0.seen.faces(of, seconds)
     }
 
     fn envelope(&self, media: &Id) -> Option<Arc<Envelope>> {

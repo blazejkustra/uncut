@@ -114,6 +114,35 @@ fn a_photo_has_the_length_of_the_settings() {
 }
 
 #[test]
+fn a_new_text_and_a_new_transition_have_the_lengths_of_the_settings() {
+    let mut app = App::film();
+    at_page(&mut app, "Editing");
+    app.focus("AXIncrementor", "Text length");
+    app.key("up");
+    app.key("up");
+    app.press("Transition length, Each transition's own");
+    app.press("1.50 s");
+    app.picture("settings-editing");
+    assert_eq!(kept(&mut app)["transitionSeconds"], 1.5);
+    app.key("escape");
+    app.key("end");
+    app.press("Titles");
+    app.press("Add big title at the playhead");
+    assert_eq!(app.state()["item"]["duration"], 120);
+    app.press("Inspector");
+    let next = app.on_lane("V1", 150.0);
+    app.click(next);
+    app.until("in sight", |app| {
+        app.scroll(crate::app::At(930.0, 300.0), -300);
+        app.find("Type, None").is_some()
+    });
+    app.press("Type, None");
+    app.press("Crossfade");
+    let transition = app.state()["item"]["transitionIn"].clone();
+    assert_eq!(transition["duration"], 45);
+}
+
+#[test]
 fn a_preset_changes_the_keys_of_the_editor() {
     let mut app = App::film();
     at_page(&mut app, "Shortcuts");

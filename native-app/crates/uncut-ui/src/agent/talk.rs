@@ -7,8 +7,8 @@ use gpui::{AppContext as _, Context, EventEmitter, Window};
 use tokio::sync::mpsc;
 
 use super::{
-    Access, Agent, AgentState, Agents, Chip, Effort, Manner, Message, News, Order, Place, Status,
-    Strip, Turn, strip,
+    Access, Agent, AgentState, Agents, Chip, Effort, Focus, Manner, Message, News, Order, Place,
+    Status, Strip, Turn, strip,
 };
 use crate::preferences::{AgentChoice, prefer, preferences};
 use crate::setup::machine;
@@ -20,6 +20,10 @@ pub struct Talk {
     /// The user asked for one more, which shows as soon as it is there.
     awaits_agent: bool,
     pub chips: Vec<Chip>,
+    /// A box drawn on the picture goes to the message.
+    pub points_at_picture: bool,
+    /// The timeline scrolls along with what the agents do.
+    pub follows: bool,
     model: Option<String>,
     effort: Effort,
     access: Access,
@@ -88,6 +92,8 @@ impl Talk {
             shown: None,
             awaits_agent: false,
             chips: Vec::new(),
+            points_at_picture: false,
+            follows: false,
             model: None,
             effort: Effort::default(),
             access: Access::default(),
@@ -129,9 +135,9 @@ impl Talk {
         }
     }
 
-    pub fn order_new_agent(&mut self) {
+    pub fn order_new_agent(&mut self, focus: Focus) {
         self.awaits_agent = true;
-        self.order(Order::NewAgent);
+        self.order(Order::NewAgent { focus });
     }
 
     /// Another project is open. It has its own choices.
@@ -402,6 +408,16 @@ impl Talk {
             self.chips.push(chip);
             cx.notify();
         }
+    }
+
+    pub fn point_at_picture(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.points_at_picture = on;
+        cx.notify();
+    }
+
+    pub fn follow(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.follows = on;
+        cx.notify();
     }
 
     pub fn remove_chip(&mut self, index: usize, cx: &mut Context<Self>) {

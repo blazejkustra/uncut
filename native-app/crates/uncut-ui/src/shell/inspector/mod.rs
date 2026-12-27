@@ -1,17 +1,25 @@
 //! The Inspector: the values of what is selected, or the project's when nothing is.
 
+mod arranging;
+mod background;
 mod captions;
 mod drawn;
+mod fonts;
+mod graphic;
 mod history;
+mod motion_blur;
+mod moves;
 mod picture;
 mod project;
 mod rows;
 mod section;
+mod several;
 mod sound;
 mod text;
+mod transition;
 mod typed;
+mod vision;
 
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use gpui::{
@@ -23,28 +31,29 @@ use uncut_model::{Id, ItemType};
 
 use self::captions::{CaptionCards, Gallery};
 use self::history::History;
-use self::rows::{Items, note};
+use self::rows::Items;
 use self::section::Section;
 pub use self::text::LOOKS;
 use self::typed::{Target, Typed};
 use crate::desk::Models;
 use crate::parts::{Button, Scrollbar};
+use crate::preferences::{prefer, preferences};
 use crate::theme;
 use crate::timeline::board::{Board, Clip};
 use crate::timeline::plan::sound_of;
 use crate::transport::redraw_when_still;
-use crate::values::{Value, is_sound, leader};
+use crate::values::{is_sound, leader};
 
 pub struct Inspector {
     models: Models,
-    /// By name, for every kind of item.
-    closed: HashSet<SharedString>,
     typed: Vec<Typed>,
     scroll: ScrollHandle,
     /// The other tab, while it shows.
     history: Option<Entity<History>>,
     captions: Entity<CaptionCards>,
     gallery: Entity<Gallery>,
+    /// What lies on the canvas stays where it is when the canvas gets another shape.
+    keeps_places: bool,
 }
 
 /// Items that get the same sections.
@@ -70,17 +79,18 @@ fn kind_of(board: &Board, clip: &Clip) -> Kind {
 impl Inspector {
     pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.elements, |_, _, cx| cx.notify())
+            .detach();
+        cx.observe(&models.seen, |_, _, cx| cx.notify()).detach();
         redraw_when_still(&models.transport, cx);
         Self {
             captions: cx.new(|cx| CaptionCards::new(models.clone(), cx)),
             gallery: cx.new(|_| Gallery::new(models.clone())),
             models,
-            closed: ["Adjust", "Animation", "Track"]
-                .map(SharedString::from)
-                .into(),
             typed: Vec::new(),
             scroll: ScrollHandle::new(),
             history: None,
+            keeps_places: false,
         }
     }
 
@@ -130,7 +140,7 @@ impl Inspector {
                     let ids = Self::chosen(board, &selected);
                     self.sections(board, lead, ids, window, cx)
                 }
-                None => vec![project::section(&self.models, board)],
+                None => self.project_sections(board, window, cx),
             },
             None => Vec::new(),
         };
@@ -138,7 +148,7 @@ impl Inspector {
         let sections: Vec<_> = sections
             .into_iter()
             .map(|section| {
-                let is_open = !self.closed.contains(&section.name);
+                let is_open = !preferences(cx).closed_sections.contains(&*section.name);
                 section.draw(is_open, cx)
             })
             .collect();
@@ -156,10 +166,14 @@ impl Inspector {
             .into_any_element()
     }
 
-    fn toggle(&mut self, name: &SharedString) {
-        if !self.closed.remove(name) {
-            self.closed.insert(name.clone());
-        }
+    /// Open or closed for every kind of item, and the next time too.
+    fn toggle(&self, name: &SharedString, cx: &mut Context<Self>) {
+        prefer(cx, |preferences| {
+            let closed = &mut preferences.closed_sections;
+            if !closed.remove(&**name) {
+                closed.insert(name.to_string());
+            }
+        });
     }
 
     /// The selected items without the sounds that only come along with their pictures.
@@ -189,17 +203,24 @@ impl Inspector {
         let models = self.models.clone();
         let items = Items::new(&models, board, ids, lead);
         if !is_one_kind {
-            return vec![several_kinds(&items, cx)];
+            return several::sections(&items, cx);
         }
         match kind {
             Kind::Clip => clip_sections(&items, cx),
             Kind::Sound => sound_sections(&items, cx),
             Kind::Text => self.text_sections(&items, window, cx),
-            Kind::Captions => self.captions_sections(&items, cx),
+            Kind::Captions => self.captions_sections(&items, window, cx),
             Kind::Graphic => {
-                let own = self.properties(&items, window, cx);
+                let own = match items.are_backgrounds() {
+                    true => vec![items.background()],
+                    false => self.properties(&items, window, cx),
+                };
+                let elements = self.elements(&items, window, cx);
                 let rest = [items.graphic_layout(cx), items.animations(cx)];
-                own.into_iter().chain(rest).chain(items.track()).collect()
+                own.into_iter()
+                    .chain(elements)
+                    .chain(rest).chain(items.following(cx)).chain(items.motion_blur())
+                    .chain(items.track()).collect()
             }
         }
     }
@@ -218,16 +239,22 @@ impl Inspector {
             sections.push(text::content(field));
         }
         sections.push(items.look_of_text());
-        sections.push(items.typography(cx));
+        sections.push(items.typography(window, cx));
         sections.push(items.fill());
         sections.extend(items.decorations(cx));
         sections.push(items.animations(cx));
         sections.push(items.text_layout(cx));
+        sections.extend(items.following(cx));
         sections.extend(items.track());
         sections
     }
 
-    fn captions_sections(&self, items: &Items, cx: &mut Context<Self>) -> Vec<Section> {
+    fn captions_sections(
+        &self,
+        items: &Items,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Section> {
         let lead = items.item();
         let style = lead.style.as_ref();
         let chosen = style.and_then(|style| Some(style.get("captionStyle")?.as_str()?.to_string()));
@@ -249,7 +276,7 @@ impl Inspector {
         let gallery = Section::new("Style", vec![self.gallery.clone().into_any_element()]);
         let mut sections: Vec<Section> = words.into_iter().chain([gallery]).collect();
         sections.extend(items.caption_sections());
-        sections.extend([items.look_of_text(), items.typography(cx), items.fill()]);
+        sections.extend([items.look_of_text(), items.typography(window, cx), items.fill()]);
         sections.extend(items.decorations(cx));
         sections.push(items.text_layout(cx));
         sections.extend(items.track());
@@ -264,6 +291,7 @@ fn clip_sections(items: &Items, cx: &gpui::App) -> Vec<Section> {
     }
     sections.push(items.adjust(cx));
     sections.push(items.effects(cx));
+    sections.extend(items.following(cx));
     sections.extend(items.transition(cx));
     sections.extend(linked_sound(items, cx));
     sections.extend(items.track());
@@ -290,17 +318,6 @@ fn linked_sound(items: &Items, cx: &gpui::App) -> Option<Section> {
     });
     let sounds = Items::new(items.models, board, ids, lead);
     has_sound.then(|| sounds.volume(cx))
-}
-
-/// What a text, a clip and a sound have in common.
-fn several_kinds(items: &Items, cx: &gpui::App) -> Section {
-    let clips = items.ids.iter().filter_map(|id| items.board.clip(id));
-    let has_sound = clips.into_iter().any(|clip| is_sound(items.board, clip));
-    let rows = match has_sound {
-        true => vec![note("These items have no values in common.")],
-        false => vec![items.value(Value::Opacity, cx)],
-    };
-    Section::new(format!("{} items", items.ids.len()), rows)
 }
 
 impl Render for Inspector {

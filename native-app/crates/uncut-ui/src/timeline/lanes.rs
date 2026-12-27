@@ -1,6 +1,10 @@
 //! The lanes with the clips, and everything the pointer does on them.
 
+mod holds;
 mod keys;
+mod menus;
+mod skim;
+mod taken;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -8,30 +12,31 @@ use std::sync::Arc;
 
 use gpui::accesskit;
 use gpui::{
-    App, Bounds, Context, CursorStyle, DispatchPhase, DragMoveEvent, Element as _, ExternalPaths,
-    FocusHandle, Hitbox, HitboxBehavior, InteractiveElement as _, IntoElement, KeyDownEvent,
-    MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, PinchEvent,
-    Pixels, Point, Render, Role, ScrollEvent, StatefulInteractiveElement as _, Styled as _, Window,
-    canvas, div, px,
+    App, AppContext as _, Bounds, Context, CursorStyle, DispatchPhase, DragMoveEvent, Element as _,
+    Entity, ExternalPaths, FocusHandle, Hitbox, HitboxBehavior, InteractiveElement as _,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
+    MouseUpEvent, ParentElement as _, PinchEvent, Pixels, Point, Render, Role, ScrollEvent,
+    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
 };
 use uncut_model::Id;
-use uncut_protocol::{DropPlace, Import, MediaImport, call};
+use uncut_protocol::{Import, MediaImport, call};
 
-use super::board::{Board, Clip, LaneKind};
-use super::drag::{Drag, Kind, drop_at};
+use super::board::{Board, Clip};
+use super::drag::{Drag, Kind};
+use super::element_rows::ElementRows;
 use super::geometry::{Edge, Rows, Scale, Target, target_at};
 use super::heard::{Heard, beats_at};
-use super::incoming::{Incoming, MediaDrag, SoundDrag, What};
+use super::incoming::{EffectDrag, Incoming, MediaDrag, NewDrag, SoundDrag, What};
 use super::key_lanes::KeyLanes;
 use super::overlay::Overlay;
 use super::paint::Scene;
-use super::plan::{Snap, blade, pull};
+use super::plan::{Snap, blade, move_into_sync, pull};
+use super::sound_line::Part;
 use crate::desk::Models;
 use crate::host::Rect;
-use crate::parts::{Popups, go_home};
+use crate::parts::go_home;
 use crate::preferences::preferences;
 use crate::session::{Pick, Session};
-use crate::sounds::Goes;
 use crate::stage::{PickedKey, Tool};
 use crate::stills::Stills;
 use crate::theme;
@@ -45,8 +50,11 @@ pub const CAP_ABOVE: f32 = 17.0;
 pub struct Lanes {
     pub(super) models: Models,
     pub(super) heard: Heard,
+    elements: Entity<ElementRows>,
     bounds: Rc<Cell<Bounds<Pixels>>>,
     drag: Option<Drag>,
+    /// Where the button last went down.
+    pressed_at: Option<Point<Pixels>>,
     incoming: Option<Incoming>,
     hover: Option<Target>,
     is_scrolling: bool,
@@ -80,10 +88,12 @@ impl Lanes {
         })
         .detach();
         Self {
+            elements: cx.new(|cx| ElementRows::new(models.clone(), cx)),
             models,
             heard: Heard::default(),
             bounds: Rc::default(),
             drag: None,
+            pressed_at: None,
             incoming: None,
             hover: None,
             is_scrolling: false,
@@ -165,6 +175,8 @@ impl Lanes {
 
     fn press(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         go_home(window, cx);
+        self.pressed_at = Some(event.position);
+        self.skim(None, cx);
         let Some(board) = self.board(cx) else { return };
         let tool = self.models.stage.update(cx, |stage, _| {
             stage.use_tool();
@@ -184,7 +196,27 @@ impl Lanes {
                 .update(cx, |stage, cx| stage.pick_key(None, cx));
         }
         match target {
-            Target::Clip { lane, clip } | Target::Trim { lane, clip, .. }
+            Target::Drift { lane, clip } if tool == Tool::Select => {
+                let id = board.lanes[lane].clips[clip].item.id.clone();
+                self.models.session.update(cx, |session, cx| {
+                    session.edit(move_into_sync(&board, &id), window, cx);
+                });
+            }
+            Target::Transition {
+                lane,
+                clip,
+                is_edge,
+            } if tool == Tool::Select => {
+                self.press_transition(&board, (lane, clip), is_edge, event, cx);
+            }
+            Target::Sound { lane, clip, part } if tool == Tool::Select && !modifiers.modified() => {
+                self.press_sound(&board, (lane, clip), part, event, cx);
+            }
+            Target::Clip { lane, clip }
+            | Target::Trim { lane, clip, .. }
+            | Target::Sound { lane, clip, .. }
+            | Target::Drift { lane, clip }
+            | Target::Transition { lane, clip, .. }
                 if tool == Tool::Blade =>
             {
                 let clip = &board.lanes[lane].clips[clip];
@@ -197,12 +229,19 @@ impl Lanes {
                     .session
                     .update(cx, |session, cx| session.edit(plan, window, cx));
             }
-            Target::Clip { lane, clip } | Target::Trim { lane, clip, .. }
+            Target::Clip { lane, clip }
+            | Target::Trim { lane, clip, .. }
+            | Target::Sound { lane, clip, .. }
+            | Target::Drift { lane, clip }
+            | Target::Transition { lane, clip, .. }
                 if matches!(tool, Tool::Slip | Tool::Roll) =>
             {
                 self.press_slide(&board, (lane, clip), tool, event, cx);
             }
-            Target::Clip { lane, clip } => {
+            Target::Clip { lane, clip }
+            | Target::Sound { lane, clip, .. }
+            | Target::Drift { lane, clip }
+            | Target::Transition { lane, clip, .. } => {
                 let id = board.lanes[lane].clips[clip].item.id.clone();
                 if event.click_count == 2 && self.models.slip.update(cx, |it, cx| it.open(&id, cx))
                 {
@@ -421,8 +460,15 @@ impl Lanes {
             let solo = event.modifiers.alt || !self.models.stage.read(cx).linking;
             session.update(cx, |session, cx| session.select(id, *how, solo, cx));
         }
-        if matches!(drag.kind, Kind::Marquee { .. }) {
-            self.click_space(event, cx);
+        match &drag.kind {
+            Kind::Marquee { .. } => self.click_space(event, cx),
+            Kind::Sound(hold) => self.click_sound(hold, window, cx),
+            Kind::Trim { id, edge } => {
+                if let Some(board) = self.board(cx) {
+                    self.click_edge(&board, id, *edge, cx);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -476,6 +522,9 @@ impl Lanes {
 
     /// Gives up a drag. True if there was one.
     pub fn cancel(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.elements.update(cx, |elements, cx| elements.cancel(cx)) {
+            return true;
+        }
         let drag = self.drag.take();
         if let Some(drag) = &drag {
             self.hide_stills(drag, cx);
@@ -490,38 +539,21 @@ impl Lanes {
         was_dragging
     }
 
-    fn open_menu(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(board) = self.board(cx) else { return };
-        let session = self.models.session.clone();
-        match self.target(event.position, &board, cx) {
-            Target::Curve { lane, row, key } => {
-                self.open_curve_menu(&board, (lane, row), key, event, window, cx);
-                return;
-            }
-            Target::Clip { lane, clip }
-            | Target::Trim { lane, clip, .. }
-            | Target::Mark { lane, clip, .. } => {
-                let id = board.lanes[lane].clips[clip].item.id.clone();
-                if !session.read(cx).selected.contains(&id) {
-                    session.update(cx, |session, cx| session.select(&id, Pick::Only, false, cx));
-                }
-            }
-            Target::Empty { lane } => {
-                let frame = self.scale(cx).frame(self.local(event.position, cx).0);
-                let gap = lane.and_then(|lane| board.gap_at(lane, frame));
-                session.update(cx, |session, cx| session.set_gap(gap, cx));
-            }
-        }
-        let entries = crate::commands::timeline_menu(&self.models, cx);
-        Popups::menu_at(event.position, entries, window, cx);
-    }
-
     fn wheel(&mut self, event: &ScrollEvent, cx: &mut Context<Self>) {
         let delta = event.delta.pixel_delta(px(16.0));
         let (across, down) = (f32::from(delta.x), f32::from(delta.y));
         let Some(board) = self.board(cx) else { return };
         let lanes = self.rows(&board, cx).total();
         let x = self.local(event.position, cx).0;
+        let lane = self.rows(&board, cx).at(self.local(event.position, cx).1);
+        let lane = lane.filter(|_| event.modifiers.alt && !event.modifiers.platform);
+        if let Some(lane) = lane {
+            let lane = &board.lanes[lane];
+            self.models.stage.update(cx, |stage, cx| {
+                stage.grow_lane(lane.id(), lane.kind, down / 4.0, cx);
+            });
+            return;
+        }
         self.models.stage.update(cx, |stage, cx| {
             if event.modifiers.platform {
                 let factor = (f64::from(down).clamp(-200.0, 200.0) * 0.006).exp();
@@ -561,9 +593,11 @@ impl Lanes {
     fn cursor(&self, cx: &App) -> CursorStyle {
         if let Some(drag) = &self.drag {
             return match drag.kind {
-                Kind::Trim { .. } | Kind::Slip { .. } | Kind::Roll { .. } => {
-                    CursorStyle::ResizeLeftRight
-                }
+                Kind::Trim { .. }
+                | Kind::Slip { .. }
+                | Kind::Roll { .. }
+                | Kind::Stretch { .. } => CursorStyle::ResizeLeftRight,
+                Kind::Sound(ref hold) => cursor_of(hold.part),
                 Kind::Marquee { .. } => CursorStyle::Arrow,
                 Kind::Move { .. } | Kind::Copy { .. } if !drag.is_real => CursorStyle::PointingHand,
                 Kind::Copy { .. } => CursorStyle::DragCopy,
@@ -575,108 +609,13 @@ impl Lanes {
             (Tool::Hand, _) => CursorStyle::OpenHand,
             (Tool::Blade, _) => CursorStyle::Crosshair,
             (Tool::Slip | Tool::Roll, Some(Target::Clip { .. })) => CursorStyle::ResizeLeftRight,
-            (_, Some(Target::Trim { .. })) => CursorStyle::ResizeLeftRight,
+            (_, Some(Target::Trim { .. } | Target::Transition { is_edge: true, .. })) => {
+                CursorStyle::ResizeLeftRight
+            }
+            (Tool::Select, Some(Target::Sound { part, .. })) => cursor_of(*part),
             (_, Some(_)) => CursorStyle::PointingHand,
             _ => CursorStyle::Arrow,
         }
-    }
-
-    /// Something from elsewhere is held over the lanes, or left them.
-    fn bring(&mut self, what: What, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        if !self.bounds.get().contains(&event.position) {
-            self.leave(cx);
-            return;
-        }
-        let Some(board) = self.board(cx) else { return };
-        let (x, y) = self.local(event.position, cx);
-        let drop = drop_at(&self.rows(&board, cx), y);
-        let snap = match event.modifiers.platform {
-            true => None,
-            false => self.snap(&board, &[], cx),
-        };
-        let plan = what.plan(
-            &board,
-            preferences(cx).photo_seconds,
-            self.scale(cx).frame(x),
-            drop,
-            snap.as_ref(),
-        );
-        self.models.session.update(cx, |session, cx| {
-            session.preview(plan.as_ref().ok(), cx);
-        });
-        self.incoming = Some(Incoming {
-            carried: what,
-            pointer: event.position,
-            drop,
-            plan: Some(plan),
-        });
-        cx.notify();
-    }
-
-    fn leave(&mut self, cx: &mut Context<Self>) {
-        if self.incoming.take().is_some() {
-            let session = self.models.session.clone();
-            session.update(cx, |session, cx| session.preview(None, cx));
-            cx.notify();
-        }
-    }
-
-    fn take_media(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let plan = self.incoming.take().and_then(|incoming| incoming.plan);
-        if let Some(plan) = plan {
-            let session = self.models.session.clone();
-            session.update(cx, |session, cx| session.edit(plan, window, cx));
-        }
-        go_home(window, cx);
-        cx.notify();
-    }
-
-    /// The sound is copied into the project first, then it lands where it was let go.
-    fn take_sound(&mut self, drag: &SoundDrag, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Incoming {
-            drop,
-            plan: Some(plan),
-            ..
-        }) = self.incoming.take()
-        else {
-            return;
-        };
-        let session = self.models.session.clone();
-        match plan {
-            Ok(plan) => {
-                session.update(cx, |session, cx| session.preview(None, cx));
-                let start = plan.ghosts.first().map(|ghost| ghost.start);
-                if let Some(start) = start {
-                    let goes = Goes::ToLane { start, drop };
-                    self.models.sounds.update(cx, |sounds, cx| {
-                        sounds.add(&drag.sound, goes, window, cx);
-                    });
-                }
-            }
-            problem => session.update(cx, |session, cx| session.edit(problem, window, cx)),
-        }
-        go_home(window, cx);
-        cx.notify();
-    }
-
-    fn take_files(&mut self, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
-        let at = self.local(window.mouse_position(), cx);
-        let snapped = self.incoming.take();
-        let snapped = snapped.and_then(|incoming| incoming.good_plan()?.snapped);
-        let frame = snapped.unwrap_or_else(|| self.scale(cx).frame(at.0).round());
-        let lane = self.board(cx).and_then(|board| {
-            let lane = &board.lanes[self.rows(&board, cx).at(at.1)?];
-            (lane.kind != LaneKind::Text).then(|| lane.track.id.clone())
-        });
-        let import = Import {
-            paths: names_of(paths),
-            drop: Some(DropPlace { frame, track: lane }),
-        };
-        self.models
-            .session
-            .update(cx, |session, cx| session.preview(None, cx));
-        import_files(&self.models, import, window, cx);
-        cx.notify();
     }
 
     fn place_playhead(&self, cx: &mut Context<Self>) {
@@ -702,7 +641,7 @@ impl Lanes {
             return;
         };
         let selected = session.selected.iter().cloned().collect();
-        let gap = session.gap.clone();
+        let (gap, cut) = (session.gap.clone(), session.cut.clone());
         let rows = self.rows(&board, cx);
         let stage = self.models.stage.read(cx);
         let (scale, scroll_y) = (stage.scale(), stage.scroll_y);
@@ -714,6 +653,7 @@ impl Lanes {
             scroll_y,
         };
         over.marks(marks, board.end, window);
+        over.stretches(&board, window);
         let scene = Scene {
             board: &board,
             rows: &rows,
@@ -743,6 +683,9 @@ impl Lanes {
             lit: self.lit,
         };
         keys.paint(area, window);
+        let hover = self.hover.as_ref().filter(|_| self.drag.is_none());
+        over.cuts(&board, cut.as_ref(), hover, window, cx);
+        over.sound_handles(&board, hover, window);
         over.edge(&board, self.drag.as_ref(), self.hover.as_ref(), window);
         if let Some(drag) = self.drag.as_ref().filter(|drag| drag.is_real) {
             over.drag(&kept, drag, window, cx);
@@ -782,8 +725,15 @@ impl Lanes {
             let inside = is_free.then_some(event.position);
             view.update(cx, |this, cx| match this.drag.is_some() {
                 true => this.drag_to(event, window, cx),
-                false => this.hover(inside, cx),
+                false => {
+                    this.hover(inside, cx);
+                    this.skim(inside, cx);
+                }
             });
+        });
+        let view = this.clone();
+        window.on_mouse_event(move |_: &MouseExitEvent, _, _, cx| {
+            view.update(cx, |this, cx| this.skim(None, cx));
         });
         let view = this.clone();
         let over = hitbox.clone();
@@ -861,6 +811,14 @@ impl Lanes {
     }
 }
 
+fn cursor_of(part: Part) -> CursorStyle {
+    match part {
+        Part::Line => CursorStyle::ResizeUpDown,
+        Part::Key(_) => CursorStyle::PointingHand,
+        Part::Fade(_) => CursorStyle::ResizeLeftRight,
+    }
+}
+
 /// "The lighthouse, clip, 10.6 to 14.0 seconds, linked".
 fn spoken(board: &Board, clip: &Clip) -> String {
     let at = |frame: f64| format!("{:.1}", frame / board.fps);
@@ -928,8 +886,8 @@ impl Render for Lanes {
             .bg(theme::LANE)
             .on_drag_move(
                 cx.listener(|this, moved: &DragMoveEvent<MediaDrag>, _, cx| {
-                    let media = moved.drag(cx).media.clone();
-                    this.bring(What::Media(media), &moved.event, cx);
+                    let MediaDrag { media, part, .. } = moved.drag(cx).clone();
+                    this.bring(What::Media(media, part), &moved.event, cx);
                 }),
             )
             .on_drag_move(
@@ -938,7 +896,20 @@ impl Render for Lanes {
                     this.bring(What::Files(count), &moved.event, cx);
                 }),
             )
-            .on_drop(cx.listener(|this, _: &MediaDrag, window, cx| this.take_media(window, cx)))
+            .on_drop(cx.listener(|this, _: &MediaDrag, window, cx| this.take_planned(window, cx)))
+            .on_drag_move(cx.listener(|this, moved: &DragMoveEvent<NewDrag>, _, cx| {
+                let drag = moved.drag(cx).clone();
+                this.bring(What::New(drag), &moved.event, cx);
+            }))
+            .on_drop(cx.listener(|this, _: &NewDrag, window, cx| this.take_planned(window, cx)))
+            .on_drag_move(
+                cx.listener(|this, moved: &DragMoveEvent<EffectDrag>, _, cx| {
+                    let applied = moved.drag(cx).applied;
+                    let seconds = preferences(cx).transition_seconds;
+                    this.bring(What::Effect(applied, seconds), &moved.event, cx);
+                }),
+            )
+            .on_drop(cx.listener(|this, _: &EffectDrag, window, cx| this.take_planned(window, cx)))
             .on_drag_move(
                 cx.listener(|this, moved: &DragMoveEvent<SoundDrag>, _, cx| {
                     let drag = moved.drag(cx).clone();
@@ -954,5 +925,6 @@ impl Render for Lanes {
             .child(body.absolute().size_full().into_any())
             .children(self.readable(cx))
             .children(self.readable_keys(cx))
+            .child(self.elements.clone())
     }
 }

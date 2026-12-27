@@ -2,6 +2,7 @@
 
 mod cards;
 mod sound;
+mod source;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -11,10 +12,11 @@ use gpui::{
     Point, Rgba, ShapedLine, SharedString, TextAlign, TextRun, Window, fill, font, outline,
     pattern_slash, point, px, size,
 };
-use uncut_core::plan::BeatMap;
+use uncut_core::plan::{BeatMap, drift_label};
 use uncut_model::{Id, MediaKind};
 
 pub use self::cards::{Blocks, block_at, blocks, captions_of};
+use self::source::Source;
 use super::board::{Board, Clip, ClipKind, Lane, LaneKind};
 use super::geometry::{BARE_BELOW, FLAT_BELOW, NAME_STRIP, Rows, Scale, clip_box};
 use super::heard::Curves;
@@ -154,7 +156,7 @@ impl Scene<'_> {
         window.paint_layer(|window| {
             for look in looks.iter().filter(|look| look.is_wide()) {
                 if !look.paint_cards(self, window, cx) {
-                    look.paint_name(window, cx);
+                    look.paint_name(self, window, cx);
                 }
             }
         });
@@ -163,9 +165,6 @@ impl Scene<'_> {
                 look.paint_marks(window);
             }
         });
-        for lane in &lanes {
-            self.paint_transitions(*lane, area, window);
-        }
         looks.len()
     }
 
@@ -218,38 +217,6 @@ impl Scene<'_> {
             alpha,
         }
     }
-
-    /// A transition straddles the cut in front of its clip.
-    fn paint_transitions(&self, index: usize, area: Bounds<Pixels>, window: &mut Window) {
-        let (lane, row) = (&self.board.lanes[index], self.row(index));
-        if !lane.is_main() || row.1 - 6.0 < FLAT_BELOW {
-            return;
-        }
-        for clip in &lane.clips {
-            let Some(transition) = &clip.item.transition_in else {
-                continue;
-            };
-            let from = clip.start - transition.duration / 2.0;
-            let at = clip_box(row, &self.scale, from, transition.duration);
-            let top = point(px(at.x), px(at.y + NAME_STRIP + 0.5));
-            let room = size(px(at.w), px(at.h - NAME_STRIP - 1.0));
-            let block = Bounds::new(area.origin + top, room);
-            if at.w < 6.0 || !block.intersects(&area) {
-                continue;
-            }
-            window.paint_quad(fill(block, theme::faded(0x000000, 0.4)).corner_radii(px(2.0)));
-            window.paint_quad(
-                outline(block, theme::faded(0xffffff, 0.55), BorderStyle::Solid)
-                    .corner_radii(px(2.0)),
-            );
-            let mut line = PathBuilder::stroke(px(1.0));
-            line.move_to(block.bottom_left());
-            line.line_to(block.top_right());
-            if let Ok(line) = line.build() {
-                window.paint_path(line, theme::faded(0xffffff, 0.7));
-            }
-        }
-    }
 }
 
 struct Look<'a> {
@@ -259,6 +226,12 @@ struct Look<'a> {
     visible: Bounds<Pixels>,
     is_selected: bool,
     alpha: f32,
+}
+
+/// How far a clip is out of sync with what it is linked to.
+pub fn drift_of(board: &Board, clip: &Clip) -> Option<f64> {
+    clip.item.link.as_ref()?;
+    board.desk().drift(clip.id()).filter(|drift| *drift != 0.0)
 }
 
 impl Look<'_> {
@@ -302,7 +275,7 @@ impl Look<'_> {
     }
 
     /// The name stays at the left edge that shows.
-    fn paint_name(&self, window: &mut Window, cx: &mut App) {
+    fn paint_name(&self, scene: &Scene, window: &mut Window, cx: &mut App) {
         let (_, name, _) = colours(self.clip.kind);
         let colour = match self.is_selected {
             true => theme::WHITE,
@@ -314,8 +287,14 @@ impl Look<'_> {
             true => self.bounds.top() + px(1.5),
             false => self.bounds.center().y - px(7.0),
         };
-        if let Some(badge) = self.badge() {
-            let line = shaped(&badge, 11.0, theme::MEDIUM, colour, window);
+        let drift =
+            drift_of(scene.board, self.clip).map(|drift| SharedString::from(drift_label(drift)));
+        let ink = match drift {
+            Some(_) => theme::faded(0xf2994a, self.alpha),
+            None => colour,
+        };
+        if let Some(badge) = drift.or_else(|| self.badge()) {
+            let line = shaped(&badge, 11.0, theme::MEDIUM, ink, window);
             let at = point(right - line.width() - px(2.0), top);
             if at.x > left + px(24.0) {
                 let pill = Bounds::new(
@@ -369,6 +348,11 @@ impl Look<'_> {
         let speed = self.clip.speed();
         let is_still = media.kind == MediaKind::Image;
         let source_per_point = speed / scene.scale.per_frame / scene.board.fps;
+        let source = Source::of(self.clip);
+        if !source.is_even(self.clip) {
+            self.paint_uneven_film(&source, (body, step), scene, window, cx);
+            return;
+        }
         let first = match is_still {
             true => 0.0,
             false => (self.clip.source_in / scene.board.fps / source_per_point) as f32,
@@ -376,11 +360,7 @@ impl Look<'_> {
         let shown = body.intersect(&self.visible);
         let from = f32::from(shown.left() - body.left()) + first;
         let to = f32::from(shown.right() - body.left()) + first;
-        let wanted = height * window.scale_factor();
-        let pixels = PICTURE_HEIGHTS
-            .into_iter()
-            .find(|it| *it as f32 >= wanted * 0.8);
-        let pixels = pixels.unwrap_or(PICTURE_HEIGHTS[3]);
+        let pixels = picture_height(height * window.scale_factor());
         let grid = time_grid(f64::from(step) * source_per_point);
         for tile in (from / step).floor() as i32..=(to / step).floor() as i32 {
             let start = f64::from(tile as f32 * step) * source_per_point;
@@ -394,6 +374,39 @@ impl Look<'_> {
             let Some(picture) = picture else { continue };
             let left = body.left() + px(tile as f32 * step - first);
             let whole = Bounds::new(point(left, body.top()), size(px(step), body.size.height));
+            self.paint_tile(whole, body, picture, window);
+        }
+    }
+
+    /// Frames counted from the clip's start, each of the moment that plays there: for a ramp, a
+    /// loop, a held last frame and a clip that plays backwards.
+    fn paint_uneven_film(
+        &self,
+        source: &Source,
+        (body, step): (Bounds<Pixels>, f32),
+        scene: &Scene,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let Some(media) = &self.clip.media else {
+            return;
+        };
+        let per_frame = scene.scale.per_frame;
+        let shown = body.intersect(&self.visible);
+        let from = f32::from(shown.left() - body.left());
+        let to = f32::from(shown.right() - body.left());
+        let pixels = picture_height(f32::from(body.size.height) * window.scale_factor());
+        let grid = time_grid(f64::from(step) / per_frame / scene.board.fps);
+        for tile in (from / step).floor() as i32..=(to / step).floor() as i32 {
+            let across = tile as f32 * step;
+            let seconds = source.frame(f64::from(across) / per_frame) / scene.board.fps;
+            let seconds = (seconds / grid).floor() * grid;
+            let picture = scene.pictures.update(cx, |pictures, cx| {
+                pictures.frame(&media.id, seconds, pixels, cx)
+            });
+            let Some(picture) = picture else { continue };
+            let at = point(body.left() + px(across), body.top());
+            let whole = Bounds::new(at, size(px(step), body.size.height));
             self.paint_tile(whole, body, picture, window);
         }
     }
@@ -438,12 +451,12 @@ impl Look<'_> {
                 window.with_content_mask(Some(mask), |window| window.paint_path(shape, colour));
             }
         }
-        if f32::from(self.bounds.size.height) >= LINE_FROM && self.has_volume() {
+        if f32::from(self.bounds.size.height) >= LINE_FROM {
             self.paint_volume(body, scene, window);
         }
     }
 
-    /// A sound at its own volume from start to end needs no line.
+    /// The line of a sound at its own volume from start to end stays in the background.
     fn has_volume(&self) -> bool {
         let item = &self.clip.item;
         let has_keys = item.gain_keys.as_ref().is_some_and(|keys| !keys.is_empty());
@@ -461,13 +474,20 @@ impl Look<'_> {
         let per_point = 1.0 / scene.scale.per_frame;
         let first = f64::from(f32::from(from - body.left())) * per_point;
         let to_peak = peaks.per_second / scene.board.fps;
-        let speed = self.clip.speed();
+        let clip_source = Source::of(self.clip);
         let half = f32::from(body.size.height) / 2.0 - 1.5;
         let middle = body.center().y;
+        let longest = (per_point * to_peak * 40.0) as usize + 1;
         let height_at = |x: usize| {
             let local = first + x as f64 * per_point;
-            let source = |local: f64| (self.clip.source_in + local * speed) * to_peak;
-            let (start, end) = (source(local) as usize, source(local + per_point) as usize);
+            if clip_source.is_silent(local) {
+                return None;
+            }
+            let source = |local: f64| (clip_source.frame(local) * to_peak) as usize;
+            let (one, other) = (source(local), source(local + per_point));
+            let start = one.min(other);
+            let is_short = one.abs_diff(other) <= longest;
+            let end = if is_short { one.max(other) } else { start };
             let end = end.max(start + 1).min(peaks.values.len());
             let loudest = peaks.values.get(start.min(end)..end)?.iter().max()?;
             let gain = gain_at(&self.clip.item, local) as f32;
@@ -519,7 +539,8 @@ impl Look<'_> {
         };
         window.with_content_mask(Some(mask), |window| {
             if let Ok(line) = line.build() {
-                window.paint_path(line, theme::faded(0xffffff, 0.75));
+                let ink = if self.has_volume() { 0.75 } else { 0.3 };
+                window.paint_path(line, theme::faded(0xffffff, ink * self.alpha));
             }
             for local in &handles {
                 let at = point(x_at(*local), y_at(*local, false));
@@ -528,6 +549,12 @@ impl Look<'_> {
             }
         });
     }
+}
+
+fn picture_height(wanted: f32) -> u32 {
+    let mut heights = PICTURE_HEIGHTS.into_iter();
+    let fits = heights.find(|it| *it as f32 >= wanted * 0.8);
+    fits.unwrap_or(PICTURE_HEIGHTS[3])
 }
 
 /// Pictures are asked for at these steps, so that a zoom finds most of them again.

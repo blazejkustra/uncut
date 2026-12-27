@@ -9,21 +9,23 @@ use uncut_core::sound::mix_note;
 use uncut_model::Id;
 
 use super::board::{Board, Clip};
+use super::cut_bar::cut_values;
 use super::geometry::LaneSize;
 use crate::assets::Icon;
-use crate::commands::{run, timeline_menu};
+use crate::commands::run;
 use crate::desk::Models;
 use crate::keymap::{Command, key_for};
+use crate::menus::{Act, key_text, selection_menu};
 use crate::number;
 use crate::parts::{Button, Change, Item, Look as _, Popups, Slider, words};
-use crate::preferences::prefer;
+use crate::preferences::{on_preferences, prefer, preferences};
 use crate::stage::{Tool, redraw_unless_scrolled};
 use crate::theme;
 use crate::transport::redraw_when_still;
 use crate::values::{Value, fitting, is_sound, leader, value_field, values_of};
 
 const TOOLS_ROOM: f32 = 184.0;
-const LOOK_ROOM: f32 = 352.0;
+const LOOK_ROOM: f32 = 384.0;
 const NAME_ROOM: f32 = 130.0;
 
 pub struct EditBar {
@@ -34,6 +36,7 @@ impl EditBar {
     pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
         redraw_unless_scrolled(&models.stage, cx);
+        on_preferences(cx, |_, cx| cx.notify());
         redraw_when_still(&models.transport, cx);
         Self { models }
     }
@@ -98,7 +101,12 @@ impl EditBar {
         };
         if let Some(gap) = &session.gap {
             let length = number::seconds((gap.to - gap.from) / board.fps);
-            return vec![name("Gap"), fact("Length", length), self.close_gap()];
+            return vec![name("Gap"), fact("Length", length), self.close_gap(cx)];
+        }
+        if let Some(cut) = &session.cut {
+            let mut shown = vec![name("Cut")];
+            shown.extend(cut_values(&self.models, &board, cut, cx));
+            return shown;
         }
         let leader = leader(&board, &session.selected);
         let Some(clip) = leader else {
@@ -139,10 +147,10 @@ impl EditBar {
         shown
     }
 
-    fn close_gap(&self) -> AnyElement {
+    fn close_gap(&self, cx: &App) -> AnyElement {
         let models = self.models.clone();
         Button::quiet("close-gap", "Close gap")
-            .key("⌫")
+            .key(key_text(Act::Delete, cx))
             .on_press(move |_, window, cx| run(Command::Delete, &models, window, cx))
             .into_any_element()
     }
@@ -151,7 +159,7 @@ impl EditBar {
         let models = self.models.clone();
         Button::icon("more", Icon::More, "More for this item")
             .on_press(move |press, window, cx| {
-                let entries = timeline_menu(&models, cx);
+                let entries = selection_menu(&models, press.bounds.bottom_left(), cx);
                 Popups::menu_under(press, entries, window, cx);
             })
             .into_any_element()
@@ -218,6 +226,11 @@ impl EditBar {
                     .on_press(toggles(|stage| stage.linking = !stage.linking)),
             )
             .child(
+                Button::icon("skimming", Icon::Skim, "Skimming")
+                    .on(preferences(cx).skimming)
+                    .on_press(|_, _, cx| prefer(cx, |it| it.skimming = !it.skimming)),
+            )
+            .child(
                 Button::icon("lanes-size", Icon::Lanes, "Lane size").on_press(
                     move |press, window, cx| {
                         let entries = LaneSize::ALL.map(|it| {
@@ -256,7 +269,7 @@ impl EditBar {
             .child(
                 Button::quiet("fit", "Fit")
                     .named("Fit the project")
-                    .key("⌘0")
+                    .key(key_text(Act::Fit, cx))
                     .size(theme::SMALL)
                     .colour(theme::TEXT_2)
                     .on_press(move |_, window, cx| run(Command::Fit, &fitted, window, cx)),

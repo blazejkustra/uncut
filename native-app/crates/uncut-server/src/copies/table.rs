@@ -7,10 +7,17 @@ use uncut_protocol::{ProxyPhase, ProxyState, ProxyWait};
 
 use super::runs::NoCopy;
 
-/// One of the two kinds of copies.
+/// Which kind waits until all of another are made: the first goes first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Turn {
+    Backwards,
+    Vision,
+    Small,
+}
+
+/// One of the kinds of copies.
 pub(super) trait Copy: Send + Sync + 'static {
-    /// Whether it waits until all copies of the other kind are made.
-    const GOES_LAST: bool;
+    const TURN: Turn;
 
     /// Whether both are the same file.
     fn is(&self, other: &Self) -> bool;
@@ -134,6 +141,12 @@ impl<C: Copy> Line<C> {
 
     pub fn copies(&self) -> impl Iterator<Item = &Arc<C>> {
         self.0.iter().map(|entry| &entry.copy)
+    }
+
+    /// Each with its state.
+    pub fn told(&self, waits_for_export: bool) -> impl Iterator<Item = (&C, ProxyState)> {
+        let entries = self.0.iter();
+        entries.map(move |entry| (&*entry.copy, entry.state(waits_for_export)))
     }
 
     pub fn states(&self, waits_for_export: bool) -> impl Iterator<Item = ProxyState> {

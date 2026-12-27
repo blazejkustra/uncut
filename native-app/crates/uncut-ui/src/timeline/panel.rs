@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    AppContext as _, Bounds, Context, DispatchPhase, Entity, HitboxBehavior, IntoElement,
+    App, AppContext as _, Bounds, Context, DispatchPhase, Entity, HitboxBehavior, IntoElement,
     MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Render, Styled as _,
     Window, canvas, div, fill, point, px, size,
 };
@@ -12,7 +12,10 @@ use gpui::{
 use super::edit_bar::EditBar;
 use super::heads::{HEADS, Heads};
 use super::lanes::Lanes;
+use super::markers::{MARKS, MarkStrip, has_marks};
+use super::pointers::Pointers;
 use super::ruler::{RULER, Ruler, StillPlayhead};
+use super::stretches::Stretches;
 use crate::desk::Models;
 use crate::layout::EDIT_BAR;
 use crate::mixer::Mixer;
@@ -22,16 +25,25 @@ use crate::theme;
 pub struct TimelinePanel {
     models: Models,
     bar: Entity<EditBar>,
+    marks: Entity<MarkStrip>,
+    has_marks: bool,
     ruler: Entity<Ruler>,
+    stretches: Entity<Stretches>,
     heads: Entity<Heads>,
     pub lanes: Entity<Lanes>,
     playhead: Entity<StillPlayhead>,
     scroll: Entity<ScrollMap>,
+    pointers: Entity<Pointers>,
     pub mixer: Entity<Mixer>,
 }
 
+fn shows_marks(models: &Models, cx: &App) -> bool {
+    let board = models.session.read(cx).kept_board();
+    board.is_some_and(|board| has_marks(&board.project))
+}
+
 impl TimelinePanel {
-    pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
+    pub fn new(models: Models, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut showed_mixer = false;
         cx.observe(&models.stage, move |_, stage, cx| {
             let shows = stage.read(cx).shows_mixer;
@@ -41,13 +53,25 @@ impl TimelinePanel {
             }
         })
         .detach();
+        cx.observe(&models.session, |this, _, cx| {
+            let has_marks = shows_marks(&this.models, cx);
+            if this.has_marks != has_marks {
+                this.has_marks = has_marks;
+                cx.notify();
+            }
+        })
+        .detach();
         Self {
             bar: cx.new(|cx| EditBar::new(models.clone(), cx)),
+            marks: cx.new(|cx| MarkStrip::new(models.clone(), cx)),
+            has_marks: shows_marks(&models, cx),
             ruler: cx.new(|cx| Ruler::new(models.clone(), cx)),
-            heads: cx.new(|cx| Heads::new(models.clone(), cx)),
+            stretches: cx.new(|cx| Stretches::new(models.clone(), cx)),
+            heads: cx.new(|cx| Heads::new(models.clone(), window, cx)),
             lanes: cx.new(|cx| Lanes::new(models.clone(), cx)),
             playhead: cx.new(|cx| StillPlayhead::new(models.clone(), cx)),
             scroll: cx.new(|cx| ScrollMap::new(models.clone(), cx)),
+            pointers: cx.new(|cx| Pointers::new(models.clone(), cx)),
             mixer: cx.new(|cx| Mixer::new(&models, cx)),
             models,
         }
@@ -78,9 +102,10 @@ impl TimelinePanel {
 
 impl TimelinePanel {
     fn lanes(&self, window: &Window) -> impl IntoElement + use<> {
+        let above = if self.has_marks { MARKS } else { 0.0 };
         let corner = div()
             .flex_none()
-            .h(px(RULER))
+            .h(px(above + RULER))
             .border_b_1()
             .border_r_1()
             .border_color(theme::HAIRLINE);
@@ -93,6 +118,14 @@ impl TimelinePanel {
             .bg(theme::PANEL)
             .child(corner)
             .child(div().relative().flex_1().min_h_0().child(heads));
+        let marks = self.has_marks.then(|| {
+            div()
+                .relative()
+                .flex_none()
+                .h(px(MARKS))
+                .bg(theme::PANEL)
+                .child(kept(&self.marks, filling(), window))
+        });
         let ruler = div()
             .relative()
             .flex_none()
@@ -100,13 +133,15 @@ impl TimelinePanel {
             .bg(theme::PANEL)
             .border_b_1()
             .border_color(theme::HAIRLINE)
-            .child(kept(&self.ruler, filling(), window));
+            .child(kept(&self.ruler, filling(), window))
+            .child(kept(&self.stretches, filling(), window));
         let lanes = div()
             .relative()
             .flex_1()
             .min_h_0()
             .child(self.measure())
             .child(kept(&self.lanes, filling(), window))
+            .child(kept(&self.pointers, filling(), window))
             .child(kept(&self.scroll, filling().top_auto().h(px(10.0)), window));
         let right = div()
             .relative()
@@ -114,9 +149,14 @@ impl TimelinePanel {
             .min_w_0()
             .flex()
             .flex_col()
+            .children(marks)
             .child(ruler)
             .child(lanes)
-            .child(kept(&self.playhead, filling(), window));
+            .child(kept(
+                &self.playhead,
+                filling().top(px(above)).h_auto(),
+                window,
+            ));
         div().size_full().flex().child(left).child(right)
     }
 }

@@ -157,6 +157,9 @@ fn kind_of(
     let (name, made) = match (from_plugin, own) {
         (Some(generator), _) => (generator.name.as_str(), generator.media),
         (None, Some(about)) => (about.name, about.kind),
+        (None, None) if asked.is_some_and(|kind| kind == "video") => {
+            return Ok(GenerateKind::Video);
+        }
         (None, None) => ("The SVG generator", GenerateKind::Image),
     };
     let Some(asked) = asked else {
@@ -212,6 +215,12 @@ fn of_drawing(plan: Plan) -> Result<Planned, Refused> {
         return Err(bad(
             "size must be canvas or WIDTHxHEIGHT, e.g. 1920x1080 (16 to 4096 a side).",
         ));
+    }
+    if plan.kind == GenerateKind::Video
+        && plan.seconds.is_some_and(|seconds| seconds > drawn::LONGEST)
+    {
+        let longest = drawn::LONGEST;
+        return Err(bad(format!("An animation is at most {longest} seconds.")));
     }
     Ok(Planned {
         plan,

@@ -21,11 +21,18 @@ impl AssetSource for Assets {
     }
 }
 
+/// The fonts that films bring along, for their names in the list of fonts.
+const OF_FILMS: [&[u8]; 2] = [
+    include_bytes!("../../../assets/fonts/DMSans-Variable.ttf"),
+    include_bytes!("../../../assets/fonts/DMMono-Regular.ttf"),
+];
+
 pub fn load_fonts(cx: &App) -> Result<()> {
     let fonts = Files::iter().filter(|name| name.ends_with(".ttf"));
     let fonts = fonts
         .filter_map(|name| Files::get(&name))
-        .map(|file| file.data);
+        .map(|file| file.data)
+        .chain(OF_FILMS.map(Cow::Borrowed));
     cx.text_system().add_fonts(fonts.collect())
 }
 
@@ -63,6 +70,8 @@ icons! {
     Effects = "blend",
     Sound = "music",
     Record = "circle-dot",
+    Camera = "video",
+    Phone = "smartphone",
     Generate = "image-plus",
     Brand = "swatch-book",
     Search = "search",
@@ -83,6 +92,7 @@ icons! {
     Roll = "fold-horizontal",
     Hand = "hand",
     Snap = "magnet",
+    Skim = "scan-eye",
     Link = "link-2",
     Lanes = "rows-3",
     Mixer = "audio-lines",
@@ -130,6 +140,7 @@ icons! {
     AlignLeft = "align-left",
     Italic = "italic",
     Reset = "rotate-ccw",
+    Area = "square-dashed-mouse-pointer",
 }
 
 #[cfg(test)]

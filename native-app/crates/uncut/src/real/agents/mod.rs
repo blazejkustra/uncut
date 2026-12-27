@@ -1,10 +1,11 @@
 //! The chat on the agents of the service.
 
 mod cooling;
+mod hand;
 mod message;
-mod models;
 mod reader;
 mod requests;
+mod screens;
 mod turns;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -13,15 +14,16 @@ use jiff::Timestamp;
 use tokio::runtime::{Handle, Runtime};
 use uncut_model::Project;
 use uncut_protocol::agent::{
-    self as wire, AgentAt, AgentFocus, NewAgent, PlanChange, SendMessage, TurnAt, WhichAgent,
+    self as wire, AgentAt, AgentFocus, EditAt, NewAgent, PlanChange, SendMessage, TurnAt,
+    WhichAgent,
 };
 use uncut_protocol::{
     AgentApprove, AgentArchive, AgentCancel, AgentCreate, AgentNewThread, AgentPlanSave,
-    AgentRedoTurn, AgentRestoreCleanup, AgentSend, AgentUndoTurn, AgentWatch, BrandGet, Client,
-    HistoryJump, HistoryPreview, Method, Nothing, Refusal, RevisionAt, Subscription, call,
-    subscribe,
+    AgentRedoTurn, AgentRestoreCleanup, AgentSend, AgentUndoEdit, AgentUndoTurn, AgentWatch,
+    BrandGet, BrandState, Client, HistoryJump, HistoryPreview, Method, Nothing, Refusal, RevisionAt,
+    Subscription, call, subscribe,
 };
-use uncut_ui::agent::{Agents, Manner, Message, News, Order, Reply, Skill};
+use uncut_ui::agent::{Agents, Focus, Manner, Message, News, Order, Reply, Skill};
 
 use self::reader::Reader;
 
@@ -71,7 +73,7 @@ impl Shared {
         let shared = self.clone();
         self.runtime.spawn(async move {
             let Ok(brand) = asked.await else { return };
-            shared.reader().skills = skills_in(&brand);
+            shared.reader().skills = skills_in(brand);
             shared.show();
         });
     }
@@ -215,6 +217,12 @@ impl Team {
         }
     }
 
+    fn undo_edit(&self, turn_id: String, line: &str) {
+        if let Some(revision) = turns::revision_of(line) {
+            self.ask::<AgentUndoEdit>(EditAt { turn_id, revision });
+        }
+    }
+
     /// Writes down which finding the user wants as it is, or takes that back.
     fn intend(&self, turn: &str, finding: &str, is_intended: bool) {
         let reader = self.shared.reader();
@@ -251,18 +259,22 @@ impl Team {
     }
 }
 
-fn skills_in(brand: &serde_json::Value) -> Vec<Skill> {
-    let all = brand.get("skills").and_then(serde_json::Value::as_array);
-    let skills = all.into_iter().flatten().filter_map(|skill| {
-        let text = |name: &str| skill.get(name)?.as_str().map(str::to_string);
-        let id = text("id")?;
-        Some(Skill {
-            name: text("name").unwrap_or_else(|| id.clone()),
-            detail: text("description").unwrap_or_default(),
-            id,
-        })
+/// Uncut's own and the user's, then those of the user's Claude Code.
+fn skills_in(brand: BrandState) -> Vec<Skill> {
+    let own: Vec<_> = brand.skills.iter().map(|skill| skill.id.clone()).collect();
+    let skills = brand.skills.into_iter().map(|skill| Skill {
+        id: skill.id,
+        name: skill.name,
+        detail: skill.description,
     });
-    skills.collect()
+    let of_claude = brand.claude_skills.into_iter();
+    let of_claude = of_claude.filter(|skill| !own.contains(&skill.id));
+    let of_claude = of_claude.map(|skill| Skill {
+        name: skill.id.clone(),
+        id: skill.id,
+        detail: skill.description,
+    });
+    skills.chain(of_claude).collect()
 }
 
 fn take_news(shared: &Arc<Shared>, news: Result<Option<wire::AgentStateChange>, Refusal>) {
@@ -310,9 +322,12 @@ impl Agents for Team {
             Order::Stop { agent } => self.cancel(Some(agent)),
             Order::StopAll => self.stop_all(),
             Order::Reply { request, reply } => self.reply(&request, reply),
+            Order::TakeMade(take) => {
+                self.ask::<uncut_protocol::AgentScreenTake>(screens::answer(take));
+            }
             Order::UndoTurn { turn, with_later } => self.undo(turn, with_later),
             Order::RedoTurn { turn } => self.ask::<AgentRedoTurn>(TurnAt { turn_id: turn }),
-            Order::UndoEdit { .. } => {}
+            Order::UndoEdit { turn, edit } => self.undo_edit(turn, &edit),
             Order::Intended {
                 turn,
                 finding,
@@ -327,9 +342,9 @@ impl Agents for Team {
             }),
             Order::ShowChat { agent, chat } => self.show_chat(&agent, &chat),
             Order::Compact { agent } => self.say_to(agent, "/compact", false),
-            Order::NewAgent => self.ask::<AgentCreate>(NewAgent {
+            Order::NewAgent { focus } => self.ask::<AgentCreate>(NewAgent {
                 name: None,
-                focus: AgentFocus::General,
+                focus: focus_of(focus),
             }),
             Order::RemoveAgent { agent } => {
                 self.ask::<AgentArchive>(AgentAt { agent_id: agent });
@@ -360,5 +375,16 @@ impl Drop for Team {
         if let Some(runtime) = self.runtime.take() {
             runtime.shutdown_background();
         }
+    }
+}
+
+fn focus_of(focus: Focus) -> AgentFocus {
+    match focus {
+        Focus::General => AgentFocus::General,
+        Focus::Cuts => AgentFocus::Cuts,
+        Focus::Graphics => AgentFocus::Graphics,
+        Focus::Look => AgentFocus::Look,
+        Focus::Sound => AgentFocus::Sound,
+        Focus::Captions => AgentFocus::Captions,
     }
 }

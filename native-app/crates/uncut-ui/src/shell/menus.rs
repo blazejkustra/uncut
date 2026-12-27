@@ -1,14 +1,20 @@
-//! The menus of macOS and the keys they own.
+//! The menu bar and the keys that belong to it. What is in it comes from the table of `crate::menus`.
+
+use std::collections::BTreeSet;
 
 use gpui::{
-    Action, App, Global, KeyBinding, Menu, MenuItem, OsAction, SystemMenuType, Window, actions,
+    Action, AnyWindowHandle, App, Global, KeyBinding, KeyBindingContextPredicate, Menu, MenuItem,
+    OsAction, SharedString, SystemMenuType, Window, WindowId, actions,
 };
 use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use uncut_protocol::RecentProject;
 
 use crate::desk::Models;
+use crate::keymap::Choice;
 use crate::layout::{Panel, ViewKind};
+use crate::menus::{Act, Key, key_text};
 use crate::parts::{Entry, Item};
+use crate::preferences::preferences;
 use crate::settings::{Page, open_settings};
 
 actions!(
@@ -25,20 +31,10 @@ actions!(
         NewProject,
         NewWindow,
         OpenProject,
-        ExportProject,
         CloseProject,
         Minimise,
-        ToggleLibrary,
-        ToggleInspector,
-        ToggleChat,
-        ToggleTimeline,
-        ToggleChatView,
-        ShowChat,
-        ShowEdit,
-        ShowTimeline,
-        Duplicate,
-        DeleteSelected,
-        AddToChat,
+        Zoom,
+        BringAllToFront,
         Find,
     ]
 );
@@ -49,20 +45,98 @@ pub struct OpenRecent {
     pub dir: String,
 }
 
-/// What the File menu depends on.
-#[derive(Clone, Default, PartialEq)]
-struct FileMenu {
-    recents: Vec<RecentProject>,
-    is_open: bool,
+/// One act of the table. It carries its key, because the menu bar finds the key of an action by
+/// its value and keeps the first it was given.
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = uncut, no_json)]
+pub struct Do {
+    pub act: Act,
+    key: SharedString,
 }
 
-impl Global for FileMenu {}
+#[derive(Clone, PartialEq, Action)]
+#[action(namespace = uncut, no_json)]
+struct ShowWindow {
+    id: u64,
+}
+
+/// What the menu bar depends on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Bar {
+    pub is_open: bool,
+    pub view: ViewKind,
+    pub library: bool,
+    pub inspector: bool,
+    pub chat: bool,
+    pub timeline: bool,
+}
+
+#[derive(Default)]
+struct Shown {
+    recents: Vec<RecentProject>,
+    front: Bar,
+    /// The windows by their names, and which is in front.
+    windows: Vec<(u64, SharedString)>,
+    active: Option<u64>,
+    keymap: Choice,
+    /// Keys the menu bar knows, though the window runs them.
+    taught: BTreeSet<SharedString>,
+}
+
+impl Global for Shown {}
 
 /// Every window's outermost element has this context.
 pub const CONTEXT: &str = "Uncut";
+/// No element has it, so that a key only shows in the menu bar.
+const SHOWN_ONLY: &str = "InTheMenuBar";
+
+/// A key as GPUI names it: "⇧⌘K" is "shift-cmd-k".
+fn stroke(key: &str) -> String {
+    let named = |sign: char| match sign {
+        '⌃' => "ctrl-".to_string(),
+        '⌥' => "alt-".to_string(),
+        '⇧' => "shift-".to_string(),
+        '⌘' => "cmd-".to_string(),
+        '⌫' => "backspace".to_string(),
+        '−' => "-".to_string(),
+        sign => sign.to_lowercase().to_string(),
+    };
+    key.chars().map(named).collect()
+}
+
+fn doing(act: Act, cx: &App) -> Do {
+    let key = Some(key_text(act, cx)).filter(|key| key.contains('⌘'));
+    Do {
+        act,
+        key: key.unwrap_or_default(),
+    }
+}
+
+fn binding(key: &str, does: Do, context: &str, cx: &App) -> Option<KeyBinding> {
+    let context = KeyBindingContextPredicate::parse(context).ok()?;
+    let context = Some(context.into());
+    KeyBinding::load(&stroke(key), Box::new(does), context, false, None, cx).ok()
+}
+
+/// The menu's own keys of the table. The kit has actions of its own for the clipboard.
+fn bind_acts(cx: &mut App) {
+    let is_of_the_kit = |act: &Act| {
+        matches!(
+            act,
+            Act::Cut | Act::Copy | Act::Paste | Act::SelectAll | Act::Close
+        )
+    };
+    let acts = Act::ALL.iter().filter(|act| !is_of_the_kit(act));
+    let keys = acts.filter_map(|act| match act.row().key {
+        Key::Menu(key) => binding(key, doing(*act, cx), CONTEXT, cx),
+        _ => None,
+    });
+    let keys: Vec<_> = keys.collect();
+    cx.bind_keys(keys);
+}
 
 pub fn install(cx: &mut App) {
-    let here = Some(CONTEXT);
+    const OUTSIDE_FIELDS: Option<&str> = Some("Uncut && !Input");
     cx.bind_keys([
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-h", Hide, None),
@@ -70,54 +144,123 @@ pub fn install(cx: &mut App) {
         KeyBinding::new("cmd-n", NewProject, None),
         KeyBinding::new("shift-cmd-n", NewWindow, None),
         KeyBinding::new("cmd-o", OpenProject, None),
-        KeyBinding::new("cmd-e", ExportProject, here),
         KeyBinding::new("cmd-w", CloseProject, None),
         KeyBinding::new("cmd-m", Minimise, None),
         KeyBinding::new("cmd-,", Settings, None),
         KeyBinding::new("cmd-f", Find, Some("Settings")),
-        KeyBinding::new("shift-cmd-l", ToggleLibrary, here),
-        KeyBinding::new("shift-cmd-i", ToggleInspector, here),
-        KeyBinding::new("cmd-l", AddToChat, here),
-        KeyBinding::new("alt-cmd-l", ToggleChat, here),
-        KeyBinding::new("shift-cmd-t", ToggleTimeline, here),
-        KeyBinding::new("shift-cmd-f", ToggleChatView, here),
-        KeyBinding::new("alt-cmd-1", ShowChat, here),
-        KeyBinding::new("alt-cmd-2", ShowEdit, here),
-        KeyBinding::new("alt-cmd-3", ShowTimeline, here),
-        KeyBinding::new("cmd-z", Undo, Some("Uncut && !Input")),
-        KeyBinding::new("shift-cmd-z", Redo, Some("Uncut && !Input")),
-        KeyBinding::new("cmd-x", Cut, Some("Uncut && !Input")),
-        KeyBinding::new("cmd-c", Copy, Some("Uncut && !Input")),
-        KeyBinding::new("cmd-v", Paste, Some("Uncut && !Input")),
-        KeyBinding::new("cmd-a", SelectAll, Some("Uncut && !Input")),
+        KeyBinding::new("cmd-z", Undo, OUTSIDE_FIELDS),
+        KeyBinding::new("shift-cmd-z", Redo, OUTSIDE_FIELDS),
+        KeyBinding::new("cmd-x", Cut, OUTSIDE_FIELDS),
+        KeyBinding::new("cmd-c", Copy, OUTSIDE_FIELDS),
+        KeyBinding::new("cmd-v", Paste, OUTSIDE_FIELDS),
+        KeyBinding::new("cmd-a", SelectAll, OUTSIDE_FIELDS),
     ]);
+    bind_acts(cx);
     cx.on_action(|_: &Quit, cx| cx.quit());
     cx.on_action(|_: &Hide, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
+    cx.on_action(|_: &BringAllToFront, cx| cx.activate(true));
     cx.on_action(|_: &NewWindow, cx| crate::app::open_window(cx));
     cx.on_action(|_: &Settings, cx| open_settings(Page::General, cx));
     cx.on_action(|_: &AgentsAndSetup, cx| open_settings(Page::Agent, cx));
-    cx.set_menus(menus(&FileMenu::default()));
+    cx.on_action(|window: &ShowWindow, cx| {
+        if let Some(handle) = handle_of(window.id, cx) {
+            handle
+                .update(cx, |_, window, _| window.activate_window())
+                .ok();
+        }
+    });
+    cx.set_global(Shown::default());
+    draw(cx);
+}
+
+fn handle_of(id: u64, cx: &App) -> Option<AnyWindowHandle> {
+    let mut windows = cx.windows().into_iter();
+    windows.find(|window| window.window_id().as_u64() == id)
 }
 
 pub fn show_recents(recents: &[RecentProject], cx: &mut App) {
-    let recents = recents.to_vec();
-    change(cx, |menu| menu.recents = recents);
-}
-
-pub fn show_open(is_open: bool, cx: &mut App) {
-    change(cx, |menu| menu.is_open = is_open);
-}
-
-fn change(cx: &mut App, change: impl FnOnce(&mut FileMenu)) {
-    let menu = cx.default_global::<FileMenu>();
-    let before = menu.clone();
-    change(menu);
-    if *menu != before {
-        let menus = menus(&menu.clone());
-        cx.set_menus(menus);
+    if cx.global::<Shown>().recents != recents {
+        cx.global_mut::<Shown>().recents = recents.to_vec();
+        draw(cx);
     }
+}
+
+/// Follows the window in front.
+pub fn show_front(front: Bar, window: &Window, cx: &mut App) {
+    let id = window.window_handle().window_id().as_u64();
+    let shown = cx.global_mut::<Shown>();
+    if shown.front != front || shown.active != Some(id) {
+        shown.front = front;
+        shown.active = Some(id);
+        draw(cx);
+    }
+}
+
+/// The test driver's windows are never active. It works in the one that opened last.
+pub fn is_newest(window: &Window, cx: &App) -> bool {
+    let id = window.window_handle().window_id().as_u64();
+    let newest = cx.global::<Shown>().windows.last();
+    newest.is_none_or(|(newest, _)| *newest == id)
+}
+
+/// The name of a window, for the list of windows. None once it is closed.
+pub fn show_window(id: WindowId, name: Option<SharedString>, cx: &mut App) {
+    let id = id.as_u64();
+    let windows = &mut cx.global_mut::<Shown>().windows;
+    let place = windows.iter().position(|(it, _)| *it == id);
+    match (place, name) {
+        (Some(place), Some(name)) => windows[place].1 = name,
+        (Some(place), None) => drop(windows.remove(place)),
+        (None, Some(name)) => windows.push((id, name)),
+        (None, None) => return,
+    }
+    draw(cx);
+}
+
+/// Shows the keys the user chose.
+pub fn show_keys(cx: &mut App) {
+    let keymap = preferences(cx).keymap.clone();
+    if cx.global::<Shown>().keymap != keymap {
+        cx.global_mut::<Shown>().keymap = keymap;
+        draw(cx);
+    }
+}
+
+fn draw(cx: &mut App) {
+    teach_keys(cx);
+    let menus = menus(cx.global::<Shown>(), cx);
+    cx.set_menus(menus);
+}
+
+/// The keymap runs in the window, which knows what is typed in. The menu bar only shows it.
+fn teach_keys(cx: &mut App) {
+    for act in Act::ALL {
+        let named = doing(*act, cx);
+        let is_chosen = matches!(act.row().key, Key::Of(_)) && !named.key.is_empty();
+        let known = SharedString::from(format!("{act:?} {}", named.key));
+        if is_chosen && cx.global_mut::<Shown>().taught.insert(known) {
+            let key = named.key.clone();
+            cx.bind_keys(binding(&key, named, SHOWN_ONLY, cx));
+        }
+    }
+}
+
+/// As macOS writes the entries of the menu bar: "Delete and Close the Gap".
+fn in_capitals(name: &str) -> String {
+    const SMALL: [&str; 9] = ["a", "and", "at", "in", "of", "on", "the", "to", "with"];
+    let word = |(index, word): (usize, &str)| {
+        let mut letters = word.chars();
+        match letters.next() {
+            Some(first) if index == 0 || !SMALL.contains(&word) => {
+                first.to_uppercase().chain(letters).collect()
+            }
+            _ => word.to_string(),
+        }
+    };
+    let words: Vec<String> = name.split(' ').enumerate().map(word).collect();
+    words.join(" ")
 }
 
 fn recent_menu(recents: &[RecentProject]) -> Menu {
@@ -140,41 +283,64 @@ fn recent_menu(recents: &[RecentProject]) -> Menu {
     }
 }
 
-fn menus(file: &FileMenu) -> Vec<Menu> {
-    let close = if file.is_open {
-        "Close Project"
-    } else {
-        "Close Window"
-    };
+fn app_menu() -> Vec<MenuItem> {
+    let line = MenuItem::separator;
+    vec![
+        MenuItem::action("About Uncut", About),
+        MenuItem::action(
+            "Check for Updates… (not in this build yet)",
+            CheckForUpdates,
+        )
+        .disabled(true),
+        line(),
+        MenuItem::action("Settings…", Settings),
+        MenuItem::action("Agents and Setup…", AgentsAndSetup),
+        line(),
+        MenuItem::os_submenu("Services", SystemMenuType::Services),
+        line(),
+        MenuItem::action("Hide Uncut", Hide),
+        MenuItem::action("Hide Others", HideOthers),
+        MenuItem::action("Show All", ShowAll),
+        line(),
+        MenuItem::action("Quit Uncut", Quit),
+    ]
+}
+
+fn window_menu(shown: &Shown) -> Vec<MenuItem> {
+    let mut items = vec![
+        MenuItem::action("Minimise", Minimise),
+        MenuItem::action("Zoom", Zoom),
+        MenuItem::separator(),
+        MenuItem::action("Bring All to Front", BringAllToFront),
+    ];
+    if !shown.windows.is_empty() {
+        items.push(MenuItem::separator());
+    }
+    items.extend(shown.windows.iter().map(|(id, name)| {
+        let is_active = shown.active == Some(*id);
+        MenuItem::action(name.clone(), ShowWindow { id: *id }).checked(is_active)
+    }));
+    items
+}
+
+fn menus(shown: &Shown, cx: &App) -> Vec<Menu> {
+    let front = &shown.front;
     let line = MenuItem::separator;
     let menu = |name: &'static str, items: Vec<MenuItem>| Menu {
         name: name.into(),
         items,
         disabled: false,
     };
+    let act = |act: Act| {
+        MenuItem::action(in_capitals(act.row().name), doing(act, cx)).disabled(!front.is_open)
+    };
+    let ticked = |it: Act, is_on: bool| act(it).checked(front.is_open && is_on);
+    let close = match front.is_open {
+        true => "Close Project",
+        false => "Close Window",
+    };
     vec![
-        menu(
-            "Uncut",
-            vec![
-                MenuItem::action("About Uncut", About),
-                MenuItem::action(
-                    "Check for Updates… (not in this build yet)",
-                    CheckForUpdates,
-                )
-                .disabled(true),
-                line(),
-                MenuItem::action("Settings…", Settings),
-                MenuItem::action("Agents and Setup…", AgentsAndSetup),
-                line(),
-                MenuItem::os_submenu("Services", SystemMenuType::Services),
-                line(),
-                MenuItem::action("Hide Uncut", Hide),
-                MenuItem::action("Hide Others", HideOthers),
-                MenuItem::action("Show All", ShowAll),
-                line(),
-                MenuItem::action("Quit Uncut", Quit),
-            ],
-        ),
+        menu("Uncut", app_menu()),
         menu(
             "File",
             vec![
@@ -182,9 +348,10 @@ fn menus(file: &FileMenu) -> Vec<Menu> {
                 MenuItem::action("New Window", NewWindow),
                 line(),
                 MenuItem::action("Open…", OpenProject),
-                MenuItem::submenu(recent_menu(&file.recents)),
+                MenuItem::submenu(recent_menu(&shown.recents)),
                 line(),
-                MenuItem::action("Export…", ExportProject),
+                act(Act::ImportLink),
+                act(Act::Export),
                 line(),
                 MenuItem::action(close, CloseProject),
             ],
@@ -198,30 +365,41 @@ fn menus(file: &FileMenu) -> Vec<Menu> {
                 MenuItem::os_action("Cut", Cut, OsAction::Cut),
                 MenuItem::os_action("Copy", Copy, OsAction::Copy),
                 MenuItem::os_action("Paste", Paste, OsAction::Paste),
-                MenuItem::action("Duplicate", Duplicate),
-                MenuItem::action("Delete", DeleteSelected),
+                act(Act::Duplicate),
+                line(),
+                act(Act::Split),
+                act(Act::SplitAll),
+                act(Act::Delete),
+                act(Act::RippleDelete),
                 line(),
                 MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
                 line(),
-                MenuItem::action("Add to Chat", AddToChat),
+                act(Act::AddToChat),
             ],
         ),
         menu(
             "View",
             vec![
-                MenuItem::action("Chat", ShowChat),
-                MenuItem::action("Edit", ShowEdit),
-                MenuItem::action("Timeline", ShowTimeline),
+                ticked(Act::ChatView, front.view == ViewKind::Chat),
+                ticked(Act::EditView, front.view == ViewKind::Edit),
+                ticked(Act::TimelineView, front.view == ViewKind::Timeline),
+                act(Act::ChatViewAndBack),
                 line(),
-                MenuItem::action("Library", ToggleLibrary),
-                MenuItem::action("Inspector", ToggleInspector),
-                MenuItem::action("Chat Panel", ToggleChat),
-                MenuItem::action("Timeline Panel", ToggleTimeline),
+                ticked(Act::Library, front.library),
+                ticked(Act::Inspector, front.inspector),
+                ticked(Act::Chat, front.chat),
+                ticked(Act::Timeline, front.timeline),
                 line(),
-                MenuItem::action("Chat View and Back", ToggleChatView),
+                act(Act::ZoomIn),
+                act(Act::ZoomOut),
+                act(Act::Fit),
+                line(),
+                act(Act::PictureOnly),
+                act(Act::FullScreen).disabled(false),
             ],
         ),
-        menu("Window", vec![MenuItem::action("Minimise", Minimise)]),
+        menu("Window", window_menu(shown)),
+        menu("Help", vec![act(Act::Shortcuts).disabled(false)]),
     ]
 }
 
@@ -270,4 +448,32 @@ fn show_project_settings(models: &Models, window: &mut Window, cx: &mut App) {
             desk.toggle(Panel::Inspector, still, window, cx);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uncut_keymap::reserved;
+
+    #[test]
+    fn the_keys_of_the_menus_are_those_no_command_can_take() {
+        for act in Act::ALL {
+            let row = act.row();
+            if let Key::Menu(key) = row.key {
+                assert_eq!(reserved(key), Some(row.name.trim_end_matches('…')), "{key}");
+                assert!(gpui::Keystroke::parse(stroke(key).leak()).is_ok(), "{key}");
+            }
+        }
+    }
+
+    #[test]
+    fn names_get_capitals_and_keys_get_names() {
+        assert_eq!(
+            in_capitals("Delete and close the gap"),
+            "Delete and Close the Gap"
+        );
+        assert_eq!(stroke("⇧⌘K"), "shift-cmd-k");
+        assert_eq!(stroke("⌥⌘1"), "alt-cmd-1");
+        assert_eq!(stroke("⌘−"), "cmd--");
+    }
 }

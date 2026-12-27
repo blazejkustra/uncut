@@ -24,8 +24,7 @@ use super::new_project::{self, PRESETS};
 use super::title_bar::drag_area;
 use crate::agent::{Chip, ChipKind};
 use crate::assets::Icon;
-use crate::commands::LATER;
-use crate::desk::Models;
+use crate::desk::{Models, Section};
 use crate::number::clock;
 use crate::parts::{
     Button, Entry, Item, Look as _, Popups, Scrollbar, TextField, Toast, Toasts, bottom_fade,
@@ -491,6 +490,7 @@ impl Welcome {
 
     fn actions(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let this = cx.entity();
+        let record = this.clone();
         let models = self.models.clone();
         let action = |id: &'static str, name: &'static str, icon: Icon, key: &'static str| {
             Button::quiet(id, name)
@@ -514,7 +514,16 @@ impl Welcome {
                 action("open-project", "Open", Icon::FolderOpen, "⌘O")
                     .on_press(move |_, window, cx| choose_project(&models, window, cx)),
             )
-            .child(action("record", "Record", Icon::Record, "").disabled(Some(LATER)))
+            .child(action("record", "Record", Icon::Record, "").on_press(
+                move |_, window, cx| {
+                    let welcome = record.clone();
+                    welcome.update(cx, |this, cx| {
+                        let desk = this.models.desk.clone();
+                        desk.update(cx, |desk, cx| desk.open_section(Section::Record, cx));
+                        this.new_project(window, cx);
+                    });
+                },
+            ))
     }
 
     fn card(&self, dir: &str, height: u32, cx: &mut Context<Self>) -> Option<Card> {

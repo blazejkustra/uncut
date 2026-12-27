@@ -13,19 +13,19 @@ use gpui_kit::component::input::{
 };
 
 use super::dock::is_tight;
-use super::suggest::{self, detail_of, item_chip, moment_chip, query, words_chip};
+use super::models::{model_button, pick_by_key};
+use super::suggest::{self, detail_of, query};
 use super::thread::chip;
-use crate::agent::{
-    Access, Chip, ChipKind, Context as Fill, Effort, Order, Place, Provider, Returned,
-};
+use crate::agent::{Access, Chip, ChipKind, Context as Fill, Order, Place, Returned};
 use crate::assets::Icon;
+use crate::commands::act;
 use crate::desk::Models;
+use crate::menus::{Act, key_text};
 use crate::parts::{Button, Entry, Item, Look as _, Popups, Press, Tip, go_home, icon, words};
 use crate::theme;
 
 /// The ring shows from here on.
 const HALF: f64 = 0.5;
-const NOTICE: &str = "Not made by or affiliated with Anthropic or OpenAI.";
 
 pub struct Composer {
     models: Models,
@@ -211,32 +211,6 @@ impl Composer {
         }
     }
 
-    /// The selected items, or the moment under the playhead.
-    /// Words of the transcript, with the frame at which they begin.
-    pub fn add_words(
-        &mut self,
-        text: &str,
-        from: f64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let fps = self.models.transport.read(cx).fps();
-        self.add(words_chip(text, from, fps), cx);
-        self.focus(window, cx);
-    }
-
-    pub fn add_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let session = self.models.session.read(cx);
-        let transport = self.models.transport.read(cx);
-        let (frame, fps) = (transport.frame(), transport.fps());
-        let selected = session.selected.first().and_then(|id| {
-            let board = session.kept_board()?;
-            Some(item_chip(board.clip(id)?, fps))
-        });
-        self.add(selected.unwrap_or_else(|| moment_chip(frame, fps)), cx);
-        self.focus(window, cx);
-    }
-
     fn step(&mut self, down: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.found.is_empty() {
             let count = self.found.len();
@@ -294,6 +268,11 @@ impl Composer {
                         let last = talk.chips.len().wrapping_sub(1);
                         talk.remove_chip(last, cx);
                     });
+                }
+            }))
+            .capture_key_down(cx.listener(|this, event, _, cx| {
+                if pick_by_key(&this.models, event, cx) {
+                    cx.stop_propagation();
                 }
             }))
             .capture_action(cx.listener(|this, enter: &Enter, _, cx| {
@@ -418,8 +397,9 @@ impl Composer {
         let this = cx.entity();
         Button::icon("attach", Icon::Plus, "Add to the message").on_press(
             move |press, window, cx| {
-                let (files, selection) = (this.clone(), this.clone());
-                let has_selection = !this.read(cx).models.session.read(cx).selected.is_empty();
+                let (files, models) = (this.clone(), this.read(cx).models.clone());
+                let talk = models.talk.clone();
+                let has_selection = !models.session.read(cx).selected.is_empty();
                 let what = match has_selection {
                     true => "The selected item",
                     false => "This moment",
@@ -431,10 +411,15 @@ impl Composer {
                     .icon(Icon::Attach)
                     .into(),
                     Item::new(what, move |window, cx| {
-                        selection.update(cx, |this, cx| this.add_selection(window, cx));
+                        act(Act::AddToChat, &models, window, cx)
                     })
                     .icon(Icon::Select)
-                    .key("⌘L")
+                    .key(key_text(Act::AddToChat, cx))
+                    .into(),
+                    Item::new("A part of the picture…", move |_, cx| {
+                        talk.update(cx, |talk, cx| talk.point_at_picture(true, cx));
+                    })
+                    .icon(Icon::Area)
                     .into(),
                 ];
                 Popups::menu_above(press, entries, window, cx);
@@ -488,14 +473,15 @@ impl Composer {
         let talk = self.models.talk.read(cx);
         let fill = talk.agent()?.context.filter(|fill| fill.part() >= HALF)?;
         let part = fill.part();
-        let colour = match part {
-            part if part >= 0.95 => theme::ERROR,
-            part if part >= 0.8 => theme::WARNING,
+        let colour = match fill.pressure() {
+            pressure if pressure >= 0.95 => theme::ERROR,
+            pressure if pressure >= 0.8 => theme::WARNING,
             _ => theme::TEXT_2,
         };
         let models = self.models.clone();
         let full = format!("{} % full", (part * 100.0).round());
         let name = format!("Context {full}");
+        let about = filling(&fill, &self.draft.read(cx).value());
         let ring = canvas(
             |_, _, _| (),
             move |bounds, (), window, _| {
@@ -508,6 +494,7 @@ impl Composer {
             .id("context")
             .role(Role::Button)
             .aria_label(name.clone())
+            .aria_description(about.clone())
             .tab_index(0)
             .size(px(theme::CONTROL))
             .flex()
@@ -520,7 +507,7 @@ impl Composer {
             .tooltip(Tip::view(
                 name.into(),
                 SharedString::default(),
-                Some(filling(&fill).into()),
+                Some(about.clone().into()),
             ))
             .tooltip_show_delay(theme::TOOLTIP_AFTER)
             .on_click(move |event, window, cx| {
@@ -575,51 +562,6 @@ impl Composer {
     }
 }
 
-/// Which model works on the next message, and how hard.
-pub fn model_button(models: &Models, cx: &App) -> Button {
-    let talk = models.talk.read(cx);
-    let model = talk.model().map(|it| it.name.clone()).unwrap_or_default();
-    let effort = talk.effort().name();
-    let models = models.clone();
-    Button::quiet("model", model.clone())
-        .named(format!("Model, {model}, {effort} effort"))
-        .second(effort)
-        .chevron()
-        .on_press(move |press, window, cx| models_menu(&models, press, window, cx))
-}
-
-pub fn models_menu(models: &Models, press: &Press, window: &mut Window, cx: &mut App) {
-    let talk = models.talk.read(cx);
-    let current = talk.model().map(|it| it.id.clone());
-    let effort = talk.effort();
-    let mut entries: Vec<Entry> = Vec::new();
-    for provider in [Provider::Claude, Provider::Codex] {
-        let own = talk
-            .state()
-            .models
-            .iter()
-            .filter(|it| it.provider == provider);
-        for model in own {
-            let (talk, id) = (models.talk.clone(), model.id.clone());
-            let item = Item::new(model.name.clone(), move |_, cx| {
-                talk.update(cx, |talk, cx| talk.set_model(&id, cx));
-            });
-            let is_current = Some(&model.id) == current.as_ref();
-            entries.push(item.key(model.detail.clone()).checked(is_current).into());
-        }
-        entries.push(Entry::Line);
-    }
-    for choice in Effort::ALL {
-        let talk = models.talk.clone();
-        let item = Item::new(format!("{} effort", choice.name()), move |_, cx| {
-            talk.update(cx, |talk, cx| talk.set_effort(choice, cx));
-        });
-        entries.push(item.checked(choice == effort).into());
-    }
-    entries.push(Entry::Note(NOTICE.into()));
-    Popups::menu_above(press, entries, window, cx);
-}
-
 pub fn file_chip(path: &std::path::Path) -> Chip {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     Chip {
@@ -645,14 +587,28 @@ fn meaning(access: Access) -> &'static str {
     }
 }
 
-fn filling(fill: &Fill) -> String {
+fn filling(fill: &Fill, draft: &str) -> String {
     let part = |tokens: f64| (tokens / fill.window * 100.0).round();
-    format!(
-        "Instructions and tools {} %, this chat {} %, the last message {} %",
+    let mut text = format!(
+        "Instructions and tools {} %, this chat {} %, the last message {} %.",
         part(fill.tools),
         part(fill.talk),
         part(fill.message)
-    )
+    );
+    if let Some(added) = fill.added_by(draft) {
+        text += &format!(" Your draft adds about {}.", thousands(added));
+    }
+    if let Some(end) = fill.shortened_at {
+        text += &format!(" The agent shortens the chat at {}.", thousands(end));
+    }
+    text
+}
+
+fn thousands(tokens: f64) -> String {
+    match tokens < 1_000.0 {
+        true => format!("{tokens} tokens"),
+        false => format!("{}k tokens", (tokens / 1_000.0).round()),
+    }
 }
 
 fn paint_arc(bounds: Bounds<Pixels>, part: f32, colour: gpui::Rgba, window: &mut Window) {
@@ -838,7 +794,7 @@ impl Composer {
     }
 
     /// Files and pictures become chips. Words go into the text.
-    fn paste(&mut self, item: &gpui::ClipboardItem, cx: &mut Context<Self>) -> bool {
+    pub fn paste(&mut self, item: &gpui::ClipboardItem, cx: &mut Context<Self>) -> bool {
         let mut took = false;
         for entry in item.entries() {
             match entry {

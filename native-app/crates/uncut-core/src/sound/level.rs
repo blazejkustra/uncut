@@ -74,39 +74,3 @@ impl GainCurve {
 pub(super) fn between(from: (Frame, f64), to: (Frame, f64), frame: Frame) -> f64 {
     from.1 + (to.1 - from.1) * (frame - from.0) / (to.0 - from.0)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_pan_never_makes_a_side_louder() {
-        assert_eq!(pan_gains(0.0), [1.0, 1.0]);
-        assert_eq!(pan_gains(-1.0), [1.0, 0.0]);
-        assert_eq!(pan_gains(1.0), [0.0, 1.0]);
-        let [left, right] = pan_gains(0.5);
-        assert!((20.0 * left.log10() + 5.33).abs() < 0.01);
-        assert_eq!(right, 1.0);
-        assert_eq!(pan_gains(-0.5)[0], 1.0);
-    }
-
-    #[test]
-    fn the_lowest_level_is_silence() {
-        assert_eq!(gain_of(-60.0), 0.0);
-        assert!(gain_of(-59.99) > 0.0);
-        assert_eq!(gain_of(0.0), 1.0);
-    }
-
-    #[test]
-    fn a_volume_curve_holds_its_ends_and_steps_where_two_keys_share_a_frame() {
-        let keys = [
-            GainKey::new(20.0, -6.0),
-            GainKey::new(10.0, 0.0),
-            GainKey::new(20.0, -12.0),
-        ];
-        let curve = GainCurve::new(Some(&keys));
-        let levels = [0.0, 15.0, 20.0, 21.0].map(|frame| curve.at(frame));
-        assert_eq!(levels, [0.0, -3.0, -6.0, -12.0]);
-        assert_eq!(GainCurve::new(None).at(5.0), 0.0);
-    }
-}

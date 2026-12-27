@@ -1,7 +1,7 @@
 //! The controls of an item's values.
 
 use gpui::{App, ElementId, SharedString, Window};
-use uncut_model::Id;
+use uncut_model::{Id, JsonField as _};
 
 use super::effects::LOOK;
 use super::{Shared, Unit, Value, animation, read, shared};
@@ -85,6 +85,10 @@ pub fn plan_value(board: &Board, id: &str, value: Value, now: f64, frame: f64) -
             animation(&clip.item, slot).ok_or("There is no animation any more.")?;
             plan::set_animation_length(board, id, slot, now)
         }
+        Value::ZoomSize(_) | Value::Pulse | Value::Wiggle => {
+            let (slot, key, unit) = value.move_option().ok_or("That move has no such option.")?;
+            plan::set_move_option(board, id, slot, key, to_fixed(now * unit).to_value())
+        }
         Value::Effect(param) => set_effect_number(board, id, param, now, frame),
         Value::TrackEffect(param) => {
             let lane = board.lane_of(id).ok_or("That track is gone.")?;
@@ -95,6 +99,10 @@ pub fn plan_value(board: &Board, id: &str, value: Value, now: f64, frame: f64) -
         }
         _ => set_box(board, id, value, now, frame),
     }
+}
+
+fn to_fixed(value: f64) -> f64 {
+    (value * 1000.0).round() / 1000.0
 }
 
 fn now_of(board: &Board, ids: &[Id], value: Value, frame: f64) -> Shared<f64> {
@@ -122,6 +130,7 @@ impl Value {
         match self {
             Self::Width => "Width".into(),
             Self::Height => "Height".into(),
+            Self::TransitionLength => "Transition length".into(),
             Self::Effect(param) | Self::TrackEffect(param) if param.module != LOOK => {
                 let effect = super::effects::effect(param.module).map(|it| it.name);
                 match effect.filter(|name| *name != param.name) {

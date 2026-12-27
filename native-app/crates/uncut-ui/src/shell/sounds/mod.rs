@@ -14,12 +14,13 @@ use gpui::{
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use uncut_core::library::Credits;
-use uncut_protocol::{LibraryKind, LibrarySource};
+use uncut_protocol::{KeyProvider, LibraryKind, LibrarySource};
 
 use crate::assets::Icon;
 use crate::desk::{Models, Section};
 use crate::parts::{Button, Popups, Scrollbar, Segments, Select, TextField, Toast, nothing, words};
-use crate::settings::{Page, open_settings};
+use crate::setup::machine;
+use crate::shell::key_form::KeyForm;
 use crate::sounds::{Goes, Sound, Source};
 use crate::theme;
 
@@ -42,6 +43,7 @@ pub struct SoundLibrary {
     chosen: Option<usize>,
     scroll: UniformListScrollHandle,
     focus: FocusHandle,
+    key: Entity<KeyForm>,
     is_shown: bool,
 }
 
@@ -62,6 +64,13 @@ impl SoundLibrary {
             }
         })
         .detach();
+        cx.observe(&machine(cx), |this, _, cx| {
+            if this.is_shown && this.models.sounds.read(cx).needs_key() {
+                this.models.sounds.update(cx, |sounds, cx| sounds.look(cx));
+            }
+        })
+        .detach();
+        let key = cx.new(|cx| KeyForm::new(KeyProvider::Freesound, window, cx));
         let focus = cx.focus_handle().tab_stop(true);
         cx.on_focus(&focus, window, |this, _, cx| {
             this.chosen = this.chosen.or(Some(0));
@@ -89,6 +98,7 @@ impl SoundLibrary {
             chosen: None,
             scroll: UniformListScrollHandle::new(),
             focus,
+            key,
             is_shown: false,
         }
     }
@@ -341,15 +351,11 @@ impl SoundLibrary {
     fn empty(&self, cx: &mut Context<Self>) -> AnyElement {
         let sounds = self.models.sounds.read(cx);
         if sounds.needs_key() {
-            let open = Button::secondary("sound-key", "Open Settings")
-                .on_press(|_, _, cx| open_settings(Page::Agent, cx));
-            return with_button(
-                nothing(
-                    "Freesound needs your key",
-                    "It is free. Paste it in Settings, under Keys.",
-                ),
-                open,
+            let text = nothing(
+                "Freesound needs your key",
+                "It is free, and Freesound gives you one for your account.",
             );
+            return with_button(text, div().w_full().px(px(SIDE)).child(self.key.clone()));
         }
         if sounds.found().and_then(|found| found.limit()).is_some() || sounds.problem().is_some() {
             return div().flex_1().into_any_element();
@@ -483,7 +489,7 @@ fn copy(credits: Credits) -> impl IntoElement {
         .child(button)
 }
 
-fn with_button(text: impl IntoElement, button: Button) -> AnyElement {
+fn with_button(text: impl IntoElement, button: impl IntoElement) -> AnyElement {
     div()
         .flex_1()
         .min_h_0()

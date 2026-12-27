@@ -3,17 +3,26 @@
 //! values of the Inspector and the Mixer are planned here. Nothing changes the board: the service
 //! layer makes the edit.
 
+mod aligning;
 mod arrange;
 mod boxes;
+mod canvas;
 mod captions;
 mod cut;
 mod detach;
 mod effects;
+mod elements;
 mod item;
 mod keys;
 mod link;
+mod marks;
 mod mixer;
+mod moves;
+mod parts;
 mod paste;
+mod placing;
+mod rearrange;
+mod screen;
 mod shift;
 mod slide;
 mod sounds;
@@ -30,26 +39,44 @@ use uncut_model::{Id, Op, Project};
 
 use super::board::{At, Board, Place, name_of};
 
+pub use aligning::{Side, align_in_picture};
 pub use arrange::{add_media, drop_media};
 pub use boxes::{
     is_keyed, key_value, keys_of, property_of, reset_box, set_box, set_fit, toggle_key,
 };
+pub use canvas::{SIDES, resize_canvas};
 pub use captions::{edit_captions, highlight_captions, set_caption_lines, style_captions};
 pub use cut::{blade, close_gap, delete, ripple_delete, split, split_all};
 pub use detach::{detach_audio, has_own_sound};
 pub use effects::{
     add_effect, bypass_effect, ducks_under, is_active, on_track, remove_effect, set_ducks_under,
-    set_effect_choice, set_effect_number, set_look, set_track_number, switch_track_effect, used,
+    set_effect_choice, set_effect_number, set_look, set_shader, set_track_number, switch_track_effect, used,
 };
-pub use item::{for_all, one, set_project, set_prop, set_transition, track};
+pub use elements::{New, Spot, add_new, drop_new};
+pub use item::{
+    entries_of, for_all, one, rename_project, set_entries, set_entry, set_item, set_project, set_prop, set_transition, track,
+};
+pub use screen::{align_screen, set_device, set_screen};
 pub use keys::{add_knot, ease_knot, move_knot, remove_knot};
 pub use link::{link, move_into_sync, unlink};
+pub use marks::{
+    add_marker, add_scene, markers, move_marker, remove_marker, remove_scene, rename_marker,
+    rename_scene, scenes,
+};
 pub use mixer::{
     Added, DEFAULT_CEILING, Slot, TARGETS, VOLUMES, add_to_track, ceiling_of, move_slot, neighbour,
     remove_slot, set_ceiling, set_master_volume, set_pan, set_slot_numbers, set_target,
     set_track_volume, switch_slot, target_of,
 };
+pub use moves::{move_option, set_move_option};
+pub use parts::{change_element, moved_span, reset_element};
 pub use paste::{duplicate, paste};
+pub use placing::{Placement, put};
+pub use rearrange::{
+    add_track_beside, fit_to_video, group, lock_the_rest, mark_stretch, move_layer, nest,
+    put_on_main, remove_media, rename_item, rename_media, replace_marked, replace_media,
+    reset_position, resolve_note, switch_item, ungroup, unmark_stretch, unnest,
+};
 pub use shift::{Drop, move_clips};
 pub use slide::{roll, slip, slip_by_drag};
 pub use sounds::{add_sound, drop_sound};
@@ -61,7 +88,7 @@ pub use style::{
 pub use trim::{Along, set_length, trim};
 pub use uncut_core::plan::{Copied, Snap, TrackSwitch as Switch};
 pub use value::{
-    Fade, add_track, delete_track, flip, rename_track, set_fade, set_volume, sound_of,
+    Fade, delete_track, flip, rename_track, set_fade, set_volume, sound_of,
 };
 
 /// How near an edge must come to stick, in frames.

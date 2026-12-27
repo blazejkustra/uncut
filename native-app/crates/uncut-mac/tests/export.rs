@@ -27,6 +27,7 @@ fn settings(folder: &std::path::Path, codec: Codec) -> ExportSettings {
         quality: Quality::Standard,
         bitrate: None,
         alpha: false,
+        sound: true,
         target_lufs: None,
         motion_blur: None,
         burn_captions: true,

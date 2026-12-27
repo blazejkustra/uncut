@@ -14,6 +14,9 @@ use support::web::{Asked, Said, Web};
 use support::{Connection, Server};
 
 const KEY: &str = "sk-test-not-real-0123456789";
+/// What the fake Claude draws.
+const ANSWER: &str = "answer.txt";
+const SUN: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 320 180\"><circle cx=\"160\" cy=\"90\" r=\"40\" fill=\"#f5a524\"/></svg>";
 const PICTURE: &[u8] = include_bytes!("support/pixel.png");
 const SLOW: &str = "models/veo/operations/slow";
 const FAST: &str = "models/veo/operations/fast";
@@ -40,10 +43,12 @@ impl Bench {
                 .agent_variables
                 .set("FAKE_PROMPT_LOG", folder.join("prompts.jsonl"));
             options.agent_variables.set("OPENAI_API_KEY", KEY);
+            options.agent_variables.set("FAKE_SVG", folder.join(ANSWER));
             options.service_addresses = web.addresses();
             options
         });
         fs::write(server.folder.path().join("plan.json"), "[]").unwrap();
+        fs::write(server.folder.path().join(ANSWER), SUN).unwrap();
         let mut client = server.connect();
         let projects = client.request("project.subscribe", json!({}));
         let jobs = client.request("generate.jobs", json!({}));
@@ -417,6 +422,40 @@ fn a_drawing_comes_from_claude_code_without_tools_or_keys() {
     assert!(!names.contains(&json!("OPENAI_API_KEY")), "{names:?}");
     let film = bench.film().display().to_string();
     assert!(!asked["cwd"].as_str().unwrap().starts_with(&film));
+}
+
+const CIRCLE: &str = "import { rect, ellipse } from \"uncut\";
+export default (t, { width, height, duration }) => [
+  rect({ w: width, h: height, fill: \"#0b1d3a\" }),
+  ellipse({ x: (width * t) / duration, y: height / 2, w: 40, h: 40, fill: \"#f5a524\" }),
+];";
+
+#[test]
+fn an_animation_is_a_script_of_claudes_drawn_into_a_video() {
+    let mut bench = Bench::with_film(openai);
+    let answer = bench.server.folder.path().join(ANSWER);
+    fs::write(&answer, "export default () => [nothing()];").unwrap();
+    let asked = json!({
+        "generator": "generate.svg", "prompt": "A sun that crosses the sky", "kind": "video",
+        "size": "320x180", "seconds": 3,
+    });
+    let id = bench.start(asked.clone());
+    let failed = bench.finished(&id);
+    assert_eq!(failed["phase"], "failed");
+    let why = failed["error"].as_str().unwrap();
+    assert!(why.contains("nothing is not defined"), "{why}");
+    let log = fs::read_to_string(bench.server.folder.path().join("prompts.jsonl")).unwrap();
+    assert!(log.contains("This script can't be drawn"), "it asks again");
+    assert_eq!(bench.generated(), Vec::<String>::new());
+    fs::write(&answer, CIRCLE).unwrap();
+    let job = bench.done(asked);
+    let snapshot = bench.project_with(&job["mediaId"]);
+    let media = media_in(&snapshot).next().unwrap();
+    assert_eq!(media["kind"], "video");
+    let probe = &media["probe"];
+    let told = ["width", "height", "frames"].map(|field| probe[field].as_f64().unwrap());
+    assert_eq!(told, [320.0, 180.0, 90.0], "{probe}");
+    assert_eq!(probe["hasAudio"], false, "a silent track");
 }
 
 #[test]

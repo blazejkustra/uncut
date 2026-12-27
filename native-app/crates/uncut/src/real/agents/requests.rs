@@ -6,8 +6,8 @@ use jiff::Timestamp;
 use uncut_protocol::agent::{Approval, CardReply, Question, QuestionAnswer};
 use uncut_ui::agent::{BrandChange, Reply, Request, RequestKind};
 
-const NO_RECORDER: &str =
-    "This version of Uncut can't record the screen yet. Say no, and the agent goes on without it.";
+const PICKS_NEXT: &str = "You choose the screen or window next. Then it counts down from three.";
+const COUNTS_DOWN: &str = "Counts down from three, then records. You can stop it any time.";
 
 pub fn request(asked: &Approval) -> Request {
     Request {
@@ -64,9 +64,12 @@ fn kind_of(asked: &Approval) -> RequestKind {
     }
     if let Some(screen) = &asked.screen {
         return RequestKind::Start {
-            verb: "Record".to_string(),
-            detail: format!("Up to {} s of the screen", screen.seconds.round()),
-            cannot: Some(NO_RECORDER.to_string()),
+            verb: "Record it".to_string(),
+            detail: match screen.source {
+                Some(_) => COUNTS_DOWN.to_string(),
+                None => PICKS_NEXT.to_string(),
+            },
+            cannot: None,
         };
     }
     if let Some(boot) = &asked.boot {

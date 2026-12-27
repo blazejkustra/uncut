@@ -55,6 +55,18 @@ pub(crate) fn of_export(reason: &str, message: impl Into<String>) -> Refusal {
     tagged("ExportError", reason, message)
 }
 
+pub(crate) fn of_brand(reason: &str, message: impl Into<String>) -> Refusal {
+    tagged("BrandError", reason, message)
+}
+
+pub(crate) fn of_template(reason: &str, message: impl Into<String>) -> Refusal {
+    tagged("TemplateError", reason, message)
+}
+
+pub(crate) fn of_vision(reason: &str, message: impl Into<String>) -> Refusal {
+    tagged("VisionError", reason, message)
+}
+
 pub(crate) fn of_plugin(error: PluginError) -> Refusal {
     tagged("PluginError", error.reason.as_str(), error.message)
 }
@@ -65,6 +77,10 @@ pub(crate) fn of_generate(error: GenerateError) -> Refusal {
 
 pub(crate) fn of_library(reason: &str, message: impl Into<String>) -> Refusal {
     tagged("LibraryError", reason, message)
+}
+
+pub(crate) fn of_capture(reason: &str, message: impl Into<String>) -> Refusal {
+    tagged("CaptureError", reason, message)
 }
 
 pub(crate) fn of_link(reason: &str, message: impl Into<String>) -> Refusal {

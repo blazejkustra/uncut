@@ -1,30 +1,45 @@
-//! The library: eight sections in one header. This build has the media.
+//! The library: eight sections in one header.
 
+mod results;
+mod rows;
+
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseButton, ObjectFit, ParentElement as _, PathPromptOptions, Render, Role,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
-    UniformListScrollHandle, Window, div, img, px, relative, uniform_list,
+    AnyElement, App, AppContext as _, Bounds, Context, Div, Entity, InteractiveElement as _,
+    IntoElement, KeyDownEvent, Keystroke, MouseButton, ObjectFit, ParentElement as _,
+    PathPromptOptions, Pixels, Point, Render, RenderImage, Role, ScrollStrategy, SharedString,
+    Stateful, StatefulInteractiveElement as _, Styled as _, StyledImage as _,
+    UniformListScrollHandle, Window, canvas, div, img, px, relative, uniform_list,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
+use uncut_core::plan::MediaPart;
 use uncut_model::{Media, MediaKind};
 use uncut_protocol::Import;
 
+use self::results::Results;
+use self::rows::Scrub;
+use super::brand::BrandLibrary;
+use super::effects::EffectLibrary;
 use super::generate::Generate;
+use super::link;
 use super::media_analysis;
 use super::media_copies;
 use super::sounds::SoundLibrary;
+use super::titles::TitleLibrary;
 use super::transcript::Transcript;
 use crate::assets::Icon;
 use crate::commands::LATER;
 use crate::desk::{Models, Section};
+use crate::finder::Question;
+use crate::menus::{Ask, On, media_menu};
 use crate::number::clock;
-use crate::parts::{Button, Entry, Item, Look as _, Popups, TextField, icon, ring, words};
-use crate::preferences::preferences;
+use crate::parts::{Button, Entry, Item, Look as _, Popups, Select, TextField, icon, ring, words};
+use crate::preferences::{on_preferences, prefer, preferences};
+use crate::shell::record::Record;
 use crate::theme;
 use crate::timeline::board::Board;
 use crate::timeline::incoming::{Carried, MediaDrag};
@@ -42,16 +57,18 @@ enum Sort {
     Added,
     Name,
     Length,
+    Kind,
 }
 
 impl Sort {
-    const ALL: [Self; 3] = [Self::Added, Self::Name, Self::Length];
+    const ALL: [Self; 4] = [Self::Added, Self::Name, Self::Length, Self::Kind];
 
     fn name(self) -> &'static str {
         match self {
             Self::Added => "In the order added",
             Self::Name => "By name",
             Self::Length => "Longest first",
+            Self::Kind => "By kind",
         }
     }
 }
@@ -59,11 +76,19 @@ impl Sort {
 pub struct Library {
     models: Models,
     generate: Entity<Generate>,
+    record: Entity<Record>,
     transcript: Entity<Transcript>,
     sounds: Entity<SoundLibrary>,
+    titles: Entity<TitleLibrary>,
+    effects: Entity<EffectLibrary>,
+    brand: Entity<BrandLibrary>,
     sort: Sort,
     search: Option<Entity<InputState>>,
+    /// The search goes through every project.
+    is_everywhere: bool,
+    results: Results,
     chosen: Option<SharedString>,
+    scrub: Option<Scrub>,
     scroll: UniformListScrollHandle,
     width: f32,
 }
@@ -78,19 +103,63 @@ impl Library {
         cx.observe(&models.analyses, |_, _, cx| cx.notify())
             .detach();
         cx.observe(&models.words, |_, _, cx| cx.notify()).detach();
+        cx.subscribe(&models.desk, |this, _, ask: &Ask, cx| {
+            if let Ask::ShowMedia(id) = ask {
+                this.show_media(id, cx);
+            }
+        })
+        .detach();
         cx.observe(&models.sounds, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.finder, |_, _, cx| cx.notify()).detach();
+        cx.observe(&models.links, |_, _, cx| cx.notify()).detach();
+        on_preferences(cx, |_, cx| cx.notify());
         cx.observe(&models.copies, |_, _, cx| cx.notify()).detach();
         Self {
             generate: cx.new(|cx| Generate::new(models.clone(), window, cx)),
+            record: cx.new(|cx| Record::new(models.clone(), window, cx)),
             transcript: cx.new(|cx| Transcript::new(models.clone(), window, cx)),
             sounds: cx.new(|cx| SoundLibrary::new(models.clone(), window, cx)),
+            titles: cx.new(|cx| TitleLibrary::new(models.clone(), window, cx)),
+            effects: cx.new(|cx| EffectLibrary::new(models.clone(), window, cx)),
+            brand: cx.new(|cx| BrandLibrary::new(models.clone(), window, cx)),
             models,
             sort: Sort::Added,
             search: None,
+            is_everywhere: false,
+            results: Results::new(),
             chosen: None,
+            scrub: None,
             scroll: UniformListScrollHandle::new(),
             width: 0.0,
         }
+    }
+
+    /// Chooses a media and brings its tile into sight.
+    fn show_media(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.close_search(cx);
+        self.chosen = Some(id.to_string().into());
+        if let Some(board) = self.models.session.read(cx).kept_board() {
+            let media = self.shown_media(&board, cx);
+            if let Some(place) = media.iter().position(|media| media.id == id) {
+                let row = place / self.columns();
+                self.scroll.scroll_to_item(row, ScrollStrategy::Center);
+            }
+        }
+        cx.notify();
+    }
+
+    fn columns(&self) -> usize {
+        let room = self.width - 2.0 * SIDE + GAP;
+        ((room / (TILE + GAP)).floor() as usize).max(1)
+    }
+
+    fn poster(&self, media: &Media, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
+        if media.kind == MediaKind::Audio {
+            return None;
+        }
+        self.models
+            .pictures
+            .update(cx, |pictures, cx| pictures.poster(&media.id, cx))
     }
 
     #[cfg(feature = "driver")]
@@ -98,11 +167,25 @@ impl Library {
         &self.transcript
     }
 
+    #[cfg(feature = "driver")]
+    pub fn titles(&self) -> &Entity<TitleLibrary> {
+        &self.titles
+    }
+
+    #[cfg(feature = "driver")]
+    pub fn effects(&self) -> &Entity<EffectLibrary> {
+        &self.effects
+    }
+
     pub fn set_width(&mut self, width: f32, cx: &mut Context<Self>) {
         if self.width != width {
             self.width = width;
             self.transcript
                 .update(cx, |transcript, cx| transcript.set_width(width, cx));
+            self.titles
+                .update(cx, |titles, cx| titles.set_width(width, cx));
+            self.effects
+                .update(cx, |effects, cx| effects.set_width(width, cx));
             cx.notify();
         }
     }
@@ -135,18 +218,96 @@ impl Library {
     }
 
     fn toggle_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.search.take().is_none() {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find by name"));
-            cx.subscribe(&input, |_, _, event, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify();
-                }
-            })
-            .detach();
-            input.update(cx, |input, cx| input.focus(window, cx));
-            self.search = Some(input);
+        match self.search {
+            Some(_) => self.close_search(cx),
+            None => self.open_search(window, cx),
         }
+    }
+
+    fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Name or words"));
+        cx.subscribe(&input, |this, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.ask(cx);
+            }
+        })
+        .detach();
+        input.update(cx, |input, cx| input.focus(window, cx));
+        self.search = Some(input);
         cx.notify();
+    }
+
+    fn close_search(&mut self, cx: &mut Context<Self>) {
+        self.search = None;
+        self.is_everywhere = false;
+        self.ask(cx);
+    }
+
+    fn search_everywhere(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search.is_none() {
+            self.open_search(window, cx);
+        }
+        self.is_everywhere = true;
+        self.ask(cx);
+    }
+
+    fn typed(&self, cx: &App) -> String {
+        let typed = self.search.as_ref().map(|input| input.read(cx).value());
+        typed.unwrap_or_default().trim().to_string()
+    }
+
+    fn ask(&mut self, cx: &mut Context<Self>) {
+        let question = Question {
+            words: self.typed(cx),
+            is_everywhere: self.is_everywhere,
+        };
+        let finder = self.models.finder.clone();
+        finder.update(cx, |finder, cx| finder.ask(question, cx));
+        cx.notify();
+    }
+
+    fn search_field(&self, input: &Entity<InputState>, cx: &Context<Self>) -> impl IntoElement {
+        let this = cx.entity();
+        let scope = Select::new(
+            "media-scope",
+            "Where to search",
+            ["This project", "All projects"],
+            Some(usize::from(self.is_everywhere)),
+            move |index, _, cx| {
+                this.update(cx, |this, cx| {
+                    this.is_everywhere = index == 1;
+                    this.ask(cx);
+                });
+            },
+        );
+        let field = TextField::new("Search the media", input).with_icon(Icon::Search);
+        div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.0))
+            .px(px(SIDE - 4.0))
+            .pb(px(8.0))
+            .child(div().flex_1().min_w_0().child(field))
+            .child(scope)
+    }
+
+    fn sources(this: &Entity<Self>, models: &Models) -> Vec<Entry> {
+        let (files, links, this) = (models.clone(), models.clone(), this.clone());
+        vec![
+            Item::new("Import files…", move |window, cx| {
+                choose_files(&files, window, cx);
+            })
+            .into(),
+            Item::new("From a link…", move |window, cx| {
+                link::open(&links, window, cx);
+            })
+            .into(),
+            Item::new("From another project", move |window, cx| {
+                this.update(cx, |this, cx| this.search_everywhere(window, cx));
+            })
+            .into(),
+        ]
     }
 
     fn sort_entries(this: &Entity<Self>, cx: &App) -> Vec<Entry> {
@@ -162,7 +323,15 @@ impl Library {
             .checked(sort == current)
             .into()
         };
-        Sort::ALL.map(entry).into()
+        let is_list = preferences(cx).lists_media;
+        let look = |name: &'static str, lists: bool| {
+            Item::new(name, move |_, cx| prefer(cx, |it| it.lists_media = lists))
+                .checked(is_list == lists)
+                .into()
+        };
+        let mut entries = vec![look("Grid", false), look("List", true), Entry::Line];
+        entries.extend(Sort::ALL.map(entry));
+        entries
     }
 
     /// What stands beside the name of the section.
@@ -171,12 +340,14 @@ impl Library {
             Section::Media => Some(self.media_tools(cx)),
             Section::Transcript => self.transcript.read(cx).fold(&self.transcript, window, cx),
             Section::Sound => Some(self.sounds.read(cx).kinds(cx)),
+            Section::Titles => Some(TitleLibrary::groups(&self.titles, cx)),
+            Section::Effects => Some(EffectLibrary::groups(&self.effects, cx)),
             _ => None,
         }
     }
 
     fn media_tools(&self, cx: &Context<Self>) -> AnyElement {
-        let (find, sort) = (cx.entity(), cx.entity());
+        let (find, sort, add) = (cx.entity(), cx.entity(), cx.entity());
         let models = self.models.clone();
         div()
             .flex()
@@ -189,7 +360,7 @@ impl Library {
                     }),
             )
             .child(
-                Button::icon("sort-media", Icon::Sort, "Sort")
+                Button::icon("sort-media", Icon::Sort, "View and sort")
                     .icon_size(15.0)
                     .on_press(move |press, window, cx| {
                         let entries = Self::sort_entries(&sort, cx);
@@ -197,8 +368,12 @@ impl Library {
                     }),
             )
             .child(
-                Button::icon("import-media", Icon::Plus, "Import files")
-                    .on_press(move |_, window, cx| choose_files(&models, window, cx)),
+                Button::icon("import-media", Icon::Plus, "Add media").on_press(
+                    move |press, window, cx| {
+                        let entries = Self::sources(&add, &models);
+                        Popups::menu_under_right(press, entries, window, cx);
+                    },
+                ),
             )
             .into_any_element()
     }
@@ -219,11 +394,7 @@ impl Library {
     }
 
     fn shown_media(&self, board: &Board, cx: &App) -> Vec<Arc<Media>> {
-        let wanted = self
-            .search
-            .as_ref()
-            .map(|input| input.read(cx).value().to_lowercase())
-            .unwrap_or_default();
+        let wanted = self.typed(cx).to_lowercase();
         let media = board.project.media.iter();
         let fits = |media: &&Arc<Media>| media.name.to_lowercase().contains(&wanted);
         let mut media: Vec<Arc<Media>> = media.filter(fits).cloned().collect();
@@ -232,6 +403,11 @@ impl Library {
             Sort::Added => {}
             Sort::Name => media.sort_by_key(|media| media.name.to_lowercase()),
             Sort::Length => media.sort_by(|a, b| length(b).total_cmp(&length(a))),
+            Sort::Kind => media.sort_by_key(|media| match media.kind {
+                MediaKind::Video => 0,
+                MediaKind::Image => 1,
+                MediaKind::Audio => 2,
+            }),
         }
         media
     }
@@ -239,33 +415,22 @@ impl Library {
     fn grid(&self, board: Arc<Board>, cx: &mut Context<Self>) -> AnyElement {
         let media = Rc::new(self.shown_media(&board, cx));
         if media.is_empty() {
-            let text = match self.search {
-                Some(_) => "Nothing has that name.",
-                None => "Drop footage anywhere in the window, or press the plus.",
-            };
-            return note(text);
+            return note("Drop footage anywhere in the window, or press the plus.");
         }
-        let room = self.width - 2.0 * SIDE + GAP;
-        let columns = ((room / (TILE + GAP)).floor() as usize).max(1);
-        let tile = room / columns as f32 - GAP;
+        let is_list = preferences(cx).lists_media;
+        let columns = if is_list { 1 } else { self.columns() };
         let rows = media.len().div_ceil(columns);
         let list = uniform_list(
             "media",
             rows,
             cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
                 let row = |row: usize| {
+                    if is_list {
+                        return this.row(&board, &media[row], cx);
+                    }
                     let from = row * columns;
                     let media = &media[from..(from + columns).min(media.len())];
-                    let tiles: Vec<_> = media
-                        .iter()
-                        .map(|media| this.tile(&board, media, tile, cx))
-                        .collect();
-                    div()
-                        .flex()
-                        .gap(px(GAP))
-                        .px(px(SIDE))
-                        .h(px(tile * 9.0 / 16.0 + UNDER))
-                        .children(tiles)
+                    this.tiles(&board, media, cx).into_any_element()
                 };
                 range.map(row).collect::<Vec<_>>()
             }),
@@ -290,13 +455,8 @@ impl Library {
         let id = SharedString::from(media.id.clone());
         let is_chosen = self.chosen.as_ref() == Some(&id);
         let seconds = frames_of(media) / board.fps;
-        let picture = match media.kind {
-            MediaKind::Audio => None,
-            _ => self
-                .models
-                .pictures
-                .update(cx, |pictures, cx| pictures.poster(&media.id, cx)),
-        };
+        let poster = self.poster(media, cx);
+        let picture = self.scrubbed(board, media, cx).or_else(|| poster.clone());
         let is_blank = || {
             let pictures = self.models.pictures.read(cx);
             pictures.has_no_poster(&media.id)
@@ -307,16 +467,6 @@ impl Library {
             _ if is_blank() => Some(Icon::Media),
             _ => None,
         };
-        let add = {
-            let (models, media) = (self.models.clone(), media.clone());
-            move |window: &mut Window, cx: &mut App| add_to_timeline(&models, &media, window, cx)
-        };
-        let (added, typed) = (add.clone(), add.clone());
-        let menu = {
-            let (models, media) = (self.models.clone(), media.clone());
-            Rc::new(move |cx: &App| tile_menu(&models, &media, add.clone(), cx))
-        };
-        let pressed = menu.clone();
         let has_length = seconds > 0.0 && media.kind != MediaKind::Image;
         let length = has_length.then(|| {
             words(clock(seconds), theme::TINY, theme::TEXT)
@@ -330,7 +480,6 @@ impl Library {
                 .rounded(theme::RADIUS_CLIP)
                 .bg(theme::faded(0x000000, 0.65))
         });
-        let carried = picture.clone();
         let group = SharedString::from(format!("tile-{id}"));
         let plus = div()
             .absolute()
@@ -341,28 +490,7 @@ impl Library {
             .bg(theme::faded(0x000000, 0.65))
             .invisible()
             .group_hover(group.clone(), |style| style.visible())
-            .child(
-                Button::icon(
-                    SharedString::from(format!("add-{id}")),
-                    Icon::Plus,
-                    format!("Add {} at the playhead", media.name),
-                )
-                .height(theme::DENSE)
-                .colour(theme::TEXT)
-                .on_press(move |_, window, cx| added(window, cx)),
-            )
-            .child(
-                Button::icon(
-                    SharedString::from(format!("more-{id}")),
-                    Icon::More,
-                    format!("More for {}", media.name),
-                )
-                .height(theme::DENSE)
-                .colour(theme::TEXT)
-                .on_press(move |press, window, cx| {
-                    Popups::menu_under(press, pressed(cx), window, cx);
-                }),
-            );
+            .children(self.acts(media));
         let analysed = media_analysis::over(&self.models, media, cx);
         let length = length.filter(|_| analysed.is_none());
         let frame = div()
@@ -389,6 +517,7 @@ impl Library {
                 it.flex().items_center().justify_center().child(instead)
             })
             .children(length)
+            .children(self.scrubber(media, cx))
             .child(plus)
             .children(media_copies::badge(&self.models, media, cx))
             .children(analysed)
@@ -402,44 +531,11 @@ impl Library {
                         .border_color(theme::ACCENT),
                 )
             });
-        let chosen = id.clone();
-        let carried = MediaDrag {
-            media: media.clone(),
-            picture: carried,
-        };
-        div()
-            .id(id)
+        self.holding(board, media, poster, cx)
             .group(group)
-            .role(Role::ListItem)
-            .aria_label(match has_length {
-                true => format!("{}, {}", media.name, clock(seconds)),
-                false => media.name.clone(),
-            })
-            .aria_selected(is_chosen)
-            .tab_index(0)
             .flex_none()
             .w(px(width))
             .rounded(theme::RADIUS_CLIP)
-            .cursor_pointer()
-            .focus_visible(ring)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.chosen = Some(chosen.clone());
-                cx.notify();
-            }))
-            .on_mouse_down(MouseButton::Right, move |event, window, cx| {
-                cx.stop_propagation();
-                Popups::menu_at(event.position, menu(cx), window, cx);
-            })
-            .on_drag(carried, |drag, grip, _, cx| {
-                let drag = drag.clone();
-                cx.new(|_| Carried { drag, grip })
-            })
-            .on_key_down(move |event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "enter" {
-                    cx.stop_propagation();
-                    typed(window, cx);
-                }
-            })
             .child(frame)
             .child(used_line(board, media))
             .child(
@@ -449,21 +545,112 @@ impl Library {
             )
             .into_any_element()
     }
+
+    /// The buttons of a media, which show while the pointer is over it.
+    fn acts(&self, media: &Arc<Media>) -> [Button; 2] {
+        let id = &media.id;
+        let (models, added) = (self.models.clone(), media.clone());
+        let add = Button::icon(
+            SharedString::from(format!("add-{id}")),
+            Icon::Plus,
+            format!("Add {} at the playhead", media.name),
+        )
+        .on_press(move |_, window, cx| add_to_timeline(&models, &added, window, cx));
+        let (models, held) = (self.models.clone(), media.clone());
+        let more = Button::icon(
+            SharedString::from(format!("more-{id}")),
+            Icon::More,
+            format!("More for {}", media.name),
+        )
+        .on_press(move |press, window, cx| {
+            let entries = tile_menu(&models, &held, press.bounds.bottom_left(), cx);
+            Popups::menu_under(press, entries, window, cx);
+        });
+        [add, more].map(|it| it.height(theme::DENSE).colour(theme::TEXT))
+    }
+
+    /// What a tile and a row of the list both do.
+    fn holding(
+        &self,
+        board: &Board,
+        media: &Arc<Media>,
+        poster: Option<Arc<RenderImage>>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let id = SharedString::from(media.id.clone());
+        let seconds = frames_of(media) / board.fps;
+        let has_length = seconds > 0.0 && media.kind != MediaKind::Image;
+        let (chosen, is_chosen) = (id.clone(), self.chosen.as_ref() == Some(&id));
+        let carried = MediaDrag {
+            media: media.clone(),
+            part: None,
+            picture: poster,
+        };
+        let (models, held) = (self.models.clone(), media.clone());
+        let menu = Rc::new(move |at: Point<Pixels>, cx: &App| tile_menu(&models, &held, at, cx));
+        let typed = menu.clone();
+        let place = Rc::new(Cell::new(Bounds::default()));
+        let placed = place.clone();
+        let (models, added) = (self.models.clone(), media.clone());
+        div()
+            .id(id)
+            .role(Role::ListItem)
+            .aria_label(match has_length {
+                true => format!("{}, {}", media.name, clock(seconds)),
+                false => media.name.clone(),
+            })
+            .aria_selected(is_chosen)
+            .relative()
+            .child(
+                canvas(move |bounds, _, _| placed.set(bounds), |_, _, _, _| ())
+                    .absolute()
+                    .size_full(),
+            )
+            .tab_index(0)
+            .cursor_pointer()
+            .focus_visible(ring)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.chosen = Some(chosen.clone());
+                cx.notify();
+            }))
+            .on_mouse_down(MouseButton::Right, move |event, window, cx| {
+                cx.stop_propagation();
+                let entries = menu(event.position, cx);
+                Popups::menu_of("Media", event.position, entries, window, cx);
+            })
+            .on_drag(carried, |drag, grip, _, cx| {
+                cx.new(|_| Carried::media(drag, grip))
+            })
+            .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                if asks_for_menu(&event.keystroke) {
+                    cx.stop_propagation();
+                    let at = place.get().center();
+                    Popups::menu_of("Media", at, typed(at, cx), window, cx);
+                } else if event.keystroke.key == "enter" {
+                    cx.stop_propagation();
+                    add_to_timeline(&models, &added, window, cx);
+                }
+            })
+    }
 }
 
-fn tile_menu(
-    models: &Models,
-    media: &Media,
-    add: impl Fn(&mut Window, &mut App) + 'static,
-    cx: &App,
-) -> Vec<Entry> {
-    let mut entries = vec![Item::new("Add at the playhead", add).key("↩").into()];
+fn tile_menu(models: &Models, media: &Media, at: Point<Pixels>, cx: &App) -> Vec<Entry> {
+    let on = On {
+        media: Some(media.id.clone()),
+        ..On::here(models, cx).at(at)
+    };
     let analyses = media_analysis::entries(models, media, cx);
-    if !analyses.is_empty() {
-        entries.push(Entry::Line);
-        entries.extend(analyses);
+    media_menu(on, analyses, models, cx)
+}
+
+/// The keys that open a menu without a pointer, on a Mac's keyboard and on others.
+fn asks_for_menu(stroke: &Keystroke) -> bool {
+    match stroke.key.as_str() {
+        "menu" => true,
+        "f10" => stroke.modifiers.shift,
+        "enter" => stroke.modifiers.control,
+        _ => false,
     }
-    entries
 }
 
 /// A logo or a banner, of which a tile would cut most away.
@@ -550,11 +737,21 @@ fn note(text: impl Into<SharedString>) -> AnyElement {
 }
 
 pub fn add_to_timeline(models: &Models, media: &Media, window: &mut Window, cx: &mut App) {
+    add_part_to_timeline(models, media, None, window, cx);
+}
+
+fn add_part_to_timeline(
+    models: &Models,
+    media: &Media,
+    part: Option<MediaPart>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let playhead = models.transport.read(cx).frame();
     let photo = preferences(cx).photo_seconds;
     models.session.update(cx, |session, cx| {
         if let Some(board) = session.kept_board() {
-            session.edit(add_media(&board, media, photo, playhead), window, cx);
+            session.edit(add_media(&board, media, part, photo, playhead), window, cx);
         }
     });
 }
@@ -588,18 +785,25 @@ impl Render for Library {
         let section = self.models.desk.read(cx).section;
         let (_, name) = section.look();
         let is_media = section == Section::Media;
-        let search = self.search.clone().filter(|_| is_media).map(|input| {
-            div()
-                .px(px(SIDE - 4.0))
-                .pb(px(8.0))
-                .child(TextField::new("Find by name", &input).with_icon(Icon::Search))
-        });
+        let input = self.search.clone().filter(|_| is_media);
+        let finds = self.is_everywhere || !self.typed(cx).is_empty();
+        let state = input.as_ref().and_then(|_| self.index_state(cx));
+        let search = input.map(|input| self.search_field(&input, cx).into_any_element());
+        let downloads = match is_media {
+            true => self.downloads(cx),
+            false => Vec::new(),
+        };
         let progress = self.models.imports.read(cx).progress(cx).map(reading);
         let board = self.models.session.read(cx).kept_board();
         let body = match (section, board) {
+            (Section::Media, Some(board)) if finds => self.found(board, cx),
             (Section::Media, Some(board)) => self.grid(board, cx),
             (Section::Transcript, _) => self.transcript.clone().into_any_element(),
             (Section::Sound, _) => self.sounds.clone().into_any_element(),
+            (Section::Titles, _) => self.titles.clone().into_any_element(),
+            (Section::Effects, _) => self.effects.clone().into_any_element(),
+            (Section::Brand, _) => self.brand.clone().into_any_element(),
+            (Section::Record, _) => self.record.clone().into_any_element(),
             (Section::Generate, _) => self.generate.clone().into_any_element(),
             _ => note(format!("{name}: {}.", LATER.to_lowercase())),
         };
@@ -614,7 +818,9 @@ impl Render for Library {
             .child(self.tabs(cx))
             .child(Self::heading(name, self.beside(section, window, cx)))
             .children(progress.filter(|_| is_media))
+            .children(downloads)
             .children(search)
+            .children(state)
             .child(body)
     }
 }

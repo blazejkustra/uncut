@@ -6,6 +6,7 @@ pub mod agent;
 mod background;
 mod beats;
 mod box_keys;
+mod brand;
 mod clipboard;
 mod close_gap;
 mod component;
@@ -14,22 +15,27 @@ mod desk;
 mod detach;
 mod device;
 pub(crate) mod fields;
+mod film;
 mod group;
 pub(crate) mod insert_text;
 mod items;
 mod labels;
 mod lanes;
 mod link;
+mod look;
 mod many;
 mod media;
 mod nest;
 mod overlays;
 mod pairs;
 mod place;
+mod place_multi;
 mod place_take;
 mod preview;
 mod put_on_main;
+mod reframe;
 mod replace;
+mod reshoot;
 mod retime_graphics;
 mod room;
 mod shift;
@@ -38,6 +44,7 @@ mod snap;
 mod sound;
 mod speed;
 mod split;
+mod track;
 mod tracks;
 mod transitions;
 mod trim;
@@ -49,11 +56,13 @@ pub use add::{DefaultLengths, LibrarySound};
 pub use background::Added;
 pub use beats::{BeatMap, Beats, LEAST_BEAT_PIXELS};
 pub use box_keys::{KeyState, key_ease, key_frames, property_name};
+pub use brand::BrandLook;
 pub use clipboard::{Copied, Pasted};
 pub use close_gap::Gap;
-pub use component::NewComponent;
+pub use component::{NewComponent, NewGraphic};
 pub use desk::{Desk, Spot, home_kind};
 pub use detach::{DetachTo, Detached};
+pub use film::{Film, FilmFill, FilmPart, FilmPlace};
 pub use group::{Drag, GroupMove};
 pub use insert_text::{
     AddedText, InsertedText, Moves, PluginLooks, TextPreset, TextRequest, text_presets,
@@ -61,6 +70,7 @@ pub use insert_text::{
 pub use items::ItemSwitch;
 pub use labels::item_name;
 pub use link::drift_label;
+pub use look::{Look, Sighted, ToSee};
 pub use many::{ManyPlan, plan_for_all};
 pub use media::{FitMode, Fitted, MediaRemoval, fitting_fade, used_media};
 pub use pairs::{inserted_clips, is_empty_for_clip_sounds, with_sound_pairs};
@@ -68,10 +78,14 @@ pub use place::{
     IMAGE_SECONDS, MediaPart, MediaPlacement, PlaceAt, PlacedItem, item_type_for, place_media,
     placed_length,
 };
+pub use place_multi::{
+    CameraPlace, LayoutBox, PartKind, PlacedPart, PlacedParts, TakePart, layout_boxes, place_parts,
+};
 pub use place_take::{Take, TakeKind, place_take};
 pub use preview::{Place, Preview};
 pub use put_on_main::PutOnMain;
 pub use replace::{Replaced, Replacement};
+pub use reshoot::{NewTake, Overrun, Reshoot, plan_reshoot};
 pub use retime_graphics::{
     RemovedSpan, Retimed, RetimedGraphic, retime_notes, with_graphic_retime,
 };
@@ -83,9 +97,11 @@ pub use speed::{
     RAMP_PRESETS, Ramp, RampPreset, Retime, SPEED_PRESETS, ramp_part, speed_label, taken_in,
 };
 pub use split::Split;
+pub use track::{Mark, TrackAsk, Tracked, TrackedFrame, has_position_keys, moment_label};
 pub use tracks::{TrackSwitch, shown_order, track_codes};
 pub use transitions::{
-    Cut, CutFit, CutLimits, TRANSITIONS, TransitionInfo, transition_info, transition_name,
+    Cut, CutFit, CutLimits, TRANSITIONS, TransitionInfo, seconds_label, transition_info,
+    transition_name,
 };
 pub use trim::Trim;
 pub use view::{SlipWindow, media_second_at};

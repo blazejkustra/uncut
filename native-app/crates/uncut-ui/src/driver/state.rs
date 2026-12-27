@@ -17,8 +17,10 @@ use crate::transport::Transport;
 use crate::values::leader;
 
 pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value {
+    let text_selected = gpui_kit::base::TextSelection::selected_text(window, cx);
     let models = &shell.models;
     let arrangement = models.desk.update(cx, |desk, _| desk.sizes_now(window));
+    let on_picture = shell.on_picture(cx);
     let session = models.session.read(cx);
     let (stage, desk) = (models.stage.read(cx), models.desk.read(cx));
     let (transport, popups) = (models.transport.read(cx), models.popups.read(cx));
@@ -67,13 +69,16 @@ pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value 
         "track": track,
         "canvas": canvas,
         "gap": session.gap.as_ref().map(|gap| json!({ "from": gap.from, "to": gap.to })),
+        "cut": session.cut,
         "frame": transport.frame(),
+        "skimmed": transport.skimmed(),
         "playing": transport.is_playing(),
         "rate": transport.rate(),
         "waiting": transport.is_waiting(),
         "volume": transport.volume(),
         "player": player(transport),
         "notes": shell.notes(cx),
+        "onPicture": on_picture,
         "full": desk.is_full(),
         "view": desk.view().name(),
         "panels": {
@@ -90,6 +95,7 @@ pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value 
         "picked": stage.picked.as_ref().map(|it| json!([it.item, it.curve.name(), it.frame])),
         "tool": format!("{:?}", stage.tool),
         "copied": crate::clipboard::count(cx),
+        "textSelected": text_selected,
         "incoming": shell.lanes(cx).read(cx).incoming().map(incoming),
         "trouble": session.trouble().map(|it| it.why.to_string()),
         "importing": models.imports.read(cx).progress(cx),
@@ -301,6 +307,7 @@ fn lanes(board: &Board) -> Value {
             json!({
                 "id": clip.id(), "name": clip.name.to_string(), "start": clip.start,
                 "duration": clip.duration, "in": clip.source_in, "kind": clip.kind.name(),
+                "transition": clip.item.transition_in.as_ref().map(|it| json!([it.module, it.duration])),
             })
         });
         json!({
@@ -339,6 +346,10 @@ pub fn is_waiting(shell: &Shell, cx: &App) -> bool {
         || models.analyses.read(cx).is_waiting()
         || models.words.read(cx).is_waiting()
         || models.sounds.read(cx).is_waiting()
+        || models.finder.read(cx).is_waiting()
+        || models.elements.read(cx).is_reading()
+        || shell.library().read(cx).titles().read(cx).is_waiting(cx)
+        || shell.library().read(cx).effects().read(cx).is_waiting(cx)
         || models.desk.read(cx).is_moving()
 }
 

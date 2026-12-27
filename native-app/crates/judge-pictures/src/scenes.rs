@@ -123,6 +123,7 @@ impl Stage {
             cut: TransitionEffect::default(),
             effects: None,
             faces: Vec::new(),
+            matte: None,
             shaders: Vec::new(),
             local: seconds * FPS,
             seconds,

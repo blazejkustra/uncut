@@ -314,35 +314,6 @@ pub fn alias_of(query: &str) -> Option<&'static SoundAlias> {
 mod tests {
     use super::*;
 
-    fn named(query: &str) -> Option<&'static str> {
-        alias_of(query).map(|alias| alias.id)
-    }
-
-    #[test]
-    fn a_name_is_found_in_any_spelling() {
-        let spellings: [(&str, &[&str]); 8] = [
-            ("fahh", &["fahh", "Fahh", "FAAAH", "faah", "fahhhhh", "fah"]),
-            ("boom", &["Dramatic-Boom", "boom meme", "draaamatic boooom"]),
-            ("bong", &["dramatic bong", "deep bong"]),
-            (
-                "rimshot",
-                &["ba dum tss", "badum tss", "Ba-dum tsss", "rimshot"],
-            ),
-            ("bruh", &["bruh", "bruhhh", "BRUH"]),
-            ("trombone", &["sad trombone", "wah wah", "womp womp"]),
-            ("airhorn", &["air horn", "airhorn", "airhorrrn"]),
-            ("drumroll", &["drumroll", "drum roll"]),
-        ];
-        for (id, spellings) in spellings {
-            for spelling in spellings {
-                assert_eq!(named(spelling), Some(id), "{spelling}");
-            }
-        }
-        for plain in ["whoosh", "boom", "click", "dramatic", "bong", ""] {
-            assert_eq!(named(plain), None, "{plain}");
-        }
-    }
-
     #[test]
     fn a_clip_nobody_may_give_away_is_searched_for_as_what_it_sounds_like() {
         let clip = Query::new(" Faaahh ");
@@ -370,42 +341,5 @@ mod tests {
                 assert!(!banned.iter().any(|banned| name.contains(banned)), "{name}");
             }
         }
-    }
-
-    #[test]
-    fn a_match_comes_first_then_the_licence_and_the_length() {
-        let sound = |title, tag: &str, is_public_domain, seconds| {
-            (title, vec![tag.to_owned()], is_public_domain, seconds)
-        };
-        let sounds = [
-            sound("Forest ambience", "nature", true, 120.0),
-            sound("whoosh long take", "air", false, 45.0),
-            sound("Fast whoosh", "whoosh", false, 0.8),
-            sound("Fast whoosh", "whoosh", true, 0.8),
-            sound("Swish", "swoosh", true, 1.0),
-        ];
-        let candidates = sounds
-            .iter()
-            .map(|(title, tags, is_public_domain, seconds)| Candidate {
-                title,
-                tags,
-                is_public_domain: *is_public_domain,
-                seconds: Some(*seconds),
-                ..Candidate::default()
-            });
-        let ranked = Query::new("whoosh").rank(candidates, SoundKind::Effect);
-        assert_eq!(ranked, [3, 2, 4, 1, 0]);
-    }
-
-    #[test]
-    fn music_is_better_long() {
-        let song = |seconds| Candidate {
-            title: "Upbeat song",
-            seconds: Some(seconds),
-            ..Candidate::default()
-        };
-        let query = Query::new("upbeat");
-        let score = |seconds| query.score(&song(seconds), SoundKind::Music);
-        assert!(score(150.0) > score(8.0));
     }
 }

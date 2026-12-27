@@ -7,7 +7,7 @@ use uncut_core::clip_box::{ClipBox, Rect};
 use uncut_core::effects::ClipEffects;
 use uncut_core::moves::Motion;
 use uncut_core::transition::TransitionEffect;
-use uncut_media::Frame;
+use uncut_media::{Frame, Matte};
 use uncut_scene::DrawList;
 
 /// Everything about one picture as plain data. The judge prints it.
@@ -36,6 +36,8 @@ pub struct Layer {
     pub effects: Option<Arc<ClipEffects>>,
     /// Boxes for `face_blur`, 0 to 1 in the picture. Already filtered by face id.
     pub faces: Vec<Rect>,
+    /// What `cutout` keeps. Without one the whole picture stays.
+    pub matte: Option<Arc<Matte>>,
     /// The clip's own WGSL effects, in list order.
     pub shaders: Vec<ShaderUse>,
     /// Frames and seconds from the item's start: grain counts frames, shake and shaders use seconds.
@@ -69,8 +71,6 @@ pub struct LayerId {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Slot {
     Picture,
-    /// The matte of a cutout, its luma is the alpha.
-    Cutout,
     /// Entry `picture` of `DrawList::pictures` of sub-frame `sample`.
     Node {
         sample: u16,

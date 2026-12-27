@@ -1,13 +1,15 @@
+use std::slice;
 use std::sync::Arc;
 
 use objc2_core_foundation::CFRetained;
 use objc2_core_video::{
     CVPixelBuffer, CVPixelBufferGetBaseAddress, CVPixelBufferGetBaseAddressOfPlane,
     CVPixelBufferGetBytesPerRow, CVPixelBufferGetBytesPerRowOfPlane, CVPixelBufferGetHeight,
-    CVPixelBufferGetWidth, CVPixelBufferIsPlanar, CVPixelBufferLockBaseAddress,
-    CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress,
+    CVPixelBufferGetPixelFormatType, CVPixelBufferGetWidth, CVPixelBufferIsPlanar,
+    CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress,
+    kCVPixelFormatType_OneComponent8, kCVPixelFormatType_OneComponent32Float,
 };
-use uncut_media::{Frame, MediaError, Pixels, Plane};
+use uncut_media::{Frame, MediaError, PixelLayout, Pixels, Plane};
 
 /// A picture of VideoToolbox, in memory the GPU can read. This is what `Pixels::Native` holds.
 pub struct NativePicture(CFRetained<CVPixelBuffer>);
@@ -51,12 +53,19 @@ impl NativePicture {
         })
     }
 
-    fn copy_planes(&self, frame: &Frame) -> Result<Vec<Plane>, MediaError> {
+    fn locked<T>(&self, read: impl FnOnce() -> T) -> Result<T, MediaError> {
         let flags = CVPixelBufferLockFlags::ReadOnly;
         // SAFETY: the buffer is alive, and unlocked below with the same flags.
         if unsafe { CVPixelBufferLockBaseAddress(&self.0, flags) } != 0 {
             return Err(MediaError::Decoder("a picture can't be read".into()));
         }
+        let read = read();
+        // SAFETY: it was locked above with the same flags.
+        unsafe { CVPixelBufferUnlockBaseAddress(&self.0, flags) };
+        Ok(read)
+    }
+
+    fn copy_planes(&self, frame: &Frame) -> Result<Vec<Plane>, MediaError> {
         let shapes = frame.layout.planes(frame.size);
         let planes = shapes.iter().enumerate().map(|(index, shape)| {
             let (address, stride) = self.plane(index);
@@ -64,9 +73,8 @@ impl NativePicture {
             for row in 0..shape.height as usize {
                 // SAFETY: the buffer is locked, and has at least `height` rows of `stride` bytes,
                 // of which the first `row_bytes` are pixels.
-                let row = unsafe {
-                    std::slice::from_raw_parts(address.add(row * stride), shape.row_bytes())
-                };
+                let row =
+                    unsafe { slice::from_raw_parts(address.add(row * stride), shape.row_bytes()) };
                 bytes.extend_from_slice(row);
             }
             Plane {
@@ -74,10 +82,7 @@ impl NativePicture {
                 stride: shape.row_bytes(),
             }
         });
-        let planes = planes.collect();
-        // SAFETY: it was locked above with the same flags.
-        unsafe { CVPixelBufferUnlockBaseAddress(&self.0, flags) };
-        Ok(planes)
+        self.locked(|| planes.collect())
     }
 
     fn plane(&self, index: usize) -> (*const u8, usize) {
@@ -93,4 +98,61 @@ impl NativePicture {
             )
         }
     }
+}
+
+/// The columns and rows of a sketch.
+const SKETCH: (usize, usize) = (64, 36);
+
+impl NativePicture {
+    /// How bright the picture is at a few places, to tell shots apart.
+    pub(crate) fn sketch(&self, frame: &Frame) -> Result<Vec<u8>, MediaError> {
+        let shape = frame.layout.planes(frame.size)[0];
+        let sample = shape.pixel_bytes as usize;
+        // The high byte of a 10-bit sample says as much.
+        let inside = usize::from(frame.layout == PixelLayout::P010);
+        self.locked(|| {
+            let (address, stride) = self.plane(0);
+            let at =
+                |step: usize, steps: usize, side: u32| (2 * step + 1) * side as usize / (2 * steps);
+            let rows = (0..SKETCH.1).map(|row| at(row, SKETCH.1, shape.height));
+            let places = rows.flat_map(|row| {
+                let columns = (0..SKETCH.0).map(|column| at(column, SKETCH.0, shape.width));
+                columns.map(move |column| row * stride + column * sample + inside)
+            });
+            // SAFETY: the buffer is locked, and each place is inside its rows.
+            places.map(|place| unsafe { *address.add(place) }).collect()
+        })
+    }
+}
+
+/// The size and the pixels of a picture with one byte for each.
+pub(crate) fn copy_grey(
+    buffer: &CFRetained<CVPixelBuffer>,
+) -> Result<((u32, u32), Vec<u8>), MediaError> {
+    let is_grey = CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_OneComponent8;
+    let is_float =
+        CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_OneComponent32Float;
+    if !is_grey && !is_float {
+        return Err(MediaError::Decoder("a mask has an unknown format".into()));
+    }
+    let picture = NativePicture::new(buffer.clone());
+    let (width, height) = picture.size();
+    let pixels = picture.locked(|| {
+        let (address, stride) = picture.plane(0);
+        let mut pixels = Vec::with_capacity(width as usize * height as usize);
+        for row in 0..height as usize {
+            // SAFETY: the buffer is locked and has `height` rows of `stride` bytes.
+            let start = unsafe { address.add(row * stride) };
+            if is_grey {
+                // SAFETY: as above, with a byte for each pixel.
+                pixels.extend_from_slice(unsafe { slice::from_raw_parts(start, width as usize) });
+            } else {
+                // SAFETY: as above, with an aligned float for each pixel.
+                let levels = unsafe { slice::from_raw_parts(start.cast::<f32>(), width as usize) };
+                pixels.extend(levels.iter().map(|level| (level * 255.0 + 0.5) as u8));
+            }
+        }
+        pixels
+    })?;
+    Ok(((width, height), pixels))
 }

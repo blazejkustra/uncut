@@ -12,14 +12,19 @@ use crate::agent::Talk;
 use crate::analyses::Analyses;
 use crate::assets::Icon;
 use crate::copies::Copies;
+use crate::elements::Elements;
 use crate::exports::Exports;
+use crate::finder::{Finder, Links};
 use crate::host::WindowHost;
+use crate::host::Studio;
 use crate::imports::Imports;
 use crate::layout::{Arrangement, Divider, Panel, Shape, ViewKind};
 use crate::loudness::Loudness;
 use crate::parts::Popups;
 use crate::pictures::Pictures;
+use crate::kits::Kits;
 use crate::preferences::{Panels, on_preferences, prefer, preferences};
+use crate::seen::SeenThings;
 use crate::session::Session;
 use crate::slip::Slip;
 use crate::sounds::{Listening, Sounds};
@@ -36,9 +41,11 @@ pub struct Models {
     pub stage: Entity<Stage>,
     pub transport: Entity<Transport>,
     pub pictures: Entity<Pictures>,
+    pub elements: Entity<Elements>,
     pub desk: Entity<Desk>,
     pub popups: Entity<Popups>,
     pub host: Rc<dyn WindowHost>,
+    pub studio: Studio,
     pub modules: Arc<Modules>,
     pub talk: Entity<Talk>,
     pub exports: Entity<Exports>,
@@ -51,6 +58,10 @@ pub struct Models {
     pub sounds: Entity<Sounds>,
     pub listening: Entity<Listening>,
     pub loudness: Entity<Loudness>,
+    pub finder: Entity<Finder>,
+    pub links: Entity<Links>,
+    pub seen: Entity<SeenThings>,
+    pub kits: Entity<Kits>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

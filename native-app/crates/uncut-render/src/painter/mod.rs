@@ -31,6 +31,7 @@ use crate::textures::WORKING;
 use crate::workshop::Workshop;
 use crate::{Gpu, RenderError};
 
+pub(crate) use layers::seen_through;
 pub(crate) use region::{Region, region};
 
 pub(crate) use pictures::rasterised;

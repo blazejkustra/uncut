@@ -18,7 +18,7 @@ use uncut_core::clip_box::Rect;
 use uncut_core::effects::Cutout;
 use uncut_core::source::ReversedRange;
 use uncut_core::{Envelope, Timeline};
-use uncut_media::{MediaAddress, test_support};
+use uncut_media::{Matte, MediaAddress, test_support};
 use uncut_model::{Id, JsonField, Project};
 use uncut_render::{Gpu, Picture, Presenter};
 use wgpu::{TextureFormat, TextureView};
@@ -99,7 +99,7 @@ impl MediaLibrary for Shelf {
         self.find(media, |entry| &entry.reversed)
     }
 
-    fn matte(&self, _: &Id, _: &Cutout) -> Option<MediaAddress> {
+    fn matte(&self, _: &Id, _: &Cutout, _: f64) -> Option<Arc<Matte>> {
         None
     }
 

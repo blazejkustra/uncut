@@ -404,13 +404,13 @@ The committed random cases are made again with
   node ts/generate.ts --family speed --seeds 40 --out cases/speed/random.jsonl
   node ts/generate.ts --family interchange --seeds 25 --out cases/interchange/random.jsonl
   node ts/generate.ts --family keymap --seeds 16 --out cases/keymap/random.jsonl
+  node ts/generate.ts --family library --seeds 40 --out cases/library/random.jsonl
 
 
 9. WHAT THESE CASES DON'T REACH
 
   - Texts of the History tab: ts/core.ts asks about describeOp, and ts/store-check.ts compares the rows
     of both apps. Nothing asks about the notes agents get (locksNote, sectionsNote, sequencesNote).
-  node ts/generate.ts --family library --seeds 40 --out cases/library/random.jsonl
   - Planners of graphics' elements, of looks and effects, of section marks and slices (ts/core.ts asks
     about the last two), and what a take of the recorder puts on the timeline.
   - Going back to a revision from History, a project.json changed outside, undoStop, and the history's
@@ -474,15 +474,6 @@ everything it answered, recorded by load/record-rpc.ts through its real WebSocke
                   that builds it. The judge fails when an absent key is there after all, and when a method
                   of the list is built.
   media.json      [{file, arguments}]: how ffmpeg makes the files the session imports.
-
-  judge-protocol [recordings] [--server <uncut-server>]
-                                       starts the server in processes of its own with new data folders,
-                                       sends the requests of the recording over the WebSocket in their
-                                       order, and compares. Without --server it runs the code of
-                                       uncut-server that is built into it.
-
-The frames differ on purpose (DESIGN.md section 7), so their contents are compared: the kind (reply,
-error or event) and the value, by the rules of section 5 with whole numbers, texts and keys exact.
   library.jsonl   the same for the sound library, the media of other projects, the footage index and
                   imports from links, recorded by load/record-library.ts. A line {file: {path, text?, runs?}}
                   is a file that is there from then on; without a text it is the tone of sounds.json.
@@ -492,6 +483,15 @@ error or event) and the value, by the rules of section 5 with whole numbers, tex
   sounds.json     [{path, with?, status?, headers?, json?, tone?}]: how Openverse and Freesound answer in
                   that recording. A server on this computer plays them for both apps; {base} is its address,
                   and <sounds> is the same in the recording.
+
+  judge-protocol [recordings] [--server <uncut-server>]
+                                       starts the server in processes of its own with new data folders,
+                                       sends the requests of the recording over the WebSocket in their
+                                       order, and compares. Without --server it runs the code of
+                                       uncut-server that is built into it.
+
+The frames differ on purpose (DESIGN.md section 7), so their contents are compared: the kind (reply,
+error or event) and the value, by the rules of section 5 with whole numbers, texts and keys exact.
 Only this is different in every run, and it is still checked:
   - An id of the form of a UUID may be another one, and has to stand for the same thing in the whole
     session. Requests send the server's own.
@@ -502,6 +502,7 @@ Only this is different in every run, and it is still checked:
   - So does the progress of an export between the start and the end of its rendering, and the count of
     drawings made ahead, which the native app doesn't do.
   - "elapsedSeconds" is no longer than the run.
+  - "until", when a source takes searches again, is no more than a day away.
 
 Every stream is compared event by event. Between streams nothing is asked, with one exception: events
 of project.subscribe and answers to calls come in the order of the recording, so a client knows of a
@@ -511,7 +512,6 @@ is a difference.
   node ts/player-seeks.ts              write crates/uncut-mac/tests/seeks.json: 500 places in films of the
                                        media set and what the TypeScript core shows there
   node ts/player-faults.ts             break the player in a copy; the tests of uncut-engine and uncut-mac
-  - "until", when a source takes searches again, is no more than a day away.
                                        must notice. Hold the machine's lock, it builds
 
   node ts/protocol-faults.ts           break the source of uncut-server in a copy; judge-protocol must

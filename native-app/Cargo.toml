@@ -84,6 +84,8 @@ image = { version = "=0.25.10", default-features = false }
 woff2-patched = "=0.4.0"
 
 # macOS
+block2 = "=0.6.2"
+dispatch2 = "=0.3.1"
 objc2 = "=0.6.5"
 objc2-app-kit = "=0.3.2"
 objc2-audio-toolbox = "=0.3.2"
@@ -102,6 +104,7 @@ objc2-quartz-core = "=0.3.2"
 objc2-screen-capture-kit = "=0.3.2"
 objc2-user-notifications = "=0.3.2"
 objc2-video-toolbox = "=0.3.2"
+objc2-vision = "=0.3.2"
 security-framework = "=3.7.0"
 
 # Sound

@@ -46,6 +46,7 @@ fn plan() -> FramePlan {
             cut: TransitionEffect::default(),
             effects: None,
             faces: Vec::new(),
+            matte: None,
             shaders: Vec::new(),
             local: 0.0,
             seconds: 0.0,

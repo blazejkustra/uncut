@@ -1,7 +1,7 @@
 //! Draws frames of projects with the Rust compositor and compares them with what the TypeScript app
 //! exports, and scripts with their approved pictures. Cases are in judge/pictures.tsv,
-//! judge/components.tsv, judge/effects.tsv, judge/shaders.tsv and judge/scenes.tsv, how far a picture may
-//! be off in judge/tolerances.toml.
+//! judge/components.tsv, judge/effects.tsv, judge/shaders.tsv, judge/captions.tsv and
+//! judge/scenes.tsv, how far a picture may be off in judge/tolerances.toml.
 
 mod cases;
 mod compare;
@@ -78,6 +78,9 @@ struct Cli {
     /// Only cases whose name contains this
     #[arg(long, default_value = "")]
     only: String,
+    /// Only the cases of this list, named without ".tsv"
+    #[arg(long)]
+    set: Option<String>,
     /// Decode with VideoToolbox and draw its pictures without a copy, as the Mac app does
     #[arg(long)]
     native: bool,
@@ -109,10 +112,16 @@ fn run(cli: &Cli) -> Result<bool> {
         return speed::measure(cli);
     }
     let mut verdicts = Vec::new();
-    for set in &SETS {
+    let is_asked = |list: &str| {
+        let set = cli.set.as_deref();
+        set.is_none_or(|set| list.trim_end_matches(".tsv") == set)
+    };
+    for set in SETS.iter().filter(|set| is_asked(set.list)) {
         verdicts.extend(judge_films(cli, &tolerances, set)?);
     }
-    verdicts.extend(judge_scenes(cli, &tolerances)?);
+    if is_asked("scenes") {
+        verdicts.extend(judge_scenes(cli, &tolerances)?);
+    }
     if verdicts.is_empty() {
         bail!("no case is named like {:?}", cli.only);
     }

@@ -1,11 +1,12 @@
 //! What lies over the panels of a window: one menu, one sheet, one toast.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use gpui::{
     Anchor, Animation, AnimationExt as _, AnyElement, AnyView, App, AppContext as _, Bounds,
     Context, Entity, FocusHandle, Focusable as _, Global, InteractiveElement as _, IntoElement,
-    KeyDownEvent, ParentElement as _, Pixels, Point, Render, Role, SharedString,
+    KeyDownEvent, MouseDownEvent, ParentElement as _, Pixels, Point, Render, Role, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, WindowId, anchored,
     deferred, div, point, px,
 };
@@ -51,7 +52,7 @@ struct OpenMenu {
     at: Point<Pixels>,
     corner: Anchor,
     back: Option<FocusHandle>,
-    _closed: Subscription,
+    _heard: [Subscription; 2],
 }
 
 /// Controls of one value, over the panels, under what opened them.
@@ -111,6 +112,17 @@ impl Popups {
         Self::open_menu(at, Anchor::BottomRight, entries, window, cx);
     }
 
+    /// Opens a menu of its own name, for what is under the pointer.
+    pub fn menu_of(
+        name: impl Into<SharedString>,
+        at: Point<Pixels>,
+        entries: Vec<Entry>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        Self::open_named(name.into(), at, Anchor::TopLeft, entries, window, cx);
+    }
+
     pub fn menu_at(at: Point<Pixels>, entries: Vec<Entry>, window: &mut Window, cx: &mut App) {
         Self::open_menu(at, Anchor::TopLeft, entries, window, cx);
     }
@@ -122,28 +134,49 @@ impl Popups {
         window: &mut Window,
         cx: &mut App,
     ) {
+        Self::open_named("Menu".into(), at, corner, entries, window, cx);
+    }
+
+    fn open_named(
+        name: SharedString,
+        at: Point<Pixels>,
+        corner: Anchor,
+        entries: Vec<Entry>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        if entries.is_empty() {
+            return;
+        }
         let by_keyboard = window.last_input_was_keyboard();
         let back = window.focused(cx);
         popups(window, cx).update(cx, |this, cx| {
-            let view = cx.new(|cx| Menu::new(entries, by_keyboard, cx));
+            let view = cx.new(|cx| Menu::new(name, Rc::new(entries), by_keyboard, cx));
             window.focus(&view.focus_handle(cx), cx);
             let closed = cx.subscribe_in(&view, window, |this, _, _: &Closed, window, cx| {
                 this.close_menu(window, cx);
             });
+            let grown = cx.observe(&view, |_, _, cx| cx.notify());
             this.menu = Some(OpenMenu {
                 view,
                 at,
                 corner,
                 back,
-                _closed: closed,
+                _heard: [closed, grown],
             });
             cx.notify();
         });
     }
 
+    /// What had the keyboard before a menu whose entry opens something.
+    fn behind_menu(window: &mut Window, cx: &mut App) -> Option<FocusHandle> {
+        popups(window, cx).update(cx, |this, cx| this.close_menu(window, cx));
+        window.focused(cx)
+    }
+
     fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(menu) = self.menu.take() {
-            if menu.view.focus_handle(cx).is_focused(window) {
+            if menu.view.read(cx).has_focus(window, cx) {
                 window.focus(&menu.back.unwrap_or_else(|| self.home.clone()), cx);
             }
             cx.notify();
@@ -154,6 +187,10 @@ impl Popups {
     pub fn panel_under(press: &Press, view: AnyView, window: &mut Window, cx: &mut App) {
         let at = press.bounds.bottom_right() + point(px(0.0), px(6.0));
         Self::open_panel(at, Anchor::TopRight, view, window, cx);
+    }
+
+    pub fn panel_at(at: Point<Pixels>, view: AnyView, window: &mut Window, cx: &mut App) {
+        Self::open_panel(at, Anchor::TopLeft, view, window, cx);
     }
 
     pub fn panel_above(press: &Press, view: AnyView, window: &mut Window, cx: &mut App) {
@@ -188,7 +225,7 @@ impl Popups {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let back = window.focused(cx);
+        let back = Self::behind_menu(window, cx);
         popups(window, cx).update(cx, |this, cx| {
             let focus = cx.focus_handle();
             window.focus(&focus, cx);
@@ -241,7 +278,7 @@ impl Popups {
 
     /// The sheet has the keyboard. Its view may give it to a field after this.
     pub fn open_sheet(view: AnyView, window: &mut Window, cx: &mut App) {
-        let back = window.focused(cx);
+        let back = Self::behind_menu(window, cx);
         popups(window, cx).update(cx, |this, cx| {
             let focus = cx.focus_handle();
             window.focus(&focus, cx);
@@ -325,24 +362,47 @@ impl Popups {
 const MOST_CONTROLS: usize = 400;
 
 impl Render for Popups {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let sheet = self.sheet.as_ref().map(|sheet| self.draw_sheet(sheet, cx));
-        let menu = self.menu.as_ref().map(|menu| {
-            let place = anchored()
-                .position(menu.at)
-                .anchor(menu.corner)
-                .snap_to_window_with_margin(px(8.0))
-                .child(menu.view.clone());
-            deferred(place).with_priority(2)
-        });
+        let menus = self
+            .menu
+            .as_ref()
+            .map(|menu| draw_menus(menu, window, cx))
+            .unwrap_or_default();
         let panel = self.panel.as_ref().map(|panel| self.draw_panel(panel, cx));
         div()
             .absolute()
             .inset_0()
             .children(sheet)
             .children(panel)
-            .children(menu)
+            .children(menus)
     }
+}
+
+/// The menu with those open beside it.
+fn draw_menus(menu: &OpenMenu, window: &Window, cx: &mut Context<Popups>) -> Vec<AnyElement> {
+    let first = (menu.view.clone(), menu.at, menu.corner);
+    let beside = menu.view.read(cx).all_beside(window, cx);
+    let drawn = [first].into_iter().chain(beside).enumerate();
+    let drawn = drawn.map(|(depth, (view, at, corner))| {
+        let body = div().child(view);
+        let body = match depth {
+            0 => body.on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                let holds = |menu: &OpenMenu| menu.view.read(cx).holds(event.position, cx);
+                if !this.menu.as_ref().is_some_and(holds) {
+                    this.close_menu(window, cx);
+                }
+            })),
+            _ => body,
+        };
+        let place = anchored()
+            .position(at)
+            .anchor(corner)
+            .snap_to_window_with_margin(px(8.0))
+            .child(body);
+        deferred(place).with_priority(2 + depth).into_any_element()
+    });
+    drawn.collect()
 }
 
 /// The frame of a sheet: its title, its content and its buttons.

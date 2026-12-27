@@ -13,7 +13,7 @@ fn open_on(lane: &str, frame: f64) -> App {
 }
 
 /// The control of this name and role, scrolled into sight.
-fn control(app: &mut App, role: &str, name: &str) -> Value {
+pub fn control(app: &mut App, role: &str, name: &str) -> Value {
     let bottom = app.number_in("/window/1") - app.number_in("/panels/timeline") - 12.0;
     for _ in 0..40 {
         let nodes = app.tree();
@@ -39,7 +39,7 @@ fn slider(app: &mut App, name: &str) -> Value {
     control(app, "AXSlider", name)
 }
 
-fn press(app: &mut App, name: &str) {
+pub fn press(app: &mut App, name: &str) {
     let button = control(app, "AXButton", name);
     app.click(middle(&button));
 }
@@ -59,7 +59,16 @@ fn at(slider: &Value, part: f64) -> At {
     )
 }
 
-fn pick(app: &mut App, name: &str, choice: &str) {
+/// Clicks into a number and types another.
+pub fn typed(app: &mut App, name: &str, words: &str) {
+    let field = control(app, "AXIncrementor", name);
+    app.click(middle(&field));
+    app.key("cmd+a");
+    app.write(words);
+    app.key("return");
+}
+
+pub fn pick(app: &mut App, name: &str, choice: &str) {
     press(app, name);
     app.press(choice);
 }
@@ -242,8 +251,74 @@ fn the_project_has_its_settings_when_nothing_is_selected() {
         app.state()["canvas"],
         json!({ "width": 1080, "height": 1920, "fps": 30 })
     );
-    pick(&mut app, "Frame rate, 30 fps", "25 fps");
-    assert_eq!(app.state()["canvas"]["fps"], 25);
+    app.press("Frame rate, 30 fps");
+    assert!(app.find("25 fps").is_none());
+    typed(&mut app, "Canvas width", "1440");
+    assert_eq!(app.state()["canvas"]["width"], 1440);
+    let name = control(&mut app, "AXTextArea", "Project name");
+    app.click(middle(&name));
+    app.key("cmd+a");
+    app.write("Coast");
+    app.key("return");
+    assert_eq!(app.state()["project"]["name"], "Coast");
+}
+
+#[test]
+fn closed_sections_stay_closed_for_the_next_item() {
+    let mut app = open_on("V1", 150.0);
+    press(&mut app, "Speed");
+    assert!(app.find("Keep the pitch").is_none());
+    let next = app.on_lane("V1", 300.0);
+    app.click(next);
+    assert!(app.find("Keep the pitch").is_none());
+    press(&mut app, "Speed");
+    assert!(app.find("Keep the pitch").is_some());
+}
+
+#[test]
+fn a_clip_is_turned_aligned_and_layered_by_its_values() {
+    let mut app = open_on("V1", 150.0);
+    typed(&mut app, "Rotation", "30");
+    typed(&mut app, "Width", "960");
+    typed(&mut app, "Height", "540");
+    let transform = |app: &mut App| app.state()["item"]["transform"].clone();
+    assert_eq!(transform(&mut app)["rotate"], 30);
+    typed(&mut app, "Rotation", "0");
+    press(&mut app, "To the right edge");
+    press(&mut app, "To the bottom edge");
+    let now = transform(&mut app);
+    assert_eq!((&now["x"], &now["y"]), (&json!(960), &json!(540)));
+    app.picture("inspector-aligned");
+}
+
+#[test]
+fn a_transition_has_a_kind_a_direction_and_an_end() {
+    let mut app = open_on("V1", 300.0);
+    let module = |app: &mut App| app.state()["item"]["transitionIn"]["module"].clone();
+    assert_eq!(module(&mut app), "transition.crossfade");
+    pick(&mut app, "Type, Crossfade", "Slide");
+    pick(&mut app, "Direction, Left", "Up");
+    assert_eq!(module(&mut app), "transition.slide-up");
+    app.picture("inspector-transition");
+    press(&mut app, "Remove the transition");
+    assert_eq!(module(&mut app), Value::Null);
+}
+
+#[test]
+fn clips_and_texts_change_together() {
+    let mut app = open_on("V1", 40.0);
+    let title = app.on_lane("V2", 40.0);
+    app.click_with(title, "cmd");
+    let before = app.number_in("/project/revision");
+    let opacity = slider(&mut app, "Opacity");
+    app.drag(at(&opacity, 1.0), at(&opacity, 0.5), "");
+    assert_eq!(app.number_in("/project/revision"), before + 1.0);
+    app.picture("inspector-mixed");
+    for lane in ["V1", "V2"] {
+        let place = app.on_lane(lane, 40.0);
+        app.click(place);
+        assert_eq!(app.state()["item"]["transform"]["opacity"], 0.5);
+    }
 }
 
 #[test]

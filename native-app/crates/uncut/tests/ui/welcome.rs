@@ -29,7 +29,18 @@ fn a_new_project_takes_its_shape_name_and_rate_from_the_form() {
     let state = app.state();
     assert_eq!(state["project"]["name"], "Harbour at night");
     assert_eq!(state["sheet"], false);
+    assert!(
+        app.find("Fit the project").is_none(),
+        "there is nothing to edit yet"
+    );
+    app.write("Cut it to the beat");
     app.picture("empty-project");
+    let field = app.find_role("AXTextArea", "Message to the agent");
+    assert_eq!(field["value"], "Cut it to the beat");
+    app.press("Edit by hand");
+    assert!(app.find("Edit by hand").is_none() && app.find("Fit the project").is_some());
+    let field = app.find_role("AXTextArea", "Message to the agent");
+    assert_eq!(field["value"], "Cut it to the beat", "the words are lost");
 }
 
 #[test]

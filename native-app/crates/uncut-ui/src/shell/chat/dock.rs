@@ -13,13 +13,15 @@ use gpui::{
 use gpui_kit::component::input::InputState;
 
 use super::Chat;
-use super::composer::models_menu;
+use super::models::models_menu;
 use crate::agent::{
     BrandChange, Help, Order, Queued, Reply, Request, RequestKind, Trouble, TurnStatus,
 };
 use crate::assets::Icon;
 use crate::number::clock;
-use crate::parts::{Button, Look as _, TextField, bottom_fade, icon, ring, words};
+use crate::parts::{
+    Button, Look as _, TextField, bottom_fade, icon, readable, ring, sentence, words,
+};
 use crate::settings::{Page, open_settings};
 use crate::setup::{ProgramState, machine};
 use crate::theme::{self, Type};
@@ -163,7 +165,7 @@ impl Chat {
         trouble: &Trouble,
         offers_help: bool,
     ) -> AnyElement {
-        let line = words(trouble.text.clone(), theme::BODY, theme::TEXT_2);
+        let line = readable("line", trouble.text.clone(), theme::BODY, theme::TEXT_2);
         let help = trouble.help.filter(|_| offers_help);
         div()
             .id(id)
@@ -181,7 +183,7 @@ impl Chat {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(line.whitespace_normal())
+                    .child(line)
                     .children(help.map(|help| div().flex().ml(px(-8.0)).child(self.help(help)))),
             )
             .into_any_element()
@@ -214,7 +216,7 @@ impl Chat {
     }
 
     fn refused(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let why = self.models.talk.read(cx).refused()?.clone();
+        let why = self.named(self.models.talk.read(cx).refused()?, cx);
         let talk = self.models.talk.clone();
         let close = Button::icon("forget-refusal", Icon::Close, "Close")
             .icon_size(12.0)
@@ -372,6 +374,9 @@ impl Chat {
             .children(corner(left, rest));
         let inside = match &request.kind {
             RequestKind::Permission { target, why, .. } => self.target(request, target, why, cx),
+            RequestKind::Spend { .. } if request.text.contains('$') => {
+                note("The service bills your own account for it.".to_string())
+            }
             RequestKind::Spend { dollars } => note(match *dollars < 0.01 {
                 true => "Under $0.01 on your own key".to_string(),
                 false => format!("About ${dollars:.2} on your own key"),
@@ -453,9 +458,8 @@ impl Chat {
                 .colour(theme::TEXT_2)
                 .on_press(move |_, _, cx| talk.update(cx, |talk, cx| talk.toggle(&id, cx)))
         });
-        let code = words(shown, Type(12.0, 17.0), theme::TEXT_2)
+        let code = readable("command", shown, Type(12.0, 17.0), theme::TEXT_2)
             .font_family(theme::MONO)
-            .whitespace_normal()
             .px(px(10.0))
             .py(px(8.0))
             .rounded(theme::RADIUS_ROW)
@@ -672,9 +676,7 @@ pub(super) fn is_tight(window: &Window) -> bool {
 }
 
 fn note(text: String) -> AnyElement {
-    words(text, theme::SMALL, theme::TEXT_2)
-        .whitespace_normal()
-        .into_any_element()
+    sentence(text, theme::SMALL, theme::TEXT_2).into_any_element()
 }
 
 /// Round where one can be chosen, square where several can.

@@ -32,8 +32,10 @@ mod peek;
 mod plan;
 mod project;
 mod reference;
+mod screen;
 mod sheets;
 mod show;
+mod sights;
 mod skills;
 mod spoken;
 mod subtitles;
@@ -47,6 +49,7 @@ use std::sync::LazyLock;
 use serde_json::{Map, Value};
 
 pub use answer::{ToolAnswer, ToolPart};
+pub use docs::graphics_guide;
 pub(crate) use gate::{Gate, gate};
 pub(crate) use made::{Edited, Editor, Making, Others};
 pub use show::Shown;
@@ -115,6 +118,7 @@ const TOOLS: &[Tool] = &[
     tool!("graphic_write", graphic::write),
     tool!("graphic_elements", graphic::elements),
     tool!("graphic_element_edit", graphic::edit_elements),
+    tool!("screen_record", screen::record),
     tool!("docs_read", docs::read),
 ];
 

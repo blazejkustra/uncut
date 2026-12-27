@@ -1,11 +1,11 @@
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, Entity, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
-    RenderOnce, SharedString, Styled as _, Window, div, px,
+    RenderOnce, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 use gpui_kit::component::input::{Input, InputState};
 
-use super::{Look as _, icon, words};
+use super::{Button, Look as _, icon, sentence};
 use crate::assets::Icon;
 use crate::theme;
 
@@ -49,6 +49,18 @@ pub fn bare_input(name: SharedString, input: &Entity<InputState>) -> Input {
         .aria_label(name)
 }
 
+fn clear_button(input: Entity<InputState>) -> impl IntoElement {
+    Button::icon("clear", Icon::Close, "Clear the search")
+        .icon_size(12.0)
+        .height(theme::DENSE)
+        .on_press(move |_, window, cx| {
+            input.update(cx, |input, cx| {
+                input.clean(window, cx);
+                input.focus(window, cx);
+            });
+        })
+}
+
 impl RenderOnce for TextField {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let is_focused = self.input.read(cx).focus_handle(cx).is_focused(window);
@@ -57,6 +69,9 @@ impl RenderOnce for TextField {
             (None, true) => theme::ACCENT,
             (None, false) => theme::CLEAR,
         };
+        let has_words = !self.input.read(cx).value().is_empty();
+        let is_search = self.icon == Some(Icon::Search);
+        let clear = (is_search && has_words).then(|| clear_button(self.input.clone()));
         let field = div()
             .flex()
             .items_center()
@@ -72,7 +87,8 @@ impl RenderOnce for TextField {
             })
             .cursor_text()
             .children(self.icon.map(|name| icon(name, 14.0, theme::TEXT_3)))
-            .child(bare_input(self.name, &self.input).flex_1());
+            .child(bare_input(self.name, &self.input).flex_1())
+            .children(clear);
         div()
             .flex()
             .flex_col()
@@ -82,7 +98,7 @@ impl RenderOnce for TextField {
             .child(field)
             .children(
                 self.error
-                    .map(|error| words(error, theme::SMALL, theme::ERROR).whitespace_normal()),
+                    .map(|error| sentence(error, theme::SMALL, theme::ERROR).role(Role::Alert)),
             )
     }
 }

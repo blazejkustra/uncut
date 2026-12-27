@@ -22,7 +22,7 @@ use uncut_media::Cancel;
 use uncut_protocol::{Answer, Refusal};
 
 use self::bench::Bench;
-pub(super) use self::check::{FromPlugins, check};
+pub(super) use self::check::{FromPlugins, Known, check};
 pub(super) use self::shader::try_on_a_picture;
 use super::client::LateClient;
 use crate::copies::NoCopy;
@@ -30,6 +30,8 @@ use crate::refusals;
 
 /// Longer than an agent usually thinks between two looks.
 const IDLE: Duration = Duration::from_secs(20);
+/// For the mattes and faces that a picture needs. Without them it is drawn as it is.
+const TIME_TO_LOOK: Duration = Duration::from_secs(45);
 
 type Job = Box<dyn FnOnce(&mut Bench) + Send>;
 
@@ -100,6 +102,7 @@ impl Studio {
                 NoCopy::Cancelled => "it was stopped".to_owned(),
                 NoCopy::Failed(why) => why,
             })?;
+            copies.wait_for_vision(TIME_TO_LOOK, cancel);
             work(bench, cancel)
         })
     }

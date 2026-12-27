@@ -1,33 +1,118 @@
 //! Words that are typed: of a text, or a property of a component. They show in the picture as they
 //! are typed and are one edit when the field is left.
 
+use std::sync::Arc;
+
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
     IntoElement, ParentElement as _, SharedString, Styled as _, Subscription, Window, div, px,
 };
 use gpui_kit::component::input::{Enter, Escape, InputEvent, Textarea, TextareaState};
-use uncut_model::Id;
+use serde_json::Value as Json;
+use uncut_model::{Id, Object};
+use uncut_script::FoundElements;
 
 use super::Inspector;
 use crate::desk::Models;
 use crate::parts::{Look as _, go_home};
 use crate::theme;
 use crate::timeline::board::Board;
-use crate::timeline::plan::{Planned, set_prop, set_text};
+use crate::timeline::plan::{Planned, change_element, rename_project, set_entry, set_prop, set_text};
 use crate::values::{Keep, apply};
 
 /// What the words belong to.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
+    /// The project's.
+    Name,
     Text(Id),
     Property(Id, String),
+    /// Names of a component, with commas between them.
+    Names(Id, String),
+    Entry(Cell),
+    Element(ElementWords),
+}
+
+/// The words of an element of a graphic.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ElementWords {
+    pub item: Id,
+    pub found: Arc<FoundElements>,
+    pub key: String,
+}
+
+impl ElementWords {
+    /// Without words it says what the graphic says.
+    fn plan(&self, board: &Board, words: &str) -> Planned {
+        let text = match words.is_empty() {
+            true => Json::Null,
+            false => words.into(),
+        };
+        let set = Object::from_iter([("text".to_string(), text)]);
+        change_element(board, &self.item, &self.found, &self.key, set, "Change")
+    }
+}
+
+/// A field of one entry of a component's list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cell {
+    pub item: Id,
+    pub list: String,
+    pub index: usize,
+    pub field: String,
+    pub reads: Reads,
+    pub is_required: bool,
+}
+
+/// What typed words mean.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Reads {
+    Words,
+    /// With commas between them.
+    Names,
+    Numbers,
+}
+
+impl Reads {
+    fn value(self, words: &str) -> Json {
+        let parts = words
+            .split(',')
+            .map(str::trim)
+            .filter(|part| !part.is_empty());
+        match self {
+            Self::Words => words.into(),
+            Self::Names => parts.map(Json::from).collect(),
+            Self::Numbers => parts.filter_map(|part| part.parse::<f64>().ok()).collect(),
+        }
+    }
+}
+
+impl Cell {
+    fn plan(&self, board: &Board, words: &str) -> Planned {
+        let is_gone = words.trim().is_empty() && !self.is_required;
+        let value = if is_gone {
+            Json::Null
+        } else {
+            self.reads.value(words)
+        };
+        set_entry(
+            board,
+            &self.item,
+            (&self.list, self.index, &self.field),
+            value,
+        )
+    }
 }
 
 impl Target {
     fn plan(&self, board: &Board, words: &str) -> Planned {
         match self {
+            Self::Name => rename_project(board, words),
             Self::Text(id) => set_text(board, id, words),
             Self::Property(id, key) => set_prop(board, id, key, words.into()),
+            Self::Names(id, key) => set_prop(board, id, key, Reads::Names.value(words)),
+            Self::Entry(cell) => cell.plan(board, words),
+            Self::Element(element) => element.plan(board, words),
         }
     }
 }
@@ -73,7 +158,17 @@ impl Typed {
     }
 
     pub fn is_about(&self, selected: &[Id]) -> bool {
-        let (Target::Text(id) | Target::Property(id, _)) = &self.target;
+        if self.target == Target::Name {
+            return selected.is_empty();
+        }
+        let (Target::Text(id)
+        | Target::Property(id, _)
+        | Target::Names(id, _)
+        | Target::Entry(Cell { item: id, .. })
+        | Target::Element(ElementWords { item: id, .. })) = &self.target
+        else {
+            return false;
+        };
         selected.contains(id)
     }
 
@@ -160,7 +255,7 @@ impl Inspector {
                 this.leave_words(&target, window, cx);
             }))
             .capture_action(cx.listener(move |this, enter: &Enter, window, cx| {
-                if enter.secondary {
+                if enter.secondary || own == Target::Name {
                     this.leave_words(&own, window, cx);
                 }
             }))

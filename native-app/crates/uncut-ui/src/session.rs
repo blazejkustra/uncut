@@ -8,15 +8,15 @@ use tokio::sync::mpsc;
 use uncut_core::Timeline;
 use uncut_model::{Id, Project};
 use uncut_protocol::{
-    CanvasSize, Client, Edit, HistoryJump, Method, NewProject, Nothing, ProjectAt, ProjectClose,
-    ProjectCreate, ProjectEdit, ProjectOpen, ProjectRedo, ProjectSnapshot, ProjectSubscribe,
+    CanvasSize, Client, CopyFor, Edit, HistoryJump, Method, NewProject, Nothing, ProjectAt, ProjectClose,
+    ProjectCopy, ProjectCreate, ProjectEdit, ProjectOpen, ProjectRedo, ProjectSnapshot, ProjectSubscribe,
     ProjectUndo, Refusal, RevisionAt, Subscription, call, subscribe,
 };
 
 use crate::names::Names;
 use crate::parts::{Popups, Toast};
 use crate::timeline::board::{Board, Gap};
-use crate::timeline::plan::{Plan, Planned};
+use crate::timeline::plan::{Plan, Planned, resize_canvas};
 
 pub struct Open {
     pub snapshot: ProjectSnapshot,
@@ -37,6 +37,8 @@ pub struct Session {
     draft: Option<Draft>,
     pub selected: Vec<Id>,
     pub gap: Option<Gap>,
+    /// The chosen cut, by the item after it.
+    pub cut: Option<Id>,
     /// The folder of the project that is being opened.
     opening: Option<String>,
     /// Folders of projects that were not there when they should have opened.
@@ -46,6 +48,8 @@ pub struct Session {
     names: Names,
     /// What lies over the main track follows its footage.
     overlays_follow: bool,
+    /// It was just made, and nothing was done in it.
+    begins: bool,
     _updates: Subscription,
 }
 
@@ -125,11 +129,13 @@ impl Session {
             draft: None,
             selected: Vec::new(),
             gap: None,
+            cut: None,
             opening: None,
             lost: Vec::new(),
             unsaved: None,
             names: Names::default(),
             overlays_follow: true,
+            begins: false,
             _updates: updates,
         }
     }
@@ -195,6 +201,10 @@ impl Session {
             .gap
             .take()
             .and_then(|gap| board.gap_before(&gap.track, &gap.next));
+        self.cut = self.cut.take().filter(|cut| {
+            let cuts = board.desk().cuts();
+            cuts.iter().any(|it| it.item == *cut)
+        });
         self.draft = None;
         self.open = Some(Open {
             snapshot,
@@ -241,6 +251,14 @@ impl Session {
         }
     }
 
+    pub fn begins(&self) -> bool {
+        self.begins
+    }
+
+    pub fn end_beginning(&mut self) {
+        self.begins = false;
+    }
+
     pub fn is_opening(&self, dir: &str) -> bool {
         self.opening.as_deref() == Some(dir)
     }
@@ -250,13 +268,18 @@ impl Session {
         self.opening.is_some()
     }
 
+    /// A drag or a sent edit shows in place of the project.
+    pub fn is_drafting(&self) -> bool {
+        self.draft.is_some()
+    }
+
     pub fn is_lost(&self, dir: &str) -> bool {
         self.lost.iter().any(|it| it == dir)
     }
 
     fn forget_selection(&mut self) {
         self.selected.clear();
-        self.gap = None;
+        (self.gap, self.cut) = (None, None);
         self.draft = None;
         self.unsaved = None;
     }
@@ -327,11 +350,41 @@ impl Session {
             canvas: Some(canvas),
             match_first_clip: Some(match_first_clip),
         };
+        self.begins = true;
         self.ask::<ProjectCreate>(project, window, cx);
+    }
+
+    /// Goes on in a copy with another shape. What is in it goes along unless every place is to stay.
+    pub fn copy_for(
+        &mut self,
+        shape: CopyFor,
+        keeps_places: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let size = (shape.width, shape.height);
+        let answer = call::<ProjectCopy>(&self.client, shape);
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await;
+            this.update_in(cx, |this, window, cx| match answer {
+                Ok(snapshot) => {
+                    this.take(Some(snapshot), cx);
+                    let board = this.kept_board();
+                    if let Some(board) = board {
+                        let plan = resize_canvas(&board.project, size, keeps_places);
+                        this.edit(Ok(plan), window, cx);
+                    }
+                }
+                Err(refusal) => Self::complain(&refusal, window, cx),
+            })
+            .ok();
+        })
+        .detach();
     }
 
     pub fn open_at(&mut self, dir: String, window: &mut Window, cx: &mut Context<Self>) {
         self.opening = Some(dir.clone());
+        self.begins = false;
         self.lost.retain(|it| *it != dir);
         cx.notify();
         let wanted = dir.clone();
@@ -395,6 +448,13 @@ impl Session {
         }
     }
 
+    fn with_marks(&self, plan: Plan) -> Plan {
+        match self.kept_board() {
+            Some(board) => plan.with_marks(&board),
+            None => plan,
+        }
+    }
+
     /// Shows a plan without sending it.
     pub fn preview(&mut self, plan: Option<&Plan>, cx: &mut Context<Self>) {
         let board = self.kept_board();
@@ -451,7 +511,7 @@ impl Session {
     /// Sends a plan, or says why it can't be made. The draft shows it until the answer is here.
     pub fn edit(&mut self, planned: Planned, window: &mut Window, cx: &mut Context<Self>) {
         let plan = match planned {
-            Ok(plan) => self.settled(plan),
+            Ok(plan) => self.with_marks(self.settled(plan)),
             Err(reason) => {
                 self.preview(None, cx);
                 Self::say(reason, window, cx);
@@ -466,6 +526,7 @@ impl Session {
         self.set_draft(sent, cx);
         if !plan.select.is_empty() {
             self.selected = plan.select;
+            self.cut = None;
         }
         self.gap = None;
         self.send(plan.ops, plan.summary, window, cx);
@@ -519,7 +580,7 @@ impl Session {
                 self.add(range.unwrap_or(picked));
             }
         }
-        self.gap = None;
+        (self.gap, self.cut) = (None, None);
         cx.notify();
     }
 
@@ -530,16 +591,22 @@ impl Session {
     }
 
     pub fn set_selection(&mut self, ids: Vec<Id>, cx: &mut Context<Self>) {
-        if self.selected != ids || self.gap.is_some() {
+        if self.selected != ids || self.gap.is_some() || self.cut.is_some() {
             self.selected = ids;
-            self.gap = None;
+            (self.gap, self.cut) = (None, None);
             cx.notify();
         }
     }
 
     pub fn set_gap(&mut self, gap: Option<Gap>, cx: &mut Context<Self>) {
         self.selected.clear();
-        self.gap = gap;
+        (self.gap, self.cut) = (gap, None);
+        cx.notify();
+    }
+
+    pub fn set_cut(&mut self, cut: Option<Id>, cx: &mut Context<Self>) {
+        self.selected.clear();
+        (self.gap, self.cut) = (None, cut);
         cx.notify();
     }
 }

@@ -10,8 +10,10 @@ use super::captions::MakeCaptions;
 use super::{SIDE, SpeechModels, Transcript, has_words};
 use crate::analyses::wanted_model;
 use crate::assets::Icon;
+use crate::commands::run;
+use crate::keymap::Command;
+use crate::menus::{Act, key_text};
 use crate::parts::{Button, Look as _, Popups, Select, words};
-use crate::shell::menus::AddToChat;
 use crate::theme;
 use crate::words::{Find, PAUSES, Sweep};
 
@@ -210,7 +212,7 @@ impl Transcript {
             .whitespace_normal()
             .flex_1()
             .min_w_0();
-        let actions = (count > 0).then(|| self.bar_actions(obstacle));
+        let actions = (count > 0).then(|| self.bar_actions(obstacle, cx));
         Some(
             div()
                 .flex()
@@ -230,19 +232,20 @@ impl Transcript {
         )
     }
 
-    fn bar_actions(&self, obstacle: Option<&'static str>) -> [AnyElement; 3] {
+    fn bar_actions(&self, obstacle: Option<&'static str>, cx: &App) -> [AnyElement; 3] {
         let (cut, clear) = (self.models.words.clone(), self.models.words.clone());
+        let models = self.models.clone();
         let cut = Button::primary("cut-words", "Cut")
             .named("Cut the selected words")
-            .key("⌫")
+            .key(key_text(Act::Delete, cx))
             .height(theme::CONTROL)
             .disabled(obstacle)
             .on_press(move |_, window, cx| {
                 cut.update(cx, |model, cx| model.cut_picked(window, cx));
             });
         let chat = Button::icon("words-to-chat", Icon::Chat, "Add the words to chat")
-            .key("⌘L")
-            .on_press(|_, window, cx| window.dispatch_action(Box::new(AddToChat), cx));
+            .key(key_text(Act::AddToChat, cx))
+            .on_press(move |_, window, cx| run(Command::AddToChat, &models, window, cx));
         let clear = Button::icon("clear-words", Icon::Close, "Clear the selection")
             .key("Esc")
             .icon_size(12.0)

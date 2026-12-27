@@ -59,6 +59,7 @@ impl Stage {
             quality: Quality::Draft,
             bitrate: None,
             alpha: false,
+            sound: true,
             target_lufs: None,
             motion_blur: None,
             burn_captions: true,

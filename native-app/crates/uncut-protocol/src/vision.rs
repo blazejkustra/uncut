@@ -1,0 +1,60 @@
+//! Edits that follow what is seen in the footage. They are answered once the edit is made.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reframe {
+    pub item_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zoom: Option<f64>,
+}
+
+/// In pixels of the canvas.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DrawnBox {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackObject {
+    /// What follows.
+    pub item_id: String,
+    /// The clip with the object.
+    pub target_id: String,
+    /// The frame of the timeline on which the box was drawn.
+    pub frame: f64,
+    #[serde(rename = "box")]
+    pub area: DrawnBox,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackedItem {
+    pub item_id: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct VisionEdited {
+    pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// True when somebody stopped it: nothing was changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<bool>,
+}
+
+impl VisionEdited {
+    pub fn stopped() -> Self {
+        Self {
+            stopped: Some(true),
+            ..Self::default()
+        }
+    }
+}

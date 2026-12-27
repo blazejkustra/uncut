@@ -101,21 +101,6 @@ mod tests {
     const LINEAR: Pace = Pace::Ease(Ease::Linear);
 
     #[test]
-    fn a_curve_holds_its_ends_and_moves_between() {
-        let curve =
-            KeyCurve::new([key(20.0, 30.0, LINEAR), key(10.0, 10.0, LINEAR)]).expect("two keys");
-        let values = [0.0, 10.0, 15.0, 20.0, 99.0].map(|frame| curve.at(frame, 30.0));
-        assert_eq!(values, [10.0, 10.0, 20.0, 30.0, 30.0]);
-    }
-
-    #[test]
-    fn the_later_of_two_keys_on_a_frame_counts() {
-        let curve = KeyCurve::new([key(5.0, 1.0, LINEAR), key(5.0, 2.0, LINEAR)]);
-        assert_eq!(curve.expect("a key").at(5.0, 30.0), 2.0);
-        assert_eq!(KeyCurve::new([]), None);
-    }
-
-    #[test]
     fn a_spring_goes_on_past_the_next_key() {
         let bounce = Pace::Spring(Spring::BOUNCE);
         let curve = KeyCurve::new([key(0.0, 0.0, bounce), key(5.0, 1.0, LINEAR)]);

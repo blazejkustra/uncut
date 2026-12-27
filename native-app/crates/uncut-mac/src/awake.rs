@@ -6,6 +6,11 @@ use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
 /// kept.
 pub struct KeepAwake(Retained<ProtocolObject<dyn NSObjectProtocol>>);
 
+// SAFETY: a token that nobody changes. NSProcessInfo takes it back on any thread.
+unsafe impl Send for KeepAwake {}
+// SAFETY: as above.
+unsafe impl Sync for KeepAwake {}
+
 impl KeepAwake {
     /// `reason` shows in the system's own tools.
     pub fn new(reason: &str) -> Self {

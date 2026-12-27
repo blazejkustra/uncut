@@ -10,7 +10,7 @@ use uncut_ui::agent::{
 };
 
 use super::message::read_back;
-use super::models;
+use crate::models;
 
 /// When each step of a running turn began and how long it took, by its place in the turn.
 #[derive(Default)]
@@ -143,20 +143,10 @@ fn change(turn: &wire::Turn, undo: &wire::TurnUndo) -> Option<ProjectChange> {
     if turn.edits.is_empty() {
         return None;
     }
-    let edits = turn.edits.iter().flat_map(|edit| {
-        let lines = match edit.lines.is_empty() {
-            true => std::slice::from_ref(&edit.summary),
-            false => edit.lines.as_slice(),
-        };
-        lines.iter().enumerate().map(|(index, line)| TurnEdit {
-            id: format!("{}-{index}", edit.revision),
-            line: line.clone(),
-            frame: None,
-            item: None,
-            is_undone: false,
-            undo: EditUndo::WithTurn,
-        })
-    });
+    let edits = turn
+        .edits
+        .iter()
+        .flat_map(|edit| lines_of(edit, turn, undo));
     let why = |reason: &Option<String>| {
         let unknown = || "Later edits build on this turn.".to_string();
         reason.clone().unwrap_or_else(unknown)
@@ -178,6 +168,47 @@ fn change(turn: &wire::Turn, undo: &wire::TurnUndo) -> Option<ProjectChange> {
         edits: edits.collect(),
         undo,
     })
+}
+
+/// All that one edit did. Its lines are undone together.
+fn lines_of<'a>(
+    edit: &'a wire::TurnEdit,
+    turn: &wire::Turn,
+    undo: &wire::TurnUndo,
+) -> impl Iterator<Item = TurnEdit> + 'a {
+    let lines = match edit.lines.is_empty() {
+        true => std::slice::from_ref(&edit.summary),
+        false => edit.lines.as_slice(),
+    };
+    let is_undone = undo.undone_edits.contains(&edit.revision);
+    let has_others = turn.edits.iter().any(|it| it.revision != edit.revision);
+    let can_stay = matches!(
+        undo.state,
+        wire::UndoState::Available | wire::UndoState::Blocked
+    );
+    let mut needed = undo.needed_edits.iter();
+    let needed = needed.find(|it| it.revision == edit.revision);
+    let alone = match needed {
+        _ if !has_others || !can_stay => EditUndo::WithTurn,
+        Some(needed) => EditUndo::Stays(needed.reason.clone()),
+        None => EditUndo::Alone,
+    };
+    lines.iter().enumerate().map(move |(index, line)| TurnEdit {
+        id: format!("{}-{index}", edit.revision),
+        line: line.clone(),
+        frame: None,
+        item: None,
+        is_undone,
+        undo: match index {
+            0 => alone.clone(),
+            _ => EditUndo::WithTurn,
+        },
+    })
+}
+
+/// The revision of an edit, from the id of one of its lines.
+pub fn revision_of(line: &str) -> Option<i64> {
+    line.split('-').next()?.parse().ok()
 }
 
 fn pieces(turn: &wire::Turn, around: &Around, times: &mut Times) -> Vec<Piece> {

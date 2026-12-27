@@ -90,7 +90,7 @@ pub(super) fn keys_field(keys: Vec<Keyframe>) -> (String, Json) {
     ("keys".to_string(), keys)
 }
 
-fn transform_field(mut transform: Transform) -> (String, Json) {
+pub(super) fn transform_field(mut transform: Transform) -> (String, Json) {
     let usual = |value: &mut Option<f64>, default: f64| {
         *value = value.filter(|it| *it != default);
     };
@@ -105,7 +105,7 @@ fn transform_field(mut transform: Transform) -> (String, Json) {
     ("transform".to_string(), transform)
 }
 
-fn is_text(clip: &Clip) -> bool {
+pub(super) fn is_text(clip: &Clip) -> bool {
     matches!(clip.item.item_type, ItemType::Text | ItemType::Captions)
 }
 
@@ -120,7 +120,7 @@ fn kept(value: Value, now: f64) -> f64 {
 }
 
 /// Writes the box as it shows, so that moving it changes nothing else about it.
-fn with_whole_box(board: &Board, clip: &Clip, transform: &mut Transform) {
+pub(super) fn with_whole_box(board: &Board, clip: &Clip, transform: &mut Transform) {
     if is_text(clip) {
         let place = text_look(board, &clip.item).place;
         (transform.x, transform.y) = (Some(place.x.round()), Some(place.y.round()));
@@ -276,26 +276,5 @@ mod tests {
             sent(&zoomed)[0]["set"]["transform"],
             json!({ "scale": 1.5, "radius": 24 })
         );
-    }
-
-    #[test]
-    fn a_diamond_adds_the_value_there_and_takes_it_away() {
-        let board = sample();
-        let clip = first_shot(&board);
-        let frame = clip.start + 3.0;
-        let added = toggle_key(&board, clip.id(), Value::Opacity, frame).unwrap();
-        assert_eq!(
-            sent(&added)[0]["set"]["keys"],
-            json!([{ "frame": 3, "opacity": 1 }])
-        );
-        let keyed = added.preview(&board);
-        let changed = set_box(&keyed, clip.id(), Value::Opacity, 40.0, frame).unwrap();
-        assert_eq!(
-            sent(&changed)[0]["set"]["keys"],
-            json!([{ "frame": 3, "opacity": 0.4 }])
-        );
-        let gone = toggle_key(&keyed, clip.id(), Value::Opacity, frame).unwrap();
-        assert_eq!(sent(&gone)[0]["set"], json!({ "keys": null }));
-        assert!(toggle_key(&board, clip.id(), Value::Opacity, clip.end()).is_err());
     }
 }

@@ -1,0 +1,134 @@
+//! What the app remembers for the next time.
+
+use std::fs;
+
+use serde_json::{Value, json};
+
+use crate::app::{App, middle};
+use crate::real::Place;
+
+fn size(app: &mut App) -> (f64, f64) {
+    let window = app.state()["window"].clone();
+    (window[0].as_f64().unwrap(), window[1].as_f64().unwrap())
+}
+
+fn last(app: &mut App, start: &str) -> Value {
+    let named = |node: &Value| {
+        let name = node["name"].as_str();
+        name.is_some_and(|name| name.starts_with(start))
+    };
+    app.tree().into_iter().rfind(named).expect(start)
+}
+
+fn press_last(app: &mut App, start: &str) {
+    let node = last(app, start);
+    app.click(middle(&node));
+}
+
+#[test]
+fn an_export_starts_as_the_last_one_was_and_can_be_made_again() {
+    let place = Place::new();
+    let mut app = place.with_clip(1);
+    let folder = place.path().join("Movies");
+    fs::create_dir(&folder).unwrap();
+    let preferences = json!({ "exportFolder": folder }).to_string();
+    drop(app);
+    fs::write(place.data().join("ui.json"), preferences).unwrap();
+
+    app = place.open();
+    app.press("Export");
+    app.press("Custom");
+    press_last(&mut app, "Codec, H.264");
+    app.press("HEVC");
+    app.key("cmd+return");
+    app.until("exported", |app| app.state()["exports"][0]["phase"] == "done");
+    let film = folder.join("Film.mp4");
+    let first = fs::metadata(&film).unwrap().modified().unwrap();
+    app.picture("export-done");
+    press_last(&mut app, "More for Film.mp4");
+    app.picture("export-more");
+    app.press("Export again");
+    app.until("exported again", |app| {
+        let is_newer = fs::metadata(&film).is_ok_and(|it| it.modified().unwrap() > first);
+        is_newer && app.state()["exports"][1]["phase"] == "done"
+    });
+    app.until("written down", |_| {
+        let kept = fs::read_to_string(place.data().join("ui.json"));
+        kept.is_ok_and(|kept| kept.contains("hevc"))
+    });
+    drop(app);
+
+    let mut app = place.open();
+    app.press("Export");
+    assert!(app.says("HEVC"));
+}
+
+#[test]
+fn sections_and_the_side_tab_stay_as_they_were_left() {
+    let place = Place::new();
+    let mut app = place.with_clip(2);
+    app.key("alt+2");
+    assert!(app.says("Transcript"));
+    let at = app.place("Record");
+    app.right_click(at);
+    app.picture("rail-menu");
+    press_last(&mut app, "Record");
+    app.until("hidden", |app| app.find("Record").is_none());
+    let at = app.on_lane("V1", 20.0);
+    app.click(at);
+    app.key("delete");
+    app.key("cmd+z");
+    app.press("History");
+    app.until("the undone step", |app| app.says("not in the project now"));
+    app.picture("history");
+    app.until("written down", |_| {
+        let kept = fs::read_to_string(place.data().join("ui.json"));
+        kept.is_ok_and(|kept| kept.contains("Film.uncut") && kept.contains("record"))
+    });
+    drop(app);
+
+    let mut app = place.open();
+    assert!(app.find("Record").is_none());
+    app.until("the history", |app| app.says("not in the project now"));
+}
+
+#[test]
+fn a_window_with_a_project_and_one_without_keep_their_own_sizes() {
+    let place = Place::new();
+    let preferences = place.data().join("ui.json");
+    let data = place.data();
+    let mut app = App::start(&[
+        "--data",
+        data.to_str().unwrap(),
+        "--preferences",
+        preferences.to_str().unwrap(),
+    ]);
+    let welcome = size(&mut app);
+    app.press("Continue");
+    app.until("open", |app| !app.state()["project"].is_null());
+    app.until("larger", |app| size(app).0 > welcome.0);
+    app.resize(1200, 760);
+    app.key("cmd+w");
+    app.until("as before", |app| size(app) == welcome);
+    app.press("Continue");
+    app.until("as it was left", |app| size(app) == (1200.0, 760.0));
+}
+
+#[test]
+fn the_first_clip_gives_a_new_project_its_shape() {
+    let place = Place::new();
+    let mut app = place.open();
+    app.key("cmd+w");
+    app.key("cmd+n");
+    app.write("From a clip");
+    app.press("Create project");
+    app.until("made", |app| app.state()["project"]["name"] == "From a clip");
+    let clip = place.clip("shot.mp4", 1);
+    app.tell(json!({ "do": "drop", "x": 600, "y": 400, "paths": [clip] }));
+    let saved = app.home().join("Movies/From a clip.uncut/project.json");
+    app.until("the shape of the clip", |_| {
+        let project = fs::read_to_string(&saved).unwrap_or_default();
+        let project: Value = serde_json::from_str(&project).unwrap_or_default();
+        project["canvas"]["width"] == 640 && project["canvas"]["height"] == 360
+    });
+}

@@ -4,14 +4,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
+use tokio::runtime::Handle;
 use uncut_agent::environment::Variables;
 use uncut_agent::hosts::{Analyzer, Edit, Heard, Shots};
 use uncut_analysis::Target;
 use uncut_analysis::agent_tools::{self, AgentTools, Asked, Told};
+use uncut_core::plan::{Sighted, ToSee};
 use uncut_model::Id;
 use uncut_protocol::{Answer, Refusal};
 
 use super::Analyses;
+use crate::copies::{Asking, Copies, NoCopy};
+use crate::vision;
 
 /// How long a call waits for the jobs it started.
 const PATIENCE: Duration = Duration::from_secs(55);
@@ -19,15 +23,23 @@ const PATIENCE: Duration = Duration::from_secs(55);
 const PATIENCE_VARIABLE: &str = "UNCUT_ANALYZE_WAIT_MS";
 
 pub(crate) struct ForAgents {
+    runtime: Handle,
+    copies: Arc<Copies>,
     tools: AgentTools,
 }
 
 impl ForAgents {
-    pub fn new(analyses: &Arc<Analyses>, variables: &Variables) -> Self {
+    pub fn new(
+        analyses: &Arc<Analyses>,
+        (runtime, copies): (&Handle, &Arc<Copies>),
+        variables: &Variables,
+    ) -> Self {
         let given = variables.text(PATIENCE_VARIABLE);
         let given = given.and_then(|patience| patience.parse().ok());
         let patience = given.map_or(PATIENCE, Duration::from_millis);
         Self {
+            runtime: runtime.clone(),
+            copies: Arc::clone(copies),
             tools: AgentTools::new(analyses.queue.clone(), patience),
         }
     }
@@ -125,8 +137,21 @@ impl Analyzer for ForAgents {
         })
     }
 
-    fn vision(&self, _: Edit, _: String) -> Answer<Value> {
-        let why = "Faces and subjects can't be looked for yet.";
-        Box::pin(async move { Err(Refusal::new("unavailable", why)) })
+    fn see(&self, edit: Edit, to_see: ToSee) -> Answer<Sighted> {
+        let (runtime, copies) = (self.runtime.clone(), Arc::clone(&self.copies));
+        let asking = Asking {
+            folder: edit.folder,
+            project: edit.project,
+            to_see,
+            item: None,
+            target: None,
+        };
+        Box::pin(async move {
+            let seen = vision::see(&runtime, &copies, asking).await;
+            seen.map_err(|problem| match problem {
+                NoCopy::Cancelled => Refusal::new("cancelled", "It was stopped."),
+                NoCopy::Failed(why) => Refusal::new("refused", why),
+            })
+        })
     }
 }

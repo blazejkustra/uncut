@@ -2,6 +2,7 @@
 //! frames, sounds, posters and waveforms through ffmpeg. Decoders of a platform plug in through
 //! `FrameReader`.
 
+pub mod capture;
 mod bytes;
 mod cache;
 mod cancel;
@@ -16,6 +17,7 @@ mod frame;
 pub mod index;
 mod isobmff;
 mod lane;
+mod matte;
 mod pipe;
 mod pool;
 mod poster;
@@ -46,6 +48,7 @@ pub use file::{MediaAddress, MediaFile, Token};
 pub use filmstrip::{Filmstrip, StripLayout, StripOf, find_filmstrip, make_filmstrip};
 pub use frame::{Alpha, Frame, PixelLayout, Pixels, Plane, PlaneShape, Rotation};
 pub use lane::{Lane, OpenReader};
+pub use matte::Matte;
 pub use pipe::{SoftSubtitles, add_subtitles, one_picture, pipe_decoders, pipe_encoders};
 pub use pool::{LanePool, PoolUse};
 pub use poster::{Poster, find_poster, make_poster};

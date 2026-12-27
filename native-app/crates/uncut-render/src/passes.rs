@@ -53,6 +53,8 @@ pub(crate) enum Program {
     /// Mixes the colours of a picture with those beneath it.
     Mix,
     Tilt,
+    /// Blurs faces and takes the background away.
+    Seen,
     /// A shader from a graphic, by the hash of its source. `learn` has to have seen it.
     Learned(u64),
     /// The finished picture, for eyes.
@@ -71,6 +73,7 @@ enum Source {
     Blur,
     Dress,
     Tilt,
+    Seen,
     Show,
     Learned(u64),
 }
@@ -95,6 +98,7 @@ impl Program {
             Self::Dress => (Source::Dress, "dressed"),
             Self::Mix => (Source::Dress, "mixed"),
             Self::Tilt => (Source::Tilt, "tilted"),
+            Self::Seen => (Source::Seen, "seen"),
             Self::Learned(digest) => (Source::Learned(digest), LEARNED_ENTRY),
             Self::Show => (Source::Show, "show"),
             Self::Luma => (Source::Show, "luma"),
@@ -119,6 +123,7 @@ impl Source {
             Self::Blur => include_str!("shaders/blur.wgsl"),
             Self::Dress => include_str!("shaders/dress.wgsl"),
             Self::Tilt => include_str!("shaders/tilt.wgsl"),
+            Self::Seen => include_str!("shaders/seen.wgsl"),
             Self::Show => include_str!("shaders/show.wgsl"),
             Self::Learned(_) => "",
         };

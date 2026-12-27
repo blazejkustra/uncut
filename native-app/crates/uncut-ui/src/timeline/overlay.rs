@@ -8,6 +8,7 @@ use super::drag::{Drag, Kind, Note};
 use super::geometry::{Box, Edge, Rows, Scale, Target, clip_box};
 use super::paint::{label, paint_line, shaped};
 use super::plan::{Ghost, Plan};
+use super::stretches::ink;
 use crate::number;
 use crate::theme;
 
@@ -22,7 +23,7 @@ pub struct Overlay<'a> {
 }
 
 impl Overlay<'_> {
-    fn placed(&self, place: Box) -> Bounds<Pixels> {
+    pub fn placed(&self, place: Box) -> Bounds<Pixels> {
         Bounds::new(
             self.area.origin + point(px(place.x), px(place.y - self.scroll_y)),
             size(px(place.w), px(place.h)),
@@ -44,6 +45,20 @@ impl Overlay<'_> {
             wash.intersect(&self.area),
             theme::faded(0x4a9eff, 0.05),
         ));
+    }
+
+    /// The faint wash behind the clips of each marked stretch.
+    pub fn stretches(&self, board: &Board, window: &mut Window) {
+        for section in board.project.sections.iter().flatten() {
+            let (left, right) = (self.scale.x(section.start), self.scale.x(section.end));
+            let wash = Bounds::new(
+                self.area.origin + point(px(left), px(0.0)),
+                size(px(right - left), self.area.size.height),
+            );
+            let mut ink = ink(section.state);
+            ink.a = 0.05;
+            window.paint_quad(fill(wash.intersect(&self.area), ink));
+        }
     }
 
     pub fn gap(&self, board: &Board, gap: &Gap, window: &mut Window, cx: &mut App) {

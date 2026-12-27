@@ -1,11 +1,6 @@
 //! The sections of a text.
 
-use std::cell::OnceCell;
-use std::rc::Rc;
-
-use gpui::{
-    AnyElement, App, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px,
-};
+use gpui::{AnyElement, App, IntoElement as _, ParentElement as _, Styled as _, Window, div, px};
 use serde_json::Value as Json;
 use uncut_core::text::Align;
 use uncut_model::JsonField as _;
@@ -67,37 +62,6 @@ pub const MOVES: [(&str, &str); 11] = [
 
 pub const LOOPS: [(&str, &str); 2] = [("move.pulse", "Pulse"), ("move.wiggle", "Wiggle")];
 
-struct Font {
-    name: SharedString,
-    /// What the style keeps. None: the look decides.
-    value: Option<String>,
-}
-
-/// The theme's fonts, which every project has, and this Mac's. The list is made once.
-fn fonts(cx: &App) -> Rc<Vec<Font>> {
-    thread_local! {
-        static FONTS: OnceCell<Rc<Vec<Font>>> = const { OnceCell::new() };
-    }
-    let named = |name: &str, value: Option<&str>| Font {
-        name: name.to_string().into(),
-        value: value.map(str::to_string),
-    };
-    let list = || {
-        let mut families = cx.text_system().all_font_names();
-        families.retain(|family| !family.starts_with('.'));
-        families.sort_unstable();
-        families.dedup();
-        let own = [
-            named("As in the look", None),
-            named("Sans", Some("sans")),
-            named("Mono", Some("mono")),
-        ];
-        let families = families.iter().map(|family| named(family, Some(family)));
-        Rc::new(own.into_iter().chain(families).collect())
-    };
-    FONTS.with(|fonts| fonts.get_or_init(list).clone())
-}
-
 fn moves_of(slot: Slot) -> &'static [(&'static str, &'static str)] {
     match slot {
         Slot::Loop => &LOOPS,
@@ -105,7 +69,7 @@ fn moves_of(slot: Slot) -> &'static [(&'static str, &'static str)] {
     }
 }
 
-fn style_text<'a>(clip: &'a crate::timeline::board::Clip, key: &str) -> Option<&'a str> {
+pub fn style_text<'a>(clip: &'a crate::timeline::board::Clip, key: &str) -> Option<&'a str> {
     clip.item.style.as_ref()?.get(key)?.as_str()
 }
 
@@ -123,9 +87,9 @@ impl Items<'_> {
         Section::new("Look", vec![look])
     }
 
-    pub fn typography(&self, cx: &App) -> Section {
-        let rows = vec![
-            self.font(cx),
+    pub fn typography(&self, window: &Window, cx: &App) -> Section {
+        let mut rows = self.font(window, cx);
+        rows.extend([
             self.weight(),
             self.italic(),
             self.value(Value::TextSize, cx),
@@ -133,25 +97,8 @@ impl Items<'_> {
             self.value(Value::LineHeight, cx),
             self.letters(),
             self.align(),
-        ];
+        ]);
         Section::new("Typography", rows)
-    }
-
-    fn font(&self, cx: &App) -> AnyElement {
-        let fonts = fonts(cx);
-        let (names, known) = (fonts.iter().map(|font| font.name.clone()), fonts.clone());
-        self.select(
-            "Font",
-            names.collect::<Vec<_>>(),
-            move |clip| {
-                let font = style_text(clip, "font");
-                known.iter().position(|it| it.value.as_deref() == font)
-            },
-            move |board, id, index| {
-                let font = fonts[index].value.clone().map_or(Json::Null, Json::from);
-                set_style(board, id, plan::one("font", font), "Font of the text")
-            },
-        )
     }
 
     fn weight(&self) -> AnyElement {
@@ -352,18 +299,23 @@ impl Items<'_> {
             ));
             if animation(self.item(), slot).is_some() {
                 rows.push(self.value(Value::AnimationLength(slot), cx));
+                rows.extend(self.move_options(slot, cx));
             }
         }
         Section::new("Animation", rows)
     }
 
     pub fn text_layout(&self, cx: &App) -> Section {
-        let rows = vec![
+        let mut rows = vec![
             self.pair(Value::X, Value::Y, cx),
             self.value(Value::Width, cx),
             self.value(Value::Rotation, cx),
             self.value(Value::Opacity, cx),
+            self.alignment(),
         ];
+        rows.extend(self.layer());
+        rows.extend(self.keys(cx));
+        rows.extend(self.fit_to_video());
         Section::new("Layout", rows)
     }
 }

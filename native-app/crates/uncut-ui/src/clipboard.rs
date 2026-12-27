@@ -5,7 +5,7 @@ use gpui::{App, Global, Window};
 
 use crate::desk::Models;
 use crate::session::Session;
-use crate::timeline::plan::{Copied, delete, duplicate, paste};
+use crate::timeline::plan::{Copied, delete, paste};
 
 #[derive(Default)]
 pub struct Clipboard {
@@ -54,12 +54,11 @@ pub fn cut_selected(models: &Models, window: &mut Window, cx: &mut App) {
     });
 }
 
-pub fn paste_at_playhead(models: &Models, window: &mut Window, cx: &mut App) {
+pub fn paste_at(frame: f64, models: &Models, window: &mut Window, cx: &mut App) {
     let copied = match cx.try_global::<Clipboard>() {
         Some(clipboard) => clipboard.copied.clone(),
         None => Vec::new(),
     };
-    let frame = models.transport.read(cx).frame();
     models.session.update(cx, |session, cx| {
         let Some(board) = session.kept_board() else {
             return;
@@ -74,15 +73,6 @@ pub fn paste_at_playhead(models: &Models, window: &mut Window, cx: &mut App) {
                 window,
                 cx,
             ),
-        }
-    });
-}
-
-pub fn duplicate_selected(models: &Models, window: &mut Window, cx: &mut App) {
-    models.session.update(cx, |session, cx| {
-        if let Some(board) = session.kept_board() {
-            let plan = duplicate(&board, &session.selected);
-            session.edit(plan, window, cx);
         }
     });
 }

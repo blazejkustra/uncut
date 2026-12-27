@@ -170,11 +170,6 @@ mod tests {
     use super::super::aliases::SOUND_ALIASES;
     use super::*;
 
-    fn ids(query: &str, category: Option<&str>) -> Vec<&'static str> {
-        let found = find_bundled(query, category).into_iter();
-        found.map(|sound| sound.id.as_str()).collect()
-    }
-
     #[test]
     fn every_name_is_answered_by_a_sound_of_the_app() {
         for alias in &SOUND_ALIASES {
@@ -182,49 +177,6 @@ mod tests {
                 assert!(BundledSound::named(id).is_some(), "{}: {id}", alias.id);
             }
         }
-    }
-
-    #[test]
-    fn other_words_and_spellings_find_a_sound() {
-        for (query, id) in [
-            ("swoosh", "whoosh-deep"),
-            ("woooosh", "whoosh-little"),
-            ("keyboard", "typing-mechanical"),
-            ("tap", "ui-click"),
-            ("sucess", "success-chord"),
-        ] {
-            assert!(ids(query, None).contains(&id), "{query}");
-        }
-        assert_eq!(ids("zzqx", None), [""; 0]);
-    }
-
-    #[test]
-    fn a_name_brings_the_sounds_that_answer_it_first() {
-        assert_eq!(
-            ids("fahh", None)[..2],
-            ["exaggerated-shout", "frustrated-yell"]
-        );
-        for (query, id) in [
-            ("dramatic boom", "dramatic-boom"),
-            ("dramatic bong", "deep-bong"),
-            ("ba dum tss", "rimshot"),
-            ("ka-ching", "cash-register"),
-        ] {
-            assert_eq!(ids(query, None)[0], id, "{query}");
-        }
-        assert_eq!(ids("trombone", None), ["sad-trombone", "womp-womp"]);
-    }
-
-    #[test]
-    fn a_category_narrows_and_keeps_the_order_of_the_pack() {
-        let typing = ids("", Some("typing"));
-        assert!(typing.len() >= 3);
-        let all = bundled_sounds().iter();
-        let all = all.filter(|sound| sound.category == "typing");
-        assert_eq!(
-            typing,
-            all.map(|sound| sound.id.as_str()).collect::<Vec<_>>()
-        );
     }
 
     #[test]

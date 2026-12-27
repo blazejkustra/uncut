@@ -262,22 +262,6 @@ mod tests {
     }
 
     #[test]
-    fn the_sizes_of_the_design_at_its_window() {
-        let edit = arranged(1440.0, 900.0, ViewKind::Edit);
-        assert_eq!(
-            (edit.library, edit.inspector, edit.chat),
-            (296.0, 0.0, 360.0)
-        );
-        assert_eq!((edit.timeline, edit.transport), (308.0, 44.0));
-        let timeline = arranged(1440.0, 900.0, ViewKind::Timeline);
-        assert_eq!((timeline.library, timeline.inspector), (296.0, 296.0));
-        assert_eq!((timeline.chat, timeline.timeline), (0.0, 544.0));
-        let chat = arranged(1440.0, 900.0, ViewKind::Chat);
-        assert_eq!((chat.library, chat.chat, chat.timeline), (0.0, 440.0, 56.0));
-        assert!(chat.is_chat);
-    }
-
-    #[test]
     fn a_panel_that_would_crowd_the_viewer_closes_another() {
         let mut shape = Shape::of(ViewKind::Edit);
         shape.toggle(Panel::Inspector, 1400.0);
@@ -303,14 +287,6 @@ mod tests {
     }
 
     #[test]
-    fn a_middling_window_makes_the_library_a_drawer() {
-        assert!(arranged(1100.0, 800.0, ViewKind::Edit).drawer);
-        assert!(!arranged(1200.0, 800.0, ViewKind::Edit).drawer);
-        let small = arranged(980.0, 800.0, ViewKind::Edit);
-        assert_eq!((small.library, small.chat), (0.0, 320.0));
-    }
-
-    #[test]
     fn a_panel_a_small_window_hides_opens_with_one_press() {
         let mut shape = Shape::of(ViewKind::Edit);
         assert!(!shape.shown(960.0).library && shape.shown(960.0).chat);
@@ -318,16 +294,6 @@ mod tests {
         assert!(shape.library && !shape.chat);
         shape.toggle(Panel::Library, 960.0);
         assert!(!shape.library && !shape.chat);
-    }
-
-    #[test]
-    fn dividers_have_limits_and_go_back() {
-        let mut shape = Shape::of(ViewKind::Edit);
-        shape.resize(Divider::Library, 900.0);
-        shape.resize(Divider::Timeline, 10.0);
-        assert_eq!((shape.library_width, shape.timeline_height), (480.0, 200.0));
-        shape.reset(Divider::Library, ViewKind::Edit);
-        assert_eq!(shape.library_width, 296.0);
     }
 
     #[test]

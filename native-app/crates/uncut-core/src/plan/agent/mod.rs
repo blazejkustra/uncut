@@ -22,7 +22,7 @@ pub use fixes::{FixedProblem, project_diff, refusal_fixes};
 pub use placement::{Placed, PlacementNote, expand_placement};
 pub use shaders::{ShaderDef, expand_shaders};
 pub use shapes::{op_shape, shape_hint, unknown_op};
-pub use subject::expand_subjects;
+pub use subject::{PlanLook, expand_subjects};
 pub use texts::expand_texts;
 
 use super::insert_text::PluginLooks;

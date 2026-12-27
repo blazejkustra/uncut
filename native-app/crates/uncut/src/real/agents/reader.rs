@@ -13,8 +13,11 @@ use uncut_ui::agent::{
 use uncut_ui::when::on_day;
 
 use super::cooling::cooling;
+use super::hand::hand;
+use super::screens::Screens;
 use super::turns::{Around, Times, agent_of, turn};
-use super::{message, models, requests};
+use super::{message, requests};
+use crate::models;
 
 const LONGEST_TITLE: usize = 36;
 
@@ -28,18 +31,17 @@ pub struct Reader {
     pub state: Option<wire::AgentState>,
     kept: HashMap<String, Kept>,
     times: Times,
-    /// When each chat of an agent began, oldest first.
-    starts: HashMap<String, Vec<String>>,
     /// The chat that shows, where it isn't the newest.
     shown: HashMap<String, String>,
     now: HashMap<String, Now>,
     asked: HashMap<String, Arc<Request>>,
+    screens: Screens,
     /// What this window sent, by the prompt that it became.
     sent: HashMap<String, (String, Vec<Chip>)>,
     pub skills: Vec<Skill>,
 }
 
-/// The chat before the first one that is known to have begun.
+/// The chat an agent begins with, which has no start.
 const FIRST_CHAT: &str = "first";
 
 impl Reader {
@@ -60,11 +62,11 @@ impl Reader {
         if is_plan_new {
             self.kept.clear();
         }
-        let state = self.whole(change);
-        for agent in state.agents.iter().flatten() {
-            self.note_start(agent);
+        for agent in change.state.agents.iter().flatten() {
+            self.leave_older_chat(agent);
+            self.screens.note(agent);
         }
-        self.state = Some(state);
+        self.state = Some(self.whole(change));
         is_other
     }
 
@@ -93,15 +95,11 @@ impl Reader {
         };
     }
 
-    fn note_start(&mut self, agent: &wire::AgentInfo) {
-        let Some(start) = &agent.thread_start else {
-            return;
-        };
-        let starts = self.starts.entry(agent.id.clone()).or_default();
-        if !starts.contains(start) {
-            starts.push(start.clone());
-            starts.sort();
-            self.shown.remove(&agent.id);
+    /// An agent that begins another chat shows that one.
+    fn leave_older_chat(&mut self, now: &wire::AgentInfo) {
+        let known = self.agent(&now.id).map(|it| &it.thread_start);
+        if known.is_some_and(|start| *start != now.thread_start) {
+            self.shown.remove(&now.id);
             self.kept.clear();
         }
     }
@@ -207,6 +205,7 @@ impl Reader {
             project: Some(state.dir.clone()),
             agents,
             plan: state.plan.as_deref().and_then(plan).map(Arc::new),
+            take: self.screens.allowed(&state),
             turns,
             models: models::all(),
             skills: self.skills.clone(),
@@ -225,7 +224,7 @@ impl Reader {
                 continue;
             }
             let around = Around {
-                chat: self.chat_of(&held.turn),
+                chat: chat_of(&held.turn, state),
                 undo: &held.undo,
                 intended: intended.unwrap_or_default(),
             };
@@ -243,12 +242,6 @@ impl Reader {
             turns.push(shown);
         }
         turns
-    }
-
-    fn chat_of(&self, turn: &wire::Turn) -> String {
-        let starts = self.starts.get(agent_of(turn)).into_iter().flatten();
-        let start = starts.rev().find(|start| **start <= turn.started_at);
-        start.map_or(FIRST_CHAT, String::as_str).to_string()
     }
 
     fn info(
@@ -285,6 +278,7 @@ impl Reader {
                 .as_ref()
                 .map(|text| Trouble::new(text.clone(), None)),
             now: self.now_of(agent, state),
+            hand: hand(agent, state),
         }
     }
 
@@ -331,21 +325,20 @@ impl Reader {
             on_day(&turn.turn.started_at, &ZonedDateTime::now())
         };
         let own = || turns.iter().filter(|turn| turn.agent == agent.id);
-        let starts = self.starts.get(&agent.id);
-        let starts = starts.into_iter().flatten().map(String::as_str);
-        let has_first = agent.thread_start.is_none() || own().any(|it| it.chat == FIRST_CHAT);
-        let ids = has_first.then_some(FIRST_CHAT).into_iter().chain(starts);
-        let chats = ids.filter_map(|id| {
+        let newest = agent.thread_start.as_deref().unwrap_or(FIRST_CHAT);
+        let begun_later = |id: &str| id != FIRST_CHAT;
+        let mut ids: Vec<&str> = own().map(|turn| turn.chat.as_str()).collect();
+        ids.sort_by_key(|id| (begun_later(id), *id));
+        ids.dedup();
+        ids.retain(|id| *id != newest);
+        ids.push(newest);
+        let chats = ids.into_iter().map(|id| {
             let first = own().find(|turn| turn.chat == id);
-            let is_newest = agent.thread_start.as_deref().unwrap_or(FIRST_CHAT) == id;
-            if first.is_none() && !is_newest {
-                return None;
-            }
-            Some(ChatInfo {
+            ChatInfo {
                 id: id.to_string(),
                 title: first.map_or("New chat".to_string(), |turn| title(turn)),
                 when: first.and_then(|turn| begun(&turn.id)).unwrap_or_default(),
-            })
+            }
         });
         chats.collect()
     }
@@ -366,6 +359,16 @@ impl Reader {
         }
         self.now.get(&agent.id).cloned()
     }
+}
+
+/// A turn from before it kept its chat belongs to the newest one, if it began after that did.
+fn chat_of(turn: &wire::Turn, state: &wire::AgentState) -> String {
+    let mut agents = state.agents.iter().flatten();
+    let agent = agents.find(|agent| agent.id == agent_of(turn));
+    let newest = agent.and_then(|agent| agent.thread_start.as_ref());
+    let newest = newest.filter(|start| **start <= turn.started_at);
+    let start = turn.thread_start.as_ref().or(newest);
+    start.map_or(FIRST_CHAT, String::as_str).to_string()
 }
 
 fn join(first: wire::Message, second: wire::Message) -> wire::Message {
@@ -417,6 +420,7 @@ fn context(used: &wire::ContextUse) -> Option<Context> {
         tools: used.system_tools,
         talk: used.conversation,
         message: used.message,
+        shortened_at: used.compact_at,
     })
 }
 

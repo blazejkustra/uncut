@@ -5,6 +5,7 @@ mod grades;
 mod grain;
 mod plate;
 mod recipe;
+mod seen;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
@@ -32,6 +33,8 @@ use grades::Grades;
 use grain::Grain;
 use plate::{Onto, Plate};
 use recipe::Recipe;
+use seen::SeenNow;
+pub(crate) use seen::seen_in;
 
 /// Pixels of a picture at its own size that a larger or smaller one reads beside its edges.
 const RESIZE_REACH: f64 = 4.0;
@@ -60,6 +63,7 @@ struct Kept {
     /// Keeps the frame's address from being used for another one, not its pixels.
     frame: Weak<Frame>,
     recipe: Recipe,
+    seen: SeenNow,
     shaders: Vec<ShaderUse>,
     seconds: f64,
     size: (f64, f64),
@@ -399,6 +403,7 @@ impl Clips {
             && kept.size == size
             && kept.wanted == wanted
             && kept.recipe == *recipe
+            && kept.seen == SeenNow::of(clip.layer)
             && kept.shaders == clip.layer.shaders
             && kept.seconds == clip.shader_seconds();
         kept.is_used = is_same;
@@ -419,6 +424,7 @@ impl Clips {
         let kept = Kept {
             frame: Arc::downgrade(clip.frame),
             recipe,
+            seen: SeenNow::of(clip.layer),
             shaders: clip.layer.shaders.clone(),
             seconds: clip.shader_seconds(),
             size,
@@ -549,6 +555,19 @@ impl Mixing {
             _ => finish.clamped(),
         }
     }
+}
+
+/// A finished picture of a clip, mixed with what is beneath it as the clip asks.
+pub(crate) fn lay_blended(
+    shop: &mut Workshop,
+    ground: &mut Ground,
+    picture: Region,
+    cover: Cover,
+    mode: BlendMode,
+) {
+    let mode = if ground.is_opaque { mode } else { BlendMode::Normal };
+    let mix = Mixing::of(mode, Part::Picture);
+    lay_mixed(shop, ground, picture, cover, mix);
 }
 
 fn lay_mixed(shop: &mut Workshop, ground: &mut Ground, picture: Region, cover: Cover, mix: Mixing) {

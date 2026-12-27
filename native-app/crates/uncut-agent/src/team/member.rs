@@ -8,6 +8,7 @@ use tokio_util::sync::CancellationToken;
 use uncut_protocol::agent::{AgentImage, AgentUi, ContextUse, ExportSpans, QueuedMessage, Turn};
 
 use super::cards::Card;
+use super::takes::Expected;
 use crate::chat::Bounds;
 use crate::cursor::Trail;
 use crate::limits::Limits;
@@ -28,6 +29,8 @@ pub(super) struct Member {
     pub session: Option<SessionId>,
     /// The first one is answered first.
     pub cards: VecDeque<Card>,
+    /// The recording that the window makes for it.
+    pub take: Option<Expected>,
     pub queued: Option<QueuedMessage>,
     /// The queued message came with the project. Only the user sends it.
     pub waits_for_user: bool,
@@ -170,6 +173,7 @@ impl Member {
             is_starting: false,
             session: None,
             cards: VecDeque::new(),
+            take: None,
             queued: None,
             waits_for_user: false,
             is_queue_saved: true,
@@ -206,6 +210,19 @@ impl Member {
             .iter_mut()
             .rev()
             .find(|held| held.turn.id == turn)
+    }
+
+    /// Turns from before they kept their chat are told apart by when it began, which is about to
+    /// change.
+    pub fn note_chat_of_old_turns(&mut self) {
+        let Some(start) = &self.thread_start else {
+            return;
+        };
+        let is_old = |turn: &Turn| turn.thread_start.is_none() && turn.started_at >= *start;
+        for held in self.turns.iter_mut().filter(|held| is_old(&held.turn)) {
+            held.is_saved = false;
+            Arc::make_mut(&mut held.turn).thread_start = Some(start.clone());
+        }
     }
 
     /// Changes a turn. It will be saved again.

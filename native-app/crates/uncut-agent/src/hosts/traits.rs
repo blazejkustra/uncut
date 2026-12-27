@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::Value;
+use uncut_core::plan::{Sighted, ToSee};
 use uncut_core::transcript::Speech;
 use uncut_model::{Id, Project};
 use uncut_protocol::Answer;
@@ -76,8 +77,8 @@ pub trait Analyzer: Send + Sync {
     fn shots(&self, edit: Edit, media: Id) -> Answer<Shots>;
     /// Measures what the project ducks under. What to tell the agent, or none when it was known.
     fn measure_ducking(&self, edit: Edit) -> Answer<Option<String>>;
-    /// Faces and subjects of a media, for the ops that follow them.
-    fn vision(&self, edit: Edit, media: String) -> Answer<Value>;
+    /// Looks at the footage for the ops that follow somebody or something in it.
+    fn see(&self, edit: Edit, to_see: ToSee) -> Answer<Sighted>;
 }
 
 /// A skill that a plugin brings, as the agents are told of it.

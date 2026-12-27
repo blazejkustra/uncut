@@ -1,0 +1,242 @@
+//! Takes on their way into the project, and devices through a stand-in for Argent.
+
+mod support;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::thread::sleep;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use support::talk::{Talk, call};
+use support::{Connection, Server, read_project};
+
+const PHONE: &str = "SIM-IPHONE-16";
+
+fn ffmpeg(arguments: &[&str], file: &Path) {
+    let made = Command::new("ffmpeg")
+        .args(["-v", "error", "-threads", "2", "-f", "lavfi"])
+        .args(arguments)
+        .args(["-threads", "2", "-filter_threads", "2"])
+        .arg(file)
+        .status()
+        .unwrap();
+    assert!(made.success());
+}
+
+fn picture(folder: &Path, name: &str, size: &str, seconds: f64) -> String {
+    let file = folder.join(name);
+    let source = format!("testsrc=size={size}:rate=30:duration={seconds}");
+    ffmpeg(&["-i", &source, "-pix_fmt", "yuv420p"], &file);
+    file.display().to_string()
+}
+
+fn sound(folder: &Path, name: &str, seconds: f64) -> String {
+    let file = folder.join(name);
+    let source = format!("sine=frequency=440:sample_rate=48000:duration={seconds}");
+    ffmpeg(&["-i", &source, "-c:a", "aac"], &file);
+    file.display().to_string()
+}
+
+struct Bench {
+    server: Server,
+    client: Connection,
+    film: PathBuf,
+}
+
+impl Bench {
+    fn new() -> Self {
+        let server = Server::start_with(|folder, mut options| {
+            let helpers = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test/helpers");
+            let program = helpers.join("fake-argent/argent");
+            options.agent_variables.set("ARGENT_BIN", program);
+            options
+                .agent_variables
+                .set("FAKE_ARGENT_LOG", folder.join("argent.log"));
+            options
+        });
+        let mut client = server.connect();
+        let film = server.film(&mut client);
+        Self {
+            server,
+            client,
+            film,
+        }
+    }
+
+    fn folder(&self, name: &str) -> PathBuf {
+        let folder = self.film.join("media/captures").join(name);
+        fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    fn items(&self) -> Vec<Value> {
+        let project = read_project(&self.film);
+        let tracks = project["tracks"].as_array().unwrap().iter();
+        let items = tracks.flat_map(|track| track["items"].as_array().unwrap().clone());
+        items.collect()
+    }
+
+    fn media(&self) -> Vec<Value> {
+        read_project(&self.film)["media"]
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    fn argent_did(&self) -> String {
+        fs::read_to_string(self.server.folder.path().join("argent.log")).unwrap()
+    }
+
+    fn enable_argent(&mut self) {
+        let plugins = self.client.ok("plugins.list", json!({}));
+        let plugins = plugins.as_array().unwrap().clone();
+        if let Some(plugin) = plugins.iter().find(|it| it["id"] == "argent.capture") {
+            assert_eq!(plugin["status"], "ready", "{plugin}");
+        }
+    }
+}
+
+#[test]
+fn a_take_with_four_files_goes_to_the_playhead_in_one_step() {
+    let mut bench = Bench::new();
+    let folder = bench.folder("Take 20261227-120000");
+    let part = |kind: &str, path: String| json!({ "kind": kind, "path": path, "offsetMs": 0.0, "device": "Desk" });
+    let parts = json!([
+        part("screen", picture(&folder, "screen.mp4", "1280x720", 2.0)),
+        part("camera", picture(&folder, "camera.mp4", "640x360", 2.0)),
+        part("voiceover", sound(&folder, "mic.m4a", 2.0)),
+        part("system", sound(&folder, "system.m4a", 2.0)),
+    ]);
+    let asked = json!({ "parts": parts, "placeAt": 30.0, "layout": "tl" });
+    let saved = bench.client.ok("capture.saveMulti", asked.clone());
+    assert_eq!(saved["items"].as_array().unwrap().len(), 4, "{saved}");
+    let items = bench.items();
+    assert_eq!(items.len(), 4);
+    for item in &items {
+        assert_eq!(item["start"], 30);
+        assert_eq!(item["duration"], 60);
+        assert_eq!(item["group"], saved["group"], "{item}");
+    }
+    let camera = saved["items"].as_array().unwrap().iter();
+    let camera = camera.clone().find(|it| it["kind"] == "camera").unwrap()["itemId"].clone();
+    let camera = items.iter().find(|item| item["id"] == camera).unwrap();
+    let place = &camera["transform"];
+    println!("camera {camera}");
+    assert!(place.is_object());
+    assert_eq!(bench.media().len(), 4);
+    let again = bench.client.error("capture.saveMulti", asked);
+    assert!(again["message"].as_str().unwrap().contains("already"));
+    bench.client.ok("project.undo", json!({}));
+    assert_eq!((bench.items().len(), bench.media().len()), (0, 0));
+}
+
+#[test]
+fn a_voiceover_is_named_and_files_from_elsewhere_are_refused() {
+    let mut bench = Bench::new();
+    let folder = bench.folder("");
+    let voice = sound(&folder, "Voiceover 20261227-120000.m4a", 1.5);
+    let asked = json!({ "path": voice, "kind": "voiceover", "device": "Desk", "placeAt": 12.0 });
+    let saved = bench.client.ok("capture.save", asked);
+    assert_eq!(saved["name"], "Voiceover 20261227-120000", "{saved}");
+    let items = bench.items();
+    assert_eq!(items[0]["id"], saved["itemId"]);
+    assert_eq!(
+        (&items[0]["start"], &items[0]["duration"]),
+        (&json!(12), &json!(45))
+    );
+    assert_eq!(bench.media()[0]["source"]["device"], "Desk");
+    let elsewhere = sound(bench.server.folder.path(), "other.m4a", 1.0);
+    let asked = json!({ "path": elsewhere, "kind": "voiceover" });
+    let refused = bench.client.error("capture.save", asked);
+    assert!(
+        refused["message"]
+            .as_str()
+            .unwrap()
+            .contains("media/captures"),
+        "{refused}"
+    );
+    fs::write(folder.join("broken.mp4"), "no film").unwrap();
+    let asked = json!({ "path": folder.join("broken.mp4"), "kind": "screen" });
+    bench.client.error("capture.save", asked);
+    assert_eq!(bench.media().len(), 1);
+}
+
+#[test]
+fn argent_lists_starts_and_records_devices() {
+    let mut bench = Bench::new();
+    bench.enable_argent();
+    fs::create_dir_all(bench.film.join("captures")).unwrap();
+    let state = bench.client.ok("capture.devices", json!({}));
+    assert_eq!(state["installed"], true, "{state}");
+    let devices = state["devices"].as_array().unwrap().clone();
+    let of = |id: &str| devices.iter().find(|it| it["id"] == id).unwrap().clone();
+    assert_eq!(of(PHONE)["recordable"], true);
+    assert_eq!(of("SIM-IPAD-OFF")["bootable"], true);
+    let booted = bench
+        .client
+        .ok("capture.boot", json!({ "device": "SIM-IPAD-OFF" }));
+    assert_eq!(booted["device"], "SIM-IPAD-OFF");
+
+    let options =
+        json!({ "showTouches": true, "maxSeconds": 20.0, "orientation": "LandscapeLeft" });
+    let asked = json!({ "device": PHONE, "options": options });
+    bench.client.ok("capture.start", asked.clone());
+    assert_eq!(
+        bench.client.error("capture.start", asked)["reason"],
+        "failed"
+    );
+    let state = bench.client.ok("capture.devices", json!({}));
+    assert_eq!(state["recording"][0]["device"], PHONE);
+    sleep(Duration::from_secs(2));
+    let take = bench.client.ok("capture.stop", json!({ "device": PHONE }));
+    assert!(take["seconds"].as_f64().unwrap() > 1.0, "{take}");
+    let media = bench.media();
+    assert_eq!(media.len(), 1);
+    assert_eq!(
+        media[0]["source"]["module"], "argent.capture",
+        "{}",
+        media[0]
+    );
+    let path = media[0]["path"].as_str().unwrap();
+    assert!(path.starts_with("media/captures/"), "{path}");
+    assert!(bench.film.join(path).is_file());
+    let did = bench.argent_did();
+    assert!(did.contains("LandscapeLeft"));
+    assert!(!did.contains("forbidden"), "{did}");
+}
+
+#[test]
+fn an_agent_gets_the_screen_that_the_user_let_it_record() {
+    let asked = json!({ "source": "Recipes", "seconds": 2, "withMic": true });
+    let mut talk = Talk::new(&json!([[call("screen_record", asked)]]), &[]);
+    let sent = json!({ "prompt": "Record it", "access": "auto" });
+    let turn = talk.client.ok("agent.send", sent)["turnId"].clone();
+    let state = talk.state(|state| state["agents"][0]["approval"]["screen"].is_object());
+    let card = state["agents"][0]["approval"].clone();
+    assert_eq!(
+        card["text"],
+        "Record \"Recipes\" for 2 s with the microphone"
+    );
+    let answer = json!({ "id": card["id"], "allow": true });
+    talk.client.ok("agent.approve", answer);
+    talk.state(|state| state["agents"][0]["screenTake"] == card["id"]);
+    let folder = talk.film.join("media/captures/Take 20261227-120000");
+    fs::create_dir_all(&folder).unwrap();
+    let screen = picture(&folder, "screen.mp4", "640x360", 2.0);
+    sound(&folder, "mic.m4a", 2.0);
+    let take = json!({ "id": card["id"], "path": screen, "source": "Recipes" });
+    talk.client.ok("agent.screenTake", take);
+    let turn = turn.as_str().unwrap();
+    assert_eq!(talk.over(turn)["status"], "done");
+    let answer = talk.answers().remove(0);
+    assert!(!answer.is_refused, "{answer:?}");
+    let answer = answer.json();
+    assert_eq!(answer["frames"], 60, "{answer}");
+    assert!(answer["microphone"]["id"].is_string(), "{answer}");
+    let count = |talk: &Talk| read_project(&talk.film)["media"].as_array().unwrap().len();
+    assert_eq!(count(&talk), 2);
+    talk.client.ok("agent.undoTurn", json!({ "turnId": turn }));
+    assert_eq!(count(&talk), 0);
+}

@@ -10,7 +10,7 @@ use uncut_model::{Item, ItemType, ModuleUse, TimedModule, Track, Transform};
 use super::effects::{CROP, MASK, Param};
 use super::{Slot, Value};
 use crate::timeline::board::{Board, Clip};
-use crate::timeline::plan::sound_of;
+use crate::timeline::plan::{move_option, sound_of};
 
 /// The frame of the item under the playhead, or the nearest it has.
 pub fn local_frame(clip: &Clip, frame: f64) -> f64 {
@@ -145,6 +145,11 @@ pub fn read(board: &Board, clip: &Clip, value: Value, frame: f64) -> f64 {
         Value::FadeOut => item.fade_out.unwrap_or(0.0),
         Value::TransitionLength => frames(item.transition_in.as_ref()),
         Value::AnimationLength(slot) => frames(animation(item, slot)),
+        Value::ZoomSize(_) | Value::Pulse | Value::Wiggle => {
+            let (slot, key, unit) = value.move_option().unwrap_or((Slot::Loop, "", 1.0));
+            let own = move_option(item, slot, key).and_then(Json::as_f64);
+            own.map_or(value.shape().default.unwrap_or(0.0), |it| tidy(it / unit))
+        }
         Value::Effect(param) if param.module == MASK => mask_now(board, clip, param, frame),
         Value::Effect(param) => param_now(item.effects.as_deref(), param),
         Value::TrackEffect(param) => {
@@ -169,6 +174,10 @@ fn read_box(board: &Board, clip: &Clip, value: Value, frame: f64) -> f64 {
         Value::Scale => percent(now.scale).round(),
         Value::Opacity => percent(now.opacity).round(),
         Value::Radius => now.radius.round(),
+        Value::Rotation => {
+            let transform = clip.item.transform.as_ref();
+            transform.and_then(|it| it.rotate).unwrap_or(0.0)
+        }
         _ => 0.0,
     }
 }

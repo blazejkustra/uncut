@@ -23,7 +23,7 @@ pub(super) struct Encoded(pub CFRetained<CMSampleBuffer>);
 unsafe impl Send for Encoded {}
 
 /// 48 kHz stereo in floats.
-pub(super) struct SoundFormat(CFRetained<CMFormatDescription>);
+pub(crate) struct SoundFormat(CFRetained<CMFormatDescription>);
 
 // SAFETY: a format description never changes and is counted atomically.
 unsafe impl Send for SoundFormat {}

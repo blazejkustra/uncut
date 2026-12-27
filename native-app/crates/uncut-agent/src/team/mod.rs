@@ -21,6 +21,7 @@ mod send;
 mod sessions;
 mod start;
 mod stop;
+mod takes;
 mod times;
 mod tools;
 mod undo;
@@ -28,7 +29,7 @@ mod undo;
 use std::collections::HashMap;
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -36,10 +37,10 @@ use std::time::{Duration, Instant};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 use uncut_protocol::agent::{AgentPlan, AgentState};
-use uncut_protocol::{Answer, Refusal};
+use uncut_protocol::{Answer, ProjectSkillsAsk, Refusal};
 
 use crate::bridge::Socket;
-use crate::claude_skills::InstalledPlugin;
+use crate::claude_skills::{self, ClaudeSkill, InstalledPlugin};
 use crate::environment::Environment;
 use crate::hosts::{Hosts, ProjectView};
 use crate::message::names::Names;
@@ -163,6 +164,31 @@ impl Agents {
             .name("uncut-agents".to_string())
             .spawn(move || team.run(waiting))?;
         Ok((agents, thread))
+    }
+
+    /// The skills of the user's Claude Code for a project, and the project's own that wait for a yes.
+    pub async fn claude_skills(
+        &self,
+        project: Option<&Path>,
+    ) -> (Vec<ClaudeSkill>, Option<ProjectSkillsAsk>) {
+        let plugins = self.shared.plugins_known();
+        self.shared.skills_with(plugins, project).await
+    }
+
+    /// Keeps the user's answer for the project's skills as they were shown. False when they changed.
+    pub async fn answer_project_skills(
+        &self,
+        project: &Path,
+        key: &str,
+        load: bool,
+    ) -> io::Result<bool> {
+        let project = project.canonicalize()?;
+        let asked = self.shared.skills_with(Vec::new(), Some(&project)).await.1;
+        if asked.is_none_or(|asked| asked.key != key) {
+            return Ok(false);
+        }
+        let data_folder = &self.shared.options.data_folder;
+        claude_skills::answer(data_folder, &project, key, load).map(|()| true)
     }
 
     /// Ends every agent's program. The thread ends after it.

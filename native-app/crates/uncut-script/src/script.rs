@@ -120,6 +120,22 @@ impl Script {
         &self.graphic
     }
 
+    /// What it is drawn with: its own `props` and over them those of the item.
+    pub fn props(&self) -> serde_json::Map<String, serde_json::Value> {
+        let read = |ctx: &Ctx| -> Result<String, String> {
+            let read = || -> rquickjs::Result<Option<rquickjs::String>> {
+                let props: Value = self.info.clone().restore(ctx)?.get("props")?;
+                ctx.json_stringify(props)
+            };
+            let json = read().catch(ctx).map_err(explained)?;
+            let json = json.map(|json| json.to_string());
+            json.unwrap_or(Ok("{}".to_owned())).map_err(|it| it.to_string())
+        };
+        let json = self.sandbox.within(self.patience.most(), read);
+        let props = json.ok().and_then(|json| serde_json::from_str(&json).ok());
+        props.unwrap_or_default()
+    }
+
     /// The nodes at a moment, in seconds from the graphic's start.
     pub fn evaluate(&self, seconds: f64) -> Result<Drawn, ScriptError> {
         let run = |ctx: &Ctx| self.run(ctx, seconds);

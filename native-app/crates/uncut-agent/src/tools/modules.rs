@@ -3,16 +3,15 @@
 use serde_json::{Map, Value, json};
 use uncut_compat::json::is_truthy;
 use uncut_compat::text::utf16_len;
+use uncut_protocol::agent::TurnEdit;
 
 use super::{Call, ToolAnswer, ToolPart, arguments};
-use crate::hosts::{Edit, PluginCall, PluginSaid, WrittenShader};
+use crate::hosts::{Edit, PluginAnswered, PluginCall, PluginSaid, WrittenShader};
 use crate::js::head;
 
 pub(super) const NOT_HERE: &str = "Nothing here knows the modules and plugins.";
 const LONGEST_PURPOSE: usize = 90;
 const MORE: &str = r#"modules_list {"kind": "effect"} gives that kind's modules with their params; {"ids": ["effect.color"]} gives just those, whole (a plugin with what it contributes)."#;
-const NO_RECORDINGS: &str =
-    "This build of Uncut can't bring in what a plugin records yet, so the project didn't change.";
 /// What the index leaves out of a plugin: they come with its kind or its id.
 const DETAILS: [&str; 5] = [
     "contributes",
@@ -178,12 +177,17 @@ pub async fn of_plugin(name: &str, call: Call) -> Option<ToolAnswer> {
         tool: name.to_owned(),
         arguments: call.arguments,
         folder: call.view.folder,
+        opening: call.view.opening,
+        turn: call.caller.turn().to_string(),
         work: call.caller.work().clone(),
     };
     let answered = match host.call_plugin(asked).await {
         Ok(answered) => answered?,
         Err(refusal) => return Some(ToolAnswer::refused(refusal.message)),
     };
+    if let Some(edit) = edit_of(&answered) {
+        call.caller.note_edit(edit, true).await;
+    }
     let parts = answered.said.into_iter().map(|said| match said {
         PluginSaid::Text(text) => ToolPart::Text(text),
         PluginSaid::Picture { kind, data } => ToolPart::Encoded { kind, data },
@@ -192,11 +196,26 @@ pub async fn of_plugin(name: &str, call: Call) -> Option<ToolAnswer> {
         parts: parts.collect(),
         is_error: answered.is_error,
     };
-    if answered.has_recorded && !answer.is_error {
-        answer.parts.push(ToolPart::Text(NO_RECORDINGS.to_owned()));
-        answer.is_error = true;
+    match answered.recorded {
+        Some(Ok(recorded)) => answer.parts.push(ToolPart::Text(recorded.note.to_string())),
+        Some(Err(why)) => {
+            answer.parts.push(ToolPart::Text(why));
+            answer.is_error = true;
+        }
+        None => {}
     }
     Some(answer)
+}
+
+fn edit_of(answered: &PluginAnswered) -> Option<TurnEdit> {
+    let recorded = answered.recorded.as_ref()?.as_ref().ok()?;
+    Some(TurnEdit {
+        revision: recorded.revision?,
+        summary: recorded.summary.clone(),
+        lines: vec![recorded.summary.clone()],
+        at: None,
+        media: recorded.added.clone().map(|id| vec![id]),
+    })
 }
 
 #[cfg(test)]

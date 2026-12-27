@@ -8,6 +8,7 @@ mod luts;
 mod names;
 mod place;
 mod subtitles;
+mod takes;
 mod timelines;
 
 use std::io;
@@ -28,6 +29,8 @@ use uncut_protocol::{
 use uuid::Uuid;
 
 pub(crate) use adopt::{Adopted, Adoption, NotAdopted};
+pub(crate) use adopt::stored_path;
+pub(crate) use takes::{AddedTake, NewTake, TakeFile};
 
 use crate::refusals;
 use crate::service::{Hub, OpeningId, Order, ProjectThread};

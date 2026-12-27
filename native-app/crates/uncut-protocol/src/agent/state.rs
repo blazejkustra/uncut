@@ -67,6 +67,19 @@ pub struct TurnUndo {
     pub redo: Option<RedoState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub redo_reason: Option<String>,
+    /// The revisions of its edits that were taken back alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub undone_edits: Vec<i64>,
+    /// Its edits that can't be taken back alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needed_edits: Vec<NeededEdit>,
+}
+
+/// An edit that others build on.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NeededEdit {
+    pub revision: i64,
+    pub reason: String,
 }
 
 impl TurnUndo {
@@ -76,6 +89,8 @@ impl TurnUndo {
             reason: None,
             redo: None,
             redo_reason: None,
+            undone_edits: Vec::new(),
+            needed_edits: Vec::new(),
         }
     }
 

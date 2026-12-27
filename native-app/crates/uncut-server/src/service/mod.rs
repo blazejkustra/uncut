@@ -30,13 +30,15 @@ pub(crate) use project_thread::ProjectThread;
 
 use crate::agents::{self, AgentDesk};
 use crate::analyses::{self, Analyses};
+use crate::capture::Captures;
 use crate::copies::{self, Copies};
-use crate::exports::Exports;
+use crate::exports::{Drawer, Exports};
 use crate::footage::Footage;
 use crate::footage_search::FootageIndex;
 use crate::generate::{self, KeyPlace, Making};
 use crate::heard_sounds::HeardSounds;
 use crate::imports::Imports;
+use crate::library_pictures::LibraryPictures;
 use crate::link_imports::LinkImports;
 use crate::plugins::{self, Programs};
 use crate::recent_media::RecentMediaIndex;
@@ -87,6 +89,7 @@ pub struct Service {
 /// What the methods work with.
 pub(crate) struct Core {
     pub version: String,
+    pub data_folder: PathBuf,
     pub project: ProjectThread,
     pub shown: Arc<Shown>,
     pub imports: Imports,
@@ -99,6 +102,7 @@ pub(crate) struct Core {
     pub sounds: Arc<Sounds>,
     pub recent_media: Arc<RecentMediaIndex>,
     pub footage: Arc<FootageIndex>,
+    pub captures: Arc<Captures>,
     pub links: Arc<LinkImports>,
     pub runtime: Handle,
 }
@@ -168,6 +172,7 @@ fn plugin_places() -> Places {
 
 impl Service {
     pub fn start(options: Options) -> io::Result<Self> {
+        let data_folder = options.data_folder.clone();
         let runtime = Builder::new_multi_thread()
             .worker_threads(WORKERS)
             .max_blocking_threads(BLOCKING_WORKERS)
@@ -197,6 +202,10 @@ impl Service {
             order: &order,
             makes_small: options.makes_small_copies,
         })?;
+        let drawer = Drawer {
+            program: options.export_worker.clone(),
+            tools_path: options.tools_path.clone(),
+        };
         let (exports, export_thread) = Exports::start(
             Arc::clone(&copies),
             tools.clone(),
@@ -227,6 +236,12 @@ impl Service {
         index.follow(&analyses, runtime.handle());
         let recent_media = RecentMediaIndex::new(&options.data_folder, Arc::clone(&shown));
         let links = LinkImports::new(Arc::clone(&plugins), Arc::clone(&programs), &order);
+        let captures = Captures::new(
+            &plugins,
+            Arc::clone(&programs),
+            tools.clone(),
+            project.clone(),
+        );
         let keys = options.key_place.store();
         let sounds = Sounds::new(sounds::Start {
             data_folder: &options.data_folder,
@@ -241,6 +256,7 @@ impl Service {
             addresses: options.service_addresses,
             keys,
             tools: tools.clone(),
+            drawer,
             project: project.clone(),
             order: &order,
         });
@@ -255,8 +271,10 @@ impl Service {
             order: &order,
             runtime: runtime.handle(),
             analyses: &analyses,
+            copies: &copies,
         })?;
         let core = Arc::new(Core {
+            data_folder,
             version: options.version,
             project,
             shown,
@@ -270,6 +288,7 @@ impl Service {
             sounds: Arc::new(sounds),
             recent_media: Arc::new(recent_media),
             footage: index,
+            captures,
             links,
             runtime: runtime.handle().clone(),
         });
@@ -298,6 +317,13 @@ impl Service {
     /// The files of the library's sounds, to hear them before they are used.
     pub fn heard_sounds(&self) -> HeardSounds {
         HeardSounds::new(Arc::clone(&self.core.sounds), self.core.runtime.clone())
+    }
+
+    /// The pictures of recent media and of moments in footage.
+    pub fn library_pictures(&self) -> LibraryPictures {
+        let (recent, footage) = (&self.core.recent_media, &self.core.footage);
+        let runtime = self.core.runtime.clone();
+        LibraryPictures::new(Arc::clone(recent), Arc::clone(footage), runtime)
     }
 
     /// Makes the analyses that run and the copies that are made stand still while playback needs the

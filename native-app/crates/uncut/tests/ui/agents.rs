@@ -247,11 +247,11 @@ fn a_question_is_answered_by_choice_in_words_and_by_skipping() {
     assert!(said[3].contains("Like a postcard"), "{}", said[3]);
 }
 
-fn command(line: &str) -> Value {
+pub fn command(line: &str) -> Value {
     json!({ "builtin": "Bash", "args": { "command": line }, "result": "ok" })
 }
 
-fn decisions(studio: &Studio) -> Vec<Value> {
+pub fn decisions(studio: &Studio) -> Vec<Value> {
     let results = studio.results().into_iter();
     let decided = results.filter(|it| it["builtin"] == "Bash");
     decided.map(|it| it["decision"].clone()).collect()
@@ -362,6 +362,18 @@ fn a_full_chat_is_compacted() {
     say(&mut app, "Two");
     until(&mut app, "two", are_over(2));
     app.until("nearly full", |app| app.says("Context 9"));
+    let at = field(&mut app);
+    app.click(at);
+    app.write("And shorter");
+    let tree = app.tree();
+    let ring = tree.iter().find(|it| {
+        it["name"]
+            .as_str()
+            .is_some_and(|name| name.starts_with("Context "))
+    });
+    let about = ring.unwrap()["help"].as_str().unwrap();
+    assert!(about.contains("Your draft adds about"), "{about}");
+    assert!(about.contains("shortens the chat at 195k"), "{about}");
     let ring = named(&mut app, "Context ");
     app.click(ring);
     app.picture("agent-context");
@@ -408,13 +420,20 @@ fn chats_and_agents_live_beside_each_other() {
     let switch = named(&mut app, "Agent, ");
     app.click(switch);
     app.press("New agent");
+    app.press("Graphics");
     until(&mut app, "the other agent", |state| {
         state["chat"]["agents"] == 2 && state["chat"]["agent"] != first
     });
+    assert_eq!(app.state_now()["chat"]["agent"], "Graphics");
     say(&mut app, "Make the picture better");
     until(&mut app, "the picture", |state| {
         last(state)["text"] == "Working on the picture."
     });
+    let told = studio.prompts().last().unwrap()["prompt"].to_string();
+    assert!(
+        told.contains("Your focus: text, titles, graphics"),
+        "{told}"
+    );
     let switch = named(&mut app, "Agent, ");
     app.click(switch);
     app.picture_now("agent-two-agents");
@@ -437,11 +456,11 @@ fn codex_edits_asks_and_says_its_limits() {
     let studio = Studio::new(&plan);
     let mut app = studio.open();
     ready(&mut app);
-    choose(&mut app, "Model, ", "GPT-6 Astra");
+    choose(&mut app, "Model, ", "GPT-6.2 Astra");
     say(&mut app, "Give it a title");
     let state = until(&mut app, "the end", are_over(1));
     assert!(answered(&state, "Added by Codex."), "{}", last(&state));
-    assert_eq!(last(&state)["model"], "GPT-6 Astra");
+    assert_eq!(last(&state)["model"], "GPT-6.2 Astra");
     assert!(studio.film().contains("Harbour"));
     say(&mut app, "Install something");
     until(&mut app, "the request", asks);
@@ -454,8 +473,8 @@ fn codex_edits_asks_and_says_its_limits() {
     assert!(app.says("Codex usage limit reached"));
     app.picture("agent-codex-limit");
     app.press("Switch model");
-    app.press("Sonnet 5.5");
-    assert_eq!(app.state()["chat"]["nextModel"], "Sonnet 5.5");
+    app.press("Sonnet 5.6");
+    assert_eq!(app.state()["chat"]["nextModel"], "Sonnet 5.6");
 }
 
 #[test]

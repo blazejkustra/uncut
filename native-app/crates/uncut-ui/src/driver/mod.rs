@@ -14,8 +14,9 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyWindowHandle, App, AsyncApp, Entity, ExternalPaths, FileDropEvent, Global, OwnedMenu,
-    OwnedMenuItem, PlatformInput, Window, point, px,
+    AnyWindowHandle, App, AsyncApp, ClipboardEntry, ClipboardItem, Entity, ExternalPaths,
+    FileDropEvent, Global, Image, ImageFormat, OwnedMenu, OwnedMenuItem, PlatformInput, Window,
+    point, px,
 };
 use image::RgbaImage;
 use serde::Deserialize;
@@ -25,7 +26,7 @@ use crate::app::host_of_app;
 use crate::host::{WindowHost, WindowView};
 use crate::settings::Settings;
 use crate::shell::Shell;
-
+use crate::shell::record::Bar;
 
 pub use requests::Watched;
 
@@ -108,6 +109,15 @@ enum Order {
         #[serde(default)]
         hovers: bool,
     },
+    /// Pastes into the composer what Finder or a screenshot would leave on the clipboard, which
+    /// stays the user's.
+    Paste {
+        #[serde(default)]
+        paths: Vec<String>,
+        /// A PNG file whose picture is pasted without its path.
+        #[serde(default)]
+        picture: Option<String>,
+    },
     Resize {
         width: f64,
         height: f64,
@@ -169,6 +179,7 @@ fn one() -> isize {
 #[derive(Clone)]
 enum Shown {
     Project(Entity<Shell>),
+    Recorder(Entity<Bar>),
     Settings(Entity<Settings>),
 }
 
@@ -176,6 +187,7 @@ impl Shown {
     fn state(&self, window: &mut Window, cx: &mut App) -> Value {
         match self {
             Self::Project(shell) => shell.update(cx, |shell, cx| state::of(shell, window, cx)),
+            Self::Recorder(bar) => bar.read(cx).state(cx),
             Self::Settings(settings) => state::of_settings(settings.read(cx), cx),
         }
     }
@@ -183,6 +195,7 @@ impl Shown {
     fn is_waiting(&self, cx: &App) -> bool {
         match self {
             Self::Project(shell) => state::is_waiting(shell.read(cx), cx),
+            Self::Recorder(_) => false,
             Self::Settings(_) => false,
         }
     }
@@ -190,6 +203,7 @@ impl Shown {
     fn draws(&self, cx: &App) -> Value {
         match self {
             Self::Project(shell) => state::draws(shell.read(cx), cx),
+            Self::Recorder(_) => json!({}),
             Self::Settings(settings) => json!({ "window": settings.read(cx).draws }),
         }
     }
@@ -197,6 +211,7 @@ impl Shown {
     fn picture(&self, window: &mut Window, cx: &mut App) -> Result<RgbaImage, String> {
         match self {
             Self::Project(shell) => shell.update(cx, |shell, cx| picture::of(shell, window, cx)),
+            Self::Recorder(_) => picture::plain(window),
             Self::Settings(_) => picture::plain(window),
         }
     }
@@ -224,6 +239,11 @@ pub fn add_window(shell: &Entity<Shell>, view: WindowView, window: &Window, cx: 
 pub fn add_settings(settings: &Entity<Settings>, view: WindowView, window: &Window, cx: &mut App) {
     let host = host_of_app(cx);
     add(Shown::Settings(settings.clone()), host, view, window, cx);
+}
+
+pub fn add_recorder(bar: &Entity<Bar>, view: WindowView, window: &Window, cx: &mut App) {
+    let host = host_of_app(cx);
+    add(Shown::Recorder(bar.clone()), host, view, window, cx);
 }
 
 fn add(shown: Shown, host: Rc<dyn WindowHost>, view: WindowView, window: &Window, cx: &mut App) {
@@ -327,6 +347,7 @@ impl Driven {
                 paths,
                 hovers,
             } => self.drop_files((x, y), &paths, hovers, cx)?,
+            Order::Paste { paths, picture } => self.paste(&paths, picture.as_deref(), cx)?,
             Order::Resize { width, height } => hands.resize(width, height),
             Order::Motion { on } => cx.update(|cx| cx.set_reduce_motion(!on)),
             Order::LeaveField => self.see(cx, |_, window, cx| window.blur(cx))?,
@@ -526,6 +547,29 @@ impl Driven {
             })?;
         }
         Ok(())
+    }
+
+    fn paste(
+        &self,
+        paths: &[String],
+        picture: Option<&str>,
+        cx: &mut AsyncApp,
+    ) -> Result<(), String> {
+        let files = paths.iter().map(Into::into).collect();
+        let mut entries = vec![ClipboardEntry::ExternalPaths(ExternalPaths(files))];
+        if let Some(picture) = picture {
+            let bytes = std::fs::read(picture).map_err(|error| error.to_string())?;
+            let picture = Image::from_bytes(ImageFormat::Png, bytes);
+            entries = vec![ClipboardEntry::Image(picture)];
+        }
+        let item = ClipboardItem { entries };
+        self.see(cx, |shown, _, cx| {
+            if let Shown::Project(shell) = shown {
+                shell.read(cx).composer(cx).update(cx, |composer, cx| {
+                    composer.paste(&item, cx);
+                });
+            }
+        })
     }
 
     /// Chooses an item of the menu bar, as long as macOS would let the user.

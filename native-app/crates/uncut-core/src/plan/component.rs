@@ -1,8 +1,10 @@
+use std::collections::HashSet;
+
 use serde_json::{Value, json};
 use uncut_compat::json::number;
 use uncut_compat::number::round;
 use uncut_model::timeline::main_end;
-use uncut_model::{Canvas, Frame, Object, TrackKind};
+use uncut_model::{Canvas, Frame, Id, Object, Op, TrackKind};
 
 use super::background::Added;
 use super::desk::Desk;
@@ -28,6 +30,18 @@ pub struct NewComponent {
     /// Of a drawing among the stickers.
     pub name: Option<String>,
 }
+
+/// A scene script in the project's folder, to add as a graphic.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NewGraphic {
+    pub src: String,
+    pub name: String,
+    pub props: Object,
+    /// What the id of the item is made from.
+    pub id_base: String,
+}
+
+const GRAPHIC_SECONDS: f64 = 3.0;
 
 /// How long a new component lasts.
 fn seconds_of(component: &str) -> f64 {
@@ -134,31 +148,69 @@ impl Desk {
         if is_full && start == main_end(project) && main.locked != Some(true) {
             ops.push(fields.insert_on(&main.id));
         } else {
-            let above = &project.tracks[..main_lane];
-            let texts = above
-                .iter()
-                .rposition(|track| track.kind == TrackKind::Text);
-            let first = texts.map_or(0, |lane| lane + 1);
-            let free = above[first..].iter().find(|track| {
-                track.kind == TrackKind::Video
-                    && track.locked != Some(true)
-                    && is_free(track, start, duration)
-            });
-            let track = free.map(|track| track.id.clone()).unwrap_or_else(|| {
-                let new = NewTrack {
-                    id: unique_id("overlay", &mut taken),
-                    kind: TrackKind::Video,
-                    name: self.next_overlay(),
-                };
-                ops.push(new.at(first));
-                new.id
-            });
+            let track = self.overlay_for(start, duration, main_lane, &mut taken, &mut ops);
             ops.push(fields.number("start", start).insert_on(&track));
         }
         Ok(Added {
             plan: Plan::new(ops, new.summary(manifest)),
             item: id,
             start,
+        })
+    }
+
+    /// Adds a graphic over the whole canvas at the playhead, over the footage and under the texts.
+    pub fn add_graphic(&self, new: &NewGraphic, playhead: Frame) -> Planned<Added> {
+        let main_lane = self.main_lane();
+        let main_lane = main_lane.ok_or("This project has no main track.")?;
+        let start = playhead.floor().max(0.0);
+        let duration = round(GRAPHIC_SECONDS * self.fps());
+        let mut taken = taken_ids(self.project());
+        let id = unique_id(&new.id_base, &mut taken);
+        let mut ops = Vec::new();
+        let track = self.overlay_for(start, duration, main_lane, &mut taken, &mut ops);
+        let item = Fields::new()
+            .text("id", &id)
+            .text("type", "graphic")
+            .text("src", &new.src)
+            .text("name", &new.name)
+            .number("start", start)
+            .number("duration", duration)
+            .value("props", new.props.clone().into());
+        ops.push(item.insert_on(&track));
+        Ok(Added {
+            plan: Plan::new(ops, format!("Add {}", new.name.to_lowercase())),
+            item: id,
+            start,
+        })
+    }
+
+    /// The first track over the footage and under the texts with room, or a new one.
+    fn overlay_for(
+        &self,
+        start: Frame,
+        duration: Frame,
+        main_lane: usize,
+        taken: &mut HashSet<String>,
+        ops: &mut Vec<Op>,
+    ) -> Id {
+        let above = &self.project().tracks[..main_lane];
+        let texts = above
+            .iter()
+            .rposition(|track| track.kind == TrackKind::Text);
+        let first = texts.map_or(0, |lane| lane + 1);
+        let free = above[first..].iter().find(|track| {
+            track.kind == TrackKind::Video
+                && track.locked != Some(true)
+                && is_free(track, start, duration)
+        });
+        free.map(|track| track.id.clone()).unwrap_or_else(|| {
+            let new = NewTrack {
+                id: unique_id("overlay", taken),
+                kind: TrackKind::Video,
+                name: self.next_overlay(),
+            };
+            ops.push(new.at(first));
+            new.id
         })
     }
 

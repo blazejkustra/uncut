@@ -79,7 +79,7 @@ pub struct Row {
     pub parent: Option<i64>,
     /// The state and the log start here.
     pub is_boundary: bool,
-    /// The turn this revision undid.
+    /// The turn this revision undid, or what `one_edit` says for a single edit.
     pub undo_turn: Option<String>,
     /// Patches between this state and the nearest snapshot.
     pub depth: i64,
@@ -106,6 +106,21 @@ impl Row {
             depth: row.get("depth")?,
             is_stored: row.get("stored")?,
         })
+    }
+}
+
+const ONE_EDIT: &str = "edit:";
+
+/// What a row that undid a single edit says in place of a turn.
+pub fn one_edit(revision: i64) -> String {
+    format!("{ONE_EDIT}{revision}")
+}
+
+impl Row {
+    /// The revision of the edit that this row took back alone.
+    pub(super) fn undone_edit(&self) -> Option<i64> {
+        let undone = self.undo_turn.as_ref()?;
+        undone.strip_prefix(ONE_EDIT)?.parse().ok()
     }
 }
 

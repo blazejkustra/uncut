@@ -7,13 +7,24 @@ use serde_json::Value;
 use uncut_model::{Id, Op, Project};
 
 use crate::agent::{
-    AgentAt, AgentInfo, AgentPlan, AgentState, AgentStateChange, CardAccepted, CardReply,
+    AgentAt, AgentInfo, AgentPlan, AgentState, AgentStateChange, CardAccepted, CardReply, EditAt,
     MessageSent, NewAgent, PlanChange, Restored, ScreenTake, SendMessage, ThreadStarted, TurnAt,
     WhichAgent,
 };
 use crate::analysis::{
     AnalysisAt, AnalysisJob, AnalysisResult, AnalysisStarted, Analyze, AnyModel, CachedAnalysis,
     SaveSubtitles, SavedSubtitles, TranscriptionState, WhichModel,
+};
+use crate::brand::{
+    AddBrandFile, BrandActive, BrandFileAdded, BrandImported, BrandState, ImportBrand, SaveKit,
+    SaveSkill, TrustSkills, WhichBrand,
+};
+use crate::templates::{
+    SaveFilm, SaveTemplate, TemplateFilled, TemplateInfo, UseFilm, WhichTemplate,
+};
+use crate::capture::{
+    BootedDevice, CaptureStarted, CaptureState, RecordFlow, SaveMulti, SaveTake, SavedMulti,
+    SavedTake, StartCapture, WhichDevice,
 };
 use crate::client::{Feed, Method};
 use crate::copies::ProxyState;
@@ -39,6 +50,7 @@ use crate::plugins::{
 use crate::recent_media::{
     RecentMediaFound, RecentMediaImported, RecentMediaSearch, WhichRecentMedia,
 };
+use crate::vision::{Reframe, TrackObject, TrackedItem, VisionEdited};
 
 macro_rules! methods {
     ($($name:ident = $wire:literal, $input:ty => $output:ty;)*) => {
@@ -55,7 +67,21 @@ macro_rules! methods {
 
 methods! {
     ServerHello = "server.hello", Nothing => ServerInfo;
-    BrandGet = "brand.get", Nothing => serde_json::Value;
+    BrandGet = "brand.get", Nothing => BrandState;
+    BrandSaveKit = "brand.saveKit", SaveKit => BrandState;
+    BrandDeleteKit = "brand.deleteKit", WhichBrand => BrandState;
+    BrandSaveSkill = "brand.saveSkill", SaveSkill => BrandState;
+    BrandDeleteSkill = "brand.deleteSkill", WhichBrand => BrandState;
+    BrandSetActive = "brand.setActive", BrandActive => BrandState;
+    BrandTrustProjectSkills = "brand.trustProjectSkills", TrustSkills => BrandState;
+    BrandAddFile = "brand.addFile", AddBrandFile => BrandFileAdded;
+    BrandImport = "brand.import", ImportBrand => BrandImported;
+    TemplatesList = "templates.list", Nothing => Vec<TemplateInfo>;
+    TemplatesSave = "templates.save", SaveTemplate => Vec<TemplateInfo>;
+    TemplatesDelete = "templates.delete", WhichTemplate => Vec<TemplateInfo>;
+    TemplatesFill = "templates.fill", WhichTemplate => TemplateFilled;
+    TemplatesSaveFilm = "templates.saveFilm", SaveFilm => Vec<TemplateInfo>;
+    TemplatesUseFilm = "templates.useFilm", UseFilm => ProjectSnapshot;
     ProjectCreate = "project.create", NewProject => ProjectSnapshot;
     ProjectOpen = "project.open", ProjectAt => ProjectSnapshot;
     ProjectGet = "project.get", Nothing => ProjectSnapshot;
@@ -78,6 +104,7 @@ methods! {
     AgentSend = "agent.send", SendMessage => MessageSent;
     AgentCancel = "agent.cancel", WhichAgent => ();
     AgentUndoTurn = "agent.undoTurn", TurnAt => ProjectSnapshot;
+    AgentUndoEdit = "agent.undoEdit", EditAt => ProjectSnapshot;
     AgentRedoTurn = "agent.redoTurn", TurnAt => ProjectSnapshot;
     AgentApprove = "agent.approve", CardReply => CardAccepted;
     AgentScreenTake = "agent.screenTake", ScreenTake => ();
@@ -127,6 +154,16 @@ methods! {
     LinkCheck = "link.check", Nothing => LinkTool;
     LinkStart = "link.start", LinkRequest => LinkStarted;
     LinkCancel = "link.cancel", LinkAt => ();
+    VisionReframe = "vision.reframe", Reframe => VisionEdited;
+    VisionTrack = "vision.track", TrackObject => VisionEdited;
+    VisionTrackCancel = "vision.trackCancel", TrackedItem => ();
+    CaptureDevices = "capture.devices", Nothing => CaptureState;
+    CaptureStart = "capture.start", StartCapture => CaptureStarted;
+    CaptureStop = "capture.stop", WhichDevice => SavedTake;
+    CaptureRecord = "capture.record", RecordFlow => SavedTake;
+    CaptureBoot = "capture.boot", WhichDevice => BootedDevice;
+    CaptureSave = "capture.save", SaveTake => SavedTake;
+    CaptureSaveMulti = "capture.saveMulti", SaveMulti => SavedMulti;
 }
 
 macro_rules! feeds {

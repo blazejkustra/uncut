@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use resvg::tiny_skia::{Pixmap, Transform};
 use resvg::usvg::{Options, Resolvers, Tree};
-use uncut_model::Theme;
+use uncut_model::{Item, Project, Theme};
+use uncut_script::FoundElements;
 use uncut_ui::host::{Artwork, Found, Grab, Peaks, Pixels, ProjectCard};
 
 use super::sample;
@@ -86,6 +87,18 @@ impl Artwork for Drawings {
             per_second: PEAKS_PER_SECOND,
             values: Arc::new(values.collect()),
         })
+    }
+
+    fn recent(&self, id: &str) -> Option<Pixels> {
+        self.scene(id, POSTER)
+    }
+
+    fn moment(&self, fingerprint: &str, _: u32) -> Option<Pixels> {
+        self.scene(fingerprint, POSTER)
+    }
+
+    fn elements(&self, _: &Arc<Project>, _: &Item) -> Result<FoundElements, String> {
+        Err("The sample has no scripts.".to_string())
     }
 
     fn grab(&self) -> Option<Box<dyn Grab>> {

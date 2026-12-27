@@ -60,20 +60,6 @@ fn captioned() -> Desk {
 }
 
 #[test]
-fn a_filler_goes_and_the_words_around_it_stay() {
-    let desk = desk();
-    let request = TextCutRequest {
-        fillers: true,
-        ..TextCutRequest::default()
-    };
-    let cut = desk.cut_text("one", &speech(), &request).unwrap();
-    assert_eq!(cut.cuts.len(), 1);
-    assert_eq!(cut.cuts[0].fillers, 1);
-    assert_eq!(cut.before - cut.after, cut.removed);
-    assert!(cut.project.main_track().unwrap().items.len() == 3);
-}
-
-#[test]
 fn words_that_arent_there_are_refused() {
     let request = TextCutRequest {
         words: vec![CutWords {

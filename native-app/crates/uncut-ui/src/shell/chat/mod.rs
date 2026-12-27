@@ -8,6 +8,7 @@ mod critic;
 mod dock;
 mod head;
 mod log;
+mod models;
 mod plan;
 mod suggest;
 mod thread;
@@ -25,13 +26,16 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::text::TextViewState;
 
 use self::composer::Answered;
-pub use self::composer::{Composer, chips_row, composer, file_chip, model_button, send_button};
+pub use self::composer::{Composer, chips_row, composer, file_chip, send_button};
+pub use self::models::model_button;
 pub use self::plan::PlanPage;
+pub use self::suggest::{item_chip, moment_chip, words_chip};
 use crate::agent::{Agent, Piece, Reply, Request, RequestKind, Turn, linked, whole_words};
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::parts::{Button, Look as _, Scrollbar, nothing};
 use crate::setup::machine;
+use crate::shell::start::centred;
 use crate::theme;
 
 const SIDE: f32 = 16.0;
@@ -338,12 +342,17 @@ impl Chat {
 
 impl Render for Chat {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
+        let chat = div()
             .id("chat")
             .role(Role::Complementary)
             .aria_label("Chat")
-            .size_full()
-            .flex()
+            .size_full();
+        if self.models.session.read(cx).begins() {
+            let mut parts: Vec<_> = self.dock(window, cx).into_iter().collect();
+            parts.push(self.composer.clone().into_any_element());
+            return chat.child(centred(&self.models, parts));
+        }
+        chat.flex()
             .flex_col()
             .bg(theme::PANEL)
             .child(self.head(cx))

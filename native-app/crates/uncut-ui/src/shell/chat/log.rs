@@ -11,7 +11,7 @@ use super::Chat;
 use super::thread::{step_time, worked_for};
 use crate::agent::{Step, StepStatus, Turn, TurnStatus};
 use crate::assets::Icon;
-use crate::parts::{Look as _, icon, ring, thumbnail, words};
+use crate::parts::{Look as _, icon, readable, ring, thumbnail, words};
 use crate::theme;
 
 const PICTURE: (f32, f32) = (80.0, 45.0);
@@ -170,16 +170,17 @@ impl Chat {
 
     fn inside(&self, id: &str, step: &Step, cx: &mut Context<Self>) -> AnyElement {
         let input = (!step.input.is_empty()).then(|| {
-            words(step.input.clone(), theme::SMALL, theme::TEXT_2)
-                .whitespace_normal()
-                .font_family(theme::MONO)
+            let id = SharedString::from(format!("{id}-input"));
+            readable(id, step.input.clone(), theme::SMALL, theme::TEXT_2).font_family(theme::MONO)
         });
         let colour = match step.is_thinking {
             true => theme::TEXT_2,
             false => theme::TEXT_3,
         };
-        let result = (!step.result.is_empty())
-            .then(|| words(step.result.clone(), theme::SMALL, colour).whitespace_normal());
+        let result = (!step.result.is_empty()).then(|| {
+            let id = SharedString::from(format!("{id}-result"));
+            readable(id, step.result.clone(), theme::SMALL, colour)
+        });
         let frames = self.frames(&step.frames, cx);
         let deeper = step.steps.iter().enumerate();
         let deeper: Vec<_> = deeper

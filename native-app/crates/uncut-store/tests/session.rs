@@ -112,6 +112,33 @@ fn a_turn_is_taken_out_from_under_later_edits_after_a_restart_and_put_back() {
 }
 
 #[test]
+fn one_edit_of_a_turn_is_taken_out_and_stays_out_after_a_restart() {
+    let place = Place::new();
+    let mut session = new_session(&place);
+    session.edit(&Edit::new(insert("one", 0))).unwrap();
+    let first = session.edit(&by_agent(change_text("one", "1"))).unwrap();
+    session.edit(&by_agent(insert("two", 30))).unwrap();
+    let builds_on = session.edit(&by_agent(change_text("two", "2"))).unwrap();
+    let inserted = builds_on.revision - 1;
+    assert_eq!(
+        refusal(session.undo_edit(inserted, "Undid")),
+        RefusalKind::Depends
+    );
+    session.undo_edit(first.revision, "Undid the text").unwrap();
+    assert_eq!(texts(&session), ["one", "2"]);
+    drop(session);
+
+    let mut session = open(&place);
+    assert_eq!(session.undone_edits(), [first.revision].into());
+    session.undo_turn(TURN, "Undid the turn").unwrap();
+    assert_eq!(texts(&session), ["one"]);
+    session.undo().unwrap();
+    session.undo().unwrap();
+    assert_eq!(texts(&session), ["1", "2"]);
+    assert!(session.undone_edits().is_empty());
+}
+
+#[test]
 fn going_back_is_a_step_of_its_own() {
     let place = Place::new();
     let mut session = new_session(&place);

@@ -1,0 +1,74 @@
+//! A project made over for another shape, in the app with its own service.
+
+use std::fs;
+
+use serde_json::{Value, json};
+
+use crate::real::Place;
+
+fn read(path: &std::path::Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(path.join("project.json")).unwrap()).unwrap()
+}
+
+fn add_title(place: &Place) {
+    let mut project = place.saved();
+    let title = json!({ "id": "titles", "kind": "text", "name": "Titles", "items": [{
+        "id": "day", "type": "text", "text": "Day four", "start": 0, "duration": 90,
+        "style": { "size": 120 }, "transform": { "x": 200, "y": 800 },
+    }] });
+    project["tracks"].as_array_mut().unwrap().push(title);
+    fs::write(place.film().join("project.json"), project.to_string()).unwrap();
+}
+
+#[test]
+fn a_new_format_opens_a_copy_that_everything_fits_into() {
+    let place = Place::new();
+    add_title(&place);
+    let mut app = place.with_clip(4);
+    app.press("Inspector");
+    app.key("escape");
+    app.key("escape");
+    app.picture("format-before");
+    app.press("New format 9:16");
+    app.until("the copy", |app| app.state()["canvas"]["width"] == 1080);
+    app.picture("format-after");
+    assert_eq!(place.saved()["canvas"]["width"], 1920);
+    let folders = fs::read_dir(place.path()).unwrap();
+    let mut copies = folders.map(|entry| entry.unwrap().path());
+    let copy = copies.find(|path| *path != place.film() && path.join("project.json").is_file());
+    let copy = read(&copy.expect("a copy next to the project"));
+    assert_eq!(copy["canvas"]["height"], 1920);
+    let tracks = copy["tracks"].as_array().unwrap();
+    let items = tracks.iter().flat_map(|it| it["items"].as_array().unwrap());
+    let title = items
+        .into_iter()
+        .find(|item| item["type"] == "text")
+        .unwrap();
+    assert_eq!(title["style"]["size"], 68);
+    assert_eq!(title["transform"], json!({ "x": 113, "y": 1422 }));
+}
+
+#[test]
+fn a_clip_turned_in_the_picture_is_drawn_turned() {
+    let place = Place::new();
+    let mut app = place.with_clip(4);
+    app.press("Inspector");
+    let on_lane = app.on_lane("V1", 30.0);
+    app.click(on_lane);
+    let at = |app: &mut crate::app::App, name: &str| {
+        let state = app.state();
+        let place = &state["onPicture"]["handles"][name];
+        crate::app::At(place[0].as_f64().unwrap(), place[1].as_f64().unwrap())
+    };
+    let corner = at(&mut app, "Size(Grip(1, 1))");
+    app.drag(
+        corner,
+        crate::app::At(corner.0 - 180.0, corner.1 - 101.0),
+        "",
+    );
+    let (top, turn) = (at(&mut app, "Size(Grip(0, -1))"), at(&mut app, "Turn"));
+    app.drag(turn, crate::app::At(top.0 + 90.0, top.1 + 10.0), "");
+    let turned = app.state()["item"]["transform"]["rotate"].as_f64().unwrap();
+    assert!(turned.abs() > 10.0, "{turned}");
+    app.picture("clip-turned");
+}

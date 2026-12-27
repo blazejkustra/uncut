@@ -29,7 +29,9 @@ pub(crate) use ops::uses_media;
 pub use section_plans::{SectionPlan, lock_rest, mark_section, remove_section};
 pub(crate) use slice::try_slice;
 pub use slice::{FrameRange, slice_project};
-pub use turns::{LoggedEdit, RedoneTurn, TurnError, USER, conflicts, redo_turn, undo_turn};
+pub use turns::{
+    LoggedEdit, RedoneTurn, TurnError, USER, conflicts, redo_turn, undo_edit, undo_turn,
+};
 
 use draft::{Draft, Halt};
 use loops::SharedLoops;

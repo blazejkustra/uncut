@@ -54,6 +54,9 @@ pub struct Turn {
     /// None: the first agent, from before there were several.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_id: Option<String>,
+    /// When its chat began. None: the agent's first chat, and turns from before this was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_start: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

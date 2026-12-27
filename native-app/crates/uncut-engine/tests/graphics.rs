@@ -47,6 +47,7 @@ impl Studio {
             quality: Quality::High,
             bitrate: None,
             alpha: false,
+            sound: true,
             target_lufs: None,
             motion_blur: None,
             burn_captions: true,

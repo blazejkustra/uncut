@@ -32,9 +32,16 @@ pub struct FromPlugins {
     pub found: PluginChecks,
 }
 
-pub fn check(bench: &mut Bench, edit: &Edit, asked: &ChecksAsked, plugins: FromPlugins) -> Value {
+/// What the project is checked with besides itself.
+pub struct Known {
+    pub plugins: FromPlugins,
+    pub brand: Option<BrandPalette>,
+}
+
+pub fn check(bench: &mut Bench, edit: &Edit, asked: &ChecksAsked, known: Known) -> Value {
+    let Known { plugins, brand } = known;
     let project = &edit.project;
-    let looked = Looked::at(bench, edit);
+    let looked = Looked::at(bench, edit, brand);
     let sound = SoundProfile::parse(asked.sound).unwrap_or_default();
     let request = Request {
         rules: RuleSet::Agent,
@@ -195,10 +202,11 @@ struct Looked<'a> {
     inspector: &'a Inspector,
     /// The fonts that graphics ask for, by their files. One that can't be drawn isn't there.
     graphics: HashMap<String, GraphicFonts>,
+    brand: Option<BrandPalette>,
 }
 
 impl<'a> Looked<'a> {
-    fn at(bench: &'a mut Bench, edit: &Edit) -> Self {
+    fn at(bench: &'a mut Bench, edit: &Edit, brand: Option<BrandPalette>) -> Self {
         let project = &edit.project;
         let inspector = bench.inspector(edit);
         let mut graphics = HashMap::new();
@@ -219,6 +227,7 @@ impl<'a> Looked<'a> {
         Self {
             inspector,
             graphics,
+            brand,
         }
     }
 }
@@ -229,7 +238,7 @@ impl Evidence for Looked<'_> {
     }
 
     fn brand(&self) -> Option<Option<&BrandPalette>> {
-        Some(None)
+        Some(self.brand.as_ref())
     }
 
     fn has_font(&self, family: &str) -> Option<bool> {

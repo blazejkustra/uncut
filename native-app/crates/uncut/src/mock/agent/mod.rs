@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use uncut_model::{Op, Project};
 use uncut_ui::agent::{
-    Agent, AgentState, Agents, ChatInfo, Model, News, Order, Piece, ProjectChange, Provider,
-    Queued, Reply, Skill, Status, Turn, TurnEdit, TurnStatus, UndoState,
+    Agent, AgentState, Agents, ChatInfo, News, Order, Piece, ProjectChange, Queued, Reply, Skill,
+    Status, Turn, TurnEdit, TurnStatus, UndoState,
 };
 
 use super::client::Memory;
@@ -46,48 +46,6 @@ struct Mark {
     revision: u64,
 }
 
-fn models() -> Vec<Model> {
-    let model = |id: &str, name: &str, detail: &str, provider| Model {
-        id: id.to_string(),
-        name: name.to_string(),
-        detail: detail.to_string(),
-        provider,
-    };
-    vec![
-        model(
-            "claude-opus-5-6",
-            "Opus 5.6",
-            "Most capable",
-            Provider::Claude,
-        ),
-        model(
-            "claude-sonnet-5-6",
-            "Sonnet 5.6",
-            "Fast and capable",
-            Provider::Claude,
-        ),
-        model(
-            "claude-fable-5-2",
-            "Fable 5.2",
-            "Creative",
-            Provider::Claude,
-        ),
-        model("claude-haiku-5-5", "Haiku 5.5", "Fastest", Provider::Claude),
-        model(
-            "gpt-6.1-sol",
-            "GPT-6.1 Sol",
-            "Everyday work",
-            Provider::Codex,
-        ),
-        model(
-            "gpt-6-astra",
-            "GPT-6 Astra",
-            "Most capable",
-            Provider::Codex,
-        ),
-    ]
-}
-
 fn skills() -> Vec<Skill> {
     let skill = |name: &str, detail: &str| Skill {
         id: name.to_lowercase().replace(' ', "-"),
@@ -120,7 +78,7 @@ fn new_agent(number: usize) -> Agent {
 fn first_state() -> AgentState {
     AgentState {
         agents: vec![new_agent(1)],
-        models: models(),
+        models: crate::models::all(),
         skills: skills(),
         ..AgentState::default()
     }
@@ -386,6 +344,7 @@ impl Agents for Actors {
                 }
             }
             Order::Reply { request, reply } => self.take_reply(&request, &reply),
+            Order::TakeMade(_) => {}
             Order::UndoTurn { turn, with_later } => self.undo(&turn, with_later),
             Order::RedoTurn { turn } => self.redo(&turn),
             Order::UndoEdit { turn, .. } => self.undo_edit(&turn),
@@ -403,7 +362,7 @@ impl Agents for Actors {
                     context.talk /= 8.0;
                 }
             }),
-            Order::NewAgent => self.change(|stage| {
+            Order::NewAgent { .. } => self.change(|stage| {
                 let count = stage.state.agents.len() + 1;
                 stage.state.agents.push(new_agent(count));
             }),
