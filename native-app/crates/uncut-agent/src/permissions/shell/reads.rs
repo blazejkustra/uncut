@@ -47,6 +47,8 @@ pub struct Zones<'a> {
     pub is_listable: &'a dyn Fn(&str) -> bool,
     /// Where a copy or a new folder may land, of the places in the project.
     pub is_writable: &'a dyn Fn(&str) -> bool,
+    /// Hears of each place that a copy or a new folder lands in.
+    pub writes: &'a dyn Fn(&str),
     pub names: &'a dyn Fn(&str) -> Option<Vec<String>>,
 }
 
@@ -383,7 +385,11 @@ fn may_make(path: &str, real: &dyn Fn(&str) -> String, zones: &Zones) -> bool {
         return false;
     }
     let path = real(path);
-    path != zones.project && zones.may_write(&path)
+    let may_write = path != zones.project && zones.may_write(&path);
+    if may_write {
+        (zones.writes)(&path);
+    }
+    may_write
 }
 
 /// The words that are no options, or none when an option isn't among the given ones. A count
@@ -435,10 +441,18 @@ fn files_of_grep(args: &[String]) -> Option<Vec<&str>> {
     Some(words)
 }
 
-/// The line as it was judged: from the project, whatever folder the agent's shell is in. A `cd` that
-/// fails ends it, or the reads after it would run from the folder before.
+/// The line as it was judged: from the project, whatever folder the agent's shell is in, and in a
+/// shell without the user's aliases, functions and options. A `cd` that fails ends it, or the reads
+/// after it would run from the folder before.
 pub fn pinned_to_project(line: &str, project: &str) -> String {
-    let project = project.replace('\'', r"'\''");
+    let project = quoted(project);
     let line = trim(line);
-    format!("cd '{project}' && (\nunset CDPATH; cd() {{ builtin cd \"$@\" || exit 1; }}\n{line}\n)")
+    let script = format!(
+        "cd {project} || exit 1\nunset CDPATH; cd() {{ command cd \"$@\" || exit 1; }}\n{line}"
+    );
+    format!("/bin/sh -c {}", quoted(&script))
+}
+
+fn quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
 }

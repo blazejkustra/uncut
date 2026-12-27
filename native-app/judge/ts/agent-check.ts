@@ -58,6 +58,12 @@ const readRecording = (): Array<Recorded> =>
     .filter(Boolean)
     .map((line) => JSON.parse(line.replaceAll("graphics/*.html", "graphics/*.js")));
 
+/** In Auto the native app also hears of commands that name such files. */
+const HIDDEN = ["*.git/*", "*.git *", "*.git", "*.codex*", "*.agents*", "*.mcp.json*", "*.envrc*", "*.vscode*", "*.idea*", "*.husky*", "*.gitattributes*"];
+const LAST_ASK = String.raw`\"Bash(*agent/turns*)\"`;
+const withHiddenAsks = (one: Recorded): Recorded =>
+  JSON.parse(JSON.stringify(one).replaceAll(LAST_ASK, [LAST_ASK, ...HIDDEN.map((name) => String.raw`\"Bash(${name})\"`)].join(",")));
+
 async function record(root: string) {
   const start = referenceServer(root);
   const all: Array<Recorded> = [];
@@ -71,7 +77,7 @@ if (!values.native) process.exit(0);
 const accepted = readAccepted(join(import.meta.dirname, "../agent/accepted.tsv"));
 const start = nativeServer(resolve(values.native));
 const chosen = SCENARIOS.filter((scenario) => scenario.name.includes(values.only ?? ""));
-const recorded = new Map(readRecording().map((one) => [one.name, one]));
+const recorded = new Map(readRecording().map((one) => [one.name, withHiddenAsks(one)]));
 let differences = 0;
 for (const scenario of chosen) {
   const expected = recorded.get(scenario.name);

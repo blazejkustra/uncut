@@ -1,13 +1,15 @@
 //! Commands of the shell: plain reads run in Auto, what names Uncut's or Claude Code's own data is
 //! refused, everything else asks.
 
+use std::cell::Cell;
+
 use serde_json::{Value, json};
 use uncut_compat::text::{is_white_space, trim};
 
 use super::access::Access;
-use super::paths::{Reference, has_claude_folder, inside, real_as_written};
+use super::paths::{Reference, has_claude_folder, inside, is_hidden, real_as_written};
 use super::shell::{Zones, destructive, not_reads, pinned_to_project, segments, simple, words};
-use super::{Card, Decision, Judge, Run, SPEECH_REFUSAL};
+use super::{Card, Decision, HIDDEN, Judge, Run, SPEECH_REFUSAL};
 use crate::js::{cut, head, patterns, patterns_in_any_case, text_at};
 use crate::posix;
 
@@ -242,12 +244,13 @@ impl Judge<'_> {
                 self.scope.access.name()
             ));
         }
+        let writes_hidden = Cell::new(false);
         let pieces = match tool {
-            "Bash" => self.not_reads(command, place),
+            "Bash" => self.not_reads(command, place, &writes_hidden),
             _ => vec!["the line".to_string()],
         };
         if pieces.is_empty() {
-            return self.plain_read(command, place, input);
+            return self.plain_read(command, place, input, writes_hidden.get());
         }
         let offending = offending(&pieces);
         self.names_claude(command, input, &offending)
@@ -256,7 +259,7 @@ impl Judge<'_> {
             .unwrap_or_else(|| self.any_other(command, place))
     }
 
-    fn not_reads(&self, command: &str, place: &Place) -> Vec<String> {
+    fn not_reads(&self, command: &str, place: &Place, writes_hidden: &Cell<bool>) -> Vec<String> {
         let is_readable = |path: &str| {
             let is_reference = || self.reference(path) == Some(Reference::Read);
             let is_ours = !self.is_in_claude(path) && (self.is_given(path) || is_reference());
@@ -279,6 +282,9 @@ impl Judge<'_> {
                 let rest = posix::below(path, self.scope.project);
                 names_claude || !has_claude_folder(rest.unwrap_or(path))
             },
+            writes: &|path| {
+                writes_hidden.set(writes_hidden.get() || is_hidden(path, self.scope.project));
+            },
             names: &|folder| self.scope.disk.names(folder),
         };
         let real = |path: &str, base: &str| real_as_written(path, base, self.scope.disk);
@@ -290,7 +296,13 @@ impl Judge<'_> {
         ANY_CLAUDE.is_match(&without_home_claude(command, self.scope.home))
     }
 
-    fn plain_read(&self, command: &str, place: &Place, input: &Value) -> Decision {
+    fn plain_read(
+        &self,
+        command: &str,
+        place: &Place,
+        input: &Value,
+        writes_hidden: bool,
+    ) -> Decision {
         let pinned = with_command(input, pinned_to_project(command, self.scope.project));
         let card = Card {
             input: Some(pinned.clone()),
@@ -304,12 +316,14 @@ impl Judge<'_> {
             });
         }
         let grant = self.grant_of(command, place);
-        if self.scope.access == Access::Auto || self.is_granted(&grant) {
+        let is_auto = self.scope.access == Access::Auto;
+        if (is_auto && !writes_hidden) || self.is_granted(&grant) {
             return Decision::Allow {
                 input: Some(pinned),
             };
         }
         Decision::Ask(Card {
+            why: is_auto.then(|| HIDDEN.to_string()),
             grant: Some(grant),
             ..card
         })

@@ -85,6 +85,20 @@ const AUTO_ASKS: [&str; 8] = [
     "WebFetch",
     "WebSearch",
 ];
+/// Other programs run what such files in the project say. Reads of them are let through by Uncut.
+const HIDDEN_ASKS: [&str; 11] = [
+    "Bash(*.git/*)",
+    "Bash(*.git *)",
+    "Bash(*.git)",
+    "Bash(*.codex*)",
+    "Bash(*.agents*)",
+    "Bash(*.mcp.json*)",
+    "Bash(*.envrc*)",
+    "Bash(*.vscode*)",
+    "Bash(*.idea*)",
+    "Bash(*.husky*)",
+    "Bash(*.gitattributes*)",
+];
 const OWN_FILES: [&str; 4] = [
     "project.json",
     "history.db*",
@@ -234,6 +248,7 @@ pub fn session_settings(access: Access, folders: Folders) -> Value {
     ask.extend(app_data_asks(folders));
     if access == Access::Auto {
         ask.extend(OWN_FILE_ASKS.map(str::to_string));
+        ask.extend(HIDDEN_ASKS.map(str::to_string));
     }
     json!({
         "disableSkillShellExecution": true,

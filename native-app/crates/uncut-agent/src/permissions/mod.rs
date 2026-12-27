@@ -15,11 +15,11 @@ use uncut_compat::json::stringify;
 use uncut_compat::text::{trim, utf16_len};
 
 pub use access::Access;
-use paths::has_claude_folder;
 pub use paths::{
     Disk, FileKind, NamedFolder, RealDisk, Reference, absolute, claude_folders, expand_home,
     inside, is_owned, named_folders, real, real_as_written, reference, root_problem, shown,
 };
+use paths::{has_claude_folder, is_hidden};
 pub use settings::{Folders, NEVER_ALLOWED, NOT_IN_LOOK, session_settings};
 pub use web::{address_problem, hide_secrets, secretish};
 
@@ -47,6 +47,9 @@ const READ_TOOLS: [&str; 5] = ["Read", "Glob", "Grep", "LS", "NotebookRead"];
 const WRITE_TOOLS: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
 
 pub const SPEECH_REFUSAL: &str = "Not done: Uncut's speech models in its data folder are for Uncut's own transcription, so there is no whisper to find or run by hand. transcript_read gives a clip's words with their times (Uncut transcribes it first when needed), transcript_edit cuts by words and captions_make makes captions.";
+
+/// Why Auto asks about a write in the project.
+const HIDDEN: &str = "Its name or its folder starts with a dot: git, editors and other programs read settings from such files and may run what they say.";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Decision {
@@ -436,10 +439,13 @@ impl<'a> Judge<'a> {
             }
             Zone::Project => {
                 let grant = format!("Write:{path}");
-                if self.scope.access == Access::Auto || self.is_granted(&grant) {
+                let is_auto = self.scope.access == Access::Auto;
+                let is_free = is_auto && !is_hidden(path, self.scope.project);
+                if is_free || self.is_granted(&grant) {
                     return Decision::ALLOW;
                 }
                 return Decision::Ask(Card {
+                    why: is_auto.then(|| HIDDEN.to_string()),
                     grant: Some(grant),
                     ..card
                 });

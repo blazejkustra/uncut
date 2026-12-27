@@ -29,7 +29,13 @@ pub(super) fn is_into_project(
     else {
         return false;
     };
-    let may_land = |path: &str| zones.may_write(&real(path));
+    let may_land = |path: &str| {
+        let path = real(path);
+        zones
+            .may_write(&path)
+            .then(|| (zones.writes)(&path))
+            .is_some()
+    };
     let may_read = |path: &str| {
         let path = real(path);
         inside(&path, zones.project) || (zones.is_readable)(&path)
@@ -40,9 +46,14 @@ pub(super) fn is_into_project(
     sources.iter().all(|source| {
         let files = files_of(source, real, zones);
         files.is_some_and(|files| {
-            files
-                .iter()
-                .all(|file| may_read(file) && may_land(&format!("{to}/{}", basename(file))))
+            files.iter().all(|file| {
+                let target = format!("{to}/{}", basename(file));
+                let may_land = match is_passed_over(source, file) {
+                    true => zones.may_write(&real(&target)),
+                    false => may_land(&target),
+                };
+                may_read(file) && may_land
+            })
         })
     })
 }
@@ -68,6 +79,11 @@ fn files_of(source: &str, real: &dyn Fn(&str) -> String, zones: &Zones) -> Optio
         return None;
     }
     Some(matching.iter().map(|name| join(&folder, name)).collect())
+}
+
+/// Shells leave names with a dot out of `*`, unless they are set not to.
+fn is_passed_over(source: &str, file: &str) -> bool {
+    !is_plain(source) && !basename(source).starts_with('.') && basename(file).starts_with('.')
 }
 
 /// A `?` is judged as a `*`: how much of a name it stands for depends on the shell's language. Some

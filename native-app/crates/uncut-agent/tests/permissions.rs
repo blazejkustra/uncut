@@ -18,9 +18,13 @@ struct Place {
 
 impl Place {
     fn new() -> Self {
+        Self::called("Promo.uncut")
+    }
+
+    fn called(name: &str) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let home = fs::canonicalize(folder.path()).unwrap();
-        let project = home.join("Movies/Promo.uncut");
+        let project = home.join("Movies").join(name);
         for name in ["media", "agent", ".claude"] {
             fs::create_dir_all(project.join(name)).unwrap();
         }
@@ -98,10 +102,8 @@ fn plain_reads_run_from_the_project() {
             panic!("{command} didn't run");
         };
         let line = input["command"].as_str().unwrap();
-        assert!(
-            line.starts_with(&format!("cd '{}' && (", place.project)),
-            "{line}"
-        );
+        let start = format!(r"/bin/sh -c 'cd '\''{}'\'' || exit 1", place.project);
+        assert!(line.starts_with(&start), "{line}");
     }
 }
 
@@ -182,6 +184,116 @@ fn a_cd_that_fails_ends_the_line() {
     }
 }
 
+/// Claude Code's shell has the user's aliases and functions.
+#[test]
+fn a_read_runs_without_the_users_aliases_and_functions() {
+    let place = Place::new();
+    let Decision::Allow { input: Some(input) } = place.run("cat notes.md; cd media") else {
+        panic!("it is a read in the project");
+    };
+    let line = input["command"].as_str().unwrap();
+    for shell in ["/bin/bash", "/bin/zsh"] {
+        for own in [
+            "alias cd='echo cd' cat='echo cat' command='echo command' unset='echo unset' exit='echo exit'",
+            "cd() { echo cd; }; cat() { echo cat; }; command() { echo command; }",
+        ] {
+            let aliases = "[ -z \"$BASH_VERSION\" ] || shopt -s expand_aliases";
+            let script = format!("{aliases}\n{own}\neval \"$1\"");
+            let ran = Command::new(shell)
+                .args(["-c", &script, "shell", line])
+                .output();
+            let ran = ran.unwrap();
+            assert_eq!(String::from_utf8_lossy(&ran.stdout), "x", "{shell}: {own}");
+        }
+    }
+}
+
+#[test]
+fn a_quote_in_the_projects_name_stays_in_it() {
+    let place = Place::called("it's $(here).uncut");
+    let Decision::Allow { input: Some(input) } = place.run("cat 'notes.md'") else {
+        panic!("it is a read in the project");
+    };
+    let line = input["command"].as_str().unwrap();
+    let ran = Command::new("/bin/zsh").args(["-c", line]).output();
+    assert_eq!(String::from_utf8_lossy(&ran.unwrap().stdout), "x");
+}
+
+/// git, editors, shells and agents read them, and run what some of them name.
+#[test]
+fn a_file_that_starts_with_a_dot_is_asked_about() {
+    let place = Place::new();
+    for path in [
+        ".codex/config.toml",
+        ".codex/hooks.json",
+        ".agents/skills/x/SKILL.md",
+        ".mcp.json",
+        ".git/config",
+        ".git/hooks/post-commit",
+        ".envrc",
+        ".vscode/tasks.json",
+        "media/.git/config",
+        "media/../.envrc",
+    ] {
+        for tool in ["Write", "Edit"] {
+            let decision = place.decide(tool, "file_path", path, &[]);
+            assert!(matches!(decision, Decision::Ask(_)), "{path}: {decision:?}");
+        }
+    }
+    for path in ["notes.txt", "graphics/a.js", ".cache/work/.x/a.txt"] {
+        assert!(
+            runs(&place.decide("Write", "file_path", path, &[])),
+            "{path}"
+        );
+    }
+    for command in [
+        "mkdir .git",
+        "mkdir -p .codex && cp notes.md .codex/config.toml",
+        "cp notes.md .mcp.json",
+        "cp notes.md .envrc",
+        "cp notes.md media/.envrc",
+        "cp -p notes.md .git/hooks/post-commit",
+        "cat notes.md; cp notes.md .git/config",
+    ] {
+        let decision = place.decide("Bash", "command", command, &[]);
+        assert!(
+            matches!(decision, Decision::Ask(_)),
+            "{command}: {decision:?}"
+        );
+    }
+    for command in ["cat .git/config", "ls -la .codex", "cp notes.md media/"] {
+        assert!(
+            runs(&place.decide("Bash", "command", command, &[])),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn a_yes_for_a_file_with_a_dot_counts_for_it_alone() {
+    let place = Place::new();
+    let Decision::Ask(Card {
+        grant: Some(grant),
+        why: Some(_),
+        ..
+    }) = place.decide("Write", "file_path", ".envrc", &[])
+    else {
+        panic!("it can be remembered");
+    };
+    assert!(runs(&place.decide(
+        "Write",
+        "file_path",
+        ".envrc",
+        &[&grant]
+    )));
+    assert!(!runs(&place.decide(
+        "Write",
+        "file_path",
+        ".mcp.json",
+        &[&grant]
+    )));
+}
+
 #[test]
 fn uncuts_own_files_are_never_written_by_hand() {
     let place = Place::new();
@@ -192,6 +304,9 @@ fn uncuts_own_files_are_never_written_by_hand() {
         "media/../project.json",
         "agent/turns.json",
         "history.db-wal",
+        "hi\u{17f}tory.db",
+        "hi\u{fb06}ory.db",
+        "agent/turn\u{17f}.json",
     ] {
         let decision = place.decide("Write", "file_path", path, &[]);
         assert!(

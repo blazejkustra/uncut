@@ -200,9 +200,32 @@ pub fn claude_folders(set: Option<&str>, home: &str, disk: &dyn Disk) -> Vec<Str
     }
 }
 
+/// The letters that a disk which doesn't tell upper from lower case takes for plain ones, beside
+/// their capitals. macOS opens `history.db` for each way to write it with these.
+const SAME_LETTERS: [(char, &str); 9] = [
+    ('ſ', "s"),
+    ('ß', "ss"),
+    ('ﬀ', "ff"),
+    ('ﬁ', "fi"),
+    ('ﬂ', "fl"),
+    ('ﬃ', "ffi"),
+    ('ﬄ', "ffl"),
+    ('ﬅ', "st"),
+    ('ﬆ', "st"),
+];
+
+/// Equal for names that such a disk takes for the same one.
+fn folded(path: &str) -> String {
+    let mut folded = path.to_lowercase();
+    for (letter, plain) in SAME_LETTERS {
+        folded = folded.replace(letter, plain);
+    }
+    folded
+}
+
 /// Files that only Uncut writes. The disk may not tell upper from lower case, so neither does this.
 pub fn is_owned(path: &str, project: &str) -> bool {
-    let (path, project) = (path.to_lowercase(), project.to_lowercase());
+    let (path, project) = (folded(path), folded(project));
     if !inside(&path, &project) {
         return false;
     }
@@ -216,7 +239,15 @@ pub fn is_owned(path: &str, project: &str) -> bool {
 
 /// Claude Code reads skills, hooks and settings from such folders.
 pub fn has_claude_folder(path: &str) -> bool {
-    path.to_lowercase().split('/').any(|part| part == ".claude")
+    folded(path).split('/').any(|part| part == ".claude")
+}
+
+/// Whether a part of the path below the project starts with a dot: git, editors, shells and agents
+/// read settings from such files and run what they name. `.cache` is Uncut's own.
+pub fn is_hidden(path: &str, project: &str) -> bool {
+    let rest = posix::below(path, project).unwrap_or_default();
+    let mut parts = rest.split('/').peekable();
+    parts.next_if_eq(&".cache").is_none() && parts.any(|part| part.starts_with('.'))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -238,7 +269,7 @@ pub fn reference(
         .iter()
         .position(|part| PROJECT_FOLDER.is_match(part))?;
     let folder = parts[..=at].join("/");
-    let (low_folder, low_project) = (folder.to_lowercase(), project.to_lowercase());
+    let (low_folder, low_project) = (folded(&folder), folded(project));
     if inside(&low_folder, &low_project) || inside(&low_project, &low_folder) {
         return None;
     }
@@ -323,4 +354,55 @@ fn named_folder(mention: &str, project: &str, home: &str, disk: &dyn Disk) -> Op
         folder,
         is_by_file: kind == FileKind::File,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_letter_that_the_disk_takes_for_another_is_folded() {
+        let folder = tempfile::tempdir().unwrap();
+        let pairs = ('a'..='z').flat_map(|a| ('a'..='z').map(move |b| format!("{a}{b}")));
+        let letters = ('a'..='z').map(String::from);
+        let names: Vec<String> = letters
+            .chain(pairs)
+            .chain(["ffi", "ffl"].map(String::from))
+            .collect();
+        for name in &names {
+            fs::write(folder.path().join(name), name).unwrap();
+        }
+        for letter in '\u{80}'..'\u{20000}' {
+            let letter = letter.to_string();
+            if let Ok(name) = fs::read_to_string(folder.path().join(&letter)) {
+                assert_eq!(folded(&letter), name, "{letter}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_part_below_the_project_that_starts_with_a_dot_is_hidden() {
+        for path in [
+            "/p/.envrc",
+            "/p/.git/config",
+            "/p/a/.git/hooks/x",
+            "/p/.cachet/a",
+        ] {
+            assert!(is_hidden(path, "/p"), "{path}");
+        }
+        for path in [
+            "/p",
+            "/p/a.b",
+            "/p/.cache/work/.git/config",
+            "/.x/p/a",
+            "/p/a/b.",
+        ] {
+            let project = if path.starts_with("/.x") {
+                "/.x/p"
+            } else {
+                "/p"
+            };
+            assert!(!is_hidden(path, project), "{path}");
+        }
+    }
 }
