@@ -24,6 +24,7 @@ fn pick(app: &mut App, at: At, names: &[&str]) {
         let found = middle(&entry(app, name));
         app.click(found);
     }
+    app.wait();
 }
 
 fn lit(app: &mut App) -> Option<String> {
