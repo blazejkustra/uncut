@@ -1,10 +1,6 @@
-//! The agents of a project: another one, one less, a new chat, and the plan they share.
+//! The agents of a project: another one, one less and a new chat.
 
-use std::sync::Arc;
-
-use uncut_protocol::agent::{
-    AgentInfo, AgentPlan, NewAgent, PlanChange, ThreadStarted, WhichAgent,
-};
+use uncut_protocol::agent::{AgentInfo, NewAgent, ThreadStarted, WhichAgent};
 use uncut_protocol::{Answer, Refusal};
 use uncut_store::iso_now;
 
@@ -12,8 +8,8 @@ use super::member::{Member, Rights, Told};
 use super::publish::info_of;
 use super::{Agents, Team};
 use crate::hosts::on_project;
+use crate::refusals;
 use crate::roster::{self, COLOURS, SavedAgent};
-use crate::{plan, refusals};
 
 const LONGEST_NAME: usize = 40;
 
@@ -30,11 +26,6 @@ impl Agents {
     /// The next message begins another conversation.
     pub fn new_thread(&self, which: WhichAgent) -> Answer<ThreadStarted> {
         self.ask(move |team| team.new_thread(which.agent_id.as_deref()))
-    }
-
-    /// The user's own changes to the brief, the storyboard and the critic's findings.
-    pub fn save_plan(&self, change: PlanChange) -> Answer<AgentPlan> {
-        self.ask(move |team| team.save_plan(change))
     }
 }
 
@@ -162,24 +153,5 @@ impl Team {
         self.save(&agent);
         self.publish();
         Ok(ThreadStarted { thread_start })
-    }
-
-    fn save_plan(&mut self, change: PlanChange) -> Result<AgentPlan, Refusal> {
-        self.look();
-        let folder = self.folder().ok_or_else(refusals::no_project)?;
-        let (brief, storyboard) = (change.brief.is_some(), change.storyboard.is_some());
-        plan::save(&folder, change)
-            .map_err(|error| refusals::failed(format!("Couldn't save the plan: {error}")))?;
-        let saved = plan::load(&folder);
-        if let Some(loaded) = &mut self.loaded {
-            loaded.plan = Arc::new(saved.clone());
-            let members = loaded.members.iter_mut();
-            for running in members.filter_map(|member| member.running.as_mut()) {
-                running.plan_news.brief |= brief;
-                running.plan_news.storyboard |= storyboard;
-            }
-        }
-        self.publish();
-        Ok(saved)
     }
 }

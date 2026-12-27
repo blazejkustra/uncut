@@ -45,7 +45,7 @@ impl Team {
     pub(super) fn start_turn(
         &mut self,
         accepted: Accepted,
-        prepared: Prepared,
+        mut prepared: Prepared,
     ) -> Result<String, Refusal> {
         self.look();
         let is_same = self
@@ -57,9 +57,7 @@ impl Team {
         }
         if !accepted.is_compact {
             self.take_named_folders(&accepted.agent, &prepared);
-            if let Some(loaded) = &mut self.loaded {
-                loaded.plan = Arc::new(prepared.plan.clone());
-            }
+            prepared.plan = self.read_plan();
         }
         let setup = self.setup_of(&accepted, &prepared);
         let session = match self.session_for(&accepted.agent, setup) {

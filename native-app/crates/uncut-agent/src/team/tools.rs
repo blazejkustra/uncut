@@ -10,11 +10,11 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use uncut_compat::text::utf16_len;
 use uncut_protocol::agent::{
-    AgentPlan, AgentUi, Approval, CardReply, EditAsk, ExportSpans, ItemCard, ItemKind, Turn,
-    TurnItem,
+    AgentUi, Approval, CardReply, EditAsk, ExportSpans, ItemCard, ItemKind, Turn, TurnItem,
 };
 
 use super::cards::{Card, CardAnswer, Patience, Purpose, Verdict, new_card};
+use super::plans::PlanChanges;
 use super::{Agents, Team};
 use crate::hosts::{Hosts, ProjectView, on_project};
 use crate::js::head;
@@ -41,6 +41,8 @@ pub struct ToolCaller {
     access: Access,
     ranges: ExportSpans,
     work: CancellationToken,
+    /// What the agent had been told when it made the call.
+    pub(super) known_changes: PlanChanges,
 }
 
 impl Agents {
@@ -339,15 +341,6 @@ impl ToolCaller {
         self.agents.shared.brand().await
     }
 
-    /// The turn plans a film. Shows the plan and gives what the user asked for in the chat.
-    pub async fn planned(&self, plan: AgentPlan) -> String {
-        self.with_running(|running| running.work_done.has_planned = true)
-            .await;
-        let turns = self.renew_plan(plan).await;
-        self.with_turn(|team, _| team.publish()).await;
-        self.request_in(&turns)
-    }
-
     /// What the user asked for in the chat.
     pub async fn request(&self) -> String {
         let turns = self.with_turn(|team, agent| {
@@ -375,19 +368,6 @@ impl ToolCaller {
         counted.await.flatten().unwrap_or_default()
     }
 
-    /// Takes the plan as it is on disk, and gives the turns of the chat.
-    pub async fn renew_plan(&self, plan: AgentPlan) -> Vec<Arc<Turn>> {
-        let turns = self.with_turn(move |team, agent| {
-            if let Some(loaded) = &mut team.loaded {
-                loaded.plan = Arc::new(plan);
-            }
-            let member = team.member(agent);
-            let turns = member.map(|member| member.turns.iter().map(|held| Arc::clone(&held.turn)));
-            turns.map(Iterator::collect).unwrap_or_default()
-        });
-        turns.await.unwrap_or_default()
-    }
-
     /// Makes an edit of the turn. A turn that was stopped makes none any more.
     pub(crate) async fn edit(&self, making: Making) -> ToolAnswer {
         let edited = self.with_turn(move |team, agent| team.edit(agent, making));
@@ -399,13 +379,6 @@ impl ToolCaller {
             Some(None) => ToolAnswer::refused(CLOSED),
             None => ToolAnswer::refused(STOPPED),
         }
-    }
-
-    /// Whether the user changed the shots and the agent hasn't been told.
-    pub async fn has_unread_storyboard(&self) -> bool {
-        self.with_running(|running| running.plan_news.storyboard)
-            .await
-            .unwrap_or_default()
     }
 
     /// The agent's next answer from Uncut says which calls failed because of their short names, and
@@ -482,6 +455,7 @@ impl Team {
             access: running.access,
             ranges: running.ranges,
             work: running.work.clone(),
+            known_changes: running.told_changes,
         })
     }
 

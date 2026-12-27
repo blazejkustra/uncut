@@ -1,5 +1,7 @@
 //! `review_submit`: a round of Uncut's critic over the film as it is now.
 
+use std::sync::Arc;
+
 use serde_json::{Value, json};
 use uncut_compat::number::{round, to_text};
 use uncut_model::Frame;
@@ -40,7 +42,7 @@ struct Task {
     rounds: Rounds,
     /// The rounds that may still follow this one.
     left: usize,
-    plan: AgentPlan,
+    plan: Arc<AgentPlan>,
     brand: Brand,
     request: String,
     /// What the user wrote in the chat, the newest last.
@@ -99,10 +101,7 @@ async fn prepared(call: &Call) -> Result<Task, String> {
     let range = asked(project, &call.arguments)?;
     let key = TimelineRange::key_of(range.as_ref());
     let rounds = call.caller.rounds(key.clone()).await;
-    let folder = call.view.folder.clone();
-    let plan = tokio::task::spawn_blocking(move || crate::plan::load(&folder)).await;
-    let plan = plan.map_err(|error| error.to_string())?;
-    let turns = call.caller.renew_plan(plan.clone()).await;
+    let (plan, turns) = call.caller.renew_plan().await;
     let request = call.caller.request_in(&turns);
     let messages = turns.iter().map(|turn| turn.prompt.clone()).collect();
     let brand = call.caller.brand().await;
@@ -425,13 +424,10 @@ async fn add_stills(call: &Call, review: &mut Review, round_of_turn: usize) {
 
 async fn saved(call: &Call, review: &Review) -> Result<String, String> {
     let (folder, review) = (call.view.folder.clone(), review.clone());
-    let saved = tokio::task::spawn_blocking(move || {
-        let name = save_review(&folder, &review)?;
-        Ok::<_, std::io::Error>((name, crate::plan::load(&folder)))
-    });
+    let saved = tokio::task::spawn_blocking(move || save_review(&folder, &review));
     let saved = saved.await.map_err(|error| error.to_string())?;
-    let (name, plan) = saved.map_err(|error| format!("Couldn't save the review: {error}"))?;
-    call.caller.renew_plan(plan).await;
+    let name = saved.map_err(|error| format!("Couldn't save the review: {error}"))?;
+    call.caller.renew_plan().await;
     Ok(name)
 }
 

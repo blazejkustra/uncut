@@ -6,11 +6,12 @@ use uncut_protocol::agent::{Author, Brief, CardKind, ItemCard, Weight};
 use super::{Call, ToolAnswer};
 use crate::message::brand::Skill;
 use crate::plan::{
-    CATEGORIES, Rubric, guessed_type, is_video_type, save_brief, sound_words, suggested_skills,
-    video_types,
+    CATEGORIES, Rubric, guessed_type, is_video_type, sound_words, suggested_skills, video_types,
 };
+use crate::team::{PlanPart, PlanSaved};
 
 const NO_FILM: &str = "film is the video in one sentence; write the whole brief (film, audience, duration, formats, assets, visual, hardLines, deliverables).";
+const CHANGED_BY_USER: &str = "Not saved: the user changed the brief while you worked. Follow theirs below, and write it again only if something else has to change.";
 
 pub async fn write(call: Call) -> ToolAnswer {
     let kind = call.arguments.get("type").map(Value::as_str);
@@ -25,21 +26,18 @@ pub async fn write(call: Call) -> ToolAnswer {
     };
     let brand = call.caller.brand().await;
     let brief = completed(given, brand.active.kit.is_some());
-    let folder = call.view.folder.clone();
-    let saved = tokio::task::spawn_blocking(move || {
-        save_brief(&folder, brief)?;
-        Ok::<_, std::io::Error>(crate::plan::load(&folder))
-    });
-    let plan = match saved.await {
-        Ok(Ok(plan)) => plan,
-        Ok(Err(error)) => return ToolAnswer::refused(format!("Couldn't save the brief: {error}")),
-        Err(_) => return ToolAnswer::refused("Couldn't save the brief."),
+    let plan = match call.caller.save_plan(PlanPart::Brief(brief)).await {
+        PlanSaved::Saved(plan) => plan,
+        PlanSaved::ChangedByUser => return ToolAnswer::refused(CHANGED_BY_USER),
+        PlanSaved::Failed(why) => {
+            return ToolAnswer::refused(format!("Couldn't save the brief: {why}"));
+        }
     };
     let Some(brief) = plan.brief.clone() else {
         return ToolAnswer::refused("The brief was saved, but it can't be read back.");
     };
     let has_storyboard = plan.storyboard.is_some();
-    let request = call.caller.planned(plan).await;
+    let request = call.caller.request().await;
     let mut card = ItemCard::new(CardKind::Brief);
     card.brief = Some(brief.clone());
     call.caller.add_card(card, brief.film.clone()).await;

@@ -19,7 +19,7 @@ use crate::js::head;
 use crate::message::brand::Brand;
 use crate::message::folders;
 use crate::permissions::{NamedFolder, RealDisk, named_folders};
-use crate::{plan, refusals};
+use crate::refusals;
 
 const MOST_IMAGES: usize = 4;
 const LARGEST_IMAGE: usize = 5 << 20;
@@ -34,7 +34,8 @@ pub(super) struct Prepared {
     pub claude_skills: Vec<ClaudeSkill>,
     pub installed_skills: Vec<InstalledSkill>,
     pub brand: Brand,
-    pub plan: AgentPlan,
+    /// Read when the turn starts: the user may change it until then.
+    pub plan: Arc<AgentPlan>,
     pub named: Vec<NamedFolder>,
     pub folders: Vec<ListedFolder>,
     /// About those folders, for the agent.
@@ -75,7 +76,7 @@ pub(super) async fn prepare(shared: Arc<Shared>, accepted: Accepted) -> Result<P
             claude_skills,
             installed_skills,
             brand,
-            plan: plan::load(&accepted.folder),
+            plan: Arc::default(),
             named,
             folders,
             folder_block,

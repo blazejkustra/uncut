@@ -16,7 +16,6 @@ use super::alarms::Alarm;
 use crate::cleanup;
 use crate::hosts::{TurnEnd, on_project};
 use crate::message::nudge::{self, Finished};
-use crate::message::plan::changed_by_user;
 use crate::notes::note_since;
 use crate::session::writing::{is_uncuts, settle_items};
 
@@ -167,14 +166,6 @@ impl Team {
             .or_else(|| self.critic_reminder(agent))?;
         self.member_mut(agent)?.running.as_mut()?.has_gone_on = true;
         Some(more)
-    }
-
-    /// What the user changed in the plan and the agent doesn't know yet, in words.
-    pub(super) fn take_plan_news(&mut self, agent: &str) -> Option<String> {
-        let plan = self.loaded.as_ref()?.plan.clone();
-        let running = self.member_mut(agent)?.running.as_mut()?;
-        let news = std::mem::take(&mut running.plan_news);
-        changed_by_user(&plan, news.brief, news.storyboard)
     }
 
     fn critic_reminder(&mut self, agent: &str) -> Option<String> {

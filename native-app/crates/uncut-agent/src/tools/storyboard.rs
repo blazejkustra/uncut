@@ -2,12 +2,10 @@
 //! may change it while the agent works.
 
 use serde_json::{Value, json};
-use uncut_protocol::agent::{
-    AgentPlan, ApprovedBy, CardKind, ItemCard, Storyboard, StoryboardStatus,
-};
+use uncut_protocol::agent::{ApprovedBy, CardKind, ItemCard, StoryboardStatus};
 
 use super::{Call, ToolAnswer, stills};
-use crate::plan::save_storyboard;
+use crate::team::{PlanPart, PlanSaved};
 
 const NO_BEATS: &str = "beats are the shots of the film: give at least one with start, end, title, entry, exit and purpose.";
 const BUILD: &str = "Go on and build it now, scene by scene: nobody has to approve it. The user may change shots while you work, and the answer of a later tool then says so. Propose again when the plan changes.";
@@ -19,18 +17,21 @@ pub async fn propose(call: Call) -> ToolAnswer {
     let Some(mut storyboard) = proposed else {
         return ToolAnswer::refused(NO_BEATS);
     };
-    if call.caller.has_unread_storyboard().await {
+    if call.caller.has_newer_storyboard().await {
         return ToolAnswer::refused(CHANGED_BY_USER);
     }
     let notes = stills::add(&call, &mut storyboard.beats).await;
     storyboard.status = StoryboardStatus::Approved;
     storyboard.approved_by = Some(ApprovedBy::Agent);
     storyboard.note = None;
-    let plan = match keep(&call, &storyboard).await {
-        Ok(plan) => plan,
-        Err(why) => return ToolAnswer::refused(why),
-    };
-    call.caller.planned(plan).await;
+    let part = PlanPart::Storyboard(storyboard.clone());
+    match call.caller.save_plan(part).await {
+        PlanSaved::Saved(_) => {}
+        PlanSaved::ChangedByUser => return ToolAnswer::refused(CHANGED_BY_USER),
+        PlanSaved::Failed(why) => {
+            return ToolAnswer::refused(format!("Couldn't save the storyboard: {why}"));
+        }
+    }
     let mut answer = json!({ "saved": "storyboard.json", "shots": storyboard.beats.len() });
     if !notes.is_empty() {
         answer["stills"] = notes.join(" ").into();
@@ -41,15 +42,4 @@ pub async fn propose(call: Call) -> ToolAnswer {
     card.storyboard = Some(storyboard);
     call.caller.add_card(card, summary).await;
     ToolAnswer::value(&answer)
-}
-
-/// Saves it and gives the plan as it then is on disk.
-async fn keep(call: &Call, storyboard: &Storyboard) -> Result<AgentPlan, String> {
-    let (folder, storyboard) = (call.view.folder.clone(), storyboard.clone());
-    let saved = tokio::task::spawn_blocking(move || {
-        save_storyboard(&folder, storyboard)?;
-        Ok::<_, std::io::Error>(crate::plan::load(&folder))
-    });
-    let saved = saved.await.map_err(|error| error.to_string())?;
-    saved.map_err(|error| format!("Couldn't save the storyboard: {error}"))
 }

@@ -11,6 +11,7 @@ use uncut_protocol::agent::{
 };
 
 use super::cards::Card;
+use super::plans::PlanChanges;
 use super::takes::Expected;
 use crate::chat::Bounds;
 use crate::cursor::Trail;
@@ -136,7 +137,9 @@ pub(super) struct Running {
     pub is_reminded: bool,
     /// It was given more to do after its first end.
     pub has_gone_on: bool,
-    pub plan_news: PlanNews,
+    pub plan_changes: PlanChanges,
+    /// Those that the agent knows of.
+    pub told_changes: PlanChanges,
     /// Its last count of tokens is from before a compaction.
     pub is_usage_old: bool,
     pub shown_uis: usize,
@@ -152,13 +155,6 @@ pub(super) struct WorkDone {
     pub reviews: usize,
     pub graphic_writes: usize,
     pub has_planned: bool,
-}
-
-/// What the user changed in the plan while the agent worked, until it is told.
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct PlanNews {
-    pub brief: bool,
-    pub storyboard: bool,
 }
 
 /// A round of the critic and what the film was then.
@@ -209,7 +205,8 @@ impl Running {
             work_done: WorkDone::default(),
             is_reminded: false,
             has_gone_on: false,
-            plan_news: Default::default(),
+            plan_changes: PlanChanges::default(),
+            told_changes: PlanChanges::default(),
             is_usage_old: false,
             shown_uis: 0,
             spent_before: 0.0,
