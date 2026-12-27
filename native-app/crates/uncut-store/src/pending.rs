@@ -13,6 +13,7 @@ use uncut_compat::json;
 use uncut_model::{JsonField, Op};
 
 use crate::history::{Author, Cursor, NewRow, RowKind};
+use crate::in_project::place_in_project;
 use crate::projects::CACHE;
 use crate::sync::sync_before_later_writes;
 
@@ -40,7 +41,7 @@ impl PendingRow {
 
     /// The disk gets it before anything that is written later.
     pub fn write(&self, folder: &Path) -> io::Result<()> {
-        let mut file = File::create(file_in(folder))?;
+        let mut file = File::create(place_in_project(folder, file_in(folder))?)?;
         file.write_all(json::stringify(&self.to_json()).as_bytes())?;
         sync_before_later_writes(&file)
     }

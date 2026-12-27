@@ -12,6 +12,8 @@ const UNSAVED: &str = "Undo and History work until the project is closed, but ar
 pub enum HistoryError {
     #[error("{}", sqlite_text(.0))]
     Sqlite(#[from] rusqlite::Error),
+    #[error("{0}")]
+    Place(std::io::Error),
     #[error("unable to open database file")]
     CannotOpen,
     #[error("{0}")]

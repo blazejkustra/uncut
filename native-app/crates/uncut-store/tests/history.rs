@@ -1,6 +1,7 @@
 mod common;
 
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -132,6 +133,24 @@ fn random_change(state: &Value, random: &mut Random, turn: usize) -> Value {
         _ => state["name"] = json!(format!("Name {turn}")),
     }
     state
+}
+
+#[test]
+fn another_database_behind_a_link_is_never_opened() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("a.uncut");
+    fs::create_dir(&folder).unwrap();
+    let other = root.path().join("other.db");
+    let db = Connection::open(&other).unwrap();
+    db.execute_batch("CREATE TABLE mine (a)").unwrap();
+    drop(db);
+    let before = fs::read(&other).unwrap();
+    symlink(&other, folder.join(HISTORY_FILE)).unwrap();
+    let session = Session::open(&folder);
+    let problem = session.history.problem().unwrap();
+    assert!(problem.contains("leads out of the project"), "{problem}");
+    drop(session);
+    assert_eq!(fs::read(&other).unwrap(), before);
 }
 
 #[test]

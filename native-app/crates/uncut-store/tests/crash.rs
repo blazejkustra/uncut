@@ -17,6 +17,8 @@ use uncut_store::history::RowKind;
 
 const SAVES: usize = 200;
 const ROUNDS: usize = 20;
+/// With `SAVES` in each, the history keeps every row.
+const ROUNDS_OF_A_PROJECT: usize = 5;
 const FOLDER: &str = "UNCUT_CRASH_FOLDER";
 const DATA: &str = "UNCUT_CRASH_DATA";
 
@@ -130,10 +132,13 @@ fn expected_titles(editor: &mut Editor, revision: i64) -> usize {
 
 #[test]
 fn nothing_reported_saved_is_lost() {
-    let place = Place::new();
-    drop(place.create("Crash"));
+    let mut place = Place::new();
     let mut ahead = 0;
     for round in 0..ROUNDS {
+        if round % ROUNDS_OF_A_PROJECT == 0 {
+            place = Place::new();
+            drop(place.create("Crash"));
+        }
         let delay = random_part_of(Duration::from_millis(1500), round);
         let child = Child::start(&place);
         thread::sleep(delay);

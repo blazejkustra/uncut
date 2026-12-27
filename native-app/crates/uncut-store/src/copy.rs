@@ -11,9 +11,9 @@ use uncut_compat::json;
 use uncut_compat::text::{first_units, utf16_len};
 use uncut_model::file_text;
 
-use crate::atomic::write_atomic;
 use crate::error::ProjectError;
 use crate::history::{AgentChange, AgentField, DEFAULT_AGENT_ID, History};
+use crate::in_project::write_in_project;
 use crate::open_project::OpenProject;
 use crate::projects::{MAX_NAME_LENGTH, PROJECT_FILE, Projects, read_text, real_folder, take_lock};
 
@@ -88,7 +88,7 @@ impl Projects {
             .and_then(|text| {
                 copy_files(from, &place.folder, Path::new(""))?;
                 finish(&place.folder)?;
-                write_atomic(&place.folder.join(PROJECT_FILE), &text)
+                write_in_project(&place.folder, PROJECT_FILE, &text)
             })
             .map_err(failed)
             .and_then(|()| self.read(&place.folder));

@@ -33,6 +33,7 @@ pub use states::State;
 pub use uncut_core::edit::LoggedEdit;
 
 use crate::clock::iso_now;
+use crate::in_project::check_history_files;
 use compact::Compaction;
 use problem::When;
 use row::ROW_COLUMNS;
@@ -102,7 +103,10 @@ impl History {
 
     pub fn open_with(folder: &Path, limits: Limits) -> Self {
         let file = folder.join(HISTORY_FILE);
-        let (db, problem) = match schema::open_file(&file, limits.patience) {
+        let opened = check_history_files(folder)
+            .map_err(HistoryError::Place)
+            .and_then(|()| schema::open_file(&file, limits.patience));
+        let (db, problem) = match opened {
             Ok(db) => (db, None),
             Err(error) => (schema::open_in_memory(), Some(error.explain(When::Opening))),
         };

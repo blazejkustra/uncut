@@ -5,11 +5,11 @@ use std::sync::Arc;
 use uncut_compat::json;
 use uncut_model::{FileWriter, JsonField, Modules, Project};
 
-use crate::atomic::write_atomic;
 use crate::clock::iso_now;
 use crate::error::{ProjectError, Reason};
 use crate::file_lock::FileLock;
 use crate::history::{Author, Cursor, History, HistoryError, LoggedEdit, NewRow, Row, RowKind};
+use crate::in_project::write_in_project;
 use crate::outside::outside_lines;
 use crate::pending::PendingRow;
 use crate::projects::{PROJECT_FILE, ProjectFile, Projects, read_text};
@@ -254,7 +254,7 @@ impl OpenProject {
             ..row.clone()
         };
         self.announce(&row, &cursor, &text);
-        if let Err(error) = write_atomic(&self.folder.join(PROJECT_FILE), &text) {
+        if let Err(error) = write_in_project(&self.folder, PROJECT_FILE, &text) {
             PendingRow::remove(&self.folder);
             return Err(ProjectError::io(&self.folder, error));
         }

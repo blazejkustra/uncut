@@ -7,6 +7,7 @@ mod copy;
 mod error;
 mod file_lock;
 pub mod history;
+mod in_project;
 mod open_project;
 mod outside;
 mod pending;
@@ -22,6 +23,10 @@ pub use clock::{iso, iso_now};
 pub use copy::CopyFormat;
 pub use error::{ProjectError, Reason};
 pub use file_lock::FileLock;
+pub use in_project::{
+    LeadsOut, check_chosen_place, folder_in_project, new_file_in_project, place_in_project,
+    write_in_project,
+};
 pub use open_project::{HistoryEntry, Loaded, OpenProject, Restored};
 pub use outside::outside_lines;
 pub use projects::{NewProject, Projects};

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -8,9 +8,9 @@ use serde_json::{Value, json};
 use uncut_compat::{json, text};
 use uncut_model::{Canvas, JsonField, Modules, Problem, Project, file_text, validate_project};
 
-use crate::atomic::write_atomic;
 use crate::error::{ProjectError, Reason};
 use crate::file_lock::FileLock;
+use crate::in_project::{LeadsOut, check_own_files, write_in_project};
 use crate::open_project::OpenProject;
 use crate::recents::Recents;
 
@@ -112,7 +112,9 @@ impl Projects {
         Ok(OpenProject::begin(self.clone(), folder, file, lock, false))
     }
 
+    /// Refused as a whole when a file that Uncut writes would lead out of the project.
     pub(crate) fn read(&self, folder: &Path) -> Result<ProjectFile, ProjectError> {
+        check_own_files(folder).map_err(|error| cant_open(folder, &error))?;
         let text = read_text(folder)?;
         let value = json::parse(&text).map_err(|error| {
             let problem = Problem::new("json", "/", error.to_string());
@@ -159,6 +161,14 @@ impl ProjectFile {
             project: Arc::new(project),
         })
     }
+}
+
+fn cant_open(folder: &Path, error: &io::Error) -> ProjectError {
+    let reason = match LeadsOut::is_why(error) {
+        true => Reason::InvalidPath,
+        false => Reason::Io,
+    };
+    ProjectError::new(reason, format!("This project can't be opened. {error}")).at(folder)
 }
 
 fn invalid(folder: &Path, problems: Vec<Problem>) -> ProjectError {
@@ -221,7 +231,7 @@ fn fill(folder: &Path, project: &str, matches_first_clip: bool) -> std::io::Resu
         fs::write(folder.join(CACHE).join(MATCH_FIRST_CLIP), "")?;
     }
     fs::write(folder.join(".gitignore"), GITIGNORE)?;
-    write_atomic(&folder.join(PROJECT_FILE), project)
+    write_in_project(folder, PROJECT_FILE, project)
 }
 
 fn is_folder_name(name: &str) -> bool {

@@ -318,7 +318,7 @@ fn a_linked_project_file_stays_a_link() {
     let place = Place::new();
     drop(place.create("Linked"));
     let file = place.folder("Linked").join("project.json");
-    let target = place.path().join("target.json");
+    let target = place.folder("Linked").join("target.json");
     fs::rename(&file, &target).unwrap();
     symlink(&target, &file).unwrap();
     let mut editor = place.open("Linked");
@@ -326,10 +326,78 @@ fn a_linked_project_file_stays_a_link() {
     assert!(file.is_symlink());
     assert!(fs::read_to_string(&target).unwrap().contains("text.title"));
     assert!(
-        !file_names(&place.path())
+        !file_names(&place.folder("Linked"))
             .iter()
             .any(|name| name.contains("tmp"))
     );
+}
+
+#[test]
+fn a_project_whose_own_files_lead_out_of_it_is_not_opened() {
+    for name in [
+        "project.json",
+        "history.db",
+        "history.db-wal",
+        "history.db-shm",
+        ".cache/open.lock",
+        ".cache/pending-revision.json",
+        ".cache",
+    ] {
+        for is_there in [true, false] {
+            let place = Place::new();
+            drop(place.create("Sent"));
+            let file = place.folder("Sent").join(name);
+            let target = place.path().join("elsewhere");
+            if file.exists() {
+                fs::rename(&file, &target).unwrap();
+            } else {
+                fs::write(&target, "mine").unwrap();
+            }
+            if !is_there {
+                fs::rename(&target, place.path().join("away")).unwrap();
+            }
+            let bytes = fs::read(&target).ok();
+            symlink(&target, &file).unwrap();
+            let before = file_names(&place.path());
+
+            let error = place.projects.open(&place.folder("Sent")).unwrap_err();
+            assert_eq!(error.reason, Reason::InvalidPath, "{name}");
+            let named = format!("This project can't be opened. \"{name}");
+            assert!(error.message.starts_with(&named), "{}", error.message);
+            assert!(place.projects.duplicate(&place.folder("Sent")).is_err());
+            assert_eq!(fs::read(&target).ok(), bytes, "{name}");
+            assert_eq!(file_names(&place.path()), before, "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_project_behind_a_link_opens_and_saves() {
+    let place = Place::new();
+    drop(place.create("Real"));
+    let link = place.path().join("Link.uncut");
+    symlink(place.folder("Real"), &link).unwrap();
+    let mut editor = place.open("Link");
+    editor.add_title("a");
+    assert!(editor.0.history().is_saved());
+    drop(editor);
+    assert!(link.is_symlink());
+    assert_eq!(place.open("Real").titles(), ["a"]);
+}
+
+#[test]
+fn a_file_that_starts_to_lead_out_while_the_project_is_open_is_not_written() {
+    let place = Place::new();
+    let mut editor = place.create("Swapped");
+    let file = place.folder("Swapped").join("project.json");
+    let target = place.path().join("elsewhere.json");
+    fs::copy(&file, &target).unwrap();
+    fs::remove_file(&file).unwrap();
+    symlink(&target, &file).unwrap();
+    let before = fs::read(&target).unwrap();
+    let project = renamed(editor.0.project(), "Other");
+    assert!(editor.save(project, "Rename").is_err());
+    assert_eq!(fs::read(&target).unwrap(), before);
 }
 
 #[test]
