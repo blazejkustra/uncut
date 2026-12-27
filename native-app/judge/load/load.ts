@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 
 import { appUnderTest, type AppUnderTest, type ExportRequest, type RunningApp } from "./app.ts";
 import { RESULTS } from "./paths.ts";
-import { prepareProjects, projectDir, type ProjectName } from "./projects.ts";
+import { drawWithScripts, prepareProjects, projectDir, type ProjectName } from "./projects.ts";
 import { powerSource, stopOrphans, usageDuring, usageFor } from "./tools.ts";
 
 const USAGE = `node load.ts <row> [--app typescript] [--runs 3]
@@ -36,15 +36,16 @@ const EXPORTS: Record<string, { project: ProjectName; request: Omit<ExportReques
 const USAGE_SHOWN = ["cpuPercent", "gpuPercent", "peakRssMb", "peakFootprintMb", "watts"];
 
 /** A copy of the project (its media stay where they are) without the last run's history, but with its caches. */
-function workingCopy(name: ProjectName, folder: string) {
+function workingCopy(app: AppUnderTest, name: ProjectName, folder: string) {
   const copy = join(folder, `${name}.uncut`);
   for (const file of ["history.db", "history.db-wal", "history.db-shm"]) rmSync(join(copy, file), { force: true });
   cpSync(projectDir(name), copy, { recursive: true });
+  if (app.drawsScripts) drawWithScripts(copy);
   return copy;
 }
 
 async function withApp<T>(app: AppUnderTest, folder: string, name: ProjectName, work: (running: RunningApp, dir: string) => Promise<T>) {
-  const dir = workingCopy(name, folder);
+  const dir = workingCopy(app, name, folder);
   const running = await app.launch(join(folder, "data"), [dir]);
   try {
     return await work(running, dir);
@@ -64,8 +65,8 @@ const idle = (app: AppUnderTest, folder: string) =>
     return usageFor(running.pid, IDLE_SECONDS);
   });
 
-const play = (app: AppUnderTest, folder: string) =>
-  withApp(app, folder, "heavy", async (running, dir) => {
+const play = (name: ProjectName) => (app: AppUnderTest, folder: string) =>
+  withApp(app, folder, name, async (running, dir) => {
     await running.openProject(dir);
     await wait(SETTLE_MS);
     const { usage } = await usageDuring(running.pid, running.playThrough);
@@ -128,7 +129,8 @@ const exportRow = ({ project, request }: (typeof EXPORTS)[string]): Row => ({
 
 const ROWS: Record<string, Row> = {
   idle: { shown: ["cpuPercent", "gpuPercent", "idleWakeupsPerSecond", "interruptWakeupsPerSecond", "watts", "peakRssMb", "peakFootprintMb"], run: idle },
-  play: { shown: USAGE_SHOWN, run: play },
+  play: { shown: USAGE_SHOWN, run: play("heavy") },
+  "play-motion": { shown: USAGE_SHOWN, run: play("motion") },
   launch: { shown: ["windowMs", "firstPaintMs", "lastPaintMs"], warmUps: 1, run: async (app, folder) => ({ ...(await app.timeLaunch(join(folder, "data"))) }) },
   "open-heavy": { shown: ["firstPictureMs"], warmUps: 1, run: open("heavy") },
   "open-many-items": { shown: ["firstPictureMs"], warmUps: 1, run: open("many-items") },

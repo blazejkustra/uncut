@@ -8,6 +8,8 @@ import { PROJECTS, REFERENCE } from "./paths.ts";
 
 const FOOTAGE_FRAMES = 20 * 60;
 const MANY = { cuts: 1000, titles: 500, overlays: 300, sounds: 200, cutFrames: 15, mediaSeconds: 60 };
+const MOTION_PAGE = "graphics/motion.html";
+const MOTION_SCRIPT = "graphics/motion.js";
 const MOTION = { seconds: 28, fps: 60, width: 1080, height: 1350 } as const;
 
 export type ProjectName = "heavy" | "many-items" | "footage" | "stack" | "motion";
@@ -140,7 +142,7 @@ function motionProject(): Project {
     canvas: { width: MOTION.width, height: MOTION.height, fps: MOTION.fps },
     media: [],
     tracks: [
-      { id: "graphics", kind: "video", name: "Graphics", items: [{ id: "film", type: "graphic", src: "graphics/motion.html", start: 0, duration }] },
+      { id: "graphics", kind: "video", name: "Graphics", items: [{ id: "film", type: "graphic", src: MOTION_PAGE, start: 0, duration }] },
       {
         id: "main",
         kind: "video",
@@ -150,6 +152,15 @@ function motionProject(): Project {
       },
     ],
   };
+}
+
+/** The same film as a script instead of HTML, which the native app doesn't draw. */
+export function drawWithScripts(dir: string) {
+  const file = join(dir, "project.json");
+  const text = readFileSync(file, "utf8");
+  if (!text.includes(MOTION_PAGE)) return;
+  writeFileSync(file, text.replaceAll(MOTION_PAGE, MOTION_SCRIPT));
+  cpSync(join(import.meta.dirname, "../scenes/motion-film.js"), join(dir, MOTION_SCRIPT));
 }
 
 function writeProject(name: ProjectName, project: Project) {
@@ -190,6 +201,6 @@ export function prepareProjects() {
   writeProject("many-items", manyItemsProject(plain));
   const motion = writeProject("motion", motionProject());
   mkdirSync(join(motion, "graphics"), { recursive: true });
-  cpSync(join(import.meta.dirname, "motion-graphic.html"), join(motion, "graphics", "motion.html"));
+  cpSync(join(import.meta.dirname, "motion-graphic.html"), join(motion, MOTION_PAGE));
   if (!existsSync(projectDir("heavy"))) makeHeavyProject();
 }

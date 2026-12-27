@@ -31,4 +31,4 @@ async function launch(dataDir: string): Promise<RunningApp> {
   };
 }
 
-export const nativeServer: AppUnderTest = { launch, timeLaunch: notHere };
+export const nativeServer: AppUnderTest = { launch, timeLaunch: notHere, drawsScripts: true };

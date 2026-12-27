@@ -52,6 +52,8 @@ export interface LaunchTimes {
 export interface AppUnderTest {
   readonly launch: (dataDir: string, projects: ReadonlyArray<string>) => Promise<RunningApp>;
   readonly timeLaunch: (dataDir: string) => Promise<LaunchTimes>;
+  /** Its graphics are scripts, where the TypeScript app has HTML. */
+  readonly drawsScripts?: boolean;
 }
 
 export async function appUnderTest(name: string): Promise<AppUnderTest> {

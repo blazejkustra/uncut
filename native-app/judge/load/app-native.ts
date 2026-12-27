@@ -147,4 +147,4 @@ async function timeLaunch(dataDir: string): Promise<LaunchTimes> {
   }
 }
 
-export const nativeApp: AppUnderTest = { launch, timeLaunch };
+export const nativeApp: AppUnderTest = { launch, timeLaunch, drawsScripts: true };
