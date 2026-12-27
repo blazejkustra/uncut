@@ -270,22 +270,25 @@ fn layer_of(visual: Visual, content: Content, project: &Project) -> Layer {
         Content::Footage => resting_area_of(&visual, project),
         _ => None,
     };
-    let is_component = visual.item.item_type == ItemType::Component;
+    let kind = visual.item.item_type;
+    let is_component = kind == ItemType::Component;
     let clip_box = visual.clip_box.map(|clip_box| ClipBox {
         // A component has the corners it draws itself, and may draw past its box.
         radius: if is_component { 0.0 } else { clip_box.radius },
         ..clip_box
     });
-    let is_text = visual.item.item_type == ItemType::Text;
-    let (opacity, motion) = if is_text {
-        let turned = text_rotation(&visual.item) + visual.motion.rotate.unwrap_or(0.0);
-        let motion = Motion {
-            rotate: Some(turned),
-            ..visual.motion
-        };
-        (visual.opacity * text_opacity(&visual.item), motion)
-    } else {
-        (visual.opacity, turned_with_its_box(&visual))
+    let (opacity, motion) = match kind {
+        ItemType::Text => {
+            let turned = text_rotation(&visual.item) + visual.motion.rotate.unwrap_or(0.0);
+            let motion = Motion {
+                rotate: Some(turned),
+                ..visual.motion
+            };
+            (visual.opacity * text_opacity(&visual.item), motion)
+        }
+        ItemType::Graphic => (visual.opacity, visual.motion),
+        ItemType::Component => (visual.opacity, motion_of_component(&visual)),
+        _ => (visual.opacity, turned_with_its_box(&visual)),
     };
     Layer {
         item: visual.item.id.clone(),
@@ -309,6 +312,19 @@ fn turned_with_its_box(visual: &Visual) -> Motion {
     Motion {
         rotate: degrees.filter(|degrees| *degrees != 0.0),
         ..Motion::default()
+    }
+}
+
+/// Its nodes are drawn where they moved to, and as far as they are uncovered.
+fn motion_of_component(visual: &Visual) -> Motion {
+    let still = turned_with_its_box(visual);
+    let turned = still.rotate.unwrap_or(0.0) + visual.motion.rotate.unwrap_or(0.0);
+    Motion {
+        scale: visual.motion.scale,
+        blur: visual.motion.blur,
+        fade: visual.motion.fade,
+        rotate: (turned != 0.0).then_some(turned),
+        ..still
     }
 }
 

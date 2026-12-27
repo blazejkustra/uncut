@@ -159,7 +159,11 @@ fn a_graphic_that_hangs_or_eats_memory_ends_the_export() {
         let refused = studio.export(&settings).expect_err("no video").to_string();
         assert!(refused.contains(why), "{refused}");
         let all_frames = 30 * 5;
-        assert!(begun.elapsed().as_secs() < all_frames, "{:?}", begun.elapsed());
+        assert!(
+            begun.elapsed().as_secs() < all_frames,
+            "{:?}",
+            begun.elapsed()
+        );
     }
 }
 
@@ -331,4 +335,77 @@ fn a_component_is_never_cut_at_its_box() {
     };
     assert!(grab(40, 1.0) == grab(0, 1.0));
     assert!(grab(40, 1.5) == grab(0, 1.5));
+}
+
+/// The edges of what shows on black: left, top, right, bottom.
+fn edges(picture: &Picture) -> [f64; 4] {
+    let width = picture.size.0 as usize;
+    let lit = picture.rgba.as_chunks::<4>().0.iter().enumerate();
+    let lit = lit.filter(|(_, pixel)| pixel[..3].iter().any(|level| *level > 12));
+    let nothing = [f64::MAX, f64::MAX, 0.0, 0.0];
+    lit.fold(nothing, |[left, top, right, bottom], (place, _)| {
+        let (x, y) = ((place % width) as f64, (place / width) as f64);
+        [left.min(x), top.min(y), right.max(x), bottom.max(y)]
+    })
+}
+
+#[test]
+fn graphics_and_components_move_as_their_animation_is_called() {
+    let studio = Studio::new();
+    let white = "
+        import { rect } from 'uncut';
+        export default () => [rect({ x: 200, y: 120, w: 240, h: 120, fill: '#fff' })];
+    ";
+    studio.write("white.js", white);
+    let transform = json!({ "x": 200, "y": 120, "w": 240, "h": 120 });
+    let component = json!({
+        "id": "frame", "type": "component", "component": "component.image-frame",
+        "start": 0, "duration": 40, "transform": transform,
+        "props": { "image": { "media": "still.png" } },
+    });
+    let mut grabber = studio.grabber();
+    for item in [graphic("white", "white.js", 0, 40, json!({})), component] {
+        let kind = item["type"].clone();
+        let mut at = |slot: &str, module: &str, frame: f64| {
+            let mut item = item.clone();
+            item["animation"] = json!({ slot: { "module": module, "duration": 20 } });
+            let picture = grabber.grab(&timeline(&[], &[item]), frame, SIZE);
+            edges(&picture.expect("a picture"))
+        };
+        let [left, top, right, bottom] = at("in", "move.fade", 30.0);
+        let (wide, high) = (right - left, bottom - top);
+        let mut is_so = |slot: &str, module: &str, frame: f64, test: &dyn Fn([f64; 4]) -> bool| {
+            let seen = at(slot, module, frame);
+            println!("{kind} {slot} {module} at {frame}: {seen:?}");
+            assert!(test(seen), "{kind} {slot} {module}: {seen:?} at {frame}");
+        };
+        let is_small = |[l, t, r, b]: [f64; 4]| {
+            let middle = ((l + r - left - right) / 2.0, (t + b - top - bottom) / 2.0);
+            r - l < wide - 6.0 && b - t < high - 3.0 && middle.0.abs() < 2.0 && middle.1.abs() < 2.0
+        };
+        let is_large = |[l, t, r, b]: [f64; 4]| r - l > wide + 6.0 && b - t > high + 3.0;
+        for (slot, frame) in [("in", 3.0), ("out", 36.0)] {
+            for module in ["move.zoom", "move.scale", "move.pop"] {
+                is_so(slot, module, frame, &is_small);
+            }
+            is_so(slot, "move.rise", frame, &|[.., b]| {
+                (b - bottom).abs() > 3.0
+            });
+            is_so(slot, "move.slide-left", frame, &|[l, ..]| {
+                (l - left).abs() > 6.0
+            });
+            is_so(slot, "move.wipe", frame, &|[l, _, r, _]| {
+                r < right - 20.0 || l > r
+            });
+            is_so(slot, "move.bounce", frame, &|[_, t, ..]| t < top - 6.0);
+            is_so(slot, "move.blur", frame, &|[l, _, r, _]| r - l > wide + 2.0);
+        }
+        is_so("loop", "move.pulse", 10.0, &is_large);
+        is_so("loop", "move.wiggle", 5.0, &|[_, t, _, b]| {
+            b - t > high + 6.0
+        });
+        is_so("loop", "move.wiggle", 20.0, &|seen| {
+            seen == [left, top, right, bottom]
+        });
+    }
 }

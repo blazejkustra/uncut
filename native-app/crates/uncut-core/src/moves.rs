@@ -4,7 +4,7 @@ use std::f64::consts::TAU;
 
 use uncut_compat::number::{pow, round};
 use uncut_maths::{Ease, mix};
-use uncut_model::{Canvas, Frame, Item, KeyEase, Object, TimedModule};
+use uncut_model::{Canvas, Frame, Item, ItemType, KeyEase, Object, TimedModule};
 
 use crate::keys::{KeyProperty, eased, value_at};
 use crate::text::markup::{character_count, word_count};
@@ -35,7 +35,7 @@ pub struct Motion {
     pub dy: f64,
     /// The share of the box that shows, from its left edge.
     pub reveal: f64,
-    /// Of a text about the middle of its box.
+    /// About the middle of its box.
     pub scale: f64,
     /// Where keys put a text's box, in place of its transform.
     pub keyed_x: Option<f64>,
@@ -46,7 +46,7 @@ pub struct Motion {
     pub characters: Option<usize>,
     /// The radius of a blur in % of the canvas's height.
     pub blur: Option<f64>,
-    /// Degrees added to a text's rotation.
+    /// Degrees added to its rotation.
     pub rotate: Option<f64>,
     /// An opacity that isn't a straight ramp, so it isn't in the item's own.
     pub fade: f64,
@@ -102,6 +102,8 @@ pub fn moves_at(item: &Item, local: Frame, canvas: &Canvas, blended: BlendedEnds
     };
     let mut state = Moving {
         text: item.text.as_deref(),
+        is_posed: item.text.is_some()
+            || matches!(item.item_type, ItemType::Graphic | ItemType::Component),
         canvas,
         opacity: 1.0,
         blur: 0.0,
@@ -129,6 +131,8 @@ enum Way {
 
 struct Moving<'a> {
     text: Option<&'a str>,
+    /// Drawn whole, so it can also grow, turn and blur. Footage only fades.
+    is_posed: bool,
     canvas: &'a Canvas,
     opacity: f64,
     blur: f64,
@@ -158,7 +162,7 @@ impl Moving<'_> {
                 motion.dx += away * self.canvas.width * SLIDE;
             }
             ("move.wipe", _) => motion.reveal = motion.reveal.min(arrived.clamp(0.0, 1.0)),
-            ("move.zoom", Some(_)) => {
+            ("move.zoom", _) if self.is_posed => {
                 motion.scale *= zoom_scale(params, share, way);
                 if params.get("fade").and_then(|fade| fade.as_bool()) != Some(false) {
                     self.opacity *= share;
@@ -170,16 +174,16 @@ impl Moving<'_> {
                 let before = motion.characters.unwrap_or(usize::MAX);
                 motion.characters = Some(before.min(shown));
             }
-            ("move.bounce", Some(_)) => {
+            ("move.bounce", _) if self.is_posed => {
                 self.opacity *= share;
                 motion.dy -= (1.0 - params.ease(share, bounce)) * self.canvas.height * BOUNCE;
             }
-            ("move.blur", Some(_)) => {
+            ("move.blur", _) if self.is_posed => {
                 self.opacity *= share;
                 self.blur += (1.0 - arrived).max(0.0) * BLUR;
             }
-            ("move.scale", Some(_)) => motion.scale *= arrived.max(0.0),
-            ("move.pop", Some(_)) => {
+            ("move.scale", _) if self.is_posed => motion.scale *= arrived.max(0.0),
+            ("move.pop", _) if self.is_posed => {
                 let scale = POP_FROM + (1.0 - POP_FROM) * params.ease(share, overshoot);
                 motion.scale *= scale.max(0.0);
                 motion.fade *= (share * 3.0).min(1.0);
@@ -189,7 +193,7 @@ impl Moving<'_> {
     }
 
     fn play_loop(&mut self, animation: &TimedModule, at: Frame) {
-        if self.text.is_none() {
+        if !self.is_posed {
             return;
         }
         let params = Params(animation.params.as_ref());

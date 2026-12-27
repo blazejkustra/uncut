@@ -84,6 +84,9 @@ TIMELINE. These work on the project as it plays: sequences flattened first, exce
                       A visual is what visualsAt() gives, with `item` and `track` as ids, and `drawn`
                       (the whole item) when the item isn't stored in the project: a caption card, the
                       colour layer of a dip or flash ("dip:<item>").
+                      In the native app graphics and components take every animation but those of words
+                      and letters, on purpose. Cases whose source says so expect that; new ones of
+                      ts/generate.ts expect the fade only.
 
 AUDIO, on the flattened project too.
   audio.audibleAt     {project, frames, envelopes?} -> [{frame, heard: [{item, track, gain, source, muted}]}]

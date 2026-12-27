@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use crate::app::{App, At, middle};
 use crate::inspector::typed;
+use crate::properties::seek;
 use crate::real::import;
 use crate::studio::{NARROW, Studio};
 
@@ -295,6 +296,35 @@ fn elements_of_a_graphic_move_and_change_on_their_own() {
     app.until("without its panel", |_| {
         edit_of(&studio, "panel")["hidden"] == true
     });
+    assert!(app.quit());
+}
+
+#[test]
+fn a_graphic_moves_by_the_animation_picked_for_it() {
+    let studio = Studio::new(&json!([]));
+    with_graphic(&studio);
+    let mut app = studio.open();
+    app.until("the elements", |app| {
+        app.says("Headline, element, 1.5 to 3.0 seconds")
+    });
+    let headline = block(&mut app, "Headline", 1.5, 3.0);
+    app.click(headline);
+    app.key("escape");
+    app.press("Inspector");
+    seek(&mut app, "1.5");
+    let animation = control(&mut app, "AXButton", "Animation");
+    app.click(animation);
+    let slot = control(&mut app, "AXButton", "In, None");
+    app.click(slot);
+    assert!(app.find("Typewriter").is_none());
+    app.picture("graphic-animations");
+    let zoom = middle(&app.find_role("AXMenuItem", "Zoom"));
+    app.click(zoom);
+    typed(&mut app, "In length", "1");
+    saved_as(&mut app, &studio, "the zoom", |it| {
+        it["animation"]["in"]["module"] == "move.zoom"
+    });
+    app.picture("graphic-zoomed");
     assert!(app.quit());
 }
 

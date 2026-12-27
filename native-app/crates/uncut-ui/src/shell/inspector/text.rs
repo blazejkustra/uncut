@@ -62,11 +62,18 @@ pub const MOVES: [(&str, &str); 11] = [
 
 pub const LOOPS: [(&str, &str); 2] = [("move.pulse", "Pulse"), ("move.wiggle", "Wiggle")];
 
-fn moves_of(slot: Slot) -> &'static [(&'static str, &'static str)] {
-    match slot {
-        Slot::Loop => &LOOPS,
+/// These go word by word or letter by letter, so only a text can have them.
+const MOVES_OF_LETTERS: [&str; 2] = ["move.word-by-word", "move.typewriter"];
+
+fn moves_of(slot: Slot, is_text: bool) -> Vec<(&'static str, &'static str)> {
+    let moves = match slot {
+        Slot::Loop => &LOOPS[..],
         _ => &MOVES,
-    }
+    };
+    let moves = moves.iter().copied();
+    moves
+        .filter(|(id, _)| is_text || !MOVES_OF_LETTERS.contains(id))
+        .collect()
 }
 
 pub fn style_text<'a>(clip: &'a crate::timeline::board::Clip, key: &str) -> Option<&'a str> {
@@ -279,16 +286,19 @@ impl Items<'_> {
 
     pub fn animations(&self, cx: &App) -> Section {
         let mut rows = Vec::new();
+        let is_text = self.item().text.is_some();
         for (slot, name) in [(Slot::In, "In"), (Slot::Out, "Out"), (Slot::Loop, "Loop")] {
-            let moves = moves_of(slot);
-            let names = std::iter::once("None").chain(moves.iter().map(|(_, name)| *name));
+            let moves = moves_of(slot, is_text);
+            let offered = moves.clone();
+            let names = moves.clone().into_iter().map(|(_, name)| name);
+            let names = std::iter::once("None").chain(names);
             rows.push(self.select(
                 name,
                 names,
                 move |clip| match animation(&clip.item, slot) {
                     None => Some(0),
                     Some(now) => {
-                        let mut all = moves.iter();
+                        let mut all = offered.iter();
                         all.position(|(id, _)| *id == now.module).map(|it| it + 1)
                     }
                 },
