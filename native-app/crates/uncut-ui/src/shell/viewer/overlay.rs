@@ -83,6 +83,7 @@ fn ended_format(item: &Item) -> Option<String> {
 fn plate(text: impl IntoElement) -> gpui::Div {
     div()
         .flex()
+        .max_w_full()
         .items_center()
         .gap(px(6.0))
         .px(px(8.0))
@@ -93,7 +94,9 @@ fn plate(text: impl IntoElement) -> gpui::Div {
 }
 
 fn note(text: &SharedString) -> AnyElement {
-    let line = words(text.clone(), theme::SMALL, theme::TEXT_2).truncate();
+    let line = words(text.clone(), theme::SMALL, theme::TEXT_2)
+        .min_w_0()
+        .truncate();
     plate(icon(Icon::Info, 13.0, theme::TEXT_3))
         .id(text.clone())
         .role(Role::Status)
