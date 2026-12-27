@@ -22,7 +22,7 @@ pub use discovery::{Broken, Discovery, Place, Plugin, Root, Tool, discover};
 pub use folder::{Folder, ReadProblem};
 pub use group::{Group, GroupId};
 pub use host::{
-    Allowed, CAPTURES, Call, Content, Host, LONGEST_LINE, MOST_PICTURE_BYTES, PluginResult,
+    Allowed, CAPTURES, Call, Content, Guard, Host, LONGEST_LINE, MOST_PICTURE_BYTES, PluginResult,
     Progress, Requests, Spec, Step, Surroundings, context,
 };
 pub use icon::check_icon;

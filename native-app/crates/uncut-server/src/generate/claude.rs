@@ -12,8 +12,8 @@ use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 use uncut_agent::environment::{Environment, give};
 use uncut_compat::text::first_units;
-use uncut_plugins::Group;
 use uncut_plugins::generators::Draws;
+use uncut_plugins::{Group, Guard};
 
 use crate::plugins::Programs;
 
@@ -69,6 +69,7 @@ async fn ask(programs: &Programs, question: &str, rules: &str) -> Result<String,
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut group = Group::start(&mut command).map_err(couldnt_start)?;
+    let _guard = Guard::over(group.id()).map_err(couldnt_start)?;
     let child = group.child();
     let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
     let tell = async {

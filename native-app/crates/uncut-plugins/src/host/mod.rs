@@ -16,6 +16,7 @@ use tokio_util::sync::CancellationToken;
 use uncut_compat::json::Object;
 
 pub use command::Surroundings;
+pub use guard::Guard;
 pub use process::{LONGEST_LINE, Spec};
 pub use result::{CAPTURES, Content, MOST_PICTURE_BYTES, PluginResult, context};
 

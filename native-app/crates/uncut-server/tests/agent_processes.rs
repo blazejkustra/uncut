@@ -132,6 +132,40 @@ fn an_agents_programs_end_when_uncut_is_killed() {
     programs_after("-KILL");
 }
 
+/// A `claude` that is asked for one drawing and never answers, with a program of its own.
+#[test]
+fn a_drawing_in_the_making_ends_when_uncut_is_killed() {
+    let folder = tempfile::tempdir().unwrap();
+    let work = folder.path().canonicalize().unwrap();
+    let (claude, log) = (work.join("claude"), work.join("ids"));
+    let script = format!(
+        "#!/bin/sh\nsleep 600 &\necho $$ $! > '{0}.part'\nmv '{0}.part' '{0}'\nwait\n",
+        log.display()
+    );
+    fs::write(&claude, script).unwrap();
+    fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).unwrap();
+    let variables = [
+        ("UNCUT_CLAUDE", claude.to_str().unwrap()),
+        ("UNCUT_KEYS", "memory"),
+    ];
+    let (mut running, mut client) = Running::start(folder.path(), &variables);
+    let request = json!({ "generator": "generate.svg", "prompt": "A sun", "kind": "image" });
+    client.ok("generate.start", request);
+    let ids: Vec<u64> = wait_for("the program that draws", || {
+        let said = fs::read_to_string(&log).ok()?;
+        Some(
+            said.split_whitespace()
+                .map(|id| id.parse().unwrap())
+                .collect(),
+        )
+    });
+    assert!(ids.len() == 2 && ids.iter().all(|id| is_running(*id)));
+    running.end("-KILL");
+    wait_for("the end of the program that draws", || {
+        ids.iter().all(|id| !is_running(*id)).then_some(())
+    });
+}
+
 /// A program that writes down the names of its variables, and nothing of what they say.
 fn write_names(program: &Path, log: &Path) {
     let log = log.display();

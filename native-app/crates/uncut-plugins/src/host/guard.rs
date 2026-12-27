@@ -1,4 +1,4 @@
-//! Ends a plugin when this program is killed before it can do so itself.
+//! Ends a program that works for Uncut when this program is killed before it can do so itself.
 
 use std::io;
 use std::process::Stdio;
@@ -10,9 +10,9 @@ use crate::group::GroupId;
 /// Waits for the end of its input, which comes when this program is gone in whatever way.
 const WATCH: &str = "while read -r line; do :; done; kill -KILL -- \"-$1\" 2>/dev/null";
 
-/// A shell that sleeps until then.
+/// A shell that sleeps until then. Drop it before the program it is over.
 #[derive(Debug)]
-pub(crate) struct Guard(Child);
+pub struct Guard(Child);
 
 impl Guard {
     pub fn over(group: GroupId) -> io::Result<Self> {
@@ -34,7 +34,7 @@ impl Guard {
 impl Drop for Guard {
     fn drop(&mut self) {
         if let Err(error) = self.0.start_kill() {
-            tracing::debug!("a plugin's guard was gone already: {error}");
+            tracing::debug!("a guard was gone already: {error}");
         }
     }
 }
