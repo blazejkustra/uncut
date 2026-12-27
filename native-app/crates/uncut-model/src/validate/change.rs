@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 use std::sync::{Arc, LazyLock};
 
-use super::{PROJECT_SCHEMA, parse_embedded, validate_project, validate_rules};
+use super::graphics::project_schema;
+use super::{PROJECT_SCHEMA, validate_project, validate_rules};
 use crate::fields::JsonField;
 use crate::module::Modules;
 use crate::problem::Problem;
@@ -15,10 +16,7 @@ static SEQUENCE_SCHEMA: LazyLock<Schema> =
     LazyLock::new(|| part_schema("/properties/sequences/items"));
 
 fn part_schema(pointer: &str) -> Schema {
-    let document = parse_embedded(include_str!(
-        "../../../../../spec/schema/project.schema.json"
-    ));
-    Schema::compile_part(&document, pointer)
+    Schema::compile_part(&project_schema(), pointer)
         .expect("project.schema.json has the parts of a project")
 }
 

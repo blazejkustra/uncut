@@ -4,6 +4,7 @@ use serde_json::Value;
 use uncut_compat::json::{self, Object};
 use uncut_compat::number;
 
+use super::graphics::told;
 use super::{PROJECT_SCHEMA, detail_text, params_problems, path_or_root};
 use crate::fields::JsonField;
 use crate::module::{Module, Modules};
@@ -23,7 +24,8 @@ pub fn validate_project(input: &Value, modules: &Modules) -> Vec<Problem> {
         return issues
             .into_iter()
             .map(|issue| {
-                let message = issue.message + &detail_text(&issue.detail);
+                let message = told(issue.message, input.pointer(&issue.path));
+                let message = message + &detail_text(&issue.detail);
                 Problem::new("schema", path_or_root(issue.path), message)
             })
             .collect();

@@ -1,6 +1,7 @@
 //! The answers of the TypeScript core's `validate.ts`, text for text.
 
 mod change;
+mod graphics;
 mod looks;
 mod ops;
 mod project;
@@ -19,23 +20,20 @@ use crate::module::Module;
 use crate::problem::Problem;
 use crate::schema::{IssueDetail, Schema};
 
-static PROJECT_SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
-    compile_embedded(include_str!(
-        "../../../../../spec/schema/project.schema.json"
-    ))
-});
+static PROJECT_SCHEMA: LazyLock<Schema> =
+    LazyLock::new(|| compile_embedded(&graphics::project_schema()));
 static MODULE_SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
-    compile_embedded(include_str!(
+    compile_embedded(&parse_embedded(include_str!(
         "../../../../../spec/schema/module.schema.json"
-    ))
+    )))
 });
 
 fn parse_embedded(text: &str) -> Value {
     json::parse(text).expect("the schemas in spec/schema are JSON")
 }
 
-fn compile_embedded(text: &str) -> Schema {
-    Schema::compile(&parse_embedded(text)).expect("the evaluator covers the schemas in spec/schema")
+fn compile_embedded(schema: &Value) -> Schema {
+    Schema::compile(schema).expect("the evaluator covers the schemas in spec/schema")
 }
 
 /// What is wrong with a module's manifest. The value must come from `uncut_compat::json::parse`.
