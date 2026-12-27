@@ -1,5 +1,3 @@
-mod support;
-
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::net::SocketAddr;
@@ -8,8 +6,8 @@ use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::support::{Connection, authorised, http, insert_title, titles};
 use serde_json::{Value, json};
-use support::{Connection, authorised, http, insert_title, titles};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_uncut-server");
 
@@ -140,7 +138,7 @@ fn the_token_is_kept_and_shown_on_stderr_only() {
 fn a_token_from_the_environment_is_used_and_not_kept() {
     let folder = tempfile::tempdir().unwrap();
     let mut started = command(folder.path(), &[]);
-    let server = start(started.env("UNCUT_TOKEN", support::TOKEN));
+    let server = start(started.env("UNCUT_TOKEN", crate::support::TOKEN));
     assert_eq!(authorised(server.address(), "/api/ping").status, 200);
     assert_eq!(http(server.address(), "/api/ping", &[]).status, 401);
     assert!(!folder.path().join("data/server-token").exists());

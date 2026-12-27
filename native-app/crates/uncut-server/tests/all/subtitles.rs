@@ -1,13 +1,11 @@
 //! Subtitles that come with an import, and go out in a file of their own or with a video.
 
-mod support;
-
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
+use crate::support::{Connection, Server};
 use serde_json::{Value, json};
-use support::{Connection, Server};
 
 const SRT: &str = "1\n00:00:00,500 --> 00:00:01,500\nHello there\n\n\
                    2\n00:00:01,500 --> 00:00:02,500\nTwo lines\nof text\n";

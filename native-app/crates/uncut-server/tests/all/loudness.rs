@@ -1,15 +1,13 @@
 //! What the recorded sessions can't have: a computer without ffmpeg, and failures that the
 //! TypeScript app tells in ffmpeg's words, with an address in them.
 
-mod support;
-
 use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+use crate::support::{Connection, Server};
 use serde_json::{Value, json};
-use support::{Connection, Server};
 
 fn on_the_web() -> Value {
     json!({ "targetLufs": -14 })

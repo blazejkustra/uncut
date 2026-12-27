@@ -1,13 +1,11 @@
 //! Plugins over the connection: the catalog, approvals, what they add, and their checks.
 
-mod support;
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use crate::support::{Connection, Server, read_project};
 use serde_json::{Value, json};
-use support::{Connection, Server, read_project};
 
 const STICKER: &str = "taste.extra.sticker";
 const TASTE: &str = "taste.extra";

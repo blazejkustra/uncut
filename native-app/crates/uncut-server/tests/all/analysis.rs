@@ -1,8 +1,6 @@
 //! Analyses and speech models over the network, with programs of our own in the place of ffmpeg and
 //! whisper-cli.
 
-mod support;
-
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
@@ -11,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
+use crate::support::{Connection, Server};
 use serde_json::{Value, json};
-use support::{Connection, Server};
 use uncut_server::Options;
 
 /// Waits for `go`, then says that there is no sound.

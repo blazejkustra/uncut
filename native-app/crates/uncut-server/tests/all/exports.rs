@@ -1,14 +1,12 @@
 //! Exports by the three methods, each made by a process of its own.
 
-mod support;
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
+use crate::support::{Connection, Server};
 use serde_json::{Value, json};
-use support::{Connection, Server};
 
 const PATIENCE: Duration = Duration::from_secs(15);
 

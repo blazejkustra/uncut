@@ -1,13 +1,11 @@
 //! The media of other projects over the connection, and how they come into the open one.
 
-mod support;
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::support::projects::{add, clip, media_of, project, video};
+use crate::support::{Connection, Server, authorised, http};
 use serde_json::{Value, json};
-use support::projects::{add, clip, media_of, project, video};
-use support::{Connection, Server, authorised, http};
 
 /// "Test argent" has a take of a phone in its own folder, footage from elsewhere and a sound of the
 /// library. "Second" is empty and open.

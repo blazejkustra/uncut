@@ -1,16 +1,14 @@
 //! The search in the footage of every project, over the connection. The transcripts are in the
 //! caches already: nothing here is transcribed.
 
-mod support;
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use crate::support::projects::{add, clip, project, transcribed, video};
+use crate::support::{Connection, Server, authorised, http};
 use serde_json::{Value, json};
-use support::projects::{add, clip, project, transcribed, video};
-use support::{Connection, Server, authorised, http};
 
 /// Somebody speaks of a harbour in "talk", of the project "First", and in "walk", of "Second",
 /// which is open.
@@ -183,9 +181,9 @@ fn the_index_is_there_after_a_restart_and_a_broken_one_is_made_anew() {
     let index = folder.path().join("data/footage-index.db");
     assert!(index.exists());
     let search_again = || {
-        let service = support::service(folder.path());
-        let listening = service.listen(support::access()).unwrap();
-        let mut client = Connection::to(listening.address(), support::TOKEN);
+        let service = crate::support::service(folder.path());
+        let listening = service.listen(crate::support::access()).unwrap();
+        let mut client = Connection::to(listening.address(), crate::support::TOKEN);
         client.ok("project.open", json!({ "dir": second }));
         search_until(&mut client, "harbour", both);
     };

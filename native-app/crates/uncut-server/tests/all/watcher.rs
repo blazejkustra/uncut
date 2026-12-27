@@ -1,12 +1,10 @@
-mod support;
-
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use crate::support::{Connection, Server, insert_title, read_project, titles};
 use serde_json::{Value, json};
-use support::{Connection, Server, insert_title, read_project, titles};
 
 const A_SECOND: Duration = Duration::from_secs(1);
 

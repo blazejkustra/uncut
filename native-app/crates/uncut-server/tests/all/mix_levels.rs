@@ -1,14 +1,12 @@
 //! The levels that the window's mix needs are measured when a project first needs them.
 
-mod support;
-
 use std::path::Path;
 use std::process::Command;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
+use crate::support::{Connection, Server};
 use serde_json::{Value, json};
-use support::{Connection, Server};
 use uncut_engine::MediaLibrary;
 
 const PATIENCE: Duration = Duration::from_secs(20);

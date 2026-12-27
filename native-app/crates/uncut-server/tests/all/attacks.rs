@@ -1,16 +1,14 @@
-mod support;
-
 use std::fs;
 use std::net::TcpStream;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::support::{Connection, Server, TOKEN, access, authorised, http, insert_title};
 use serde_json::{Value, json};
-use support::{Connection, Server, TOKEN, access, authorised, http, insert_title};
 use uncut_server::Access;
 
-const PICTURE: &[u8] = include_bytes!("support/pixel.png");
+const PICTURE: &[u8] = include_bytes!("../support/pixel.png");
 const UPGRADE: [(&str, &str); 4] = [
     ("Upgrade", "websocket"),
     ("Connection", "Upgrade"),

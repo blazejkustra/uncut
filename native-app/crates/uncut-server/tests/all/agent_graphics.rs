@@ -1,16 +1,14 @@
 //! Agents that write graphics, look at them and change their parts, on the real renderer.
 
-mod support;
-
 use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+use crate::support::read_project;
+use crate::support::talk::{Answered, Talk, call, edit, read};
 use serde_json::{Value, json};
-use support::read_project;
-use support::talk::{Answered, Talk, call, edit, read};
 
-const PAGE: &str = include_str!("../../uncut-agent/assets/docs/graphics.txt");
+const PAGE: &str = include_str!("../../../uncut-agent/assets/docs/graphics.txt");
 const CARD: &str = r##"import { rect, text } from "uncut";
 export const props = { title: "Hello" };
 export default function render(t, { width, height, props }) {

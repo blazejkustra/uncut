@@ -1,8 +1,6 @@
 //! Copies of the open project's footage: made in the background, told to every client, and handed
 //! out until the footage changes.
 
-mod support;
-
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::net::SocketAddr;
@@ -10,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::support::{Connection, Server, TOKEN, authorised, http};
 use serde_json::{Value, json};
-use support::{Connection, Server, TOKEN, authorised, http};
 use uncut_core::source::ReversedRange;
 use uncut_engine::MediaLibrary;
 use uncut_media::MediaAddress;
@@ -60,7 +58,7 @@ impl Stage {
     }
 
     fn main_track(&self) -> String {
-        let project = support::read_project(&self.film);
+        let project = crate::support::read_project(&self.film);
         let tracks = project["tracks"].as_array().unwrap();
         let main = tracks.iter().find(|track| track["role"] == "main");
         main.unwrap()["id"].as_str().unwrap().to_owned()
@@ -99,7 +97,7 @@ impl Stage {
         names
     }
 
-    fn get(&self, path: &str) -> support::Answer {
+    fn get(&self, path: &str) -> crate::support::Answer {
         authorised(self.server.listening.address(), path)
     }
 }

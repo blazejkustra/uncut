@@ -1,7 +1,5 @@
 //! Imports from a link over the connection. yt-dlp is a fake program, and nothing goes out.
 
-mod support;
-
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
@@ -9,10 +7,10 @@ use std::process::Command;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use crate::support::projects::{clip, media_of};
+use crate::support::sounds::tone;
+use crate::support::{Connection, Server, read_project};
 use serde_json::{Value, json};
-use support::projects::{clip, media_of};
-use support::sounds::tone;
-use support::{Connection, Server, read_project};
 use tempfile::TempDir;
 
 const PLUGIN: &str = "uncut.link-import";

@@ -1,12 +1,10 @@
 //! The history of the open project, copies of projects and the list of recent ones.
 
-mod support;
-
 use std::fs;
 use std::path::Path;
 
+use crate::support::{Connection, Server, insert_title, read_project, titles};
 use serde_json::{Value, json};
-use support::{Connection, Server, insert_title, read_project, titles};
 
 fn add_titles(client: &mut Connection, ids: &[&str]) {
     for (start, id) in (0..).step_by(30).zip(ids) {

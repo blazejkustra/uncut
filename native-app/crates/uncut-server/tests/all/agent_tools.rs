@@ -1,19 +1,17 @@
 //! What the tools of the agents may not do, and that a turn's undo takes back what they did. What
 //! they answer is compared with the TypeScript app by `judge/ts/agent-check.ts`.
 
-mod support;
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::support::projects::{clip, transcribed, video};
+use crate::support::talk::{Talk, call, edit, read};
+use crate::support::web::{Asked, Said, Web};
+use crate::support::{insert_title, read_project};
 use serde_json::{Value, json};
-use support::projects::{clip, transcribed, video};
-use support::talk::{Talk, call, edit, read};
-use support::web::{Asked, Said, Web};
-use support::{insert_title, read_project};
 
 const KEY: &str = "sk-test-not-real-0123456789";
 

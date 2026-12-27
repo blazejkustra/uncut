@@ -1,8 +1,6 @@
 //! The sound library over the connection. Openverse and Freesound are a server on this computer,
 //! which also answers as a hostile one would.
 
-mod support;
-
 use std::fs;
 use std::io::Write;
 use std::net::TcpStream;
@@ -11,11 +9,11 @@ use std::path::PathBuf;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
-use support::sounds::{
+use crate::support::sounds::{
     BOOM, DEEP, Seen, Source, first_page, listed, openverse, say, say_json, say_tone, tone,
 };
-use support::{Connection, Server, authorised, http};
+use crate::support::{Connection, Server, authorised, http};
+use serde_json::{Value, json};
 use tempfile::TempDir;
 use uncut_server::SoundPlaces;
 
@@ -88,8 +86,8 @@ impl Bench {
         names
     }
 
-    fn preview(&self, id: &str, headers: &[(&str, &str)]) -> support::Answer {
-        let bearer = format!("Bearer {}", support::TOKEN);
+    fn preview(&self, id: &str, headers: &[(&str, &str)]) -> crate::support::Answer {
+        let bearer = format!("Bearer {}", crate::support::TOKEN);
         let mut headers = headers.to_vec();
         headers.push(("Authorization", &bearer));
         let path = format!("/library/preview/{}", id.replace(':', "/"));
@@ -683,7 +681,7 @@ fn a_folder_of_the_user_is_listed_and_its_sounds_are_copied_and_played() {
     let made = tempfile::tempdir().unwrap();
     let sounds = made.path().canonicalize().unwrap().join("My Sounds");
     fs::create_dir_all(sounds.join("memes")).unwrap();
-    let wave = support::sounds::tone(&sounds, "memes/FAHHH meme.wav");
+    let wave = crate::support::sounds::tone(&sounds, "memes/FAHHH meme.wav");
     fs::write(sounds.join("notes.txt"), "text").unwrap();
     fs::write(sounds.join("broken_sound.mp3"), "no sound").unwrap();
     let folders = bench

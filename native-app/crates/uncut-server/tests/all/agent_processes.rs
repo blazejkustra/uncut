@@ -1,7 +1,5 @@
 //! The programs that a running Uncut starts: what they are given, and that they end with it.
 
-mod support;
-
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{BufRead, BufReader};
@@ -11,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::support::{Connection, TOKEN};
 use serde_json::{Value, json};
-use support::{Connection, TOKEN};
 
 const PATIENCE: Duration = Duration::from_secs(15);
 

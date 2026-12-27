@@ -1,13 +1,11 @@
 //! Sounds of the library that are heard before they are used, as the window of this process asks
 //! for them.
 
-mod support;
-
 use std::fs;
 
+use crate::support::sounds::{BOOM, Source, openverse, say, tone};
+use crate::support::{Connection, Server};
 use serde_json::json;
-use support::sounds::{BOOM, Source, openverse, say, tone};
-use support::{Connection, Server};
 use tempfile::TempDir;
 
 struct Bench {
