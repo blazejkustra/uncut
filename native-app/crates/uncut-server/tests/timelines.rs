@@ -3,10 +3,12 @@
 mod support;
 
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use support::projects::{clip, media_of, project};
+use support::talk::{Talk, call};
 use support::{Connection, Server, read_project};
 
 struct Stage {
@@ -114,7 +116,10 @@ fn a_timeline_that_went_out_comes_back_with_its_media() {
     assert_eq!(result["failed"], json!([]));
     assert_eq!(media_of(&after).len(), 2);
     let texts = items(&after);
-    let texts: Vec<_> = texts.iter().filter_map(|item| item["text"].as_str()).collect();
+    let texts: Vec<_> = texts
+        .iter()
+        .filter_map(|item| item["text"].as_str())
+        .collect();
     assert_eq!(texts, ["Hello & bye"]);
     let (again, _) = stage.save("again.fcpxml");
     let above_the_empty_text_track = first.replace(r#"lane="1""#, r#"lane="2""#);
@@ -182,11 +187,45 @@ fn a_timeline_file_replaces_nothing_that_is_needed() {
     let title = json!({ "ops": [support::insert_title("title", 0)] });
     stage.client.ok("project.edit", title);
     assert_eq!(stage.refusal(json!({ "output": there })), "exists");
-    assert_eq!(stage.refusal(json!({ "output": "there.edl" })), "invalid-path");
-    assert_eq!(stage.refusal(json!({ "output": there.with_extension("mp4") })), "invalid-path");
+    assert_eq!(
+        stage.refusal(json!({ "output": "there.edl" })),
+        "invalid-path"
+    );
+    assert_eq!(
+        stage.refusal(json!({ "output": there.with_extension("mp4") })),
+        "invalid-path"
+    );
     assert_eq!(fs::read_to_string(&there).unwrap(), "mine");
     let asked = json!({ "output": there, "overwrite": true });
     let saved = stage.client.ok("export.timeline", asked);
     assert!(!saved["warnings"].as_array().unwrap().is_empty());
     assert!(fs::read_to_string(&there).unwrap().starts_with("TITLE: "));
+}
+
+#[test]
+fn a_timeline_an_agent_imports_opens_nothing_outside_its_folder() {
+    let bring = call(
+        "media_import",
+        json!({ "path": "<scratch>/Cuts/cut.fcpxml" }),
+    );
+    let mut talk = Talk::new(&json!([[bring]]), &[]);
+    let cuts = talk.server.work().join("Cuts");
+    let (near, link) = (cuts.join("near.mp4"), cuts.join("link.mp4"));
+    let far = talk.server.work().join("Private/far.mp4");
+    clip(&near, "blue");
+    clip(&far, "red");
+    symlink(&far, &link).unwrap();
+    fs::write(cuts.join("cut.fcpxml"), timeline_of(&link, &near)).unwrap();
+    let asked = json!({ "prompt": "Bring the cut in", "access": "auto" });
+    talk.turn(&asked, false);
+    let answer = &talk.answers()[0];
+    assert!(
+        answer.text.contains("timeline's own folder"),
+        "{}",
+        answer.text
+    );
+    let media = media_of(&talk.film);
+    assert_eq!(media.len(), 1, "{media:?}");
+    assert_eq!(media[0]["path"], json!(near));
+    assert_eq!(items(&talk.film).len(), 1);
 }

@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use serde_json::{Value, json};
 use uncut_core::interchange::{
@@ -16,6 +16,7 @@ use uncut_media::probe::{AUDIO_EXTENSIONS, check_path, is_image_path, is_media_p
 use uncut_model::{Canvas, Id, JsonField, Media, MediaProbe, Op, Project, UpdateMedia};
 use uncut_protocol::ImportedTimeline;
 
+use super::Request;
 use super::job::{File, Left, real};
 use super::names::media_id;
 use crate::paths::name_of;
@@ -24,6 +25,8 @@ const MOST_MEGABYTES: u64 = 10;
 /// What is said about one timeline.
 const MOST_SENTENCES: usize = 30;
 const NOT_MEDIA: &str = "It isn't a video, a sound or a picture, so its clips are left out.";
+const OUT_OF_REACH: &str = "It isn't in the timeline's own folder, so its clips are left out. \
+                            Name it in the same import to bring it in.";
 const NOT_THERE: &str = "The file doesn't exist. Its clips stay on the timeline, without a picture \
                          or sound, until it is back.";
 
@@ -68,9 +71,15 @@ fn is_timeline(path: &str) -> bool {
 
 /// Takes the timeline file out of the imported files, and puts the files that its clips play
 /// there. A project holds one timeline, so the first that can be read is taken.
-pub(super) fn take(files: Vec<File>, left: &mut Left) -> (Option<Timeline>, Vec<File>) {
+pub(super) fn take(
+    files: Vec<File>,
+    request: &Request,
+    left: &mut Left,
+) -> (Option<Timeline>, Vec<File>) {
     let (timelines, mut files): (Vec<_>, Vec<_>) =
         files.into_iter().partition(|file| is_timeline(&file.path));
+    let given: HashSet<_> = files.iter().map(|file| file.real.clone()).collect();
+    let project = request.turn.is_some().then_some(&request.opening.folder);
     let mut taken: Option<Timeline> = None;
     for file in timelines {
         let read = match taken {
@@ -78,12 +87,18 @@ pub(super) fn take(files: Vec<File>, left: &mut Left) -> (Option<Timeline>, Vec<
             None => read_file(Path::new(&file.path)),
         };
         match read {
-            Ok(read) => taken = Some(Timeline::new(file, read, left)),
+            Ok(read) => {
+                let reach = project.map(|project| Reach {
+                    beside: file.real.parent().map(Path::to_path_buf),
+                    media: real(project).join("media"),
+                    given: &given,
+                });
+                taken = Some(Timeline::new(file, read, reach.as_ref(), left));
+            }
             Err(problem) => left.fail(file.at, &file.path, problem),
         }
     }
     if let Some(timeline) = &taken {
-        let given: HashSet<_> = files.iter().map(|file| file.real.clone()).collect();
         files.extend(timeline.files(given));
     }
     (taken, files)
@@ -111,8 +126,25 @@ fn path_of(clip: &TimelineClip) -> Option<&String> {
     }
 }
 
+/// What a timeline may play that an agent imports. The files it names were never asked about.
+struct Reach<'a> {
+    beside: Option<PathBuf>,
+    /// The footage in the project's folder.
+    media: PathBuf,
+    given: &'a HashSet<PathBuf>,
+}
+
+impl Reach<'_> {
+    fn has(&self, path: &Path) -> bool {
+        let file = real(path);
+        let climbs = file.components().any(|part| part == Component::ParentDir);
+        let is_beside = file.parent().map(real) == self.beside;
+        !climbs && (is_beside || file.starts_with(&self.media)) || self.given.contains(&file)
+    }
+}
+
 impl Timeline {
-    fn new(file: File, read: TimelineFile, left: &mut Left) -> Self {
+    fn new(file: File, read: TimelineFile, reach: Option<&Reach>, left: &mut Left) -> Self {
         let mut timeline = Self {
             file,
             read,
@@ -125,6 +157,7 @@ impl Timeline {
             let at = Path::new(path);
             let problem = match check_path(at) {
                 _ if !is_media_path(at) => NOT_MEDIA,
+                _ if reach.is_some_and(|reach| !reach.has(at)) => OUT_OF_REACH,
                 Ok(()) => {
                     timeline.plays.insert(path.clone(), real(at));
                     continue;

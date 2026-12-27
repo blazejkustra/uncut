@@ -126,7 +126,7 @@ impl Importer {
     fn import(&self, request: &Request, tell: &mut Option<Tell>) -> Result<(), Refusal> {
         let mut left = Left::default();
         let files = usable(&request.paths, &mut left);
-        let (timeline, files) = timelines::take(files, &mut left);
+        let (timeline, files) = timelines::take(files, request, &mut left);
         let brought_along = files.iter().filter(|file| file.is_of_timeline).count();
         let total = request.paths.len() + brought_along;
         self.update(&request.job, |job| {
