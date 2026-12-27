@@ -33,6 +33,13 @@ export const PLUGIN_FAULTS: ReadonlyArray<SourceFault> = [
     caughtBy: approvals("an_approval_is_for_the_program_that_was_shown"),
   },
   {
+    name: "keys in memory are said to be in the Keychain",
+    file: "uncut-store/src/secrets.rs",
+    find: "        SecretPlace::Memory\n",
+    replace: "        SecretPlace::Keychain\n",
+    caughtBy: ["uncut-server", "--lib", "generate::keys::tests::keys_are_never_written_down_without_a_keychain"],
+  },
+  {
     name: "a drawing in the making outlives an Uncut that was killed",
     file: "uncut-server/src/generate/claude.rs",
     find: "    let _guard = Guard::over(group.id()).map_err(couldnt_start)?;\n",

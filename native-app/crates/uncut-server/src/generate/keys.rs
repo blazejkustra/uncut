@@ -41,10 +41,15 @@ fn of_the_system() -> Arc<dyn SecretStore> {
 
 #[cfg(not(target_os = "macos"))]
 fn of_the_system() -> Arc<dyn SecretStore> {
+    without_a_keychain()
+}
+
+#[cfg(any(test, not(target_os = "macos")))]
+fn without_a_keychain() -> Arc<dyn SecretStore> {
     Arc::new(SecretsInMemory::default())
 }
 
-#[cfg(all(test, not(target_os = "macos")))]
+#[cfg(test)]
 mod tests {
     use uncut_store::SecretPlace;
 
@@ -52,6 +57,7 @@ mod tests {
 
     #[test]
     fn keys_are_never_written_down_without_a_keychain() {
-        assert_eq!(KeyPlace::OfTheSystem.store().place(), SecretPlace::Memory);
+        assert_eq!(without_a_keychain().place(), SecretPlace::Memory);
+        assert_eq!(KeyPlace::Memory.store().place(), SecretPlace::Memory);
     }
 }
