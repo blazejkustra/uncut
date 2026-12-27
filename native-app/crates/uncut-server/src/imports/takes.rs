@@ -103,6 +103,9 @@ impl NewTake {
         let (added, parts, take, revision) = added
             .map_err(|refusal| refusal.message)?
             .ok_or("That recording is in the project's media already.")?;
+        if let Some(part) = parts.first() {
+            crate::capture::forget(&project_folder, &part.stored);
+        }
         for (media, part) in added.media.iter().zip(&parts) {
             make_poster_of(tools, &project_folder, media, &part.probe);
         }

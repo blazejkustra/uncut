@@ -202,7 +202,7 @@ async fn bring(
         Err(why) => return Some(Err(why)),
     };
     let captures = Arc::clone(&core.captures);
-    let work = move || captures.apply(declared, opening, turn);
+    let work = move || captures.apply(declared, opening, Some(turn));
     let applied = tokio::task::spawn_blocking(work).await;
     let applied = applied.unwrap_or_else(|error| Err(error.to_string()));
     Some(applied.map(|applied| PluginRecorded {

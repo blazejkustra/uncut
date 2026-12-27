@@ -28,6 +28,8 @@ pub(crate) struct Applied {
     /// Of the edit, if the project changed.
     pub revision: Option<i64>,
     pub summary: String,
+    /// What it did to clips, in sentences.
+    pub warnings: Vec<String>,
     /// The id of a media that is new.
     pub added: Option<String>,
 }
@@ -88,6 +90,7 @@ impl Declared {
                     note: imported_note(&added),
                     revision: added.edit.as_ref().map(|(revision, _)| *revision),
                     summary: format!("Imported {}", added.media.name),
+                    warnings: Vec::new(),
                     added: Some(added.media.id),
                 })
             }
@@ -185,6 +188,7 @@ impl Recording {
             note,
             revision,
             summary,
+            warnings,
             added: None,
         })
     }

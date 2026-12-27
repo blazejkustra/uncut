@@ -44,6 +44,7 @@ mod vision;
 mod voices;
 mod whole_files;
 
+pub use capture::note_take;
 pub use exports::run_as_export_worker;
 pub use footage::Footage;
 pub use generate::KeyPlace;

@@ -21,7 +21,7 @@ use crate::brand::{
 };
 use crate::capture::{
     BootedDevice, CaptureStarted, CaptureState, RecordFlow, SaveMulti, SaveTake, SavedMulti,
-    SavedTake, StartCapture, WhichDevice,
+    SavedTake, ShootAgain, ShotAgain, StartCapture, UnfinishedTake, WhichDevice, WhichTake,
 };
 use crate::checks::ProjectChecks;
 use crate::client::{Feed, Method};
@@ -179,6 +179,9 @@ methods! {
     VoicesClone = "voices.clone", CloneVoice => VoiceStarted;
     VoicesCancel = "voices.cancel", Nothing => ();
     VoicesRemove = "voices.remove", WhichVoice => ();
+    CaptureUnfinished = "capture.unfinished", Nothing => Vec<UnfinishedTake>;
+    CaptureRecover = "capture.recover", WhichTake => SavedMulti;
+    CaptureAgain = "capture.again", ShootAgain => ShotAgain;
 }
 
 macro_rules! feeds {

@@ -4,7 +4,7 @@
 use gpui::App;
 use uncut_model::{MediaKind, SectionState, TrackKind};
 
-use super::{Act, On, Rows};
+use super::{Act, On, Rows, plays_a_flow};
 use crate::desk::Models;
 use crate::parts::Entry;
 use crate::timeline::board::Board;
@@ -159,7 +159,8 @@ pub fn media_menu(on: On, analyses: Vec<Entry>, models: &Models, cx: &App) -> Ve
     rows.act(Act::MediaToChat)
         .line()
         .act(Act::AddMedia)
-        .act_if(is_seen && !is_generated, Act::ReplaceMarked);
+        .act_if(is_seen && !is_generated, Act::ReplaceMarked)
+        .act_if(plays_a_flow(media), Act::ShootAgain);
     if is_generated {
         rows.acts(&[Act::MakeAgain, Act::EditPrompt]);
     }

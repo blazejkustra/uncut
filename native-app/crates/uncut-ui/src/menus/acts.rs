@@ -164,6 +164,7 @@ acts! {
         Ok(resolve_note(id, !steps::is_resolved(board, id)))
     });
 
+    ShootAgain: "Shoot again", None, Step(steps::needs_media, steps::shoot_again);
     MediaToChat: "Add to chat", None, Step(steps::always, steps::media_to_chat);
     AddMedia: "Add at the playhead", None, Step(steps::needs_media, steps::add_media);
     ReplaceMarked: "Replace In to Out with this", None, Edit(steps::replace_marked);

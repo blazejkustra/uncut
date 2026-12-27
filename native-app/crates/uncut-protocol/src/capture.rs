@@ -122,6 +122,34 @@ pub struct SavedMulti {
     pub left_out: Vec<String>,
 }
 
+/// A take of this Mac that never got into the project, as Uncut ended before.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UnfinishedTake {
+    pub id: String,
+    /// The whole path of its folder, or of its only file.
+    pub path: String,
+    pub seconds: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WhichTake {
+    pub id: String,
+}
+
+/// Records the flow of a take again and puts the new take in its place.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShootAgain {
+    pub media_id: Id,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShotAgain {
+    pub name: String,
+    /// What it did to clips, in sentences.
+    pub warnings: Vec<String>,
+}
+
 /// A simulator, an emulator or a phone that Argent sees.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CaptureDevice {

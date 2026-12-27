@@ -23,7 +23,7 @@ pub use self::on::On;
 pub use self::places::{
     lane_menu, media_menu, note_menu, picture_menu, ruler_menu, section_menu, track_menu,
 };
-pub use self::steps::{Ask, add_chips, show_media};
+pub use self::steps::{Ask, add_chips, open_library, show_media};
 pub use self::text::{copy_text_or_clips, open_text_menu};
 use crate::desk::Models;
 use crate::keymap::key_for;
@@ -211,6 +211,12 @@ fn show_keys(lane: &Lane, models: &Models, cx: &App) -> Act {
     }
 }
 
+/// Whether a device can play it once more.
+fn plays_a_flow(media: &Media) -> bool {
+    let source = media.source.as_ref();
+    source.is_some_and(|it| it.module == "argent.capture" && it.extra.contains_key("flow"))
+}
+
 fn plays_media(clip: &Clip) -> bool {
     let item = &clip.item;
     matches!(item.item_type, ItemType::Clip | ItemType::Audio) && item.media.is_some()
@@ -228,6 +234,8 @@ fn clip_changes(rows: &mut Rows, lane: &Lane, clip: &Clip) {
         .act_if(is_sound && !lane.is_main(), Act::FitToVideo);
     if plays_media(clip) {
         replace_menu(rows, clip);
+        let is_flow = clip.media.as_deref().is_some_and(plays_a_flow);
+        rows.act_if(is_flow, Act::ShootAgain);
     }
 }
 

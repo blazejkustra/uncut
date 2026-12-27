@@ -14,6 +14,7 @@ use crate::theme;
 pub struct Toast {
     text: SharedString,
     is_error: bool,
+    stays: bool,
     action: Option<(SharedString, Run)>,
 }
 
@@ -22,6 +23,7 @@ impl Toast {
         Self {
             text: text.into(),
             is_error: false,
+            stays: false,
             action: None,
         }
     }
@@ -30,8 +32,15 @@ impl Toast {
     pub fn error(text: impl Into<SharedString>) -> Self {
         Self {
             is_error: true,
+            stays: true,
             ..Self::new(text)
         }
+    }
+
+    /// Until it is closed or withdrawn.
+    pub fn stays(mut self) -> Self {
+        self.stays = true;
+        self
     }
 
     pub fn action(mut self, name: impl Into<SharedString>, run: Run) -> Self {
@@ -58,7 +67,7 @@ pub struct Toasts {
 impl Toasts {
     /// Returns the toast's number.
     pub fn show(&mut self, toast: Toast, cx: &mut Context<Self>) -> usize {
-        let stays = toast.is_error;
+        let stays = toast.stays;
         self.shown = Some(toast);
         self.count += 1;
         self._leaves = None;

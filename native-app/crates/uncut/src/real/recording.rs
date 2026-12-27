@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use uncut_media::capture::Recorder;
-use uncut_protocol::CAPTURE_FOLDER;
+use uncut_protocol::{CAPTURE_FOLDER, SaveMulti};
 use uncut_ui::host::{Studio, TakeFolders};
 
 /// Takes go into the project, and recordings for a voice into the app's folder.
@@ -35,6 +35,12 @@ impl TakeFolders for Folders {
         let moment = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
         let number = moment.unwrap_or_default().as_millis();
         Ok(folder.join(format!("take-{number}.m4a")))
+    }
+
+    fn note(&self, project: &Path, take: &SaveMulti) {
+        if let Err(error) = uncut_server::note_take(project, take) {
+            tracing::warn!("a take that begins couldn't be noted: {error}");
+        }
     }
 
     fn remove(&self, take: &Path) {

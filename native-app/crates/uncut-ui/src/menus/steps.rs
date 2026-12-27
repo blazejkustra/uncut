@@ -167,7 +167,7 @@ pub fn show_keys(on: &On, models: &Models, _: &mut Window, cx: &mut App) {
     }
 }
 
-fn open_library(section: Section, models: &Models, window: &mut Window, cx: &mut App) {
+pub fn open_library(section: Section, models: &Models, window: &mut Window, cx: &mut App) {
     let still = models.is_still(cx);
     models.desk.update(cx, |desk, cx| {
         desk.open_section(section, cx);
@@ -188,6 +188,14 @@ pub fn show_in_media(on: &On, models: &Models, window: &mut Window, cx: &mut App
 pub fn show_media(id: Id, models: &Models, window: &mut Window, cx: &mut App) {
     open_library(Section::Media, models, window, cx);
     ask_panel(Ask::ShowMedia(id), models, cx);
+}
+
+pub fn shoot_again(on: &On, models: &Models, window: &mut Window, cx: &mut App) {
+    let board = board(models, cx);
+    let media = board.as_ref().and_then(|board| on.media(board));
+    if let Some(media) = media {
+        crate::shell::record::shoot_again(media, models, window, cx);
+    }
 }
 
 fn draft(on: &On, models: &Models, cx: &App) -> Option<Box<GenerateRequest>> {

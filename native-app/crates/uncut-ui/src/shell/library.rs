@@ -817,6 +817,7 @@ impl Render for Library {
             .bg(theme::PANEL)
             .child(rail::tabs(&self.models, cx))
             .child(Self::heading(name, self.beside(section, window, cx)))
+            .child(self.record.read(cx).unfinished())
             .children(progress.filter(|_| is_media))
             .children(missing::notice(&self.models, cx).filter(|_| is_media))
             .children(downloads)

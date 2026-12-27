@@ -13,8 +13,7 @@ use uncut_media::capture::{
 };
 use uncut_model::Id;
 use uncut_protocol::{
-    CaptureSave, CaptureSaveMulti, Client, MultiLayout, MultiPart, Refusal, SaveMulti, SaveTake,
-    call,
+    CaptureSave, CaptureSaveMulti, Client, MultiPart, Refusal, SaveMulti, SaveTake, call,
 };
 
 use super::choice::{Choice, files_in, folder_name, kind_of};
@@ -40,6 +39,7 @@ pub(super) struct Taking {
     /// Of a take with several files.
     pub folder: Option<PathBuf>,
     parts: Vec<(Part, Option<String>)>,
+    files: Vec<(Part, PathBuf)>,
     /// The frame of the timeline where it began.
     at: f64,
     plays: bool,
@@ -50,6 +50,30 @@ pub(super) struct Taking {
     windows: Vec<AnyWindowHandle>,
     pub seconds: f64,
     work: Option<Task<()>>,
+}
+
+impl Taking {
+    /// How these files get into the project.
+    fn saving(&self, files: Vec<(Part, PathBuf)>) -> SaveMulti {
+        let device = |part: Part| {
+            let of = self.parts.iter().find(|(it, _)| *it == part);
+            of.and_then(|(_, device)| device.clone())
+        };
+        let parts = files.into_iter().map(|(part, path)| MultiPart {
+            path: path.to_string_lossy().into_owned(),
+            kind: kind_of(part),
+            device: device(part),
+            offset_ms: 0.0,
+            recorded_ms: None,
+        });
+        let places = self.agent.is_none() && self.choice.places;
+        SaveMulti {
+            parts: parts.collect(),
+            name: None,
+            place_at: places.then_some(self.at),
+            layout: Some(self.choice.layout),
+        }
+    }
 }
 
 type Preparing = Task<Result<Box<dyn Take>, CaptureProblem>>;
@@ -119,6 +143,7 @@ impl Recording {
             project,
             folder: None,
             parts,
+            files: Vec::new(),
             at: 0.0,
             plays: false,
             volume: None,
@@ -255,9 +280,14 @@ impl Recording {
             .make(Path::new(&taking.project), own.as_deref());
         let folder = folder.map_err(|why| Some(why.into()))?;
         taking.folder = own.map(|_| folder.clone());
+        let inputs = files_in(&folder, inputs);
+        let files = inputs
+            .iter()
+            .map(|(input, file)| (input.part(), file.clone()));
+        taking.files = files.collect();
         let plan = TakePlan {
             fps: self.models.transport.read(cx).fps(),
-            inputs: files_in(&folder, inputs),
+            inputs,
             left_out,
         };
         let recorder = self.recorder.clone();
@@ -336,6 +366,8 @@ impl Recording {
         }
         take.begin();
         taking.take = Some(take);
+        let note = taking.saving(taking.files.clone());
+        self.folders.note(Path::new(&taking.project), &note);
         self.enter(Phase::Recording, cx);
     }
 
@@ -467,18 +499,11 @@ impl Recording {
             }
             return Err("That was shorter than a second, so it wasn't kept.".into());
         }
-        let device = |part: Part| {
-            let of = taking.parts.iter().find(|(it, _)| *it == part);
-            of.and_then(|(_, device)| device.clone())
-        };
-        let parts = recorded.parts.iter().map(|part| MultiPart {
-            path: part.path.to_string_lossy().into_owned(),
-            kind: kind_of(part.part),
-            device: device(part.part),
-            offset_ms: 0.0,
-            recorded_ms: Some(recorded.seconds * 1000.0),
-        });
-        let parts: Vec<_> = parts.collect();
+        let files = recorded.parts.iter();
+        let mut take = taking.saving(files.map(|it| (it.part, it.path.clone())).collect());
+        for part in &mut take.parts {
+            part.recorded_ms = Some(recorded.seconds * 1000.0);
+        }
         let kept = match &taking.folder {
             Some(folder) => folder.clone(),
             None => recorded
@@ -487,9 +512,8 @@ impl Recording {
                 .map(|it| it.path.clone())
                 .unwrap_or_default(),
         };
-        let place_at = taking.choice.places.then_some(taking.at);
         let client = self.models.session.read(cx).client.clone();
-        let adding = add(&client, parts, place_at, taking.choice.layout);
+        let adding = add(&client, take);
         let kept = file_name(&kept.to_string_lossy()).to_string();
         Ok(cx.background_spawn(async move {
             adding.await.map_err(|refusal| {
@@ -598,6 +622,7 @@ impl Recording {
         self.enter(Phase::Idle, cx);
         self.look(cx);
         self.tune(cx);
+        self.look_for_unfinished(cx);
     }
 
     /// A window that closes, or a project, ends its take. The files stay in the project's folder.
@@ -649,11 +674,12 @@ fn say(home: Option<AnyWindowHandle>, toast: Toast, cx: &mut App) {
 
 fn add(
     client: &std::sync::Arc<dyn Client>,
-    mut parts: Vec<MultiPart>,
-    place_at: Option<f64>,
-    layout: MultiLayout,
+    take: SaveMulti,
 ) -> impl Future<Output = Result<Saved, Refusal>> + Send + 'static {
-    let single = (parts.len() == 1).then(|| parts.remove(0)).map(|part| {
+    let mut take = take;
+    let place_at = take.place_at;
+    let single = (take.parts.len() == 1).then(|| take.parts.remove(0));
+    let single = single.map(|part| {
         let take = SaveTake {
             path: part.path,
             kind: part.kind,
@@ -663,15 +689,9 @@ fn add(
         };
         call::<CaptureSave>(client, take)
     });
-    let several = single.is_none().then(|| {
-        let take = SaveMulti {
-            parts,
-            name: None,
-            place_at,
-            layout: Some(layout),
-        };
-        call::<CaptureSaveMulti>(client, take)
-    });
+    let several = single
+        .is_none()
+        .then(|| call::<CaptureSaveMulti>(client, take));
     async move {
         if let Some(single) = single {
             let saved = single.await?;

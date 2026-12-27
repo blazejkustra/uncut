@@ -5,11 +5,12 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use uncut_model::Project;
 use uncut_plugins::{Call, Content, PluginResult, Provider};
 use uncut_protocol::Orientation;
 
-use super::{Argent, Asked, DeviceTake, Length, MODULE, MOST_SECONDS, Manner, Prepare, flow};
+use super::{
+    Again, Argent, Asked, DeviceTake, Length, MODULE, MOST_SECONDS, Manner, Prepare, flow,
+};
 
 pub(crate) struct ArgentTools(pub Arc<Argent>);
 
@@ -90,38 +91,11 @@ async fn record(argent: &Argent, call: &Call) -> Result<PluginResult, String> {
 async fn reshoot(argent: &Argent, call: &Call) -> Result<PluginResult, String> {
     let folder = project_of(call)?;
     let id = text(call, "mediaId").ok_or("Pass mediaId: the media to record again.")?;
-    let file = std::fs::read_to_string(folder.join("project.json"));
-    let file = file.map_err(|error| format!("The project can't be read: {error}"))?;
-    let project = Project::from_file_text(&file).map_err(|error| error.to_string())?;
-    let media = project.media.iter().find(|media| media.id == id);
-    let media = media.ok_or_else(|| format!("There's no media {id} in the project."))?;
-    let source = media
-        .source
-        .as_ref()
-        .filter(|source| source.module == MODULE);
-    let source = source.ok_or_else(|| {
-        format!("{id} wasn't recorded with Argent. Record a new take with argent_record instead.")
-    })?;
-    let of_source = |key: &str| source.extra.get(key).and_then(Value::as_str);
-    let device = of_source("device");
-    let device = device.ok_or_else(|| format!("{id} doesn't say which device it shows."))?;
-    let name = text(call, "flow").or_else(|| of_source("flow"));
-    let name = name.ok_or_else(|| {
-        format!("{id} was recorded without a flow. Pass flow (a saved flow) to record it from one.")
-    })?;
-    let (length, flow) = flow(&folder, name, None)?;
-    let asked = Asked {
-        device,
-        project: &folder,
-        prepare: Prepare::default(),
-        manner: Manner {
-            shows_touches: call.arguments["showTouches"] == true,
-            name: Some(format!("{} reshoot", media.name.trim_end_matches(".mp4"))),
-            ..Manner::default()
-        },
-    };
-    let take = argent.record(asked, &length, &call.cancel).await?;
-    let source = source_of(device, Some(&flow));
+    let mut again = Again::of(&folder, id, text(call, "flow"))?;
+    if let Some(shows) = call.arguments["showTouches"].as_bool() {
+        again.shows_touches = shows;
+    }
+    let (take, source) = argent.record_again(&folder, again, &call.cancel).await?;
     let overrun = text(call, "overrun").unwrap_or("trim");
     let replace = json!({ "media": id, "path": take.path, "overrun": overrun, "source": source });
     Ok(recorded(&take, &source, &json!({ "replace": replace })))

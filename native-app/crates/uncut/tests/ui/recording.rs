@@ -65,7 +65,10 @@ fn seconds(app: &mut App) -> f64 {
 fn files(studio: &Studio) -> usize {
     let folder = studio.place.film().join("media/captures");
     let entries = fs::read_dir(folder).into_iter().flatten().flatten();
-    entries.count()
+    let names = entries.map(|entry| entry.file_name());
+    names
+        .filter(|name| !name.to_string_lossy().starts_with('.'))
+        .count()
 }
 
 #[test]
@@ -183,6 +186,116 @@ fn a_refusal_of_macos_says_what_to_do() {
     assert_eq!(files(&studio), 0);
 }
 
+/// The film as the user finds it when Uncut was killed in the middle of a take.
+fn after_a_crash(studio: &Studio, sets_up: impl FnOnce(&mut App)) -> App {
+    let mut app = studio.open();
+    record(&mut app);
+    sets_up(&mut app);
+    press_start(&mut app);
+    until_recorder(&mut app, "Recording");
+    app.until("three seconds", |app| seconds(app) > 3.0);
+    app.kill();
+    let mut app = studio.open();
+    ready(&mut app);
+    app.until("the offer", |app| app.says("Unfinished take, 0:0"));
+    app
+}
+
+#[test]
+fn takes_that_a_crash_cut_off_are_offered_until_the_user_chose() {
+    let bin = tempfile::tempdir().unwrap();
+    let studio = studio("allowed").with("UNCUT_BIN", bin.path().to_str().unwrap());
+    let mut app = after_a_crash(&studio, |app| {
+        choose_window(app);
+        pick(app, "Camera", "Drawn camera");
+        app.until("the camera", |app| app.says("Where the camera is"));
+    });
+    app.picture("record-unfinished");
+    assert_eq!(studio.place.saved()["media"], json!([]));
+    let add = middle(&starting(&mut app, "Add Take"));
+    app.click(add);
+    app.until("the take", |app| {
+        let state = app.state_now();
+        state["selected"].as_array().is_some_and(|it| it.len() == 3)
+    });
+    app.picture("record-unfinished-added");
+    assert!(!app.says("Unfinished take"));
+    let length = app.state()["item"]["duration"].as_f64().unwrap();
+    assert!(length >= 60.0, "{length}");
+    app.key("cmd+z");
+    app.until("undone", |app| app.selected().is_empty());
+    drop(app);
+
+    let mut app = after_a_crash(&studio, |app| {
+        pick(app, "Camera", "Off");
+    });
+    assert_eq!(files(&studio), 2);
+    let delete = middle(&starting(&mut app, "Delete Voiceover"));
+    app.click(delete);
+    app.until("it is gone", |app| !app.says("Unfinished take"));
+    assert_eq!(fs::read_dir(bin.path()).unwrap().count(), 1);
+    drop(app);
+    let mut app = studio.open();
+    ready(&mut app);
+    assert!(!app.says("Unfinished take"));
+}
+
+#[test]
+fn the_record_button_stays_in_sight_in_a_small_window() {
+    let studio = studio("allowed");
+    let mut app = studio.open_at("960x640");
+    record(&mut app);
+    choose_window(&mut app);
+    std::thread::sleep(Duration::from_millis(700));
+    app.picture_now("record-panel-small");
+    let before = named(&mut app, "Start recording");
+    let over = middle(&starting(&mut app, "Screen or window, "));
+    app.scroll(over, -2000);
+    assert_eq!(named(&mut app, "Start recording"), before);
+    app.click(before);
+    until_recorder(&mut app, "Recording");
+    app.press("Cancel, keep nothing");
+}
+
+#[test]
+fn a_flow_is_shot_again_from_the_menu_of_its_clip() {
+    let studio = studio("allowed");
+    fs::create_dir_all(studio.place.film().join("flows")).unwrap();
+    let flow = |seconds: u32| {
+        let text = format!("# fake-seconds: {seconds}\nsteps: []\n");
+        fs::write(studio.place.film().join("flows/login.yaml"), text).unwrap();
+    };
+    flow(3);
+    let mut app = studio.open();
+    record(&mut app);
+    app.until("the devices", |app| app.says("iPhone 16, Ready"));
+    app.scroll(crate::app::At(150.0, 280.0), -2000);
+    pick(&mut app, "Flow", "login");
+    app.scroll(crate::app::At(150.0, 280.0), -2000);
+    app.press("Record iPhone 16");
+    app.until("the take", |app| app.says("is in Media."));
+    app.press("Show");
+    let add = middle(&starting(&mut app, "Add iPhone 16"));
+    app.click(add);
+    app.until("on the timeline", |app| clips(app, "V1").len() == 1);
+    let first = studio.place.saved()["media"][0].clone();
+
+    flow(1);
+    let clip = app.on_lane("V1", 10.0);
+    app.right_click(clip);
+    app.picture("record-again-menu");
+    app.press("Shoot again");
+    app.until("the new take", |app| app.says("shows the new take."));
+    app.picture("record-again-done");
+    let project = studio.place.saved();
+    assert_eq!(project["media"][0]["id"], first["id"]);
+    assert_ne!(project["media"][0]["path"], first["path"]);
+    let length = clips(&mut app, "V1");
+    println!("{length:?}");
+    app.key("cmd+z");
+    app.until("undone", |_| studio.place.saved()["media"][0] == first);
+}
+
 #[test]
 fn a_simulator_is_recorded_through_argent() {
     let studio = studio("allowed");
@@ -192,7 +305,7 @@ fn a_simulator_is_recorded_through_argent() {
     let panel = crate::app::At(150.0, 280.0);
     app.scroll(panel, -2000);
     app.picture("record-devices");
-    app.scroll(panel, 150);
+    app.scroll(panel, 200);
     app.press("Search devices");
     app.write("ipad");
     app.until("the iPad alone", |app| {

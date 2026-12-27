@@ -10,7 +10,7 @@ use std::sync::Arc;
 use uncut_core::Timeline;
 use uncut_media::capture::Recorder;
 use uncut_model::{Id, Item, Media, Modules, Project, Theme};
-use uncut_protocol::Client;
+use uncut_protocol::{Client, SaveMulti};
 use uncut_script::FoundElements;
 
 pub use uncut_core::clip_box::Rect;
@@ -108,6 +108,8 @@ pub trait TakeFolders: Send + Sync {
     fn make(&self, project: &Path, take: Option<&str>) -> Result<PathBuf, String>;
     /// A file for a recording that a voice is made of. The one before goes.
     fn voice(&self) -> Result<PathBuf, String>;
+    /// Notes a take that begins, so that it can still be saved after a crash.
+    fn note(&self, project: &Path, take: &SaveMulti);
     /// A take that isn't kept: its folder or its file.
     fn remove(&self, take: &Path);
 }

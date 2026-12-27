@@ -3,18 +3,21 @@
 mod argent;
 mod declared;
 pub(crate) mod names;
+mod unfinished;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tokio_util::sync::CancellationToken;
+use uncut_core::plan::Overrun;
 use uncut_media::tools::Tools;
+use uncut_model::Id;
 use uncut_plugins::Plugins;
 use uncut_protocol::{
     Answer, BootedDevice, CaptureOptions, CaptureStarted, CaptureState, DeviceRecording,
-    MultiLayout, RecordFlow, Refusal, SaveMulti, SaveTake, SavedMulti, SavedTake, StartCapture,
-    TakeKind,
+    MultiLayout, RecordFlow, Refusal, SaveMulti, SaveTake, SavedMulti, SavedTake, ShotAgain,
+    StartCapture, TakeKind, UnfinishedTake,
 };
 use uncut_store::iso_now;
 
@@ -26,8 +29,12 @@ use argent::{Argent, ArgentTools, Asked, MODULE, Manner, Prepare};
 
 pub(crate) use argent::find_argent;
 pub(crate) use declared::{Applied, Declared};
+pub(crate) use unfinished::forget;
+pub use unfinished::note_take;
 
 const NO_PROJECT: &str = "Open a project first: recordings go into its media folder.";
+/// In the source of a take that shows them.
+const TOUCHES: &str = "touches";
 const MOST_PARTS: usize = 4;
 /// As the window names it in the folder of a take.
 const MICROPHONE_FILE: &str = "mic.m4a";
@@ -174,8 +181,42 @@ impl Captures {
             .await;
         self.recording().remove(&asked.device);
         let take = recorded.map_err(failed)?;
-        let source = argent::source_of(&asked.device, Some(&flow));
+        let mut source = argent::source_of(&asked.device, Some(&flow));
+        if asked.show_touches == Some(true) {
+            source[TOUCHES] = true.into();
+        }
         self.bring(take.path, source, opening).await
+    }
+
+    async fn shoot_again(self: Arc<Self>, media: Id) -> Result<ShotAgain, Refusal> {
+        let opening = self.opening().await?.ok_or_else(no_project)?;
+        let folder = opening.folder.clone();
+        let again = argent::Again::of(&folder, &media, None).map_err(failed)?;
+        let name = again.name.clone();
+        let device = again.device.clone();
+        self.begin(&device, Some(again.flow.clone()), opening.clone())?;
+        let cancel = CancellationToken::new();
+        let recorded = self.argent.record_again(&folder, again, &cancel).await;
+        self.recording().remove(&device);
+        let (take, source) = recorded.map_err(failed)?;
+        let recording = declared::Recording {
+            path: take.path,
+            source,
+            name: None,
+        };
+        let replacing = Declared::Replace {
+            media,
+            recording,
+            overrun: Overrun::Trim,
+        };
+        let work = move || self.apply(replacing, opening, None);
+        let applied = tokio::task::spawn_blocking(work).await;
+        let applied = applied.map_err(|_| closing())?.map_err(failed)?;
+        let warnings = take.warning.into_iter().chain(applied.warnings);
+        Ok(ShotAgain {
+            name,
+            warnings: warnings.collect(),
+        })
     }
 
     /// Blocks.
@@ -183,9 +224,9 @@ impl Captures {
         &self,
         asked: Declared,
         opening: OpeningId,
-        turn: String,
+        turn: Option<String>,
     ) -> Result<Applied, String> {
-        asked.apply(&self.tools, &self.project, opening, Some(turn))
+        asked.apply(&self.tools, &self.project, opening, turn)
     }
 
     /// A recording of the window that an agent asked for. The microphone's file lies beside it.
@@ -314,6 +355,34 @@ fn add(
         let adding = runtime.spawn_blocking(move || take.add(&captures.tools, &captures.project));
         let taken = adding.await.map_err(|_| closing())?.map_err(failed)?;
         Ok(taken.saved)
+    })
+}
+
+pub(crate) fn unfinished(core: &Arc<Core>) -> Answer<Vec<UnfinishedTake>> {
+    let captures = Arc::clone(&core.captures);
+    core.with_project(no_project, move |open| {
+        Ok(unfinished::list(
+            &captures.tools,
+            &open.folder,
+            &open.project,
+        ))
+    })
+}
+
+/// Adds a take as it would have been added.
+pub(crate) fn recover(core: &Arc<Core>, id: String) -> Answer<SavedMulti> {
+    let opening = core.project.ask(|desk| Ok(desk.opening()));
+    let core = Arc::clone(core);
+    Box::pin(async move {
+        let opening = opening.await?.ok_or_else(no_project)?;
+        let take = unfinished::saving(&opening.folder, &id).map_err(failed)?;
+        save_multi(&core, take).await
+    })
+}
+
+pub(crate) fn shoot_again(core: &Arc<Core>, media: Id) -> Answer<ShotAgain> {
+    ask(core, async move |captures| {
+        captures.shoot_again(media).await
     })
 }
 

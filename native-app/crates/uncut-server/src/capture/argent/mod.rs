@@ -1,5 +1,6 @@
 //! Simulators, emulators and phones, recorded through the user's own Argent.
 
+mod again;
 mod devices;
 mod flows;
 mod program;
@@ -12,6 +13,7 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 use uncut_protocol::{ARGENT_INSTALL, BootedDevice, CaptureState, DeviceRecording};
 
+pub(crate) use again::Again;
 pub(crate) use devices::Prepare;
 pub(crate) use program::find_argent;
 pub(crate) use recordings::{DeviceTake, Length, MOST_SECONDS, Manner};

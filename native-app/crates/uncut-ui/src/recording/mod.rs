@@ -4,6 +4,7 @@ mod choice;
 mod for_agent;
 mod live;
 mod taking;
+mod unfinished;
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -13,6 +14,7 @@ use std::time::Duration;
 use gpui::{AppContext as _, Context, SharedString, Task, Window};
 use uncut_media::capture::{Access, Recorder, Right, Source};
 use uncut_model::Id;
+use uncut_protocol::UnfinishedTake;
 
 pub use self::choice::{BarPlace, Choice, Pick, There};
 use self::for_agent::Asked;
@@ -21,6 +23,7 @@ use self::taking::Taking;
 use crate::desk::{Models, Section};
 use crate::host::{TakeFolders, WindowHost};
 use crate::preferences::{prefer, preferences};
+use crate::session::Switched;
 
 /// How often a meter, a clock and a camera's picture are looked at.
 const TICK: Duration = Duration::from_millis(66);
@@ -52,6 +55,8 @@ pub struct Recording {
     taking: Option<Taking>,
     /// The recording of an agent that this window looks after.
     asked: Option<Asked>,
+    /// Takes that an earlier run of Uncut couldn't add.
+    unfinished: Vec<UnfinishedTake>,
     /// Items that will be selected as soon as the project has them.
     placed: Vec<Id>,
     is_shown: bool,
@@ -78,6 +83,14 @@ impl Recording {
             this.follow_agents(window, cx);
         })
         .detach();
+        cx.subscribe_in(
+            &models.session,
+            window,
+            |this, _, _: &Switched, window, cx| {
+                this.offer_unfinished(window, cx);
+            },
+        )
+        .detach();
         cx.on_release(|this, cx| this.let_go(cx)).detach();
         let mut choice = preferences(cx).recording.clone();
         choice.source = choice.source.filter(|source| source.starts_with("screen:"));
@@ -94,6 +107,7 @@ impl Recording {
             live: Live::default(),
             taking: None,
             asked: None,
+            unfinished: Vec::new(),
             placed: Vec::new(),
             is_shown: false,
             looking: None,

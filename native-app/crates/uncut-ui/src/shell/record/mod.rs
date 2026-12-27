@@ -1,9 +1,11 @@
 //! The library's Record section: what is recorded of this Mac, how it looks, and what becomes of it.
 
+mod again;
 mod devices;
 mod floating;
 mod meter;
 mod picker;
+mod unfinished;
 
 use gpui::{
     AnyElement, AppContext as _, Context, Div, Entity, InteractiveElement as _, IntoElement,
@@ -14,12 +16,14 @@ use uncut_core::plan::{CameraPlace, LayoutBox, layout_boxes};
 use uncut_media::capture::{Access, Device, Right};
 use uncut_protocol::MultiLayout;
 
+pub(crate) use self::again::shoot_again;
 use self::devices::Devices;
 #[cfg(feature = "driver")]
 pub use self::floating::Bar;
 pub use self::floating::{open_bar, open_count, where_is};
 pub(in crate::shell) use self::meter::meter;
 pub(crate) use self::picker::open_for_agent;
+use self::unfinished::Unfinished;
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::parts::{Button, Look as _, Scrollbar, Select, Switch, bottom_fade, icon, words};
@@ -51,6 +55,7 @@ pub struct Record {
     models: Models,
     recording: Entity<Recording>,
     devices: Entity<Devices>,
+    unfinished: Entity<Unfinished>,
     scroll: ScrollHandle,
 }
 
@@ -61,12 +66,19 @@ impl Record {
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
         let devices = cx.new(|cx| Devices::new(models.clone(), window, cx));
         cx.observe(&devices, |_, _, cx| cx.notify()).detach();
+        let unfinished = cx.new(|cx| Unfinished::new(&recording, cx));
         Self {
             models,
             recording,
             devices,
+            unfinished,
             scroll: ScrollHandle::new(),
         }
+    }
+
+    /// Over the library, as long as takes wait for an answer.
+    pub fn unfinished(&self) -> Entity<Unfinished> {
+        self.unfinished.clone()
     }
 
     fn canvas(&self, cx: &Context<Self>) -> (f64, f64) {
@@ -403,7 +415,11 @@ impl Record {
             .on_press(move |_, window, cx| {
                 model.update(cx, |recording, cx| recording.start(window, cx));
             });
-        beside(start, String::new())
+        let subject = match recording.choice().parts().is_empty() {
+            true => String::new(),
+            false => recording.subject(),
+        };
+        beside(start, subject)
     }
 }
 
@@ -414,6 +430,8 @@ fn beside(button: Button, says: String) -> AnyElement {
             .id("recording-status")
             .role(Role::Status)
             .aria_label(says)
+            .min_w_0()
+            .truncate()
     });
     div()
         .flex()
@@ -465,36 +483,52 @@ impl Render for Record {
         let problem =
             problem.map(|problem| words(problem, theme::BODY, theme::ERROR).whitespace_normal());
         let line = || div().h(px(1.0)).flex_none().bg(theme::HAIRLINE);
+        let settings = div()
+            .id("record")
+            .role(Role::Form)
+            .aria_label("Record")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .px(px(SIDE))
+            .pt(px(4.0))
+            .pb(px(16.0))
+            .flex()
+            .flex_col()
+            .gap(px(12.0))
+            .children(self.preview(cx))
+            .child(self.sources(cx))
+            .child(line())
+            .child(self.afterwards(cx))
+            .children(self.rights(cx))
+            .child(line())
+            .child(self.devices.clone());
+        let foot = div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .px(px(SIDE))
+            .py(px(12.0))
+            .border_t_1()
+            .border_color(theme::HAIRLINE)
+            .children(problem)
+            .child(self.button(cx));
         div()
-            .relative()
             .flex_1()
             .min_h_0()
+            .flex()
+            .flex_col()
             .child(
                 div()
-                    .id("record")
-                    .role(Role::Form)
-                    .aria_label("Record")
-                    .size_full()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .px(px(SIDE))
-                    .pt(px(4.0))
-                    .pb(px(16.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(12.0))
-                    .children(self.preview(cx))
-                    .child(self.sources(cx))
-                    .child(line())
-                    .child(self.afterwards(cx))
-                    .children(self.rights(cx))
-                    .children(problem)
-                    .child(self.button(cx))
-                    .child(line())
-                    .child(self.devices.clone()),
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(settings)
+                    .child(bottom_fade(&self.scroll, theme::PANEL))
+                    .child(Scrollbar::new("record-scrollbar", &self.scroll)),
             )
-            .child(bottom_fade(&self.scroll, theme::PANEL))
-            .child(Scrollbar::new("record-scrollbar", &self.scroll))
+            .child(foot)
     }
 }
 

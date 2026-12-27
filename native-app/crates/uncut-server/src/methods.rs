@@ -39,7 +39,7 @@ use uncut_protocol::{
 };
 use uncut_protocol::{
     BootedDevice, CaptureStarted, CaptureState, RecordFlow, SaveMulti, SaveTake, SavedMulti,
-    SavedTake, StartCapture, WhichDevice,
+    SavedTake, ShootAgain, ShotAgain, StartCapture, UnfinishedTake, WhichDevice, WhichTake,
 };
 use uncut_protocol::{CloneVoice, VoiceStarted, VoicesState, WhichVoice};
 use uncut_protocol::{MissingMedia, Relink, Relinked};
@@ -115,7 +115,7 @@ macro_rules! feed {
     };
 }
 
-static METHODS: [Method; 121] = [
+static METHODS: [Method; 124] = [
     call!("media.missing", Nothing => Vec<MissingMedia>, |core, _| relink::missing(core)),
     call!("media.relink", Relink => Relinked, |core, asked| relink::relink(core, asked)),
     call!("server.hello", Nothing => ServerInfo, |core, _| ready(server_info(core))),
@@ -422,6 +422,15 @@ static METHODS: [Method; 121] = [
     call!("capture.save", SaveTake => SavedTake, |core, asked| capture::save(core, asked)),
     call!("capture.saveMulti", SaveMulti => SavedMulti, |core, asked| {
         capture::save_multi(core, asked)
+    }),
+    call!("capture.unfinished", Nothing => Vec<UnfinishedTake>, |core, _| {
+        capture::unfinished(core)
+    }),
+    call!("capture.recover", WhichTake => SavedMulti, |core, which| {
+        capture::recover(core, which.id)
+    }),
+    call!("capture.again", ShootAgain => ShotAgain, |core, asked| {
+        capture::shoot_again(core, asked.media_id)
     }),
 ];
 
