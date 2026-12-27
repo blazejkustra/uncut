@@ -46,6 +46,7 @@ use crate::recent_media::RecentMediaIndex;
 use crate::refusals;
 use crate::sounds::{self, SoundPlaces, Sounds};
 use crate::uploads::Uploads;
+use crate::voices::{self, Voices};
 
 const WORKERS: usize = 4;
 const BLOCKING_WORKERS: usize = 8;
@@ -67,6 +68,8 @@ pub struct Options {
     pub makes_small_copies: bool,
     /// Another server for the speech models, with the same file names.
     pub speech_model_address: Option<String>,
+    /// Another server for the offline voice's model, with the same file names.
+    pub voice_model_address: Option<String>,
     /// The program between an agent and Uncut's tools: one that calls `run_as_mcp_bridge` first.
     pub agent_bridge: PathBuf,
     /// The environment that the agents' programs are found and started with.
@@ -110,6 +113,7 @@ pub(crate) struct Core {
     pub tools: Tools,
     pub uploads: Uploads,
     pub material: Footage,
+    pub voices: Arc<Voices>,
     pub runtime: Handle,
 }
 
@@ -150,9 +154,8 @@ impl Options {
             export_worker: std::env::current_exe().unwrap_or_default(),
             makes_small_copies: std::env::var_os("UNCUT_PROXIES")
                 .is_none_or(|asked| asked != "off"),
-            speech_model_address: std::env::var("UNCUT_WHISPER_MODEL_URL")
-                .ok()
-                .filter(|address| !address.is_empty()),
+            speech_model_address: address("UNCUT_WHISPER_MODEL_URL"),
+            voice_model_address: address("UNCUT_REVERB_MODEL_URL"),
             agent_bridge: std::env::current_exe().unwrap_or_default(),
             agent_variables: Variables::of_this_process(),
             plugin_places: plugin_places(),
@@ -161,6 +164,11 @@ impl Options {
             sound_places: SoundPlaces::default(),
         }
     }
+}
+
+fn address(variable: &str) -> Option<String> {
+    let address = std::env::var(variable).ok();
+    address.filter(|address| !address.is_empty())
 }
 
 /// The folders that development and tests name in place of the usual ones.
@@ -212,6 +220,7 @@ impl Service {
             program: options.export_worker.clone(),
             tools: tools.clone(),
         };
+        let voice_worker = options.export_worker.clone();
         let (exports, export_thread) = Exports::start(
             Arc::clone(&copies),
             tools.clone(),
@@ -240,6 +249,15 @@ impl Service {
         index.follow(&analyses, runtime.handle());
         let recent_media = RecentMediaIndex::new(&options.data_folder, Arc::clone(&shown));
         let links = LinkImports::new(Arc::clone(&plugins), Arc::clone(&programs), &order);
+        let voices = Voices::start(voices::Start {
+            data_folder: &options.data_folder,
+            model_address: options.voice_model_address,
+            tools: tools.clone(),
+            worker: voice_worker,
+            analyses: Arc::clone(&analyses),
+            plugins: &plugins,
+            order: &order,
+        });
         let captures = Captures::new(
             &plugins,
             Arc::clone(&programs),
@@ -299,6 +317,7 @@ impl Service {
             tools,
             uploads,
             material: footage.clone(),
+            voices,
             runtime: runtime.handle().clone(),
         });
         core.agents.connect(&core);
@@ -370,6 +389,7 @@ impl Drop for Service {
         self.core.agents.agents.stop();
         self.agents.take().into_iter().for_each(join);
         self.core.making.stop();
+        self.core.voices.cancel();
         self.core.links.stop();
         self.block_on(self.core.plugins.stop());
         self.core.links.clear();

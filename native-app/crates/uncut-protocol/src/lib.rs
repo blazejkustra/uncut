@@ -21,6 +21,7 @@ mod recent_media;
 mod setup;
 mod templates;
 mod vision;
+mod voices;
 
 pub use analysis::*;
 pub use brand::*;
@@ -46,3 +47,4 @@ pub use recent_media::*;
 pub use setup::*;
 pub use templates::*;
 pub use vision::*;
+pub use voices::*;

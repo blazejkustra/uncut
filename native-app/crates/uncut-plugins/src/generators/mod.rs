@@ -18,7 +18,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use uncut_protocol::{
-    GenerateKind, GeneratorChoice, GeneratorInfo, GeneratorOptionKind, KeyProvider, WhichChoices,
+    GenerateKind, GeneratorChoice, GeneratorInfo, GeneratorOption, GeneratorOptionKind,
+    KeyProvider, WhichChoices,
 };
 use uncut_store::{Secret, folder_in_project};
 
@@ -519,6 +520,9 @@ impl Generators {
             ))
         })?;
         let fixed = option.choices.clone().unwrap_or_default();
+        if let Some(choices) = self.local_choices(generator, option).await {
+            return Ok(choices);
+        }
         let Some(provider) = generator.provider.filter(|_| option.dynamic == Some(true)) else {
             return Ok(fixed);
         };
@@ -540,6 +544,18 @@ impl Generators {
         let choices = tokio::time::timeout(LONGEST_CHOICES, choices).await;
         let choices = choices.unwrap_or_else(|_| Err(format!("{name} didn't answer in time.")));
         choices.map_err(GenerateError::failed)
+    }
+
+    async fn local_choices(
+        &self,
+        generator: &PluginGenerator,
+        option: &GeneratorOption,
+    ) -> Option<Vec<GeneratorChoice>> {
+        let is_local = generator.provider.is_none() && option.dynamic == Some(true);
+        let (plugins, id) = (Arc::clone(&self.plugins), generator.plugin.id.clone());
+        let option = option.id.clone();
+        let asking = is_local.then_some(move || plugins.provided_choices(&id, &option))?;
+        tokio::task::spawn_blocking(asking).await.ok()?
     }
 
     /// With a grant that can only read.

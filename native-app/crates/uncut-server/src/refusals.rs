@@ -75,6 +75,10 @@ pub(crate) fn of_generate(error: GenerateError) -> Refusal {
     tagged("GenerateError", error.reason.as_str(), error.message)
 }
 
+pub(crate) fn of_voice(reason: &str, message: impl Into<String>) -> Refusal {
+    tagged("VoiceError", reason, message)
+}
+
 pub(crate) fn of_library(reason: &str, message: impl Into<String>) -> Refusal {
     tagged("LibraryError", reason, message)
 }

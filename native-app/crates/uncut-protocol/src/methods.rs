@@ -55,6 +55,7 @@ use crate::templates::{
     SaveFilm, SaveTemplate, TemplateFilled, TemplateInfo, UseFilm, WhichTemplate,
 };
 use crate::vision::{Reframe, TrackObject, TrackedItem, VisionEdited};
+use crate::voices::{CloneVoice, VoiceStarted, VoicesState, WhichVoice};
 
 macro_rules! methods {
     ($($name:ident = $wire:literal, $input:ty => $output:ty;)*) => {
@@ -175,6 +176,9 @@ methods! {
     CaptureBoot = "capture.boot", WhichDevice => BootedDevice;
     CaptureSave = "capture.save", SaveTake => SavedTake;
     CaptureSaveMulti = "capture.saveMulti", SaveMulti => SavedMulti;
+    VoicesClone = "voices.clone", CloneVoice => VoiceStarted;
+    VoicesCancel = "voices.cancel", Nothing => ();
+    VoicesRemove = "voices.remove", WhichVoice => ();
 }
 
 macro_rules! feeds {
@@ -214,6 +218,7 @@ feeds! {
     FootageStatusNow = "footage.status", Nothing => FootageStatus;
     /// The running and the last finished imports from links.
     LinkJobs = "link.jobs", Nothing => Vec<LinkJob>;
+    VoicesStateNow = "voices.state", Nothing => VoicesState;
 }
 
 /// An empty JSON object.

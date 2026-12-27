@@ -3,6 +3,7 @@
 
 mod agents;
 mod wire;
+mod writing_down;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -34,6 +35,7 @@ pub(crate) struct Analyses {
     pub jobs: Arc<Hub<Vec<AnalysisJob>>>,
     pub speech: Arc<Hub<TranscriptionState>>,
     settings: Settings,
+    tools: Tools,
     /// Held while a model is chosen, so that the saved one and the shown one are the same.
     choosing: Mutex<()>,
     holds: Mutex<Holds>,
@@ -72,7 +74,8 @@ impl Analyses {
         speech.set(wire::speech_state(&models.state()));
         let jobs = Hub::new(start.order, Vec::new());
         let told = Arc::clone(&jobs);
-        let (exports, shown, tools) = (start.exports, start.shown, start.tools.clone());
+        let (exports, shown) = (start.exports, start.shown);
+        let (tools, own_tools) = (start.tools.clone(), start.tools.clone());
         let queue = Queue::new(Surroundings {
             tools: start.tools,
             models: models.clone(),
@@ -87,6 +90,7 @@ impl Analyses {
             jobs,
             speech,
             settings,
+            tools: own_tools,
             choosing: Mutex::default(),
             holds: Mutex::default(),
         })

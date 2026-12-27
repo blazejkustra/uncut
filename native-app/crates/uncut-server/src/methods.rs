@@ -42,6 +42,7 @@ use uncut_protocol::{
     SavedTake, StartCapture, WhichDevice,
 };
 use uncut_protocol::{MissingMedia, Relink, Relinked};
+use uncut_protocol::{CloneVoice, VoiceStarted, VoicesState, WhichVoice};
 use uncut_protocol::{Reframe, TrackObject, TrackedItem, VisionEdited};
 use uncut_protocol::{
     SaveFilm, SaveTemplate, TemplateFilled, TemplateInfo, UseFilm, WhichTemplate,
@@ -55,7 +56,7 @@ use crate::relink;
 use crate::service::{Core, Desk, Events};
 use crate::{
     agents, analyses, brand, exports, files, footage_search, generate, link_imports, plugins,
-    recent_media, setup, sounds, subtitles, templates, timelines, vision,
+    recent_media, setup, sounds, subtitles, templates, timelines, vision, voices,
 };
 
 pub(crate) struct Method {
@@ -346,6 +347,13 @@ static METHODS: [Method; 117] = [
     call!("generate.choices", WhichChoices => Vec<GeneratorChoice>, |core, which| {
         generate::ask(core, async move |generators| generators.choices(&which).await)
     }),
+    feed!("voices.state", VoicesState, |core| core.voices.state()),
+    call!("voices.clone", CloneVoice => VoiceStarted, |core, asked| voices::clone(core, asked)),
+    call!("voices.cancel", Nothing => (), |core, _| {
+        core.voices.cancel();
+        ready(())
+    }),
+    call!("voices.remove", WhichVoice => (), |core, which| voices::remove(core, which.id)),
     call!("keys.list", Nothing => Vec<KeyInfo>, |core, _| {
         generate::ask(core, async |generators| Ok(generators.keys().list().await))
     }),

@@ -1,6 +1,6 @@
 use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
-use uncut_protocol::{Answer, GenerateKind};
+use uncut_protocol::{Answer, CloneVoice, GenerateKind, VoiceInfo};
 
 use super::Arrived;
 
@@ -59,4 +59,8 @@ pub trait Generators: Send + Sync {
     fn keys(&self) -> Answer<Vec<(String, bool)>>;
     /// The caller has asked the user before.
     fn make(&self, asked: MakeAsked) -> Answer<Result<Generated, NotGenerated>>;
+    /// Those of the offline voiceover.
+    fn voices(&self) -> Answer<Vec<VoiceInfo>>;
+    /// The caller has asked the user before. `work` stops it.
+    fn clone_voice(&self, asked: CloneVoice, work: CancellationToken) -> Answer<VoiceInfo>;
 }

@@ -4,12 +4,13 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::{Map, Value};
+use tokio_util::sync::CancellationToken;
 use uncut_agent::hosts::{
     Arrived, DownloadAsked, Downloaded, ExportDesk, Generated, Generators, ImportAsked, Indexed,
     MakeAsked, MediaDesk, Moment, NotGenerated, Priced, Reused,
 };
 use uncut_analysis::footage::Note;
-use uncut_protocol::{AddedSound, Answer, Export, ExportJob, Refusal};
+use uncut_protocol::{AddedSound, Answer, CloneVoice, Export, ExportJob, Refusal, VoiceInfo};
 
 use super::client::LateClient;
 use super::download::download;
@@ -151,5 +152,17 @@ impl Generators for LateClient {
 
     fn make(&self, asked: MakeAsked) -> Answer<Result<Generated, NotGenerated>> {
         self.with_core(async move |core| Arc::clone(&core.making).make_in_turn(asked).await)
+    }
+
+    fn voices(&self) -> Answer<Vec<VoiceInfo>> {
+        self.with_core(async |core| Ok(core.voices.list()))
+    }
+
+    fn clone_voice(&self, asked: CloneVoice, work: CancellationToken) -> Answer<VoiceInfo> {
+        self.with_core(async move |core| {
+            let open = core.shown.project();
+            let voices = Arc::clone(&core.voices);
+            voices.clone_in_turn(asked, open.as_ref(), work).await
+        })
     }
 }

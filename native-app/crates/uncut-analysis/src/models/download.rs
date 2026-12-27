@@ -8,19 +8,24 @@ use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+
 use reqwest::header::{CONTENT_RANGE, ETAG, HeaderMap, HeaderName, IF_RANGE, LAST_MODIFIED, RANGE};
 use reqwest::{Client, Response, StatusCode};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 use uncut_compat::json;
+use uncut_media::Cancel;
 use uncut_store::FileLock;
 
 use crate::cache::hex;
 
 /// A server that says nothing for this long is given up.
-pub(super) const PATIENCE: Duration = Duration::from_secs(60);
+pub const PATIENCE: Duration = Duration::from_secs(60);
 const READ_SIZE: usize = 1 << 20;
+const CANCEL_CHECK: Duration = Duration::from_millis(50);
 
 /// How someone ends a download.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,12 +36,12 @@ pub(super) enum Ending {
     Cancel,
 }
 
-pub(super) struct Expected {
+pub struct Expected {
     pub bytes: u64,
     pub sha256: &'static str,
 }
 
-pub(super) struct Download {
+pub struct Download {
     pub url: String,
     pub file: PathBuf,
     /// Known for our own server's files only.
@@ -45,7 +50,7 @@ pub(super) struct Download {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum DownloadError {
+pub enum DownloadError {
     Stopped,
     /// A sentence.
     Failed(String),
@@ -68,7 +73,7 @@ impl From<io::Error> for Trouble {
 }
 
 /// How much has come, and how much there is.
-pub(super) type OnProgress<'a> = &'a mut dyn FnMut(u64, Option<u64>);
+pub type OnProgress<'a> = &'a mut dyn FnMut(u64, Option<u64>);
 
 /// The download, until it's done or `ending` says to stop. Every Uncut shares the folder of the
 /// models, so only one of them downloads a model.
@@ -79,7 +84,8 @@ pub(super) fn download(
 ) -> Result<(), DownloadError> {
     let lock = FileLock::try_take(&download.part());
     if matches!(lock, Ok(None)) {
-        let other = "Another Uncut window is downloading this speech model. Try again once it has finished.";
+        let other =
+            "Another Uncut window is downloading this model. Try again once it has finished.";
         return Err(DownloadError::Failed(other.to_owned()));
     }
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -93,6 +99,30 @@ pub(super) fn download(
         ended = runtime.block_on(attempt.run(on_progress));
     }
     ended.map_err(|trouble| attempt.explain(trouble))
+}
+
+/// The same for one caller. What has come stays when it is cancelled, for the next time.
+pub fn fetch(
+    order: &Download,
+    cancel: &Cancel,
+    on_progress: OnProgress,
+) -> Result<(), DownloadError> {
+    let (ending, asked) = watch::channel(None);
+    let is_over = AtomicBool::new(false);
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            while !is_over.load(Ordering::Relaxed) {
+                if cancel.is_cancelled() {
+                    ending.send_replace(Some(Ending::Pause));
+                    return;
+                }
+                thread::sleep(CANCEL_CHECK);
+            }
+        });
+        let ended = download(order, asked, on_progress);
+        is_over.store(true, Ordering::Relaxed);
+        ended
+    })
 }
 
 struct Attempt<'a> {
@@ -421,7 +451,7 @@ fn disk_sentence(error: &io::Error, folder: &Path) -> String {
     let folder = folder.display();
     match error.kind() {
         _ if is_disk_full(error) => {
-            "The disk is full. Free some space for the speech model, then try again.".to_owned()
+            "The disk is full. Free some space for the model, then try again.".to_owned()
         }
         ErrorKind::PermissionDenied => format!("Uncut isn't allowed to write in {folder}."),
         ErrorKind::ReadOnlyFilesystem => format!("{folder} is read-only."),

@@ -20,6 +20,8 @@ use super::system;
 #[cfg(target_os = "macos")]
 use crate::copies::{run_as_copy_worker, run_as_vision_worker};
 use crate::library::ProjectFiles;
+#[cfg(target_os = "macos")]
+use crate::voices::run_as_voice_worker;
 
 pub(super) const ARGUMENT: &str = "export-worker";
 /// Less than others get, and still every core that is free.
@@ -38,6 +40,7 @@ pub fn run_as_export_worker() -> Option<ExitCode> {
         .then(run)
         .or_else(run_as_copy_worker)
         .or_else(run_as_vision_worker)
+        .or_else(run_as_voice_worker)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -47,6 +50,11 @@ fn run_as_copy_worker() -> Option<ExitCode> {
 
 #[cfg(not(target_os = "macos"))]
 fn run_as_vision_worker() -> Option<ExitCode> {
+    None
+}
+
+#[cfg(not(target_os = "macos"))]
+fn run_as_voice_worker() -> Option<ExitCode> {
     None
 }
 

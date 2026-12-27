@@ -6,6 +6,7 @@ mod download;
 mod store;
 
 pub use self::catalogue::{ModelInfo, model_named, models, usual_model};
+pub use self::download::{Download, DownloadError, Expected, PATIENCE, fetch};
 pub use self::store::{ModelDownload, ModelState, Models, ModelsState, Phase, Source};
 
 #[cfg(test)]

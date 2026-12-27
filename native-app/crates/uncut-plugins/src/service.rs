@@ -11,7 +11,8 @@ use std::time::Duration;
 use indexmap::IndexMap;
 use serde_json::{Value, json};
 use uncut_protocol::{
-    ApprovePlugin, Catalog, CatalogEntry, InstallPlugin, PluginInfo, PluginInstalled, PluginSource,
+    ApprovePlugin, Catalog, CatalogEntry, GeneratorChoice, InstallPlugin, PluginInfo,
+    PluginInstalled, PluginSource,
 };
 use uncut_store::{InstallKind, PluginApproval, PluginInstall, Settings, iso_now};
 
@@ -119,6 +120,11 @@ pub struct Start {
 /// The work of a plugin that is part of Uncut, in place of a program.
 pub trait Provider: Send + Sync {
     fn call(&self, call: Call) -> Pin<Box<dyn Future<Output = PluginResult> + Send>>;
+
+    /// What a dynamic option of its generators offers right now.
+    fn choices(&self, _option: &str) -> Option<Vec<GeneratorChoice>> {
+        None
+    }
 }
 
 pub struct Plugins {
@@ -217,6 +223,11 @@ impl Plugins {
     /// Does the work of the bundled plugin `id`.
     pub fn provide(&self, id: &str, provider: Arc<dyn Provider>) {
         lock(&self.providers).insert(id.to_string(), provider);
+    }
+
+    pub fn provided_choices(&self, id: &str, option: &str) -> Option<Vec<GeneratorChoice>> {
+        let provider = lock(&self.providers).get(id).cloned();
+        provider?.choices(option)
     }
 
     /// Whether something here does the work of this plugin.

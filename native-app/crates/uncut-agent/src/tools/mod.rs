@@ -43,6 +43,7 @@ mod subtitles;
 mod text_cut;
 mod timeline_file;
 mod timeline_range;
+mod voices;
 
 use std::pin::Pin;
 use std::sync::LazyLock;
@@ -112,6 +113,8 @@ const TOOLS: &[Tool] = &[
     tool!("timeline_export", timeline_file::export),
     tool!("export_video", export::export),
     tool!("generate_media", generate::generate),
+    tool!("voice_list", voices::list),
+    tool!("voice_clone", voices::clone),
     tool!("render_frames", frames::render),
     tool!("contact_sheet", contact_sheet::draw),
     tool!("measure", measure::measure),

@@ -41,6 +41,7 @@ mod templates;
 mod timelines;
 mod uploads;
 mod vision;
+mod voices;
 mod whole_files;
 
 pub use exports::run_as_export_worker;

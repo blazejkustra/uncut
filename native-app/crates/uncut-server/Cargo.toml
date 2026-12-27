@@ -56,6 +56,7 @@ uuid = { workspace = true, features = ["v4"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 uncut-mac.workspace = true
+uncut-voice.workspace = true
 libc.workspace = true
 
 [dev-dependencies]

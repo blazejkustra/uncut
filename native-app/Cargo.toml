@@ -46,6 +46,7 @@ uncut-script = { path = "crates/uncut-script" }
 uncut-server = { path = "crates/uncut-server" }
 uncut-store = { path = "crates/uncut-store" }
 uncut-ui = { path = "crates/uncut-ui" }
+uncut-voice = { path = "crates/uncut-voice" }
 
 # Interface
 gpui = "=0.3.0"
@@ -162,7 +163,8 @@ tracing = "=0.1.45"
 tracing-subscriber = "=0.3.24"
 
 # Late, wave 4
-candle-core = "=0.11.1"
+candle-core = { version = "=0.11.1", default-features = false }
+tokenizers = { version = "=0.23.2", default-features = false, features = ["fancy-regex"] }
 
 # Tests
 insta = "=1.49.0"
