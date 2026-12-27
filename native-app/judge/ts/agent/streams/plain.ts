@@ -4,7 +4,7 @@ const ID = /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|\b(turn|ag|ui|q|card)-[0-9
 const PROCESS = /\b(toolu|msg|perm)[_-]\d+[_-]/g;
 const AGENT_FOLDER = /<scratch>\/home\/tmp\/[A-Za-z0-9._-]+/g;
 
-/** Takes out what is another value every time: times, ids, folders and process ids. */
+/** Takes out what is another value every time: times, the day, ids, folders and process ids. */
 export class Plain {
   private readonly scratch: string;
   private readonly ids = new Map<string, string>();
@@ -19,6 +19,7 @@ export class Plain {
       .replaceAll(this.scratch, "<scratch>")
       .replace(AGENT_FOLDER, "<agent folder>")
       .replace(TIME, "<time>")
+      .replaceAll(new Date().toISOString().slice(0, 10), "<today>")
       .replace(ID, (id) => this.nameOf(id))
       .replace(PROCESS, "$1_");
     return JSON.parse(text);

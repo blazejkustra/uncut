@@ -47,7 +47,7 @@ export const ANALYSES: ReadonlyArray<Scenario> = [
   },
   {
     name: "analyses that take longer than a call",
-    variables: { PATH: `<scratch>/bin:${process.env.PATH}`, UNCUT_ANALYZE_WAIT_MS: "150" },
+    variables: { PATH: `<scratch>/bin:${process.env.PATH}`, UNCUT_ANALYZE_WAIT_MS: "800" },
     prepare: writeSlowFfmpeg,
     plan: [
       [

@@ -12,7 +12,7 @@ import { REPOSITORY } from "./lib/core.ts";
  * the machine's locks. Arguments choose faults by a part of their name or by their place in the list.
  */
 const COPIED = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo", "c", "crates", "assets", "judge"];
-const LINKED = ["apps", "assets", "packages", "test", "spec", "node_modules", "package.json"];
+const LINKED = ["apps", "assets", "packages", "plugins", "test", "spec", "node_modules", "package.json"];
 const LONGEST_TEST_MS = 240_000;
 
 const scratch = mkdtempSync(join(tmpdir(), "agent-faults-"));
