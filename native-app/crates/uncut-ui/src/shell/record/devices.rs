@@ -11,17 +11,15 @@ use gpui::{
 use gpui_kit::component::input::InputState;
 use uncut_protocol::{
     ARGENT_INSTALL, CaptureBoot, CaptureDevice, CaptureDevices, CaptureOptions, CaptureRecord,
-    CaptureStart, CaptureState, CaptureStop, Nothing, Orientation, RecordFlow, Refusal, SavedTake,
-    StartCapture, WhichDevice, call,
+    CaptureStart, CaptureStarted, CaptureState, CaptureStop, DeviceRecording, Nothing, Orientation,
+    RecordFlow, Refusal, SavedTake, StartCapture, WhichDevice, call,
 };
 
 use super::{row, rows};
 use crate::assets::Icon;
 use crate::desk::{Models, Section};
-use crate::menus::Ask;
-use crate::parts::{
-    Button, Popups, Select, Switch, TextField, Toast, icon, ring, words,
-};
+use crate::menus::show_media;
+use crate::parts::{Button, Popups, Select, Switch, TextField, Toast, icon, ring, words};
 use crate::theme;
 
 const LOOK_AGAIN: Duration = Duration::from_secs(8);
@@ -204,23 +202,39 @@ impl Devices {
             options: Some(options),
         };
         let answer = call::<CaptureStart>(&client, asked);
-        self.ask(device, "Starting", answer, |_, _, _, _| {}, window, cx);
+        self.ask(device, "Starting", answer, Self::started, window, cx);
     }
 
     fn stop(&mut self, device: String, window: &mut Window, cx: &mut Context<Self>) {
         let client = self.models.session.read(cx).client.clone();
+        let stopped = device.clone();
         let which = WhichDevice {
             device: device.clone(),
         };
         let answer = call::<CaptureStop>(&client, which);
-        self.ask(device, "Saving", answer, Self::saved, window, cx);
+        let done = move |this: &mut Self, take, window: &mut Window, cx: &mut Context<Self>| {
+            if let Some(Ok(state)) = &mut this.state {
+                state.recording.retain(|it| it.device != stopped);
+            }
+            this.saved(take, window, cx);
+        };
+        self.ask(device, "Saving", answer, done, window, cx);
+    }
+
+    fn started(&mut self, started: CaptureStarted, _: &mut Window, _: &mut Context<Self>) {
+        if let Some(Ok(state)) = &mut self.state {
+            state.recording.push(DeviceRecording {
+                device: started.device,
+                started_at: started.started_at,
+                flow: None,
+            });
+        }
     }
 
     fn saved(&mut self, take: SavedTake, window: &mut Window, cx: &mut Context<Self>) {
-        let desk = self.models.desk.clone();
-        let show = move |_: &mut Window, cx: &mut gpui::App| {
-            let id = take.media_id.clone();
-            desk.update(cx, |_, cx| cx.emit(Ask::ShowMedia(id)));
+        let models = self.models.clone();
+        let show = move |window: &mut Window, cx: &mut gpui::App| {
+            show_media(take.media_id.clone(), &models, window, cx);
         };
         let toast = Toast::new(format!("{} is in Media.", take.name));
         Popups::toast(toast.action("Show", std::rc::Rc::new(show)), window, cx);

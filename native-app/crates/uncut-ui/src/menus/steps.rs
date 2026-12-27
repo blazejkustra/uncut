@@ -180,9 +180,13 @@ pub fn show_in_media(on: &On, models: &Models, window: &mut Window, cx: &mut App
     let board = board(models, cx);
     let id = board.and_then(|board| Some(on.media(&board)?.id.clone()));
     if let Some(id) = id {
-        open_library(Section::Media, models, window, cx);
-        ask_panel(Ask::ShowMedia(id), models, cx);
+        show_media(id, models, window, cx);
     }
+}
+
+pub fn show_media(id: Id, models: &Models, window: &mut Window, cx: &mut App) {
+    open_library(Section::Media, models, window, cx);
+    ask_panel(Ask::ShowMedia(id), models, cx);
 }
 
 fn draft(on: &On, models: &Models, cx: &App) -> Option<Box<GenerateRequest>> {

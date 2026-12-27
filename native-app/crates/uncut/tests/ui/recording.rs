@@ -182,8 +182,10 @@ fn a_simulator_is_recorded_through_argent() {
     std::thread::sleep(Duration::from_secs(2));
     app.press("Stop");
     app.until("the take", |app| app.says("is in Media."));
+    assert!(app.find("Stop").is_none());
     app.press("Show");
     app.picture("record-device-media");
+    assert!(app.find("Record iPhone 16").is_none() && app.says("iPhone 16"));
 }
 
 #[test]
