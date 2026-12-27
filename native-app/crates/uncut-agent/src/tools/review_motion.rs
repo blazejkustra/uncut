@@ -1,6 +1,7 @@
 //! What Uncut measures in the pictures of the film for its critic: a scan of small ones, runs of
 //! full-size ones that follow each other, and the fast moves as the export blurs them.
 
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use uncut_compat::number::{round, to_fixed};
@@ -13,7 +14,7 @@ use crate::critic::{
     Cast, Facts, Film, Measured, anchors, closer_frames, drop_of, flat_share, footage_share, runs,
     scan, scan_frames, strips,
 };
-use crate::hosts::{Edit, FrameRenderer, FramesAsked, Sample, SamplesAsked, Sheet};
+use crate::hosts::{Edit, FrameRenderer, FramesAsked, Sample, SamplesAsked, Shake, Sheet, Sliver};
 
 /// The shorter side of a sample, in pixels.
 const SAMPLE: f64 = 200.0;
@@ -42,19 +43,23 @@ impl Wanted<'_> {
         let scale = (SAMPLE / canvas.width.min(canvas.height)).min(1.0);
         let size = size_of(canvas, canvas.width * scale);
         let width = size.0 as usize;
-        let sample = |frames, within| {
+        let sample = |frames, runs, within| {
             let asked = SamplesAsked {
                 edit: Edit::of(&self.call.view),
                 frames,
                 size,
+                runs,
                 within,
             };
             async move { host.sample(asked).await.map_err(|refusal| refusal.message) }
         };
-        let mut samples = sample(scan_frames(&anchors, part, fps), TIME_TO_SCAN).await?;
+        let runs = runs(&anchors, part, fps, cast);
+        let sampled = sample(scan_frames(&anchors, part, fps), runs, TIME_TO_SCAN).await?;
+        let mut samples = sampled.samples;
         let closer = closer_frames(&samples, width, part, fps, self.intent, cast);
         if !closer.is_empty() {
-            samples.extend(sample(closer, TIME_FOR_MORE).await?);
+            let closer = sample(closer, Vec::new(), TIME_FOR_MORE).await?;
+            samples.extend(closer.samples);
             samples.sort_by_key(|sample| sample.frame);
         }
         let film = Film {
@@ -70,11 +75,8 @@ impl Wanted<'_> {
         gathered.measured.extend(found);
         let strips = strips(&anchors, part, fps);
         self.flat_ground(timeline, &strips, &samples, width, gathered);
-        self.blurred(host, &fast, gathered).await?;
-        for run in runs(&anchors, &samples, part, fps, cast) {
-            self.shaking(host, run.collect(), gathered).await?;
-        }
-        Ok(())
+        self.shaking(&sampled.shakes, &sampled.slivers, gathered);
+        self.blurred(host, &fast, gathered).await
     }
 
     /// Footage in a small window on a ground of one colour.
@@ -165,63 +167,31 @@ impl Wanted<'_> {
         Ok(())
     }
 
-    /// What moves by one pixel and back, and lines of one pixel along an edge.
-    async fn shaking(
-        &self,
-        host: &dyn FrameRenderer,
-        frames: Vec<i64>,
-        gathered: &mut Gathered,
-    ) -> Result<(), String> {
-        let canvas = self.canvas();
-        let drawn = host.draw(FramesAsked {
-            edit: Edit::of(&self.call.view),
-            frames: frames.iter().map(|frame| *frame as f64).collect(),
-            size: (canvas.width as u32, canvas.height as u32),
-            sheet: None,
-            is_look: false,
-            is_run: true,
-            is_blurred: false,
-        });
-        let drawn = drawn.await.map_err(|refusal| refusal.message)?;
-        let shakes = drawn.shakes.first().map(|shake| {
+    /// What moves by one pixel and back, and the first line of one pixel along each edge.
+    fn shaking(&self, shakes: &[Shake], slivers: &[Sliver], gathered: &mut Gathered) {
+        let fps = self.fps();
+        let mut edges = BTreeSet::new();
+        let shakes = shakes.iter().take(MOST_SHAKES).map(|shake| {
             let rule = "motion:shake".to_string();
-            (
-                rule,
-                about_shake(shake, canvas.fps),
-                shake.frame,
-                shake.back,
-            )
+            (rule, about_shake(shake, fps), shake.frame, shake.back)
         });
-        let slivers = drawn.slivers.iter().map(|sliver| {
+        let slivers = slivers.iter().filter(|sliver| edges.insert(sliver.edge));
+        let slivers = slivers.map(|sliver| {
             let rule = format!("motion:sliver:{}", sliver.edge);
-            (
-                rule,
-                about_sliver(sliver, canvas.fps),
-                sliver.start,
-                sliver.end,
-            )
+            (rule, about_sliver(sliver, fps), sliver.start, sliver.end)
         });
-        for (rule, what, from, to) in shakes.into_iter().chain(slivers) {
-            let known = gathered.measured.iter();
-            let known = known.filter(|it| it.rule == rule).count();
-            let most = if rule == "motion:shake" {
-                MOST_SHAKES
-            } else {
-                1
-            };
-            if known < most {
-                gathered.measured.push(Measured {
-                    kind: "motion".to_string(),
-                    rule,
-                    what,
-                    at: Some(self.seconds(from)),
-                    to: Some(self.seconds(to)),
-                    is_hard: false,
-                    is_finding: true,
-                });
-            }
-        }
-        Ok(())
+        let found = shakes
+            .chain(slivers)
+            .map(|(rule, what, from, to)| Measured {
+                kind: "motion".to_string(),
+                rule,
+                what,
+                at: Some(self.seconds(from)),
+                to: Some(self.seconds(to)),
+                is_hard: false,
+                is_finding: true,
+            });
+        gathered.measured.extend(found);
     }
 
     fn seconds(&self, frame: i64) -> f64 {

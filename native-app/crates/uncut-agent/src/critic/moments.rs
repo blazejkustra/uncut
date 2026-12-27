@@ -189,24 +189,13 @@ pub fn closer_frames(
 }
 
 /// Runs of frames in which something of a graphic comes to rest, where words may shake by a pixel.
-pub fn runs(
-    anchors: &[Anchor],
-    samples: &[Sample],
-    part: &Range<i64>,
-    fps: f64,
-    cast: &Cast,
-) -> Vec<Range<i64>> {
-    let moves = |run: &Range<i64>| {
-        let shown = samples.iter().filter(|it| run.contains(&it.frame));
-        let shown: Vec<_> = shown.collect();
-        shown.len() < 2 || shown.windows(2).any(|two| two[0].grey != two[1].grey)
-    };
+pub fn runs(anchors: &[Anchor], part: &Range<i64>, fps: f64, cast: &Cast) -> Vec<Range<i64>> {
     let run = |anchor: &Anchor| {
         let first = anchor.frame + round(RUN_AFTER * fps) as i64;
         first..(first + RUN_FRAMES).min(part.end)
     };
     let all = anchors.iter().map(run);
-    let all = all.filter(|run| run.end - run.start > 2 && cast.has_graphic(run) && moves(run));
+    let all = all.filter(|run| run.end - run.start > 2 && cast.has_graphic(run));
     let all: Vec<_> = all.collect();
     let count = all.len();
     let is_picked = |place: usize| {

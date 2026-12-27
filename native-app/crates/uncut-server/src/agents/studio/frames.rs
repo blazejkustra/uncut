@@ -1,5 +1,6 @@
 //! The frames that agents see: of the edit as its export draws them, and of single files.
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -8,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use uncut_agent::hosts::{
     Broken, Edit, FileFrames, FileInfo, FileKind, FrameRenderer, FramesAsked, FramesDrawn,
-    Measuring, Picture as Encoded, ReadFrame, Sample, SamplesAsked, ShownWords,
+    Measuring, Picture as Encoded, ReadFrame, Sample, Sampled, SamplesAsked, ShownWords,
 };
 use uncut_core::Timeline;
 use uncut_engine::Reading;
@@ -49,7 +50,7 @@ impl FrameRenderer for Studio {
         self.work(move |bench, _| draw_logo(bench, &file, slot))
     }
 
-    fn sample(&self, asked: SamplesAsked) -> Answer<Vec<Sample>> {
+    fn sample(&self, asked: SamplesAsked) -> Answer<Sampled> {
         self.with_backwards(asked.edit.clone(), move |bench, cancel| {
             sample(bench, &asked, cancel)
         })
@@ -126,23 +127,44 @@ fn draw(bench: &mut Bench, asked: &FramesAsked, cancel: &Cancel) -> Result<Frame
     Ok(drawn)
 }
 
-fn sample(bench: &mut Bench, asked: &SamplesAsked, cancel: &Cancel) -> Result<Vec<Sample>, String> {
-    let timeline = Arc::new(Timeline::new(&asked.edit.project));
+fn sample(bench: &mut Bench, asked: &SamplesAsked, cancel: &Cancel) -> Result<Sampled, String> {
+    let SamplesAsked { edit, runs, .. } = asked;
+    let timeline = Arc::new(Timeline::new(&edit.project));
+    let canvas = &edit.project.canvas;
+    let full = (canvas.width as u32, canvas.height as u32);
+    let mut motions: Vec<_> = runs.iter().map(|run| (run, Motion::new(full))).collect();
+    let small: BTreeSet<_> = asked.frames.iter().copied().collect();
+    let mut frames = small.clone();
+    frames.extend(runs.iter().cloned().flatten());
     let start = Instant::now();
-    let mut samples = Vec::new();
-    for frame in &asked.frames {
+    let mut sampled = Sampled::default();
+    for frame in frames {
         go_on(cancel)?;
         if start.elapsed() > asked.within {
             break;
         }
-        let picture = bench.grab(&asked.edit, &timeline, *frame as f64, asked.size)?;
-        samples.push(Sample {
-            frame: *frame,
-            grey: grey_of(&picture),
-            colour: colour_of(&picture),
-        });
+        if small.contains(&frame) {
+            let picture = bench.grab(edit, &timeline, frame as f64, asked.size)?;
+            sampled.samples.push(Sample {
+                frame,
+                grey: grey_of(&picture),
+                colour: colour_of(&picture),
+            });
+        }
+        if runs.iter().any(|run| run.contains(&frame)) {
+            let picture = bench.grab(edit, &timeline, frame as f64, full)?;
+            let around = motions.iter_mut().filter(|(run, _)| run.contains(&frame));
+            for (_, motion) in around {
+                motion.add(frame, &picture);
+            }
+        }
     }
-    Ok(samples)
+    for (_, motion) in motions {
+        let (shakes, slivers) = motion.finish();
+        sampled.shakes.extend(shakes.into_iter().next());
+        sampled.slivers.extend(slivers);
+    }
+    Ok(sampled)
 }
 
 fn colour_of(picture: &Picture) -> Vec<u8> {

@@ -189,6 +189,7 @@ impl Scan<'_> {
         let starts_at = if is_one_take {
             self.first_change(frames(OPENING_WINDOW) - start)
                 .filter(|_| !self.is_typed_by(frames(OPENING_TYPED)))
+                .filter(|_| !self.drifts_until(frames(OPENING)))
         } else if needs_hook {
             let is_still = |sample: &&Sample| difference(&self.samples[0], sample) < STILL;
             let first = self.samples.iter().find(|sample| !is_still(sample));
@@ -217,6 +218,12 @@ impl Scan<'_> {
             }
         }
         samples.last().map(|sample| sample.frame + 1)
+    }
+
+    /// Whether something moved slowly all the time until that frame, as a camera does.
+    fn drifts_until(&self, frame: i64) -> bool {
+        let last = self.samples.partition_point(|sample| sample.frame <= frame) - 1;
+        difference(&self.samples[0], &self.samples[last]) >= LEAST_JUMP
     }
 
     fn is_typed_by(&self, frame: i64) -> bool {
@@ -578,6 +585,8 @@ mod tests {
         let soon = film(90, |at| moving(at.saturating_sub(12)));
         assert_eq!(found(&soon, hook), [""; 0]);
         assert_eq!(found(&soon, ONE_TAKE), [""; 0]);
+        let slow = film(90, |at| block([10 + swing(at, 80) / 3, 15, 30, 30], 20, 0));
+        assert_eq!(found(&slow, ONE_TAKE), [""; 0]);
         let typed = film(90, |at| match at < 40 {
             true => block([10, 30, 2 + at, 6], 20, 0),
             false => moving(at),

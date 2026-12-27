@@ -170,6 +170,8 @@ pub struct SamplesAsked {
     /// In the order they are played.
     pub frames: Vec<i64>,
     pub size: (u32, u32),
+    /// Frames that follow each other, to be searched for shakes and slivers at full size.
+    pub runs: Vec<Range<i64>>,
     /// Frames that aren't drawn by then are left out.
     pub within: Duration,
 }
@@ -183,6 +185,14 @@ pub struct Sample {
     pub colour: Vec<u8>,
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct Sampled {
+    pub samples: Vec<Sample>,
+    /// The first one of each run.
+    pub shakes: Vec<Shake>,
+    pub slivers: Vec<Sliver>,
+}
+
 /// Draws as the export draws, away from the preview. A refusal's message says why it couldn't.
 pub trait FrameRenderer: Send + Sync {
     fn draw(&self, asked: FramesAsked) -> Answer<FramesDrawn>;
@@ -190,7 +200,7 @@ pub trait FrameRenderer: Send + Sync {
     fn look_at(&self, file: PathBuf) -> Answer<FileInfo>;
     /// An SVG, PNG, JPEG, WebP or GIF, alone on the backdrop that the slot is for. The mark's is grey.
     fn draw_logo(&self, file: PathBuf, slot: LogoSlot) -> Answer<Picture>;
-    fn sample(&self, asked: SamplesAsked) -> Answer<Vec<Sample>>;
+    fn sample(&self, asked: SamplesAsked) -> Answer<Sampled>;
     /// Runs the graphics over these frames as an export would, or over as many as it has time for.
     fn rehearse(&self, edit: Edit, frames: Option<Range<i64>>) -> Answer<Option<Broken>>;
     /// As the tool `measure` answers. None when nothing sounds.
