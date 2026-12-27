@@ -121,6 +121,7 @@ impl Checks {
                     told,
                 });
                 this.project_changed(this.models.session.clone(), cx);
+                cx.notify();
             })
             .ok();
         }));
