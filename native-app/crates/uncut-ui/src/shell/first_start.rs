@@ -257,7 +257,10 @@ impl Render for FirstStart {
             .child(bottom_fade(&self.scroll, theme::SHEET))
             .child(Scrollbar::new("first-start-scrollbar", &self.scroll));
         let place = format!("{} of {}", self.step as usize + 1, Step::ALL.len());
-        let title = self.step.title();
+        let title = match self.step {
+            Step::Ready if !missing(&state).is_empty() => "Almost ready",
+            step => step.title(),
+        };
         sheet_with(title, WIDTH, Some(place.into()), body, self.buttons(cx))
     }
 }

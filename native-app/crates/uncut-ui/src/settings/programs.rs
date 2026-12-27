@@ -95,7 +95,13 @@ fn program_row(program: &Program, is_needed: bool) -> Row {
         true => "Follow it in Terminal. Uncut sees when it is done.",
         false => program.about,
     };
-    let about = (!is_ready).then(|| words(about, theme::SMALL, theme::TEXT_3).whitespace_normal());
+    let about = (!is_ready).then(|| {
+        words(about, theme::SMALL, theme::TEXT_3)
+            .id(SharedString::from(format!("{} about", program.id)))
+            .role(Role::Note)
+            .aria_label(about)
+            .whitespace_normal()
+    });
     let text = div()
         .flex_1()
         .min_w_0()
@@ -124,7 +130,10 @@ pub fn rows_of(state: &SetupState, kinds: &[ProgramKind]) -> Vec<Row> {
         .any(|it| it.kind == ProgramKind::Agent && matches!(it.state, ProgramState::Ready(_)));
     let shown = state.programs.iter().filter(|it| kinds.contains(&it.kind));
     shown
-        .map(|it| program_row(it, it.kind != ProgramKind::Agent || !has_agent))
+        .map(|it| {
+            let is_spare = it.kind == ProgramKind::Agent && has_agent;
+            program_row(it, !is_spare || it.state == ProgramState::SignedOut)
+        })
         .collect()
 }
 

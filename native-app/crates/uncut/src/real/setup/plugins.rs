@@ -79,7 +79,7 @@ fn origin(origin: &PluginOrigin) -> String {
 
 /// Their own descriptions speak to people who write plugins, in files that the TypeScript app
 /// shares.
-const IN_PLAIN_WORDS: [(&str, &str); 3] = [
+const IN_PLAIN_WORDS: [(&str, &str); 4] = [
     (
         "uncut.example-kit",
         "A text look, a component, a skill and an effect to try out, or to start your own plugin from.",
@@ -87,6 +87,10 @@ const IN_PLAIN_WORDS: [(&str, &str); 3] = [
     (
         "taste.extra",
         "A soft card for short lines, a corner sticker, and two checks: a proper ending and no empty marketing words.",
+    ),
+    (
+        "uncut.link-import",
+        "Brings in a video or a sound from its link with yt-dlp, which you install yourself. You need the rights to what you bring in.",
     ),
     (
         "typegpu.effects",
