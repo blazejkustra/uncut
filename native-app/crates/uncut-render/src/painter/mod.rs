@@ -54,6 +54,8 @@ pub(crate) struct Painter {
     rasters: Rasters,
     pieces: PiecePress,
     textures: u64,
+    /// `Manner::grown` of what is being painted.
+    grown: f64,
 }
 
 /// How a list is painted.
@@ -65,6 +67,8 @@ pub(crate) struct Manner {
     pub sigma: f64,
     /// The part of the canvas texture that is seen.
     pub most: Rect,
+    /// How many times as large a move makes it, which `base` holds too.
+    pub grown: f64,
 }
 
 /// A region that is being painted.
@@ -98,6 +102,7 @@ impl Painter {
             rasters: Rasters::default(),
             pieces: PiecePress::new(&gpu.device),
             textures: 0,
+            grown: 1.0,
         }
     }
 
@@ -118,7 +123,13 @@ impl Painter {
         let Some(bounds) = bounds_of(commands) else {
             return Ok(None);
         };
-        let Manner { base, sigma, most } = *manner;
+        let Manner {
+            base,
+            sigma,
+            most,
+            grown,
+        } = *manner;
+        self.grown = grown;
         let reach = BLUR_REACH * sigma;
         let bounds = base
             .transform_rect_bbox(bounds.inflate(STEM_ROOM, STEM_ROOM))
@@ -273,9 +284,15 @@ impl Painter {
                     let size = f64::from(letters.laid.runs[letters.run].size);
                     let growth = match stroke {
                         Some(_) => 0.0,
-                        None => stem_growth(&paint.fill, size, scale_of(*place)),
+                        None => stem_growth(&paint.fill, size, scale_of(*place) * self.grown),
                     };
-                    self.write(&mut canvas.scene, letters, *place, growth, *stroke)?;
+                    // A move takes the pixels that letters stand on along with it, a preview doesn't.
+                    let seen = if self.grown == 1.0 {
+                        *place
+                    } else {
+                        base * *place
+                    };
+                    self.write(&mut canvas.scene, letters, seen, growth, *stroke)?;
                 }
             }
             Command::Picture {

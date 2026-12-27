@@ -135,6 +135,9 @@ pub struct TextPart {
     /// Degrees clockwise.
     pub rotate: f64,
     pub color: Option<Color>,
+    /// Whether it lies on whole canvas pixels while it is scaled or turned, as in a browser. It then
+    /// jumps from one to the next when its text moves.
+    pub is_on_pixels: bool,
 }
 
 impl TextPart {
@@ -147,7 +150,12 @@ impl TextPart {
             shift: [0.0; 2],
             rotate: 0.0,
             color: None,
+            is_on_pixels: false,
         }
+    }
+
+    pub(crate) fn is_posed(&self) -> bool {
+        self.scale != 1.0 || self.rotate != 0.0
     }
 }
 

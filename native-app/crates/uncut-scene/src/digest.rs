@@ -220,6 +220,7 @@ digest_fields!(TextPart {
     shift,
     rotate,
     color,
+    is_on_pixels,
 });
 digest_fields!(TextNode {
     text,

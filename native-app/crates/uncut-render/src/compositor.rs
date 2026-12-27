@@ -8,6 +8,7 @@ use uncut_scene::kurbo::{Affine, Point, Rect, Vec2};
 use uncut_scene::{DrawList, scale_of, turn};
 use wgpu::{SubmissionIndex, TextureFormat, TextureUsages, TextureView};
 
+use crate::baselines::on_whole_pixels;
 use crate::colour::{rows_to_yuv, step_of};
 use crate::cover::Cover;
 use crate::effects::{Clip, Clips};
@@ -173,6 +174,7 @@ impl Compositor {
             before: Before::Clear(plan.background),
             is_opaque: plan.background[3] >= 1.0,
         };
+        self.shop.gather_on(&ground.sheet);
         self.clips.begin();
         for kept in self.kept.values_mut() {
             kept.is_used = false;
@@ -246,12 +248,13 @@ impl Compositor {
         let Some(first) = lists.first() else {
             return Ok(());
         };
-        let place = ground.place() * moved(layer, ground.canvas) * motion_of(layer, first);
+        let place = ground.place_moved_by(layer) * motion_of(layer, first);
         let blur = layer.motion.blur.unwrap_or(0.0) / 100.0 * f64::from(ground.canvas.1);
         let manner = Manner {
             base: place,
             sigma: blur * scale_of(place) + layer.cut.blur * ground.scale.1,
             most: ground.area(),
+            grown: layer.motion.scale,
         };
         let mut cover = cover;
         if layer.motion.reveal < 1.0 {
@@ -317,9 +320,12 @@ impl Compositor {
                 };
                 frames.get(item, slot)
             };
+            let is_grown = manner.grown != 1.0;
+            let grown = is_grown.then(|| on_whole_pixels(&list.commands, manner.base));
+            let commands = grown.as_deref().unwrap_or(&list.commands);
             let painted = self
                 .painter
-                .paint(&mut self.shop, &list.commands, &lookup, manner)?;
+                .paint(&mut self.shop, commands, &lookup, manner)?;
             drawn.extend(painted);
         }
         if lists.len() == 1 {
@@ -340,16 +346,6 @@ impl Compositor {
         }
         Ok(Some(sum))
     }
-}
-
-/// How a transition moves and zooms what has no box of its own. A box was moved before.
-fn moved(layer: &Layer, canvas: (u32, u32)) -> Affine {
-    if layer.clip_box.is_some() {
-        return Affine::IDENTITY;
-    }
-    let middle = Vec2::new(f64::from(canvas.0), f64::from(canvas.1)) / 2.0;
-    let shift = Vec2::new(layer.cut.shift_x, layer.cut.shift_y);
-    Affine::translate(middle + shift) * Affine::scale(layer.cut.zoom) * Affine::translate(-middle)
 }
 
 /// The moves of an item turn and scale it about the middle of its box. Browsers then lay the corner of

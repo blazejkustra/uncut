@@ -334,6 +334,7 @@ fn word_part(words: &WordMotion, word: usize, em: f64, range: Range<usize>) -> O
     let share = share.max(0.0);
     let still = TextPart {
         opacity: share,
+        is_on_pixels: true,
         ..TextPart::still(range)
     };
     Some(match words.style {

@@ -177,7 +177,8 @@ fn finished(finish: Finish, colour: vec4f, at: vec2f, share: f32) -> vec4f {
   let kept = joined * share * masked(finish, at);
   if finish.blend != 0u {
     let below = textureLoad(third, vec2i(floor(at - finish.below)), 0).rgb;
-    return vec4f(mix(below, mixed_with(finish.blend, below, colour.rgb), kept.a), 1.0);
+    let mixed = mixed_with(finish.blend, clamp(below, vec3f(0.0), vec3f(1.0)), clamp(colour.rgb, vec3f(0.0), vec3f(1.0)));
+    return vec4f(mix(below, mixed, kept.a), 1.0);
   }
   let above = overlay(finish, at) * share;
   return above + kept * (1.0 - above.a);

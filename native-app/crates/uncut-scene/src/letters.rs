@@ -81,6 +81,11 @@ impl Resolver {
             if opacity <= 0.0 || part.is_some_and(|part| part.scale == 0.0) {
                 continue;
             }
+            let grid = if part.is_some_and(|part| part.is_on_pixels && part.is_posed()) {
+                grid.kept()
+            } else {
+                grid
+            };
             let place = part.map_or(place, |part| {
                 place * part_place(part, piece, laid, &|corner| grid.onto_pixel(corner, place))
             });
@@ -238,7 +243,7 @@ fn part_place(
     });
     let line = &laid.lines[pieces[0].line(laid)];
     let middle = Vec2::new(f64::from(left + right) / 2.0, line.top + line.height / 2.0);
-    let onto_pixels = if part.scale != 1.0 || part.rotate != 0.0 {
+    let onto_pixels = if part.is_posed() {
         onto_pixel(Point::new(f64::from(left), line.top))
     } else {
         Vec2::ZERO

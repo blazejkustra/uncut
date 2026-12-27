@@ -47,6 +47,27 @@ impl Ground {
         Affine::scale_non_uniform(self.scale.0, self.scale.1)
     }
 
+    /// The same after a transition moved and zoomed the canvas of what has no box of its own, onto
+    /// whole pixels like a box. A box was moved before.
+    pub fn place_moved_by(&self, layer: &Layer) -> Affine {
+        let (cut, canvas) = (
+            &layer.cut,
+            Vec2::new(self.canvas.0.into(), self.canvas.1.into()),
+        );
+        let is_moved = (cut.shift_x, cut.shift_y, cut.zoom) != (0.0, 0.0, 1.0);
+        if layer.clip_box.is_some() || !is_moved {
+            return self.place();
+        }
+        let corner = canvas * (1.0 - cut.zoom) / 2.0 + Vec2::new(cut.shift_x, cut.shift_y);
+        let onto_whole = |place: f64, scale: f64| round(place * scale);
+        let across = onto_whole(canvas.x * cut.zoom, self.scale.0) / canvas.x;
+        let down = onto_whole(canvas.y * cut.zoom, self.scale.1) / canvas.y;
+        Affine::translate((
+            onto_whole(corner.x, self.scale.0),
+            onto_whole(corner.y, self.scale.1),
+        )) * Affine::scale_non_uniform(across, down)
+    }
+
     /// Whether this is the box of a clip that nobody gave one.
     fn is_filled_by(&self, clip_box: &ClipBox) -> bool {
         let area = clip_box.area;

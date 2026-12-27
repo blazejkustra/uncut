@@ -16,6 +16,10 @@ use crate::passes::{Area, Before, Blend, Draw, Program};
 use crate::textures::{Sheet, WORKING, stepped};
 use crate::workshop::Workshop;
 
+/// The sigma that the light of a glow keeps at least, in pixels as large as those it is halved to.
+/// Beyond an edge its last pixel goes on, so with larger ones the edge would shine too much.
+const FINEST_LIGHT: f64 = 3.0;
+
 /// The same as `Values` in `plate.wgsl`.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -32,7 +36,17 @@ struct Values {
     glow: f32,
     threshold: f32,
     is_joined: u32,
-    rest: [u32; 2],
+    sides: [f32; 2],
+}
+
+/// A step towards blocks.
+struct Gathering {
+    /// How many pixels become one, across and down.
+    sides: (f64, f64),
+    /// Which of the new pixels is the first one.
+    corner: (f64, f64),
+    size: (u32, u32),
+    finish: Finish,
 }
 
 /// A part of a picture and what is still to be done to it when it is laid down.
@@ -200,17 +214,56 @@ impl Plate {
         }
     }
 
+    /// Rows first and then columns, which reads far fewer pixels one after the other.
     fn in_blocks(self, shop: &mut Workshop, recipe: &Recipe, grades: Option<&TextureView>) -> Self {
         let area = self.picture.area();
         let block = recipe.block;
         let corner = ((area.x0 / block).floor(), (area.y0 / block).floor());
         let count = |to: f64, from: f64| ((to / block).ceil() - from) as u32;
         let size = (count(area.x1, corner.0), count(area.y1, corner.1));
+        let across = Gathering {
+            sides: (block, 1.0),
+            corner: (corner.0, area.y0),
+            size: (size.0, self.picture.sheet.size.1),
+            finish: Finish::plain(),
+        };
+        let down = Gathering {
+            sides: (1.0, block),
+            corner,
+            size,
+            finish: recipe.graded(Finish::plain()),
+        };
+        let columns = Self {
+            picture: self.gathered(shop, &across, None),
+            size: ((self.size.0 / block).ceil(), self.size.1),
+            ..self
+        };
+        Self {
+            picture: columns.gathered(shop, &down, grades),
+            size: self.size,
+            block,
+            ..columns
+        }
+    }
+
+    /// The mean of each few pixels.
+    fn gathered(
+        &self,
+        shop: &mut Workshop,
+        gathering: &Gathering,
+        grades: Option<&TextureView>,
+    ) -> Region {
+        let Gathering {
+            sides,
+            corner,
+            size,
+            finish,
+        } = *gathering;
         let sheet = shop.lend((stepped(size.0), stepped(size.1)));
         let values = Values {
-            finish: recipe.graded(Finish::plain()),
+            finish,
             shift: pair(corner),
-            block: block as f32,
+            sides: pair(sides),
             ..self.values()
         };
         let draw = Draw {
@@ -225,11 +278,7 @@ impl Plate {
             blend: Blend::Replace,
         };
         shop.draw_graded(&draw, grades);
-        Self {
-            picture: Region { sheet, corner },
-            block,
-            ..self
-        }
+        Region { sheet, corner }
     }
 
     fn redrawn(&self, shop: &mut Workshop, part: Region, output: Output) -> Self {
@@ -274,7 +323,7 @@ impl Plate {
             blend: Blend::Replace,
         });
         Region {
-            sheet: shop.blurred(&sheet, glow.sigma / 2.0),
+            sheet: shop.softened(&sheet, glow.sigma / 2.0, FINEST_LIGHT),
             corner,
         }
     }

@@ -1,6 +1,7 @@
 //! One compositor for preview, export and thumbnails: a plan and its decoded frames become a
 //! picture. It never knows who asked for it.
 
+mod baselines;
 mod colour;
 mod compositor;
 mod cover;

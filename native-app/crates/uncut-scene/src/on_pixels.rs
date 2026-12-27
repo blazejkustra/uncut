@@ -24,6 +24,14 @@ impl Grid {
         pixels: Affine::IDENTITY,
     };
 
+    /// The same pixels for something that keeps to them on its own.
+    pub(crate) fn kept(self) -> Self {
+        Self {
+            is_kept: true,
+            ..self
+        }
+    }
+
     /// For what is in a node, and the node's place with its box on the pixels around it.
     pub(crate) fn within(
         self,

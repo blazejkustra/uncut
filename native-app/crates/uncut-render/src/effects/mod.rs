@@ -129,7 +129,9 @@ impl Clips {
         };
         let picture = self.picture(shop, clip, effects, ground.scale);
         let is_mixed = effects.blend != BlendMode::Normal && ground.is_opaque;
-        let parts: &[Part] = match (is_mixed, is_dressed(effects)) {
+        // Each fades on its own, which one blur over both couldn't tell apart afterwards.
+        let is_apart = is_mixed || layer.cut.blur > 0.0;
+        let parts: &[Part] = match (is_apart, is_dressed(effects)) {
             (false, _) => &[Part::Both],
             (true, false) => &[Part::Picture],
             (true, true) => &[Part::Picture, Part::Overlay],
@@ -328,7 +330,10 @@ impl Clips {
             height: size.1,
         };
         let recipe = Recipe::of(effects, own, scale.1, clip.layer.seconds);
-        if !recipe.looks_around() {
+        let is_zoomed = !is_same_size(content, size);
+        // Steps are made in the picture's own pixels, and a zoom then smooths them.
+        let is_stepped_first = is_zoomed && recipe.levels.is_some();
+        if !recipe.looks_around() && !is_stepped_first {
             let place = scaled(recipe.place, zoom) + content.origin().to_vec2();
             return Picture::Footage {
                 footage: self
@@ -340,7 +345,6 @@ impl Clips {
         }
         let seen = clip.shown.seen - content.origin().to_vec2();
         let mut wanted = scaled(seen, (1.0 / zoom.0, 1.0 / zoom.1));
-        let is_zoomed = !is_same_size(content, size);
         if is_zoomed {
             wanted = wanted.inflate(RESIZE_REACH, RESIZE_REACH);
         }

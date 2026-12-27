@@ -6,13 +6,13 @@ use wgpu::{CommandEncoder, SubmissionIndex, TextureView};
 
 use crate::footage::Footage;
 use crate::imports::Imports;
-use crate::passes::{Before, Blend, Draw, Passes, Program};
+use crate::passes::{Before, Blend, Draw, Passes, Program, ReadyDraw, encode};
 use crate::textures::{Sheet, Textures, WORKING};
 use crate::tone::Tables;
 use crate::{Gpu, PlaneImporter, RenderError};
 
-/// From this sigma on a picture is halved before it is blurred.
-const SHARP: f64 = 2.5;
+/// The sigma that a blur keeps at least when its picture is halved first.
+const SHARP: f64 = 1.25;
 
 /// What every step of a picture needs: the GPU, its programs, its spare textures and the frames.
 pub(crate) struct Workshop {
@@ -23,6 +23,15 @@ pub(crate) struct Workshop {
     pub imports: Imports,
     /// The commands of the picture at hand.
     pub encoder: CommandEncoder,
+    canvas: Option<Canvas>,
+}
+
+/// The draws on the canvas of the picture at hand. They wait until somebody reads it, as each pass
+/// makes the GPU load and store all of it.
+struct Canvas {
+    view: TextureView,
+    before: Before,
+    waiting: Vec<ReadyDraw>,
 }
 
 #[repr(C)]
@@ -41,6 +50,7 @@ impl Workshop {
             tables: Tables::default(),
             imports: Imports::new(importer),
             encoder: gpu.device.create_command_encoder(&Default::default()),
+            canvas: None,
             gpu,
         }
     }
@@ -51,7 +61,33 @@ impl Workshop {
         self.imports.begin();
     }
 
+    /// From now on the draws on this picture wait for each other.
+    pub fn gather_on(&mut self, canvas: &Sheet) {
+        self.canvas = Some(Canvas {
+            view: canvas.view.clone(),
+            before: Before::Keep,
+            waiting: Vec::new(),
+        });
+    }
+
+    fn draw_waiting(&mut self) {
+        let Some(canvas) = &mut self.canvas else {
+            return;
+        };
+        if !canvas.waiting.is_empty() {
+            encode(
+                &mut self.encoder,
+                &canvas.view,
+                canvas.before,
+                &canvas.waiting,
+            );
+            canvas.waiting.clear();
+        }
+    }
+
     pub fn submit(&mut self) -> SubmissionIndex {
+        self.draw_waiting();
+        self.canvas = None;
         self.passes.finish(&self.gpu.queue);
         let next = self.gpu.device.create_command_encoder(&Default::default());
         let done = std::mem::replace(&mut self.encoder, next);
@@ -59,11 +95,28 @@ impl Workshop {
     }
 
     pub fn draw<V: Pod>(&mut self, draw: &Draw<V>) {
-        self.passes.draw(&mut self.encoder, draw, None);
+        self.draw_graded(draw, None);
     }
 
     pub fn draw_graded<V: Pod>(&mut self, draw: &Draw<V>, grades: Option<&TextureView>) {
-        self.passes.draw(&mut self.encoder, draw, grades);
+        let Some(ready) = self.passes.ready(draw, grades) else {
+            return;
+        };
+        let canvas = self.canvas.as_ref().map(|canvas| &canvas.view);
+        let is_on_canvas = canvas == Some(draw.to);
+        let reads_canvas = draw.pictures.iter().any(|picture| canvas == Some(*picture));
+        if reads_canvas || (is_on_canvas && draw.before != Before::Keep) {
+            self.draw_waiting();
+        }
+        match &mut self.canvas {
+            Some(canvas) if is_on_canvas => {
+                if canvas.waiting.is_empty() {
+                    canvas.before = draw.before;
+                }
+                canvas.waiting.push(ready);
+            }
+            _ => encode(&mut self.encoder, draw.to, draw.before, &[ready]),
+        }
     }
 
     pub fn import(&mut self, frame: &Arc<Frame>) -> Result<Footage, RenderError> {
@@ -76,7 +129,12 @@ impl Workshop {
 
     /// The picture with a Gaussian blur, `sigma` in its own pixels.
     pub fn blurred(&mut self, sheet: &Sheet, sigma: f64) -> Sheet {
-        let halvings = halvings(sigma);
+        self.softened(sheet, sigma, SHARP)
+    }
+
+    /// The same, halved only as long as the sigma stays at least `finest` of the small pixels.
+    pub fn softened(&mut self, sheet: &Sheet, sigma: f64, finest: f64) -> Sheet {
+        let halvings = halvings(sigma, finest);
         let mut small = sheet.clone();
         for _ in 0..halvings {
             let size = (small.size.0.div_ceil(2), small.size.1.div_ceil(2));
@@ -131,10 +189,10 @@ impl Workshop {
     }
 }
 
-fn halvings(sigma: f64) -> u32 {
+fn halvings(sigma: f64, finest: f64) -> u32 {
     let mut count = 0;
     let mut left = sigma;
-    while left >= SHARP {
+    while left >= 2.0 * finest {
         left /= 2.0;
         count += 1;
     }
@@ -160,7 +218,7 @@ mod tests {
     #[test]
     fn small_blurs_keep_the_picture_whole() {
         assert_eq!(
-            [0.5, 2.4, 2.5, 4.9, 5.0, 20.0].map(halvings),
+            [0.5, 2.4, 2.5, 4.9, 5.0, 20.0].map(|sigma| halvings(sigma, SHARP)),
             [0, 0, 1, 1, 2, 4]
         );
     }
@@ -168,7 +226,7 @@ mod tests {
     #[test]
     fn there_is_always_a_blur_left_for_the_small_picture() {
         for sigma in [2.5, 3.0, 5.0, 40.0, 200.0] {
-            assert!(sigma_left(sigma, halvings(sigma)) > 1.0, "{sigma}");
+            assert!(sigma_left(sigma, halvings(sigma, SHARP)) > 1.0, "{sigma}");
         }
     }
 }

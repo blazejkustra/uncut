@@ -167,6 +167,53 @@ pub(crate) struct Draw<'a, V> {
     pub blend: Blend,
 }
 
+/// A draw with everything the GPU needs for it.
+pub(crate) struct ReadyDraw {
+    group: BindGroup,
+    pipeline: RenderPipeline,
+    label: &'static str,
+    offset: u32,
+    area: Area,
+}
+
+/// Draws on one picture, in one go.
+pub(crate) fn encode(
+    encoder: &mut CommandEncoder,
+    to: &TextureView,
+    before: Before,
+    draws: &[ReadyDraw],
+) {
+    let load = match before {
+        Before::Keep => LoadOp::Load,
+        Before::Clear([r, g, b, a]) => LoadOp::Clear(wgpu::Color {
+            r: r.into(),
+            g: g.into(),
+            b: b.into(),
+            a: a.into(),
+        }),
+    };
+    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: draws.first().map(|draw| draw.label),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: to,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load,
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        ..Default::default()
+    });
+    for draw in draws {
+        let [x, y, width, height] = draw.area;
+        pass.set_scissor_rect(x, y, width, height);
+        pass.set_pipeline(&draw.pipeline);
+        pass.set_bind_group(0, &draw.group, &[draw.offset]);
+        pass.draw(0..3, 0..1);
+    }
+}
+
 pub(crate) struct Passes {
     device: Device,
     layout: BindGroupLayout,
@@ -240,46 +287,25 @@ impl Passes {
         }
     }
 
-    /// `grades` are colours to look the picture's own up in, beside those of `Draw::volume`.
-    pub fn draw<V: Pod>(
+    /// `grades` are colours to look the picture's own up in, beside those of `Draw::volume`. Nothing
+    /// when no pixel may change.
+    pub fn ready<V: Pod>(
         &mut self,
-        encoder: &mut CommandEncoder,
         draw: &Draw<V>,
         grades: Option<&TextureView>,
-    ) {
-        let [x, y, width, height] = draw.area;
+    ) -> Option<ReadyDraw> {
+        let [_, _, width, height] = draw.area;
         if width == 0 || height == 0 {
-            return;
+            return None;
         }
         let (chunk, offset) = self.store(bytemuck::bytes_of(draw.values));
-        let group = self.group(chunk, draw.pictures, [draw.volume, grades]);
-        let pipeline = self.pipeline(draw.program, draw.format, draw.blend);
-        let load = match draw.before {
-            Before::Keep => LoadOp::Load,
-            Before::Clear([r, g, b, a]) => LoadOp::Clear(wgpu::Color {
-                r: r.into(),
-                g: g.into(),
-                b: b.into(),
-                a: a.into(),
-            }),
-        };
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some(draw.program.entry().1),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: draw.to,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load,
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..Default::default()
-        });
-        pass.set_scissor_rect(x, y, width, height);
-        pass.set_pipeline(&pipeline);
-        pass.set_bind_group(0, &group, &[offset]);
-        pass.draw(0..3, 0..1);
+        Some(ReadyDraw {
+            group: self.group(chunk, draw.pictures, [draw.volume, grades]),
+            pipeline: self.pipeline(draw.program, draw.format, draw.blend),
+            label: draw.program.entry().1,
+            offset,
+            area: draw.area,
+        })
     }
 
     fn store(&mut self, values: &[u8]) -> (usize, u32) {

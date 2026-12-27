@@ -19,6 +19,8 @@ struct Values {
   threshold: f32,
   // Whether the colours of `first` are premultiplied.
   is_joined: u32,
+  // The pixels of `first` that `blocks` takes together, across and down.
+  sides: vec2f,
 }
 @group(0) @binding(0) var<uniform> values: Values;
 
@@ -79,9 +81,9 @@ fn plate(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
 @fragment
 fn blocks(@builtin(position) position: vec4f) -> @location(0) vec4f {
-  let side = i32(values.block);
-  let from_ = (vec2i(position.xy) + vec2i(values.shift)) * side;
-  let to_ = min(from_ + side, vec2i(values.size));
+  let sides = vec2i(values.sides);
+  let from_ = (vec2i(position.xy) + vec2i(values.shift)) * sides;
+  let to_ = min(from_ + sides, vec2i(values.size));
   var sum = vec4f(0.0);
   for (var y = from_.y; y < to_.y; y++) {
     for (var x = from_.x; x < to_.x; x++) {
