@@ -1,6 +1,8 @@
 //! A service over the network and a client that speaks frames, as another program would.
 #![allow(dead_code)]
 
+pub mod projects;
+pub mod sounds;
 pub mod web;
 
 use std::collections::VecDeque;
@@ -15,9 +17,13 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{Error, Message, WebSocket, client};
-use uncut_server::{Access, KeyPlace, Listening, Options, Service, Variables, modules};
+use uncut_server::{
+    Access, KeyPlace, Listening, Options, Service, SoundPlaces, Variables, modules,
+};
 
 pub const TOKEN: &str = "a-token-for-the-tests-0123456789";
+/// A port of this computer that nothing listens at.
+const NOWHERE: &str = "http://127.0.0.1:9";
 const PATIENCE: Duration = Duration::from_secs(20);
 
 pub struct Server {
@@ -84,6 +90,12 @@ fn options(folder: &Path) -> Options {
         agent_bridge: env!("CARGO_BIN_EXE_uncut-server").into(),
         agent_variables: agent_variables(folder),
         key_place: KeyPlace::Memory,
+        sound_places: SoundPlaces {
+            music: None,
+            openverse: NOWHERE.into(),
+            freesound: NOWHERE.into(),
+            ..SoundPlaces::default()
+        },
         ..options
     }
 }

@@ -16,15 +16,24 @@ use crate::analysis::{
     SaveSubtitles, SavedSubtitles, TranscriptionState, WhichModel,
 };
 use crate::client::{Feed, Method};
+use crate::footage::{FootageFound, FootageSearch, FootageStatus};
 use crate::generate::{
     GenerateAt, GenerateJob, GenerateRequest, GenerateStarted, GeneratorChoice, GeneratorInfo,
     KeyInfo, SetKey, WhichChoices, WhichKey,
 };
 use crate::history::{HistoryState, PastProject, RevisionAt};
 use crate::jobs::{Export, ExportAt, ExportJob, ExportStarted, Import, ImportJob, ImportStarted};
+use crate::library::{
+    AddedSound, FolderAt, LibraryResult, LibrarySearch, LibraryState, SoundFolder,
+    SoundFoldersAsked, WhichFolder, WhichSound,
+};
+use crate::link::{LinkAt, LinkJob, LinkRequest, LinkStarted, LinkTool};
 use crate::plugins::{
     AddedComponent, ApprovePlugin, Catalog, InstallPlugin, PluginChecks, PluginContributions,
     PluginInfo, PluginInstalled, WhichPlugin,
+};
+use crate::recent_media::{
+    RecentMediaFound, RecentMediaImported, RecentMediaSearch, WhichRecentMedia,
 };
 
 macro_rules! methods {
@@ -98,6 +107,20 @@ methods! {
     KeysList = "keys.list", Nothing => Vec<KeyInfo>;
     KeysSet = "keys.set", SetKey => Vec<KeyInfo>;
     KeysRemove = "keys.remove", WhichKey => Vec<KeyInfo>;
+    MediaRecent = "media.recent", RecentMediaSearch => RecentMediaFound;
+    MediaRecentImport = "media.recentImport", WhichRecentMedia => RecentMediaImported;
+    LibraryFind = "library.search", LibrarySearch => LibraryResult;
+    LibraryAdd = "library.add", WhichSound => AddedSound;
+    LibraryStateNow = "library.state", Nothing => LibraryState;
+    LibraryFolders = "library.folders", SoundFoldersAsked => Vec<SoundFolder>;
+    LibraryFolderAdd = "library.folderAdd", FolderAt => Vec<SoundFolder>;
+    LibraryFolderRemove = "library.folderRemove", WhichFolder => Vec<SoundFolder>;
+    FootageFind = "footage.search", FootageSearch => FootageFound;
+    FootageStart = "footage.start", Nothing => ();
+    FootageCancel = "footage.cancel", Nothing => ();
+    LinkCheck = "link.check", Nothing => LinkTool;
+    LinkStart = "link.start", LinkRequest => LinkStarted;
+    LinkCancel = "link.cancel", LinkAt => ();
 }
 
 macro_rules! feeds {
@@ -131,6 +154,10 @@ feeds! {
     TranscriptionStates = "transcription.state", Nothing => TranscriptionState;
     /// The running and the last finished generations.
     GenerateJobs = "generate.jobs", Nothing => Vec<GenerateJob>;
+    /// The index of what is said in the media, for the open project.
+    FootageStatusNow = "footage.status", Nothing => FootageStatus;
+    /// The running and the last finished imports from links.
+    LinkJobs = "link.jobs", Nothing => Vec<LinkJob>;
 }
 
 /// An empty JSON object.

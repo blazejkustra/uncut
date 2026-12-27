@@ -19,6 +19,12 @@ use uncut_protocol::{
     PluginContributions, PluginInfo, PluginInstalled, SetKey, WhichChoices, WhichKey, WhichPlugin,
 };
 use uncut_protocol::{
+    AddedSound, FolderAt, FootageFound, FootageSearch, FootageStatus, LibraryResult, LibrarySearch,
+    LibraryState, LinkAt, LinkJob, LinkRequest, LinkStarted, LinkTool, RecentMediaFound,
+    RecentMediaImported, RecentMediaSearch, SoundFolder, SoundFoldersAsked, WhichFolder,
+    WhichRecentMedia, WhichSound,
+};
+use uncut_protocol::{
     AnalysisAt, AnalysisJob, AnalysisResult, AnalysisStarted, Analyze, Answer, AnyModel,
     CachedAnalysis, CopyFor, Export, ExportAt, ExportJob, ExportStarted, HistoryState, Import,
     ImportJob, ImportStarted, NewProject, Nothing, PastProject, Payload, ProjectAt,
@@ -29,7 +35,10 @@ use uncut_store::CopyFormat;
 
 use crate::refusals;
 use crate::service::{Core, Desk, Events};
-use crate::{agents, analyses, brand, exports, generate, plugins, subtitles};
+use crate::{
+    agents, analyses, brand, exports, footage_search, generate, link_imports, plugins,
+    recent_media, sounds, subtitles,
+};
 
 pub(crate) struct Method {
     pub name: &'static str,
@@ -87,7 +96,7 @@ macro_rules! feed {
     };
 }
 
-static METHODS: [Method; 66] = [
+static METHODS: [Method; 82] = [
     call!("server.hello", Nothing => ServerInfo, |core, _| ready(server_info(core))),
     call!("project.create", NewProject => ProjectSnapshot, |core, new| {
         core.project.ask(move |desk| desk.create(&new_project(new)))
@@ -269,6 +278,46 @@ static METHODS: [Method; 66] = [
     }),
     call!("keys.remove", WhichKey => Vec<KeyInfo>, |core, which| {
         generate::ask(core, async move |generators| generators.keys().remove(which.provider).await)
+    }),
+    call!("media.recent", RecentMediaSearch => RecentMediaFound, |core, asked| {
+        recent_media::find(core, asked)
+    }),
+    call!("media.recentImport", WhichRecentMedia => RecentMediaImported, |core, which| {
+        recent_media::import(core, which.id)
+    }),
+    call!("library.search", LibrarySearch => LibraryResult, |core, asked| {
+        sounds::ask(core, async move |sounds| sounds.search(asked).await)
+    }),
+    call!("library.state", Nothing => LibraryState, |core, _| {
+        sounds::ask(core, async |sounds| Ok(sounds.state().await))
+    }),
+    call!("library.add", WhichSound => AddedSound, |core, which| sounds::add(core, which.id)),
+    call!("library.folders", SoundFoldersAsked => Vec<SoundFolder>, |core, asked| {
+        let is_rescan = asked.rescan == Some(true);
+        sounds::with_folders(core, move |sounds| Ok(sounds.list_folders(is_rescan)))
+    }),
+    call!("library.folderAdd", FolderAt => Vec<SoundFolder>, |core, at| {
+        sounds::with_folders(core, move |sounds| sounds.add_folder(&at.path))
+    }),
+    call!("library.folderRemove", WhichFolder => Vec<SoundFolder>, |core, which| {
+        sounds::with_folders(core, move |sounds| sounds.remove_folder(&which.id))
+    }),
+    call!("footage.search", FootageSearch => FootageFound, |core, asked| {
+        footage_search::search(core, asked)
+    }),
+    feed!("footage.status", FootageStatus, |core| &core
+        .footage
+        .statuses),
+    call!("footage.start", Nothing => (), |core, _| footage_search::start(core)),
+    call!("footage.cancel", Nothing => (), |core, _| footage_search::cancel(core)),
+    call!("link.check", Nothing => LinkTool, |core, _| link_imports::check(core)),
+    call!("link.start", LinkRequest => LinkStarted, |core, request| {
+        link_imports::start(core, request)
+    }),
+    feed!("link.jobs", Vec<LinkJob>, |core| core.links.jobs()),
+    call!("link.cancel", LinkAt => (), |core, at| {
+        core.links.cancel(&at.job_id);
+        ready(())
     }),
 ];
 

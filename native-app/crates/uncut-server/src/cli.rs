@@ -39,13 +39,18 @@ struct Arguments {
 }
 
 pub fn run() -> ExitCode {
+    run_with(|options| options)
+}
+
+/// The same with other options than an installed server has, for programs that check it.
+pub fn run_with(change: impl FnOnce(Options) -> Options) -> ExitCode {
     if let Some(code) = run_as_export_worker().or_else(run_as_mcp_bridge) {
         return code;
     }
     log_to_stderr();
     let given_token = take_token();
     let arguments = Arguments::parse_from(env::args_os());
-    match serve(&arguments, given_token) {
+    match serve(&arguments, given_token, change) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("[uncut] {error}");
@@ -70,7 +75,11 @@ fn take_token() -> Option<String> {
     token.filter(|token| !token.is_empty())
 }
 
-fn serve(arguments: &Arguments, given_token: Option<String>) -> Result<(), String> {
+fn serve(
+    arguments: &Arguments,
+    given_token: Option<String>,
+    change: impl FnOnce(Options) -> Options,
+) -> Result<(), String> {
     let data_folder = arguments.data_dir.clone();
     let data_folder = data_folder.filter(|folder| !folder.as_os_str().is_empty());
     let data_folder = data_folder
@@ -88,7 +97,7 @@ fn serve(arguments: &Arguments, given_token: Option<String>) -> Result<(), Strin
         }
     };
     refuse_weak_token(&arguments.host, &token)?;
-    let service = start_service(&data_folder)?;
+    let service = start_service(&data_folder, change)?;
     let stops = Stops::listen(&service).map_err(|error| error.to_string())?;
     let access = Access {
         host: arguments.host.clone(),
@@ -116,12 +125,15 @@ fn refuse_weak_token(host: &str, token: &str) -> Result<(), String> {
     ))
 }
 
-fn start_service(data_folder: &Path) -> Result<Service, String> {
+fn start_service(
+    data_folder: &Path,
+    change: impl FnOnce(Options) -> Options,
+) -> Result<Service, String> {
     let folder = env::var_os("UNCUT_MODULES_DIR").filter(|folder| !folder.is_empty());
     let modules = modules(folder.as_deref().map(Path::new));
     let modules = modules.map_err(|error| format!("can't read the modules: {error}"))?;
     let options = Options::new(data_folder, Arc::new(modules));
-    Service::start(options).map_err(|error| format!("can't start: {error}"))
+    Service::start(change(options)).map_err(|error| format!("can't start: {error}"))
 }
 
 fn allowed_origins() -> Vec<String> {

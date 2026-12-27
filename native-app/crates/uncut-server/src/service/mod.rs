@@ -18,7 +18,7 @@ use tokio::runtime::{Builder, Handle, Runtime};
 use uncut_agent::environment::Variables;
 use uncut_media::tools::Tools;
 use uncut_model::Modules;
-use uncut_plugins::generators::Addresses;
+use uncut_plugins::generators::{Addresses, Keys};
 use uncut_plugins::{Places, Plugins};
 use uncut_protocol::{Answer, Client, Refusal};
 use uncut_store::{Projects, Recents};
@@ -32,10 +32,14 @@ use crate::agents::{self, AgentDesk};
 use crate::analyses::{self, Analyses};
 use crate::exports::Exports;
 use crate::footage::Footage;
+use crate::footage_search::FootageIndex;
 use crate::generate::{self, KeyPlace, Making};
 use crate::imports::Imports;
+use crate::link_imports::LinkImports;
 use crate::plugins::{self, Programs};
+use crate::recent_media::RecentMediaIndex;
 use crate::refusals;
+use crate::sounds::{self, SoundPlaces, Sounds};
 
 const WORKERS: usize = 4;
 const BLOCKING_WORKERS: usize = 8;
@@ -63,6 +67,7 @@ pub struct Options {
     pub service_addresses: Addresses,
     /// Where the user's keys for them are kept.
     pub key_place: KeyPlace,
+    pub sound_places: SoundPlaces,
 }
 
 /// The service layer of one running Uncut. Dropping it closes the open project.
@@ -85,6 +90,10 @@ pub(crate) struct Core {
     pub agents: AgentDesk,
     pub plugins: Arc<Plugins>,
     pub making: Arc<Making>,
+    pub sounds: Arc<Sounds>,
+    pub recent_media: Arc<RecentMediaIndex>,
+    pub footage: Arc<FootageIndex>,
+    pub links: Arc<LinkImports>,
     pub runtime: Handle,
 }
 
@@ -131,6 +140,7 @@ impl Options {
             plugin_places: plugin_places(),
             service_addresses: Addresses::default(),
             key_place: KeyPlace::of_this_process(),
+            sound_places: SoundPlaces::default(),
         }
     }
 }
@@ -189,7 +199,25 @@ impl Service {
         });
         analyses.follow(&shown, exports.jobs(), runtime.handle());
         let footage = Footage::new(Arc::clone(&shown), tools.clone());
+        let index = FootageIndex::start(
+            &options.data_folder,
+            &analyses,
+            &shown,
+            tools.clone(),
+            &order,
+        )?;
+        let index = Arc::new(index);
+        index.follow(&analyses, runtime.handle());
+        let recent_media = RecentMediaIndex::new(&options.data_folder, Arc::clone(&shown));
+        let links = LinkImports::new(Arc::clone(&plugins), Arc::clone(&programs), &order);
         let keys = options.key_place.store(&options.data_folder);
+        let sounds = Sounds::new(sounds::Start {
+            data_folder: &options.data_folder,
+            places: options.sound_places,
+            keys: Keys::new(Arc::clone(&keys)),
+            tools: tools.clone(),
+            clock: sounds::clock(),
+        });
         let making = Making::start(generate::Start {
             plugins: Arc::clone(&plugins),
             programs,
@@ -221,6 +249,10 @@ impl Service {
             agents,
             plugins,
             making,
+            sounds: Arc::new(sounds),
+            recent_media: Arc::new(recent_media),
+            footage: index,
+            links,
             runtime: runtime.handle().clone(),
         });
         core.agents.connect(&core);
@@ -269,7 +301,10 @@ impl Drop for Service {
         self.core.agents.agents.stop();
         self.agents.take().into_iter().for_each(join);
         self.core.making.stop();
+        self.core.links.stop();
         self.block_on(self.core.plugins.stop());
+        self.core.links.clear();
+        self.core.footage.indexer.close();
         self.core.analyses.stop();
         self.core.exports.stop();
         self.core.imports.stop();

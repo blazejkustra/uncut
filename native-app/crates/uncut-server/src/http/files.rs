@@ -29,7 +29,7 @@ const SVG_POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src
 const PIECE: usize = 64 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Range {
+pub(super) enum Range {
     Whole,
     Part { start: u64, end: u64 },
     Unsatisfiable,
@@ -79,7 +79,7 @@ pub(super) fn not_found() -> Response {
     (StatusCode::NOT_FOUND, "Not found").into_response()
 }
 
-fn with_cors(mut response: Response) -> Response {
+pub(super) fn with_cors(mut response: Response) -> Response {
     let headers = response.headers_mut();
     headers.insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
     headers.insert(
@@ -99,7 +99,7 @@ fn id_in(path: &str, route: &str) -> Option<String> {
     is_id.then(|| id.into_owned())
 }
 
-async fn serve(path: &Path, asked: Option<&str>) -> std::io::Result<Response> {
+pub(super) async fn serve(path: &Path, asked: Option<&str>) -> std::io::Result<Response> {
     // Opening a pipe would wait for its writer.
     if !tokio::fs::metadata(path).await?.is_file() {
         return Err(ErrorKind::NotFound.into());
@@ -153,7 +153,7 @@ async fn serve(path: &Path, asked: Option<&str>) -> std::io::Result<Response> {
 }
 
 /// One range of bytes. A header that says anything else gets the whole file.
-fn range_of(header: Option<&str>, size: u64) -> Range {
+pub(super) fn range_of(header: Option<&str>, size: u64) -> Range {
     let Some((first, last)) = header.and_then(bounds) else {
         return Range::Whole;
     };

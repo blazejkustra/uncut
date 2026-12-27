@@ -2,6 +2,7 @@
 
 mod files;
 mod gate;
+mod library;
 mod socket;
 
 use std::io;
@@ -84,6 +85,11 @@ fn routes(core: Arc<Core>, gate: Arc<Gate>) -> Router {
         .route("/api/ping", get(ping))
         .route("/media/file/{*id}", get(media))
         .route("/media/thumb/{*id}", get(poster))
+        .route("/media/sfx/{*file}", get(effect))
+        .route("/media/recent-thumb/{*id}", get(recent_picture))
+        .route("/media/footage-thumb/{*at}", get(footage_picture))
+        .route("/library/preview/{*id}", get(preview))
+        .route("/library/folder/{*id}", get(folder_sound))
         .fallback(async || files::not_found())
         .with_state(core)
         .layer(from_fn_with_state(gate, guard))
@@ -129,4 +135,24 @@ async fn media(State(core): State<Arc<Core>>, uri: Uri, headers: HeaderMap) -> R
 
 async fn poster(State(core): State<Arc<Core>>, uri: Uri) -> Response {
     files::poster(&core, uri.path()).await
+}
+
+async fn preview(State(core): State<Arc<Core>>, uri: Uri, headers: HeaderMap) -> Response {
+    library::preview(&core, uri.path(), &headers).await
+}
+
+async fn folder_sound(State(core): State<Arc<Core>>, uri: Uri, headers: HeaderMap) -> Response {
+    library::folder_sound(&core, uri.path(), &headers).await
+}
+
+async fn effect(uri: Uri, headers: HeaderMap) -> Response {
+    library::effect(uri.path(), &headers)
+}
+
+async fn recent_picture(State(core): State<Arc<Core>>, uri: Uri) -> Response {
+    library::recent_picture(&core, uri.path()).await
+}
+
+async fn footage_picture(State(core): State<Arc<Core>>, uri: Uri) -> Response {
+    library::footage_picture(&core, uri.path()).await
 }

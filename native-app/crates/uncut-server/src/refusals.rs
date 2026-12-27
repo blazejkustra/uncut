@@ -63,6 +63,24 @@ pub(crate) fn of_generate(error: GenerateError) -> Refusal {
     tagged("GenerateError", error.reason.as_str(), error.message)
 }
 
+pub(crate) fn of_library(reason: &str, message: impl Into<String>) -> Refusal {
+    tagged("LibraryError", reason, message)
+}
+
+pub(crate) fn of_link(reason: &str, message: impl Into<String>) -> Refusal {
+    tagged("LinkError", reason, message)
+}
+
+pub(crate) fn no_recent_media() -> Refusal {
+    let message = "That file isn't in the media index any more.";
+    project_refusal("missing", message, json!({ "details": [] }))
+}
+
+/// A media that was brought from another project didn't come in.
+pub(crate) fn not_brought(message: &str) -> Refusal {
+    project_refusal("io", message, json!({ "details": [] }))
+}
+
 pub(crate) fn invalid_request(method: &str, problem: impl std::fmt::Display) -> Refusal {
     tagged(
         "InvalidRequest",

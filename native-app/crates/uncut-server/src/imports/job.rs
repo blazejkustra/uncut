@@ -21,7 +21,7 @@ use uncut_protocol::{
 use super::names::{all_ids, camera_name, media_id};
 use super::place::{Dropped, dropped};
 use super::subtitles::{Subtitles, Tracks};
-use super::{Jobs, Request, canvas, subtitles};
+use super::{Brought, Jobs, Request, Taken, Tell, canvas, subtitles};
 use crate::paths::name_of;
 use crate::service::ProjectThread;
 use crate::subtitles::remember_sources;
@@ -93,13 +93,16 @@ fn in_order<T>(mut list: Vec<(usize, T)>) -> Vec<T> {
 }
 
 impl Importer {
-    pub fn run(&self, request: &Request) {
-        let imported = catch_unwind(AssertUnwindSafe(|| self.import(request)));
+    pub fn run(&self, request: &Request, mut tell: Option<Tell>) {
+        let imported = catch_unwind(AssertUnwindSafe(|| self.import(request, &mut tell)));
         let error = match imported {
             Ok(Ok(())) => return,
             Ok(Err(refusal)) => refusal.message,
             Err(_) => "The import stopped unexpectedly.".to_string(),
         };
+        if let Some(tell) = tell {
+            let _ = tell.send(Err(error.clone()));
+        }
         self.update(&request.job, |job| {
             job.phase = ImportPhase::Failed;
             job.error = Some(error);
@@ -114,7 +117,7 @@ impl Importer {
         });
     }
 
-    fn import(&self, request: &Request) -> Result<(), Refusal> {
+    fn import(&self, request: &Request, tell: &mut Option<Tell>) -> Result<(), Refusal> {
         let mut left = Left::default();
         let files = usable(&request.paths, &mut left);
         self.update(&request.job, |job| job.phase = ImportPhase::Probing);
@@ -131,6 +134,9 @@ impl Importer {
             job.probed = request.paths.len();
         });
         let (imported, left) = self.add(request, found, left)?;
+        if let Some(tell) = tell.take() {
+            let _ = tell.send(Ok(taken(&imported, &left)));
+        }
         self.make_posters(request, &imported.media);
         let subtitles = in_order(imported.subtitles);
         if !subtitles.is_empty() {
@@ -185,14 +191,16 @@ impl Importer {
         mut left: Left,
     ) -> Result<(Imported, Left), Refusal> {
         let opening = request.opening.clone();
-        let is_uploaded = are_uploads(&request.paths, &opening.folder);
-        let place = request.place.clone();
+        let wishes = Wishes {
+            brought: request.brought.clone(),
+            is_relative: request.brought.is_some() || are_uploads(&request.paths, &opening.folder),
+            place: request.place.clone(),
+        };
         let result = self.project.ask_and_wait(move |desk| {
             let mut imported = Imported::default();
             let mut has_matched = false;
             desk.edit_in(&opening, |project, folder| {
-                let place = place.as_ref();
-                let plan = Plan::new(project, folder, is_uploaded, found, place, &mut left);
+                let plan = Plan::new(project, folder, found, &wishes, &mut left);
                 let edit = (plan.ops(project), plan.summary());
                 has_matched = plan.canvas.is_some();
                 imported.media = plan.added;
@@ -282,6 +290,24 @@ fn are_uploads(paths: &[String], folder: &Path) -> bool {
         .all(|path| Path::new(path).starts_with(&uploads))
 }
 
+/// How the files go into the project.
+struct Wishes {
+    brought: Option<Brought>,
+    /// Files in the project's folder are named from there.
+    is_relative: bool,
+    place: Option<DropPlace>,
+}
+
+/// What came of a file that was brought, for the one who brought it.
+fn taken(imported: &Imported, left: &Left) -> Taken {
+    let failed = left.failed.first().map(|(_, file)| &file.message);
+    let skipped = left.skipped.first().map(|(_, file)| &file.reason);
+    Taken {
+        media: imported.media.first().map(|added| added.media.clone()),
+        problem: failed.or(skipped).cloned(),
+    }
+}
+
 struct Plan {
     added: Vec<Added>,
     canvas: Option<Canvas>,
@@ -293,9 +319,8 @@ impl Plan {
     fn new(
         project: &Arc<Project>,
         folder: &Path,
-        is_uploaded: bool,
         found: Found,
-        place: Option<&DropPlace>,
+        wishes: &Wishes,
         left: &mut Left,
     ) -> Self {
         let is_pending = canvas::marker(folder).exists();
@@ -312,7 +337,7 @@ impl Plan {
         let mut on_timeline = Vec::new();
         for Probed { file, probe } in found.media {
             if let Some(media) = known.get(&file.real) {
-                match place {
+                match wishes.place {
                     Some(_) => on_timeline.push(Media::clone(media)),
                     None => left.skip(file.at, &file.path),
                 }
@@ -320,14 +345,18 @@ impl Plan {
             }
             let base = Path::new(&file.path).file_name().unwrap_or_default();
             let base = base.to_string_lossy();
-            let name = camera_name(&base).unwrap_or_else(|| base.into_owned());
+            let name = match &wishes.brought {
+                Some(brought) => brought.name.clone(),
+                None => camera_name(&base).unwrap_or_else(|| base.into_owned()),
+            };
             let id = media_id(&name, &mut taken);
-            let path = if is_uploaded {
+            let path = if wishes.is_relative {
                 stored_path(&file.path, folder)
             } else {
                 file.path
             };
             let mut media = Media::new(id, probe.kind, name, path);
+            media.source = wishes.brought.as_ref().map(|it| it.source.clone());
             media.probe = Some(project_probe(&probe, fps));
             on_timeline.push(media.clone());
             added.push(Added { media, probe });
@@ -336,6 +365,7 @@ impl Plan {
         let subtitles = subtitles::tracks(project, &found.subtitles, &mut taken, left);
         let shaped = shaped(project, canvas.as_ref());
         let on_timeline: Vec<&Media> = on_timeline.iter().collect();
+        let place = wishes.place.as_ref();
         let dropped = place.and_then(|place| dropped(&shaped, &on_timeline, place, &mut taken));
         Self {
             added,

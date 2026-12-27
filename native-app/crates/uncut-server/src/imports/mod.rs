@@ -9,13 +9,17 @@ mod place;
 mod subtitles;
 
 use std::io;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 
 use crossbeam_channel::{Sender, bounded};
+use serde_json::Value;
+use tokio::sync::oneshot;
 use uncut_media::tools::Tools;
-use uncut_protocol::{Answer, DropPlace, Import, ImportJob, ImportPhase, ImportStarted};
+use uncut_model::{Media, MediaSource};
+use uncut_protocol::{Answer, DropPlace, Import, ImportJob, ImportPhase, ImportStarted, Refusal};
 use uuid::Uuid;
 
 pub(crate) use adopt::{Adopted, Adoption, NotAdopted};
@@ -37,7 +41,7 @@ pub(crate) struct Imports {
 type Jobs = Arc<Hub<Vec<ImportJob>>>;
 
 enum Message {
-    Import(Request),
+    Import(Box<Request>, Option<Tell>),
     Stop,
 }
 
@@ -47,7 +51,43 @@ struct Request {
     paths: Vec<String>,
     /// Where on the timeline they were dropped.
     place: Option<DropPlace>,
+    /// For the one file that Uncut itself brings in.
+    brought: Option<Brought>,
 }
+
+/// What Uncut knows of a file that it brings into the project.
+#[derive(Clone)]
+pub(crate) struct Brought {
+    pub name: String,
+    /// With the module that brought it.
+    pub source: MediaSource,
+}
+
+impl Brought {
+    /// Fields without a value are left out.
+    pub fn new<const N: usize>(
+        name: String,
+        module: &str,
+        fields: [(&str, Option<Value>); N],
+    ) -> Self {
+        let mut source = MediaSource::new(module.to_owned());
+        let fields = fields.into_iter();
+        let fields = fields.filter_map(|(name, value)| Some((name.to_owned(), value?)));
+        source.extra.extend(fields);
+        Self { name, source }
+    }
+}
+
+/// What became of a file that was brought.
+#[derive(Debug)]
+pub(crate) struct Taken {
+    /// None when it was there already, or couldn't be used.
+    pub media: Option<Media>,
+    /// Why there is none, in words.
+    pub problem: Option<String>,
+}
+
+type Tell = oneshot::Sender<Result<Taken, String>>;
 
 impl Imports {
     pub fn start(
@@ -69,7 +109,7 @@ impl Imports {
             .spawn(move || {
                 for message in waiting {
                     match message {
-                        Message::Import(request) => importer.run(&request),
+                        Message::Import(request, tell) => importer.run(&request, tell),
                         Message::Stop => break,
                     }
                 }
@@ -96,20 +136,43 @@ impl Imports {
             let opening = opening.ok_or_else(refusals::no_project_to_import_into)?;
             let job = queued(&opening, import.paths.len());
             let id = job.id.clone();
-            if queue.is_full() {
-                return Err(refusals::busy());
-            }
-            jobs.update(|jobs| add(jobs, job));
             let request = Request {
                 job: id.clone(),
                 opening,
                 paths: import.paths,
                 place: import.drop,
+                brought: None,
             };
-            let sent = queue.try_send(Message::Import(request));
-            sent.map_err(|_| refusals::closing())?;
+            put(&jobs, &queue, job, request, None)?;
             Ok(ImportStarted { job_id: id })
         })
+    }
+
+    /// Adds a file with a name and a source of its own to the project it was made for. Answers when
+    /// it is there, before it has a poster.
+    pub async fn bring(
+        &self,
+        opening: OpeningId,
+        path: PathBuf,
+        brought: Brought,
+        place: Option<DropPlace>,
+    ) -> Result<Taken, String> {
+        let job = ImportJob {
+            agent: Some(true),
+            ..queued(&opening, 1)
+        };
+        let (tell, told) = oneshot::channel();
+        let request = Request {
+            job: job.id.clone(),
+            opening,
+            paths: vec![path.display().to_string()],
+            place,
+            brought: Some(brought),
+        };
+        let put = put(&self.jobs, &self.queue, job, request, Some(tell));
+        put.map_err(|refusal| refusal.message)?;
+        let stopped = |_| Err("Uncut is closing.".to_string());
+        told.await.unwrap_or_else(stopped)
     }
 
     /// The running import ends after the file it is at.
@@ -117,6 +180,21 @@ impl Imports {
         self.is_stopping.store(true, Ordering::Relaxed);
         let _ = self.queue.send(Message::Stop);
     }
+}
+
+fn put(
+    jobs: &Jobs,
+    queue: &Sender<Message>,
+    job: ImportJob,
+    request: Request,
+    tell: Option<Tell>,
+) -> Result<(), Refusal> {
+    if queue.is_full() {
+        return Err(refusals::busy());
+    }
+    jobs.update(|jobs| add(jobs, job));
+    let sent = queue.try_send(Message::Import(Box::new(request), tell));
+    sent.map_err(|_| refusals::closing())
 }
 
 fn queued(opening: &OpeningId, total: usize) -> ImportJob {

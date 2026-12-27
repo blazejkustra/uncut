@@ -214,8 +214,9 @@ fn names_of_projects_never_lead_elsewhere() {
         client.error("project.create", new)["reason"],
         "invalid-path"
     );
-    let made: Vec<_> = fs::read_dir(&parent).unwrap().flatten().collect();
-    assert_eq!(made.len(), 0, "{made:?}");
+    let mut made = fs::read_dir(&parent).unwrap().flatten();
+    let made = made.find(|entry| entry.file_name() != "data");
+    assert!(made.is_none(), "{made:?}");
 }
 
 #[test]
