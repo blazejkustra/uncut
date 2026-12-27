@@ -181,7 +181,49 @@ pub fn typed_time(text: &str, fps: f64) -> Option<f64> {
         _ => return None,
     };
     let total = clock.iter().fold(0.0, |total, part| total * 60.0 + part);
-    Some((total * fps).ceil() + frames)
+    Some(whole_frames(total * fps) + frames)
+}
+
+/// The first frame at or after a time.
+fn whole_frames(frames: f64) -> f64 {
+    (frames - 1e-6).ceil().max(0.0)
+}
+
+/// A length as typed, in frames: "2 s", "58f", "1m 20s", "1:20" with seconds last, "1:02:10" with
+/// frames last. A bare number counts seconds.
+pub fn typed_length(text: &str, fps: f64) -> Option<f64> {
+    match text.matches(':').count() {
+        0 => with_units(&text.to_lowercase().replace(',', "."), fps),
+        2 => typed_time(&format!("0:{}", text.trim()), fps),
+        _ => typed_time(text, fps),
+    }
+}
+
+fn with_units(text: &str, fps: f64) -> Option<f64> {
+    let mut rest = text.trim();
+    let mut seconds = 0.0;
+    let mut frames = 0.0;
+    while !rest.is_empty() {
+        let is_number = |letter: char| letter.is_ascii_digit() || letter == '.';
+        let (number, after) = rest.split_at(rest.find(|it| !is_number(it)).unwrap_or(rest.len()));
+        let after = after.trim_start();
+        let (unit, after) = after.split_at(
+            after
+                .find(|it: char| !it.is_alphabetic())
+                .unwrap_or(after.len()),
+        );
+        let number: f64 = number.parse().ok()?;
+        match unit {
+            "" | "s" | "sec" | "secs" | "second" | "seconds" => seconds += number,
+            "ms" => seconds += number / 1000.0,
+            "m" | "min" | "mins" | "minute" | "minutes" => seconds += number * 60.0,
+            "h" | "hour" | "hours" => seconds += number * 3600.0,
+            "f" | "fr" | "frame" | "frames" => frames += number,
+            _ => return None,
+        }
+        rest = after.trim_start();
+    }
+    (!text.trim().is_empty()).then(|| whole_frames(seconds * fps) + frames)
 }
 
 #[cfg(test)]
@@ -226,6 +268,22 @@ mod tests {
         assert_eq!(typed_time("3.5 s", 30.0), Some(105.0));
         assert_eq!(typed_time("-1", 30.0), None);
         assert_eq!(typed_time("abc", 30.0), None);
+    }
+
+    #[test]
+    fn a_typed_length_takes_units_and_a_timecode() {
+        let read = |text| typed_length(text, 30.0);
+        assert_eq!(read("58f"), Some(58.0));
+        assert_eq!(read("2s"), Some(60.0));
+        assert_eq!(read("2.53 s"), Some(76.0));
+        assert_eq!(read("1,5"), Some(45.0));
+        assert_eq!(read("1m 2 s 10 frames"), Some(1870.0));
+        assert_eq!(read("1:02:10"), Some(1870.0));
+        assert_eq!(read("1:02"), Some(1860.0));
+        assert_eq!(read("00:00:12:06"), Some(366.0));
+        for nonsense in ["", "soon", "5 x", "f", "-2 s", "1:x"] {
+            assert_eq!(read(nonsense), None, "{nonsense}");
+        }
     }
 
     #[test]

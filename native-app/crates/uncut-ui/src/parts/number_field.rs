@@ -10,7 +10,7 @@ use gpui::{
 use gpui_kit::component::input::{InputEvent, InputState};
 
 use super::text_field::bare_input;
-use super::{Look as _, go_home, hold, release_hold, ring};
+use super::{Look as _, Popups, Toast, go_home, hold, release_hold, ring};
 use crate::number::typed;
 use crate::theme;
 
@@ -51,6 +51,7 @@ pub struct NumberField {
     range: (f64, f64),
     default: Option<f64>,
     read: Option<Read>,
+    hint: &'static str,
     label: Label,
     between: Option<AnyElement>,
     width: Option<f32>,
@@ -80,6 +81,7 @@ impl NumberField {
             range: (f64::MIN, f64::MAX),
             default: None,
             read: None,
+            hint: "Type a number.",
             label: Label::Before,
             between: None,
             width: None,
@@ -104,9 +106,14 @@ impl NumberField {
         self
     }
 
-    /// Reads what was typed, when it is more than a number.
-    pub fn read(mut self, read: impl Fn(&str) -> Option<f64> + 'static) -> Self {
+    /// Reads what was typed, when it is more than a number. The hint says what it takes.
+    pub fn read(
+        mut self,
+        hint: &'static str,
+        read: impl Fn(&str) -> Option<f64> + 'static,
+    ) -> Self {
         self.read = Some(Rc::new(read));
+        self.hint = hint;
         self
     }
 
@@ -179,6 +186,7 @@ struct Rules {
     step: f64,
     range: (f64, f64),
     read: Option<Read>,
+    hint: &'static str,
     on_change: OnChange,
 }
 
@@ -208,6 +216,24 @@ impl Rules {
         }
         .map(|value| self.limit(value))
     }
+
+    fn take(&self, text: &str, window: &mut Window, cx: &mut App) {
+        if text.trim().is_empty() || text == self.shown.as_ref() {
+            return;
+        }
+        match self.parse(text) {
+            Some(value) if self.is_mixed || value != self.value => {
+                self.send(Change::Set(value), window, cx);
+            }
+            Some(_) => {}
+            None => {
+                let toast = Toast::new(format!("Can't read \"{}\". {}", text.trim(), self.hint));
+                window.defer(cx, move |window, cx| {
+                    Popups::toast(toast, window, cx);
+                });
+            }
+        }
+    }
 }
 
 impl Field {
@@ -221,11 +247,8 @@ impl Field {
             }
             this.typing = None;
             cx.notify();
-            if let Some(value) = rules.parse(&input.read(cx).value())
-                && (rules.is_mixed || value != rules.value)
-            {
-                rules.send(Change::Set(value), window, cx);
-            }
+            let typed = input.read(cx).value();
+            rules.take(&typed, window, cx);
             if matches!(event, InputEvent::PressEnter { .. }) {
                 go_home(window, cx);
             }
@@ -267,6 +290,7 @@ impl RenderOnce for NumberField {
             step: self.step,
             range: self.range,
             read: self.read.clone(),
+            hint: self.hint,
             on_change: self.on_change.clone(),
         };
         let typing = field.read(cx).typing.clone();

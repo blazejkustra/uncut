@@ -6,12 +6,12 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
-use crate::app::App;
+use crate::app::{App, middle};
 use crate::controls::choose;
 use crate::finding::music;
 use crate::formats::add_title;
 use crate::inspector::{at, flip, pick, press, slider, typed};
-use crate::real::{Place, import, named};
+use crate::real::{Place, clips, import, named};
 
 pub fn open_at(app: &mut App, lane: &str) {
     app.press("Inspector");
@@ -403,4 +403,27 @@ fn a_text_comes_word_by_word_pulses_and_leaves() {
     assert!(shown(&mut app, "1.5") > 0.0);
     assert_eq!(shown(&mut app, "00:00:02:27"), 0.0);
     app.picture("animation-gone");
+}
+
+#[test]
+fn a_length_is_typed_in_seconds_frames_or_as_a_timecode() {
+    let place = Place::new();
+    let mut app = place.with_clip(6);
+    let clip = app.on_lane("V1", 30.0);
+    app.click(clip);
+    let retype = |app: &mut App, words: &str| {
+        let field = app.find_role("AXIncrementor", "Length");
+        app.click(middle(&field));
+        app.key("cmd+a");
+        app.write(words);
+        app.key("return");
+    };
+    for (words, frames) in [("58f", 58.0), ("2s", 60.0), ("0:03:10", 100.0)] {
+        retype(&mut app, words);
+        app.until(words, |app| clips(app, "V1")[0]["duration"] == frames);
+    }
+    retype(&mut app, "a while");
+    app.until("the reason", |app| app.says("Can't read \"a while\""));
+    app.picture("length-unread");
+    assert_eq!(clips(&mut app, "V1")[0]["duration"], 100.0);
 }

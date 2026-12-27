@@ -143,6 +143,8 @@ impl Value {
     }
 }
 
+const LENGTHS: &str = "Type a length such as 2 s, 58 f or 1:02:10, which ends in frames.";
+
 /// One value of one or several items. An edit goes to all of them.
 pub fn value_field(
     models: &Models,
@@ -174,7 +176,7 @@ pub fn value_field(
         None => field,
     };
     match shape.unit {
-        Unit::Time => field.read(move |text| number::typed_time(text, fps)),
+        Unit::Time => field.read(LENGTHS, move |text| number::typed_length(text, fps)),
         _ => field,
     }
 }
