@@ -3,13 +3,16 @@
 use std::fs;
 use std::path::Path;
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
-use uncut_protocol::{Nothing, ProjectAt, ProjectClose, ProjectOpen, call as ask};
+use uncut_protocol::{
+    AgentSubscribe, Nothing, ProjectAt, ProjectClose, ProjectOpen, call as ask, subscribe,
+};
+use uncut_server::Service;
 use uncut_server::outside::{Forward, Gateway, OutsideDoor, folder_asked_for, not_open_here};
 use uncut_store::{FileLock, Recents};
 
@@ -297,6 +300,49 @@ fn a_project_that_the_app_has_is_worked_on_in_its_own_window() {
     assert_eq!(titles_in(&films[0]), ["seen", "again", "alone"]);
 }
 
+/// A window of the app that lets agents in.
+struct App {
+    gateway: Gateway,
+    _runtime: Runtime,
+    door: OutsideDoor,
+    window: Arc<Service>,
+}
+
+impl App {
+    fn new(work: &Path) -> Self {
+        let window = Arc::new(service(&work.join("app")));
+        let door = OutsideDoor::in_folder(&work.join("data"));
+        let front = Arc::clone(&window);
+        let forward: Forward = Arc::new(move |message| front.answer_outside(message));
+        let token = door.token().unwrap();
+        let runtime = Runtime::new().unwrap();
+        let gateway = runtime.block_on(Gateway::open(0, token, forward)).unwrap();
+        Self {
+            window,
+            door,
+            gateway,
+            _runtime: runtime,
+        }
+    }
+
+    fn open(&self, film: &Path) {
+        let dir = film.display().to_string();
+        now(ask::<ProjectOpen>(&self.window.client(), ProjectAt { dir })).unwrap();
+    }
+
+    fn close(&self) {
+        now(ask::<ProjectClose>(&self.window.client(), Nothing {})).unwrap();
+    }
+
+    fn agent(&self, work: &Path) -> Alone {
+        let mut command = command(work, &[]);
+        command
+            .env("UNCUT_MCP_PORT", self.gateway.port().to_string())
+            .env("UNCUT_EXTERNAL_IDLE_MS", "200");
+        Alone::of(&mut command)
+    }
+}
+
 #[test]
 fn an_agent_that_chose_no_project_works_on_the_one_in_front_in_the_app() {
     let folder = tempfile::tempdir().unwrap();
@@ -337,4 +383,63 @@ fn an_agent_that_chose_no_project_works_on_the_one_in_front_in_the_app() {
     agent.title("back", 30);
     assert_eq!(titles_in(&films[0]), ["one", "back"]);
     assert_eq!(titles_in(&films[1]), ["two", "alone"]);
+}
+
+#[test]
+fn an_agent_takes_back_its_edits_wherever_the_project_was_when_it_made_them() {
+    let folder = tempfile::tempdir().unwrap();
+    let work = folder.path().canonicalize().unwrap();
+    let film = film(&work, "Moves");
+    let app = App::new(&work);
+    app.door.set_open(true).unwrap();
+    let [mut agent, mut other] = [app.agent(&work), app.agent(&work)];
+    agent.call("project_open", json!({ "path": film })).ok();
+    agent.title("alone", 0);
+    app.open(&film);
+    other.title("of-other", 30);
+    agent.call("project_undo", json!({})).refused(&["of-other"]);
+    other.call("project_undo", json!({})).ok();
+    other.call("project_undo", json!({})).refused(&["alone"]);
+    agent.title("in-app", 60);
+    app.close();
+    agent.call("project_undo", json!({})).ok();
+    assert_eq!(titles_in(&film), ["alone"]);
+}
+
+#[test]
+fn a_card_of_a_call_that_was_cancelled_is_withdrawn() {
+    let folder = tempfile::tempdir().unwrap();
+    let work = folder.path().canonicalize().unwrap();
+    let film = film(&work, "Cards");
+    let app = App::new(&work);
+    app.door.set_open(true).unwrap();
+    app.open(&film);
+    let cards = Arc::new(Mutex::new(0));
+    let shown = Arc::clone(&cards);
+    let _state = subscribe::<AgentSubscribe>(&app.window.client(), Nothing {}, move |state| {
+        let agents = state.unwrap().map(|state| state.agents).unwrap_or_default();
+        let waiting = agents
+            .iter()
+            .flatten()
+            .filter(|agent| agent.approval.is_some());
+        *shown.lock().unwrap() = waiting.count();
+    });
+    let are_shown = |count: usize| *cards.lock().unwrap() == count;
+    let mut agent = app.agent(&work);
+    agent.title("stays", 0);
+    let delete = |agent: &mut Alone| {
+        let base = agent.revision();
+        let ops = json!([{ "op": "delete_item", "item": "stays" }]);
+        let edit = json!({ "baseRevision": base, "summary": "Delete it", "ops": ops });
+        let asked = agent.begin("timeline_edit", edit);
+        wait_until("asked", || are_shown(1));
+        asked
+    };
+    let asked = delete(&mut agent);
+    agent.cancel(asked);
+    wait_until("withdrawn", || are_shown(0));
+    delete(&mut agent);
+    drop(agent);
+    wait_until("withdrawn", || are_shown(0));
+    assert_eq!(titles_in(&film), ["stays"]);
 }

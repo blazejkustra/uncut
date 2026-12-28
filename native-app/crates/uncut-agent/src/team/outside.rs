@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -41,16 +42,34 @@ pub(super) struct Outside {
     /// The next call is told, once.
     was_stopped: bool,
     worked: HashMap<PathBuf, Worked>,
-    /// The jobs of the exports that outside agents began.
-    exports: HashSet<String>,
+}
+
+/// The edits of the open project that the client of a call made before, and in the call.
+#[derive(Debug, Default)]
+pub(super) struct OfClient {
+    earlier: HashSet<i64>,
+    added: Mutex<Vec<i64>>,
+}
+
+pub struct OutsideAnswer {
+    pub answer: ToolAnswer,
+    /// The revisions of the open project that the call made.
+    pub edits: Vec<i64>,
+}
+
+impl OutsideAnswer {
+    pub fn refused(why: impl Into<String>) -> Self {
+        Self {
+            answer: ToolAnswer::refused(why),
+            edits: Vec::new(),
+        }
+    }
 }
 
 /// What outside agents did in a project, also in its earlier openings.
 #[derive(Debug, Default)]
 struct Worked {
     turns: Vec<String>,
-    /// The project's revision when they began. Edits of theirs from before are their own too.
-    known_to: i64,
     /// What they knew when the project was closed.
     left: Option<Left>,
 }
@@ -87,14 +106,21 @@ impl Agents {
         offered
     }
 
-    /// Runs a tool for an outside agent, which has to ask the user before big changes.
-    pub async fn call_from_outside(&self, name: &str, arguments: Arguments) -> ToolAnswer {
+    /// Runs a tool for an outside agent, which has to ask the user before big changes. Its work
+    /// ends when nobody waits for the answer any more. `earlier`: the revisions of the open project
+    /// that this client made.
+    pub async fn call_from_outside(
+        &self,
+        name: &str,
+        arguments: Arguments,
+        earlier: HashSet<i64>,
+    ) -> OutsideAnswer {
         let name = short_name(name).to_string();
         let (tool, input) = (name.clone(), Value::Object(arguments.clone()));
         let begun = self.wait_for(move |team| team.begin_outside_call(&tool, &input));
         let begun = match begun.await {
-            None => return ToolAnswer::refused(CLOSING),
-            Some(Err(why)) => return ToolAnswer::refused(why),
+            None => return OutsideAnswer::refused(CLOSING),
+            Some(Err(why)) => return OutsideAnswer::refused(why),
             Some(Ok(begun)) => begun,
         };
         let ending = CallEnd {
@@ -103,44 +129,38 @@ impl Agents {
             step: begun.step,
             ended: None,
         };
-        let answer = begun.caller.work_on(&name, arguments).await;
+        let of_client = Arc::new(OfClient {
+            earlier,
+            ..OfClient::default()
+        });
+        let caller = begun.caller.of_client(&of_client);
+        let until_answered = caller.work().clone().drop_guard();
+        let answer = caller.work_on(&name, arguments).await;
+        until_answered.disarm();
         ending.with(&answer);
-        answer
+        let edits = std::mem::take(&mut *of_client.added());
+        OutsideAnswer { answer, edits }
+    }
+}
+
+impl OfClient {
+    fn added(&self) -> MutexGuard<'_, Vec<i64>> {
+        self.added.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn add(&self, revision: i64) {
+        self.added().push(revision);
     }
 }
 
 impl ToolCaller {
     /// The edits that count as the outside agent's own.
-    pub(crate) async fn own_edits(&self) -> OwnEdits {
-        let agent = self.agent().to_string();
-        let own = self.with_turn(|team, agent| {
-            let worked = team.outside.worked.get(&team.folder()?)?;
-            Some(OwnEdits {
-                agent: agent.to_string(),
-                turns: worked.turns.iter().cloned().collect(),
-                known_to: worked.known_to,
-            })
-        });
-        own.await.flatten().unwrap_or_else(|| OwnEdits {
-            agent,
-            turns: HashSet::new(),
-            known_to: 0,
-        })
-    }
-}
-
-impl ToolCaller {
-    pub(crate) async fn note_export(&self, job: String) {
-        if self.is_outside() {
-            self.with_turn(|team, _| team.outside.exports.insert(job))
-                .await;
+    pub(crate) fn own_edits(&self) -> OwnEdits {
+        let earlier = self.of_client.as_ref().map(|it| it.earlier.clone());
+        OwnEdits {
+            agent: self.agent().to_string(),
+            revisions: earlier.unwrap_or_default(),
         }
-    }
-
-    pub(crate) async fn began_export(&self, job: &str) -> bool {
-        let job = job.to_string();
-        let began = self.with_turn(move |team, _| team.outside.exports.contains(&job));
-        self.is_outside() && began.await.unwrap_or_default()
     }
 }
 
@@ -266,12 +286,8 @@ impl Team {
             return;
         };
         let revision = view.revision;
-        let new = || Worked {
-            known_to: revision,
-            ..Worked::default()
-        };
         let worked = self.outside.worked.entry(view.folder.clone());
-        let worked = worked.or_insert_with(new);
+        let worked = worked.or_default();
         let id = new_turn_id();
         let earlier = worked.turns.clone();
         worked.turns.push(id.clone());

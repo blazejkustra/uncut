@@ -1,11 +1,13 @@
 //! `project_open`: an outside agent begins with a folder of footage or a project.
 
+use std::collections::HashSet;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
-use uncut_agent::tools::{ToolAnswer, ToolPart};
+use uncut_agent::OutsideAnswer;
+use uncut_agent::tools::ToolPart;
 use uncut_protocol::{Client, NewProject, ProjectCreate, call};
 
 use crate::service::{Core, LocalClient};
@@ -45,19 +47,19 @@ fn path_in(value: &Value) -> PathBuf {
 }
 
 /// A folder of footage becomes a new project in this service.
-pub(super) async fn open(core: &Arc<Core>, arguments: &Map<String, Value>) -> ToolAnswer {
+pub(super) async fn open(core: &Arc<Core>, arguments: &Map<String, Value>) -> OutsideAnswer {
     let folder = path_in(arguments.get("path").unwrap_or(&Value::Null));
     if !folder.is_absolute() {
-        return ToolAnswer::refused(
+        return OutsideAnswer::refused(
             "Pass path: the absolute path of a footage folder or a .uncut project.",
         );
     }
     if !folder.is_dir() {
         let shown = folder.display();
-        return ToolAnswer::refused(format!("{shown} isn't a folder on this Mac."));
+        return OutsideAnswer::refused(format!("{shown} isn't a folder on this Mac."));
     }
     if !core.shown.is_empty() {
-        return ToolAnswer::refused("This Uncut window has a project open already.");
+        return OutsideAnswer::refused("This Uncut window has a project open already.");
     }
     let wanted = arguments.get("name").and_then(Value::as_str).map(str::trim);
     let name = wanted.filter(|name| !name.is_empty()).map(str::to_string);
@@ -67,15 +69,16 @@ pub(super) async fn open(core: &Arc<Core>, arguments: &Map<String, Value>) -> To
     });
     let made = match make(core, &name).await {
         Ok(made) => made,
-        Err(why) => return ToolAnswer::refused(why),
+        Err(why) => return OutsideAnswer::refused(why),
     };
     let mut import = Map::new();
     import.insert("path".to_string(), folder.display().to_string().into());
     let agents = &core.agents.agents;
-    let mut answer = agents.call_from_outside("media_import", import).await;
+    let importing = agents.call_from_outside("media_import", import, HashSet::new());
+    let mut imported = importing.await;
     let opened = ToolPart::Text(format!("Project opened at {made}."));
-    answer.parts.insert(0, opened);
-    answer
+    imported.answer.parts.insert(0, opened);
+    imported
 }
 
 /// Where the project is.

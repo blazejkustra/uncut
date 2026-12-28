@@ -2,15 +2,19 @@
 //! over MCP on this computer, once the user lets them in.
 
 pub(crate) mod alone;
+mod calls;
 mod gateway;
 mod kept;
+mod own;
 mod project;
 mod route;
 
-use serde_json::{Map, Value, json};
-
 use std::path::PathBuf;
 use std::sync::Arc;
+
+use serde_json::{Map, Value, json};
+use tokio::task::JoinHandle;
+use uncut_agent::OutsideAnswer;
 
 use crate::Service;
 use crate::service::Core;
@@ -25,6 +29,15 @@ const UNKNOWN_METHOD: i32 = -32601;
 const REFUSED: i32 = -32000;
 const INSTRUCTIONS: &str = include_str!("instructions.txt");
 
+/// A task that ends when nobody waits for it any more.
+struct Working<T>(JoinHandle<T>);
+
+impl<T> Drop for Working<T> {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 impl Service {
     /// The folder of the open project.
     pub fn open_folder(&self) -> Option<PathBuf> {
@@ -36,15 +49,15 @@ impl Service {
         self.core().shown.is_empty()
     }
 
-    /// Answers one message of an outside agent. None: it wants no answer.
+    /// Answers one message of an outside agent. None: it wants no answer. Dropping what this gives
+    /// ends the work.
     pub fn answer_outside(&self, message: Value) -> Answering {
         let core = Arc::clone(self.core());
         let id = message["id"].clone();
-        let answering = core.runtime.clone().spawn(answer(core, message));
+        let mut working = Working(core.runtime.clone().spawn(answer(core, message)));
         Box::pin(async move {
-            answering
-                .await
-                .unwrap_or_else(|_| Some(refusal(&id, "Uncut is closing.")))
+            let answered = (&mut working.0).await;
+            answered.unwrap_or_else(|_| Some(refusal(&id, "Uncut is closing.")))
         })
     }
 }
@@ -59,10 +72,10 @@ async fn answer(core: Arc<Core>, mut message: Value) -> Option<Value> {
             "serverInfo": { "name": "uncut", "version": core.version },
             "instructions": INSTRUCTIONS.trim(),
         }),
-        "ping" => route::pong(core.shown.folder()),
+        "ping" => route::pong(&core),
         "tools/list" => {
             let mut tools = core.agents.agents.outside_tools().await;
-            tools.push(project::described());
+            tools.extend([project::described(), calls::described()]);
             json!({ "tools": tools })
         }
         "tools/call" => call(&core, &mut params).await,
@@ -80,16 +93,29 @@ async fn answer(core: Arc<Core>, mut message: Value) -> Option<Value> {
 async fn call(core: &Arc<Core>, params: &mut Value) -> Value {
     let arguments = arguments_of(params);
     let name = params["name"].as_str().unwrap_or_default();
-    let answer = match name {
+    let done = match name {
         project::TOOL => project::open(core, &arguments).await,
-        _ => core.agents.agents.call_from_outside(name, arguments).await,
+        _ => {
+            let folder = core.shown.folder().unwrap_or_default();
+            let earlier = own::earlier(params, &folder);
+            let agents = &core.agents.agents;
+            agents.call_from_outside(name, arguments, earlier).await
+        }
     };
-    answer.to_value()
+    result_of(core, done)
+}
+
+fn result_of(core: &Core, done: OutsideAnswer) -> Value {
+    let mut result = done.answer.to_value();
+    if let Some(folder) = core.shown.folder() {
+        own::add_new(&mut result, &folder, done.edits);
+    }
+    result
 }
 
 fn arguments_of(params: &mut Value) -> Map<String, Value> {
-    match params["arguments"].take() {
-        Value::Object(arguments) => arguments,
+    match params.get_mut("arguments").map(Value::take) {
+        Some(Value::Object(arguments)) => arguments,
         _ => Map::new(),
     }
 }

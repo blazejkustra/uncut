@@ -2,7 +2,7 @@
 //! agent's end: stdin is empty and stdout is stderr for them.
 
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::mem::ManuallyDrop;
 use std::os::fd::{AsFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::sync::Arc;
@@ -11,16 +11,17 @@ use std::thread;
 use std::time::Duration;
 
 use rustix::io::{FdFlags, dup, dup2, fcntl_setfd};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
-use super::owner::Owner;
+use crate::outside::calls::Calls;
 
 const STDIN: RawFd = 0;
 const STDOUT: RawFd = 1;
-const LONGEST_LINE: u64 = 32 * 1024 * 1024;
+const LONGEST_LINE: usize = 32 * 1024 * 1024;
 const NO_JSON: i32 = -32700;
 const NO_MESSAGE: i32 = -32600;
 
@@ -40,8 +41,8 @@ impl Lines {
         Ok(lines)
     }
 
-    /// Ends when the agent's end is closed.
-    pub async fn serve(self, owner: Arc<Owner>, last_answers: Duration) {
+    /// Ends when the agent's end is closed, and with it the calls that still run.
+    pub async fn serve(self, calls: Arc<Calls>, last_answers: Duration) {
         let mut messages = read_lines(self.from_agent);
         let answers = write_lines(self.to_agent);
         let mut at_work = JoinSet::new();
@@ -51,19 +52,20 @@ impl Lines {
                 Some(_) = at_work.join_next() => continue,
             };
             let Some(line) = line else { break };
-            let (owner, answers) = (Arc::clone(&owner), answers.clone());
+            let answering = match message_of(line) {
+                Ok(message) => calls.answer(message),
+                Err(refusal) => Box::pin(async { Some(refusal) }),
+            };
+            let answers = answers.clone();
             at_work.spawn(async move {
-                let answer = match message_of(&line) {
-                    Ok(message) => owner.answer(message).await,
-                    Err(refusal) => Some(refusal),
-                };
-                if let Some(answer) = answer {
+                if let Some(answer) = answering.await {
                     let _ = answers.send(answer.to_string());
                 }
             });
         }
         let the_rest = async { while at_work.join_next().await.is_some() {} };
         let _ = timeout(last_answers, the_rest).await;
+        calls.end();
     }
 }
 
@@ -80,30 +82,90 @@ fn put_in_place_of(place: RawFd, fd: BorrowedFd<'_>) -> io::Result<()> {
     Ok(dup2(fd, &mut place)?)
 }
 
-fn message_of(line: &[u8]) -> Result<Value, Value> {
-    let refusal = |code: i32, why: &str| json!({ "jsonrpc": "2.0", "id": null, "error": { "code": code, "message": why } });
-    match serde_json::from_slice(line) {
+#[derive(Debug, PartialEq)]
+enum Line {
+    Whole(Vec<u8>),
+    /// With the id of the message, as far as it can be read.
+    TooLong(Value),
+}
+
+#[derive(Default, Deserialize)]
+struct OnlyId {
+    #[serde(default)]
+    id: Value,
+}
+
+fn message_of(line: Line) -> Result<Value, Value> {
+    let refusal = |id: Value, code: i32, why: &str| json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": why } });
+    let line = match line {
+        Line::Whole(line) => line,
+        Line::TooLong(id) => {
+            let why = "This message is longer than 32 MB. Send less at once.";
+            return Err(refusal(id, NO_MESSAGE, why));
+        }
+    };
+    match serde_json::from_slice(&line) {
         Ok(message @ Value::Object(_)) => Ok(message),
-        Ok(_) => Err(refusal(NO_MESSAGE, "Send one JSON-RPC message a line.")),
-        Err(_) => Err(refusal(NO_JSON, "This line isn't JSON.")),
+        Ok(_) => {
+            let why = "Send one JSON-RPC message a line.";
+            Err(refusal(Value::Null, NO_MESSAGE, why))
+        }
+        Err(_) => Err(refusal(Value::Null, NO_JSON, "This line isn't JSON.")),
     }
 }
 
-fn read_lines(from: OwnedFd) -> UnboundedReceiver<Vec<u8>> {
+/// The bytes up to the end of a line, which is taken too.
+struct RestOfLine<'a, R> {
+    from: &'a mut R,
+    is_over: bool,
+}
+
+impl<R: BufRead> Read for RestOfLine<'_, R> {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        if self.is_over {
+            return Ok(0);
+        }
+        let there = self.from.fill_buf()?;
+        let there = &there[..there.len().min(into.len())];
+        let end = there.iter().position(|byte| *byte == b'\n');
+        let count = end.unwrap_or(there.len());
+        into[..count].copy_from_slice(&there[..count]);
+        self.is_over = end.is_some() || count == 0;
+        self.from.consume(count + usize::from(end.is_some()));
+        Ok(count)
+    }
+}
+
+/// None at the end.
+fn next_line(from: &mut impl BufRead, longest: usize) -> io::Result<Option<Line>> {
+    if from.fill_buf()?.is_empty() {
+        return Ok(None);
+    }
+    let mut rest = RestOfLine {
+        from,
+        is_over: false,
+    };
+    let mut line = Vec::new();
+    rest.by_ref()
+        .take(longest as u64 + 1)
+        .read_to_end(&mut line)?;
+    if line.len() <= longest {
+        return Ok(Some(Line::Whole(line)));
+    }
+    let message = serde_json::from_reader(line.as_slice().chain(rest.by_ref()));
+    io::copy(&mut rest, &mut io::sink())?;
+    let OnlyId { id } = message.unwrap_or_default();
+    Ok(Some(Line::TooLong(id)))
+}
+
+fn read_lines(from: OwnedFd) -> UnboundedReceiver<Line> {
     let (tell, lines) = unbounded_channel();
     thread::spawn(move || {
         let mut from = BufReader::new(File::from(from));
-        loop {
-            let mut line = Vec::new();
-            let mut limited = io::Read::take(&mut from, LONGEST_LINE);
-            match limited.read_until(b'\n', &mut line) {
-                Ok(0) | Err(_) => return,
-                Ok(_) if line.trim_ascii().is_empty() => {}
-                Ok(_) => {
-                    if tell.send(line).is_err() {
-                        return;
-                    }
-                }
+        while let Ok(Some(line)) = next_line(&mut from, LONGEST_LINE) {
+            let is_empty = matches!(&line, Line::Whole(line) if line.trim_ascii().is_empty());
+            if !is_empty && tell.send(line).is_err() {
+                return;
             }
         }
     });
@@ -121,4 +183,25 @@ fn write_lines(to: OwnedFd) -> Sender<String> {
         }
     });
     answers
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_that_is_too_long_is_left_out_and_its_id_is_known() {
+        let long = "x".repeat(40);
+        let lines =
+            format!("{{\"id\":1}}\n{{\"params\":\"{long}\",\"id\":2}}\n\n{{{long}\n{{\"id\":3}}");
+        let mut from = lines.as_bytes();
+        let mut next = || next_line(&mut from, 20).unwrap();
+        let whole = |text: &str| Some(Line::Whole(text.into()));
+        assert_eq!(next(), whole("{\"id\":1}"));
+        assert_eq!(next(), Some(Line::TooLong(json!(2))));
+        assert_eq!(next(), whole(""));
+        assert_eq!(next(), Some(Line::TooLong(Value::Null)));
+        assert_eq!(next(), whole("{\"id\":3}"));
+        assert_eq!(next(), None);
+    }
 }

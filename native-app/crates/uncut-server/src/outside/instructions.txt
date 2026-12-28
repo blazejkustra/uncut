@@ -2,4 +2,5 @@ Uncut is a video editor open on this Mac; the user watches your edits appear liv
 Start with project_read, and pass its revision as baseRevision to timeline_edit. Positions and lengths are integer frames at the project's fps. Group related ops into one timeline_edit with a short summary.
 With no project open, call project_open with a footage folder or a .uncut project.
 Big changes (removing items, tracks or media, cutting by transcript, edits of many ops) wait for the user's Allow on a card in Uncut, so a call can take a while. A refusal is final for that call.
+A call that takes longer than 45 seconds answers with an id: call_status waits for its result, and ends it with cancel.
 docs_read {topic} gives each area's reference; without a topic it lists them. Read a topic before you first work in that area. After an edit that changes how things look, render_frames a few frames.

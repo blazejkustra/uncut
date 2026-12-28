@@ -32,5 +32,6 @@ pub use bridge::{BRIDGE_ARGUMENT, run_as_mcp_bridge};
 pub use plan::{checks_of, sound_of};
 pub use session::BridgeProgram;
 pub use team::{
-    Agents, Asks, CardAnswer, Cards, Options, Patience, Publisher, ToolCaller, TurnRefusal, Verdict,
+    Agents, Asks, CardAnswer, Cards, Options, OutsideAnswer, Patience, Publisher, ToolCaller,
+    TurnRefusal, Verdict,
 };

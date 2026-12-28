@@ -8,19 +8,23 @@ use std::time::Duration;
 
 use serde_json::{Map, Value};
 use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
-use uncut_agent::tools::ToolAnswer;
+use tokio::time::timeout;
 use uncut_model::is_same_folder;
 use uncut_protocol::{Client, Nothing, ProjectAt, ProjectClose, ProjectOpen, Refusal, call as ask};
 use uncut_store::Reason;
 
 use super::super::project::{self, project_asked_for};
-use super::super::{answer, arguments_of, tool_answer};
+use super::super::route::asks_how_far;
+use super::super::{Forward, answer, arguments_of, result_of, tool_answer};
 use super::app::{Answered, App};
 use super::words;
 use crate::Asks;
 use crate::service::{Core, LocalClient};
 
 const LOOKS_AGAIN_AFTER: Duration = Duration::from_millis(100);
+
+/// For what looks at the project between calls.
+const TIME_TO_CHOOSE: Duration = Duration::from_secs(1);
 
 /// How often a call looks again when the project changes hands under it.
 const CHANGES_OF_HANDS: usize = 5;
@@ -58,7 +62,15 @@ impl Owner {
         })
     }
 
-    pub async fn answer(&self, message: Value) -> Option<Value> {
+    pub fn answers(self: &Arc<Self>) -> Forward {
+        let owner = Arc::clone(self);
+        Arc::new(move |message| {
+            let owner = Arc::clone(&owner);
+            Box::pin(async move { owner.answer(message).await })
+        })
+    }
+
+    async fn answer(&self, message: Value) -> Option<Value> {
         match message["method"].as_str() {
             Some("initialize") => {
                 let mut hello = answer(Arc::clone(&self.core), message).await?;
@@ -72,6 +84,13 @@ impl Owner {
                     None => self.work(message).await,
                 };
                 Some(answered.unwrap_or_else(|why| tool_answer(&id, &why, true)))
+            }
+            _ if asks_how_far(&message) && self.core.shown.is_empty() => {
+                let folder = self.chosen.read().await.clone()?;
+                match self.app.ask(&folder, &message).await {
+                    Ok(Answered::Here(answer)) => Some(answer),
+                    _ => None,
+                }
             }
             _ => answer(Arc::clone(&self.core), message).await,
         }
@@ -95,6 +114,19 @@ impl Owner {
             tokio::time::sleep(LOOKS_AGAIN_AFTER).await;
         }
         Err(words::no_answer(&folder.unwrap_or_default()))
+    }
+
+    async fn free_to_choose(&self) -> Result<RwLockWriteGuard<'_, Option<PathBuf>>, String> {
+        let chosen = timeout(TIME_TO_CHOOSE, self.chosen.write()).await;
+        chosen.map_err(|_| words::AT_WORK.to_string())
+    }
+
+    async fn let_go_for_another(&self) -> Result<(), String> {
+        if self.has_jobs() {
+            return Err(words::AT_WORK.to_string());
+        }
+        self.let_go().await;
+        Ok(())
     }
 
     async fn hold(&self) -> Result<Held<'_>, String> {
@@ -161,16 +193,11 @@ impl Owner {
         {
             return Err(words::fixed(fixed));
         }
-        let Ok(mut chosen) = self.chosen.try_write() else {
-            return Err(words::AT_WORK.to_string());
-        };
+        let mut chosen = self.free_to_choose().await?;
         let open = self.core.shown.folder();
         let is_open = open.is_some_and(|open| is_same_folder(&open, &folder));
         if !is_open && self.core.shown.folder().is_some() {
-            if self.has_jobs() {
-                return Err(words::AT_WORK.to_string());
-            }
-            self.let_go().await;
+            self.let_go_for_another().await?;
         }
         if !is_project(&folder) {
             *chosen = None;
@@ -204,8 +231,9 @@ impl Owner {
     async fn make_of_footage(&self, message: &Value) -> Value {
         let mut params = message["params"].clone();
         let arguments: Map<String, Value> = arguments_of(&mut params);
-        let made: ToolAnswer = project::open(&self.core, &arguments).await;
-        serde_json::json!({ "jsonrpc": "2.0", "id": message["id"], "result": made.to_value() })
+        let made = project::open(&self.core, &arguments).await;
+        let result = result_of(&self.core, made);
+        serde_json::json!({ "jsonrpc": "2.0", "id": message["id"], "result": result })
     }
 
     /// Lets go of the project once the work on it is over, or as soon as somebody else wants it.

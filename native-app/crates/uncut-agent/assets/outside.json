@@ -8,16 +8,5 @@
   "name": "project_redo",
   "description": "Put back the edit that project_undo took back last, while nothing else has changed since. Answers with the project's new revision.",
   "inputSchema": { "type": "object", "additionalProperties": false, "properties": {} }
- },
- {
-  "name": "export_status",
-  "description": "How the export goes that export_video began. Waits up to 45 seconds for its end, then answers with the progress, so call it again until it says that the video is saved. The export goes on between calls, and stops if this server stops. Pass cancel to stop an export of yours.",
-  "inputSchema": {
-   "type": "object",
-   "additionalProperties": false,
-   "properties": {
-    "cancel": { "type": "boolean", "description": "Stops the export. No video is saved." }
-   }
-  }
  }
 ]

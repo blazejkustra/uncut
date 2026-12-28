@@ -17,6 +17,7 @@ use std::{env, process, thread};
 use clap::Parser as _;
 use uncut_media::capture::Recorder;
 
+use super::calls::Calls;
 use crate::cli::{Stops, data_folder_or_default, start_service};
 use crate::{Cards, Options, Telemetry, server_log};
 use arguments::Arguments;
@@ -65,9 +66,10 @@ fn serve(arguments: Arguments, change: impl FnOnce(Options) -> Options) -> Resul
         .core()
         .runtime
         .spawn(Arc::clone(&owner).look_after());
+    let calls = Calls::new(owner.answers());
     service.block_on(async {
         tokio::select! {
-            () = lines.serve(owner, LAST_ANSWERS) => {}
+            () = lines.serve(calls, LAST_ANSWERS) => {}
             () = stops.come() => {}
         }
     });

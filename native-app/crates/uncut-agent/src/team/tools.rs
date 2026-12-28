@@ -16,7 +16,7 @@ use uncut_protocol::agent::{
 use super::asks::{Asks, Cards};
 use super::cards::{Card, CardAnswer, Patience, Purpose, Verdict, new_card};
 use super::copies::CopyInWork;
-use super::outside::OUTSIDE;
+use super::outside::{OUTSIDE, OfClient};
 use super::plans::PlanChanges;
 use super::{Agents, Team};
 use crate::hosts::{Hosts, ProjectView, on_project};
@@ -51,6 +51,7 @@ pub struct ToolCaller {
     pub(super) copy: Option<CopyInWork>,
     chat_folder: PathBuf,
     is_outside: bool,
+    pub(super) of_client: Option<Arc<OfClient>>,
 }
 
 impl Agents {
@@ -131,6 +132,22 @@ impl ToolCaller {
         &self.turn
     }
 
+    /// For one call of an outside agent. Its work ends with the turn's, or alone.
+    pub(super) fn of_client(self, client: &Arc<OfClient>) -> Self {
+        Self {
+            work: self.work.child_token(),
+            of_client: Some(Arc::clone(client)),
+            ..self
+        }
+    }
+
+    /// The open project has a new revision, which the call made.
+    pub(crate) fn made(&self, revision: i64) {
+        if let Some(client) = self.of_client.as_ref().filter(|_| self.copy.is_none()) {
+            client.add(revision);
+        }
+    }
+
     /// The call came from an agent that isn't Uncut's.
     pub fn is_outside(&self) -> bool {
         self.is_outside
@@ -151,12 +168,10 @@ impl ToolCaller {
         &self.chat_folder
     }
 
-    pub fn export_wait(&self) -> Duration {
-        let times = &self.agents.shared.times;
-        match self.is_outside {
-            true => times.export_outside,
-            false => times.export,
-        }
+    /// None: until the export is over.
+    pub fn export_wait(&self) -> Option<Duration> {
+        let longest = self.agents.shared.times.export;
+        (!self.is_outside).then_some(longest)
     }
 
     /// What an export may be limited to.
@@ -445,11 +460,13 @@ impl ToolCaller {
     pub(crate) async fn edit(&self, making: Making) -> ToolAnswer {
         let copy = self.copy.clone();
         let edited = self.with_turn(move |team, agent| team.edit(agent, copy.as_ref(), making));
-        let answer = edited
-            .await
-            .map(|edited| edited.map(|edited| edited.answer));
-        match answer {
-            Some(Some(answer)) => answer,
+        match edited.await {
+            Some(Some(edited)) => {
+                if let Some(edit) = edited.edit {
+                    self.made(edit.revision);
+                }
+                edited.answer
+            }
             Some(None) => ToolAnswer::refused(self.closed()),
             None => ToolAnswer::refused(STOPPED),
         }
@@ -533,6 +550,7 @@ impl Team {
             copy: None,
             chat_folder: self.folder().unwrap_or_default(),
             is_outside: running.session == OUTSIDE,
+            of_client: None,
         })
     }
 

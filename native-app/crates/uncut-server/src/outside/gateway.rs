@@ -17,12 +17,14 @@ use tokio::net::TcpListener;
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
+use super::calls::Calls;
+use super::route::folder_asked_for;
 use crate::http::{are_equal, bearer_token};
 
 pub const ROUTE: &str = "/mcp";
 const LONGEST_BODY: usize = 32 * 1024 * 1024;
 
-/// The answer to a message. None for one that wants none.
+/// The answer to a message. None for one that wants none. Dropping it ends the work.
 pub type Answering = Pin<Box<dyn Future<Output = Option<Value>> + Send>>;
 pub type Forward = Arc<dyn Fn(Value) -> Answering + Send + Sync>;
 
@@ -37,6 +39,8 @@ struct Door {
     port: u16,
     token: String,
     forward: Forward,
+    /// Of the clients that talk to the app themselves, without an `uncut mcp` between them.
+    calls: Arc<Calls>,
 }
 
 impl Gateway {
@@ -47,6 +51,7 @@ impl Gateway {
         let door = Arc::new(Door {
             port,
             token,
+            calls: Calls::new(Arc::clone(&forward)),
             forward,
         });
         let routes = Router::new().fallback(serve).with_state(door);
@@ -80,7 +85,11 @@ async fn serve(State(door): State<Arc<Door>>, request: Request) -> Response {
     let Ok(message @ Value::Object(_)) = message else {
         return (StatusCode::BAD_REQUEST, "Send one JSON-RPC message").into_response();
     };
-    match (door.forward)(message).await {
+    let answering = match folder_asked_for(&message) {
+        Some(_) => (door.forward)(message),
+        None => door.calls.answer(message),
+    };
+    match answering.await {
         Some(answer) => ([(CONTENT_TYPE, "application/json")], answer.to_string()).into_response(),
         None => StatusCode::ACCEPTED.into_response(),
     }

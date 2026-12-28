@@ -59,6 +59,7 @@ pub use cards::{CardAnswer, Patience, Verdict};
 use member::Member;
 pub use member::Reviewed;
 use outside::Outside;
+pub use outside::OutsideAnswer;
 pub use plans::{PlanPart, PlanSaved};
 pub use reviews::Rounds;
 use times::Times;

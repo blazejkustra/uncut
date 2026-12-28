@@ -152,7 +152,6 @@ const TOOLS: &[Tool] = &[
 const OUTSIDE: &[Tool] = &[
     tool!("project_undo", own_steps::undo),
     tool!("project_redo", own_steps::redo),
-    tool!("export_status", export::status),
 ];
 
 static DESCRIBED_OUTSIDE: LazyLock<Vec<Value>> = LazyLock::new(|| {
@@ -221,6 +220,17 @@ pub(crate) fn has_own_project(name: &str) -> bool {
 /// Whether a call can be about a copy that the chat made.
 pub(crate) fn takes_project(name: &str) -> bool {
     has_project_field(name) && !has_own_project(name)
+}
+
+/// Whether a tool only reads, looks, asks or plans.
+pub fn only_looks(name: &str) -> bool {
+    gate::LOOKING.contains(&name)
+}
+
+/// Whether a tool may cost the user money. That of a plugin may.
+pub fn may_cost(name: &str) -> bool {
+    let is_own = is_known(name) || OUTSIDE.iter().any(|tool| tool.name == name);
+    matches!(name, "generate_media" | "voice_clone") || !is_own
 }
 
 /// Whether the call changes the project that it is about.

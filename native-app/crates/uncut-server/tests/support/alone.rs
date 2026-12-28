@@ -160,6 +160,13 @@ impl Alone {
         )
     }
 
+    pub fn cancel(&mut self, id: u64) {
+        let params = json!({ "requestId": id });
+        let told =
+            json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": params });
+        self.write(&told.to_string());
+    }
+
     #[track_caller]
     pub fn said(&mut self, id: u64) -> Said {
         let answer = self.answer(id);

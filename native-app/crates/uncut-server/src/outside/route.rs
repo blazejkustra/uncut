@@ -2,9 +2,13 @@
 
 use std::path::{Path, PathBuf};
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
+use uncut_protocol::ExportPhase;
+
+use crate::service::Core;
 
 const FOLDER: &str = "uncut/project";
+const PROGRESS: &str = "uncut/export";
 const NOT_OPEN_HERE: i32 = -32001;
 const PORT: u16 = 47821;
 
@@ -21,15 +25,51 @@ pub fn folder_asked_for(message: &Value) -> Option<PathBuf> {
 }
 
 pub(super) fn ask_for(message: &mut Value, folder: &Path) {
-    message["params"]["_meta"][FOLDER] = folder.display().to_string().into();
+    let folder = folder.display().to_string();
+    meta_of(&mut message["params"]).insert(FOLDER.into(), folder.into());
 }
 
-/// The answer to a ping, with the project that is open here.
-pub(super) fn pong(open: Option<PathBuf>) -> Value {
-    match open {
-        Some(folder) => json!({ "_meta": { FOLDER: folder.display().to_string() } }),
-        None => json!({}),
+/// `_meta` of the params of a message or of a result.
+pub(super) fn meta_of(value: &mut Value) -> &mut Map<String, Value> {
+    if !value.is_object() {
+        *value = json!({});
     }
+    let meta = &mut value["_meta"];
+    if !meta.is_object() {
+        *meta = json!({});
+    }
+    meta.as_object_mut().expect("it was just made one")
+}
+
+/// A ping that asks for the progress of the export too.
+pub(super) fn ask_how_far() -> Value {
+    json!({ "jsonrpc": "2.0", "id": 0, "method": "ping", "params": { "_meta": { PROGRESS: true } } })
+}
+
+pub(super) fn asks_how_far(message: &Value) -> bool {
+    message["method"] == "ping" && message["params"]["_meta"][PROGRESS] == true
+}
+
+/// In percent.
+pub(super) fn how_far(pong: &Value) -> Option<u64> {
+    pong["result"]["_meta"][PROGRESS].as_u64()
+}
+
+/// The answer to a ping, with the project that is open here and the progress of an agent's export.
+pub(super) fn pong(core: &Core) -> Value {
+    let mut pong = json!({});
+    let Some(folder) = core.shown.folder() else {
+        return pong;
+    };
+    let meta = meta_of(&mut pong);
+    meta.insert(FOLDER.into(), folder.display().to_string().into());
+    let mut exports = core.exports.jobs().now().into_iter();
+    let export = exports.rfind(|job| job.agent == Some(true));
+    if let Some(export) = export.filter(|job| job.phase == ExportPhase::Rendering) {
+        let progress = (export.progress * 100.0).round() as u64;
+        meta.insert(PROGRESS.into(), progress.into());
+    }
+    pong
 }
 
 pub(super) fn folder_in(pong: &Value) -> Option<PathBuf> {

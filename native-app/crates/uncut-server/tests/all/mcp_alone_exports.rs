@@ -21,6 +21,8 @@ struct Exporting {
     folder: TempDir,
     film: PathBuf,
     agent: Alone,
+    /// Of `call_status`.
+    call: Value,
 }
 
 impl Exporting {
@@ -37,14 +39,19 @@ impl Exporting {
             folder,
             film,
             agent,
+            call: Value::Null,
         };
-        let asked = json!({ "preset": "draft", "loudness": "off", "folder": this.movies() });
-        let begun = this.agent.call("export_video", asked).ok().json();
-        assert!(
-            begun["note"].as_str().unwrap().contains("export_status"),
-            "{begun}"
-        );
+        this.export();
         this
+    }
+
+    fn export(&mut self) -> u64 {
+        let asked = json!({ "preset": "draft", "loudness": "off", "folder": self.movies() });
+        let id = self.agent.begin("export_video", asked);
+        let begun = self.agent.said(id).ok().json();
+        assert_eq!(begun["running"], "export_video", "{begun}");
+        self.call = begun["call"].clone();
+        id
     }
 
     fn work(&self) -> PathBuf {
@@ -88,7 +95,7 @@ fn alone(work: &Path, film: &Path) -> Alone {
     let at = film.display().to_string();
     let mut command = command(work, &["--project", &at, "--allow", "export"]);
     command
-        .env("UNCUT_EXPORT_WAIT_MS", "200")
+        .env("UNCUT_CALL_WAIT_MS", "800")
         .env("UNCUT_EXTERNAL_IDLE_MS", "300");
     Alone::of(&mut command)
 }
@@ -116,19 +123,24 @@ fn is_held(film: &Path) -> bool {
 
 #[test]
 fn a_call_answers_in_time_and_the_export_goes_on_to_its_end() {
-    let mut export = Exporting::begin(40);
+    let mut export = Exporting::begin(150);
     let busy = export.agent.call("export_video", json!({}));
-    busy.refused(&["already running", "export_status"]);
+    busy.refused(&["already running"]);
     let app = service(&export.work().join("app"));
     let at = ProjectAt {
         dir: export.film.display().to_string(),
     };
     thread::sleep(Duration::from_millis(500));
     assert!(is_held(&export.film));
+    let which = json!({ "call": export.call });
     let mut last: Value = json!({});
+    let mut progress = Vec::new();
     while last["saved"].is_null() {
-        last = export.agent.call("export_status", json!({})).ok().json();
+        last = export.agent.call("call_status", which.clone()).ok().json();
+        progress.extend(last["progress"].as_u64());
     }
+    assert!(progress.is_sorted() && !progress.is_empty(), "{progress:?}");
+    export.agent.call("call_status", which).refused(&["once"]);
     assert_eq!(
         export.made(),
         [PathBuf::from(last["saved"].as_str().unwrap())]
@@ -154,12 +166,27 @@ fn an_agent_cancels_its_export_and_the_window_that_waited_gets_the_project() {
         assert!(since.elapsed() < PATIENCE, "it never waits");
         thread::sleep(Duration::from_millis(10));
     }
-    let cancelled = export
-        .agent
-        .call("export_status", json!({ "cancel": true }));
-    let cancelled = cancelled.ok().json();
-    assert!(cancelled["cancelled"].is_string(), "{cancelled}");
+    let which = json!({ "call": export.call, "cancel": true });
+    let cancelled = export.agent.call("call_status", which).ok().json();
+    assert_eq!(cancelled["cancelled"], "export_video", "{cancelled}");
     runtime.block_on(opening).unwrap().unwrap();
+    export.assert_nothing_stays(&helpers);
+    assert!(export.made().is_empty(), "{:?}", export.made());
+}
+
+#[test]
+fn a_client_that_cancels_its_request_ends_the_export() {
+    let mut export = Exporting::begin(1800);
+    let which = json!({ "call": export.call });
+    export.agent.call("call_status", which.clone()).ok();
+    let helpers = export.helpers();
+    let waiting = export.agent.begin("call_status", which.clone());
+    export.agent.cancel(waiting);
+    export.assert_nothing_stays(&helpers);
+    export.agent.call("call_status", which).refused(&["once"]);
+    let again = export.export();
+    let helpers = export.helpers();
+    export.agent.cancel(again);
     export.assert_nothing_stays(&helpers);
     assert!(export.made().is_empty(), "{:?}", export.made());
 }
@@ -186,8 +213,6 @@ fn a_project_is_free_again_after_the_program_was_stopped_or_killed() {
         export.agent.end(PATIENCE);
         export.assert_nothing_stays(&helpers);
         export.agent = alone(&export.work(), &export.film);
-        let folder = export.movies();
-        let asked = json!({ "preset": "draft", "loudness": "off", "folder": folder });
-        export.agent.call("export_video", asked).ok();
+        export.export();
     }
 }

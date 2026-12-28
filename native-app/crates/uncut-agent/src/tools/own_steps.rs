@@ -23,16 +23,22 @@ pub async fn redo(call: Call) -> ToolAnswer {
 
 async fn make(call: Call, step: Step) -> ToolAnswer {
     let caller = call.caller;
-    let own = caller.own_edits().await;
+    let own = caller.own_edits();
     let (told, stepped) = tokio::sync::oneshot::channel();
     let making = move |session: &mut EditingSession, by: &Editor| {
+        let before = session.revision();
         let edited = step.make(session, by, &own);
-        let _ = told.send(edited.given);
+        let revision = Some(session.revision()).filter(|now| *now != before);
+        let _ = told.send((revision, edited.given));
         edited
     };
     let answer = caller.edit(Box::new(making)).await;
-    if let Ok(Some(revision)) = stepped.await {
-        caller.saw(revision).await;
+    let (revision, given) = stepped.await.unwrap_or_default();
+    if let Some(revision) = revision {
+        caller.made(revision);
+    }
+    if let Some(given) = given {
+        caller.saw(given).await;
     }
     answer
 }

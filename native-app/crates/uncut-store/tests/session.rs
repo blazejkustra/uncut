@@ -143,24 +143,27 @@ fn an_agent_takes_back_only_its_own_edits_one_at_a_time() {
     let place = Place::new();
     let mut session = new_session(&place);
     session.edit(&Edit::new(insert("one", 0))).unwrap();
-    session.edit(&by_agent(insert("two", 30))).unwrap();
-    session.edit(&by_agent(insert("three", 60))).unwrap();
+    let two = session.edit(&by_agent(insert("two", 30))).unwrap();
+    let three = session.edit(&by_agent(insert("three", 60))).unwrap();
     let mut own = OwnEdits {
         agent: DEFAULT_AGENT_ID.to_owned(),
-        turns: [TURN.to_owned()].into(),
-        known_to: 0,
+        revisions: [two.revision, three.revision].into(),
     };
     let undone = session.undo_own(&own, TURN).unwrap();
     assert!(undone.edit.contains("three"), "{}", undone.edit);
-    session.undo_own(&own, TURN).unwrap();
+    own.revisions.insert(undone.snapshot.revision);
+    let undone = session.undo_own(&own, TURN).unwrap();
+    own.revisions.insert(undone.snapshot.revision);
     assert_eq!(texts(&session), ["one"]);
     let of_user = session.undo_own(&own, TURN);
     assert!(matches!(of_user, Err(StepRefusal::OfOthers(_))));
     drop(session);
 
     let mut session = open(&place);
-    session.redo_own(&own, TURN).unwrap();
-    session.redo_own(&own, TURN).unwrap();
+    for _ in 0..2 {
+        let redone = session.redo_own(&own, TURN).unwrap();
+        own.revisions.insert(redone.snapshot.revision);
+    }
     assert_eq!(texts(&session), ["one", "two", "three"]);
     let more = session.redo_own(&own, TURN);
     assert!(matches!(more, Err(StepRefusal::Nothing)));
@@ -169,11 +172,10 @@ fn an_agent_takes_back_only_its_own_edits_one_at_a_time() {
     let of_user = session.undo_own(&own, TURN);
     assert!(matches!(of_user, Err(StepRefusal::OfOthers(_))));
 
-    session.edit(&by_agent(insert("four", 90))).unwrap();
-    own.turns.clear();
-    let of_another_program = session.undo_own(&own, TURN);
-    assert!(matches!(of_another_program, Err(StepRefusal::OfOthers(_))));
-    own.known_to = session.revision();
+    let four = session.edit(&by_agent(insert("four", 90))).unwrap();
+    let of_another_client = session.undo_own(&own, TURN);
+    assert!(matches!(of_another_client, Err(StepRefusal::OfOthers(_))));
+    own.revisions.insert(four.revision);
     session.undo_own(&own, TURN).unwrap();
     assert_eq!(texts(&session), ["one", "two"]);
 }

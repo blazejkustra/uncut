@@ -47,6 +47,7 @@ impl ToolCaller {
     /// the project, when `tells_others`: the agent has to be told all of it.
     pub(crate) async fn note_edit(&self, edit: TurnEdit, tells_others: bool) -> String {
         let (revision, copy) = (edit.revision, self.copy.clone());
+        self.made(revision);
         let words = self.with_any_turn(move |team, agent, turn| {
             let copy = copy.as_ref();
             team.note_late(agent, turn, copy, edit);

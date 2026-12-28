@@ -7,10 +7,7 @@ use crate::history::{Author, NewRow, Row, RowKind};
 #[derive(Clone, Debug)]
 pub struct OwnEdits {
     pub agent: String,
-    /// Those it had in this program.
-    pub turns: HashSet<String>,
-    /// Earlier edits are its own whichever program they were made in.
-    pub known_to: i64,
+    pub revisions: HashSet<i64>,
 }
 
 /// An edit that an agent took back or put back.
@@ -29,10 +26,8 @@ pub enum StepRefusal {
 }
 
 impl OwnEdits {
-    fn has(&self, agent: Option<&str>, turn: Option<&str>, revision: i64) -> bool {
-        let is_known =
-            revision <= self.known_to || turn.is_some_and(|turn| self.turns.contains(turn));
-        is_known && agent == Some(self.agent.as_str())
+    fn has(&self, agent: Option<&str>, revision: i64) -> bool {
+        self.revisions.contains(&revision) && agent == Some(self.agent.as_str())
     }
 }
 
@@ -41,11 +36,7 @@ impl<S: Storage> EditingSession<S> {
     pub fn undo_own(&mut self, own: &OwnEdits, turn: &str) -> Result<OwnStep, StepRefusal> {
         self.refuse_others(own)?;
         let last = self.log.last().ok_or(StepRefusal::Nothing)?;
-        if !own.has(
-            last.agent_id.as_deref(),
-            last.turn_id.as_deref(),
-            last.revision,
-        ) {
+        if !own.has(last.agent_id.as_deref(), last.revision) {
             return Err(StepRefusal::OfOthers(self.label_of(last.revision)));
         }
         let revision = last.revision;
@@ -98,7 +89,7 @@ impl<S: Storage> EditingSession<S> {
         let turn = row.turn_id.as_deref();
         let turn = turn.filter(|_| row.author == Author::Agent);
         let agent = turn.and_then(|turn| self.storage.history().turn_agent(turn).ok());
-        own.has(agent.as_deref(), turn, row.revision)
+        own.has(agent.as_deref(), row.revision)
     }
 
     fn own_row(&self, kind: RowKind, label: String, turn: &str) -> NewRow {
