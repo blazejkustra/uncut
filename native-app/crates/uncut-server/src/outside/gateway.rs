@@ -4,7 +4,7 @@
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::Router;
 use axum::body::to_bytes;
@@ -16,6 +16,7 @@ use serde_json::Value;
 use tokio::net::TcpListener;
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
+use uuid::Uuid;
 
 use super::calls::Calls;
 use super::route::folder_asked_for;
@@ -23,6 +24,8 @@ use crate::http::{are_equal, bearer_token};
 
 pub const ROUTE: &str = "/mcp";
 const LONGEST_BODY: usize = 32 * 1024 * 1024;
+const SESSION: &str = "mcp-session-id";
+const MOST_SESSIONS: usize = 64;
 
 /// The answer to a message. None for one that wants none. Dropping it ends the work.
 pub type Answering = Pin<Box<dyn Future<Output = Option<Value>> + Send>>;
@@ -39,7 +42,13 @@ struct Door {
     port: u16,
     token: String,
     forward: Forward,
-    /// Of the clients that talk to the app themselves, without an `uncut mcp` between them.
+    sessions: Mutex<Vec<Session>>,
+}
+
+/// A client that talks to the app itself, without an `uncut mcp` between them.
+struct Session {
+    /// It is told at `initialize`. Clients that don't send it back share the empty one.
+    id: String,
     calls: Arc<Calls>,
 }
 
@@ -51,8 +60,8 @@ impl Gateway {
         let door = Arc::new(Door {
             port,
             token,
-            calls: Calls::new(Arc::clone(&forward)),
             forward,
+            sessions: Mutex::default(),
         });
         let routes = Router::new().fallback(serve).with_state(door);
         let serving = Handle::current().spawn(async move {
@@ -75,6 +84,9 @@ impl Drop for Gateway {
 }
 
 async fn serve(State(door): State<Arc<Door>>, request: Request) -> Response {
+    let session = request.headers().get(SESSION);
+    let session = session.and_then(|session| session.to_str().ok());
+    let session = session.unwrap_or_default().to_string();
     if let Err(refused) = door.check(request.headers(), request.method(), request.uri()) {
         return refused.into_response();
     }
@@ -85,13 +97,20 @@ async fn serve(State(door): State<Arc<Door>>, request: Request) -> Response {
     let Ok(message @ Value::Object(_)) = message else {
         return (StatusCode::BAD_REQUEST, "Send one JSON-RPC message").into_response();
     };
+    let new = (message["method"] == "initialize").then(|| Uuid::new_v4().to_string());
     let answering = match folder_asked_for(&message) {
         Some(_) => (door.forward)(message),
-        None => door.calls.answer(message),
+        None => door
+            .calls_of(new.as_ref().unwrap_or(&session))
+            .answer(message),
     };
-    match answering.await {
+    let answer = match answering.await {
         Some(answer) => ([(CONTENT_TYPE, "application/json")], answer.to_string()).into_response(),
         None => StatusCode::ACCEPTED.into_response(),
+    };
+    match new {
+        Some(session) => ([(SESSION, session)], answer).into_response(),
+        None => answer,
     }
 }
 
@@ -111,6 +130,25 @@ impl IntoResponse for Refused {
 }
 
 impl Door {
+    /// A session from before this door was opened goes on. The one that rested longest makes room.
+    fn calls_of(&self, session: &str) -> Arc<Calls> {
+        let mut sessions = self.sessions.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = sessions.iter().position(|known| known.id == session);
+        let found = match known {
+            Some(place) => sessions.remove(place),
+            None => Session {
+                id: session.to_string(),
+                calls: Calls::new(Arc::clone(&self.forward)),
+            },
+        };
+        if sessions.len() == MOST_SESSIONS {
+            sessions.remove(0);
+        }
+        let calls = Arc::clone(&found.calls);
+        sessions.push(found);
+        calls
+    }
+
     fn check(&self, headers: &HeaderMap, method: &Method, uri: &Uri) -> Result<(), Refused> {
         let text = |name| headers.get(name).and_then(|value| value.to_str().ok());
         let own = ["127.0.0.1", "localhost"].map(|host| format!("{host}:{}", self.port));
