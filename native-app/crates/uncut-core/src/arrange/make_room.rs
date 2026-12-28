@@ -145,7 +145,7 @@ fn overlapping<'a>(
 
 /// A sound goes to a free track that sounds the same, else to a new one. A picture keeps its layer:
 /// it gets a track right over its own.
-fn move_away(now: &Project, lane: usize, item: &Item, taken: &mut Taken) -> Vec<Op> {
+pub fn move_away(now: &Project, lane: usize, item: &Item, taken: &mut Taken) -> Vec<Op> {
     let own = &now.tracks[lane];
     let start = item.start.unwrap_or(0.0);
     let is_sound = own.kind == TrackKind::Audio;

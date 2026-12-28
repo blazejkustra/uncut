@@ -1,0 +1,155 @@
+//! Edits of a film whose titles and free sounds have to stay with their clips.
+
+use std::path::Path;
+
+use serde_json::{Value, json};
+use uncut_model::{Canvas, JsonField as _};
+use uncut_store::format_note;
+
+use crate::app::App;
+use crate::real::{Place, clips, import, make};
+
+/// Clips of 3, 5 and 7 seconds, one after another, with their linked sounds.
+fn film(place: &Place) -> App {
+    let mut app = place.open();
+    let files = [3, 5, 7].map(|seconds| place.clip(&format!("take-{seconds}.mp4"), seconds));
+    let files = files.each_ref().map(|file| file.as_path());
+    import(&mut app, &files);
+    for (index, seconds) in [3, 5, 7].iter().enumerate() {
+        app.press(&format!(
+            "Add take-{seconds}.mp4 to the end of the main track"
+        ));
+        app.until("on the timeline", |app| clips(app, "V1").len() == index + 1);
+    }
+    app.press("Fit the project");
+    app
+}
+
+fn voice(place: &Place) -> std::path::PathBuf {
+    let path = place.path().join("voice.wav");
+    make(&["-f", "lavfi", "-i", "sine=f=300:r=48000:d=2"], &path);
+    path
+}
+
+fn drop_on(app: &mut App, (lane, frame): (&str, f64), file: &Path, hovers: bool) {
+    let at = app.on_lane(lane, frame);
+    app.tell(json!({ "do": "drop", "x": at.0, "y": at.1, "paths": [file], "hovers": hovers }));
+}
+
+fn starts(app: &mut App) -> Vec<(String, f64)> {
+    let state = app.state();
+    let lanes = state["lanes"].as_array().unwrap().iter();
+    let clips = lanes.flat_map(|lane| lane["clips"].as_array().unwrap());
+    let start = |clip: &Value| {
+        let name = clip["name"].as_str().unwrap().to_string();
+        (name, clip["start"].as_f64().unwrap())
+    };
+    clips.map(start).collect()
+}
+
+fn start_of(app: &mut App, name: &str) -> f64 {
+    let all = starts(app);
+    let found = all.iter().find(|(it, _)| it == name);
+    found.unwrap_or_else(|| panic!("no {name} among {all:?}")).1
+}
+
+/// Undoes the last edit and does it again: the file is what it was both times.
+fn undo_and_redo(app: &mut App, place: &Place, before: &Value) {
+    let after = place.saved();
+    assert_ne!(after["tracks"], before["tracks"]);
+    app.key("cmd+z");
+    app.until("undone", |_| place.saved() == *before);
+    app.key("shift+cmd+z");
+    app.until("done again", |_| place.saved() == after);
+}
+
+fn edit(app: &mut App, place: &Place, change: impl FnOnce(&mut App)) {
+    let before = place.saved();
+    change(app);
+    app.until("another project", |_| place.saved() != before);
+    app.wait();
+    undo_and_redo(app, place, &before);
+}
+
+#[test]
+fn a_dropped_file_lands_where_its_line_was_on_a_lane_with_room() {
+    let place = Place::new();
+    let clip = place.clip("shot.mp4", 4);
+    let canvas = Canvas::from_value(place.saved()["canvas"].clone()).unwrap();
+    let note = place.film().join(".cache/match-first-clip");
+    std::fs::write(note, format_note(&canvas)).unwrap();
+    let mut app = place.open();
+    for _ in 0..2 {
+        edit(&mut app, &place, |app| {
+            drop_on(app, ("A1", 60.0), &clip, false);
+            app.until("the clip", |app| clips(app, "V1").len() == 1);
+        });
+        assert_eq!(place.saved()["canvas"]["width"], 640);
+        app.key("cmd+z");
+        app.until("gone", |app| clips(app, "V1").is_empty());
+        assert_eq!(place.saved()["canvas"]["width"], 1920);
+    }
+    app.key("shift+cmd+z");
+    app.until("back", |app| clips(app, "V1").len() == 1);
+    assert_eq!(clips(&mut app, "A1").len(), 1);
+    let voice = voice(&place);
+    drop_on(&mut app, ("A1", 40.0), &voice, true);
+    app.picture("sound-over-another");
+    let line = app.number_in("/incoming/snapped");
+    edit(&mut app, &place, |app| {
+        drop_on(app, ("A1", 40.0), &voice, false);
+    });
+    assert!((line - 40.0).abs() < 4.0, "the line is at {line}");
+    assert_eq!(clips(&mut app, "A2")[0]["start"], line);
+    app.picture("sound-on-the-next-lane");
+    let film = place.clip("take-3.mp4", 3);
+    edit(&mut app, &place, |app| {
+        drop_on(app, ("A2", 110.0), &film, false);
+        app.until("a word about it", |app| {
+            app.says("Only the sound of take-3.mp4 was added. Drop on V1 to bring its picture too.")
+        });
+        app.picture("only-the-sound");
+    });
+    assert_eq!(clips(&mut app, "V1").len(), 1);
+}
+
+#[test]
+fn titles_and_free_sounds_move_with_the_clips_they_stand_over() {
+    let place = Place::new();
+    let mut app = film(&place);
+    let voice = voice(&place);
+    drop_on(&mut app, ("A1", 300.0), &voice, false);
+    app.until("a voice", |app| {
+        starts(app).iter().any(|it| it.0 == "voice.wav")
+    });
+    let at = app.on_lane("V1", 320.0);
+    app.click(at);
+    let ruler = crate::context::at_ruler(&mut app, 320.0);
+    app.click(ruler);
+    app.press("Titles");
+    app.press("Add title at the playhead");
+    app.until("a title", |app| !clips(app, "V2").is_empty());
+    let title = clips(&mut app, "V2")[0]["name"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let was = (start_of(&mut app, &title), start_of(&mut app, "voice.wav"));
+    app.picture("before-the-delete");
+    edit(&mut app, &place, |app| {
+        let at = app.on_lane("V1", 30.0);
+        app.click(at);
+        app.key("shift+delete");
+        app.until("one clip less", |app| clips(app, "V1").len() == 2);
+    });
+    app.picture("after-the-delete");
+    let now = (start_of(&mut app, &title), start_of(&mut app, "voice.wav"));
+    assert_eq!(now, (was.0 - 90.0, was.1 - 90.0));
+    let take = place.path().join("take-3.mp4");
+    edit(&mut app, &place, |app| {
+        drop_on(app, ("V1", 5.0), &take, false);
+        app.until("three clips", |app| clips(app, "V1").len() == 3);
+    });
+    app.picture("after-the-insert");
+    let back = (start_of(&mut app, &title), start_of(&mut app, "voice.wav"));
+    assert_eq!(back, was);
+}

@@ -75,11 +75,12 @@ pub use link::drift_label;
 pub use look::{Look, Sighted, ToSee};
 pub use many::{ManyPlan, plan_for_all};
 pub use media::{FitMode, Fitted, MediaRemoval, fitting_fade, used_media};
+pub use overlays::{Followed, LeftBehind};
 pub use pairs::{inserted_clips, is_empty_for_clip_sounds, with_sound_pairs};
 pub use paste_across::{Origin, PastedAcross};
 pub use place::{
-    IMAGE_SECONDS, MediaPart, MediaPlacement, PlaceAt, PlacedItem, item_type_for, place_media,
-    placed_length,
+    IMAGE_SECONDS, MediaPart, MediaPlacement, PlaceAt, PlacedItem, item_type_for, only_sound_note,
+    place_media, placed_length,
 };
 pub use place_multi::{
     CameraPlace, LayoutBox, PartKind, PlacedPart, PlacedParts, TakePart, layout_boxes, place_parts,

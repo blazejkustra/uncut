@@ -948,7 +948,7 @@ impl Render for Lanes {
                     let paths = moved.drag(cx);
                     let what = match link_of(paths) {
                         Some(_) => What::Link,
-                        None => What::Files(paths.paths().len()),
+                        None => What::files(paths.paths()),
                     };
                     this.bring(what, &moved.event, cx);
                 }),

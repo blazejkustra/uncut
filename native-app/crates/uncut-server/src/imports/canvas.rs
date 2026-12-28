@@ -11,7 +11,7 @@ use uncut_store::format_note;
 const RATES: [f64; 8] = [23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0];
 const SAME_RATE: f64 = 0.05;
 
-pub(super) fn marker(folder: &Path) -> PathBuf {
+fn marker(folder: &Path) -> PathBuf {
     folder.join(".cache").join("match-first-clip")
 }
 
@@ -19,6 +19,15 @@ pub(super) fn marker(folder: &Path) -> PathBuf {
 pub(super) fn is_pending(folder: &Path, project: &Project) -> bool {
     let note = fs::read_to_string(marker(folder));
     note.is_ok_and(|note| note.is_empty() || note == format_note(&project.canvas))
+}
+
+/// After a match. The note names the format before it, so undoing the match makes it valid again.
+/// An empty one can't tell and goes.
+pub(super) fn settle(folder: &Path) {
+    let marker = marker(folder);
+    if fs::read_to_string(&marker).is_ok_and(|note| note.is_empty()) {
+        let _ = fs::remove_file(marker);
+    }
 }
 
 /// The canvas the first of these videos asks for. Nothing when the project has a video already,

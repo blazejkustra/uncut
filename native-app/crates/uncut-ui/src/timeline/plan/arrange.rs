@@ -1,10 +1,10 @@
 //! Putting media on the timeline. With one press pictures go to the end of the main track, and
 //! sounds and what was generated to the playhead; a drag puts them where it lets go.
 
-use uncut_core::plan::{Added, DefaultLengths, MediaPart, Snap, placed_length};
+use uncut_core::plan::{Added, DefaultLengths, MediaPart, Snap, only_sound_note, placed_length};
 use uncut_model::{Media, MediaKind};
 
-use super::super::board::Board;
+use super::super::board::{Board, LaneKind};
 use super::{Drop, Plan, Planned};
 
 fn lengths(photo: f64) -> DefaultLengths {
@@ -58,17 +58,39 @@ pub fn drop_media(
     let start = start.round().max(0.0);
     let hit = snap.and_then(|snap| snap.nearest([start, start + length]));
     let frame = hit.map_or(start, |hit| (start + hit.shift).max(0.0));
-    let lane = match drop {
-        Drop::Lane(lane) => board.lanes.get(lane).map(|lane| lane.id()),
-        Drop::Above | Drop::Below => None,
-    };
+    let lane = media_lane(board, drop);
     let Added { plan, item, start } =
         board
             .desk()
             .drop_media(&media.id, frame, lane, part, lengths(photo))?;
+    let note = only_sound_note(&[media], &plan.ops);
     let snapped = hit.filter(|_| start == frame).map(|hit| hit.at);
     let landing = Plan::landing(board, plan)?;
-    Ok(landing.stuck_to(snapped).selecting(vec![item]))
+    let landing = landing.stuck_to(snapped).selecting(vec![item]);
+    Ok(landing.moving_the_rest().noting(note))
+}
+
+/// Where the first of some files from elsewhere starts when they are let go.
+pub fn start_of_files(
+    board: &Board,
+    kind: MediaKind,
+    start: f64,
+    drop: Drop,
+    snap: Option<&Snap>,
+) -> Planned {
+    let start = start.round().max(0.0);
+    let hit = snap.and_then(|snap| snap.nearest([start]));
+    let frame = hit.map_or(start, |hit| hit.at);
+    let desk = board.desk();
+    let start = desk.start_of_files(kind, frame, media_lane(board, drop))?;
+    Ok(Plan::default().stuck_to(Some(start)))
+}
+
+/// The lane under the pointer, when it can hold media.
+pub fn media_lane(board: &Board, drop: Drop) -> Option<&str> {
+    let Drop::Lane(lane) = drop else { return None };
+    let lane = board.lanes.get(lane)?;
+    (lane.kind != LaneKind::Text).then(|| lane.id())
 }
 
 #[cfg(test)]
@@ -133,9 +155,12 @@ mod tests {
     }
 
     #[test]
-    fn a_drop_goes_to_a_free_place_or_a_new_track() {
+    fn a_drop_keeps_its_time_and_goes_to_a_free_track_or_a_new_one() {
         let plan = dropped("audio", 90.0, Drop::Lane(2)).unwrap();
-        assert_eq!(sent(&plan)[0]["item"]["start"], 180);
+        assert_eq!(sent(&plan)[0]["track"], "music");
+        assert_eq!(sent(&plan)[0]["item"]["start"], 90);
+        let files = start_of_files(&sample(), MediaKind::Audio, 90.0, Drop::Lane(2), None);
+        assert_eq!(files.unwrap().snapped, Some(90.0));
         let plan = dropped("video", 5.0, Drop::Lane(0)).unwrap();
         assert!(plan.ghosts[0].is_new);
     }

@@ -1,5 +1,6 @@
 //! What is dragged onto the lanes from elsewhere: a media or a title of the library, or files.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::{
@@ -8,12 +9,15 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use uncut_core::plan::{DefaultLengths, LibrarySound, MediaPart, PluginLooks};
-use uncut_model::Media;
+use uncut_media::probe::kind_by_name;
+use uncut_model::{Media, MediaKind};
 
 use super::applied::Applied;
 use super::board::Board;
 use super::drag::Note;
-use super::plan::{Drop, New, Plan, Planned, Snap, drop_media, drop_new, drop_sound};
+use super::plan::{
+    Drop, New, Plan, Planned, Snap, drop_media, drop_new, drop_sound, start_of_files,
+};
 use crate::assets::Icon;
 use crate::number;
 use crate::parts::{icon, shadow, words};
@@ -187,11 +191,17 @@ pub enum What {
     New(NewDrag),
     /// With the seconds of a new transition.
     Effect(Applied, Option<f64>),
-    Files(usize),
+    /// How many, and what the first of them is.
+    Files(usize, Option<MediaKind>),
     Link,
 }
 
 impl What {
+    pub fn files(paths: &[PathBuf]) -> Self {
+        let kind = paths.iter().find_map(|path| kind_by_name(path));
+        Self::Files(paths.len(), kind)
+    }
+
     pub fn plan(
         &self,
         board: &Board,
@@ -207,7 +217,8 @@ impl What {
             Self::Sound(drag) => drop_sound(board, &drag.planned, start, drop, snap),
             Self::Effect(applied, seconds) => applied.drop_on(board, drop, start, *seconds),
             Self::New(drag) => drop_new(board, &drag.new, &drag.looks, start, snap, lengths),
-            Self::Files(_) | Self::Link => {
+            Self::Files(_, Some(kind)) => start_of_files(board, *kind, start, drop, snap),
+            Self::Files(_, None) | Self::Link => {
                 let hit = snap.and_then(|snap| snap.nearest([start]));
                 Ok(Plan {
                     snapped: Some(hit.map_or(start.round(), |hit| hit.at)),
@@ -232,12 +243,15 @@ impl Incoming {
         match &self.carried {
             What::Media(..) | What::Sound(_) | What::New(_) => {
                 let ghost = plan.ghosts.first()?;
-                let length = number::seconds(ghost.duration / fps);
+                let length = match &plan.note {
+                    Some(_) => "Only its sound".to_string(),
+                    None => number::seconds(ghost.duration / fps),
+                };
                 Some(Note::change(at(ghost.start), Some(length)))
             }
             What::Effect(applied, _) => Some(Note::change(applied.name().to_string(), None)),
             What::Link => Some(Note::change("Link".to_string(), Some(at(plan.snapped?)))),
-            What::Files(count) => {
+            What::Files(count, _) => {
                 let files = match count {
                     1 => "1 file".to_string(),
                     count => format!("{count} files"),

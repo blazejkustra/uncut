@@ -34,12 +34,14 @@ pub fn delete(board: &Board, ids: &[Id]) -> Planned {
 
 /// Deletes clips and closes the space they took.
 pub fn ripple_delete(board: &Board, ids: &[Id]) -> Planned {
-    board.desk().delete_closing_up(ids).map(Plan::from)
+    let plan = board.desk().delete_closing_up(ids).map(Plan::from)?;
+    Ok(plan.moving_the_rest())
 }
 
 /// Moves everything after a gap left by its length, linked items with it.
 pub fn close_gap(board: &Board, track: &str, next: &str) -> Planned {
-    board.desk().close_gap(track, next).map(Plan::from)
+    let plan = board.desk().close_gap(track, next).map(Plan::from)?;
+    Ok(plan.moving_the_rest())
 }
 
 #[cfg(test)]
@@ -104,6 +106,35 @@ mod tests {
             json!({ "op": "move_item", "item": "u", "start": 20 })
         );
         assert!(delete(&sample(), &[]).is_err());
+    }
+
+    #[test]
+    fn what_stands_over_later_clips_moves_with_a_ripple_delete() {
+        let text = |id: &str, start: u32| json!({ "id": id, "type": "text", "text": id, "start": start, "duration": 30 });
+        let board = board(json!([
+            { "id": "logo", "kind": "text", "name": "Logo", "locked": true, "items": [text("fixed", 220)] },
+            { "id": "titles", "kind": "text", "name": "Titles", "items": [text("gone", 40), text("over", 150)] },
+            { "id": "main", "kind": "video", "name": "Footage", "role": "main", "items": [
+                { "id": "a", "type": "clip", "media": "m", "in": 0, "duration": 100 },
+                { "id": "b", "type": "clip", "media": "m", "in": 100, "duration": 100 },
+                { "id": "c", "type": "clip", "media": "m", "in": 0, "duration": 100 },
+            ]},
+            { "id": "voice", "kind": "audio", "name": "Voice", "items": [
+                { "id": "free", "type": "audio", "media": "m", "in": 0, "start": 210, "duration": 60 },
+            ]},
+        ]));
+        let plan = ripple_delete(&board, &["a".into()]).unwrap();
+        assert!(plan.moves_footage);
+        let plan = plan.with_overlays(&board);
+        let after = Board::new(&plan.made(&board).unwrap());
+        let start = |id: &str| after.clip(id).unwrap().start;
+        assert_eq!((start("free"), start("over")), (110.0, 50.0));
+        assert_ne!(after.lane_of("over").unwrap().id(), "titles");
+        assert_eq!((start("fixed"), start("gone")), (220.0, 40.0));
+        assert_eq!(
+            plan.note.as_deref(),
+            Some("2 items stayed where they were: 1 is locked, 1 stood over a deleted clip.")
+        );
     }
 
     #[test]

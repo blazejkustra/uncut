@@ -310,6 +310,7 @@ impl LinkImports {
         let place = wanted.request.drop.as_ref().map(|place| DropPlace {
             frame: number::round(place.frame).max(0.0),
             track: place.track.clone().filter(|track| !track.is_empty()),
+            leaves_overlays: place.leaves_overlays,
         });
         let opening = wanted.opening.clone();
         let taken = core.imports.bring(opening, file.clone(), brought, place);

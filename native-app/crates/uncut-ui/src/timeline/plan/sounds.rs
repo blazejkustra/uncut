@@ -3,6 +3,7 @@
 use uncut_core::plan::{Added, LibrarySound, Snap};
 
 use super::super::board::Board;
+use super::arrange::media_lane;
 use super::{Drop, Plan, Planned};
 
 /// Where a sound lands that starts at the playhead, on the first sound track with room for it.
@@ -23,10 +24,7 @@ pub fn drop_sound(
     let start = start.round().max(0.0);
     let hit = snap.and_then(|snap| snap.nearest([start, start + length]));
     let frame = hit.map_or(start, |hit| (start + hit.shift).max(0.0));
-    let lane = match drop {
-        Drop::Lane(lane) => board.lanes.get(lane).map(|lane| lane.id()),
-        Drop::Above | Drop::Below => None,
-    };
+    let lane = media_lane(board, drop);
     let Added { plan, item, start } = board.desk().drop_library_sound(sound, frame, lane)?;
     let snapped = hit.filter(|_| start == frame).map(|hit| hit.at);
     let landing = Plan::landing(board, plan)?;

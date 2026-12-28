@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use uncut_compat::number::{round, to_fixed};
 use uncut_model::timeline::main_end;
 use uncut_model::{
@@ -9,7 +11,7 @@ use super::desk::Desk;
 use super::fields::{Fields, NewTrack};
 use super::pairs::{inserted_clips, with_sound_pairs};
 use super::place::{IMAGE_SECONDS, MediaPart, PlaceAt, place_media};
-use super::room::{Busy, is_free};
+use super::room::is_free;
 use super::{Plan, Planned};
 use crate::arrange::{taken_ids, unique_id};
 use crate::source::known_length;
@@ -273,8 +275,33 @@ impl Desk {
         ))
     }
 
+    /// Where files that aren't in the project yet would start: only what they are is known.
+    pub fn start_of_files(
+        &self,
+        kind: MediaKind,
+        frame: Frame,
+        track: Option<&str>,
+    ) -> Planned<Frame> {
+        let probe = MediaProbe {
+            frames: Some(1.0),
+            has_audio: Some(true),
+            ..MediaProbe::new()
+        };
+        let mut media = Media::new("file".to_owned(), kind, "File".to_owned(), String::new());
+        media.probe = Some(probe);
+        let at = PlaceAt {
+            track,
+            ..PlaceAt::frame(frame)
+        };
+        let placement = place_media(self.project(), &[&media], at, &mut HashSet::new())?;
+        Ok(placement
+            .placed
+            .first()
+            .map_or(frame, |placed| placed.start))
+    }
+
     /// Adds a sound from the library where a drag lets it go: on the track under it when that has
-    /// room about there, else on a free one. Music still ends with the video when it starts before its end.
+    /// room there, else on the next free one. Music still ends with the video when it starts before its end.
     pub fn drop_library_sound(
         &self,
         sound: &LibrarySound,
@@ -303,7 +330,7 @@ impl Desk {
         let frames = self.library_length(sound, frame, frames).unwrap_or(frames);
         let part = MediaPart { from: 0.0, frames };
         let at = PlaceAt {
-            track: track.filter(|track| self.has_room_near(track, frame, frames)),
+            track,
             part: Some(part),
             ..PlaceAt::frame(frame)
         };
@@ -313,18 +340,6 @@ impl Desk {
         ops.extend(placement.ops);
         let summary = format!("Add {} to the timeline", sound.name);
         Ok(self.added(ops, summary, placed.item, placed.start))
-    }
-
-    /// Whether a sound track takes this length no further away than it is long. What isn't a sound
-    /// track, or is locked, answers for itself.
-    fn has_room_near(&self, track: &str, frame: Frame, length: Frame) -> bool {
-        let mut tracks = self.project().tracks.iter();
-        let track = tracks.find(|other| other.id == track);
-        track.is_none_or(|track| {
-            let answers = track.kind != TrackKind::Audio || track.locked == Some(true);
-            let nearest = || Busy::new(track, None).nearest_free(frame, length);
-            answers || (nearest() - frame).abs() <= length
-        })
     }
 
     /// The media that came from an entry of the library.
@@ -374,7 +389,7 @@ fn new_sound(sound: &LibrarySound, id: &str, path: &str, frames: Frame) -> Objec
 }
 
 /// "m-" and the words of the name, numbered when that is taken.
-fn media_id(name: &str, taken: &std::collections::HashSet<Id>) -> Id {
+fn media_id(name: &str, taken: &HashSet<Id>) -> Id {
     let name = name.to_lowercase();
     let words = name.split(|character: char| !character.is_ascii_alphanumeric());
     let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();

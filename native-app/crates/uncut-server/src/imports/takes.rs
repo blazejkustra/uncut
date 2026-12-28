@@ -2,7 +2,6 @@
 //! onto its timeline, in one edit.
 
 use std::collections::HashSet;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -98,7 +97,7 @@ impl NewTake {
                 )
             })?;
             if has_matched {
-                let _ = fs::remove_file(canvas::marker(&opening.folder));
+                canvas::settle(&opening.folder);
             }
             let revision = edit.map(|(revision, _)| revision);
             Ok(added.map(|added| (added, parts, take, revision)))

@@ -11,7 +11,8 @@ use super::{Plan, Planned, placed, reset_box};
 
 pub fn put_on_main(board: &Board, id: &str) -> Planned {
     let put = board.desk().put_on_main(id, None)?;
-    Ok(Plan::from(put.plan).selecting(vec![put.item]))
+    let plan = Plan::from(put.plan).moving_the_rest();
+    Ok(plan.selecting(vec![put.item]))
 }
 
 pub fn fit_to_video(board: &Board, id: &str) -> Planned {

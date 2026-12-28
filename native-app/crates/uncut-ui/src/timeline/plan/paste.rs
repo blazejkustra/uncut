@@ -9,7 +9,8 @@ use super::super::board::Board;
 use super::{Plan, Planned};
 
 fn put(board: &Board, pasted: Pasted) -> Planned {
-    Ok(Plan::landing(board, pasted.plan)?.selecting(pasted.items))
+    let landing = Plan::landing(board, pasted.plan)?;
+    Ok(landing.moving_the_rest().selecting(pasted.items))
 }
 
 /// Items go to their own track while it is free there, else to another of its kind, else to a new

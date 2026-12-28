@@ -1,7 +1,6 @@
 //! Files that Uncut made in the project's folder, on their way into its media.
 
 use std::collections::HashSet;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -114,7 +113,7 @@ impl Adoption {
                 (ops, summary)
             })?;
             if has_matched {
-                let _ = fs::remove_file(canvas::marker(&opening.folder));
+                canvas::settle(&opening.folder);
             }
             if let Some(added) = &mut added {
                 added.edit = edit;

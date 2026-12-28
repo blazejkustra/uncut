@@ -171,6 +171,10 @@ impl Imports {
                 let toast = Toast::new(format).of(&job.project_dir);
                 Popups::toast(toast, window, cx);
             }
+            let note = job.result.as_ref().and_then(|result| result.note.clone());
+            if let Some(note) = note {
+                Popups::toast(Toast::new(note).of(&job.project_dir), window, cx);
+            }
             if let Some(toast) = outcome(job) {
                 Popups::toast(toast, window, cx);
             }

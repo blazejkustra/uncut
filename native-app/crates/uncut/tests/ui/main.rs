@@ -17,6 +17,7 @@ mod cropping;
 mod curves;
 mod cuts;
 mod devices;
+mod edits;
 mod effects;
 mod ended;
 mod export;

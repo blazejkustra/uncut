@@ -5,15 +5,15 @@ use uncut_model::Id;
 use uncut_protocol::{DropPlace, Import};
 
 use super::{Lanes, import_from_this_mac, names_of};
-use crate::parts::go_home;
+use crate::parts::{Popups, Toast, go_home};
 use crate::preferences::new_lengths;
 use crate::shell::{import_this_link, link_of};
 use crate::sounds::Goes;
 use crate::timeline::applied::Applied;
-use crate::timeline::board::LaneKind;
 use crate::timeline::cuts::{cut_near, put_on_cut};
 use crate::timeline::drag::drop_at;
 use crate::timeline::incoming::{Incoming, SoundDrag, What};
+use crate::timeline::plan::media_lane;
 
 impl Lanes {
     /// Something from elsewhere is held over the lanes, or left them.
@@ -127,14 +127,23 @@ impl Lanes {
         cx: &mut Context<Self>,
     ) {
         let at = self.local(window.mouse_position(), cx);
-        let snapped = self.incoming.take();
-        let snapped = snapped.and_then(|incoming| incoming.good_plan()?.snapped);
+        let plan = self.incoming.take().and_then(|incoming| incoming.plan);
+        if let Some(Err(reason)) = &plan {
+            let news = format!("{reason} The files go to the media.");
+            Popups::toast(Toast::new(news), window, cx);
+        }
+        let snapped = plan.and_then(|plan| plan.ok()?.snapped);
         let frame = snapped.unwrap_or_else(|| self.scale(cx).frame(at.0).round());
-        let lane = self.board(cx).and_then(|board| {
-            let lane = &board.lanes[self.rows(&board, cx).at(at.1)?];
-            (lane.kind != LaneKind::Text).then(|| lane.track.id.clone())
+        let track = self.board(cx).and_then(|board| {
+            let drop = drop_at(&self.rows(&board, cx), at.1);
+            media_lane(&board, drop).map(str::to_string)
         });
-        let place = Some(DropPlace { frame, track: lane });
+        let leaves_overlays = (!self.models.stage.read(cx).linking).then_some(true);
+        let place = Some(DropPlace {
+            frame,
+            track,
+            leaves_overlays,
+        });
         self.models
             .session
             .update(cx, |session, cx| session.preview(None, cx));

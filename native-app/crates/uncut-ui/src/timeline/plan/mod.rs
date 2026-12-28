@@ -42,7 +42,9 @@ use uncut_model::{Id, Op, Project};
 use super::board::{At, Board, Place, name_of};
 
 pub use aligning::{Side, align_in_picture};
-pub use arrange::{add_media, drop_media, is_generated, place_of_added};
+pub use arrange::{
+    add_media, drop_media, is_generated, media_lane, place_of_added, start_of_files,
+};
 pub use boxes::{
     has_place, is_keyed, key_value, keys_of, property_of, reset_box, set_box, set_fit,
     set_zooms_inside, toggle_key, zooms_inside,
@@ -172,24 +174,44 @@ impl Plan {
         }
     }
 
+    /// The clips of the main track may play elsewhere after it.
+    fn moving_the_rest(self) -> Self {
+        Self {
+            moves_footage: true,
+            ..self
+        }
+    }
+
+    fn noting(self, note: Option<String>) -> Self {
+        let notes = self.note.iter().map(SharedString::to_string).chain(note);
+        let notes: Vec<_> = notes.collect();
+        Self {
+            note: (!notes.is_empty()).then(|| notes.join(" ").into()),
+            ..self
+        }
+    }
+
     /// The plan with what lies over the main track following its footage.
     pub fn with_overlays(&self, board: &Board) -> Self {
         let plan = core::Plan {
             ops: self.ops.clone(),
             summary: self.summary.clone(),
         };
-        let plan = board.desk().with_overlays(plan);
+        let core::Followed { plan, left } = board.desk().following(plan);
         let moved = match self.places.is_empty() {
             true => Ok(Self::from(plan)),
             false => Self::landing(board, plan),
         };
         moved.map_or_else(
             |_| self.clone(),
-            |moved| Self {
-                snapped: self.snapped,
-                select: self.select.clone(),
-                note: self.note.clone(),
-                ..moved
+            |moved| {
+                Self {
+                    snapped: self.snapped,
+                    select: self.select.clone(),
+                    note: self.note.clone(),
+                    ..moved
+                }
+                .noting(left.sentence())
             },
         )
     }

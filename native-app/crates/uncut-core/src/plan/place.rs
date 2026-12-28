@@ -6,7 +6,7 @@ use uncut_model::{Frame, Id, Item, ItemType, Media, MediaKind, Op, Project, Trac
 
 use super::fields::Fields;
 use super::lanes::Lanes;
-use super::room::{Busy, slot_at};
+use super::room::{is_free, slot_at};
 use super::{Planned, drop_transitions};
 use crate::source::known_length;
 
@@ -72,6 +72,33 @@ pub fn item_type_for(media: &Media, kind: TrackKind) -> Option<ItemType> {
     }
 }
 
+/// What to say when videos came without their pictures.
+pub fn only_sound_note(media: &[&Media], ops: &[Op]) -> Option<String> {
+    let inserted = |media: &Media, item_type: ItemType| {
+        ops.iter().any(|op| {
+            let Op::InsertItem(op) = op else {
+                return false;
+            };
+            let has = |key: &str, value: &str| op.item.get(key).is_some_and(|it| it == value);
+            has("media", &media.id) && has("type", item_type.as_str())
+        })
+    };
+    let is_only_sound = |media: &&&Media| {
+        media.kind == MediaKind::Video
+            && inserted(media, ItemType::Audio)
+            && !inserted(media, ItemType::Clip)
+    };
+    let mut names = media.iter().filter(is_only_sound).map(|media| &media.name);
+    let first = names.next()?;
+    let (whose, its) = match names.count() {
+        0 => (first.clone(), "its picture"),
+        more => (format!("{first} and {more} more"), "their pictures"),
+    };
+    Some(format!(
+        "Only the sound of {whose} was added. Drop on V1 to bring {its} too."
+    ))
+}
+
 /// The length a media gets on the timeline. None when nobody knows how long it is.
 pub fn placed_length(media: &Media, fps: f64, image_seconds: f64) -> Option<Frame> {
     if media.kind == MediaKind::Image {
@@ -80,8 +107,10 @@ pub fn placed_length(media: &Media, fps: f64, image_seconds: f64) -> Option<Fram
     known_length(media).map(f64::floor)
 }
 
-/// Puts media on the timeline one after another from a frame on. On the track asked for they take
-/// the slot or the free place nearest to there. Without one a sound goes on the first audio track
+/// Puts media on the timeline one after another from a frame on. On the main track they take the
+/// slot nearest to there. On another one they start at the frame, or do so on the next track with
+/// room when it has none. The first video of a film brings its picture wherever it is dropped.
+/// Without a track a sound goes on the first audio track
 /// with room, a picture on the main track when that is empty, else on the nearest one above it with
 /// room, and a new track is made when there is none. `taken`: every id in use, which gets the new
 /// ones.
@@ -107,7 +136,13 @@ pub fn place_media(
             track.name
         ));
     }
+    let main = project.main_track();
+    let is_film_empty = main.is_some_and(|main| main.items.is_empty());
     for media in media {
+        let target = target.filter(|track| {
+            let loses_picture = track.kind == TrackKind::Audio && media.kind == MediaKind::Video;
+            !(is_film_empty && loses_picture)
+        });
         let length = match at.part {
             Some(part) => Some(part.frames).filter(|frames| *frames != 0.0),
             None => placed_length(media, project.canvas.fps, at.image_seconds),
@@ -137,7 +172,7 @@ impl Placing<'_> {
     fn place(&mut self, media: &Media, target: Option<&Track>, from: Frame, length: Frame) {
         let wanted = target.and_then(|track| Some((track, item_type_for(media, track.kind)?)));
         let (track, item_type) = match wanted {
-            Some((track, item_type)) => (track.id.clone(), item_type),
+            Some((track, item_type)) => (self.track_with_room(track, length), item_type),
             None if media.kind == MediaKind::Audio => {
                 (self.track_for(TrackKind::Audio, length), ItemType::Audio)
             }
@@ -165,6 +200,20 @@ impl Placing<'_> {
             track,
             start,
         });
+    }
+
+    fn track_with_room(&mut self, track: &Track, length: Frame) -> Id {
+        let now = self.lanes.find(&track.id);
+        let has_room = |track: &Track| track.is_main() || is_free(track, self.cursor, length);
+        if now.is_some_and(|track| has_room(track)) {
+            return track.id.clone();
+        }
+        if let Some(next) = self.lanes.next_free(&track.id, self.cursor, length) {
+            return next.id.clone();
+        }
+        let (op, id) = self.lanes.add_beside(&track.id, self.taken);
+        self.answer.ops.push(op);
+        id
     }
 
     fn track_for(&mut self, kind: TrackKind, length: Frame) -> Id {
@@ -197,10 +246,7 @@ impl Placing<'_> {
     }
 
     fn insert_beside(&mut self, track: &str, item: Item) -> Frame {
-        let busy = self.lanes.find(track).map(|track| Busy::new(track, None));
-        let start = busy
-            .unwrap_or_default()
-            .nearest_free(self.cursor, item.duration);
+        let start = self.cursor;
         let op = media_fields(&item).number("start", start).insert_on(track);
         self.answer.ops.push(op);
         let item = Item {

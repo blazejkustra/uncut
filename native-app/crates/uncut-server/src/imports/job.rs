@@ -1,5 +1,4 @@
 use std::collections::{HashMap, HashSet};
-use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -7,7 +6,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 
 use serde_json::{Value, json};
-use uncut_core::plan::with_sound_pairs;
 use uncut_core::subtitles::SubtitleFormat;
 use uncut_media::probe::{Probe, check_path, describe_failure, probe_file, project_probe};
 use uncut_media::tools::Tools;
@@ -81,6 +79,7 @@ struct Imported {
     timeline: Option<ImportedTimeline>,
     /// Taken from the first video.
     canvas: Option<CanvasSize>,
+    note: Option<String>,
 }
 
 /// What didn't come in, with the places in the list.
@@ -180,6 +179,7 @@ impl Importer {
                 subtitles: (!subtitles.is_empty()).then_some(subtitles),
                 timeline: imported.timeline,
                 canvas: imported.canvas,
+                note: imported.note,
                 skipped: in_order(left.skipped),
                 failed: in_order(left.failed),
             });
@@ -237,7 +237,9 @@ impl Importer {
             let turn = wishes.turn.as_ref().map(|asked| asked.turn.as_str());
             imported.edit = desk.edit_in(&opening, turn, |project, folder| {
                 let plan = Plan::new(project, folder, found, &wishes, &mut left);
-                let edit = (plan.ops(project), plan.summary());
+                let (ops, note) = plan.ops(project);
+                imported.note = note;
+                let edit = (ops, plan.summary());
                 has_matched = plan.canvas.is_some();
                 let canvas = plan.canvas.as_ref().filter(|_| plan.timeline.is_none());
                 imported.canvas = canvas.map(size_of);
@@ -248,7 +250,7 @@ impl Importer {
                 edit
             })?;
             if has_matched {
-                let _ = fs::remove_file(canvas::marker(&opening.folder));
+                canvas::settle(&opening.folder);
             }
             Ok((imported, left))
         });
@@ -460,7 +462,7 @@ impl Plan {
         }
     }
 
-    fn ops(&self, project: &Arc<Project>) -> Vec<Value> {
+    fn ops(&self, project: &Arc<Project>) -> (Vec<Value>, Option<String>) {
         let canvas = self.canvas.as_ref();
         let canvas = canvas.map(
             |canvas| json!({ "op": "update_project", "set": { "canvas": canvas.to_value() } }),
@@ -473,13 +475,13 @@ impl Plan {
         let ops = canvas.into_iter().chain(media).chain(subtitles);
         let ops = ops.chain(luts::op(project, &self.luts)).chain(timeline);
         let Some(dropped) = &self.dropped else {
-            return ops.collect();
+            return (ops.collect(), None);
         };
-        let mut ops: Vec<Op> = ops.filter_map(|op| Op::from_value(op).ok()).collect();
-        ops.extend(dropped.ops.iter().cloned());
+        let ops = ops.filter_map(|op| Op::from_value(op).ok()).collect();
         let shaped = shaped(project, self.canvas.as_ref());
-        let ops = with_sound_pairs(&shaped, ops, &dropped.clips);
-        ops.iter().map(JsonField::to_value).collect()
+        let placed = dropped.after(&shaped, ops);
+        let ops = placed.ops.iter().map(JsonField::to_value);
+        (ops.collect(), placed.note)
     }
 
     fn summary(&self) -> String {

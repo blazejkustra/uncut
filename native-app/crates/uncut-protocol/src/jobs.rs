@@ -21,6 +21,9 @@ pub struct DropPlace {
     pub frame: Frame,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub track: Option<Id>,
+    /// What stands over later clips of the main track doesn't move along with them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leaves_overlays: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -72,6 +75,9 @@ pub struct ImportResult {
     /// The format that the project took from its first video.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub canvas: Option<CanvasSize>,
+    /// What else the user should know about how the files came.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     pub skipped: Vec<SkippedFile>,
     pub failed: Vec<FailedFile>,
 }

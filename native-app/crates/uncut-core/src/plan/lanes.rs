@@ -44,17 +44,52 @@ impl Lanes {
         })
     }
 
+    /// The next track with room when this one has none: for a sound one below it, else any that is
+    /// heard, for a picture the nearest one above it.
+    pub fn next_free(&self, from: &str, start: Frame, duration: Frame) -> Option<&Arc<Track>> {
+        let index = self.index_of(from)?;
+        let kind = self.0[index].kind;
+        if kind == TrackKind::Audio {
+            let is_below = |track: &Track| self.index_of(&track.id) > Some(index);
+            return free_audio_track(&self.0, start, duration, is_below)
+                .or_else(|| self.free(kind, start, duration));
+        }
+        let mut above = self.0[..index].iter().rev();
+        above.find(|track| {
+            track.kind == kind && track.locked != Some(true) && is_free(track, start, duration)
+        })
+    }
+
+    fn index_of(&self, id: &str) -> Option<usize> {
+        self.0.iter().position(|track| track.id == id)
+    }
+
+    /// Adds a track for what has no room on this one: a sound one at the bottom, a picture one
+    /// right over it.
+    pub fn add_beside(&mut self, track: &str, taken: &mut HashSet<Id>) -> (Op, Id) {
+        let index = self.index_of(track).unwrap_or(0);
+        let kind = self.0.get(index).map_or(TrackKind::Audio, |it| it.kind);
+        match kind {
+            TrackKind::Audio => self.add(kind, taken),
+            _ => self.add_at(index, kind, taken),
+        }
+    }
+
     /// Adds a track, a sound one at the bottom and a picture one right above the main track.
     pub fn add(&mut self, kind: TrackKind, taken: &mut HashSet<Id>) -> (Op, Id) {
+        let index = match kind {
+            TrackKind::Audio => self.0.len(),
+            TrackKind::Video | TrackKind::Text => self.main_index().unwrap_or(0),
+        };
+        self.add_at(index, kind, taken)
+    }
+
+    fn add_at(&mut self, index: usize, kind: TrackKind, taken: &mut HashSet<Id>) -> (Op, Id) {
         let names = self.0.iter().map(|track| track.name.as_str());
         let new = NewTrack {
             name: free_name(names, track_name(kind)),
             id: unique_id(track_id_base(kind), taken),
             kind,
-        };
-        let index = match kind {
-            TrackKind::Audio => self.0.len(),
-            TrackKind::Video | TrackKind::Text => self.main_index().unwrap_or(0),
         };
         let op = new.at(index);
         let track = Track::new(new.id.clone(), kind, new.name, Vec::new());

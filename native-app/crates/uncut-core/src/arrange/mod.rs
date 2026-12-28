@@ -20,8 +20,9 @@ pub use follow::{link_lines, with_links};
 pub(crate) use follow::{named_item, refusal, try_with_links, without_number};
 pub use gaps::{Placement, gap_ops, shift_main_items};
 pub(crate) use gaps::{clear_transition, keep_places, pass_on_gaps, update_item};
+pub(crate) use make_room::move_away;
 pub use retime::retime_set;
-pub(crate) use round::has_same_ramp;
+pub(crate) use round::{Taken, has_same_ramp};
 pub(crate) use spans::link_set;
 
 use crate::edit::{EditError, apply_unchecked};

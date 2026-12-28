@@ -31,6 +31,16 @@ pub fn is_image_path(path: &Path) -> bool {
     has_extension(path, &IMAGE_EXTENSIONS)
 }
 
+/// What a file is by its name.
+pub fn kind_by_name(path: &Path) -> Option<MediaKind> {
+    match path {
+        _ if has_extension(path, &VIDEO_EXTENSIONS) => Some(MediaKind::Video),
+        _ if has_extension(path, &AUDIO_EXTENSIONS) => Some(MediaKind::Audio),
+        _ if is_image_path(path) => Some(MediaKind::Image),
+        _ => None,
+    }
+}
+
 fn has_extension(path: &Path, extensions: &[&str]) -> bool {
     let extension = path.extension().and_then(|extension| extension.to_str());
     extension.is_some_and(|extension| {
