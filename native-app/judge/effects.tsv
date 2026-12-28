@@ -278,7 +278,7 @@ effect-smaller-blur	3	effect	effects-smaller	meant: a blur goes up to the edge o
 effect-smaller-sharpen	9	effect	effects-smaller
 effect-smaller-glow	15	effect	effects-smaller	meant: a glow shows at its default, the TypeScript app leaves it faint
 effect-smaller-rgb-split	21	effect	effects-smaller
-effect-smaller-pixelate	27	effect	effects-smaller
+effect-smaller-pixelate	27	effect	effects-smaller	meant: a small picture shows the blocks of the export made smaller, the TypeScript app makes them of whole small pixels
 effect-smaller-shake	33	effect	effects-smaller
 effect-smaller-grain	39	effect	effects-smaller	meant: grain speckles the colours under it, the TypeScript app lays a grey veil over them
 effect-smaller-letterbox	45	effect	effects-smaller
