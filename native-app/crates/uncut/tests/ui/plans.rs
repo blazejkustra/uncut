@@ -38,6 +38,11 @@ fn rewrite(app: &mut App, role: &str, name: &str, place: usize, words: &str) {
     app.write(words);
 }
 
+fn value_of(app: &mut App, name: &str, place: usize) -> Value {
+    let fields = app.tree().into_iter().filter(|node| node["name"] == name);
+    fields.collect::<Vec<_>>()[place]["value"].clone()
+}
+
 /// The fake reads the file as soon as it is there, so it has to be whole then.
 fn play(path: &Path, steps: &Value) {
     let aside = path.with_extension("part");
@@ -140,6 +145,59 @@ fn a_storyboard_and_a_brief_are_changed_by_hand_while_the_agent_works() {
     app.until("the brief at the agent", |_| {
         told_of(&studio, "No voice-over")
     });
+    until(&mut app, "the end", is_idle);
+}
+
+#[test]
+fn a_draft_is_kept_when_the_agent_writes_a_newer_plan() {
+    let studio = Studio::new(&json!([]));
+    let go = studio.place.path().join("go.json");
+    let more = studio.place.path().join("more.json");
+    let propose = |plan: Value| json!({ "tool": "storyboard_propose", "args": plan });
+    let plan = json!([[propose(storyboard()), { "await": go }]]);
+    fs::write(studio.place.path().join("plan.json"), plan.to_string()).unwrap();
+    let mut app = studio.open();
+    ready(&mut app);
+    say(&mut app, "Make a film of my road trip");
+    app.until("the storyboard", |app| {
+        app.says_now("Storyboard with 3 shots")
+    });
+    app.press("Plan");
+    app.press("Edit the shots");
+    let name = "Name of the shot";
+    rewrite(&mut app, "AXTextField", name, 1, "The harbour");
+    assert!(app.find("Look at it").is_none());
+
+    let mut newer = storyboard();
+    newer["beats"][0]["title"] = json!("The airport");
+    play(&go, &json!([propose(newer), { "await": more }]));
+    app.until("the news", |app| app.find("Look at it").is_some());
+    app.picture("plan-newer");
+    assert_eq!(value_of(&mut app, name, 1), "The harbour");
+    app.press("Look at it");
+    app.until("the newer plan", |app| app.says_now("The airport, "));
+    assert!(app.find("Edit the shots").is_none());
+    app.picture("plan-newer-seen");
+    app.resize(960, 640);
+    app.picture("plan-newer-seen-960");
+    app.press("Back to my draft");
+    app.wait();
+    app.picture("plan-newer-960");
+    assert_eq!(value_of(&mut app, name, 1), "The harbour");
+    app.resize(1440, 900);
+    reach(&mut app, "Save the shots", 585.0);
+    app.press("Save the shots");
+    until(&mut app, "the user's plan", |state| {
+        state["chat"]["planIsUsers"] == true
+    });
+    let saved = planned(&studio);
+    let beats = saved["beats"].as_array().unwrap().iter();
+    let titles: Vec<_> = beats.map(|beat| &beat["title"]).collect();
+    assert_eq!(titles, ["The road", "The harbour", "The evening"]);
+    assert_eq!(saved["beats"][0]["assets"], json!(["shot.mp4 (4 s, bars)"]));
+    app.wait();
+    assert!(app.find("Look at it").is_none());
+    play(&more, &json!([read()]));
     until(&mut app, "the end", is_idle);
 }
 

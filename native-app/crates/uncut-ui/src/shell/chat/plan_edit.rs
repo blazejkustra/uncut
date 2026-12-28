@@ -122,8 +122,8 @@ impl Editing {
         Self { before, rows, note }
     }
 
-    /// The shots one after another, or None while they are as they were.
-    pub fn beats(&self, cx: &App) -> Option<Vec<EditedBeat>> {
+    /// The shots one after another.
+    fn rows(&self, cx: &App) -> Vec<EditedBeat> {
         let before = &self.before;
         let mut at = before.first().map_or(0.0, |beat| beat.start);
         let beats = self.rows.iter().map(|row| {
@@ -139,7 +139,12 @@ impl Editing {
                 what: row.what.read(cx).value().trim().to_string(),
             }
         });
-        let beats: Vec<_> = beats.collect();
+        beats.collect()
+    }
+
+    /// The same, or None while they are as they were.
+    pub fn beats(&self, cx: &App) -> Option<Vec<EditedBeat>> {
+        let (before, beats) = (&self.before, self.rows(cx));
         let is_same = beats.len() == before.len()
             && beats.iter().zip(before).all(|(new, old)| {
                 let is_as_long = tenths(new.end - new.start) == tenths(old.end - old.start);
@@ -158,7 +163,7 @@ fn tenths(seconds: f64) -> f64 {
 
 impl PlanPage {
     fn change_rows(&mut self, change: impl FnOnce(&mut Vec<Row>), cx: &mut Context<Self>) {
-        if let Some(editing) = &mut self.editing {
+        if let Some(editing) = &mut self.draft.shots {
             change(&mut editing.rows);
         }
         cx.notify();
@@ -324,10 +329,14 @@ impl PlanPage {
     }
 
     fn save_shots(&mut self, cx: &mut Context<Self>) {
-        if let Some(editing) = &self.editing {
+        if let Some(editing) = &self.draft.shots {
+            let is_behind = self.is_behind(cx);
             let note = editing.note.read(cx).value().trim().to_string();
             self.models.talk.read(cx).order(Order::Storyboard {
-                beats: editing.beats(cx),
+                beats: match is_behind {
+                    true => Some(editing.rows(cx)),
+                    false => editing.beats(cx),
+                },
                 note: (!note.is_empty()).then_some(note),
             });
         }
@@ -335,7 +344,7 @@ impl PlanPage {
     }
 
     fn close_shots(&mut self, cx: &mut Context<Self>) {
-        self.editing = None;
-        cx.notify();
+        self.draft.shots = None;
+        self.end_draft(cx);
     }
 }

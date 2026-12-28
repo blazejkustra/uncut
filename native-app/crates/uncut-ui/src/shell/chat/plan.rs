@@ -1,5 +1,6 @@
 //! The brief and the storyboard at reading size, over the viewer.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::{
@@ -17,17 +18,62 @@ use crate::agent::{Beat, Plan, Still};
 use crate::assets::Icon;
 use crate::desk::Models;
 use crate::number::clock;
-use crate::parts::{Button, Look as _, Scrollbar, ring, thumbnail, words};
+use crate::parts::{Button, Look as _, Notice, Scrollbar, ring, thumbnail, words};
+use crate::session::Switched;
 use crate::theme;
 
 const COLUMN: f32 = 620.0;
 const SHOT: (f32, f32) = (128.0, 72.0);
 
+/// What the user changes, kept until it is saved or cancelled.
+#[derive(Default)]
+pub(super) struct Draft {
+    /// The plan it began with. The agent may write another one meanwhile.
+    of: Option<Arc<Plan>>,
+    pub shots: Option<Editing>,
+    pub brief: Option<BriefForm>,
+    /// The newer plan shows in the place of the draft.
+    is_put_aside: bool,
+}
+
 pub struct PlanPage {
     pub(super) models: Models,
-    pub(super) editing: Option<Editing>,
-    pub(super) brief: Option<BriefForm>,
+    pub(super) draft: Draft,
+    /// The project the page is about, and the drafts of the others that were open.
+    dir: Option<String>,
+    drafts: HashMap<String, Draft>,
     scroll: ScrollHandle,
+}
+
+fn dir_of(models: &Models, cx: &App) -> Option<String> {
+    let open = models.session.read(cx).open();
+    open.map(|open| open.snapshot.dir.clone())
+}
+
+fn say_the_same(one: &[Beat], other: &[Beat]) -> bool {
+    let said = |beat: &Beat| (beat.title.clone(), beat.what.clone(), beat.start, beat.end);
+    one.iter().map(said).eq(other.iter().map(said))
+}
+
+impl Draft {
+    fn is_open(&self) -> bool {
+        self.shots.is_some() || self.brief.is_some()
+    }
+
+    /// Whether the agent changed what the draft began with.
+    fn is_behind(&self, now: &Plan) -> bool {
+        self.of.as_ref().is_some_and(|of| {
+            let has_other_shots = !say_the_same(&of.beats, &now.beats);
+            let has_other_brief = of.facts != now.facts;
+            self.shots.is_some() && has_other_shots || self.brief.is_some() && has_other_brief
+        })
+    }
+
+    fn end(&mut self) {
+        if !self.is_open() {
+            *self = Self::default();
+        }
+    }
 }
 
 fn place((width, height): (f32, f32)) -> Div {
@@ -95,29 +141,108 @@ impl PlanPage {
         cx.observe(&models.talk, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.pictures, |_, _, cx| cx.notify())
             .detach();
+        cx.subscribe(&models.session, |this, _, _: &Switched, cx| this.switch(cx))
+            .detach();
         Self {
+            dir: dir_of(&models, cx),
             models,
-            editing: None,
-            brief: None,
+            draft: Draft::default(),
+            drafts: HashMap::new(),
             scroll: ScrollHandle::new(),
         }
     }
 
-    fn edit_button(plan: &Plan, cx: &mut Context<Self>) -> Option<Button> {
+    fn switch(&mut self, cx: &mut Context<Self>) {
+        let left = std::mem::take(&mut self.draft);
+        if let Some(dir) = self.dir.take().filter(|_| left.is_open()) {
+            self.drafts.insert(dir, left);
+        }
+        self.dir = dir_of(&self.models, cx);
+        let own = self.dir.as_ref().and_then(|dir| self.drafts.remove(dir));
+        self.draft = own.unwrap_or_default();
+        cx.notify();
+    }
+
+    pub(super) fn is_behind(&self, cx: &App) -> bool {
+        let plan = self.models.talk.read(cx).state().plan.as_ref();
+        plan.is_some_and(|plan| self.draft.is_behind(plan))
+    }
+
+    pub(super) fn begin_draft(&mut self, of: Arc<Plan>, cx: &mut Context<Self>) {
+        self.draft.of = Some(of);
+        cx.notify();
+    }
+
+    pub(super) fn end_draft(&mut self, cx: &mut Context<Self>) {
+        self.draft.end();
+        cx.notify();
+    }
+
+    /// What the page shows: a draft stays with the plan it is about.
+    fn shown(&self, cx: &App) -> Option<Arc<Plan>> {
+        let now = self.models.talk.read(cx).state().plan.clone();
+        let keeps_its_own = match &now {
+            Some(_) => self.is_behind(cx) && !self.draft.is_put_aside,
+            None => self.draft.is_open(),
+        };
+        if keeps_its_own {
+            self.draft.of.clone()
+        } else {
+            now
+        }
+    }
+
+    /// Whether the page only shows the agent's newer plan.
+    fn is_looking(&self, cx: &App) -> bool {
+        self.draft.is_put_aside && self.is_behind(cx)
+    }
+
+    /// The parts of the plan can become fields.
+    pub(super) fn can_edit(&self, cx: &App) -> bool {
+        !self.is_behind(cx)
+    }
+
+    fn news(&self, cx: &mut Context<Self>) -> Option<Notice> {
+        if !self.is_behind(cx) {
+            return None;
+        }
+        let is_looking = self.is_looking(cx);
+        let (text, does) = match is_looking {
+            true => (
+                "The agent's newer plan. Your draft is kept.",
+                "Back to my draft",
+            ),
+            false => (
+                "The agent has a newer plan. Your draft is kept.",
+                "Look at it",
+            ),
+        };
         let page = cx.entity();
-        let beats = plan.beats.clone();
+        let turn = Button::secondary("turn-plan", does).on_press(move |_, _, cx| {
+            page.update(cx, |page, cx| {
+                page.draft.is_put_aside = !is_looking;
+                page.scroll.set_offset(gpui::Point::default());
+                cx.notify();
+            });
+        });
+        Some(Notice::new("newer-plan", text).help(turn).beside())
+    }
+
+    fn edit_button(plan: &Arc<Plan>, cx: &mut Context<Self>) -> Option<Button> {
+        let page = cx.entity();
+        let of = plan.clone();
         let button = Button::secondary("edit-plan", "Edit the shots");
         let button = button.on_press(move |_, window, cx| {
             page.update(cx, |page, cx| {
-                page.editing = Some(Editing::new(beats.clone(), window, cx));
-                cx.notify();
+                page.draft.shots = Some(Editing::new(of.beats.clone(), window, cx));
+                page.begin_draft(of.clone(), cx);
             });
         });
         (!plan.beats.is_empty()).then_some(button)
     }
 
-    fn state_of(&self, plan: &Plan, cx: &App) -> String {
-        let edited = self.editing.as_ref().and_then(|it| it.beats(cx));
+    fn state_of(&self, plan: &Plan, editing: Option<&Editing>, cx: &App) -> String {
+        let edited = editing.and_then(|it| it.beats(cx));
         match edited.as_ref().and_then(|beats| beats.last()) {
             Some(last) => format!("Your version, {}", clock(last.end)),
             None if plan.is_users => "Changed by you".to_string(),
@@ -183,7 +308,9 @@ impl PlanPage {
     }
 
     fn page(&self, plan: &Arc<Plan>, cx: &mut Context<Self>) -> AnyElement {
-        let beats: Vec<_> = match &self.editing {
+        let editing = self.draft.shots.as_ref();
+        let editing = editing.filter(|_| !self.is_looking(cx));
+        let beats: Vec<_> = match editing {
             Some(editing) => self.edited_rows(editing, cx),
             None => {
                 let has_pictures = has_pictures(&self.models, &plan.beats, cx);
@@ -193,9 +320,10 @@ impl PlanPage {
                     .collect()
             }
         };
-        let state = self.state_of(plan, cx);
-        let edit = Self::edit_button(plan, cx).filter(|_| self.editing.is_none());
-        let save = self.editing.as_ref().map(|it| self.saving(it, cx));
+        let state = self.state_of(plan, editing, cx);
+        let can_edit = editing.is_none() && self.can_edit(cx);
+        let edit = can_edit.then(|| Self::edit_button(plan, cx)).flatten();
+        let save = editing.map(|it| self.saving(it, cx));
         let storyboard = div()
             .child(
                 div()
@@ -223,7 +351,10 @@ impl PlanPage {
             )
             .children(save)
             .into_any_element();
-        let brief = self.brief(plan, cx);
+        let form = self.draft.brief.as_ref();
+        let form = form.filter(|_| !self.is_looking(cx));
+        let brief = self.brief(plan, form, cx);
+        let news = self.news(cx);
         let storyboard = (!plan.beats.is_empty()).then_some(storyboard);
         div()
             .mx_auto()
@@ -235,6 +366,7 @@ impl PlanPage {
             .flex()
             .flex_col()
             .gap(px(24.0))
+            .children(news)
             .child(
                 words(plan.film.clone(), theme::DISPLAY, theme::TEXT)
                     .font_weight(theme::SEMIBOLD)
@@ -248,7 +380,7 @@ impl PlanPage {
 
 impl Render for PlanPage {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let plan = self.models.talk.read(cx).state().plan.clone();
+        let plan = self.shown(cx);
         let desk = self.models.desk.clone();
         let close = Button::icon("close-plan", Icon::Close, "Close the plan")
             .key("Esc")

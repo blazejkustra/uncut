@@ -1,5 +1,7 @@
 //! The brief of the film: what it says, and the same as fields that the user can change.
 
+use std::sync::Arc;
+
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Role, StatefulInteractiveElement as _, Styled as _, Window, div, px,
@@ -125,14 +127,19 @@ impl PlanPage {
         sound.into_iter().chain(skills).collect()
     }
 
-    pub(super) fn brief(&self, plan: &Plan, cx: &mut Context<Self>) -> AnyElement {
-        match &self.brief {
+    pub(super) fn brief(
+        &self,
+        plan: &Arc<Plan>,
+        form: Option<&BriefForm>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        match form {
             Some(form) => self.brief_fields(form, cx),
             None => self.brief_words(plan, cx),
         }
     }
 
-    fn brief_words(&self, plan: &Plan, cx: &mut Context<Self>) -> AnyElement {
+    fn brief_words(&self, plan: &Arc<Plan>, cx: &mut Context<Self>) -> AnyElement {
         let facts = plan.facts.iter().filter(|fact| fact.topic != Topic::Film);
         let rows = facts.filter_map(|fact| {
             let said = fact.in_words()?;
@@ -141,16 +148,17 @@ impl PlanPage {
         let rows = rows.chain(self.made_with(plan, cx));
         let rows: Vec<_> = rows.collect();
         let page = cx.entity();
-        let facts = plan.facts.clone();
+        let of = plan.clone();
         let edit = Button::quiet("edit-brief", "Edit the brief")
             .size(theme::SMALL)
             .on_press(move |_, window, cx| {
                 page.update(cx, |page, cx| {
-                    page.brief = Some(BriefForm::new(&facts, window, cx));
-                    cx.notify();
+                    page.draft.brief = Some(BriefForm::new(&of.facts, window, cx));
+                    page.begin_draft(of.clone(), cx);
                 });
             });
-        let edit = (!plan.facts.is_empty()).then(|| div().ml(px(-8.0)).flex().child(edit));
+        let can_edit = !plan.facts.is_empty() && self.can_edit(cx);
+        let edit = can_edit.then(|| div().ml(px(-8.0)).flex().child(edit));
         div()
             .flex()
             .flex_col()
@@ -169,7 +177,7 @@ impl PlanPage {
         let names = KINDS.map(|(_, name)| name);
         let kind = Select::new("brief-kind", "Kind", names, form.kind, move |at, _, cx| {
             page.update(cx, |page, cx| {
-                if let Some(form) = &mut page.brief {
+                if let Some(form) = &mut page.draft.brief {
                     form.kind = Some(at);
                 }
                 cx.notify();
@@ -197,7 +205,7 @@ impl PlanPage {
         });
         let save = Button::primary("save-brief", "Save the brief").on_press(move |_, _, cx| {
             page.update(cx, |page, cx| {
-                if let Some(form) = &page.brief {
+                if let Some(form) = &page.draft.brief {
                     let facts = form.facts(cx);
                     page.models.talk.read(cx).order(Order::Brief { facts });
                 }
@@ -213,7 +221,7 @@ impl PlanPage {
     }
 
     fn close_brief(&mut self, cx: &mut Context<Self>) {
-        self.brief = None;
-        cx.notify();
+        self.draft.brief = None;
+        self.end_draft(cx);
     }
 }

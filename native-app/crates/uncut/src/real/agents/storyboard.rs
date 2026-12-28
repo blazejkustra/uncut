@@ -23,9 +23,16 @@ fn is_the_same(shown: &Beat, beat: &StoryboardBeat) -> bool {
 /// The shots as the user has them, with what the agent said of those that were there.
 fn beats(edited: Vec<EditedBeat>, known: &[StoryboardBeat]) -> Vec<StoryboardBeat> {
     let beats = edited.into_iter().map(|beat| {
-        let old = beat.of.as_ref();
-        let old = old.and_then(|old| known.iter().find(|it| is_the_same(old, it)));
-        let old = old.cloned().unwrap_or_default();
+        let old = beat.of.map(|shown| {
+            let known = known.iter().find(|it| is_the_same(&shown, it));
+            known.cloned().unwrap_or_else(|| StoryboardBeat {
+                entry: shown.what,
+                sound: shown.sound,
+                assets: shown.assets,
+                ..StoryboardBeat::default()
+            })
+        });
+        let old = old.unwrap_or_default();
         let (entry, exit) = match seen_in(&old) == beat.what {
             true => (old.entry, old.exit),
             false => (beat.what, String::new()),
