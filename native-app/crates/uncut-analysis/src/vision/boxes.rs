@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 use uncut_core::clip_box::Rect;
-use uncut_core::vision::{Face, Faces};
+use uncut_core::vision::{Face, Faces, Sight};
 
 type Leads = Vec<(f64, Option<Rect>)>;
 
@@ -76,6 +76,26 @@ pub fn read_leads(path: &Path) -> Option<Leads> {
     })
 }
 
+/// The faces and the people at each moment.
+pub fn write_people(path: &Path, sights: &[Sight]) -> io::Result<()> {
+    let boxes = |areas: &[Rect]| areas.iter().map(boxed).collect::<Value>();
+    let each = sights
+        .iter()
+        .map(|sight| json!([sight.seconds, boxes(&sight.faces), boxes(&sight.people)]));
+    fs::write(path, Value::from(each.collect::<Vec<_>>()).to_string())
+}
+
+pub fn read_people(path: &Path) -> Option<Vec<Sight>> {
+    read_all(&read(path)?, |sight| {
+        Some(Sight {
+            seconds: sight.get(0)?.as_f64()?,
+            faces: read_all(sight.get(1)?, read_box)?,
+            people: read_all(sight.get(2)?, read_box)?,
+            salient: None,
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,5 +124,13 @@ mod tests {
         write_leads(&path, &leads).unwrap();
         assert_eq!(read_leads(&path), Some(leads));
         assert_eq!(read_faces(&path), None);
+        let sight = Sight {
+            seconds: 0.25,
+            faces: vec![area],
+            people: vec![area, area],
+            salient: None,
+        };
+        write_people(&path, std::slice::from_ref(&sight)).unwrap();
+        assert_eq!(read_people(&path), Some(vec![sight]));
     }
 }

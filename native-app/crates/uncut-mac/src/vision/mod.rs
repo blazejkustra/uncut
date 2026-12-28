@@ -26,7 +26,7 @@ use uncut_media::{
 use crate::decode::{NativePicture, video_reader};
 
 pub use faces::find_faces;
-pub use lead::find_leads;
+pub use lead::{find_leads, find_people};
 pub use matte::make_mattes;
 pub use people::are_people_in;
 pub use track::follow_object;

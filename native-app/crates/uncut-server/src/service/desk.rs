@@ -5,7 +5,9 @@ use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Value, json};
-use uncut_core::plan::{NewSize, resize_copy};
+use uncut_core::clip_box::Size;
+use uncut_core::people::SeenInMedia;
+use uncut_core::plan::{NewSize, keep_people, resize_copy};
 use uncut_engine::Outlines;
 use uncut_media::Cancel;
 use uncut_model::{JsonField, Media, Project};
@@ -77,10 +79,19 @@ pub(super) struct Opening {
     _known: Arc<()>,
 }
 
+/// The open project right after its canvas got another size.
+#[derive(Clone, Debug)]
+pub(crate) struct Reshaped {
+    pub opening: OpeningId,
+    pub revision: i64,
+    pub before: Size,
+    pub now: Size,
+}
+
 /// Names an opening of a project. Work that outlasts it is refused.
 #[derive(Clone, Debug)]
 pub(crate) struct OpeningId {
-    id: u64,
+    pub id: u64,
     pub folder: PathBuf,
 }
 
@@ -410,6 +421,47 @@ impl Desk {
         let open = opened(&mut self.open)?;
         open.session.edit(edit).map_err(refusals::of_session)?;
         Ok(publish(&self.shown, open))
+    }
+
+    /// Makes an edit, and says what the canvas was if that changed.
+    pub fn reshape(&mut self, edit: &Edit) -> Result<(ProjectSnapshot, Option<Reshaped>), Refusal> {
+        let before = self
+            .shown
+            .project()
+            .map(|open| Size::of_canvas(&open.project.canvas));
+        let snapshot = self.edit(edit)?;
+        let now = Size::of_canvas(&snapshot.project.canvas);
+        let reshaped = self
+            .opening()
+            .zip(before)
+            .filter(|(_, before)| *before != now);
+        let reshaped = reshaped.map(|(opening, before)| Reshaped {
+            opening,
+            revision: history::stored(snapshot.revision),
+            before,
+            now,
+        });
+        Ok((snapshot, reshaped))
+    }
+
+    /// Finishes a new shape with whoever was seen, unless the film has another one by now.
+    pub fn keep_people(&mut self, shape: &Reshaped, seen: &SeenInMedia) -> Result<(), Refusal> {
+        self.with_session(shape.opening.id, |session| {
+            if Size::of_canvas(&session.project().canvas) != shape.now {
+                return Ok(());
+            }
+            let plan = keep_people(session.project(), shape.before, seen);
+            if plan.ops.is_empty() {
+                return Ok(());
+            }
+            let edit = Edit {
+                summary: Some(plan.summary),
+                finishes: Some(shape.revision),
+                ..Edit::new(plan.ops.iter().map(JsonField::to_value).collect())
+            };
+            session.edit(&edit).map_err(refusals::of_session)?;
+            Ok(())
+        })?
     }
 
     /// Edits the project if it is still the same opening, for the user or as a part of an agent's

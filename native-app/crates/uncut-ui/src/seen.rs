@@ -9,8 +9,8 @@ use uncut_model::{Id, Item, ModuleUse};
 use uncut_protocol::{
     Client, DrawnBox, FoundFace, Nothing, ProxyPhase, ProxyState, ProxyStates, ProxyWait,
     PutBehind, Reframe, Subscription, TrackObject, TrackedItem, VisionBehind, VisionEdited,
-    VisionMode, VisionOutput, VisionPart, VisionReframe, VisionTrack, VisionTrackCancel, call,
-    subscribe,
+    VisionMode, VisionOutput, VisionPart, VisionPeopleCancel, VisionReframe, VisionTrack,
+    VisionTrackCancel, call, subscribe,
 };
 
 use crate::session::{Session, Switched};
@@ -156,6 +156,20 @@ impl SeenThings {
         Some(own.map_or_else(Told::soon, |(state, part)| Told::of(state, part.output)))
     }
 
+    /// How far looking for the people in all shots of the film is, or why it ended.
+    pub fn film(&self) -> Option<Told> {
+        let mut parts = self.parts();
+        let film = parts.find(|(_, part)| part.output == VisionOutput::Film);
+        film.map(|(state, part)| Told::of(state, part.output))
+    }
+
+    /// Stops it, or closes what it ended with.
+    pub fn cancel_film(&self, cx: &mut Context<Self>) {
+        let answer = call::<VisionPeopleCancel>(&self.client, Nothing {});
+        cx.background_spawn(async move { answer.await.ok() })
+            .detach();
+    }
+
     pub fn note(&self, item: &str) -> Option<SharedString> {
         self.notes.get(item).cloned()
     }
@@ -261,6 +275,7 @@ impl Told {
             VisionOutput::Track => "Following the object",
             VisionOutput::Lead => "Finding who to follow",
             VisionOutput::People => "Looking for a person",
+            VisionOutput::Film => "Finding the people in the shots",
         };
         let part = state.progress.unwrap_or_default();
         let text = match (state.phase, state.waiting) {

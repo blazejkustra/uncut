@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use uncut_core::vision::Need;
 use uncut_store::folder_in_project;
 
-pub use boxes::{read_faces, read_leads, write_faces, write_leads};
+pub use boxes::{read_faces, read_leads, read_people, write_faces, write_leads, write_people};
 pub use matte_file::{MatteFile, MatteWriter};
 pub use shelf::Shelf;
 pub use steady::{Shot, Steady};
@@ -74,15 +74,27 @@ impl SeenFiles {
         self.place(&format!("lead.{}-{}.json", steps.start, steps.end))
     }
 
+    pub fn people(&self, steps: &Range<u32>) -> PathBuf {
+        self.place(&format!("people.{}-{}.json", steps.start, steps.end))
+    }
+
     /// Every file of faces that is there, and the steps it covers.
     pub fn known_faces(&self) -> Vec<(Range<u32>, PathBuf)> {
+        self.known("faces")
+    }
+
+    pub fn known_people(&self) -> Vec<(Range<u32>, PathBuf)> {
+        self.known("people")
+    }
+
+    fn known(&self, what: &str) -> Vec<(Range<u32>, PathBuf)> {
         let entries = fs::read_dir(Self::folder(&self.project));
         let paths = entries
             .into_iter()
             .flatten()
             .flatten()
             .map(|entry| entry.path());
-        let start = format!("{}--{}.faces.", self.media, self.key);
+        let start = format!("{}--{}.{what}.", self.media, self.key);
         let known = paths.filter_map(|path| {
             let name = path.file_name()?.to_str()?;
             let steps = name.strip_prefix(&start)?.strip_suffix(".json")?;

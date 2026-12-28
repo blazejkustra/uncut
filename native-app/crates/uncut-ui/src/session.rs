@@ -27,7 +27,7 @@ use crate::names::Names;
 use crate::parts::{Popups, Toast};
 use crate::shell::broken;
 use crate::timeline::board::{Board, Gap};
-use crate::timeline::plan::{Plan, Planned, resize_copy};
+use crate::timeline::plan::{Keeps, Plan, Planned, resize_copy};
 
 pub struct Open {
     pub snapshot: ProjectSnapshot,
@@ -592,7 +592,7 @@ impl Session {
     pub fn copy_for(
         &mut self,
         shape: CopyFor,
-        keeps_places: bool,
+        keeps: Keeps,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -605,7 +605,7 @@ impl Session {
                     this.take(Some(snapshot), cx);
                     let board = this.kept_board();
                     if let Some(board) = board {
-                        let plan = resize_copy(&board, size, keeps_places);
+                        let plan = resize_copy(&board, size, keeps);
                         this.edit(Ok(plan), window, cx);
                     }
                 }
@@ -847,7 +847,11 @@ impl Session {
         }
         self.set_draft(None, cx);
         self.gap = None;
-        self.send(plan.ops, plan.summary, window, cx);
+        let edit = Edit {
+            keeps_people: plan.keeps_people.then_some(true),
+            ..edit_of(plan.ops, plan.summary)
+        };
+        self.send_edit(edit, window, cx);
         if !plan.select.is_empty() {
             self.selected = plan.select;
             self.cut = None;
@@ -864,16 +868,20 @@ impl Session {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let edit = Edit {
-            ops,
-            base_revision: None,
-            summary: Some(summary),
-        };
-        self.send_edit(edit, window, cx);
+        self.send_edit(edit_of(ops, summary), window, cx);
     }
 
     fn send_edit(&mut self, mut edit: Edit, window: &mut Window, cx: &mut Context<Self>) {
         edit.base_revision = self.open.as_ref().map(|open| open.snapshot.revision);
         self.step(Kind::Edit(edit), window, cx);
+    }
+}
+
+fn edit_of(ops: Vec<uncut_model::Op>, summary: String) -> Edit {
+    Edit {
+        ops,
+        base_revision: None,
+        summary: Some(summary),
+        keeps_people: None,
     }
 }

@@ -20,6 +20,7 @@ pub mod moves;
 pub mod nesting;
 mod origin;
 mod params;
+pub mod people;
 pub mod plan;
 pub mod release;
 pub mod review;

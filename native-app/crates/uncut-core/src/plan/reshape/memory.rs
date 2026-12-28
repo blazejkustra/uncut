@@ -9,6 +9,7 @@ use uncut_model::{Canvas, Id, Item, JsonField as _, MadeFor, Object, Op, UpdateI
 
 use super::stage::Stage;
 use super::{TextRuler, reshaped};
+use crate::clip_box::Size;
 
 const FIELD: &str = "madeFor";
 
@@ -48,6 +49,34 @@ fn origin_of(item: &Item) -> Option<(&MadeFor, Item)> {
         };
     }
     Some((made, Item::from_value(fields.to_value()).ok()?))
+}
+
+/// The item and the size of the canvas that it was made for. None when it was changed since.
+pub(super) fn made_as(item: &Item) -> Option<(Item, Size)> {
+    let (made, origin) = origin_of(item)?;
+    let size = Size {
+        width: made.width,
+        height: made.height,
+    };
+    Some((origin, size))
+}
+
+/// Changes an item that a new shape of the canvas has fitted already, or didn't have to.
+pub(super) fn reframed(own: &Item, set: Object, before: Size, now: &Canvas) -> Option<Op> {
+    let mut fields = fields_of(own);
+    for (name, value) in set {
+        match value.is_null() {
+            true => fields.shift_remove(&name),
+            false => fields.insert(name, value),
+        };
+    }
+    let wanted = Item::from_value(fields.to_value()).ok()?;
+    let before = Canvas {
+        width: before.width,
+        height: before.height,
+        ..now.clone()
+    };
+    remembering(own, &wanted, &before, now)
 }
 
 fn is_size_of(made: &MadeFor, canvas: &Canvas) -> bool {

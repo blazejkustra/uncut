@@ -12,7 +12,7 @@ use crate::plan::zooms::{Zoom, zooms_of};
 
 /// A picture that covers this much of the canvas was meant to fill it: cameras differ a little from
 /// the shapes of films.
-const ALMOST: f64 = 0.9;
+pub(super) const ALMOST: f64 = 0.9;
 /// The edge of a picture that fills the canvas may be this far off.
 const NEAR: f64 = 2.0;
 
@@ -21,7 +21,7 @@ const NEAR: f64 = 2.0;
 const TILTED: f64 = 0.9;
 
 /// A zoom this large looks at a part of the picture, and a smaller one only comes closer.
-const PART: f64 = 1.35;
+pub(super) const PART: f64 = 1.35;
 
 type Pair = (f64, f64);
 
@@ -128,7 +128,7 @@ fn is_round_crop(item: &Item) -> bool {
     mask_of(item).is_some_and(|crop| !crop.invert && crop.shape != MaskShape::Rectangle)
 }
 
-fn has_crop(item: &Item) -> bool {
+pub(super) fn has_crop(item: &Item) -> bool {
     let mut effects = item.effects.iter().flatten();
     effects.any(|effect| effect.module == MASK)
 }

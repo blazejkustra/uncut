@@ -56,8 +56,8 @@ use crate::refusals;
 use crate::relink;
 use crate::service::{Core, Desk, Events};
 use crate::{
-    agents, analyses, brand, exports, files, footage_search, generate, link_imports, plugins,
-    recent_media, setup, sounds, subtitles, templates, timelines, vision, voices,
+    agents, analyses, brand, exports, files, footage_search, generate, link_imports, people,
+    plugins, recent_media, setup, sounds, subtitles, templates, timelines, vision, voices,
 };
 
 pub(crate) struct Method {
@@ -116,7 +116,7 @@ macro_rules! feed {
     };
 }
 
-static METHODS: [Method; 132] = [
+static METHODS: [Method; 133] = [
     call!("media.missing", Nothing => Vec<MissingMedia>, |core, _| relink::missing(core)),
     call!("media.relink", Relink => Relinked, |core, asked| relink::relink(core, asked)),
     call!("server.hello", Nothing => ServerInfo, |core, _| ready(server_info(core))),
@@ -138,7 +138,8 @@ static METHODS: [Method; 132] = [
         read: read::<WireEdit>,
         write: write::<ProjectSnapshot>,
         kind: Kind::Call(|core, input| match store_edit(input) {
-            Ok(edit) => boxed(core.project.ask(move |desk| desk.edit(&edit))),
+            Ok((edit, true)) => boxed(people::edit(core, edit)),
+            Ok((edit, false)) => boxed(core.project.ask(move |desk| desk.edit(&edit))),
             Err(refusal) => refused(refusal),
         }),
     },
@@ -236,6 +237,10 @@ static METHODS: [Method; 132] = [
     call!("vision.track", TrackObject => VisionEdited, |core, asked| vision::track(core, asked)),
     call!("vision.trackCancel", TrackedItem => (), |core, which| {
         core.copies.stop_seeing_for(&which.item_id);
+        ready(())
+    }),
+    call!("vision.peopleCancel", Nothing => (), |core, _| {
+        core.copies.stop_film();
         ready(())
     }),
     call!("transcription.selectModel", WhichModel => (), |core, which| {
@@ -523,9 +528,11 @@ struct WireEdit {
     ops: Vec<Value>,
     base_revision: Option<i64>,
     summary: Option<String>,
+    keeps_people: Option<bool>,
 }
 
-fn store_edit(input: Payload) -> Result<uncut_store::session::Edit, Refusal> {
+/// The edit, and whether whoever is in the shots is to stay in the picture.
+fn store_edit(input: Payload) -> Result<(uncut_store::session::Edit, bool), Refusal> {
     let edit = match input.downcast::<WireEdit>() {
         Ok(edit) => *edit,
         Err(input) => {
@@ -534,14 +541,16 @@ fn store_edit(input: Payload) -> Result<uncut_store::session::Edit, Refusal> {
                 ops: edit.ops.iter().map(JsonField::to_value).collect(),
                 base_revision: edit.base_revision.and_then(|base| base.try_into().ok()),
                 summary: edit.summary,
+                keeps_people: edit.keeps_people,
             }
         }
     };
-    Ok(uncut_store::session::Edit {
+    let stored = uncut_store::session::Edit {
         base_revision: edit.base_revision,
         summary: edit.summary,
         ..uncut_store::session::Edit::new(Value::Array(edit.ops))
-    })
+    };
+    Ok((stored, edit.keeps_people == Some(true)))
 }
 
 fn read<T: DeserializeOwned + Send + 'static>(

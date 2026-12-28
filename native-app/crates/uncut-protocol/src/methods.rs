@@ -172,6 +172,7 @@ methods! {
     VisionBehind = "vision.behind", PutBehind => VisionEdited;
     VisionTrack = "vision.track", TrackObject => VisionEdited;
     VisionTrackCancel = "vision.trackCancel", TrackedItem => ();
+    VisionPeopleCancel = "vision.peopleCancel", Nothing => ();
     SetupCheckNow = "setup.check", SetupAsked => Vec<SetupCheck>;
     SetupState = "setup.state", Nothing => SetupDone;
     SetupComplete = "setup.complete", Nothing => SetupDone;
@@ -346,6 +347,10 @@ pub struct Edit {
     pub base_revision: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
+    /// For a new shape of the canvas: whoever is in the shots is looked for after it, and stays in
+    /// the picture. Both are one step of undo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keeps_people: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

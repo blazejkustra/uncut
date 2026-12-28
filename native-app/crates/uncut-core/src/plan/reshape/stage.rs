@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use uncut_model::{Item, Media, Op, Project};
 
+use super::unlocked;
 use crate::Layout;
 use crate::clip_box::ClipBox;
 use crate::plan::Desk;
@@ -58,7 +59,7 @@ impl Stage {
     pub fn after(&self, ops: &[Op]) -> Option<Arc<Project>> {
         let is_edit = !ops.is_empty();
         let desk = is_edit.then(|| Desk::new(Arc::clone(&self.project)))?;
-        desk.draft(ops).ok()
+        desk.draft(&unlocked(&self.project, ops.to_vec())).ok()
     }
 
     /// The box of a clip at one of its frames.

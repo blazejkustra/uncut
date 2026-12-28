@@ -18,6 +18,11 @@ impl Cancel {
         self.asked.load(Ordering::Relaxed)
     }
 
+    /// Whether both ask the same job.
+    pub fn is(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.asked, &other.asked)
+    }
+
     pub(crate) fn check(&self) -> Result<(), MediaError> {
         if self.is_cancelled() {
             Err(MediaError::Cancelled)

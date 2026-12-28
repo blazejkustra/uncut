@@ -13,6 +13,7 @@ pub(super) enum Turn {
     Backwards,
     Vision,
     Small,
+    Film,
 }
 
 /// One of the kinds of copies.

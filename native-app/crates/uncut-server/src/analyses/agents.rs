@@ -9,13 +9,15 @@ use uncut_agent::environment::Variables;
 use uncut_agent::hosts::{Analyzer, Edit, Heard, Shots};
 use uncut_analysis::Target;
 use uncut_analysis::agent_tools::{self, AgentTools, Asked, Told};
-use uncut_core::plan::{Sighted, ToSee};
+use uncut_core::clip_box::Size;
+use uncut_core::people::SeenInMedia;
+use uncut_core::plan::{Sighted, ToSee, people_to_find};
 use uncut_model::Id;
 use uncut_protocol::{Answer, Refusal};
 
 use super::Analyses;
-use crate::copies::{Asking, Copies, NoCopy};
-use crate::vision;
+use crate::copies::{Asking, Copies, FilmAsking};
+use crate::{people, vision};
 
 /// How long a call waits for the jobs it started.
 const PATIENCE: Duration = Duration::from_secs(55);
@@ -148,10 +150,24 @@ impl Analyzer for ForAgents {
         };
         Box::pin(async move {
             let seen = vision::see(&runtime, &copies, asking).await;
-            seen.map_err(|problem| match problem {
-                NoCopy::Cancelled => Refusal::new("cancelled", "It was stopped."),
-                NoCopy::Failed(why) => Refusal::new("refused", why),
-            })
+            seen.map_err(people::refusal_of)
+        })
+    }
+
+    fn people(&self, edit: Edit, before: Size) -> Answer<SeenInMedia> {
+        let (runtime, copies) = (self.runtime.clone(), Arc::clone(&self.copies));
+        let footage = people_to_find(&edit.project, before);
+        let asking = FilmAsking {
+            folder: edit.folder,
+            project: edit.project,
+            footage,
+        };
+        Box::pin(async move {
+            if asking.footage.is_empty() {
+                return Ok(SeenInMedia::new());
+            }
+            let seen = people::see_for_agent(&runtime, &copies, asking).await;
+            seen.map_err(people::refusal_of)
         })
     }
 }

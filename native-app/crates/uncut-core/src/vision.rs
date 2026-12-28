@@ -58,6 +58,19 @@ pub fn steps_seen(project: &Project, track: &Track, index: usize) -> Option<Rang
     (first < end).then_some(first..end)
 }
 
+/// Steps of one video without gaps and overlaps between them.
+pub fn merged_steps(mut steps: Vec<Range<u32>>) -> Vec<Range<u32>> {
+    steps.sort_by_key(|steps| steps.start);
+    let mut merged: Vec<Range<u32>> = Vec::with_capacity(steps.len());
+    for steps in steps {
+        match merged.last_mut() {
+            Some(last) if steps.start <= last.end => last.end = last.end.max(steps.end),
+            _ => merged.push(steps),
+        }
+    }
+    merged
+}
+
 /// Why nothing can be seen in an item. `what` begins the sentence: "Face blur".
 pub fn check_can_be_seen(project: &Project, item: &Item, what: &str) -> Result<(), String> {
     let media = media_of(project, item);
@@ -344,6 +357,12 @@ mod tests {
         let reversed = project(json!({ "reverse": true, "in": 10 }));
         let item = &reversed.tracks[0].items[0];
         assert_eq!(seconds_seen(&reversed, item, 0.0), 289.0 / 30.0);
+    }
+
+    #[test]
+    fn clips_of_one_media_are_looked_at_once() {
+        let merged = merged_steps(vec![5..6, 0..2, 1..3, 3..4]);
+        assert_eq!(merged, [0..4, 5..6]);
     }
 
     #[test]

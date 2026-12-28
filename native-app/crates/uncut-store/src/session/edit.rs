@@ -23,6 +23,8 @@ pub struct Edit {
     pub summary: Option<String>,
     /// None: the user's.
     pub agent: Option<AgentEdit>,
+    /// The revision that it finishes. While that is the newest, one undo takes back both.
+    pub finishes: Option<i64>,
 }
 
 /// An edit by an agent. The edits of one turn are one step of undo.
@@ -41,6 +43,7 @@ impl Edit {
             base_revision: None,
             summary: None,
             agent: None,
+            finishes: None,
         }
     }
 }
@@ -142,7 +145,8 @@ impl<S: Storage> EditingSession<S> {
     /// The later edits of a turn join its first one, so that one undo takes the whole turn back.
     fn cursor_after(&self, edit: &Edit) -> Cursor {
         let turn_id = edit.agent.as_ref().map(|agent| &agent.turn_id);
-        if turn_id.is_some() && turn_id == self.joined_turn.as_ref() {
+        let is_of_turn = turn_id.is_some() && turn_id == self.joined_turn.as_ref();
+        if is_of_turn || edit.finishes == Some(self.revision) {
             return Cursor {
                 future: Vec::new(),
                 ..self.cursor.clone()

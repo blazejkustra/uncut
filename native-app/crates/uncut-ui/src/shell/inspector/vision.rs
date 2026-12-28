@@ -12,6 +12,7 @@ use uncut_protocol::FoundFace;
 
 use super::rows::{Items, note};
 use super::section::Section;
+use crate::desk::Models;
 use crate::number::clock;
 use crate::parts::{Button, Notice, Select, Switch, words};
 use crate::seen::{FACE_BLUR, Picking, Told, looked_for};
@@ -242,6 +243,18 @@ impl Items<'_> {
             .on_press(move |_, _, cx| seen.update(cx, |seen, cx| seen.cancel(&id, cx)));
         vec![line("following", told), placed(stop)]
     }
+}
+
+/// Under a new shape of the film: how far looking for the people in its shots is.
+pub fn film_rows(models: &Models, cx: &App) -> Vec<AnyElement> {
+    let Some(told) = models.seen.read(cx).film() else {
+        return Vec::new();
+    };
+    let seen = models.seen.clone();
+    let name = if told.has_failed { "Close" } else { "Cancel" };
+    let end = Button::quiet("end-film", name)
+        .on_press(move |_, _, cx| seen.update(cx, |seen, cx| seen.cancel_film(cx)));
+    vec![line("film", &told), placed(end)]
 }
 
 pub fn placed(button: Button) -> AnyElement {

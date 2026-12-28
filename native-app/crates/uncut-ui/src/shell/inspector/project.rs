@@ -3,7 +3,8 @@
 use std::path::Path;
 
 use gpui::{
-    AnyElement, App, Context, IntoElement as _, ParentElement as _, Styled as _, Window, div, px,
+    AnyElement, App, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _,
+    Window, div, px,
 };
 use serde_json::Value as Json;
 use uncut_model::{JsonField as _, Project};
@@ -14,6 +15,7 @@ use super::motion_blur;
 use super::rows::{fact, kept, note, row};
 use super::section::Section;
 use super::typed::Target;
+use super::vision;
 use crate::assets::Icon;
 use crate::away;
 use crate::desk::Models;
@@ -23,7 +25,7 @@ use crate::shell::new_project::{PRESETS, RATES};
 use crate::shell::welcome::short_path;
 use crate::timeline::board::Board;
 use crate::timeline::plan::{
-    FORMATS, SIDES, TARGETS, one, resize_canvas, set_project, set_target, target_of,
+    FORMATS, Keeps, SIDES, TARGETS, one, resize_canvas, set_project, set_target, target_of,
 };
 use crate::values::{Keep, apply, change, named, offered};
 
@@ -69,7 +71,7 @@ fn is_empty(board: &Board) -> bool {
     board.lanes.iter().all(|lane| lane.track.items.is_empty())
 }
 
-fn size(models: &Models, board: &Board, keeps_places: bool) -> AnyElement {
+fn size(models: &Models, board: &Board, keeps: Keeps) -> AnyElement {
     let canvas = &board.project.canvas;
     let sizes = sizes();
     let names = sizes
@@ -83,15 +85,14 @@ fn size(models: &Models, board: &Board, keeps_places: bool) -> AnyElement {
     let select = Select::new("Canvas", "Canvas", names.collect::<Vec<_>>(), chosen, {
         move |index, window, cx| {
             let (_, width, height) = self::sizes()[index];
-            let planned =
-                |board: &Board, _: f64| Ok(resize_canvas(board, (width, height), keeps_places));
+            let planned = |board: &Board, _: f64| Ok(resize_canvas(board, (width, height), keeps));
             apply(&models, Keep::Edit, planned, window, cx);
         }
     });
     row("Canvas", select.otherwise(own))
 }
 
-fn sides(models: &Models, board: &Board, keeps_places: bool) -> AnyElement {
+fn sides(models: &Models, board: &Board, keeps: Keeps) -> AnyElement {
     let canvas = &board.project.canvas;
     let (width, height) = (canvas.width, canvas.height);
     let field = |name: &'static str, short: &'static str, now: f64, is_width: bool| {
@@ -103,7 +104,7 @@ fn sides(models: &Models, board: &Board, keeps_places: bool) -> AnyElement {
                     true => (now, canvas.height),
                     false => (canvas.width, now),
                 };
-                Ok(resize_canvas(board, size, keeps_places))
+                Ok(resize_canvas(board, size, keeps))
             };
             change(&models, to, planned, window, cx);
         };
@@ -190,28 +191,29 @@ fn folder(models: &Models, cx: &App) -> Option<AnyElement> {
     Some(rows.into_any_element())
 }
 
-fn formats(models: &Models, board: &Board, keeps_places: bool) -> Section {
+fn other_formats(board: &Board) -> impl Iterator<Item = &'static (&'static str, f64, f64)> {
     let canvas = &board.project.canvas;
-    let is_other =
-        |(_, width, height): &&(&str, f64, f64)| width * canvas.height != height * canvas.width;
-    let buttons = FORMATS
-        .iter()
-        .filter(is_other)
-        .map(|&(name, width, height)| {
-            let models = models.clone();
-            Button::secondary(name, name)
-                .named(format!("New format {name}"))
-                .on_press(move |_, window, cx| {
-                    let shape = CopyFor {
-                        format: name.to_string(),
-                        width,
-                        height,
-                    };
-                    models.session.update(cx, |session, cx| {
-                        session.copy_for(shape, keeps_places, window, cx);
-                    });
-                })
-        });
+    let (across, down) = (canvas.width, canvas.height);
+    let formats = FORMATS.iter();
+    formats.filter(move |(_, width, height)| width * down != height * across)
+}
+
+fn formats(models: &Models, board: &Board, keeps: Keeps) -> Vec<AnyElement> {
+    let buttons = other_formats(board).map(|&(name, width, height)| {
+        let models = models.clone();
+        Button::secondary(name, name)
+            .named(format!("New format {name}"))
+            .on_press(move |_, window, cx| {
+                let shape = CopyFor {
+                    format: name.to_string(),
+                    width,
+                    height,
+                };
+                models.session.update(cx, |session, cx| {
+                    session.copy_for(shape, keeps, window, cx);
+                });
+            })
+    });
     let buttons = div()
         .flex()
         .flex_wrap()
@@ -219,14 +221,14 @@ fn formats(models: &Models, board: &Board, keeps_places: bool) -> Section {
         .py(px(4.0))
         .children(buttons);
     let about = note("Opens a copy next to this project, with a new conversation.");
-    Section::new("New format", vec![buttons.into_any_element(), about])
+    vec![buttons.into_any_element(), about]
 }
 
 impl Inspector {
     fn places_switch(&self, cx: &mut Context<Self>) -> AnyElement {
-        let is_on = self.keeps_places;
+        let is_on = self.keeps.places;
         let flip = cx.listener(|this, is_on: &bool, _, cx| {
-            this.keeps_places = *is_on;
+            this.keeps.places = *is_on;
             cx.notify();
         });
         let name = "Keep positions";
@@ -234,6 +236,22 @@ impl Inspector {
             flip(&on, window, cx)
         });
         row(name, switch)
+    }
+
+    fn people_switch(&self, board: &Board, cx: &mut Context<Self>) -> AnyElement {
+        let project = &board.project;
+        let is_on = other_formats(board).any(|(_, w, h)| self.keeps.people_in(project, (*w, *h)));
+        let flip = cx.listener(|this, is_on: &bool, _, cx| {
+            this.keeps.people = Some(*is_on);
+            cx.notify();
+        });
+        let name = "Keep people in the picture";
+        let switch = Switch::new(name, name, is_on, move |on, window, cx| {
+            flip(&on, window, cx)
+        });
+        let reason = "Every item keeps its position now. Turn that off first.";
+        let reason: Option<SharedString> = self.keeps.places.then(|| reason.into());
+        row(name, switch.disabled(reason))
     }
 
     pub fn project_sections(
@@ -244,14 +262,17 @@ impl Inspector {
     ) -> Vec<Section> {
         let models = self.models.clone();
         let has_items = !is_empty(board);
-        let keeps_places = has_items && self.keeps_places;
+        let keeps = Keeps {
+            places: has_items && self.keeps.places,
+            ..self.keeps
+        };
         let name = &board.project.name;
         let name = self.typed(Target::Name, "Project name".into(), name, window, cx);
         let length = fact("Length", number::clock(board.end / board.fps));
         let project = [Some(name), Some(length), folder(&models, cx)];
         let canvas = [
-            Some(size(&models, board, keeps_places)),
-            Some(sides(&models, board, keeps_places)),
+            Some(size(&models, board, keeps)),
+            Some(sides(&models, board, keeps)),
             has_items.then(|| self.places_switch(cx)),
             Some(rate(&models, board)),
             Some(background(&models, board)),
@@ -262,7 +283,12 @@ impl Inspector {
             Section::new("Project", project.into_iter().flatten().collect()),
             Section::new("Canvas", canvas.into_iter().flatten().collect()),
         ];
-        sections.extend(has_items.then(|| formats(&models, board, keeps_places)));
+        if has_items {
+            let mut rows = vision::film_rows(&models, cx);
+            rows.push(self.people_switch(board, cx));
+            rows.extend(formats(&models, board, keeps));
+            sections.push(Section::new("New format", rows));
+        }
         sections.push(Section::new("Sound and motion", output));
         sections
     }

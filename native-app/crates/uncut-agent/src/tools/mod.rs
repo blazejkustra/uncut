@@ -33,6 +33,7 @@ mod measure;
 mod modules;
 mod outline;
 mod peek;
+mod people;
 mod plan;
 mod project;
 mod reference;

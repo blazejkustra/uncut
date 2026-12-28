@@ -26,7 +26,7 @@ fn on_main(items: Value) -> Board {
 }
 
 fn made(board: &Board, size: (f64, f64)) -> Board {
-    let plan = resize_canvas(board, size, false);
+    let plan = resize_canvas(board, size, Keeps::default());
     if let Err(problem) = board.desk().draft(&plan.ops) {
         panic!("{problem}: {:?}", plan.ops);
     }
@@ -373,7 +373,12 @@ fn locked_tracks_and_what_is_nested_go_along_and_places_can_stay() {
     let sequence = &tall.project.sequences.as_ref().unwrap()[0];
     let inside = sequence.tracks[0].items[0].transform.clone().unwrap();
     assert_eq!(inside.h, Some(3840.0));
-    let kept = resize_canvas(&board, TALL, true);
+    let keeps = Keeps {
+        places: true,
+        people: Some(true),
+    };
+    let kept = resize_canvas(&board, TALL, keeps);
+    assert!(!kept.keeps_people);
     assert_eq!(kept.ops.len(), 1);
 }
 

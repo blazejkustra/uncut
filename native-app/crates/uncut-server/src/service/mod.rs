@@ -25,7 +25,7 @@ use uncut_plugins::{Places, Plugins};
 use uncut_protocol::{Answer, Client, Refusal};
 use uncut_store::{Projects, Recents};
 
-pub(crate) use desk::{Desk, OpeningId, Shown, ShownMedia, ShownProject};
+pub(crate) use desk::{Desk, OpeningId, Reshaped, Shown, ShownMedia, ShownProject};
 pub(crate) use hub::{Events, Hub, Listener, Order};
 pub(crate) use local::LocalClient;
 pub(crate) use project_thread::ProjectThread;

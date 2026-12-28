@@ -1,6 +1,7 @@
 //! A new shape of the canvas, with what lies on it moved and scaled along.
 
 mod memory;
+mod people;
 mod rest;
 mod shots;
 mod side;
@@ -15,6 +16,7 @@ use uncut_model::{
 };
 
 use self::memory::resized;
+pub use self::people::{Footage as PeopleFootage, cuts_sides, keep_people, people_to_find};
 use self::rest::{boxes_of, sized};
 use self::shots::refilled;
 use self::side::Change;

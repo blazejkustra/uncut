@@ -46,7 +46,7 @@ use crate::preferences::{prefer, preferences};
 use crate::session::Switched;
 use crate::theme;
 use crate::timeline::board::{Board, Clip, ClipKind};
-use crate::timeline::plan::sound_of;
+use crate::timeline::plan::{Keeps, sound_of};
 use crate::transport::redraw_when_still;
 use crate::values::{is_sound, leader};
 
@@ -63,7 +63,7 @@ pub struct Inspector {
     gallery: Entity<Gallery>,
     checks: Entity<Checks>,
     /// What lies on the canvas stays where it is when the canvas gets another shape.
-    keeps_places: bool,
+    keeps: Keeps,
     /// The component whose words get the keyboard when they are drawn.
     writes: Option<Id>,
 }
@@ -150,7 +150,7 @@ impl Inspector {
             subject: None,
             history: None,
             shows_checks: false,
-            keeps_places: false,
+            keeps: Keeps::default(),
             writes: None,
         }
     }

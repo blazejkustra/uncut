@@ -27,6 +27,7 @@ mod modules;
 pub mod outside;
 mod pairing;
 mod paths;
+mod people;
 mod plugins;
 mod posters;
 mod recent_media;

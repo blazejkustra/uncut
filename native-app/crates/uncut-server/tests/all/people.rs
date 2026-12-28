@@ -1,0 +1,133 @@
+//! Whoever is in a shot stays in the picture when the film gets a tall shape.
+
+use std::path::Path;
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use crate::support::projects::video;
+use crate::support::read_project;
+use crate::support::talk::{Talk, call};
+
+/// Where the face of the drawn person is, as a share of the picture's width.
+const FACE: f64 = 0.273;
+
+/// Two seconds of a drawn person who sits at the left third.
+fn sitting(file: &Path) {
+    let person = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/person.png");
+    let mut ffmpeg = Command::new("ffmpeg");
+    ffmpeg.args(["-v", "error", "-y", "-threads", "2", "-filter_threads", "2"]);
+    ffmpeg.args(["-f", "lavfi", "-i", "color=0xb8b0a0:s=1280x720:r=30:d=2"]);
+    ffmpeg.args(["-i", person, "-filter_complex", "overlay=x=170:y=255"]);
+    ffmpeg.args(["-c:v", "libx264", "-preset", "ultrafast"]);
+    ffmpeg.args(["-pix_fmt", "yuv420p", "-threads", "2"]);
+    assert!(ffmpeg.arg(file).status().unwrap().success());
+}
+
+fn film(plan: &Value) -> Talk {
+    let mut talk = Talk::new(plan, &[]);
+    let file = talk.server.work().join("talk.mp4");
+    sitting(&file);
+    let mut media = video("speaker", &file);
+    media["probe"] = json!({ "frames": 60, "fps": 30, "width": 1280, "height": 720 });
+    let clip = json!({ "id": "talk", "type": "clip", "media": "speaker", "in": 0, "duration": 60 });
+    talk.client.ok(
+        "project.edit",
+        json!({ "ops": [
+            { "op": "add_media", "media": media },
+            { "op": "insert_item", "track": "main", "item": clip },
+        ] }),
+    );
+    talk
+}
+
+fn shot(film: &Path) -> Value {
+    let project = read_project(film);
+    let mut tracks = project["tracks"].as_array().unwrap().iter();
+    let main = tracks.find(|track| track["id"] == "main");
+    main.unwrap()["items"][0].clone()
+}
+
+/// How far the face is from the middle of a canvas 1080 wide. None when the middle of the picture
+/// is shown.
+fn face_beside_middle(shot: &Value) -> Option<f64> {
+    let place = &shot["transform"];
+    let (x, w) = (place["x"].as_f64()?, place["w"].as_f64()?);
+    Some((x + w * FACE - 540.0).abs())
+}
+
+fn tall(more: &Value) -> Value {
+    let mut arguments = json!({ "format": "9:16", "where": "here" });
+    let more = more.as_object().unwrap().clone();
+    arguments.as_object_mut().unwrap().extend(more);
+    call("format_change", arguments)
+}
+
+#[test]
+fn an_agent_gives_a_film_a_tall_shape_with_its_speaker_in_the_picture() {
+    let mut talk = film(&json!([
+        [tall(&json!({}))],
+        [tall(&json!({ "keepPeople": false }))],
+        [tall(&json!({ "where": "copy" }))],
+    ]));
+    let wide = read_project(&talk.film);
+    let is_mac = cfg!(target_os = "macos");
+    let check = |shot: &Value, people: &Value| {
+        let people = people.as_str().unwrap();
+        if is_mac {
+            assert!(face_beside_middle(shot).unwrap() < 40.0, "{shot}");
+            assert!(shot["keys"].is_null(), "{shot}");
+            assert!(people.starts_with("Whoever is in the shots"), "{people}");
+        } else {
+            assert!(face_beside_middle(shot).is_none(), "{shot}");
+            assert!(people.contains("needs a Mac"), "{people}");
+        }
+    };
+
+    talk.turn(&json!({ "prompt": "Vertical", "access": "auto" }), true);
+    let answer = talk.answers()[0].expect_ok().json();
+    check(&shot(&talk.film), &answer["people"]);
+    let undone = talk.client.ok("project.undo", json!({}));
+    assert_eq!(undone["project"]["canvas"], wide["canvas"]);
+    assert_eq!(undone["project"]["tracks"], wide["tracks"]);
+
+    talk.turn(&json!({ "prompt": "The middle", "access": "auto" }), true);
+    let answer = talk.answers()[1].expect_ok().json();
+    assert!(answer["people"].is_null(), "{answer}");
+    assert_eq!(face_beside_middle(&shot(&talk.film)), None);
+    talk.client.ok("project.undo", json!({}));
+
+    talk.turn(&json!({ "prompt": "A copy", "access": "auto" }), true);
+    let answer = talk.answers()[2].expect_ok().json();
+    let copy = talk.film.with_file_name("Film 9x16.uncut");
+    check(&shot(&copy), &answer["people"]);
+    assert_eq!(read_project(&talk.film)["tracks"], wide["tracks"]);
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn the_shape_and_the_people_are_one_step_of_undo_and_the_search_can_be_stopped() {
+    let mut talk = film(&json!([]));
+    let wide = read_project(&talk.film);
+    let canvas = json!({ "width": 1080, "height": 1920, "fps": 30 });
+    let edit = json!({
+        "ops": [{ "op": "update_project", "set": { "canvas": canvas } }],
+        "keepsPeople": true,
+    });
+    talk.client.ok("project.edit", edit.clone());
+    talk.client.ok("vision.peopleCancel", json!({}));
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(face_beside_middle(&shot(&talk.film)), None);
+    talk.client.ok("project.undo", json!({}));
+
+    talk.client.ok("project.edit", edit);
+    let start = Instant::now();
+    while face_beside_middle(&shot(&talk.film)).is_none() {
+        assert!(start.elapsed() < Duration::from_secs(60), "nobody is kept");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let undone = talk.client.ok("project.undo", json!({}));
+    assert_eq!(undone["project"]["canvas"], wide["canvas"]);
+    assert_eq!(undone["project"]["tracks"], wide["tracks"]);
+}

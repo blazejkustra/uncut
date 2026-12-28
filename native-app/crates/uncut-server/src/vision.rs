@@ -125,7 +125,7 @@ pub(crate) async fn see(
     seeing.await.unwrap_or_else(broken)
 }
 
-struct CancelOnDrop(Cancel);
+pub(crate) struct CancelOnDrop(pub Cancel);
 
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {

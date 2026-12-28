@@ -25,10 +25,10 @@ use uncut_protocol::{ExportJob, ExportStepKind, ProxyState};
 
 use self::runs::{Asker, Runs};
 pub(crate) use self::runs::{NoCopy, Pins};
-pub(crate) use self::seen::Asking;
 #[cfg(target_os = "macos")]
 pub(crate) use self::seen::run_as_vision_worker;
-use self::seen::{Asked, FaceLists, Looker, Sight};
+use self::seen::{Asked, FaceLists, FilmLook, Looker, Sight};
+pub(crate) use self::seen::{Asking, FilmAsking};
 use self::small::{Small, Weights};
 use self::table::{Copy, Line, Needed, Turn};
 #[cfg(target_os = "macos")]
@@ -60,6 +60,10 @@ pub(crate) struct Copies {
     /// Stops the small copy that is being made for as long as something else goes first.
     small_waits: Hold,
     vision_waits: Hold,
+    /// Looking through a whole film goes last.
+    film_waits: Hold,
+    /// One film at a time.
+    films: Mutex<()>,
     faces: FaceLists,
     /// Without one there is no Vision here.
     vision_program: Option<PathBuf>,
@@ -71,6 +75,9 @@ struct Table {
     backwards: Line<BackwardsCopy>,
     vision: Line<Sight>,
     asked: Vec<Asked>,
+    film: Option<FilmLook>,
+    /// Stops the last one that the user asked for.
+    film_asked: Cancel,
     is_exporting: bool,
     is_playing: bool,
     is_closed: bool,
@@ -103,6 +110,8 @@ impl Copies {
             look: Arc::default(),
             small_waits: Hold::default(),
             vision_waits: Hold::default(),
+            film_waits: Hold::default(),
+            films: Mutex::default(),
             faces: FaceLists::default(),
         });
         let small = copies.spawn("uncut-small-copies", |copies| {
@@ -173,6 +182,7 @@ impl Copies {
             table.backwards.stop();
             table.vision.stop();
             table.asked.iter().for_each(Asked::stop);
+            table.film.iter().for_each(FilmLook::stop);
         });
         self.runs.close();
     }
@@ -294,6 +304,10 @@ impl Copies {
             table.small.replace(small);
             table.backwards.replace(backwards);
             table.vision.replace(sights);
+            let folder = open.as_ref().map(|open| open.folder.as_path());
+            if let Some(film) = table.film.take_if(|film| Some(film.folder()) != folder) {
+                film.stop();
+            }
         });
     }
 
@@ -377,12 +391,14 @@ impl Copies {
     fn publish(&self, table: &Table) {
         self.runs.hold(!table.lets_begin(Turn::Backwards));
         self.vision_waits.set(!table.lets_begin(Turn::Vision));
+        self.film_waits.set(!table.lets_begin(Turn::Film));
         self.small_waits.set(!table.lets_begin(Turn::Small));
         let small = table.small.states(table.is_exporting);
         let states: Vec<_> = small
             .chain(table.backwards.states(table.is_exporting))
             .chain(self.vision_states(table))
             .chain(table.asked.iter().map(|asked| asked.state.clone()))
+            .chain(table.film.iter().map(|film| film.state(table)))
             .collect();
         if states != self.states.now() {
             self.states.set(states);
@@ -404,7 +420,7 @@ impl Copies {
 }
 
 impl Table {
-    /// One heavy job at a time: exports, playback, backwards copies, vision and then the small ones.
+    /// One heavy job at a time: exports, playback, backwards copies, vision and then the others.
     fn lets_begin(&self, turn: Turn) -> bool {
         if self.is_exporting || self.is_playing {
             return false;
@@ -413,6 +429,9 @@ impl Table {
             Turn::Backwards => true,
             Turn::Vision => !self.backwards.is_busy(),
             Turn::Small => !self.backwards.is_busy() && !self.vision.is_busy(),
+            Turn::Film => {
+                !self.backwards.is_busy() && !self.vision.is_busy() && self.asked.is_empty()
+            }
         }
     }
 }

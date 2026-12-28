@@ -95,7 +95,10 @@ pub use place_take::{Take, TakeKind, place_take};
 pub use preview::{Place, Preview};
 pub use put_on_main::PutOnMain;
 pub use replace::{Replaced, Replacement};
-pub use reshape::{FORMATS, NewSize, SIDES, TextRuler, resize_canvas, resize_copy, whole_words};
+pub use reshape::{
+    FORMATS, NewSize, PeopleFootage, SIDES, TextRuler, cuts_sides, keep_people, people_to_find,
+    resize_canvas, resize_copy, whole_words,
+};
 pub use reshoot::{NewTake, Overrun, Reshoot, plan_reshoot};
 pub use retime_graphics::{
     RemovedSpan, Retimed, RetimedGraphic, retime_notes, with_graphic_retime,

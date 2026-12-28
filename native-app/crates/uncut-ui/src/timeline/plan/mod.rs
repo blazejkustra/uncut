@@ -49,7 +49,7 @@ pub use arrange::{
 pub use boxes::{
     key_value, property_of, reset_box, set_box, set_fit, set_zooms_inside, toggle_key, zooms_inside,
 };
-pub use canvas::{resize_canvas, resize_copy};
+pub use canvas::{Keeps, resize_canvas, resize_copy};
 pub use captions::{edit_captions, highlight_captions, set_caption_lines, style_captions};
 pub use crop::{crop_now, crops_the_inside, set_crop, uncropped};
 pub use cut::{Reach, blade, close_gap, delete, ripple_delete, split, split_all};
@@ -127,6 +127,8 @@ pub struct Plan {
     pub note: Option<SharedString>,
     /// Items that stay over clips that it deletes. The message offers to delete them too.
     pub stranded: Vec<Id>,
+    /// It gives the film another shape, and whoever is in the shots is to stay in the picture.
+    pub keeps_people: bool,
 }
 
 /// Where an item will be, drawn as an outline.

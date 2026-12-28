@@ -57,6 +57,8 @@ pub enum VisionOutput {
     /// Whoever a reframed clip keeps in the picture.
     Lead,
     People,
+    /// Whoever is in the shots of the film that just got another shape.
+    Film,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

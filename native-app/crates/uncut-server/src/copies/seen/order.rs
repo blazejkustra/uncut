@@ -38,11 +38,16 @@ pub(super) enum Task {
     Lead {
         steps: Range<u32>,
     },
+    /// All people and where they are.
+    Everybody {
+        steps: Range<u32>,
+    },
     Track {
         start: f64,
         end: f64,
         area: [f64; 4],
     },
+    /// Whether there are any.
     People {
         seconds: Vec<f64>,
     },

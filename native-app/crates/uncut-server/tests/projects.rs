@@ -168,6 +168,7 @@ fn the_window_gets_the_same_project_without_a_socket() {
         ops: vec![op],
         base_revision: Some(0),
         summary: None,
+        keeps_people: None,
     };
     let edited = call::<ProjectEdit>(&client, edit);
     let undone = call::<ProjectUndo>(&client, Nothing {});

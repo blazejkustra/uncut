@@ -124,6 +124,20 @@ impl ToolCaller {
         .await;
     }
 
+    /// The same caller, for the copy in this folder.
+    pub(crate) async fn on_copy(&self, folder: PathBuf) -> Option<Self> {
+        let place = folder.clone();
+        let look = move |team: &mut Team, _: &str| team.shared.hosts.desk.beside(&place);
+        let view = self.with_turn(look).await?.ok()?;
+        let mut caller = self.clone();
+        caller.copy = Some(CopyInWork {
+            opening: view.opening,
+            name: name_of(&folder),
+            folder,
+        });
+        Some(caller)
+    }
+
     /// Deletes the copy that the call is about.
     pub(crate) async fn remove_copy(&self) -> Result<String, String> {
         let Some(copy) = self.copy.clone() else {

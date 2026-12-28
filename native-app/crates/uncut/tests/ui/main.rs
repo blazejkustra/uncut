@@ -44,6 +44,7 @@ mod on_picture;
 mod outside;
 mod paces;
 mod packaged;
+mod people;
 mod plans;
 mod projects;
 mod properties;

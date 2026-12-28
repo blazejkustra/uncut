@@ -13,8 +13,10 @@ use crate::vision::{check_can_be_seen, seconds_seen};
 
 /// The time constant of the smoothing, in seconds.
 const SMOOTH: f64 = 0.4;
-/// How far the subject may drift off the middle, as a share of the window, before the camera moves.
-const DEAD_ZONE: f64 = 0.15;
+const FOLLOWING: Zone = Zone {
+    drift: 0.15,
+    begins: 0.15,
+};
 /// The seconds of a small move, and of one across a whole window.
 const SHORTEST_MOVE: f64 = 0.5;
 const LONGEST_MOVE: f64 = 1.2;
@@ -23,24 +25,33 @@ const STILL: f64 = 0.1;
 const MOST_ZOOM: f64 = 4.0;
 
 /// How the picture pans behind the canvas.
-struct Pan {
+#[derive(Clone, Debug)]
+pub(super) struct Pan {
     /// Along x, else along y.
-    is_across: bool,
-    size: Size,
-    zoom: f64,
+    pub is_across: bool,
+    pub size: Size,
+    pub zoom: f64,
     /// The canvas along the pan, in pixels, and as a share of the picture.
     view: f64,
-    window: f64,
+    pub window: f64,
     /// Where the window's middle may be, as shares of the picture.
-    least: f64,
-    most: f64,
+    pub least: f64,
+    pub most: f64,
 }
 
-struct Stop {
-    frame: usize,
+/// When the camera moves, by how far the subject is off the middle, as shares of the window.
+pub(super) struct Zone {
+    /// It rests for as long as the subject stays this near.
+    pub drift: f64,
+    /// Else it begins to move when the subject passes this.
+    pub begins: f64,
+}
+
+pub(super) struct Stop {
+    pub frame: usize,
     /// The window's middle, as a share of the picture.
-    middle: f64,
-    ease: KeyEase,
+    pub middle: f64,
+    pub ease: KeyEase,
 }
 
 impl Desk {
@@ -64,8 +75,9 @@ impl Desk {
                 subject(seconds).map(|subject| pan.middle_of(subject))
             })
             .collect();
-        let stops = path_of(&middles, &pan, self.fps())
+        let path = path_of(&middles, &pan, self.fps())
             .ok_or("No face or person was found in this clip, so there's nothing to follow.")?;
+        let stops = stops_on(&path, &pan, self.fps(), &FOLLOWING);
         let moves = stops
             .windows(2)
             .filter(|pair| pair[0].middle != pair[1].middle);
@@ -125,7 +137,7 @@ fn zoom_of(asked: Option<f64>) -> f64 {
 
 impl Pan {
     /// None when the picture covers the canvas exactly.
-    fn new(canvas: Size, picture: Size, zoom: f64) -> Option<Self> {
+    pub fn new(canvas: Size, picture: Size, zoom: f64) -> Option<Self> {
         let cover = f64::max(canvas.width / picture.width, canvas.height / picture.height);
         let size = Size {
             width: picture.width * cover,
@@ -152,7 +164,7 @@ impl Pan {
         })
     }
 
-    fn middle_of(&self, subject: Rect) -> f64 {
+    pub fn middle_of(&self, subject: Rect) -> f64 {
         if self.is_across {
             subject.x + subject.w / 2.0
         } else {
@@ -162,18 +174,22 @@ impl Pan {
 
     /// Where the box is when the window's middle is here in the picture.
     fn place(&self, middle: f64) -> f64 {
+        self.place_zoomed(middle, self.zoom)
+    }
+
+    pub fn place_zoomed(&self, middle: f64, zoom: f64) -> f64 {
         let side = if self.is_across {
             self.size.width
         } else {
             self.size.height
         };
-        hundredths(self.view / 2.0 - self.zoom * (middle - 0.5) * side - side / 2.0)
+        hundredths(self.view / 2.0 - zoom * (middle - 0.5) * side - side / 2.0)
     }
 }
 
-/// The camera rests until the subject leaves the zone around the middle. One move then takes it to
-/// where the subject will be. None when the subject is never seen.
-fn path_of(middles: &[Option<f64>], pan: &Pan, fps: f64) -> Option<Vec<Stop>> {
+/// Where the window's middle would be to have the subject in it at every frame, without what shakes.
+/// None when the subject is never seen.
+pub(super) fn path_of(middles: &[Option<f64>], pan: &Pan, fps: f64) -> Option<Vec<f64>> {
     let mut last = middles.iter().find_map(|middle| *middle)?;
     let known: Vec<_> = middles
         .iter()
@@ -186,6 +202,12 @@ fn path_of(middles: &[Option<f64>], pan: &Pan, fps: f64) -> Option<Vec<Stop>> {
     for middle in &mut path {
         *middle = middle.clamp(pan.least, pan.most);
     }
+    Some(path)
+}
+
+/// The camera rests until the subject leaves the zone around the middle. One move then takes it to
+/// where the subject will be.
+pub(super) fn stops_on(path: &[f64], pan: &Pan, fps: f64, zone: &Zone) -> Vec<Stop> {
     let still = STILL * pan.window / fps;
     let mut middle = path[0];
     let mut stops = vec![Stop {
@@ -194,12 +216,19 @@ fn path_of(middles: &[Option<f64>], pan: &Pan, fps: f64) -> Option<Vec<Stop>> {
         ease: KeyEase::Linear,
     }];
     let mut frame = 1;
+    let mut rests_from = 0;
     while frame < path.len() {
         let away = path[frame] - middle;
-        if away.abs() <= DEAD_ZONE * pan.window {
+        if away.abs() <= zone.drift * pan.window {
             frame += 1;
             continue;
         }
+        let is_off = |at: &usize| (path[*at] - middle) * away.signum() > zone.begins * pan.window;
+        frame = (rests_from + 1..frame)
+            .rev()
+            .take_while(is_off)
+            .last()
+            .unwrap_or(frame);
         let share = (away.abs() / pan.window).min(1.0);
         let seconds = SHORTEST_MOVE + (LONGEST_MOVE - SHORTEST_MOVE) * share;
         let mut end = (frame + round(seconds * fps).max(1.0) as usize).min(path.len() - 1);
@@ -221,8 +250,9 @@ fn path_of(middles: &[Option<f64>], pan: &Pan, fps: f64) -> Option<Vec<Stop>> {
             ease: KeyEase::Linear,
         });
         frame = end + 1;
+        rests_from = end;
     }
-    Some(stops)
+    stops
 }
 
 /// A low-pass that runs forwards and then backwards, so that nothing lags.
@@ -238,7 +268,7 @@ pub(super) fn smooth(values: &[f64], fps: f64, seconds: f64) -> Vec<f64> {
     smooth
 }
 
-fn keys_of(item: &Item, pan: &Pan, stops: &[Stop]) -> Vec<Keyframe> {
+pub(super) fn keys_of(item: &Item, pan: &Pan, stops: &[Stop]) -> Vec<Keyframe> {
     let own = [KeyProperty::X, KeyProperty::Y, KeyProperty::Scale];
     let mut keys = keys_without(item.keys.as_deref(), f64::NEG_INFINITY, &own);
     let along = if pan.is_across {

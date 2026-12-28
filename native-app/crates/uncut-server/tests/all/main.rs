@@ -22,6 +22,7 @@ mod library;
 mod link_imports;
 mod loudness;
 mod mix_levels;
+mod people;
 mod plugins;
 mod recent_media;
 mod relink;

@@ -2,6 +2,7 @@
 //! background, and what somebody asked to be looked for right now.
 
 mod ask;
+mod film;
 mod order;
 #[cfg(target_os = "macos")]
 mod worker;
@@ -15,7 +16,7 @@ use std::time::Duration;
 use uncut_analysis::vision::{SeenFiles, face_steps, owner_of, read_faces};
 use uncut_core::Timeline;
 use uncut_core::source::known_length;
-use uncut_core::vision::{Need, STEP_SECONDS, looked_at};
+use uncut_core::vision::{Need, STEP_SECONDS, looked_at, merged_steps};
 use uncut_media::tools::{Hold, Reins, Tools};
 use uncut_media::{Cancel, CopyFileState, copies_in, file_key};
 use uncut_model::{Media, Project};
@@ -23,6 +24,8 @@ use uncut_protocol::{FoundFace, ProxyPhase, ProxyState, VisionMode, VisionOutput
 
 pub(super) use self::ask::Asked;
 pub(crate) use self::ask::Asking;
+pub(crate) use self::film::FilmAsking;
+pub(super) use self::film::FilmLook;
 use self::order::{Order, Task, follow_order};
 #[cfg(target_os = "macos")]
 pub(crate) use self::worker::run_as_vision_worker;
@@ -234,7 +237,7 @@ pub(super) fn needed(folder: &Path, project: &Arc<Project>) -> Vec<Needed<Sight>
         });
     }
     let needed = sights.into_iter().map(|mut sight| {
-        sight.steps = merged(std::mem::take(&mut sight.steps));
+        sight.steps = merged_steps(std::mem::take(&mut sight.steps));
         Needed {
             is_there: sight.missing().is_empty(),
             copy: sight,
@@ -246,18 +249,6 @@ pub(super) fn needed(folder: &Path, project: &Arc<Project>) -> Vec<Needed<Sight>
 fn steps_in(project: &Project, media: &Media) -> u32 {
     let seconds = known_length(media).unwrap_or_default() / project.canvas.fps;
     (seconds / STEP_SECONDS).ceil().max(1.0) as u32
-}
-
-fn merged(mut steps: Vec<Range<u32>>) -> Vec<Range<u32>> {
-    steps.sort_by_key(|steps| steps.start);
-    let mut merged: Vec<Range<u32>> = Vec::with_capacity(steps.len());
-    for steps in steps {
-        match merged.last_mut() {
-            Some(last) if steps.start <= last.end => last.end = last.end.max(steps.end),
-            _ => merged.push(steps),
-        }
-    }
-    merged
 }
 
 /// Removes what nobody finished, and what was seen in older versions of the project's media.
@@ -276,15 +267,5 @@ pub(super) fn sweep(folder: &Path, project: &Project) {
             CopyFileState::Finished if !is_old(&file.name) => {}
             CopyFileState::Finished | CopyFileState::Abandoned => super::remove(&file),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn clips_of_one_media_are_looked_at_once() {
-        assert_eq!(merged(vec![5..6, 0..2, 1..3, 3..4]), [0..4, 5..6]);
     }
 }

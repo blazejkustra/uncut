@@ -2,6 +2,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::Value;
+use uncut_core::clip_box::Size;
+use uncut_core::people::SeenInMedia;
 use uncut_core::plan::{Sighted, ToSee};
 use uncut_core::transcript::Speech;
 use uncut_model::{Id, Project};
@@ -79,6 +81,8 @@ pub trait Analyzer: Send + Sync {
     fn measure_ducking(&self, edit: Edit) -> Answer<Option<String>>;
     /// Looks at the footage for the ops that follow somebody or something in it.
     fn see(&self, edit: Edit, to_see: ToSee) -> Answer<Sighted>;
+    /// Looks for whoever is in the shots of a film whose canvas had this size before.
+    fn people(&self, edit: Edit, before: Size) -> Answer<SeenInMedia>;
 }
 
 /// A skill that a plugin brings, as the agents are told of it.
