@@ -1,24 +1,15 @@
 //! The playhead's line as Core Animation draws it, in a real window.
 
-use std::ptr::{self, NonNull};
+use std::ptr::NonNull;
 
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::{
-    NSAutoresizingMaskOptions, NSBackingStoreType, NSView, NSWindow, NSWindowStyleMask,
-};
-use objc2_core_foundation::CGAffineTransform;
-use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize};
-use objc2_metal::{
-    MTLCommandBuffer, MTLCommandQueue, MTLCreateSystemDefaultDevice, MTLDevice, MTLOrigin,
-    MTLPixelFormat, MTLRegion, MTLSize, MTLStorageMode, MTLTexture, MTLTextureDescriptor,
-    MTLTextureUsage,
-};
-use objc2_quartz_core::{
-    CACurrentMediaTime, CALayer, CARenderer, CATransaction, kCARendererMetalCommandQueue,
-};
-use uncut_mac::window::{GpuiView, Line};
+use objc2_app_kit::{NSAutoresizingMaskOptions, NSView, NSWindow};
+use objc2_foundation::{NSRect, NSSize};
+use objc2_quartz_core::CATransaction;
+use uncut_mac::window::{Composer, GpuiView, Line};
+
+use crate::windows::open_window;
 
 const SIZE: (f64, f64) = (200.0, 100.0);
 const LARGER: (f64, f64) = (260.0, 170.0);
@@ -47,8 +38,7 @@ impl FlippedView {
     }
 }
 
-pub fn check() {
-    let main = MainThreadMarker::new().expect("the main thread");
+pub fn check(main: MainThreadMarker) {
     let mut wrong = Vec::new();
     for is_flipped in [false, true] {
         for scale in [1.0, 2.0] {
@@ -105,28 +95,15 @@ fn a_dropped_line_leaves_nothing(main: MainThreadMarker) {
 
 struct Scene {
     window: Retained<NSWindow>,
-    content: Retained<NSView>,
     host: Retained<NSView>,
     line: Line,
 }
 
 impl Scene {
     fn open(main: MainThreadMarker, is_flipped: bool) -> Self {
-        let frame = NSRect::new(NSPoint::ZERO, NSSize::new(SIZE.0, SIZE.1));
-        // SAFETY: a window made here, and not released when it closes.
-        let window = unsafe {
-            let window = NSWindow::initWithContentRect_styleMask_backing_defer(
-                NSWindow::alloc(main),
-                frame,
-                NSWindowStyleMask::Borderless,
-                NSBackingStoreType::Buffered,
-                false,
-            );
-            window.setReleasedWhenClosed(false);
-            window
-        };
+        let window = open_window(main, SIZE);
         let content = window.contentView().expect("a view");
-        content.setWantsLayer(true);
+        let frame = content.bounds();
         let host = match is_flipped {
             false => NSView::initWithFrame(NSView::alloc(main), frame),
             true => Retained::into_super(FlippedView::new(main, frame)),
@@ -140,12 +117,7 @@ impl Scene {
         // SAFETY: a live view, on the main thread.
         let view = unsafe { GpuiView::new(NonNull::from(&*host).cast()) }.expect("a view");
         let line = Line::open(&view, [0.0, 1.0, 0.0, 1.0]).expect("a line");
-        Self {
-            window,
-            content,
-            host,
-            line,
-        }
+        Self { window, host, line }
     }
 
     fn resize(&self, (width, height): (f64, f64)) {
@@ -153,24 +125,12 @@ impl Scene {
         CATransaction::flush();
     }
 
-    /// Takes the layers out of the window.
     fn picture(self, scale: f64) -> Picture {
-        let layer = self.content.layer().expect("a layer");
-        let size = layer.bounds().size;
-        CATransaction::begin();
-        CATransaction::setDisableActions(true);
-        layer.setAnchorPoint(NSPoint::ZERO);
-        layer.setPosition(NSPoint::ZERO);
-        layer.setAffineTransform(CGAffineTransform {
-            a: scale,
-            b: 0.0,
-            c: 0.0,
-            d: scale,
-            tx: 0.0,
-            ty: 0.0,
-        });
-        CATransaction::commit();
-        composed(&layer, NSSize::new(size.width * scale, size.height * scale))
+        let composer = Composer::new().expect("a GPU");
+        let pixels = composer.compose(&self.window, scale).expect("a picture");
+        let is_line = |[red, green, _, _]: &&[u8; 4]| *green > 120 && *red < 120;
+        let rows = pixels.rows.iter();
+        Picture(rows.map(|row| row.iter().filter(is_line).count()).collect())
     }
 }
 
@@ -196,63 +156,4 @@ impl Picture {
             "first row, end and the widths there are {seen:?}, not {asked:?}"
         ))
     }
-}
-
-/// Core Animation's renderer puts the lowest row first.
-fn composed(layer: &CALayer, size: NSSize) -> Picture {
-    let device = MTLCreateSystemDefaultDevice().expect("a graphics processor");
-    let queue = device.newCommandQueue().expect("a queue");
-    let (width, height) = (size.width as usize, size.height as usize);
-    // SAFETY: a size above zero.
-    let kind = unsafe {
-        MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
-            MTLPixelFormat::BGRA8Unorm,
-            width,
-            height,
-            false,
-        )
-    };
-    kind.setUsage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
-    kind.setStorageMode(MTLStorageMode::Shared);
-    let texture = device.newTextureWithDescriptor(&kind).expect("a texture");
-    let bounds = NSRect::new(NSPoint::ZERO, size);
-    // SAFETY: the option takes a command queue, and the texture lives until the end.
-    let renderer = unsafe {
-        let queue: &AnyObject = (*queue).as_ref();
-        let options = NSDictionary::from_slices(&[kCARendererMetalCommandQueue], &[queue]);
-        CARenderer::rendererWithMTLTexture_options(&texture, Some(options.cast_unchecked()))
-    };
-    renderer.setLayer(Some(layer));
-    renderer.setBounds(bounds);
-    CATransaction::flush();
-    // SAFETY: no time stamp is passed.
-    unsafe { renderer.beginFrameAtTime_timeStamp(CACurrentMediaTime(), ptr::null_mut()) };
-    renderer.addUpdateRect(bounds);
-    renderer.render();
-    renderer.endFrame();
-    let after = queue.commandBuffer().expect("a command buffer");
-    after.commit();
-    after.waitUntilCompleted();
-
-    let mut pixels = vec![[0_u8; 4]; width * height];
-    let region = MTLRegion {
-        origin: MTLOrigin { x: 0, y: 0, z: 0 },
-        size: MTLSize {
-            width,
-            height,
-            depth: 1,
-        },
-    };
-    // SAFETY: the buffer holds every row of the region.
-    unsafe {
-        texture.getBytes_bytesPerRow_fromRegion_mipmapLevel(
-            NonNull::from(&mut pixels[..]).cast(),
-            width * 4,
-            region,
-            0,
-        );
-    }
-    let is_line = |[_, green, red, _]: &&[u8; 4]| *green > 120 && *red < 120;
-    let rows = pixels.chunks(width).rev();
-    Picture(rows.map(|row| row.iter().filter(is_line).count()).collect())
 }

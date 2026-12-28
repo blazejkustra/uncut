@@ -46,7 +46,7 @@ impl LayerPresenter {
         if !self.has_device {
             // SAFETY: the device is only handed to the layer, which retains it.
             let device = unsafe { gpu.device.as_hal::<Metal>() }?;
-            self.layer.setDevice(Some(device.raw_device()));
+            in_a_transaction(|| self.layer.setDevice(Some(device.raw_device())));
             self.has_device = true;
         }
         Some(())
@@ -56,7 +56,7 @@ impl LayerPresenter {
         self.use_device(gpu)?;
         let wanted = CGSize::new(f64::from(size.0), f64::from(size.1));
         if self.layer.drawableSize() != wanted {
-            self.layer.setDrawableSize(wanted);
+            in_a_transaction(|| self.layer.setDrawableSize(wanted));
         }
         let drawable = self.layer.nextDrawable()?;
         let view = view_of(gpu, &drawable, size);
@@ -77,7 +77,7 @@ impl Presenter for LayerPresenter {
     }
 
     fn present(&mut self, gpu: &Gpu, drawable: LayerDrawable) {
-        self.layer.setPresentsWithTransaction(false);
+        in_a_transaction(|| self.layer.setPresentsWithTransaction(false));
         after_the_work(gpu, |buffer| {
             buffer.presentDrawable(ProtocolObject::from_ref(&*drawable.drawable));
             buffer.commit();
@@ -87,9 +87,7 @@ impl Presenter for LayerPresenter {
     fn present_in_transaction(&mut self, gpu: &Gpu, drawable: LayerDrawable) {
         let drawable = self.ready_for_main(gpu, drawable);
         autoreleasepool(|_| {
-            CATransaction::begin();
-            drawable.show_now();
-            CATransaction::commit();
+            in_a_transaction(|| drawable.show_now());
             CATransaction::flush();
         });
     }
@@ -99,8 +97,17 @@ impl Presenter for LayerPresenter {
             buffer.commit();
             buffer.waitUntilScheduled();
         });
+        in_a_transaction(|| self.layer.setPresentsWithTransaction(true));
         drawable
     }
+}
+
+/// A change of a layer outside of one opens a transaction that only a run loop ends. The render
+/// thread has none, so everything it changes later would wait too.
+fn in_a_transaction(change: impl FnOnce()) {
+    CATransaction::begin();
+    change();
+    CATransaction::commit();
 }
 
 /// Gives a command buffer that runs after everything submitted before.

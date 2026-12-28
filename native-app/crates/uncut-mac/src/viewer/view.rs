@@ -7,11 +7,11 @@ use std::ptr::NonNull;
 
 use objc2::rc::Retained;
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
-use objc2_app_kit::NSView;
+use objc2_app_kit::{NSView, NSViewLayerContentsPlacement};
 use objc2_core_graphics::{CGColorSpace, kCGColorSpaceSRGB};
 use objc2_foundation::{NSRect, NSSize};
 use objc2_metal::MTLPixelFormat;
-use objc2_quartz_core::{CALayer, CAMetalLayer, kCAGravityTopLeft};
+use objc2_quartz_core::{CALayer, CAMetalLayer};
 use uncut_engine::{EngineError, Pacer, Player, Surface};
 
 use super::pacer::DisplayPacer;
@@ -120,6 +120,8 @@ impl LayerView {
             unsafe { msg_send![super(this), initWithFrame: NSRect::default()] };
         this.metal_layer().setContentsScale(scale);
         this.setWantsLayer(true);
+        this.setLayerContentsPlacement(NSViewLayerContentsPlacement::TopLeft);
+        this.setClipsToBounds(true);
         this
     }
 
@@ -148,7 +150,6 @@ impl LayerView {
             return;
         }
         state.filled.set(size);
-        layer.setPresentsWithTransaction(true);
         if let Some(drawable) = surface.resize(size) {
             drawable.show_now();
         }
@@ -158,11 +159,9 @@ impl LayerView {
 fn new_layer() -> Retained<CAMetalLayer> {
     let layer = CAMetalLayer::new();
     layer.setPixelFormat(MTLPixelFormat::BGRA8Unorm);
-    // SAFETY: constant strings of the frameworks.
-    unsafe {
-        layer.setColorspace(CGColorSpace::with_name(Some(kCGColorSpaceSRGB)).as_deref());
-        layer.setContentsGravity(kCAGravityTopLeft);
-    }
+    // SAFETY: a constant string of the framework.
+    let space = unsafe { CGColorSpace::with_name(Some(kCGColorSpaceSRGB)) };
+    layer.setColorspace(space.as_deref());
     layer.setOpaque(true);
     layer.setMaximumDrawableCount(3);
     layer

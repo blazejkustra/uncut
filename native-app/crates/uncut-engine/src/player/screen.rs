@@ -38,12 +38,18 @@ pub trait Screen: Send {
     /// False when no drawable came in time.
     fn show(&mut self, gpu: &Gpu, size: (u32, u32), paint: &mut Paint)
     -> Result<bool, RenderError>;
-    /// Answers the newest resize, and returns its size.
+    /// Answers the newest resize.
     fn answer_resize(
         &mut self,
         gpu: &Gpu,
         paint: &mut Paint,
-    ) -> Result<Option<(u32, u32)>, RenderError>;
+    ) -> Result<Option<Resized>, RenderError>;
+}
+
+pub struct Resized {
+    pub size: (u32, u32),
+    /// False when no drawable came in time, or nobody waited for it any more.
+    pub is_shown: bool,
 }
 
 struct Attached<P: Presenter> {
@@ -75,7 +81,8 @@ impl<P: Presenter> Surface<P> {
     /// Called from `setFrameSize:`. The render thread composes at the new size and the caller
     /// presents the result in the transaction it is in. Blocks for at most 250 ms.
     pub fn resize(&self, size: (u32, u32)) -> Option<P::Drawable> {
-        let (reply, answer) = bounded(1);
+        // Without room, so that the other side knows whether the picture was taken.
+        let (reply, answer) = bounded(0);
         self.resizes.send(Resize { size, reply }).ok()?;
         self.link.wake();
         answer.recv_timeout(RESIZE_LIMIT).ok()
@@ -139,16 +146,21 @@ impl<P: Presenter> Screen for Attached<P> {
         &mut self,
         gpu: &Gpu,
         paint: &mut Paint,
-    ) -> Result<Option<(u32, u32)>, RenderError> {
+    ) -> Result<Option<Resized>, RenderError> {
         let Some(resize) = self.resizes.try_iter().last() else {
             return Ok(None);
         };
         self.resized = Some(Instant::now());
-        if let Some(drawable) = self.painted(gpu, resize.size, paint)? {
-            let drawable = self.presenter.ready_for_main(gpu, drawable);
-            // Whoever stopped waiting drops it.
-            let _ = resize.reply.send(drawable);
-        }
-        Ok(Some(resize.size))
+        let is_shown = match self.painted(gpu, resize.size, paint)? {
+            Some(drawable) => {
+                let drawable = self.presenter.ready_for_main(gpu, drawable);
+                resize.reply.send(drawable).is_ok()
+            }
+            None => false,
+        };
+        Ok(Some(Resized {
+            size: resize.size,
+            is_shown,
+        }))
     }
 }

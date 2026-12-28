@@ -5,16 +5,14 @@ use std::ptr::NonNull;
 
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
-use objc2_app_kit::NSView;
+use objc2_app_kit::{NSView, NSViewLayerContentsPlacement};
 use objc2_core_foundation::{CFData, CFRetained};
 use objc2_core_graphics::{
     CGBitmapInfo, CGColor, CGColorRenderingIntent, CGColorSpace, CGDataProvider, CGImage,
     CGImageAlphaInfo, CGMutablePath, CGPath,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
-use objc2_quartz_core::{
-    CAAutoresizingMask, CALayer, CAShapeLayer, CATransaction, kCAGravityResizeAspect,
-};
+use objc2_quartz_core::{CAAutoresizingMask, CALayer, CAShapeLayer, CATransaction};
 
 use super::GpuiView;
 
@@ -116,10 +114,7 @@ impl PictureView {
         let main = MainThreadMarker::new()?;
         let view = NSView::new(main);
         view.setWantsLayer(true);
-        if let Some(layer) = view.layer() {
-            // SAFETY: a constant string of the framework.
-            layer.setContentsGravity(unsafe { kCAGravityResizeAspect });
-        }
+        view.setLayerContentsPlacement(NSViewLayerContentsPlacement::ScaleProportionallyToFit);
         Some(Self { view })
     }
 

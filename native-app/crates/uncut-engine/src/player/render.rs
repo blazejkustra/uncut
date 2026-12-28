@@ -209,7 +209,8 @@ impl Renderer {
         match task {
             Task::Scene(scene) => self.set_scene(scene),
             Task::View(view) => {
-                self.is_dirty |= self.view != Some(view);
+                let has_the_layers_size = self.size.is_none_or(|size| size == view.layer);
+                self.is_dirty |= has_the_layers_size && self.view != Some(view);
                 self.view = Some(view);
             }
             Task::Playhead(playhead) => self.set_playhead(playhead),
@@ -517,7 +518,10 @@ impl Renderer {
         self.screen = Some(screen);
         match answered {
             Ok(None) => {}
-            Ok(Some(size)) => self.size = Some(size),
+            Ok(Some(resized)) => {
+                self.size = Some(resized.size);
+                self.is_dirty = !resized.is_shown;
+            }
             Err(error) => self.tell_failure(&error),
         }
     }
@@ -546,11 +550,21 @@ impl Renderer {
         Ok(())
     }
 
-    /// Where the canvas goes. Until the interface has told for a new size, it is fitted in.
+    /// Where the canvas goes. Until the interface has told for a new size, or for a canvas of
+    /// another shape, it is fitted in.
     fn place(&self, size: (u32, u32), canvas: (u32, u32)) -> (Rect, [f32; 4]) {
         let letterbox = self.view.map_or(BLACK, |view| view.letterbox);
         let own = self.view.filter(|view| view.layer == size);
-        let picture = own.map_or_else(|| fitted_into(size, canvas), |view| view.picture);
+        let whole = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: f64::from(size.0),
+            h: f64::from(size.1),
+        };
+        let picture = own.map_or_else(
+            || fitted_into(whole, canvas),
+            |view| in_shape(view.picture, canvas),
+        );
         (picture, letterbox)
     }
 
@@ -663,16 +677,21 @@ fn empty_picture() -> Shown {
     }
 }
 
-fn fitted_into(size: (u32, u32), canvas: (u32, u32)) -> Rect {
-    let (width, height) = (f64::from(size.0), f64::from(size.1));
-    let share = (width / f64::from(canvas.0.max(1))).min(height / f64::from(canvas.1.max(1)));
-    let (w, h) = (
-        (f64::from(canvas.0) * share).round(),
-        (f64::from(canvas.1) * share).round(),
-    );
+/// The place itself when it has the shape of the canvas, up to rounding.
+fn in_shape(place: Rect, canvas: (u32, u32)) -> Rect {
+    const ROUNDING: f64 = 2.0;
+    let fitted = fitted_into(place, canvas);
+    let is_same = place.w - fitted.w <= ROUNDING && place.h - fitted.h <= ROUNDING;
+    if is_same { place } else { fitted }
+}
+
+fn fitted_into(area: Rect, canvas: (u32, u32)) -> Rect {
+    let (across, down) = (f64::from(canvas.0.max(1)), f64::from(canvas.1.max(1)));
+    let share = (area.w / across).min(area.h / down);
+    let (w, h) = ((across * share).round(), (down * share).round());
     Rect {
-        x: ((width - w) / 2.0).round(),
-        y: ((height - h) / 2.0).round(),
+        x: area.x + ((area.w - w) / 2.0).round(),
+        y: area.y + ((area.h - h) / 2.0).round(),
         w,
         h,
     }

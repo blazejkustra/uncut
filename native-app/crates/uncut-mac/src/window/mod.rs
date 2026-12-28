@@ -2,6 +2,7 @@
 //! and for the test driver real events and the tree VoiceOver reads.
 
 mod access;
+mod composed;
 mod hands;
 mod layers;
 mod links;
@@ -17,6 +18,7 @@ use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEventType, N
 use objc2_foundation::{NSProcessInfo, NSSize, NSUserDefaults, ns_string};
 
 pub use access::AccessNode;
+pub use composed::{Composed, Composer};
 pub use hands::{Hands, MouseKind};
 pub use layers::{Line, PictureSurface, PictureView};
 pub use links::{LinkDrag, TellLink};
@@ -41,6 +43,11 @@ impl GpuiView {
             let layer: Option<Retained<AnyObject>> = msg_send![&*self.0, layer];
             let _: () = msg_send![&*self.0, displayLayer: layer.as_deref()];
         }
+    }
+
+    /// What the screen would show of the window.
+    pub fn composed(&self, composer: &Composer) -> Option<Composed> {
+        composer.compose(&*self.0.window()?, self.scale())
     }
 
     pub fn bring_forward_without_focus(&self) {

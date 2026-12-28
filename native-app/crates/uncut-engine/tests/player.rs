@@ -10,12 +10,13 @@ use serde_json::json;
 use tempfile::TempDir;
 use uncut_audio::HostTime;
 use uncut_core::Timeline;
+use uncut_core::clip_box::Rect;
 use uncut_engine::test_support::{
     Clicks, Entry, News, Reel, SIZE, Shelf, Speaker, clip, film, make_click_film, number_of,
     offset_between, shown_number, wait_until, whole_view,
 };
 use uncut_engine::{
-    EngineError, Grabber, Platform, Player, PlayerEvent, Program, Surface, timer_pacer,
+    EngineError, Grabber, Platform, Player, PlayerEvent, Program, Surface, View, timer_pacer,
 };
 use uncut_media::test_support::{Truth, measured, media_set, tools};
 use uncut_media::{
@@ -458,6 +459,51 @@ fn a_resize_gets_its_picture_and_another_screen_takes_over() {
     assert_eq!(stage.number_at(21.0), 51);
     assert_eq!(other.numbers(), [50, 51]);
     assert!(stage.reel.numbers().is_empty());
+}
+
+fn view_of(layer: (u32, u32), picture: [f64; 4]) -> View {
+    let [x, y, w, h] = picture;
+    View {
+        layer,
+        picture: Rect { x, y, w, h },
+        ..whole_view()
+    }
+}
+
+#[test]
+fn a_view_for_another_size_waits_for_the_layer() {
+    let stage = Stage::new();
+    stage.show(&main_film());
+    assert_eq!(stage.number_at(20.0), 50);
+    assert!(stage._surface.resize(SIZE).is_some());
+    stage.player.last_picture();
+    let drawn = stage.player.stats().drawn;
+    let larger = view_of((1280, 720), [128.0, 72.0, 1024.0, 576.0]);
+    stage.player.set_view(larger);
+    stage.player.last_picture();
+    assert_eq!(stage.player.stats().drawn, drawn, "for the size it has");
+    stage.reel.withhold(1);
+    assert!(stage._surface.resize(larger.layer).is_none());
+    wait_until("the picture that had no drawable", || {
+        stage.player.stats().drawn > drawn
+    });
+}
+
+#[test]
+fn a_canvas_of_another_shape_is_never_stretched() {
+    let stage = Stage::new();
+    stage.show(&main_film());
+    assert_eq!(stage.number_at(20.0), 50);
+    let tall = view_of(SIZE, [230.0, 20.0, 180.0, 320.0]);
+    stage.player.set_view(tall);
+    let picture = stage.player.last_picture().expect("a picture");
+    let is_lit = |row: u32| {
+        let start = (row * SIZE.0 * 4) as usize;
+        let row = &picture.rgba[start..start + SIZE.0 as usize * 4];
+        row.chunks(4).any(|pixel| pixel[..3] != [0, 0, 0])
+    };
+    let rows: Vec<_> = (0..SIZE.1).filter(|row| is_lit(*row)).collect();
+    assert_eq!(rows.len(), 101);
 }
 
 #[test]
