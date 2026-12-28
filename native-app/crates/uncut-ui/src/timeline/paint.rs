@@ -14,7 +14,7 @@ use gpui::{
     font, outline, pattern_slash, point, px, size,
 };
 use uncut_core::plan::BeatMap;
-use uncut_model::{Id, MediaKind};
+use uncut_model::{Id, Media, MediaKind};
 
 pub use self::cards::{Blocks, block_at, blocks, captions_of};
 pub use self::signs::signs_of;
@@ -31,6 +31,8 @@ use crate::theme;
 const RADIUS: Pixels = theme::RADIUS_CLIP;
 /// Lines of the volume show from this height.
 const LINE_FROM: f32 = 40.0;
+/// A clip narrower than this has no picture either.
+const SLIVER: f32 = 6.0;
 const PICTURE_HEIGHTS: [u32; 4] = [64, 96, 160, 320];
 
 /// Over what is locked.
@@ -266,6 +268,9 @@ impl Look<'_> {
 
     fn paint_content(&self, scene: &Scene, window: &mut Window, cx: &mut App) {
         if !self.is_tall() {
+            if let Some(place) = self.thumbnail() {
+                self.paint_first_picture(self.clip, place, scene, window, cx);
+            }
             return;
         }
         let (_, _, wave) = colours(self.clip.kind);
@@ -282,6 +287,11 @@ impl Look<'_> {
         if self.lane.kind == LaneKind::Sound && self.is_tall() {
             let (_, _, wave) = colours(self.clip.kind);
             self.paint_shape(scene, theme::faded(wave, self.alpha), window, cx);
+        }
+        if self.bounds.size.width >= px(SLIVER) {
+            let played = scene.board.shown_by(self.clip.id()).first();
+            let clip = played.unwrap_or(self.clip);
+            self.paint_first_picture(clip, self.bounds, scene, window, cx);
         }
     }
 
@@ -308,7 +318,9 @@ impl Look<'_> {
     }
 
     fn name_left(&self) -> Pixels {
-        self.visible.left() + px(7.0)
+        let left = self.visible.left() + px(7.0);
+        let thumbnail = self.thumbnail().filter(|_| !self.is_tall());
+        thumbnail.map_or(left, |place| left.max(place.right() + px(6.0)))
     }
 
     fn name_top(&self) -> Pixels {
@@ -329,6 +341,55 @@ impl Look<'_> {
     fn body(&self) -> Bounds<Pixels> {
         let strip = point(px(0.0), px(NAME_STRIP));
         Bounds::from_corners(self.bounds.origin + strip, self.bounds.bottom_right())
+    }
+
+    /// Where a low clip shows its first picture, before its name.
+    fn thumbnail(&self) -> Option<Bounds<Pixels>> {
+        let has_picture = matches!(self.lane.kind, LaneKind::Main | LaneKind::Picture);
+        let media = self.clip.media.as_ref().filter(|_| has_picture)?;
+        let height = self.bounds.size.height;
+        let width = (height * shape_of(media)).min(self.bounds.size.width);
+        Some(Bounds::new(self.bounds.origin, size(width, height)))
+    }
+
+    /// The picture a clip starts with, as large as it has to be to fill its place.
+    fn paint_first_picture(
+        &self,
+        clip: &Clip,
+        place: Bounds<Pixels>,
+        scene: &Scene,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let is_sound = self.lane.kind == LaneKind::Sound;
+        let Some(media) = clip.media.as_ref().filter(|_| !is_sound) else {
+            return;
+        };
+        if place.intersect(&self.visible).is_empty() {
+            return;
+        }
+        let seconds = match media.kind {
+            MediaKind::Image => 0.0,
+            _ => (Source::of(clip).frame(0.0) / scene.board.fps).floor(),
+        };
+        let shape = shape_of(media);
+        let height = place.size.height.max(place.size.width / shape);
+        let pixels = picture_height(f32::from(height) * window.scale_factor());
+        let picture = scene.pictures.update(cx, |pictures, cx| {
+            pictures.frame(&media.id, seconds, pixels, cx)
+        });
+        if let Some(picture) = picture {
+            let whole = Bounds::centered_at(place.center(), size(height * shape, height));
+            let round = |is_end: bool| if is_end { RADIUS } else { px(0.0) };
+            let right = round(place.right() >= self.bounds.right());
+            let corners = Corners {
+                top_left: RADIUS,
+                bottom_left: RADIUS,
+                top_right: right,
+                bottom_right: right,
+            };
+            self.paint_picture((place, whole), corners, picture, window);
+        }
     }
 
     /// The pictures of the clips that a sequence plays, each over its part of the block.
@@ -366,17 +427,8 @@ impl Look<'_> {
             return;
         };
         let body = self.body();
-        let probe = media.probe.as_ref();
-        let sides = (
-            probe.and_then(|it| it.width),
-            probe.and_then(|it| it.height),
-        );
-        let shape = match sides {
-            (Some(width), Some(height)) if height > 0.0 => (width / height) as f32,
-            _ => 16.0 / 9.0,
-        };
         let height = f32::from(body.size.height);
-        let step = height * shape;
+        let step = height * shape_of(media);
         let speed = self.clip.speed();
         let is_still = media.kind == MediaKind::Image;
         let source_per_point = speed / scene.scale.per_frame / scene.board.fps;
@@ -458,6 +510,17 @@ impl Look<'_> {
             bottom_left: round(part.left() <= body.left()),
             bottom_right: round(part.right() >= body.right()),
         };
+        self.paint_picture((part, whole), corners, picture, window);
+    }
+
+    /// The part of a picture that shows.
+    fn paint_picture(
+        &self,
+        (part, whole): (Bounds<Pixels>, Bounds<Pixels>),
+        corners: Corners<Pixels>,
+        picture: Arc<gpui::RenderImage>,
+        window: &mut Window,
+    ) {
         window
             .paint_image(part, whole, corners, picture, 0, false)
             .ok();
@@ -587,6 +650,16 @@ impl Look<'_> {
                 window.paint_quad(fill(dot, theme::WHITE).corner_radii(px(4.0)));
             }
         });
+    }
+}
+
+/// Width by height.
+fn shape_of(media: &Media) -> f32 {
+    let probe = media.probe.as_ref();
+    let sides = probe.and_then(|probe| Some((probe.width?, probe.height?)));
+    match sides {
+        Some((width, height)) if width > 0.0 && height > 0.0 => (width / height) as f32,
+        _ => 16.0 / 9.0,
     }
 }
 
