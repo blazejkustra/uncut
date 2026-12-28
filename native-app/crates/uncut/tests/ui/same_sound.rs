@@ -45,7 +45,7 @@ fn a_microphone_is_lined_up_with_the_camera_and_heard_instead_of_it() {
     let place = Place::new();
     let files = ["camera.mp4", "mic.wav", "other.wav"].map(|name| place.path().join(name));
     camera(&files[0]);
-    make(&["-f", "lavfi", "-i", &room(1, 0.0, 60.0)], &files[1]);
+    make(&["-f", "lavfi", "-i", &room(1, 15.0, 20.0)], &files[1]);
     make(&["-f", "lavfi", "-i", &room(2, 0.0, 60.0)], &files[2]);
     let mut app = place.open();
     import(&mut app, &[&files[0]]);
@@ -58,14 +58,14 @@ fn a_microphone_is_lined_up_with_the_camera_and_heard_instead_of_it() {
     app.key("alt+cmd+3");
     app.press("Fit the project");
 
-    let select = |app: &mut App, lane: &str| {
-        let (camera, sound) = (app.on_lane("V1", 100.0), app.on_lane(lane, 1500.0));
+    let select = |app: &mut App, lane: &str, frame: f64| {
+        let (camera, sound) = (app.on_lane("V1", 100.0), app.on_lane(lane, frame));
         app.click(camera);
         app.click_with(sound, "shift");
         app.right_click(sound);
     };
     let before = place.saved();
-    select(&mut app, "A3");
+    select(&mut app, "A3", 1500.0);
     app.picture("by-sound-menu");
     choose(&mut app, "Line up by sound");
     app.until("a refusal", |app| {
@@ -75,7 +75,7 @@ fn a_microphone_is_lined_up_with_the_camera_and_heard_instead_of_it() {
     assert_eq!(place.saved(), before);
 
     edit(&mut app, &place, |app| {
-        select(app, "A2");
+        select(app, "A2", 600.0);
         choose(app, "Line up by sound");
         app.until("it says so", |app| {
             app.says("mic.wav is lined up with camera.mp4.")
@@ -83,14 +83,28 @@ fn a_microphone_is_lined_up_with_the_camera_and_heard_instead_of_it() {
         app.picture("by-sound-lined-up");
     });
     let mic = &items(&place, "mic.wav")[0];
-    assert_eq!([&mic["start"], &mic["in"]], [0, 375], "{mic}");
+    assert_eq!([&mic["start"], &mic["duration"]], [75, 600], "{mic}");
 
     edit(&mut app, &place, |app| {
         app.press("Use the sound of mic.wav");
+        app.until("it says so", |app| {
+            app.says(
+                "The film uses the sound of mic.wav. \
+                 The sound of camera.mp4 stays at the start and the end.",
+            )
+        });
+        app.picture("by-sound-used");
     });
-    app.picture("by-sound-used");
     let (mic, camera) = (&items(&place, "mic.wav")[0], items(&place, "camera.mp4"));
-    assert!(camera.iter().all(|item| item["mute"] == true), "{camera:?}");
+    let sounds = camera.iter().filter(|item| item["type"] == "audio");
+    let sounds: Vec<_> = sounds
+        .map(|item| (&item["start"], &item["duration"], &item["mute"]))
+        .collect();
+    let (heard, muted) = (Value::Null, Value::Bool(true));
+    let expected = [(0, 76, &heard), (76, 598, &muted), (674, 226, &heard)];
+    let expected = expected.map(|(start, length, mute)| (start.into(), length.into(), mute));
+    let expected: Vec<(&Value, _, _)> = expected.iter().map(|it| (&it.0, &it.1, it.2)).collect();
+    assert_eq!(sounds, expected);
     assert_eq!(camera[0]["link"], mic["link"]);
     assert!(mic["mute"].is_null() && mic["link"].is_string(), "{mic}");
 }

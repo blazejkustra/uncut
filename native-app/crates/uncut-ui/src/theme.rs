@@ -104,6 +104,7 @@ const CARET: Duration = Duration::from_millis(500);
 /// A caret nobody types at stops blinking, and with it every redraw.
 const CARET_RESTS_AFTER: Duration = Duration::from_secs(8);
 pub const TOAST_FOR: Duration = Duration::from_secs(5);
+pub const TOAST_WITH_CHOICE: Duration = Duration::from_secs(10);
 pub const TOAST_MOST: Duration = Duration::from_secs(15);
 
 /// cubic-bezier(0.2, 0, 0, 1), the curve of everything that moves.

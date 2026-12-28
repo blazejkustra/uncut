@@ -68,7 +68,7 @@ pub use item::{
     set_prop, set_transition, track, transition_of,
 };
 pub use keys::{add_knot, ease_knot, move_knot, remove_knot};
-pub use link::{link, move_into_sync, unlink};
+pub use link::{link, move_into_sync, unlink, use_sound_of};
 pub use marks::{
     add_marker, add_scene, markers, move_marker, remove_marker, remove_scene, rename_marker,
     rename_scene, scenes,

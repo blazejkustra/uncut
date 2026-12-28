@@ -166,9 +166,94 @@ fn the_good_sound_is_cut_with_the_picture() {
     let mates: Vec<_> = now.mates("one").map(|mate| mate.item.id.clone()).collect();
     assert_eq!(mates, ["one-sound", "mic"]);
 
-    let back = after(
-        &now,
-        &now.use_sound_of(&ids(&["one", "wide"]), "one").unwrap(),
-    );
+    let back = now.use_sound_of(&ids(&["one", "wide"]), "one").unwrap();
+    let back = after(&now, &back.plan);
     assert_eq!(back.find("one-sound").unwrap().item.mute, None);
+}
+
+/// The desk with these pieces of the microphone (start and end) under the first take only.
+fn with_pieces(pieces: &[(f64, f64)]) -> Desk {
+    let mut project = desk().project().to_value();
+    let piece = |(at, (start, end)): (usize, &(f64, f64))| {
+        json!({ "id": format!("mic-{at}"), "type": "audio", "media": "mic", "start": start,
+            "in": start, "duration": end - start })
+    };
+    let pieces: Vec<Value> = pieces.iter().enumerate().map(piece).collect();
+    project["tracks"][2]["items"] = json!(pieces);
+    Desk::new(Arc::new(Project::from_value(project).unwrap()))
+}
+
+/// Start, end and fades of what is heard on a track.
+fn heard_on(desk: &Desk, track: usize) -> Vec<[f64; 4]> {
+    let project = desk.project().to_value();
+    let items = project["tracks"][track]["items"].as_array().unwrap().iter();
+    let number = |item: &Value, name: &str| item[name].as_f64().unwrap_or(0.0);
+    let heard = items.filter(|item| item["mute"] != true && number(item, "start") < 1500.0);
+    let place = |item: &Value| {
+        let start = number(item, "start");
+        let fades = (number(item, "fadeIn"), number(item, "fadeOut"));
+        [start, start + number(item, "duration"), fades.0, fades.1]
+    };
+    heard.map(place).collect()
+}
+
+#[test]
+fn the_camera_is_heard_where_the_good_sound_has_nothing() {
+    let desk = with_pieces(&[(100.0, 500.0), (503.0, 700.0), (900.0, 1400.0)]);
+    let items = ids(&["one", "mic-0", "mic-1", "mic-2"]);
+    let used = desk.use_sound_of(&items, "mic-0").unwrap();
+    assert_eq!(
+        used.note.unwrap(),
+        "The film uses the sound of mic. The sound of cam stays at the start, in the gaps and at the end."
+    );
+    let now = after(&desk, &used.plan);
+    let camera = [
+        [0.0, 101.0, 0.0, 1.0],
+        [699.0, 901.0, 1.0, 1.0],
+        [1399.0, 1500.0, 1.0, 0.0],
+    ];
+    assert_eq!(heard_on(&now, 1), camera);
+    let mic = [
+        [100.0, 500.0, 1.0, 0.0],
+        [503.0, 700.0, 0.0, 1.0],
+        [900.0, 1400.0, 1.0, 1.0],
+    ];
+    assert_eq!(heard_on(&now, 2), mic);
+    assert_eq!(now.find("one").unwrap().item.duration, 1500.0);
+    let again = now.use_sound_of(&items, "mic-0");
+    let why = "mic is the only one that is heard already.";
+    assert_eq!(again.unwrap_err(), why);
+
+    let back = now.use_sound_of(&items, "one").unwrap();
+    let back = after(&now, &back.plan);
+    assert!(heard_on(&back, 2).is_empty());
+    let whole = heard_on(&back, 1);
+    assert_eq!((whole[0][0], whole.last().unwrap()[1]), (0.0, 1500.0));
+    assert!(whole.iter().all(|it| it[2..] == [0.0, 0.0]), "{whole:?}");
+    let again = back.use_sound_of(&items, "mic-0").unwrap();
+    assert_eq!(heard_on(&after(&back, &again.plan), 1), camera);
+}
+
+#[test]
+fn a_few_frames_without_the_good_sound_make_no_slivers() {
+    let desk = with_pieces(&[(4.0, 1496.0)]);
+    let used = desk.use_sound_of(&ids(&["one", "mic-0"]), "mic-0").unwrap();
+    assert_eq!(used.note.unwrap(), "The film uses the sound of mic.");
+    let now = after(&desk, &used.plan);
+    assert!(heard_on(&now, 1).is_empty());
+    assert_eq!(heard_on(&now, 2), [[4.0, 1496.0, 0.0, 0.0]]);
+}
+
+#[test]
+fn a_sound_inside_the_clip_goes_beside_it_and_the_picture_stays_whole() {
+    let mut project = with_pieces(&[(300.0, 1500.0)]).project().to_value();
+    project["tracks"][1]["items"] = json!([]);
+    let clip = project["tracks"][0]["items"][0].as_object_mut().unwrap();
+    clip.remove("mute");
+    let desk = Desk::new(Arc::new(Project::from_value(project).unwrap()));
+    let used = desk.use_sound_of(&ids(&["one", "mic-0"]), "mic-0").unwrap();
+    let now = after(&desk, &used.plan);
+    let clip = now.find("one").unwrap().item;
+    assert_eq!((clip.duration, clip.mute), (1500.0, Some(true)));
+    assert_eq!(heard_on(&now, 1), [[0.0, 301.0, 0.0, 1.0]]);
 }

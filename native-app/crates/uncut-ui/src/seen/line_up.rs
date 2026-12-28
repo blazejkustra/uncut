@@ -9,7 +9,7 @@ use uncut_protocol::{LineUpBySound, Refusal, SoundLineUp, VisionEdited, call};
 use super::SeenThings;
 use crate::parts::{Popups, Run, Toast};
 use crate::session::{OF_EDIT, Session};
-use crate::timeline::plan::Plan;
+use crate::timeline::plan::use_sound_of;
 
 const LISTENING: &str = "lining up by sound";
 
@@ -111,8 +111,7 @@ pub fn use_sound(session: &Entity<Session>, items: Vec<Id>, sound: Id) -> Run {
     Rc::new(move |window, cx| {
         session.update(cx, |session, cx| {
             if let Some(board) = session.kept_board() {
-                let plan = board.desk().use_sound_of(&items, &sound);
-                session.edit(plan.map(Plan::from), window, cx);
+                session.edit(use_sound_of(&board, &items, &sound), window, cx);
             }
         });
     })

@@ -87,11 +87,15 @@ impl Toast {
     }
 }
 
-/// As long as it takes to read.
-fn time_for(text: &str) -> Duration {
+/// As long as it takes to read, and to decide when there is something to press.
+fn time_for(toast: &Toast) -> Duration {
     const PER_LETTER: Duration = Duration::from_millis(80);
-    let time = PER_LETTER * text.chars().count() as u32;
-    time.clamp(theme::TOAST_FOR, theme::TOAST_MOST)
+    let time = PER_LETTER * toast.text.chars().count() as u32;
+    let least = match toast.action {
+        Some(_) => theme::TOAST_WITH_CHOICE,
+        None => theme::TOAST_FOR,
+    };
+    time.clamp(least, theme::TOAST_MOST)
 }
 
 /// The number of a toast that waits.
@@ -130,7 +134,7 @@ impl Toasts {
 
     fn leave_later(&mut self, cx: &mut Context<Self>) {
         let Some(toast) = &self.shown else { return };
-        self.leave_after(time_for(&toast.text), cx);
+        self.leave_after(time_for(toast), cx);
     }
 
     fn leave_after(&mut self, time: Duration, cx: &mut Context<Self>) {
@@ -143,7 +147,7 @@ impl Toasts {
     /// It stays as long as the pointer is on it.
     fn hover(&mut self, is_over: bool, cx: &mut Context<Self>) {
         self._leaves = None;
-        let stays = self.shown.as_ref().is_some_and(|toast| toast.is_error);
+        let stays = self.shown.as_ref().is_some_and(|toast| toast.stays);
         if !is_over && !stays {
             self.leave_later(cx);
         }
@@ -169,7 +173,7 @@ impl Toasts {
             .retain(|it| it.project != self.project || !is_about(it));
         if let Some(toast) = self.shown.as_ref().filter(|it| is_about(it)) {
             let seen = self.since.map_or(Duration::ZERO, |since| since.elapsed());
-            self.leave_after(time_for(&toast.text).saturating_sub(seen), cx);
+            self.leave_after(time_for(toast).saturating_sub(seen), cx);
         }
     }
 

@@ -1,19 +1,20 @@
 //! Recordings of the same thing: lining them up by what they heard, and keeping the best sound.
 
+mod use_sound;
+
 use std::collections::{HashMap, HashSet};
 
-use indexmap::IndexMap;
 use uncut_compat::number::{round, to_fixed};
 use uncut_model::timeline::gap_of;
-use uncut_model::{Edge, Frame, Id, Item, ItemType, MediaKind, Object, Op, TrimItem};
+use uncut_model::{Edge, Frame, Id, Item, ItemType, MediaKind, Op, TrimItem};
 
+pub use self::use_sound::SoundToUse;
 use super::desk::{Desk, Spot, home_kind};
 use super::fields::{Fields, move_to};
 use super::labels::item_name;
 use super::lanes::Lanes;
 use super::{Plan, Planned, Tracked, drop_transitions};
-use crate::arrange::{Retiming, link_set, retime_set, taken_ids, unique_id, update_item};
-use crate::links::link_names;
+use crate::arrange::{Retiming, retime_set, taken_ids, update_item};
 use crate::same_sound::SameSound;
 use crate::sound::sound_media;
 use crate::source::Stock;
@@ -26,15 +27,6 @@ pub type SameSounds = HashMap<Id, SameSound>;
 const NEAR_NORMAL: f64 = 0.002;
 
 const TOO_FEW: &str = "Select two or more clips or sounds of the same thing first.";
-
-/// One of several recordings of the same thing that could be the one that is heard.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SoundToUse {
-    pub item: Id,
-    pub name: String,
-    /// It is the only one that is heard, and linked to the picture.
-    pub is_used: bool,
-}
 
 /// Items that are linked, seen as one recording.
 struct Recording<'a> {
@@ -190,10 +182,10 @@ impl Desk {
         let mut lined_up = self.line_up(items, heard)?;
         if let Some(sound) = sound {
             let after = Self::new(self.draft(&lined_up.plan.ops)?);
-            lined_up
-                .plan
-                .ops
-                .extend(after.use_sound_of(items, sound)?.ops);
+            let used = after.use_sound_of(items, sound)?;
+            lined_up.plan.ops.extend(used.plan.ops);
+            let notes = lined_up.note.into_iter().chain(used.note);
+            lined_up.note = Some(notes.collect::<Vec<_>>().join(" "));
         }
         Ok(lined_up)
     }
@@ -201,6 +193,17 @@ impl Desk {
     /// The recordings that these items belong to: the one that stays and the others, in the order
     /// of the timeline. Pieces of the one that stays aren't moved off the main track.
     fn recordings(&self, items: &[Id]) -> Result<(Recording<'_>, Vec<Recording<'_>>), String> {
+        let mut recordings = self.all_recordings(items)?;
+        let stays = recordings.remove(0);
+        recordings.retain(|it| it.media() != stays.media() || !it.is_on_main());
+        if recordings.is_empty() {
+            return Err(TOO_FEW.to_owned());
+        }
+        Ok((stays, recordings))
+    }
+
+    /// The one that stays first. At least one.
+    fn all_recordings(&self, items: &[Id]) -> Result<Vec<Recording<'_>>, String> {
         let mut seen = HashSet::new();
         let mut recordings = Vec::new();
         for spot in self.find_all(items) {
@@ -213,24 +216,22 @@ impl Desk {
             if members.is_empty() {
                 continue;
             }
-            let heard = members.iter().filter(|member| self.has_sound(member.item));
-            let lead = heard.min_by_key(|it| (!it.is_main(), it.item.item_type != ItemType::Clip));
-            let lead = *lead.ok_or_else(|| {
+            let lead = self.lead(&members).ok_or_else(|| {
                 format!("{} has no sound to line it up by.", self.name(&members[0]))
             })?;
             recordings.push(Recording { lead, members });
         }
-        let first = |it: &Recording| (!it.is_on_main(), it.lead.start as i64);
-        recordings.sort_by_key(first);
+        recordings.sort_by_key(Recording::rank);
         if recordings.is_empty() {
             return Err(TOO_FEW.to_owned());
         }
-        let stays = recordings.remove(0);
-        recordings.retain(|it| it.media() != stays.media() || !it.is_on_main());
-        if recordings.is_empty() {
-            return Err(TOO_FEW.to_owned());
-        }
-        Ok((stays, recordings))
+        Ok(recordings)
+    }
+
+    fn lead<'a>(&self, members: &[Spot<'a>]) -> Option<Spot<'a>> {
+        let heard = members.iter().filter(|member| self.has_sound(member.item));
+        let lead = heard.min_by_key(|it| (!it.is_main(), it.item.item_type != ItemType::Clip));
+        lead.copied()
     }
 
     fn name(&self, spot: &Spot) -> String {
@@ -425,116 +426,14 @@ impl Desk {
         });
         drop_transitions(lost.map(|item| &**item))
     }
-
-    /// The recordings among these items that play at the same time. Those without a picture come
-    /// first, as somebody recorded them for their sound.
-    pub fn sounds_to_use(&self, items: &[Id]) -> Vec<SoundToUse> {
-        let Ok((stays, others)) = self.recordings(items) else {
-            return Vec::new();
-        };
-        let at_the_same_time = others.iter().filter(|other| other.shares_time_with(&stays));
-        let mut sounds: Vec<&Recording> = Vec::new();
-        for recording in at_the_same_time.chain([&stays]) {
-            if !sounds
-                .iter()
-                .any(|known| known.media() == recording.media())
-            {
-                sounds.push(recording);
-            }
-        }
-        if sounds.len() < 2 {
-            return Vec::new();
-        }
-        sounds.sort_by_key(|it| it.lead.item.item_type == ItemType::Clip);
-        let sound = |it: &Recording| {
-            let ops = self.sound_ops(&stays, &others, it);
-            SoundToUse {
-                item: it.lead.item.id.clone(),
-                name: self.name(&it.lead),
-                is_used: ops.is_ok_and(|ops| ops.is_empty()),
-            }
-        };
-        sounds.into_iter().map(sound).collect()
-    }
-
-    /// Mutes every recording but one, and links the sound of that one to the picture that stays, so
-    /// that a cut goes through both.
-    pub fn use_sound_of(&self, items: &[Id], sound: &str) -> Planned {
-        let (stays, others) = self.recordings(items)?;
-        let all = || std::iter::once(&stays).chain(&others);
-        let has_it = |it: &&Recording| it.members.iter().any(|it| it.item.id == sound);
-        let good = all().find(has_it).ok_or("Use the sound of one of them.")?;
-        let name = self.name(&good.lead);
-        let ops = self.sound_ops(&stays, &others, good)?;
-        if ops.is_empty() {
-            return Err(format!("{name} is the only one that is heard already."));
-        }
-        self.draft(&ops)?;
-        Ok(Plan::new(ops, format!("Use the sound of {name}")))
-    }
-
-    fn sound_ops(
-        &self,
-        stays: &Recording,
-        others: &[Recording],
-        good: &Recording,
-    ) -> Result<Vec<Op>, String> {
-        let all = || std::iter::once(stays).chain(others);
-        let (good, muted): (Vec<_>, Vec<_>) = all().partition(|it| it.media() == good.media());
-
-        let mut changes: IndexMap<&Id, Object> = IndexMap::new();
-        for spot in muted.iter().flat_map(|recording| &recording.members) {
-            if sound_media(self.project(), spot.item).is_some() {
-                changes
-                    .entry(&spot.item.id)
-                    .or_default()
-                    .extend(muting(true));
-            }
-        }
-        for spot in good.iter().flat_map(|recording| recording.sounds()) {
-            if spot.item.mute == Some(true) {
-                changes
-                    .entry(&spot.item.id)
-                    .or_default()
-                    .extend(muting(false));
-            }
-        }
-        let is_apart = muted.iter().any(|it| it.lead.item.id == stays.lead.item.id);
-        let picture = stays.members.iter().filter(|_| is_apart);
-        let picture = picture
-            .into_iter()
-            .find(|it| it.item.item_type == ItemType::Clip);
-        let joining = good.iter().filter(|it| it.shares_time_with(stays));
-        let joining: Vec<_> = joining.flat_map(|it| it.sounds()).collect();
-        for (item, set) in picture.into_iter().flat_map(|it| self.joined(it, &joining)) {
-            changes.entry(item).or_default().extend(set);
-        }
-
-        let mut ops = Vec::new();
-        for (item, set) in changes {
-            self.editable(item)?;
-            ops.extend(Plan::new(vec![update_item(item, set)], "").alone(item).ops);
-        }
-        if picture.is_some() {
-            let leaving = joining.iter().map(|spot| spot.item.id.as_str());
-            ops.extend(self.unlink_left_alone(&leaving.collect()));
-        }
-        Ok(ops)
-    }
-
-    /// What links these sounds to a picture, by item.
-    fn joined<'a>(&self, picture: &Spot<'a>, sounds: &[Spot<'a>]) -> Vec<(&'a Id, Object)> {
-        let own = picture.item.link.as_ref().filter(|link| !link.is_empty());
-        let link = own.cloned();
-        let link = link.unwrap_or_else(|| unique_id("link", &mut link_names(self.project())));
-        let all = std::iter::once(picture).chain(sounds);
-        let outside = all.filter(|spot| spot.item.link.as_ref() != Some(&link));
-        let join = |spot: &Spot<'a>| (&spot.item.id, link_set(Some(&link), spot.item));
-        outside.map(join).collect()
-    }
 }
 
 impl<'a> Recording<'a> {
+    /// The one that stays has the lowest.
+    fn rank(&self) -> (bool, i64) {
+        (!self.is_on_main(), self.lead.start as i64)
+    }
+
     fn check_speed(&self, desk: &Desk) -> Result<(), String> {
         let item = self.lead.item;
         let is_plain = item.speed_curve().is_none()
@@ -586,14 +485,6 @@ fn other_track(lanes: &mut Lanes, landing: &Landing, taken: &mut HashSet<Id>) ->
 
 fn speed_of(item: &Item) -> f64 {
     item.speed.unwrap_or(1.0)
-}
-
-fn muting(is_muted: bool) -> Object {
-    let fields = match is_muted {
-        true => Fields::new().flag("mute", true),
-        false => Fields::new().null("mute"),
-    };
-    fields.into_object()
 }
 
 #[cfg(test)]
