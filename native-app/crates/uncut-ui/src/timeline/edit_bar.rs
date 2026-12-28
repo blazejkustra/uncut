@@ -202,8 +202,12 @@ impl EditBar {
         let time = |frame: f64| number::timecode_text(frame, board.fps);
         if stage.mark_in.is_none() && stage.mark_out.is_none() {
             let length = number::clock(board.end / board.fps);
+            let what = match self.models.session.read(cx).is_inside() {
+                true => "Sequence length",
+                false => "Project length",
+            };
             return vec![
-                fact("Project length", length),
+                fact(what, length),
                 fact("Frame rate", format!("{} fps", board.fps)),
             ];
         }
