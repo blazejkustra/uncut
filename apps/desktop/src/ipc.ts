@@ -93,7 +93,8 @@ export type MenuCommand =
   | { readonly type: "open-recent"; readonly dir: string }
   // #76 (D256): View › hide or show a part of the editor, focus mode.
   | { readonly type: "toggle-panel"; readonly panel: "lib" | "side" | "bottom" }
-  | { readonly type: "focus-mode" };
+  | { readonly type: "focus-mode" }
+  | { readonly type: "native-app" };
 
 // Recording on this Mac (D114): permission states, asking, System Settings, screen and window sources.
 export const MEDIA_ACCESS_CHANNEL = "uncut:media-access";
@@ -154,5 +155,18 @@ export type UpdateStatus =
   | { readonly kind: "none"; readonly manual: boolean; readonly version: string }
   | { readonly kind: "downloading"; readonly manual: boolean; readonly version: string; readonly percent: number }
   | { readonly kind: "downloaded"; readonly version: string };
+
+// The notice about the native Uncut: main knows whether it is published and answered.
+export const NATIVE_APP_CHANNEL = "uncut:native-app";
+export const NATIVE_APP_ANSWER_CHANNEL = "uncut:native-app-answer";
+export interface NativeAppState {
+  /** Published, as far as this Mac knows: Welcome's line and the menu item show. */
+  readonly isOut: boolean;
+  /** The notice opens by itself: found published in this run, never answered. */
+  readonly asks: boolean;
+  readonly macos: string;
+  readonly runsHere: boolean;
+}
+export type NativeAppAnswer = "get" | "keep";
 /** Restart to update's answer: "busy" while an export, a recording or an agent turn runs. */
 export type UpdateInstallResult = "installing" | "busy" | "not-ready";

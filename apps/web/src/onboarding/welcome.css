@@ -16,7 +16,8 @@
 #root .welcome-main .wiz-lead { margin: 12px 0 20px; }
 #root .welcome-actions .wiz-card { padding: 16px; background: var(--bg); }
 #root .welcome-actions .wiz-card:not(:disabled):hover { background: var(--panel-2); }
-#root .welcome-foot { flex: none; padding: 8px 40px; border-top: 1px solid var(--border); background: var(--panel); }
+#root .welcome-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 40px; border-top: 1px solid var(--border); background: var(--panel); }
+#root .welcome-foot .link-btn { flex: none; margin: -5px -8px -5px 0; }
 @media (max-width: 640px) {
   #root .welcome-main { padding-left: 24px; padding-right: 24px; }
   #root .welcome-foot { padding-left: 24px; padding-right: 24px; }

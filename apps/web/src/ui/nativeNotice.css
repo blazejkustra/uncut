@@ -1,0 +1,14 @@
+.native-notice { width: 560px; max-width: 100%; overflow: hidden; outline: 0; }
+.native-notice img { display: block; width: 100%; height: auto; border-bottom: 1px solid var(--border); }
+.native-notice-text { padding: 20px 24px 0; }
+.native-notice h2 { margin: 0; font-size: 20px; font-weight: 600; }
+.native-notice p { margin: 8px 0 0; line-height: 1.5; }
+.native-notice p.muted { font-size: 12px; }
+.native-notice table { width: 100%; margin: 12px 0; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.native-notice :is(th, td) { padding: 4px 0; text-align: right; font-weight: 400; color: var(--muted); }
+.native-notice tbody :is(th, td) { border-top: 1px solid var(--border); }
+.native-notice thead td { text-align: left; font-size: 12px; }
+.native-notice tbody th { text-align: left; color: var(--fg); }
+.native-notice tbody th + td, .native-notice thead td + th { color: var(--fg); font-weight: 600; }
+.native-notice-buttons { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; padding: 16px 24px 24px; }
+.native-notice-buttons .btn { height: 36px; justify-content: center; }

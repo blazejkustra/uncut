@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import * as path from "node:path";
 
-import { app, clipboard, ipcMain, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { app, clipboard, ipcMain, net, shell, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 
 import {
   APP_INFO_CHANNEL,
@@ -50,11 +50,14 @@ import {
   UPDATE_INSTALL_CHANNEL,
   UPDATE_STATUS_CHANNEL,
   type UpdateStatus,
+  NATIVE_APP_ANSWER_CHANNEL,
+  NATIVE_APP_CHANNEL,
 } from "./ipc.ts";
 import { channelOf, productNameFor } from "./channel.ts";
 import { BACKGROUND_SWITCHES, privacySettingsUrl, SYSTEM_AUDIO_FEATURES, systemAudioSupport, TEST_MEDIA_SWITCHES } from "./background.ts";
-import { setAppMenu, setUpdateMenu, type MenuActions } from "./menu.ts";
-import { updateMenuState } from "./updater/policy.ts";
+import { setAppMenu, setNativeAppMenu, setUpdateMenu, type MenuActions } from "./menu.ts";
+import { makeNativeNotice, NATIVE_DOWNLOAD_URL, type NativeNotice } from "./nativeApp.ts";
+import { updateMenuState, type UpdatePolicy } from "./updater/policy.ts";
 import { checkPendingInstall, startUpdater, type Updater } from "./updater/updater.ts";
 import { clipboardPaths } from "./clipboardPaths.ts";
 import { LOCAL_ID, makeEnvironmentStore, normalizeServerUrl, parsePairing } from "./environments.ts";
@@ -63,7 +66,7 @@ import { installCrashReports } from "./crashReports.ts";
 import { installOpenFile } from "./openFile.ts";
 import { projectDirFromOpenedPath } from "./projectPath.ts";
 import { routeProject, windowWithProject, type RoutedWindow } from "./windowRouter.ts";
-import { testBackground, mediaTest, testDialogs } from "./app/testMode.ts";
+import { testBackground, macosVersion, mediaTest, testDialogs } from "./app/testMode.ts";
 import { currentWindow, environments, setEnvironments, windowOf, windows, type AppWindow } from "./app/state.ts";
 import { activeConnection, closeRelay, downloadExport, environmentOf } from "./app/remote.ts";
 import { showMini, mini, resendMini } from "./app/miniRecorder.ts";
@@ -433,8 +436,43 @@ app.whenReady().then(() => {
   void installMcp({ openWindow, openProject });
   refreshMenu();
   openFile.ready();
+  installNativeNotice();
   installUpdates();
 });
+
+// ---- the native Uncut ----
+
+let nativeNotice: NativeNotice | undefined;
+
+function installNativeNotice() {
+  const notice = makeNativeNotice({
+    dataDir: dataDir(),
+    macos: macosVersion(),
+    onChange: (state) => {
+      setNativeAppMenu(state.isOut);
+      for (const entry of windows) entry.window.webContents.send(NATIVE_APP_CHANNEL, state);
+    },
+  });
+  nativeNotice = notice;
+  setNativeAppMenu(notice.state().isOut);
+  ipcMain.handle(NATIVE_APP_CHANNEL, (event) => {
+    if (!fromAppWindow(event)) throw new Error("not allowed");
+    return notice.state();
+  });
+  ipcMain.handle(NATIVE_APP_ANSWER_CHANNEL, (event, answer: unknown) => {
+    if (!fromAppWindow(event)) throw new Error("not allowed");
+    if (answer !== "get" && answer !== "keep") throw new Error("not an answer");
+    notice.answer();
+    if (answer === "keep" || !notice.state().runsHere) return;
+    if (testDialogs) console.log(`[test] open ${NATIVE_DOWNLOAD_URL}`);
+    else void shell.openExternal(NATIVE_DOWNLOAD_URL);
+  });
+}
+
+/** Builds that never check for updates don't ask about the native app either; a nightly is another app. */
+function lookForNativeApp(policy: UpdatePolicy) {
+  if (policy.enabled && channelOf(app.getVersion()) === "stable") void nativeNotice?.check(policy.feed, (url, init) => net.fetch(String(url), init));
+}
 
 // ---- auto-update (#102, D276) ----
 
@@ -453,7 +491,10 @@ function installUpdates() {
       forceClose();
       await stopEveryServer();
     },
-    onPolicy: (policy) => setUpdateMenu({ ...updateMenuState(policy, pendingUpdate === "hold-updates"), check: () => updater?.checkNow() }),
+    onPolicy: (policy) => {
+      setUpdateMenu({ ...updateMenuState(policy, pendingUpdate === "hold-updates"), check: () => updater?.checkNow() });
+      lookForNativeApp(policy);
+    },
     hold: pendingUpdate === "hold-updates",
   }).then(
     (u) => {

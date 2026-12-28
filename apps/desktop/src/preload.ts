@@ -49,6 +49,10 @@ import {
   UPDATE_INSTALL_CHANNEL,
   UPDATE_STATUS_CHANNEL,
   type UpdateStatus,
+  NATIVE_APP_ANSWER_CHANNEL,
+  NATIVE_APP_CHANNEL,
+  type NativeAppAnswer,
+  type NativeAppState,
 } from "./ipc.ts";
 import { PENDING_OPEN_CHANNEL } from "./projectPath.ts";
 
@@ -119,6 +123,9 @@ contextBridge.exposeInMainWorld("uncut", {
   setUpdateBusy: (busy: boolean) => ipcRenderer.send(UPDATE_BUSY_CHANNEL, busy),
   checkForUpdates: () => ipcRenderer.invoke(UPDATE_CHECK_CHANNEL),
   installUpdate: () => ipcRenderer.invoke(UPDATE_INSTALL_CHANNEL),
+  nativeApp: () => ipcRenderer.invoke(NATIVE_APP_CHANNEL),
+  onNativeApp: (listener: (state: NativeAppState) => void) => subscribe(NATIVE_APP_CHANNEL, listener),
+  answerNativeApp: (answer: NativeAppAnswer) => ipcRenderer.invoke(NATIVE_APP_ANSWER_CHANNEL, answer),
   // Outside agents over MCP (Settings › App).
   mcpState: () => ipcRenderer.invoke(MCP_STATE_CHANNEL),
   setMcpEnabled: (enabled: boolean) => ipcRenderer.invoke(MCP_SET_CHANNEL, enabled),

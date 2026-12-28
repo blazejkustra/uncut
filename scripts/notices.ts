@@ -100,7 +100,7 @@ async function bundledInputs(): Promise<Array<string>> {
       platform: "browser",
       format: "esm",
       jsx: "automatic",
-      loader: { ".woff2": "dataurl", ".svg": "file", ".png": "file" },
+      loader: { ".woff2": "dataurl", ".svg": "file", ".png": "file", ".webp": "file" },
       plugins: [viteQueries],
     }),
   ]);

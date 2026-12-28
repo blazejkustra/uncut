@@ -38,6 +38,7 @@ export interface UpdateMenu {
   readonly check: () => void;
 }
 let updateMenu: UpdateMenu = { enabled: false, sublabel: "Only in signed releases", check: () => {} };
+let showsNativeApp = false;
 /** Where the menu's picks go: commands to the focused window (Open Recent through the window router), New Window to main. */
 export interface MenuActions {
   readonly send: (command: MenuCommand) => void;
@@ -48,6 +49,12 @@ let last: { readonly state: AppState; readonly actions: MenuActions } | undefine
 /** Sets the Check for Updates… item (once the updater knows its policy) and rebuilds the menu. */
 export function setUpdateMenu(menu: UpdateMenu) {
   updateMenu = menu;
+  if (last) setAppMenu(last.state, last.actions);
+}
+
+/** Shows or hides The New Uncut… and rebuilds the menu. */
+export function setNativeAppMenu(shows: boolean) {
+  showsNativeApp = shows;
   if (last) setAppMenu(last.state, last.actions);
 }
 
@@ -83,6 +90,7 @@ export function setAppMenu(state: AppState, actions: MenuActions) {
         updateMenu.enabled
           ? { label: "Check for Updates…", click: () => updateMenu.check() }
           : { label: "Check for Updates…", enabled: false, ...(updateMenu.sublabel ? { sublabel: updateMenu.sublabel, toolTip: updateMenu.sublabel } : {}) },
+        ...(showsNativeApp ? [item("The New Uncut…", undefined, { type: "native-app" })] : []),
         { type: "separator" },
         item("Settings…", "CmdOrCtrl+,", { type: "open-settings" }),
         item("Agents and Setup…", undefined, { type: "open-setup" }),
