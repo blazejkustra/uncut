@@ -11,9 +11,11 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Task, Window, div, img, px,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
-use uncut_media::capture::{CaptureProblem, Recorder, Source, SourceKind};
+use uncut_media::capture::{Access, CaptureProblem, Recorder, Right, Source, SourceKind};
 
+use super::OPEN_AGAIN;
 use crate::assets::Icon;
+use crate::leaving;
 use crate::parts::{Button, Popups, Scrollbar, TextField, icon, nothing, ring, sheet, words};
 use crate::pictures::picture;
 use crate::recording::{Recording, pixels};
@@ -30,6 +32,8 @@ pub struct Picker {
     recorder: Arc<dyn Recorder>,
     search: Entity<InputState>,
     sources: Option<Result<Vec<Source>, CaptureProblem>>,
+    /// What macOS says about the screen.
+    access: Option<Access>,
     pictures: HashMap<String, Arc<RenderImage>>,
     scroll: ScrollHandle,
     looking: Option<Task<()>>,
@@ -78,6 +82,7 @@ impl Picker {
             recorder,
             search,
             sources: None,
+            access: None,
             pictures: HashMap::new(),
             scroll: ScrollHandle::new(),
             looking: None,
@@ -95,10 +100,15 @@ impl Picker {
                     return;
                 };
                 let asked = recorder.clone();
-                let found = cx.background_spawn(async move { asked.sources() }).await;
+                let found = cx.background_spawn(async move {
+                    let access = asked.access(Right::Screen);
+                    (access, asked.sources())
+                });
+                let (access, found) = found.await;
                 let ids = found.as_deref().unwrap_or_default().iter();
                 let ids: Vec<_> = ids.map(|source| source.id.clone()).collect();
                 let listed = this.update(cx, |this, cx| {
+                    this.access = Some(access);
                     this.sources = Some(found);
                     cx.notify();
                 });
@@ -132,8 +142,16 @@ impl Picker {
 
     fn choose(&mut self, source: Option<Source>, window: &mut Window, cx: &mut Context<Self>) {
         let is_for_agent = self.is_for_agent;
+        let listed = self
+            .sources
+            .clone()
+            .and_then(Result::ok)
+            .unwrap_or_default();
         self.recording.update(cx, |recording, cx| match source {
-            Some(source) if is_for_agent => recording.take_for_agent(source, window, cx),
+            Some(source) if is_for_agent => {
+                recording.note_sources(listed);
+                recording.take_for_agent(source, window, cx);
+            }
             source => recording.choose_source(source, cx),
         });
         Popups::close_sheet(window, cx);
@@ -216,11 +234,63 @@ impl Picker {
         )
     }
 
+    /// The way to the right without which there is nothing to choose from.
+    fn way_to_the_right(&self) -> Option<AnyElement> {
+        let recording = self.recording.clone();
+        let (title, next, buttons) = match self.access? {
+            Access::Allowed => return None,
+            Access::Restricted => (
+                "This Mac doesn't let apps record the screen",
+                "It is managed, and its rules turn that off.",
+                Vec::new(),
+            ),
+            Access::NotAsked => (
+                "macOS has to let Uncut record the screen",
+                "Your screens and windows are here as soon as it does.",
+                vec![
+                    Button::primary("ask-macos-here", "Ask macOS for the screen").on_press(
+                        move |_, _, cx| {
+                            recording.update(cx, |it, cx| it.ask(Right::Screen, cx));
+                        },
+                    ),
+                ],
+            ),
+            Access::Refused => (
+                "macOS doesn't let Uncut record the screen yet",
+                "Turn Uncut on in System Settings, under Screen & System Audio Recording. Then \
+                 open Uncut again, as macOS often tells it only after that.",
+                vec![
+                    Button::primary("open-privacy-here", "Allow it in System Settings")
+                        .on_press(move |_, _, cx| recording.read(cx).open_settings(Right::Screen)),
+                    Button::secondary("open-again-here", OPEN_AGAIN).on_press(|_, window, cx| {
+                        Popups::close_sheet(window, cx);
+                        leaving::open_again(cx);
+                    }),
+                ],
+            ),
+        };
+        let buttons = div().flex().justify_center().gap(px(8.0)).children(buttons);
+        Some(
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .justify_center()
+                .gap(px(16.0))
+                .child(nothing(title, next).h_auto())
+                .child(buttons)
+                .into_any_element(),
+        )
+    }
+
     fn content(&self, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(way) = self.way_to_the_right() {
+            return way;
+        }
         let sources = match &self.sources {
             None => return words("Looking…", theme::BODY, theme::TEXT_3).into_any_element(),
             Some(Err(problem)) => {
-                let next = "The Record panel says what to do.";
+                let next = "Uncut looks again until it finds them.";
                 return nothing(problem.to_string(), next).into_any_element();
             }
             Some(Ok(sources)) => sources,

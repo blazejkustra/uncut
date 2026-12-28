@@ -26,6 +26,7 @@ pub(crate) use self::picker::open_for_agent;
 use self::unfinished::Unfinished;
 use crate::assets::Icon;
 use crate::desk::Models;
+use crate::leaving;
 use crate::parts::{
     Button, Look as _, Notice, Scrollbar, Select, Switch, bottom_fade, icon, words,
 };
@@ -33,6 +34,7 @@ use crate::recording::{Phase, Pick, Recording};
 use crate::theme;
 
 const SIDE: f32 = 16.0;
+const OPEN_AGAIN: &str = "Open Uncut again";
 const NONE_FOUND: &str = "None found";
 const LAYOUTS: [(MultiLayout, CameraPlace, &str); 5] = [
     (
@@ -354,7 +356,7 @@ impl Record {
             ),
             Access::Refused if right == Right::Screen => format!(
                 "macOS doesn't let Uncut record {what}. Turn Uncut on in System Settings, under \
-                 Screen & System Audio Recording. macOS may want to open Uncut again after that."
+                 Screen & System Audio Recording, and open Uncut again after that."
             ),
             Access::Refused => format!(
                 "macOS doesn't let Uncut use {what}. Turn Uncut on in System Settings, then come \
@@ -378,7 +380,12 @@ impl Record {
             _ => None,
         };
         if access != Access::NotAsked {
-            let notice = Notice::new("record-rights", text).help(button);
+            let again = access == Access::Refused && right == Right::Screen;
+            let again = again.then(|| {
+                Button::secondary("open-again", OPEN_AGAIN)
+                    .on_press(|_, _, cx| leaving::open_again(cx))
+            });
+            let notice = Notice::new("record-rights", text).help(button).then(again);
             return Some(notice.into_any_element());
         }
         Some(

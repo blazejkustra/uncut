@@ -9,7 +9,6 @@ use uncut_media::capture::{Access, CaptureProblem, Part, Recorded, Right, Source
 use super::choice::{Choice, Pick};
 use super::{Recording, Seen};
 use crate::agent::{Order, TakeAsked, TakeMade};
-use crate::parts::{Popups, Toast};
 use crate::shell::record::open_for_agent;
 
 /// What the window looks after.
@@ -51,11 +50,10 @@ impl Recording {
     fn find_source(&mut self, asked: TakeAsked, window: &mut Window, cx: &mut Context<Self>) {
         let recorder = Arc::clone(&self.recorder);
         let seen = cx.background_spawn(async move {
-            let access = match recorder.access(Right::Screen) {
-                Access::NotAsked => recorder.ask(Right::Screen),
-                known => known,
-            };
-            (access == Access::Allowed).then(|| Seen::now(&*recorder, Some(String::new())))
+            if recorder.access(Right::Screen) == Access::NotAsked {
+                recorder.ask(Right::Screen);
+            }
+            Seen::now(&*recorder, Some(String::new()))
         });
         cx.spawn_in(window, async move |this, cx| {
             let seen = seen.await;
@@ -63,12 +61,6 @@ impl Recording {
                 if this.card() != Some(&asked.card) {
                     return;
                 }
-                let Some(seen) = seen else {
-                    let why = CaptureProblem::NotAllowed(Right::Screen).to_string();
-                    this.tell_agent(Err(why.clone()), cx);
-                    Popups::toast(Toast::error(why), window, cx);
-                    return;
-                };
                 let source = named(&seen.there.sources, asked.source.as_deref()).cloned();
                 this.access.extend(seen.access);
                 this.there = seen.there;
@@ -83,6 +75,10 @@ impl Recording {
             .ok();
         })
         .detach();
+    }
+
+    pub fn note_sources(&mut self, sources: Vec<Source>) {
+        self.there.sources = sources;
     }
 
     pub fn take_for_agent(&mut self, source: Source, window: &mut Window, cx: &mut Context<Self>) {

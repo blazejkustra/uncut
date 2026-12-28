@@ -458,6 +458,14 @@ pub fn quit(cx: &mut App) {
     });
 }
 
+/// Quits in the same way, and Uncut opens again.
+pub fn open_again(cx: &mut App) {
+    leave_app(cx, |cx| match crate::app::is_driven(cx) {
+        true => cx.quit(),
+        false => cx.restart(),
+    });
+}
+
 /// Asks in one window after the other, and does it when none has anything left.
 pub fn leave_app(cx: &mut App, done: fn(&mut App)) {
     let mut shells = routing::shells(cx);

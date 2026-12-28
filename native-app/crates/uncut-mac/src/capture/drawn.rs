@@ -36,6 +36,7 @@ pub enum DrawnAccess {
     Allowed,
     /// Allowed as soon as somebody asks.
     NotAsked,
+    /// Until somebody opens System Settings.
     Refused,
 }
 
@@ -51,12 +52,14 @@ pub struct DrawnMac {
 struct Drawn {
     mac: DrawnMac,
     has_asked: AtomicBool,
+    has_opened_settings: AtomicBool,
 }
 
 pub fn drawn_recorder(mac: DrawnMac) -> Arc<dyn Recorder> {
     Arc::new(Drawn {
         mac,
         has_asked: AtomicBool::new(false),
+        has_opened_settings: AtomicBool::new(false),
     })
 }
 
@@ -176,6 +179,9 @@ impl Recorder for Drawn {
     fn access(&self, _: Right) -> Access {
         match self.mac.access {
             DrawnAccess::Allowed => Access::Allowed,
+            DrawnAccess::Refused if self.has_opened_settings.load(Ordering::Relaxed) => {
+                Access::Allowed
+            }
             DrawnAccess::Refused => Access::Refused,
             DrawnAccess::NotAsked if self.has_asked.load(Ordering::Relaxed) => Access::Allowed,
             DrawnAccess::NotAsked => Access::NotAsked,
@@ -187,7 +193,9 @@ impl Recorder for Drawn {
         self.access(right)
     }
 
-    fn open_settings(&self, _: Right) {}
+    fn open_settings(&self, _: Right) {
+        self.has_opened_settings.store(true, Ordering::Relaxed);
+    }
 
     fn sources(&self) -> Result<Vec<Source>, CaptureProblem> {
         self.check(Right::Screen)?;

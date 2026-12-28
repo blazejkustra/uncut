@@ -229,6 +229,77 @@ fn a_refusal_of_macos_says_what_to_do() {
     assert_eq!(files(&studio), 0);
 }
 
+fn open_picker(app: &mut App) {
+    let at = middle(&starting(app, "Screen or window, "));
+    app.click(at);
+}
+
+fn choose_when_listed(app: &mut App) {
+    app.until("the windows", |app| app.says("Simulator, Cook in Buddy"));
+    app.press("Simulator, Cook in Buddy");
+}
+
+#[test]
+fn the_choice_of_a_screen_asks_macos_itself() {
+    let studio = studio("unasked");
+    let mut app = studio.open();
+    record(&mut app);
+    open_picker(&mut app);
+    app.until("the question", |app| app.says("Ask macOS for the screen"));
+    app.picture("record-picker-unasked");
+    app.press("Ask macOS for the screen");
+    choose_when_listed(&mut app);
+    app.until("it is chosen", |app| {
+        app.says("Screen or window, Cook in Buddy")
+    });
+}
+
+#[test]
+fn the_choice_of_a_screen_leads_to_system_settings_after_a_no() {
+    let studio = studio("refused");
+    let mut app = studio.open();
+    record(&mut app);
+    open_picker(&mut app);
+    app.until("the way", |app| app.says("Allow it in System Settings"));
+    app.picture("record-picker-refused");
+    app.press("Allow it in System Settings");
+    choose_when_listed(&mut app);
+    app.until("it is chosen", |app| {
+        app.says("Screen or window, Cook in Buddy")
+    });
+}
+
+#[test]
+fn uncut_opens_again_when_macos_wants_it() {
+    let studio = studio("refused");
+    let mut app = studio.open();
+    record(&mut app);
+    pick(&mut app, "Microphone", "Off");
+    app.press("Sound of the Mac");
+    app.until("the way", |app| app.says("Open Uncut again"));
+    app.scroll(crate::app::At(150.0, 280.0), -200);
+    app.picture("record-refused-sound");
+    assert!(app.press_and_quit("Open Uncut again"));
+}
+
+#[test]
+fn an_agent_gets_its_recording_after_the_user_allowed_the_screen() {
+    let asked = json!({ "tool": "screen_record", "args": { "source": "Simulator", "seconds": 1 } });
+    let studio = Studio::new(&json!([[asked]])).with("UNCUT_DRAWN_CAPTURE", "refused");
+    let mut app = studio.open();
+    ready(&mut app);
+    say(&mut app, "Record the simulator");
+    app.until("the card", |app| app.find("Record it").is_some());
+    app.press("Record it");
+    app.until("the way", |app| app.says("Allow it in System Settings"));
+    app.press("Allow it in System Settings");
+    choose_when_listed(&mut app);
+    until_recorder(&mut app, "Recording");
+    app.until("the answer", |_| !studio.results().is_empty());
+    let answer = studio.results()[0]["result"].to_string();
+    assert!(answer.contains("Cook in Buddy"), "{answer}");
+}
+
 /// The film as the user finds it when Uncut was killed in the middle of a take.
 fn after_a_crash(studio: &Studio, sets_up: impl FnOnce(&mut App)) -> App {
     let mut app = studio.open();

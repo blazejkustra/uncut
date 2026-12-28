@@ -10,13 +10,14 @@ use crate::theme;
 
 const SIGN: f32 = 14.0;
 
-/// What went wrong, looking the same in every panel: a sign, the words, and the one button that
-/// helps.
+/// What went wrong, looking the same in every panel: a sign, the words, and the button that helps.
 #[derive(IntoElement)]
 pub struct Notice {
     id: ElementId,
     text: SharedString,
     help: Option<Button>,
+    /// For when the first one wasn't enough.
+    then: Option<Button>,
     is_help_beside: bool,
     close: Option<Button>,
 }
@@ -27,6 +28,7 @@ impl Notice {
             id: id.into(),
             text: text.into(),
             help: None,
+            then: None,
             is_help_beside: false,
             close: None,
         }
@@ -34,6 +36,12 @@ impl Notice {
 
     pub fn help(mut self, help: impl Into<Option<Button>>) -> Self {
         self.help = help.into().map(dense);
+        self
+    }
+
+    /// Another button after the one that helps.
+    pub fn then(mut self, then: impl Into<Option<Button>>) -> Self {
+        self.then = then.into().map(dense);
         self
     }
 
@@ -70,7 +78,10 @@ impl RenderOnce for Notice {
             .gap(px(8.0))
             .child(sign)
             .child(text);
-        let below = below.map(|help| div().flex().pl(px(SIGN + 8.0)).child(help));
+        let below = below.map(|help| {
+            let row = div().flex().flex_wrap().gap(px(8.0)).pl(px(SIGN + 8.0));
+            row.child(help).children(self.then)
+        });
         div()
             .id(self.id)
             .role(Role::Alert)
