@@ -16,7 +16,7 @@ use uncut_media::capture::{Access, Part, Recorder, Right, Source};
 use uncut_model::Id;
 use uncut_protocol::UnfinishedTake;
 
-pub use self::choice::{BarPlace, Choice, Pick, There};
+pub use self::choice::{BarPlace, Choice, OfPhone, Phone, Pick, There};
 use self::for_agent::Asked;
 pub use self::live::{Live, pixels};
 use self::taking::Taking;

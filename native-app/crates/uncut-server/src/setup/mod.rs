@@ -1,5 +1,5 @@
 //! What Uncut needs on this Mac, looked at for real: the agents' programs and how they are signed
-//! in, Argent, FFmpeg and whisper.cpp. Looking changes nothing.
+//! in, FFmpeg, whisper.cpp and Argent once it is added. Looking changes nothing.
 
 mod agents;
 mod probe;
@@ -85,10 +85,11 @@ pub(crate) fn check(core: &Arc<Core>, asked: SetupAsked) -> Answer<Vec<SetupChec
             Some(only) => only.iter().any(|it| it == id),
             None => true,
         };
+        let has_argent = crate::capture::is_added(&looking.plugins).await;
         let rows = tokio::join!(
             when(is_asked("claude"), agents::claude(environment)),
             when(is_asked("codex"), agents::codex(environment)),
-            when(is_asked("argent"), tools::argent(environment)),
+            when(has_argent && is_asked("argent"), tools::argent(environment)),
             when(is_asked("ffmpeg"), tools::ffmpeg(environment, tools)),
             when(is_asked("whisper"), tools::whisper(environment, tools)),
         );

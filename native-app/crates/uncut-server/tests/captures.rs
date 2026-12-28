@@ -11,8 +11,11 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use support::talk::{Talk, call, helpers};
 use support::{Connection, Server, read_project};
+use uncut_server::Options;
+use uncut_store::Recents;
 
 const PHONE: &str = "SIM-IPHONE-16";
+const ARGENT: &str = "argent.capture";
 
 fn ffmpeg(arguments: &[&str], file: &Path) {
     let made = Command::new("ffmpeg")
@@ -89,13 +92,20 @@ impl Bench {
         fs::read_to_string(self.server.folder.path().join("argent.log")).unwrap()
     }
 
-    fn enable_argent(&mut self) {
-        let plugins = self.client.ok("plugins.list", json!({}));
-        let plugins = plugins.as_array().unwrap().clone();
-        if let Some(plugin) = plugins.iter().find(|it| it["id"] == "argent.capture") {
-            assert_eq!(plugin["status"], "ready", "{plugin}");
-        }
+    fn did_nothing_with_argent(&self) -> bool {
+        !self.server.folder.path().join("argent.log").exists()
     }
+}
+
+/// One press in the settings.
+fn add_argent(client: &mut Connection) {
+    let added = client.ok("plugins.enable", json!({ "id": ARGENT }));
+    assert_eq!(row_of(&added["plugins"]).unwrap()["status"], "ready");
+}
+
+fn row_of(plugins: &Value) -> Option<&Value> {
+    let mut plugins = plugins.as_array().unwrap().iter();
+    plugins.find(|plugin| plugin["id"] == ARGENT)
 }
 
 #[test]
@@ -164,9 +174,89 @@ fn a_voiceover_is_named_and_files_from_elsewhere_are_refused() {
 }
 
 #[test]
+fn nothing_of_argent_is_here_until_it_is_added() {
+    let mut bench = Bench::new();
+    let plugins = bench.client.ok("plugins.list", json!({}));
+    assert_eq!(row_of(&plugins), None);
+    let catalog = bench.client.ok("plugins.catalog", json!({}));
+    assert_eq!(row_of(&catalog["plugins"]).unwrap()["enabled"], false);
+    let refused = [
+        ("capture.devices", json!({})),
+        ("capture.boot", json!({ "device": "SIM-IPAD-OFF" })),
+        ("capture.start", json!({ "device": PHONE })),
+        (
+            "capture.record",
+            json!({ "device": PHONE, "flow": "login" }),
+        ),
+        ("capture.again", json!({ "mediaId": "take" })),
+    ];
+    for (method, asked) in refused {
+        let refusal = bench.client.error(method, asked);
+        assert_eq!(refusal["reason"], "no-argent", "{method}: {refusal}");
+    }
+    let programs = bench.client.ok("setup.check", json!({}));
+    assert!(!programs.to_string().contains("argent"), "{programs}");
+    assert!(bench.did_nothing_with_argent());
+
+    add_argent(&mut bench.client);
+    let devices = bench.client.ok("capture.devices", json!({}));
+    assert_eq!(devices["installed"], true, "{devices}");
+    let programs = bench.client.ok("setup.check", json!({}));
+    assert!(programs.to_string().contains("argent"), "{programs}");
+}
+
+#[test]
+fn an_agent_has_the_tools_of_argent_once_it_is_added() {
+    let folder = tempfile::tempdir().unwrap();
+    let log = folder.path().join("tools.jsonl").display().to_string();
+    let mut talk = Talk::new(&json!([]), &[("FAKE_TOOLS_LOG", &log)]);
+    let names = |talk: &mut Talk| {
+        let turn = talk.send("Hello");
+        talk.over(&turn);
+        let text = fs::read_to_string(&log).unwrap();
+        let last: Vec<String> = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+        let of_argent = last.into_iter().filter(|name| name.contains("argent"));
+        of_argent.collect::<Vec<_>>()
+    };
+    assert_eq!(names(&mut talk), [""; 0]);
+    add_argent(&mut talk.client);
+    talk.client.ok("agent.newThread", json!({}));
+    assert_eq!(names(&mut talk).len(), 4);
+}
+
+#[test]
+fn argent_stays_with_somebody_who_recorded_with_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let film = folder.path().join("Old.uncut");
+    fs::create_dir_all(&film).unwrap();
+    let media = json!({ "id": "take", "source": { "module": ARGENT } });
+    let project = json!({ "format": "uncut/0", "name": "Old", "media": [media] });
+    fs::write(film.join("project.json"), project.to_string()).unwrap();
+    let data = folder.path().join("data");
+    Recents::in_folder(&data).touch(&film, "Old");
+    let start = || {
+        Server::start_with(|_, options| Options {
+            data_folder: data.clone(),
+            ..options
+        })
+    };
+    let is_here = |client: &mut Connection| {
+        let plugins = client.ok("plugins.list", json!({}));
+        row_of(&plugins).is_some_and(|row| row["status"] == "ready")
+    };
+
+    let server = start();
+    let mut client = server.connect();
+    assert!(is_here(&mut client));
+    client.ok("plugins.disable", json!({ "id": ARGENT }));
+    drop(server);
+    assert!(!is_here(&mut start().connect()));
+}
+
+#[test]
 fn argent_lists_starts_and_records_devices() {
     let mut bench = Bench::new();
-    bench.enable_argent();
+    add_argent(&mut bench.client);
     fs::create_dir_all(bench.film.join("captures")).unwrap();
     let state = bench.client.ok("capture.devices", json!({}));
     assert_eq!(state["installed"], true, "{state}");
@@ -265,6 +355,7 @@ fn an_agent_shoots_a_flow_again_and_its_clip_follows() {
     let program = helpers().join("fake-argent/argent").display().to_string();
     let variables = [("ARGENT_BIN", &*program), ("FAKE_ARGENT_LOG", &*log)];
     let mut talk = Talk::new(&json!([]), &variables);
+    add_argent(&mut talk.client);
     fs::create_dir_all(talk.film.join("flows")).unwrap();
     let flow = |talk: &Talk, seconds: u32| {
         let text = format!("# fake-seconds: {seconds}\nsteps: []\n");
@@ -332,6 +423,7 @@ fn an_agent_lists_the_devices_and_records_one_for_a_time_and_by_a_flow() {
         record(json!({ "flow": "login" })),
     ]]);
     let mut talk = Talk::new(&plan, &variables);
+    add_argent(&mut talk.client);
     fs::create_dir_all(talk.film.join("flows")).unwrap();
     let flow = talk.film.join("flows/login.yaml");
     fs::write(flow, "# fake-seconds: 2\nsteps: []\n").unwrap();

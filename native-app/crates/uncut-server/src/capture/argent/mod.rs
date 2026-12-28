@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
-use uncut_protocol::{ARGENT_INSTALL, BootedDevice, CaptureState, DeviceRecording};
+use uncut_protocol::{ARGENT_INSTALL, ARGENT_PLUGIN, BootedDevice, CaptureState, DeviceRecording};
 
 pub(crate) use again::Again;
 pub(crate) use devices::Prepare;
@@ -23,7 +23,7 @@ use crate::plugins::Programs;
 use program::Program;
 use recordings::Recordings;
 
-pub(crate) const MODULE: &str = "argent.capture";
+pub(crate) const MODULE: &str = ARGENT_PLUGIN;
 
 /// Dropping it stops what still records.
 pub(crate) struct Argent {

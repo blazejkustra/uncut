@@ -66,7 +66,6 @@ fn what_is_here_is_ready_and_the_account_stays_private() {
         json!([
             ["claude", "ready", "2.1.296"],
             ["codex", "missing", null],
-            ["argent", "missing", null],
             ["ffmpeg", "ready", "8.1.1"],
             ["whisper", "ready", "1.9.5"],
         ])

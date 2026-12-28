@@ -69,7 +69,7 @@ impl Record {
         let recording = cx.new(|cx| Recording::new(&models, window, cx));
         cx.observe(&recording, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
-        let devices = cx.new(|cx| Devices::new(models.clone(), window, cx));
+        let devices = cx.new(|cx| Devices::new(models.clone(), &recording, window, cx));
         cx.observe(&devices, |_, _, cx| cx.notify()).detach();
         let unfinished = cx.new(|cx| Unfinished::new(&recording, cx));
         Self {
@@ -524,7 +524,6 @@ impl Render for Record {
             .child(line())
             .child(self.afterwards(cx))
             .children(self.rights(cx))
-            .child(line())
             .child(self.devices.clone());
         let foot = div()
             .flex_none()

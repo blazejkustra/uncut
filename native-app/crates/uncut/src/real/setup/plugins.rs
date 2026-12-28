@@ -4,12 +4,30 @@ use uncut_protocol::{
     ApprovePlugin, Catalog, CatalogEntry, Contributes, PluginInfo, PluginOrigin, PluginSource,
     PluginStatus,
 };
-use uncut_ui::setup::{Adds, Plugin, PluginState, Terms};
+use uncut_ui::setup::{Adds, Plugin, PluginState, Program, SetupState, Terms};
 
 pub fn all(here: &[PluginInfo], catalog: &Catalog) -> Vec<Plugin> {
     let is_here = |id: &str| here.iter().any(|it| it.id == id && !is_bundled(it));
     let offered = catalog.plugins.iter().filter(|it| !is_here(&it.id));
     here.iter().map(plugin).chain(offered.map(offer)).collect()
+}
+
+/// Lists the programs that the plugins need, and says which of them have to be looked for.
+pub fn follow_programs(state: &mut SetupState) -> Vec<&'static str> {
+    let mut new = Vec::new();
+    for plugin in &state.plugins {
+        let Some(program) = Program::of_plugin(&plugin.id) else {
+            continue;
+        };
+        let is_listed = state.programs.iter().any(|it| it.id == program.id);
+        if plugin.state != PluginState::On {
+            state.programs.retain(|it| it.id != program.id);
+        } else if !is_listed {
+            new.push(program.id);
+            state.programs.push(program);
+        }
+    }
+    new
 }
 
 fn is_bundled(plugin: &PluginInfo) -> bool {
@@ -80,7 +98,11 @@ fn origin(origin: &PluginOrigin) -> String {
 
 /// Their own descriptions speak to people who write plugins, in files that the TypeScript app
 /// shares.
-const IN_PLAIN_WORDS: [(&str, &str); 4] = [
+const IN_PLAIN_WORDS: [(&str, &str); 5] = [
+    (
+        "argent.capture",
+        "Records simulators, emulators and phones, with the Argent that you install yourself.",
+    ),
     (
         "uncut.example-kit",
         "A text look, a component, a skill and an effect to try out, or to start your own plugin from.",

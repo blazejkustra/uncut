@@ -26,6 +26,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
 import { projectChecks, type Project } from "../packages/core/src/index.ts";
+import { addArgent } from "../test/helpers/argent-plugin.ts";
 import { DEVICE, FLOW_YAML, makeFiles, placeSteps, recordSteps } from "../test/helpers/phase7-fixture.ts";
 
 const args = process.argv.slice(2);
@@ -150,6 +151,7 @@ console.log(`Recording on ${booted.find((d) => d.udid === device)?.name ?? devic
 const { BUNDLE, MEDIA, connect, startServer } = await import("../test/helpers/server.ts");
 for (const built of [BUNDLE, resolve("apps/server/dist/mcp.mjs"), MEDIA])
   if (!existsSync(built)) throw new Error(`${built} isn't built: run pnpm build (from the repo root)`);
+addArgent(data);
 const server = await startServer({ env });
 const client = await connect(server.ready.port, server.ready.token);
 const checks: Array<[string, boolean]> = [];

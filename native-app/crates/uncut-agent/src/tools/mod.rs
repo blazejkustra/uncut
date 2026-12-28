@@ -159,6 +159,19 @@ pub fn listed() -> Vec<Value> {
     DESCRIBED.iter().filter(is_ready).cloned().collect()
 }
 
+/// Uncut's own tools that are of use only beside a tool of a plugin.
+const BESIDE: [(&str, &str); 1] = [("argent_boot", "argent_record")];
+
+/// Those of `listed` that make sense with these tools of plugins.
+pub fn listed_beside(of_plugins: &[Value]) -> Vec<Value> {
+    let is_there = |name: &str| of_plugins.iter().any(|tool| tool["name"] == name);
+    let is_lost = |tool: &Value| {
+        let mut beside = BESIDE.iter();
+        beside.any(|(own, other)| tool["name"] == *own && !is_there(other))
+    };
+    listed().into_iter().filter(|tool| !is_lost(tool)).collect()
+}
+
 /// Makes files outside the project, or leaves it as it is.
 const NO_CHANGE: [&str; 4] = [
     "copy_remove",

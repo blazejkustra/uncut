@@ -1,7 +1,7 @@
 // Phase 7 chunk A (D98) on the packaged app, run invisibly and muted: the Capture tab lists Argent's
 // devices (the fake argent via ARGENT_BIN, never the real CLI: it would start the shared
 // tool-server), says why the ones it can't record aren't recordable, records the simulator with a
-// running timer, Stop puts the take in the Library (Media) as a recording from the bundled Argent
+// running timer, Stop puts the take in the Library (Media) as a recording from the Argent
 // plugin, and one ⌘Z takes it out again. (This Mac's microphone, camera and screen: capture-this-mac-app.test.ts.)
 // D143: This Mac comes first; a shut-down simulator has "Boot and record" (the fake counts one boot,
 // only after the click) and records with the options (orientation, an app to open, show touches);
@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Page } from "puppeteer-core";
+import { addArgent } from "../helpers/argent-plugin.ts";
 import { launchApp, lockApps, unlockApps, type LaunchedApp, waitForWelcome } from "../helpers/app.ts";
 
 const APP = resolve("dist/mac-arm64/Uncut.app/Contents/MacOS/Uncut");
@@ -43,6 +44,7 @@ before(async () => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "uncut-capture-app-")));
   mkdirSync(join(root, "projects"));
   writeFileSync(join(root, "argent.jsonl"), "");
+  addArgent(join(root, "data"), { onboarded: true });
 });
 after(async () => {
   for (const app of apps) await app.close();
@@ -73,7 +75,7 @@ test("the Capture tab records a simulator into the Library, and ⌘Z removes the
     await page.click("[data-testid=create]");
     await waitFor(page, "[data-testid=editor]");
 
-    // The Capture tab: This Mac first (D143), then Argent's devices (from the bundled plugin),
+    // The Capture tab: This Mac first (D143), then Argent's devices,
     // recordable first, then the ones it can boot.
     await page.click("[data-testid=rail-capture]");
     await waitFor(page, "[data-testid=capture-devices]", 30000);

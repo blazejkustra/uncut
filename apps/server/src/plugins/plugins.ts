@@ -453,7 +453,8 @@ export const layer = Layer.effect(
           const plugin = discovery.plugins.find((p) => p.id === id);
           if (!plugin) {
             const broken = discovery.broken.find((b) => b.id === id);
-            return { ...errorResult(broken ? `The plugin ${id} can't be used: ${broken.problem}` : `There's no plugin ${id}.`), plugin: undefined };
+            const why = broken ? `The plugin ${id} can't be used: ${broken.problem}` : `The plugin ${id} isn't installed: get it in Settings, Plugins.`;
+            return { ...errorResult(why), plugin: undefined };
           }
           if (!plugin.runs) return { ...errorResult(`${plugin.name} doesn't run a program, so it has no tools to call.`), plugin: callerOf(plugin) };
           const installingNow = busy(plugin.id);

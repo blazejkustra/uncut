@@ -4,6 +4,10 @@ use serde::{Deserialize, Serialize};
 use uncut_model::Id;
 
 pub const ARGENT_INSTALL: &str = "npm i -g @swmansion/argent@latest";
+/// The plugin that records devices.
+pub const ARGENT_PLUGIN: &str = "argent.capture";
+/// The reason of a refusal without that plugin.
+pub const NO_ARGENT: &str = "no-argent";
 /// Where the takes are, in the project.
 pub const CAPTURE_FOLDER: &str = "media/captures";
 

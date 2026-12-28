@@ -3,10 +3,12 @@
 mod support;
 
 use std::fs;
+use std::pin::Pin;
+use std::sync::Arc;
 
 use serde_json::json;
 use support::{Home, changed, fake_manifest, find, repository, tool, write_manifest};
-use uncut_plugins::Plugins;
+use uncut_plugins::{Call, PluginResult, Plugins, Provider};
 use uncut_protocol::{PluginSource, PluginStatus};
 
 fn left_out(plugins: &[uncut_protocol::PluginInfo], folder: &str) -> String {
@@ -228,19 +230,11 @@ async fn the_plugins_inside_this_program_are_those_of_the_repository() {
     let plugins = Plugins::new(start);
     let list = plugins.list().await;
     let ids: Vec<_> = list.iter().map(|plugin| plugin.id.as_str()).collect();
-    let mut folders: Vec<_> = fs::read_dir(repository("plugins"))
-        .unwrap()
-        .filter_map(|entry| {
-            let manifest = entry.unwrap().path().join(support::MANIFEST);
-            let manifest: serde_json::Value =
-                serde_json::from_str(&fs::read_to_string(manifest).ok()?).unwrap();
-            Some(manifest["id"].as_str().unwrap().to_string())
-        })
-        .collect();
-    folders.sort_unstable();
+    let named = fs::read_to_string(repository("plugins/bundled.json")).unwrap();
+    let named: serde_json::Value = serde_json::from_str(&named).unwrap();
     let mut sorted = ids.clone();
     sorted.sort_unstable();
-    assert_eq!(sorted, folders);
+    assert_eq!(json!(sorted), named["bundled"]);
     for plugin in &list {
         assert_eq!(plugin.source, PluginSource::Bundled);
         assert_eq!(plugin.status, PluginStatus::Ready, "{:?}", plugin.problem);
@@ -255,6 +249,36 @@ async fn the_plugins_inside_this_program_are_those_of_the_repository() {
         .collect();
     assert!(ids.contains(&"uncut.link-import"), "{ids:?}");
     assert!(catalog.plugins.iter().all(|plugin| !plugin.enabled));
+}
+
+struct ByUncut;
+
+impl Provider for ByUncut {
+    fn call(&self, _: Call) -> Pin<Box<dyn Future<Output = PluginResult> + Send>> {
+        Box::pin(async { PluginResult::error("Uncut answers") })
+    }
+}
+
+#[tokio::test]
+async fn a_shipped_plugin_that_uncut_works_for_is_added_with_one_press() {
+    let home = Home::new();
+    let mut start = home.start();
+    (start.places.bundled, start.places.catalog) = (None, None);
+    let plugins = Plugins::new(start);
+    plugins.provide("argent.capture", Arc::new(ByUncut));
+    assert!(plugins.tools().await.is_empty());
+    let added = plugins.enable("argent.capture").await.unwrap();
+    let row = support::find(&added.plugins, "argent.capture");
+    assert_eq!(row.status, PluginStatus::Ready);
+    assert_eq!(
+        (row.asks[0].as_str(), &row.command),
+        ("It is made by Uncut and works inside it.", &None)
+    );
+    let answer = support::call(&plugins, "argent_list_devices", json!({})).await;
+    assert_eq!(answer.first_text(), "Uncut answers");
+
+    plugins.disable("argent.capture").await.unwrap();
+    assert!(plugins.tools().await.is_empty());
 }
 
 #[test]

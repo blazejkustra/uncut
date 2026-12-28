@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:f
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Page } from "puppeteer-core";
+import { addArgent } from "../helpers/argent-plugin.ts";
 import { launchApp, lockApps, unlockApps, type LaunchedApp, waitForWelcome } from "../helpers/app.ts";
 
 const APP = resolve("dist/mac-arm64/Uncut.app/Contents/MacOS/Uncut");
@@ -68,6 +69,7 @@ before(async () => {
   mkdirSync("test-output", { recursive: true });
   root = realpathSync(mkdtempSync(join(tmpdir(), "uncut-issue100-")));
   mkdirSync(join(root, "projects"));
+  addArgent(join(root, "data"));
 });
 after(async () => {
   await app?.close();

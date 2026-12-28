@@ -195,6 +195,10 @@ impl Mac {
                 ids.push(program.id);
             }
         });
+        self.look_for(ids);
+    }
+
+    fn look_for(&self, ids: Vec<&'static str>) {
         for id in ids {
             let mac = self.clone();
             self.0.runtime.spawn(async move {
@@ -326,14 +330,17 @@ impl Mac {
             call::<PluginsList>(&client, Nothing {}),
             call::<PluginsCatalog>(&client, Nothing {}),
         );
+        let mut new = Vec::new();
         self.change(|state| {
             if let Ok(infos) = infos {
                 state.keys = keys(&infos);
             }
             if let (Ok(here), Ok(catalog)) = (here, catalog) {
                 state.plugins = plugins::all(&here, &catalog);
+                new = plugins::follow_programs(state);
             }
         });
+        self.look_for(new);
     }
 
     /// Every window has a service, and all of them have to know.

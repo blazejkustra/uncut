@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use jiff::ZonedDateTime;
 use serde::{Deserialize, Serialize};
 use uncut_media::capture::{Device, Input, Part, Right, Source};
-use uncut_protocol::{MultiLayout, TakeKind};
+use uncut_protocol::{MultiLayout, Orientation, TakeKind};
 
 const CAMERA_HEIGHT: u32 = 1080;
 
@@ -36,6 +36,42 @@ pub struct Choice {
     pub places: bool,
     /// Where the small recorder was left.
     pub bar: Option<BarPlace>,
+    pub phone: OfPhone,
+}
+
+/// A simulator, an emulator or a phone.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Phone {
+    pub id: String,
+    pub name: String,
+}
+
+/// What is recorded of one, and how.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct OfPhone {
+    pub chosen: Option<Phone>,
+    /// The longest a take gets.
+    pub seconds: f64,
+    /// None for the way it is held already.
+    pub held: Option<Orientation>,
+    /// Opened first, by its id. Empty for what shows already.
+    pub app: String,
+    pub shows_touches: bool,
+    pub cuts_still_parts: bool,
+}
+
+impl Default for OfPhone {
+    fn default() -> Self {
+        Self {
+            chosen: None,
+            seconds: 120.0,
+            held: None,
+            app: String::new(),
+            shows_touches: true,
+            cuts_still_parts: false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -58,6 +94,7 @@ impl Default for Choice {
             mutes: false,
             places: true,
             bar: None,
+            phone: OfPhone::default(),
         }
     }
 }

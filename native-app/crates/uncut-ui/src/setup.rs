@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use gpui::{App, Context, Entity, Global, Task};
 use tokio::sync::mpsc::unbounded_channel;
-use uncut_protocol::ARGENT_INSTALL;
+use uncut_protocol::{ARGENT_INSTALL, ARGENT_PLUGIN};
 
 use crate::environments::{EnvironmentOrder, Environments};
 
@@ -86,7 +86,7 @@ pub struct Program {
     sign_in: Option<&'static str>,
 }
 
-const PROGRAMS: [Program; 5] = [
+const PROGRAMS: [Program; 4] = [
     Program {
         id: "claude",
         name: "Claude Code",
@@ -131,23 +131,30 @@ const PROGRAMS: [Program; 5] = [
         install: "brew install whisper-cpp",
         sign_in: None,
     },
-    Program {
-        id: "argent",
-        name: "Argent",
-        kind: ProgramKind::Extra,
-        about: "Records apps in simulators and on phones.",
-        state: ProgramState::Checking,
-        is_in_terminal: false,
-        page: "https://github.com/software-mansion/argent",
-        install: ARGENT_INSTALL,
-        sign_in: None,
-    },
 ];
+
+/// Of the plugin that records devices.
+const ARGENT: Program = Program {
+    id: "argent",
+    name: "Argent",
+    kind: ProgramKind::Extra,
+    about: "Records apps in simulators and on phones.",
+    state: ProgramState::Checking,
+    is_in_terminal: false,
+    page: "https://github.com/software-mansion/argent",
+    install: ARGENT_INSTALL,
+    sign_in: None,
+};
 
 impl Program {
     /// All that Uncut works with, before anybody has looked for them.
     pub fn all() -> Vec<Self> {
         PROGRAMS.to_vec()
+    }
+
+    /// The one that this plugin needs, for as long as the plugin is on.
+    pub fn of_plugin(plugin: &str) -> Option<Self> {
+        (plugin == ARGENT_PLUGIN).then_some(ARGENT)
     }
 
     /// The command that helps now.

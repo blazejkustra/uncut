@@ -223,7 +223,9 @@ fn show_keys(lane: &Lane, models: &Models, cx: &App) -> Act {
 /// Whether a device can play it once more.
 fn plays_a_flow(media: &Media) -> bool {
     let source = media.source.as_ref();
-    source.is_some_and(|it| it.module == "argent.capture" && it.extra.contains_key("flow"))
+    source.is_some_and(|it| {
+        it.module == uncut_protocol::ARGENT_PLUGIN && it.extra.contains_key("flow")
+    })
 }
 
 fn is_picture(clip: &Clip) -> bool {

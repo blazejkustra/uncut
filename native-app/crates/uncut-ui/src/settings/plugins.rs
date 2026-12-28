@@ -180,6 +180,7 @@ impl Settings {
                 let id = std::mem::take(&mut self.wanted_plugin).unwrap_or_default();
                 window.defer(cx, move |window, cx| allow_plugin::open(&id, window, cx));
             }
+            Some(PluginState::On) => self.wanted_plugin = None,
             _ if state.problem.is_some() => self.wanted_plugin = None,
             _ => {}
         }

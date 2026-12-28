@@ -7,13 +7,35 @@ use serde_json::{Value, json};
 
 use crate::app::{App, middle};
 use crate::real::{clips, import};
+use crate::settings::at_page;
 use crate::studio::{Studio, named, ready, say};
+
+const PANEL: crate::app::At = crate::app::At(150.0, 200.0);
+const OFFER: &str = "Record a simulator or phone";
 
 fn studio(access: &str) -> Studio {
     let argent = crate::studio::helper("fake-argent/argent");
     Studio::new(&json!([]))
         .with("UNCUT_DRAWN_CAPTURE", access)
         .with("ARGENT_BIN", &argent)
+}
+
+/// One press in the settings.
+fn add_argent(app: &mut App) {
+    at_page(app, "Plugins");
+    app.press("Get Argent");
+    app.until("it is on", |app| app.find("Remove Argent").is_some());
+    app.key("cmd+w");
+}
+
+fn to_the_end(app: &mut App) {
+    app.scroll(PANEL, -2000);
+}
+
+fn choose_phone(app: &mut App, name: &str) {
+    app.until("the row", |app| app.says("Simulator or phone, "));
+    to_the_end(app);
+    pick(app, "Simulator or phone", name);
 }
 
 fn record(app: &mut App) {
@@ -475,11 +497,14 @@ fn a_flow_is_shot_again_from_the_menu_of_its_clip() {
     };
     flow(3);
     let mut app = studio.open();
+    ready(&mut app);
+    add_argent(&mut app);
     record(&mut app);
-    app.until("the devices", |app| app.says("iPhone 16, Ready"));
-    app.scroll(crate::app::At(150.0, 280.0), -2000);
+    choose_phone(&mut app, "iPhone 16");
+    app.press("Options");
+    to_the_end(&mut app);
     pick(&mut app, "Flow", "login");
-    app.scroll(crate::app::At(150.0, 280.0), -2000);
+    app.press("Options");
     app.press("Record iPhone 16");
     app.until("the take", |app| app.says("is in Media."));
     app.press("Show");
@@ -502,39 +527,94 @@ fn a_flow_is_shot_again_from_the_menu_of_its_clip() {
     println!("{length:?}");
     app.key("cmd+z");
     app.until("undone", |_| studio.place.saved()["media"][0] == first);
+
+    at_page(&mut app, "Plugins");
+    app.press("Remove Argent");
+    app.until("it is gone", |app| app.find("Get Argent").is_some());
+    app.key("cmd+w");
+    let clip = app.on_lane("V1", 10.0);
+    app.right_click(clip);
+    app.press("Shoot again");
+    app.until("the reason", |app| app.says("Argent has to be added"));
+    app.picture("record-again-without-argent");
+    app.press("Add");
+    app.until("the way", |app| app.find("Get Argent").is_some());
+}
+
+#[test]
+fn argent_shows_as_one_line_until_it_is_added() {
+    let studio = studio("allowed");
+    let log = studio.place.path().join("argent.log");
+    let studio = studio.with("FAKE_ARGENT_LOG", log.to_str().unwrap());
+    let mut app = studio.open();
+    record(&mut app);
+    app.until("the offer", |app| app.find(OFFER).is_some());
+    assert!(!app.says("Simulator or phone, ") && !app.says("npm i"));
+    to_the_end(&mut app);
+    app.picture("record-no-argent");
+    std::thread::sleep(Duration::from_secs(9));
+    assert!(!log.exists());
+    app.press(OFFER);
+    app.until("the plugin", |app| app.find("Get Argent").is_some());
+    app.picture("settings-argent");
+    app.press("Get Argent");
+    app.until("it is on", |app| app.find("Remove Argent").is_some());
+    app.key("cmd+w");
+    app.until("the row", |app| app.says("Simulator or phone, Off"));
+    assert!(app.find(OFFER).is_none());
 }
 
 #[test]
 fn a_simulator_is_recorded_through_argent() {
     let studio = studio("allowed");
+    let log = studio.place.path().join("argent.log");
+    let studio = studio.with("FAKE_ARGENT_LOG", log.to_str().unwrap());
     let mut app = studio.open();
+    ready(&mut app);
+    add_argent(&mut app);
     record(&mut app);
-    app.until("the devices", |app| app.says("iPhone 16, Ready"));
-    let panel = crate::app::At(150.0, 280.0);
-    app.scroll(panel, -2000);
-    app.picture("record-devices");
-    app.scroll(panel, 200);
-    app.press("Search devices");
-    app.write("ipad");
-    app.until("the iPad alone", |app| {
-        app.says("iPad Air, Off") && !app.says("iPhone 16, Ready")
-    });
-    app.picture("record-devices-search");
-    app.key("cmd+a");
-    app.key("delete");
-    app.until("all of them", |app| app.says("iPhone 16, Ready"));
-    app.scroll(panel, -2000);
+    app.until("the row", |app| app.says("Simulator or phone, Off"));
+    to_the_end(&mut app);
+    app.picture("record-phone-off");
+    let row = middle(&starting(&mut app, "Simulator or phone, "));
+    app.click(row);
+    app.until("the devices", |app| app.says("iPad Air, off"));
+    assert!(app.find("Apple TV").is_none());
+    app.picture("record-phone-menu");
+    app.press("iPad Air, off");
+    app.until("its way", |app| app.find("Turn on iPad Air").is_some());
+    app.picture("record-phone-turned-off");
+    app.press("Turn on iPad Air");
+    app.until("it is on", |app| app.find("Record iPad Air").is_some());
+
+    choose_phone(&mut app, "iPhone 16");
+    app.until("the button", |app| app.find("Record iPhone 16").is_some());
+    app.picture("record-phone");
+    assert!(app.find("Show touches").is_none());
+    app.press("Options");
+    to_the_end(&mut app);
+    app.picture("record-phone-options");
+    pick(&mut app, "Longest", "30 seconds");
+    app.press("Options");
     app.press("Record iPhone 16");
-    app.until("it records", |app| app.find("Stop").is_some());
-    app.scroll(panel, -2000);
-    app.picture("record-device-runs");
-    std::thread::sleep(Duration::from_secs(2));
-    app.press("Stop");
+    app.until("it records", |app| app.find("Stop iPhone 16").is_some());
+    app.until("two seconds", |app| app.says_now("0:02."));
+    app.picture_now("record-phone-runs");
+    app.press("Stop iPhone 16");
     app.until("the take", |app| app.says("is in Media."));
-    assert!(app.find("Stop").is_none());
+    assert!(app.find("Stop iPhone 16").is_none());
     app.press("Show");
-    app.picture("record-device-media");
-    assert!(app.find("Record iPhone 16").is_none() && app.says("iPhone 16"));
+    app.picture("record-phone-media");
+    drop(app);
+
+    let mut app = studio.open_at("960x640");
+    record(&mut app);
+    app.until("the same", |app| app.says("Simulator or phone, iPhone 16"));
+    to_the_end(&mut app);
+    app.press("Options");
+    to_the_end(&mut app);
+    app.picture("record-phone-small");
+    assert!(app.says("Longest, 30 seconds"));
 }
 
 #[test]
@@ -586,6 +666,7 @@ fn an_agent_starts_the_simulator_that_the_user_allows() {
         .with("FAKE_ARGENT_LOG", log.to_str().unwrap());
     let mut app = studio.open();
     ready(&mut app);
+    add_argent(&mut app);
     say(&mut app, "Record the app on an iPad");
     app.until("the card", |app| app.says("Start iPad Air?"));
     app.press("Don't");

@@ -17,7 +17,7 @@ use uncut_protocol::{
 use uncut_store::{InstallKind, PluginApproval, PluginInstall, Settings, iso_now};
 
 use crate::approval::{
-    approval_of, asks, fingerprint, infos, is_approved, refusal, skills_hash, status,
+    approval_of, asks, asks_inside, fingerprint, infos, is_approved, refusal, skills_hash, status,
 };
 use crate::contributions::{Contributions, Reserved, Rule, Skill};
 use crate::discovery::{Broken, Discovery, Place, Plugin, Root, Tool, discover};
@@ -220,7 +220,7 @@ impl Plugins {
         &self.host
     }
 
-    /// Does the work of the bundled plugin `id`.
+    /// Does the work of the plugin `id` that comes with Uncut.
     pub fn provide(&self, id: &str, provider: Arc<dyn Provider>) {
         lock(&self.providers).insert(id.to_string(), provider);
     }
@@ -294,12 +294,35 @@ impl Plugins {
             .map(|plugin| &plugin.folder)
             .chain(broken.map(|broken| &broken.folder));
         let removable = folders.filter(|folder| install::is_removable(&self.installed, folder));
-        infos(
+        let mut infos = infos(
             found,
             &self.settings.plugin_approvals(),
             &self.settings.plugin_installs(),
             &removable.map(Folder::shown).collect(),
-        )
+        );
+        for plugin in found
+            .plugins
+            .iter()
+            .filter(|plugin| self.is_done_here(plugin))
+        {
+            let mut infos = infos.iter_mut();
+            if let Some(info) = infos.find(|info| info.dir == plugin.folder.shown()) {
+                info.asks = asks_inside(plugin);
+                info.command = None;
+            }
+        }
+        infos
+    }
+
+    /// Whether it was added from the catalog and Uncut does its work itself, in place of the
+    /// program that its manifest names.
+    fn is_done_here(&self, plugin: &Plugin) -> bool {
+        let installs = self.settings.plugin_installs();
+        let install = installs.get(plugin.id());
+        let is_ours = install.is_some_and(|install| {
+            install.kind == InstallKind::Catalog && install.dir == plugin.folder.shown()
+        });
+        is_ours && lock(&self.providers).contains_key(plugin.id())
     }
 
     async fn find(&self, id: &str) -> Result<(Arc<Discovery>, Plugin), PluginError> {
@@ -339,18 +362,24 @@ impl Plugins {
             ));
         }
         if !plugin.is_bundled() {
-            let approval = approval_of(&plugin);
-            let saved = self
-                .settings
-                .set_plugin_approval(plugin.id(), Some(&approval));
-            saved.map_err(|error| {
-                cannot(
-                    format!("Couldn't save that {} is allowed", plugin.name()),
-                    error,
-                )
-            })?;
+            self.allow(&plugin)?;
         }
         Ok(self.infos(&found))
+    }
+
+    fn allow(&self, plugin: &Plugin) -> Result<(), PluginError> {
+        let approval = approval_of(plugin);
+        let saved = self
+            .settings
+            .set_plugin_approval(plugin.id(), Some(&approval));
+        saved.map_err(|error| {
+            let what = format!("Couldn't save that {} is allowed", plugin.name());
+            cannot(what, error)
+        })
+    }
+
+    pub async fn is_allowed(&self, id: &str) -> bool {
+        self.allowed().await.iter().any(|plugin| plugin.id() == id)
     }
 
     pub async fn revoke(&self, id: &str) -> Result<Vec<PluginInfo>, PluginError> {
@@ -386,22 +415,30 @@ impl Plugins {
     }
 
     async fn installer(&self) -> Installer {
-        let bundled = self.roots.iter();
-        let bundled = bundled.filter(|root| root.source == PluginSource::Bundled);
-        let bundled = discover(&bundled.cloned().collect::<Vec<_>>(), &self.only_modules());
-        let bundled = bundled.plugins.into_iter();
         let variables = (self.variables)().await;
         let around = Surroundings {
             variables: variables.clone(),
             kit_folder: PathBuf::new(),
         };
         Installer {
+            git: around.find("git").map(|git| Git::new(git, variables)),
+            ..self.copier()
+        }
+    }
+
+    /// For folders alone.
+    fn copier(&self) -> Installer {
+        let bundled = self.roots.iter();
+        let bundled = bundled.filter(|root| root.source == PluginSource::Bundled);
+        let bundled = discover(&bundled.cloned().collect::<Vec<_>>(), &self.only_modules());
+        let bundled = bundled.plugins.into_iter();
+        Installer {
             root: self.installed.clone(),
             built_in: self.reserved.modules.clone(),
             bundled: bundled
                 .map(|plugin| (plugin.manifest.id, plugin.manifest.name))
                 .collect(),
-            git: around.find("git").map(|git| Git::new(git, variables)),
+            git: None,
         }
     }
 
@@ -542,7 +579,8 @@ impl Plugins {
         }
     }
 
-    /// Copies a plugin of the catalog into the installed ones. The user allows it afterwards.
+    /// Copies a plugin of the catalog into the installed ones. The user allows it afterwards, but
+    /// one whose work Uncut does itself brings no program to ask about.
     pub async fn enable(&self, id: &str) -> Result<PluginInstalled, PluginError> {
         let _changing = self.changing.lock().await;
         let listed = discover(std::slice::from_ref(&self.catalog), &self.only_modules());
@@ -553,7 +591,7 @@ impl Plugins {
                 format!("There's no plugin {id} in Uncut's catalog."),
             )
         })?;
-        let installer = self.installer().await;
+        let installer = self.copier();
         let prepared = match &entry.folder {
             Folder::OnDisk(folder) => {
                 let wanted = Wanted {
@@ -564,7 +602,16 @@ impl Plugins {
             }
             shipped => installer.prepare_shipped(shipped)?,
         };
-        self.put_in_place(prepared, InstallKind::Catalog).await
+        let installed = self.put_in_place(prepared, InstallKind::Catalog).await?;
+        let (found, plugin) = self.find(id).await?;
+        if !self.is_done_here(&plugin) {
+            return Ok(installed);
+        }
+        self.allow(&plugin)?;
+        Ok(PluginInstalled {
+            plugins: self.infos(&found),
+            ..installed
+        })
     }
 
     /// Removes the copy that `enable` made, and no other.
@@ -716,7 +763,8 @@ impl Plugins {
         let mut told = context(plugin, project);
         told.extend(std::mem::take(&mut call.context));
         call.context = told;
-        if let Some(spec) = spec_of(plugin) {
+        let spec = spec_of(plugin).filter(|_| !self.is_done_here(plugin));
+        if let Some(spec) = spec {
             return self.host.call(&spec, call, refused).await;
         }
         let provider = lock(&self.providers).get(plugin.id()).cloned();

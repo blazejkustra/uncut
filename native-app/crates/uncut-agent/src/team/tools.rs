@@ -68,10 +68,12 @@ impl Agents {
 
     /// Those of the plugins that run too.
     pub(super) async fn offered_tools(&self) -> Vec<Value> {
-        let mut listed = tools::listed();
-        if let Some(workshop) = &self.shared.hosts.workshop {
-            listed.extend(workshop.plugin_tools().await.unwrap_or_default());
-        }
+        let of_plugins = match &self.shared.hosts.workshop {
+            Some(workshop) => workshop.plugin_tools().await.unwrap_or_default(),
+            None => Vec::new(),
+        };
+        let mut listed = tools::listed_beside(&of_plugins);
+        listed.extend(of_plugins);
         listed
     }
 

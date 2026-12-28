@@ -94,7 +94,7 @@ fn nothing(query: &str) -> String {
         query => format!("matching \"{query}\" "),
     };
     format!(
-        "Nothing {matching}in the footage index or other projects. Offer to record it (argent_boot, argent_record, screen_record) or ask the user for footage before drawing a placeholder."
+        "Nothing {matching}in the footage index or other projects. Offer to record it (screen_record, or the argent tools if you have them) or ask the user for footage before drawing a placeholder."
     )
 }
 

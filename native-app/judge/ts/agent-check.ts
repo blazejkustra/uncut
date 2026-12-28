@@ -77,6 +77,15 @@ const withShippedFonts = (one: Recorded): Recorded =>
       .replaceAll("falls back to another font", "falls back to Inter"),
   );
 
+/** Argent is a plugin to add in the native app, and no part of a new installation. */
+const ARGENT_ROW = /,\{\\+"id\\+":\\+"argent\.capture\\+"[^{}]*\}/g;
+const withoutArgent = (one: Recorded): Recorded =>
+  JSON.parse(
+    JSON.stringify(one)
+      .replaceAll(ARGENT_ROW, "")
+      .replaceAll("(argent_boot, argent_record, screen_record)", "(screen_record, or the argent tools if you have them)"),
+  );
+
 /** Records the chosen conversations again and keeps the others. */
 async function record(root: string) {
   const start = referenceServer(root);
@@ -99,7 +108,7 @@ if (!values.native) process.exit(0);
 const accepted = readAccepted(join(import.meta.dirname, "../agent/accepted.tsv"));
 const start = nativeServer(resolve(values.native));
 const chosen = SCENARIOS.filter(isChosen);
-const recorded = new Map(readRecording().map((one) => [one.name, withShippedFonts(withHiddenAsks(one))]));
+const recorded = new Map(readRecording().map((one) => [one.name, withoutArgent(withShippedFonts(withHiddenAsks(one)))]));
 let differences = 0;
 for (const scenario of chosen) {
   const expected = recorded.get(scenario.name);

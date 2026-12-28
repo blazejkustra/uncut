@@ -32,7 +32,7 @@ pub(crate) use project_thread::ProjectThread;
 
 use crate::agents::{self, AgentDesk};
 use crate::analyses::{self, Analyses};
-use crate::capture::Captures;
+use crate::capture::{self, Captures};
 use crate::copies::{self, Copies};
 use crate::exports::{Drawer, Exports};
 use crate::footage::Footage;
@@ -289,6 +289,7 @@ impl Service {
             tools.clone(),
             project.clone(),
         );
+        capture::keep_for_its_users(&plugins, &options.data_folder, runtime.handle());
         let keys = options.key_place.store();
         let sounds = Sounds::new(sounds::Start {
             data_folder: &options.data_folder,

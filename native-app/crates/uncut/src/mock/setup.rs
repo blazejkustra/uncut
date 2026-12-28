@@ -49,7 +49,7 @@ fn programs(condition: Condition) -> Vec<Program> {
     let is_bare = matches!(condition, Condition::Bare | Condition::First);
     let state = |id: &str| match id {
         "claude" if condition == Condition::SignedOut => ProgramState::SignedOut,
-        "codex" | "argent" => ProgramState::Missing,
+        "codex" => ProgramState::Missing,
         _ if is_bare => ProgramState::Missing,
         _ => ready(id),
     };

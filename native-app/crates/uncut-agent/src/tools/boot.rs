@@ -96,7 +96,7 @@ fn missing(message: String) -> ToolAnswer {
     ToolAnswer::refused_with(&json!({
         "booted": false,
         "message": message,
-        "next": "Ask the user to install Argent (the Record panel says how) or for a recording. Don't draw a placeholder phone without asking.",
+        "next": "Ask the user for a recording, or to set Argent up (the Record panel says how). Don't draw a placeholder phone without asking.",
     }))
 }
 

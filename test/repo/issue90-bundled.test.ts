@@ -38,10 +38,9 @@ const plugin = (dir: string, id: string, files: Record<string, string> = {}) => 
   for (const [f, body] of Object.entries(files)) writeFileSync(join(dir, f), body);
 };
 
-test("the repo's bundled.json: today's behaviour (Apple Vision, Argent, Reverb, ElevenLabs, Uncut's skills, Whisper), every id has a folder", () => {
+test("the repo's bundled.json: today's behaviour (Apple Vision, Reverb, ElevenLabs, Uncut's skills, Whisper), every id has a folder", () => {
   assert.deepEqual([...readBundledList(REPO_PLUGINS)!].sort(), [
     "apple.vision",
-    "argent.capture",
     "reverb.tts",
     "uncut.elevenlabs",
     "uncut.skills",
@@ -51,14 +50,13 @@ test("the repo's bundled.json: today's behaviour (Apple Vision, Argent, Reverb, 
   assert.deepEqual(layout.problems, []);
   assert.deepEqual(layout.bundled.map((d) => basename(d)).sort(), [
     "apple-vision",
-    "argent-capture",
     "reverb-tts",
     "uncut-elevenlabs",
     "uncut-skills",
     "whisper-transcribe",
   ]);
   const catalog = layout.catalog.map((d) => basename(d));
-  assert.ok(catalog.includes("uncut-example-kit") && catalog.includes("taste-extra"), "the catalog has the example and taste-extra");
+  for (const name of ["uncut-example-kit", "taste-extra", "argent-capture"]) assert.ok(catalog.includes(name), `the catalog has ${name}`);
   assert.ok(!catalog.some((n) => n.startsWith("_")), "templates are never plugins");
 });
 

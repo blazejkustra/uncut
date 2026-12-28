@@ -2,6 +2,7 @@
 
 mod argent;
 mod declared;
+mod kept;
 pub(crate) mod names;
 mod unfinished;
 
@@ -16,8 +17,8 @@ use uncut_model::Id;
 use uncut_plugins::Plugins;
 use uncut_protocol::{
     Answer, BootedDevice, CaptureOptions, CaptureStarted, CaptureState, DeviceRecording,
-    MultiLayout, RecordFlow, Refusal, SaveMulti, SaveTake, SavedMulti, SavedTake, ShotAgain,
-    StartCapture, TakeKind, UnfinishedTake,
+    MultiLayout, NO_ARGENT, RecordFlow, Refusal, SaveMulti, SaveTake, SavedMulti, SavedTake,
+    ShotAgain, StartCapture, TakeKind, UnfinishedTake,
 };
 use uncut_store::iso_now;
 
@@ -29,9 +30,11 @@ use argent::{Argent, ArgentTools, Asked, MODULE, Manner, Prepare};
 
 pub(crate) use argent::find_argent;
 pub(crate) use declared::{Applied, Declared};
+pub(crate) use kept::keep_for_its_users;
 pub(crate) use unfinished::forget;
 pub use unfinished::note_take;
 
+const NOT_ADDED: &str = "Argent isn't added. It is in Settings, under Plugins.";
 const NO_PROJECT: &str = "Open a project first: recordings go into its media folder.";
 /// In the source of a take that shows them.
 const TOUCHES: &str = "touches";
@@ -399,15 +402,35 @@ pub(crate) fn start(core: &Arc<Core>, asked: StartCapture) -> Answer<CaptureStar
 }
 
 pub(crate) fn stop(core: &Arc<Core>, device: String) -> Answer<SavedTake> {
-    ask(core, async move |captures| captures.stop(device).await)
+    work(core, async move |captures| captures.stop(device).await)
 }
 
 pub(crate) fn record(core: &Arc<Core>, asked: RecordFlow) -> Answer<SavedTake> {
     ask(core, async move |captures| captures.record(asked).await)
 }
 
+/// Only with the plugin, or while something that it started goes on.
+fn ask<T, F>(core: &Arc<Core>, job: impl FnOnce(Arc<Captures>) -> F + Send + 'static) -> Answer<T>
+where
+    T: Send + 'static,
+    F: Future<Output = Result<T, Refusal>> + Send + 'static,
+{
+    let plugins = Arc::clone(&core.plugins);
+    work(core, async move |captures| {
+        let records = !captures.recording().is_empty();
+        if !records && !is_added(&plugins).await {
+            return Err(of_capture(NO_ARGENT, NOT_ADDED));
+        }
+        job(captures).await
+    })
+}
+
+pub(crate) async fn is_added(plugins: &Plugins) -> bool {
+    plugins.is_allowed(MODULE).await
+}
+
 /// Goes on when nobody waits for the answer any more, so that no recording is left behind.
-fn ask<T, F>(core: &Arc<Core>, work: impl FnOnce(Arc<Captures>) -> F) -> Answer<T>
+fn work<T, F>(core: &Arc<Core>, work: impl FnOnce(Arc<Captures>) -> F) -> Answer<T>
 where
     T: Send + 'static,
     F: Future<Output = Result<T, Refusal>> + Send + 'static,

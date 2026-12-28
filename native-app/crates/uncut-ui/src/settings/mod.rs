@@ -114,14 +114,22 @@ impl Global for Opened {}
 /// Opens the window at a page, or brings it there. Its own keys may ask for that, so it waits
 /// until the window is done with them.
 pub fn open_settings(page: Page, cx: &mut App) {
-    cx.defer(move |cx| show_window(page, cx));
+    cx.defer(move |cx| show_window(page, "", cx));
 }
 
-fn show_window(page: Page, cx: &mut App) {
+/// Opens the window with the rows that have these words.
+pub fn find_in_settings(words: &'static str, cx: &mut App) {
+    cx.defer(move |cx| show_window(Page::Plugins, words, cx));
+}
+
+fn show_window(page: Page, sought: &'static str, cx: &mut App) {
     if let Some(Opened { window, settings }) = cx.try_global::<Opened>() {
         let (window, settings) = (*window, settings.clone());
         let shown = window.update(cx, |_, window, cx| {
-            settings.update(cx, |settings, cx| settings.show(page, window, cx));
+            settings.update(cx, |settings, cx| {
+                settings.show(page, window, cx);
+                settings.seek(sought, window, cx);
+            });
             if !is_driven(cx) {
                 window.activate_window();
             }
@@ -134,6 +142,7 @@ fn show_window(page: Page, cx: &mut App) {
         keep_apart(window, cx);
         let host = host_of_app(cx);
         let settings = cx.new(|cx| Settings::new(page, host.clone(), window, cx));
+        settings.update(cx, |settings, cx| settings.seek(sought, window, cx));
         cx.set_global(Opened {
             window: window.window_handle(),
             settings: settings.clone(),
@@ -267,9 +276,13 @@ impl Settings {
         self.shows_guide = false;
         self.shows_token = false;
         self.scroll.set_offset(point(px(0.0), px(0.0)));
-        self.search
-            .update(cx, |search, cx| search.set_value("", window, cx));
+        self.seek("", window, cx);
         cx.notify();
+    }
+
+    fn seek(&self, words: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.search
+            .update(cx, |search, cx| search.set_value(words, window, cx));
     }
 
     fn groups(&self, page: Page, cx: &Context<Self>) -> Vec<Group> {

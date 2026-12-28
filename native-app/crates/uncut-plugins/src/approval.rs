@@ -119,6 +119,18 @@ fn all_of(words: &[&str]) -> String {
     }
 }
 
+/// What it asks for when Uncut does its work itself.
+pub fn asks_inside(plugin: &Plugin) -> Vec<String> {
+    let inside = "It is made by Uncut and works inside it.".to_string();
+    [inside].into_iter().chain(says(plugin)).collect()
+}
+
+fn says(plugin: &Plugin) -> Option<String> {
+    let capabilities = plugin.manifest.capabilities.iter();
+    let words: Vec<_> = capabilities.map(|one| in_words(one)).collect();
+    (!words.is_empty()).then(|| format!("It says it will {}.", all_of(&words)))
+}
+
 fn asks_of_program(plugin: &Plugin) -> Vec<String> {
     let mut asks = vec![if plugin.is_bundled() {
         "It ships with Uncut and runs as a program on this Mac.".to_string()
@@ -128,11 +140,7 @@ fn asks_of_program(plugin: &Plugin) -> Vec<String> {
              including reading and changing your files. {TRUST}"
         )
     }];
-    let capabilities = plugin.manifest.capabilities.iter();
-    let words: Vec<_> = capabilities.map(|one| in_words(one)).collect();
-    if !words.is_empty() {
-        asks.push(format!("It says it will {}.", all_of(&words)));
-    }
+    asks.extend(says(plugin));
     if !plugin.contributions.skills.is_empty() && !plugin.is_bundled() {
         asks.push(SKILLS_ASK.to_string());
     }

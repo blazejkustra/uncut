@@ -100,6 +100,19 @@ impl Settings {
         self.set("onboarded", true.into())
     }
 
+    /// True once in the life of this data folder, for something that is done a single time.
+    pub fn is_first(&self, what: &str) -> bool {
+        if self.read().contains_key(what) {
+            return false;
+        }
+        let mut is_first = false;
+        let kept = self.update(|settings| {
+            is_first = !settings.contains_key(what);
+            json::insert(settings, what, true.into());
+        });
+        kept.is_ok() && is_first
+    }
+
     /// The speech model for transcripts.
     pub fn whisper_model(&self) -> Option<String> {
         Some(self.read().get("whisperModel")?.as_str()?.to_string())
