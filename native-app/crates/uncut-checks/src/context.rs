@@ -237,9 +237,28 @@ impl<'a> Context<'a> {
         seconds(frames, self.fps)
     }
 
-    /// The fix that makes a text `extra` frames longer. None without room for it on its track or
-    /// before the video's end.
+    /// A text with those that came along in its look, as a kicker with its title.
+    pub fn halves<'b>(
+        &'b self,
+        text: &'b ShownText<'a>,
+    ) -> impl Iterator<Item = &'b ShownText<'a>> {
+        self.texts.iter().filter(|other| text.is_one_with(other))
+    }
+
+    /// The fix that makes a text and its other half `extra` frames longer. None without room for it
+    /// on their tracks or before the video's end.
     pub fn longer(&self, text: &ShownText, extra: Frame) -> Option<Fix> {
+        let halves = self.halves(text);
+        let ops = halves.map(|half| self.lengthen(half, extra));
+        let summary = format!(
+            "Hold \"{}\" for {}",
+            text.label,
+            self.seconds(hold_of(text.item) + extra)
+        );
+        Some(Fix::new(summary, ops.collect::<Option<_>>()?))
+    }
+
+    fn lengthen(&self, text: &ShownText, extra: Frame) -> Option<Op> {
         if text.is_locked() || text.track.is_main() || extra <= 0.0 {
             return None;
         }
@@ -248,15 +267,10 @@ impl<'a> Context<'a> {
         if next - end < extra || end + extra > self.end {
             return None;
         }
-        let summary = format!(
-            "Hold \"{}\" for {}",
-            text.label,
-            self.seconds(hold_of(text.item) + extra)
-        );
         let mut set = Object::new();
         let duration = uncut_compat::json::number(text.item.duration + extra);
         set.insert("duration".to_owned(), duration);
-        Some(Fix::new(summary, vec![update(text.item, set)]))
+        Some(update(text.item, set))
     }
 
     pub fn family_of(&self, item: &'a Item) -> Family<'a> {
@@ -312,6 +326,12 @@ impl<'a> Lane<'a> {
 }
 
 impl ShownText<'_> {
+    fn is_one_with(&self, other: &ShownText) -> bool {
+        let is_same = self.item.id == other.item.id;
+        let is_grouped = self.item.group.is_some() && self.item.group == other.item.group;
+        is_same || is_grouped && self.start == other.start
+    }
+
     pub fn is_locked(&self) -> bool {
         is_locked(self.track, self.item)
     }

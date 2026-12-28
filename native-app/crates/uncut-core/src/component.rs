@@ -111,6 +111,24 @@ pub fn is_drawn(item: &Item) -> bool {
         && component.is_some_and(|component| NATURAL_SIZES.contains_key(component))
 }
 
+/// Whether a component shows words of its own, as an end card does.
+pub fn has_words(item: &Item) -> bool {
+    let id = item.component.as_deref();
+    let mut manifests = DRAWN_COMPONENTS.iter();
+    let Some(manifest) = manifests.find(|manifest| manifest["id"].as_str() == id) else {
+        return false;
+    };
+    let shows = |(key, rule): (&String, &Value)| {
+        let is_colour = rule["x-control"] == "color";
+        let own = item.props.as_ref().and_then(|props| props.get(key));
+        let now = own.unwrap_or(&manifest["component"]["defaults"][key]);
+        let words = now.as_str().unwrap_or_default().trim();
+        rule["type"] == "string" && !is_colour && rule.get("enum").is_none() && !words.is_empty()
+    };
+    let rules = manifest["params"]["properties"].as_object();
+    item.item_type == ItemType::Component && rules.into_iter().flatten().any(shows)
+}
+
 /// The box of a drawn component at `local` frames from its start.
 pub fn component_box(item: &Item, canvas: &Canvas, local: Frame) -> Option<ClipBox> {
     if item.item_type != ItemType::Component {

@@ -53,6 +53,26 @@ export function withFontsOfLooks(core: Core, project: Project): Project {
   return { ...project, tracks: project.tracks.map((track) => ({ ...track, items: track.items.map(named) })) };
 }
 
+const WORDLESS = { component: "component.shape", props: { kind: "rectangle" } };
+
+/**
+ * In the native app a kicker with its title is one text, and a component with words that outlasts the
+ * texts holds the closing line. Here no texts belong together, and only shapes outlast them.
+ */
+export function withTextsAlone(core: Core, project: Project): Project {
+  const starts = core.rules.resolveStarts(project);
+  const endOf = (item: Item) => (starts.get(item.id) ?? 0) + item.duration;
+  const shown = project.tracks.filter((track) => track.kind === "text" && !track.hidden);
+  const texts = shown.flatMap((track) => track.items).filter((item) => item.type === "text" && /[\p{L}\p{N}]/u.test(item.text ?? ""));
+  const lastEnd = Math.max(0, ...texts.map(endOf));
+  const alone = ({ group, ...item }: Item): Item => item;
+  const plain = (item: Item): Item => {
+    if (item.type === "text") return alone(item);
+    return item.type === "component" && endOf(item) > lastEnd ? { ...item, ...WORDLESS } : item;
+  };
+  return { ...project, tracks: project.tracks.map((track) => ({ ...track, items: track.items.map(plain) })) };
+}
+
 const TIMES = ["speed", "speedKeys", "reverse", "loop", "hold"] as const;
 
 /**

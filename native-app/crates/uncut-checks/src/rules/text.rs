@@ -1,10 +1,13 @@
 use std::cmp::Reverse;
+use std::collections::HashSet;
 
 use indexmap::IndexMap;
 use uncut_compat::json::number;
 use uncut_compat::number::{round, to_text};
+use uncut_core::component::has_words;
+use uncut_core::plan::item_name;
 use uncut_core::text::{Align, look_of, safe_margin, word_count};
-use uncut_model::{Frame, Object};
+use uncut_model::{Frame, Item, Object};
 
 use super::Findings;
 use crate::check::{Finding, Fix};
@@ -25,8 +28,24 @@ fn with_words<'a, 'b>(context: &'b Context<'a>) -> impl Iterator<Item = &'b Show
     context.texts.iter().filter(|text| !text.label.is_empty())
 }
 
+/// Of the halves of one look only the one that is read for the longest past its hold.
+fn one_of_each<'a, 'b>(context: &'b Context<'a>) -> impl Iterator<Item = &'b ShownText<'a>> {
+    let lacks = |text: &ShownText| text.frames_to_read(context.fps) - hold_of(text.item);
+    with_words(context).filter(move |text| {
+        let halves = context.halves(text).filter(|half| !half.label.is_empty());
+        let most = halves.reduce(|most, half| {
+            if lacks(half) > lacks(most) {
+                half
+            } else {
+                most
+            }
+        });
+        most.is_some_and(|most| most.item.id == text.item.id)
+    })
+}
+
 pub(crate) fn read_time(context: &Context, findings: &mut Findings) {
-    for text in with_words(context) {
+    for text in one_of_each(context) {
         let needed = text.frames_to_read(context.fps);
         let hold = hold_of(text.item);
         if hold >= needed {
@@ -48,11 +67,17 @@ pub(crate) fn read_time(context: &Context, findings: &mut Findings) {
 }
 
 pub(crate) fn last_text_hold(context: &Context, findings: &mut Findings) {
-    let last = with_words(context).max_by(|a, b| a.end().total_cmp(&b.end()));
+    let last = one_of_each(context).max_by(|a, b| a.end().total_cmp(&b.end()));
     let Some(last) = last else {
         return;
     };
     let needed = 3.0 * context.fps;
+    if let Some((card, start)) = closing_card(context, last.end()) {
+        if let Some(finding) = short_card(context, card, start, needed) {
+            findings.add(finding);
+        }
+        return;
+    }
     let hold = hold_of(last.item);
     let is_asked_for_more = last.frames_to_read(context.fps) > needed;
     if hold >= needed || is_asked_for_more {
@@ -68,12 +93,35 @@ pub(crate) fn last_text_hold(context: &Context, findings: &mut Findings) {
     findings.add(finding.fix_or_hint(fix, "Start it earlier or make the video end later."));
 }
 
+/// The component with words that is still there when the last text is gone.
+fn closing_card<'a>(context: &Context<'a>, texts_end: Frame) -> Option<(&'a Item, Frame)> {
+    let shown = context.shown_items();
+    let later = shown
+        .map(|(_, item, start)| (item, start))
+        .filter(|(item, start)| start + item.duration > texts_end && has_words(item));
+    later.max_by(|(a, from), (b, to)| (from + a.duration).total_cmp(&(to + b.duration)))
+}
+
+fn short_card(context: &Context, card: &Item, start: Frame, needed: Frame) -> Option<Finding> {
+    let hold = hold_of(card);
+    let message = format!(
+        "The last text, \"{}\", holds for {}; give the closing line at least 3 s.",
+        item_name(context.project, card),
+        context.seconds(hold)
+    );
+    let finding = Finding::new(format!("last-text-hold:{}", card.id), message)
+        .item(&card.id)
+        .at(start)
+        .over(start, start + card.duration);
+    (hold < needed).then(|| finding.hint("Make it longer."))
+}
+
 pub(crate) fn late_text(context: &Context, findings: &mut Findings) {
     let closing = 2.0 * context.fps;
     if context.end <= closing {
         return;
     }
-    for text in with_words(context).filter(|text| text.start > context.end - closing) {
+    for text in one_of_each(context).filter(|text| text.start > context.end - closing) {
         let message = format!(
             "\"{}\" starts {} before the end, too late to be read.",
             text.label,
@@ -148,7 +196,7 @@ pub(crate) fn filler_phrases(context: &Context, findings: &mut Findings) {
     }
 }
 
-/// Names the first stretch where more texts than that show together.
+/// Names the first stretch where more texts than that show together. A kicker with its title is one.
 pub(crate) fn crowded_text(context: &Context, findings: &mut Findings) {
     let mut turns: Vec<(Frame, bool, usize)> = Vec::new();
     for (index, text) in context.texts.iter().enumerate() {
@@ -165,18 +213,26 @@ pub(crate) fn crowded_text(context: &Context, findings: &mut Findings) {
             continue;
         }
         shown.push(index);
-        if shown.len() > TEXTS_AT_ONCE {
-            let texts: Vec<_> = shown.iter().map(|index| &context.texts[*index]).collect();
-            findings.add(crowd(context, &texts, frame));
+        let texts: Vec<_> = shown.iter().map(|index| &context.texts[*index]).collect();
+        let count = ideas(context, &texts);
+        if count > TEXTS_AT_ONCE {
+            findings.add(crowd(context, &texts, count, frame));
             return;
         }
     }
 }
 
-fn crowd(context: &Context, texts: &[&ShownText], frame: Frame) -> Finding {
+fn ideas(context: &Context, texts: &[&ShownText]) -> usize {
+    let firsts = texts.iter().map(|text| {
+        let first = context.halves(text).next();
+        first.map(|first| first.item.id.as_str())
+    });
+    firsts.collect::<HashSet<_>>().len()
+}
+
+fn crowd(context: &Context, texts: &[&ShownText], count: usize, frame: Frame) -> Finding {
     let message = format!(
-        "{} texts are on screen together at {}; one idea per frame reads better.",
-        texts.len(),
+        "{count} texts are on screen together at {}; one idea per frame reads better.",
         context.seconds(frame)
     );
     Finding::new("crowded-text", message)
