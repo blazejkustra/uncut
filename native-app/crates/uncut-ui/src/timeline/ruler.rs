@@ -22,6 +22,8 @@ use crate::parts::{Popups, go_home, ring};
 use crate::theme;
 
 pub const RULER: f32 = 24.0;
+/// A number clears the cap of a playhead on its mark.
+const BESIDE_MARK: f32 = 8.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Held {
@@ -34,27 +36,16 @@ pub struct Ruler {
     models: Models,
     bounds: Rc<Cell<Bounds<Pixels>>>,
     held: Option<Held>,
-    /// The label the playhead's cap hides.
-    hidden: Option<i64>,
 }
 
 impl Ruler {
     pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.stage, |_, _, cx| cx.notify()).detach();
-        cx.observe(&models.transport, |this, _, cx| {
-            let hidden = this.hidden_label(cx);
-            if hidden != this.hidden {
-                this.hidden = hidden;
-                cx.notify();
-            }
-        })
-        .detach();
         Self {
             models,
             bounds: Rc::default(),
             held: None,
-            hidden: None,
         }
     }
 
@@ -62,15 +53,6 @@ impl Ruler {
         let scale = self.models.stage.read(cx).scale();
         let fps = self.models.transport.read(cx).fps();
         (scale, Marks::new(scale.per_frame, fps), fps)
-    }
-
-    /// The cap covers what lies up to 34 points right of a mark.
-    fn hidden_label(&self, cx: &App) -> Option<i64> {
-        let (scale, marks, _) = self.marks(cx);
-        let frame = self.models.transport.read(cx).frame();
-        let index = (frame / marks.label).floor();
-        let inside = (frame - index * marks.label) * scale.per_frame;
-        (inside < 34.0).then_some(index as i64)
     }
 
     fn frame_at(&self, x: Pixels, modifiers: &Modifiers, cx: &App) -> f64 {
@@ -150,11 +132,8 @@ impl Ruler {
                 let inside = marks.label * f64::from(part) / f64::from(marks.parts);
                 tick(frame + inside, 4.0, 0.14, window);
             }
-            if self.hidden == Some(index) {
-                continue;
-            }
             let text = label_text(frame, &marks, fps);
-            let left = px(scale.x(frame).round() + 5.0);
+            let left = px(scale.x(frame).round() + BESIDE_MARK);
             let line = shaped(&text.into(), 11.0, theme::MEDIUM, theme::TEXT_3, window);
             if left + line.width() <= area.size.width {
                 paint_line(&line, area.origin + point(left, px(5.0)), window, cx);

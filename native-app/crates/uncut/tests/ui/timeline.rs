@@ -1,8 +1,10 @@
 //! Moves, trims, splits and the ruler with the pointer.
 
+use image::RgbaImage;
 use serde_json::json;
 
 use crate::app::{App, At};
+use crate::context::at_ruler;
 
 fn frames(app: &mut App, count: f64) -> f64 {
     count * app.number("perFrame")
@@ -211,6 +213,44 @@ fn the_ruler_scrubs_and_marks_with_shift() {
     let state = app.state();
     let x = state["playhead"]["x"].as_f64().unwrap();
     assert!((x - ruler.0).abs() < by + 2.0);
+}
+
+/// The first 100 points of the ruler, down to its marks, and its pixels to a point.
+fn numbers(app: &mut App) -> (RgbaImage, f64) {
+    let ruler = app.find_role("AXSlider", "Playhead");
+    let width = app.number_in("/window/0");
+    let shot = app.pixels();
+    let scale = f64::from(shot.width()) / width;
+    let pixels = |points: f64| (points * scale).round() as u32;
+    let [x, y] = ["x", "y"].map(|name| pixels(ruler[name].as_f64().unwrap()));
+    let part = image::imageops::crop_imm(&shot, x, y, pixels(100.0), pixels(16.0));
+    (part.to_image(), scale)
+}
+
+fn put_playhead(app: &mut App, across: f64) {
+    let frame = across / app.number("perFrame");
+    let at = at_ruler(app, frame);
+    app.click_with(at, "cmd");
+}
+
+#[test]
+fn the_playhead_hides_no_number_of_the_ruler_beside_itself() {
+    const REACH: f64 = 8.0;
+    let mut app = App::film();
+    put_playhead(&mut app, 400.0);
+    let (before, scale) = numbers(&mut app);
+    for across in [5.0, 15.0, 25.0] {
+        put_playhead(&mut app, across);
+        let (after, _) = numbers(&mut app);
+        for (x, y, pixel) in after.enumerate_pixels() {
+            let from_playhead = (f64::from(x) / scale - across).abs();
+            let is_same = pixel == before.get_pixel(x, y);
+            assert!(
+                is_same || from_playhead < REACH,
+                "{from_playhead} points beside the playhead at {across}"
+            );
+        }
+    }
 }
 
 #[test]
