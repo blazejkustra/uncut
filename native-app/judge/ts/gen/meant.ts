@@ -10,7 +10,8 @@ type Card = ReturnType<Core["captions"]["captionCards"]>[number];
 /**
  * What the native app does differently on purpose at a frame. Graphics and components take the moves
  * of texts, so the TypeScript app's own moves of a text say where they are. The words of a sentence
- * are shared out evenly between cards and lines, so the captions are left out where that changes them.
+ * are shared out evenly between cards and lines and only heard inside the block of the captions, so the
+ * captions are left out where that changes them.
  */
 export function visualsAsMeant(core: Core, project: Project, question: Question): Array<Question & { expect: Answer }> {
   const flat = core.nesting.flattenSequences(project);
@@ -24,7 +25,7 @@ export function visualsAsMeant(core: Core, project: Project, question: Question)
   });
 }
 
-/** The captions that are split another way at a frame. */
+/** The captions that are split or cut another way at a frame. */
 function splitCaptions(core: Core, flat: Project): (frame: number) => Array<string> {
   const captions = flat.tracks.flatMap((track) => track.items.filter((item) => item.type === "captions"));
   const splits = captions.map((item) => ({ item, spans: splitSpans(core, flat, item) }));
@@ -56,29 +57,34 @@ const TIMES = ["speed", "speedKeys", "reverse", "loop", "hold"] as const;
 
 /**
  * A project to edit without what the native app does in another way: linked sound always goes along and
- * makes room, and a locked section can hold captions that are split by what is said after it.
+ * makes room, captions over the whole film grow and shrink with it, review notes move with their shot,
+ * and a locked section can hold captions that are split by what is said after it.
  */
 export function projectOfSameEdits(project: Project): Project {
-  const unlink = ({ link, linkedTo, ...item }: Item): Item => item;
-  const tracks = project.tracks.map((track) => ({ ...track, items: track.items.map(unlink) }));
-  const { sections, ...open } = project;
-  return { ...(hasCaptions(project) ? open : project), tracks };
+  const alone = ({ link, linkedTo, coversMain, ...item }: Item): Item => item;
+  const tracks = project.tracks.map((track) => ({ ...track, items: track.items.map(alone) }));
+  const { reviewNotes, ...unreviewed } = project;
+  const { sections, ...open } = unreviewed;
+  return { ...(hasCaptions(project) ? open : unreviewed), tracks };
 }
 
 const hasCaptions = (project: Project) => project.tracks.some((track) => track.items.some((item) => item.type === "captions"));
 
 /**
- * Whether both apps make the edit in the same way. It links nothing, leaves the time of sounds alone and
- * locks nothing beside captions.
+ * Whether both apps make the edit in the same way. It links nothing, leaves the time of sounds alone,
+ * locks nothing beside captions, adds no review notes or captions over the whole film, and takes no
+ * sequence of several tracks apart.
  */
 export function isSameEdit(project: Project, step: Step): boolean {
   if (step.do !== "edit") return true;
-  if (/"link(edTo)?":"/.test(JSON.stringify(step.ops))) return false;
+  if (/"link(edTo)?":"|"coversMain":true|"reviewNotes":\[\{/.test(JSON.stringify(step.ops))) return false;
   const items = new Map(project.tracks.flatMap((track) => track.items.map((item) => [item.id, item])));
   const ops = step.ops as ReadonlyArray<any>;
+  const layered = new Set(project.sequences?.filter((sequence) => sequence.tracks.length > 1).map((sequence) => sequence.id));
   const differs = (op: any) => {
     const item = items.get(op?.item);
     if (!item) return hasCaptions(project) && !!op?.set?.sections;
+    if (op.op === "unnest_item" && layered.has(item.sequence!)) return true;
     const setsTime = TIMES.some((key) => key in (op.set ?? {}));
     const slipsTimed = op.op === "slip_item" && TIMES.some((key) => item[key]);
     return slipsTimed || (setsTime && (item.type === "audio" || ops.length > 1));
@@ -91,7 +97,24 @@ const without = (project: Project, ids: ReadonlySet<string>): Project => ({
   tracks: project.tracks.map((track) => ({ ...track, items: track.items.filter((item) => !ids.has(item.id)) })),
 });
 
-/** The frames of every run of words that takes several cards or lines, or has a word alone after a short pause. */
+/** Where the end of the block cuts a card. The native app shows only the words that are heard inside the block. */
+function cutSpans(core: Core, project: Project, item: Item, cards: ReadonlyArray<Card>): Array<readonly [number, number]> {
+  const start = item.start ?? 0;
+  const end = start + item.duration;
+  const film = item.anyTrack ? core.rules.projectDuration(project) : core.rules.mainEnd(project);
+  if (item.coversMain && start <= 0 && end >= film) return [];
+  const isDrawn = (card: Card) => item.coversMain || (card.from < end && card.to > start);
+  const isHeard = ({ from, to }: Card["words"][number]) => (from + to) / 2 >= start && (from + to) / 2 < end;
+  const isWhole = (card: Card) => card.from >= start && card.to <= end && card.words.every(isHeard);
+  const cut = cards.filter((card) => isDrawn(card) && !isWhole(card));
+  return cut.map((card) => [card.from, card.to]);
+}
+
+/**
+ * The frames of every run of words that takes several cards or lines, or has a word alone after a short
+ * pause, and of the cards that the end of the block cuts. Of captions with keys, which move them only in
+ * the native app, the frames of every card.
+ */
 function splitSpans(core: Core, project: Project, item: Item): Array<readonly [number, number]> {
   const { pause } = core.captionRules.captionSettings(item, project);
   const shortPause = pause * 3 * project.canvas.fps;
@@ -99,7 +122,9 @@ function splitSpans(core: Core, project: Project, item: Item): Array<readonly [n
   const withoutWindow: Item = { ...item, coversMain: true };
   const runs: Array<Array<Card>> = [];
   let isLone = false;
-  for (const card of core.captions.captionCards(project, withoutWindow)) {
+  const cards = core.captions.captionCards(project, withoutWindow);
+  if (item.keys?.length) return cards.map((card) => [card.from, card.to]);
+  for (const card of cards) {
     const last = runs.at(-1)?.at(-1);
     const [first] = card.words;
     const lastWord = last?.words.at(-1);
@@ -113,7 +138,7 @@ function splitSpans(core: Core, project: Project, item: Item): Array<readonly [n
     isLone = card.words.length === 1;
   }
   const resplit = runs.filter((cards) => cards.length > 1 || cards[0]!.lines.length > 1);
-  return resplit.map((cards) => [cards[0]!.from, cards.at(-1)!.to]);
+  return [...resplit.map((run) => [run[0]!.from, run.at(-1)!.to] as const), ...cutSpans(core, project, item, cards)];
 }
 
 function endsSentence(core: Core, word: string): boolean {
@@ -126,9 +151,13 @@ const MIXED_SPEEDS_NOW = ". In a demo, viewers can't tell what runs at its real 
 const ONE_SPEED = /"Use (one speed for all footage and say it once in the post \(.*?\)\.)"/g;
 const ONE_SPEED_NOW = '"If this is a demo, use $1 In other videos this is fine."';
 
+const UNNESTED = "can't be unnested: that needs the whole sequence, used once";
+const UNNESTED_BEFORE = `${UNNESTED}, with one track`;
+
 /** The answer with the sentences that have other words in the native app. */
 export function inNativeWords(answer: Answer): Answer {
-  return JSON.parse(JSON.stringify(answer).replaceAll(MIXED_SPEEDS, MIXED_SPEEDS_NOW).replace(ONE_SPEED, ONE_SPEED_NOW));
+  const text = JSON.stringify(answer).replaceAll(MIXED_SPEEDS, MIXED_SPEEDS_NOW).replaceAll(UNNESTED_BEFORE, UNNESTED);
+  return JSON.parse(text.replace(ONE_SPEED, ONE_SPEED_NOW));
 }
 
 /** Whether captions name a media for single words: the native app looks for that media too. */
