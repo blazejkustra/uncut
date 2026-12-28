@@ -444,9 +444,10 @@ fn take_files(state: &mut State, import: &Import) -> Result<(), Refusal> {
     for (index, path) in import.paths.iter().enumerate() {
         let id = format!("import-{}", count + index);
         ops.push(added(&id, path)?);
+        let drop = import.drop.as_ref();
         if let Some(DropPlace {
             track: Some(track), ..
-        }) = &import.drop
+        }) = drop.filter(|drop| drop.inside.is_empty())
         {
             let mut item = object(json!({
                 "id": format!("{id}-clip"), "type": "clip", "media": id, "in": 0,

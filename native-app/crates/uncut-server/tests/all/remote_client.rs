@@ -211,18 +211,31 @@ fn files_go_over_a_line_that_breaks() {
     let mut tell = |share: f64| {
         told.fetch_max((share * 100.0) as u64, Ordering::Relaxed);
     };
-    let sent = upload_file(
-        Transfer {
+    let mut send = || {
+        let transfer = Transfer {
             place: &line,
             cancel: &Cancel::default(),
             tell: &mut tell,
-        },
-        &file,
-    );
+        };
+        upload_file(transfer, &file)
+    };
+    let sent = send();
     let there = film.join("media/uploads/a long take.mov");
     assert_eq!(sent.as_deref(), Ok(&*there.display().to_string()));
     assert!(fs::read(&there).unwrap() == bytes);
     assert!(told.load(Ordering::Relaxed) > 30);
+
+    let media =
+        json!({ "id": "m-take", "kind": "video", "name": "a long take.mov", "path": there });
+    frames.ok(
+        "project.edit",
+        json!({ "ops": [{ "op": "add_media", "media": media }] }),
+    );
+    assert_eq!(send(), sent, "the project has it");
+    let changed = [&bytes[1..], &[0]].concat();
+    fs::write(&file, changed).unwrap();
+    let another = film.join("media/uploads/a long take 2.mov");
+    assert_eq!(send().as_deref(), Ok(&*another.display().to_string()));
 }
 
 #[test]

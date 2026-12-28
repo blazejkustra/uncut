@@ -97,6 +97,7 @@ fn routes(core: Arc<Core>, gate: Arc<Gate>) -> Router {
         .route("/ws", get(connect))
         .route("/api/ping", get(ping))
         .route("/api/upload", post(transfer::upload))
+        .route("/api/upload/known", get(transfer::known))
         .route(
             "/api/upload/{id}",
             put(transfer::upload_part)

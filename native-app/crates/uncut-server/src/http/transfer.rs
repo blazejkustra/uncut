@@ -15,7 +15,7 @@ use uncut_protocol::ExportPhase;
 use super::files::send;
 use crate::paths;
 use crate::service::Core;
-use crate::uploads::{Failed, Part, Progress};
+use crate::uploads::{Failed, Looks, Part, Progress};
 
 const NO_EXPORT: &str = "No finished export with that id on this server.";
 
@@ -31,6 +31,28 @@ pub(super) struct PartAsked {
     name: String,
     size: u64,
     offset: u64,
+}
+
+#[derive(Deserialize)]
+pub(super) struct KnownAsked {
+    name: String,
+    size: u64,
+    digest: String,
+}
+
+/// Where a file is that the project has already, or that none has come yet.
+pub(super) async fn known(
+    State(core): State<Arc<Core>>,
+    Query(asked): Query<KnownAsked>,
+) -> Response {
+    let looks = Looks {
+        name: asked.name,
+        size: asked.size,
+        digest: asked.digest,
+    };
+    let known = core.uploads.known(looks).await;
+    let progress = known.map_or(Progress::Arrived(0), Progress::Finished);
+    answer(Ok(told(&progress)))
 }
 
 pub(super) async fn upload(

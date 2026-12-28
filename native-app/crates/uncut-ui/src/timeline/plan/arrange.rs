@@ -1,11 +1,7 @@
 //! Putting media on the timeline. With one press pictures go to the end of the main track, and
 //! sounds and what was generated to the playhead; a drag puts them where it lets go.
 
-use uncut_core::arrange::taken_ids;
-use uncut_core::plan::{
-    self as core, Added, DefaultLengths, MediaPart, PlaceAt, Snap, inserted_clips, only_sound_note,
-    place_media, placed_length, with_sound_pairs,
-};
+use uncut_core::plan::{Added, DefaultLengths, MediaPart, Snap, only_sound_note, placed_length};
 use uncut_model::{Media, MediaKind};
 
 use super::super::board::{Board, LaneKind};
@@ -72,32 +68,6 @@ pub fn drop_media(
     let landing = Plan::landing(board, plan)?;
     let landing = landing.stuck_to(snapped).selecting(vec![item]);
     Ok(landing.moving_the_rest().noting(note))
-}
-
-/// Puts several media one after another, from a frame on.
-pub fn drop_several(
-    board: &Board,
-    media: &[&Media],
-    photo: f64,
-    frame: f64,
-    drop: Drop,
-) -> Planned {
-    let project = board.desk().project();
-    let at = PlaceAt {
-        track: media_lane(board, drop),
-        image_seconds: photo,
-        ..PlaceAt::frame(frame)
-    };
-    let ops = place_media(project, media, at, &mut taken_ids(project))?.ops;
-    let clips = inserted_clips(&ops);
-    let note = only_sound_note(media, &ops);
-    let summary = match media {
-        [only] => format!("Add {} to the timeline", only.name),
-        several => format!("Add {} files to the timeline", several.len()),
-    };
-    let ops = with_sound_pairs(project, ops, &clips);
-    let plan = Plan::from(core::Plan { ops, summary });
-    Ok(plan.selecting(clips).moving_the_rest().noting(note))
 }
 
 /// Where the first of some files from elsewhere starts when they are let go.

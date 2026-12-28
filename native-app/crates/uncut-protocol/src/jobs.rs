@@ -24,6 +24,17 @@ pub struct DropPlace {
     /// What stands over later clips of the main track doesn't move along with them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leaves_overlays: Option<bool>,
+    /// The opened sequences, the outermost first: frame and track are of the innermost one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inside: Vec<OpenedSequence>,
+}
+
+/// A sequence, and the item of the timeline around it that plays it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenedSequence {
+    pub item: Id,
+    pub sequence: Id,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

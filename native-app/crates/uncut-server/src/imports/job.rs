@@ -226,8 +226,7 @@ impl Importer {
         let wishes = Wishes {
             brought: request.brought.clone(),
             is_relative: request.brought.is_some()
-                || request.turn.as_ref().is_some_and(|turn| turn.is_relative)
-                || are_uploads(&request.paths, &opening.folder),
+                || request.turn.as_ref().is_some_and(|turn| turn.is_relative),
             place: request.place.clone(),
             turn: request.turn.clone(),
         };
@@ -337,12 +336,9 @@ pub(super) fn real(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Files uploaded into the project are stored relative to it, so that they move along with it.
-fn are_uploads(paths: &[String], folder: &Path) -> bool {
-    let uploads = folder.join("media").join("uploads");
-    paths
-        .iter()
-        .all(|path| Path::new(path).starts_with(&uploads))
+/// A file uploaded into the project is stored relative to it, so that it moves along with it.
+fn is_upload(path: &str, folder: &Path) -> bool {
+    Path::new(path).starts_with(folder.join("media").join("uploads"))
 }
 
 /// How the files go into the project.
@@ -431,7 +427,7 @@ impl Plan {
                     .unwrap_or_else(|| base.into_owned()),
             };
             let id = media_id(&name, &mut taken);
-            let path = if wishes.is_relative {
+            let path = if wishes.is_relative || is_upload(&file.path, folder) {
                 stored_path(&file.path, folder)
             } else {
                 file.path

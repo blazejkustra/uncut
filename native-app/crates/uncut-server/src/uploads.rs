@@ -2,6 +2,8 @@
 //! `media/uploads` until all of it is there, so one that broke off goes on where it stopped, also
 //! after the server was started again.
 
+mod known;
+
 use std::collections::{HashSet, VecDeque};
 use std::io::{self, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -18,6 +20,7 @@ use uncut_compat::trouble;
 use uncut_store::LeadsOut;
 use uuid::Uuid;
 
+pub(crate) use self::known::{Looks, digest_of};
 use crate::service::Shown;
 use crate::whole_files::link_new;
 
@@ -105,6 +108,14 @@ impl Uploads {
             let _ = fs::remove_file(&part).await;
         }
         received
+    }
+
+    /// The file of the open project that is the one that would be sent.
+    pub async fn known(&self, wanted: Looks) -> Option<PathBuf> {
+        let open = self.shown.project()?;
+        let looking =
+            tokio::task::spawn_blocking(move || known::among(&open.project, &open.folder, &wanted));
+        looking.await.ok()?
     }
 
     /// How much of an upload is there.

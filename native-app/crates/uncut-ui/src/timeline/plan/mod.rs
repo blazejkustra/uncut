@@ -44,7 +44,7 @@ use super::board::{At, Board, Place, name_of};
 
 pub use aligning::{Side, align_in_picture};
 pub use arrange::{
-    add_media, drop_media, drop_several, is_generated, media_lane, place_of_added, start_of_files,
+    add_media, drop_media, is_generated, media_lane, place_of_added, start_of_files,
 };
 pub use boxes::{
     key_value, property_of, reset_box, set_box, set_fit, set_zooms_inside, toggle_key, zooms_inside,

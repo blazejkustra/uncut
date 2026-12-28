@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use super::{Place, problems};
 use crate::paths::name_of;
+use crate::uploads::digest_of;
 
 const PART: usize = 8 * 1024 * 1024;
 /// For one part on a slow line.
@@ -79,6 +80,7 @@ fn share(done: u64, all: u64) -> f64 {
 }
 
 /// Puts a file of this Mac into the project that is open on the server, and gives its place there.
+/// One that the project has already isn't sent again.
 pub fn upload_file(transfer: Transfer<'_>, file: &Path) -> Result<String, String> {
     let name = name_of(file);
     let unreadable =
@@ -92,9 +94,14 @@ pub fn upload_file(transfer: Transfer<'_>, file: &Path) -> Result<String, String
         size,
         transfer,
     };
-    let sent = runtime()?.block_on(upload.send(&mut source));
+    let digest = digest_of(&mut source, size).map_err(unreadable)?;
+    let line = runtime()?;
+    if let Some(known) = line.block_on(upload.known(&digest)) {
+        return Ok(known);
+    }
+    let sent = line.block_on(upload.send(&mut source));
     if sent.is_err() {
-        let _ = runtime()?.block_on(upload.give_up());
+        let _ = line.block_on(upload.give_up());
     }
     sent
 }
@@ -114,6 +121,17 @@ enum Reached {
 }
 
 impl Upload<'_> {
+    /// None also when the server doesn't answer that, as an older one.
+    async fn known(&self, digest: &str) -> Option<String> {
+        let (name, size) = (&self.name, self.size);
+        let path = format!("/api/upload/known?name={name}&size={size}&digest={digest}");
+        let asked = self.http.get(self.transfer.place.address.at(&path));
+        match self.ask(asked.timeout(LONGEST_SILENCE)).await {
+            Ok(Reached::Place(path)) => Some(path),
+            _ => None,
+        }
+    }
+
     async fn send(&mut self, source: &mut File) -> Result<String, String> {
         let mut tries = Tries::new();
         let mut offset = 0;

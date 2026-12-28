@@ -184,7 +184,7 @@ fn one_side_picked_with_option_is_moved_and_deleted_alone() {
 }
 
 #[test]
-fn a_file_of_the_project_lands_in_the_opened_sequence() {
+fn files_land_in_the_opened_sequence() {
     let place = Place::new();
     let mut app = film(&place);
     let picture = place.path().join("chart.png");
@@ -218,6 +218,15 @@ fn a_file_of_the_project_lands_in_the_opened_sequence() {
     drop_on(&mut app, ("V2", 20.0), &picture, false);
     app.until("the picture", |app| clips(app, "V2").len() == 1);
     app.picture("in-the-sequence");
+    let before = place.saved();
+    let new = place.clip("new.mp4", 2);
+    drop_on(&mut app, ("V1", 235.0), &new, false);
+    app.until("the new file", |app| clips(app, "V1").len() == 3);
+    assert_eq!(clips(&mut app, "A1").len(), 3);
+    app.wait();
+    app.picture("new-in-the-sequence");
+    app.key("cmd+z");
+    app.until("one step", |_| place.saved() == before);
     app.key("cmd+z");
     app.until("one step back", |app| clips(app, "V2").is_empty());
     assert_eq!(clips(&mut app, "V1").len(), 2);
