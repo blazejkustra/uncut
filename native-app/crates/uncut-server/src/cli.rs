@@ -24,25 +24,64 @@ use crate::{
 const SHORTEST_TOKEN: usize = 24;
 const TIME_TO_STOP: Duration = Duration::from_secs(1);
 
+const GUIDE: &str = "\
+Install on Linux, from the archive uncut-server-linux-arm64.tar.gz or uncut-server-linux-amd64.tar.gz:
+  sudo apt install ffmpeg libfontconfig1 libvulkan1 mesa-vulkan-drivers \\
+    fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji
+  tar -xzf uncut-server-linux-arm64.tar.gz
+  uncut-server-linux-arm64/uncut-server
+
+  It runs until its terminal closes.
+
+Or with Docker, from Uncut's source code. It starts again with the computer:
+  docker build -f native-app/packaging/linux/Dockerfile -t uncut-server .
+  docker run -d --init --restart unless-stopped --name uncut-server \\
+    -p 127.0.0.1:8790:8790 -v uncut-server:/data \\
+    -e UNCUT_PUBLIC_URL=http://127.0.0.1:8790 uncut-server
+  docker logs uncut-server
+
+Connect from your Mac:
+  ssh -N -L 8790:127.0.0.1:8790 you@the-server
+  The server prints a line that begins with uncut://pair. In Uncut turn on Environments in Settings,
+  Labs, then add a machine in Settings, Environments and paste the line. The connection is plain
+  http: use SSH as above, Tailscale, or an https proxy whose address is in UNCUT_PUBLIC_URL.
+  With --host 0.0.0.0 every computer on the network reaches the server.
+
+Where things are:
+  Port 8790. Settings, speech models and the pairing token (server-token) are in ~/.uncut-server, and
+  in Docker everything is in the volume at /data. Projects are in the folders you choose in Uncut.
+  For another token delete server-token and start again, or set UNCUT_TOKEN.
+
+The agent is the Claude Code or Codex of this computer. Install one here and sign in; in Docker:
+  docker exec -it uncut-server bash -c 'curl -fsSL https://claude.ai/install.sh | bash'
+  docker exec -it uncut-server claude
+
+Emoji in titles and stickers need an emoji font (fonts-noto-color-emoji), and thumbnails of HDR
+footage have their right colours with ffmpeg 8 or later.
+
+uncut-server check-plugin FOLDER says what is wrong with a plugin.";
+
 /// Serves Uncut projects to an Uncut on another computer.
 #[derive(Debug, Parser)]
 #[command(
     name = "uncut-server",
     version,
     args_override_self = true,
-    after_help = "uncut-server check-plugin FOLDER says what is wrong with a plugin.
-
-Emoji in titles and stickers need an emoji font on this computer. On Debian and Ubuntu it is in the \
-package fonts-noto-color-emoji."
+    after_help = GUIDE
 )]
 struct Arguments {
     /// The address to listen on; 0.0.0.0 lets other computers in
     #[arg(long, default_value = "127.0.0.1")]
     host: String,
     /// The port to listen on; 0 takes a free one
-    #[arg(long, env = "UNCUT_PORT", default_value = "0")]
+    #[arg(
+        long,
+        env = "UNCUT_PORT",
+        default_value = "0",
+        hide_default_value = true
+    )]
     port: u16,
-    /// Where the recent projects and the pairing token are kept
+    /// Where the settings, the recent projects and the pairing token are kept
     #[arg(long, env = "UNCUT_DATA_DIR")]
     data_dir: Option<PathBuf>,
     /// The file with the pairing token, made when it isn't there

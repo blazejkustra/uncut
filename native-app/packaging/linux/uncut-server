@@ -4,4 +4,6 @@ set -eu
 root="$(dirname "$(readlink -f "$0")")"
 export UNCUT_PORT="${UNCUT_PORT:-8790}"
 export UNCUT_DATA_DIR="${UNCUT_DATA_DIR:-$HOME/.uncut-server}"
+# whisper-cli stands beside the server. One that is installed goes first.
+export PATH="$PATH:$root/bin"
 exec "$root/bin/uncut-server" "$@"

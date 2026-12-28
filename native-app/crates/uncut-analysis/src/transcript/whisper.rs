@@ -22,7 +22,7 @@ pub const WHISPER_PROGRAM: &str = "whisper-cli";
 pub const NO_WHISPER: &str = if cfg!(target_os = "macos") {
     "whisper.cpp isn't installed. Uncut transcribes speech on this Mac with it: brew install whisper-cpp (then ask again)."
 } else {
-    "whisper.cpp isn't installed on this server. Uncut transcribes speech with it: put its whisper-cli where PATH finds it (then ask again). Uncut's container has it."
+    "whisper.cpp isn't installed on this server. Uncut transcribes speech with it: put its whisper-cli where PATH finds it (then ask again). Uncut's archive and container for Linux have it."
 };
 
 const NO_ANSWER: &str =

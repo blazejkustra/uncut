@@ -86,7 +86,7 @@ pub async fn whisper(environment: &Environment, tools: &Tools) -> SetupCheck {
             );
         }
         return WHISPER.missing(
-            "Not installed. Optional: transcribes speech on this server, so the agent can cut by what's said. Uncut's container has it.",
+            "Not installed. Optional: transcribes speech on this server, so the agent can cut by what's said. Uncut's archive and container for Linux have it.",
             None,
         );
     };

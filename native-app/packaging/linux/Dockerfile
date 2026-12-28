@@ -2,6 +2,7 @@
 #   docker build -f native-app/packaging/linux/Dockerfile -t uncut-server .
 #   docker build -f native-app/packaging/linux/Dockerfile --target tarball -o release .
 # With --platform linux/amd64 or linux/arm64 it is made for the other kind of computer.
+# How to start it and connect: docker run --rm uncut-server --help
 
 # Debian 12 is older than where the server runs, so the tarball also starts on Ubuntu 24.04.
 FROM --platform=$BUILDPLATFORM rust:1.100.1-slim-bookworm AS tools
@@ -29,6 +30,7 @@ RUN . /usr/local/lib/uncut-target.sh \
 FROM tools AS build
 WORKDIR /src
 COPY . .
+COPY --from=whisper /whisper/build/bin/whisper-cli /whisper/LICENSE /whisper/
 RUN --mount=type=cache,id=uncut-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=uncut-target,target=/target \
     . /usr/local/lib/uncut-target.sh \
@@ -38,6 +40,7 @@ RUN --mount=type=cache,id=uncut-registry,target=/usr/local/cargo/registry \
  && mkdir -p /out/bin \
  && cp "/target/$RUST_TARGET/release/uncut-server" /out/bin/ \
  && cp packaging/linux/uncut-server ../LICENSE ../THIRD_PARTY_NOTICES /out/ \
+ && cp /whisper/whisper-cli /out/bin/ && cp /whisper/LICENSE /out/LICENSE.whisper.cpp \
  && chmod 755 /out/uncut-server
 
 FROM build AS archive
@@ -51,14 +54,13 @@ COPY --from=archive /uncut-server-linux-*.tar.gz /
 FROM debian:trixie-slim AS image
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      ca-certificates ffmpeg fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core git \
+      ca-certificates curl ffmpeg fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core git \
       libfontconfig1 libvulkan1 mesa-vulkan-drivers procps \
  && rm -rf /var/lib/apt/lists/*
 # HOME is the volume: the token, settings, projects and a claude login all outlive the container.
 RUN useradd --home-dir /data --create-home --shell /bin/bash uncut
-COPY --from=whisper /whisper/build/bin/whisper-cli /usr/local/bin/
-COPY --from=whisper /whisper/LICENSE /usr/local/share/doc/whisper.cpp/LICENSE
 COPY --from=build /out /opt/uncut
+ENV PATH="/data/.local/bin:$PATH"
 USER uncut
 WORKDIR /data
 VOLUME /data

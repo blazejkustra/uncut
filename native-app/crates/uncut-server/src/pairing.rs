@@ -116,7 +116,9 @@ impl Pairing<'_> {
             .map(|file| format!(" (kept in {})", file.display()));
         lines.push(format!("Token: {}{}", self.token, kept.unwrap_or_default()));
         lines.push(
-            "Pair from Uncut: Settings, Environments, Add, then paste this line:".to_string(),
+            "In Uncut turn on Environments in Settings, Labs. Then add a machine in Settings, \
+             Environments and paste this line:"
+                .to_string(),
         );
         lines.push(link);
         lines.join("\n") + "\n"

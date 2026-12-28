@@ -123,13 +123,18 @@ fn a_program_that_hangs_costs_only_its_own_row_and_tools_get_no_key() {
     install(&bin, "ffmpeg", "exit 3");
     let asked = json!({ "only": ["claude", "ffmpeg", "whisper"] });
     let rows = server.connect().ok("setup.check", asked);
+    let place = if cfg!(target_os = "macos") {
+        "Mac"
+    } else {
+        "server"
+    };
     let states = [0, 1, 2].map(|row| json!([rows[row]["status"], rows[row]["detail"]]));
     assert_eq!(
         json!(states),
         json!([
             ["error", "Found, but it didn't answer within 6 s."],
             ["error", "Found, but it failed (exit code 3)."],
-            ["ready", "Transcribes speech on this Mac."],
+            ["ready", format!("Transcribes speech on this {place}.")],
         ])
     );
     assert!(!fs::read_to_string(seen).unwrap().contains("SECRET"));
