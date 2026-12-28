@@ -6,6 +6,7 @@ import { SOUND_FAULTS, type SoundFault } from "./faults/sound.ts";
 import { REPOSITORY } from "./lib/core.ts";
 
 const APP = join(REPOSITORY, "native-app");
+const SOUND_LIST = "assets/sfx/library.json";
 const scratch = mkdtempSync(join(tmpdir(), "judge-sound-faults-"));
 const copy = join(scratch, "repository");
 const target = join(scratch, "target");
@@ -15,6 +16,7 @@ function copyCrates() {
   for (const name of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo", "c", "crates", "assets"])
     cpSync(join(APP, name), join(copy, "native-app", name), { recursive: true });
   cpSync(join(REPOSITORY, "spec"), join(copy, "spec"), { recursive: true });
+  cpSync(join(REPOSITORY, SOUND_LIST), join(copy, SOUND_LIST));
 }
 
 function build() {

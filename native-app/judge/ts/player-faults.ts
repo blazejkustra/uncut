@@ -7,6 +7,7 @@ import { REPOSITORY } from "./lib/core.ts";
 
 /** Breaks the player in a scratch copy, one fault at a time; its tests must notice. Holds nothing: take the machine's lock. */
 const APP = join(REPOSITORY, "native-app");
+const SOUND_LIST = "assets/sfx/library.json";
 const scratch = mkdtempSync(join(tmpdir(), "judge-player-faults-"));
 const copy = join(scratch, "native-app");
 const only = process.argv[2] ?? "";
@@ -16,6 +17,7 @@ function copyCrates() {
   for (const name of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo", "c", "crates", "assets", "judge/media", "target/media-set"])
     if (existsSync(join(APP, name))) cpSync(join(APP, name), join(copy, name), { recursive: true });
   cpSync(join(REPOSITORY, "spec"), join(scratch, "spec"), { recursive: true });
+  cpSync(join(REPOSITORY, SOUND_LIST), join(scratch, SOUND_LIST));
 }
 
 /** What failed, or that nothing did. */
