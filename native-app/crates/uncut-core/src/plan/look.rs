@@ -1,11 +1,11 @@
-//! Edits that wait until the footage of a clip was looked at.
+//! Edits that wait until the footage of a clip was looked at or listened to.
 
 use std::collections::HashMap;
 use std::ops::Range;
 
 use uncut_model::Id;
 
-use super::{Desk, GONE, Mark, Planned, ShotStarts, TrackAsk, Tracked, TrackedFrame};
+use super::{Desk, GONE, Mark, Planned, SameSounds, ShotStarts, TrackAsk, Tracked, TrackedFrame};
 use crate::clip_box::Rect;
 use crate::vision::steps_seen;
 
@@ -20,6 +20,12 @@ pub enum Look {
     Behind(Vec<Id>),
     /// Clips are cut where their videos go on with another shot.
     SplitAtShots(Vec<Id>),
+    /// Recordings of the same thing go to where they heard the same. `sound`: the one that is heard
+    /// from then on.
+    LineUp {
+        items: Vec<Id>,
+        sound: Option<Id>,
+    },
 }
 
 /// What such an edit has to know.
@@ -41,6 +47,8 @@ pub enum ToSee {
     },
     /// Where shots start in these videos, between these steps.
     Shots(Vec<(Id, Range<u32>)>),
+    /// How the times of these recordings go with those of the first.
+    Sounds(Vec<Id>),
 }
 
 const NOBODY: &str = "Nobody is in the picture under that text, so it stays in front.";
@@ -55,6 +63,7 @@ pub enum Sighted {
     Object(f64, Vec<TrackedFrame>),
     People(bool),
     Shots(HashMap<Id, ShotStarts>),
+    Sounds(SameSounds),
 }
 
 impl Desk {
@@ -93,6 +102,7 @@ impl Desk {
                 }
                 Ok(ToSee::Shots(videos))
             }
+            Look::LineUp { items, .. } => self.sounds_to_hear(items).map(ToSee::Sounds),
         }
     }
 
@@ -113,6 +123,9 @@ impl Desk {
             (Look::SplitAtShots(items), Sighted::Shots(starts)) => {
                 let plan = self.split_at_shots(items, starts)?;
                 Ok(Tracked { plan, note: None })
+            }
+            (Look::LineUp { items, sound }, Sighted::Sounds(heard)) => {
+                self.line_up_and_use(items, heard, sound.as_deref())
             }
             _ => Err(GONE.into()),
         }

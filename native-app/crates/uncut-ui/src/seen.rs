@@ -1,5 +1,7 @@
 //! What is found in the footage of the open project: people, faces and objects that items follow.
 
+mod line_up;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -13,6 +15,7 @@ use uncut_protocol::{
     VisionSplitAtShots, VisionTrack, VisionTrackCancel, call, subscribe,
 };
 
+pub use self::line_up::use_sound;
 use crate::session::{Session, Switched};
 
 const CUTOUT: &str = "effect.cutout";
@@ -50,6 +53,10 @@ pub struct SeenThings {
     states: Vec<ProxyState>,
     /// Items whose edit waits for what is looked for.
     waiting: HashSet<Id>,
+    /// Recordings that are listened to.
+    lining_up: Option<Vec<Id>>,
+    /// What was lined up last, until another project is opened.
+    in_line: Vec<Id>,
     /// How the last one of an item ended, when there is something to say about it.
     notes: HashMap<Id, SharedString>,
     pub picking: Option<Picking>,
@@ -69,7 +76,8 @@ impl SeenThings {
         });
         cx.spawn_in(window, async move |this, cx| {
             while let Some(Ok(states)) = receive.recv().await {
-                if this.update(cx, |this, cx| this.take(states, cx)).is_err() {
+                let took = this.update_in(cx, |this, window, cx| this.take(states, window, cx));
+                if took.is_err() {
                     break;
                 }
             }
@@ -82,6 +90,8 @@ impl SeenThings {
             session: session.downgrade(),
             states: Vec::new(),
             waiting: HashSet::new(),
+            lining_up: None,
+            in_line: Vec::new(),
             notes: HashMap::new(),
             picking: None,
             targets: HashMap::new(),
@@ -90,10 +100,11 @@ impl SeenThings {
         }
     }
 
-    fn take(&mut self, mut states: Vec<ProxyState>, cx: &mut Context<Self>) {
+    fn take(&mut self, mut states: Vec<ProxyState>, window: &mut Window, cx: &mut Context<Self>) {
         states.retain(|state| state.vision.is_some());
         if self.states != states {
             self.states = states;
+            self.tell_how_far(window, cx);
             cx.notify();
         }
     }
@@ -102,6 +113,7 @@ impl SeenThings {
         self.notes.clear();
         self.targets.clear();
         self.scaling.clear();
+        self.in_line.clear();
         self.picking = None;
         cx.notify();
     }
@@ -137,7 +149,10 @@ impl SeenThings {
         let effects = item.effects.iter().flatten();
         let looks = effects.filter_map(looked_for);
         let told = looks.filter_map(|(output, mode)| self.told(item.media.as_ref()?, output, mode));
-        told.chain(self.asked(&item.id)).collect()
+        let asked = self
+            .asked(&item.id)
+            .filter(|_| self.listened_to() != Some(&item.id));
+        told.chain(asked).collect()
     }
 
     /// The faces of a media, once they were looked for.
@@ -306,6 +321,7 @@ impl Told {
             VisionOutput::People => "Looking for a person",
             VisionOutput::Film => "Finding the people in the shots",
             VisionOutput::Shots => "Finding the shot changes",
+            VisionOutput::Sounds => "Listening to the recordings",
         };
         let part = state.progress.unwrap_or_default();
         let text = match (state.phase, state.waiting) {

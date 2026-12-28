@@ -9306,6 +9306,7 @@ name = "uncut-analysis"
 version = "0.0.1"
 dependencies = [
  "jiff 1.1.1",
+ "realfft",
  "regex",
  "reqwest",
  "rusqlite",

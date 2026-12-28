@@ -1934,6 +1934,13 @@
         "scale": { "type": "boolean" }
       }
     },
+    "syncBySound": {
+      "type": "object",
+      "required": ["op", "items"],
+      "additionalProperties": false,
+      "description": "Line up recordings of the same thing by their sound. The first on Main stays (else the earliest); the others move to where the same sound is at the same time. Refused when it isn't certain that they share a sound. sound: the one of them that is heard from then on, linked to the picture that stays.",
+      "properties": { "op": { "const": "sync_by_sound" }, "items": { "type": "array", "items": { "type": "string" }, "minItems": 2 }, "sound": { "type": "string" } }
+    },
     "textBehindSubject": {
       "type": "object",
       "required": ["op", "texts"],

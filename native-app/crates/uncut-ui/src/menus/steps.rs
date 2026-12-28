@@ -69,28 +69,54 @@ pub fn can_zoom(on: &On, models: &Models, cx: &App) -> Why {
     clip.err().map(Into::into)
 }
 
+/// What looks at footage first knows only the film itself.
+fn needs_film(models: &Models, cx: &App) -> Why {
+    let is_inside = !models.session.read(cx).opened_ones().is_empty();
+    let why = "Close the sequence first: this works on clips of the film itself";
+    is_inside.then(|| why.into())
+}
+
 pub fn can_split_at_shots(on: &On, models: &Models, cx: &App) -> Why {
-    let session = models.session.read(cx);
-    if !session.opened_ones().is_empty() {
-        return Some("Close the sequence first: this works on clips of the film itself".into());
+    if let Some(why) = needs_film(models, cx) {
+        return Some(why);
     }
-    let board = session.kept_board()?;
+    let board = models.session.read(cx).kept_board()?;
     let look = Look::SplitAtShots(on.selected.clone());
     board.desk().to_see(&look).err().map(Into::into)
 }
 
-pub fn split_at_shots(on: &On, models: &Models, window: &mut Window, cx: &mut App) {
-    let Some(board) = models.session.read(cx).kept_board() else {
-        return;
-    };
-    let mut clips = on.selected.clone();
-    let lead = leader(&board, &clips).map(|clip| clip.id().to_owned());
-    if let Some(at) = clips.iter().position(|id| Some(id) == lead.as_ref()) {
-        clips.swap(0, at);
+/// The selected items, first the one that the Inspector shows how far it is for.
+fn led(on: &On, models: &Models, cx: &App) -> Vec<Id> {
+    let mut items = on.selected.clone();
+    let board = models.session.read(cx).kept_board();
+    let lead = board.and_then(|board| Some(leader(&board, &items)?.id().to_owned()));
+    if let Some(at) = items.iter().position(|id| Some(id) == lead.as_ref()) {
+        items.swap(0, at);
     }
+    items
+}
+
+pub fn split_at_shots(on: &On, models: &Models, window: &mut Window, cx: &mut App) {
+    let clips = led(on, models, cx);
     models
         .seen
         .update(cx, |seen, cx| seen.split_at_shots(clips, window, cx));
+}
+
+pub fn line_up(on: &On, models: &Models, window: &mut Window, cx: &mut App) {
+    let items = led(on, models, cx);
+    models
+        .seen
+        .update(cx, |seen, cx| seen.line_up(items, window, cx));
+}
+
+pub fn can_line_up(on: &On, models: &Models, cx: &App) -> Why {
+    if let Some(why) = needs_film(models, cx) {
+        return Some(why);
+    }
+    let board = models.session.read(cx).kept_board()?;
+    let why = board.desk().sounds_to_hear(&on.selected).err();
+    why.map(Into::into)
 }
 
 /// Something a panel of the window does for a menu.

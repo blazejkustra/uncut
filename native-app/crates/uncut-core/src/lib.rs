@@ -24,6 +24,7 @@ pub mod people;
 pub mod plan;
 pub mod release;
 pub mod review;
+pub mod same_sound;
 pub mod scaling;
 pub mod sound;
 pub mod source;

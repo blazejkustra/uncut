@@ -23,6 +23,7 @@ mod item_box;
 mod items;
 mod labels;
 mod lanes;
+mod line_up;
 mod link;
 mod look;
 mod many;
@@ -78,6 +79,7 @@ pub use insert_text::{
 pub use item_box::{has_place, is_keyed, item_box, keys_field, keys_of, transform_field};
 pub use items::ItemSwitch;
 pub use labels::item_name;
+pub use line_up::{SameSounds, SoundToUse};
 pub use link::drift_label;
 pub use look::{Look, Sighted, ToSee};
 pub use many::{ManyPlan, plan_for_all};

@@ -119,6 +119,7 @@ acts! {
     Ungroup: "Ungroup", None, Edit(|on, board| ungroup(board, &on.selected));
     Link: "Link", None, Edit(|on, board| link(board, &on.items));
     Unlink: "Unlink", None, Edit(|on, board| unlink(board, &on.selected));
+    LineUpBySound: "Line up by sound", None, Step(steps::can_line_up, steps::line_up);
     MoveIntoSync: "Move into sync", None, Edit(|on, board| move_into_sync(board, on.first()?));
     ShowInMedia: "Show in Media", None, Step(steps::needs_media, steps::show_in_media);
     ShowInViewer: "Show in viewer", Of(Command::Play), Step(steps::needs_media, steps::open_in_viewer);

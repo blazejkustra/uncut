@@ -91,7 +91,7 @@ impl Desk {
     }
 
     /// An item left alone in its link once these are out of it leaves it too.
-    fn unlink_left_alone(&self, leaving: &IndexSet<&str>) -> Vec<Op> {
+    pub(super) fn unlink_left_alone(&self, leaving: &IndexSet<&str>) -> Vec<Op> {
         let mut seen = HashSet::new();
         let mut ops = Vec::new();
         for id in leaving {

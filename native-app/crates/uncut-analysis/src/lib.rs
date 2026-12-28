@@ -15,6 +15,7 @@ mod loudness;
 mod messages;
 pub mod models;
 mod queue;
+pub mod same_sound;
 pub mod scores;
 mod speaking;
 pub mod transcript;

@@ -29,6 +29,7 @@ mod recent_media;
 mod relink;
 mod remote;
 mod remote_client;
+mod same_sound;
 mod seen;
 mod setup;
 mod subtitles;

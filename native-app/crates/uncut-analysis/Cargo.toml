@@ -19,6 +19,7 @@ uncut-model.workspace = true
 uncut-store.workspace = true
 
 jiff.workspace = true
+realfft.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 rusqlite.workspace = true

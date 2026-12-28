@@ -57,6 +57,7 @@ mod recording;
 mod remembered;
 mod remote;
 mod reshaping;
+mod same_sound;
 mod sections;
 mod settings;
 mod shell;

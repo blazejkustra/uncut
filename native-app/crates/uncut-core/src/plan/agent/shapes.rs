@@ -6,7 +6,7 @@ const EDIT_OPS: &str = include_str!("../../../../../../spec/schema/edit-ops.sche
 const TOOLS: &str = include_str!("../../../../../../spec/agent/tools.json");
 
 /// The ops that stand for others, and what their schemas are called.
-const CONVENIENCE: [(&str, &str); 13] = [
+const CONVENIENCE: [(&str, &str); 14] = [
     ("insert_text", "insertText"),
     ("insert_device_frame", "insertDeviceFrame"),
     ("place_item", "placeItem"),
@@ -19,6 +19,7 @@ const CONVENIENCE: [(&str, &str); 13] = [
     ("zoom_to", "zoomTo"),
     ("text_behind_subject", "textBehindSubject"),
     ("track", "track"),
+    ("sync_by_sound", "syncBySound"),
     ("edit_captions", "editCaptions"),
 ];
 

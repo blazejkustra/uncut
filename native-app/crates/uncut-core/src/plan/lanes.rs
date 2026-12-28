@@ -20,6 +20,11 @@ impl Lanes {
         self.0.iter().find(|track| track.id == id)
     }
 
+    pub fn is_free(&self, track: &str, start: Frame, duration: Frame) -> bool {
+        let track = self.find(track);
+        track.is_some_and(|track| is_free(track, start, duration))
+    }
+
     fn main_index(&self) -> Option<usize> {
         self.0.iter().position(|track| track.is_main())
     }

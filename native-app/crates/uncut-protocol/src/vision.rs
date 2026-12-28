@@ -24,6 +24,16 @@ pub struct SplitAtShots {
     pub item_ids: Vec<String>,
 }
 
+/// Recordings of the same thing that go to where they heard the same.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LineUpBySound {
+    pub item_ids: Vec<String>,
+    /// The one that is heard from then on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound_id: Option<String>,
+}
+
 /// In pixels of the canvas.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DrawnBox {

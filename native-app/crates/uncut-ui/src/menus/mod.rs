@@ -14,6 +14,7 @@ mod text;
 use std::sync::Arc;
 
 use gpui::{App, Pixels, Point, SharedString, Window};
+use uncut_core::plan::SoundToUse;
 use uncut_model::{Item as Clipped, ItemType, Media, MediaKind};
 
 pub use self::acts::{Act, Key};
@@ -310,9 +311,9 @@ fn speed_menu(rows: &mut Rows, clip: &Clip) {
         }
         rows.act(Act::CustomSpeed).line().act(Act::KeepPitch);
     });
-    let name = match now == 1.0 {
-        true => "Speed".to_string(),
-        false => format!("Speed, {}", number::speed(now)),
+    let name = match number::is_other_speed(now) {
+        false => "Speed".to_string(),
+        true => format!("Speed, {}", number::speed(now)),
     };
     let why = Act::Rename.obstacle(&rows.on, rows.models, rows.cx);
     let item = Item::more(name, entries).disabled(why);
@@ -362,7 +363,22 @@ fn link_acts(rows: &mut Rows, board: &Board) {
     let drift = items.first().and_then(|id| desk.drift(id));
     rows.act_if(is_linked, Act::Unlink)
         .act_if(can_link, Act::Link)
-        .act_if(drift.is_some_and(|drift| drift != 0.0), Act::MoveIntoSync);
+        .act_if(drift.is_some_and(|drift| drift != 0.0), Act::MoveIntoSync)
+        .act_if(desk.can_line_up(&selected), Act::LineUpBySound);
+    sound_menu(rows, &desk.sounds_to_use(&selected));
+}
+
+/// Which of the recordings of the same moment is heard.
+fn sound_menu(rows: &mut Rows, sounds: &[SoundToUse]) {
+    let items = rows.on.selected.clone();
+    rows.beside("Use the sound of", |rows| {
+        for sound in sounds {
+            let (items, id) = (items.clone(), sound.item.clone());
+            rows.choice(sound.name.clone(), Some(sound.is_used), move |board| {
+                board.desk().use_sound_of(&items, &id).map(Plan::from)
+            });
+        }
+    });
 }
 
 fn arrange_acts(rows: &mut Rows, board: &Board, lane: &Lane, clip: &Clip) {

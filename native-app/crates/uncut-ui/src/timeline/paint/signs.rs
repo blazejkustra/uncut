@@ -8,6 +8,7 @@ use uncut_core::plan::drift_label;
 
 use super::{Look, Scene, drift_of, paint_line, shaped};
 use crate::assets::Icon;
+use crate::number;
 use crate::theme;
 use crate::timeline::board::{Board, Clip, ClipKind};
 
@@ -90,7 +91,7 @@ impl Look<'_> {
         if self.clip.item.speed_keys.is_some() {
             return Some("ramp".into());
         }
-        (speed != 1.0).then(|| crate::number::speed(speed).into())
+        number::is_other_speed(speed).then(|| number::speed(speed).into())
     }
 }
 

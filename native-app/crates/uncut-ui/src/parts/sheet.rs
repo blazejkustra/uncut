@@ -347,6 +347,12 @@ impl Popups {
         toasts.update(cx, |toasts, cx| toasts.withdraw(number, cx));
     }
 
+    /// The toast about something says this from now on, if it still shows.
+    pub fn retell(cause: &str, text: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
+        let toasts = popups(window, cx).read(cx).toasts.clone();
+        toasts.update(cx, |toasts, cx| toasts.retell(cause, text.into(), cx));
+    }
+
     /// Closes the toast about something at once.
     pub fn close_about(cause: &str, window: &mut Window, cx: &mut App) {
         let toasts = popups(window, cx).read(cx).toasts.clone();

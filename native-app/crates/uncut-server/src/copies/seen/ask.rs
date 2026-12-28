@@ -33,7 +33,7 @@ pub(crate) struct Asking {
 }
 
 impl Asking {
-    fn part(&self, output: VisionOutput, start: f64, end: f64) -> VisionPart {
+    pub(super) fn part(&self, output: VisionOutput, start: f64, end: f64) -> VisionPart {
         VisionPart {
             output,
             mode: None,
@@ -87,6 +87,7 @@ impl Copies {
     pub fn see(&self, asking: &Asking, cancel: &Cancel) -> Result<Sighted, NoCopy> {
         let (media, task, output, start, end) = match &asking.to_see {
             ToSee::Shots(videos) => return self.see_shots(asking, videos, cancel),
+            ToSee::Sounds(recordings) => return self.hear(asking, recordings, cancel),
             ToSee::Lead { media, steps } => return self.see_lead(asking, media, steps, cancel),
             ToSee::Object { media, mark } => {
                 let task = Task::track(mark);
@@ -197,7 +198,7 @@ impl Copies {
     }
 
     /// Clients see how far it is for as long as `work` runs.
-    fn told_of<T>(
+    pub(super) fn told_of<T>(
         &self,
         files: &SeenFiles,
         part: VisionPart,

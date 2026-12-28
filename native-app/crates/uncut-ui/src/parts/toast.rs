@@ -173,6 +173,14 @@ impl Toasts {
         }
     }
 
+    pub fn retell(&mut self, cause: &str, text: SharedString, cx: &mut Context<Self>) {
+        let is_about = |it: &&mut Toast| it.about.as_ref().is_some_and(|about| about == cause);
+        if let Some(toast) = self.shown.as_mut().filter(is_about) {
+            toast.text = text;
+            cx.notify();
+        }
+    }
+
     pub fn close_about(&mut self, cause: &str, cx: &mut Context<Self>) {
         let about = self.shown.as_ref().and_then(|toast| toast.about.as_ref());
         if about.is_some_and(|about| about == cause) {

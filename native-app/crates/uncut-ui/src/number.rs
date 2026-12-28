@@ -60,6 +60,11 @@ pub fn speed(value: f64) -> String {
     format!("{}×", (value * 100.0).round() / 100.0)
 }
 
+/// Whether a speed reads as another one than 1×. What makes up for the clock of a recorder doesn't.
+pub fn is_other_speed(value: f64) -> bool {
+    (value - 1.0).abs() >= 0.005
+}
+
 /// How loud a film is as a whole.
 pub fn lufs(value: f64) -> String {
     let step = if value.fract() == 0.0 { 1.0 } else { 0.1 };

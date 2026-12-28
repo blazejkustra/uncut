@@ -61,6 +61,8 @@ pub enum VisionOutput {
     Film,
     /// Where shots start in a clip's video.
     Shots,
+    /// Where recordings heard the same.
+    Sounds,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

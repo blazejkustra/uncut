@@ -28,7 +28,7 @@ use self::runs::{Asker, Runs};
 pub(crate) use self::runs::{NoCopy, Pins};
 #[cfg(target_os = "macos")]
 pub(crate) use self::seen::run_as_vision_worker;
-use self::seen::{Asked, FaceLists, FilmLook, Looker, Sight};
+use self::seen::{Asked, FaceLists, FilmLook, HeardFiles, Looker, Sight};
 pub(crate) use self::seen::{Asking, FilmAsking};
 use self::small::{Small, Weights};
 use self::table::{Copy, Line, Needed, Turn};
@@ -67,6 +67,7 @@ pub(crate) struct Copies {
     films: Mutex<()>,
     faces: FaceLists,
     analyses: OnceLock<Queue>,
+    heard: HeardFiles,
     /// Without one there is no Vision here.
     vision_program: Option<PathBuf>,
 }
@@ -116,6 +117,7 @@ impl Copies {
             films: Mutex::default(),
             faces: FaceLists::default(),
             analyses: OnceLock::new(),
+            heard: HeardFiles::default(),
         });
         let small = copies.spawn("uncut-small-copies", |copies| {
             copies.work(|table| &mut table.small, Self::make_small);

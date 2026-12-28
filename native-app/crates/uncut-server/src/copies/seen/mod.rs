@@ -3,6 +3,7 @@
 
 mod ask;
 mod film;
+mod hear;
 mod order;
 mod shots;
 #[cfg(target_os = "macos")]
@@ -27,6 +28,7 @@ pub(super) use self::ask::Asked;
 pub(crate) use self::ask::Asking;
 pub(crate) use self::film::FilmAsking;
 pub(super) use self::film::FilmLook;
+pub(super) use self::hear::HeardFiles;
 use self::order::{Order, Task, follow_order};
 #[cfg(target_os = "macos")]
 pub(crate) use self::worker::run_as_vision_worker;
