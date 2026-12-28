@@ -131,10 +131,9 @@ fn the_agent_finishes_its_copy_while_the_user_has_it_open() {
     });
     assert_eq!(markers(&copies(place)[0]), 1);
 
-    for item in ["Close Project", "Close Window"] {
-        app.tell(json!({ "do": "menu", "menu": "File", "item": item }));
-        app.wait();
-    }
+    app.tell(json!({ "do": "menu", "menu": "File", "item": "Close Project" }));
+    app.until("the start page", |app| app.state()["project"].is_null());
+    app.tell(json!({ "do": "menu", "menu": "File", "item": "Close Window" }));
     app.until("the film", |app| app.state_now()["canvas"]["width"] == 1920);
     let state = until(&mut app, "the end", |state| last(state)["status"] == "Done");
     assert_eq!(
