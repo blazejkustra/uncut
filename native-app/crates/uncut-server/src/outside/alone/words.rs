@@ -9,7 +9,7 @@ use crate::Asks;
 const INSTRUCTIONS: &str = include_str!("instructions.txt");
 
 pub(super) const CLOSING: &str = "Uncut is closing.";
-pub(super) const NO_PROJECT: &str = "No project is open. Call project_open with a .uncut project or a folder of footage, then try again.";
+pub(super) const NO_PROJECT: &str = "No project is open. Call project_open with a .uncut project or a folder of footage, then try again. To have you work on what is open in Uncut, the user turns on \"Let agents outside Uncut work on the open project\" in Uncut's Settings, Agent, Outside agents.";
 pub(super) const AT_WORK: &str =
     "Something still runs in the project that is open now. Try again when it has finished.";
 

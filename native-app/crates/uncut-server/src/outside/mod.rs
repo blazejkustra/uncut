@@ -59,7 +59,7 @@ async fn answer(core: Arc<Core>, mut message: Value) -> Option<Value> {
             "serverInfo": { "name": "uncut", "version": core.version },
             "instructions": INSTRUCTIONS.trim(),
         }),
-        "ping" => json!({}),
+        "ping" => route::pong(core.shown.folder()),
         "tools/list" => {
             let mut tools = core.agents.agents.outside_tools().await;
             tools.push(project::described());

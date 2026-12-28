@@ -34,6 +34,8 @@ pub(super) struct Owner {
     chosen: RwLock<Option<PathBuf>>,
     /// The project was chosen and wasn't open here since.
     is_new_choice: AtomicBool,
+    /// Nobody chose a project, so it is the one that the user works on in the app.
+    follows_app: AtomicBool,
 }
 
 enum Held<'a> {
@@ -49,6 +51,7 @@ impl Owner {
             core: Arc::clone(core),
             allowed,
             chosen: RwLock::new(project.clone()),
+            follows_app: AtomicBool::new(project.is_none()),
             fixed: project,
             is_new_choice: AtomicBool::new(true),
         })
@@ -99,8 +102,13 @@ impl Owner {
             return Ok(Held::Here(chosen));
         }
         drop(chosen);
-        let chosen = self.chosen.write().await;
+        let mut chosen = self.chosen.write().await;
         if self.core.shown.folder().is_none() {
+            if self.follows_app.load(Ordering::Relaxed)
+                && let Some(in_front) = self.app.project_in_front().await
+            {
+                *chosen = Some(in_front);
+            }
             let folder = chosen.as_deref().ok_or(words::NO_PROJECT)?;
             if !self.take(folder).await? {
                 let folder = folder
@@ -166,9 +174,11 @@ impl Owner {
             *chosen = None;
             let answer = self.make_of_footage(message).await;
             chosen.clone_from(&self.core.shown.folder());
+            self.follows_app.store(chosen.is_none(), Ordering::Relaxed);
             return Ok(answer);
         }
         self.is_new_choice.store(true, Ordering::Relaxed);
+        self.follows_app.store(false, Ordering::Relaxed);
         let is_here = is_open || self.take(&folder).await?;
         if is_open {
             self.list_choice().await;

@@ -14,7 +14,7 @@ A project that is open in Uncut is worked on there: turn on the switch in Settin
 #[derive(Debug, Parser)]
 #[command(name = "uncut mcp", bin_name = "uncut mcp", version, after_help = GUIDE)]
 pub(super) struct Arguments {
-    /// The project to work on. Without it the agent chooses one with project_open
+    /// The project to work on. Without it the agent works on the one that is open in Uncut, or chooses one with project_open
     #[arg(long)]
     pub project: Option<PathBuf>,
     #[arg(
