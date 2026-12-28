@@ -1,6 +1,7 @@
 //! `uncut mcp`: Uncut's tools for Claude Code or Codex without its window, over stdin and stdout.
 //! It has a project only while the agent works on it. One that the app has open is worked on there.
 
+mod app;
 mod arguments;
 mod owner;
 mod stdio;

@@ -8,23 +8,19 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::time::{Instant, sleep};
 use uncut_media::trouble;
-use uncut_server::outside::{Forward, Gateway, ROUTE, project_asked_for, refusal, tool_answer};
+use uncut_server::outside::{
+    Forward, Gateway, ROUTE, folder_asked_for, not_open_here, port, project_asked_for, refusal,
+    tool_answer,
+};
 use uncut_ui::routing::Wish;
 use uncut_ui::setup::{OutsideAgents, Problem};
 
 use super::Mac;
 use crate::real::Running;
 
-const PORT: u16 = 47821;
 const TIME_TO_OPEN: Duration = Duration::from_secs(15);
 const LOOKS_AGAIN_AFTER: Duration = Duration::from_millis(200);
 const NO_WINDOW: &str = "No Uncut window is open. Open one from the Dock, then try again.";
-
-/// Tests take another one.
-fn port() -> u16 {
-    let asked = std::env::var("UNCUT_MCP_PORT").ok();
-    asked.and_then(|port| port.parse().ok()).unwrap_or(PORT)
-}
 
 fn why_closed(error: &io::Error) -> String {
     match error.kind() {
@@ -115,6 +111,12 @@ impl Mac {
 
     async fn route(&self, message: Value) -> Option<Value> {
         let id = message["id"].clone();
+        if let Some(folder) = folder_asked_for(&message) {
+            return match self.window_with(&folder) {
+                Some(window) => window.answer_outside(message).await,
+                None => Some(not_open_here(&message)),
+            };
+        }
         let Some(path) = project_asked_for(&message) else {
             let window = self.window_at_work();
             return match window {
@@ -144,19 +146,18 @@ impl Mac {
         with_project.or(windows.last()).cloned()
     }
 
+    fn window_with(&self, folder: &Path) -> Option<Arc<Running>> {
+        let mut windows = self.0.windows.here().into_iter();
+        windows.find(|it| it.open_folder().as_deref() == Some(folder))
+    }
+
     async fn open_project(&self, id: &Value, path: &Path) -> Value {
         let folder = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
         let shown = folder.display();
         self.0
             .windows
             .wish(Wish::Open(folder.display().to_string()));
-        let has_it = || {
-            let windows = self.0.windows.here();
-            windows
-                .into_iter()
-                .find(|it| it.open_folder().as_deref() == Some(&folder))
-        };
-        match in_time(has_it).await {
+        match in_time(|| self.window_with(&folder)).await {
             Some(_) => tool_answer(id, &format!("Project opened at {shown}."), false),
             None => {
                 let why = format!(

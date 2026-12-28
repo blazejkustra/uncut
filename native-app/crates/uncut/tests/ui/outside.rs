@@ -134,6 +134,7 @@ fn an_outside_agent_opens_footage_edits_it_and_is_stopped() {
 
     let (said, has_failed) = agent.call("project_open", json!({ "path": footage }));
     assert!(!has_failed && said.contains("Harbour.uncut"), "{said}");
+    let said_of_harbour = said;
     app.until("open", |app| app.state()["project"]["name"] == "Harbour");
     app.until("imported", |app| app.says("shot"));
     let (read, _) = agent.call("project_read", json!({}));
@@ -167,4 +168,21 @@ fn an_outside_agent_opens_footage_edits_it_and_is_stopped() {
     assert!(!has_failed, "{said}");
     assert_eq!(said, format!("Project opened at {}.", film.display()));
     assert_eq!(app.tell(json!({ "do": "windows" })), 2);
+
+    let read_in = |folder: &Path| {
+        let meta = json!({ "uncut/project": folder });
+        let params = json!({ "name": "project_read", "arguments": {}, "_meta": meta });
+        agent.ask("tools/call", &params)
+    };
+    let project_in = |answer: Value| {
+        let text = answer["result"]["content"][0]["text"].as_str();
+        let project = text.unwrap().lines().next().unwrap();
+        serde_json::from_str::<Value>(project).unwrap()["name"].take()
+    };
+    assert_eq!(project_in(read_in(&film)), "Film");
+    let made = said_of_harbour.split(" at ").nth(1).unwrap();
+    let harbour = made.lines().next().unwrap().trim_end_matches('.');
+    assert_eq!(project_in(read_in(Path::new(harbour))), "Harbour");
+    let nowhere = read_in(&place.path().join("Nowhere.uncut"));
+    assert_eq!(nowhere["error"]["code"], -32001, "{nowhere}");
 }

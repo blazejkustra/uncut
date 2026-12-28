@@ -9,17 +9,23 @@ use serde_json::{Map, Value};
 use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use uncut_agent::tools::ToolAnswer;
 use uncut_protocol::{Client, Nothing, ProjectAt, ProjectClose, ProjectOpen, Refusal, call as ask};
+use uncut_store::Reason;
 
 use super::super::project::{self, project_asked_for};
 use super::super::{answer, arguments_of, tool_answer};
+use super::app::{Answered, App};
 use super::words;
 use crate::Asks;
 use crate::service::{Core, LocalClient};
 
 const LOOKS_AGAIN_AFTER: Duration = Duration::from_millis(100);
 
+/// How often a call looks again when the project changes hands under it.
+const CHANGES_OF_HANDS: usize = 5;
+
 pub(super) struct Owner {
     core: Arc<Core>,
+    app: App,
     allowed: Vec<Asks>,
     /// The project of the command line: no other is opened.
     fixed: Option<PathBuf>,
@@ -27,9 +33,16 @@ pub(super) struct Owner {
     chosen: RwLock<Option<PathBuf>>,
 }
 
+enum Held<'a> {
+    /// Until this is dropped.
+    Here(RwLockReadGuard<'a, Option<PathBuf>>),
+    Elsewhere(PathBuf),
+}
+
 impl Owner {
     pub fn new(core: &Arc<Core>, project: Option<PathBuf>, allowed: Vec<Asks>) -> Arc<Self> {
         Arc::new(Self {
+            app: App::new(&core.data_folder),
             core: Arc::clone(core),
             allowed,
             chosen: RwLock::new(project.clone()),
@@ -57,34 +70,54 @@ impl Owner {
     }
 
     async fn work(&self, message: Value) -> Result<Value, String> {
-        let _here = self.hold().await?;
-        let answered = answer(Arc::clone(&self.core), message).await;
-        answered.ok_or_else(|| words::CLOSING.to_string())
+        let mut folder = None;
+        for _ in 0..CHANGES_OF_HANDS {
+            match self.hold().await? {
+                Held::Here(_until_answered) => {
+                    let answered = answer(Arc::clone(&self.core), message).await;
+                    return answered.ok_or_else(|| words::CLOSING.to_string());
+                }
+                Held::Elsewhere(there) => {
+                    if let Answered::Here(answer) = self.app.ask(&there, &message).await? {
+                        return Ok(answer);
+                    }
+                    folder = Some(there);
+                }
+            }
+            tokio::time::sleep(LOOKS_AGAIN_AFTER).await;
+        }
+        Err(words::no_answer(&folder.unwrap_or_default()))
     }
 
-    /// Has the project open here until what this gives is dropped.
-    async fn hold(&self) -> Result<RwLockReadGuard<'_, Option<PathBuf>>, String> {
+    async fn hold(&self) -> Result<Held<'_>, String> {
         let chosen = self.chosen.read().await;
         if self.core.shown.folder().is_some() {
-            return Ok(chosen);
+            return Ok(Held::Here(chosen));
         }
         drop(chosen);
         let chosen = self.chosen.write().await;
         if self.core.shown.folder().is_none() {
             let folder = chosen.as_deref().ok_or(words::NO_PROJECT)?;
-            self.take(folder).await?;
+            if !self.take(folder).await? {
+                let folder = folder
+                    .canonicalize()
+                    .map_err(|_| words::no_folder(folder))?;
+                return Ok(Held::Elsewhere(folder));
+            }
         }
-        Ok(RwLockWriteGuard::downgrade(chosen))
+        Ok(Held::Here(RwLockWriteGuard::downgrade(chosen)))
     }
 
-    async fn take(&self, folder: &Path) -> Result<(), String> {
+    /// False when another program has the project and keeps it.
+    async fn take(&self, folder: &Path) -> Result<bool, String> {
         let at = ProjectAt {
             dir: folder.display().to_string(),
         };
-        let opened = ask::<ProjectOpen>(&self.client(), at).await;
-        opened
-            .map(drop)
-            .map_err(|refusal| words::not_opened(folder, &refusal))
+        match ask::<ProjectOpen>(&self.client(), at).await {
+            Ok(_) => Ok(true),
+            Err(refusal) if refusal.reason == Reason::OpenElsewhere.as_str() => Ok(false),
+            Err(refusal) => Err(words::not_opened(folder, &refusal)),
+        }
     }
 
     fn client(&self) -> Arc<dyn Client> {
@@ -116,11 +149,20 @@ impl Owner {
             chosen.clone_from(&self.core.shown.folder());
             return Ok(answer);
         }
-        if !is_open {
-            self.take(&folder).await?;
+        let is_here = is_open || self.take(&folder).await?;
+        *chosen = Some(folder.clone());
+        drop(chosen);
+        let shown = folder.display();
+        if is_here {
+            let opened = format!("Project opened at {shown}.");
+            return Ok(tool_answer(id, &opened, false));
         }
-        let opened = format!("Project opened at {}.", folder.display());
-        *chosen = Some(folder);
+        if !self.app.has(&folder).await? {
+            return Err(words::no_answer(&folder));
+        }
+        let opened = format!(
+            "{shown} is open in Uncut, so your calls work on it there and the user sees your edits appear."
+        );
         Ok(tool_answer(id, &opened, false))
     }
 

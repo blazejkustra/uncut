@@ -5,6 +5,7 @@ pub(crate) mod alone;
 mod gateway;
 mod kept;
 mod project;
+mod route;
 
 use serde_json::{Map, Value, json};
 
@@ -17,6 +18,7 @@ use crate::service::Core;
 pub use gateway::{Answering, Forward, Gateway, ROUTE};
 pub use kept::OutsideDoor;
 pub use project::project_asked_for;
+pub use route::{folder_asked_for, not_open_here, port};
 
 const VERSION: &str = "2025-06-18";
 const UNKNOWN_METHOD: i32 = -32601;

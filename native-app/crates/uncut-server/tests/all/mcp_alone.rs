@@ -3,12 +3,18 @@
 use std::fs;
 use std::path::Path;
 use std::process::Command;
-use std::time::Duration;
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use tokio::runtime::Runtime;
+use uncut_protocol::{Nothing, ProjectAt, ProjectClose, ProjectOpen, call as ask};
+use uncut_server::outside::{Forward, Gateway, OutsideDoor, folder_asked_for, not_open_here};
+use uncut_store::FileLock;
 
 use crate::support::alone::{Alone, command, film};
-use crate::support::{read_project, titles};
+use crate::support::{insert_title, read_project, service, titles};
 
 const SOON: Duration = Duration::from_secs(5);
 
@@ -80,7 +86,7 @@ fn a_film_is_opened_edited_undone_and_exported_without_the_app() {
     let redone = agent.call("project_redo", json!({})).ok().json();
     assert_eq!(titles_in(&film), ["one", "two"]);
     agent.call("project_redo", json!({})).refused(&["nothing"]);
-    let three = crate::support::insert_title("three", 60);
+    let three = insert_title("three", 60);
     agent
         .edit(&redone["revision"], &[three], "Title three")
         .ok();
@@ -125,4 +131,145 @@ fn a_kind_of_card_that_is_not_there_ends_the_start() {
     for word in ["everything", "export", "generate", "edit"] {
         assert!(errors.contains(word), "{errors}");
     }
+}
+
+fn now<T>(work: impl Future<Output = T>) -> T {
+    Runtime::new().unwrap().block_on(work)
+}
+
+/// The owner in the project's lock.
+fn owner(film: &Path) -> Option<u32> {
+    FileLock::holder(&film.join(".cache/open"))
+}
+
+fn wait_until(what: &str, is_so: impl Fn() -> bool) {
+    let since = Instant::now();
+    while !is_so() {
+        assert!(since.elapsed() < Duration::from_secs(20), "never {what}");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Puts a title in beside others who edit too: reads again whenever one was faster.
+fn title_among_others(agent: &mut Alone, id: &str, start: u32) {
+    for _ in 0..20 {
+        let base = agent.revision();
+        let said = agent.edit(&base, &[insert_title(id, start)], id);
+        if !said.has_failed {
+            return;
+        }
+        assert!(said.text.contains("gain"), "{}", said.text);
+    }
+    panic!("{id} never got in");
+}
+
+#[test]
+fn two_agents_and_the_app_take_turns_and_lose_no_edit() {
+    let folder = tempfile::tempdir().unwrap();
+    let work = folder.path().canonicalize().unwrap();
+    let film = film(&work, "Shared");
+    let at = film.display().to_string();
+    let start = || {
+        let mut command = command(&work, &["--project", &at]);
+        Alone::of(command.env("UNCUT_EXTERNAL_IDLE_MS", "400"))
+    };
+    let (mut first, mut second) = (start(), start());
+    thread::scope(|scope| {
+        for (agent, name, from) in [(&mut first, "a", 0), (&mut second, "b", 300)] {
+            scope.spawn(move || {
+                for number in 0..5 {
+                    title_among_others(agent, &format!("{name}{number}"), from + number * 30);
+                }
+            });
+        }
+    });
+    let mut all = titles_in(&film);
+    all.sort();
+    let every = ["a0", "a1", "a2", "a3", "a4", "b0", "b1", "b2", "b3", "b4"];
+    assert_eq!(all, every);
+
+    title_among_others(&mut first, "last-of-a", 900);
+    second
+        .call("project_undo", json!({}))
+        .refused(&["last-of-a"]);
+    let read = first.revision();
+    wait_until("let go", || owner(&film).is_none());
+    first
+        .edit(&read, &[insert_title("rested", 990)], "Rested")
+        .ok();
+    assert_eq!(owner(&film), Some(first.process.id()));
+
+    let app = service(&work.join("app"));
+    let since = Instant::now();
+    let open = now(ask::<ProjectOpen>(
+        &app.client(),
+        ProjectAt { dir: at.clone() },
+    ));
+    assert_eq!(open.unwrap().project.tracks[0].items.len(), 12);
+    assert!(
+        since.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        since.elapsed()
+    );
+    assert_eq!(owner(&film), Some(std::process::id()));
+    first
+        .call("project_read", json!({}))
+        .refused(&["Let agents outside Uncut", "Settings"]);
+    now(ask::<ProjectClose>(&app.client(), Nothing {})).unwrap();
+    first.call("project_undo", json!({})).ok();
+    first.call("project_undo", json!({})).ok();
+    first.call("project_undo", json!({})).refused(&["b"]);
+}
+
+#[test]
+fn a_project_that_the_app_has_is_worked_on_in_its_own_window() {
+    let folder = tempfile::tempdir().unwrap();
+    let work = folder.path().canonicalize().unwrap();
+    let films = [film(&work, "Mine"), film(&work, "Front")];
+    let windows = Arc::new(films.each_ref().map(|film| {
+        let window = service(&work.join("app"));
+        let at = ProjectAt {
+            dir: film.display().to_string(),
+        };
+        now(ask::<ProjectOpen>(&window.client(), at)).unwrap();
+        window
+    }));
+    let door = OutsideDoor::in_folder(&work.join("data"));
+    door.set_open(true).unwrap();
+    let routed = Arc::clone(&windows);
+    let forward: Forward = Arc::new(move |message| {
+        let folder = folder_asked_for(&message).unwrap();
+        let window = routed
+            .iter()
+            .find(|it| it.open_folder().as_ref() == Some(&folder));
+        match window {
+            Some(window) => window.answer_outside(message),
+            None => Box::pin(async move { Some(not_open_here(&message)) }),
+        }
+    });
+    let token = door.token().unwrap();
+    let runtime = Runtime::new().unwrap();
+    let gateway = runtime.block_on(Gateway::open(0, token, forward)).unwrap();
+    let port = gateway.port().to_string();
+    let mut command = command(&work, &["--project", &films[0].display().to_string()]);
+    let mut agent = Alone::of(command.env("UNCUT_MCP_PORT", &port));
+
+    agent.title("seen", 0);
+    agent.title("unwanted", 30);
+    agent.call("project_undo", json!({})).ok();
+    assert_eq!(titles_in(&films[0]), ["seen"]);
+    assert!(titles_in(&films[1]).is_empty());
+    assert_eq!(owner(&films[0]), Some(std::process::id()));
+
+    door.set_open(false).unwrap();
+    agent
+        .call("project_read", json!({}))
+        .refused(&["Let agents outside Uncut", "Settings"]);
+    door.set_open(true).unwrap();
+    agent.title("again", 30);
+    let window = &windows[0];
+    now(ask::<ProjectClose>(&window.client(), Nothing {})).unwrap();
+    agent.title("alone", 60);
+    assert_eq!(owner(&films[0]), Some(agent.process.id()));
+    assert_eq!(titles_in(&films[0]), ["seen", "again", "alone"]);
 }

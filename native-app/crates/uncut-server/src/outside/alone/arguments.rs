@@ -8,7 +8,7 @@ const GUIDE: &str = "\
 Claude Code:  claude mcp add uncut -- uncut mcp --project ~/Movies/Film.uncut
 Codex:        codex mcp add uncut -- uncut mcp --project ~/Movies/Film.uncut
 
-A project that is open in Uncut is worked on there: turn on Agents outside Uncut in Settings.";
+A project that is open in Uncut is worked on there: turn on the switch in Settings, Agent, Outside agents.";
 
 /// Gives Uncut's tools to an agent like Claude Code or Codex, without Uncut's window.
 #[derive(Debug, Parser)]
