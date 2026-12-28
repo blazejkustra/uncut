@@ -100,6 +100,7 @@ async fn import(core: &Arc<Core>, asked: ImportAsked) -> Result<Arrived, Refusal
         turn: asked.turn,
         name: asked.name,
         is_relative: asked.is_relative,
+        work: asked.work,
     };
     let came = core.imports.import_for(opening, asked.paths, turn, brought);
     let Came {

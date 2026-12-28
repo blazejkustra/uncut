@@ -21,6 +21,7 @@ use std::thread::{self, JoinHandle};
 use crossbeam_channel::{Sender, bounded};
 use serde_json::Value;
 use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
 use uncut_media::tools::Tools;
 use uncut_model::{Media, MediaSource, Project, ProjectLut};
 use uncut_protocol::{
@@ -74,6 +75,8 @@ pub(crate) struct TurnImport {
     pub name: Option<String>,
     /// Files in the project's folder are named from there.
     pub is_relative: bool,
+    /// Nothing is added once it is cancelled.
+    pub work: CancellationToken,
 }
 
 /// What Uncut knows of a file that it brings into the project.

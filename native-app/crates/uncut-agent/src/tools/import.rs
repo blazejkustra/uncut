@@ -117,6 +117,7 @@ pub(super) async fn bring(
         name,
         source: None,
         is_relative: !files.copied.is_empty(),
+        work: call.caller.work().clone(),
     };
     let caller = call.caller.clone();
     let imported = call.caller.to_the_end(async move {

@@ -143,6 +143,14 @@ pub(crate) fn closing() -> Refusal {
     tagged("Unavailable", "closing", "Uncut is closing.")
 }
 
+pub(crate) fn import_ended() -> Refusal {
+    tagged(
+        "Unavailable",
+        "cancelled",
+        "It was stopped, so nothing was added.",
+    )
+}
+
 pub(crate) fn stopped() -> Refusal {
     let message = "Uncut had to stop working on the project after an error of its own. What was \
                    saved is safe: open the project again.";

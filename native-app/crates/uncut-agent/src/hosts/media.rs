@@ -18,6 +18,8 @@ pub struct ImportAsked {
     pub source: Option<MediaSource>,
     /// Files in the project's folder are named from there.
     pub is_relative: bool,
+    /// Nothing is added once it is cancelled.
+    pub work: CancellationToken,
 }
 
 /// What an import brought. The project is as the edit left it.

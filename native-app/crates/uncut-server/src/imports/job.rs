@@ -23,6 +23,7 @@ use super::subtitles::{Subtitles, Tracks};
 use super::timelines::{self, Built, Timeline};
 use super::{Brought, Came, Jobs, Request, Tell, TurnImport, canvas, subtitles};
 use crate::paths::name_of;
+use crate::refusals;
 use crate::service::ProjectThread;
 use crate::subtitles::remember_sources;
 
@@ -189,7 +190,7 @@ impl Importer {
 
     fn check_stop(&self) -> Result<(), Refusal> {
         if self.is_stopping.load(Ordering::Relaxed) {
-            Err(crate::refusals::closing())
+            Err(refusals::closing())
         } else {
             Ok(())
         }
@@ -206,6 +207,7 @@ impl Importer {
         let mut probed = Vec::new();
         for (done, file) in files.into_iter().enumerate() {
             self.check_stop()?;
+            check_turn(request.turn.as_ref())?;
             match probe_file(&self.tools, Path::new(&file.path)) {
                 Ok(probe) => probed.push(Probed { file, probe }),
                 Err(error) => left.fail(file.at, &file.path, describe_failure(&error)),
@@ -233,6 +235,7 @@ impl Importer {
         let result = self.project.ask_and_wait(move |desk| {
             let mut imported = Imported::default();
             let mut has_matched = false;
+            check_turn(wishes.turn.as_ref())?;
             let turn = wishes.turn.as_ref().map(|asked| asked.turn.as_str());
             imported.edit = desk.edit_in(&opening, turn, |project, folder| {
                 let plan = Plan::new(project, folder, found, &wishes, &mut left);
@@ -253,7 +256,7 @@ impl Importer {
             }
             Ok((imported, left))
         });
-        result.unwrap_or_else(|| Err(crate::refusals::stopped()))
+        result.unwrap_or_else(|| Err(refusals::stopped()))
     }
 
     fn make_posters(&self, request: &Request, added: &[Added]) {
@@ -295,6 +298,13 @@ impl Importer {
         };
         let made = make_poster(&self.tools, &poster);
         made.is_ok_and(|poster| poster.is_some())
+    }
+}
+
+fn check_turn(turn: Option<&TurnImport>) -> Result<(), Refusal> {
+    match turn.is_some_and(|turn| turn.work.is_cancelled()) {
+        true => Err(refusals::import_ended()),
+        false => Ok(()),
     }
 }
 
