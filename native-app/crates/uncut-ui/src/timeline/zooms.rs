@@ -103,10 +103,8 @@ pub fn loose_marks(board: &Board, clip: &Clip) -> Vec<f64> {
     }
     let zooms = board.desk().zooms(&clip.item);
     let is_of_zoom = |frame: f64| {
-        let corners = zooms
-            .iter()
-            .flat_map(|it| [it.from, it.held, it.until, it.to]);
-        corners.into_iter().any(|corner| corner == frame)
+        let mut zooms = zooms.iter();
+        zooms.any(|zoom| zoom.from <= frame && frame <= zoom.to)
     };
     let others = Curve::of(&clip.item).into_iter().filter(|curve| {
         use KeyProperty::{Scale, X, Y};
