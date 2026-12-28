@@ -12,14 +12,16 @@ workspace = true
 
 [dependencies]
 anyhow.workspace = true
+base64.workspace = true
 cargo_metadata.workspace = true
 clap.workspace = true
 png.workspace = true
+ring.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 signal-hook.workspace = true
 spdx.workspace = true
 syn = { workspace = true, features = ["full", "visit"] }
+tempfile.workspace = true
 uncut-core.workspace = true
 uncut-features.workspace = true
-
-[dev-dependencies]
-tempfile.workspace = true

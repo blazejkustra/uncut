@@ -20,7 +20,7 @@ const INSIDE: &str = "Sparkle.framework/Versions/B";
 
 pub fn add(plan: &Plan, frameworks: &Path) -> anyhow::Result<()> {
     let framework = frameworks.join("Sparkle.framework");
-    copy(&fetched(plan)?.join("Sparkle.framework"), &framework)?;
+    copy(&fetched(&plan.root)?.join("Sparkle.framework"), &framework)?;
     for name in UNUSED {
         fs::remove_file(framework.join(name))?;
         fs::remove_dir_all(framework.join("Versions/B").join(name))?;
@@ -79,8 +79,8 @@ fn feed_of(channel: Channel) -> Option<String> {
 }
 
 /// Sparkle's release, unpacked under target.
-fn fetched(plan: &Plan) -> anyhow::Result<PathBuf> {
-    let folder = plan.root.join("target/sparkle").join(VERSION);
+pub fn fetched(root: &Path) -> anyhow::Result<PathBuf> {
+    let folder = root.join("target/sparkle").join(VERSION);
     if folder.join("Sparkle.framework").is_dir() {
         return Ok(folder);
     }

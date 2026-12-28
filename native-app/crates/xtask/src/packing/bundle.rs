@@ -7,7 +7,7 @@ use std::process::Command;
 use anyhow::Context;
 use uncut_core::release::Channel;
 
-use super::{Plan, copy, notices, paths, run_tool, sign_with, sparkle};
+use super::{OLDEST_MACOS, Plan, copy, notices, paths, run_tool, sign_with, sparkle};
 
 pub const TOOLS: [&str; 3] = ["ffmpeg", "ffprobe", "whisper-cli"];
 
@@ -65,6 +65,7 @@ fn information(plan: &Plan) -> anyhow::Result<String> {
         ("{{id}}", plan.channel.bundle_id().to_string()),
         ("{{version}}", plan.version.clone()),
         ("{{build}}", build_number(&plan.version)),
+        ("{{oldest_macos}}", OLDEST_MACOS.to_string()),
         ("{{rank}}", rank.to_string()),
         ("{{updates}}", sparkle::settings(plan)),
     ];

@@ -11,17 +11,21 @@ use super::{Plan, copy, run_tool, sign_with};
 
 pub fn zip(plan: &Plan, app: &Path) -> anyhow::Result<PathBuf> {
     let file = plan.out.join(zip_name(&plan.version));
-    remove(&file)?;
-    run_tool(
-        Command::new("/usr/bin/ditto")
-            .args(["-c", "-k", "--sequesterRsrc", "--keepParent"])
-            .arg(app)
-            .arg(&file),
-    )?;
+    pack(app, &file)?;
     if plan.channel == Channel::Stable {
         cask(plan, &file)?;
     }
     Ok(file)
+}
+
+pub fn pack(app: &Path, file: &Path) -> anyhow::Result<()> {
+    remove(file)?;
+    run_tool(
+        Command::new("/usr/bin/ditto")
+            .args(["-c", "-k", "--sequesterRsrc", "--keepParent"])
+            .arg(app)
+            .arg(file),
+    )
 }
 
 pub fn zip_name(version: &str) -> String {

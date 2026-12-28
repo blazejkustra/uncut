@@ -5,6 +5,7 @@ mod gate;
 mod licences;
 mod lock;
 mod packing;
+mod release;
 mod size;
 mod sources;
 mod tests;
@@ -40,6 +41,9 @@ enum Task {
     Test,
     /// Make the app, its disk image and the zip for updates out of a release build
     Dist(packing::Args),
+    /// Prepare the files of a release, sign them for updates and check them
+    #[command(subcommand)]
+    Release(release::Task),
     /// Run fmt, clippy, tests, judges, check-children, check-writes, check-deps and licences under the machine lock
     Gate,
 }
@@ -67,6 +71,7 @@ fn main() -> anyhow::Result<()> {
         Task::Tone => tone::run(),
         Task::Test => tests::run(),
         Task::Dist(args) => packing::run(&args),
+        Task::Release(task) => release::run(&task),
         Task::Gate => gate::run(),
     }
 }

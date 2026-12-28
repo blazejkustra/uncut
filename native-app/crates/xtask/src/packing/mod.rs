@@ -2,6 +2,7 @@
 
 mod bundle;
 mod disk;
+mod notary;
 mod notices;
 mod paths;
 mod sparkle;
@@ -13,10 +14,14 @@ use std::process::Command;
 use anyhow::{Context, bail};
 use uncut_core::release::Channel;
 
+use self::notary::Notary;
 use crate::cargo;
 
+pub use self::disk::zip_name;
+pub use self::sparkle::fetched as sparkle_tools;
+
 const PROFILE: &str = "dist";
-const OLDEST_MACOS: &str = "13.0";
+pub const OLDEST_MACOS: &str = "14.0";
 const IDENTITY: &str = "UNCUT_SIGN_IDENTITY";
 const UPDATE_KEY: &str = "UNCUT_UPDATE_PUBLIC_KEY";
 
@@ -52,6 +57,8 @@ struct Plan {
     identity: Option<String>,
     /// Without one the app never looks for updates.
     update_key: Option<String>,
+    /// Without one other Macs refuse to open the app.
+    notary: Option<Notary>,
 }
 
 impl Plan {
@@ -72,6 +79,7 @@ impl Plan {
             tools: args.tools.clone().unwrap_or(beside),
             identity: given(IDENTITY),
             update_key: given(UPDATE_KEY),
+            notary: Notary::of_environment(),
             root,
         };
         for tool in bundle::TOOLS {
@@ -87,6 +95,9 @@ impl Plan {
         }
         if plan.channel != Channel::Local && plan.update_key.is_none() {
             println!("dist: without {UPDATE_KEY} this app never looks for updates");
+        }
+        if let Some(notary) = &plan.notary {
+            notary.check()?;
         }
         Ok(plan)
     }
@@ -120,11 +131,29 @@ pub fn run(args: &Args) -> anyhow::Result<()> {
     if args.app_only {
         return Ok(());
     }
-    for file in [disk::zip(&plan, &app)?, disk::image(&plan, &app)?] {
+    if let Some(notary) = &plan.notary {
+        approve_app(&plan, notary, &app)?;
+    }
+    let files = [disk::zip(&plan, &app)?, disk::image(&plan, &app)?];
+    if let Some(notary) = &plan.notary {
+        let [_, image] = &files;
+        notary.approve(image)?;
+        notary::staple(image)?;
+    }
+    for file in files {
         let size = fs::metadata(&file)?.len();
         println!("dist: {}, {}", file.display(), megabytes(size));
     }
     Ok(())
+}
+
+/// Apple takes no folders. The zip for updates is made after this, with the ticket in it.
+fn approve_app(plan: &Plan, notary: &Notary, app: &Path) -> anyhow::Result<()> {
+    let sent = plan.out.join("for-apple.zip");
+    disk::pack(app, &sent)?;
+    notary.approve(&sent)?;
+    fs::remove_file(&sent)?;
+    notary::staple(app)
 }
 
 fn build(plan: &Plan, with_driver: bool) -> anyhow::Result<PathBuf> {
