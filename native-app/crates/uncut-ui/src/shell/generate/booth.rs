@@ -10,7 +10,7 @@ use gpui::{
 };
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use uncut_media::capture::{
-    Access, CaptureProblem, Device, Input, Recorder, Right, Take, TakePlan,
+    Access, CaptureProblem, Device, Input, Recorder, Right, Take, TakePlan, Waits,
 };
 
 use super::options::option_row;
@@ -196,11 +196,12 @@ impl Booth {
                 recorder.ask(Right::Microphone);
             }
             let file = folders.voice().map_err(CaptureProblem::Failed)?;
-            recorder.prepare(&TakePlan {
+            let plan = TakePlan {
                 fps: 30.0,
                 inputs: vec![(Input::Microphone(microphone), file)],
                 left_out: Vec::new(),
-            })
+            };
+            recorder.prepare(&plan, &Waits::default())
         });
         self.work = Some(cx.spawn(async move |this, cx| {
             let opened = opening.await;

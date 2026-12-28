@@ -10,7 +10,7 @@ use crossbeam_channel::{Receiver, RecvTimeoutError};
 use uncut_media::Rate;
 use uncut_media::capture::{
     CaptureProblem, Part, PictureLine, Recorded, RecordedPart, SOUND_RATE, SoundLine, Take,
-    TakePlan, Timing,
+    TakePlan, Timing, Waits,
 };
 use uncut_media::trouble;
 
@@ -38,8 +38,8 @@ const LEAST_ROOM: u64 = 400 * 1024 * 1024;
 #[derive(Default)]
 struct State {
     timing: Timing,
-    /// The threads that wait for a first picture or sound.
-    waiting: usize,
+    /// The parts that wait for a first picture or sound.
+    waiting: Vec<Part>,
     problem: Option<CaptureProblem>,
     /// In frames, once it is known.
     length: Option<u64>,
@@ -51,6 +51,7 @@ struct Shared {
     state: Mutex<State>,
     changed: Condvar,
     level: Loudest,
+    waits: Waits,
 }
 
 impl Shared {
@@ -63,9 +64,10 @@ impl Shared {
         self.changed.notify_all();
     }
 
-    fn has_first(&self) {
+    fn has_first(&self, part: Part) {
         let mut state = self.state();
-        state.waiting = state.waiting.saturating_sub(1);
+        state.waiting.retain(|it| *it != part);
+        self.waits.set(state.waiting.first().copied());
         drop(state);
         self.changed.notify_all();
     }
@@ -82,16 +84,23 @@ pub struct MacTake {
 }
 
 impl MacTake {
-    pub fn prepare(open: &dyn Open, plan: &TakePlan) -> Result<Self, CaptureProblem> {
+    pub fn prepare(
+        open: &dyn Open,
+        plan: &TakePlan,
+        waits: &Waits,
+    ) -> Result<Self, CaptureProblem> {
         for (_, path) in &plan.inputs {
             if room_at(path).is_some_and(|room| room < LEAST_ROOM) {
                 return Err(CaptureProblem::DiskFull);
             }
         }
-        let shared = Arc::<Shared>::default();
+        let shared = Arc::new(Shared {
+            waits: waits.clone(),
+            ..Shared::default()
+        });
         // What this Mac plays may be nothing for a long time.
         let parts = plan.inputs.iter().map(|(input, _)| input.part());
-        shared.state().waiting = parts.filter(|part| *part != Part::System).count();
+        shared.state().waiting = parts.filter(|part| *part != Part::System).collect();
         let mut take = Self {
             shared: Arc::clone(&shared),
             rate: Rate::of(plan.fps),
@@ -116,6 +125,8 @@ impl MacTake {
             let failed = |error: std::io::Error| CaptureProblem::Failed(trouble::sentence(&error));
             let thread = thread.spawn(move || file.run()).map_err(failed)?;
             take.files.push((part, thread));
+            let first = shared.state().waiting.first().copied();
+            waits.set(first.or(Some(part)));
             take.devices.push(open.open(input, plan, sent)?);
         }
         take.wait_for_devices()?;
@@ -125,14 +136,13 @@ impl MacTake {
     fn wait_for_devices(&self) -> Result<(), CaptureProblem> {
         let until = Instant::now() + LONGEST_START;
         let mut state = self.shared.state();
-        while state.waiting > 0 && state.problem.is_none() {
-            let left = until.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return Err(CaptureProblem::Failed(
-                    "A device doesn't send anything. Another app may be using it.".into(),
-                ));
+        while let Some(part) = state.waiting.first().copied()
+            && state.problem.is_none()
+        {
+            if self.shared.waits.is_given_up() || Instant::now() > until {
+                return Err(CaptureProblem::Silent(part));
             }
-            let waited = self.shared.changed.wait_timeout(state, left);
+            let waited = self.shared.changed.wait_timeout(state, LOOK_EVERY);
             state = waited.unwrap_or_else(PoisonError::into_inner).0;
         }
         state.problem.clone().map_or(Ok(()), Err)
@@ -315,7 +325,7 @@ impl Line {
         };
         if !self.has_first {
             self.has_first = true;
-            self.shared.has_first();
+            self.shared.has_first(self.part);
         }
         Ok(is_over)
     }

@@ -1,5 +1,6 @@
 //! The small recorder that floats above every app, and the count down over what is recorded.
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Bounds, Context, DisplayId, Entity,
     InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels, Render, Result,
@@ -8,7 +9,7 @@ use gpui::{
 };
 use uncut_media::capture::{Source, SourceKind};
 
-use super::{clock, shortened};
+use super::{clock, shortened, waiting_for};
 use crate::app::{is_driven, view_of};
 use crate::assets::Icon;
 use crate::parts::{Button, Look as _, words};
@@ -243,10 +244,12 @@ impl Render for Bar {
         let says: SharedString = match phase {
             Phase::Asking | Phase::Idle => "Wait".into(),
             Phase::Countdown(left) => format!("In {left}").into(),
+            Phase::Waiting(_) => waiting_for(recording).into(),
             Phase::Saving => "Saving".into(),
             Phase::Recording | Phase::Paused => clock(recording.seconds()).into(),
         };
-        let name = shortened(&recording.subject(), 18);
+        let is_waiting = matches!(phase, Phase::Waiting(_));
+        let name = (!is_waiting).then(|| shortened(&recording.subject(), 18));
         let runs = matches!(phase, Phase::Recording | Phase::Paused);
         let not_yet = (!runs).then_some("The recording hasn't begun");
         let ends = (phase == Phase::Saving).then_some("The take is saved now");
@@ -258,6 +261,25 @@ impl Render for Bar {
             let model = self.recording.clone();
             move |_: &crate::parts::Press, _: &mut Window, cx: &mut App| model.update(cx, act)
         };
+        let size = if is_waiting {
+            theme::SMALL
+        } else {
+            theme::BODY
+        };
+        let time = words(says.clone(), size, theme::TEXT)
+            .figures()
+            .font_weight(theme::MEDIUM)
+            .when(is_waiting, |it| it.flex_1().min_w_0().whitespace_normal())
+            .id("recorder-time")
+            .role(Role::Timer)
+            .aria_label(says);
+        let hold = Button::icon("hold-recording", hold, hold_name)
+            .disabled(not_yet)
+            .on_press(press(Recording::toggle_pause));
+        let end = Button::icon("end-recording", Icon::Stop, "Stop and keep it")
+            .colour(theme::ERROR)
+            .disabled(not_yet)
+            .on_press(press(Recording::stop));
         div()
             .id("recorder")
             .role(Role::Toolbar)
@@ -275,31 +297,14 @@ impl Render for Bar {
             .gap(px(8.0))
             .on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
             .child(dot(phase))
-            .child(
-                words(says.clone(), theme::BODY, theme::TEXT)
-                    .figures()
-                    .font_weight(theme::MEDIUM)
-                    .id("recorder-time")
-                    .role(Role::Timer)
-                    .aria_label(says),
-            )
-            .child(
+            .child(time)
+            .children(name.map(|name| {
                 words(name, theme::SMALL, theme::TEXT_3)
                     .flex_1()
                     .min_w_0()
-                    .truncate(),
-            )
-            .child(
-                Button::icon("hold-recording", hold, hold_name)
-                    .disabled(not_yet)
-                    .on_press(press(Recording::toggle_pause)),
-            )
-            .child(
-                Button::icon("end-recording", Icon::Stop, "Stop and keep it")
-                    .colour(theme::ERROR)
-                    .disabled(not_yet)
-                    .on_press(press(Recording::stop)),
-            )
+                    .truncate()
+            }))
+            .when(!is_waiting, |it| it.child(hold).child(end))
             .child(
                 Button::icon("cancel-recording", Icon::Close, "Cancel, keep nothing")
                     .disabled(ends)

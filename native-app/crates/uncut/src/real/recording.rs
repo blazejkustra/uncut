@@ -74,16 +74,21 @@ impl TakeFolders for Folders {
 #[cfg(feature = "driver")]
 fn drawn() -> Option<Arc<dyn Recorder>> {
     use uncut_mac::capture::{DrawnAccess, DrawnMac, drawn_recorder};
+    use uncut_media::capture::Part;
     let access = match std::env::var("UNCUT_DRAWN_CAPTURE").ok()?.as_str() {
         "unasked" => DrawnAccess::NotAsked,
         "refused" => DrawnAccess::Refused,
         _ => DrawnAccess::Allowed,
     };
+    let silent = std::env::var("UNCUT_DRAWN_SILENT").unwrap_or_default();
+    let is_silent = |part: &Part| silent.contains(&format!("{part:?}"));
+    let silent = Part::ALL.into_iter().filter(is_silent).collect();
     let file = |name| std::env::var_os(name).map(PathBuf::from);
     Some(drawn_recorder(DrawnMac {
         access,
         closed: file("UNCUT_DRAWN_CLOSED"),
         unplugged: file("UNCUT_DRAWN_UNPLUGGED"),
+        silent,
     }))
 }
 

@@ -414,6 +414,7 @@ impl Record {
             let (label, says) = match phase {
                 Phase::Asking => ("Cancel", "macOS asks you now".to_string()),
                 Phase::Countdown(left) => ("Cancel", format!("Starts in {left}")),
+                Phase::Waiting(_) => ("Cancel", waiting_for(recording)),
                 Phase::Saving => ("Stop", "The take is saved".to_string()),
                 Phase::Paused => ("Stop", format!("Paused at {}", clock(recording.seconds()))),
                 _ => ("Stop", clock(recording.seconds())),
@@ -440,6 +441,11 @@ impl Record {
         };
         beside(start, subject)
     }
+}
+
+fn waiting_for(recording: &Recording) -> String {
+    let device = recording.awaited();
+    format!("Waiting for {}", device.unwrap_or("the devices".into()))
 }
 
 fn beside(button: Button, says: String) -> AnyElement {

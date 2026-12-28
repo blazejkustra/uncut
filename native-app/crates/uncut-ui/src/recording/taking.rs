@@ -9,7 +9,7 @@ use gpui::{
 };
 use uncut_media::capture::{
     Access, CaptureProblem, Part, Recorded, Right, SHORTEST_TAKE, Source, SourceKind, Take,
-    TakePlan,
+    TakePlan, Waits, nothing_from,
 };
 use uncut_model::Id;
 use uncut_protocol::{
@@ -26,6 +26,7 @@ use crate::shell::record::{open_bar, open_count, where_is};
 
 const COUNT: u32 = 3;
 const SECOND: Duration = Duration::from_secs(1);
+const LOOK_AT_DEVICES: Duration = Duration::from_millis(50);
 const LOOK_AT_PLAYER: Duration = Duration::from_millis(5);
 /// The recording starts without the player when it isn't there by then.
 const LONGEST_START: Duration = Duration::from_secs(2);
@@ -35,6 +36,7 @@ pub(super) struct Taking {
     pub source: Option<Source>,
     pub agent: Option<TakeAsked>,
     take: Option<Box<dyn Take>>,
+    waits: Waits,
     project: String,
     /// Of a take with several files.
     pub folder: Option<PathBuf>,
@@ -53,6 +55,21 @@ pub(super) struct Taking {
 }
 
 impl Taking {
+    fn name_of(&self, part: Part) -> String {
+        let named = self.parts.iter().find(|(it, _)| *it == part);
+        let name = named.and_then(|(_, name)| name.clone());
+        name.unwrap_or_else(|| "the device".into())
+    }
+
+    fn said(&self, problem: &CaptureProblem) -> SharedString {
+        match problem {
+            CaptureProblem::Silent(part @ (Part::Camera | Part::Microphone)) => {
+                nothing_from(&self.name_of(*part)).into()
+            }
+            problem => problem.to_string().into(),
+        }
+    }
+
     /// How these files get into the project.
     fn saving(&self, files: Vec<(Part, PathBuf)>) -> SaveMulti {
         let device = |part: Part| {
@@ -146,6 +163,7 @@ impl Recording {
             source,
             agent,
             take: None,
+            waits: Waits::default(),
             project,
             folder: None,
             parts,
@@ -185,7 +203,17 @@ impl Recording {
                 .map_err(gone)?;
             cx.background_executor().timer(SECOND).await;
         }
-        let take = preparing.await.map_err(|it| Some(it.to_string().into()))?;
+        while !preparing.is_ready() {
+            this.update(cx, Self::wait_for_devices).map_err(gone)?;
+            cx.background_executor().timer(LOOK_AT_DEVICES).await;
+        }
+        let take = match preparing.await {
+            Ok(take) => take,
+            Err(problem) => {
+                let why = this.read_with(cx, |this, _| Some(this.taking.as_ref()?.said(&problem)));
+                return Err(why.map_err(gone)?);
+            }
+        };
         let plays = this
             .update(cx, |this, cx| {
                 this.close_count(cx);
@@ -197,6 +225,22 @@ impl Recording {
         }
         this.update(cx, |this, cx| this.begin(take, cx))
             .map_err(gone)
+    }
+
+    fn wait_for_devices(&mut self, cx: &mut Context<Self>) {
+        let part = self.taking.as_ref().and_then(|it| it.waits.part());
+        if self.phase != Phase::Waiting(part) {
+            self.close_count(cx);
+            self.enter(Phase::Waiting(part), cx);
+        }
+    }
+
+    /// The name of the device that the take waits for.
+    pub fn awaited(&self) -> Option<String> {
+        match self.phase {
+            Phase::Waiting(part) => Some(self.taking.as_ref()?.name_of(part?)),
+            _ => None,
+        }
     }
 
     async fn ask_for_rights(
@@ -296,8 +340,8 @@ impl Recording {
             inputs,
             left_out,
         };
-        let recorder = self.recorder.clone();
-        Ok(cx.background_spawn(async move { recorder.prepare(&plan) }))
+        let (recorder, waits) = (self.recorder.clone(), taking.waits.clone());
+        Ok(cx.background_spawn(async move { recorder.prepare(&plan, &waits) }))
     }
 
     fn enter(&mut self, phase: Phase, cx: &mut Context<Self>) {
@@ -456,7 +500,7 @@ impl Recording {
     pub fn stop(&mut self, cx: &mut Context<Self>) {
         match self.phase {
             Phase::Recording | Phase::Paused => {}
-            Phase::Asking | Phase::Countdown(_) => return self.cancel(cx),
+            Phase::Asking | Phase::Countdown(_) | Phase::Waiting(_) => return self.cancel(cx),
             Phase::Idle | Phase::Saving => return,
         }
         let take = self.taking.as_mut().and_then(|taking| taking.take.take());
@@ -578,7 +622,10 @@ impl Recording {
 
     fn give_up(&mut self, why: Stop, cx: &mut Context<Self>) {
         self.rest_player(cx);
-        let home = self.taking.as_ref().map(|taking| taking.home);
+        let home = self.taking.as_ref().map(|taking| {
+            taking.waits.give_up();
+            taking.home
+        });
         let take = self.taking.as_mut().and_then(|taking| taking.take.take());
         let folder = self.taking.as_mut().and_then(|taking| taking.folder.take());
         let folders = self.folders.clone();
@@ -637,6 +684,7 @@ impl Recording {
         let Some(mut taking) = self.taking.take() else {
             return;
         };
+        taking.waits.give_up();
         close(std::mem::take(&mut taking.windows), cx);
         if let Some(take) = taking.take.take() {
             let finishing = std::thread::spawn(move || take.finish().map(drop));

@@ -16,8 +16,8 @@ use objc2_core_video::{
     CVPixelBufferUnlockBaseAddress, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
 };
 use uncut_media::capture::{
-    Access, CaptureProblem, Device, Input, Listen, Recorder, Right, SOUND_RATE, Shot, Source,
-    SourceKind, Take, TakePlan, Watch,
+    Access, CaptureProblem, Device, Input, Listen, Part, Recorder, Right, SOUND_RATE, Shot, Source,
+    SourceKind, Take, TakePlan, Waits, Watch,
 };
 
 use super::devices::now;
@@ -47,6 +47,8 @@ pub struct DrawnMac {
     pub closed: Option<PathBuf>,
     /// There is no camera and no microphone while this file is there.
     pub unplugged: Option<PathBuf>,
+    /// Devices that open and never send anything.
+    pub silent: Vec<Part>,
 }
 
 struct Drawn {
@@ -163,6 +165,9 @@ impl Open for Drawn {
         arrivals: Sender<Arrival>,
     ) -> Result<Running, CaptureProblem> {
         self.check(input.part().right())?;
+        if self.mac.silent.contains(&input.part()) {
+            return Ok(Box::new(arrivals));
+        }
         let hear = move |arrivals: &Sender<Arrival>, at, samples| {
             arrivals.try_send(Arrival::Sound(at, samples)).ok();
         };
@@ -261,8 +266,8 @@ impl Recorder for Drawn {
         Ok(Box::new(DrawnMicrophone))
     }
 
-    fn prepare(&self, plan: &TakePlan) -> Result<Box<dyn Take>, CaptureProblem> {
-        Ok(Box::new(MacTake::prepare(self, plan)?))
+    fn prepare(&self, plan: &TakePlan, waits: &Waits) -> Result<Box<dyn Take>, CaptureProblem> {
+        Ok(Box::new(MacTake::prepare(self, plan, waits)?))
     }
 }
 

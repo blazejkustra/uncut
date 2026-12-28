@@ -36,6 +36,8 @@ pub enum Phase {
     Asking,
     /// The seconds left.
     Countdown(u32),
+    /// The device of this part hasn't sent anything yet.
+    Waiting(Option<Part>),
     Recording,
     Paused,
     Saving,

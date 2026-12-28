@@ -153,6 +153,28 @@ fn a_mac_without_a_microphone_records_the_rest_until_one_is_plugged_in() {
 }
 
 #[test]
+fn a_microphone_that_sends_nothing_is_waited_for_by_name() {
+    let studio = studio("allowed").with("UNCUT_DRAWN_SILENT", "Microphone");
+    let mut app = studio.open();
+    record(&mut app);
+    press_start(&mut app);
+    until_recorder(&mut app, "Waiting(Some(Microphone))");
+    assert!(app.says("Waiting for Drawn microphone"));
+    app.picture_now("record-waiting");
+    app.press("Cancel, keep nothing");
+    app.until("the editor", |app| app.state_now()["project"].is_object());
+    app.until("no file", |_| files(&studio) == 0);
+
+    press_start(&mut app);
+    until_recorder(&mut app, "Waiting(Some(Microphone))");
+    app.until("the editor", |app| app.state_now()["project"].is_object());
+    app.until("the reason", |app| {
+        app.says("Drawn microphone didn't send anything. Another app may be using it.")
+    });
+    assert_eq!(files(&studio), 0);
+}
+
+#[test]
 fn a_voice_is_recorded_while_the_project_plays_and_a_cancelled_one_leaves_nothing() {
     let studio = studio("unasked");
     let clip = studio.place.clip("shot.mp4", 12);

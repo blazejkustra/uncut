@@ -10,7 +10,7 @@ use std::{env, fs};
 
 use uncut_mac::capture::{DrawnAccess, DrawnMac, drawn_recorder};
 use uncut_media::capture::{
-    CaptureProblem, Input, Part, Recorded, Recorder, Right, Take, TakePlan,
+    CaptureProblem, Input, Part, Recorded, Recorder, Right, Take, TakePlan, Waits,
 };
 use uncut_media::probe::probe_file;
 use uncut_media::test_support::{measured, tools};
@@ -43,7 +43,9 @@ fn allowed() -> Arc<dyn Recorder> {
 }
 
 fn begun(recorder: &dyn Recorder, folder: &Path) -> Box<dyn Take> {
-    let mut take = recorder.prepare(&everything(folder)).unwrap();
+    let mut take = recorder
+        .prepare(&everything(folder), &Waits::default())
+        .unwrap();
     take.begin();
     take
 }
@@ -243,6 +245,30 @@ fn the_display_stays_on_while_a_take_runs() {
 }
 
 #[test]
+fn a_device_that_sends_nothing_is_named_and_the_wait_can_be_given_up() {
+    let folder = tempfile::tempdir().unwrap();
+    let recorder = drawn_recorder(DrawnMac {
+        silent: vec![Part::Microphone],
+        ..DrawnMac::default()
+    });
+    let waits = Waits::default();
+    let watched = waits.clone();
+    let plan = everything(folder.path());
+    let preparing = std::thread::spawn(move || recorder.prepare(&plan, &waits).err());
+    let start = Instant::now();
+    while watched.part() != Some(Part::Microphone) && start.elapsed() < Duration::from_secs(5) {
+        seconds(0.02);
+    }
+    seconds(0.3);
+    assert_eq!(watched.part(), Some(Part::Microphone));
+    watched.give_up();
+    let problem = preparing.join().unwrap();
+    assert_eq!(problem, Some(CaptureProblem::Silent(Part::Microphone)));
+    assert!(start.elapsed() < Duration::from_secs(5));
+    assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
+}
+
+#[test]
 fn a_take_that_is_cancelled_or_not_allowed_leaves_no_files() {
     let folder = tempfile::tempdir().unwrap();
     let take = begun(&*allowed(), folder.path());
@@ -252,7 +278,9 @@ fn a_take_that_is_cancelled_or_not_allowed_leaves_no_files() {
         access: DrawnAccess::Refused,
         ..DrawnMac::default()
     });
-    let problem = refused.prepare(&everything(folder.path())).err();
+    let problem = refused
+        .prepare(&everything(folder.path()), &Waits::default())
+        .err();
     assert_eq!(problem, Some(CaptureProblem::NotAllowed(Right::Screen)));
     let left = fs::read_dir(folder.path()).unwrap().count();
     assert_eq!(left, 0);

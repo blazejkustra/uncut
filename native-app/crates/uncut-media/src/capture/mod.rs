@@ -4,6 +4,7 @@
 mod pictures;
 mod sound;
 mod timing;
+mod waits;
 
 use std::fmt;
 use std::path::PathBuf;
@@ -11,6 +12,7 @@ use std::path::PathBuf;
 pub use pictures::PictureLine;
 pub use sound::{Piece, SOUND_RATE, SoundLine};
 pub use timing::Timing;
+pub use waits::Waits;
 
 /// Shorter ones are a slip of the hand.
 pub const SHORTEST_TAKE: f64 = 1.0;
@@ -131,6 +133,8 @@ pub enum CaptureProblem {
     NotAllowed(Right),
     /// The screen, window or device went away.
     Gone(String),
+    /// Nothing at all came from it.
+    Silent(Part),
     DiskFull,
     Failed(String),
 }
@@ -148,10 +152,21 @@ impl fmt::Display for CaptureProblem {
                 to.write_str("Uncut isn't allowed to use the microphone.")
             }
             Self::Gone(what) => write!(to, "{what} isn't there any more."),
+            Self::Silent(Part::Screen) => to.write_str("The screen didn't send a picture."),
+            Self::Silent(Part::Camera) => to.write_str(&nothing_from("The camera")),
+            Self::Silent(Part::Microphone) => to.write_str(&nothing_from("The microphone")),
+            Self::Silent(Part::System) => {
+                to.write_str("The sound of the Mac is missing, as none of it arrived.")
+            }
             Self::DiskFull => to.write_str("The disk is full."),
             Self::Failed(why) => to.write_str(why),
         }
     }
+}
+
+/// `device` is the name of a camera or microphone.
+pub fn nothing_from(device: &str) -> String {
+    format!("{device} didn't send anything. Another app may be using it.")
 }
 
 impl std::error::Error for CaptureProblem {}
@@ -185,7 +200,7 @@ pub trait Recorder: Send + Sync {
     fn watch(&self, camera: &str) -> Result<Box<dyn Watch>, CaptureProblem>;
     fn listen(&self, microphone: &str) -> Result<Box<dyn Listen>, CaptureProblem>;
     /// Opens everything the take needs. Nothing is kept until `begin`.
-    fn prepare(&self, plan: &TakePlan) -> Result<Box<dyn Take>, CaptureProblem>;
+    fn prepare(&self, plan: &TakePlan, waits: &Waits) -> Result<Box<dyn Take>, CaptureProblem>;
 }
 
 /// A camera before a take. It closes when this is dropped.

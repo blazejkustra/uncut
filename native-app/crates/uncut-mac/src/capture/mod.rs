@@ -18,7 +18,7 @@ use std::sync::Arc;
 use crossbeam_channel::Sender;
 use uncut_media::capture::{
     Access, CaptureProblem, Device, Input, Listen, Recorder, Right, Shot, Source, Take, TakePlan,
-    Watch,
+    Waits, Watch,
 };
 
 pub use self::drawn::{DrawnAccess, DrawnMac, drawn_recorder};
@@ -123,7 +123,7 @@ impl Recorder for MacRecorder {
         microphone::listen(microphone)
     }
 
-    fn prepare(&self, plan: &TakePlan) -> Result<Box<dyn Take>, CaptureProblem> {
-        Ok(Box::new(MacTake::prepare(self, plan)?))
+    fn prepare(&self, plan: &TakePlan, waits: &Waits) -> Result<Box<dyn Take>, CaptureProblem> {
+        Ok(Box::new(MacTake::prepare(self, plan, waits)?))
     }
 }
