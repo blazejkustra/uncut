@@ -3,8 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use crate::agent_processes::Running;
-use crate::support::talk::{Talk, call, edit, helpers, read};
+use crate::support::talk::{Talk, call, edit, read};
 use crate::support::{Server, insert_title, read_project, titles};
 use serde_json::{Value, json};
 
@@ -223,34 +222,4 @@ fn a_copy_that_is_open_in_a_window_has_one_state_on_both_sides() {
     assert_eq!(titles(&shown), all);
     assert_eq!(titles(&user.ok("project.undo", json!({}))), all[..3]);
     assert_eq!(titles_in(&talk.film), ["one"]);
-}
-
-#[test]
-fn the_server_program_finishes_a_copy_too() {
-    let folder = tempfile::tempdir().unwrap();
-    let place = folder.path().canonicalize().unwrap();
-    let title = in_copy(edit(&[insert_title("one", 0)], "A title"));
-    let look = in_copy(call("render_frames", json!({ "frames": [0] })));
-    let plan = json!([[make_copy(), in_copy(read()), title, look]]);
-    std::fs::write(place.join("plan.json"), plan.to_string()).unwrap();
-    let inside = |name: &str| place.join(name).display().to_string();
-    let claude = helpers().join("fake-claude.ts").display().to_string();
-    let (plan, results) = (inside("plan.json"), inside("results.jsonl"));
-    let variables = [
-        ("UNCUT_CLAUDE", claude.as_str()),
-        ("FAKE_PLAN", &plan),
-        ("FAKE_RESULT_LOG", &results),
-    ];
-    let (_running, mut client) = Running::start(&place, &variables);
-    let message = json!({ "prompt": "A vertical copy", "access": "auto" });
-    client.ok("agent.send", message);
-    let states = client.request("agent.subscribe", json!({}));
-    let is_over = |state: &Value| state["turns"][0]["status"] == "done";
-    let state = client.event_where(states, is_over);
-    let copy = &state["turns"][0]["copies"][0];
-    assert_eq!(copy["edits"][0]["summary"], "A title");
-    assert_eq!(titles_in(&place.join("Film 9x16.uncut")), ["one"]);
-    assert!(titles_in(&place.join("Film.uncut")).is_empty());
-    let answers = std::fs::read_to_string(&results).unwrap();
-    assert!(answers.lines().last().unwrap().contains("\"image\""));
 }

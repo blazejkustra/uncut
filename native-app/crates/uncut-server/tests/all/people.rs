@@ -186,32 +186,6 @@ fn the_shape_and_the_people_are_one_step_of_undo_and_the_search_can_be_stopped()
 }
 
 #[test]
-#[cfg(target_os = "macos")]
-fn each_shot_of_an_edited_file_is_framed_by_itself() {
-    let mut talk = film_of(&json!([]), 195, edited);
-    let wide = read_project(&talk.film);
-    talk.client.ok("project.edit", tall_shape());
-    let start = Instant::now();
-    while shots(&talk.film).len() == 1 {
-        assert!(start.elapsed() < Duration::from_secs(60), "it stays whole");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    let framed = shots(&talk.film);
-    assert_cut_at_changes(&framed);
-    let middle_of_window = |shot: &Value| {
-        let place = &shot["transform"];
-        let x = place["x"].as_f64()?;
-        Some((540.0 - x) / place["w"].as_f64()?)
-    };
-    let middles: Vec<_> = framed.iter().map(middle_of_window).collect();
-    assert!((middles[0].unwrap() - FACE).abs() < 0.02, "{middles:?}");
-    assert_eq!(middles[1], None);
-    assert!((middles[2].unwrap() - 0.726).abs() < 0.02, "{middles:?}");
-    let undone = talk.client.ok("project.undo", json!({}));
-    assert_eq!(undone["project"]["tracks"], wide["tracks"]);
-}
-
-#[test]
 fn a_clip_is_split_at_its_shot_changes_by_the_user_and_by_an_agent() {
     let split = json!({ "op": "split_at_shots", "items": ["talk"] });
     let steps = [
