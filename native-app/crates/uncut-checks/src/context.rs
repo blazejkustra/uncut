@@ -7,7 +7,7 @@ use uncut_compat::number::to_text;
 use uncut_core::Layout;
 use uncut_core::links::Links;
 use uncut_core::sound::tracks_on;
-use uncut_core::text::{TextPlacement, look_of, look_of_preset, word_count};
+use uncut_core::text::{TextPlacement, house_font, look_of, look_of_preset, word_count};
 use uncut_model::{
     Frame, Id, Item, ItemType, Media, MediaKind, ModuleUse, Object, Op, Project, Track, TrackKind,
     UpdateItem,
@@ -262,9 +262,9 @@ impl<'a> Context<'a> {
     pub fn family_of(&self, item: &'a Item) -> Family<'a> {
         let style = item.style.as_ref();
         let own = style.and_then(|style| style.get("font")?.as_str());
-        let token = own.unwrap_or_else(|| &look_of(style).font);
-        let fonts = self.project.theme.as_ref();
-        let fonts = fonts.and_then(|theme| theme.fonts.as_ref());
+        let theme = self.project.theme.as_ref();
+        let token = own.unwrap_or_else(|| house_font(&look_of(style).font, theme));
+        let fonts = theme.and_then(|theme| theme.fonts.as_ref());
         let themed = fonts.and_then(|fonts| fonts.get(token));
         let themed = themed.filter(|name| !name.is_empty());
         let name = themed.map_or(token, String::as_str);

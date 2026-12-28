@@ -2,9 +2,10 @@
 
 use std::sync::Arc;
 
+use uncut_core::text::house_font;
 use uncut_model::{Project, Theme};
 use uncut_scene::peniko::color::{Srgb, parse_color};
-use uncut_scene::{Color, FontName};
+use uncut_scene::{Color, FontName, Node, NodeContent, TextNode, TextSpan};
 
 /// What a project without a theme means by its tokens.
 const COLORS: [(&str, &str); 4] = [
@@ -16,6 +17,8 @@ const COLORS: [(&str, &str); 4] = [
 const BLACK: Color = Color([0.0, 0.0, 0.0, 1.0]);
 const SANS: &str = "sans";
 const MONO: &str = "mono";
+const HOUSE_SANS: &str = "DM Sans";
+const HOUSE_MONO: &str = "DM Mono";
 
 /// The theme of a project, over the defaults.
 pub struct ThemeStyle<'a> {
@@ -65,6 +68,26 @@ impl<'a> ThemeStyle<'a> {
         own.map(String::as_str).or_else(|| default_color(name))
     }
 
+    /// Of a look, for a text without a font of its own.
+    pub fn fonts_of_look(&self, designed: &str) -> Arc<[FontName]> {
+        self.fonts(Some(house_font(designed, self.theme)))
+    }
+
+    /// The letters of a component in the theme's fonts, where it names some.
+    pub fn dress(&self, node: &mut Node) {
+        let own = |designed: &str| {
+            let token = house_font(designed, self.theme);
+            (token != designed).then(|| self.fonts(Some(token)))
+        };
+        let dressed = Dressed {
+            sans: own(HOUSE_SANS),
+            mono: own(HOUSE_MONO),
+        };
+        if dressed.sans.is_some() || dressed.mono.is_some() {
+            dressed.put_on(node);
+        }
+    }
+
     /// A token ("sans", "mono") or a family, and what stands in for its missing letters.
     pub fn fonts(&self, value: Option<&str>) -> Arc<[FontName]> {
         let name = value.filter(|value| !value.is_empty()).unwrap_or(SANS);
@@ -93,9 +116,61 @@ impl Css<'_> {
     }
 }
 
+/// The theme's fonts for the letters of a component.
+struct Dressed {
+    sans: Option<Arc<[FontName]>>,
+    mono: Option<Arc<[FontName]>>,
+}
+
+impl Dressed {
+    fn put_on(&self, node: &mut Node) {
+        match &mut node.content {
+            NodeContent::Text(text) => self.put_on_text(text),
+            NodeContent::Flex(flex) => {
+                for child in &mut flex.children {
+                    self.put_on(child);
+                }
+            }
+            NodeContent::Group { children, mask, .. } => {
+                let mask = mask.iter_mut().map(|mask| &mut **mask);
+                for child in children.iter_mut().chain(mask) {
+                    self.put_on(child);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn put_on_text(&self, text: &mut TextNode) {
+        if let Some(own) = self.instead_of(&text.style.fonts) {
+            text.style.fonts = own;
+        }
+        let has_fonts = |span: &TextSpan| span.fonts.is_some();
+        if !text.spans.iter().any(has_fonts) {
+            return;
+        }
+        let mut spans = text.spans.to_vec();
+        for span in &mut spans {
+            let own = span.fonts.as_ref().and_then(|now| self.instead_of(now));
+            span.fonts = own.or(span.fonts.take());
+        }
+        text.spans = spans.into();
+    }
+
+    fn instead_of(&self, now: &[FontName]) -> Option<Arc<[FontName]>> {
+        let is =
+            |family: &str| matches!(now.first(), Some(FontName::Named(name)) if **name == *family);
+        match () {
+            () if is(HOUSE_SANS) => self.sans.clone(),
+            () if is(HOUSE_MONO) => self.mono.clone(),
+            () => None,
+        }
+    }
+}
+
 /// The fonts that Uncut brings along, which components are set in.
 pub fn component_fonts(is_mono: bool) -> Arc<[FontName]> {
-    let own = FontName::named(if is_mono { "DM Mono" } else { "DM Sans" });
+    let own = FontName::named(if is_mono { HOUSE_MONO } else { HOUSE_SANS });
     std::iter::once(own).chain(stand_ins(is_mono)).collect()
 }
 

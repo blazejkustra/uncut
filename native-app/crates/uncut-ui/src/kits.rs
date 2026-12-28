@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, Global, SharedString, Window, WindowId,
 };
-use uncut_core::plan::BrandLook;
+use uncut_core::plan::{BrandLook, Planned};
 use uncut_engine::{has_names, is_font_file, read_font};
 use uncut_model::ItemType;
 use uncut_protocol::{
@@ -376,12 +376,9 @@ pub fn scope_name(scope: BrandScope) -> &'static str {
     }
 }
 
-/// Colours and fonts of the edit become those of a kit, as one edit that can be undone.
-pub fn apply_kit(models: &Models, kit: &BrandKit, window: &mut Window, cx: &mut App) {
-    let Some(board) = models.session.read(cx).kept_board() else {
-        return;
-    };
-    let look = look_of(kit);
+/// None without an open project.
+pub fn plan_of_kit(models: &Models, kit: &BrandKit, cx: &App) -> Option<Planned> {
+    let board = models.session.read(cx).kept_board()?;
     let elements = models.elements.read(cx);
     let props_of = |item: &uncut_model::Item| {
         if item.item_type != ItemType::Graphic {
@@ -390,11 +387,28 @@ pub fn apply_kit(models: &Models, kit: &BrandKit, window: &mut Window, cx: &mut 
         let found = elements.props(&board.project, item)?;
         Some(found.clone())
     };
-    let planned = board.desk().apply_brand(&look, &props_of);
-    let planned = planned.map(Into::into);
+    Some(board.desk().apply_brand(&look_of(kit), &props_of))
+}
+
+/// Colours and fonts of the edit become those of a kit, as one edit that can be undone.
+pub fn apply_kit(models: &Models, kit: &BrandKit, window: &mut Window, cx: &mut App) {
+    let Some(planned) = plan_of_kit(models, kit, cx) else {
+        return;
+    };
     // Undo belongs to the edit now, and no longer to the field that was written in.
     go_home(window, cx);
+    models.session.update(cx, |session, cx| {
+        session.edit(planned.map(Into::into), window, cx);
+    });
+}
+
+/// The project uses the kit from now on, and what is on the timeline takes its look.
+pub fn use_kit(models: &Models, kit: &BrandKit, window: &mut Window, cx: &mut App) {
+    let id = Some(kit.id.clone());
     models
-        .session
-        .update(cx, |session, cx| session.edit(planned, window, cx));
+        .kits
+        .update(cx, |kits, cx| kits.choose(id, window, cx));
+    if plan_of_kit(models, kit, cx).is_some_and(|planned| planned.is_ok()) {
+        apply_kit(models, kit, window, cx);
+    }
 }

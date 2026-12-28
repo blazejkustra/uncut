@@ -16,7 +16,7 @@ use super::editor::KitEditor;
 use super::pieces::{ask_before, choose_paths, group, hint, page, picture};
 use crate::assets::Icon;
 use crate::desk::Models;
-use crate::kits::{Kits, apply_kit, complain, scope_name};
+use crate::kits::{Kits, apply_kit, complain, plan_of_kit, scope_name, use_kit};
 use crate::parts::{
     Button, Entry, Item, Notice, Popups, Select, TextField, icon, parse_hex, ring, words,
 };
@@ -24,6 +24,7 @@ use crate::theme;
 
 const TILE: (f32, f32) = (72.0, 44.0);
 const MOST_COLOURS: usize = 6;
+pub const WHAT_A_KIT_DOES: &str = "Titles, captions and graphics take the kit's colours and fonts. One undo brings the old ones back.";
 
 pub struct KitPage {
     models: Models,
@@ -75,6 +76,15 @@ fn amounts(kit: &BrandKit) -> String {
         true => "Empty".to_string(),
         false => parts.join(", "),
     }
+}
+
+/// For a kit that the project uses already, and that changed since.
+pub fn apply_button(models: &Models, kit: &BrandKit, cx: &App) -> Button {
+    let why_not = plan_of_kit(models, kit, cx).and_then(Result::err);
+    let (models, kit) = (models.clone(), kit.clone());
+    Button::secondary("apply-kit", "Apply to the edit")
+        .disabled(why_not.map(SharedString::from))
+        .on_press(move |_, window, cx| apply_kit(&models, &kit, window, cx))
 }
 
 /// The logo on the ground it is made for, else the colours.
@@ -255,26 +265,29 @@ impl KitPage {
         let models = self.models.clone();
         let kits = self.models.kits.read(cx);
         let state = kits.state();
-        let all: Vec<_> = state
-            .iter()
-            .flat_map(|state| state.kits.iter())
-            .map(|kit| (kit.id.clone(), SharedString::from(kit.name.clone())))
-            .collect();
+        let known = state.iter().flat_map(|state| state.kits.iter());
+        let known: Vec<BrandKit> = known.cloned().collect();
         let active = kits.active().cloned();
         let place = active.as_ref();
-        let place = place.and_then(|kit| all.iter().position(|(id, _)| *id == kit.id));
+        let place = place.and_then(|kit| known.iter().position(|it| it.id == kit.id));
         let chosen = place.map_or(0, |place| place + 1);
-        let names = std::iter::once("None".into()).chain(all.iter().map(|(_, name)| name.clone()));
-        let ids: Vec<_> = all.iter().map(|(id, _)| id.clone()).collect();
-        let owner = models.kits.clone();
+        let names = known.iter().map(|kit| SharedString::from(kit.name.clone()));
+        let names: Vec<_> = std::iter::once("None".into()).chain(names).collect();
+        let owner = models.clone();
         let select = Select::new(
             "kit-of-project",
             "Kit of this project",
             names,
             Some(chosen),
             move |index, window, cx| {
-                let kit = index.checked_sub(1).map(|index| ids[index].clone());
-                owner.update(cx, |kits, cx| kits.choose(kit, window, cx));
+                let kit = index.checked_sub(1).and_then(|index| known.get(index));
+                match kit {
+                    Some(kit) => use_kit(&owner, kit, window, cx),
+                    None => {
+                        let kits = owner.kits.clone();
+                        kits.update(cx, |kits, cx| kits.choose(None, window, cx));
+                    }
+                }
             },
         );
         let row = div()
@@ -286,16 +299,9 @@ impl KitPage {
             .child(select)
             .into_any_element();
         let apply = active.map(|kit| {
-            let text = "Texts, captions and graphics take the kit's colours and fonts. One undo brings the old ones back.";
-            let button = Button::secondary("apply-kit", "Apply to the edit")
-                .on_press(move |_, window, cx| apply_kit(&models, &kit, window, cx));
             div()
                 .flex()
-                .flex_col()
-                .items_start()
-                .gap(px(8.0))
-                .child(hint(text))
-                .child(button)
+                .child(apply_button(&models, &kit, cx))
                 .into_any_element()
         });
         div()
@@ -303,6 +309,7 @@ impl KitPage {
             .flex_col()
             .gap(px(8.0))
             .child(row)
+            .child(hint(WHAT_A_KIT_DOES))
             .children(apply)
             .into_any_element()
     }
@@ -369,8 +376,8 @@ impl KitPage {
     fn menu(&self, kit: &BrandKit, cx: &Context<Self>) -> Vec<Entry> {
         let kits = self.models.kits.clone();
         let is_active = kits.read(cx).active().is_some_and(|it| it.id == kit.id);
-        let (choose, copy, gone) = (kits.clone(), kits.clone(), kits);
-        let (id, copied, name) = (kit.id.clone(), kit.clone(), kit.name.clone());
+        let (models, copy, gone) = (self.models.clone(), kits.clone(), kits);
+        let (used, copied, name) = (kit.clone(), kit.clone(), kit.name.clone());
         let which = WhichBrand {
             id: kit.id.clone(),
             scope: kit.scope,
@@ -381,8 +388,12 @@ impl KitPage {
         };
         vec![
             Item::new("Use in this project", move |window, cx| {
-                let kit = (!is_active).then(|| id.clone());
-                choose.update(cx, |kits, cx| kits.choose(kit, window, cx));
+                if !is_active {
+                    use_kit(&models, &used, window, cx);
+                    return;
+                }
+                let kits = models.kits.clone();
+                kits.update(cx, |kits, cx| kits.choose(None, window, cx));
             })
             .checked(is_active)
             .into(),

@@ -11,24 +11,24 @@ use gpui::{
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use uncut_protocol::{
     AddBrandFile, BrandAddFile, BrandColour, BrandDeleteKit, BrandFile, BrandFileKind, BrandImport,
-    BrandKit, ImportBrand, LogoSlot, SaveKit, WhichBrand,
+    BrandKit, ImportBrand, SaveKit, WhichBrand,
 };
 
-use super::pieces::{ask_before, choose_paths, group, head, hint, page, paper, picture};
+use super::kits::{WHAT_A_KIT_DOES, apply_button};
+use super::pieces::{ask_before, choose_paths, group, head, hint, page, paper};
 use crate::assets::Icon;
 use crate::desk::Models;
-use crate::kits::{ReadAgain, apply_kit};
+use crate::kits::{ReadAgain, use_kit};
 use crate::menus::{Ask, ask_panel};
 use crate::parts::{
-    Button, Change, ColourField, Entry, Item, Named, NumberField, Paint, Popups, Press, Select,
-    TextField, icon, parse_hex, ring, words,
+    Button, Change, ColourField, Item, Named, NumberField, Paint, Popups, Press, Select, TextField,
+    icon, parse_hex, words,
 };
 use crate::session::Session;
 use crate::shell::chat::place_of;
 use crate::theme;
 
 const SAVED_AFTER: Duration = Duration::from_millis(400);
-const LOGO: f32 = 56.0;
 const COLOUR_ROLES: [&str; 5] = ["Accent", "Text", "Background", "Muted", "Second"];
 const FONT_ROLES: [&str; 4] = ["Headline", "Body", "Captions", "Mono"];
 const PLAIN_WEIGHT: u16 = 400;
@@ -39,8 +39,8 @@ const NEW_COLOURS: [&str; 6] = [
 type Close = Box<dyn Fn(&mut Window, &mut App)>;
 
 pub struct KitEditor {
-    models: Models,
-    kit: BrandKit,
+    pub(super) models: Models,
+    pub(super) kit: BrandKit,
     name: Entity<InputState>,
     source: Entity<InputState>,
     family: Entity<InputState>,
@@ -222,7 +222,7 @@ impl KitEditor {
         cx.notify();
     }
 
-    fn save(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn save(&mut self, cx: &mut Context<Self>) {
         self.saving = None;
         if self.kit.name.is_empty() {
             return;
@@ -291,7 +291,7 @@ impl KitEditor {
     }
 
     /// Copies a file into the kit, which then has it by a name of its own.
-    fn add(
+    pub(super) fn add(
         &mut self,
         path: PathBuf,
         then: impl FnOnce(&mut Self, String) + 'static,
@@ -321,98 +321,6 @@ impl KitEditor {
                 cx,
             );
         });
-    }
-
-    fn choose_logo(&mut self, slot: LogoSlot, window: &mut Window, cx: &mut Context<Self>) {
-        choose_paths(
-            "Use as the logo",
-            false,
-            move |this: &mut Self, paths, window, cx| {
-                let set = move |this: &mut Self, name| *this.kit.logo(slot) = Some(name);
-                for path in paths.into_iter().take(1) {
-                    this.add(path, set, window, cx);
-                }
-            },
-            window,
-            cx,
-        );
-    }
-
-    fn logo(
-        &self,
-        slot: LogoSlot,
-        name: &'static str,
-        ground: gpui::Rgba,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let mut kit = self.kit.clone();
-        let file = kit.logo(slot).take();
-        let path = file.and_then(|file| self.models.kits.read(cx).file(&self.kit.id, &file));
-        let is_there = path.is_some();
-        let face = match path {
-            Some(path) => picture(path, ground, LOGO),
-            None => div()
-                .h(px(LOGO))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(theme::RADIUS_CONTROL)
-                .bg(theme::RAISED)
-                .child(icon(Icon::Plus, 14.0, theme::TEXT_3)),
-        };
-        let this = cx.entity();
-        div()
-            .id(name)
-            .role(Role::Button)
-            .aria_label(match is_there {
-                true => format!("Logo {}", name.to_lowercase()),
-                false => format!("Add a logo {}", name.to_lowercase()),
-            })
-            .tab_index(0)
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .gap(px(4.0))
-            .rounded(theme::RADIUS_CONTROL)
-            .cursor_pointer()
-            .focus_visible(ring)
-            .hover(|style| style.opacity(0.85))
-            .on_click(move |event, window, cx| {
-                if !is_there {
-                    this.update(cx, |this, cx| this.choose_logo(slot, window, cx));
-                    return;
-                }
-                let (other, gone) = (this.clone(), this.clone());
-                let entries: Vec<Entry> = vec![
-                    Item::new("Choose another…", move |window, cx| {
-                        other.update(cx, |this, cx| this.choose_logo(slot, window, cx));
-                    })
-                    .into(),
-                    Item::new("Remove", move |_, cx| {
-                        gone.update(cx, |this, cx| {
-                            *this.kit.logo(slot) = None;
-                            this.save(cx);
-                            cx.notify();
-                        });
-                    })
-                    .into(),
-                ];
-                Popups::menu_at(event.position(), entries, window, cx);
-            })
-            .child(face)
-            .child(words(name, theme::SMALL, theme::TEXT_3).text_center())
-            .into_any_element()
-    }
-
-    fn logos(&self, cx: &Context<Self>) -> AnyElement {
-        let tiles = div()
-            .flex()
-            .gap(px(8.0))
-            .child(self.logo(LogoSlot::Dark, "On dark", theme::STAGE, cx))
-            .child(self.logo(LogoSlot::Light, "On light", theme::WHITE, cx))
-            .child(self.logo(LogoSlot::Mark, "Mark", theme::ACTIVE, cx));
-        group("Logos", None, [tiles.into_any_element()])
     }
 
     fn colour_role(&self, index: usize, cx: &Context<Self>) -> Select {
@@ -846,18 +754,28 @@ impl KitEditor {
     fn actions(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let kits = self.models.kits.read(cx);
         let is_open = self.models.session.read(cx).open().is_some();
+        if !is_open {
+            return None;
+        }
         let is_active = kits.active().is_some_and(|kit| kit.id == self.kit.id);
-        let (owner, id) = (self.models.kits.clone(), self.kit.id.clone());
-        let choose =
-            Button::secondary("use-kit", "Use in this project").on_press(move |_, window, cx| {
-                let id = Some(id.clone());
-                owner.update(cx, |kits, cx| kits.choose(id, window, cx));
-            });
-        let (models, kit) = (self.models.clone(), self.kit.clone());
-        let apply = Button::secondary("apply-kit", "Apply to the edit")
-            .on_press(move |_, window, cx| apply_kit(&models, &kit, window, cx));
-        let shown = is_open.then_some(if is_active { apply } else { choose });
-        shown.map(|button| div().flex().child(button).into_any_element())
+        let button = match is_active {
+            true => apply_button(&self.models, &self.kit, cx),
+            false => {
+                let (models, kit) = (self.models.clone(), self.kit.clone());
+                Button::secondary("use-kit", "Use in this project")
+                    .on_press(move |_, window, cx| use_kit(&models, &kit, window, cx))
+            }
+        };
+        let row = div().flex().child(button).into_any_element();
+        let content = [row, hint(WHAT_A_KIT_DOES)];
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .children(content)
+                .into_any_element(),
+        )
     }
 
     fn more(&self, cx: &Context<Self>) -> AnyElement {

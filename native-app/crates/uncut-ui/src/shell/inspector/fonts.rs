@@ -238,7 +238,7 @@ impl Picker {
         let mark = is_now.then(|| icon(Icon::Check, 14.0, theme::TEXT_2));
         div()
             .id(("font", index))
-            .role(Role::ListBoxOption)
+            .role(Role::MenuItemRadio)
             .aria_label(font.name.clone())
             .aria_selected(is_now)
             .w(px(WIDTH - 14.0))
@@ -326,7 +326,7 @@ impl Render for Picker {
             .child(
                 div()
                     .id("fonts")
-                    .role(Role::ListBox)
+                    .role(Role::Menu)
                     .aria_label("Fonts")
                     .relative()
                     .h(px(ROW * MOST_ROWS))

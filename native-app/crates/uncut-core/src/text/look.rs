@@ -2,6 +2,7 @@ use std::sync::LazyLock;
 
 use indexmap::IndexMap;
 use serde_json::Value;
+use uncut_model::Theme;
 
 use crate::builtin::TEXT_LOOK_MANIFESTS;
 
@@ -95,6 +96,21 @@ static PLAIN: LazyLock<TextLook> = LazyLock::new(|| TextLook {
 pub fn look_of_preset(preset: Option<&str>) -> &'static TextLook {
     let look = preset.and_then(|preset| LOOKS.get(preset));
     look.unwrap_or(&PLAIN)
+}
+
+/// The fonts that Uncut's own looks and components are designed in, and the theme's names for them.
+const HOUSE_FONTS: [(&str, &str); 2] = [("DM Sans", "sans"), ("DM Mono", "mono")];
+
+/// The font of a look or a component: the theme's own takes the place of the one it is designed in.
+pub fn house_font<'a>(designed: &'a str, theme: Option<&Theme>) -> &'a str {
+    let house = HOUSE_FONTS.iter().find(|(family, _)| *family == designed);
+    let fonts = theme.and_then(|theme| theme.fonts.as_ref());
+    let is_named = |token: &&str| {
+        let own = fonts.and_then(|fonts| fonts.get(*token));
+        own.is_some_and(|family| !family.is_empty())
+    };
+    let token = house.map(|(_, token)| *token).filter(is_named);
+    token.unwrap_or(designed)
 }
 
 impl TextLook {

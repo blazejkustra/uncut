@@ -82,6 +82,77 @@ fn a_kit_a_template_and_a_skill_are_used_from_the_window() {
     });
 }
 
+/// A marked title and an end card, neither with a colour or a font of its own.
+fn with_plain_looks(place: &Place) {
+    let kit = place.data().join("brand/kits/acme");
+    fs::create_dir_all(&kit).unwrap();
+    let about = json!({
+        "id": "acme", "name": "Acme", "logos": {},
+        "colors": [
+            { "hex": "#fff3d6", "role": "text" }, { "hex": "#0b1d3a", "role": "background" },
+            { "hex": "#1f8a5b", "role": "accent" },
+        ],
+        "fonts": [{ "family": "DM Mono", "role": "headline" }],
+    });
+    fs::write(kit.join("kit.json"), about.to_string()).unwrap();
+    let mut project = place.saved();
+    let tracks = project["tracks"].as_array_mut().unwrap();
+    let texts = tracks.iter_mut().find(|track| track["kind"] == "text");
+    texts.unwrap()["items"] = json!([
+        { "id": "marked", "type": "text", "start": 0, "duration": 60, "text": "Make it [[stand out]]",
+          "style": { "preset": "text.highlight" } },
+    ]);
+    let end = json!({ "id": "end", "type": "component", "component": "component.end-card",
+        "start": 60, "duration": 60, "props": { "title": "Try it today", "url": "acme.com" } });
+    tracks.insert(
+        1,
+        json!({ "id": "cards", "kind": "video", "name": "Cards", "items": [end] }),
+    );
+    fs::write(place.film().join("project.json"), project.to_string()).unwrap();
+}
+
+#[test]
+fn a_kit_is_used_in_one_step_and_takes_a_logo_where_it_is_dropped() {
+    let place = Place::new();
+    with_plain_looks(&place);
+    let logo = place.path().join("logo.svg");
+    fs::write(&logo, LOGO).unwrap();
+    let mut app = place.open();
+    app.resize(1440, 900);
+    let mut looks = |app: &mut App, name: &str| {
+        ["1", "3"].map(|time| {
+            seek(app, time);
+            app.picture(&format!("kit-{name}-{time}"));
+            viewer(app)
+        })
+    };
+    let before = looks(&mut app, "before");
+    app.press("Brand");
+    app.until("the kit", |app| {
+        app.find("Acme, 3 colours, 1 font").is_some()
+    });
+    app.press("Acme, 3 colours, 1 font");
+    app.press("Use in this project");
+    app.until("the kit in the edit", |_| {
+        place.saved()["theme"]["colors"]["accent"] == "#1f8a5b"
+    });
+    let after = looks(&mut app, "after");
+    for (before, after) in before.iter().zip(&after) {
+        assert!(before != after);
+    }
+
+    let tile = middle(&app.find("Add a logo on light").unwrap());
+    app.tell(json!({ "do": "drop", "x": tile.0, "y": tile.1, "paths": [&logo] }));
+    app.until("the logo", |app| app.find("Logo on light").is_some());
+    assert!(app.find("Add a logo on dark").is_some());
+    app.until("the saved logo", |_| kit_file(&place).contains("\"light\""));
+    assert!(!place.saved().to_string().contains("logo.svg"));
+    app.picture("kit-logo");
+    app.resize(960, 640);
+    app.press("Library");
+    app.picture("kit-logo-960");
+}
+
 fn kit_file(place: &Place) -> String {
     fs::read_to_string(place.data().join("brand/kits/acme/kit.json")).unwrap()
 }

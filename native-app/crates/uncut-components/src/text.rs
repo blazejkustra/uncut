@@ -130,9 +130,10 @@ fn text_style(
     };
     let width = placement.w.filter(|width| *width > 0.0);
     TextStyle {
-        fonts: styled
-            .theme
-            .fonts(Some(styled.text("font").unwrap_or(&look.font))),
+        fonts: match styled.text("font") {
+            Some(own) => styled.theme.fonts(Some(own)),
+            None => styled.theme.fonts_of_look(&look.font),
+        },
         size: placement.size,
         weight: styled.number("weight").unwrap_or(look.weight),
         italic: styled.flag("italic").unwrap_or(false),

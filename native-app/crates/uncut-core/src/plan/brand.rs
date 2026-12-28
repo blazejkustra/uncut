@@ -11,6 +11,7 @@ use uncut_model::{
 use super::desk::Desk;
 use super::fields::Fields;
 use super::{Plan, Planned};
+use crate::text::look_of;
 
 /// Above this difference of its channels a colour has a hue of its own.
 const COLOURFUL: f64 = 0.16;
@@ -21,6 +22,9 @@ const DARK: f64 = 0.3;
 const LIGHT: f64 = 0.62;
 /// The theme's name for the font of captions and longer text.
 const BODY: &str = "body";
+/// What a project without a theme calls its text and its ground.
+const PLAIN_TEXT: &str = "#f2f1ee";
+const PLAIN_GROUND: &str = "#0a0a0b";
 
 /// What a kit means for an edit, colours as `#rrggbb`.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -241,6 +245,10 @@ impl BrandLook {
                 (false, false) => drop(style.shift_remove("font")),
             }
         }
+        if !is_caption && !style.contains_key("color") {
+            let of_look = painter.colour(&look_of(Some(&style)).color);
+            of_look.map(|colour| style.insert("color".to_owned(), colour.into()));
+        }
         for (key, value) in style.iter_mut() {
             match value {
                 Value::String(text) if key.to_lowercase().contains("color") => {
@@ -274,8 +282,8 @@ impl BrandLook {
 
     fn token(&self, value: &str) -> Option<[f64; 3]> {
         let own = match value {
-            "fg" => self.text.as_deref(),
-            "bg" => self.ground.as_deref(),
+            "fg" => self.text.as_deref().or(Some(PLAIN_TEXT)),
+            "bg" => self.ground.as_deref().or(Some(PLAIN_GROUND)),
             "mute" => self.muted.as_deref(),
             "accent" => self.accents.first().map(String::as_str),
             other => Some(other),
@@ -285,8 +293,12 @@ impl BrandLook {
 
     /// Letters on a plate of the accent take whichever of light and dark can be read there.
     fn keep_readable(&self, style: &mut Object) {
-        let plate = style.get("background").and_then(|it| it.get("color"));
-        let plate = plate.and_then(Value::as_str);
+        let own = style.get("background").and_then(|it| it.get("color"));
+        let of_look = look_of(Some(style)).background.as_ref();
+        let plate = match style.contains_key("background") {
+            true => own.and_then(Value::as_str),
+            false => of_look.map(|plate| plate.color.as_str()),
+        };
         let is_accent = plate.is_some_and(|plate| self.token(plate).is_some_and(has_hue));
         let Some(plate) = plate.filter(|_| is_accent).and_then(|it| self.token(it)) else {
             return;

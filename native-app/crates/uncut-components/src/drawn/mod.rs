@@ -63,7 +63,9 @@ const DRAWINGS: [(&str, Drawing); 25] = [
 /// The component in its own box, from the box's top left corner. `None` when there is no such one.
 pub fn draw(component: &str, draw: &Draw) -> Option<Node> {
     let known = DRAWINGS.iter().find(|(name, _)| *name == component)?;
-    Some(known.1(draw))
+    let mut node = known.1(draw);
+    draw.theme.dress(&mut node);
+    Some(node)
 }
 
 #[cfg(test)]

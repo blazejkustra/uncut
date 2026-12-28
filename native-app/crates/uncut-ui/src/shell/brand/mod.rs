@@ -5,6 +5,7 @@ mod editor;
 mod film;
 mod kits;
 mod list;
+mod logos;
 pub mod piece;
 mod pieces;
 pub mod trust;
