@@ -12,12 +12,16 @@ use objc2_core_graphics::{
     CGImageAlphaInfo, CGMutablePath, CGPath,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
-use objc2_quartz_core::{CALayer, CAShapeLayer, CATransaction, kCAGravityResizeAspect};
+use objc2_quartz_core::{
+    CAAutoresizingMask, CALayer, CAShapeLayer, CATransaction, kCAGravityResizeAspect,
+};
 
 use super::GpuiView;
 
 /// A line with an 11 point cap, above everything GPUI draws.
 pub struct Line {
+    /// As large as the window, with y down.
+    sheet: Retained<CALayer>,
     line: Retained<CALayer>,
 }
 
@@ -38,14 +42,20 @@ impl Line {
         line.setAnchorPoint(NSPoint::ZERO);
         line.setHidden(true);
         line.setBackgroundColor(Some(&paint));
-        line.setZPosition(1.0);
         let cap = CAShapeLayer::new();
         cap.setAnchorPoint(NSPoint::ZERO);
         cap.setFillColor(Some(&paint));
         cap.setPath(Some(&cap_shape()));
         line.addSublayer(&cap);
-        host.addSublayer(&line);
-        Some(Self { line })
+        let sheet = CALayer::new();
+        sheet.setZPosition(1.0);
+        sheet.setFrame(host.bounds());
+        sheet.setAutoresizingMask(
+            CAAutoresizingMask::LayerWidthSizable | CAAutoresizingMask::LayerHeightSizable,
+        );
+        sheet.addSublayer(&line);
+        host.addSublayer(&sheet);
+        Some(Self { sheet, line })
     }
 
     /// Points of the window, y down. `None` hides it.
@@ -55,6 +65,7 @@ impl Line {
         match line {
             None => self.line.setHidden(true),
             Some([x, y, width, height]) => {
+                self.turn_down();
                 self.line.setHidden(false);
                 self.line.setPosition(NSPoint::new(x, y));
                 self.line
@@ -62,6 +73,14 @@ impl Line {
             }
         }
         CATransaction::commit();
+    }
+
+    /// Whether y goes up in the window's layer is up to AppKit.
+    fn turn_down(&self) {
+        if !self.sheet.contentsAreFlipped() {
+            self.sheet
+                .setGeometryFlipped(!self.sheet.isGeometryFlipped());
+        }
     }
 }
 
@@ -83,7 +102,7 @@ fn cap_shape() -> CFRetained<CGPath> {
 
 impl Drop for Line {
     fn drop(&mut self) {
-        self.line.removeFromSuperlayer();
+        self.sheet.removeFromSuperlayer();
     }
 }
 

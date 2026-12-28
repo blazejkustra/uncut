@@ -55,3 +55,7 @@ uncut-engine = { workspace = true, features = ["test-support"] }
 uncut-model.workspace = true
 uncut-media = { workspace = true, features = ["test-support"] }
 uuid = { workspace = true, features = ["v4"] }
+
+[[test]]
+name = "playhead"
+harness = false
