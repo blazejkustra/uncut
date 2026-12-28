@@ -416,23 +416,20 @@ fn a_key_of_a_service_goes_in_and_never_shows() {
 }
 
 #[test]
-fn an_outside_agent_gets_its_setup_with_the_token_hidden() {
+fn each_outside_program_gets_one_command() {
     let mut app = App::film();
     at_page(&mut app, "Agent");
     let page = app.place("Agent");
     let page = crate::app::At(page.0 + 300.0, page.1);
     app.scroll(page, -2000);
-    assert!(app.find("Copy").is_none());
-    app.press("Let agents outside Uncut work on the open project");
-    app.scroll(page, -2000);
-    assert!(!app.says("sample-token-one"));
-    app.press("Show token");
-    assert!(app.says("sample-token-one"));
-    app.picture("settings-outside");
     assert!(app.says("claude mcp add --scope user uncut -- "));
-    app.press("Copy the command for Codex");
-    app.press("New token");
-    assert!(app.says("sample-token-two"));
+    app.picture("settings-outside");
+    app.press("Codex");
+    assert!(app.says("codex mcp add uncut -- "));
+    assert!(!app.says("claude mcp add"));
+    app.press("Claude Desktop");
+    assert!(app.says("mcpServers"));
+    app.picture("settings-outside-desktop");
 }
 
 #[test]

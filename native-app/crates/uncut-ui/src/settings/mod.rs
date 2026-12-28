@@ -6,11 +6,11 @@ mod allow_plugin;
 mod editing;
 mod environments;
 mod make_plugin;
+mod outside;
 mod plugins;
 mod programs;
 mod rows;
 mod shortcuts;
-mod without_window;
 
 use std::rc::Rc;
 
@@ -196,7 +196,6 @@ pub struct Settings {
     service: Option<(&'static str, Entity<InputState>)>,
     /// The outside program whose setup shows.
     client: usize,
-    shows_token: bool,
     /// The plugin that is on its way here. What it asks for opens when it is.
     wanted_plugin: Option<String>,
     /// The plugins from before one was added, whose id isn't known yet.
@@ -253,7 +252,6 @@ impl Settings {
             keys: Keys::default(),
             service: None,
             client: 0,
-            shows_token: false,
             wanted_plugin: None,
             known_plugins: None,
             shows_guide: false,
@@ -275,7 +273,6 @@ impl Settings {
         self.wanted_plugin = None;
         self.renamed = None;
         self.shows_guide = false;
-        self.shows_token = false;
         self.scroll.set_offset(point(px(0.0), px(0.0)));
         self.seek("", window, cx);
         cx.notify();

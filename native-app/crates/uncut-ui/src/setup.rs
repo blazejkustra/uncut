@@ -201,8 +201,6 @@ pub struct Usage {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OutsideAgents {
     pub are_let_in: bool,
-    pub url: String,
-    pub token: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -304,7 +302,6 @@ pub enum SetupOrder {
     SendUsage(bool),
     SendCrashes(bool),
     LetIn(bool),
-    NewToken,
     Environment(EnvironmentOrder),
     /// Copies one of the catalog here. Nothing of it runs yet.
     GetPlugin(String),

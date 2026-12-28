@@ -9,7 +9,7 @@ use serde_json::Value;
 use tokio::time::{Instant, sleep};
 use uncut_media::trouble;
 use uncut_server::outside::{
-    Forward, Gateway, ROUTE, folder_asked_for, not_open_here, port, project_asked_for, refusal,
+    Forward, Gateway, folder_asked_for, not_open_here, port, project_asked_for, refusal,
     tool_answer,
 };
 use uncut_ui::routing::Wish;
@@ -54,21 +54,10 @@ impl Mac {
         self.show_door(None);
     }
 
-    pub(super) fn renew_token(&self) {
-        let renewed = self.0.door.new_token();
-        if let Err(error) = &renewed {
-            let problem = format!("There is no new token: {}.", trouble::reason(error));
-            self.change(|state| state.problem = Some(Problem::new(problem)));
-        } else if self.0.door.is_open() {
-            self.open_door();
-        }
-    }
-
     fn close_door(&self) {
         drop(self.gateway().take());
     }
 
-    /// Also with another token than before.
     fn open_door(&self) {
         self.close_door();
         let mac = self.clone();
@@ -86,18 +75,11 @@ impl Mac {
         });
     }
 
-    /// The token is made the first time somebody lets them in.
     fn show_door(&self, problem: Option<String>) {
         let are_let_in = self.0.door.is_open();
-        let port = self.gateway().as_ref().map_or_else(port, Gateway::port);
-        let token = are_let_in.then(|| self.0.door.token().ok()).flatten();
         self.change(|state| {
             state.problem = problem.map(Problem::new);
-            state.outside = Some(OutsideAgents {
-                are_let_in,
-                url: format!("http://127.0.0.1:{port}{ROUTE}"),
-                token: token.unwrap_or_default(),
-            });
+            state.outside = Some(OutsideAgents { are_let_in });
         });
     }
 

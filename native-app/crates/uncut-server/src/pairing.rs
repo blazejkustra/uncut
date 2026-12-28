@@ -54,14 +54,6 @@ pub(crate) fn load_or_make_token(file: &Path) -> io::Result<String> {
     }
 }
 
-/// Another token in the place of the one in `file`.
-pub(crate) fn renew_token(file: &Path) -> io::Result<String> {
-    match fs::remove_file(file) {
-        Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
-        _ => load_or_make_token(file),
-    }
-}
-
 /// Never writes over a file, or through a link, that is there by now.
 fn make_token(file: &Path) -> io::Result<String> {
     let mut bytes = [0; TOKEN_BYTES];

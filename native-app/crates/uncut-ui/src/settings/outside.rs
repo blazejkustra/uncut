@@ -1,56 +1,118 @@
-//! Commands that give Uncut's tools to an agent in a terminal, also while Uncut is closed.
+//! Agents of other programs: whether they may work in the open project, and what gives them Uncut's
+//! tools.
 
 use std::path::Path;
 
 use gpui::{
-    ClipboardItem, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px,
+    ClipboardItem, Context, InteractiveElement as _, IntoElement as _, ParentElement as _, Role,
+    SharedString, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 
-use super::agent::command_box;
-use super::rows::{Row, free};
-use crate::parts::{Button, words};
+use super::Settings;
+use super::rows::{Group, Row, free, row};
+use crate::parts::{Button, Look as _, Segments, Switch, words};
+use crate::setup::{OutsideAgents, SetupOrder, order};
 use crate::theme;
 
-const NAME: &str = "Work with Uncut closed";
-const HOW: &str = "Run one of these in a terminal. A project that is open in Uncut is still worked \
-                   on here, with the switch above on.";
-const REFUSED: &str = "Without a window, exports, large edits, paid generation and screen recording \
-                       are refused. To allow a kind, add for example --allow export,edit at the end.";
-
-pub(super) fn commands() -> Row {
-    let program = std::env::current_exe().unwrap_or_default();
-    let claude = format!("claude mcp add --scope user uncut -- {}", run(&program));
-    let codex = format!("codex mcp add uncut -- {}", run(&program));
-    let view = div()
-        .py(px(6.0))
-        .flex()
-        .flex_col()
-        .gap(px(8.0))
-        .child(words(NAME, theme::BODY, theme::TEXT))
-        .child(words(HOW, theme::SMALL, theme::TEXT_2).whitespace_normal())
-        .child(command("Claude Code", claude))
-        .child(command("Codex", codex))
-        .child(words(REFUSED, theme::SMALL, theme::TEXT_2).whitespace_normal());
-    let found_by = "mcp terminal claude codex allow export headless";
-    free(NAME, found_by, view.into_any_element())
+struct Client {
+    name: &'static str,
+    /// Where the text goes.
+    how: &'static str,
+    text: fn(&Path) -> String,
 }
 
-fn command(client: &'static str, text: String) -> impl gpui::IntoElement {
-    let whole = text.clone();
-    let copy = Button::secondary(SharedString::from(format!("copy {client}")), "Copy")
-        .named(format!("Copy the command for {client}"))
-        .on_press(move |_, window, cx| {
+const CLIENTS: [Client; 4] = [
+    Client {
+        name: "Claude Code",
+        how: "Run this in a terminal. If it says that uncut already exists, run claude mcp remove \
+              --scope user uncut first.",
+        text: |program| format!("claude mcp add --scope user uncut -- {}", run(program)),
+    },
+    Client {
+        name: "Codex",
+        how: "Run this in a terminal.",
+        text: |program| format!("codex mcp add uncut -- {}", run(program)),
+    },
+    Client {
+        name: "Claude Desktop",
+        how: "Add this in Settings, Developer, Edit Config, then restart Claude.",
+        text: in_json,
+    },
+    Client {
+        name: "Cursor",
+        how: "Add this to ~/.cursor/mcp.json.",
+        text: in_json,
+    },
+];
+
+const CLOSED: &str = "This works with Uncut closed too. Exports, large edits, paid generation and \
+                      screen recording need your yes in the command then: add for example \
+                      --allow export,edit after mcp.";
+
+impl Settings {
+    pub(super) fn outside(&self, outside: &OutsideAgents, cx: &Context<Self>) -> Group {
+        let name = "Let agents outside Uncut work on the open project";
+        let lets_in = Switch::new("let-in", name, outside.are_let_in, |on, _, cx| {
+            order(SetupOrder::LetIn(on), cx);
+        });
+        let about = "From this Mac alone. Large changes still wait for your yes in the chat.";
+        let rows = vec![row(name, about, lets_in), self.command(cx)];
+        Group::new("Outside agents", rows)
+    }
+
+    fn command(&self, cx: &Context<Self>) -> Row {
+        let client = &CLIENTS[self.client];
+        let view = cx.entity();
+        let names = CLIENTS
+            .iter()
+            .map(|it| (it.name.into(), SharedString::default()));
+        let clients = Segments::new("clients", "Program", names, self.client, {
+            move |index, _, cx| {
+                view.update(cx, |this, cx| {
+                    this.client = index;
+                    cx.notify();
+                });
+            }
+        });
+        let program = std::env::current_exe().unwrap_or_default();
+        let text = SharedString::from((client.text)(&program));
+        let whole = text.to_string();
+        let copy = Button::secondary("copy-setup", "Copy").on_press(move |_, window, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(whole.clone()));
             window.refresh();
         });
-    div()
-        .flex()
-        .flex_col()
-        .items_start()
-        .gap(px(6.0))
-        .child(words(client, theme::SMALL, theme::TEXT))
-        .child(command_box(client, text.into()).w_full())
-        .child(copy)
+        let code = words(text.clone(), theme::SMALL, theme::TEXT)
+            .id("setup-text")
+            .role(Role::Label)
+            .aria_label(text)
+            .code()
+            .w_full()
+            .whitespace_normal()
+            .p(px(10.0))
+            .rounded(theme::RADIUS_CONTROL)
+            .bg(theme::LANE);
+        let small = |text| words(text, theme::SMALL, theme::TEXT_2).whitespace_normal();
+        let view = div()
+            .pt(px(6.0))
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(px(8.0))
+            .child(clients)
+            .child(small(client.how))
+            .child(code)
+            .child(copy)
+            .child(small(CLOSED));
+        let found_by = "mcp terminal claude codex cursor allow export headless closed";
+        free("Program", found_by, view.into_any_element())
+    }
+}
+
+fn in_json(program: &Path) -> String {
+    let servers = serde_json::json!({ "mcpServers": { "uncut": {
+        "command": program.display().to_string(), "args": ["mcp"],
+    } } });
+    serde_json::to_string_pretty(&servers).unwrap_or_default()
 }
 
 fn run(program: &Path) -> String {

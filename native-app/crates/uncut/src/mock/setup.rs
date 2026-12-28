@@ -186,11 +186,7 @@ impl Mac {
                 are_crashes_sent: false,
                 locked: Some("This build has nowhere to send it to.".to_string()),
             },
-            outside: Some(OutsideAgents {
-                are_let_in: false,
-                url: "http://127.0.0.1:47310/mcp".to_string(),
-                token: "sample-token-one".to_string(),
-            }),
+            outside: Some(OutsideAgents { are_let_in: false }),
             plugins: plugins(),
             made_plugin: None,
             problem: None,
@@ -291,11 +287,6 @@ impl Setup for Mac {
                 }
             }),
             SetupOrder::Environment(_) => {}
-            SetupOrder::NewToken => self.change(|state| {
-                if let Some(outside) = &mut state.outside {
-                    outside.token = "sample-token-two".to_string();
-                }
-            }),
             SetupOrder::GetPlugin(id) => self.get(id),
             SetupOrder::InstallPlugin { source, .. } => self.change(|state| {
                 state.problem = Some(Problem::new(format!("There is no plugin at {source}.")));

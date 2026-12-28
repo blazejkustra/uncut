@@ -78,9 +78,7 @@ fn let_in(app: &mut App, port: u16, data: &Path) -> Agent {
         (40.0..540.0).contains(&middle(&at).1)
     });
     app.press(SWITCH);
-    app.until("open", |app| {
-        app.says(&format!("http://127.0.0.1:{port}/mcp"))
-    });
+    app.until("open", |_| TcpStream::connect(("127.0.0.1", port)).is_ok());
     app.picture("outside-settings");
     app.key("escape");
     let token = std::fs::read_to_string(data.join("external-mcp-token")).unwrap();

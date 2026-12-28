@@ -544,7 +544,6 @@ impl Setup for Mac {
             }),
             SetupOrder::Environment(order) => self.order_environment(order),
             SetupOrder::LetIn(lets_in) => self.let_in(lets_in),
-            SetupOrder::NewToken => self.renew_token(),
         }
     }
 }

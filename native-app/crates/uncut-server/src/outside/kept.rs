@@ -6,7 +6,7 @@ use std::{fs, io};
 use serde_json::{Value, json};
 use uncut_store::write_atomic;
 
-use crate::pairing::{load_or_make_token, renew_token};
+use crate::pairing::load_or_make_token;
 
 const TOKEN_FILE: &str = "external-mcp-token";
 const SETTINGS_FILE: &str = "external-mcp.json";
@@ -39,10 +39,5 @@ impl OutsideDoor {
     /// Made the first time.
     pub fn token(&self) -> io::Result<String> {
         load_or_make_token(&self.folder.join(TOKEN_FILE))
-    }
-
-    /// The one before opens nothing any more.
-    pub fn new_token(&self) -> io::Result<String> {
-        renew_token(&self.folder.join(TOKEN_FILE))
     }
 }
