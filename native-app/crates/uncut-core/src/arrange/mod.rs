@@ -22,7 +22,7 @@ pub use gaps::{Placement, gap_ops, shift_main_items};
 pub(crate) use gaps::{clear_transition, keep_places, pass_on_gaps, update_item};
 pub(crate) use make_room::move_away;
 pub use retime::retime_set;
-pub(crate) use round::{Taken, has_same_ramp};
+pub(crate) use round::{Taken, has_same_ramp, is_timed_alike};
 pub(crate) use spans::link_set;
 
 use crate::edit::{EditError, apply_unchecked};

@@ -15,6 +15,7 @@ use uncut_core::transcript::{
     CaptionsAsked, CutWords, FillerKind, Speech, TextCutRequest, Transcribed, Transcript,
     fillers_of,
 };
+use uncut_model::timeline::main_end;
 use uncut_model::{
     CaptionMode, Edge, Item, ItemType, JsonField, Modules, Op, Project, validate_project,
 };
@@ -414,12 +415,17 @@ fn captions_grow_with_the_film_until_they_are_trimmed() {
             assert!(within.contains(&card.from) && within.contains(&card.to));
         }
         let shorter = after(&trimmed, &shorten.plan.ops);
-        assert_eq!(captions(&shorter)[0], block);
+        let end = |item: &Item| item.start.unwrap() + item.duration;
+        let left = &captions(&shorter)[0];
+        assert_eq!(
+            (left.start, end(left)),
+            (block.start, end(&block).min(270.0))
+        );
     }
 }
 
 #[test]
-fn split_captions_have_the_words_of_each_half_and_are_joined_when_remade() {
+fn split_captions_have_the_words_of_each_half_and_stay_split_when_remade() {
     let desk = made_over_all();
     let lane = captions(&desk).remove(0);
     let all = texts(&desk, &lane);
@@ -465,12 +471,92 @@ fn split_captions_have_the_words_of_each_half_and_are_joined_when_remade() {
     let remade = halved
         .make_all_captions(&transcribed(), &asked(), None)
         .unwrap();
-    let joined = after(&halved, &remade.plan.ops);
-    let [lane] = &captions(&joined)[..] else {
-        panic!("one captions item");
+    assert_eq!(after(&halved, &remade.plan.ops).project(), halved.project());
+}
+
+/// Captions in pieces that end at these frames, the second of which has keys.
+fn in_pieces(ends: &[f64]) -> Desk {
+    let mut desk = made_over_all();
+    for end in ends {
+        let last = captions(&desk).pop().unwrap();
+        let split = desk.split(&[last.id], *end).unwrap();
+        desk = after(&desk, &split.plan.ops);
+    }
+    let second = &captions(&desk)[1];
+    let last_frame = second.duration - 1.0;
+    let keys = json!([{ "frame": 0, "y": 900 }, { "frame": last_frame, "y": 200 }]);
+    let keyed = json!({ "op": "update_item", "item": second.id, "set": { "keys": keys } });
+    after(&desk, &[Op::from_value(keyed).unwrap()])
+}
+
+fn places(desk: &Desk) -> Vec<(f64, f64)> {
+    let pieces = captions(desk).into_iter();
+    pieces
+        .map(|piece| (piece.start.unwrap(), piece.duration))
+        .collect()
+}
+
+#[test]
+fn pieces_of_captions_stay_with_their_words() {
+    let desk = in_pieces(&[150.0, 220.0]);
+    let said = |desk: &Desk, piece: usize| -> Vec<String> {
+        let texts = texts(desk, &captions(desk)[piece]).into_iter();
+        texts.map(|(_, text)| text).collect()
     };
-    assert_eq!((lane.duration, lane.covers_main), (300.0, Some(true)));
-    assert!(texts(&joined, lane)[0].1.starts_with("Hello hm"));
+    let key_frames = |desk: &Desk| -> Vec<f64> {
+        let keys = captions(desk).swap_remove(1).keys.unwrap();
+        keys.iter().map(|key| key.frame).collect()
+    };
+    assert_eq!(places(&desk), [(0.0, 150.0), (150.0, 70.0), (220.0, 80.0)]);
+
+    let trim = desk.trim("a", Edge::End, -30.0, None).unwrap();
+    let trimmed = after(&desk, &trim.plan.ops);
+    assert_eq!(
+        places(&trimmed),
+        [(0.0, 120.0), (120.0, 70.0), (190.0, 80.0)]
+    );
+    assert_eq!(said(&trimmed, 1), said(&desk, 1));
+    assert_eq!(key_frames(&trimmed), [0.0, 69.0]);
+
+    let deleted = desk.delete_closing_up(&["a".to_owned()]).unwrap();
+    let deleted = after(&desk, &deleted.ops);
+    assert_eq!(places(&deleted), [(0.0, 70.0), (70.0, 80.0)]);
+    assert_eq!(
+        texts(&deleted, &captions(&deleted)[0]).len(),
+        said(&desk, 1).len()
+    );
+
+    let faster = desk.set_speed("b", 2.0, None).unwrap();
+    let faster = after(&desk, &faster.plan.ops);
+    assert_eq!(
+        places(&faster),
+        [(0.0, 150.0), (150.0, 35.0), (185.0, 40.0)]
+    );
+    assert_eq!(key_frames(&faster), [0.0, 35.0]);
+
+    let words = [CutWords {
+        from: 0.0,
+        to: 0.0,
+        clip: Some("b".to_owned()),
+    }];
+    let request = TextCutRequest {
+        words: words.to_vec(),
+        ..TextCutRequest::default()
+    };
+    let cut = desk.cut_text("two", &speech(), &request).unwrap();
+    let cut = Desk::new(cut.project);
+    let gone = main_end(desk.project()) - main_end(cut.project());
+    assert!(gone > 0.0);
+    assert_eq!(
+        places(&cut),
+        [(0.0, 150.0), (150.0, 70.0 - gone), (220.0 - gone, 80.0)]
+    );
+
+    let remade = trimmed
+        .make_all_captions(&transcribed(), &asked(), None)
+        .unwrap();
+    let remade = after(&trimmed, &remade.plan.ops);
+    assert_eq!(captions(&remade), captions(&trimmed));
 }
 
 /// A talk without a pause or a full stop, captioned, whose first 60 frames are locked.

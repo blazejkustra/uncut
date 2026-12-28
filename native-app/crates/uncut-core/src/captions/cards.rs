@@ -10,7 +10,7 @@ use super::cover::covers_film;
 use super::on_one_line;
 use super::settings::CaptionSettings;
 use super::sources::sources_in;
-use crate::transcript::{HeardWord, Transcripts, words_in, words_on_main};
+use crate::transcript::{HeardWord, Transcripts, begins_after_fillers, words_in, words_on_main};
 
 /// How long a card stays after its last word, in seconds.
 const HOLD_SECONDS: f64 = 0.3;
@@ -193,37 +193,19 @@ impl<'a> Texts<'a> {
             return None;
         }
         let text = on_one_line(&without_marks(correction.unwrap_or(&word.text)));
-        let text = if correction.is_none() && self.lost_its_capital(index) {
-            with_capital(&text)
-        } else {
-            text
-        };
+        let gone = |place: usize| self.gone_filler(place);
+        let capital = begins_after_fillers(&text, index, gone).filter(|_| correction.is_none());
+        let text = capital.unwrap_or(text);
         (!text.is_empty()).then_some(text)
     }
 
-    /// Whether the fillers before a word began its sentence and don't show any more.
-    fn lost_its_capital(&self, index: usize) -> bool {
-        let words = self.item.words.as_deref().unwrap_or_default();
-        let hides_fillers = self.item.hide_fillers == Some(true);
-        let is_gone = |place: &usize| {
-            words[*place].filler == Some(true)
-                && !self.corrections.contains_key(place)
-                && (hides_fillers || !self.heard.contains(place))
-        };
-        let mut gone = (0..index).rev().take_while(is_gone);
-        gone.any(|place| {
-            words[place]
-                .text
-                .trim_start()
-                .starts_with(char::is_uppercase)
-        })
+    /// The text of a filler that doesn't show any more.
+    fn gone_filler(&self, place: usize) -> Option<&'a str> {
+        let word = self.item.words.as_ref()?.get(place)?;
+        let is_gone = self.item.hide_fillers == Some(true) || !self.heard.contains(&place);
+        let is_gone = is_gone && !self.corrections.contains_key(&place);
+        (word.filler == Some(true) && is_gone).then_some(&*word.text)
     }
-}
-
-fn with_capital(text: &str) -> String {
-    let mut letters = text.chars();
-    let first = letters.next().into_iter().flat_map(char::to_uppercase);
-    first.chain(letters).collect()
 }
 
 /// The text without anything that would be read as markup.

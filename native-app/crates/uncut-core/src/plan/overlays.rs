@@ -86,8 +86,8 @@ impl OverlayMove {
 impl Desk {
     /// The plan with the moves that keep what lies over the footage at its moment of it, when the
     /// plan changes the times of main clips. What has no room on its track goes to another one.
-    /// Captions, what is linked to a main clip and what is locked stay, and so does a sound track
-    /// whose sounds would land on others.
+    /// What is linked to a main clip and what is locked stay, and so does a sound track whose sounds
+    /// would land on others. Captions go along with any edit, so they aren't in the plan.
     pub fn with_overlays(&self, plan: Plan) -> Plan {
         self.following(plan).plan
     }

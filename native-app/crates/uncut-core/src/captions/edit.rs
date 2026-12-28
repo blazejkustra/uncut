@@ -251,7 +251,7 @@ impl Changes<'_> {
         }
         let duration = film_end(project, self.item.any_track == Some(true));
         let cover = |set: Fields| {
-            from_the_start(set, &[self.item])
+            from_the_start(set, self.item)
                 .number("duration", duration)
                 .flag("coversMain", true)
         };

@@ -93,6 +93,22 @@ pub fn fillers_of(transcript: &Transcript) -> Vec<Filler> {
     fillers
 }
 
+/// The text of a word whose sentence began with a filler that is gone, now with a capital. `gone` has
+/// the text of a filler that isn't there any more, by its place in the transcript.
+pub fn begins_after_fillers<'a>(
+    text: &str,
+    index: usize,
+    gone: impl Fn(usize) -> Option<&'a str>,
+) -> Option<String> {
+    let has_capital = |text: &str| text.trim_start().starts_with(char::is_uppercase);
+    if !(0..index).rev().map_while(gone).any(has_capital) {
+        return None;
+    }
+    let mut letters = text.chars();
+    let first = letters.next().into_iter().flat_map(char::to_uppercase);
+    Some(first.chain(letters).collect())
+}
+
 /// The places of the words that are hesitations.
 pub(crate) fn hesitations_in(transcript: &Transcript) -> HashSet<usize> {
     let fillers = fillers_of(transcript);

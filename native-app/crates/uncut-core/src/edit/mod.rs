@@ -28,6 +28,7 @@ pub(crate) use cut_keys::keys_without;
 pub use inert::{ignored_places, inert_field_problem};
 pub(crate) use ops::uses_media;
 pub use section_plans::{SectionPlan, lock_around, lock_rest, mark_section, remove_section};
+pub(crate) use sections::section_problem;
 pub(crate) use slice::try_slice;
 pub use slice::{FrameRange, slice_project};
 pub use turns::{
@@ -181,7 +182,7 @@ fn invalid(problems: Vec<Problem>) -> EditError {
 }
 
 fn check_locks(before: &Arc<Project>, after: &Arc<Project>, actor: Actor) -> Result<(), EditError> {
-    if let Some(problem) = sections::section_problem(before, after, actor)? {
+    if let Some(problem) = section_problem(before, after, actor)? {
         let message = "The edit would change a locked section";
         return Err(EditError::with(message, vec![problem]));
     }

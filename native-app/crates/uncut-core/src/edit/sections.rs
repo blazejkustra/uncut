@@ -43,7 +43,7 @@ const IN_CARDS: [&str; 5] = ["source", "words", "edits", "breaks", "coversMain"]
 
 /// What an edit did to a section the user locked. Nobody may change what plays there, and an agent
 /// may neither unlock it nor change what it plays through.
-pub(super) fn section_problem(
+pub(crate) fn section_problem(
     before: &Arc<Project>,
     after: &Arc<Project>,
     actor: Actor,

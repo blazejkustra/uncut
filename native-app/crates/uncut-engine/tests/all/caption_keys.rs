@@ -117,8 +117,7 @@ fn keys_move_and_fade_captions_through_trims_splits_and_a_remake() {
     let speech = Speech::of(Transcript::from_analysis(&found).unwrap());
     let request = CaptionsRequest::new("voice".to_owned());
     let remade = halved.make_captions(&speech, &request).unwrap();
-    let joined = after(&halved, &remade.plan.ops);
-    assert_eq!(joined.project().tracks[0].items.len(), 1);
-    assert_alike(&seen(&mut grabber, &joined, &frames), &whole, "remade");
-    assert_eq!(seen(&mut grabber, &joined, &[5]), [Some(before)]);
+    let remade = after(&halved, &remade.plan.ops);
+    assert_eq!(remade.project().tracks[0].items.len(), 2);
+    assert_alike(&seen(&mut grabber, &remade, &frames), &whole, "remade");
 }

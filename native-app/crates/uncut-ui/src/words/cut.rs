@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use gpui::{Context, Window};
-use uncut_core::captions::CAPTION_STYLES;
+use uncut_core::captions::{CAPTION_STYLES, RemadePieces};
 use uncut_core::plan::Desk;
 use uncut_core::transcript::{CaptionsAsked, Transcribed, TranscriptCut};
 use uncut_model::Id;
@@ -113,6 +113,17 @@ impl Words {
             window,
             cx,
         );
+    }
+
+    /// What becomes of the pieces of the captions when they are made again.
+    pub fn pieces_to_remake(&self, cx: &gpui::App) -> RemadePieces {
+        let board = self.session.read(cx).kept_board();
+        let transcribed = self.analyses.read(cx).transcribed();
+        let pieces = board.map(|board| {
+            let scope = self.scope.as_ref();
+            board.desk().pieces_to_remake(transcribed, scope)
+        });
+        pieces.unwrap_or_default()
     }
 
     /// Plans on the project as it is once the sound has been measured.

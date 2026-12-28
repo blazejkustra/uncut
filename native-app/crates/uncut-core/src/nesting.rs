@@ -12,6 +12,9 @@ use uncut_model::{Frame, Id, Item, ItemType, JsonField, Project, Track};
 use crate::edit::{EditError, FrameRange, try_slice};
 use crate::source::media_of;
 
+/// Stands between the id of a sequence item and that of an item it plays.
+pub(crate) const NESTED: &str = "--";
+
 /// The project with every sequence item replaced by what it plays: its main items on Main, its other
 /// tracks beside Main. The ids of all these begin with the item's. The same project without sequences.
 /// Refused only when ids repeat, as they do in no valid project.
@@ -197,7 +200,7 @@ fn beside_main(track: &Track, owner: &str, start: Frame) -> Track {
 }
 
 fn inner_id(owner: &str, id: &str) -> Id {
-    format!("{owner}--{id}")
+    format!("{owner}{NESTED}{id}")
 }
 
 fn with_inner_ids(item: &Item, owner: &str) -> Item {

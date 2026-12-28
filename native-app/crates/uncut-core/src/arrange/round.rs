@@ -187,7 +187,7 @@ pub fn has_same_ramp(one: &Item, other: &Item) -> bool {
     text(one) == text(other)
 }
 
-fn is_timed_alike(one: &Item, other: &Item) -> bool {
+pub fn is_timed_alike(one: &Item, other: &Item) -> bool {
     in_frame(one) == in_frame(other)
         && one.duration == other.duration
         && speed_of(one) == speed_of(other)

@@ -5,7 +5,9 @@ use std::ops::Range;
 
 use gpui::SharedString;
 use uncut_core::plan::Desk;
-use uncut_core::transcript::{FillerKind, HeardWord, HeardWords, TranscriptScope};
+use uncut_core::transcript::{
+    FillerKind, HeardWord, HeardWords, TranscriptScope, begins_after_fillers,
+};
 use uncut_model::{Id, Item, Project};
 
 use crate::analyses::{Analyses, Spoken};
@@ -106,6 +108,7 @@ impl Page {
         let mut blocks = blocks_of(desk, scope);
         let said = heard.on_timeline(desk.project(), scope);
         let transcribed = analyses.transcribed();
+        let heard: HashSet<_> = said.iter().map(|word| (word.media, word.index)).collect();
         let mut by_item: HashMap<&str, Vec<&HeardWord>> = HashMap::new();
         for word in &said {
             by_item.entry(word.clip).or_default().push(word);
@@ -121,6 +124,15 @@ impl Page {
             };
             for (place, word) in own.iter().enumerate() {
                 let text = speech.and_then(|it| it.transcript.words.get(word.index));
+                let text = text.map_or("", |word| word.text.trim());
+                let gone = |place: usize| {
+                    let filler = marks?.fillers.get(&place)?;
+                    let is_gone =
+                        *filler == FillerKind::Hesitation && !heard.contains(&(word.media, place));
+                    let words = &speech?.transcript.words;
+                    is_gone.then(|| words[place].text.as_str())
+                };
+                let capital = begins_after_fillers(text, word.index, gone);
                 let next = own.get(place + 1).map(|word| word.index);
                 let pause = marks.and_then(|it| it.pauses.get(&word.index).copied());
                 words.push(Word {
@@ -129,7 +141,7 @@ impl Page {
                     index: word.index,
                     from: word.from,
                     to: word.to,
-                    text: text.map_or("", |word| word.text.trim()).to_string().into(),
+                    text: capital.unwrap_or_else(|| text.to_string()).into(),
                     filler: marks.and_then(|it| it.fillers.get(&word.index).copied()),
                     pause: pause.filter(|_| next == Some(word.index + 1)),
                 });

@@ -11,7 +11,7 @@ use crate::properties::seek;
 use crate::real::clips;
 use crate::settings::at_page;
 use crate::studio::named;
-use crate::talk::{Talk, revision};
+use crate::talk::{SAID, Talk, answer, revision, text};
 
 const STYLES: [&str; 8] = [
     "Box",
@@ -136,13 +136,20 @@ fn new_captions_get_the_style_chosen_in_the_settings() {
     assert_eq!(item(&mut app)["style"], made);
 }
 
-fn captions_ends(app: &mut App) -> Vec<f64> {
+fn captions_spans(app: &mut App) -> Vec<(f64, f64)> {
     let state = app.state();
     let lanes = state["lanes"].as_array().unwrap().iter();
     let clips = lanes.flat_map(|lane| lane["clips"].as_array().cloned().unwrap_or_default());
     let captions = clips.filter(|clip| clip["kind"] == "captions");
-    let end = |clip: Value| clip["start"].as_f64().unwrap() + clip["duration"].as_f64().unwrap();
-    captions.map(end).collect()
+    let of = |clip: &Value, field: &str| clip[field].as_f64().unwrap();
+    captions
+        .map(|clip| (of(&clip, "start"), of(&clip, "duration")))
+        .collect()
+}
+
+fn captions_ends(app: &mut App) -> Vec<f64> {
+    let spans = captions_spans(app).into_iter();
+    spans.map(|(start, duration)| start + duration).collect()
 }
 
 #[test]
@@ -171,6 +178,52 @@ fn chosen_captions_alone_are_split_and_shortened() {
     app.key("cmd+z");
     app.key("cmd+z");
     app.until("whole", |app| captions_ends(app) == [240.0]);
+}
+
+fn film_end(app: &mut App) -> f64 {
+    let last = clips(app, "V1").pop().unwrap();
+    last["start"].as_f64().unwrap() + last["duration"].as_f64().unwrap()
+}
+
+#[test]
+fn split_captions_stay_with_their_words_when_a_clip_goes_and_when_remade() {
+    let talk = Talk::new();
+    let mut said = SAID.map(|(text, from, to)| (text.to_string(), from, to));
+    said[0].0 = "Um,".to_string();
+    said[1].0 = "ducking".to_string();
+    fs::write(talk.tool("answer.json"), answer(&said).to_string()).unwrap();
+    let mut app = talk.read();
+    app.press("Remove fillers");
+    app.until("a capital", |app| {
+        text(app).starts_with("Ducking welcome to")
+    });
+    make(&mut app);
+    let end = captions_ends(&mut app)[0];
+    seek(&mut app, "3");
+    let first = app.on_lane("V1", 40.0);
+    app.click(first);
+    app.key("cmd+b");
+    app.until("two clips", |app| clips(app, "V1").len() >= 2);
+    select(&mut app);
+    seek(&mut app, "5");
+    app.key("cmd+b");
+    app.until("two halves", |app| captions_ends(app) == [150.0, end]);
+    app.picture("captions-pieces");
+    app.click(first);
+    app.key("shift+delete");
+    app.until("without the clip", |app| film_end(app) < end);
+    let gone = end - film_end(&mut app);
+    assert!(gone > 80.0, "{gone} frames went");
+    assert_eq!(captions_ends(&mut app), [150.0 - gone, end - gone]);
+    app.picture("captions-pieces-moved");
+    let pieces = captions_spans(&mut app);
+    app.press("Transcript");
+    app.press("Remake captions");
+    app.picture("captions-pieces-remake");
+    assert!(app.says("The 2 pieces stay where they are, with their keys."));
+    app.press("Remake");
+    app.wait();
+    assert_eq!(captions_spans(&mut app), pieces);
 }
 
 #[test]

@@ -46,7 +46,23 @@ pub struct MadeCaptions {
     pub fixes_dropped: usize,
 }
 
+/// What becomes of the pieces that captions were split into when they are made again.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RemadePieces {
+    /// They stay over their part of the film.
+    pub kept: usize,
+    /// They overlap others, which take their words. Their place and their keys are lost.
+    pub joined: usize,
+}
+
+/// Captions that are made again.
+struct Lanes<'a> {
+    kept: Vec<Spot<'a>>,
+    joined: Vec<Spot<'a>>,
+}
+
 /// What captions are made of.
+#[derive(Clone)]
 struct Material<'a> {
     media: &'a Media,
     words: Vec<CaptionWord>,
@@ -88,16 +104,10 @@ impl Desk {
         let materials = materials
             .map(|(media, speech)| self.caption_material(media, speech, request))
             .collect::<Planned<Vec<_>>>()?;
-        let is_of = |spot: &Spot, material: &Material| {
-            let captioned = spot.item.captioned_media();
-            captioned.contains(&material.media.id.as_str())
-        };
-        let own = self.spots();
-        let own: Vec<_> = own
-            .filter(|spot| materials.iter().any(|material| is_of(spot, material)))
-            .collect();
-        if let Some((lane, others)) = own.split_first() {
-            return self.remake_captions(lane, others, materials, request);
+        let media = materials.iter().map(|material| &material.media.id);
+        let lanes = self.lanes_of(&media.collect::<Vec<_>>());
+        if !lanes.kept.is_empty() {
+            return self.remake_captions(&lanes, materials, request);
         }
         match self.lane_to_join(&materials, request) {
             Some(lane) => self.join_captions(&lane, materials, request),
@@ -206,16 +216,55 @@ impl Desk {
         self.spots().any(|spot| plays_media(spot.item, media))
     }
 
-    /// Makes captions again, and takes the others away: their words go into the first.
+    /// The captions of some media: the pieces of one lane, and those in the way of these.
+    fn lanes_of(&self, media: &[&Id]) -> Lanes<'_> {
+        let is_own = |spot: &Spot| {
+            let captioned = spot.item.captioned_media();
+            media
+                .iter()
+                .any(|media| captioned.contains(&media.as_str()))
+        };
+        let mut lanes = Lanes {
+            kept: Vec::new(),
+            joined: Vec::new(),
+        };
+        for spot in self.spots().filter(is_own) {
+            let is_in_the_way = |kept: &Spot| kept.start < spot.end() && spot.start < kept.end();
+            match lanes.kept.iter().any(is_in_the_way) {
+                true => lanes.joined.push(spot),
+                false => lanes.kept.push(spot),
+            }
+        }
+        lanes
+            .kept
+            .sort_by(|one, other| one.start.total_cmp(&other.start));
+        lanes
+    }
+
+    /// What becomes of the pieces of the captions when these media's are made again.
+    pub fn remade_pieces(&self, media: &[&Id]) -> RemadePieces {
+        let lanes = self.lanes_of(media);
+        let is_piece = |spot: &&Spot| spot.item.covers_main != Some(true);
+        let has_keys = |spot: &Spot| spot.item.keys.as_ref().is_some_and(|keys| !keys.is_empty());
+        let joined = lanes.joined.iter();
+        RemadePieces {
+            kept: lanes.kept.iter().filter(is_piece).count(),
+            joined: joined
+                .filter(|spot| is_piece(spot) || has_keys(spot))
+                .count(),
+        }
+    }
+
+    /// Makes captions again, each piece at its place. Those in the way of others go, and their words
+    /// into the ones that stay.
     fn remake_captions(
         &self,
-        lane: &Spot,
-        others: &[Spot],
+        lanes: &Lanes,
         materials: Vec<Material>,
         request: &CaptionsRequest,
     ) -> Planned<MadeCaptions> {
-        let mut own = std::iter::once(lane).chain(others);
-        if let Some(locked) = own.find(|spot| spot.is_locked()) {
+        let mut own = lanes.kept.iter().chain(&lanes.joined);
+        if let Some(locked) = own.clone().find(|spot| spot.is_locked()) {
             let captioned = locked.item.captioned_media();
             let mut made_of = materials.iter().map(|material| material.media);
             let media = made_of.find(|media| captioned.contains(&media.id.as_str()));
@@ -224,37 +273,36 @@ impl Desk {
                 media.map_or("The media", |media| &media.name)
             ));
         }
-        let old = std::iter::once(lane).chain(others);
-        let old = joined_halves(old.flat_map(|spot| sections_of(spot.item)));
         let words = materials.iter().map(|material| material.words.len()).sum();
         let lines = materials[0].lines.clone();
-        let (sections, fixes_dropped) = self.remade_sections(old, materials);
+        let old = joined_halves(own.by_ref().flat_map(|spot| sections_of(spot.item)));
+        let (_, fixes_dropped) = self.remade_sections(old, materials.clone());
         let summary = match fixes_dropped {
             0 => "Remake captions".to_owned(),
             1 => "Remake captions (1 fix dropped)".to_owned(),
             count => format!("Remake captions ({count} fixes dropped)"),
         };
-        let beside = others.iter().filter(|other| other.lane == lane.lane);
-        let halves: Vec<_> = std::iter::once(lane)
-            .chain(beside)
-            .map(|spot| &**spot.item)
-            .collect();
-        let mut ops = vec![self.lane_update(&halves, &sections, lines, request)];
-        ops.extend(
-            others
-                .iter()
-                .map(|other| DeleteItem::new(other.item.id.clone()).into()),
-        );
-        let mut left = others.chunk_by(|one, next| one.lane == next.lane);
-        let is_empty = |gone: &&[Spot]| gone[0].track.items.len() == gone.len();
-        ops.extend(
-            left.by_ref()
-                .filter(is_empty)
-                .map(|gone| DeleteTrack::new(gone[0].track.id.clone()).into()),
-        );
+        let is_whole = lanes.kept.len() == 1 && lanes.kept[0].item.covers_main == Some(true);
+        let mut ops = Vec::new();
+        for piece in &lanes.kept {
+            let joined = std::iter::once(piece).chain(&lanes.joined);
+            let mut old = joined_halves(joined.flat_map(|spot| sections_of(spot.item)));
+            for other in lanes.kept.iter().flat_map(|spot| sections_of(spot.item)) {
+                if old.iter().all(|known| known.source != other.source) {
+                    old.push(other);
+                }
+            }
+            let (sections, _) = self.remade_sections(old, materials.clone());
+            ops.push(self.lane_update(piece.item, is_whole, &sections, lines.clone(), request));
+        }
+        let joined = lanes.joined.iter();
+        ops.extend(joined.map(|gone| DeleteItem::new(gone.item.id.clone()).into()));
+        let left = lanes.joined.chunk_by(|one, next| one.lane == next.lane);
+        let emptied = left.filter(|gone| gone[0].track.items.len() == gone.len());
+        ops.extend(emptied.map(|gone| DeleteTrack::new(gone[0].track.id.clone()).into()));
         Ok(MadeCaptions {
             plan: Plan::new(ops, summary),
-            item: lane.item.id.clone(),
+            item: lanes.kept[0].item.id.clone(),
             is_remade: true,
             words,
             fixes_dropped,
@@ -298,9 +346,10 @@ impl Desk {
     ) -> Planned<MadeCaptions> {
         let words = materials.iter().map(|material| material.words.len()).sum();
         let lines = materials[0].lines.clone();
+        let is_whole = lane.item.covers_main == Some(true);
         let mut sections = sections_of(lane.item);
         sections.extend(materials.into_iter().map(Section::from));
-        let update = self.lane_update(&[lane.item], &sections, lines, request);
+        let update = self.lane_update(lane.item, is_whole, &sections, lines, request);
         Ok(MadeCaptions {
             plan: Plan::new(vec![update], "Make captions"),
             item: lane.item.id.clone(),
@@ -310,20 +359,25 @@ impl Desk {
         })
     }
 
+    /// `is_whole`: the captions are over the whole film, however long it is now. Others stay at their
+    /// place.
     fn lane_update(
         &self,
-        halves: &[&Item],
+        item: &Item,
+        is_whole: bool,
         sections: &[Section],
         lines: Object,
         request: &CaptionsRequest,
     ) -> Op {
-        let item = halves[0];
         let any_track = self.needs_any_track(sections);
-        let duration = film_end(self.project(), any_track);
         let had_any_track = item.any_track == Some(true);
-        let mut set = from_the_start(words_set(item, sections), halves)
-            .number("duration", duration)
-            .flag("coversMain", true)
+        let duration = film_end(self.project(), any_track);
+        let set = words_set(item, sections);
+        let mut set = set
+            .when(is_whole, |set| {
+                let set = from_the_start(set, item).number("duration", duration);
+                set.flag("coversMain", true)
+            })
             .when(any_track, |set| set.flag("anyTrack", true))
             .when(!any_track && had_any_track, |set| set.null("anyTrack"));
         if let Some(mode) = &request.mode {
@@ -335,7 +389,9 @@ impl Desk {
         {
             set = set
                 .value("style", Value::Object(fields.style))
-                .value("transform", Value::Object(fields.transform));
+                .when(is_whole, |set| {
+                    set.value("transform", Value::Object(fields.transform))
+                });
         }
         if request.lines.is_some() {
             let lines = with_lines(own_lines(item), lines);

@@ -4,7 +4,7 @@ use gpui::{
     Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, Role,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use uncut_core::captions::{CaptionStyle, MODES, mode_name};
+use uncut_core::captions::{CaptionStyle, MODES, RemadePieces, mode_name};
 
 use crate::desk::Models;
 use crate::parts::{Button, Look as _, Popups, Select, words};
@@ -78,18 +78,38 @@ fn row(name: &'static str, control: impl IntoElement) -> impl IntoElement {
         .child(control)
 }
 
+fn what_stays(pieces: RemadePieces) -> String {
+    let fixes = "Your fixes stay when the transcript is the same.".to_string();
+    let kept = match pieces.kept {
+        0 => None,
+        1 => Some("The captions stay over their part of the film.".to_string()),
+        count => Some(format!(
+            "The {count} pieces stay where they are, with their keys."
+        )),
+    };
+    let joined = match pieces.joined {
+        0 => None,
+        1 => Some("1 piece lies over another and joins it: its place and its keys go.".to_string()),
+        count => Some(format!(
+            "{count} pieces lie over others and join them: their places and their keys go."
+        )),
+    };
+    let sentences = [Some(fixes), kept, joined].into_iter().flatten();
+    sentences.collect::<Vec<_>>().join(" ")
+}
+
 impl Render for MakeCaptions {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let (title, label, says) = match self.is_remade {
             true => (
                 "Remake captions",
                 "Remake",
-                "Your fixes stay when the transcript is the same.",
+                what_stays(self.models.words.read(cx).pieces_to_remake(cx)),
             ),
             false => (
                 "Make captions",
                 "Make",
-                "They go on their own track, over every word that is read.",
+                "They go on their own track, over every word that is read.".to_string(),
             ),
         };
         let model = self.models.words.clone();
@@ -114,7 +134,10 @@ impl Render for MakeCaptions {
             .child(row("Words", self.mode(cx)))
             .child(row("Look", self.look(cx)))
             .child(
-                words(says, theme::SMALL, theme::TEXT_3)
+                words(says.clone(), theme::SMALL, theme::TEXT_3)
+                    .id("make-captions-says")
+                    .role(Role::Label)
+                    .aria_label(says)
                     .whitespace_normal()
                     .py(px(6.0)),
             )

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use uncut_model::timeline::{main_end, project_duration};
 use uncut_model::{Frame, Item, ItemType, Keyframe, Project, Track};
 
+use super::pieces::with_following_pieces;
 use crate::plan::box_keys::set_keys;
 use crate::plan::fields::Fields;
 
@@ -35,28 +36,20 @@ fn is_covering(item: &Item) -> bool {
 }
 
 /// Captions from the start of the film on, whose keys stay at the frames of the film they were at.
-/// `halves` are the parts they were split into, in the order of time.
-pub(super) fn from_the_start(set: Fields, halves: &[&Item]) -> Fields {
-    let mut keys: Vec<Keyframe> = Vec::new();
-    for half in halves {
-        let start = half.start.unwrap_or(0.0);
-        let moved = half.keys.iter().flatten().map(|key| Keyframe {
-            frame: key.frame + start,
-            ..key.clone()
-        });
-        let moved: Vec<_> = moved.collect();
-        keys.retain(|known| moved.iter().all(|key| key.frame != known.frame));
-        keys.extend(moved);
-    }
-    keys.sort_by(|one, other| one.frame.total_cmp(&other.frame));
-    let is_same = keys == halves[0].keys.as_deref().unwrap_or_default();
+pub(super) fn from_the_start(set: Fields, item: &Item) -> Fields {
+    let start = item.start.unwrap_or(0.0);
+    let keys = item.keys.iter().flatten().map(|key| Keyframe {
+        frame: key.frame + start,
+        ..key.clone()
+    });
+    let keys: Vec<_> = keys.collect();
     set.number("start", 0.0)
-        .when(!is_same, |set| set_keys(set, &keys))
+        .when(start != 0.0 && !keys.is_empty(), |set| set_keys(set, &keys))
 }
 
 /// The project after an edit, with captions that still cover the film as long as it is now. Those
-/// the edit made shorter than the film cover it no more.
-pub(crate) fn with_covering_captions(before: &Project, after: Project) -> Project {
+/// the edit made shorter than the film cover it no more, and pieces of captions stay with their words.
+pub(crate) fn with_covering_captions(before: &Arc<Project>, after: Project) -> Project {
     let mut changes = Vec::new();
     for (lane, track) in after.tracks.iter().enumerate() {
         for (index, item) in track.items.iter().enumerate() {
@@ -70,6 +63,7 @@ pub(crate) fn with_covering_captions(before: &Project, after: Project) -> Projec
     for (lane, index, item) in changes {
         Arc::make_mut(&mut after.tracks[lane]).items[index] = Arc::new(item);
     }
+    with_following_pieces(before, &mut after);
     after
 }
 

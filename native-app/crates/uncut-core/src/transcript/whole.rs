@@ -9,7 +9,7 @@ use super::heard::{HeardWord, words_in, words_on_main};
 use super::scope::{Speakers, TranscriptScope};
 use super::spans::count;
 use super::speech::Speech;
-use crate::captions::{CaptionsRequest, MadeCaptions};
+use crate::captions::{CaptionsRequest, MadeCaptions, RemadePieces};
 use crate::plan::{Desk, Plan, Planned, with_graphic_retime};
 use crate::source::media_of;
 
@@ -290,6 +290,17 @@ impl Desk {
         Ok(whole)
     }
 
+    /// What becomes of the pieces of the captions when all are made again.
+    pub fn pieces_to_remake(
+        &self,
+        transcribed: &Transcribed,
+        scope: Option<&TranscriptScope>,
+    ) -> RemadePieces {
+        let media = self.media_read(scope);
+        let spoken = spoken_of(&media, transcribed).into_iter();
+        self.remade_pieces(&spoken.map(|(media, _)| media).collect::<Vec<_>>())
+    }
+
     /// Makes one captions item for every media that is read and transcribed, or makes it again.
     pub fn make_all_captions(
         &self,
@@ -298,11 +309,7 @@ impl Desk {
         scope: Option<&TranscriptScope>,
     ) -> Planned<MadeCaptions> {
         let media = self.media_read(scope);
-        let spoken = media.iter();
-        let spoken = spoken.filter_map(|media| Some((media, transcribed.get(media)?)));
-        let spoken: Vec<_> = spoken
-            .filter(|(_, speech)| !speech.transcript.words.is_empty())
-            .collect();
+        let spoken = spoken_of(&media, transcribed);
         let Some((first, _)) = spoken.first() else {
             return Err(match scope {
                 Some(_) => "Transcribe it first: captions are made from the transcript.",
@@ -326,4 +333,13 @@ impl Desk {
         }
         Ok(made)
     }
+}
+
+/// The media in which something is said.
+fn spoken_of<'a>(media: &'a [Id], transcribed: &'a Transcribed) -> Vec<(&'a Id, &'a Speech)> {
+    let spoken = media.iter();
+    let spoken = spoken.filter_map(|media| Some((media, transcribed.get(media)?)));
+    spoken
+        .filter(|(_, speech)| !speech.transcript.words.is_empty())
+        .collect()
 }

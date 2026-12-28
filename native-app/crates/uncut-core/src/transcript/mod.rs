@@ -14,7 +14,7 @@ mod whole;
 pub use cut::{CutText, CutWords, TextCut, TextCutRequest};
 pub use edges::{HeardSpeech, SpeechSounds, silence_in, speech_edges};
 pub(crate) use fillers::hesitations_in;
-pub use fillers::{DISCOURSE, Filler, FillerKind, HESITATIONS, fillers_of};
+pub use fillers::{DISCOURSE, Filler, FillerKind, HESITATIONS, begins_after_fillers, fillers_of};
 pub use heard::{HeardWord, Transcripts, words_in, words_on_main};
 pub use pauses::{LEAST_PAUSE, Pause, PauseEdge, USUAL_PAUSE, head_frames, pauses_of, tail_frames};
 pub use scope::TranscriptScope;
