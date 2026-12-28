@@ -4,25 +4,44 @@ use uncut_compat::json;
 use uncut_compat::number::round;
 use uncut_model::{Frame, GainKey, Item, JsonField, Keyframe, Object, TimedModule};
 
+use crate::edit::{box_keys_to, gain_keys_to, scaled_key};
+
+/// How the time of an item changes.
+#[derive(Clone, Copy, Debug)]
+pub struct Retiming {
+    pub duration: Frame,
+    /// What its keys and animations are scaled by. What then lies past the end is cut off.
+    pub ratio: f64,
+    pub fps: f64,
+}
+
 /// The fields that give an item another length: `fields` with its new timing, volume and box keys
-/// and animations scaled by `ratio`, and fades kept within the length.
-pub fn retime_set(item: &Item, duration: Frame, fields: Object, ratio: f64) -> Object {
+/// and animations scaled, and fades kept within the length.
+pub fn retime_set(item: &Item, fields: Object, to: Retiming) -> Object {
+    let Retiming {
+        duration,
+        ratio,
+        fps,
+    } = to;
+    let whole = round(item.duration * ratio);
     let scaled = |frames: Frame| f64::min(duration, round(frames * ratio));
     let mut set = fields;
     set.insert("duration".to_owned(), json::number(duration));
     if let Some(keys) = item.keys.as_ref().filter(|keys| !keys.is_empty()) {
         let keys = keys.iter().map(|key| Keyframe {
-            frame: scaled(key.frame),
+            frame: scaled_key(key.frame, ratio, duration),
             ..key.clone()
         });
-        set.insert("keys".to_owned(), keys.collect::<Vec<_>>().to_value());
+        let keys = box_keys_to(keys.collect(), duration, fps, whole);
+        set.insert("keys".to_owned(), keys.to_value());
     }
     if let Some(keys) = item.gain_keys.as_ref().filter(|keys| !keys.is_empty()) {
         let keys = keys.iter().map(|key| GainKey {
-            frame: scaled(key.frame),
+            frame: scaled_key(key.frame, ratio, duration),
             ..key.clone()
         });
-        set.insert("gainKeys".to_owned(), keys.collect::<Vec<_>>().to_value());
+        let keys = gain_keys_to(keys.collect(), duration);
+        set.insert("gainKeys".to_owned(), keys.to_value());
     }
     if let Some(animation) = &item.animation {
         let slots = animation.iter().map(|(slot, animation)| {

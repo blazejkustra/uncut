@@ -7,7 +7,7 @@ use uncut_model::{
 use super::desk::{Desk, Spot, try_sentence};
 use super::fields::Fields;
 use super::{GONE, Plan, Planned, drop_transitions};
-use crate::arrange::{retime_set, update_item};
+use crate::arrange::{Retiming, retime_set, update_item};
 use crate::edit::{speed_keys_within, whole_source_frames};
 use crate::source::{Stock, known_length, media_of, reversed_range};
 
@@ -213,12 +213,12 @@ impl Desk {
     /// track that no longer fits goes.
     fn retimed(&self, spot: &Spot, change: Change, summary: String) -> Planned<Retime> {
         let item = spot.item;
-        let set = retime_set(
-            item,
-            change.duration,
-            change.set.into_object(),
-            change.ratio,
-        );
+        let to = Retiming {
+            duration: change.duration,
+            ratio: change.ratio,
+            fps: self.fps(),
+        };
+        let set = retime_set(item, change.set.into_object(), to);
         let ops = vec![update_item(&item.id, set)];
         let answer = |ops| Retime {
             plan: Plan::new(ops, summary),

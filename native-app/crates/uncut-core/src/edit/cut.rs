@@ -6,6 +6,7 @@ use uncut_model::{
 
 use super::cut_keys::with_cut_key;
 use super::draft::{Halt, Part, refuse};
+use super::shorter::{box_keys_to, gain_keys_to};
 use crate::sound::GainCurve;
 
 /// How far below a whole frame the sum of a speed ramp may end.
@@ -124,23 +125,10 @@ impl Cutter<'_> {
         if let Some(keys) = item.speed_keys.take() {
             item.speed_keys = Some(speed_keys_within(keys, duration));
         }
-        if let Some(keys) = &item.keys
-            && keys.iter().any(|key| key.frame > duration)
-        {
-            item.keys = Some(keys_to(
-                with_cut_key(keys, duration, self.fps, whole),
-                duration,
-            ));
-        }
-        if item
-            .gain_keys
-            .iter()
-            .flatten()
-            .any(|key| key.frame > duration)
-        {
-            let keys = item.gain_keys.take().unwrap_or_default();
-            item.gain_keys = filled(keys_to(with_cut_level(keys, duration), duration));
-        }
+        let keys = item.keys.take();
+        item.keys = keys.map(|keys| box_keys_to(keys, duration, self.fps, whole));
+        let keys = item.gain_keys.take();
+        item.gain_keys = keys.map(|keys| gain_keys_to(keys, duration));
         if let Some(skips) = item.skips.take() {
             item.skips = skips_before(skips, duration);
         }
@@ -266,7 +254,7 @@ fn skips_before(mut skips: Vec<Skip>, end: Frame) -> Option<Vec<Skip>> {
 }
 
 /// A key at a frame of its item.
-trait Keyed: Clone {
+pub(super) trait Keyed: Clone {
     fn frame(&self) -> Frame;
     fn at(self, frame: Frame) -> Self;
 }
@@ -306,7 +294,7 @@ fn keys_from<K: Keyed>(keys: &[K], from: Frame) -> Vec<K> {
 }
 
 /// The keys of the part that ends at a frame.
-fn keys_to<K: Keyed>(mut keys: Vec<K>, end: Frame) -> Vec<K> {
+pub(super) fn keys_to<K: Keyed>(mut keys: Vec<K>, end: Frame) -> Vec<K> {
     keys.retain(|key| key.frame() <= end);
     keys
 }
@@ -322,7 +310,7 @@ pub(crate) fn speed_keys_within(mut keys: Vec<SpeedKey>, duration: Frame) -> Vec
 }
 
 /// Volume keys with one at the cut, so that the level doesn't step there.
-fn with_cut_level(mut keys: Vec<GainKey>, at: Frame) -> Vec<GainKey> {
+pub(super) fn with_cut_level(mut keys: Vec<GainKey>, at: Frame) -> Vec<GainKey> {
     if keys.is_empty() {
         return keys;
     }

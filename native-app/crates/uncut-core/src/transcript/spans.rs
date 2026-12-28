@@ -1,14 +1,11 @@
 use std::collections::BTreeSet;
 
-use serde_json::Value;
-use uncut_compat::json::number;
 use uncut_compat::text::{first_units, trim, utf16_len};
-use uncut_model::{CaptionWord, Frame, GainKey, Item, JsonField, Op};
+use uncut_model::{CaptionWord, Frame, Item, Op};
 
 use super::edges::HeardSpeech;
 use super::pauses::{Pause, PauseEdge, head_frames, soft_head_frames, tail_frames};
-use crate::plan::fields::Fields;
-use crate::sound::GainCurve;
+use crate::edit::fields_ending_at;
 
 /// No cut leaves a piece shorter than this between itself and an earlier one.
 const LEAST_PIECE: Frame = 3.0;
@@ -409,88 +406,8 @@ pub(super) fn is_inside(item: &Item, (from, to): Range) -> bool {
     from > 0.0 && to < item.duration
 }
 
-/// Shortens the fades, animations and keys of a piece that no longer fit it.
-pub(super) fn fit(item: &Item) -> Option<Op> {
-    let set = fitting_fades(item, Fields::new());
-    let set = fitting_moves(item, set);
-    let set = fitting_keys(item, set);
-    let set = fitting_gain(item, set);
+/// Shortens the fades and animations of a piece that no longer fit it.
+pub(super) fn fit(item: &Item, fps: f64) -> Option<Op> {
+    let set = fields_ending_at(item, item.duration, fps);
     (!set.is_empty()).then(|| set.update(&item.id))
-}
-
-fn fitting_fades(item: &Item, set: Fields) -> Fields {
-    let fade_in = item.fade_in.unwrap_or(0.0);
-    let fade_out = item.fade_out.unwrap_or(0.0);
-    if fade_in + fade_out <= item.duration {
-        return set;
-    }
-    let shorter_in = fade_in.min(item.duration);
-    let shorter_out = fade_out.min(item.duration - shorter_in);
-    set.when(shorter_in != fade_in, |set| {
-        set.positive("fadeIn", shorter_in)
-    })
-    .when(shorter_out != fade_out, |set| {
-        set.positive("fadeOut", shorter_out)
-    })
-}
-
-fn fitting_moves(item: &Item, set: Fields) -> Fields {
-    let Some(animation) = &item.animation else {
-        return set;
-    };
-    let Some(moves) = animation.to_value().as_object().cloned() else {
-        return set;
-    };
-    let is_long = |step: &Value| {
-        let duration = step["duration"].as_f64();
-        duration.is_some_and(|duration| duration > item.duration)
-    };
-    if !moves.values().any(is_long) {
-        return set;
-    }
-    let mut fitted = Fields::new();
-    for (name, step) in moves {
-        let mut step = step;
-        if is_long(&step) {
-            step["duration"] = number(item.duration);
-        }
-        fitted = fitted.value(&name, step);
-    }
-    set.value("animation", fitted.into_value())
-}
-
-fn fitting_keys(item: &Item, set: Fields) -> Fields {
-    let Some(keys) = &item.keys else {
-        return set;
-    };
-    let kept: Vec<_> = keys
-        .iter()
-        .filter(|key| key.frame <= item.duration)
-        .map(JsonField::to_value)
-        .collect();
-    if kept.len() == keys.len() {
-        set
-    } else if kept.is_empty() {
-        set.null("keys")
-    } else {
-        set.value("keys", kept.into())
-    }
-}
-
-/// The volume keeps its level at the new end.
-fn fitting_gain(item: &Item, set: Fields) -> Fields {
-    let end = item.duration;
-    let Some(keys) = &item.gain_keys else {
-        return set;
-    };
-    if keys.iter().all(|key| key.frame <= end) {
-        return set;
-    }
-    let kept = keys.iter().filter(|key| key.frame <= end);
-    let mut kept: Vec<_> = kept.cloned().collect();
-    if !kept.iter().any(|key| key.frame == end) {
-        kept.push(GainKey::new(end, GainCurve::new(Some(keys)).at(end)));
-    }
-    let kept: Vec<_> = kept.iter().map(JsonField::to_value).collect();
-    set.value("gainKeys", kept.into())
 }

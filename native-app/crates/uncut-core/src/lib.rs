@@ -10,6 +10,7 @@ pub mod edit;
 pub mod effects;
 pub mod ended;
 pub mod few;
+pub mod inside;
 pub mod interchange;
 pub mod keys;
 mod layout;

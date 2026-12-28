@@ -15,7 +15,7 @@ use uncut_model::{
 use super::gaps::{clear_transition, gap_ops, shift_main_items, update_item};
 use super::make_room::{changes_speed, make_room};
 use super::paced::{Leader, is_paced};
-use super::retime::retime_set;
+use super::retime::{Retiming, retime_set};
 use super::round::starts;
 use super::round::{Round, Taken, in_frame, is_ramped, shows_by_in_point, speed_of};
 use super::spans::{Span, segments_of, spans_of};
@@ -379,6 +379,7 @@ impl<'a> Change<'a> {
             now,
             length: media_of(project, self.driver).and_then(known_length),
             start: self.round.start_after(&now.id).unwrap_or(0.0),
+            fps: project.canvas.fps,
         };
         let offset = self.round.start_before(mate.item) - self.round.start_before(self.driver);
         let Some(paced) = leader.followed_by(mate.item, media, offset) else {
@@ -481,8 +482,12 @@ impl<'a> Change<'a> {
         let trimmed = apply_unchecked(self.round.after, &ops)?;
         let mut items = trimmed.tracks.iter().flat_map(|track| &track.items);
         let left = items.find(|other| other.id == item.id);
-        let ratio = speed_of(self.driver) / speed_of(now);
-        let set = retime_set(left.map_or(item, |left| left), part.duration, fields, ratio);
+        let to = Retiming {
+            duration: part.duration,
+            ratio: speed_of(self.driver) / speed_of(now),
+            fps: self.round.before.canvas.fps,
+        };
+        let set = retime_set(left.map_or(item, |left| left), fields, to);
         ops.push(update_item(&item.id, set));
         if mate.track.is_main() {
             let wanted = HashMap::from([(item.id.clone(), part.start)]);

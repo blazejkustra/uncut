@@ -597,7 +597,7 @@ impl<'a> TextCutting<'a> {
         let items = draft.tracks.iter().flat_map(|track| &track.items);
         let items: HashMap<_, _> = items.map(|item| (item.id.as_str(), item)).collect();
         let pieces = made.pieces.iter().filter_map(|id| items.get(id.as_str()));
-        ops.extend(pieces.filter_map(|piece| fit(piece)));
+        ops.extend(pieces.filter_map(|piece| fit(piece, project.canvas.fps)));
         let after = try_with_links(project, &ops)?.map_err(cant)?;
         Ok((ops, after))
     }

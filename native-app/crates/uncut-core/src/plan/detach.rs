@@ -8,6 +8,7 @@ use super::lanes::free_audio_track;
 use super::room::{free_name, is_free, track_id_base, track_name};
 use super::{GONE, Plan, Planned};
 use crate::arrange::{link_set, unique_id};
+use crate::edit::gain_keys_to;
 use crate::links::link_names;
 use crate::sound::sound_media;
 use crate::source::known_length;
@@ -159,8 +160,7 @@ fn with_clip_sound(fields: Fields, clip: &Item, duration: Frame) -> Fields {
     let fade_in = clip.fade_in.unwrap_or(0.0).min(duration);
     let fade_out = clip.fade_out.unwrap_or(0.0).min(duration);
     let has_fades = fade_in + fade_out <= duration;
-    let keys = clip.gain_keys.iter().flatten();
-    let keys: Vec<_> = keys.filter(|key| key.frame <= duration).cloned().collect();
+    let keys = gain_keys_to(clip.gain_keys.clone().unwrap_or_default(), duration);
     let gain = clip.gain_db;
     fields
         .when(speed != 1.0, |fields| fields.number("speed", speed))

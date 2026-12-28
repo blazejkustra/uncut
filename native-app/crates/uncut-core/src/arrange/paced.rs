@@ -6,7 +6,7 @@ use uncut_compat::json;
 use uncut_compat::number::round;
 use uncut_model::{Frame, Item, ItemType, JsonField, Media, MediaKind, Object, SpeedKey};
 
-use super::retime::retime_set;
+use super::retime::{Retiming, retime_set};
 use super::round::{has_same_ramp, in_frame, is_ramped, speed_of};
 use crate::edit::speed_keys_within;
 use crate::source::known_length;
@@ -52,6 +52,7 @@ pub struct Leader<'a> {
     pub length: Option<Frame>,
     /// Where it starts now.
     pub start: Frame,
+    pub fps: f64,
 }
 
 /// How an item that follows plays, and where it starts.
@@ -148,10 +149,16 @@ impl Leader<'_> {
             from += part.local_frame(missing).ceil();
         }
         part.duration = f64::max(1.0, to - from);
+        let ratio = part.duration / mate.duration;
         fit(&mut part, length);
+        let to = Retiming {
+            duration: part.duration,
+            ratio,
+            fps: self.fps,
+        };
         Some(Paced {
             start: self.start + from,
-            set: fields_of(mate, &part),
+            set: retime_set(mate, fields_of(&part), to),
         })
     }
 
@@ -234,7 +241,7 @@ fn or_null(field: Option<impl JsonField>) -> Value {
     field.map_or(Value::Null, |field| field.to_value())
 }
 
-fn fields_of(mate: &Item, part: &Item) -> Object {
+fn fields_of(part: &Item) -> Object {
     let mut fields = Object::new();
     let mut put = |key: &str, value| {
         fields.insert(key.to_owned(), value);
@@ -246,6 +253,5 @@ fn fields_of(mate: &Item, part: &Item) -> Object {
     put("reverse", or_null(part.reverse));
     put("loop", or_null(part.loops));
     put("hold", or_null(part.hold));
-    let ratio = part.duration / mate.duration;
-    retime_set(mate, part.duration, fields, ratio)
+    fields
 }

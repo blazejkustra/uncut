@@ -372,11 +372,11 @@ impl Desk {
         let any_track = self.needs_any_track(sections);
         let had_any_track = item.any_track == Some(true);
         let duration = film_end(self.project(), any_track);
+        let fps = self.project().canvas.fps;
         let set = words_set(item, sections);
         let mut set = set
             .when(is_whole, |set| {
-                let set = from_the_start(set, item).number("duration", duration);
-                set.flag("coversMain", true)
+                from_the_start(set, item, duration, fps).flag("coversMain", true)
             })
             .when(any_track, |set| set.flag("anyTrack", true))
             .when(!any_track && had_any_track, |set| set.null("anyTrack"));

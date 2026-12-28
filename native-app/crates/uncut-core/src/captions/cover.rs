@@ -6,6 +6,7 @@ use uncut_model::timeline::{main_end, project_duration};
 use uncut_model::{Frame, Item, ItemType, Keyframe, Project, Track};
 
 use super::pieces::with_following_pieces;
+use crate::edit::{box_keys_to, ended_at};
 use crate::plan::box_keys::set_keys;
 use crate::plan::fields::Fields;
 
@@ -35,16 +36,20 @@ fn is_covering(item: &Item) -> bool {
     item.item_type == ItemType::Captions && item.covers_main == Some(true)
 }
 
-/// Captions from the start of the film on, whose keys stay at the frames of the film they were at.
-pub(super) fn from_the_start(set: Fields, item: &Item) -> Fields {
+/// Captions over the first `duration` frames of the film, whose keys stay at the frames of the film
+/// they were at.
+pub(super) fn from_the_start(set: Fields, item: &Item, duration: Frame, fps: f64) -> Fields {
     let start = item.start.unwrap_or(0.0);
     let keys = item.keys.iter().flatten().map(|key| Keyframe {
         frame: key.frame + start,
         ..key.clone()
     });
-    let keys: Vec<_> = keys.collect();
+    let whole = f64::max(duration, start + item.duration);
+    let keys = box_keys_to(keys.collect(), duration, fps, whole);
+    let is_same = keys == item.keys.as_deref().unwrap_or_default();
     set.number("start", 0.0)
-        .when(start != 0.0 && !keys.is_empty(), |set| set_keys(set, &keys))
+        .number("duration", duration)
+        .when(!is_same, |set| set_keys(set, &keys))
 }
 
 /// The project after an edit, with captions that still cover the film as long as it is now. Those
@@ -87,8 +92,5 @@ fn covering(before: &Project, after: &Project, track: &Track, item: &Item) -> Op
     let next = others.filter_map(|other| other.start);
     let room = next.fold(f64::INFINITY, f64::min);
     let duration = end.min(room);
-    (duration != item.duration).then(|| Item {
-        duration,
-        ..item.clone()
-    })
+    (duration != item.duration).then(|| ended_at(item, duration, after.canvas.fps))
 }

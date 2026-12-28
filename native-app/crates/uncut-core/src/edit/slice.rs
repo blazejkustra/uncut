@@ -7,6 +7,7 @@ use uncut_model::{Edge, Frame, Item, Marker, Project, Scene, TimedModule, Track}
 use super::EditError;
 use super::cut::Cutter;
 use super::draft::{Halt, Part};
+use super::shorter::fit_moves;
 use crate::layout::Layout;
 
 /// Taking a transition away can make the next one wrong: this often is enough.
@@ -240,7 +241,8 @@ impl<'a> Slicer<'a> {
             }
             let off = self.cut_off.get(id).copied().unwrap_or_default();
             shorten_ends(item, off);
-            fit_into_duration(item);
+            fit_moves(item);
+            item.animation = item.animation.take().filter(|slots| !slots.is_empty());
         }
         Arc::new(Track {
             items: items.into_iter().map(Arc::new).collect(),
@@ -276,27 +278,6 @@ fn shorten_animation(item: &mut Item, slot: &str, frames: Frame) {
     };
     if slots.get_mut(slot).is_some_and(is_over) {
         slots.shift_remove(slot);
-    }
-}
-
-/// Shortens what is longer than an item that was cut.
-fn fit_into_duration(item: &mut Item) {
-    let duration = item.duration;
-    if let Some(slots) = &mut item.animation {
-        for module in slots.values_mut() {
-            module.duration = module.duration.min(duration);
-        }
-    }
-    item.animation = item.animation.take().filter(|slots| !slots.is_empty());
-    if let Some(keys) = &mut item.gain_keys {
-        keys.retain(|key| key.frame <= duration);
-    }
-    item.gain_keys = item.gain_keys.take().filter(|keys| !keys.is_empty());
-    if item.fade_in.unwrap_or(0.0) + item.fade_out.unwrap_or(0.0) > duration {
-        item.fade_in = item.fade_in.map(|fade| fade.min(duration));
-        let left = duration - item.fade_in.unwrap_or(0.0);
-        item.fade_out = item.fade_out.map(|fade| fade.min(left));
-        item.fade_out = item.fade_out.filter(|fade| *fade > 0.0);
     }
 }
 

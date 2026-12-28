@@ -13,7 +13,7 @@ use super::fields::Fields;
 use super::{GONE, Plan, Planned, drop_transitions};
 use crate::arrange::pass_on_gaps;
 use crate::captions::without_media;
-use crate::edit::uses_media;
+use crate::edit::{gain_keys_to, uses_media};
 use crate::source::known_length;
 
 /// A media and what uses it, taken away.
@@ -224,12 +224,10 @@ fn fitted_fields(item: &Item, duration: Frame, is_enough: bool, fps: f64) -> Fie
     let fade_out = f64::max(item.fade_out.unwrap_or(0.0), fitting_fade(duration, fps));
     let fade_in = f64::min(old_fade_in, f64::max(0.0, duration - fade_out));
     let is_set = |text: &Option<String>| text.as_ref().is_some_and(|text| !text.is_empty());
-    let keys = item.gain_keys.as_deref().unwrap_or_default();
-    let kept: Vec<_> = keys
-        .iter()
-        .filter(|key| key.frame <= duration)
-        .cloned()
-        .collect();
+    let keys = item
+        .gain_keys
+        .clone()
+        .map(|keys| gain_keys_to(keys, duration));
     Fields::new()
         .number("duration", duration)
         .positive("fadeOut", fade_out)
@@ -238,12 +236,8 @@ fn fitted_fields(item: &Item, duration: Frame, is_enough: bool, fps: f64) -> Fie
         .when(old_fade_in != fade_in, |fields| {
             fields.positive("fadeIn", fade_in)
         })
-        .when(kept.len() != keys.len(), |fields| {
-            if kept.is_empty() {
-                fields.null("gainKeys")
-            } else {
-                fields.value("gainKeys", kept.to_value())
-            }
+        .when(keys != item.gain_keys, |fields| {
+            fields.list_or_null("gainKeys", keys.unwrap_or_default().to_value())
         })
         .when(is_set(&item.linked_to), |fields| fields.null("linkedTo"))
         .when(is_set(&item.link), |fields| fields.null("link"))

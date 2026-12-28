@@ -11,6 +11,7 @@ mod notes;
 mod ops;
 mod section_plans;
 mod sections;
+mod shorter;
 mod slice;
 mod stage;
 mod trail;
@@ -29,6 +30,7 @@ pub use inert::{ignored_places, inert_field_problem};
 pub(crate) use ops::uses_media;
 pub use section_plans::{SectionPlan, lock_around, lock_rest, mark_section, remove_section};
 pub(crate) use sections::section_problem;
+pub(crate) use shorter::{box_keys_to, ended_at, fields_ending_at, gain_keys_to, scaled_key};
 pub(crate) use slice::try_slice;
 pub use slice::{FrameRange, slice_project};
 pub use turns::{

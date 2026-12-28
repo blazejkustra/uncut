@@ -251,9 +251,7 @@ impl Changes<'_> {
         }
         let duration = film_end(project, self.item.any_track == Some(true));
         let cover = |set: Fields| {
-            from_the_start(set, self.item)
-                .number("duration", duration)
-                .flag("coversMain", true)
+            from_the_start(set, self.item, duration, project.canvas.fps).flag("coversMain", true)
         };
         self.change(cover, "Fit captions to the edit".to_owned());
     }

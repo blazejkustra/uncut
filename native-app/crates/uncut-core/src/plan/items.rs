@@ -4,6 +4,7 @@ use uncut_model::{MediaKind, Op, UpdateMedia};
 use super::desk::Desk;
 use super::fields::Fields;
 use super::{GONE, Plan, Planned};
+use crate::edit::fields_ending_at;
 use crate::source::known_length;
 
 /// What the head of an item switches.
@@ -85,7 +86,8 @@ impl Desk {
             .when(is_picture, |fields| fields.null("in"))
             .when(!is_picture, |fields| fields.number("in", 0.0))
             .number("duration", duration)
-            .when(is_picture, |fields| fields.null("speed"));
+            .when(is_picture, |fields| fields.null("speed"))
+            .and(fields_ending_at(spot.item, duration, self.fps()));
         let summary = format!("Replace the media of {item} with {}", media.name);
         Ok(Plan::new(vec![set.update(item)], summary))
     }
