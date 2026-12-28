@@ -50,6 +50,9 @@ impl Transcript {
             None | Some(Spoken::Reading) => State::Quiet("Loading…"),
             _ if block.is_repeat => State::Again,
             _ if job.is_some() => State::Working(Box::new(job.cloned().expect("a job runs"))),
+            _ if analyses.is_transcribing(&block.media, cx) => {
+                State::Quiet("Waiting to transcribe")
+            }
             Some(Spoken::Failed(why)) => State::Unread(why.clone()),
             Some(Spoken::Missing) => {
                 let failure = analyses.failure(&block.media, AnalyzerName::Transcript, cx);
@@ -79,11 +82,7 @@ impl Transcript {
             .height(theme::DENSE)
             .size(theme::SMALL)
             .on_press(move |_, _, cx| {
-                analyses.update(cx, |it, cx| {
-                    for media in &media {
-                        it.start(media, &[AnalyzerName::Transcript], cx);
-                    }
-                });
+                analyses.update(cx, |it, cx| it.transcribe(media.clone(), cx));
             })
     }
 

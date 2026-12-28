@@ -94,7 +94,12 @@ impl Transcript {
         let is_inexact = what == Sweep::Fillers && !model.read(cx).with_old_times(cx).is_empty();
         let old_times =
             is_inexact.then_some("Read the speech again first: these times are inexact");
-        let why = model.read(cx).obstacle(cx).or(old_times).or(nothing);
+        let model_now = model.read(cx);
+        let unfinished = model_now
+            .is_transcribing(cx)
+            .then_some("Wait until everything is transcribed");
+        let obstacle = model_now.obstacle(cx).or(unfinished);
+        let why = obstacle.or(old_times).or(nothing);
         Button::secondary(name, "Remove")
             .named(name)
             .height(theme::DENSE)
@@ -146,11 +151,7 @@ impl Transcript {
             .size(theme::SMALL)
             .disabled(job.map(|_| "The speech is being read"))
             .on_press(move |_, _, cx| {
-                analyses.update(cx, |it, cx| {
-                    for media in &old {
-                        it.start(media, &[AnalyzerName::Transcript], cx);
-                    }
-                });
+                analyses.update(cx, |it, cx| it.transcribe(old.clone(), cx));
             });
         let state = SharedString::from(state);
         let state = words(state.clone(), theme::SMALL, theme::TEXT_2)
@@ -164,7 +165,11 @@ impl Transcript {
     fn sweeps(&self, cx: &App) -> [AnyElement; 2] {
         let model = self.models.words.read(cx);
         let (fillers, pauses, least) = (model.fillers, model.pauses, model.least_pause);
-        let of_fillers = found(fillers);
+        let is_transcribing = model.is_transcribing(cx);
+        let of_fillers = match is_transcribing {
+            true => "After transcribing".into(),
+            false => found(fillers),
+        };
         let fillers_found = words(of_fillers.clone(), theme::SMALL, theme::TEXT_3)
             .id("fillers-found")
             .role(Role::Status)
@@ -184,7 +189,7 @@ impl Transcript {
                 words_model.update(cx, |it, cx| it.set_least_pause(PAUSES[index], cx));
             },
         )
-        .shown(pauses_label(pauses, least))
+        .shown(pauses_label(pauses.filter(|_| !is_transcribing), least))
         .plain();
         let middle = div().ml(px(-8.0)).min_w_0().child(select);
         [

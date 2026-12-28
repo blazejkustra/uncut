@@ -139,6 +139,24 @@ impl Page {
         Self { blocks, words }
     }
 
+    /// The blocks under each heading: those after one another that play the same.
+    pub fn runs(&self) -> Vec<Range<usize>> {
+        let is_same = |a: &Block, b: &Block| a.media == b.media && a.track == b.track;
+        let mut first = 0;
+        let runs = self.blocks.chunk_by(is_same).map(|run| {
+            let run = first..first + run.len();
+            first = run.end;
+            run
+        });
+        runs.collect()
+    }
+
+    /// The words of blocks that follow each other.
+    pub fn said_in(&self, run: &Range<usize>) -> Range<usize> {
+        let (first, last) = (&self.blocks[run.start], &self.blocks[run.end - 1]);
+        first.words.start..last.words.end
+    }
+
     pub fn key(&self, place: usize) -> Option<Key> {
         let word = self.words.get(place)?;
         Some(Key {

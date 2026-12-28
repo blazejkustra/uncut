@@ -81,7 +81,7 @@ fn heard(g: &Gesture) -> Result<Value> {
 
 fn fillers(g: &Gesture) -> Result<Value> {
     let transcript = talk::asked(g)?.transcript;
-    let fillers = fillers_of(&transcript.words, transcript.language.as_deref());
+    let fillers = fillers_of(&transcript);
     let described = fillers.iter().map(|filler| {
         let kind = match filler.kind {
             FillerKind::Hesitation => "hesitation",

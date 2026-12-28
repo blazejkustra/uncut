@@ -480,7 +480,7 @@ fn has_sound(media: &Media) -> bool {
 /// The words where they are heard.
 fn caption_words(speech: &Speech) -> Vec<CaptionWord> {
     let transcript = &speech.transcript;
-    let fillers = hesitations_in(&transcript.words, transcript.language.as_deref());
+    let fillers = hesitations_in(transcript);
     let heard = speech.heard().words.into_iter().enumerate();
     heard
         .map(|(index, word)| CaptionWord {

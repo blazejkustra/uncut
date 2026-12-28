@@ -283,6 +283,16 @@ impl Words {
         }
     }
 
+    /// Words of the media read here are still on their way.
+    pub fn is_transcribing(&self, cx: &gpui::App) -> bool {
+        let Some(board) = find_board(self.session.read(cx)) else {
+            return false;
+        };
+        let analyses = self.analyses.read(cx);
+        let media = self.media(board.desk());
+        media.iter().any(|id| analyses.is_transcribing(id, cx))
+    }
+
     /// The media read here whose words have the times of an older Uncut.
     pub fn with_old_times(&self, cx: &gpui::App) -> Vec<Id> {
         let Some(board) = find_board(self.session.read(cx)) else {

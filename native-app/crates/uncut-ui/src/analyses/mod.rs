@@ -9,7 +9,7 @@ mod words;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use gpui::{Context, Entity, SharedString, Window};
+use gpui::{Context, Entity, SharedString, Task, Window};
 use tokio::sync::mpsc;
 use uncut_core::plan::BeatMap;
 use uncut_core::transcript::Transcribed;
@@ -43,6 +43,8 @@ pub struct Analyses {
     unmeasured: HashSet<Id>,
     /// Counts up with every result that came, for what is worked out from them.
     pub version: u64,
+    /// Media that wait until their transcription is asked for.
+    to_transcribe: Vec<Id>,
     /// Why the last request wasn't taken.
     pub problem: Option<SharedString>,
     _jobs: Subscription,
@@ -149,6 +151,7 @@ impl Analyses {
             levels: HashMap::new(),
             unmeasured: HashSet::new(),
             version: 0,
+            to_transcribe: Vec::new(),
             problem: None,
             _jobs: jobs,
             _models: models,
@@ -162,6 +165,7 @@ impl Analyses {
         self.beats = Arc::default();
         self.levels.clear();
         self.unmeasured.clear();
+        self.to_transcribe.clear();
         self.problem = None;
         self.version += 1;
         cx.notify();
@@ -241,8 +245,49 @@ impl Analyses {
             .then(|| why.unwrap_or_else(|| "It couldn't be analysed.".to_string()))
     }
 
+    /// Whether the words of a media are on their way.
+    pub fn is_transcribing(&self, media: &str, cx: &gpui::App) -> bool {
+        let mut active = self.active(media, cx);
+        self.to_transcribe.iter().any(|id| id == media)
+            || active.any(|job| job.analyzer == AnalyzerName::Transcript)
+    }
+
+    /// One after another, in this order.
+    pub fn transcribe(&mut self, media: Vec<Id>, cx: &mut Context<Self>) {
+        let is_going = !self.to_transcribe.is_empty();
+        self.to_transcribe.extend(media);
+        if !is_going {
+            self.transcribe_next(cx);
+        }
+        cx.notify();
+    }
+
+    fn transcribe_next(&mut self, cx: &mut Context<Self>) {
+        let Some(next) = self.to_transcribe.first().cloned() else {
+            return;
+        };
+        let started = self.ask(&next, &[AnalyzerName::Transcript], cx);
+        cx.spawn(async move |this, cx| {
+            started.await;
+            this.update(cx, |this, cx| {
+                if this.to_transcribe.first() == Some(&next) {
+                    this.to_transcribe.remove(0);
+                    this.transcribe_next(cx);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub fn start(&mut self, media: &str, analyzers: &[AnalyzerName], cx: &mut Context<Self>) {
+        self.ask(media, analyzers, cx).detach();
+    }
+
+    fn ask(&mut self, media: &str, analyzers: &[AnalyzerName], cx: &mut Context<Self>) -> Task<()> {
         self.problem = None;
+        cx.notify();
         let asked = Analyze {
             media_id: media.to_string(),
             analyzers: Some(
@@ -276,8 +321,6 @@ impl Analyses {
             })
             .ok();
         })
-        .detach();
-        cx.notify();
     }
 
     fn is_there(&mut self, media: &str, analyzer: AnalyzerName, cx: &mut Context<Self>) {

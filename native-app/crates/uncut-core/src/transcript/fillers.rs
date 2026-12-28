@@ -5,6 +5,8 @@ use uncut_compat::pattern::{self, Regex};
 use uncut_compat::text::trim;
 use uncut_model::CaptionWord;
 
+use super::speech::Transcript;
+
 /// Sounds without a meaning, by language. They are safe to cut.
 pub const HESITATIONS: [(&str, &[&str]); 2] = [
     (
@@ -20,6 +22,9 @@ pub const HESITATIONS: [(&str, &[&str]); 2] = [
         ],
     ),
 ];
+
+/// They may also be a word, so they only count between two silences.
+const ALONE: [&str; 3] = ["ah", "ahh", "aah"];
 
 /// Words that often fill a pause and often mean something, the longest first.
 pub const DISCOURSE: [(&str, &[&str]); 2] = [
@@ -48,7 +53,8 @@ pub struct Filler {
 }
 
 /// The fillers among words. None are known in other languages than English and Polish.
-pub fn fillers_of(words: &[CaptionWord], language: Option<&str>) -> Vec<Filler> {
+pub fn fillers_of(transcript: &Transcript) -> Vec<Filler> {
+    let (words, language) = (&transcript.words, transcript.language.as_deref());
     let (Some(hesitations), Some(discourse)) = (
         list_of(&HESITATIONS, language),
         list_of(&DISCOURSE, language),
@@ -56,11 +62,17 @@ pub fn fillers_of(words: &[CaptionWord], language: Option<&str>) -> Vec<Filler> 
         return Vec::new();
     };
     let bare: Vec<_> = words.iter().map(|word| bare(&word.text)).collect();
+    let quiets = transcript.quiets.as_deref().unwrap_or_default();
+    let stands_alone = |index: usize| {
+        let quiet = quiets.get(index);
+        quiet.is_some_and(|quiet| quiet.before && quiet.after)
+    };
     let mut fillers = Vec::new();
     let mut index = 0;
     while index < words.len() {
         let mut taken = 1;
-        if hesitations.contains(&bare[index].as_str()) {
+        let word = bare[index].as_str();
+        if hesitations.contains(&word) || ALONE.contains(&word) && stands_alone(index) {
             fillers.push(Filler {
                 index,
                 words: 1,
@@ -82,8 +94,8 @@ pub fn fillers_of(words: &[CaptionWord], language: Option<&str>) -> Vec<Filler> 
 }
 
 /// The places of the words that are hesitations.
-pub(crate) fn hesitations_in(words: &[CaptionWord], language: Option<&str>) -> HashSet<usize> {
-    let fillers = fillers_of(words, language);
+pub(crate) fn hesitations_in(transcript: &Transcript) -> HashSet<usize> {
+    let fillers = fillers_of(transcript);
     let hesitations = fillers
         .iter()
         .filter(|filler| filler.kind == FillerKind::Hesitation);

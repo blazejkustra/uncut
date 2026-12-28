@@ -22,7 +22,7 @@ pub struct Marks {
 impl Marks {
     pub fn of(speech: &Speech) -> Self {
         let words = &speech.transcript.words;
-        let fillers = fillers_of(words, speech.transcript.language.as_deref());
+        let fillers = fillers_of(&speech.transcript);
         let fillers = fillers.iter().flat_map(|filler| {
             (filler.index..filler.index + filler.words).map(|index| (index, filler.kind))
         });

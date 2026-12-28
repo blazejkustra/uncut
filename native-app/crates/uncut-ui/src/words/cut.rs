@@ -70,6 +70,9 @@ impl Words {
         let Some(board) = self.session.read(cx).kept_board() else {
             return;
         };
+        if self.is_transcribing(cx) {
+            return;
+        }
         let media = self.media(board.desk());
         self.edit(
             media,

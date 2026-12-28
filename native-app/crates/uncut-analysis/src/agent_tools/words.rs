@@ -56,7 +56,7 @@ impl<'a> Heard<'a> {
     }
 
     fn fillers(&self) -> Vec<Filler> {
-        fillers_of(self.words(), self.speech.transcript.language.as_deref())
+        fillers_of(&self.speech.transcript)
     }
 
     fn phrases(&self) -> Option<Vec<(usize, usize)>> {

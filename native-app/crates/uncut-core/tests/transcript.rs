@@ -12,7 +12,8 @@ use uncut_core::subtitles::{
     SubtitleFormat, cues_of, read_subtitles, without_overlaps, write_subtitles,
 };
 use uncut_core::transcript::{
-    CaptionsAsked, CutWords, Speech, TextCutRequest, Transcribed, Transcript,
+    CaptionsAsked, CutWords, FillerKind, Speech, TextCutRequest, Transcribed, Transcript,
+    fillers_of,
 };
 use uncut_model::{
     CaptionMode, Edge, Item, ItemType, JsonField, Modules, Op, Project, validate_project,
@@ -134,6 +135,29 @@ fn cutting_a_second_media_leaves_the_ops_of_the_first_alone() {
         let length = length.and_then(|moves| moves["loop"]["duration"].as_f64());
         assert!(length.is_none_or(|length| length <= item.duration));
     }
+}
+
+#[test]
+fn an_ah_is_a_filler_only_between_two_silences() {
+    let word = |text: &str, start: f64, quiet: u8| json!({ "text": text, "start": start, "end": start + 0.3, "q": quiet });
+    let words = [
+        word("Ah,", 0.5, 3),
+        word("one", 1.5, 3),
+        word("ah", 2.0, 1),
+        word("ah!", 2.4, 2),
+    ];
+    let found = json!({ "hasAudio": true, "language": "en", "seconds": 5, "words": words });
+    let fillers = |found: &Value| {
+        let transcript = Transcript::from_analysis(found).unwrap();
+        let fillers = fillers_of(&transcript).into_iter();
+        fillers
+            .map(|filler| (filler.index, filler.kind))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(fillers(&found), [(0, FillerKind::Hesitation)]);
+    let mut unplaced = found;
+    unplaced["words"][0].as_object_mut().unwrap().remove("q");
+    assert_eq!(fillers(&unplaced), []);
 }
 
 #[test]

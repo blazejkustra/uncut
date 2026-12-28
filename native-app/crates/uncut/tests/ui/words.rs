@@ -1,13 +1,14 @@
 //! The transcript: reading it, cutting by it, and what it says when there is none.
 
 use std::fs;
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::Ordering;
 
 use serde_json::{Value, json};
 
 use crate::app::{App, At};
-use crate::real::{Place, clips, import};
+use crate::real::{Place, clips, import, make};
 use crate::studio::{NARROW, pointer, ready, rests, say};
 use crate::talk::{MODEL, Talk, WIDE, answer, count, model_server, revision, text, tone_of, word};
 
@@ -163,6 +164,73 @@ fn fillers_and_pauses_go_at_once() {
     app.press("2 s");
     app.until("counted", |app| !app.state()["words"]["pauses"].is_null());
     app.picture("words-swept");
+}
+
+const TAKES: [&str; 4] = ["7.2", "7.4", "7.6", "7.8"];
+
+/// The talk again, each time a little longer.
+fn takes(talk: &Talk) -> [PathBuf; 4] {
+    let clip = talk.clip();
+    TAKES.map(|seconds| {
+        let path = talk.place.path().join(format!("take {seconds}.mp4"));
+        let clip = clip.to_str().unwrap();
+        make(&["-i", clip, "-t", seconds, "-c", "copy"], &path);
+        path
+    })
+}
+
+fn headings(app: &mut App) -> Vec<String> {
+    let nodes = app.tree().into_iter();
+    let names = nodes.map(|node| node["name"].as_str().unwrap_or_default().to_string());
+    names
+        .filter(|name| name.starts_with("take ") && name.contains(".mp4, 0:"))
+        .collect()
+}
+
+#[test]
+fn several_takes_are_transcribed_in_their_order_before_anything_is_swept() {
+    let talk = Talk::new();
+    let takes = takes(&talk);
+    let mut app = talk.open_at(WIDE);
+    import(&mut app, &takes.each_ref().map(PathBuf::as_path));
+    for (index, name) in TAKES.iter().enumerate() {
+        app.press(&format!("Add take {name}.mp4 to the end of the main track"));
+        app.until("on the timeline", |app| clips(app, "V1").len() == index + 1);
+    }
+    app.press("Transcript");
+    app.press("Transcribe take 7.2.mp4");
+    app.until("the first words", |app| count(app) == 12);
+    let slow = talk.tool("slow");
+    fs::write(&slow, "").unwrap();
+    app.press("Transcribe all 3");
+    app.until("the first one", |app| {
+        app.says_now("Transcribing… 43 %") && app.says_now("After transcribing")
+    });
+    let project = talk.place.saved();
+    let mut tracks = project["tracks"].as_array().unwrap().iter();
+    let main = tracks.find(|track| track["role"] == "main").unwrap();
+    let order = main["items"].as_array().unwrap().iter();
+    let order: Vec<_> = order.map(|item| item["media"].clone()).collect();
+    let jobs = app.state_now()["analyses"]["jobs"].clone();
+    let jobs = jobs.as_array().unwrap().iter();
+    let jobs = jobs.filter(|job| job["analyzer"] == "transcript" && job["phase"] != "Done");
+    let asked: Vec<_> = jobs.map(|job| job["media"].clone()).collect();
+    assert_eq!(asked, order[1..]);
+    app.picture_now("words-all-working");
+    app.press("Remove fillers");
+    fs::remove_file(&slow).unwrap();
+    app.until("the words", |app| count(app) == 48);
+    assert_eq!(clips(&mut app, "V1").len(), 4);
+    app.until("the fillers", |app| app.says("4, "));
+    app.press("Remove fillers");
+    app.until("no filler", |app| count(app) == 44);
+    assert_eq!(clips(&mut app, "V1").len(), 8);
+    app.picture("words-of-takes");
+    app.resize(960, 640);
+    app.press("Library");
+    app.picture("words-of-takes-960");
+    let headings = headings(&mut app);
+    assert!(headings.len() <= 4, "{headings:?}");
 }
 
 /// Makes the stored transcript one of an older Uncut, whose words weren't put on their sound.

@@ -377,7 +377,7 @@ impl<'a> TextCutting<'a> {
                 "Fillers are only recognised in English and Polish (this transcript is {language})."
             ));
         }
-        self.asked.fillers = hesitations_in(&self.heard.words, language)
+        self.asked.fillers = hesitations_in(&self.speech.transcript)
             .into_iter()
             .collect();
         self.asked.everywhere.extend(&self.asked.fillers);

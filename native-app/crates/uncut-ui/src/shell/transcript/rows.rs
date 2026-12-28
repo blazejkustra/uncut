@@ -7,7 +7,7 @@ use crate::words::Page;
 
 pub const LINE: f32 = 24.0;
 pub const HEAD: f32 = 32.0;
-/// Between one item and the next.
+/// Between one source and the next.
 const AFTER: f32 = 12.0;
 pub const NOTE: f32 = 28.0;
 /// The space between two words.
@@ -19,7 +19,7 @@ pub const PAUSE: f32 = 36.0;
 pub enum Kind {
     Head,
     Line,
-    /// Something to say about the item instead of its words.
+    /// Something to say about the items instead of their words.
     Note,
     After,
 }
@@ -53,13 +53,14 @@ impl Rows {
             spots: Vec::with_capacity(page.words.len()),
             ..Self::default()
         };
-        for (index, block) in page.blocks.iter().enumerate() {
-            let (start, end) = (block.words.start, block.words.end);
+        for run in page.runs() {
+            let (index, words) = (run.start, page.said_in(&run));
+            let (start, end) = (words.start, words.end);
             this.add(Kind::Head, index, HEAD, start..start);
-            if block.words.is_empty() {
+            if words.is_empty() {
                 this.add(Kind::Note, index, note(index), start..start);
             } else {
-                this.break_lines(page, index, width, &mut measure);
+                this.break_lines(page, index, words, width, &mut measure);
             }
             this.add(Kind::After, index, AFTER, end..end);
         }
@@ -81,10 +82,10 @@ impl Rows {
         &mut self,
         page: &Page,
         block: usize,
+        words: Range<usize>,
         width: f32,
         measure: &mut impl FnMut(&gpui::SharedString) -> f32,
     ) {
-        let words = page.blocks[block].words.clone();
         let (mut first, mut x) = (words.start, 0.0);
         for place in words.clone() {
             let word = &page.words[place];
@@ -191,7 +192,7 @@ mod tests {
                 name: "Shot".into(),
                 track: None,
                 start: 0.0,
-                media: "m".to_string(),
+                media: format!("m{index}"),
                 media_name: "Shot".into(),
                 words: first..page.words.len(),
                 is_repeat: false,
@@ -212,6 +213,22 @@ mod tests {
         assert_eq!(words, [0..4, 4..8, 8..10]);
         assert_eq!(rows.spots[5], (25.0, 20.0));
         assert_eq!(rows.height, HEAD + 3.0 * LINE + AFTER);
+    }
+
+    #[test]
+    fn pieces_of_one_source_read_on_under_one_heading() {
+        let mut page = page(&[2, 0, 3, 2]);
+        for (block, media) in page.blocks.iter_mut().zip(["a", "a", "a", "b"]) {
+            block.media = media.to_string();
+        }
+        let rows = Rows::new(&page, 100.0, |_| 50.0, |_| 20.0).rows;
+        let kinds: Vec<_> = rows
+            .iter()
+            .map(|row| (row.kind, row.words.clone()))
+            .collect();
+        let of_a = [(Kind::Head, 0..0), (Kind::Line, 0..4), (Kind::Line, 4..5)];
+        assert_eq!(kinds[..3], of_a);
+        assert_eq!(kinds[4..6], [(Kind::Head, 5..5), (Kind::Line, 5..7)]);
     }
 
     #[test]
