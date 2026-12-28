@@ -38,6 +38,7 @@ use super::sound_line::Part;
 use crate::away;
 use crate::desk::{Models, Section};
 use crate::host::Rect;
+use crate::imports::is_table;
 use crate::menus::open_library;
 use crate::parts::{Popups, Toast, go_home};
 use crate::preferences::preferences;
@@ -868,7 +869,8 @@ pub fn import_from_this_mac(
     if crate::shell::take_notes(&mut import.paths, models, window, cx) {
         return;
     }
-    if import.drop.is_none() && !import.paths.is_empty() {
+    let is_shown = |path: &String| !is_table(path);
+    if import.drop.is_none() && import.paths.iter().any(is_shown) {
         open_library(Section::Media, models, window, cx);
     }
     let models = models.clone();

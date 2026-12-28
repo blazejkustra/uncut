@@ -109,7 +109,8 @@ fn new_format(result: &ImportResult) -> Option<String> {
     ))
 }
 
-fn is_table(path: &str) -> bool {
+/// Whether a file becomes a look of the project, which Media doesn't show.
+pub fn is_table(path: &str) -> bool {
     let ending = Path::new(path).extension();
     ending.is_some_and(|ending| ending.eq_ignore_ascii_case("cube"))
 }
