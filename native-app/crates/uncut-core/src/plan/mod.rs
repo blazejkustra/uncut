@@ -16,6 +16,7 @@ mod detach;
 mod device;
 pub(crate) mod fields;
 mod film;
+mod footage;
 mod group;
 pub(crate) mod insert_text;
 mod items;
@@ -111,6 +112,7 @@ pub use transitions::{
 pub use trim::Trim;
 pub use view::{SlipWindow, media_second_at};
 
+pub(crate) use footage::Footage;
 pub(crate) use room::{free_name, is_free};
 
 use crate::arrange::clear_transition;

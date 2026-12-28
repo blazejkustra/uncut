@@ -69,7 +69,7 @@ pub use self::library::{add_to_timeline, choose_files};
 pub use self::link::{open as import_from_link, open_with as import_this_link};
 pub use self::missing::open as find_missing;
 use self::notes::paste_notes;
-pub use self::notes::{ask_about_note, choose_notes, take_notes};
+pub use self::notes::{SHOT_GONE, ask_about_note, choose_notes, take_notes};
 use self::pointers::Pointers;
 pub use self::rail::Rail;
 use self::title_bar::TitleBar;

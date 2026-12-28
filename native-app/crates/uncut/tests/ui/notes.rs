@@ -32,7 +32,7 @@ fn handed(page: &Path, comments: &Value) -> Value {
     handed
 }
 
-fn drop_notes(app: &mut App, place: &Place, notes: &Value) {
+pub fn drop_notes(app: &mut App, place: &Place, notes: &Value) {
     let file = place.path().join("Film.uncut-review.json");
     fs::write(&file, notes.to_string()).unwrap();
     let at = app.place("Viewer");

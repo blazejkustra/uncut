@@ -1,96 +1,15 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use rustc_hash::FxHashMap;
-use uncut_compat::number::round;
 use uncut_model::{Frame, Id, Item, ItemType, Op, Project, TrackKind};
 
 use super::Plan;
 use super::desk::{Desk, Spot};
 use super::fields::move_to;
+use super::footage::Footage;
 use super::room::{Busy, is_free};
-use crate::arrange::{Taken, has_same_ramp, move_away, named_item};
+use crate::arrange::{Taken, move_away, named_item};
 use crate::edit::apply_unchecked;
-
-/// The main track before and after an edit.
-struct Footage<'a> {
-    before: Vec<Spot<'a>>,
-    after: FxHashMap<&'a str, Spot<'a>>,
-    end_before: Frame,
-    end_after: Frame,
-}
-
-impl<'a> Footage<'a> {
-    fn new(before: &'a Desk, after: &'a Desk) -> Option<Self> {
-        let before: Vec<_> = before.spots_on(before.main_lane()?).collect();
-        let after: Vec<_> = after.spots_on(after.main_lane()?).collect();
-        let end_of = |spots: &[Spot]| spots.iter().map(Spot::end).fold(0.0, f64::max);
-        Some(Self {
-            end_before: end_of(&before),
-            end_after: end_of(&after),
-            after: after
-                .into_iter()
-                .map(|spot| (spot.item.id.as_str(), spot))
-                .collect(),
-            before,
-        })
-    }
-
-    fn is_changed(&self) -> bool {
-        self.before.iter().any(|old| {
-            let now = self.after.get(old.item.id.as_str());
-            now.is_none_or(|now| now.start != old.start || !is_timed_alike(old.item, now.item))
-        })
-    }
-
-    /// Where the footage under a frame of the timeline before plays now. After the end it's the
-    /// distance from the end that stays, in a gap the one from the clip before it. None when the
-    /// clip there is gone.
-    fn moved(&self, frame: Frame) -> Option<Frame> {
-        let after = self.before.partition_point(|spot| spot.start <= frame);
-        let under = after.checked_sub(1).map(|index| &self.before[index]);
-        let Some(old) = under.filter(|spot| frame < spot.end()) else {
-            let by = match frame >= self.end_before {
-                true => self.end_after - self.end_before,
-                false => self.gap_shift(after),
-            };
-            return Some(frame + by);
-        };
-        let now = self.after.get(old.item.id.as_str())?;
-        let played = old.item.source_frames(frame - old.start);
-        let source = old.item.in_frame.unwrap_or(0.0) + played;
-        let local = now
-            .item
-            .local_frame(source - now.item.in_frame.unwrap_or(0.0));
-        Some(now.start + round(local).max(0.0).min(now.item.duration - 1.0))
-    }
-
-    /// How far the gap before the clip at this place moved: with the clip before it, else with the
-    /// nearest one that is still there.
-    fn gap_shift(&self, next: usize) -> Frame {
-        let (earlier, later) = self.before.split_at(next);
-        let now_of = |old: &Spot| self.after.get(old.item.id.as_str());
-        let by_end = |old: &Spot| now_of(old).map(|now| now.end() - old.end());
-        let by_start = |old: &Spot| now_of(old).map(|now| now.start - old.start);
-        let last = earlier.last().and_then(by_end);
-        last.or_else(|| later.iter().find_map(by_start))
-            .or_else(|| earlier.iter().rev().find_map(by_end))
-            .unwrap_or(0.0)
-    }
-
-    /// Whether a frame is where a deleted clip started and the next one starts now.
-    fn is_join(&self, frame: Frame) -> bool {
-        let mut starts = self.after.values().map(|now| now.start);
-        starts.any(|start| start == frame)
-    }
-}
-
-fn is_timed_alike(one: &Item, other: &Item) -> bool {
-    one.duration == other.duration
-        && one.speed.unwrap_or(1.0) == other.speed.unwrap_or(1.0)
-        && one.in_frame.unwrap_or(0.0) == other.in_frame.unwrap_or(0.0)
-        && has_same_ramp(one, other)
-}
 
 /// What stands over the footage and doesn't go along with it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

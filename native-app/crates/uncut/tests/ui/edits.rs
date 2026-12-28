@@ -7,6 +7,9 @@ use uncut_model::{Canvas, JsonField as _};
 use uncut_store::format_note;
 
 use crate::app::App;
+use crate::controls::write_tracks;
+use crate::effects::show_group;
+use crate::notes::drop_notes;
 use crate::properties::seek;
 use crate::real::{Place, clips, import, make};
 
@@ -185,4 +188,70 @@ fn the_time_field_takes_frames_and_says_what_it_takes() {
         .to_string();
     assert!(words.starts_with("Type a time such as"), "{words}");
     app.picture("time-refused");
+}
+
+#[test]
+fn review_notes_move_with_their_shots_and_say_when_theirs_is_gone() {
+    let place = Place::new();
+    let mut app = film(&place);
+    let comment = |id: &str, seconds: f64| json!({ "id": id, "seconds": seconds, "text": format!("Note {id}") });
+    let notes = json!({
+        "format": "uncut.review-notes/1", "reviewId": "r1",
+        "comments": [comment("a", 2.0), comment("b", 4.0), comment("c", 12.0)],
+    });
+    drop_notes(&mut app, &place, &notes);
+    app.until("the notes", |_| place.saved()["reviewNotes"].is_array());
+    app.wait();
+    app.picture("notes-before");
+    edit(&mut app, &place, |app| {
+        let at = app.on_lane("V1", 30.0);
+        app.click(at);
+        app.key("shift+delete");
+    });
+    let frames = |place: &Place| {
+        let notes = place.saved()["reviewNotes"].as_array().unwrap().clone();
+        notes
+            .iter()
+            .map(|note| note["frame"].as_f64().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(frames(&place), [0.0, 30.0, 270.0]);
+    app.picture("notes-after");
+    app.press("Note at 0:00: Note a. Its shot isn't in the film any more");
+    assert_eq!(app.number("frame"), 0.0);
+    app.press("Note at 0:09: Note c");
+    assert_eq!(app.number("frame"), 270.0);
+}
+
+#[test]
+fn a_transition_longer_than_the_spare_frames_says_how_long_it_is() {
+    let place = Place::new();
+    film(&place).quit();
+    write_tracks(&place, |tracks| {
+        let used = |track: &&mut Value| track["items"].as_array().unwrap().len() == 3;
+        for track in tracks.iter_mut().filter(used) {
+            let is_audio = track["kind"] == "audio";
+            let items = track["items"].as_array_mut().unwrap();
+            items[0]["duration"] = json!(88);
+            items[1]["in"] = json!(2);
+            items[1]["duration"] = json!(148);
+            if is_audio {
+                items[1]["start"] = json!(88);
+                items[2]["start"] = json!(236);
+            }
+        }
+    });
+    let mut app = place.open();
+    app.press("Fit the project");
+    let at = app.on_lane("V1", 88.0);
+    app.click(at);
+    app.press("Effects");
+    show_group(&mut app, "All effects", "Transitions");
+    edit(&mut app, &place, |app| {
+        app.press("Wipe");
+        app.until("a word about it", |app| {
+            app.says("4 frames: the clips have no more to give.")
+        });
+        app.picture("a-short-transition");
+    });
 }

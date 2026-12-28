@@ -104,7 +104,17 @@
               "h": { "type": "number", "minimum": 0, "maximum": 1 }
             }
           },
-          "resolved": { "type": "boolean" }
+          "resolved": { "type": "boolean" },
+          "lost": {
+            "type": "object",
+            "required": ["source", "frame"],
+            "additionalProperties": false,
+            "description": "Written by the app when an edit took what the note is about out of the film. The moment of the media, sequence or item (source) that it was about, with which it finds its place again.",
+            "properties": {
+              "source": { "$ref": "#/$defs/id" },
+              "frame": { "type": "number" }
+            }
+          }
         }
       }
     },

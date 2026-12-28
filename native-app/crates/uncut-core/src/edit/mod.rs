@@ -7,6 +7,7 @@ mod inert;
 mod locks;
 mod loops;
 mod nest;
+mod notes;
 mod ops;
 mod section_plans;
 mod sections;
@@ -35,6 +36,7 @@ pub use turns::{
 
 use draft::{Draft, Halt};
 use loops::SharedLoops;
+use notes::with_following_notes;
 
 use crate::captions::with_covering_captions;
 
@@ -113,7 +115,7 @@ fn apply_after(
         Ok(()) => {}
     }
     let after = match (draft.finish(), base) {
-        (Ok(after), Base::Project(before)) => Arc::new(with_covering_captions(before, after)),
+        (Ok(after), Base::Project(before)) => following(before, after),
         (Ok(after), Base::Unchecked(_)) => Arc::new(after),
         (Err(value), _) => return Err(invalid(validate_project(&value, modules))),
     };
@@ -156,9 +158,15 @@ pub(crate) fn apply_unchecked_by(
         Halt::Unread => unreadable(),
     })?;
     let after = draft.finish().map_err(|_| unreadable())?;
-    let after = Arc::new(with_covering_captions(before, after));
+    let after = following(before, after);
     check_locks(before, &after, actor)?;
     Ok(after)
+}
+
+/// The project with what the app itself keeps in place after an edit.
+fn following(before: &Arc<Project>, after: Project) -> Arc<Project> {
+    let after = Arc::new(with_covering_captions(before, after));
+    with_following_notes(before, after)
 }
 
 fn unreadable() -> EditError {

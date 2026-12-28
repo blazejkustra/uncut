@@ -15,6 +15,7 @@ use crate::desk::Models;
 use crate::menus::{On, note_menu, section_menu};
 use crate::number::clock;
 use crate::parts::{Entry, Popups, Tip, icon, ring, words};
+use crate::shell::SHOT_GONE;
 use crate::theme;
 
 const PIN: f32 = 14.0;
@@ -128,11 +129,19 @@ impl Stretches {
         let name: SharedString = author.unwrap_or("Note").to_string().into();
         let text = SharedString::from(note.text.clone());
         let time = clock(note.frame / fps);
-        let state = if is_resolved { ", resolved" } else { "" };
+        let state = match (is_resolved, note.lost.is_some()) {
+            (true, _) => ", resolved",
+            (false, true) => ", its shot is gone",
+            (false, false) => "",
+        };
+        let about = match note.lost.is_some() {
+            true => format!("{text}\n{SHOT_GONE}.").into(),
+            false => text.clone(),
+        };
         let pin = div()
             .id(SharedString::from(format!("note-{}", note.id)))
             .aria_label(format!("Note at {time}{state}: {text}"))
-            .tooltip(Tip::view(name, time.into(), Some(text)))
+            .tooltip(Tip::view(name, time.into(), Some(about)))
             .absolute()
             .left(px(scale.x(note.frame) - PIN / 2.0))
             .top(px((RULER - PIN) / 2.0))

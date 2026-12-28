@@ -414,6 +414,17 @@ json_struct! {
         at: String = "at",
         region: ReviewRegion = "region",
         resolved: bool = "resolved",
+        /// What it is about isn't in the film any more.
+        lost: LostMoment = "lost",
+    }
+}
+
+json_struct! {
+    /// The moment of a media, a sequence or an item that a note was about.
+    LostMoment {
+        source: Id = "source",
+        frame: Frame = "frame",
+        ;
     }
 }
 

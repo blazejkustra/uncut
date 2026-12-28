@@ -18,6 +18,8 @@ use crate::parts::{Button, Popups, Scrollbar, bottom_fade, nothing, ring, words}
 use crate::theme;
 
 const SIDE: f32 = 16.0;
+/// Said of a note whose moment was cut out of the film.
+pub const SHOT_GONE: &str = "Its shot isn't in the film any more";
 
 pub fn has_notes(models: &Models, cx: &App) -> bool {
     let board = models.session.read(cx).kept_board();
@@ -83,12 +85,18 @@ impl NoteList {
             .child(self.resolve(&on, is_resolved))
             .child(self.more(&on));
         let text = SharedString::from(note.text.clone());
+        let is_lost = note.lost.is_some();
+        let gone = if is_lost {
+            format!(". {SHOT_GONE}")
+        } else {
+            String::new()
+        };
         let (models, chosen) = (self.models.clone(), note.clone());
         let (menu_models, menu_on) = (self.models.clone(), on);
         div()
             .id(SharedString::from(format!("row-{}", note.id)))
             .role(Role::Button)
-            .aria_label(format!("Note at {time}: {text}"))
+            .aria_label(format!("Note at {time}: {text}{gone}"))
             .tab_index(0)
             .focus_visible(ring)
             .flex()
@@ -118,6 +126,7 @@ impl NoteList {
                     .whitespace_normal()
                     .pr(px(8.0)),
             )
+            .children(is_lost.then(|| words(SHOT_GONE, theme::SMALL, theme::TEXT_2)))
             .into_any_element()
     }
 
