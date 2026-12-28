@@ -1,6 +1,8 @@
 use uncut_compat::number::{round, to_text};
 use uncut_model::speed::SpeedCurve;
-use uncut_model::{Frame, Item, ItemType, JsonField, Media, MediaKind, Op, RampEase, SpeedKey};
+use uncut_model::{
+    Frame, Item, ItemType, JsonField, Media, MediaKind, Op, RampEase, SpeedKey, SpeedSpan,
+};
 
 use super::desk::{Desk, Spot, try_sentence};
 use super::fields::Fields;
@@ -112,6 +114,23 @@ pub enum Ramp<'a> {
     None,
 }
 
+/// What an item played before a speed left it with a length of whole frames, which is a little more
+/// or less. The next speed starts from this, so that nothing is lost.
+fn played_whole(item: &Item) -> Option<Frame> {
+    let kept = item.speed_span.as_ref()?;
+    let is_true = item.speed == Some(kept.speed) && item.duration == kept.duration;
+    is_true.then_some(kept.frames)
+}
+
+fn remember_whole(set: Fields, item: &Item, frames: Frame, now: (f64, Frame)) -> Fields {
+    let (speed, duration) = now;
+    if (duration * speed - frames).abs() > ROUNDING && speed != 1.0 {
+        let kept = SpeedSpan::new(frames, speed, duration);
+        return set.value("speedSpan", kept.to_value());
+    }
+    set.when(item.speed_span.is_some(), |set| set.null("speedSpan"))
+}
+
 /// "2×", "0.5×".
 pub fn speed_label(speed: f64) -> String {
     format!("{}×", to_text(round(speed * 100.0) / 100.0))
@@ -142,11 +161,12 @@ impl Desk {
             return Ok(unchanged(item));
         }
 
-        let wanted = if is_ramped {
-            item.source_span() / new
+        let span = if is_ramped {
+            item.source_span()
         } else {
-            item.duration * (old / new)
+            played_whole(item).unwrap_or(item.duration * old)
         };
+        let wanted = span / new;
         let from = item.in_frame.unwrap_or(0.0);
         let stock = Stock::of(self.project(), item);
         let (starts, duration) = stock.fit(from, new, round(wanted).max(1.0));
@@ -156,6 +176,7 @@ impl Desk {
             .number("duration", duration)
             .when(starts != from, |fields| fields.number("in", starts))
             .when(is_ramped, |fields| fields.null("speedKeys"));
+        let set = remember_whole(set, item, span, (new, duration));
         let set = match keep_pitch {
             Some(true) => set.null("keepPitch"),
             Some(false) => set.flag("keepPitch", false),

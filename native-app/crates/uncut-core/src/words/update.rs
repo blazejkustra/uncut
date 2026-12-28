@@ -35,6 +35,9 @@ const CAPTION_FIELDS: [&str; 9] = [
 pub fn update_line(project: &Project, id: &str, set: &Object) -> String {
     let label = item_label(project, id);
     let fps = project.canvas.fps;
+    let mut set = set.clone();
+    set.shift_remove("speedSpan");
+    let set = &set;
     let only = only_field(set);
     if let Some(("text", Value::String(text))) = only {
         return format!("Changed the text of {id} to {}", quote(text, QUOTE_LENGTH));

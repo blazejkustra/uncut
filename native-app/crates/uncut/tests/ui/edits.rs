@@ -7,6 +7,7 @@ use uncut_model::{Canvas, JsonField as _};
 use uncut_store::format_note;
 
 use crate::app::App;
+use crate::properties::seek;
 use crate::real::{Place, clips, import, make};
 
 /// Clips of 3, 5 and 7 seconds, one after another, with their linked sounds.
@@ -152,4 +153,36 @@ fn titles_and_free_sounds_move_with_the_clips_they_stand_over() {
     app.picture("after-the-insert");
     let back = (start_of(&mut app, &title), start_of(&mut app, "voice.wav"));
     assert_eq!(back, was);
+}
+
+#[test]
+fn shift_click_leaves_the_sounds_when_linked_selection_is_off() {
+    let place = Place::new();
+    let mut app = film(&place);
+    for (linking, count) in [(true, 6), (false, 3)] {
+        if app.state()["linking"] != linking {
+            app.press("Linked selection");
+        }
+        let (first, last) = (app.on_lane("V1", 30.0), app.on_lane("V1", 400.0));
+        app.click(first);
+        app.click_with(last, "shift");
+        assert_eq!(app.selected().len(), count);
+    }
+    app.picture("shift-click");
+}
+
+#[test]
+fn the_time_field_takes_frames_and_says_what_it_takes() {
+    let place = Place::new();
+    let mut app = film(&place);
+    seek(&mut app, "30f");
+    assert_eq!(app.number("frame"), 30.0);
+    seek(&mut app, "abc");
+    assert_eq!(app.number("frame"), 30.0);
+    let words = app.state()["toast"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    assert!(words.starts_with("Type a time such as"), "{words}");
+    app.picture("time-refused");
 }

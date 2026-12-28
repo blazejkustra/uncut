@@ -184,6 +184,11 @@ pub fn typed_time(text: &str, fps: f64) -> Option<f64> {
     Some(whole_frames(total * fps) + frames)
 }
 
+/// A place in the film as typed: a time, or a length from its start such as "30f".
+pub fn typed_moment(text: &str, fps: f64) -> Option<f64> {
+    typed_time(text, fps).or_else(|| typed_length(text, fps))
+}
+
 /// The first frame at or after a time.
 fn whole_frames(frames: f64) -> f64 {
     (frames - 1e-6).ceil().max(0.0)
@@ -268,6 +273,9 @@ mod tests {
         assert_eq!(typed_time("3.5 s", 30.0), Some(105.0));
         assert_eq!(typed_time("-1", 30.0), None);
         assert_eq!(typed_time("abc", 30.0), None);
+        assert_eq!(typed_moment("30f", 30.0), Some(30.0));
+        assert_eq!(typed_moment("1:02:10", 30.0), typed_time("1:02:10", 30.0));
+        assert_eq!(typed_moment("abc", 30.0), None);
     }
 
     #[test]

@@ -851,7 +851,7 @@ impl Session {
             Pick::Toggle if was_in => self.selected.retain(|it| !picked.contains(it)),
             Pick::Toggle => self.add(picked),
             Pick::Range => {
-                let range = range(&board, self.selected.first(), id);
+                let range = range(&board, self.selected.first(), id, solo);
                 self.add(range.unwrap_or(picked));
             }
         }
@@ -894,7 +894,7 @@ pub enum Pick {
 }
 
 /// The items of one track from one to another.
-fn range(board: &Board, from: Option<&Id>, to: &str) -> Option<Vec<Id>> {
+fn range(board: &Board, from: Option<&Id>, to: &str, solo: bool) -> Option<Vec<Id>> {
     let (from, to) = (board.find(from?)?, board.find(to)?);
     if from.lane != to.lane {
         return None;
@@ -903,7 +903,11 @@ fn range(board: &Board, from: Option<&Id>, to: &str) -> Option<Vec<Id>> {
     let clips = &board.lanes[from.lane].clips[first..=last];
     let mut ids: Vec<Id> = Vec::new();
     for clip in clips {
-        for id in board.with_mates(clip.id()) {
+        let picked = match solo {
+            true => vec![clip.id().to_string()],
+            false => board.with_mates(clip.id()),
+        };
+        for id in picked {
             if !ids.contains(&id) {
                 ids.push(id);
             }

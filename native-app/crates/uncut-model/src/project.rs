@@ -191,6 +191,15 @@ json_struct! { SpeedKey {
     ease: RampEase = "ease",
 } }
 
+json_struct! { SpeedSpan {
+    /// Of the media, played before the length was rounded.
+    frames: Frame = "frames",
+    /// What the item has to have for this to be true.
+    speed: f64 = "speed",
+    duration: Frame = "duration",
+    ;
+} }
+
 json_struct! { GainKey {
     frame: Frame = "frame",
     db: f64 = "db",
@@ -278,6 +287,7 @@ json_struct! { Item {
     keep_pitch: bool = "keepPitch",
     /// Wins over `speed`.
     speed_keys: Vec<SpeedKey> = "speedKeys",
+    speed_span: SpeedSpan = "speedSpan",
     /// `in_frame` then counts from the media's end.
     reverse: bool = "reverse",
     mute: bool = "mute",

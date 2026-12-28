@@ -97,9 +97,7 @@ fn titles_go_on_the_film_and_change_in_the_inspector() {
     let is_third = |item: &Value| is_component(item, "lower-third");
     let third = saved_as(&mut app, &studio, "the lower third", is_third);
     let start = third["start"].as_f64().unwrap();
-    app.until("its words in the picture", |app| {
-        app.number("frame") == start + 30.0
-    });
+    assert_eq!(app.number("frame"), start, "the playhead stays");
     retype(&mut app, "Name", "Ada Moss");
     pick(&mut app, "Style", "Bar", "Pill");
     let named = saved_as(&mut app, &studio, "the new style", |it| {

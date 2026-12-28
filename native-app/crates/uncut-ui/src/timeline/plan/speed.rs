@@ -90,6 +90,17 @@ mod tests {
     }
 
     #[test]
+    fn a_clip_is_as_long_as_before_when_its_speed_comes_back() {
+        let first = one_clip();
+        let mut now = one_clip();
+        for speed in [3.7, 0.35, 7.1, 1.3, 9.0, 0.7, 2.6, 1.0] {
+            let plan = set_speed(&now, "a", speed).unwrap();
+            now = Board::new(&plan.made(&now).unwrap());
+        }
+        assert_eq!(now.project.tracks, first.project.tracks);
+    }
+
+    #[test]
     fn what_lies_over_the_footage_follows_it_when_that_is_linked() {
         let board = board(serde_json::json!([
             { "id": "titles", "kind": "text", "name": "Titles", "items": [

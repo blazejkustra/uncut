@@ -45,7 +45,7 @@ pub struct TitleLibrary {
     scroll: ScrollHandle,
 }
 
-/// Puts a new item on the timeline at the playhead and shows it.
+/// Puts a new item on the timeline at the playhead.
 pub fn place(
     models: &Models,
     new: &New,
@@ -60,18 +60,10 @@ pub fn place(
     };
     let lengths = new_lengths(cx);
     let added = add_new(&board, new, looks, playhead, spot, lengths);
-    let (planned, show) = match added {
-        Ok((plan, show)) => (Ok(plan), show),
-        Err(problem) => (Err(problem), None),
-    };
+    let planned = added.map(|(plan, _)| plan);
     models
         .session
         .update(cx, |session, cx| session.edit(planned, window, cx));
-    if let Some(frame) = show {
-        models
-            .transport
-            .update(cx, |transport, cx| transport.seek(frame, cx));
-    }
 }
 
 impl TitleLibrary {

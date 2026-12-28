@@ -152,6 +152,17 @@
     }
   },
   "$defs": {
+    "speedSpan": {
+      "type": "object",
+      "required": ["frames", "speed", "duration"],
+      "additionalProperties": false,
+      "description": "Written by the app with a speed whose length had to be rounded: how many frames of the media the item played before that. Only true while the item has this speed and this duration.",
+      "properties": {
+        "frames": { "type": "number", "exclusiveMinimum": 0 },
+        "speed": { "type": "number", "exclusiveMinimum": 0 },
+        "duration": { "$ref": "#/$defs/frame" }
+      }
+    },
     "speedKeys": {
       "type": "array",
       "minItems": 1,
@@ -366,6 +377,7 @@
             "speed": { "type": "number", "exclusiveMinimum": 0, "description": "Playback rate of the media (D125): 2 plays twice as fast, so the clip covers twice the media frames per timeline frame." },
             "keepPitch": { "type": "boolean", "description": "D125: false lets a sped-up or slowed-down sound change pitch (like tape); absent or true keeps the pitch." },
             "speedKeys": { "$ref": "#/$defs/speedKeys" },
+            "speedSpan": { "$ref": "#/$defs/speedSpan" },
             "reverse": { "type": "boolean", "description": "D327: the clip plays its media backwards. Its in counts from the media's end (in 0 = the media's last frame first). Not with loop or hold." },
             "mute": { "type": "boolean", "description": "D123: the clip's own sound is off (Detach audio sets it; its sound then lives on an audio item). Absent = it plays its media's sound." },
             "link": { "$ref": "#/$defs/link" },
@@ -529,6 +541,7 @@
             "loop": { "type": "boolean" },
             "hold": { "type": "boolean", "description": "Goes on in silence when it runs past the end of its media, as the sound of a held clip." },
             "speedKeys": { "$ref": "#/$defs/speedKeys" },
+            "speedSpan": { "$ref": "#/$defs/speedSpan" },
             "reverse": { "type": "boolean", "description": "Plays the media backwards, as on clips: its in counts from the media's end. Not with loop or hold." },
             "gainKeys": {
               "type": "array",

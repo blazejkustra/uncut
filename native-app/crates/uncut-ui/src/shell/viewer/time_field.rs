@@ -7,10 +7,12 @@ use gpui::{
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 
-use crate::number::{leading_zeros, timecode_text, typed_time};
-use crate::parts::{Look as _, TextField, go_home, ring};
+use crate::number::{leading_zeros, timecode_text, typed_moment};
+use crate::parts::{Look as _, Popups, TextField, Toast, go_home, ring};
 use crate::theme;
 use crate::transport::Transport;
+
+const TIMES: &str = "Type a time such as 0:12, 3.5 s, 30 f or 00:00:12:06, which ends in frames.";
 
 pub struct TimeField {
     transport: Entity<Transport>,
@@ -35,16 +37,16 @@ impl TimeField {
         timecode_text(frame, transport.fps())
     }
 
-    fn go_to(&self, text: &str, cx: &mut Context<Self>) {
-        self.transport.update(cx, |transport, cx| {
-            let Some(frame) = typed_time(text, transport.fps()) else {
-                return;
-            };
-            match transport.source() {
+    fn go_to(&self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(frame) = typed_moment(text, self.transport.read(cx).fps()) else {
+            Popups::toast(Toast::new(TIMES), window, cx);
+            return;
+        };
+        self.transport
+            .update(cx, |transport, cx| match transport.source() {
                 Some(_) => transport.seek_source(frame, false, cx),
                 None => transport.seek(frame, cx),
-            }
-        });
+            });
     }
 
     fn type_time(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -59,7 +61,7 @@ impl TimeField {
             if goes {
                 go_home(window, cx);
                 let text = input.read(cx).value();
-                this.go_to(&text, cx);
+                this.go_to(&text, window, cx);
             }
         })
         .detach();
