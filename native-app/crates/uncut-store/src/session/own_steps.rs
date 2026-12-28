@@ -46,7 +46,7 @@ impl<S: Storage> EditingSession<S> {
             last.turn_id.as_deref(),
             last.revision,
         ) {
-            return Err(StepRefusal::Nothing);
+            return Err(StepRefusal::OfOthers(self.label_of(last.revision)));
         }
         let revision = last.revision;
         let edit = self.label_of(revision);

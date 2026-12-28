@@ -154,8 +154,8 @@ fn an_agent_takes_back_only_its_own_edits_one_at_a_time() {
     assert!(undone.edit.contains("three"), "{}", undone.edit);
     session.undo_own(&own, TURN).unwrap();
     assert_eq!(texts(&session), ["one"]);
-    let more = session.undo_own(&own, TURN);
-    assert!(matches!(more, Err(StepRefusal::Nothing)));
+    let of_user = session.undo_own(&own, TURN);
+    assert!(matches!(of_user, Err(StepRefusal::OfOthers(_))));
     drop(session);
 
     let mut session = open(&place);

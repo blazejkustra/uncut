@@ -158,7 +158,10 @@ fn title_among_others(agent: &mut Alone, id: &str, start: u32) {
         if !said.has_failed {
             return;
         }
-        assert!(said.text.contains("gain"), "{}", said.text);
+        let is_told_to_read = ["again", "Call project_read"]
+            .iter()
+            .any(|words| said.text.contains(words));
+        assert!(is_told_to_read, "{}", said.text);
     }
     panic!("{id} never got in");
 }
@@ -188,6 +191,7 @@ fn two_agents_and_the_app_take_turns_and_lose_no_edit() {
     let every = ["a0", "a1", "a2", "a3", "a4", "b0", "b1", "b2", "b3", "b4"];
     assert_eq!(all, every);
 
+    title_among_others(&mut second, "last-of-b", 870);
     title_among_others(&mut first, "last-of-a", 900);
     second
         .call("project_undo", json!({}))
@@ -205,7 +209,7 @@ fn two_agents_and_the_app_take_turns_and_lose_no_edit() {
         &app.client(),
         ProjectAt { dir: at.clone() },
     ));
-    assert_eq!(open.unwrap().project.tracks[0].items.len(), 12);
+    assert_eq!(open.unwrap().project.tracks[0].items.len(), 13);
     assert!(
         since.elapsed() < Duration::from_secs(2),
         "{:?}",
@@ -218,7 +222,9 @@ fn two_agents_and_the_app_take_turns_and_lose_no_edit() {
     now(ask::<ProjectClose>(&app.client(), Nothing {})).unwrap();
     first.call("project_undo", json!({})).ok();
     first.call("project_undo", json!({})).ok();
-    first.call("project_undo", json!({})).refused(&["b"]);
+    first
+        .call("project_undo", json!({}))
+        .refused(&["last-of-b"]);
 }
 
 #[test]
