@@ -258,9 +258,15 @@ const ONE_SPEED_NOW = '"If this is a demo, use $1 In other videos this is fine."
 const UNNESTED = "can't be unnested: that needs the whole sequence, used once";
 const UNNESTED_BEFORE = `${UNNESTED}, with one track`;
 
+const LOOKS_REFUSED = '"path":"/textLooks","message":"must be equal to constant"';
+const LOOKS_REFUSED_NOW = '"path":"/textLooks","message":"must be equal to one of the allowed values (1, 2)"';
+
 /** The answer with the sentences that have other words in the native app. */
 export function inNativeWords(answer: Answer): Answer {
-  const text = JSON.stringify(answer).replaceAll(MIXED_SPEEDS, MIXED_SPEEDS_NOW).replaceAll(UNNESTED_BEFORE, UNNESTED);
+  const text = JSON.stringify(answer)
+    .replaceAll(MIXED_SPEEDS, MIXED_SPEEDS_NOW)
+    .replaceAll(UNNESTED_BEFORE, UNNESTED)
+    .replaceAll(LOOKS_REFUSED, LOOKS_REFUSED_NOW);
   return JSON.parse(text.replace(ONE_SPEED, ONE_SPEED_NOW));
 }
 
