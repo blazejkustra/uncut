@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde_json::{Map, Value};
@@ -31,6 +32,8 @@ pub(super) struct Owner {
     fixed: Option<PathBuf>,
     /// Read by every call that works on the project here, so that it stays while one does.
     chosen: RwLock<Option<PathBuf>>,
+    /// The project was chosen and wasn't open here since.
+    is_new_choice: AtomicBool,
 }
 
 enum Held<'a> {
@@ -47,6 +50,7 @@ impl Owner {
             allowed,
             chosen: RwLock::new(project.clone()),
             fixed: project,
+            is_new_choice: AtomicBool::new(true),
         })
     }
 
@@ -114,9 +118,24 @@ impl Owner {
             dir: folder.display().to_string(),
         };
         match ask::<ProjectOpen>(&self.client(), at).await {
-            Ok(_) => Ok(true),
+            Ok(_) => {
+                self.list_choice().await;
+                Ok(true)
+            }
             Err(refusal) if refusal.reason == Reason::OpenElsewhere.as_str() => Ok(false),
             Err(refusal) => Err(words::not_opened(folder, &refusal)),
+        }
+    }
+
+    /// Only what an agent opens comes first in the user's list of projects: it is let go of and taken
+    /// again many times while the agent works.
+    async fn list_choice(&self) {
+        if self.is_new_choice.swap(false, Ordering::Relaxed) {
+            let listed = self.core.project.ask(|desk| {
+                desk.list_open_first();
+                Ok(())
+            });
+            listed.await.ok();
         }
     }
 
@@ -149,7 +168,11 @@ impl Owner {
             chosen.clone_from(&self.core.shown.folder());
             return Ok(answer);
         }
+        self.is_new_choice.store(true, Ordering::Relaxed);
         let is_here = is_open || self.take(&folder).await?;
+        if is_open {
+            self.list_choice().await;
+        }
         *chosen = Some(folder.clone());
         drop(chosen);
         let shown = folder.display();

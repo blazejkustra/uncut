@@ -47,7 +47,7 @@ impl Projects {
     /// Opens a project whose file is broken at its last good version.
     pub fn open_last_good(&self, folder: &Path) -> Result<OpenProject, ProjectError> {
         let folder = real_folder(folder, "The project folder")?;
-        let lock = take_lock(&folder, self.gives_way)?;
+        let lock = take_lock(&folder, self.gives_way())?;
         if self.is_broken(&folder)? {
             let (_, project) = self.last_good(&folder).ok_or_else(|| {
                 let message = "The history of this project has no version that can be opened.";

@@ -71,7 +71,7 @@ impl Projects {
             },
         )?;
         let file = self.read(&place)?;
-        let lock = take_lock(&place, self.gives_way)?;
+        let lock = take_lock(&place, self.gives_way())?;
         Ok(OpenProject::begin(self.clone(), place, file, lock, true))
     }
 

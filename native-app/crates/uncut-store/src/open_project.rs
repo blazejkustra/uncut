@@ -126,9 +126,11 @@ impl OpenProject {
             history,
             _lock: lock,
         };
-        open.projects
-            .recents()
-            .touch(&open.folder, &open.contents.project.name);
+        if is_new || !open.projects.gives_way() {
+            open.projects
+                .recents()
+                .touch(&open.folder, &open.contents.project.name);
+        }
         open.note_shown();
         open
     }

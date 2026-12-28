@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 use uncut_protocol::{Nothing, ProjectAt, ProjectClose, ProjectOpen, call as ask};
 use uncut_server::outside::{Forward, Gateway, OutsideDoor, folder_asked_for, not_open_here};
-use uncut_store::FileLock;
+use uncut_store::{FileLock, Recents};
 
 use crate::support::alone::{Alone, command, film};
 use crate::support::{insert_title, read_project, service, titles};
@@ -220,6 +220,26 @@ fn two_agents_and_the_app_take_turns_and_lose_no_edit() {
     first
         .call("project_undo", json!({}))
         .refused(&["last-of-b"]);
+}
+
+#[test]
+fn an_agent_that_opens_a_project_puts_it_first_in_the_recent_ones_and_its_work_doesnt() {
+    let folder = tempfile::tempdir().unwrap();
+    let work = folder.path().canonicalize().unwrap();
+    let (film, of_user) = (film(&work, "Film"), film(&work, "Of the user"));
+    let recents = Recents::in_folder(&work.join("data"));
+    let first = || recents.list()[0].name.clone();
+    let mut agent = Alone::of(command(&work, &[]).env("UNCUT_EXTERNAL_IDLE_MS", "200"));
+    for start in [0, 30] {
+        agent.call("project_open", json!({ "path": film })).ok();
+        assert_eq!(first(), "Film");
+        recents.touch(&of_user, "Of the user");
+        agent.title(&format!("at-{start}"), start);
+        wait_until("let go", || owner(&film).is_none());
+        assert_eq!(first(), "Of the user");
+        agent.revision();
+        assert_eq!(first(), "Of the user");
+    }
 }
 
 #[test]

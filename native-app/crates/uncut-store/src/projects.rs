@@ -30,7 +30,7 @@ pub struct Projects {
     modules: Arc<Modules>,
     recents: Recents,
     newest_shown: Arc<Mutex<HashMap<PathBuf, i64>>>,
-    pub(crate) gives_way: bool,
+    gives_way: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -84,6 +84,10 @@ impl Projects {
             gives_way: true,
             ..self
         }
+    }
+
+    pub fn gives_way(&self) -> bool {
+        self.gives_way
     }
 
     pub fn recents(&self) -> &Recents {

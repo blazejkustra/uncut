@@ -400,8 +400,10 @@ impl Desk {
     }
 
     pub fn close(&mut self) {
-        if let Some(open) = self.open.take() {
-            self.note_last(&open.session);
+        if let Some(open) = self.open.take()
+            && !self.projects.gives_way()
+        {
+            self.list_first(&open.session);
         }
         self.shown.hide();
         self.shown.snapshots.set(None);
@@ -409,7 +411,7 @@ impl Desk {
     }
 
     /// The project somebody worked in last comes first in the list, however long ago it was opened.
-    fn note_last(&self, session: &EditingSession) {
+    fn list_first(&self, session: &EditingSession) {
         let folder = session.storage().folder();
         if folder.join("project.json").is_file() {
             let name = &session.project().name;
@@ -424,6 +426,13 @@ impl Desk {
     pub fn opening(&self) -> Option<OpeningId> {
         self.open.as_ref().map(|open| OpeningId {
             id: open.id,
+    /// Puts the open project first in the recent ones.
+    pub fn list_open_first(&self) {
+        if let Some(open) = &self.open {
+            self.list_first(&open.session);
+        }
+    }
+
             folder: open.session.storage().folder().to_path_buf(),
         })
     }
