@@ -4,7 +4,8 @@ use std::collections::HashSet;
 
 use serde_json::{Value, json};
 use uncut_checks::{
-    BrandPalette, Evidence, GraphicFonts, Missing, NoEvidence, Report, Request, RuleSet, run,
+    BrandPalette, Evidence, GraphicFonts, Machine, Missing, NoEvidence, Report, Request, RuleSet,
+    run,
 };
 use uncut_model::{Id, JsonField, Project};
 
@@ -190,6 +191,67 @@ fn emoji_without_a_font_are_one_finding_with_every_item() {
     assert_eq!(finding.items.as_deref().unwrap(), ["fire", "hot"]);
     assert_eq!(finding.frame, Some(30.0));
     assert!(fonts.next().is_none());
+}
+
+struct Linux;
+
+impl Evidence for Linux {
+    fn speech_media(&self) -> Option<&HashSet<Id>> {
+        None
+    }
+
+    fn brand(&self) -> Option<Option<&BrandPalette>> {
+        None
+    }
+
+    fn has_font(&self, family: &str) -> Option<bool> {
+        Some(family == "Inter")
+    }
+
+    fn machine(&self) -> Option<Machine> {
+        Some(Machine {
+            name: "the server",
+            has_system_fonts: false,
+        })
+    }
+
+    fn graphic_fonts(&self, _src: &str) -> Option<GraphicFonts> {
+        None
+    }
+}
+
+#[test]
+fn without_the_macs_fonts_an_older_project_hears_what_is_used_instead() {
+    let messages = |looks: u32| {
+        let title = |id: &str, start: u32, style: serde_json::Value| json!({ "id": id, "type": "text", "text": id, "start": start, "duration": 30, "style": style });
+        let titles = [
+            title("one", 0, json!({ "preset": "text.title" })),
+            title("two", 30, json!({ "preset": "text.mono-label" })),
+            title("three", 60, json!({ "font": "Avenir" })),
+            title("four", 90, json!({ "font": "Inter" })),
+        ];
+        let film = json!({
+            "format": "uncut/0", "name": "Film", "textLooks": looks, "media": [],
+            "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+            "tracks": [
+                { "id": "main", "kind": "video", "name": "Main", "role": "main", "items": [] },
+                { "id": "words", "kind": "text", "name": "Words", "items": titles },
+            ],
+        });
+        let film = Project::from_value(film).expect("a project");
+        let request = Request {
+            rules: RuleSet::Agent,
+            ..Request::default()
+        };
+        let checks = run(&film, &Linux, request).checks.into_iter();
+        let fonts = checks.filter(|check| check.rule == "font-missing");
+        let messages: Vec<_> = fonts.map(|check| check.finding.message).collect();
+        messages
+    };
+    let avenir = "\"three\" asks for the font \"Avenir\", which isn't bundled, in the brand kit or installed on the server: it falls back to Inter.";
+    let system = "2 texts are set in the Mac's system font, which the server doesn't have: Inter and JetBrains Mono are used instead, so lines can break at other words.";
+    assert_eq!(messages(1), [avenir, system]);
+    assert_eq!(messages(2), [avenir]);
 }
 
 #[test]

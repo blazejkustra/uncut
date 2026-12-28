@@ -217,6 +217,25 @@ fn what_a_video_does_not_have_cannot_be_chosen() {
     assert!(job(&mut app, 0).is_null());
 }
 
+#[test]
+fn the_sheet_names_a_font_that_is_not_here_and_what_is_used_instead() {
+    let place = Place::new();
+    let mut project = place.saved();
+    let title = json!({
+        "id": "title", "type": "text", "text": "Hello", "start": 0, "duration": 60,
+        "style": { "preset": "text.title", "font": "Nowhere Sans" },
+    });
+    project["tracks"][0]["items"] = json!([title]);
+    std::fs::write(place.film().join("project.json"), project.to_string()).unwrap();
+    let mut app = place.open();
+    app.press("Export");
+    app.until("the font", |app| {
+        let mut lines = names(app, "").into_iter();
+        lines.any(|line| line.contains("\"Nowhere Sans\"") && line.contains("falls back to Inter"))
+    });
+    app.picture("export-missing-font");
+}
+
 /// What the line under the sheet promises, in megabytes. None until it is measured.
 fn promised(app: &mut App) -> Option<f64> {
     let mut lines = names(app, "").into_iter();

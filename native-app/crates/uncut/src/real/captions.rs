@@ -5,6 +5,7 @@ use std::sync::Arc;
 use serde_json::json;
 use uncut_core::Timeline;
 use uncut_core::captions::{CAPTION_STYLES, CaptionStyle};
+use uncut_core::text::TEXT_LOOKS;
 use uncut_engine::MediaLibrary;
 use uncut_model::{Canvas, JsonField as _, Project, Theme};
 use uncut_ui::host::Pixels;
@@ -49,7 +50,7 @@ fn sample(style: &CaptionStyle, theme: Option<&Theme>) -> Option<Arc<Timeline>> 
         "format": "uncut/0",
         "name": style.name,
         "canvas": canvas,
-        "textLooks": 1,
+        "textLooks": TEXT_LOOKS,
         "media": [],
         "tracks": [
             { "id": "main", "kind": "video", "role": "main", "name": "Main", "items": [] },

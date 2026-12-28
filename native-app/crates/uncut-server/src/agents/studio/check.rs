@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use serde_json::{Map, Value, json};
 use uncut_agent::hosts::{self as told, ChecksAsked, Edit};
 use uncut_checks::{
-    BrandPalette, Evidence, GraphicFonts, PluginRule, Request, RuleSet, SoundProfile,
+    BrandPalette, Evidence, GraphicFonts, Machine, PluginRule, Request, RuleSet, SoundProfile,
     disabled_rules, place_theme_fonts, run, sound_sheet,
 };
 use uncut_compat::json::number;
@@ -102,7 +102,7 @@ struct Report<'a> {
 }
 
 fn is_error(check: &Value) -> bool {
-    check["id"] == ERRORS
+    check["id"] == ERRORS && check["severity"] == "warn"
 }
 
 fn rank(check: &Value) -> u8 {
@@ -274,6 +274,17 @@ impl Evidence for Looked<'_> {
 
     fn lacks_emoji(&self, words: &str) -> bool {
         has_emoji(words) && !self.has_emoji_font
+    }
+
+    fn machine(&self) -> Option<Machine> {
+        let is_mac = cfg!(target_os = "macos");
+        Some(Machine {
+            name: match is_mac {
+                true => "this Mac",
+                false => "the computer that Uncut runs on",
+            },
+            has_system_fonts: is_mac || self.inspector.has_font("SF Pro Display"),
+        })
     }
 
     fn graphic_fonts(&self, src: &str) -> Option<GraphicFonts> {

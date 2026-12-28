@@ -2,6 +2,7 @@
 //! and go on when it is closed.
 
 mod choices;
+mod fonts;
 mod gone;
 mod kept;
 mod queue;
@@ -31,6 +32,7 @@ use uncut_protocol::MissingMedia;
 use self::choices::{
     Captions, Choices, DEFAULT_LUFS, Film, QUALITIES, RangeKind, Span, clean_name, has_captions,
 };
+use self::fonts::Fonts;
 pub use self::kept::KeptExport;
 use self::sizes::{Size, Sizes};
 use self::still::{Parts, Still};
@@ -65,6 +67,7 @@ struct ExportSheet {
     shown: f64,
     still: Entity<Still>,
     sizes: Entity<Sizes>,
+    fonts: Entity<Fonts>,
     /// Graphics in the chosen part that nothing draws.
     ended: Vec<EndedGraphic>,
     /// Files that the chosen part needs.
@@ -238,6 +241,8 @@ impl ExportSheet {
         let sizes = cx.new(|cx| Sizes::new(models.exports.clone(), cx));
         cx.observe(&still, |_, _, cx| cx.notify()).detach();
         cx.observe(&sizes, |_, _, cx| cx.notify()).detach();
+        let fonts = cx.new(|cx| Fonts::new(&models, cx));
+        cx.observe(&fonts, |_, _, cx| cx.notify()).detach();
         let folder = models.exports.read(cx).folder(cx);
         let last = (film.end - 1.0).max(0.0);
         let shown = models.transport.read(cx).frame().clamp(0.0, last);
@@ -251,6 +256,7 @@ impl ExportSheet {
             shown,
             still,
             sizes,
+            fonts,
             ended: Vec::new(),
             gone: Vec::new(),
             project: None,
@@ -596,6 +602,7 @@ impl ExportSheet {
         }
         let ended = ended_sentence(&self.ended, self.film.fps);
         let notes: Vec<String> = { ended.into_iter() }
+            .chain(self.fonts.read(cx).missing.iter().cloned())
             .chain(self.choices.notes(&self.film))
             .collect();
         let show = self.ended.first();

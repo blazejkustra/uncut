@@ -12,6 +12,7 @@ use uncut_core::plan::agent::{
     unknown_op,
 };
 use uncut_core::plan::{Desk, Look, retime_notes, with_graphic_retime};
+use uncut_core::text::name_shipped_font_in;
 use uncut_model::{JsonField, Op, Project};
 use uncut_protocol::agent::TurnEdit;
 use uncut_store::EditingSession;
@@ -299,6 +300,7 @@ fn plan(
     let mut placed = expand(&ops)?;
     placed.ops = expand_shaders(placed.ops, &kit.shaders)?;
     scale_with_boxes(project, &mut placed.ops);
+    name_fonts(project, &mut placed.ops);
     let notes = placed.notes.iter().map(|note| note.to_value()).collect();
     let read = placed.ops.iter().map(|op| Op::from_value(op.clone()));
     // Ops of a wrong shape go on as they are: the edit is refused with what is wrong.
@@ -325,6 +327,15 @@ fn plan(
         tracked,
         ignored: ignored_places(project, &retimed.ops),
     })
+}
+
+/// New texts and captions look the same on every machine.
+fn name_fonts(project: &Project, ops: &mut [Value]) {
+    for op in ops.iter_mut().filter(|op| op["op"] == "insert_item") {
+        if let Some(item) = op.get_mut("item").and_then(Value::as_object_mut) {
+            name_shipped_font_in(project, item);
+        }
+    }
 }
 
 fn refused_early(problem: &str, revision: i64) -> Edited {

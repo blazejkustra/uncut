@@ -10,6 +10,7 @@ use image::{Rgba, RgbaImage};
 use serde_json::{Value, json};
 use uncut_core::Timeline;
 use uncut_core::plan::{DefaultLengths, PluginLooks};
+use uncut_core::text::TEXT_LOOKS;
 use uncut_model::{JsonField as _, Project, Theme};
 
 use super::catalogue::{Adds, Group, Tile};
@@ -157,7 +158,7 @@ fn sample(tile: &Tile, theme: Option<&Theme>, looks: &PluginLooks) -> Option<(Ti
             "width": CANVAS.0, "height": CANVAS.1, "fps": FPS,
             "background": format!("#{ground}"),
         },
-        "textLooks": 1,
+        "textLooks": TEXT_LOOKS,
         "media": [],
         "tracks": [{ "id": "main", "kind": "video", "role": "main", "name": "Main", "items": [] }],
     });

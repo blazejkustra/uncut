@@ -5,6 +5,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use uncut_core::captions::{CaptionsRequest, Cards, MadeCaptions};
 use uncut_core::plan::Desk;
+use uncut_core::text::name_shipped_fonts;
 use uncut_core::transcript::Speech;
 use uncut_model::CaptionMode;
 use uncut_protocol::agent::TurnEdit;
@@ -76,10 +77,11 @@ fn make_on(
     speech: &Speech,
 ) -> Edited {
     let desk = Desk::new(Arc::clone(session.project()));
-    let made = match desk.make_captions(speech, request) {
+    let mut made = match desk.make_captions(speech, request) {
         Ok(made) => made,
         Err(problem) => return Edited::refused(problem),
     };
+    name_shipped_fonts(desk.project(), &mut made.plan.ops);
     let after = match by.make(session, &made.plan.ops, &made.plan.summary) {
         Ok(after) => after,
         Err(error) => return by.refusal(session, &error, REFUSED),

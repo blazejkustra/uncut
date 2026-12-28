@@ -9,6 +9,7 @@ use uncut_model::{Canvas, Frame, Id, MediaKind, Op, Project};
 use super::import::{MediaRef, import_timeline};
 use super::losses::Warnings;
 use super::read::{TimelineClip, TimelineFile, TimelineSource};
+use crate::text::name_shipped_fonts;
 
 /// More than a year. A file that says more has its times wrong.
 const LAST_FRAME: Frame = 1e9;
@@ -105,7 +106,8 @@ pub fn settle_import(
             },
         })
     };
-    let planned = import_timeline(project, &settled, media_of, taken)?;
+    let mut planned = import_timeline(project, &settled, media_of, taken)?;
+    name_shipped_fonts(project, &mut planned.ops);
     Ok(SettledImport {
         canvas,
         ops: planned.ops,

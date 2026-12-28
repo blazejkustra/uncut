@@ -4,6 +4,7 @@ use serde_json::json;
 use uncut_core::plan::{
     Added, DefaultLengths, NewComponent, NewGraphic, PluginLooks, Snap, TextPreset,
 };
+use uncut_core::text::name_shipped_fonts;
 use uncut_model::{Id, Object};
 
 use super::super::board::Board;
@@ -61,7 +62,8 @@ fn planned(
     };
     match new {
         New::Text(preset) => {
-            let text = desk.add_text(preset, frame, at, looks, lengths)?;
+            let mut text = desk.add_text(preset, frame, at, looks, lengths)?;
+            name_shipped_fonts(desk.project(), &mut text.added.plan.ops);
             Ok((text.added, text.show))
         }
         New::Component(new) => {

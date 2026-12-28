@@ -15,6 +15,7 @@ use super::desk::Desk;
 use super::fields::Fields;
 use super::reshape::{TextRuler, fit_items};
 use super::{Plan, Planned};
+use crate::text::name_shipped_font;
 
 /// The slowest a clip gets that is too short for its place.
 const SLOWEST: f64 = 0.25;
@@ -305,6 +306,7 @@ impl Desk {
                     if let Some(FilmFill::Text(text)) = fills.get(&item.id) {
                         item.text = Some(text.clone());
                     }
+                    name_shipped_font(self.project(), item.item_type, &mut item.style);
                     Some(item)
                 }
                 _ => Some(item.clone()),

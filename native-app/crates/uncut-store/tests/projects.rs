@@ -46,7 +46,7 @@ fn a_new_project_has_the_folders_and_an_empty_timeline() {
         ]
     );
     let text = fs::read_to_string(folder.join("project.json")).unwrap();
-    let head = "{\n  \"format\": \"uncut/0\",\n  \"name\": \"First\",\n  \"canvas\": {\n    \"width\": 1920,\n    \"height\": 1080,\n    \"fps\": 30\n  },\n  \"textLooks\": 1,\n  \"media\": [],\n";
+    let head = "{\n  \"format\": \"uncut/0\",\n  \"name\": \"First\",\n  \"canvas\": {\n    \"width\": 1920,\n    \"height\": 1080,\n    \"fps\": 30\n  },\n  \"textLooks\": 2,\n  \"media\": [],\n";
     assert!(text.starts_with(head), "{text}");
     assert_eq!(
         &Project::from_file_text(&text).unwrap(),

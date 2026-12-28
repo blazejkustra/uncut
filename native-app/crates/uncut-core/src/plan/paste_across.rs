@@ -14,6 +14,7 @@ use super::desk::Desk;
 use super::labels::item_name;
 use super::{Copied, Pasted, Plan, Planned};
 use crate::arrange::{taken_ids, unique_id, without_number};
+use crate::text::{has_shipped_fonts, name_shipped_font};
 
 /// The project that items were copied from, as it was then.
 #[derive(Clone, Debug)]
@@ -131,6 +132,9 @@ impl<'a> Carrier<'a> {
         let rate = to / from;
         if from != to {
             retime(&mut item, rate);
+        }
+        if has_shipped_fonts(&self.origin.project) {
+            name_shipped_font(self.project, item.item_type, &mut item.style);
         }
         Some(Copied {
             item: Arc::new(item),

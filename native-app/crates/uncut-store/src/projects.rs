@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_json::{Value, json};
 use uncut_compat::trouble;
 use uncut_compat::{json, text};
+use uncut_core::text::TEXT_LOOKS;
 use uncut_model::{Canvas, JsonField, Modules, Problem, Project, file_text, validate_project};
 
 use crate::error::{ProjectError, Reason};
@@ -274,7 +275,7 @@ fn empty_project(name: &str, canvas: &Canvas) -> Value {
         "format": "uncut/0",
         "name": name,
         "canvas": canvas.to_value(),
-        "textLooks": 1,
+        "textLooks": TEXT_LOOKS,
         "media": [],
         "tracks": [
             {"id": "text", "kind": "text", "name": "Text", "items": []},

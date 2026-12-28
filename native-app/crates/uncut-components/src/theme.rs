@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use uncut_core::text::house_font;
+use uncut_core::text::{SHIPPED_MONO, SHIPPED_SANS, has_shipped_fonts, house_font};
 use uncut_model::{Project, Theme};
 use uncut_scene::peniko::color::{Srgb, parse_color};
 use uncut_scene::{Color, FontName, Node, NodeContent, TextNode, TextSpan};
@@ -23,12 +23,15 @@ const HOUSE_MONO: &str = "DM Mono";
 /// The theme of a project, over the defaults.
 pub struct ThemeStyle<'a> {
     theme: Option<&'a Theme>,
+    /// Older projects are set in the system's fonts.
+    has_shipped_fonts: bool,
 }
 
 impl<'a> ThemeStyle<'a> {
     pub fn of(project: &'a Project) -> Self {
         Self {
             theme: project.theme.as_ref(),
+            has_shipped_fonts: has_shipped_fonts(project),
         }
     }
 
@@ -73,11 +76,13 @@ impl<'a> ThemeStyle<'a> {
         self.fonts(Some(house_font(designed, self.theme)))
     }
 
-    /// The letters of a component in the theme's fonts, where it names some.
+    /// The letters of a component in the theme's fonts, where it names some. In an older project
+    /// the system's fonts stand in for the letters that its own lack.
     pub fn dress(&self, node: &mut Node) {
         let own = |designed: &str| {
             let token = house_font(designed, self.theme);
-            (token != designed).then(|| self.fonts(Some(token)))
+            let is_plain = token == designed && self.has_shipped_fonts;
+            (!is_plain).then(|| self.fonts(Some(token)))
         };
         let dressed = Dressed {
             sans: own(HOUSE_SANS),
@@ -97,12 +102,13 @@ impl<'a> ThemeStyle<'a> {
             None if name == SANS || name == MONO => "",
             None => name,
         };
-        let mut fonts = Vec::new();
-        if is_family(family) {
-            fonts.push(FontName::named(family));
-        }
-        fonts.extend(stand_ins(name == MONO));
-        fonts.into()
+        let is_mono = name == MONO;
+        let stand_ins = match self.has_shipped_fonts {
+            true => shipped(is_mono).to_vec(),
+            false => of_the_system(is_mono),
+        };
+        let named = is_family(family).then(|| FontName::named(family));
+        named.into_iter().chain(stand_ins).collect()
     }
 }
 
@@ -171,10 +177,18 @@ impl Dressed {
 /// The fonts that Uncut brings along, which components are set in.
 pub fn component_fonts(is_mono: bool) -> Arc<[FontName]> {
     let own = FontName::named(if is_mono { HOUSE_MONO } else { HOUSE_SANS });
-    std::iter::once(own).chain(stand_ins(is_mono)).collect()
+    std::iter::once(own).chain(shipped(is_mono)).collect()
 }
 
-fn stand_ins(is_mono: bool) -> Vec<FontName> {
+/// The same letters on every machine.
+fn shipped(is_mono: bool) -> [FontName; 2] {
+    match is_mono {
+        true => [FontName::named(SHIPPED_MONO), FontName::AnyMono],
+        false => [FontName::named(SHIPPED_SANS), FontName::AnySans],
+    }
+}
+
+fn of_the_system(is_mono: bool) -> Vec<FontName> {
     if is_mono {
         vec![
             FontName::named("SF Mono"),
@@ -277,5 +291,31 @@ mod tests {
         );
         assert_eq!(theme.fonts(Some("mono"))[0], FontName::named("SF Mono"));
         assert_eq!(theme.fonts(Some("DM Sans"))[0], FontName::named("DM Sans"));
+    }
+
+    #[test]
+    fn a_new_project_is_set_in_shipped_fonts_only() {
+        let sans = |rest: &[&str]| -> Vec<_> {
+            let names = rest.iter().map(|name| FontName::named(name));
+            names.chain([FontName::AnySans]).collect()
+        };
+        let new = |theme: serde_json::Value| {
+            let looks = uncut_core::text::TEXT_LOOKS;
+            crate::text::tests::project(json!({ "theme": theme, "textLooks": looks }))
+        };
+        let plain = new(json!({}));
+        let plain = ThemeStyle::of(&plain);
+        assert_eq!(*plain.fonts_of_look("sans"), sans(&["Inter"]));
+        assert_eq!(*plain.fonts_of_look("DM Sans"), sans(&["DM Sans", "Inter"]));
+        assert_eq!(
+            *plain.fonts(Some("mono")),
+            [FontName::named("JetBrains Mono"), FontName::AnyMono]
+        );
+        let themed = new(json!({ "fonts": { "sans": "Avenir" } }));
+        let themed = ThemeStyle::of(&themed);
+        for look in ["sans", "DM Sans"] {
+            assert_eq!(*themed.fonts_of_look(look), sans(&["Avenir", "Inter"]));
+        }
+        assert_eq!(*component_fonts(false), sans(&["DM Sans", "Inter"]));
     }
 }

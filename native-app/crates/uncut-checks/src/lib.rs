@@ -16,7 +16,7 @@ mod switch;
 mod text;
 
 pub use check::{Check, Finding, Fix, FrameSpan, Severity};
-pub use evidence::{BrandPalette, Evidence, Gap, GraphicFonts, Missing, NoEvidence};
+pub use evidence::{BrandPalette, Evidence, Gap, GraphicFonts, Machine, Missing, NoEvidence};
 pub use plugin::{PluginRule, RuleSpec};
 pub use plugin_answer::{PluginAnswer, PluginFindings, plugin_findings};
 pub use registry::{Rule, RuleSet};

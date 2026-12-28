@@ -22,6 +22,10 @@ pub trait Evidence {
     fn lacks_emoji(&self, _words: &str) -> bool {
         false
     }
+    /// The computer that draws the picture, when it is known.
+    fn machine(&self) -> Option<Machine> {
+        None
+    }
     /// The fonts the graphic of a file asks for.
     fn graphic_fonts(&self, src: &str) -> Option<GraphicFonts>;
 }
@@ -46,6 +50,14 @@ impl Evidence for NoEvidence {
     fn graphic_fonts(&self, _src: &str) -> Option<GraphicFonts> {
         None
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Machine {
+    /// As a finding calls it.
+    pub name: &'static str,
+    /// Whether it has the fonts of the Mac's system, which older projects are set in.
+    pub has_system_fonts: bool,
 }
 
 /// The colours of a brand kit, as it writes them.

@@ -13,6 +13,7 @@ use gpui::{
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 use serde_json::Value as Json;
+use uncut_core::text::{SHIPPED_SANS, has_shipped_fonts};
 use uncut_model::{Id, Project};
 
 use super::rows::{Items, note, row};
@@ -32,11 +33,13 @@ const ROW: f32 = 32.0;
 const MOST_ROWS: f32 = 11.0;
 const MOST_RECENT: usize = 5;
 /// What every project has: a name, and what the style keeps of it.
-const OWN: [(&str, Option<&str>); 5] = [
+const OWN: [(&str, Option<&str>); 7] = [
     ("As in the look", None),
     ("Sans", Some("sans")),
     ("Mono", Some("mono")),
+    ("Inter", Some("Inter")),
     ("DM Sans", Some("DM Sans")),
+    ("JetBrains Mono", Some("JetBrains Mono")),
     ("DM Mono", Some("DM Mono")),
 ];
 
@@ -383,8 +386,12 @@ impl Items<'_> {
                 view.update(cx, |picker, cx| picker.focus(window, cx));
             });
         let gone = gone.map(|family| {
+            let other = match has_shipped_fonts(&self.board.project) {
+                true => SHIPPED_SANS,
+                false => "The system's font",
+            };
             note(format!(
-                "{family} is missing on this Mac. The system's font stands in for it."
+                "{family} is missing on this Mac. {other} stands in for it."
             ))
         });
         let choose = row(
@@ -435,6 +442,7 @@ mod tests {
                 "As in the look",
                 "Sans",
                 "DM Sans",
+                "JetBrains Mono",
                 "Arial",
                 "avenir",
                 "Zapfino",

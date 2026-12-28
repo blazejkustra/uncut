@@ -7,7 +7,9 @@ use uncut_compat::number::to_text;
 use uncut_core::Layout;
 use uncut_core::links::Links;
 use uncut_core::sound::tracks_on;
-use uncut_core::text::{TextPlacement, house_font, look_of, look_of_preset, word_count};
+use uncut_core::text::{
+    SHIPPED_SANS, TextPlacement, has_shipped_fonts, house_font, look_of, look_of_preset, word_count,
+};
 use uncut_model::{
     Frame, Id, Item, ItemType, Media, MediaKind, ModuleUse, Object, Op, Project, Track, TrackKind,
     UpdateItem,
@@ -283,7 +285,10 @@ impl<'a> Context<'a> {
         let themed = themed.filter(|name| !name.is_empty());
         let name = themed.map_or(token, String::as_str);
         let lower_name = name.to_ascii_lowercase();
-        let is_house = themed.is_none() && (token == "sans" || token == "DM Sans");
+        let is_themed = |name: &str| fonts.is_some_and(|fonts| fonts.contains_key(name));
+        let is_own_sans =
+            token == SHIPPED_SANS && has_shipped_fonts(self.project) && !is_themed("sans");
+        let is_house = themed.is_none() && (token == "sans" || token == "DM Sans" || is_own_sans);
         Family {
             key: if is_house { "sans" } else { name },
             name: if is_house { "DM Sans" } else { name },

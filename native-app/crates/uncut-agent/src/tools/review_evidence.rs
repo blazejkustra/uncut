@@ -266,6 +266,7 @@ impl Wanted<'_> {
         let key = finding["key"].as_str().unwrap_or_default();
         let family = key.split(':').take(2).collect::<Vec<_>>().join(":");
         let (kind, is_hard, is_finding) = match (rule, family.as_str()) {
+            (_, "font-missing:system") => ("font", false, true),
             ("font-missing", _) => ("font", true, true),
             ("layout-off-centre", _) => ("off-centre", true, true),
             ("layout-round-text-box", _) => ("overflow", true, true),

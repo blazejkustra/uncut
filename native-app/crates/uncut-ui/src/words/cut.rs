@@ -5,6 +5,7 @@ use std::sync::Arc;
 use gpui::{Context, Window};
 use uncut_core::captions::{CAPTION_STYLES, RemadePieces};
 use uncut_core::plan::Desk;
+use uncut_core::text::name_shipped_fonts;
 use uncut_core::transcript::{CaptionsAsked, Transcribed, TranscriptCut};
 use uncut_model::Id;
 
@@ -104,7 +105,8 @@ impl Words {
                     look: this.captions.look.clone(),
                     style: style.filter(is_known),
                 };
-                let made = desk.make_all_captions(transcribed, &asked, this.scope.as_ref())?;
+                let mut made = desk.make_all_captions(transcribed, &asked, this.scope.as_ref())?;
+                name_shipped_fonts(desk.project(), &mut made.plan.ops);
                 Ok(Plan {
                     select: vec![made.item],
                     ..Plan::from(made.plan)

@@ -3,17 +3,19 @@ use std::collections::HashSet;
 use indexmap::IndexMap;
 use serde_json::Value;
 use uncut_compat::text::trim;
+use uncut_core::text::{SHIPPED_MONO, SHIPPED_SANS, has_shipped_fonts, instead_of_system};
 use uncut_model::{Frame, Id, Item, ItemType, Project};
 
 use super::Findings;
 use crate::check::{Check, Finding};
 use crate::context::{Context, first_of};
-use crate::evidence::{Evidence, Missing};
+use crate::evidence::{Evidence, Machine, Missing};
 use crate::sound::SoundProfile;
 use crate::text::single_spaced;
 
 const HINT: &str = "Use DM Sans, DM Mono, a font of the brand kit or one installed on this Mac, or add the font's file to the kit (brand_write fonts with file).";
 const EMOJI_HINT: &str = "Tell the user to install an emoji font on the computer that Uncut runs on (fonts-noto-color-emoji on Debian and Ubuntu) and to start Uncut again, or leave the emoji out.";
+const SYSTEM_HINT: &str = "On a Mac they keep its system font. To have the same letters and line breaks everywhere, give them a font that ships with Uncut: Inter, DM Sans, JetBrains Mono or DM Mono.";
 const OF_THEME: &str = "font-missing:theme:";
 const LONGEST_NAME: usize = 80;
 /// What CSS always draws, and the names every Mac knows for its own fonts.
@@ -44,6 +46,8 @@ const GENERIC: [&str; 20] = [
 struct Shelf<'a> {
     evidence: &'a dyn Evidence,
     known: IndexMap<String, bool>,
+    machine: Option<Machine>,
+    has_shipped_fonts: bool,
 }
 
 impl Shelf<'_> {
@@ -59,18 +63,98 @@ impl Shelf<'_> {
         self.known.insert(family.to_owned(), has);
         has
     }
+
+    /// The computer that lacks a font.
+    fn place(&self) -> &'static str {
+        self.machine.map_or("this Mac", |machine| machine.name)
+    }
+
+    fn hint(&self) -> String {
+        HINT.replace("this Mac", self.place())
+    }
+
+    /// What a graphic draws in place of these fonts. An SVG looks for a likely one itself.
+    fn stand_ins_in(&self, src: &str, missing: &[String]) -> String {
+        if self.machine.is_none() || src.ends_with(".svg") {
+            return "another font".to_owned();
+        }
+        let is_mono = |family: &String| family.to_ascii_lowercase().contains("mono");
+        let (mono, sans): (Vec<_>, Vec<_>) = missing.iter().partition(|family| is_mono(family));
+        let sans = (!sans.is_empty()).then_some("DM Sans");
+        let mono = (!mono.is_empty()).then_some(SHIPPED_MONO);
+        let fonts: Vec<_> = sans.into_iter().chain(mono).collect();
+        fonts.join(" and ")
+    }
+
+    /// What is drawn in place of a missing font.
+    fn stand_in(&self, is_mono: bool) -> &'static str {
+        match self.machine {
+            None => "another font",
+            Some(machine) if machine.has_system_fonts && !self.has_shipped_fonts => {
+                "the Mac's system font"
+            }
+            _ if is_mono => SHIPPED_MONO,
+            _ => SHIPPED_SANS,
+        }
+    }
 }
 
 pub(crate) fn missing_fonts(context: &Context, evidence: &dyn Evidence, findings: &mut Findings) {
     let mut shelf = Shelf {
         evidence,
         known: IndexMap::new(),
+        machine: evidence.machine(),
+        has_shipped_fonts: has_shipped_fonts(context.project),
     };
+    in_system_fonts(context, &shelf, findings);
     in_theme(context, &mut shelf, findings);
     in_texts(context, &mut shelf, findings);
     in_captions(context, &mut shelf, findings);
     in_graphics(context, &mut shelf, findings);
     in_emoji(context, evidence, findings);
+}
+
+/// Texts and captions of an older project, where the system's font isn't there.
+fn in_system_fonts(context: &Context, shelf: &Shelf, findings: &mut Findings) {
+    let Some(machine) = shelf.machine.filter(|machine| !machine.has_system_fonts) else {
+        return;
+    };
+    let mut fonts: Vec<_> = Vec::new();
+    let mut items = Vec::new();
+    let mut starts = Vec::new();
+    for (item, start) in shown_items(context) {
+        if !matches!(item.item_type, ItemType::Text | ItemType::Captions) {
+            continue;
+        }
+        let Some(font) = instead_of_system(context.project, item.style.as_ref()) else {
+            continue;
+        };
+        items.push(item.id.clone());
+        starts.push(start);
+        if !fonts.contains(&font) {
+            fonts.push(font);
+        }
+    }
+    let texts = match items.len() {
+        0 => return,
+        1 => "1 text is".to_owned(),
+        count => format!("{count} texts are"),
+    };
+    let message = format!(
+        "{texts} set in the Mac's system font, which {} doesn't have: {} instead, so lines can break at other words.",
+        machine.name,
+        match fonts.as_slice() {
+            [font] => format!("{font} is used"),
+            _ => format!("{} are used", fonts.join(" and ")),
+        }
+    );
+    findings.add(
+        Finding::new("font-missing:system", message)
+            .items(items)
+            .at(first_of(starts.into_iter()))
+            .hint(SYSTEM_HINT)
+            .info(),
+    );
 }
 
 fn in_emoji(context: &Context, evidence: &dyn Evidence, findings: &mut Findings) {
@@ -131,9 +215,11 @@ fn in_theme(context: &Context, shelf: &mut Shelf, findings: &mut Findings) {
             continue;
         }
         let message = format!(
-            "The theme's {name} font \"{family}\" isn't bundled, in the brand kit or installed on this Mac: everything set in it falls back to another font."
+            "The theme's {name} font \"{family}\" isn't bundled, in the brand kit or installed on {}: everything set in it falls back to {}.",
+            shelf.place(),
+            shelf.stand_in(name == "mono"),
         );
-        findings.add(Finding::new(format!("{OF_THEME}{name}"), message).hint(HINT));
+        findings.add(Finding::new(format!("{OF_THEME}{name}"), message).hint(shelf.hint()));
     }
 }
 
@@ -180,14 +266,16 @@ fn in_texts(context: &Context, shelf: &mut Shelf, findings: &mut Findings) {
             continue;
         }
         let message = format!(
-            "\"{}\" asks for the font \"{family}\", which isn't bundled, in the brand kit or installed on this Mac: it falls back to another font.",
-            text.label
+            "\"{}\" asks for the font \"{family}\", which isn't bundled, in the brand kit or installed on {}: it falls back to {}.",
+            text.label,
+            shelf.place(),
+            shelf.stand_in(false),
         );
         findings.add(
             Finding::new(format!("font-missing:{}", text.item.id), message)
                 .item(&text.item.id)
                 .at(text.start)
-                .hint(HINT),
+                .hint(shelf.hint()),
         );
     }
 }
@@ -210,13 +298,15 @@ fn in_captions(context: &Context, shelf: &mut Shelf, findings: &mut Findings) {
     for (family, lacking) in missing {
         let (items, starts): (Vec<_>, Vec<_>) = lacking.into_iter().unzip();
         let message = format!(
-            "The captions ask for the font \"{family}\", which isn't bundled, in the brand kit or installed on this Mac: they fall back to another font."
+            "The captions ask for the font \"{family}\", which isn't bundled, in the brand kit or installed on {}: they fall back to {}.",
+            shelf.place(),
+            shelf.stand_in(false),
         );
         findings.add(
             Finding::new(format!("font-missing:captions:{family}"), message)
                 .items(items)
                 .at(first_of(starts.into_iter()))
-                .hint(HINT),
+                .hint(shelf.hint()),
         );
     }
 }
@@ -255,19 +345,21 @@ fn in_graphics(context: &Context, shelf: &mut Shelf, findings: &mut Findings) {
             continue;
         }
         let message = format!(
-            "The graphic {src} asks for {}, which {} bundled, in the brand kit or installed on this Mac: its text falls back to another font.",
+            "The graphic {src} asks for {}, which {} bundled, in the brand kit or installed on {}: its text falls back to {}.",
             missing.join(", "),
             if missing.len() == 1 {
                 "isn't"
             } else {
                 "aren't"
-            }
+            },
+            shelf.place(),
+            shelf.stand_ins_in(src, &missing),
         );
         findings.add(
             Finding::new(format!("font-missing:{src}"), message)
                 .items(uses.iter().map(|(item, _)| item.id.clone()).collect())
                 .at(first_of(uses.iter().map(|(_, start)| *start)))
-                .hint(HINT),
+                .hint(shelf.hint()),
         );
     }
 }

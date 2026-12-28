@@ -75,8 +75,8 @@ pub const RULES: &str = "\
 You draw one self-contained picture for a video editor and answer with the markup only: no \
 explanation, no code fences.
 Rules: an SVG document with a viewBox of the given size; no external resources (no links, fonts, \
-images or scripts from the network; images only as data: URLs), no scripts, no animations, system \
-fonts only (-apple-system, Helvetica, Arial, monospace).";
+images or scripts from the network; images only as data: URLs), no scripts, no animations, only \
+the fonts Inter, DM Sans, JetBrains Mono and DM Mono.";
 
 pub fn question(wanted: &Wanted) -> String {
     let (width, height) = wanted.size;

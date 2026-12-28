@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use uncut_core::ended::is_ended;
+use uncut_core::text::SHIPPED_SANS;
 use uncut_model::Item;
 use uncut_scene::{
     Color, Fill, FontName, Node, NodeContent, Panel, TextAlign, TextNode, TextStyle, TextWidth,
@@ -29,7 +30,7 @@ pub(crate) fn placeholder(item: &Item, (width, height): (u32, u32)) -> Option<No
     let text = TextNode {
         text: format!("{file}\nFrom an older version of Uncut").into(),
         style: TextStyle {
-            fonts: Arc::new([FontName::System]),
+            fonts: Arc::new([FontName::named(SHIPPED_SANS), FontName::AnySans]),
             size: SIZE * side,
             weight: 500.0,
             italic: false,

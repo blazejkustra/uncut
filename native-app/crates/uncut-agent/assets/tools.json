@@ -1291,7 +1291,7 @@
     "content": {
      "type": "string",
      "minLength": 1,
-     "description": "generate.svg only: for an image the SVG document you wrote (no scripts, no network, images as data: URLs, system fonts), for a video a scene script (docs_read graphics)."
+     "description": "generate.svg only: for an image the SVG document you wrote (no scripts, no network, images as data: URLs, fonts Inter, DM Sans, JetBrains Mono and DM Mono), for a video a scene script (docs_read graphics)."
     }
    }
   }
