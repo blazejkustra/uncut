@@ -13,7 +13,9 @@ use objc2_core_video::{
     CVPixelBufferGetHeight, CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress,
     CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress,
 };
-use uncut_media::capture::Shot;
+use uncut_media::capture::{CaptureProblem, Shot};
+
+use super::Arrival;
 
 const MOST_CHANNELS: usize = 16;
 /// A channel this much quieter than the loudest one (30 dB) has no microphone.
@@ -123,6 +125,24 @@ fn list_size(sample: &CMSampleBuffer) -> Option<usize> {
         )
     };
     (status == 0).then_some(size)
+}
+
+/// `what` is the name of the sound. None for a sample that has no sound in it.
+pub fn heard(
+    at: f64,
+    sample: &CMSampleBuffer,
+    what: &str,
+    read: impl FnOnce(&CMSampleBuffer) -> Option<Vec<[f32; 2]>>,
+) -> Option<Arrival> {
+    // SAFETY: the sample is alive.
+    if unsafe { sample.num_samples() } == 0 {
+        return None;
+    }
+    let unreadable = || CaptureProblem::Failed(format!("{what} can't be read."));
+    Some(match read(sample) {
+        Some(samples) => Arrival::Sound(at, samples),
+        None => Arrival::Ended(unreadable()),
+    })
 }
 
 /// The floats of a sound sample in two channels. A single one is heard on both sides.
@@ -327,9 +347,9 @@ mod tests {
                 None,
                 Some(&format),
                 frames.cast_signed(),
-                1,
+                frames.min(1).cast_signed(),
                 &timing,
-                1,
+                frames.min(1).cast_signed(),
                 &size,
                 NonNull::from(&mut sample),
             )
@@ -373,6 +393,21 @@ mod tests {
         let heard = Some(vec![[0.25; 2], [-0.5; 2], [0.75; 2]]);
         assert_eq!(sound_of(&sample), heard);
         assert_eq!(Voice::default().hear(&sample), heard);
+    }
+
+    #[test]
+    fn a_sound_that_cannot_be_read_ends_the_take_and_says_so() {
+        let unreadable = empty_sample(2, 480);
+        let told = heard(1.0, &unreadable, "The sound of the Mac", sound_of);
+        let Some(Arrival::Ended(problem)) = told else {
+            panic!("it was dropped without a word");
+        };
+        assert_eq!(problem.to_string(), "The sound of the Mac can't be read.");
+        let nothing = empty_sample(2, 0);
+        assert!(heard(1.0, &nothing, "The sound of the Mac", sound_of).is_none());
+        let silence = separate([&[0.0; 480], &[0.0; 480]]);
+        let told = heard(1.0, &silence, "The sound of the Mac", sound_of);
+        assert!(matches!(told, Some(Arrival::Sound(..))));
     }
 
     #[test]

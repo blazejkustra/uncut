@@ -12,23 +12,24 @@ use uncut_media::capture::{CaptureProblem, Listen, SOUND_RATE};
 
 use super::Arrival;
 use super::devices::{Session, Take};
-use super::samples::{Voice, loudest};
+use super::samples::{Voice, heard, loudest};
 
 pub fn open(id: &str, arrivals: Sender<Arrival>) -> Result<Session, CaptureProblem> {
-    start(id, move |at, samples| {
-        arrivals.try_send(Arrival::Sound(at, samples)).ok();
+    start(id, move |arrival| {
+        arrivals.try_send(arrival).ok();
     })
 }
 
 fn start(
     id: &str,
-    hear: impl Fn(f64, Vec<[f32; 2]>) + Send + Sync + 'static,
+    tell: impl Fn(Arrival) + Send + Sync + 'static,
 ) -> Result<Session, CaptureProblem> {
     let voice = Mutex::<Voice>::default();
     let take: Take = Box::new(move |at, sample| {
         let mut voice = voice.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(samples) = voice.hear(sample) {
-            hear(at, samples);
+        let read = |sample: &_| voice.hear(sample);
+        if let Some(arrival) = heard(at, sample, "The sound of the microphone", read) {
+            tell(arrival);
         }
     });
     Session::start(id, take, |_, receiver| {
@@ -91,8 +92,12 @@ struct Listened {
 
 pub fn listen(id: &str) -> Result<Box<dyn Listen>, CaptureProblem> {
     let loudest = Loudest::default();
-    let heard = loudest.clone();
-    let session = start(id, move |_, samples| heard.hear(&samples))?;
+    let meter = loudest.clone();
+    let session = start(id, move |arrival| {
+        if let Arrival::Sound(_, samples) = arrival {
+            meter.hear(&samples);
+        }
+    })?;
     Ok(Box::new(Listened {
         loudest,
         _session: session,

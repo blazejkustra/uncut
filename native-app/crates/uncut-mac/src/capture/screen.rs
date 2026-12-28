@@ -21,7 +21,7 @@ use uncut_media::Rate;
 use uncut_media::capture::{CaptureProblem, SOUND_RATE, TakePlan};
 
 use super::receiver::{Receiver, Told};
-use super::samples::{Picture, sound_of};
+use super::samples::{Picture, heard, sound_of};
 use super::sources::{Desktop, fitted, problem_of, size_of};
 use super::{Arrival, Running};
 
@@ -117,8 +117,8 @@ pub fn open_sound(arrivals: Sender<Arrival>) -> Result<Running, CaptureProblem> 
         &settings,
         SCStreamOutputType::Audio,
         move |sample, at| {
-            if let Some(samples) = sound_of(sample) {
-                arrivals.try_send(Arrival::Sound(at, samples)).ok();
+            if let Some(arrival) = heard(at, sample, "The sound of the Mac", sound_of) {
+                arrivals.try_send(arrival).ok();
             }
         },
         move |problem| {
