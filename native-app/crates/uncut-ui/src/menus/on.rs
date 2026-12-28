@@ -5,6 +5,7 @@ use uncut_model::{Id, Media, Section, Track};
 
 use crate::desk::Models;
 use crate::timeline::board::{Board, Clip, Gap};
+use crate::timeline::plan::Reach;
 
 /// What a menu, a key or the menu bar works on.
 #[derive(Clone, Default)]
@@ -12,6 +13,8 @@ pub struct On {
     /// Items linked to each other count as the one that was pointed at.
     pub items: Vec<Id>,
     pub selected: Vec<Id>,
+    /// What goes with the selected ones when they're deleted.
+    pub reach: Reach,
     pub playhead: f64,
     /// Under the pointer, else the playhead.
     pub frame: f64,
@@ -43,6 +46,7 @@ impl On {
         Self {
             items,
             selected,
+            reach: stage.reach(),
             playhead,
             frame: playhead,
             gap: session.gap.clone(),

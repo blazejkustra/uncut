@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use uncut_model::{Canvas, JsonField as _};
 use uncut_store::format_note;
 
-use crate::app::App;
+use crate::app::{App, middle};
 use crate::controls::write_tracks;
 use crate::effects::show_group;
 use crate::notes::drop_notes;
@@ -172,6 +172,41 @@ fn shift_click_leaves_the_sounds_when_linked_selection_is_off() {
         assert_eq!(app.selected().len(), count);
     }
     app.picture("shift-click");
+}
+
+#[test]
+fn a_sound_deleted_alone_or_with_its_track_leaves_its_clip_silent() {
+    let place = Place::new();
+    let mut app = film(&place);
+    app.press("Linked selection");
+    for key in ["delete", "shift+delete", "cmd+x"] {
+        let sound = app.on_lane("A1", 150.0);
+        app.click(sound);
+        edit(&mut app, &place, |app| app.key(key));
+        assert_eq!(clips(&mut app, "V1").len(), 3, "{key}");
+        assert_eq!(clips(&mut app, "A1").len(), 2, "{key}");
+        app.key("cmd+z");
+        app.wait();
+    }
+    app.press("Linked selection");
+    let before = place.saved();
+    let head = app.place("A1, Audio");
+    app.right_click(head);
+    let delete = middle(&app.find_role("AXMenuItem", "Delete track"));
+    edit(&mut app, &place, |app| {
+        app.click(delete);
+        app.until("what went", |app| {
+            app.state()["toast"] == "Audio deleted, with 3 sounds."
+        });
+    });
+    assert!(app.find("A1, Audio").is_none());
+    let pictures = |project: &Value| {
+        let tracks = project["tracks"].as_array().unwrap().iter();
+        let main = tracks.clone().find(|track| track["role"] == "main");
+        main.unwrap()["items"].clone()
+    };
+    assert_eq!(pictures(&place.saved()), pictures(&before));
+    app.picture("silent-clips");
 }
 
 #[test]

@@ -51,7 +51,7 @@ pub use boxes::{
 pub use canvas::{resize_canvas, resize_copy};
 pub use captions::{edit_captions, highlight_captions, set_caption_lines, style_captions};
 pub use crop::{crop_now, crops_the_inside, set_crop, uncropped};
-pub use cut::{blade, close_gap, delete, ripple_delete, split, split_all};
+pub use cut::{Reach, blade, close_gap, delete, ripple_delete, split, split_all};
 pub use detach::{detach_audio, has_own_sound};
 pub use effects::{
     OwnLook, ShaderSetting, add_effect, bypass_effect, ducks_under, is_active, on_track,

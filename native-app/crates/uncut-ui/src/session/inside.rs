@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use gpui::{Context, SharedString};
+use serde_json::Value;
 use uncut_core::Timeline;
 use uncut_core::arrange::with_links;
 use uncut_model::timeline::project_duration;
@@ -18,6 +19,7 @@ use crate::timeline::plan::{Plan, Planned};
 
 const OF_THE_FILM: &str = "That belongs to the whole film. Go back to it first.";
 const EMPTY: &str = "That would leave nothing in the sequence. To delete it, go back to the film.";
+const IN_ITSELF: &str = "A sequence can't play itself. Put this in the film instead.";
 /// Fields of the project that count the film's frames or change every clip of it.
 const FILM_FIELDS: [&str; 5] = ["canvas", "markers", "scenes", "sections", "reviewNotes"];
 
@@ -112,6 +114,23 @@ fn in_film(
     all.extend(edit_of(level, inside));
     all.extend(lengths(film, levels, length));
     Ok(all)
+}
+
+/// Whether an op puts an item in the opened sequence that plays this very sequence, or one that has
+/// it inside.
+fn plays_itself(film: &Project, levels: &[Level], op: &Op) -> bool {
+    let (Some(opened), Op::InsertItem(op)) = (levels.last(), op) else {
+        return false;
+    };
+    let played = op.item.get("sequence").and_then(Value::as_str);
+    played.is_some_and(|played| plays(film, played, &opened.sequence))
+}
+
+fn plays(film: &Project, sequence: &str, wanted: &str) -> bool {
+    let tracks = film.sequence(sequence).map(|sequence| &sequence.tracks);
+    let items = tracks.into_iter().flatten().flat_map(|track| &track.items);
+    let mut inner = items.filter_map(|item| item.sequence.as_deref());
+    sequence == wanted || inner.any(|inner| plays(film, inner, wanted))
 }
 
 fn is_of_the_film(op: &Op) -> bool {
@@ -279,24 +298,29 @@ impl Session {
         if plan.ops.is_empty() {
             return Ok(plan);
         }
+        let film = &film.board;
+        let mut ops = plan.ops.iter();
+        if ops.any(|op| plays_itself(&film.project, &self.levels, op)) {
+            return Err(IN_ITSELF.to_owned());
+        }
         let after = inside.board.desk().draft(&plan.ops)?;
-        let ops = in_film(&film.board.project, &self.levels, &plan.ops, &after)?;
+        let ops = in_film(&film.project, &self.levels, &plan.ops, &after)?;
         let plan = Plan {
             ops,
             places: Vec::new(),
             ..plan
         };
         let plan = match self.overlays_follow {
-            true => plan.with_overlays(&film.board),
+            true => plan.with_overlays(film),
             false => plan,
         };
-        Ok(plan.with_marks(&film.board))
+        Ok(plan.with_marks(film))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{Value, json};
+    use serde_json::json;
     use uncut_core::plan::Desk;
     use uncut_model::JsonField as _;
 

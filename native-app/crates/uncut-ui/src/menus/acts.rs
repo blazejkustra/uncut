@@ -83,9 +83,9 @@ acts! {
         split(board, &on.selected, on.playhead)
     });
     SplitAll: "Split all tracks", Of(Command::SplitAll), Edit(|on, board| split_all(board, on.playhead));
-    Delete: "Delete", Of(Command::Delete), Edit(|on, board| delete(board, &on.selected));
+    Delete: "Delete", Of(Command::Delete), Edit(|on, board| delete(board, &on.selected, on.reach));
     RippleDelete: "Delete and close the gap", Of(Command::RippleDelete), Edit(|on, board| {
-        ripple_delete(board, &on.selected)
+        ripple_delete(board, &on.selected, on.reach)
     });
     CloseGap: "Close gap", Of(Command::Delete), Edit(|on, board| {
         let gap = on.gap.as_ref().ok_or("There is no gap here")?;

@@ -4,6 +4,7 @@ use uncut_core::plan::TrackSwitch;
 use uncut_model::{Edge, Id, Item, TrackKind};
 
 use super::super::board::Board;
+use super::super::counts::counts;
 use super::{Plan, Planned};
 
 /// Where the sound of an item is: itself, or the sound linked to it.
@@ -50,8 +51,15 @@ pub fn rename_track(board: &Board, track: &str, name: &str) -> Plan {
     plan.map(Plan::from).unwrap_or_default()
 }
 
+/// Deletes a track with what lies on it, and says what that was. What is linked to it stays.
 pub fn delete_track(board: &Board, track: &Id) -> Planned {
-    board.desk().delete_track(track).map(Plan::from)
+    let plan = board.desk().delete_track(track).map(Plan::from)?;
+    let lane = board.lanes.iter().find(|lane| lane.id() == track);
+    let note = lane.filter(|lane| !lane.clips.is_empty()).map(|lane| {
+        let gone = counts(board, lane.clips.iter()).join(", ");
+        format!("{} deleted, with {gone}.", lane.track.name)
+    });
+    Ok(plan.noting(note))
 }
 
 #[cfg(test)]

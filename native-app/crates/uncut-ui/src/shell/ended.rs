@@ -23,7 +23,11 @@ pub fn show(graphic: &EndedGraphic, models: &Models, cx: &mut App) {
 pub fn remove(id: &str, models: &Models, window: &mut Window, cx: &mut App) {
     models.session.update(cx, |session: &mut Session, cx| {
         if let Some(board) = session.kept_board() {
-            session.edit(plan::delete(&board, &[id.to_string()]), window, cx);
+            session.edit(
+                plan::delete(&board, &[id.to_string()], plan::Reach::Linked),
+                window,
+                cx,
+            );
         }
     });
 }

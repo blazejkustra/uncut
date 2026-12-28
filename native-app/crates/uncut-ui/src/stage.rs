@@ -11,6 +11,7 @@ use crate::timeline::curves::Curve;
 use crate::timeline::geometry::{
     LANE_HEIGHTS, LaneRoom, LaneSize, Rows, Scale, ZoomRange, is_empty, scroll_limit,
 };
+use crate::timeline::plan::Reach;
 use crate::tool_keys::ToolKeys;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -124,6 +125,14 @@ impl Stage {
         Self {
             snapping: preferences(cx).snapping,
             ..Self::default()
+        }
+    }
+
+    /// What goes with a deleted selection.
+    pub fn reach(&self) -> Reach {
+        match self.linking {
+            true => Reach::Linked,
+            false => Reach::Alone,
         }
     }
 

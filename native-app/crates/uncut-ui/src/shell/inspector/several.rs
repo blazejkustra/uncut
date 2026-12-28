@@ -11,7 +11,8 @@ use crate::menus::add_chips;
 use crate::parts::Button;
 use crate::shell::item_chip;
 use crate::theme;
-use crate::timeline::board::{Board, Clip};
+use crate::timeline::board::Clip;
+use crate::timeline::counts::counts;
 use crate::timeline::plan::{has_place, sound_of};
 use crate::values::{Value, is_sound};
 
@@ -66,41 +67,17 @@ pub fn sections(items: &Items, cx: &App) -> Vec<Section> {
     sections
 }
 
-/// What a kind of item is called, alone and together.
-fn noun(board: &Board, clip: &Clip) -> (&'static str, &'static str) {
-    match clip.item.item_type {
-        _ if is_sound(board, clip) => ("sound", "sounds"),
-        ItemType::Text => ("text", "texts"),
-        ItemType::Captions => ("captions", "captions"),
-        ItemType::Graphic => ("graphic", "graphics"),
-        ItemType::Component => ("element", "elements"),
-        _ => ("clip", "clips"),
-    }
-}
-
 impl Items<'_> {
     /// "3 clips, 1 text, 1 locked".
     fn counts(&self) -> String {
-        let clips = || self.ids.iter().filter_map(|id| self.board.clip(id));
-        let mut counts: Vec<((&str, &str), usize)> = Vec::new();
-        for clip in clips() {
-            let noun = noun(self.board, clip);
-            match counts.iter_mut().find(|(known, _)| *known == noun) {
-                Some((_, count)) => *count += 1,
-                None => counts.push((noun, 1)),
-            }
-        }
+        let clips = self.ids.iter().filter_map(|id| self.board.clip(id));
+        let mut counts = counts(self.board, clips);
         let places = self.ids.iter().filter_map(|id| self.board.find(id));
-        let locked = places.filter(|at| self.board.lock_of(*at).is_some());
-        let locked = Some((("locked", "locked"), locked.count())).filter(|(_, count)| *count > 0);
-        let words = counts
-            .into_iter()
-            .chain(locked)
-            .map(|((one, many), count)| {
-                let noun = if count == 1 { one } else { many };
-                format!("{count} {noun}")
-            });
-        words.collect::<Vec<_>>().join(", ")
+        let locked = places
+            .filter(|at| self.board.lock_of(*at).is_some())
+            .count();
+        counts.extend((locked > 0).then(|| format!("{locked} locked")));
+        counts.join(", ")
     }
 
     /// How many of what are selected, with what is done with all of them.

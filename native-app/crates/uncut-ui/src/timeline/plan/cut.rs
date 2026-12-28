@@ -1,7 +1,7 @@
 //! Splitting, deleting and closing up.
 
-use uncut_core::plan::Split;
-use uncut_model::Id;
+use uncut_core::plan::{self as core, Split};
+use uncut_model::{Id, Op};
 
 use super::super::board::Board;
 use super::{Plan, Planned};
@@ -27,15 +27,46 @@ pub fn blade(board: &Board, id: &str, frame: f64, solo: bool) -> Planned {
     board.desk().split_with_blade(id, frame, solo).map(cut)
 }
 
+/// What goes with deleted clips.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Reach {
+    /// All that is linked to them.
+    #[default]
+    Linked,
+    /// Nothing, as with Linked selection off.
+    Alone,
+}
+
+impl Reach {
+    fn applied(self, board: &Board, ids: &[Id], mut plan: core::Plan) -> Plan {
+        if self == Self::Alone {
+            plan.ops.splice(..0, unlink_from_the_rest(board, ids));
+        }
+        Plan::from(plan)
+    }
+}
+
+/// Takes clips out of their links with others than each other.
+fn unlink_from_the_rest(board: &Board, ids: &[Id]) -> Vec<Op> {
+    let stays = |mate: &&str| !ids.iter().any(|id| id == mate);
+    let leaving = ids.iter().filter(|id| board.mates(id).iter().any(stays));
+    let leaving: Vec<_> = leaving.cloned().collect();
+    let plan = board.desk().unlink(&leaving).unwrap_or_default();
+    plan.ops
+}
+
 /// Deletes clips and leaves their space, on the main track too.
-pub fn delete(board: &Board, ids: &[Id]) -> Planned {
-    board.desk().delete(ids).map(Plan::from)
+pub fn delete(board: &Board, ids: &[Id], reach: Reach) -> Planned {
+    board
+        .desk()
+        .delete(ids)
+        .map(|plan| reach.applied(board, ids, plan))
 }
 
 /// Deletes clips and closes the space they took.
-pub fn ripple_delete(board: &Board, ids: &[Id]) -> Planned {
-    let plan = board.desk().delete_closing_up(ids).map(Plan::from)?;
-    Ok(plan.moving_the_rest())
+pub fn ripple_delete(board: &Board, ids: &[Id], reach: Reach) -> Planned {
+    let plan = board.desk().delete_closing_up(ids)?;
+    Ok(reach.applied(board, ids, plan).moving_the_rest())
 }
 
 /// Moves everything after a gap left by its length, linked items with it.
@@ -95,17 +126,17 @@ mod tests {
 
     #[test]
     fn a_ripple_delete_closes_the_space_and_keeps_the_gap_before_it() {
-        let plan = ripple_delete(&sample(), &["b".into()]).unwrap();
+        let plan = ripple_delete(&sample(), &["b".into()], Reach::Linked).unwrap();
         assert_eq!(
             sent(&plan)[2],
             json!({ "op": "update_item", "item": "c", "set": { "gap": 20 } })
         );
-        let sound = ripple_delete(&sample(), &["s".into()]).unwrap();
+        let sound = ripple_delete(&sample(), &["s".into()], Reach::Linked).unwrap();
         assert_eq!(
             sent(&sound)[1],
             json!({ "op": "move_item", "item": "u", "start": 20 })
         );
-        assert!(delete(&sample(), &[]).is_err());
+        assert!(delete(&sample(), &[], Reach::Linked).is_err());
     }
 
     #[test]
@@ -123,7 +154,7 @@ mod tests {
                 { "id": "free", "type": "audio", "media": "m", "in": 0, "start": 210, "duration": 60 },
             ]},
         ]));
-        let plan = ripple_delete(&board, &["a".into()]).unwrap();
+        let plan = ripple_delete(&board, &["a".into()], Reach::Linked).unwrap();
         assert!(plan.moves_footage);
         let plan = plan.with_overlays(&board);
         let after = Board::new(&plan.made(&board).unwrap());

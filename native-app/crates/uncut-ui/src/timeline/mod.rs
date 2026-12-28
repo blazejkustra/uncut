@@ -3,6 +3,7 @@
 pub mod applied;
 pub mod board;
 mod changes;
+pub mod counts;
 pub mod curves;
 mod cut_bar;
 pub mod cuts;

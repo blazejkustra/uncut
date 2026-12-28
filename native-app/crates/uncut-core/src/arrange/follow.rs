@@ -32,7 +32,8 @@ const SLACK: Frame = 1e-6;
 
 /// The ops, and then those that make every linked item follow: moved, trimmed where the edges lined
 /// up, split, cut, slipped, sped up and deleted with its mate. What is in their way then goes to
-/// another track. An op marked `solo`, one that changes a link, and a locked mate stay out of it.
+/// another track. An op marked `solo`, one that changes a link, what goes with a deleted track, and
+/// a locked mate stay out of it.
 /// Refused when a mate can't follow.
 pub fn with_links(project: &Arc<Project>, ops: &[Op]) -> Result<Vec<Op>, String> {
     let linked = follow_links(project, ops)?;
@@ -93,7 +94,9 @@ fn follow_links(project: &Arc<Project>, ops: &[Op]) -> Result<Linked, String> {
         project,
         links: &links,
         ops,
-        solo: solo_items(ops),
+        solo: solo_items(ops)
+            .chain(gone_with_tracks(project, ops))
+            .collect(),
         taken: Taken::new(project),
         all: ops.to_vec(),
     };
@@ -128,8 +131,8 @@ pub(crate) fn refusal(why: &str) -> String {
 }
 
 /// The items that an edit sets apart from their mates.
-fn solo_items(ops: &[Op]) -> HashSet<&str> {
-    let solo = ops.iter().filter_map(|op| {
+fn solo_items(ops: &[Op]) -> impl Iterator<Item = &str> {
+    ops.iter().filter_map(|op| {
         let (item, solo) = match op {
             Op::MoveItem(op) => (&op.item, op.solo),
             Op::TrimItem(op) => (&op.item, op.solo),
@@ -142,8 +145,18 @@ fn solo_items(ops: &[Op]) -> HashSet<&str> {
             _ => return None,
         };
         (solo == Some(true)).then_some(item.as_str())
+    })
+}
+
+/// The items that are on a track when it's deleted: those that no op moves off it or deletes.
+fn gone_with_tracks<'a>(project: &'a Project, ops: &'a [Op]) -> impl Iterator<Item = &'a str> {
+    let gone = ops.iter().filter_map(|op| match op {
+        Op::DeleteTrack(op) => project.tracks.iter().find(|track| track.id == op.track),
+        _ => None,
     });
-    solo.collect()
+    let items = gone.flat_map(|track| &track.items);
+    let items = items.map(|item| item.id.as_str());
+    items.filter(|id| !ops.iter().any(|op| named_item(op) == Some(id)))
 }
 
 struct Follow<'a> {

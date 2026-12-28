@@ -154,7 +154,7 @@ impl Plan {
 #[cfg(test)]
 mod tests {
     use super::super::super::board::tests::board;
-    use super::super::delete;
+    use super::super::{Reach, delete};
     use super::*;
     use serde_json::json;
 
@@ -173,7 +173,7 @@ mod tests {
         let film = made(&film, add_marker(&film, 30.0, "Start").unwrap());
         let film = made(&film, add_marker(&film, 110.0, "Late").unwrap());
         let film = made(&film, add_scene(&film, (40.0, 100.0), "Middle").unwrap());
-        let shorter = delete(&film, &["b".to_string()]).unwrap();
+        let shorter = delete(&film, &["b".to_string()], Reach::Linked).unwrap();
         let film = made(&film, shorter.with_marks(&film));
         let labels: Vec<_> = markers(&film.project).iter().map(|it| it.frame).collect();
         assert_eq!(labels, [30.0]);

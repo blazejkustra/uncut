@@ -99,9 +99,10 @@ pub fn cut_selected(models: &Models, window: &mut Window, cx: &mut App) {
     if copied.is_empty() {
         return;
     }
+    let reach = models.stage.read(cx).reach();
     models.session.update(cx, |session, cx| {
         if let Some(board) = session.kept_board() {
-            let plan = delete(&board, &copied).map(|mut plan| {
+            let plan = delete(&board, &copied, reach).map(|mut plan| {
                 plan.summary = plan.summary.replacen("Delete", "Cut", 1);
                 plan
             });
