@@ -60,7 +60,7 @@ function Sheet({ runsHere, macos }: { runsHere: boolean; macos: string }) {
           {runsHere ? (
             <>
               <p className="muted">
-                Your projects open in both, but one you edit in the new Uncut may not open here again. API keys have to be typed in once more.
+                Your projects open in both, but one you make or edit in the new Uncut may not open here. API keys have to be typed in once more.
               </p>
               <p className="muted">
                 Both apps are named Uncut, so the new one replaces this one in Applications. To keep both, quit this one and rename it first.
