@@ -121,7 +121,7 @@ pub async fn export(call: Call) -> ToolAnswer {
     call.caller.to_the_end(done).await.unwrap_or_else(closing)
 }
 
-/// `export_status`: how the newest export of an agent goes.
+/// `export_status`: how the newest export of an agent goes. Cancels one that an outside agent began.
 pub async fn status(call: Call) -> ToolAnswer {
     let caller = &call.caller;
     let Some(desk) = caller.hosts().exports.clone() else {
@@ -132,11 +132,26 @@ pub async fn status(call: Call) -> ToolAnswer {
     let Some(newest) = jobs.rfind(|job| job.agent == Some(true)) else {
         return ToolAnswer::refused("No export was started since Uncut runs here.");
     };
+    if let Err(problem) = check_flag(&call.arguments, "cancel") {
+        return ToolAnswer::refused(problem);
+    }
+    if is_on(&call.arguments, "cancel") {
+        if !caller.began_export(&newest.id).await {
+            return refusal("Another agent began this export, so it isn't yours to cancel.".into());
+        }
+        desk.cancel(&newest.id);
+    }
     loop {
         let jobs = desk.jobs();
         let Some(job) = jobs.iter().find(|job| job.id == newest.id) else {
             return ToolAnswer::refused_with(&json!({ "failed": WENT_AWAY }));
         };
+        if job.phase == ExportPhase::Cancelled {
+            return ToolAnswer::value(&json!({
+                "cancelled": job.output,
+                "note": "This export was cancelled, and no video was saved.",
+            }));
+        }
         if !is_active(job) {
             return over(job, None);
         }
@@ -170,6 +185,7 @@ impl Running {
             }
         };
         self.caller.count_export(part).await;
+        self.caller.note_export(id.clone()).await;
         let until = Instant::now() + self.caller.export_wait();
         loop {
             let jobs = self.desk.jobs();

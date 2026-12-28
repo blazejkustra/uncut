@@ -439,3 +439,22 @@ fn only_the_marked_part_is_exported() {
     let seconds = seconds_of(Path::new(saved["saved"].as_str().unwrap()));
     assert!((seconds - 1.0).abs() < 0.05, "{seconds} s");
 }
+
+#[test]
+fn an_outside_agent_cant_cancel_the_export_of_uncuts_own() {
+    let asked = json!({ "preset": "draft", "folder": "Desktop", "loudness": "off" });
+    let steps = [call("export_video", asked)];
+    let mut talk = Talk::new(&json!([steps]), &[]);
+    fs::create_dir_all(talk.server.work().join("home/Desktop")).unwrap();
+    let title = json!({ "ops": [insert_title("one", 0)] });
+    talk.client.ok("project.edit", title);
+    talk.turn(&auto("Export it to Desktop"), false);
+    talk.answers()[0].expect_ok();
+    let params = json!({ "name": "export_status", "arguments": { "cancel": true } });
+    let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
+    let answering = talk.server.service.answer_outside(message);
+    let answer = tokio::runtime::Runtime::new().unwrap().block_on(answering);
+    let answer = answer.unwrap()["result"].take();
+    assert_eq!(answer["isError"], true, "{answer}");
+    assert!(answer.to_string().contains("isn't yours"), "{answer}");
+}

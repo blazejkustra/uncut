@@ -40,6 +40,8 @@ pub(super) struct Outside {
     /// The next call is told, once.
     was_stopped: bool,
     worked: HashMap<PathBuf, Worked>,
+    /// The jobs of the exports that outside agents began.
+    exports: HashSet<String>,
 }
 
 /// What outside agents did in a project, also in its earlier openings.
@@ -120,6 +122,21 @@ impl ToolCaller {
             turns: HashSet::new(),
             known_to: 0,
         })
+    }
+}
+
+impl ToolCaller {
+    pub(crate) async fn note_export(&self, job: String) {
+        if self.is_outside() {
+            self.with_turn(|team, _| team.outside.exports.insert(job))
+                .await;
+        }
+    }
+
+    pub(crate) async fn began_export(&self, job: &str) -> bool {
+        let job = job.to_string();
+        let began = self.with_turn(move |team, _| team.outside.exports.contains(&job));
+        self.is_outside() && began.await.unwrap_or_default()
     }
 }
 

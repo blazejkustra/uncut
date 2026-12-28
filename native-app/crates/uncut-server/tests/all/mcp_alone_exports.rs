@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -135,6 +136,32 @@ fn a_call_answers_in_time_and_the_export_goes_on_to_its_end() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let opened = runtime.block_on(ask::<ProjectOpen>(&app.client(), at));
     opened.unwrap();
+}
+
+#[test]
+fn an_agent_cancels_its_export_and_the_window_that_waited_gets_the_project() {
+    let mut export = Exporting::begin(1800);
+    let helpers = export.helpers();
+    let app = Arc::new(service(&export.work().join("app")));
+    let at = ProjectAt {
+        dir: export.film.display().to_string(),
+    };
+    assert!(app.has_room());
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let opening = runtime.spawn(ask::<ProjectOpen>(&app.client(), at));
+    let since = Instant::now();
+    while app.has_room() {
+        assert!(since.elapsed() < PATIENCE, "it never waits");
+        thread::sleep(Duration::from_millis(10));
+    }
+    let cancelled = export
+        .agent
+        .call("export_status", json!({ "cancel": true }));
+    let cancelled = cancelled.ok().json();
+    assert!(cancelled["cancelled"].is_string(), "{cancelled}");
+    runtime.block_on(opening).unwrap().unwrap();
+    export.assert_nothing_stays(&helpers);
+    assert!(export.made().is_empty(), "{:?}", export.made());
 }
 
 #[test]
