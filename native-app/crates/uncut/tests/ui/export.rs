@@ -302,6 +302,7 @@ fn a_transparent_film_shows_as_one_and_weighs_what_the_sheet_says() {
     app.press("Custom");
     pick(&mut app, "Codec, H.264", "ProRes 4444, a master");
     app.press("Transparent background");
+    pick(&mut app, "Size, 1920×1080, as Standard", "1280×720");
     app.until("the squares", |app| {
         sheets_picture(app).get_pixel(8, 8).0[0] > 40 && has_title(app)
     });
