@@ -16,7 +16,7 @@ fn scale_on(project: &Project, tracks: &[Arc<Track>], ops: &mut [Value]) {
         match op["op"].as_str() {
             Some("insert_item") => scale_new(project, &mut op["item"]),
             Some("add_track") => {
-                let items = op["track"]["items"].as_array_mut();
+                let items = op.pointer_mut("/track/items").and_then(Value::as_array_mut);
                 items
                     .into_iter()
                     .flatten()
@@ -26,7 +26,9 @@ fn scale_on(project: &Project, tracks: &[Arc<Track>], ops: &mut [Value]) {
             Some("edit_sequence") => {
                 let mut sequences = project.sequences.iter().flatten();
                 let sequence = sequences.find(|it| op["sequence"] == *it.id);
-                if let (Some(sequence), Some(ops)) = (sequence, op["ops"].as_array_mut()) {
+                if let (Some(sequence), Some(ops)) =
+                    (sequence, op.get_mut("ops").and_then(Value::as_array_mut))
+                {
                     scale_on(project, &sequence.tracks, ops);
                 }
             }
