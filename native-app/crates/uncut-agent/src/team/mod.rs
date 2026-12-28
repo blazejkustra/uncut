@@ -7,6 +7,7 @@ mod cards;
 mod claude;
 mod codex;
 mod compose;
+mod copies;
 mod end;
 mod late;
 mod load;

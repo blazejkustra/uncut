@@ -1,6 +1,7 @@
 //! What the window, the headless server and agents ask of the open project and its media.
 
 mod desk;
+mod elsewhere;
 mod history;
 mod hub;
 mod local;

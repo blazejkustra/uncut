@@ -14,6 +14,7 @@ use uncut_protocol::agent::{
 };
 
 use crate::js::patterns;
+use crate::tools::takes_project;
 
 /// Enough for an interface to show between two states.
 const MOST_STOPS: usize = 6;
@@ -105,6 +106,9 @@ impl Trail {
 }
 
 fn target(tool: &str, input: &Value, project: Option<&Arc<Project>>) -> CursorTarget {
+    if takes_project(tool) && input["project"].is_string() {
+        return CursorTarget::default();
+    }
     let place = Place { project };
     let item = text(&input["item"]);
     let centre_of_item = || item.map(|item| place.of_item(item, ItemPart::Centre));

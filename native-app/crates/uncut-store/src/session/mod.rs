@@ -92,6 +92,19 @@ impl EditingSession {
         session
     }
 
+    /// Goes on for a reader who had this project before in sessions that are over, and saw all that
+    /// happened from `since` on. `missed` is what happened right before that.
+    pub fn resume(&mut self, since: i64, missed: Option<&str>) {
+        self.opened_at = since;
+        self.unlogged = missed
+            .map(|what| UnloggedChange::new(since, what))
+            .into_iter()
+            .collect();
+        let newest = self.log.last();
+        let newest = newest.filter(|edit| edit.revision == self.revision);
+        self.joined_turn = newest.and_then(|edit| edit.turn_id.clone());
+    }
+
     /// Reads `project.json` again after a change from outside, which undo can't cross. False:
     /// nothing changed but the layout of the text.
     pub fn reload(&mut self) -> Result<bool, ProjectError> {

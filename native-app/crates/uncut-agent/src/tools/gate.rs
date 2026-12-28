@@ -12,7 +12,7 @@ use crate::message::lines::BIG_EDIT_OPS;
 use crate::permissions::Access;
 
 /// Tools that read, look, ask and plan, and change nothing.
-const LOOKING: [&str; 24] = [
+pub(super) const LOOKING: [&str; 24] = [
     "project_read",
     "modules_list",
     "render_frames",

@@ -46,7 +46,7 @@ impl Making {
         let plan = planned.map_err(refusals::of_generate)?.plan;
         let opening = asked.opening;
         let destination = self.project.ask(move |desk| {
-            let canvas = desk.snapshot()?.project.canvas.clone();
+            let canvas = desk.project_of(opening)?.project.canvas.clone();
             let opening = desk.opening_of(opening);
             Ok(Destination {
                 opening: opening.ok_or_else(refusals::project_was_closed)?,

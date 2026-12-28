@@ -3,6 +3,7 @@
 use uncut_compat::number::round;
 
 use super::Team;
+use super::copies::CopyInWork;
 use super::member::Running;
 use super::tools::ToolCaller;
 use crate::hosts::on_project;
@@ -53,6 +54,7 @@ impl ToolCaller {
 
     /// The exports this turn started of a part of the timeline, and all of them.
     pub async fn exports_of(&self, part: String) -> (usize, usize) {
+        let part = self.part_here(part);
         let counted = self.with_running(move |running| {
             let exports = &running.used.exports;
             let of_part = exports.get(&part).copied().unwrap_or_default();
@@ -62,6 +64,7 @@ impl ToolCaller {
     }
 
     pub async fn count_export(&self, part: String) {
+        let part = self.part_here(part);
         self.with_running(move |running| {
             *running.used.exports.entry(part).or_default() += 1;
         })
@@ -132,10 +135,14 @@ impl ToolCaller {
 
     /// Graphics this turn wrote, which are cleaned up when nothing uses them.
     pub async fn wrote_graphic(&self, name: String) {
+        let is_open_project = self.copy.is_none();
         self.with_turn(move |team, agent| {
             if let Some(member) = team.member_mut(agent) {
                 member.change_running(|running, turn| {
                     running.work_done.graphic_writes += 1;
+                    if !is_open_project {
+                        return;
+                    }
                     let graphics = turn.graphics.get_or_insert_default();
                     graphics.retain(|other| *other != name);
                     graphics.push(name);
@@ -158,9 +165,13 @@ fn shown(dollars: f64) -> Option<f64> {
 
 impl Team {
     /// Tells what others changed since the agent last read the project.
-    pub(super) fn others(&mut self, agent: &str) -> Option<crate::tools::Others> {
-        let opening = self.loaded.as_ref()?.view.opening;
-        let editor = self.editor(agent)?;
+    pub(super) fn others(
+        &mut self,
+        agent: &str,
+        copy: Option<&CopyInWork>,
+    ) -> Option<crate::tools::Others> {
+        let opening = self.opening(copy)?;
+        let editor = self.editor(agent, copy)?;
         let desk = &*self.shared.hosts.desk;
         on_project(desk, opening, move |session| editor.others(session))
     }

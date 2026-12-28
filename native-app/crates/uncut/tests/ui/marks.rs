@@ -3,7 +3,7 @@
 use crate::app::{App, At};
 
 /// A frame on the ruler.
-fn on_ruler(app: &mut App, frame: f64) -> At {
+pub fn on_ruler(app: &mut App, frame: f64) -> At {
     let lane = app.on_lane("V1", frame);
     let top = app.number_in("/lanesAt/1");
     At(lane.0, top - 10.0)

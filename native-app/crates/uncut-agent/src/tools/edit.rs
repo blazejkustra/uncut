@@ -75,7 +75,7 @@ fn changes_mixer(op: &Value) -> bool {
 /// Ducking needs to know how loud the sounds are that it follows.
 async fn with_ducking(call: &Call, answer: ToolAnswer) -> ToolAnswer {
     let hosts = call.caller.hosts();
-    let (Some(host), Some(view)) = (&hosts.analyzer, hosts.desk.shown()) else {
+    let (Some(host), Some(view)) = (&hosts.analyzer, call.caller.view().await) else {
         return answer;
     };
     let measured = host.measure_ducking(crate::hosts::Edit::of(&view)).await;

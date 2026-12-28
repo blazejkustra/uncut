@@ -57,6 +57,9 @@ pub struct Turn {
     /// When its chat began. None: the agent's first chat, and turns from before this was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_start: Option<String>,
+    /// Copies of the project that the turn made or worked on. Their edits are in their own history.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copies: Vec<TurnCopy>,
 }
 
 impl Turn {
@@ -83,6 +86,7 @@ impl Turn {
             cleanup: None,
             kind: None,
             compacted: None,
+            copies: Vec::new(),
             redone_at: None,
             agent_id: None,
             thread_start: None,
@@ -300,6 +304,17 @@ pub enum CriticStatus {
     Failed,
     Unresolved,
     Error,
+}
+
+/// Another project that a turn worked on.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnCopy {
+    pub dir: String,
+    pub name: String,
+    /// This turn made it.
+    pub is_new: bool,
+    pub edits: Vec<TurnEdit>,
 }
 
 /// An edit the agent made.

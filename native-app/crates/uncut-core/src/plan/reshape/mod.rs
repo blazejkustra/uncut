@@ -90,7 +90,7 @@ fn reshaped(stage: &Stage, next: &Canvas, ruler: &mut dyn TextRuler) -> Vec<Op> 
     let boxes = boxes_of(stage, change, others.into_iter().map(|(clip, _)| clip));
     ops.extend(boxes.iter().filter_map(|it| {
         let mut set = it.fields(change);
-        set.extend(sized(&it.clip.item, next));
+        set.extend(sized(&it.clip.item, &project.canvas, next));
         changed(it.clip, set)
     }));
     with_words(stage, ops, change, next, ruler)

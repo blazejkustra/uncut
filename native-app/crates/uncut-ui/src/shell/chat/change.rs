@@ -19,7 +19,7 @@ use crate::theme;
 const BAR: f32 = 6.0;
 const GAP: Pixels = px(2.0);
 
-fn count(edits: usize) -> String {
+pub(super) fn count(edits: usize) -> String {
     match edits {
         1 => "1 edit".to_string(),
         many => format!("{many} edits"),

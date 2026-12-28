@@ -325,6 +325,7 @@ impl Actors {
                 status: TurnStatus::Running,
                 pieces: Vec::new(),
                 change: None,
+                copies: Vec::new(),
                 model,
                 seconds: 0.0,
                 spend: 0.0,

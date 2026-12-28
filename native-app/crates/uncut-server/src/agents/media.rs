@@ -123,9 +123,9 @@ impl ExportDesk for LateClient {
             .unwrap_or_default()
     }
 
-    fn start(&self, asked: Export) -> Answer<String> {
+    fn start(&self, opening: u64, asked: Export) -> Answer<String> {
         self.with_core(async move |core| {
-            let started = exports::start_for_agent(&core, asked).await?;
+            let started = exports::start_for_agent(&core, opening, asked).await?;
             Ok(started.job_id)
         })
     }

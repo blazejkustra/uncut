@@ -403,6 +403,7 @@ pub struct Turn {
     pub status: TurnStatus,
     pub pieces: Vec<Piece>,
     pub change: Option<ProjectChange>,
+    pub copies: Vec<ProjectCopy>,
     pub model: String,
     pub seconds: f64,
     /// Dollars on the user's own keys.
@@ -468,6 +469,16 @@ pub struct Step {
 pub struct ProjectChange {
     pub edits: Vec<TurnEdit>,
     pub undo: UndoState,
+}
+
+/// Another project that the turn made or changed. Its own history has the edits.
+#[derive(Clone, Debug)]
+pub struct ProjectCopy {
+    pub dir: String,
+    pub name: String,
+    pub is_new: bool,
+    /// A line for each thing that was done.
+    pub edits: Vec<String>,
 }
 
 #[derive(Clone, Debug)]

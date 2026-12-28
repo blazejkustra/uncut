@@ -8,7 +8,7 @@ use uncut_model::{
 use super::side::Change;
 use super::stage::{Clip, Stage};
 use crate::clip_box::Rect;
-use crate::component::usual_scale;
+use crate::component::{END_CARD, usual_scale};
 use crate::effects::MASK;
 use crate::keys::KeyProperty;
 use crate::plan::item_box::{has_place, is_keyed, keys_field, keys_of, transform_field};
@@ -278,13 +278,41 @@ pub(super) fn boxes_of<'a>(
     boxes
 }
 
-/// An end card that was made for a wide picture gets the size for this one.
-pub(super) fn sized(item: &Item, canvas: &Canvas) -> Option<(String, Json)> {
-    let size = usual_scale(item.component.as_deref()?, canvas)?;
+/// What an end card writes, and how large each text is at the size 1.
+const CARD_TEXTS: [(&str, f64); 3] = [("title", 92.0), ("code", 40.0), ("url", 32.0)];
+/// The smallest text that reads on a phone, where the shorter side is 1080.
+const SMALLEST: f64 = 28.0;
+
+/// An end card gets the size for this shape: one without a size of its own the usual one, and
+/// another its own share of that. On a tall picture all of its texts can be read.
+pub(super) fn sized(item: &Item, now: &Canvas, next: &Canvas) -> Option<(String, Json)> {
+    let component = item.component.as_deref()?;
     let mut props = item.props.clone().unwrap_or_default();
-    if props.contains_key("size") {
-        return None;
-    }
+    let own = props.get("size").and_then(Json::as_f64);
+    let usual = usual_scale(component, next);
+    let size = match own {
+        None => usual?,
+        Some(own) if component == END_CARD => {
+            let share = own / usual_scale(component, now).unwrap_or(1.0);
+            let size = share * usual.unwrap_or(1.0);
+            let least = match next.height > next.width && now.height <= now.width {
+                true => least_size(&props),
+                false => 0.0,
+            };
+            (size.max(least) * 100.0).round() / 100.0
+        }
+        Some(_) => return None,
+    };
     props.insert("size".into(), size.to_value());
     Some(("props".into(), Json::Object(props)))
+}
+
+fn least_size(props: &Object) -> f64 {
+    let is_shown = |name: &str| {
+        let text = props.get(name).and_then(Json::as_str);
+        text.is_some_and(|text| !text.trim().is_empty())
+    };
+    let shown = CARD_TEXTS.iter().filter(|(name, _)| is_shown(name));
+    let sizes = shown.map(|(_, size)| SMALLEST / size);
+    sizes.fold(0.0, f64::max)
 }

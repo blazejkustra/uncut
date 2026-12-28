@@ -29,6 +29,22 @@ pub(crate) fn project_was_closed() -> Refusal {
     )
 }
 
+pub(crate) fn busy_elsewhere() -> Refusal {
+    project_refusal(
+        "open-elsewhere",
+        "This project is busy in another Uncut window.",
+        json!({ "dir": null, "details": [] }),
+    )
+}
+
+pub(crate) fn worked_on() -> Refusal {
+    project_refusal(
+        "worked-on",
+        "Someone else has changed this copy since it was made, so it stays.",
+        json!({ "dir": null, "details": [] }),
+    )
+}
+
 pub(crate) fn of_project(error: ProjectError) -> Refusal {
     let why = explain(&error);
     let folder = error.folder.map(|folder| folder.display().to_string());

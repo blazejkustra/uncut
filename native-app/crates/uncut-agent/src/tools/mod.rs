@@ -100,6 +100,7 @@ const TOOLS: &[Tool] = &[
     tool!("project_read", project::read),
     tool!("timeline_edit", edit::edit),
     tool!("format_change", format::change),
+    tool!("copy_remove", format::remove),
     tool!("modules_list", modules::list),
     tool!("shader_write", modules::write_shader),
     tool!("project_check", check::check),
@@ -153,6 +154,36 @@ static DESCRIBED: LazyLock<Vec<Value>> = LazyLock::new(|| {
 pub fn listed() -> Vec<Value> {
     let is_ready = |tool: &&Value| TOOLS.iter().any(|ready| tool["name"] == ready.name);
     DESCRIBED.iter().filter(is_ready).cloned().collect()
+}
+
+/// Makes files outside the project, or leaves it as it is.
+const NO_CHANGE: [&str; 4] = [
+    "copy_remove",
+    "export_video",
+    "subtitles_export",
+    "timeline_export",
+];
+
+fn has_project_field(name: &str) -> bool {
+    let tool = DESCRIBED.iter().find(|tool| tool["name"] == name);
+    tool.is_some_and(|tool| !tool["inputSchema"]["properties"]["project"].is_null())
+}
+
+/// `project` means any project there.
+pub(crate) fn has_own_project(name: &str) -> bool {
+    name == "project_peek" || !is_known(name)
+}
+
+/// Whether a call can be about a copy that the chat made.
+pub(crate) fn takes_project(name: &str) -> bool {
+    has_project_field(name) && !has_own_project(name)
+}
+
+/// Whether the call changes the project that it is about.
+pub(crate) fn changes_project(name: &str, arguments: &Arguments) -> bool {
+    let makes_copy = name == "format_change" && arguments.get("where") == Some(&"copy".into());
+    let is_try = arguments.get("dryRun") == Some(&Value::Bool(true));
+    !(gate::LOOKING.contains(&name) || NO_CHANGE.contains(&name) || makes_copy || is_try)
 }
 
 /// Whether Uncut has a tool with this name, ready or not.

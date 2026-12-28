@@ -474,10 +474,12 @@ struct Row<'a> {
 impl Row<'_> {
     async fn show(&self, status: CriticStatus, line: &str, review: Option<&Review>) {
         let mut card = ItemCard::new(CardKind::Review);
+        let copy = self.call.caller.copy();
+        let line = copy.map_or(line.to_string(), |copy| format!("{}: {line}", copy.name));
         card.critic = Some(CriticRun {
             round: self.number as f64,
             status,
-            line: line.to_string(),
+            line,
             started_at: self.started_at.clone(),
             ended_at: (status != CriticStatus::Running).then(iso_now),
         });

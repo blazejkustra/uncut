@@ -75,13 +75,18 @@ impl ToolCaller {
         saved.await.unwrap_or_else(stopped)
     }
 
-    /// The plan as it is on disk, and the turns of the chat.
+    /// The plan of the film as it is on disk, and the turns of the chat.
     pub async fn renew_plan(&self) -> (Arc<AgentPlan>, Vec<Arc<Turn>>) {
-        let renewed = self.with_turn(|team, agent| {
+        let copy = self.copy.clone();
+        let renewed = self.with_turn(move |team, agent| {
             let member = team.member(agent);
             let turns = member.map(|member| member.turns.iter().map(|held| Arc::clone(&held.turn)));
             let turns = turns.map(Iterator::collect).unwrap_or_default();
-            (team.read_plan(), turns)
+            let plan = match copy {
+                Some(copy) => Arc::new(plan::load(&copy.folder)),
+                None => team.read_plan(),
+            };
+            (plan, turns)
         });
         renewed.await.unwrap_or_default()
     }

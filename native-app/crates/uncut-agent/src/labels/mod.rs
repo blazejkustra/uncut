@@ -118,7 +118,7 @@ fn clip(text: &str, length: usize) -> String {
     }
 }
 
-const PRESENT: [(&str, &str); 41] = [
+const PRESENT: [(&str, &str); 42] = [
     ("Asked to ", "Asking to "),
     ("Asked: ", "Asking: "),
     ("Asked ", "Asking "),
@@ -149,6 +149,7 @@ const PRESENT: [(&str, &str); 41] = [
     ("Searched ", "Searching "),
     ("Added ", "Adding "),
     ("Moved ", "Moving "),
+    ("Removed ", "Removing "),
     ("Selected ", "Selecting "),
     ("Opened ", "Opening "),
     ("Pointed ", "Pointing "),

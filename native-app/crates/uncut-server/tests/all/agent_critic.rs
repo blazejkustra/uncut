@@ -143,6 +143,33 @@ fn the_critic_finds_something_sees_it_fixed_and_passes() {
     assert!(!args.contains(&json!("--mcp-config")));
 }
 
+#[test]
+fn the_critic_judges_a_copy_in_its_own_shape() {
+    let judge = json!({ "tool": "review_submit", "args": { "project": "Film 9x16" } });
+    let steps = [
+        call(
+            "format_change",
+            json!({ "format": "9:16", "where": "copy" }),
+        ),
+        judge.clone(),
+        judge,
+    ];
+    let (mut talk, folder) = judged_film(&json!([content()]), &json!([steps]));
+    let turn = talk.send("A vertical copy, and have it reviewed");
+    let turn = talk.over(&turn);
+    let answers = talk.answers();
+    answers[1].expect_ok();
+    answers[2].expect_refused("Nothing changed since round 1");
+    let message = asked(&folder)[0]["text"].to_string();
+    assert!(message.contains("1080×1920"), "{message}");
+    let mut rows = turn["items"].as_array().unwrap().iter();
+    let row = rows.find_map(|item| item["card"]["critic"]["line"].as_str());
+    assert!(row.unwrap().starts_with("Film 9x16: "), "{row:?}");
+    let reviews = |film: &Path| film.join("reviews").exists();
+    let copy = talk.film.with_file_name("Film 9x16.uncut");
+    assert!(reviews(&copy) && !reviews(&talk.film));
+}
+
 const FLASH_AND_SMALL_WORDS: &str = "import { rect, text } from \"uncut\";
 export default (t, { width, height }) => [
   rect({ w: width, h: height, fill: Math.round(t * 30) === 45 ? \"#ffffff\" : \"#101010\" }),

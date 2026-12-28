@@ -123,7 +123,7 @@ fn alone(project: &Project, src: &str, duration: Frame) -> Result<Project, Strin
 }
 
 pub(super) async fn keep(call: &Call, name: &str, picture: Picture) -> Result<(), String> {
-    let folder = call.view.folder.clone();
+    let folder = call.caller.chat_folder().to_path_buf();
     let place = format!(".cache/agent-images/{name}");
     let written =
         tokio::task::spawn_blocking(move || new_file_in_project(&folder, place, &picture.bytes));

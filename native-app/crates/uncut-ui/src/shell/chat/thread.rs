@@ -123,6 +123,7 @@ impl Chat {
             .as_ref()
             .filter(|_| !is_running)
             .map(|change| self.change(&turn, change, cx));
+        let copies = self.copies(&turn, cx);
         let critics = turn.pieces.iter().enumerate().filter_map(|(at, piece)| {
             let Piece::Critic(critic) = piece else {
                 return None;
@@ -153,6 +154,7 @@ impl Chat {
             .children(self.bubble(&turn, cx))
             .children(pieces)
             .children(change)
+            .children(copies)
             .children(critics)
             .children(failure)
             .children(end)

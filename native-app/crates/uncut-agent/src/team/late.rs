@@ -6,6 +6,7 @@ use std::future::Future;
 use uncut_protocol::agent::TurnEdit;
 
 use super::Team;
+use super::copies::CopyInWork;
 use super::tools::ToolCaller;
 
 impl ToolCaller {
@@ -30,12 +31,13 @@ impl ToolCaller {
     /// The agent may edit from a revision that it was shown a part of, unless others changed
     /// something since that it wasn't told of.
     pub(crate) async fn may_edit_from(&self, revision: i64) {
+        let copy = self.copy.clone();
         self.with_turn(move |team, agent| {
-            let others = team.others(agent);
+            let others = team.others(agent, copy.as_ref());
             if others.is_some_and(|others| others.words.is_empty())
                 && let Some(member) = team.member_mut(agent)
             {
-                member.given.insert(revision);
+                member.known(copy.as_ref()).1.insert(revision);
             }
         })
         .await;
@@ -44,16 +46,17 @@ impl ToolCaller {
     /// Puts an edit on the turn that made it. Answers with what others changed since the agent read
     /// the project, when `tells_others`: the agent has to be told all of it.
     pub(crate) async fn note_edit(&self, edit: TurnEdit, tells_others: bool) -> String {
-        let revision = edit.revision;
+        let (revision, copy) = (edit.revision, self.copy.clone());
         let words = self.with_any_turn(move |team, agent, turn| {
-            team.note_late(agent, turn, edit);
-            let others = team.others(agent)?;
+            let copy = copy.as_ref();
+            team.note_late(agent, turn, copy, edit);
+            let others = team.others(agent, copy)?;
             let is_known = others.words.is_empty() || tells_others;
             if let Some(member) = team.member_mut(agent)
                 && is_known
                 && others.given.is_some()
             {
-                member.given.insert(revision);
+                member.known(copy).1.insert(revision);
             }
             Some(others.words)
         });
@@ -63,11 +66,13 @@ impl ToolCaller {
 }
 
 impl Team {
-    fn note_late(&mut self, agent: &str, turn: &str, edit: TurnEdit) {
+    fn note_late(&mut self, agent: &str, turn: &str, copy: Option<&CopyInWork>, edit: TurnEdit) {
         let running = self
             .member(agent)
             .and_then(|member| member.running.as_ref());
-        if running.is_some_and(|running| running.turn == turn) {
+        if let Some(copy) = copy {
+            self.note_copy_edit(agent, turn, copy, edit);
+        } else if running.is_some_and(|running| running.turn == turn) {
             self.note_edit(agent, edit);
         } else {
             if let Some(member) = self.member_mut(agent) {

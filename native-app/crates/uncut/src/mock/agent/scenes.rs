@@ -169,6 +169,7 @@ fn turn(id: &str, prompt: &str, pieces: Vec<Piece>) -> Turn {
         seconds: seconds.sum(),
         pieces,
         change: None,
+        copies: Vec::new(),
         model: "Opus 5.6".to_string(),
         spend: 0.0,
     }

@@ -23,6 +23,10 @@
      },
      "maxItems": 100,
      "description": "Only these items, with every field."
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    },
    "$defs": {
@@ -85,6 +89,10 @@
     "dryRun": {
      "type": "boolean",
      "description": "Check the edit and return what it would do (planned ops, lines, diff, new length) or its conflicts with fixes; nothing changes."
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    },
    "$defs": {
@@ -698,6 +706,10 @@
        "maximum": 48
       }
      }
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    }
   }
@@ -738,6 +750,10 @@
      "minimum": 1,
      "maximum": 60,
      "description": "Most cells (default 24 when every isn't given)."
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    },
    "$defs": {
@@ -801,6 +817,10 @@
     "range": {
      "$ref": "#/$defs/range",
      "description": "Only list what overlaps these project frames of the media [start, end); the whole file is always measured."
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    },
    "$defs": {
@@ -861,6 +881,10 @@
      "minimum": 1,
      "maximum": 600,
      "description": "Length of the best stretch in seconds (default 5)."
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    }
   }
@@ -904,6 +928,10 @@
     "again": {
      "type": "boolean",
      "description": "true reads the sound anew when an older Uncut made the transcript, whose times can be half a second off. The answer says when that is so."
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    },
    "$defs": {
@@ -990,6 +1018,10 @@
     "dryRun": {
      "type": "boolean",
      "description": "true: only say what would be cut and the new length."
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    }
   }
@@ -1057,6 +1089,10 @@
     "hideFillers": {
      "type": "boolean",
      "description": "Leave hesitations (um, uh, yyy) out of the captions."
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    }
   }
@@ -1077,6 +1113,10 @@
     },
     "overwrite": {
      "type": "boolean"
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    }
   }
@@ -1102,6 +1142,10 @@
     "overwrite": {
      "type": "boolean",
      "description": "Replace a file already there (never a subtitles file the project imported)."
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    }
   }
@@ -1176,6 +1220,10 @@
     "transparent": {
      "type": "boolean",
      "description": "prores4444: no background"
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    }
   }
@@ -1206,6 +1254,10 @@
      "type": "string",
      "minLength": 1,
      "description": "A display name, for a single file only."
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    }
   }
@@ -1231,6 +1283,10 @@
      "minLength": 1,
      "maxLength": 80,
      "description": "A display name for the media (e.g. \"Argent logo\"); the file is named from it too. For a font file: its family (\"Geist\")."
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    }
   }
@@ -1292,6 +1348,10 @@
      "type": "string",
      "minLength": 1,
      "description": "generate.svg only: for an image the SVG document you wrote (no scripts, no network, images as data: URLs, fonts Inter, DM Sans, JetBrains Mono and DM Mono), for a video a scene script (docs_read graphics)."
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    }
   }
@@ -1357,7 +1417,7 @@
  },
  {
   "name": "format_change",
-  "description": "Give the whole film another shape, as the user's New format does: the canvas changes, what filled it still fills it, and texts, components and pictures get a place and size that read as well there; captions, nested sequences and keys go along. where \"here\" changes this project, as one undo step: use it when the user wants this film in that shape (\"make this vertical\"). where \"copy\" makes another project beside this one and leaves this one alone: use it when they want a version besides it (\"a square version too\", \"also for Reels\"); the user opens the copy. When neither is clear, use \"here\". One call does all of it: don't set the canvas with timeline_edit and don't move items by hand for it. keepPlaces true changes the canvas alone: only when the user says nothing may move. Look at the result with render_frames or contact_sheet and mend only what looks wrong.",
+  "description": "Give the whole film another shape, as the user's New format does: the canvas changes, what filled it still fills it, and texts, components and pictures get a place and size that read as well there; captions, nested sequences and keys go along. where \"here\" changes this project, as one undo step: use it when the user wants this film in that shape (\"make this vertical\"). where \"copy\" makes another project beside this one and leaves this one alone: use it when they want a version besides it (\"a square version too\", \"a vertical copy for Reels\"). The copy is yours to finish in the same turn: give project with its name to the tools that read, look, edit, check and review; without project a tool works on the open film. Never change the open film to shape a copy: a bigger zoom, captions in another place, a title off a face are edits of the copy. Look at the whole copy (contact_sheet, then render_frames with phone true on titles, captions and the end) before you say it is done, and name it in the reply. Leave no trial copy behind: mend the one you have, and copy_remove one that you don't keep. When neither is clear, use \"here\". One call does all of it: don't set the canvas with timeline_edit and don't move items by hand for it. keepPlaces true changes the canvas alone: only when the user says nothing may move. Look at the result, the copy itself too, with render_frames or contact_sheet and mend only what looks wrong.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -1395,6 +1455,27 @@
     "keepPlaces": {
      "type": "boolean",
      "description": "true: only the canvas changes and every item stays where it is."
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
+    }
+   }
+  }
+ },
+ {
+  "name": "copy_remove",
+  "description": "Delete a copy that you made with format_change in this turn and that turned out wrong or not needed, so that no trial copy is left among the user's projects. Nothing else can be removed: no copy from an earlier turn, none that the user has open or changed, never a project of theirs.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project"
+   ],
+   "properties": {
+    "project": {
+     "type": "string",
+     "description": "The copy's name."
     }
    }
   }
@@ -1426,6 +1507,10 @@
      "items": {
       "type": "string"
      }
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    }
   }
@@ -1474,6 +1559,10 @@
        }
       }
      }
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    }
   }
@@ -1558,6 +1647,10 @@
      "minLength": 1,
      "maxLength": 16384,
      "description": "The function's arguments and block in WGSL, e.g. (uv, t, size, p) { let c = frame(uv + vec2f(sin(uv.y * 40.0 + t * 4.0) * p.amount, 0.0)); return vec4f(c.rgb, 1.0); } (leave p out when there are no params)."
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    }
   }
@@ -1609,6 +1702,10 @@
    "properties": {
     "item": {
      "type": "string"
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    }
   }
@@ -1641,6 +1738,10 @@
        "element"
       ]
      }
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    }
   }
@@ -1665,6 +1766,10 @@
       "info"
      ],
      "description": "Only warnings, or only info notes."
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    }
   }
@@ -1706,6 +1811,10 @@
     "region": {
      "type": "object",
      "description": "position: {x, y, width, height} in canvas pixels (default: the canvas)."
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    }
   }
@@ -1780,6 +1889,10 @@
     "id": {
      "type": "string",
      "description": "A hit id from library_search, e.g. openverse:eab8a6e2-0ac8-4615-9e0d-ebde30523783, freesound:351256, sfx:dramatic-boom or folder:<id> (the user's own file)."
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    }
   }
@@ -2245,6 +2358,10 @@
      "type": "string",
      "maxLength": 2000,
      "description": "Ignored: the critic never sees it."
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    }
   }
@@ -2553,6 +2670,10 @@
        "minimum": 0
       }
      }
+    },
+    "project": {
+     "type": "string",
+     "description": "The name of a copy you made. Left out: the open project."
     }
    }
   }

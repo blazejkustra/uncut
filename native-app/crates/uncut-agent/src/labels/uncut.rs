@@ -4,12 +4,21 @@ use uncut_compat::number;
 
 use super::{Input, clip};
 use crate::js::{head, patterns_in_any_case};
+use crate::tools::takes_project;
 
 patterns_in_any_case! {
     PROJECT_ENDING = r"\.uncut$";
 }
 
 pub(super) fn label(tool: &str, input: Input<'_>) -> Option<String> {
+    Some(match (tool, input.words("project")) {
+        ("copy_remove", name) => format!("Removed the copy {}", name.unwrap_or_default()),
+        (tool, Some(name)) if takes_project(tool) => format!("{} in {name}", of_tool(tool, input)?),
+        _ => of_tool(tool, input)?,
+    })
+}
+
+fn of_tool(tool: &str, input: Input<'_>) -> Option<String> {
     let summary_or = |other: &str| input.words("summary").unwrap_or(other).to_string();
     Some(match tool {
         "project_peek" => format!("Looked at {}", other_project(input)),
@@ -156,6 +165,15 @@ pub(super) fn label(tool: &str, input: Input<'_>) -> Option<String> {
 
 /// Where the present tense says more than the past one.
 pub(super) fn doing(tool: &str, input: Input<'_>) -> Option<String> {
+    let label = now(tool, input)?;
+    let name = input.words("project").filter(|_| takes_project(tool));
+    Some(match name {
+        Some(name) => format!("{label} in {name}"),
+        None => label,
+    })
+}
+
+fn now(tool: &str, input: Input<'_>) -> Option<String> {
     Some(match tool {
         "timeline_edit" if !input.is_on("dryRun") => match input.words("summary") {
             Some(summary) => format!("Editing the timeline: {summary}"),

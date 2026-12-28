@@ -23,6 +23,7 @@ pub struct Rounds {
 
 impl ToolCaller {
     pub async fn rounds(&self, part: String) -> Rounds {
+        let part = self.part_here(part);
         let rounds = self.with_running(move |running| {
             let reviews = &running.used.reviews;
             Rounds {
@@ -35,6 +36,7 @@ impl ToolCaller {
     }
 
     pub async fn count_round(&self, part: String, round: Reviewed) {
+        let part = self.part_here(part);
         self.with_running(move |running| {
             running.work_done.reviews += 1;
             running.used.reviews.entry(part).or_default().push(round);

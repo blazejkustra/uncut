@@ -1,7 +1,7 @@
 //! Uncut's tools for the turns that run. A call belongs to the session whose token it brings, and
 //! counts only while that session works on a turn.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,6 +14,7 @@ use uncut_protocol::agent::{
 };
 
 use super::cards::{Card, CardAnswer, Patience, Purpose, Verdict, new_card};
+use super::copies::CopyInWork;
 use super::plans::PlanChanges;
 use super::{Agents, Team};
 use crate::hosts::{Hosts, ProjectView, on_project};
@@ -31,6 +32,7 @@ use crate::tools::{
 const ENDED: &str = "Uncut refused the call: this agent turn has ended.";
 const STOPPED: &str = "The turn was stopped.";
 const CLOSED: &str = "The project was closed.";
+const COPY_CLOSED: &str = "The copy can't be worked on now: it was moved, deleted, or is open in another Uncut. Tell the user.";
 
 /// The running turn that calls a tool.
 #[derive(Clone)]
@@ -43,6 +45,9 @@ pub struct ToolCaller {
     work: CancellationToken,
     /// What the agent had been told when it made the call.
     pub(super) known_changes: PlanChanges,
+    /// The copy that the call is about, in place of the open project.
+    pub(super) copy: Option<CopyInWork>,
+    chat_folder: PathBuf,
 }
 
 impl Agents {
@@ -131,6 +136,11 @@ impl ToolCaller {
         &self.agents.shared.options.data_folder
     }
 
+    /// The project that has the chat, and with it the pictures that the chat shows.
+    pub fn chat_folder(&self) -> &Path {
+        &self.chat_folder
+    }
+
     pub fn export_wait(&self) -> Duration {
         self.agents.shared.times.export
     }
@@ -173,14 +183,21 @@ impl ToolCaller {
         self.with_note(answer).await
     }
 
-    async fn run(self, name: &str, arguments: Arguments) -> ToolAnswer {
+    async fn run(mut self, name: &str, mut arguments: Arguments) -> ToolAnswer {
+        self.copy = match self.take_copy(name, &mut arguments).await {
+            Ok(copy) => copy,
+            Err(why) => return ToolAnswer::refused(why),
+        };
         let Some(view) = self.view().await else {
-            return ToolAnswer::refused(CLOSED);
+            return ToolAnswer::refused(self.closed());
         };
         match tools::gate(self.access, name, &arguments, &view.project) {
             Gate::Open => {}
             Gate::Refused(why) => return ToolAnswer::refused(why),
-            Gate::Asks(change) => {
+            Gate::Asks(mut change) => {
+                if let Some(copy) = &self.copy {
+                    change.text = format!("{} in {}", change.text, copy.name);
+                }
                 let names = Names::of(&view.project);
                 let lines = change.lines.iter().map(|line| friendly(Some(&names), line));
                 let edit = EditAsk {
@@ -196,7 +213,7 @@ impl ToolCaller {
         }
         // The user may have edited while the card waited.
         let Some(view) = self.view().await else {
-            return ToolAnswer::refused(CLOSED);
+            return ToolAnswer::refused(self.closed());
         };
         tools::run(
             name,
@@ -221,7 +238,19 @@ impl ToolCaller {
         done.await.flatten()
     }
 
+    fn closed(&self) -> &'static str {
+        match self.copy {
+            Some(_) => COPY_CLOSED,
+            None => CLOSED,
+        }
+    }
+
+    /// The project that the call is about.
     pub async fn view(&self) -> Option<ProjectView> {
+        if let Some(copy) = self.copy.clone() {
+            let look = move |team: &mut Team, _: &str| team.shared.hosts.desk.beside(&copy.folder);
+            return self.with_turn(look).await?.ok();
+        }
         let view = self.with_turn(|team, _| {
             team.look();
             team.loaded.as_ref().map(|loaded| loaded.view.clone())
@@ -288,10 +317,14 @@ impl ToolCaller {
 
     /// The agent was shown the project at a revision.
     pub async fn saw(&self, revision: i64) {
+        let copy = self.copy.clone();
         self.with_turn(move |team, agent| {
-            if let Some(member) = team.member_mut(agent) {
-                member.seen_to = member.seen_to.max(revision);
-                member.given.insert(revision);
+            let known = team
+                .member_mut(agent)
+                .map(|member| member.known(copy.as_ref()));
+            if let Some((seen_to, given)) = known {
+                *seen_to = revision.max(*seen_to);
+                given.insert(revision);
             }
             team.renew_notes();
         })
@@ -370,13 +403,14 @@ impl ToolCaller {
 
     /// Makes an edit of the turn. A turn that was stopped makes none any more.
     pub(crate) async fn edit(&self, making: Making) -> ToolAnswer {
-        let edited = self.with_turn(move |team, agent| team.edit(agent, making));
+        let copy = self.copy.clone();
+        let edited = self.with_turn(move |team, agent| team.edit(agent, copy.as_ref(), making));
         let answer = edited
             .await
             .map(|edited| edited.map(|edited| edited.answer));
         match answer {
             Some(Some(answer)) => answer,
-            Some(None) => ToolAnswer::refused(CLOSED),
+            Some(None) => ToolAnswer::refused(self.closed()),
             None => ToolAnswer::refused(STOPPED),
         }
     }
@@ -456,6 +490,8 @@ impl Team {
             ranges: running.ranges,
             work: running.work.clone(),
             known_changes: running.told_changes,
+            copy: None,
+            chat_folder: self.folder().unwrap_or_default(),
         })
     }
 
@@ -466,36 +502,54 @@ impl Team {
         running.is_some_and(|it| it.turn == turn && !it.is_stopped && !it.is_ending)
     }
 
-    /// Reads the project as the agent knows it, for no turn yet.
-    pub(super) fn editor(&self, agent: &str) -> Option<Editor> {
+    /// Reads the project, or a copy, as the agent knows it, for no turn yet.
+    pub(super) fn editor(&self, agent: &str, copy: Option<&CopyInWork>) -> Option<Editor> {
         let member = self.member(agent)?;
+        let (seen_to, given) = match copy {
+            Some(copy) => {
+                let known = member.copies.get(&copy.folder).cloned();
+                let known = known.unwrap_or_default();
+                (known.seen_to, known.given)
+            }
+            None => (member.seen_to, member.given.clone()),
+        };
         Some(Editor {
             turn: String::new(),
             reader: self.reader(agent),
-            seen_to: member.seen_to,
-            given: member.given.clone(),
+            seen_to,
+            given,
         })
     }
 
-    fn edit(&mut self, agent: &str, making: Making) -> Option<Edited> {
-        let opening = self.loaded.as_ref()?.view.opening;
+    pub(super) fn opening(&self, copy: Option<&CopyInWork>) -> Option<u64> {
+        match copy {
+            Some(copy) => Some(copy.opening),
+            None => Some(self.loaded.as_ref()?.view.opening),
+        }
+    }
+
+    fn edit(&mut self, agent: &str, copy: Option<&CopyInWork>, making: Making) -> Option<Edited> {
+        let opening = self.opening(copy)?;
         let turn = self.member(agent)?.running.as_ref()?.turn.clone();
         let editor = Editor {
-            turn,
-            ..self.editor(agent)?
+            turn: turn.clone(),
+            ..self.editor(agent, copy)?
         };
         let desk = &*self.shared.hosts.desk;
         let edited = on_project(desk, opening, move |session| making(session, &editor))?;
         if let Some(member) = self.member_mut(agent) {
-            member.given.extend(edited.given);
-            if let Some(running) = &mut member.running {
+            member.known(copy).1.extend(edited.given);
+            if let Some(running) = member.running.as_mut().filter(|_| copy.is_none()) {
                 running
                     .added_tracks
                     .extend(edited.added_tracks.iter().cloned());
             }
         }
         if let Some(edit) = &edited.edit {
-            self.note_edit(agent, edit.clone());
+            match copy {
+                Some(copy) => self.note_copy_edit(agent, &turn, copy, edit.clone()),
+                None => self.note_edit(agent, edit.clone()),
+            }
             self.renew_notes();
             self.save(agent);
             self.publish();

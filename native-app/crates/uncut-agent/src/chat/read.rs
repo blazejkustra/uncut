@@ -4,7 +4,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use uncut_protocol::agent::{
     CardKind, Choice, Cleanup, Compacted, ItemCard, ItemKind, ListedFolder, MentionLabel, Question,
-    QuestionAnswer, StepStatus, Turn, TurnEdit, TurnItem, TurnKind, TurnStatus,
+    QuestionAnswer, StepStatus, Turn, TurnCopy, TurnEdit, TurnItem, TurnKind, TurnStatus,
 };
 
 use super::{LONGEST_RESULT, end_cut_off};
@@ -28,6 +28,7 @@ pub fn turn(value: &Value) -> Option<Turn> {
             .filter_map(item)
             .collect(),
         edits: readable::<TurnEdit>(&value["edits"]).unwrap_or_default(),
+        copies: readable::<TurnCopy>(&value["copies"]).unwrap_or_default(),
         mentions: readable::<MentionLabel>(&value["mentions"]),
         images: texts(&value["images"], plan::is_image_name),
         model: text("model"),

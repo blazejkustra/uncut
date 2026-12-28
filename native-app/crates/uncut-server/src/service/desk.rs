@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Value, json};
@@ -14,6 +15,7 @@ use uncut_protocol::{
 use uncut_store::session::{AgentEdit, Edit, EditingSession, SessionError, Snapshot};
 use uncut_store::{CopyFormat, NewProject, OpenProject, ProjectError, Projects, Reason};
 
+use super::elsewhere::{self, Beside, Loan};
 use super::history;
 use super::hub::Hub;
 use super::project_thread::ProjectThread;
@@ -56,13 +58,23 @@ pub(crate) struct Desk {
     thread: ProjectThread,
     open: Option<Opening>,
     openings: u64,
+    /// The other projects that agents work on from here, by their number after `BESIDE`.
+    beside: Vec<Beside>,
 }
 
-struct Opening {
+/// The openings from this one on are projects beside the open one.
+const BESIDE: u64 = 1 << 32;
+
+fn place_beside(opening: u64) -> Option<usize> {
+    usize::try_from(opening.checked_sub(BESIDE)?).ok()
+}
+
+pub(super) struct Opening {
     id: u64,
-    session: EditingSession,
+    pub session: EditingSession,
     file_problem: Option<String>,
     _watcher: Option<Watcher>,
+    _known: Arc<()>,
 }
 
 /// Names an opening of a project. Work that outlasts it is refused.
@@ -121,7 +133,7 @@ impl Shown {
     }
 
     fn show(&self, opening: &Opening) {
-        let project = opening.session.project();
+        let now = ShownProject::of(opening.id, &opening.session);
         let mut open = self.open();
         let before = open.take();
         let (mut media, work) = match before {
@@ -133,16 +145,25 @@ impl Shown {
                 Default::default()
             }
         };
-        let now = project.media.iter();
-        media.extend(now.map(|media| (media.id.clone(), Arc::clone(media))));
-        *open = Some(ShownProject {
-            opening: opening.id,
-            folder: opening.session.storage().folder().to_path_buf(),
-            revision: opening.session.revision(),
+        media.extend(now.media);
+        *open = Some(ShownProject { media, work, ..now });
+    }
+}
+
+impl ShownProject {
+    fn of(opening: u64, session: &EditingSession) -> Self {
+        let project = session.project();
+        let media = project.media.iter();
+        Self {
+            opening,
+            folder: session.storage().folder().to_path_buf(),
+            revision: session.revision(),
             project: Arc::clone(project),
-            media,
-            work,
-        });
+            media: media
+                .map(|media| (media.id.clone(), Arc::clone(media)))
+                .collect(),
+            work: Cancel::default(),
+        }
     }
 }
 
@@ -174,6 +195,7 @@ impl Desk {
             thread,
             open: None,
             openings: 0,
+            beside: Vec::new(),
         }
     }
 
@@ -188,6 +210,7 @@ impl Desk {
 
     /// The project that is open stays open when this one is refused.
     pub fn open(&mut self, folder: &Path) -> Result<ProjectSnapshot, Refusal> {
+        let _quiet = elsewhere::pause();
         let session = match self.take_if_open(folder) {
             Some(again) => again.map_err(refusals::of_project)?,
             None => self.projects.open(folder).map_err(refusals::of_project)?,
@@ -209,14 +232,13 @@ impl Desk {
         label: String,
         size: NewSize,
     ) -> Result<PathBuf, Refusal> {
-        let open = self.open.as_ref().filter(|open| open.id == opening);
-        let open = open.ok_or_else(refusals::project_was_closed)?;
         let format = CopyFormat {
             label,
             width: size.width,
             height: size.height,
         };
-        let copy = self.projects.copy(open.session.storage(), &format);
+        let projects = self.projects.clone();
+        let copy = self.with_session(opening, |from| projects.copy(from.storage(), &format))?;
         let mut copy = EditingSession::new(copy.map_err(refusals::of_project)?);
         let folder = copy.storage().folder().to_path_buf();
         let plan = resize_copy(copy.project(), size, &mut Outlines::default());
@@ -226,11 +248,48 @@ impl Desk {
         };
         if let Err(error) = copy.edit(&edit) {
             drop(copy);
-            self.projects.recents().forget(&folder);
-            let _ = fs::remove_dir_all(&folder);
+            self.throw_away(&folder);
             return Err(refusals::of_session(error));
         }
         Ok(folder)
+    }
+
+    /// The project in a folder beside the open one, for an agent. Its opening stays the same.
+    pub fn look_beside(&mut self, folder: &Path) -> Result<ShownProject, Refusal> {
+        let known = self.beside.iter().position(|known| known.folder == folder);
+        let place = known.unwrap_or_else(|| {
+            self.beside.push(Beside::new(folder));
+            self.beside.len() - 1
+        });
+        self.project_of(BESIDE + place as u64)
+    }
+
+    pub fn project_of(&mut self, opening: u64) -> Result<ShownProject, Refusal> {
+        if let Some(open) = self.shown.project().filter(|open| open.opening == opening) {
+            return Ok(open);
+        }
+        self.with_session(opening, |session| ShownProject::of(opening, session))
+    }
+
+    /// Deletes a copy that only this turn has worked on.
+    pub fn remove_beside(&mut self, folder: &Path, turn: &str) -> Result<(), Refusal> {
+        let _quiet = elsewhere::pause();
+        let copy = self.projects.open(folder).map_err(refusals::of_project)?;
+        let copy = EditingSession::new(copy);
+        let mut later = copy.log().iter().skip(1);
+        if later.any(|edit| edit.turn_id.as_deref() != Some(turn)) {
+            return Err(refusals::worked_on());
+        }
+        drop(copy);
+        self.throw_away(folder);
+        Ok(())
+    }
+
+    fn throw_away(&self, folder: &Path) {
+        self.projects.recents().forget(folder);
+        if let Err(error) = fs::remove_dir_all(folder) {
+            tracing::warn!("{} can't be removed: {error}", folder.display());
+        }
     }
 
     /// Renames a project whether or not it is open.
@@ -239,6 +298,7 @@ impl Desk {
         if self.is_open_at(folder) {
             return self.edit(&edit).map(drop);
         }
+        let _quiet = elsewhere::pause();
         let project = self.projects.open(folder).map_err(refusals::of_project)?;
         let mut session = EditingSession::new(project);
         session.edit(&edit).map_err(refusals::of_session)?;
@@ -273,6 +333,7 @@ impl Desk {
             replaced.map_err(refusals::of_project)?;
             return self.reload();
         }
+        let _quiet = elsewhere::pause();
         let open = self.projects.open_last_good(folder);
         Ok(self.begin(EditingSession::new(open.map_err(refusals::of_project)?)))
     }
@@ -321,6 +382,7 @@ impl Desk {
                     tracing::warn!("changes to project.json from outside won't show: {error}");
                 })
                 .ok(),
+            _known: elsewhere::note(&folder, &self.thread),
         };
         let opening = self.open.insert(opening);
         publish(&self.shown, opening)
@@ -358,39 +420,76 @@ impl Desk {
         turn: Option<&str>,
         plan: impl FnOnce(&Arc<Project>, &Path) -> (Vec<Value>, String),
     ) -> Result<Option<(i64, Arc<Project>)>, Refusal> {
-        let open = self.open.as_ref().filter(|open| open.id == opening.id);
-        let open = open.ok_or_else(refusals::project_was_closed)?;
-        let (ops, summary) = plan(open.session.project(), &opening.folder);
-        if ops.is_empty() {
-            return Ok(None);
-        }
-        let edit = Edit {
-            summary: Some(summary),
-            agent: turn.map(AgentEdit::new),
-            ..Edit::new(Value::Array(ops))
-        };
-        self.edit(&edit)?;
-        let session = self.open.as_ref().map(|open| &open.session);
-        Ok(session.map(|session| (session.revision(), Arc::clone(session.project()))))
+        self.with_session(opening.id, |session| {
+            let (ops, summary) = plan(session.project(), &opening.folder);
+            if ops.is_empty() {
+                return Ok(None);
+            }
+            let edit = Edit {
+                summary: Some(summary),
+                agent: turn.map(AgentEdit::new),
+                ..Edit::new(Value::Array(ops))
+            };
+            session.edit(&edit).map_err(refusals::of_session)?;
+            Ok(Some((session.revision(), Arc::clone(session.project()))))
+        })?
     }
 
-    /// The open project, when it is still the opening with this number.
+    /// The project of this opening: the open one, or one beside it.
     pub fn opening_of(&self, opening: u64) -> Option<OpeningId> {
-        self.opening().filter(|open| open.id == opening)
+        let beside = || {
+            let beside = self.beside.get(place_beside(opening)?)?;
+            Some(OpeningId {
+                id: opening,
+                folder: beside.folder.clone(),
+            })
+        };
+        let open = self.opening().filter(|open| open.id == opening);
+        open.or_else(beside)
     }
 
-    /// Works on the project if it is still the same opening, and shows what changed. False when it
-    /// isn't.
-    pub fn work_in(&mut self, opening: u64, work: impl FnOnce(&mut EditingSession)) -> bool {
-        let Some(open) = self.open.as_mut().filter(|open| open.id == opening) else {
-            return false;
+    /// Works on the project of an opening, wherever it is open, and shows what changed.
+    pub fn with_session<T>(
+        &mut self,
+        opening: u64,
+        work: impl FnOnce(&mut EditingSession) -> T,
+    ) -> Result<T, Refusal> {
+        let place = place_beside(opening);
+        let beside = place.and_then(|place| self.beside.get_mut(place));
+        let is_it = |open: &&mut Opening| {
+            let is_beside = |it: &&mut Beside| it.folder == open.folder();
+            open.id == opening || beside.as_ref().is_some_and(is_beside)
+        };
+        if let Some(open) = self.open.as_mut().filter(is_it) {
+            let before = open.session.revision();
+            let done = match beside {
+                Some(beside) => beside.work_in(&mut open.session, work),
+                None => work(&mut open.session),
+            };
+            if open.session.revision() != before {
+                publish(&self.shown, open);
+            }
+            return Ok(done);
+        }
+        let beside = beside.ok_or_else(refusals::project_was_closed)?;
+        elsewhere::work_on(&self.projects, beside, work)
+    }
+
+    /// Hands the open project to another window's agent, which gives it back.
+    pub(super) fn lend(&mut self, folder: &Path, to: &SyncSender<Loan>) {
+        let Some(open) = self.open.take_if(|open| open.folder() == folder) else {
+            return;
         };
         let before = open.session.revision();
-        work(&mut open.session);
+        let (loan, returned) = Loan::of(open);
+        drop(to.send(loan));
+        let Ok(open) = returned.recv() else {
+            return self.close();
+        };
+        let open = self.open.insert(open);
         if open.session.revision() != before {
             publish(&self.shown, open);
         }
-        true
     }
 
     pub fn undo(&mut self) -> Result<ProjectSnapshot, Refusal> {

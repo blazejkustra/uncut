@@ -276,6 +276,9 @@ fn chat(shell: &Shell, cx: &App) -> Value {
             "chips": turn.chips.iter().map(|chip| &chip.label).collect::<Vec<_>>(),
             "byUser": turn.by_user.len(), "model": turn.model,
             "undo": turn.change.as_ref().map(|change| format!("{:?}", change.undo)),
+            "copies": turn.copies.iter().map(|copy| json!({
+                "name": copy.name, "isNew": copy.is_new, "edits": copy.edits,
+            })).collect::<Vec<_>>(),
             "edits": turn.change.as_ref().map_or(0, |change| change.edits.len()),
         })
     });

@@ -14,7 +14,7 @@ pub const SOLID: &str = "component.solid";
 
 /// The shorter side of the canvas that sizes in manifests are meant for.
 const DESIGN_SIDE: f64 = 1080.0;
-const END_CARD: &str = "component.end-card";
+pub(crate) const END_CARD: &str = "component.end-card";
 const STICKER: &str = "component.sticker";
 const DEFAULT_DEVICE: &str = "phone";
 

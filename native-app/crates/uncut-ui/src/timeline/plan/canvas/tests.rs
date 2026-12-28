@@ -322,6 +322,31 @@ fn captions_and_texts_stay_between_the_margins() {
 }
 
 #[test]
+fn an_end_card_keeps_its_share_and_all_of_it_reads_on_a_phone() {
+    let card = |id: &str, props: Value| {
+        json!({ "id": id, "kind": "video", "name": id, "items": [{
+            "id": id, "type": "component", "component": "component.end-card",
+            "start": 0, "duration": 90, "props": props,
+        }] })
+    };
+    let wide = board(json!([
+        card("usual", json!({ "title": "Trial" })),
+        card("large", json!({ "title": "Trial", "size": 1.2 })),
+        card("small", json!({ "title": "Trial", "url": "trial.app", "size": 0.38 })),
+        { "id": "main", "kind": "video", "role": "main", "name": "Main", "items": [] },
+    ]));
+    let sizes = |board: &Board| {
+        ["usual", "large", "small"].map(|id| {
+            let props = board.clip(id).unwrap().item.props.clone();
+            props.unwrap().get("size").and_then(Value::as_f64)
+        })
+    };
+    let tall = made(&wide, TALL);
+    assert_eq!(sizes(&tall), [Some(1.25), Some(1.5), Some(0.88)]);
+    assert_eq!(sizes(&made(&tall, WIDE)), [None, Some(1.2), Some(0.38)]);
+}
+
+#[test]
 fn locked_tracks_and_what_is_nested_go_along_and_places_can_stay() {
     let nested = shot(
         "inside",

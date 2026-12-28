@@ -1,6 +1,7 @@
 //! One agent of the open project.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -49,6 +50,8 @@ pub(super) struct Member {
     pub seen_to: i64,
     /// Revisions it was given. It may base an edit on these only.
     pub given: HashSet<i64>,
+    /// The same for the copies it works on, by their folders.
+    pub copies: HashMap<PathBuf, KnownCopy>,
     /// What it has to be told from an earlier opening, and from this one.
     pub carried: String,
     pub pending: String,
@@ -65,6 +68,13 @@ pub(super) struct Held {
     pub turn: Arc<Turn>,
     pub bounds: Bounds,
     pub is_saved: bool,
+}
+
+/// What an agent knows of a copy.
+#[derive(Clone, Debug, Default)]
+pub(super) struct KnownCopy {
+    pub seen_to: i64,
+    pub given: HashSet<i64>,
 }
 
 /// What the user allowed for the chat. Never saved.
@@ -249,6 +259,7 @@ impl Member {
             thread_start: None,
             seen_to: revision,
             given: HashSet::new(),
+            copies: HashMap::new(),
             carried: String::new(),
             pending: String::new(),
             rights: Rights::default(),

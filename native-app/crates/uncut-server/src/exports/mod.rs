@@ -94,12 +94,21 @@ pub(crate) fn start(core: &Arc<Core>, asked: Export) -> Answer<ExportStarted> {
 }
 
 /// The same for an agent. The user sees who asked.
-pub(crate) fn start_for_agent(core: &Arc<Core>, asked: Export) -> Answer<ExportStarted> {
-    let exports = Arc::clone(&core.exports);
-    core.with_project(checks::no_project, move |open| {
-        let started = exports.begin(&open, &asked)?;
-        exports.update(&started.job_id, |job| job.agent = Some(true));
-        Ok(started)
+pub(crate) fn start_for_agent(
+    core: &Arc<Core>,
+    opening: u64,
+    asked: Export,
+) -> Answer<ExportStarted> {
+    let (exports, runtime) = (Arc::clone(&core.exports), core.runtime.clone());
+    let project = core.project.ask(move |desk| desk.project_of(opening));
+    Box::pin(async move {
+        let project = project.await?;
+        let working = runtime.spawn_blocking(move || {
+            let started = exports.begin(&project, &asked)?;
+            exports.update(&started.job_id, |job| job.agent = Some(true));
+            Ok(started)
+        });
+        working.await.map_err(|_| refusals::closing())?
     })
 }
 

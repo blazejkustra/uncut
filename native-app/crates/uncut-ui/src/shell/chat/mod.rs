@@ -5,6 +5,7 @@ mod brief;
 mod change;
 mod cold;
 mod composer;
+mod copies;
 mod critic;
 mod dock;
 mod head;

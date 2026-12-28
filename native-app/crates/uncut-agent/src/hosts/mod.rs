@@ -9,7 +9,7 @@ mod media;
 mod traits;
 mod workshop;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -43,6 +43,13 @@ pub type ProjectWork = Box<dyn FnOnce(&mut EditingSession) + Send>;
 pub trait ProjectDesk: Send + Sync {
     /// Without waiting.
     fn shown(&self) -> Option<ProjectView>;
+
+    /// A copy beside the open project, as it is now. Its number works wherever one of the open
+    /// project does. An error is a sentence for the agent.
+    fn beside(&self, folder: &Path) -> Result<ProjectView, String>;
+
+    /// Deletes a copy, unless something but this turn has changed it.
+    fn remove(&self, folder: &Path, turn: &str) -> Result<(), String>;
 
     /// Works on the project after the edits asked before, and waits for it. False when that opening
     /// is over: nothing was done.

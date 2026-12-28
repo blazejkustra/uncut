@@ -164,11 +164,20 @@ async fn copy(call: &Call, formats: &dyn Formats, wish: Wish) -> ToolAnswer {
         Ok(folder) => folder,
         Err(refusal) => return ToolAnswer::refused(refusal.message),
     };
+    call.caller.made_copy(folder.clone()).await;
     let name = folder.file_stem().unwrap_or_default().to_string_lossy();
     ToolAnswer::value(&json!({
         "copy": name,
         "folder": folder.display().to_string(),
         "canvas": { "width": wish.size.width, "height": wish.size.height },
-        "note": "The copy lies beside this project and is among the user's recent projects. This project is unchanged and stays open, and your tools work on it alone: tell the user the copy's name, and that they open it and go on there in a new chat.",
+        "note": format!("The copy lies beside the open project, which is unchanged. It is yours to finish now: give project: \"{name}\" to every tool that reads, looks at, changes, checks or reviews it. Look at the whole copy first (contact_sheet, then render_frames), and mend in the copy what doesn't fit its shape. Never change the open project for it."),
     }))
+}
+
+/// `copy_remove`.
+pub async fn remove(call: Call) -> ToolAnswer {
+    match call.caller.remove_copy().await {
+        Ok(name) => ToolAnswer::value(&json!({ "removed": name })),
+        Err(why) => ToolAnswer::refused(why),
+    }
 }

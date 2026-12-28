@@ -109,6 +109,7 @@ pub async fn export(call: Call) -> ToolAnswer {
     let is_renamed = output != posix::join(&folder, &file);
     let running = Running {
         caller: call.caller.clone(),
+        opening: call.view.opening,
         desk,
         output,
         taken: is_renamed.then_some(file),
@@ -122,6 +123,7 @@ pub async fn export(call: Call) -> ToolAnswer {
 /// An export that a call waits for.
 struct Running {
     caller: ToolCaller,
+    opening: u64,
     desk: Arc<dyn ExportDesk>,
     output: String,
     /// The name it was meant to have, when another file has it.
@@ -131,7 +133,7 @@ struct Running {
 impl Running {
     /// A stopped turn takes its export along.
     async fn finish(self, asked: Export, part: String) -> ToolAnswer {
-        let id = match self.desk.start(asked).await {
+        let id = match self.desk.start(self.opening, asked).await {
             Ok(id) => id,
             Err(refusal) => {
                 return ToolAnswer::refused_with(&json!({ "failed": refusal.message }));

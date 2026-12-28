@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use uncut_protocol::agent as wire;
 use uncut_ui::agent::{
-    Critic, CriticStatus, EditUndo, Finding, Fix, Help, Note, Offer, Piece, ProjectChange, Round,
-    Step, StepStatus, Trouble, Turn, TurnEdit, TurnStatus, UndoState,
+    Critic, CriticStatus, EditUndo, Finding, Fix, Help, Note, Offer, Piece, ProjectChange,
+    ProjectCopy, Round, Step, StepStatus, Trouble, Turn, TurnEdit, TurnStatus, UndoState,
 };
 
 use super::message::read_back;
@@ -73,6 +73,7 @@ pub fn turn(turn: &wire::Turn, around: &Around, times: &mut Times) -> Turn {
         status: status(turn),
         pieces: pieces(turn, around, times),
         change: change(turn, around.undo),
+        copies: turn.copies.iter().map(copy).collect(),
         model: models::name_of(turn.model.as_deref()),
         seconds: turn.seconds.unwrap_or_default(),
         spend: turn.spend.unwrap_or_default(),
@@ -172,16 +173,30 @@ fn change(turn: &wire::Turn, undo: &wire::TurnUndo) -> Option<ProjectChange> {
     })
 }
 
+fn copy(copy: &wire::TurnCopy) -> ProjectCopy {
+    let edits = copy.edits.iter().flat_map(lines_in);
+    ProjectCopy {
+        dir: copy.dir.clone(),
+        name: copy.name.clone(),
+        is_new: copy.is_new,
+        edits: edits.cloned().collect(),
+    }
+}
+
+fn lines_in(edit: &wire::TurnEdit) -> &[String] {
+    match edit.lines.is_empty() {
+        true => std::slice::from_ref(&edit.summary),
+        false => edit.lines.as_slice(),
+    }
+}
+
 /// All that one edit did. Its lines are undone together.
 fn lines_of<'a>(
     edit: &'a wire::TurnEdit,
     turn: &wire::Turn,
     undo: &wire::TurnUndo,
 ) -> impl Iterator<Item = TurnEdit> + 'a {
-    let lines = match edit.lines.is_empty() {
-        true => std::slice::from_ref(&edit.summary),
-        false => edit.lines.as_slice(),
-    };
+    let lines = lines_in(edit);
     let is_undone = undo.undone_edits.contains(&edit.revision);
     let has_others = turn.edits.iter().any(|it| it.revision != edit.revision);
     let can_stay = matches!(
