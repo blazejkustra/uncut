@@ -189,16 +189,24 @@ fn times_in(study: &Value, key: &str) -> Vec<f64> {
     marks.filter_map(|mark| mark["time"].as_f64()).collect()
 }
 
-/// From where to where each shot goes, in seconds.
+/// From where to where each shot goes, in seconds. One that dissolves into the next ends in the
+/// middle of it.
 pub fn shots_in(study: &Value) -> Vec<(f64, f64)> {
     let end = measured(study, "seconds");
     let mut starts = times_in(study, "cuts");
+    starts.extend(times_in(study, "dissolves"));
     starts.retain(|time| *time > 0.0 && *time < end);
     starts.push(0.0);
     starts.sort_by(f64::total_cmp);
     let ends = starts.iter().skip(1).copied().chain([end]);
     let shots = starts.iter().copied().zip(ends);
     shots.filter(|(start, end)| end > start).collect()
+}
+
+/// Where each shot but the first starts, in seconds.
+pub fn shot_starts(study: &Value) -> Vec<f64> {
+    let later = shots_in(study).into_iter().skip(1);
+    later.map(|(start, _)| start).collect()
 }
 
 /// Which seconds can't be in one shot: `inside` has a cut or a gap in it, `before` has one where it

@@ -23,6 +23,7 @@ static SIZE: LazyLock<Regex> = pattern!(r", ([0-9]{2,5})x([0-9]{2,5})\b");
 static ASPECT: LazyLock<Regex> = pattern!(r"DAR ([0-9]+):([0-9]+)");
 static ROTATION: LazyLock<Regex> = pattern!(r"(?i)rotation of (-?[0-9.]+) degrees");
 
+#[derive(Clone, Copy)]
 pub(super) struct Cut {
     pub seconds: f64,
     pub score: f64,

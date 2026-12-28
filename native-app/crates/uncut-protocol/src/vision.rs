@@ -17,6 +17,13 @@ pub struct PutBehind {
     pub item_ids: Vec<String>,
 }
 
+/// Clips to cut wherever their videos go on with another shot.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SplitAtShots {
+    pub item_ids: Vec<String>,
+}
+
 /// In pixels of the canvas.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct DrawnBox {

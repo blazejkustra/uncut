@@ -6,10 +6,18 @@ use std::collections::HashMap;
 use uncut_model::Id;
 
 use crate::clip_box::Rect;
+use crate::plan::ShotStarts;
 use crate::vision::Sight;
 
-/// What was seen in the videos of a film, each in the order of its moments.
-pub type SeenInMedia = HashMap<Id, Vec<Sight>>;
+/// What there is to know of the videos of a film.
+pub type SeenInMedia = HashMap<Id, Watched>;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Watched {
+    /// What was seen, in the order of its moments.
+    pub sights: Vec<Sight>,
+    pub starts: ShotStarts,
+}
 
 /// A person doesn't come further than this between two moments, as a share of the picture.
 const STEP: f64 = 0.15;
@@ -17,8 +25,10 @@ const STEP: f64 = 0.15;
 const LOST_SECONDS: f64 = 1.0;
 /// Heads of the same person differ less than this in size.
 const ALIKE: f64 = 0.5;
-/// Heads smaller than this share of the picture's height belong to nobody a film is about.
-const SMALLEST_HEAD: f64 = 0.035;
+/// Heads smaller than this share of the picture's height belong to nobody a film is about, unless
+/// there is nobody nearer. Then only the smallest don't count.
+const SMALL_HEAD: f64 = 0.035;
+const SMALLEST_HEAD: f64 = 0.02;
 /// The head of somebody whose face isn't seen, as shares of their box.
 const HEAD_WIDTH: f64 = 0.35;
 const HEAD_HEIGHT: f64 = 0.3;
@@ -54,12 +64,21 @@ impl Person {
     }
 }
 
-/// The people of these moments, in the order in which they come.
+/// The people of these moments, in the order in which they come. Those far away only when there is
+/// nobody else.
 pub fn people_in(sights: &[&Sight]) -> Vec<Person> {
+    let near = people_of(sights, SMALL_HEAD);
+    match near.is_empty() {
+        true => people_of(sights, SMALLEST_HEAD),
+        false => near,
+    }
+}
+
+fn people_of(sights: &[&Sight], smallest: f64) -> Vec<Person> {
     let mut people: Vec<Person> = Vec::new();
     for sight in sights {
         let seconds = sight.seconds;
-        for head in strangers(&mut people, sight) {
+        for head in strangers(&mut people, heads_in(sight, smallest), seconds) {
             let is_back = |person: &&mut Person| {
                 let (last, before) = person.last();
                 let alike = before.h.min(head.h) / before.h.max(head.h);
@@ -77,8 +96,7 @@ pub fn people_in(sights: &[&Sight]) -> Vec<Person> {
 }
 
 /// Gives each person the head nearest to where they were, and returns the heads that are left.
-fn strangers(people: &mut [Person], sight: &Sight) -> Vec<Rect> {
-    let heads = heads_in(sight);
+fn strangers(people: &mut [Person], heads: Vec<Rect>, seconds: f64) -> Vec<Rect> {
     let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
     for (who, person) in people.iter().enumerate() {
         let (_, last) = person.last();
@@ -91,14 +109,14 @@ fn strangers(people: &mut [Person], sight: &Sight) -> Vec<Rect> {
     for (_, who, which) in pairs {
         if !found[who] && !taken[which] {
             (found[who], taken[which]) = (true, true);
-            people[who].heads.push((sight.seconds, heads[which]));
+            people[who].heads.push((seconds, heads[which]));
         }
     }
     let left = heads.into_iter().zip(taken).filter(|(_, taken)| !taken);
     left.map(|(head, _)| head).collect()
 }
 
-fn heads_in(sight: &Sight) -> Vec<Rect> {
+fn heads_in(sight: &Sight, smallest: f64) -> Vec<Rect> {
     let has_face = |body: &Rect| {
         let mut faces = sight.faces.iter().map(Rect::middle);
         faces.any(|(x, y)| {
@@ -107,7 +125,7 @@ fn heads_in(sight: &Sight) -> Vec<Rect> {
     };
     let turned_away = sight.people.iter().filter(|body| !has_face(body));
     let heads = sight.faces.iter().copied().chain(turned_away.map(head_of));
-    heads.filter(|head| head.h >= SMALLEST_HEAD).collect()
+    heads.filter(|head| head.h >= smallest).collect()
 }
 
 fn head_of(body: &Rect) -> Rect {

@@ -31,4 +31,4 @@ pub use queue::{
     AnalysisJob, JobPhase, Outcome, Queue, Requested, Stage, Surroundings, Target, TargetKind, Wish,
 };
 pub use speaking::Speaking;
-pub use video::study_picture;
+pub use video::{find_shots, study_picture};

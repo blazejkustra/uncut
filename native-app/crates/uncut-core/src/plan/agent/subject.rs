@@ -15,7 +15,8 @@ use crate::vision::{check_can_be_seen, seconds_seen};
 
 const BEHIND: &str = "text_behind_subject";
 const REFRAME: &str = "reframe";
-const SUBJECT_OPS: [&str; 3] = [BEHIND, REFRAME, "track"];
+const SPLIT: &str = "split_at_shots";
+const SUBJECT_OPS: [&str; 4] = [BEHIND, REFRAME, SPLIT, "track"];
 const CUTOUT: &str = "effect.cutout";
 const NO_CLIP: &str = "There's no video clip under that text to put it behind.";
 /// How often it is looked whether anybody is in a clip.
@@ -24,7 +25,7 @@ const LOOKS: u32 = 8;
 /// Plans an op that depends on what is seen in the footage.
 pub type PlanLook<'a> = dyn FnMut(&Desk, &Look) -> Result<Vec<Op>, String> + 'a;
 
-/// Plain ops for each `text_behind_subject`, `reframe` and `track`, planned on the project as the
+/// Plain ops for each `text_behind_subject`, `reframe`, `split_at_shots` and `track`, planned on the project as the
 /// ops before it leave it. `prepare` writes the others out first, and `look` plans what depends on
 /// what is seen in the footage.
 pub fn expand_subjects(
@@ -85,6 +86,17 @@ impl<'a> Asked<'a> {
                         .map(|zoom| zoom.ok_or("zoom must be a number from 1 to 4."))
                         .transpose()?,
                 }))
+            }
+            SPLIT => {
+                check_fields(op, &["op", "items"])?;
+                let items = op.get("items").and_then(Value::as_array);
+                let items = items.filter(|items| !items.is_empty());
+                let ids = items.and_then(|items| {
+                    let ids = items.iter().map(|id| id.as_str().map(str::to_owned));
+                    ids.collect::<Option<Vec<Id>>>()
+                });
+                let ids = ids.ok_or("items must be clip ids.")?;
+                Ok(Self::Look(Look::SplitAtShots(ids)))
             }
             _ => track_of(op).map(|ask| Self::Look(Look::Track(ask))),
         }

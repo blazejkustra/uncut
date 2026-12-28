@@ -98,6 +98,7 @@ acts! {
     ZoomToPart: "Zoom to a part of the picture", Of(Command::ZoomToPart), Step(steps::can_zoom, |_, models, window, cx| {
         crate::shell::draw_zoom(models, window, cx);
     });
+    SplitAtShots: "Split at shot changes", None, Step(steps::can_split_at_shots, steps::split_at_shots);
     CustomSpeed: "Custom…", None, Step(steps::always, steps::ask_speed);
     KeepPitch: "Keep pitch", None, Edit(|on, board| {
         let keeps = on.clip(board).is_some_and(|clip| clip.item.keep_pitch != Some(false));

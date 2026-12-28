@@ -11,12 +11,13 @@ mod worker;
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use tokio::runtime::Handle;
 use tokio::sync::Notify;
+use uncut_analysis::Queue;
 use uncut_core::source::ReversedRange;
 use uncut_media::tools::{Hold, Tools};
 use uncut_media::{BackwardsCopy, Cancel, CopyFile, Drawer, Makers};
@@ -65,6 +66,7 @@ pub(crate) struct Copies {
     /// One film at a time.
     films: Mutex<()>,
     faces: FaceLists,
+    analyses: OnceLock<Queue>,
     /// Without one there is no Vision here.
     vision_program: Option<PathBuf>,
 }
@@ -113,6 +115,7 @@ impl Copies {
             film_waits: Hold::default(),
             films: Mutex::default(),
             faces: FaceLists::default(),
+            analyses: OnceLock::new(),
         });
         let small = copies.spawn("uncut-small-copies", |copies| {
             copies.work(|table| &mut table.small, Self::make_small);

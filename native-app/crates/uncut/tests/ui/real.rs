@@ -173,7 +173,7 @@ pub fn clips(app: &mut App, number: &str) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-fn spans(app: &mut App, number: &str) -> Vec<(f64, f64)> {
+pub fn spans(app: &mut App, number: &str) -> Vec<(f64, f64)> {
     let clips = clips(app, number);
     let number = |clip: &Value, field: &str| clip[field].as_f64().unwrap();
     clips

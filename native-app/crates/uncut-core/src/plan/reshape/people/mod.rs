@@ -2,6 +2,7 @@
 //! anew once somebody has looked at their footage, and remember what they were as before.
 
 mod crops;
+mod framer;
 mod glide;
 #[cfg(test)]
 mod tests;
@@ -10,21 +11,24 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use uncut_model::{
-    Canvas, EditSequence, Fit, Id, Item, ItemType, Keyframe, Media, MediaKind, Object, Op, Project,
+    Canvas, EditSequence, Fit, Id, Item, ItemType, Keyframe, Media, MediaKind, Object, Project,
     Transform, sequence_timeline,
 };
 
-use self::crops::{Crop, Piece, crops_of};
+use self::crops::{Crop, Piece};
+use self::framer::Framer;
 use self::glide::glide;
-use super::memory::{made_as, reframed};
+use super::memory::{Origin, made_as};
 use super::shots::{ALMOST, PART, has_crop};
 use super::unlocked;
+use crate::arrange::with_links;
 use crate::clip_box::{Rect, Size, fitted};
 use crate::keys::KeyProperty;
-use crate::people::{Person, SeenInMedia};
+use crate::people::{Person, SeenInMedia, Watched};
 use crate::plan::box_keys::says_something;
 use crate::plan::item_box::{is_keyed, item_box, keys_field, keys_of, transform_field};
 use crate::plan::reframe::{self, Pan, Zone, hundredths, path_of, stops_on};
+use crate::plan::shot_changes::shot_at;
 use crate::plan::{Desk, Plan, Spot};
 use crate::source::media_of;
 use crate::vision::{
@@ -86,6 +90,7 @@ pub fn keep_people(project: &Arc<Project>, before: Size, seen: &SeenInMedia) -> 
     for sequence in project.sequences.iter().flatten() {
         let inside = Arc::new(sequence_timeline(project, sequence));
         let changed = framed.ops_of(Arc::clone(&inside));
+        let changed = with_links(&inside, &changed).unwrap_or_default();
         if !changed.is_empty() {
             let changed = unlocked(&inside, changed);
             ops.push(EditSequence::new(sequence.id.clone(), changed).into());
@@ -116,6 +121,7 @@ fn shows_a_screen(media: &Media) -> bool {
 struct Shot<'a> {
     spot: Spot<'a>,
     media: Id,
+    origin: Origin,
     near: Pan,
     far: Pan,
     view: (f64, f64),
@@ -124,24 +130,32 @@ struct Shot<'a> {
 fn shots<'a>(desk: &'a Desk, before: Size) -> Vec<Shot<'a>> {
     let mut shots: Vec<Shot> = desk
         .spots()
-        .filter_map(|spot| Shot::of(desk.project(), spot, before))
+        .filter_map(|spot| Shot::made(desk.project(), spot, before))
         .collect();
     shots.sort_by(|one, other| one.spot.start.total_cmp(&other.spot.start));
     shots
 }
 
 impl<'a> Shot<'a> {
-    fn of(project: &Project, spot: Spot<'a>, before: Size) -> Option<Self> {
+    /// None when it doesn't fill the picture, or somebody framed it.
+    fn made(project: &Project, spot: Spot<'a>, before: Size) -> Option<Self> {
         let item = spot.item;
         check_can_be_seen(project, item, "").ok()?;
         let media = media_of(project, item).filter(|media| !shows_a_screen(media))?;
-        let (origin, size) = match item.made_for {
+        let origin = match item.made_for {
             Some(_) => made_as(item)?,
-            None => ((**item).clone(), before),
+            None => Origin {
+                item: (**item).clone(),
+                size: before,
+            },
         };
-        if !is_free(&origin, media, &project.canvas, size) {
-            return None;
-        }
+        is_free(&origin.item, media, &project.canvas, origin.size)
+            .then(|| Self::of(project, spot, origin))?
+    }
+
+    fn of(project: &Project, spot: Spot<'a>, origin: Origin) -> Option<Self> {
+        let item = spot.item;
+        let media = media_of(project, item)?;
         let picture = Size::of_media(media)?;
         let canvas = Size::of_canvas(&project.canvas);
         let (least, most) = scales_of(item);
@@ -151,53 +165,63 @@ impl<'a> Shot<'a> {
             near: Pan::new(canvas, picture, most)?,
             far,
             view: (canvas.width, canvas.height),
+            origin,
             spot,
         })
     }
 
-    fn piece<'s>(&self, project: &Project, seen: &'s [Sight], before: Option<&Self>) -> Piece<'s> {
+    fn piece<'s>(
+        &self,
+        project: &Project,
+        watched: &'s Watched,
+        before: Option<&Self>,
+    ) -> Piece<'s> {
         let (least, most) = scales_of(self.spot.item);
-        let follows = |before: &Self| {
+        let is_next = |before: &Self| {
             before.spot.lane == self.spot.lane && before.spot.index + 1 == self.spot.index
         };
+        let item = self.spot.item;
+        let middle = seconds_seen(project, item, (item.duration / 2.0).floor());
+        let shot = shot_at(&watched.starts, middle);
         Piece {
             near: self.near.clone(),
             far: self.far.clone(),
-            sights: self.sights(project, seen),
-            frames: self.spot.item.duration,
+            sights: self.sights(project, watched, shot),
+            frames: item.duration,
             can_move: least == most,
-            goes_on: before.is_some_and(follows),
+            shot,
+            is_next: before.is_some_and(is_next),
         }
     }
 
     /// What was seen in the part of the video that it plays, or right beside a very short one.
-    fn sights<'s>(&self, project: &Project, seen: &'s [Sight]) -> Vec<&'s Sight> {
+    fn sights<'s>(&self, project: &Project, watched: &'s Watched, shot: usize) -> Vec<&'s Sight> {
         let item = self.spot.item;
         let ends = [0.0, item.duration - 1.0].map(|at| seconds_seen(project, item, at));
         let (from, to) = (ends[0].min(ends[1]), ends[0].max(ends[1]));
-        let is_all = item.loops == Some(true);
+        let is_all = item.loops == Some(true) && watched.starts.is_empty();
         let shown = |sight: &&Sight| is_all || (from <= sight.seconds && sight.seconds <= to);
-        let shown: Vec<&Sight> = seen.iter().filter(shown).collect();
+        let shown: Vec<&Sight> = watched.sights.iter().filter(shown).collect();
         if !shown.is_empty() {
             return shown;
         }
         let away = |sight: &&Sight| (sight.seconds - from).abs();
-        let nearest = seen
-            .iter()
-            .min_by(|one, other| away(one).total_cmp(&away(other)));
-        nearest
-            .filter(|sight| away(sight) <= STEP_SECONDS)
+        let beside = watched.sights.iter().filter(|sight| {
+            away(sight) <= STEP_SECONDS && shot_at(&watched.starts, sight.seconds) == shot
+        });
+        beside
+            .min_by(|one, other| away(one).total_cmp(&away(other)))
             .into_iter()
             .collect()
     }
 
-    fn framed(&self, project: &Project, crop: Crop) -> Object {
+    fn framed(&self, project: &Project, crop: &Crop) -> Object {
         let item = self.spot.item;
         match crop {
-            Crop::Rests(middle) => self.with_window(middle, self.resting_keys(middle)),
+            Crop::Rests(middle) => self.with_window(*middle, self.resting_keys(*middle)),
             Crop::Follows(person) => {
                 let fps = project.canvas.fps;
-                let path = path_of(&self.middles(project, &person), &self.near, fps);
+                let path = path_of(&self.middles(project, person), &self.near, fps);
                 let path = path.unwrap_or_default();
                 let stops = match path.is_empty() {
                     true => Vec::new(),
@@ -331,52 +355,4 @@ fn is_free(item: &Item, media: &Media, canvas: &Canvas, size: Size) -> bool {
             .iter()
             .all(|(one, other)| (one - other).abs() < 1.0)
         && (shown.w / own.w).min(shown.h / own.h) >= ALMOST
-}
-
-struct Framer<'a> {
-    before: Size,
-    canvas: &'a Canvas,
-    seen: &'a SeenInMedia,
-    count: usize,
-}
-
-impl<'a> Framer<'a> {
-    fn new(project: &'a Project, before: Size, seen: &'a SeenInMedia) -> Self {
-        Self {
-            before,
-            canvas: &project.canvas,
-            seen,
-            count: 0,
-        }
-    }
-
-    fn ops_of(&mut self, timeline: Arc<Project>) -> Vec<Op> {
-        let desk = Desk::new(timeline);
-        let mut ops = Vec::new();
-        let mut shots = shots(&desk, self.before);
-        while let Some(first) = shots.first() {
-            let media = first.media.clone();
-            let (own, others) = shots.into_iter().partition(|shot| shot.media == media);
-            shots = others;
-            if let Some(seen) = self.seen.get(&media) {
-                ops.extend(self.framed(desk.project(), &own, seen));
-            }
-        }
-        self.count += ops.len();
-        ops
-    }
-
-    /// The shots of one video.
-    fn framed(&self, project: &Project, shots: &[Shot], seen: &[Sight]) -> Vec<Op> {
-        let before = std::iter::once(None).chain(shots.iter().map(Some));
-        let pieces = shots.iter().zip(before);
-        let pieces = pieces.map(|(shot, before)| shot.piece(project, seen, before));
-        let pieces: Vec<Piece> = pieces.collect();
-        let crops = shots.iter().zip(crops_of(&pieces));
-        let ops = crops.filter_map(|(shot, crop)| {
-            let set = shot.framed(project, crop?);
-            reframed(shot.spot.item, set, self.before, self.canvas)
-        });
-        ops.collect()
-    }
 }

@@ -22,6 +22,12 @@ fn print_of(value: &serde_json::Value) -> String {
     format!("{print:016x}")
 }
 
+/// An item as it was made, and the size of the canvas that it was made for.
+pub(super) struct Origin {
+    pub item: Item,
+    pub size: Size,
+}
+
 fn fields_of(item: &Item) -> Object {
     let mut fields = item.to_value().as_object().cloned().unwrap_or_default();
     fields.shift_remove(FIELD);
@@ -52,31 +58,50 @@ fn origin_of(item: &Item) -> Option<(&MadeFor, Item)> {
 }
 
 /// The item and the size of the canvas that it was made for. None when it was changed since.
-pub(super) fn made_as(item: &Item) -> Option<(Item, Size)> {
-    let (made, origin) = origin_of(item)?;
+pub(super) fn made_as(item: &Item) -> Option<Origin> {
+    let (made, item) = origin_of(item)?;
     let size = Size {
         width: made.width,
         height: made.height,
     };
-    Some((origin, size))
+    Some(Origin { item, size })
 }
 
-/// Changes an item that a new shape of the canvas has fitted already, or didn't have to.
-pub(super) fn reframed(own: &Item, set: Object, before: Size, now: &Canvas) -> Option<Op> {
-    let mut fields = fields_of(own);
+/// Changes an item that a new shape of the canvas has fitted already, or didn't have to. It then
+/// remembers where it comes from.
+pub(super) fn reframed(own: &Item, set: Object, origin: &Origin, now: &Canvas) -> Option<Op> {
+    let had = fields_of(own);
+    let mut gets = had.clone();
     for (name, value) in set {
         match value.is_null() {
-            true => fields.shift_remove(&name),
-            false => fields.insert(name, value),
+            true => gets.shift_remove(&name),
+            false => gets.insert(name, value),
         };
     }
-    let wanted = Item::from_value(fields.to_value()).ok()?;
-    let before = Canvas {
-        width: before.width,
-        height: before.height,
-        ..now.clone()
-    };
-    remembering(own, &wanted, &before, now)
+    let gets = fields_of(&Item::from_value(gets.to_value()).ok()?);
+    let mut set = some_of(&gets, others_in(&had, &gets).into_iter());
+    let made = fields_of(&origin.item);
+    let was = some_of(&made, others_in(&made, &gets).into_iter());
+    let size = origin.size;
+    let made_for =
+        (!was.is_empty() && (size.width, size.height) != (now.width, now.height)).then(|| {
+            let got = print_of(&some_of(&gets, was.keys()).to_value());
+            MadeFor::new(size.width, size.height, was, got)
+        });
+    if made_for != own.made_for {
+        let made_for = made_for.map(|made_for| made_for.to_value());
+        set.insert(FIELD.into(), made_for.unwrap_or_default());
+    }
+    (!set.is_empty()).then(|| UpdateItem::new(own.id.clone(), set).into())
+}
+
+/// The names of the fields that differ.
+fn others_in<'a>(one: &'a Object, other: &'a Object) -> Vec<&'a String> {
+    let names: HashSet<&String> = one.keys().chain(other.keys()).collect();
+    let differs = |name: &&String| one.get(*name) != other.get(*name);
+    let mut names: Vec<&String> = names.into_iter().filter(differs).collect();
+    names.sort();
+    names
 }
 
 fn is_size_of(made: &MadeFor, canvas: &Canvas) -> bool {
@@ -86,10 +111,7 @@ fn is_size_of(made: &MadeFor, canvas: &Canvas) -> bool {
 /// The fields that an item gets in place of its own, with what it was before all of it.
 fn remembering(own: &Item, wanted: &Item, from: &Canvas, next: &Canvas) -> Option<Op> {
     let (had, gets) = (fields_of(own), fields_of(wanted));
-    let is_other = |name: &&String| had.get(*name) != gets.get(*name);
-    let names: HashSet<&String> = had.keys().chain(gets.keys()).filter(is_other).collect();
-    let mut names: Vec<&String> = names.into_iter().collect();
-    names.sort();
+    let names = others_in(&had, &gets);
     let mut set = some_of(&gets, names.iter().copied());
     let origin = origin_of(own);
     let (from, mut was) = match &origin {

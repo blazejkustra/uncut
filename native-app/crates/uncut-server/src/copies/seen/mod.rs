@@ -4,6 +4,7 @@
 mod ask;
 mod film;
 mod order;
+mod shots;
 #[cfg(target_os = "macos")]
 mod worker;
 

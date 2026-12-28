@@ -10,7 +10,9 @@ use uncut_core::clip_box::Rect;
 use uncut_core::plan::{Desk as Planner, Look, Sighted, TrackAsk, Tracked};
 use uncut_media::Cancel;
 use uncut_model::{JsonField, Project};
-use uncut_protocol::{Answer, PutBehind, Reframe, Refusal, TrackObject, VisionEdited};
+use uncut_protocol::{
+    Answer, PutBehind, Reframe, Refusal, SplitAtShots, TrackObject, VisionEdited,
+};
 
 use crate::copies::{Asking, Copies, NoCopy};
 use crate::refusals;
@@ -27,6 +29,11 @@ pub(crate) fn reframe(core: &Arc<Core>, asked: Reframe) -> Answer<VisionEdited> 
 pub(crate) fn put_behind(core: &Arc<Core>, asked: PutBehind) -> Answer<VisionEdited> {
     let look = Look::Behind(asked.item_ids);
     edit(core, look, "was looked at, so the text stays in front")
+}
+
+pub(crate) fn split_at_shots(core: &Arc<Core>, asked: SplitAtShots) -> Answer<VisionEdited> {
+    let look = Look::SplitAtShots(asked.item_ids);
+    edit(core, look, "was looked at, so it wasn't split")
 }
 
 pub(crate) fn track(core: &Arc<Core>, asked: TrackObject) -> Answer<VisionEdited> {
@@ -64,7 +71,7 @@ fn edit(core: &Arc<Core>, look: Look, meanwhile: &'static str) -> Answer<VisionE
         let (item, target) = match &look {
             Look::Reframe { item, .. } => (Some(item.clone()), None),
             Look::Track(ask) => (Some(ask.item.clone()), Some(ask.target.clone())),
-            Look::Behind(texts) => (texts.first().cloned(), None),
+            Look::Behind(items) | Look::SplitAtShots(items) => (items.first().cloned(), None),
         };
         let asking = Asking {
             folder: opening.folder.clone(),

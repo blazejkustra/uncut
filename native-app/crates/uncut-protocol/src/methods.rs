@@ -55,7 +55,7 @@ use crate::telemetry::{ClientCrash, SetTelemetry, TelemetryState};
 use crate::templates::{
     SaveFilm, SaveTemplate, TemplateFilled, TemplateInfo, UseFilm, WhichTemplate,
 };
-use crate::vision::{PutBehind, Reframe, TrackObject, TrackedItem, VisionEdited};
+use crate::vision::{PutBehind, Reframe, SplitAtShots, TrackObject, TrackedItem, VisionEdited};
 use crate::voices::{CloneVoice, VoiceStarted, VoicesState, WhichVoice};
 
 macro_rules! methods {
@@ -170,6 +170,7 @@ methods! {
     LinkCancel = "link.cancel", LinkAt => ();
     VisionReframe = "vision.reframe", Reframe => VisionEdited;
     VisionBehind = "vision.behind", PutBehind => VisionEdited;
+    VisionSplitAtShots = "vision.splitAtShots", SplitAtShots => VisionEdited;
     VisionTrack = "vision.track", TrackObject => VisionEdited;
     VisionTrackCancel = "vision.trackCancel", TrackedItem => ();
     VisionPeopleCancel = "vision.peopleCancel", Nothing => ();

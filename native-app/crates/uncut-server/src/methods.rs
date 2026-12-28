@@ -44,7 +44,7 @@ use uncut_protocol::{
 use uncut_protocol::{ClientCrash, SetTelemetry, TelemetryState};
 use uncut_protocol::{CloneVoice, VoiceStarted, VoicesState, WhichVoice};
 use uncut_protocol::{MissingMedia, Relink, Relinked};
-use uncut_protocol::{PutBehind, Reframe, TrackObject, TrackedItem, VisionEdited};
+use uncut_protocol::{PutBehind, Reframe, SplitAtShots, TrackObject, TrackedItem, VisionEdited};
 use uncut_protocol::{
     SaveFilm, SaveTemplate, TemplateFilled, TemplateInfo, UseFilm, WhichTemplate,
 };
@@ -116,7 +116,7 @@ macro_rules! feed {
     };
 }
 
-static METHODS: [Method; 133] = [
+static METHODS: [Method; 134] = [
     call!("media.missing", Nothing => Vec<MissingMedia>, |core, _| relink::missing(core)),
     call!("media.relink", Relink => Relinked, |core, asked| relink::relink(core, asked)),
     call!("server.hello", Nothing => ServerInfo, |core, _| ready(server_info(core))),
@@ -234,6 +234,9 @@ static METHODS: [Method; 133] = [
     }),
     call!("vision.reframe", Reframe => VisionEdited, |core, asked| vision::reframe(core, asked)),
     call!("vision.behind", PutBehind => VisionEdited, |core, asked| vision::put_behind(core, asked)),
+    call!("vision.splitAtShots", SplitAtShots => VisionEdited, |core, asked| {
+        vision::split_at_shots(core, asked)
+    }),
     call!("vision.track", TrackObject => VisionEdited, |core, asked| vision::track(core, asked)),
     call!("vision.trackCancel", TrackedItem => (), |core, which| {
         core.copies.stop_seeing_for(&which.item_id);

@@ -73,7 +73,7 @@ impl Desk {
     }
 
     /// The items without those that split along with a linked one before them.
-    fn without_followers<'a>(&self, spots: Vec<Spot<'a>>) -> Vec<Spot<'a>> {
+    pub(super) fn without_followers<'a>(&self, spots: Vec<Spot<'a>>) -> Vec<Spot<'a>> {
         let mut kept: HashSet<&str> = HashSet::new();
         let is_first = |spot: &Spot<'a>| {
             let mut mates = self.mates(&spot.item.id);
@@ -87,7 +87,7 @@ impl Desk {
     }
 
     /// Why an item can't be cut at a frame inside it. `alone`: without the items linked to it.
-    fn check_cut(
+    pub(super) fn check_cut(
         &self,
         spot: &Spot,
         frame: Frame,

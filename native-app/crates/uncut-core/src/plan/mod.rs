@@ -43,6 +43,7 @@ mod reshoot;
 mod retime_graphics;
 mod room;
 mod shift;
+mod shot_changes;
 mod slip;
 mod snap;
 mod sound;
@@ -104,6 +105,7 @@ pub use retime_graphics::{
     RemovedSpan, Retimed, RetimedGraphic, retime_notes, with_graphic_retime,
 };
 pub use shift::{LayerStep, Move, NewTrackPlace};
+pub use shot_changes::ShotStarts;
 pub use slip::{Shifted, SlipLimits};
 pub use snap::{SNAP_PIXELS, Snap, Snapped, SnappedFrame, blade_frame};
 pub use sound::{level_at_height, level_height, volume_at};

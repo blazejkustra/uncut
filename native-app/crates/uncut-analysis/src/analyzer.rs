@@ -49,7 +49,10 @@ impl Analyzer {
 
     /// It goes up when the results change, so those of an older Uncut are made again.
     pub(crate) fn version(self) -> u32 {
-        2
+        match self {
+            Self::Video => 3,
+            Self::Loudness | Self::Transcript | Self::Beats => 2,
+        }
     }
 
     /// The analyzers someone asked for, each once. None asked for is the loudness, which is quick.

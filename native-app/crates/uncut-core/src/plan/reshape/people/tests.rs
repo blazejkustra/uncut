@@ -1,5 +1,5 @@
 use serde_json::{Value, json};
-use uncut_model::JsonField as _;
+use uncut_model::{JsonField as _, Op};
 
 use super::*;
 use crate::Timeline;
@@ -28,7 +28,7 @@ impl TextRuler for NoText {
 fn film(items: Value) -> Arc<Project> {
     let video = |id: &str, name: &str, source: Value| {
         json!({ "id": id, "kind": "video", "name": name, "path": format!("{id}.mp4"),
-            "source": source, "probe": { "frames": 3000, "width": 1920, "height": 1080 } })
+            "source": source, "probe": { "frames": 3000, "width": 1920, "height": 1080, "hasAudio": true } })
     };
     let film = json!({
         "format": "uncut/0", "name": "Talk",
@@ -88,8 +88,17 @@ fn seen(heads: impl Fn(f64) -> Vec<f64>) -> SeenInMedia {
     };
     let sights: Vec<Sight> = (0..400).map(sight).collect();
     ["take", "screen"]
-        .map(|media| (media.to_owned(), sights.clone()))
+        .map(|media| {
+            let sights = sights.clone();
+            let starts = Vec::new();
+            (media.to_owned(), Watched { sights, starts })
+        })
         .into()
+}
+
+fn with_shots(mut seen: SeenInMedia, starts: &[f64]) -> SeenInMedia {
+    seen.get_mut("take").unwrap().starts = starts.to_vec();
+    seen
 }
 
 fn kept(film: &Arc<Project>, size: (f64, f64), seen: &SeenInMedia) -> Arc<Project> {
@@ -267,10 +276,6 @@ fn what_is_nested_and_locked_goes_along() {
     inside["locked"] = true.into();
     film["sequences"] = json!([{ "id": "s", "name": "Part", "tracks": [inside] }]);
     let film = Arc::new(Project::from_value(film).unwrap());
-    eprintln!(
-        "{:?}",
-        shaped(&film, TALL).sequences.as_ref().unwrap()[0].tracks[0].items[0]
-    );
     let now = kept(&film, TALL, &seen(|_| vec![0.3]));
     let sequence = &now.sequences.as_ref().unwrap()[0];
     let nested = sequence_timeline(&now, sequence);
@@ -284,4 +289,114 @@ fn a_shape_as_wide_as_the_pictures_cuts_nobody() {
     let film = film(json!([piece("still", 0, 60)]));
     assert!(cuts_sides(&film, TALL) && cuts_sides(&film, SQUARE));
     assert!(!cuts_sides(&film, WIDE) && !cuts_sides(&film, (2560.0, 1080.0)));
+}
+
+/// A file that was edited before: somebody on the left, somebody on the right, the first one again
+/// and then nobody.
+fn edited() -> SeenInMedia {
+    let heads = |seconds: f64| match seconds {
+        ..4.0 => vec![0.3],
+        ..7.0 => vec![0.8],
+        ..9.0 => vec![0.31],
+        _ => vec![],
+    };
+    with_shots(seen(heads), &[4.0, 7.0, 9.0])
+}
+
+#[test]
+fn a_file_with_cuts_changes_its_crop_on_the_first_frame_of_the_next_shot() {
+    let film = film(json!([piece("shots", 30, 300)]));
+    let now = kept(&film, TALL, &edited());
+    let items = &now.tracks[0].items;
+    let lengths: Vec<f64> = items.iter().map(|item| item.duration).collect();
+    assert_eq!(lengths, [90.0, 90.0, 60.0, 60.0]);
+    for (index, x) in [0.3, 0.8, 0.3, 0.5].into_iter().enumerate() {
+        let id = &items[index].id;
+        assert!(!has_keys(&now, id));
+        let at = place(&now, id, x, 0.0);
+        assert!((0.4..0.6).contains(&at), "{id}: {at}");
+    }
+    assert_eq!(items[0].transform, items[2].transform);
+
+    let cuts: Vec<Op> = {
+        let mut taken = crate::arrange::taken_ids(&film);
+        crate::plan::shot_changes::cut_into("shots", &[90.0, 180.0, 240.0], &mut taken).ops
+    };
+    let wide = shaped(&now, WIDE);
+    assert_eq!(wide.tracks, made(&film, &cuts).tracks);
+    let again = kept(&wide, TALL, &edited());
+    assert_eq!(again.tracks, now.tracks);
+}
+
+#[test]
+fn a_cut_between_shots_that_need_the_same_crop_leaves_the_clip_whole() {
+    let film = film(json!([piece("shots", 0, 300)]));
+    let same = with_shots(seen(|_| vec![0.3]), &[2.0, 5.02, 5.2, 8.0]);
+    let plan = keep_people(&shaped(&film, TALL), BEFORE, &same);
+    assert_eq!(plan.ops.len(), 1);
+    assert_eq!(plan.summary, "Keep people in the picture (1 shot)");
+
+    let short = |seconds: f64| vec![if seconds < 5.1 { 0.3 } else { 0.8 }];
+    let short = with_shots(seen(short), &[5.02, 5.2]);
+    let now = kept(&film, TALL, &short);
+    let lengths: Vec<f64> = now.tracks[0].items.iter().map(|it| it.duration).collect();
+    assert_eq!(lengths, [156.0, 144.0]);
+}
+
+#[test]
+fn zooms_speed_linked_sound_and_locks_go_along_with_the_cuts() {
+    let zoom = json!({ "speed": 2, "link": "l", "keys": [
+        { "frame": 0, "scale": 1 }, { "frame": 149, "scale": 1.2 },
+    ] });
+    let film = film(json!([
+        with(piece("fast", 0, 150), zoom),
+        with(piece("back", 0, 300), json!({ "reverse": true })),
+        with(piece("shut", 0, 300), json!({ "locked": true })),
+    ]));
+    let mut film = (*film).clone().to_value();
+    film["tracks"].as_array_mut().unwrap().push(json!({
+        "id": "sound", "kind": "audio", "name": "Sound", "items": [
+            { "id": "s", "type": "audio", "media": "take", "start": 0, "duration": 150,
+              "speed": 2, "link": "l" },
+        ],
+    }));
+    let film = Arc::new(Project::from_value(film).unwrap());
+    let now = kept(&film, TALL, &edited());
+    let lengths = |track: usize| -> Vec<f64> {
+        let items = &now.tracks[track].items;
+        items.iter().map(|it| it.duration).collect()
+    };
+    assert_eq!(lengths(0)[..4], [60.0, 45.0, 30.0, 15.0]);
+    assert_eq!(lengths(0).last(), Some(&300.0));
+    assert_eq!(lengths(1), [60.0, 45.0, 30.0, 15.0]);
+    let second = now.tracks[0].items[1].id.clone();
+    for frame in [0.0, 44.0] {
+        let at = place(&now, &second, 0.8, frame);
+        assert!((0.3..0.7).contains(&at), "{frame}: {at}");
+    }
+    let wide = shaped(&now, WIDE);
+    let made_for = wide.tracks.iter().flat_map(|track| &track.items);
+    assert_eq!(made_for.filter(|item| item.made_for.is_some()).count(), 0);
+}
+
+#[test]
+fn people_far_away_count_when_nobody_nearer_is_there() {
+    let film = film(json!([piece("hill", 0, 300)]));
+    let with_far = |near: Vec<f64>| {
+        let mut seen = seen(|_| near.clone());
+        let far = Rect {
+            x: 0.8,
+            y: 0.5,
+            w: 0.015,
+            h: 0.025,
+        };
+        for sight in &mut seen.get_mut("take").unwrap().sights {
+            sight.faces.push(far);
+        }
+        kept(&film, TALL, &seen)
+    };
+    let alone = place(&with_far(vec![]), "hill", 0.8, 0.0);
+    assert!((0.4..0.6).contains(&alone), "{alone}");
+    let beside = place(&with_far(vec![0.3]), "hill", 0.3, 0.0);
+    assert!((0.4..0.6).contains(&beside), "{beside}");
 }

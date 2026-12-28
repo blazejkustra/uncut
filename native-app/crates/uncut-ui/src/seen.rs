@@ -3,14 +3,14 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use gpui::{AppContext as _, Context, Entity, SharedString, Window};
+use gpui::{AppContext as _, Context, Entity, SharedString, WeakEntity, Window};
 use tokio::sync::mpsc;
 use uncut_model::{Id, Item, ModuleUse};
 use uncut_protocol::{
     Client, DrawnBox, FoundFace, Nothing, ProxyPhase, ProxyState, ProxyStates, ProxyWait,
-    PutBehind, Reframe, Subscription, TrackObject, TrackedItem, VisionBehind, VisionEdited,
-    VisionMode, VisionOutput, VisionPart, VisionPeopleCancel, VisionReframe, VisionTrack,
-    VisionTrackCancel, call, subscribe,
+    PutBehind, Reframe, SplitAtShots, Subscription, TrackObject, TrackedItem, VisionBehind,
+    VisionEdited, VisionMode, VisionOutput, VisionPart, VisionPeopleCancel, VisionReframe,
+    VisionSplitAtShots, VisionTrack, VisionTrackCancel, call, subscribe,
 };
 
 use crate::session::{Session, Switched};
@@ -46,6 +46,7 @@ pub struct Picking {
 
 pub struct SeenThings {
     client: Arc<dyn Client>,
+    session: WeakEntity<Session>,
     states: Vec<ProxyState>,
     /// Items whose edit waits for what is looked for.
     waiting: HashSet<Id>,
@@ -78,6 +79,7 @@ impl SeenThings {
             .detach();
         Self {
             client,
+            session: session.downgrade(),
             states: Vec::new(),
             waiting: HashSet::new(),
             notes: HashMap::new(),
@@ -199,6 +201,33 @@ impl SeenThings {
         self.wait_for(&first, answer, cx);
     }
 
+    /// The first clip shows how far it is.
+    pub fn split_at_shots(&mut self, clips: Vec<Id>, window: &Window, cx: &mut Context<Self>) {
+        let Some(first) = clips.first().cloned() else {
+            return;
+        };
+        let asked = SplitAtShots { item_ids: clips };
+        let answer = call::<VisionSplitAtShots>(&self.client, asked);
+        let session = self.session.clone();
+        self.waiting.insert(first.clone());
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = answer.await;
+            this.update(cx, |this, cx| {
+                this.waiting.remove(&first);
+                cx.notify();
+            })
+            .ok();
+            if let Err(refusal) = answer {
+                let say = |_: &mut Session, window: &mut Window, cx: &mut Context<Session>| {
+                    Session::say(refusal.message, window, cx);
+                };
+                session.update_in(cx, say).ok();
+            }
+        })
+        .detach();
+    }
+
     /// Follows what is in the box from this frame on. The box is in pixels of the canvas.
     pub fn track(&mut self, picking: Picking, frame: f64, area: DrawnBox, cx: &mut Context<Self>) {
         let asked = TrackObject {
@@ -276,6 +305,7 @@ impl Told {
             VisionOutput::Lead => "Finding who to follow",
             VisionOutput::People => "Looking for a person",
             VisionOutput::Film => "Finding the people in the shots",
+            VisionOutput::Shots => "Finding the shot changes",
         };
         let part = state.progress.unwrap_or_default();
         let text = match (state.phase, state.waiting) {

@@ -250,7 +250,7 @@ impl Place<'_> {
             ),
             "insert_text" => new_item(text(&op["id"]), None, op["start"].as_f64()),
             "insert_device_frame" => new_item(text(&op["clipId"]), None, op["start"].as_f64()),
-            "nest_items" | "text_behind_subject" => {
+            "nest_items" | "split_at_shots" | "text_behind_subject" => {
                 let mut items = list(&op["items"]).chain(list(&op["texts"]));
                 let first = items.find_map(Value::as_str)?;
                 Some(self.of_item(first, ItemPart::Centre))

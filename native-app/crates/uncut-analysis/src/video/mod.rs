@@ -5,10 +5,12 @@
 //! every frame over smaller still, which is enough for the camera's motion and the brightness.
 
 mod correlator;
+mod dissolves;
 mod log;
 mod windows;
 
 use std::collections::HashSet;
+use std::ops::Range;
 use std::path::Path;
 use std::time::Duration;
 
@@ -18,10 +20,12 @@ use uncut_core::transcript::Stretch;
 use uncut_media::tools::{Tools, follow};
 
 use self::correlator::{Correlator, Grey, Motion};
+use self::dissolves::{Dissolves, Jump};
 use self::log::{Cut, Shape, VideoLog};
 use self::windows::{Light, Sample, rounded, windows_of};
 use crate::job::{AnalysisError, Job, time_limit};
 use crate::messages::{is_no_stream, out_time_in, unreadable};
+use crate::scores::shot_starts;
 
 const LEAST_LIMIT: Duration = Duration::from_secs(60 * 60);
 /// The width ffmpeg's filters work at.
@@ -40,6 +44,13 @@ const FREEZE_DB: f64 = -60.0;
 const LEAST_FREEZE: f64 = 0.5;
 /// A gap longer than this many frames means that frames are missing.
 const GAP: f64 = 2.5;
+/// ffmpeg and the look at the frames may place one cut this many frames apart.
+const SAME_CUT: usize = 2;
+/// What looks like a dissolve this many frames beside a cut is the cut. At the ends of a file it's
+/// the file that begins or ends.
+const BESIDE_CUT: usize = 6;
+/// The seconds around a part that are looked at too, for the cuts and dissolves at its ends.
+const AROUND: f64 = 2.0;
 /// Two frames less alike than this don't match.
 const LEAST_LIKENESS: f64 = 0.04;
 
@@ -50,8 +61,34 @@ fn without_picture() -> Value {
 /// The cuts, the frozen stretches and the measurements of the first picture of a file that isn't a
 /// cover.
 pub fn study_picture(path: &Path, job: &mut Job) -> Result<Value, AnalysisError> {
-    let hardware = hardware_options(job.tools);
-    let mut command = job.tools.ffmpeg_measuring(path, hardware)?;
+    study_part(path, &[], job)
+}
+
+/// The seconds at which shots start inside a part of a video, without studying the rest of it.
+pub fn find_shots(path: &Path, part: Range<f64>, job: &mut Job) -> Result<Vec<f64>, AnalysisError> {
+    let from = (part.start - AROUND).max(0.0);
+    let length = part.end + AROUND - from;
+    let options = [
+        "-ss".into(),
+        from.to_string(),
+        "-t".into(),
+        length.to_string(),
+    ];
+    let options: Vec<&str> = options.iter().map(String::as_str).collect();
+    let mut job = Job {
+        tools: job.tools,
+        reins: job.reins.clone(),
+        seconds: Some(length),
+        on_progress: &mut *job.on_progress,
+    };
+    let study = study_part(path, &options, &mut job)?;
+    let starts = shot_starts(&study).into_iter().map(|start| from + start);
+    Ok(starts.filter(|start| part.contains(start)).collect())
+}
+
+fn study_part(path: &Path, part: &[&str], job: &mut Job) -> Result<Value, AnalysisError> {
+    let options = [part, hardware_options(job.tools)].concat();
+    let mut command = job.tools.ffmpeg_measuring(path, &options)?;
     command.args(["-map", "0:V:0", "-an", "-sn", "-dn", "-vf", &graph()]);
     command.args(["-fps_mode", "passthrough", "-f", "rawvideo"]);
     command.args(["-pix_fmt", "gray", "pipe:1"]);
@@ -81,7 +118,7 @@ pub fn study_picture(path: &Path, job: &mut Job) -> Result<Value, AnalysisError>
     if frames.seen.is_empty() {
         return Ok(without_picture());
     }
-    Ok(summed_up(&frames.seen, log, job.seconds))
+    Ok(summed_up(frames, log, job.seconds))
 }
 
 fn hardware_options(tools: &Tools) -> &'static [&'static str] {
@@ -114,6 +151,7 @@ struct Seen {
 /// Looks at every frame of a picture that comes in pieces.
 struct Frames {
     correlator: Correlator,
+    dissolves: Dissolves,
     part: Vec<u8>,
     seen: Vec<Seen>,
 }
@@ -122,6 +160,7 @@ impl Frames {
     fn new() -> Self {
         Self {
             correlator: Correlator::new(),
+            dissolves: Dissolves::default(),
             part: Vec::with_capacity(WIDTH * HEIGHT),
             seen: Vec::new(),
         }
@@ -146,6 +185,7 @@ impl Frames {
             width: WIDTH,
             height: HEIGHT,
         });
+        self.dissolves.add(&self.part);
         self.seen.push(Seen {
             light: Light::of(&self.part),
             motion,
@@ -198,7 +238,9 @@ fn covering_width(shape: Option<Shape>) -> f64 {
     width.max(WIDTH as f64)
 }
 
-fn summed_up(seen: &[Seen], mut log: VideoLog, length: Option<f64>) -> Value {
+fn summed_up(frames: Frames, mut log: VideoLog, length: Option<f64>) -> Value {
+    let seen = frames.seen;
+    let (jumps, dissolves) = frames.dissolves.found();
     let count = seen.len();
     let length = length.or(log.length).unwrap_or(count as f64 / 30.0);
     let step = length / count as f64;
@@ -214,17 +256,33 @@ fn summed_up(seen: &[Seen], mut log: VideoLog, length: Option<f64>) -> Value {
 
     let drops = drops_in(&times, frame_length);
     let mut breaks: HashSet<usize> = drops.iter().map(|drop| drop.frame).collect();
-    let cuts: Vec<&Cut> = log
+    let mut cuts: Vec<Cut> = log
         .cuts
         .iter()
+        .copied()
         .filter(|cut| {
             let frame = nearest(&times, cut.seconds);
             let likeness = seen[frame].motion.map_or(0.0, |motion| motion.likeness);
             !breaks.contains(&frame) && (cut.score >= CUT_SURE || likeness < CUT_LIKENESS)
         })
         .collect();
-    let cut_at = |cut: &&Cut| nearest(&times, rounded(cut.seconds, 4));
+    let cut_at = |cut: &Cut| nearest(&times, rounded(cut.seconds, 4));
     breaks.extend(cuts.iter().map(cut_at));
+    let is_known = |frame: usize| breaks.iter().any(|cut| cut.abs_diff(frame) <= SAME_CUT);
+    let missed: Vec<Jump> = jumps
+        .into_iter()
+        .filter(|jump| !is_known(jump.frame))
+        .collect();
+    breaks.extend(missed.iter().map(|jump| jump.frame));
+    cuts.extend(missed.iter().map(|jump| Cut {
+        seconds: times[jump.frame],
+        score: jump.score,
+    }));
+    cuts.sort_by(|one, other| one.seconds.total_cmp(&other.seconds));
+    let dissolves = dissolves
+        .into_iter()
+        .filter(|frame| (BESIDE_CUT + 1..seen.len().saturating_sub(BESIDE_CUT)).contains(frame))
+        .filter(|frame| breaks.iter().all(|cut| cut.abs_diff(*frame) > BESIDE_CUT));
 
     let samples: Vec<Sample> = seen
         .iter()
@@ -256,6 +314,9 @@ fn summed_up(seen: &[Seen], mut log: VideoLog, length: Option<f64>) -> Value {
         "cuts": cuts.iter().map(|cut| json!({
             "time": number(rounded(cut.seconds, 4)),
             "score": number(rounded(cut.score, 2)),
+        })).collect::<Value>(),
+        "dissolves": dissolves.map(|frame| json!({
+            "time": number(rounded(times[frame], 4)),
         })).collect::<Value>(),
         "drops": drops.iter().map(|drop| json!({
             "time": number(rounded(drop.seconds, 4)),
@@ -299,6 +360,7 @@ pub(crate) fn is_study(result: &Value) -> bool {
             has_numbers(result, &["seconds", "frames"])
                 && are("drops", &["time", "missing"])
                 && are("cuts", &["time", "score"])
+                && are("dissolves", &["time"])
                 && are("frozen", &["start", "end"])
                 && are("windows", &measured)
                 && result["windows"]

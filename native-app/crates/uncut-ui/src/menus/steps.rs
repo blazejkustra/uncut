@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use gpui::{App, SharedString, Window};
+use uncut_core::plan::Look;
 use uncut_model::{Id, MediaKind};
 use uncut_protocol::GenerateRequest;
 
@@ -23,6 +24,7 @@ use crate::timeline::plan::{
     Planned, clip_to_zoom, rename_item as with_name, rename_media as with_media_name,
     replace_marked as in_marks, set_speed,
 };
+use crate::values::leader;
 
 /// Shows the timeline of a sequence in place of the one that plays it.
 pub fn open_sequence(models: &Models, item: &str, cx: &mut App) {
@@ -65,6 +67,30 @@ pub fn can_zoom(on: &On, models: &Models, cx: &App) -> Why {
     let board = models.session.read(cx).kept_board()?;
     let clip = clip_to_zoom(&board, &on.selected, on.playhead);
     clip.err().map(Into::into)
+}
+
+pub fn can_split_at_shots(on: &On, models: &Models, cx: &App) -> Why {
+    let session = models.session.read(cx);
+    if !session.opened_ones().is_empty() {
+        return Some("Close the sequence first: this works on clips of the film itself".into());
+    }
+    let board = session.kept_board()?;
+    let look = Look::SplitAtShots(on.selected.clone());
+    board.desk().to_see(&look).err().map(Into::into)
+}
+
+pub fn split_at_shots(on: &On, models: &Models, window: &mut Window, cx: &mut App) {
+    let Some(board) = models.session.read(cx).kept_board() else {
+        return;
+    };
+    let mut clips = on.selected.clone();
+    let lead = leader(&board, &clips).map(|clip| clip.id().to_owned());
+    if let Some(at) = clips.iter().position(|id| Some(id) == lead.as_ref()) {
+        clips.swap(0, at);
+    }
+    models
+        .seen
+        .update(cx, |seen, cx| seen.split_at_shots(clips, window, cx));
 }
 
 /// Something a panel of the window does for a menu.

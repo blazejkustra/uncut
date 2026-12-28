@@ -2,17 +2,21 @@
 
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::Duration;
 
 use uncut_analysis::vision::{SeenFiles, read_faces, read_people};
-use uncut_core::people::SeenInMedia;
-use uncut_core::plan::PeopleFootage;
+use uncut_core::people::{SeenInMedia, Watched};
+use uncut_core::plan::{PeopleFootage, ShotStarts};
 use uncut_core::vision::{Faces, STEP_SECONDS, Sight};
 use uncut_media::Cancel;
 use uncut_model::{Id, Project};
 use uncut_protocol::{ProxyPhase, ProxyState, ProxyWait, VisionOutput, VisionPart};
 
+use super::ask::one_shot;
 use super::order::{Order, Task, follow_order};
+use super::shots::Shots;
 use super::{covers, files_of, reins};
 use crate::copies::runs::NoCopy;
 use crate::copies::{Copies, Table};
@@ -21,6 +25,7 @@ use crate::copies::{Copies, Table};
 const CHUNK: usize = 60;
 /// Known faces are read this often, in seconds, as people are looked for.
 const EVERY: f64 = 0.25;
+const WAITS: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Debug)]
 pub(crate) struct FilmAsking {
@@ -82,6 +87,26 @@ impl FilmLook {
     }
 }
 
+/// How much of the work is done, from 0 to 1.
+#[derive(Default)]
+struct Shares {
+    people: f64,
+    shots: f64,
+    told: f64,
+}
+
+impl Shares {
+    /// All of it, when it is worth telling.
+    fn news(&mut self) -> Option<f64> {
+        let share = f64::midpoint(self.people, self.shots);
+        let is_new = share - self.told >= 0.01;
+        is_new.then(|| {
+            self.told = share;
+            share
+        })
+    }
+}
+
 /// One of the videos, and what of it nobody has looked at yet.
 struct Video {
     media: Id,
@@ -89,10 +114,12 @@ struct Video {
     path: PathBuf,
     steps: Vec<Range<u32>>,
     missing: Vec<Range<u32>>,
+    shots: Shots,
 }
 
 impl Copies {
-    /// Blocks until the whole film was looked through. It goes on for as long as `is_wanted`.
+    /// Blocks until the whole film was looked through, and the shots of its videos are found. It
+    /// goes on for as long as `is_wanted`.
     pub fn see_film(
         &self,
         asking: &FilmAsking,
@@ -108,19 +135,61 @@ impl Copies {
             let look = FilmLook::new(asking, cancel, seconds);
             self.change(|table| table.film = Some(look));
         }
-        let mut last = 0.0;
-        let mut on_done = |done: f64| {
-            let share = done / seconds.max(1e-6);
-            if is_shown && share - last >= 0.01 {
-                last = share;
-                self.tell_film(cancel, |state| state.progress = Some(share.min(1.0)));
+        let shares = Mutex::new(Shares::default());
+        let tell = |change: &dyn Fn(&mut Shares)| {
+            let mut shares = shares.lock().unwrap_or_else(PoisonError::into_inner);
+            change(&mut shares);
+            if let Some(share) = shares.news().filter(|_| is_shown) {
+                self.tell_film(cancel, |state| state.progress = Some(share));
             }
         };
-        let seen = self.look_through(&videos, cancel, is_wanted, &mut on_done);
+        let seen = thread::scope(|scope| {
+            let finding = scope
+                .spawn(|| self.shots_in(&videos, cancel, &|share| tell(&|all| all.shots = share)));
+            let mut on_done = |done: f64| {
+                let share = (done / seconds.max(1e-6)).min(1.0);
+                tell(&|all| all.people = share);
+            };
+            let looked = self.look_through(&videos, cancel, is_wanted, &mut on_done);
+            if looked.is_err() {
+                cancel.cancel();
+            }
+            tell(&|all| all.people = 1.0);
+            while !finding.is_finished() {
+                if !is_wanted() {
+                    cancel.cancel();
+                }
+                thread::sleep(WAITS);
+            }
+            let shots = finding.join().unwrap_or(Err(NoCopy::Cancelled));
+            looked.and(shots)
+        });
         if is_shown {
             self.end_film(cancel, seen.as_ref().err());
         }
-        seen.map(|()| videos.iter().map(Video::sights).collect())
+        let watched = |(video, starts): (&Video, ShotStarts)| {
+            let sights = video.sights();
+            (video.media.clone(), Watched { sights, starts })
+        };
+        seen.map(|starts| videos.iter().zip(starts).map(watched).collect())
+    }
+
+    /// Of each video, in their order.
+    fn shots_in(
+        &self,
+        videos: &[Video],
+        cancel: &Cancel,
+        on_share: &dyn Fn(f64),
+    ) -> Result<Vec<ShotStarts>, NoCopy> {
+        let count = videos.len() as f64;
+        let mut all = Vec::with_capacity(videos.len());
+        for (index, video) in videos.iter().enumerate() {
+            let mut on_progress = |share: f64| on_share((index as f64 + share) / count);
+            let starts = self.find_shots(&video.shots, cancel, &self.film_waits, &mut on_progress);
+            all.push(starts.or_else(|problem| one_shot(&video.media, problem))?);
+        }
+        on_share(1.0);
+        Ok(all)
     }
 
     fn look_through(
@@ -233,8 +302,11 @@ fn videos_of(asking: &FilmAsking) -> Vec<Video> {
     let videos = asking.footage.iter().filter_map(|(media, steps)| {
         let listed = listed.iter().find(|listed| listed.id == *media)?;
         let (files, path) = files_of(&asking.folder, listed)?;
+        let from = steps.iter().map(|steps| steps.start).min()?;
+        let to = steps.iter().map(|steps| steps.end).max()?;
         Some(Video {
             missing: missing_in(&files, steps),
+            shots: Shots::new(&asking.folder, &asking.project, listed, &(from..to)),
             media: media.clone(),
             files,
             path,
@@ -268,7 +340,7 @@ fn faces_of(files: &SeenFiles, steps: &Range<u32>) -> Option<Faces> {
 }
 
 impl Video {
-    fn sights(&self) -> (Id, Vec<Sight>) {
+    fn sights(&self) -> Vec<Sight> {
         let known = self.files.known_people();
         let mut sights: Vec<Sight> = Vec::new();
         for steps in &self.steps {
@@ -281,7 +353,7 @@ impl Video {
         }
         sights.sort_by(|one, other| one.seconds.total_cmp(&other.seconds));
         sights.dedup_by(|one, other| one.seconds == other.seconds);
-        (self.media.clone(), sights)
+        sights
     }
 }
 

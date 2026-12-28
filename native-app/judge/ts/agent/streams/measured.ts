@@ -1,7 +1,7 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { PHRASE_TAKE_MIN_S } from "../../../../../apps/server/src/analysis/phrases.ts";
-import { type AnalysisResult, fingerprint, readCached, writeCached } from "../../../../../apps/server/src/analysis/queue/cache.ts";
+import { type AnalysisResult, cacheFile, fingerprint, readCached, writeCached } from "../../../../../apps/server/src/analysis/queue/cache.ts";
 import { encodeEnvelope } from "../../../../../packages/core/src/text/transcript/speech.ts";
 import { Random } from "../../lib/random.ts";
 import type { Play } from "./play.ts";
@@ -154,7 +154,14 @@ async function keepResults(play: Play, file: string, results: Footage["results"]
   for (const [analyzer, result] of Object.entries(results) as Array<[Analyzer, Json]>) {
     await writeCached(play.folder, print, analyzer, result as AnalysisResult);
     if (!(await readCached(play.folder, print, analyzer))) throw new Error(`the ${analyzer} of ${file} doesn't look like one`);
+    if (analyzer === "video" && play.language === "js") addDissolves(cacheFile(play.folder, print, analyzer));
   }
+}
+
+/** The native app also finds dissolves, so its results of a video have a version of their own. */
+function addDissolves(file: string) {
+  const kept = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ ...kept, version: 3, result: { ...kept.result, dissolves: [] } }));
 }
 
 /** What is said in a file, by the start and the end of each word, so that no speech model is asked. */

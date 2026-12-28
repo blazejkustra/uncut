@@ -260,6 +260,7 @@ impl Service {
             order: &order,
         });
         analyses.follow(&shown, exports.jobs(), runtime.handle());
+        copies.finds_shots_with(analyses.queue.clone());
         copies.follow(exports.jobs(), runtime.handle());
         let footage = Footage::new(Arc::clone(&shown), Arc::clone(&copies), tools.clone());
         let index = FootageIndex::start(

@@ -70,6 +70,11 @@ export class Play {
     return join(this.scratch, name);
   }
 
+  /** What the graphics of the app that plays are written in. */
+  get language() {
+    return this.start.language;
+  }
+
   /** `<name>` of a graphic that the plan writes stands for its file, in the language of this app. */
   private planned() {
     const { language } = this.start;

@@ -386,6 +386,7 @@ fn menus(shown: &Shown, cx: &App) -> Vec<Menu> {
                 line(),
                 act(Act::Split),
                 act(Act::SplitAll),
+                act(Act::SplitAtShots),
                 act(Act::ZoomToPart),
                 act(Act::Delete),
                 act(Act::RippleDelete),

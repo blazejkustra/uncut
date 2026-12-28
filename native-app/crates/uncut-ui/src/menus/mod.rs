@@ -185,7 +185,9 @@ pub fn clip_menu(on: On, models: &Models, cx: &App) -> Vec<Entry> {
         rows.acts(&[Act::Cut, Act::Copy, Act::Paste, Act::Duplicate])
             .line();
     }
-    rows.act(Act::Split);
+    let mut clips = rows.on.items.iter().filter_map(|id| board.clip(id));
+    let has_video = clips.any(plays_video);
+    rows.act(Act::Split).act_if(has_video, Act::SplitAtShots);
     if is_one {
         clip_changes(&mut rows, lane, clip);
     }
@@ -224,6 +226,11 @@ fn plays_a_flow(media: &Media) -> bool {
 
 fn is_picture(clip: &Clip) -> bool {
     clip.item.item_type == ItemType::Clip && clip.item.media.is_some()
+}
+
+fn plays_video(clip: &Clip) -> bool {
+    let media = clip.media.as_ref();
+    is_picture(clip) && media.is_some_and(|media| media.kind == MediaKind::Video)
 }
 
 /// For a zoom on its clip, at the playhead.

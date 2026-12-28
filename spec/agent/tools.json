@@ -1910,8 +1910,15 @@
       "type": "object",
       "required": ["op", "item"],
       "additionalProperties": false,
-      "description": "D328: auto reframe a video clip to the project's canvas (e.g. 16:9 footage on a 9:16 canvas): its box becomes the picture at cover size, with x (or y) keys that follow the largest face (else the person's outline), smoothed, moving only when the subject leaves the middle, kept inside the picture. zoom 1 to 4 zooms in as well. Other keys stay. The faces are found first (on-device, cached), which can take a while on a long clip.",
+      "description": "D328: auto reframe a video clip to the project's canvas (e.g. 16:9 footage on a 9:16 canvas): its box becomes the picture at cover size, with x (or y) keys that follow the largest face (else the person's outline), smoothed, moving only when the subject leaves the middle, kept inside the picture. zoom 1 to 4 zooms in as well. Other keys stay. A clip with several shots in it is split where the next shot needs another crop, on its first frame, and each shot is framed by itself; one without anybody shows its middle. The faces are found first (on-device, cached), which can take a while on a long clip.",
       "properties": { "op": { "const": "reframe" }, "item": { "type": "string" }, "zoom": { "type": "number", "minimum": 1, "maximum": 4 } }
+    },
+    "splitAtShots": {
+      "type": "object",
+      "required": ["op", "items"],
+      "additionalProperties": false,
+      "description": "Cut video clips wherever their video goes on with another shot, at hard cuts and in the middle of dissolves; linked sound is split along, and every piece stays in place. The shots are found first (cached), which can take a while on a long file. Refused when there are none. project_read then lists the pieces.",
+      "properties": { "op": { "const": "split_at_shots" }, "items": { "type": "array", "items": { "type": "string" }, "minItems": 1 } }
     },
     "track": {
       "type": "object",

@@ -59,6 +59,8 @@ pub enum VisionOutput {
     People,
     /// Whoever is in the shots of the film that just got another shape.
     Film,
+    /// Where shots start in a clip's video.
+    Shots,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

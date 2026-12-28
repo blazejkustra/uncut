@@ -37,6 +37,7 @@ pub(super) fn picture(
         .maybe("best", best.map(|best| told_best(&best, frames)))
         .with("shots", shots_in(study).len())
         .with("cuts", told_cuts(study, &cuts, frames))
+        .maybe("dissolves", told_dissolves(study, frames, range))
         .with("frozen", told_frozen(study, frames, range))
         .with(
             "drops",
@@ -54,6 +55,18 @@ pub(super) fn picture(
         .with("stretches", seconds.stretches(frames))
         .with("perSecond", seconds.each())
         .into()
+}
+
+/// The middle of each.
+fn told_dissolves(study: &Value, frames: Frames, range: Option<Range>) -> Option<Value> {
+    let marks = list_in(study, "dissolves").iter();
+    let marks = marks.filter(|mark| frames.is_in(number_in(mark, "time"), range));
+    let told = marks.take(MOST_CUTS).map(|mark| {
+        let seconds = number_in(mark, "time");
+        json!({ "frame": frames.at(seconds, Toward::Later), "seconds": mark["time"] })
+    });
+    let told: Vec<Value> = told.collect();
+    (!told.is_empty()).then(|| told.into())
 }
 
 fn told_scores(scores: &Scores) -> Value {
