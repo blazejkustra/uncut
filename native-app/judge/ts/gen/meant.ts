@@ -53,6 +53,13 @@ export function withFontsOfLooks(core: Core, project: Project): Project {
   return { ...project, tracks: project.tracks.map((track) => ({ ...track, items: track.items.map(named) })) };
 }
 
+/** Inter stands in for the system font in the native app and counts as one typeface with it. Here those texts name the house font. */
+export function withOneHouseFont(project: Project): Project {
+  if ("sans" in (project.theme?.fonts ?? {})) return project;
+  const named = (item: Item): Item => (item.style?.font === "Inter" ? { ...item, style: { ...item.style, font: "DM Sans" } } : item);
+  return { ...project, tracks: project.tracks.map((track) => ({ ...track, items: track.items.map(named) })) };
+}
+
 const WORDLESS = { component: "component.shape", props: { kind: "rectangle" } };
 
 /**
