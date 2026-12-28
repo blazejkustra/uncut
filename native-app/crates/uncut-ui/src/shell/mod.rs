@@ -199,7 +199,7 @@ impl Shell {
         };
         let stills = cx.new(|_| Stills::new(artwork.clone()));
         let glimpse = cx.new(|_| Glimpse::new(artwork.clone()));
-        let pictures = cx.new(|_| Pictures::new(artwork));
+        let pictures = cx.new(|cx| Pictures::new(artwork, &session, cx));
         let slip = {
             let (session, stills, pictures) = (session.clone(), stills.clone(), pictures.clone());
             cx.new(|cx| Slip::new(session, stills, pictures, window, cx))
@@ -410,7 +410,6 @@ impl Shell {
         let toasts = self.models.popups.read(cx).toasts.clone();
         toasts.update(cx, |toasts, cx| toasts.go_to(project, cx));
         self.models.elements.update(cx, Elements::switch);
-        self.models.pictures.update(cx, Pictures::switch);
         self.models
             .desk
             .update(cx, |desk, cx| desk.show_full(false, window, cx));

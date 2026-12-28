@@ -1,5 +1,7 @@
 //! The sound library: finding a sound, hearing it, and having it in the film.
 
+use std::fs;
+
 use serde_json::{Value, json};
 
 use crate::app::{App, At, middle};
@@ -275,6 +277,13 @@ fn a_sound_of_the_pack_is_heard_and_copied_into_the_project() {
     let saved = place.saved();
     let media = saved["media"].as_array().unwrap();
     let sound = media.iter().find(|it| it["kind"] == "audio").unwrap();
+    let start = format!("{}--", sound["id"].as_str().unwrap());
+    let waves = place.film().join(".cache/waveforms");
+    app.until("its waveform", |_| {
+        let mut waves = fs::read_dir(&waves).into_iter().flatten().flatten();
+        waves.any(|wave| wave.file_name().to_string_lossy().starts_with(&start))
+    });
+    app.picture("sounds-wave");
     let path = sound["path"].as_str().unwrap();
     assert!(place.film().join(path).is_file(), "{path}");
     assert_eq!(sound["source"]["license"], "cc0", "{sound}");

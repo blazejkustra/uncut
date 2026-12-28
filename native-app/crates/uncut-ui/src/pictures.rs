@@ -3,10 +3,11 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use gpui::{AppContext as _, Context, RenderImage, SharedString};
+use gpui::{AppContext as _, Context, Entity, RenderImage, SharedString};
 use image::{Frame, RgbaImage};
 
 use crate::host::{Artwork, Found, Peaks, Pixels, ProjectCard};
+use crate::session::{Edited, Session, Switched};
 
 const WORKERS: usize = 3;
 /// About 60 MB of filmstrip.
@@ -125,6 +126,9 @@ pub struct Card {
 
 pub struct Pictures {
     artwork: Arc<dyn Artwork>,
+    /// Media the service knows. One that was just added shows before the service has heard of it,
+    /// and nothing can be made of it until then.
+    listed: HashSet<SharedString>,
     frames: HashMap<FrameKey, Kept<Arc<RenderImage>>>,
     /// Oldest first.
     order: VecDeque<FrameKey>,
@@ -140,9 +144,23 @@ pub struct Pictures {
 }
 
 impl Pictures {
-    pub fn new(artwork: Arc<dyn Artwork>) -> Self {
+    pub fn new(
+        artwork: Arc<dyn Artwork>,
+        session: &Entity<Session>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        cx.subscribe(session, |this, session, _: &Switched, cx| {
+            this.switch(cx);
+            this.list(&session, cx);
+        })
+        .detach();
+        cx.subscribe(session, |this, session, _: &Edited, cx| {
+            this.list(&session, cx);
+        })
+        .detach();
         Self {
             artwork,
+            listed: HashSet::new(),
             frames: HashMap::new(),
             order: VecDeque::new(),
             queue: Vec::new(),
@@ -167,7 +185,17 @@ impl Pictures {
             || self.cards.values().any(Kept::is_wanted)
     }
 
-    pub fn switch(&mut self, cx: &mut Context<Self>) {
+    fn list(&mut self, session: &Entity<Session>, cx: &mut Context<Self>) {
+        let session = session.read(cx);
+        let project = session.open().map(|open| &open.snapshot.project);
+        let media = project.into_iter().flat_map(|project| &project.media);
+        self.listed
+            .extend(media.map(|media| SharedString::from(media.id.to_string())));
+        cx.notify();
+    }
+
+    fn switch(&mut self, cx: &mut Context<Self>) {
+        self.listed.clear();
         let images = self.frames.drain();
         for image in images.filter_map(|(_, kept)| kept.into_value()) {
             cx.drop_image(image, None);
@@ -224,6 +252,9 @@ impl Pictures {
     fn get(&mut self, key: FrameKey, cx: &mut Context<Self>) -> Option<Arc<RenderImage>> {
         if let Some(kept) = self.frames.get(&key) {
             return kept.get();
+        }
+        if matches!(key.of, Of::Media) && !self.listed.contains(&key.media) {
+            return None;
         }
         self.frames.insert(key.clone(), Kept::Wanted);
         self.queue.push(key);
@@ -311,6 +342,9 @@ impl Pictures {
         let media = SharedString::from(media.to_string());
         if let Some(kept) = self.peaks.get(&media) {
             return kept.get();
+        }
+        if !self.listed.contains(&media) {
+            return None;
         }
         self.peaks.insert(media.clone(), Kept::Wanted);
         let (artwork, wanted) = (self.artwork.clone(), media.clone());
