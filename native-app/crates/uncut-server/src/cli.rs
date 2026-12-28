@@ -265,6 +265,8 @@ fn announce(access: &Access, listening: &Listening, token_file: Option<&Path>) -
 pub(crate) struct Stops {
     terminated: Signal,
     interrupted: Signal,
+    /// Its terminal or its client went away. A server may outlive its terminal (`nohup`).
+    hung_up: Option<Signal>,
 }
 
 impl Stops {
@@ -273,7 +275,16 @@ impl Stops {
             Ok(Self {
                 terminated: signal(SignalKind::terminate())?,
                 interrupted: signal(SignalKind::interrupt())?,
+                hung_up: None,
             })
+        })
+    }
+
+    pub fn or_hang_up(self, service: &Service) -> io::Result<Self> {
+        let hung_up = service.block_on(async { signal(SignalKind::hangup()) })?;
+        Ok(Self {
+            hung_up: Some(hung_up),
+            ..self
         })
     }
 
@@ -281,6 +292,7 @@ impl Stops {
         tokio::select! {
             _ = self.terminated.recv() => {}
             _ = self.interrupted.recv() => {}
+            Some(()) = async { self.hung_up.as_mut()?.recv().await } => {}
         }
     }
 }

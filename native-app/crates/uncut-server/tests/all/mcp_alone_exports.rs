@@ -205,13 +205,15 @@ fn an_agent_that_goes_away_takes_its_export_along() {
 #[test]
 fn a_project_is_free_again_after_the_program_was_stopped_or_killed() {
     let mut export = Exporting::begin(1800);
-    for signal in ["-TERM", "-KILL"] {
+    for signal in ["-TERM", "-HUP", "-KILL"] {
         let helpers = export.helpers();
         let id = export.agent.process.id().to_string();
         let sent = Command::new("kill").args([signal, &id]).status().unwrap();
         assert!(sent.success());
         export.agent.end(PATIENCE);
         export.assert_nothing_stays(&helpers);
+        let lock = export.film.join(".cache/open.lock");
+        assert_eq!(lock.exists(), signal == "-KILL", "{signal}");
         export.agent = alone(&export.work(), &export.film);
         export.export();
     }

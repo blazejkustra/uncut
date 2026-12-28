@@ -59,7 +59,8 @@ fn serve(arguments: Arguments, change: impl FnOnce(Options) -> Options) -> Resul
             ..options
         })
     })?;
-    let stops = Stops::listen(&service).map_err(|error| error.to_string())?;
+    let stops = Stops::listen(&service).and_then(|stops| stops.or_hang_up(&service));
+    let stops = stops.map_err(|error| error.to_string())?;
     let project = arguments.project.as_deref().map(absolute).transpose()?;
     let owner = Owner::new(service.core(), project, arguments.allow);
     service
