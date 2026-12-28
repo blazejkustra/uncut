@@ -122,7 +122,10 @@ impl PipeReader {
                 &format!("{start:.6}"),
             ])
         };
-        input = input.with(["-apply_cropping", "codec"]);
+        // An ffmpeg before 7.1 can't be told, and does the same.
+        if self.tools.ffmpeg_explains("long", &["-apply_cropping"]) {
+            input = input.with(["-apply_cropping", "codec"]);
+        }
         if !self.file.stream().is_turned_by_ffmpeg {
             input = input.with(["-noautorotate"]);
         }

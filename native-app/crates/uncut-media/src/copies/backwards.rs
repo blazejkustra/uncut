@@ -10,10 +10,10 @@ use uncut_store::folder_in_project;
 
 use super::leftovers::TEMPORARY;
 use super::{keep_on_disk, run_telling};
-use crate::MediaError;
 use crate::cache::file_key;
 use crate::pipe::with_libx264;
-use crate::tools::{Input, Reins, Tools};
+use crate::tools::{AS_MP4, Input, Reins, Tools};
+use crate::{MediaAddress, MediaError, MediaFile, Rate};
 
 /// The most decoded pictures of one piece.
 const PIECE_BYTES: f64 = 512e6;
@@ -125,9 +125,11 @@ pub fn make_backwards_copy(
             std::process::id()
         ))
         .tempdir_in(&folder)?;
+    let file = MediaFile::open(&MediaAddress::File(copy.path.clone()), tools);
     let work = Work {
         tools,
         copy,
+        has_time_before_zero: file.is_ok_and(|file| file.has_time_before_zero()),
         reins,
         folder: work.path(),
     };
@@ -146,6 +148,7 @@ pub fn make_backwards_copy(
 struct Work<'a> {
     tools: &'a Tools,
     copy: &'a BackwardsCopy,
+    has_time_before_zero: bool,
     reins: &'a Reins,
     /// Goes when the work ends, however it ends.
     folder: &'a Path,
@@ -162,7 +165,7 @@ impl Work<'_> {
             on_step(done, steps);
         };
         let (mut pictures, mut sounds) = (Vec::new(), Vec::new());
-        for (number, piece) in pieces.into_iter().enumerate() {
+        for (number, piece) in pieces.iter().copied().enumerate() {
             pictures.push(self.turn_pictures(piece, number)?);
             step();
             if self.copy.source.has_sound {
@@ -170,7 +173,7 @@ impl Work<'_> {
                 step();
             }
         }
-        let whole = self.join(&pictures, &sounds)?;
+        let whole = self.join(&pieces, &pictures, &sounds)?;
         step();
         Ok(whole)
     }
@@ -193,15 +196,9 @@ impl Work<'_> {
         let picture = 1.0 / self.copy.source_fps();
         let from = (self.seconds(piece.from) - picture / 2.0).max(0.0);
         let length = (self.seconds(piece.to) - picture / 2.0 - from).max(0.001);
-        let input = Input::new(&self.copy.path)
-            .with(["-v", "error"])
-            .with(decoder.iter().copied())
-            .with([
-                "-ss".into(),
-                from.to_string(),
-                "-t".into(),
-                (length + picture).to_string(),
-            ]);
+        let input = self
+            .input(from, length + picture)
+            .with(decoder.iter().copied());
         let software = with_libx264(self.tools);
         let encoder = match software {
             Some(_) => "-c:v libx264 -preset veryfast -crf 14",
@@ -217,17 +214,31 @@ impl Work<'_> {
                 "trim=end={length},reverse,setpts=PTS-STARTPTS,format=yuv420p"
             ))
             .args(encoder.split(' '))
-            .args("-threads 2 -g 10 -bf 0 -fps_mode passthrough -f mp4".split(' '))
-            .arg(to);
+            .args("-threads 2 -g 10 -bf 0 -fps_mode passthrough -f mp4".split(' '));
+        if self.has_time_before_zero {
+            // This ffmpeg also keeps the thousandths of a second that a Matroska's times are in.
+            let rate = Rate::of(self.copy.source_fps());
+            command.args(["-enc_time_base", &format!("{}/{}", rate.den, rate.num)]);
+        }
+        command.arg(to);
         Ok(command)
+    }
+
+    /// The part of the original that begins at `from` and takes `length` seconds.
+    fn input(&self, from: f64, length: f64) -> Input {
+        let input = Input::new(&self.copy.path).with(["-v", "error"]);
+        let input = match self.has_time_before_zero {
+            true => input.with(["-seek_timestamp", "1"]),
+            false => input,
+        };
+        input.with(["-ss", &from.to_string(), "-t", &length.to_string()])
     }
 
     /// Exactly as long as the piece, with silence where the sound is shorter.
     fn turn_sound(&self, piece: Piece, number: usize) -> Result<PathBuf, MediaError> {
         let to = self.folder.join(format!("a{number}.wav"));
-        let from = self.seconds(piece.from).to_string();
-        let length = self.seconds(piece.to - piece.from).to_string();
-        let input = Input::new(&self.copy.path).with(["-v", "error", "-ss", &from, "-t", &length]);
+        let length = self.seconds(piece.to - piece.from);
+        let input = self.input(self.seconds(piece.from), length);
         let mut command = self.tools.ffmpeg_reading(input)?;
         command
             .args(["-map", "0:a:0", "-vn", "-af"])
@@ -241,28 +252,38 @@ impl Work<'_> {
         Ok(to)
     }
 
-    fn join(&self, pictures: &[PathBuf], sounds: &[PathBuf]) -> Result<PathBuf, MediaError> {
+    fn join(
+        &self,
+        pieces: &[Piece],
+        pictures: &[PathBuf],
+        sounds: &[PathBuf],
+    ) -> Result<PathBuf, MediaError> {
         let to = self.folder.join("whole.mp4");
-        let mut lists = vec![self.list(pictures, "v.txt")?];
+        let mut lists = vec![self.list(pieces, pictures, "v.txt")?];
         if !sounds.is_empty() {
-            lists.push(self.list(sounds, "a.txt")?);
+            lists.push(self.list(pieces, sounds, "a.txt")?);
         }
         let mut command = self.tools.ffmpeg_joining(&lists)?;
         command.args(["-map", "0:v:0", "-c:v", "copy", "-tag:v", "avc1"]);
         if !sounds.is_empty() {
             command.args("-map 1:a:0 -c:a aac -aac_coder fast -b:a 192k".split(' '));
         }
-        command
-            .args(["-movflags", "+faststart", "-f", "mp4"])
-            .arg(&to);
+        command.args(AS_MP4.split(' ')).arg(&to);
         self.run_one(command)?;
         Ok(to)
     }
 
-    /// The names stand beside the list, so nothing in the path of the project needs care.
-    fn list(&self, files: &[PathBuf], name: &str) -> Result<PathBuf, MediaError> {
+    /// The names stand beside the list, so nothing in the path of the project needs care. ffmpeg 7
+    /// finds a file of pictures one picture too short, so the list says how long each is.
+    fn list(&self, pieces: &[Piece], files: &[PathBuf], name: &str) -> Result<PathBuf, MediaError> {
         let names = files.iter().filter_map(|file| file.file_name()?.to_str());
-        let lines: String = names.map(|name| format!("file '{name}'\n")).collect();
+        let lines: String = names
+            .zip(pieces)
+            .map(|(name, piece)| {
+                let seconds = self.seconds(piece.to - piece.from);
+                format!("file '{name}'\nduration {seconds}\n")
+            })
+            .collect();
         let list = self.folder.join(name);
         fs::write(&list, lines)?;
         Ok(list)

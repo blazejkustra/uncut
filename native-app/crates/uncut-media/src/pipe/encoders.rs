@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use super::sink::PipeSink;
-use crate::tools::{Limits, Tools, run};
+use crate::tools::{AS_MP4, Limits, Tools, run};
 use crate::{
     Codec, EncodeSettings, Encoder, Encoders, FrameSink, MediaError, PixelLayout, Quality,
 };
@@ -145,7 +145,7 @@ fn arguments(settings: &EncodeSettings) -> Vec<OsString> {
     let container = if settings.codec.is_prores() {
         "-movflags +faststart+write_colr -f mov"
     } else {
-        "-movflags +faststart -f mp4"
+        AS_MP4
     };
     arguments.extend(words(container));
     arguments
@@ -257,7 +257,7 @@ mod tests {
     fn every_quality_has_the_settings_of_the_typescript_app() {
         let high = text(&settings(Codec::H264, Quality::High));
         assert!(high.contains("-c:v libx264 -preset medium -crf 17 -tag:v avc1"));
-        assert!(high.contains("-c:a aac -b:a 192000 -movflags +faststart -f mp4"));
+        assert!(high.contains("-c:a aac -b:a 192000 -movie_timescale 90000"));
         let draft = text(&settings(Codec::H264, Quality::Draft));
         assert!(draft.contains("-preset veryfast -crf 26") && draft.contains("-b:a 128000"));
         let hevc = text(&settings(Codec::Hevc, Quality::Standard));

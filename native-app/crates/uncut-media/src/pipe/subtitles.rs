@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use super::sink::problem_in;
 use crate::MediaError;
-use crate::tools::{Group, Tools};
+use crate::tools::{AS_MP4, Group, Tools};
 
 const EXIT_CHECK: Duration = Duration::from_millis(5);
 
@@ -39,9 +39,9 @@ pub fn add_subtitles(
     command.args(["-metadata:s:s:0", &language, "-disposition:s:0"]);
     command.arg(if subtitles.is_shown { "default" } else { "0" });
     command.args(if is_quicktime {
-        ["-movflags", "+faststart+write_colr", "-f", "mov"]
+        "-movflags +faststart+write_colr -f mov".split(' ')
     } else {
-        ["-movflags", "+faststart", "-f", "mp4"]
+        AS_MP4.split(' ')
     });
     command.arg(to);
     command.stdin(std::process::Stdio::null());

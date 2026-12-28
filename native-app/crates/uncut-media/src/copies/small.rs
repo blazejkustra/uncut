@@ -13,7 +13,7 @@ use crate::cache::{Cached, file_key, tone_mapped};
 use crate::colour::Hdr;
 use crate::pipe::with_libx264;
 use crate::poster::{can_tone_map, tone_map};
-use crate::tools::{Input, Reins, Tools};
+use crate::tools::{AS_MP4, Input, Reins, Tools};
 use crate::{MediaAddress, MediaError, MediaFile, MediaKind, SourceInfo, fitted};
 
 /// The longer side.
@@ -27,7 +27,6 @@ const TIME_STEP: &str = "1/90000";
 /// Tones every pixel in a colour of its own, where ffmpeg would take that of a neighbour.
 const FULL_COLOUR: &str = "bicubic+accurate_rnd+full_chroma_int+full_chroma_inp";
 const SOUND: &str = "-c:a aac -aac_coder fast -b:a 160k";
-const CONTAINER: &str = "-movflags +faststart -f mp4";
 /// The share of the work that is done once the pictures are drawn.
 const DRAWN: f64 = 0.95;
 
@@ -78,6 +77,7 @@ pub struct Weight {
     pub seconds: f64,
     hdr: Option<Hdr>,
     is_untagged_hd: bool,
+    has_time_before_zero: bool,
     /// In a second.
     most_bits: f64,
 }
@@ -103,6 +103,7 @@ pub fn weigh(tools: &Tools, path: &Path) -> Result<Weight, MediaError> {
         hdr,
         is_untagged_hd: info.colour.is_untagged()
             && info.colour.scaler_matrix(info.size) == "bt709",
+        has_time_before_zero: file.has_time_before_zero(),
         most_bits: SMALL_COPY_BITS * small_copy_scale(info),
     })
 }
@@ -300,7 +301,7 @@ fn add_sound(
     let pictures = Input::new(pictures).with(["-v", "error", "-copyts"]);
     let mut command = tools.ffmpeg_reading_both(pictures, Input::new(path))?;
     command.args("-map 0:v:0 -map 1:a:0? -c:v copy".split(' '));
-    command.args(SOUND.split(' ')).args(CONTAINER.split(' '));
+    command.args(SOUND.split(' ')).args(AS_MP4.split(' '));
     command.arg(to);
     Ok(command)
 }
@@ -315,6 +316,9 @@ fn arguments(
     let mut input = Input::new(path).with(["-v", "error", "-progress", "pipe:1"]);
     if encoder == Encoder::VideoToolbox {
         input = input.with(["-hwaccel", "videotoolbox"]);
+    }
+    if weight.has_time_before_zero {
+        input = input.with(["-copyts"]);
     }
     let mut command = tools.ffmpeg_reading(input)?;
     command
@@ -336,7 +340,7 @@ fn arguments(
     }
     command.args("-threads 2 -g 10 -bf 0 -fps_mode passthrough".split(' '));
     command.args(["-enc_time_base", TIME_STEP]);
-    command.args(SOUND.split(' ')).args(CONTAINER.split(' '));
+    command.args(SOUND.split(' ')).args(AS_MP4.split(' '));
     command.arg(to);
     Ok(command)
 }
@@ -377,6 +381,7 @@ mod tests {
             seconds: 1.0,
             hdr: Some(Hdr::Hlg),
             is_untagged_hd: false,
+            has_time_before_zero: false,
             most_bits: 12e6,
         };
         let tools = Tools::from_environment();

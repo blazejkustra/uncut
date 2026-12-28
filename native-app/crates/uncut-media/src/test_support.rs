@@ -83,7 +83,7 @@ impl Truth {
             .and_then(|start| start.parse::<f64>().ok())
             .unwrap_or(0.0);
         let is_indexed = open(name).index().is_some();
-        let origin = MediaTime::from_seconds(if is_indexed { 0.0 } else { origin });
+        let origin = MediaTime::from_seconds(if is_indexed { 0.0 } else { origin.max(0.0) });
         let starts = shown_times(&messages);
         let numbers = output
             .stdout

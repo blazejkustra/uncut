@@ -1,10 +1,8 @@
 //! The small picture the library shows for a media (D12).
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use uncut_compat::number;
@@ -148,16 +146,5 @@ pub(crate) fn tone_map(hdr: Hdr) -> String {
 
 /// ffmpeg 8 and later manage colours in their scaler.
 pub(crate) fn can_tone_map(tools: &Tools) -> bool {
-    static KNOWN: Mutex<BTreeMap<PathBuf, bool>> = Mutex::new(BTreeMap::new());
-    let Ok(ffmpeg) = tools.ffmpeg() else {
-        return false;
-    };
-    let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
-    *known.entry(ffmpeg.to_path_buf()).or_insert_with(|| {
-        let help = tools.ffmpeg_help("filter=scale").ok().and_then(|command| {
-            run(command, &Limits::new(Duration::from_secs(10), 256 * 1024)).success()
-        });
-        let help = String::from_utf8_lossy(&help.unwrap_or_default()).into_owned();
-        help.contains("out_transfer") && help.contains("intent")
-    })
+    tools.ffmpeg_explains("filter=scale", &["out_transfer", "intent"])
 }

@@ -68,6 +68,9 @@ pub(crate) struct PictureStream {
     pub layout: PixelLayout,
     /// The time ffmpeg gives to the beginning of the file, which counts as 0.
     pub origin: MediaTime,
+    /// ffmpeg 7 counts what the encoder of a Matroska's sound added in front as time before 0.
+    /// Nobody hears it, so 0 is where such a file begins.
+    pub has_time_before_zero: bool,
     /// ffmpeg makes the turns and flips that a `Rotation` can't express.
     pub is_turned_by_ffmpeg: bool,
 }
@@ -137,6 +140,7 @@ impl MediaFile {
             stream: PictureStream {
                 layout: PixelLayout::Rgba8,
                 origin: MediaTime::ZERO,
+                has_time_before_zero: false,
                 is_turned_by_ffmpeg: probe.mirrored,
             },
             info: None,
@@ -163,7 +167,9 @@ impl MediaFile {
             .ok_or_else(|| MediaError::unreadable("ffprobe can't read its pictures"))?;
         let picture = probe::main_picture(&answer)
             .ok_or_else(|| MediaError::unsupported("it has no pictures"))?;
-        self.stream.origin = seconds(&answer["format"]["start_time"]);
+        let begin = seconds(&answer["format"]["start_time"]);
+        self.stream.has_time_before_zero = begin < MediaTime::ZERO;
+        self.stream.origin = begin.max(MediaTime::ZERO);
         self.stream.layout = pipe_layout(
             probe::colour_of_stream(picture)
                 .and_then(|colour| colour.bit_depth)
@@ -225,7 +231,13 @@ impl MediaFile {
     /// The times of an index are those of the file. ffmpeg counts any other file from where its
     /// first stream begins.
     fn sound_origin(&self) -> Option<MediaTime> {
-        self.index.as_ref().map(|_| MediaTime::ZERO)
+        let has_file_times = self.index.is_some() || self.stream.has_time_before_zero;
+        has_file_times.then_some(MediaTime::ZERO)
+    }
+
+    /// Whether tools that read the file have to be told where its 0 is.
+    pub(crate) fn has_time_before_zero(&self) -> bool {
+        self.stream.has_time_before_zero
     }
 
     pub fn index(&self) -> Option<&VideoIndex> {

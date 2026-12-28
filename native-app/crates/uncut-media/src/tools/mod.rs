@@ -5,12 +5,13 @@ mod follow;
 mod run;
 mod stream;
 
+use std::collections::BTreeMap;
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 pub use environment::tool_environment;
@@ -20,6 +21,9 @@ pub use run::{Limits, Outcome, end_all_tools, run, stop_all_tools};
 pub use stream::{Piece, ToolStream};
 
 use crate::MediaError;
+
+/// ffmpeg 7 writes where a track begins and ends in thousandths of a second unless it is told.
+pub(crate) const AS_MP4: &str = "-movie_timescale 90000 -movflags +faststart -f mp4";
 
 /// Files name other files, and ffmpeg follows them: a playlist or a concat list could make it fetch
 /// from the network. Every input is limited to files and pipes (D219).
@@ -197,10 +201,17 @@ impl Tools {
         all
     }
 
-    pub(crate) fn ffmpeg_help(&self, topic: &str) -> Result<Command, MediaError> {
-        let mut command = tool(self.ffmpeg()?);
-        command.args(["-hide_banner", "-h", topic]);
-        Ok(command)
+    /// Whether the help of `ffmpeg` about a topic has all these words. Each one is asked once.
+    pub(crate) fn ffmpeg_explains(&self, topic: &'static str, words: &[&str]) -> bool {
+        static KNOWN: Mutex<BTreeMap<(PathBuf, &str), String>> = Mutex::new(BTreeMap::new());
+        let Ok(ffmpeg) = self.ffmpeg() else {
+            return false;
+        };
+        let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+        let help = known
+            .entry((ffmpeg.to_path_buf(), topic))
+            .or_insert_with(|| help(ffmpeg, topic));
+        words.iter().all(|word| help.contains(word))
     }
 
     /// `ffprobe` with the options of an input before its path.
@@ -234,6 +245,13 @@ impl Input {
         self.options.extend(options.into_iter().map(Into::into));
         self
     }
+}
+
+fn help(ffmpeg: &Path, topic: &str) -> String {
+    let mut command = tool(ffmpeg);
+    command.args(["-hide_banner", "-h", topic]);
+    let said = run(command, &Limits::new(LIST_TIME, LIST_BYTES)).success();
+    String::from_utf8_lossy(&said.unwrap_or_default()).into_owned()
 }
 
 fn tool(program: &Path) -> Command {
