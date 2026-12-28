@@ -1,9 +1,6 @@
 //! What items of different kinds have in common. Each value goes to those of them that have it.
 
-use gpui::{
-    AnyElement, App, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px,
-};
-use uncut_core::plan::SoundToUse;
+use gpui::{AnyElement, App};
 use uncut_model::{Id, ItemType};
 
 use super::rows::{Items, fact, note};
@@ -12,7 +9,6 @@ use super::vision::{placed, warning};
 use crate::assets::Icon;
 use crate::menus::{Act, On, add_chips};
 use crate::parts::Button;
-use crate::seen::use_sound;
 use crate::shell::item_chip;
 use crate::theme;
 use crate::timeline::board::Clip;
@@ -144,33 +140,7 @@ impl Items<'_> {
         let button = Button::secondary("line-up", "Line up by sound")
             .disabled(self.locked.clone().map(Into::into).or(why))
             .on_press(move |_, window, cx| Act::LineUpBySound.run(&on, &models, window, cx));
-        let mut rows = vec![placed(button)];
-        let is_in_line = self.models.seen.read(cx).is_in_line(&selected);
-        let sounds = desk.sounds_to_use(&selected);
-        if is_in_line && !sounds.is_empty() {
-            rows.push(note("Use the sound of:"));
-            rows.push(self.sounds_to_choose(&selected, sounds));
-        }
-        rows
-    }
-
-    fn sounds_to_choose(&self, selected: &[Id], sounds: Vec<SoundToUse>) -> AnyElement {
-        let buttons = sounds.into_iter().map(|sound| {
-            let choose = use_sound(&self.models.session, selected.to_vec(), sound.item.clone());
-            Button::secondary(SharedString::from(sound.item), sound.name.clone())
-                .named(format!("Use the sound of {}", sound.name))
-                .height(theme::DENSE)
-                .on(sound.is_used)
-                .disabled(self.locked.clone())
-                .on_press(move |_, window, cx| choose(window, cx))
-        });
-        div()
-            .flex()
-            .flex_wrap()
-            .gap(px(6.0))
-            .py(px(4.0))
-            .children(buttons)
-            .into_any_element()
+        vec![placed(button)]
     }
 }
 

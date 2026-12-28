@@ -65,6 +65,25 @@ impl Lanes {
         })
     }
 
+    /// This track when it has room, else the next one with some, else a new one beside it.
+    pub fn room_beside(
+        &mut self,
+        track: &str,
+        (start, duration): (Frame, Frame),
+        taken: &mut HashSet<Id>,
+        ops: &mut Vec<Op>,
+    ) -> Id {
+        if self.is_free(track, start, duration) {
+            return track.to_owned();
+        }
+        if let Some(next) = self.next_free(track, start, duration) {
+            return next.id.clone();
+        }
+        let (op, id) = self.add_beside(track, taken);
+        ops.push(op);
+        id
+    }
+
     fn index_of(&self, id: &str) -> Option<usize> {
         self.0.iter().position(|track| track.id == id)
     }

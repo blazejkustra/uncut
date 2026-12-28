@@ -55,8 +55,6 @@ pub struct SeenThings {
     waiting: HashSet<Id>,
     /// Recordings that are listened to.
     lining_up: Option<Vec<Id>>,
-    /// What was lined up last, until another project is opened.
-    in_line: Vec<Id>,
     /// How the last one of an item ended, when there is something to say about it.
     notes: HashMap<Id, SharedString>,
     pub picking: Option<Picking>,
@@ -91,7 +89,6 @@ impl SeenThings {
             states: Vec::new(),
             waiting: HashSet::new(),
             lining_up: None,
-            in_line: Vec::new(),
             notes: HashMap::new(),
             picking: None,
             targets: HashMap::new(),
@@ -113,7 +110,6 @@ impl SeenThings {
         self.notes.clear();
         self.targets.clear();
         self.scaling.clear();
-        self.in_line.clear();
         self.picking = None;
         cx.notify();
     }

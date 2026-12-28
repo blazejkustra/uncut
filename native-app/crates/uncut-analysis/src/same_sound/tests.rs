@@ -95,7 +95,12 @@ fn heard(recorders: &[Recorder]) -> Vec<Option<SameSound>> {
     };
     let traces: Vec<_> = recorders.iter().map(trace).collect();
     let traces: Vec<_> = traces.iter().collect();
-    heard_together(&traces, &Cancel::default(), &mut |_| {}).unwrap()
+    let found = heard_together(&traces, &Cancel::default(), &mut |_| {}).unwrap();
+    let with_first = |found: Option<(usize, SameSound)>| found.filter(|(with, _)| *with == 0);
+    found
+        .into_iter()
+        .map(|it| Some(with_first(it)?.1))
+        .collect()
 }
 
 fn assert_near(found: Option<SameSound>, at: f64, expected: f64) {
@@ -127,24 +132,49 @@ fn a_quiet_noisy_camera_at_another_rate_is_placed_to_a_fraction_of_a_frame() {
 
 #[test]
 fn a_clock_that_runs_slow_is_measured() {
-    let slow = Recorder {
-        rate: 16_000,
-        begins: 12.0,
-        seconds: 290.0,
-        clock: 1.0004,
-        noise: 0.05,
+    for (seconds, clock) in [
+        (290.0, 1.0004),
+        (290.0, 1.002),
+        (60.0, 1.001),
+        (60.0, 0.998),
+    ] {
+        let slow = Recorder {
+            rate: 16_000,
+            begins: 12.0,
+            seconds,
+            clock,
+            noise: 0.05,
+            ..GOOD
+        };
+        let good = Recorder {
+            rate: 16_000,
+            seconds: seconds + 13.0,
+            ..GOOD
+        };
+        let found = heard(&[good, slow])[1];
+        assert_near(found, 0.0, 12.0);
+        assert_near(found, seconds, 12.0 + seconds * clock);
+    }
+}
+
+#[test]
+fn each_recording_is_told_with_which_one_it_goes() {
+    let other = Recorder {
+        room: Room::Talk(2),
         ..GOOD
     };
-    let good = Recorder {
-        rate: 16_000,
-        seconds: 300.0,
+    let alone = Recorder {
+        room: Room::Talk(3),
         ..GOOD
     };
-    let found = heard(&[good, slow])[1];
-    assert_near(found, 0.0, 12.0);
-    assert_near(found, 290.0, 12.0 + 290.0 * 1.0004);
-    let pace = found.unwrap().pace;
-    assert!((pace - 0.0004).abs() < 0.00003, "{pace}");
+    let later = |of: Recorder| Recorder { begins: 9.0, ..of };
+    let recorders = [GOOD, other, alone, later(other), later(GOOD)];
+    let traces =
+        recorders.map(|mut of| SoundTrace::of(&mut of, &Cancel::default(), &mut |_| {}).unwrap());
+    let traces: Vec<_> = traces.iter().collect();
+    let found = heard_together(&traces, &Cancel::default(), &mut |_| {}).unwrap();
+    let with: Vec<_> = found.iter().map(|it| it.map(|(with, _)| with)).collect();
+    assert_eq!(with, [Some(0), Some(1), None, Some(1), Some(0)]);
 }
 
 #[test]

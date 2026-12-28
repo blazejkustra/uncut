@@ -48,6 +48,10 @@ impl Sights {
         };
         let planned = desk.plan_seen(look, sighted)?;
         notes.extend(planned.note);
+        if let Look::LineUp { items, .. } = look {
+            let after = Desk::new(desk.draft(&planned.plan.ops)?);
+            notes.extend(after.heard_with_pieces(items));
+        }
         Ok(planned.plan.ops)
     }
 }

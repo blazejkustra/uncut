@@ -211,6 +211,25 @@ impl<'a> SoundParts<'a> {
         parts[linked..].sort_by_key(kind_rank);
         parts.into_iter().map(|placed| placed.item).collect()
     }
+
+    /// The part of another recording that says the words of an item: one that is heard, else any
+    /// when the own sound isn't heard either. None when the item says them itself.
+    pub fn speaker(&self, item: &Item, has_words: impl Fn(&Item) -> bool) -> Option<&'a Item> {
+        let is_heard = |part: &Item| part.mute != Some(true);
+        let parts = self.of(item);
+        let is_own = |part: &Item| part.media == item.media;
+        let others = parts.iter().filter(|part| !is_own(part) && has_words(part));
+        let others: Vec<_> = others.copied().collect();
+        if let Some(heard) = others.iter().find(|part| is_heard(part)) {
+            return Some(heard);
+        }
+        let is_own_heard =
+            is_heard(item) || parts.iter().any(|part| is_own(part) && is_heard(part));
+        others
+            .first()
+            .copied()
+            .filter(|_| !(has_words(item) && is_own_heard))
+    }
 }
 
 fn may_sound(placed: &Placed) -> bool {

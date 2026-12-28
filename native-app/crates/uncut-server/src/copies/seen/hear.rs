@@ -64,9 +64,13 @@ impl Copies {
             let mut on_part = |part: f64| on_progress(HEARING + part * (1.0 - HEARING));
             let found = heard_together(&traces, cancel, &mut on_part)
                 .map_err(|error| cannot_hear(first, &error))?;
-            let found = media.iter().zip(found);
-            let found = found.filter_map(|(media, same)| Some((media.id.clone(), same?)));
-            Ok(Sighted::Sounds(found.collect::<SameSounds>()))
+            let mut same_sounds = SameSounds::default();
+            for (of, found) in media.iter().zip(found) {
+                if let Some((with, same)) = found {
+                    same_sounds.add(of.id.clone(), media[with].id.clone(), same);
+                }
+            }
+            Ok(Sighted::Sounds(same_sounds))
         })
     }
 

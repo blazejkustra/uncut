@@ -89,9 +89,14 @@ impl<'a> Search<'a> {
 
     /// The part of a piece that lies on the long sound when the short one begins at `lag`.
     pub fn shared(&self, from: usize, length: usize, lag: i64) -> Option<(usize, usize)> {
+        let part = self.on_long((from, from + length), lag)?;
+        (part.1 - part.0 >= LEAST_SHARED).then_some(part)
+    }
+
+    fn on_long(&self, (from, to): (usize, usize), lag: i64) -> Option<(usize, usize)> {
         let first = (-lag).max(from as i64);
-        let last = (self.long.len() as i64 - lag).min((from + length) as i64);
-        (last - first >= LEAST_SHARED as i64).then_some((first as usize, last as usize))
+        let last = (self.long.len() as i64 - lag).min(to as i64);
+        (last > first).then_some((first as usize, last as usize))
     }
 
     /// How much goes on in both, for each moment.
@@ -117,7 +122,12 @@ impl<'a> Search<'a> {
         self.likeness_of(self.shared(from, length, lag)?, lag)
     }
 
-    pub fn likeness_of(&self, (first, last): (usize, usize), lag: i64) -> Option<f32> {
+    /// The likeness of a part, however short, as far as it lies on the long sound.
+    pub fn at_part(&self, part: (usize, usize), lag: i64) -> Option<f32> {
+        self.likeness_of(self.on_long(part, lag)?, lag)
+    }
+
+    fn likeness_of(&self, (first, last): (usize, usize), lag: i64) -> Option<f32> {
         let long = &self.long[(first as i64 + lag) as usize..];
         let pairs = self.short[first..last].iter().zip(long);
         let dot: i64 = pairs

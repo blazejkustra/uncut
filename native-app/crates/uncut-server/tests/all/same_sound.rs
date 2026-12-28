@@ -85,16 +85,16 @@ fn a_microphone_goes_to_where_the_camera_heard_the_same_and_another_evening_stay
         [read(), edit(&[op], "Line up")]
     };
     let mut talk = film(&json!([
-        sync(json!(["mic", "camera"])),
         sync(json!(["camera", "other"])),
+        sync(json!(["mic", "camera"])),
     ]));
     let before = read_project(&talk.film)["tracks"].clone();
     let is_lined_up = |film: &Path| {
         let mic = item(film, "mic");
-        // What the microphone heard before the film begins is cut off.
+        // What the microphone heard before and after the camera is cut off.
         assert_eq!(
             [&mic["start"], &mic["in"], &mic["duration"]],
-            [0, 375, 1425],
+            [0, 375, 900],
             "{mic}"
         );
         mic
@@ -105,22 +105,25 @@ fn a_microphone_goes_to_where_the_camera_heard_the_same_and_another_evening_stay
     let note = answer["note"].as_str().unwrap();
     assert!(note.contains("mic is lined up with camera."), "{note}");
     assert!(note.contains("other doesn't share a sound"), "{note}");
+    assert_eq!(answer["bestSound"]["itemId"], "mic");
     is_lined_up(&talk.film);
     assert_eq!(item(&talk.film, "other")["start"], 90);
     let undone = talk.client.ok("project.undo", json!({}));
     assert_eq!(undone["project"]["tracks"], before);
 
+    talk.turn(&json!({ "prompt": "Another", "access": "auto" }), true);
+    talk.answers()[1].expect_refused("These two don't share a sound");
+    assert_eq!(read_project(&talk.film)["tracks"], before);
+
     talk.turn(&json!({ "prompt": "Line up", "access": "auto" }), true);
-    talk.answers()[1].expect_ok();
+    let answers = talk.answers();
+    let done = answers[3].expect_ok();
+    let what = "camera at 0:00.0 to 0:30.0: mic from 0:12.5 of its file (0:00.0 to 0:30.0).";
+    assert!(done.text.contains(what), "{}", done.text);
     let (mic, camera) = (is_lined_up(&talk.film), item(&talk.film, "camera"));
     assert_eq!(camera["mute"], true);
     assert!(
         camera["link"].is_string() && camera["link"] == mic["link"],
         "{camera} {mic}"
     );
-    let now = read_project(&talk.film)["tracks"].clone();
-
-    talk.turn(&json!({ "prompt": "Another", "access": "auto" }), true);
-    talk.answers()[3].expect_refused("These two don't share a sound");
-    assert_eq!(read_project(&talk.film)["tracks"], now);
 }

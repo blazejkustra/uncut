@@ -46,14 +46,13 @@ impl<'a> Speakers<'a> {
     }
 
     pub fn of(&self, item: &'a Item) -> Option<&'a Item> {
-        let parts = self.parts.of(item);
-        let is_other = |part: &&&Item| part.media != item.media && self.sounds(part);
-        if let Some(part) = parts.iter().find(is_other) {
+        if let Some(part) = self.parts.speaker(item, |part| self.sounds(part)) {
             return Some(part);
         }
         if matches!(item.item_type, ItemType::Clip | ItemType::Audio) && self.sounds(item) {
             return Some(item);
         }
+        let parts = self.parts.of(item).into_iter();
         parts.into_iter().find(|part| self.sounds(part))
     }
 

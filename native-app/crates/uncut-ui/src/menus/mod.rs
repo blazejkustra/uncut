@@ -33,10 +33,9 @@ use crate::desk::Models;
 use crate::keymap::key_for;
 use crate::number;
 use crate::parts::{Entry, Item, Popups};
+use crate::seen::use_sound;
 use crate::timeline::board::{Board, Clip, ClipKind, Lane};
-use crate::timeline::plan::{
-    Plan, Planned, SPEEDS, has_own_sound, link, replace_media, set_speed, use_sound_of,
-};
+use crate::timeline::plan::{Plan, Planned, SPEEDS, has_own_sound, link, replace_media, set_speed};
 
 /// The key a menu shows for an act.
 pub fn key_text(act: Act, cx: &App) -> SharedString {
@@ -375,10 +374,11 @@ fn sound_menu(rows: &mut Rows, sounds: &[SoundToUse]) {
     let items = rows.on.selected.clone();
     rows.beside("Use the sound of", |rows| {
         for sound in sounds {
+            let models = rows.models;
             let (items, id) = (items.clone(), sound.item.clone());
-            rows.choice(sound.name.clone(), Some(sound.is_used), move |board| {
-                use_sound_of(board, &items, &id)
-            });
+            let choose = use_sound(&models.session, &models.seen, items, id);
+            let item = Item::new(sound.name.clone(), move |window, cx| choose(window, cx));
+            rows.entries.push(item.checked(sound.is_used).into());
         }
     });
 }

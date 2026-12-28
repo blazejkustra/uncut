@@ -11,8 +11,8 @@ use self::line::{Spot, line_through};
 use self::search::{APART, Peak, Piece, Search};
 pub use self::trace::SoundTrace;
 
-/// Clocks of recorders differ less than this: 1.8 s in an hour.
-const MOST_PACE: f64 = 5e-4;
+/// Clocks of recorders differ less than this: 7 s in an hour.
+const MOST_PACE: f64 = 2e-3;
 /// How far a peak can be from where it belongs, in moments.
 const SLACK: f64 = 5.0;
 /// The best place is this much better than the next one. Measured: at most 1.4 for different
@@ -29,37 +29,46 @@ const LEAST_STRENGTH: f32 = 8.0;
 /// Of the parts of the time that both recorded, those in which they are alike.
 const LEAST_SHARE: f64 = 0.6;
 const PARTS: usize = 4;
+/// A part with less moments than this doesn't show where exactly it belongs.
+const LEAST_MEASURED: usize = 500;
 /// Of what a part of an alike piece has.
 const PART_HEIGHT: f32 = 0.4;
 /// A part with less going on than this, compared with its piece, says nothing.
 const QUIET: f32 = 0.3;
 
-/// How the times of each recording go with those of the first. One that shares nothing with the
-/// first may still share something with one that does.
+/// With which recording each one heard the same, and how its times go with those. One that shares
+/// nothing with that one may still share something with another that does. None for one that heard
+/// something else than all others.
 pub fn heard_together(
     traces: &[&SoundTrace],
     cancel: &Cancel,
     on_progress: &mut dyn FnMut(f64),
-) -> Result<Vec<Option<SameSound>>, MediaError> {
+) -> Result<Vec<Option<(usize, SameSound)>>, MediaError> {
     let mut found = vec![None; traces.len()];
-    let mut placed = vec![0];
-    if let Some(first) = found.first_mut() {
-        *first = Some(SameSound::default());
-    }
-    let mut next = 0;
-    while let Some(&known) = placed.get(next) {
-        next += 1;
-        for index in 0..traces.len() {
-            if found[index].is_some() {
-                continue;
-            }
-            let same = same_sound(traces[known], traces[index], cancel)?;
-            if let Some((same, known)) = same.zip(found[known]) {
-                found[index] = Some(same.then(known));
-                placed.push(index);
-            }
-            on_progress(placed.len() as f64 / traces.len() as f64);
+    for first in 0..traces.len() {
+        if found[first].is_some() {
+            continue;
         }
+        found[first] = Some((first, SameSound::default()));
+        let mut placed = vec![(first, SameSound::default())];
+        let mut next = 0;
+        while let Some(&(known, before)) = placed.get(next) {
+            next += 1;
+            for index in first + 1..traces.len() {
+                if found[index].is_some() {
+                    continue;
+                }
+                if let Some(same) = same_sound(traces[known], traces[index], cancel)? {
+                    let same = same.then(before);
+                    found[index] = Some((first, same));
+                    placed.push((index, same));
+                }
+            }
+        }
+        if placed.len() == 1 {
+            found[first] = None;
+        }
+        on_progress((first + 1) as f64 / traces.len() as f64);
     }
     Ok(found)
 }
@@ -162,9 +171,11 @@ impl Place {
                 continue;
             }
             let least = top.height / (PARTS as f32).sqrt() * PART_HEIGHT;
-            alike += parts.iter().filter(|part| **part >= least).count();
+            let parts = parts.into_iter().filter(|(_, top)| top.height >= least);
+            let parts: Vec<_> = parts.collect();
+            alike += parts.len();
             squares += top.height.powi(2);
-            spots.push(Spot::between_moments(search, piece, top));
+            spots.extend(spots_of(search, piece, top, &parts));
         }
         let is_certain =
             squares.sqrt() >= LEAST_STRENGTH && alike as f64 >= heard as f64 * LEAST_SHARE;
@@ -174,17 +185,25 @@ impl Place {
     /// Where near this place the piece is most alike.
     fn top_in(&self, search: &Search, piece: &Piece) -> Option<Peak> {
         let reach = self.reach(piece.middle(), SLACK) as i64;
-        let lag = self.lag as i64;
-        let near = (lag - reach..=lag + reach).filter_map(|lag| {
-            let height = search.at(piece.from, piece.length, lag)? / piece.usual;
-            Some(Peak { lag, height })
-        });
-        near.max_by(|one, other| one.height.total_cmp(&other.height))
+        let height = |lag| Some(search.at(piece.from, piece.length, lag)? / piece.usual);
+        top_near(self.lag as i64, reach, height)
     }
 }
 
-/// How alike the parts of a piece are in which something goes on.
-fn parts_of(search: &Search, piece: &Piece, top: Peak) -> Vec<f32> {
+/// A part of a piece, from one moment to another.
+type Part = (usize, usize);
+
+fn top_near(lag: i64, reach: i64, height: impl Fn(i64) -> Option<f32>) -> Option<Peak> {
+    let near = (lag - reach..=lag + reach).filter_map(|lag| {
+        let height = height(lag)?;
+        Some(Peak { lag, height })
+    });
+    near.max_by(|one, other| one.height.total_cmp(&other.height))
+}
+
+/// The parts of a piece in which something goes on, and where each is most alike: with another
+/// clock not all of them at the same place.
+fn parts_of(search: &Search, piece: &Piece, top: Peak) -> Vec<(Part, Peak)> {
     let Some((from, to)) = search.shared(piece.from, piece.length, top.lag) else {
         return Vec::new();
     };
@@ -192,8 +211,30 @@ fn parts_of(search: &Search, piece: &Piece, top: Peak) -> Vec<f32> {
     let cut = |part: usize| from + (to - from) * part / PARTS;
     let parts = (0..PARTS).map(|part| (cut(part), cut(part + 1)));
     let lively = parts.filter(|part| search.liveliness(*part, top.lag) >= whole * QUIET);
-    let heights = lively.filter_map(|part| search.likeness_of(part, top.lag));
-    heights.map(|height| height / piece.usual).collect()
+    let reach = (MOST_PACE * (to - from) as f64 / 2.0).ceil() as i64;
+    let tops = lively.filter_map(|part| {
+        let height = |lag| Some(search.at_part(part, lag)? / piece.usual);
+        let top = top_near(top.lag, reach, height)?;
+        Some((part, top))
+    });
+    tops.collect()
+}
+
+/// Where the parts of a piece belong. One that is too short for that is measured as a whole.
+fn spots_of(search: &Search, piece: &Piece, top: Peak, parts: &[(Part, Peak)]) -> Vec<Spot> {
+    let is_long = parts
+        .iter()
+        .all(|((from, to), _)| to - from >= LEAST_MEASURED);
+    if is_long && !parts.is_empty() {
+        let spots = parts.iter();
+        let spots = spots.map(|(part, top)| Spot::between_moments(search, piece, *part, *top));
+        return spots.collect();
+    }
+    let whole = (piece.from, piece.from + piece.length);
+    let part = search
+        .shared(piece.from, piece.length, top.lag)
+        .unwrap_or(whole);
+    vec![Spot::between_moments(search, piece, part, top)]
 }
 
 #[cfg(test)]

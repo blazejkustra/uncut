@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use gpui::{Context, Entity, SharedString, Window};
+use gpui::{Context, Entity, Window};
 use uncut_model::Id;
 use uncut_protocol::{LineUpBySound, Refusal, SoundLineUp, VisionEdited, call};
 
@@ -14,13 +14,20 @@ use crate::timeline::plan::use_sound_of;
 const LISTENING: &str = "lining up by sound";
 
 impl SeenThings {
-    pub fn line_up(&mut self, items: Vec<Id>, window: &mut Window, cx: &mut Context<Self>) {
+    /// `sound`: the recording that is heard from then on.
+    pub fn line_up(
+        &mut self,
+        items: Vec<Id>,
+        sound: Option<Id>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(first) = items.first().cloned().filter(|_| self.lining_up.is_none()) else {
             return;
         };
         let asked = LineUpBySound {
             item_ids: items.clone(),
-            sound_id: None,
+            sound_id: sound,
         };
         let answer = call::<SoundLineUp>(&self.client, asked);
         self.waiting.insert(first.clone());
@@ -43,11 +50,6 @@ impl SeenThings {
                 .ok();
         })
         .detach();
-    }
-
-    /// Whether these are what was lined up last.
-    pub fn is_in_line(&self, items: &[Id]) -> bool {
-        self.in_line.len() == items.len() && items.iter().all(|id| self.in_line.contains(id))
     }
 
     /// The first of the selected items, while they are listened to.
@@ -77,10 +79,13 @@ impl SeenThings {
         cx.notify();
         let toast = match answer {
             Ok(edited) => edited.note.map(|note| {
-                self.in_line.clone_from(&items);
                 let toast = Toast::new(note).about(OF_EDIT);
-                match self.best_sound(&items, cx) {
-                    Some((name, run)) => toast.action(name, run),
+                match edited.best_sound.zip(self.session.upgrade()) {
+                    Some((best, session)) => {
+                        let name = format!("Use the sound of {}", best.name);
+                        let run = use_sound(&session, &cx.entity(), items, best.item_id);
+                        toast.action(name, run)
+                    }
                     None => toast,
                 }
             }),
@@ -93,26 +98,28 @@ impl SeenThings {
             }
         });
     }
-
-    /// Offers the sound that somebody most likely recorded for its quality.
-    fn best_sound(&self, items: &[Id], cx: &Context<Self>) -> Option<(SharedString, Run)> {
-        let session = self.session.upgrade()?;
-        let board = session.read(cx).kept_board()?;
-        let sounds = board.desk().sounds_to_use(items);
-        let best = sounds.into_iter().next().filter(|sound| !sound.is_used)?;
-        let name = format!("Use the sound of {}", best.name);
-        Some((name.into(), use_sound(&session, items.to_vec(), best.item)))
-    }
 }
 
-/// Only this one of the recordings is heard from then on.
-pub fn use_sound(session: &Entity<Session>, items: Vec<Id>, sound: Id) -> Run {
-    let session = session.clone();
+/// Only this one of the recordings is heard from then on. They are listened to first when it can't
+/// be told from the timeline which part of it belongs where.
+pub fn use_sound(
+    session: &Entity<Session>,
+    seen: &Entity<SeenThings>,
+    items: Vec<Id>,
+    sound: Id,
+) -> Run {
+    let (session, seen) = (session.clone(), seen.clone());
     Rc::new(move |window, cx| {
+        let Some(board) = session.read(cx).kept_board() else {
+            return;
+        };
+        if board.desk().is_out_of_line(&items, &sound) {
+            let (items, sound) = (items.clone(), sound.clone());
+            seen.update(cx, |seen, cx| seen.line_up(items, Some(sound), window, cx));
+            return;
+        }
         session.update(cx, |session, cx| {
-            if let Some(board) = session.kept_board() {
-                session.edit(use_sound_of(&board, &items, &sound), window, cx);
-            }
+            session.edit(use_sound_of(&board, &items, &sound), window, cx);
         });
     })
 }

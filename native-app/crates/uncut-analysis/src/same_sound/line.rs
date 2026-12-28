@@ -19,9 +19,14 @@ pub(super) struct Spot {
 
 impl Spot {
     /// The top of the curve through a peak and its neighbours.
-    pub fn between_moments(search: &Search, piece: &Piece, top: Peak) -> Self {
+    pub fn between_moments(
+        search: &Search,
+        piece: &Piece,
+        (from, to): (usize, usize),
+        top: Peak,
+    ) -> Self {
         let beside = |lag| {
-            let height = search.at(piece.from, piece.length, lag);
+            let height = search.at_part((from, to), lag);
             height.map_or(0.0, |height| height / piece.usual)
         };
         let (before, after) = (beside(top.lag - 1), beside(top.lag + 1));
@@ -32,7 +37,7 @@ impl Spot {
             0.0
         };
         Self {
-            at: piece.middle() / RATE,
+            at: (from + to) as f64 / 2.0 / RATE,
             lag: (top.lag as f64 + f64::from(past)) / RATE,
         }
     }

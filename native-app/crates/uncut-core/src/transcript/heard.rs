@@ -42,15 +42,18 @@ pub fn words_on_main<'a>(
     for item in &main.items {
         start += gap_of(item);
         if item.item_type == ItemType::Clip {
-            let part = parts.of(item).into_iter().find(|part| {
+            let has_words = |part: &Item| {
                 let media = part.media.as_deref();
-                media != item.media.as_deref()
-                    && media.is_some_and(|media| transcripts.contains_key(media))
-            });
-            match part {
-                Some(part) => {
-                    let part_start = starts.get(part.id.as_str()).copied().unwrap_or(start);
-                    sources.play(part, part_start, &item.id, &mut heard);
+                media.is_some_and(|media| transcripts.contains_key(media))
+            };
+            match parts.speaker(item, has_words) {
+                Some(speaker) => {
+                    for part in parts.of(item) {
+                        if part.media == speaker.media && part.mute == speaker.mute {
+                            let part_start = starts.get(part.id.as_str()).copied();
+                            sources.play(part, part_start.unwrap_or(start), &item.id, &mut heard);
+                        }
+                    }
                 }
                 None => sources.play(item, start, &item.id, &mut heard),
             }

@@ -1,20 +1,21 @@
 //! Which of several recordings is heard: the best one, and another where that one has nothing.
 
+use std::collections::{HashMap, HashSet};
+
 use indexmap::IndexMap;
 use uncut_compat::number::round;
 use uncut_model::{Frame, Id, Item, ItemType, Object, Op, SplitItem};
 
-use super::Recording;
-use crate::arrange::{link_set, taken_ids, unique_id, update_item};
-use crate::links::link_names;
+use super::pieces::{Host, Known, LEAST, Laid};
+use super::report::and_list;
+use super::{Recording, SameSounds, media_of};
+use crate::arrange::{taken_ids, unique_id, update_item};
 use crate::plan::desk::{Desk, Spot};
 use crate::plan::detach::DetachTo;
 use crate::plan::fields::Fields;
 use crate::plan::{Plan, Planned, Tracked};
 use crate::sound::sound_media;
 
-/// Shorter stretches with or without the good sound aren't worth a cut.
-const LEAST: Frame = 5.0;
 /// One sound goes over into another in so many seconds, and in one frame at least.
 const CROSSFADE: f64 = 0.02;
 
@@ -93,8 +94,6 @@ struct Parts<'a> {
     fallback: Vec<Spot<'a>>,
     /// What else is heard now.
     others: Vec<Spot<'a>>,
-    /// The clip that stays, when the good sound is another recording.
-    picture: Option<Spot<'a>>,
     holes: Vec<Hole>,
     fade: Frame,
 }
@@ -102,10 +101,13 @@ struct Parts<'a> {
 impl Parts<'_> {
     /// Where an item has to be cut so that each part of it is either heard or not.
     fn cuts(&self, spot: &Spot) -> Vec<Frame> {
-        let filled = self.holes.iter().map(|hole| hole.filled(self.fade));
-        let edges = filled.flat_map(|(from, to)| [from, to]);
-        let within = edges.filter(|edge| spot.start < *edge && *edge < spot.end());
-        within.collect()
+        let edges = self.holes.iter().flat_map(|hole| {
+            let (from, to) = hole.filled(self.fade);
+            [(hole.from, from), (hole.to, to)]
+        });
+        let is_within = |edge: Frame| spot.start < edge && edge < spot.end();
+        let within = edges.filter(|(hole, filled)| is_within(*hole) && is_within(*filled));
+        within.map(|(_, filled)| filled).collect()
     }
 
     /// Without the short fades of an earlier choice where the good sound goes on in the next piece.
@@ -136,28 +138,73 @@ impl Parts<'_> {
     }
 }
 
+/// Clips and what was lined up with them: the recordings that are linked to their pieces.
+pub(super) struct Cast<'a> {
+    pub hosts: Vec<Host<'a>>,
+    /// The recordings of the clips themselves.
+    pub owns: Vec<Recording<'a>>,
+    pub parties: Vec<Recording<'a>>,
+}
+
+impl Cast<'_> {
+    fn is_own(&self, media: &str) -> bool {
+        self.hosts.iter().any(|host| host.media == media)
+    }
+
+    fn has(&self, media: &str) -> bool {
+        self.is_own(media) || self.parties.iter().any(|it| it.media() == media)
+    }
+}
+
+const NOT_IN_LINE: &str = "Line them up by sound first.";
+
 impl Desk {
-    /// The recordings among these items that play at the same time. Those without a picture come
-    /// first, as somebody recorded them for their sound.
+    /// Nothing but what is linked to a clip takes part: music that plays meanwhile isn't touched.
+    pub(super) fn cast(&self, items: &[Id]) -> Cast<'_> {
+        let recordings = self.all_recordings(items);
+        let has_main = recordings.iter().any(Recording::is_on_main);
+        let mut hosts: Vec<Host> = Vec::new();
+        for it in recordings.iter().filter(|it| it.is_picture()) {
+            let is_first = it.is_on_main() || !has_main && hosts.is_empty();
+            let is_known = hosts.iter().any(|host| host.media == it.media());
+            if is_first && !is_known && it.lead.item.item_type == ItemType::Clip {
+                hosts.extend(self.host(&it.lead));
+            }
+        }
+        let (owns, others): (Vec<_>, Vec<_>) = recordings
+            .into_iter()
+            .partition(|it| hosts.iter().any(|host| host.media == it.media()));
+        let linked: HashSet<&str> = owns.iter().flat_map(|it| &it.linked_to).copied().collect();
+        let parties = others
+            .into_iter()
+            .filter(|it| linked.contains(it.media()) && !it.is_on_main());
+        let parties: Vec<_> = parties.collect();
+        hosts.retain(|host| {
+            let mut own = owns.iter().filter(|it| it.media() == host.media);
+            own.any(|own| parties.iter().any(|it| own.linked_to.contains(it.media())))
+        });
+        let owns = owns
+            .into_iter()
+            .filter(|it| hosts.iter().any(|host| host.media == it.media()));
+        Cast {
+            owns: owns.collect(),
+            hosts,
+            parties,
+        }
+    }
+
+    /// What was lined up with the clips among these items, and the first of the clips. Those
+    /// without a picture come first, as somebody recorded them for their sound.
     pub fn sounds_to_use(&self, items: &[Id]) -> Vec<SoundToUse> {
-        let takes = self.takes(items).unwrap_or_default();
-        let Some((stays, others)) = takes.split_first() else {
-            return Vec::new();
-        };
-        let at_the_same_time = others.iter().filter(|other| other.shares_time_with(stays));
+        let items = &self.with_all_pieces(items);
+        let cast = self.cast(items);
         let mut sounds: Vec<&Recording> = Vec::new();
-        for recording in at_the_same_time.chain([stays]) {
-            if !sounds
-                .iter()
-                .any(|known| known.media() == recording.media())
-            {
+        for recording in cast.parties.iter().chain(cast.owns.first()) {
+            if !sounds.iter().any(|it| it.media() == recording.media()) {
                 sounds.push(recording);
             }
         }
-        if sounds.len() < 2 {
-            return Vec::new();
-        }
-        sounds.sort_by_key(|it| it.lead.item.item_type == ItemType::Clip);
+        sounds.sort_by_key(|it| it.is_picture());
         let sound = |it: &Recording| SoundToUse {
             item: it.lead.item.id.clone(),
             name: self.name(&it.lead),
@@ -166,46 +213,57 @@ impl Desk {
         sounds.into_iter().map(sound).collect()
     }
 
-    /// The recordings of these items, also those that a link already joins.
-    fn takes(&self, items: &[Id]) -> Result<Vec<Recording<'_>>, String> {
-        let mut takes = Vec::new();
-        for recording in self.all_recordings(items)? {
-            let mut of_media: IndexMap<Option<&Id>, Vec<Spot>> = IndexMap::new();
-            for spot in recording.members {
-                let media = spot.item.media.as_ref();
-                of_media.entry(media).or_default().push(spot);
-            }
-            for members in of_media.into_values() {
-                let lead = self.lead(&members);
-                takes.extend(lead.map(|lead| Recording { lead, members }));
-            }
-        }
-        takes.sort_by_key(Recording::rank);
-        Ok(takes)
-    }
-
     fn is_heard_alone(&self, items: &[Id], good: &str) -> bool {
-        self.parts(items, good).is_ok_and(|parts| {
-            parts.fallback.iter().all(|it| parts.cuts(it).is_empty())
-                && self.changes(&parts).is_ok_and(|ops| ops.is_empty())
-        })
+        let cast = self.cast(items);
+        let laid = self.lay_good(&cast, good, None);
+        if !laid.is_ok_and(|laid| laid.ops.is_empty()) {
+            return false;
+        }
+        let parts = self.parts(&cast, good);
+        parts.fallback.iter().all(|it| parts.cuts(it).is_empty())
+            && self.changes(&parts).is_ok_and(|ops| ops.is_empty())
     }
 
-    /// One recording is heard and linked to the picture that stays, so that a cut goes through
-    /// both. The sound of the picture stays where the good one has nothing.
-    pub fn use_sound_of(&self, items: &[Id], sound: &str) -> Planned<Tracked> {
-        let all = self.takes(items)?;
-        let has_it = |it: &&Recording| it.members.iter().any(|it| it.item.id == sound);
-        let good = all.iter().find(has_it);
-        let good = good.ok_or("Use the sound of one of them.")?;
-        let name = self.name(&good.lead);
-        let mut items = items.to_vec();
+    /// Whether the sound doesn't go with every piece of the picture as they play now, so that they
+    /// have to be lined up again first.
+    pub fn is_out_of_line(&self, items: &[Id], sound: &str) -> bool {
+        let good = self.find(sound).map(|spot| media_of(&spot));
+        let cast = self.cast(&self.with_all_pieces(items));
+        good.is_some_and(|good| self.lay_good(&cast, good, None).is_err())
+    }
 
-        let mut ops = self.sounds_apart(&items, good.media())?;
-        let apart = Self::new(self.draft(&ops)?);
-        let cuts = apart.cut_at_holes(&mut items, good.media())?;
+    /// One recording is heard. It is cut along the pieces of the picture that stays, each linked
+    /// to its own part, so that every edit takes both. The sound of the picture stays where the
+    /// good one has nothing.
+    pub fn use_sound_of(&self, items: &[Id], sound: &str) -> Planned<Tracked> {
+        self.use_sound(items, sound, None)
+    }
+
+    pub(super) fn use_sound(
+        &self,
+        items: &[Id],
+        sound: &str,
+        heard: Option<&SameSounds>,
+    ) -> Planned<Tracked> {
+        let sound = self.find(sound).ok_or("Use the sound of one of them.")?;
+        let (name, good) = (self.name(&sound), media_of(&sound));
+        let mut items = self.with_all_pieces(items);
+        let cast = self.cast(&items);
+        if !cast.has(good) {
+            return Err(format!("{name} isn't lined up with them. {NOT_IN_LINE}"));
+        }
+
+        let laid = self.lay_good(&cast, good, heard)?;
+        let mut ops = laid.ops;
+        items.extend(laid.items);
+        let along = Self::new(self.draft(&ops)?);
+        let apart_ops = along.sounds_apart(&along.parts(&along.cast(&items), good))?;
+        let apart = Self::new(along.draft(&apart_ops)?);
+        ops.extend(apart_ops);
+        let cuts = apart.cut_at_holes(&mut items, good)?;
         let cut = Self::new(apart.draft(&cuts)?);
-        let parts = cut.parts(&items, good.media())?;
+        let now = cut.cast(&items);
+        let parts = cut.parts(&now, good);
         ops.extend(cuts);
         ops.extend(cut.changes(&parts)?);
         if ops.is_empty() {
@@ -213,34 +271,66 @@ impl Desk {
         }
         self.draft(&ops)?;
 
-        let mut note = format!("The film uses the sound of {name}.");
+        let mut notes = vec![format!("The film uses the sound of {name}.")];
         if let Some(places) = places_of(&parts) {
-            let other = self.name(&all[0].lead);
-            note.push_str(&format!(" The sound of {other} stays {places}."));
+            let names: Vec<_> = now.hosts.iter().map(|host| host.name.clone()).collect();
+            notes.push(format!("The sound of {} stays {places}.", and_list(&names)));
+        }
+        if !cast.is_own(good) && heard.is_none() {
+            notes.extend(now.hosts.iter().filter_map(|host| cut.skipped_note(host)));
         }
         Ok(Tracked {
             plan: Plan::new(ops, format!("Use the sound of {name}")),
-            note: Some(note),
+            note: Some(notes.join(" ")),
         })
     }
 
-    fn parts(&self, items: &[Id], good: &str) -> Result<Parts<'_>, String> {
-        let all = self.takes(items)?;
-        let stays = &all[0];
-        let is_heard = |spot: &Spot| sound_media(self.project(), spot.item).is_some();
-        let heard_of = |is_it: &dyn Fn(&str) -> bool| {
-            let recordings = all.iter().filter(|it| is_it(it.media()));
-            let members = recordings.flat_map(|it| &it.members);
-            let heard = members.filter(|spot| is_heard(spot)).copied();
-            heard.collect::<Vec<Spot>>()
+    /// The good sound along the clips. Nothing when it's their own.
+    fn lay_good(
+        &self,
+        cast: &Cast,
+        good: &str,
+        heard: Option<&SameSounds>,
+    ) -> Result<Laid, String> {
+        if cast.is_own(good) {
+            return Ok(Laid::default());
+        }
+        let sounds = cast.parties.iter().filter(|it| it.media() == good);
+        let sounds: Vec<_> = sounds.collect();
+        let mut with = HashMap::new();
+        for host in &cast.hosts {
+            if let Some(same) = heard.and_then(|heard| heard.between(host.media, good)) {
+                with.insert(host.media, same);
+                continue;
+            }
+            match self.known(&host.picture, &sounds) {
+                Known::Right(same) => drop(with.insert(host.media, same)),
+                Known::Nowhere => {}
+                Known::OutOfLine => return Err(NOT_IN_LINE.to_owned()),
+            }
+        }
+        let between = |host: &str, _: &str| with.get(host).copied();
+        let laid = self.lay_along(&cast.hosts, &sounds, &between)?;
+        if laid.media.is_empty() {
+            return Err(NOT_IN_LINE.to_owned());
+        }
+        Ok(laid)
+    }
+
+    fn parts<'a>(&self, cast: &Cast<'a>, good: &str) -> Parts<'a> {
+        let heard = |of: &[&Recording<'a>]| {
+            let members = of.iter().flat_map(|it| &it.members);
+            let heard = members.filter(|spot| sound_media(self.project(), spot.item).is_some());
+            heard.copied().collect::<Vec<Spot>>()
         };
-        let own = Some(stays.media()).filter(|media| *media != good);
-        let fallback = heard_of(&|media| own == Some(media));
-        let others = heard_of(&|media| media != good && own != Some(media));
-        let sounds = all.iter().filter(|it| it.media() == good);
-        let sounds: Vec<Spot> = sounds.flat_map(Recording::sounds).collect();
-        let clips = stays.members.iter().filter(|_| own.is_some());
-        let mut clips = clips.filter(|it| it.item.item_type == ItemType::Clip);
+        let owns: Vec<_> = cast.owns.iter().collect();
+        let (sounds, others): (Vec<_>, Vec<_>) =
+            cast.parties.iter().partition(|it| it.media() == good);
+        let (sounds, fallback) = match cast.is_own(good) {
+            true => (owns, Vec::new()),
+            false => (sounds, heard(&owns)),
+        };
+        let sounds: Vec<Spot> = sounds.into_iter().flat_map(Recording::sounds).collect();
         let span = |spot: &Spot| (spot.start, spot.end());
         let fade = round(CROSSFADE * self.fps()).max(1.0);
         let holes = holes(
@@ -248,19 +338,17 @@ impl Desk {
             sounds.iter().map(span).collect(),
             LEAST.max(2.0 * fade + 1.0),
         );
-        Ok(Parts {
-            picture: clips.next().copied(),
+        Parts {
             good: sounds,
             fallback,
-            others,
+            others: heard(&others),
             holes,
             fade,
-        })
+        }
     }
 
     /// A clip that is only heard in part gets its sound beside it, so that its picture stays whole.
-    fn sounds_apart(&self, items: &[Id], good: &str) -> Result<Vec<Op>, String> {
-        let parts = self.parts(items, good)?;
+    fn sounds_apart(&self, parts: &Parts) -> Result<Vec<Op>, String> {
         let clips = parts
             .fallback
             .iter()
@@ -278,7 +366,7 @@ impl Desk {
 
     /// `items` gets the new pieces too.
     fn cut_at_holes(&self, items: &mut Vec<Id>, good: &str) -> Result<Vec<Op>, String> {
-        let parts = self.parts(items, good)?;
+        let parts = self.parts(&self.cast(items), good);
         let mut taken = taken_ids(self.project());
         let mut ops = Vec::new();
         for spot in &parts.fallback {
@@ -315,8 +403,8 @@ impl Desk {
                 || muting(true),
                 |hole| {
                     let (from, to) = hole.filled(parts.fade);
-                    let begins = hole.is_after && spot.start == from;
-                    let ends = hole.is_before && spot.end() == to;
+                    let begins = hole.is_after && [from, hole.from].contains(&spot.start);
+                    let ends = hole.is_before && [to, hole.to].contains(&spot.end());
                     fades(spot.item, (begins, ends), parts.fade)
                 },
             );
@@ -333,35 +421,13 @@ impl Desk {
             change(&spot.item.id, fades(spot.item, (begins, ends), parts.fade));
             change(&spot.item.id, parts.healed(spot));
         }
-        let mut leaving = Vec::new();
-        if let Some(picture) = &parts.picture {
-            let joins = |it: &&Spot| it.start < picture.end() && picture.start < it.end();
-            let joining: Vec<Spot> = parts.good.iter().filter(joins).copied().collect();
-            for (item, set) in self.joined(picture, &joining) {
-                change(item, set);
-            }
-            let joining = joining.iter().map(|spot| spot.item.id.as_str());
-            leaving = self.unlink_left_alone(&joining.collect());
-        }
 
         let mut ops = Vec::new();
         for (item, set) in changes {
             self.editable(item)?;
             ops.extend(Plan::new(vec![update_item(item, set)], "").alone(item).ops);
         }
-        ops.extend(leaving);
         Ok(ops)
-    }
-
-    /// What links these sounds to a picture, by item.
-    fn joined<'a>(&self, picture: &Spot<'a>, sounds: &[Spot<'a>]) -> Vec<(&'a Id, Object)> {
-        let own = picture.item.link.as_ref().filter(|link| !link.is_empty());
-        let link = own.cloned();
-        let link = link.unwrap_or_else(|| unique_id("link", &mut link_names(self.project())));
-        let all = std::iter::once(picture).chain(sounds);
-        let outside = all.filter(|spot| spot.item.link.as_ref() != Some(&link));
-        let join = |spot: &Spot<'a>| (&spot.item.id, link_set(Some(&link), spot.item));
-        outside.map(join).collect()
     }
 }
 
@@ -414,4 +480,17 @@ fn fades(item: &Item, (begins, ends): (bool, bool), fade: Frame) -> Object {
             it.number("fadeOut", fade)
         })
         .into_object()
+}
+
+impl<'a> Recording<'a> {
+    /// Its items that are heard, or would be. A clip whose sound lies apart isn't among them.
+    fn sounds(&self) -> Vec<Spot<'a>> {
+        let is_sound = |it: &&Spot| it.item.item_type == ItemType::Audio;
+        let apart: Vec<_> = self.members.iter().filter(is_sound).copied().collect();
+        if apart.is_empty() {
+            vec![self.lead]
+        } else {
+            apart
+        }
+    }
 }

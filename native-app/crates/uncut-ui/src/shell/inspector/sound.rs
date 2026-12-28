@@ -1,6 +1,8 @@
 //! The sections of a sound, and of what its track does to every sound on it.
 
-use gpui::{AnyElement, App, IntoElement as _, ParentElement as _, Styled as _, div, px};
+use gpui::{
+    AnyElement, App, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px,
+};
 use serde_json::Value as Json;
 use uncut_protocol::{AnalysisPhase, AnalyzerName};
 
@@ -9,6 +11,7 @@ use super::section::Section;
 use crate::analyses::is_active as is_running;
 use crate::mixer::ducking;
 use crate::parts::{Button, Switch, words};
+use crate::seen::use_sound;
 use crate::theme;
 use crate::timeline::board::Lane;
 use crate::timeline::plan::{
@@ -37,9 +40,36 @@ impl Items<'_> {
                 },
             ),
         ];
+        rows.extend(self.sounds_to_choose(cx));
         rows.extend(self.beats(cx));
         rows.extend(self.detach());
         Section::new("Sound", rows)
+    }
+
+    /// The recordings that were lined up with it.
+    fn sounds_to_choose(&self, cx: &App) -> Vec<AnyElement> {
+        let selected = &self.models.session.read(cx).selected;
+        let sounds = self.board.desk().sounds_to_use(selected);
+        if sounds.is_empty() {
+            return Vec::new();
+        }
+        let buttons = sounds.into_iter().map(|sound| {
+            let (session, seen) = (&self.models.session, &self.models.seen);
+            let choose = use_sound(session, seen, selected.clone(), sound.item.clone());
+            Button::secondary(SharedString::from(sound.item), sound.name.clone())
+                .named(format!("Use the sound of {}", sound.name))
+                .height(theme::DENSE)
+                .on(sound.is_used)
+                .disabled(self.locked.clone())
+                .on_press(move |_, window, cx| choose(window, cx))
+        });
+        let buttons = div()
+            .flex()
+            .flex_wrap()
+            .gap(px(6.0))
+            .py(px(4.0))
+            .children(buttons);
+        vec![note("Use the sound of:"), buttons.into_any_element()]
     }
 
     /// The timeline snaps to beats once they are found.

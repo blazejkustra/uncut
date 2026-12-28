@@ -64,7 +64,16 @@ pub struct TrackedItem {
     pub item_id: String,
 }
 
+/// A recording that somebody most likely made for its sound.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BestSound {
+    pub item_id: String,
+    pub name: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct VisionEdited {
     pub summary: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -72,6 +81,9 @@ pub struct VisionEdited {
     /// True when somebody stopped it: nothing was changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopped: Option<bool>,
+    /// After recordings were lined up: the one to hear, when others are heard too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub best_sound: Option<BestSound>,
 }
 
 impl VisionEdited {

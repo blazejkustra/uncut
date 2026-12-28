@@ -6,6 +6,8 @@ use serde_json::Value;
 
 use crate::app::{App, middle};
 use crate::edits::{drop_on, edit};
+use crate::inspector::flip;
+use crate::properties::seek;
 use crate::real::{Place, clips, import, make};
 
 /// Noise that comes and goes like syllables, another one for every seed.
@@ -86,7 +88,7 @@ fn a_microphone_is_lined_up_with_the_camera_and_heard_instead_of_it() {
     assert_eq!([&mic["start"], &mic["duration"]], [75, 600], "{mic}");
 
     edit(&mut app, &place, |app| {
-        app.press("Use the sound of mic.wav");
+        flip(app, "Use the sound of mic.wav");
         app.until("it says so", |app| {
             app.says(
                 "The film uses the sound of mic.wav. \
@@ -107,4 +109,82 @@ fn a_microphone_is_lined_up_with_the_camera_and_heard_instead_of_it() {
     assert_eq!(sounds, expected);
     assert_eq!(camera[0]["link"], mic["link"]);
     assert!(mic["mute"].is_null() && mic["link"].is_string(), "{mic}");
+}
+
+/// Start, end and in point of what is heard of a file, all in the film's frames.
+fn heard(place: &Place, name: &str) -> Vec<[f64; 3]> {
+    let number = |item: &Value, key: &str| item[key].as_f64().unwrap_or(0.0);
+    let sounds = items(place, name).into_iter();
+    let sounds = sounds.filter(|item| item["type"] == "audio" && item["mute"] != true);
+    let mut heard: Vec<_> = sounds
+        .map(|item| {
+            let start = number(&item, "start");
+            [
+                start,
+                start + number(&item, "duration"),
+                number(&item, "in"),
+            ]
+        })
+        .collect();
+    heard.sort_by(|one, other| one[0].total_cmp(&other[0]));
+    heard
+}
+
+#[test]
+fn a_camera_that_was_cut_first_gets_the_good_sound_under_each_piece() {
+    let place = Place::new();
+    let files = ["camera.mp4", "mic.wav"].map(|name| place.path().join(name));
+    camera(&files[0]);
+    make(&["-f", "lavfi", "-i", &room(1, 0.0, 60.0)], &files[1]);
+    let mut app = place.open();
+    import(&mut app, &[&files[0]]);
+    app.press("Add camera.mp4 to the end of the main track");
+    app.until("on the timeline", |app| clips(app, "V1").len() == 1);
+    app.key("alt+cmd+3");
+    for time in ["10", "16"] {
+        seek(&mut app, time);
+        app.key("escape");
+        app.key("cmd+b");
+    }
+    app.until("three pieces", |app| clips(app, "V1").len() == 3);
+    let middle_piece = app.on_lane("V1", 400.0);
+    app.click(middle_piece);
+    app.key("shift+delete");
+    app.until("two pieces", |app| clips(app, "V1").len() == 2);
+    drop_on(&mut app, ("A1", 100.0), &files[1], false);
+    app.until("the microphone", |app| clips(app, "A2").len() == 1);
+    app.press("Fit the project");
+
+    edit(&mut app, &place, |app| {
+        let (camera, sound) = (app.on_lane("V1", 100.0), app.on_lane("A2", 1000.0));
+        app.click(camera);
+        app.click_with(sound, "shift");
+        app.right_click(sound);
+        choose(app, "Line up by sound");
+        app.until("it says so", |app| {
+            app.says(
+                "mic.wav is lined up with the 2 pieces of camera.mp4. \
+                 What it recorded besides was cut off.",
+            )
+        });
+        app.picture("pieces-lined-up");
+    });
+    edit(&mut app, &place, |app| {
+        flip(app, "Use the sound of mic.wav");
+        app.until("it says so", |app| {
+            app.says("The film uses the sound of mic.wav.")
+        });
+        app.picture("pieces-used");
+    });
+    assert_eq!(heard(&place, "camera.mp4"), Vec::<[f64; 3]>::new());
+    let mic = [[0.0, 300.0, 375.0], [300.0, 720.0, 855.0]];
+    assert_eq!(heard(&place, "mic.wav"), mic);
+
+    edit(&mut app, &place, |app| {
+        let first = app.on_lane("V1", 100.0);
+        app.click(first);
+        app.key("shift+delete");
+    });
+    app.picture("pieces-first-deleted");
+    assert_eq!(heard(&place, "mic.wav"), [[0.0, 420.0, 855.0]]);
 }

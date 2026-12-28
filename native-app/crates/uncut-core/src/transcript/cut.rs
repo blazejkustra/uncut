@@ -90,6 +90,8 @@ struct Source<'a> {
     speaker: &'a Item,
     /// What is cut: the same item, or the clip it belongs to.
     target: Spot<'a>,
+    /// So many frames later than the target the speaker starts.
+    later: Frame,
     /// The id that names it in the words to cut.
     owner: &'a str,
 }
@@ -138,23 +140,43 @@ impl Desk {
         let clips = self.spots().filter(Spot::is_main);
         let clips =
             clips.filter(|spot| spot.item.item_type == ItemType::Clip && is_asked(spot.item));
+        let plays = |item: &Item| item.media.as_deref() == Some(media);
         clips
-            .filter_map(|clip| {
-                let speaker = if clip.item.media.as_deref() == Some(media) {
-                    &**clip.item
-                } else {
-                    let parts = parts.of(clip.item);
-                    let mut parts = parts.into_iter();
-                    let part = parts.find(|part| part.media.as_deref() == Some(media))?;
-                    let start = self.find(&part.id).map(|part| part.start);
-                    (start == Some(clip.start)).then_some(part)?
+            .flat_map(|clip| {
+                let speakers = match plays(clip.item) {
+                    true => vec![clip],
+                    false => self.speakers_under(&clip, &parts, media),
                 };
-                Some(Source {
-                    speaker,
+                let source = move |speaker: Spot<'a>| Source {
+                    speaker: speaker.item,
                     target: clip,
+                    later: speaker.start - clip.start,
                     owner: &clip.item.id,
-                })
+                };
+                speakers.into_iter().map(source)
             })
+            .collect()
+    }
+
+    /// The parts of a recording under a clip: one that starts with it, or what was laid along it.
+    fn speakers_under<'a>(
+        &'a self,
+        clip: &Spot,
+        parts: &SoundParts<'a>,
+        media: &str,
+    ) -> Vec<Spot<'a>> {
+        let is_linked = |part: &Spot| part.item.link.is_some() && part.item.link == clip.item.link;
+        let parts = parts.of(clip.item).into_iter();
+        let parts = parts.filter(|part| part.media.as_deref() == Some(media));
+        let parts: Vec<_> = parts.filter_map(|part| self.find(&part.id)).collect();
+        let is_along = |part: &Spot| part.start >= clip.start && part.end() <= clip.end();
+        if parts.iter().all(|part| is_linked(part) && is_along(part)) {
+            return parts;
+        }
+        let first = parts.into_iter().next();
+        first
+            .filter(|part| part.start == clip.start)
+            .into_iter()
             .collect()
     }
 
@@ -180,6 +202,7 @@ impl Desk {
                 sources.push(Source {
                     speaker: spot.item,
                     target,
+                    later: 0.0,
                     owner: &spot.item.id,
                 });
             }
@@ -476,7 +499,7 @@ impl<'a> TextCutting<'a> {
         for span in found.spans {
             let (from, to) = local_range(speaker, span.from, span.to);
             if to > from {
-                ranges.push((from, to));
+                ranges.push(((from + source.later).max(0.0), to + source.later));
                 self.count(source, span, (from, to));
             } else if speaker.speed.unwrap_or(1.0) != 1.0 || speaker.speed_curve().is_some() {
                 let words = span.words.iter().copied();
@@ -484,9 +507,11 @@ impl<'a> TextCutting<'a> {
                 self.slow.extend(words);
             }
         }
-        let ranges = merged(ranges);
+        ranges.retain(|(from, to)| to > from);
+        let target = source.target.item.id.as_str();
+        ranges.extend(self.ranges.remove(target).into_iter().flatten());
         if !ranges.is_empty() {
-            self.ranges.insert(&source.target.item.id, ranges);
+            self.ranges.insert(target, merged(ranges));
         }
     }
 
@@ -508,7 +533,10 @@ impl<'a> TextCutting<'a> {
         entry.to = entry.to.max(media_to);
         entry.words.extend(span.words);
         entry.frames += to - from;
-        entry.clips.push(source.target.item.id.clone());
+        let target = &source.target.item.id;
+        if entry.clips.last() != Some(target) {
+            entry.clips.push(target.clone());
+        }
     }
 
     /// The stretches of the timeline that go.
@@ -572,8 +600,11 @@ impl<'a> TextCutting<'a> {
             ..Ops::default()
         };
         let targets = self.sources.iter().map(|source| source.target);
+        let mut done = HashSet::new();
         for target in targets.chain(followers.iter().copied()) {
-            if let Some(ranges) = self.ranges.get(target.item.id.as_str()) {
+            if done.insert(target.item.id.as_str())
+                && let Some(ranges) = self.ranges.get(target.item.id.as_str())
+            {
                 made.cut_item(&target, ranges, removed);
             }
         }

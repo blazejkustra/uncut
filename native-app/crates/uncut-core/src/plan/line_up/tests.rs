@@ -53,6 +53,19 @@ fn later(seconds: f64) -> SameSound {
     }
 }
 
+/// How these go with the camera.
+fn heard(others: &[(&str, SameSound)]) -> SameSounds {
+    let mut heard = SameSounds::default();
+    for (media, same) in others
+        .iter()
+        .copied()
+        .chain([("cam", SameSound::default())])
+    {
+        heard.add(media.to_owned(), "cam".to_owned(), same);
+    }
+    heard
+}
+
 fn after(desk: &Desk, plan: &Plan) -> Desk {
     Desk::new(desk.draft(&plan.ops).unwrap())
 }
@@ -69,16 +82,16 @@ fn at(track: &str, start: f64, from: f64) -> (String, f64, f64) {
 }
 
 #[test]
-fn everything_goes_to_where_its_sound_is_and_nothing_is_lost() {
+fn every_recording_goes_along_with_the_takes_on_main() {
     let desk = desk();
     let items = ids(&["one", "wide", "two", "mic"]);
     assert_eq!(desk.sounds_to_hear(&items).unwrap()[0], "cam");
     // The microphone began 30 s before the first take, the second camera 10 s after it, and the
     // second take 100 s after it.
-    let heard = HashMap::from([
-        ("mic".to_owned(), later(-30.0)),
-        ("wide".to_owned(), later(10.0)),
-        ("cam-2".to_owned(), later(100.0)),
+    let heard = heard(&[
+        ("mic", later(-30.0)),
+        ("wide", later(10.0)),
+        ("cam-2", later(100.0)),
     ]);
     let lined_up = desk.line_up(&items, &heard).unwrap();
     let now = after(&desk, &lined_up.plan);
@@ -87,14 +100,17 @@ fn everything_goes_to_where_its_sound_is_and_nothing_is_lost() {
     assert_eq!(place(&now, "mic"), at("Audio 2", 0.0, 35.0));
     assert_eq!(place(&now, "wide"), at("Video", 5.0, 0.0));
     assert_eq!(place(&now, "wide-sound"), at("Audio 3", 5.0, 0.0));
-    assert_eq!(place(&now, "two"), at("Main", 95.0, 0.0));
-    assert_eq!(place(&now, "two-sound"), at("Audio", 95.0, 0.0));
-    let note = lined_up.note.unwrap();
-    assert!(
-        note.starts_with("3 recordings are lined up with cam."),
-        "{note}"
+    assert_eq!(place(&now, "two"), at("Main", 50.0, 0.0));
+    assert_eq!(place(&now, "mic-1"), at("Audio 2", 50.0, 130.0));
+    assert_eq!(place(&now, "wide-1"), at("Video", 50.0, 90.0));
+    let mates: Vec<_> = now.mates("two").map(|mate| &*mate.item.id).collect();
+    assert_eq!(mates, ["wide-1", "wide-sound-1", "two-sound", "mic-1"]);
+    let last = now.spots().map(|spot| spot.end()).fold(0.0, f64::max);
+    assert_eq!(last, 110.0 * SECOND);
+    assert_eq!(
+        lined_up.note.unwrap(),
+        "2 recordings are lined up with cam and cam-2. What they recorded besides was cut off."
     );
-    assert!(note.contains("What mic heard before the timeline starts was cut off."));
 
     let again = now.line_up(&items, &heard).unwrap();
     assert!(again.plan.is_empty(), "{:?}", again.plan.ops);
@@ -103,10 +119,10 @@ fn everything_goes_to_where_its_sound_is_and_nothing_is_lost() {
 #[test]
 fn an_unsure_match_moves_nothing() {
     let desk = desk();
-    let refused = desk.line_up(&ids(&["one", "mic"]), &HashMap::new());
+    let refused = desk.line_up(&ids(&["one", "mic"]), &SameSounds::default());
     let why = "These two don't share a sound, so nothing was moved.";
     assert_eq!(refused.unwrap_err(), why);
-    let heard = HashMap::from([("mic".to_owned(), later(0.0))]);
+    let heard = heard(&[("mic", later(0.0))]);
     let some = desk.line_up(&ids(&["one", "wide", "mic"]), &heard).unwrap();
     assert!(
         some.note
@@ -120,25 +136,26 @@ fn an_unsure_match_moves_nothing() {
 }
 
 #[test]
-fn a_clock_that_runs_slow_is_made_up_for_until_the_end() {
-    let desk = desk();
+fn sounds_alone_are_shifted_whole_and_a_slow_clock_is_made_up_for() {
+    let mut project = desk().project().to_value();
+    project["tracks"][0]["items"] = json!([]);
+    project["tracks"][1]["items"] = json!([{ "id": "phone", "type": "audio", "media": "cam",
+        "start": 0, "duration": 60.0 * SECOND }]);
+    project["tracks"][2]["items"][0]["start"] = json!(10.0 * SECOND);
+    let desk = Desk::new(Arc::new(Project::from_value(project).unwrap()));
     let pace = 1.0 / 3600.0;
-    let heard = HashMap::from([("mic".to_owned(), SameSound { offset: 20.0, pace })]);
-    let lined_up = desk.line_up(&ids(&["one", "mic"]), &heard).unwrap();
+    let same = SameSound { offset: 20.0, pace };
+    let items = ids(&["phone", "mic"]);
+    let lined_up = desk.line_up(&items, &heard(&[("mic", same)])).unwrap();
     let now = after(&desk, &lined_up.plan);
-    let mic = now.find("mic").unwrap();
-    assert_eq!(mic.start, 15.0 * SECOND);
+    let (mic, phone) = (now.find("mic").unwrap(), now.find("phone").unwrap());
+    assert_eq!((mic.start, phone.start), (20.0 * SECOND, 0.0));
     let last = mic.item.source_frames(mic.item.duration) / SECOND;
-    let heard_at = mic.end() / SECOND + 5.0;
     assert!((last - 3600.0).abs() < 0.04, "{last}");
-    assert!(
-        (heard_at - heard["mic"].at(last)).abs() < 0.04,
-        "{heard_at}"
-    );
-    let note = lined_up.note.unwrap();
-    assert!(
-        note.contains("lost 1.00 s in 60 min, so its speed was adjusted."),
-        "{note}"
+    assert!((mic.end() / SECOND - same.at(last)).abs() < 0.04);
+    assert_eq!(
+        lined_up.note.unwrap(),
+        "mic is lined up with cam. The clock that recorded mic loses 0.17 s in 10 min, so its speed was adjusted."
     );
 }
 
@@ -146,16 +163,12 @@ fn a_clock_that_runs_slow_is_made_up_for_until_the_end() {
 fn the_good_sound_is_cut_with_the_picture() {
     let desk = desk();
     let items = ids(&["one", "mic"]);
-    let heard = HashMap::from([("mic".to_owned(), later(-30.0))]);
-    let names: Vec<_> = desk
-        .sounds_to_use(&items)
-        .into_iter()
-        .map(|sound| (sound.item, sound.is_used))
-        .collect();
-    assert_eq!(
-        names,
-        [("mic".to_owned(), false), ("one".to_owned(), false)]
-    );
+    let heard = heard(&[("mic", later(-30.0))]);
+    assert!(desk.sounds_to_use(&items).is_empty());
+    let lined_up = desk.line_up(&items, &heard).unwrap();
+    let sounds = after(&desk, &lined_up.plan).sounds_to_use(&items);
+    let names: Vec<_> = sounds.iter().map(|it| (&*it.name, it.is_used)).collect();
+    assert_eq!(names, [("mic", false), ("cam", false)]);
     let used = desk.line_up_and_use(&items, &heard, Some("mic")).unwrap();
     let now = after(&desk, &used.plan);
     let is_muted = |item: &str| now.find(item).unwrap().item.mute == Some(true);
@@ -176,7 +189,7 @@ fn with_pieces(pieces: &[(f64, f64)]) -> Desk {
     let mut project = desk().project().to_value();
     let piece = |(at, (start, end)): (usize, &(f64, f64))| {
         json!({ "id": format!("mic-{at}"), "type": "audio", "media": "mic", "start": start,
-            "in": start, "duration": end - start })
+            "in": start, "duration": end - start, "link": "one" })
     };
     let pieces: Vec<Value> = pieces.iter().enumerate().map(piece).collect();
     project["tracks"][2]["items"] = json!(pieces);

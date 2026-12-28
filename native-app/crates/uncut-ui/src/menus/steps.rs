@@ -107,7 +107,7 @@ pub fn line_up(on: &On, models: &Models, window: &mut Window, cx: &mut App) {
     let items = led(on, models, cx);
     models
         .seen
-        .update(cx, |seen, cx| seen.line_up(items, window, cx));
+        .update(cx, |seen, cx| seen.line_up(items, None, window, cx));
 }
 
 pub fn can_line_up(on: &On, models: &Models, cx: &App) -> Why {

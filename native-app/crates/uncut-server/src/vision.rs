@@ -11,7 +11,8 @@ use uncut_core::plan::{Desk as Planner, Look, Sighted, TrackAsk, Tracked};
 use uncut_media::Cancel;
 use uncut_model::{JsonField, Project};
 use uncut_protocol::{
-    Answer, LineUpBySound, PutBehind, Reframe, Refusal, SplitAtShots, TrackObject, VisionEdited,
+    Answer, BestSound, LineUpBySound, PutBehind, Reframe, Refusal, SplitAtShots, TrackObject,
+    VisionEdited,
 };
 
 use crate::copies::{Asking, Copies, NoCopy};
@@ -97,8 +98,14 @@ fn edit(core: &Arc<Core>, look: Look, meanwhile: &'static str) -> Answer<VisionE
         };
         let edited = core.project.ask(move |desk| {
             let mut planned = Err("nothing was planned".to_owned());
+            let mut best_sound = None;
             let plan = |project: &Arc<Project>, _: &Path| -> (Vec<Value>, String) {
-                planned = Planner::new(Arc::clone(project)).plan_seen(&look, &seen);
+                let desk = Planner::new(Arc::clone(project));
+                planned = desk.plan_seen(&look, &seen);
+                best_sound = planned
+                    .as_ref()
+                    .ok()
+                    .and_then(|tracked| best_sound_after(&desk, tracked, &look));
                 let plan = planned.as_ref().map(|tracked| &tracked.plan);
                 let ops = plan.map(|plan| plan.ops.iter().map(JsonField::to_value).collect());
                 (
@@ -118,9 +125,23 @@ fn edit(core: &Arc<Core>, look: Look, meanwhile: &'static str) -> Answer<VisionE
                 summary: plan.summary,
                 note,
                 stopped: None,
+                best_sound,
             })
         });
         edited.await
+    })
+}
+
+fn best_sound_after(desk: &Planner, tracked: &Tracked, look: &Look) -> Option<BestSound> {
+    let Look::LineUp { items, .. } = look else {
+        return None;
+    };
+    let after = Planner::new(desk.draft(&tracked.plan.ops).ok()?);
+    let best = after.sounds_to_use(items).into_iter().next();
+    let best = best.filter(|sound| !sound.is_used)?;
+    Some(BestSound {
+        item_id: best.item,
+        name: best.name,
     })
 }
 
