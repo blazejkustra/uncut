@@ -198,11 +198,25 @@ fn a_closed_tab_asks_and_ends_the_work_of_its_project() {
     app.until("the tabs", |app| app.says("Close Film"));
     app.picture("tab-works");
     let is_film = |app: &mut App| app.state()["project"]["name"] == "Film";
+    let is_harbour = |app: &mut App| app.state()["project"]["name"] == "Harbour";
     let was_film = is_film(&mut app);
     app.key("ctrl+tab");
     app.until("the other tab", |app| is_film(app) != was_film);
 
-    app.press("Close Film");
+    if was_film {
+        app.key("ctrl+tab");
+        app.until("the film", is_film);
+    }
+    app.press("Project");
+    app.press("Rename");
+    app.write("Harbour");
+    app.key("return");
+    app.until("the new name", |app| app.says("Close Harbour"));
+    app.key("ctrl+tab");
+    app.until("the other tab again", |app| !is_harbour(app));
+    app.picture("tab-renamed");
+
+    app.press("Close Harbour");
     app.until("the question", |app| app.says("Close this window?"));
     app.picture("tab-asks");
     app.press("Stop and close");

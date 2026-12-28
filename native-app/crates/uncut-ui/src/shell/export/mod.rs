@@ -291,6 +291,7 @@ impl ExportSheet {
         change(&mut self.choices);
         self.problem = None;
         self.lossy = None;
+        self.keep_choices(cx);
         self.refresh(cx);
         cx.notify();
     }
@@ -372,7 +373,6 @@ impl ExportSheet {
         self.is_asking = true;
         self.problem = None;
         self.lossy = None;
-        self.keep_choices(cx);
         let exports = self.models.exports.clone();
         exports.update(cx, |exports, cx| exports.remember(&self.folder, cx));
         let started = self

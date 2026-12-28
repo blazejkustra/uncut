@@ -9,7 +9,7 @@ use crate::app::App;
 use crate::captions::{find_file, item, make, on_captions, open_card, select};
 use crate::inspector::pick;
 use crate::studio::{named, ready};
-use crate::talk::Talk;
+use crate::talk::{Talk, count, word};
 
 const FIRST: &str = "Witamy w cichym porcie.";
 const SECOND: &str = "Łodzie odpływają codziennie o świcie.";
@@ -44,6 +44,9 @@ fn captions_are_translated_by_the_agent_changed_by_hand_and_written_in_every_lan
     app.until("the styles", |app| app.find("Karaoke").is_some());
     app.press("Karaoke");
     app.press("Translate the captions");
+    pick(&mut app, "Language to translate to, Polish", "Arabic");
+    pick(&mut app, "Language to translate to, Arabic", "German");
+    pick(&mut app, "Language to translate to, German", "Polish");
     pick(
         &mut app,
         "Where the translation shows, In the picture",
@@ -104,9 +107,55 @@ fn captions_are_translated_by_the_agent_changed_by_hand_and_written_in_every_lan
     app.click(languages);
     app.picture("export-languages-menu");
     app.key("escape");
+    app.key("escape");
+    app.press("Export");
     app.press("Write only the subtitles files");
     app.until("written", |app| app.state()["toast"].is_string());
     let written = |ending: &str| fs::read_to_string(find_file(&talk, &app, ending)).unwrap();
     assert!(written(".en.srt").contains("harbour"));
     assert!(written(".pl.srt").contains("Łodzie"));
+}
+
+#[test]
+fn a_card_that_lost_words_is_translated_again_alone() {
+    let work = json!([
+        [translate(&[("w0", FIRST), ("w7", SECOND)], Some("below"))],
+        [translate(&[("w7", "Łodzie odpływają codziennie.")], None)],
+    ]);
+    let talk = Talk::new().with_agents(&work);
+    let mut app = talk.read();
+    ready(&mut app);
+    make(&mut app);
+    select(&mut app);
+    app.press("Translate the captions");
+    app.press("Translate");
+    select(&mut app);
+    app.until("the translation", |app| {
+        polish(app).as_array().is_some_and(|it| it.len() == 2)
+    });
+    app.press("Remove fillers");
+    app.until("no filler", |app| count(app) == 11);
+    select(&mut app);
+    assert!(!app.says("1 original changed"));
+
+    let (from, to) = (word(&mut app, 8), word(&mut app, 9));
+    app.drag(from, to, "");
+    app.press("Cut the selected words");
+    app.until("the cut", |app| count(app) == 9);
+    select(&mut app);
+    app.until("the mark", |app| app.says("1 original changed"));
+    app.picture("original-cut");
+    app.press("Export");
+    pick(&mut app, "Subtitles file, None", ".srt");
+    assert!(app.says("One card of the Polish captions isn't up to date."));
+    app.picture("original-cut-export");
+    app.key("escape");
+
+    select(&mut app);
+    app.press("Translate the open cards");
+    app.until("the new translation", |app| {
+        polish(app)[1]["text"] == "Łodzie odpływają codziennie."
+    });
+    assert_eq!(polish(&mut app)[0]["text"], FIRST);
+    assert!(!app.says("1 original changed"));
 }

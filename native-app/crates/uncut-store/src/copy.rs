@@ -83,7 +83,10 @@ impl Projects {
         finish: impl FnOnce(&Path) -> io::Result<()>,
     ) -> Result<PathBuf, ProjectError> {
         let failed = |error| ProjectError::io(from, error);
-        let place = reserve(from, suffix).map_err(failed)?;
+        let project = json::parse(text).map_err(io::Error::other);
+        let project = project.map_err(failed)?;
+        let name = project["name"].as_str().unwrap_or_default();
+        let place = reserve(from, name, suffix).map_err(failed)?;
         let made = moved_text(text, from, &place)
             .and_then(|text| {
                 copy_files(from, &place.folder, Path::new(""))?;
@@ -117,13 +120,25 @@ fn in_a_name(label: &str) -> String {
     name
 }
 
+/// What a folder is named for a project of this name.
+fn as_folder(name: &str) -> String {
+    let is_refused = |letter: char| letter.is_control() || matches!(letter, '/' | '\\' | ':');
+    let name = name.replace(is_refused, "-");
+    let name = name.trim_matches(|letter: char| letter == '.' || letter.is_whitespace());
+    name.to_owned()
+}
+
 /// Makes `<name><suffix>.uncut` beside the project, or `<name><suffix> 2.uncut` and so on.
-fn reserve(from: &Path, suffix: &str) -> io::Result<Place> {
+fn reserve(from: &Path, name: &str, suffix: &str) -> io::Result<Place> {
     let parent = from.parent().unwrap_or(from);
-    let base = from.file_name().unwrap_or_default().to_string_lossy();
-    let base = base.strip_suffix(".uncut").unwrap_or(&base);
+    let own = from.file_name().unwrap_or_default().to_string_lossy();
+    let own = own.strip_suffix(".uncut").unwrap_or(&own);
+    let base = match as_folder(name) {
+        name if name.is_empty() => own.to_owned(),
+        name => name,
+    };
     let room = MAX_NAME_LENGTH - utf16_len(suffix) - format!(" {NAME_TRIES}").len();
-    let name = format!("{}{suffix}", first_units(base, room).trim_end());
+    let name = format!("{}{suffix}", first_units(&base, room).trim_end());
     for number in 1..=NAME_TRIES {
         let name = match number {
             1 => name.clone(),

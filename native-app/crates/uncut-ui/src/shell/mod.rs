@@ -291,6 +291,13 @@ impl Shell {
             cx.defer(move |cx| keep_panels(&desk, cx));
         })
         .detach();
+        cx.observe_in(&models.session, window, |this, _, window, cx| {
+            let is_renamed = this.models.session.read(cx).name() != window.window_title();
+            if is_renamed && this.is_open(cx) {
+                this.name_window(window, cx);
+            }
+        })
+        .detach();
         cx.subscribe_in(
             &models.desk,
             window,

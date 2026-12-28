@@ -94,11 +94,13 @@ fn a_copy_for_another_shape_opens_with_its_own_history() {
     let film = server.film(&mut client);
     add_titles(&mut client, &["a"]);
     fs::write(film.join("brief.md"), "the brief").unwrap();
+    let ops = json!([{ "op": "update_project", "set": { "name": "Day 1/2" } }]);
+    client.ok("project.edit", json!({ "ops": ops }));
     let format = json!({ "format": "9:16", "width": 1080, "height": 1920 });
     let copy = client.ok("project.copy", format);
-    let folder = server.work().join("Film 9x16.uncut");
+    let folder = server.work().join("Day 1-2 9x16.uncut");
     assert_eq!(copy["dir"], folder.display().to_string());
-    assert_eq!(copy["project"]["name"], "Film 9x16");
+    assert_eq!(copy["project"]["name"], "Day 1-2 9x16");
     assert_eq!(
         (titles(&copy), &copy["canUndo"]),
         (vec!["a".into()], &json!(false))
@@ -107,7 +109,7 @@ fn a_copy_for_another_shape_opens_with_its_own_history() {
         fs::read_to_string(folder.join("brief.md")).unwrap(),
         "the brief"
     );
-    assert_eq!(read_project(&film)["name"], "Film");
+    assert_eq!(read_project(&film)["name"], "Day 1/2");
 }
 
 #[test]

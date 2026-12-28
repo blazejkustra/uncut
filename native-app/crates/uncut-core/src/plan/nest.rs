@@ -30,9 +30,17 @@ impl Desk {
         };
         if let Some(free) = named.iter().find(|spot| !spot.is_main() && !is_led(spot)) {
             let name = item_name(self.project(), free.item);
-            return Err(format!(
-                "{name} isn't linked to these clips, so it can't go into the sequence."
-            ));
+            return Err(match free.item.item_type {
+                ItemType::Captions => {
+                    "Select the clips without the captions to nest them. The captions stay above the sequence and still follow its words.".to_owned()
+                }
+                ItemType::Clip | ItemType::Audio => format!(
+                    "Select the clips without {name} to nest them, or link it to one of them first, so that it goes along."
+                ),
+                _ => format!(
+                    "Select the clips without {name} to nest them. It stays above the sequence."
+                ),
+            });
         }
         for spot in &spots {
             spot.check_unlocked()?;
@@ -210,7 +218,9 @@ mod tests {
         };
         assert_eq!(refused(&["song"]), "Select clips on V1 to nest them.");
         assert!(refused(&["a", "c"]).contains("none is left out between them"));
-        assert!(refused(&["a", "song"]).contains("isn't linked to these clips"));
+        assert!(
+            refused(&["a", "song"]).starts_with("Select the clips without m to nest them, or link")
+        );
         let long = json!([{ "op": "update_item", "item": "s-a", "set": { "duration": 110 } }]);
         let long = Vec::from_value(long).unwrap();
         let apart = Desk::new(crate::edit::apply_unchecked(film.project(), &long).unwrap());

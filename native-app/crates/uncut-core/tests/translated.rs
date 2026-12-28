@@ -90,6 +90,12 @@ fn states(desk: &Desk) -> Vec<(String, TranslationState)> {
     cards.map(|card| (card.id, card.state)).collect()
 }
 
+fn open_cards(desk: &Desk) -> Vec<String> {
+    let states = states(desk).into_iter();
+    let open = states.filter(|(_, state)| *state != TranslationState::Done);
+    open.map(|(id, _)| id).collect()
+}
+
 fn play(desk: &Desk, items: Value) -> Desk {
     let mut project = desk.project().to_value();
     project["tracks"][1]["items"] = items;
@@ -162,6 +168,10 @@ fn a_translation_follows_the_cuts() {
     let desk = translated();
     let clip = |id: &str, from: f64, length: f64| json!({ "id": id, "type": "clip", "media": "talk", "in": from, "duration": length });
 
+    // Only the pause after the first sentence is gone.
+    let closer = play(&desk, json!([clip("a", 0.0, 75.0), clip("b", 95.0, 265.0)]));
+    assert_eq!(open_cards(&closer), [""; 0]);
+
     // The middle of the second sentence is gone: its card has the time that is left.
     let cut = play(
         &desk,
@@ -169,11 +179,18 @@ fn a_translation_follows_the_cuts() {
     );
     let cards = english(&cut, &captions(&cut)[0]);
     assert_eq!(said(&cards), ENGLISH.join(" "));
-    assert!(
-        states(&cut)
-            .iter()
-            .all(|(_, state)| *state == TranslationState::Done)
-    );
+    let [open] = &open_cards(&cut)[..] else {
+        panic!("one card to translate again");
+    };
+    let id = captions(&cut)[0].id.clone();
+    let texts = [(
+        open.clone(),
+        "First we record what isn't needed.".to_owned(),
+    )];
+    let plan = cut.translate_captions(&id, "en", None, &texts).unwrap();
+    let again = after(&cut, &plan.ops);
+    assert_eq!(open_cards(&again), [""; 0]);
+    assert_eq!(states(&again).len(), 3);
     let ends = cards.iter().map(|card| card.to).fold(0.0, f64::max);
     assert!(ends <= 290.0, "{ends}");
 
@@ -199,12 +216,7 @@ fn a_changed_word_marks_its_card_alone() {
         ..CaptionsEdit::default()
     };
     let desk = after(&desk, &desk.edit_captions(&id, &fix).unwrap().ops);
-    let changed = |desk: &Desk| -> Vec<String> {
-        let states = states(desk).into_iter();
-        let open = states.filter(|(_, state)| *state != TranslationState::Done);
-        open.map(|(id, _)| id).collect()
-    };
-    assert_eq!(changed(&desk), ["w0"]);
+    assert_eq!(open_cards(&desk), ["w0"]);
 
     let texts = [(
         "w0".to_owned(),
@@ -213,7 +225,7 @@ fn a_changed_word_marks_its_card_alone() {
     let plan = desk.translate_captions(&id, "en", None, &texts).unwrap();
     assert_eq!(plan.summary, "Change the English text of a caption");
     let desk = after(&desk, &plan.ops);
-    assert_eq!(changed(&desk), [""; 0]);
+    assert_eq!(open_cards(&desk), [""; 0]);
 }
 
 /// The words of a new transcript are others, but they are said at the same time.

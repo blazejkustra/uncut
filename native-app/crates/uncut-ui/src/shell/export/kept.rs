@@ -1,4 +1,4 @@
-//! What was chosen for the last export of a project is where its next one starts.
+//! What was chosen in the Export sheet of a project is there when it is opened again.
 
 use serde::{Deserialize, Serialize};
 use uncut_protocol::{ExportCodec, ExportEncoder, ExportLoudness, ExportQuality, SubtitleFormat};

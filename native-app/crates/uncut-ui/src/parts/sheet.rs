@@ -205,6 +205,12 @@ impl Popups {
         window.focused(cx)
     }
 
+    /// A menu may be larger than the panel that opened it.
+    fn is_on_menu(&self, at: Point<Pixels>, cx: &App) -> bool {
+        let menu = self.menu.as_ref();
+        menu.is_some_and(|menu| menu.view.read(cx).holds(at, cx))
+    }
+
     fn close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(menu) = self.menu.take() {
             if menu.view.read(cx).has_focus(window, cx) {
@@ -287,7 +293,11 @@ impl Popups {
             .occlude()
             .popover()
             .rounded(theme::RADIUS_BLOCK)
-            .on_mouse_down_out(cx.listener(|this, _, window, cx| this.close_panel(window, cx)))
+            .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                if !this.is_on_menu(event.position, cx) {
+                    this.close_panel(window, cx);
+                }
+            }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
                     cx.stop_propagation();
@@ -430,8 +440,7 @@ fn draw_menus(menu: &OpenMenu, window: &Window, cx: &mut Context<Popups>) -> Vec
         let body = div().child(view);
         let body = match depth {
             0 => body.on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                let holds = |menu: &OpenMenu| menu.view.read(cx).holds(event.position, cx);
-                if !this.menu.as_ref().is_some_and(holds) {
+                if !this.is_on_menu(event.position, cx) {
                     this.close_menu(window, cx);
                 }
             })),

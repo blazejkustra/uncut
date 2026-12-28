@@ -334,6 +334,10 @@ fn a_name_has_at_most_a_hundred_letters() {
         Some(true)
     );
     assert_eq!(app.state()["trouble"], Value::Null);
+    app.until("the name in the Window menu", |app| {
+        let menu = app.tell(json!({ "do": "windowMenu" }));
+        menu.as_array().unwrap().contains(&name)
+    });
 }
 
 fn recents(app: &mut App) -> Vec<String> {

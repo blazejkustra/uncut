@@ -31,7 +31,7 @@ const SECONDS_AFTER: f64 = 2.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TranslationState {
     Missing,
-    /// The words are others than those that were translated.
+    /// The words are others than those that were translated, or some of them were cut out.
     Changed,
     Done,
 }
@@ -340,17 +340,11 @@ impl<'a> SpokenLane<'a> {
     fn translated(&self, card: &CaptionTranslation) -> Option<TranslationCard> {
         let (from, to) = (card.from as usize, card.to as usize);
         let time = self.time_of(from..=to)?;
-        let without = card.without.as_deref().unwrap_or_default();
-        let without: HashSet<_> = without.iter().map(|word| *word as usize).collect();
-        let is_back = without
-            .iter()
-            .any(|word| self.heard.contains_key(word) && self.says(*word).is_some());
-        let is_same = self.original(from..=to, &without) == card.original;
-        let state = match is_same && !is_back {
+        let now = self.stored(from, to);
+        let state = match now.original == card.original {
             true => TranslationState::Done,
             false => TranslationState::Changed,
         };
-        let now = self.stored(from, to);
         Some(TranslationCard {
             id: format!("w{from}"),
             from: time.start,
@@ -359,11 +353,7 @@ impl<'a> SpokenLane<'a> {
             text: card.text.clone(),
             room: 0,
             state,
-            stored: if is_same && !is_back {
-                card.clone()
-            } else {
-                now
-            },
+            stored: now,
         })
     }
 
