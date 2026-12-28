@@ -3,12 +3,15 @@
 use std::path::PathBuf;
 
 use gpui::{
-    App, Context, ExternalPaths, FileDropEvent, IntoElement, MouseMoveEvent, ParentElement as _,
-    PlatformInput, Styled as _, Window, div, point, px,
+    App, ClipboardItem, Context, Entity, ExternalPaths, FileDropEvent, IntoElement, MouseMoveEvent,
+    ParentElement as _, PlatformInput, Styled as _, Window, div, point, px,
 };
 use uncut_protocol::Import;
 
+use super::welcome::Welcome;
 use super::{Shell, link};
+use crate::away::bring_footage;
+use crate::clipboard::files_of;
 use crate::desk::Models;
 use crate::host::{LinkDrag, WindowView};
 use crate::parts::{Look as _, words};
@@ -80,6 +83,36 @@ pub fn takes_files<E: gpui::InteractiveElement>(element: E, models: &Models) -> 
         };
         import_from_this_mac(&models, import, window, cx);
     })
+}
+
+/// Files that were copied in the Finder join the footage. False when there are none.
+pub fn paste_footage(
+    item: &ClipboardItem,
+    welcome: &Entity<Welcome>,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    let files = files_of(item);
+    if files.is_empty() {
+        return false;
+    }
+    let files = ExternalPaths(files.iter().map(Into::into).collect());
+    let welcome = welcome.clone();
+    window.defer(cx, move |window, cx| {
+        add_from_this_mac(&files, &welcome, window, cx)
+    });
+    true
+}
+
+pub fn add_from_this_mac(
+    files: &ExternalPaths,
+    welcome: &Entity<Welcome>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    bring_footage(files, window, cx, |files, window, cx| {
+        welcome.update(cx, |welcome, cx| welcome.add_footage(files, window, cx));
+    });
 }
 
 /// After a key GPUI takes nothing for hovered until the mouse moves, and files from another app

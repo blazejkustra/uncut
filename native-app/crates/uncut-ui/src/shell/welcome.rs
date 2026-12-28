@@ -6,10 +6,10 @@ use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, ExternalPaths,
-    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, PathPromptOptions, Render,
-    Role, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
-    StyledImage as _, Window, div, img, px,
+    AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _,
+    IntoElement, ObjectFit, ParentElement as _, PathPromptOptions, Render, Role, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, img,
+    px,
 };
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use jiff::ZonedDateTime;
@@ -20,6 +20,7 @@ use uncut_protocol::{
 
 use super::beginning::{Beginning, Begun, Wish};
 use super::chat::{chips_row, composer, file_chip, model_button, send_button};
+use super::dropping::paste_footage;
 pub use super::naming::short_path;
 use super::naming::{ratio, size_name};
 use super::new_project::{self, PRESETS};
@@ -27,7 +28,6 @@ use super::title_bar::drag_area;
 use crate::agent::{Chip, ChipKind};
 use crate::assets::Icon;
 use crate::away;
-use crate::clipboard::files_of;
 use crate::desk::{Models, Section};
 use crate::exports::{exporting, status_alone};
 use crate::number::clock;
@@ -863,36 +863,6 @@ fn thumbnail(card: Option<&Card>, width: f32, height: f32) -> gpui::Div {
                 .object_fit(ObjectFit::Cover)
                 .rounded(radius)
         }))
-}
-
-/// Files that were copied in the Finder join the footage. False when there are none.
-pub fn paste_footage(
-    item: &ClipboardItem,
-    welcome: &Entity<Welcome>,
-    window: &mut Window,
-    cx: &mut App,
-) -> bool {
-    let files = files_of(item);
-    if files.is_empty() {
-        return false;
-    }
-    let files = ExternalPaths(files.iter().map(Into::into).collect());
-    let welcome = welcome.clone();
-    window.defer(cx, move |window, cx| {
-        add_from_this_mac(&files, &welcome, window, cx)
-    });
-    true
-}
-
-pub fn add_from_this_mac(
-    files: &ExternalPaths,
-    welcome: &Entity<Welcome>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    away::bring_footage(files, window, cx, |files, window, cx| {
-        welcome.update(cx, |welcome, cx| welcome.add_footage(files, window, cx));
-    });
 }
 
 /// The agent that is ready, or what stands in its way.
