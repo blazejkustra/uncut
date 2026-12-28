@@ -12,7 +12,7 @@ A project that is open in Uncut is worked on there: turn on the switch in Settin
 
 /// Gives Uncut's tools to an agent like Claude Code or Codex, without Uncut's window.
 #[derive(Debug, Parser)]
-#[command(name = "uncut mcp", version, after_help = GUIDE)]
+#[command(name = "uncut mcp", bin_name = "uncut mcp", version, after_help = GUIDE)]
 pub(super) struct Arguments {
     /// The project to work on. Without it the agent chooses one with project_open
     #[arg(long)]
