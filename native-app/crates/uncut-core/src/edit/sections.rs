@@ -12,7 +12,7 @@ use uncut_model::{
 };
 
 use super::{Actor, EditError};
-use crate::captions::{Card, Cards};
+use crate::captions::{Card, cards_within};
 use crate::keys::{KeyProperty, curve_of};
 use crate::nesting::flatten_sequences;
 use crate::sound::GainCurve;
@@ -39,7 +39,7 @@ const NOT_CONTENT: [&str; 16] = [
 ];
 
 /// Fields of captions that are compared as the cards they make.
-const IN_CARDS: [&str; 4] = ["words", "edits", "breaks", "coversMain"];
+const IN_CARDS: [&str; 5] = ["source", "words", "edits", "breaks", "coversMain"];
 
 /// What an edit did to a section the user locked. Nobody may change what plays there, and an agent
 /// may neither unlock it nor change what it plays through.
@@ -67,8 +67,14 @@ pub(super) fn section_problem(
     }
     let (before, after) = (played_before, played_after);
     let fps = before.canvas.fps;
+    let with_old_speech = Project {
+        tracks: before.tracks.clone(),
+        ..Project::clone(&after)
+    };
     let changed = kept.iter().find(|section| {
-        content(&before, section.start, section.end) != content(&after, section.start, section.end)
+        let plays = |project, heard| content(project, heard, section.start, section.end);
+        let was = plays(&before, &before);
+        was != plays(&after, &after) && was != plays(&after, &with_old_speech)
     });
     if let Some(section) = changed {
         let message = format!(
@@ -153,7 +159,8 @@ struct Playing<'a> {
     cards: Vec<Card>,
 }
 
-fn playing(project: &Project, from: Frame, to: Frame) -> Vec<Playing<'_>> {
+/// `heard` is the project whose speech the captions show.
+fn playing<'a>(project: &'a Project, heard: &Project, from: Frame, to: Frame) -> Vec<Playing<'a>> {
     let starts = resolve_starts(&project.tracks);
     let mut playing = Vec::new();
     for track in &project.tracks {
@@ -163,7 +170,7 @@ fn playing(project: &Project, from: Frame, to: Frame) -> Vec<Playing<'_>> {
             let reach = transition.map_or(0.0, |transition| transition.duration);
             let is_outside = start - reach >= to || start + item.duration <= from;
             let cards = if item.item_type == ItemType::Captions {
-                cards_within(project, item, from, to)
+                cards_within(heard, item, from, to)
             } else {
                 Vec::new()
             };
@@ -180,18 +187,11 @@ fn playing(project: &Project, from: Frame, to: Frame) -> Vec<Playing<'_>> {
     playing
 }
 
-fn cards_within(project: &Project, item: &Item, from: Frame, to: Frame) -> Vec<Card> {
-    let cards = Cards::new(project, item);
-    let cards = cards.as_slice().iter();
-    cards
-        .filter(|card| card.from < to && card.to > from)
-        .cloned()
-        .collect()
-}
-
-/// What plays in the frames [from, to), as text: two equal ones play the same.
-fn content(project: &Project, from: Frame, to: Frame) -> String {
-    let mut playing = playing(project, from, to);
+/// What plays in the frames [from, to), as text: two equal ones play the same. Speech outside can
+/// group the words of captions anew, which is no change of theirs: with the speech from before an edit
+/// as `heard`, only what the edit did to the captions themselves counts.
+fn content(project: &Project, heard: &Project, from: Frame, to: Frame) -> String {
+    let mut playing = playing(project, heard, from, to);
     playing.sort_by(|a, b| {
         let begin = |playing: &Playing| playing.start.max(from);
         compare(&a.track.id, &b.track.id).then(begin(a).total_cmp(&begin(b)))
@@ -324,7 +324,7 @@ fn short(value: f64) -> f64 {
 /// What decides about the look and sound of the frames [from, to) outside the items there, as text:
 /// their tracks, which tracks are soloed, the files they play, and the settings of the project.
 fn context(project: &Project, from: Frame, to: Frame) -> String {
-    let playing = playing(project, from, to);
+    let playing = playing(project, project, from, to);
     let used: HashSet<&str> = playing.iter().map(|one| one.track.id.as_str()).collect();
     let media: HashSet<&str> = playing
         .iter()

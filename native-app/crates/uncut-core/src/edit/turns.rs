@@ -12,6 +12,7 @@ use super::loops::SharedLoops;
 use super::sections::section_problem;
 use super::stage::item_after;
 use super::{Actor, Base, EditError, apply_after, apply_edit};
+use crate::captions::with_kept_cards;
 
 /// The author of what the user did.
 pub const USER: &str = "user";
@@ -187,6 +188,8 @@ fn without(
         let applied = apply_after(&mut loops, base, &edit.ops, edit.actor(), modules);
         project = applied.map_err(|error| TurnError::Depends(dependency(edit, what, &error)))?;
     }
+    let project = with_kept_cards(current, project);
+    let project = project.map_err(|error| TurnError::Refused(error.message))?;
     let changed = section_problem(current, &project, Actor::User);
     let changed = changed.map_err(|error| TurnError::Refused(error.message))?;
     if changed.is_some() {

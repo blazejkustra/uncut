@@ -38,7 +38,7 @@ use draft::{Draft, Halt};
 use loops::SharedLoops;
 use notes::with_following_notes;
 
-use crate::captions::with_covering_captions;
+use crate::captions::{with_covering_captions, with_kept_cards};
 
 const MAX_NAME_LENGTH: usize = 100;
 
@@ -119,16 +119,19 @@ fn apply_after(
         (Ok(after), Base::Unchecked(_)) => Arc::new(after),
         (Err(value), _) => return Err(invalid(validate_project(&value, modules))),
     };
-    let problems = match base {
+    let (after, problems) = match base {
         Base::Project(before) => {
             check_locks(before, &after, actor)?;
-            validate_change(before, &after, modules)
+            let after = with_kept_cards(before, after)?;
+            let problems = validate_change(before, &after, modules);
+            (after, problems)
         }
         Base::Unchecked(value) => {
             if let Ok(before) = Project::from_value(value.clone()) {
                 check_locks(&Arc::new(before), &after, actor)?;
             }
-            validate_project(&after.to_value(), modules)
+            let problems = validate_project(&after.to_value(), modules);
+            (after, problems)
         }
     };
     if problems.is_empty() {
@@ -160,7 +163,7 @@ pub(crate) fn apply_unchecked_by(
     let after = draft.finish().map_err(|_| unreadable())?;
     let after = following(before, after);
     check_locks(before, &after, actor)?;
-    Ok(after)
+    with_kept_cards(before, after)
 }
 
 /// The project with what the app itself keeps in place after an edit.

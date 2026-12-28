@@ -58,7 +58,7 @@ pub struct CardWord {
 
 /// The cards of a captions item, in timeline order.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Cards(Vec<Card>);
+pub struct Cards(pub(super) Vec<Card>);
 
 impl Cards {
     pub fn new(project: &Project, item: &Item) -> Self {

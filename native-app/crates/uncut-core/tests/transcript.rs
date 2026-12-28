@@ -440,3 +440,51 @@ fn split_captions_have_the_words_of_each_half_and_are_joined_when_remade() {
     assert_eq!((lane.duration, lane.covers_main), (300.0, Some(true)));
     assert!(texts(&joined, lane)[0].1.starts_with("Hello hm"));
 }
+
+/// A talk without a pause or a full stop, captioned, whose first 60 frames are locked.
+fn locked_talk() -> Desk {
+    let words = (0..30).map(|index| {
+        let start = f64::from(index) * 0.3;
+        json!({ "text": format!("word{index}"), "start": start, "end": start + 0.3 })
+    });
+    let words: Vec<_> = words.collect();
+    let found = json!({ "hasAudio": true, "language": "en", "seconds": 10, "words": words });
+    let speech = Speech::of(Transcript::from_analysis(&found).unwrap());
+    let request = CaptionsRequest::new("one".to_owned());
+    let made = desk().make_captions(&speech, &request).unwrap();
+    let mut project = after(&desk(), &made.plan.ops).project().to_value();
+    project["sections"] = json!([{ "id": "kept", "start": 0, "end": 60, "state": "locked" }]);
+    Desk::new(Arc::new(Project::from_value(project).unwrap()))
+}
+
+fn locked_texts(desk: &Desk) -> Vec<(f64, String)> {
+    let cards = texts(desk, &captions(desk)[0]).into_iter();
+    cards.filter(|(from, _)| *from < 60.0).collect()
+}
+
+#[test]
+fn speech_around_a_locked_section_changes_and_its_cards_stay() {
+    let desk = locked_talk();
+    let shown = locked_texts(&desk);
+    for frames in [-40.0, 13.0, 31.0, 54.0, 90.0] {
+        let trim = desk.trim("a", Edge::End, frames, None).unwrap();
+        let trimmed = after(&desk, &trim.plan.ops);
+        assert_eq!(locked_texts(&trimmed), shown, "{frames}");
+        let back = trimmed.trim("a", Edge::End, -frames, None).unwrap();
+        let back = after(&trimmed, &back.plan.ops);
+        assert_eq!(locked_texts(&back), shown, "{frames} and back");
+    }
+    let to_the_section = desk.trim("a", Edge::End, -89.0, None).unwrap();
+    assert!(desk.draft(&to_the_section.plan.ops).is_ok());
+
+    let lane = captions(&desk).remove(0);
+    let edit = CaptionsEdit {
+        words: vec![WordFix {
+            index: 1.0,
+            text: Some("other".to_owned()),
+        }],
+        ..CaptionsEdit::default()
+    };
+    let fix = desk.edit_captions(&lane.id, &edit).unwrap();
+    assert!(desk.draft(&fix.ops).is_err());
+}

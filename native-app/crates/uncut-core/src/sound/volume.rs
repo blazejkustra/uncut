@@ -175,3 +175,43 @@ impl Volume {
         (before(self.rise), before(self.fall))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use uncut_model::{JsonField, Project};
+
+    use crate::Timeline;
+
+    /// Whether a sound linked to the first of two clips goes on 5 frames after their cut, in the
+    /// middle of a crossfade of 20 frames, when its file has these frames.
+    fn sounds_past_the_cut(frames: u32) -> bool {
+        let file = |id: &str, frames: u32| {
+            json!({ "id": id, "kind": "video", "name": "a.mp4", "path": "a.mp4",
+                    "probe": { "frames": frames, "fps": 30, "hasAudio": true } })
+        };
+        let project = json!({
+            "format": "uncut/0", "name": "Film", "media": [file("m", 400), file("s", frames)],
+            "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+            "tracks": [
+                { "id": "main", "kind": "video", "role": "main", "name": "Main", "items": [
+                    { "id": "one", "type": "clip", "media": "m", "in": 0, "duration": 100,
+                      "link": "take", "mute": true },
+                    { "id": "two", "type": "clip", "media": "m", "in": 200, "duration": 100,
+                      "transitionIn": { "module": "transition.crossfade", "duration": 20 } }] },
+                { "id": "mic", "kind": "audio", "name": "Mic", "items": [
+                    { "id": "said", "type": "audio", "media": "s", "in": 0, "start": 0,
+                      "duration": 100, "link": "take" }] },
+            ],
+        });
+        let timeline = Timeline::new(&Project::from_value(project).unwrap().into());
+        let heard = timeline.audible_at(105.0, &Default::default());
+        heard.iter().any(|sound| sound.item.id == "said")
+    }
+
+    #[test]
+    fn a_linked_sound_crosses_a_cut_only_as_far_as_its_file_goes() {
+        assert!(sounds_past_the_cut(110));
+        assert!(!sounds_past_the_cut(109));
+    }
+}

@@ -625,6 +625,17 @@ fn a_moved_clip_makes_room_for_its_sound() {
 }
 
 #[test]
+fn a_longer_sound_moves_the_later_clip_and_its_sound() {
+    let mut before = Project::clone(&crowded(noise(300), &[]));
+    before.tracks.rotate_right(1);
+    let before = Arc::new(before);
+    let trim = TrimItem::new("sound-0".into(), Edge::End, -50.0);
+    let after = Desk::new(made(&before, &[trim.into()]).unwrap());
+    let now = ["clip-0", "clip-1", "sound-1"].map(|id| span(&after, id));
+    assert_eq!(now, [(0.0, 150.0), (150.0, 250.0), (150.0, 250.0)]);
+}
+
+#[test]
 fn a_sound_laid_over_another_by_the_edit_itself_is_refused() {
     let before = crowded(noise(110), &[]);
     let ops = [TrimItem::new("sound-0".into(), Edge::End, -50.0).into()];
