@@ -15,7 +15,7 @@ use uncut_protocol::{
 use crate::exports::file_name;
 use crate::left_out;
 use crate::parts::{Popups, Toast};
-use crate::session::Session;
+use crate::session::{OF_EDIT, Session};
 
 const CAUSE: &str = "imports";
 
@@ -180,7 +180,8 @@ impl Imports {
             }
             let note = job.result.as_ref().and_then(|result| result.note.clone());
             if let Some(note) = note {
-                Popups::toast(Toast::new(note).of(&job.project_dir), window, cx);
+                let toast = Toast::new(note).of(&job.project_dir).about(OF_EDIT);
+                Popups::toast(toast, window, cx);
             }
             if let Some(toast) = outcome(job) {
                 Popups::toast(toast, window, cx);

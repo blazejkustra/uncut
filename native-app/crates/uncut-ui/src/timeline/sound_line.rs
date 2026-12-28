@@ -192,7 +192,7 @@ impl Hold {
     }
 }
 
-/// A key where the line was clicked, at the volume it has there.
+/// A key at a place of the line, at the volume it has there.
 pub fn add_key(board: &Board, id: &str, frame: f64) -> Planned {
     let clip = board
         .clip(id)
@@ -286,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn a_click_adds_a_key_and_a_drag_moves_it() {
+    fn a_key_on_the_line_is_moved_by_a_drag() {
         let board = sample();
         let (lane, clip) = voice(&board);
         let body = body(&clip_box(ROW, &SCALE, clip.start, clip.duration));

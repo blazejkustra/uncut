@@ -35,7 +35,7 @@ fn voice(place: &Place) -> std::path::PathBuf {
     path
 }
 
-fn drop_on(app: &mut App, (lane, frame): (&str, f64), file: &Path, hovers: bool) {
+pub fn drop_on(app: &mut App, (lane, frame): (&str, f64), file: &Path, hovers: bool) {
     let at = app.on_lane(lane, frame);
     app.tell(json!({ "do": "drop", "x": at.0, "y": at.1, "paths": [file], "hovers": hovers }));
 }

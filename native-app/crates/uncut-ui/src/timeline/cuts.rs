@@ -15,7 +15,7 @@ use super::overlay::Overlay;
 use super::paint::shaped;
 use super::plan::{Planned, transition_of, trim_to_fit};
 use crate::parts::{Popups, Run, Toast};
-use crate::session::Session;
+use crate::session::{OF_EDIT, Session};
 use crate::theme;
 
 /// A short one is still wide enough to take hold of, though it is drawn as long as it is.
@@ -181,7 +181,9 @@ pub fn put_on_cut(
             }
         });
     });
-    let toast = Toast::new(problem).action("Trim to fit", trim);
+    let toast = Toast::new(problem)
+        .about(OF_EDIT)
+        .action("Trim to fit", trim);
     window.defer(cx, move |window, cx| {
         Popups::toast(toast, window, cx);
     });

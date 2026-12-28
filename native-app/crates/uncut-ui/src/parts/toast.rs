@@ -71,7 +71,7 @@ impl Toast {
         self
     }
 
-    /// What it is about, for `Popups::settle` once that is no longer so.
+    /// What it is about, for `Popups::settle` and `Popups::close_about`.
     pub fn about(mut self, cause: impl Into<SharedString>) -> Self {
         self.about = Some(cause.into());
         self
@@ -161,6 +161,13 @@ impl Toasts {
         if let Some(toast) = self.shown.as_ref().filter(|it| is_about(it)) {
             let seen = self.since.map_or(Duration::ZERO, |since| since.elapsed());
             self.leave_after(time_for(&toast.text).saturating_sub(seen), cx);
+        }
+    }
+
+    pub fn close_about(&mut self, cause: &str, cx: &mut Context<Self>) {
+        let about = self.shown.as_ref().and_then(|toast| toast.about.as_ref());
+        if about.is_some_and(|about| about == cause) {
+            self.close(cx);
         }
     }
 

@@ -7,7 +7,7 @@ use uncut_model::{Frame, Id, Item, ItemType, MoveItem, Op};
 use super::desk::{Desk, Spot, try_sentence};
 use super::fields::Fields;
 use super::{Plan, Planned};
-use crate::arrange::{link_set, unique_id, update_item};
+use crate::arrange::{link_set, solo_items, unique_id, update_item};
 use crate::links::{can_drift, link_names};
 use crate::words::item_label;
 
@@ -122,8 +122,55 @@ impl Desk {
                 && speed(mate.item) == own_speed
         });
         let mate = mates.min_by_key(|mate| mate.item.item_type == spot.item.item_type)?;
-        let offset = |spot: &Spot| spot.start - spot.item.in_frame.unwrap_or(0.0) / own_speed;
         Some(round(offset(&spot) - offset(&mate)))
+    }
+
+    /// Refuses an edit that moves an item off what it's linked to, because that is locked and can't go
+    /// along. An item that the edit sets apart may go.
+    pub fn check_locked_mates(&self, ops: &[Op]) -> Result<(), String> {
+        let is_held = |spot: &Spot| spot.is_locked() && self.is_linked(&spot.item.id);
+        let held: Vec<_> = self.spots().filter(is_held).collect();
+        if held.is_empty() {
+            return Ok(());
+        }
+        let Ok(after) = self.draft(ops) else {
+            return Ok(());
+        };
+        let after = Self::new(after);
+        let apart: HashSet<_> = solo_items(ops).collect();
+        let is_led = |mate: &Spot| !mate.is_locked() && !apart.contains(mate.item.id.as_str());
+        for spot in held {
+            let mut mates = self.mates(&spot.item.id).filter(is_led);
+            if mates.any(|mate| self.leaves(&mate, &spot, &after)) {
+                spot.check_unlocked()?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether an item plays at another moment of the one that it's linked to.
+    fn leaves(&self, item: &Spot, from: &Spot, after: &Self) -> bool {
+        let ids = [item, from].map(|spot| spot.item.id.as_str());
+        let [Some(item_now), Some(from_now)] = ids.map(|id| after.find(id)) else {
+            return false;
+        };
+        let stays_linked = after.mates(ids[0]).any(|mate| mate.item.id == ids[1]);
+        if !stays_linked || item_now.item.media != item.item.media {
+            return false;
+        }
+        if !self.plays_a_time(item) {
+            return item_now.start != item.start && item_now.end() != item.end();
+        }
+        let pace = |spot: &Spot| {
+            let item = spot.item;
+            (item.speed, item.speed_keys.clone(), item.is_reversed())
+        };
+        if pace(item) != pace(&item_now) {
+            return true;
+        }
+        let lag = |one: &Spot, other: &Spot| offset(one) - offset(other);
+        let now = lag(&item_now, &from_now);
+        (now - lag(item, from)).abs() >= 1.0 && now.abs() >= 1.0
     }
 
     /// Moves a linked item so that it plays the same moment as its mate again. The one on the main
@@ -167,6 +214,11 @@ impl Desk {
         })?;
         Ok(Plan::new(ops, format!("Move {} into sync", target.item.id)))
     }
+}
+
+/// Where the media of an item would start.
+fn offset(spot: &Spot) -> Frame {
+    spot.start - spot.item.in_frame.unwrap_or(0.0) / spot.item.speed.unwrap_or(1.0)
 }
 
 fn unlink_op(item: &Item) -> Option<Op> {

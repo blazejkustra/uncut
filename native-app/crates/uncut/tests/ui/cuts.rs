@@ -78,12 +78,13 @@ fn the_volume_line_moves_and_takes_keys() {
     app.wait();
     assert_eq!(gain(&mut app), -6.0);
 
-    app.click(At(at.0, down + f64::from(line.unwrap())));
+    let line = At(at.0, down + f64::from(line.unwrap()));
+    app.click(line);
     app.wait();
-    assert!(
-        !app.state()["item"]["gainKeys"].is_null(),
-        "a click adds a key"
-    );
+    assert!(app.state()["item"]["gainKeys"].is_null());
+    app.click_with(line, "alt");
+    app.wait();
+    assert!(!app.state()["item"]["gainKeys"].is_null());
 }
 
 #[test]

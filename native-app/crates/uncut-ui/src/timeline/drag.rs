@@ -76,6 +76,8 @@ pub struct Drag {
     pub is_real: bool,
     /// What a release without a drag selects, when the press left the selection for later.
     pub picks: Option<(Id, Pick)>,
+    /// Without a drag it adds a volume key where the press was.
+    pub adds_key: bool,
     snap: Option<Snap>,
     pub plan: Option<Planned>,
 }
@@ -140,6 +142,7 @@ impl Drag {
             last: pointer,
             is_real: false,
             picks: None,
+            adds_key: false,
             snap,
             plan: None,
         }

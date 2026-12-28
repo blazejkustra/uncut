@@ -27,7 +27,7 @@ use uncut_protocol::{Import, MediaImport, call};
 use super::board::{Board, Clip};
 use super::drag::{Drag, Kind};
 use super::element_rows::ElementRows;
-use super::geometry::{Edge, Rows, Scale, Target, target_at};
+use super::geometry::{Edge, Rows, Scale, Target};
 use super::heard::{Heard, beats_at};
 use super::incoming::{EffectDrag, Incoming, MediaDrag, NewDrag, SoundDrag, What};
 use super::key_lanes::KeyLanes;
@@ -48,6 +48,7 @@ use crate::stage::{PickedKey, Tool};
 use crate::stills::Stills;
 use crate::theme;
 use blade::Cut;
+use holds::is_key_press;
 
 /// Within this distance of an edge a drag scrolls the lanes.
 const SCROLL_ZONE: f32 = 28.0;
@@ -151,11 +152,6 @@ impl Lanes {
         (inside.x.into(), f32::from(inside.y) + down)
     }
 
-    fn target(&self, at: Point<Pixels>, board: &Board, cx: &App) -> Target {
-        let (x, y) = self.local(at, cx);
-        target_at(board, &self.rows(board, cx), &self.scale(cx), x, y)
-    }
-
     fn content(&self, at: Point<Pixels>, cx: &App) -> (f64, f32) {
         let (x, y) = self.local(at, cx);
         (f64::from(x) + self.scale(cx).scroll, y)
@@ -212,6 +208,7 @@ impl Lanes {
                 .stage
                 .update(cx, |stage, cx| stage.pick_key(None, cx));
         }
+        let adds_key = is_key_press(&target, &modifiers);
         match target {
             Target::Drift { lane, clip } if tool == Tool::Select => {
                 let id = board.lanes[lane].clips[clip].item.id.clone();
@@ -259,7 +256,7 @@ impl Lanes {
                 if event.click_count == 2 {
                     self.go_to_card(&board, &id, event.position, cx);
                 }
-                self.press_clip(&board, id, event, solo, cx);
+                self.press_clip(&board, id, event, (solo, adds_key), cx);
             }
             Target::Trim { lane, clip, edge } => {
                 let clip = &board.lanes[lane].clips[clip];
@@ -327,7 +324,7 @@ impl Lanes {
         board: &Board,
         id: Id,
         event: &MouseDownEvent,
-        solo: bool,
+        (solo, adds_key): (bool, bool),
         cx: &mut Context<Self>,
     ) {
         let session = self.models.session.clone();
@@ -360,6 +357,7 @@ impl Lanes {
         };
         let mut drag = Drag::new(kind, from, event.position, snap);
         drag.picks = waits.then_some((id, how));
+        drag.adds_key = adds_key;
         self.drag = Some(drag);
     }
 
@@ -368,6 +366,7 @@ impl Lanes {
         let Some(board) = self.board(cx) else { return };
         let (rows, scale) = (self.rows(&board, cx), self.scale(cx));
         let linking = self.models.stage.read(cx).linking;
+        let is_alone = self.models.session.read(cx).is_alone();
         let Some(drag) = &mut self.drag else { return };
         (drag.last, drag.pointer) = (drag.pointer, event.position);
         if drag.is_pan() {
@@ -389,7 +388,9 @@ impl Lanes {
                 .session
                 .update(cx, |session, cx| session.set_selection(ids, cx));
         } else {
-            drag.plan = drag.plan_for(&board, &rows, &scale, &event.modifiers, linking);
+            let mates = linking && !is_alone;
+            let planned = drag.plan_for(&board, &rows, &scale, &event.modifiers, mates);
+            drag.plan = planned.map(|plan| plan?.with_locked_mates(&board));
             let plan = drag.good_plan();
             self.models
                 .session
@@ -465,13 +466,17 @@ impl Lanes {
             }
             return;
         }
+        if drag.adds_key {
+            self.add_volume_key(window, cx);
+            return;
+        }
         if let Some((id, how)) = &drag.picks {
             let solo = event.modifiers.alt || !self.models.stage.read(cx).linking;
             session.update(cx, |session, cx| session.select(id, *how, solo, cx));
         }
         match &drag.kind {
             Kind::Marquee { .. } => self.click_space(event, cx),
-            Kind::Sound(hold) => self.click_sound(hold, window, cx),
+            Kind::Sound(hold) => self.click_sound(hold, cx),
             Kind::Trim { id, edge } => {
                 if let Some(board) = self.board(cx) {
                     self.click_edge(&board, id, *edge, cx);

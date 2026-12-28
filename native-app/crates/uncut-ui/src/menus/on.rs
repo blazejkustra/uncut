@@ -46,7 +46,7 @@ impl On {
         Self {
             items,
             selected,
-            reach: stage.reach(),
+            reach: session.reach(stage.linking),
             playhead,
             frame: playhead,
             gap: session.gap.clone(),

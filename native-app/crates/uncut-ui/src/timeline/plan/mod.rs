@@ -43,7 +43,7 @@ use super::board::{At, Board, Place, name_of};
 
 pub use aligning::{Side, align_in_picture};
 pub use arrange::{
-    add_media, drop_media, is_generated, media_lane, place_of_added, start_of_files,
+    add_media, drop_media, drop_several, is_generated, media_lane, place_of_added, start_of_files,
 };
 pub use boxes::{
     key_value, property_of, reset_box, set_box, set_fit, set_zooms_inside, toggle_key, zooms_inside,
@@ -122,6 +122,8 @@ pub struct Plan {
     pub moves_footage: bool,
     /// What else it does, said once it is sent.
     pub note: Option<SharedString>,
+    /// Items that stay over clips that it deletes. The message offers to delete them too.
+    pub stranded: Vec<Id>,
 }
 
 /// Where an item will be, drawn as an outline.
@@ -210,11 +212,18 @@ impl Plan {
                     snapped: self.snapped,
                     select: self.select.clone(),
                     note: self.note.clone(),
+                    stranded: [&*self.stranded, &*left.over_deleted].concat(),
                     ..moved
                 }
                 .noting(left.sentence())
             },
         )
+    }
+
+    /// Refused when it would move something off a locked item that it's linked to.
+    pub fn with_locked_mates(self, board: &Board) -> Planned {
+        board.desk().check_locked_mates(&self.ops)?;
+        Ok(self)
     }
 
     fn stuck_to(self, frame: Option<f64>) -> Self {

@@ -19,7 +19,7 @@ pub struct LeftBehind {
     pub sound_tracks: Vec<String>,
     pub locked: usize,
     /// Over a clip that was deleted.
-    pub over_deleted: usize,
+    pub over_deleted: Vec<Id>,
     /// How many clips were deleted.
     pub deleted: usize,
     pub without_room: usize,
@@ -34,9 +34,9 @@ impl LeftBehind {
             count => format!("{count} items"),
         };
         let mut sentences = self.sound_tracks.clone();
-        if self.over_deleted > 0 {
+        if !self.over_deleted.is_empty() {
             let clips = if self.deleted == 1 { "clip" } else { "clips" };
-            let items = items(self.over_deleted);
+            let items = items(self.over_deleted.len());
             sentences.push(format!("{items} over the deleted {clips} stayed."));
         }
         if self.locked > 0 {
@@ -165,16 +165,18 @@ impl Desk {
             });
         }
         let stay = hold_sound_tracks(self, &after, &touched, &mut moves);
-        let is_said = |spot: &&Spot| stay.contains(&spot.track.id);
-        let count_of = |spots: &[Spot]| spots.iter().filter(|spot| !is_said(spot)).count();
+        for spots in [&mut locked, &mut over_deleted] {
+            spots.retain(|spot| !stay.contains(&spot.track.id));
+        }
+        let over_deleted = over_deleted.iter().map(|spot| spot.item.id.clone());
         let tracks = after.project().tracks.iter();
         let left = LeftBehind {
             sound_tracks: tracks
                 .filter(|track| stay.contains(&track.id))
                 .map(|track| why_it_stayed(after.project(), track))
                 .collect(),
-            locked: count_of(&locked),
-            over_deleted: count_of(&over_deleted),
+            locked: locked.len(),
+            over_deleted: over_deleted.collect(),
             deleted: footage.deleted(),
             without_room: 0,
         };

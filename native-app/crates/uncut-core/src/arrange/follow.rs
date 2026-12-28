@@ -131,7 +131,7 @@ pub(crate) fn refusal(why: &str) -> String {
 }
 
 /// The items that an edit sets apart from their mates.
-fn solo_items(ops: &[Op]) -> impl Iterator<Item = &str> {
+pub(crate) fn solo_items(ops: &[Op]) -> impl Iterator<Item = &str> {
     ops.iter().filter_map(|op| {
         let (item, solo) = match op {
             Op::MoveItem(op) => (&op.item, op.solo),

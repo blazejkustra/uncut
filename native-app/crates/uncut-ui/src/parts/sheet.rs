@@ -347,7 +347,13 @@ impl Popups {
         toasts.update(cx, |toasts, cx| toasts.withdraw(number, cx));
     }
 
-    /// Closes the toast about something that is no longer so.
+    /// Closes the toast about something at once.
+    pub fn close_about(cause: &str, window: &mut Window, cx: &mut App) {
+        let toasts = popups(window, cx).read(cx).toasts.clone();
+        toasts.update(cx, |toasts, cx| toasts.close_about(cause, cx));
+    }
+
+    /// Closes the toast about something that is no longer so, once it could be read.
     pub fn settle(cause: &str, window: &mut Window, cx: &mut App) {
         let toasts = popups(window, cx).read(cx).toasts.clone();
         toasts.update(cx, |toasts, cx| toasts.settle(cause, cx));

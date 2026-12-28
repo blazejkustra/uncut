@@ -1,10 +1,14 @@
 //! What the lanes do with things that are dragged onto them from elsewhere.
 
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
 use gpui::{App, Context, ExternalPaths, MouseMoveEvent, Window};
 use uncut_model::Id;
 use uncut_protocol::{DropPlace, Import};
 
 use super::{Lanes, import_from_this_mac, names_of};
+use crate::away;
 use crate::parts::{Popups, Toast, go_home};
 use crate::preferences::new_lengths;
 use crate::shell::{import_this_link, link_of};
@@ -13,7 +17,7 @@ use crate::timeline::applied::Applied;
 use crate::timeline::cuts::{cut_near, put_on_cut};
 use crate::timeline::drag::drop_at;
 use crate::timeline::incoming::{Incoming, SoundDrag, What};
-use crate::timeline::plan::media_lane;
+use crate::timeline::plan::{drop_several, media_lane};
 
 const TO_THE_MEDIA: &str = "The files go to the media. Drag them from there into the sequence.";
 
@@ -38,6 +42,7 @@ impl Lanes {
             drop,
             snap.as_ref(),
         );
+        let plan = plan.and_then(|plan| plan.with_locked_mates(&board));
         self.models.session.update(cx, |session, cx| {
             session.preview(plan.as_ref().ok(), cx);
         });
@@ -136,15 +141,21 @@ impl Lanes {
         }
         let snapped = plan.and_then(|plan| plan.ok()?.snapped);
         let frame = snapped.unwrap_or_else(|| self.scale(cx).frame(at.0).round());
+        let is_inside = self.models.session.read(cx).is_inside();
+        let link = link_of(paths);
+        let mut paths = names_of(paths);
+        if is_inside {
+            self.place_known(&mut paths, (frame, at.1), window, cx);
+            if paths.is_empty() {
+                return;
+            }
+            Popups::toast(Toast::new(TO_THE_MEDIA), window, cx);
+        }
         let track = self.board(cx).and_then(|board| {
             let drop = drop_at(&self.rows(&board, cx), at.1);
             media_lane(&board, drop).map(str::to_string)
         });
         let leaves_overlays = (!self.models.stage.read(cx).linking).then_some(true);
-        let is_inside = self.models.session.read(cx).is_inside();
-        if is_inside {
-            Popups::toast(Toast::new(TO_THE_MEDIA), window, cx);
-        }
         let place = (!is_inside).then_some(DropPlace {
             frame,
             track,
@@ -153,15 +164,48 @@ impl Lanes {
         self.models
             .session
             .update(cx, |session, cx| session.preview(None, cx));
-        if let Some(link) = link_of(paths) {
+        if let Some(link) = link {
             import_this_link(&self.models, &link, place, window, cx);
         } else {
-            let import = Import {
-                paths: names_of(paths),
-                drop: place,
-            };
+            let import = Import { paths, drop: place };
             import_from_this_mac(&self.models, import, window, cx);
         }
         cx.notify();
+    }
+
+    /// Places those of the files that are in the project already, and takes them out of `paths`.
+    fn place_known(
+        &self,
+        paths: &mut Vec<String>,
+        (frame, down): (f64, f32),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let session = self.models.session.clone();
+        let (Some(board), Some(open)) = (self.board(cx), session.read(cx).open()) else {
+            return;
+        };
+        if away::of(window, cx).is_some() {
+            return;
+        }
+        let folder = PathBuf::from(&open.snapshot.dir);
+        let real = |path: &Path| path.canonicalize().ok();
+        let known: HashMap<_, _> = board
+            .project
+            .media
+            .iter()
+            .filter_map(|media| Some((real(&folder.join(&media.path))?, media)))
+            .collect();
+        let mut found = Vec::new();
+        paths.retain(|path| {
+            let media = real(Path::new(path)).and_then(|path| known.get(&path));
+            found.extend(media.map(|media| &***media));
+            media.is_none()
+        });
+        if !found.is_empty() {
+            let drop = drop_at(&self.rows(&board, cx), down);
+            let plan = drop_several(&board, &found, new_lengths(cx).still, frame, drop);
+            session.update(cx, |session, cx| session.edit(plan, window, cx));
+        }
     }
 }

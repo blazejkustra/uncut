@@ -3,6 +3,8 @@
 
 mod ahead;
 mod inside;
+mod messages;
+mod selecting;
 
 use std::sync::Arc;
 
@@ -19,6 +21,8 @@ use uncut_protocol::{
 
 use self::ahead::{Kind, State, Step, Versions, undo_of_first};
 use self::inside::Level;
+pub use self::messages::OF_EDIT;
+pub use self::selecting::Pick;
 use crate::names::Names;
 use crate::parts::{Popups, Toast};
 use crate::shell::broken;
@@ -63,6 +67,8 @@ pub struct Session {
     /// A change of somebody else that came while an answer was awaited.
     heard: Option<ProjectSnapshot>,
     pub selected: Vec<Id>,
+    /// What was selected without what is linked to it. It counts while just that is selected.
+    alone: Vec<Id>,
     pub gap: Option<Gap>,
     /// The chosen cut, by the item after it.
     pub cut: Option<Id>,
@@ -163,6 +169,7 @@ impl Session {
             inside: None,
             heard: None,
             selected: Vec::new(),
+            alone: Vec::new(),
             gap: None,
             cut: None,
             opening: None,
@@ -416,13 +423,6 @@ impl Session {
         });
     }
 
-    pub fn say(text: impl Into<SharedString>, window: &mut Window, cx: &mut Context<Self>) {
-        let text = text.into();
-        window.defer(cx, move |window, cx| {
-            Popups::toast(Toast::new(text), window, cx);
-        });
-    }
-
     fn ask<M>(&mut self, input: M::Input, window: &mut Window, cx: &mut Context<Self>)
     where
         M: Method<Output = ProjectSnapshot>,
@@ -486,6 +486,7 @@ impl Session {
     /// Edits go out at once. An undo or redo waits for the answers, as only then it is known
     /// whether there is something to take back, and everything after it waits for its turn.
     fn step(&mut self, kind: Kind, window: &mut Window, cx: &mut Context<Self>) {
+        Self::end_message(window, cx);
         let is_next = self.steps.iter().all(|step| step.is_sent);
         let goes_now = is_next && (matches!(kind, Kind::Edit(_)) || !self.is_sending());
         self.last_step += 1;
@@ -730,6 +731,16 @@ impl Session {
         }
     }
 
+    /// The edit of the film that the plan becomes, with all that goes along.
+    fn checked(&self, plan: Plan) -> Planned {
+        let plan = self.settled(plan);
+        let plan = match self.kept_board() {
+            Some(board) => plan.with_locked_mates(&board)?,
+            None => plan,
+        };
+        self.for_film(self.with_marks(plan))
+    }
+
     /// Shows a plan without sending it.
     pub fn preview(&mut self, plan: Option<&Plan>, cx: &mut Context<Self>) {
         let board = self.kept_board();
@@ -796,6 +807,7 @@ impl Session {
 
     /// Makes an earlier version the newest one. One undo takes it back.
     pub fn go_back_to(&mut self, revision: u64, window: &mut Window, cx: &mut Context<Self>) {
+        Self::end_message(window, cx);
         self.ask::<HistoryJump>(RevisionAt { revision }, window, cx);
     }
 
@@ -813,14 +825,19 @@ impl Session {
     /// Sends a plan, or says why it can't be made. It shows at once.
     pub fn edit(&mut self, planned: Planned, window: &mut Window, cx: &mut Context<Self>) {
         let plan = match planned {
-            Ok(plan) => self.for_film(self.with_marks(self.settled(plan))),
+            Ok(plan) => self.checked(plan),
             Err(reason) => Err(reason),
         };
         let plan = match plan {
             Ok(plan) => plan,
             Err(reason) => {
                 self.preview(None, cx);
-                Self::say(self.names.read_prose(&reason), window, cx);
+                Self::tell(
+                    self.names.read_prose(&reason).into(),
+                    Vec::new(),
+                    window,
+                    cx,
+                );
                 return;
             }
         };
@@ -836,7 +853,7 @@ impl Session {
             self.cut = None;
         }
         if let Some(note) = plan.note {
-            Self::say(note, window, cx);
+            Self::tell(note, plan.stranded, window, cx);
         }
     }
 
@@ -859,85 +876,4 @@ impl Session {
         edit.base_revision = self.open.as_ref().map(|open| open.snapshot.revision);
         self.step(Kind::Edit(edit), window, cx);
     }
-
-    /// Selects one item, with its group or those linked to it unless `solo`.
-    pub fn select(&mut self, id: &str, how: Pick, solo: bool, cx: &mut Context<Self>) {
-        let Some(board) = self.kept_board() else {
-            return;
-        };
-        let group = board.desk().with_groups(&[id.to_string()]);
-        let picked = match solo {
-            true => vec![id.to_string()],
-            false if group.len() > 1 => group,
-            false => board.with_mates(id),
-        };
-        let was_in = self.selected.iter().any(|it| it == id);
-        match how {
-            Pick::Only => self.selected = picked,
-            Pick::Toggle if was_in => self.selected.retain(|it| !picked.contains(it)),
-            Pick::Toggle => self.add(picked),
-            Pick::Range => {
-                let range = range(&board, self.selected.first(), id, solo);
-                self.add(range.unwrap_or(picked));
-            }
-        }
-        (self.gap, self.cut) = (None, None);
-        cx.notify();
-    }
-
-    fn add(&mut self, ids: Vec<Id>) {
-        let new = ids.into_iter().filter(|id| !self.selected.contains(id));
-        let new: Vec<Id> = new.collect();
-        self.selected.extend(new);
-    }
-
-    pub fn set_selection(&mut self, ids: Vec<Id>, cx: &mut Context<Self>) {
-        if self.selected != ids || self.gap.is_some() || self.cut.is_some() {
-            self.selected = ids;
-            (self.gap, self.cut) = (None, None);
-            cx.notify();
-        }
-    }
-
-    pub fn set_gap(&mut self, gap: Option<Gap>, cx: &mut Context<Self>) {
-        self.selected.clear();
-        (self.gap, self.cut) = (gap, None);
-        cx.notify();
-    }
-
-    pub fn set_cut(&mut self, cut: Option<Id>, cx: &mut Context<Self>) {
-        self.selected.clear();
-        (self.gap, self.cut) = (None, cut);
-        cx.notify();
-    }
-}
-
-#[derive(Clone, Copy, PartialEq)]
-pub enum Pick {
-    Only,
-    Toggle,
-    Range,
-}
-
-/// The items of one track from one to another.
-fn range(board: &Board, from: Option<&Id>, to: &str, solo: bool) -> Option<Vec<Id>> {
-    let (from, to) = (board.find(from?)?, board.find(to)?);
-    if from.lane != to.lane {
-        return None;
-    }
-    let (first, last) = (from.clip.min(to.clip), from.clip.max(to.clip));
-    let clips = &board.lanes[from.lane].clips[first..=last];
-    let mut ids: Vec<Id> = Vec::new();
-    for clip in clips {
-        let picked = match solo {
-            true => vec![clip.id().to_string()],
-            false => board.with_mates(clip.id()),
-        };
-        for id in picked {
-            if !ids.contains(&id) {
-                ids.push(id);
-            }
-        }
-    }
-    Some(ids)
 }
