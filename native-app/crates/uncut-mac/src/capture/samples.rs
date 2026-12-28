@@ -105,8 +105,28 @@ struct Buffers {
     buffers: [AudioBuffer; MOST_CHANNELS],
 }
 
+/// The bytes that the list of a sample's buffers takes.
+fn list_size(sample: &CMSampleBuffer) -> Option<usize> {
+    let mut size = 0;
+    // SAFETY: the sample is alive, and without a list only the size is written.
+    let status = unsafe {
+        sample.audio_buffer_list_with_retained_block_buffer(
+            &raw mut size,
+            ptr::null_mut(),
+            0,
+            None,
+            None,
+            0,
+            ptr::null_mut(),
+        )
+    };
+    (status == 0).then_some(size)
+}
+
 /// The floats of a sound sample in two channels. A single one is heard on both sides.
 pub fn sound_of(sample: &CMSampleBuffer) -> Option<Vec<[f32; 2]>> {
+    // CoreMedia refuses a list of any other size, also a larger one.
+    let size = list_size(sample).filter(|size| *size <= mem::size_of::<Buffers>())?;
     let empty = AudioBuffer {
         mNumberChannels: 0,
         mDataByteSize: 0,
@@ -123,7 +143,7 @@ pub fn sound_of(sample: &CMSampleBuffer) -> Option<Vec<[f32; 2]>> {
         sample.audio_buffer_list_with_retained_block_buffer(
             ptr::null_mut(),
             ptr::from_mut(&mut list).cast::<AudioBufferList>(),
-            mem::size_of::<Buffers>(),
+            size,
             None,
             None,
             0,
@@ -186,4 +206,139 @@ fn fill_silent_side(sides: &mut [[f32; 2]]) {
 pub fn loudest(samples: &[[f32; 2]]) -> f32 {
     let all = samples.iter().flatten();
     all.fold(0.0, |most, sample| most.max(sample.abs()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ptr::NonNull;
+
+    use objc2_core_audio_types::{
+        AudioStreamBasicDescription, kAudioFormatFlagIsFloat, kAudioFormatFlagIsNonInterleaved,
+        kAudioFormatFlagIsPacked, kAudioFormatLinearPCM,
+    };
+    use objc2_core_media::{
+        CMAudioFormatDescriptionCreate, CMFormatDescription, CMSampleTimingInfo, CMTime,
+        kCMTimeInvalid, kCMTimeZero,
+    };
+
+    use super::*;
+    use crate::encode::sample::SoundFormat;
+
+    const RATE: i32 = 48_000;
+    const FLOAT: u32 = mem::size_of::<f32>() as u32;
+
+    fn format_of(channels: u32) -> CFRetained<CMFormatDescription> {
+        let mut description = AudioStreamBasicDescription {
+            mSampleRate: RATE.into(),
+            mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kAudioFormatFlagIsFloat
+                | kAudioFormatFlagIsPacked
+                | kAudioFormatFlagIsNonInterleaved,
+            mBytesPerPacket: FLOAT,
+            mFramesPerPacket: 1,
+            mBytesPerFrame: FLOAT,
+            mChannelsPerFrame: channels,
+            mBitsPerChannel: 32,
+            mReserved: 0,
+        };
+        let mut format = ptr::null();
+        // SAFETY: the description and the pointer to write to are valid for the call. There is no
+        // layout and no cookie, as their sizes say.
+        let status = unsafe {
+            CMAudioFormatDescriptionCreate(
+                None,
+                NonNull::from(&mut description),
+                0,
+                ptr::null(),
+                0,
+                ptr::null(),
+                None,
+                NonNull::from(&mut format),
+            )
+        };
+        assert_eq!(status, 0);
+        // SAFETY: a create function gives one reference to its caller.
+        unsafe { CFRetained::from_raw(NonNull::new(format.cast_mut()).unwrap()) }
+    }
+
+    fn empty_sample(channels: u32, frames: usize) -> CFRetained<CMSampleBuffer> {
+        let format = format_of(channels);
+        // SAFETY: the times are constants, and `CMTime::new` has no conditions.
+        let timing = unsafe {
+            CMSampleTimingInfo {
+                duration: CMTime::new(1, RATE),
+                presentationTimeStamp: kCMTimeZero,
+                decodeTimeStamp: kCMTimeInvalid,
+            }
+        };
+        let size = FLOAT as usize;
+        let mut sample = ptr::null_mut();
+        // SAFETY: one timing and one size stand for all samples, as the counts say, and everything
+        // outlives the call.
+        let status = unsafe {
+            CMSampleBuffer::create_ready(
+                None,
+                None,
+                Some(&format),
+                frames.cast_signed(),
+                1,
+                &timing,
+                1,
+                &size,
+                NonNull::from(&mut sample),
+            )
+        };
+        assert_eq!(status, 0);
+        // SAFETY: a create function gives one reference to its caller.
+        unsafe { CFRetained::from_raw(NonNull::new(sample).unwrap()) }
+    }
+
+    /// Each channel in a buffer of its own.
+    fn separate<const CHANNELS: usize>(channels: [&[f32]; CHANNELS]) -> CFRetained<CMSampleBuffer> {
+        let sample = empty_sample(CHANNELS as u32, channels[0].len());
+        let mut list = Buffers {
+            count: CHANNELS as u32,
+            buffers: [AudioBuffer {
+                mNumberChannels: 1,
+                mDataByteSize: 0,
+                mData: ptr::null_mut(),
+            }; MOST_CHANNELS],
+        };
+        for (buffer, channel) in list.buffers.iter_mut().zip(channels) {
+            buffer.mDataByteSize = size_of_val(channel) as u32;
+            buffer.mData = channel.as_ptr().cast_mut().cast();
+        }
+        // SAFETY: `Buffers` begins like an `AudioBufferList`, and its floats are copied by the call.
+        let status = unsafe {
+            sample.set_data_buffer_from_audio_buffer_list(
+                None,
+                None,
+                0,
+                NonNull::from(&mut list).cast(),
+            )
+        };
+        assert_eq!(status, 0);
+        sample
+    }
+
+    #[test]
+    fn one_channel_is_heard_on_both_sides() {
+        let sample = separate([&[0.25, -0.5, 0.75]]);
+        let heard = sound_of(&sample);
+        assert_eq!(heard, Some(vec![[0.25; 2], [-0.5; 2], [0.75; 2]]));
+    }
+
+    #[test]
+    fn channels_that_take_turns_keep_their_sides() {
+        let sides = [[0.25, -0.25], [0.5, -0.5], [0.75, -0.75]];
+        let sample = SoundFormat::new().unwrap().sample(&sides, 0).unwrap();
+        assert_eq!(sound_of(&sample), Some(sides.to_vec()));
+    }
+
+    #[test]
+    fn separate_channels_keep_their_sides() {
+        let sample = separate([&[0.25, 0.5, 0.75], &[-0.25, -0.5, -0.75]]);
+        let heard = sound_of(&sample);
+        assert_eq!(heard, Some(vec![[0.25, -0.25], [0.5, -0.5], [0.75, -0.75]]));
+    }
 }
