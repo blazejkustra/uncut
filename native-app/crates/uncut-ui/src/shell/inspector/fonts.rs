@@ -240,7 +240,7 @@ impl Picker {
             .id(("font", index))
             .role(Role::MenuItemRadio)
             .aria_label(font.name.clone())
-            .aria_selected(is_now)
+            .aria_toggled(is_now.into())
             .w(px(WIDTH - 14.0))
             .h(px(ROW))
             .mx(px(6.0))

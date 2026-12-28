@@ -165,6 +165,7 @@ impl Inspector {
 
     /// History comes back in a project that was left with it.
     fn switch(&mut self, cx: &mut Context<Self>) {
+        self.typed.clear();
         let open = self.models.session.read(cx).open();
         let dir = open.map(|open| &open.snapshot.dir);
         let kept = dir.is_some_and(|dir| preferences(cx).shows_history.contains(dir));
@@ -258,7 +259,7 @@ impl Inspector {
             },
             None => Vec::new(),
         };
-        self.typed.retain(|typed| typed.is_about(&selected));
+        self.drop_words(&selected, window, cx);
         let sections: Vec<_> = sections
             .into_iter()
             .map(|section| {
@@ -347,14 +348,24 @@ impl Inspector {
         cx: &mut Context<Self>,
     ) -> Vec<Section> {
         let mut sections = Vec::new();
-        if items.ids.len() == 1 {
-            let now = items.item().text.clone().unwrap_or_default();
-            let target = Target::Text(items.lead.item.id.clone());
-            let field = self.typed(target.clone(), "Text".into(), &now, window, cx);
+        let texts = items.texts_of_one_look();
+        let is_one = texts.len() == 1;
+        let fields = texts.into_iter().enumerate().map(|(index, clip)| {
+            let now = clip.item.text.clone().unwrap_or_default();
+            let target = Target::Text(clip.item.id.clone());
+            let name = match is_one {
+                true => "Text".to_string(),
+                false => format!("Text {}", index + 1),
+            };
+            let field = self.typed(target.clone(), name.clone().into(), &now, window, cx);
             let accent = self.accent(&target, cx);
-            let accent = accent.map(|button| button.disabled(items.locked.clone()));
-            sections.push(text::content(field, accent));
-        }
+            let accent = accent.map(|button| match is_one {
+                true => button,
+                false => button.named(format!("Accent in {}", name.to_lowercase())),
+            });
+            (field, accent.map(|it| it.disabled(items.locked.clone())))
+        });
+        sections.extend(text::content(fields.collect()));
         sections.push(items.look_of_text());
         sections.push(items.typography(window, cx));
         sections.push(items.fill());

@@ -125,6 +125,8 @@ pub struct Typed {
     input: Entity<TextareaState>,
     /// As the project has them.
     kept: String,
+    /// Someone typed and hasn't left the field.
+    is_open: bool,
     _events: Subscription,
 }
 
@@ -152,6 +154,7 @@ impl Typed {
                 this.finish_typing(&wanted, window, cx);
             }
             if matches!(event, InputEvent::Change) {
+                this.open_words(&wanted);
                 let words = input.read(cx).value().to_string();
                 write(&models, Keep::Draft, wanted.clone(), words, window, cx);
             }
@@ -160,6 +163,7 @@ impl Typed {
             target,
             input,
             kept,
+            is_open: false,
             _events: events,
         }
     }
@@ -179,10 +183,13 @@ impl Typed {
         selected.contains(id)
     }
 
+    fn has_focus(&self, window: &Window, cx: &App) -> bool {
+        self.input.read(cx).focus_handle(cx).is_focused(window)
+    }
+
     /// Takes what another edit made of the words, unless they are being typed.
     fn follow(&mut self, now: &str, window: &mut Window, cx: &mut App) {
-        let is_typed = self.input.read(cx).focus_handle(cx).is_focused(window);
-        if self.kept != now && !is_typed {
+        if self.kept != now && !self.has_focus(window, cx) {
             self.kept = now.to_string();
             self.input
                 .update(cx, |input, cx| input.set_value(now.to_string(), window, cx));
@@ -206,6 +213,25 @@ fn write(
 }
 
 impl Inspector {
+    fn open_words(&mut self, target: &Target) {
+        let mut typed = self.typed.iter_mut();
+        if let Some(typed) = typed.find(|it| it.target == *target) {
+            typed.is_open = true;
+        }
+    }
+
+    /// Lets go of the fields of what isn't selected any more. A field that goes together with the
+    /// focus never hears that it lost it.
+    pub fn drop_words(&mut self, selected: &[Id], window: &mut Window, cx: &mut Context<Self>) {
+        let gone = self.typed.iter().filter(|typed| !typed.is_about(selected));
+        let open = gone.filter(|typed| typed.is_open);
+        let open: Vec<Target> = open.map(|typed| typed.target.clone()).collect();
+        for target in open {
+            self.finish_typing(&target, window, cx);
+        }
+        self.typed.retain(|typed| typed.is_about(selected));
+    }
+
     /// Makes one edit of what was typed, if it is new.
     fn finish_typing(&mut self, target: &Target, window: &mut Window, cx: &mut Context<Self>) {
         let Some(typed) = self.typed.iter_mut().find(|it| it.target == *target) else {
@@ -217,6 +243,7 @@ impl Inspector {
             false => Keep::Edit,
         };
         typed.kept.clone_from(&words);
+        typed.is_open = false;
         write(&self.models, keep, target.clone(), words, window, cx);
     }
 
@@ -267,7 +294,11 @@ impl Inspector {
             self.typed.push(typed);
             self.typed.len() - 1
         });
-        self.typed[at].follow(now, window, cx);
+        // Only the window in front says that a field lost the focus.
+        match self.typed[at].is_open && !self.typed[at].has_focus(window, cx) {
+            true => self.finish_typing(&self.typed[at].target.clone(), window, cx),
+            false => self.typed[at].follow(now, window, cx),
+        }
         let (target, own) = (self.typed[at].target.clone(), self.typed[at].target.clone());
         let field = bare_textarea(name.clone(), &self.typed[at].input, theme::SMALL);
         div()

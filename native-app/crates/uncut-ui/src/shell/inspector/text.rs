@@ -1,6 +1,9 @@
 //! The sections of a text.
 
-use gpui::{AnyElement, App, IntoElement as _, ParentElement as _, Styled as _, Window, div, px};
+use gpui::{
+    AnyElement, App, InteractiveElement as _, IntoElement as _, ParentElement as _, Styled as _,
+    Window, div, px,
+};
 use serde_json::Value as Json;
 use uncut_core::text::Align;
 use uncut_model::JsonField as _;
@@ -10,6 +13,7 @@ use super::section::Section;
 use crate::assets::Icon;
 use crate::parts::{Button, Switch};
 use crate::theme;
+use crate::timeline::board::Clip;
 use crate::timeline::plan::{
     self, Around, Letters, set_animation, set_around, set_style, switch_around,
 };
@@ -78,6 +82,28 @@ fn moves_of(slot: Slot, is_text: bool) -> Vec<(&'static str, &'static str)> {
 
 pub fn style_text<'a>(clip: &'a crate::timeline::board::Clip, key: &str) -> Option<&'a str> {
     clip.item.style.as_ref()?.get(key)?.as_str()
+}
+
+impl<'a> Items<'a> {
+    /// The text, or those that came with one look, as a kicker with its title, from the top.
+    pub fn texts_of_one_look(&self) -> Vec<&'a Clip> {
+        let texts = self.ids.iter().filter_map(|id| self.board.clip(id));
+        let mut texts: Vec<_> = texts.collect();
+        let is_with_lead = |clip: &&Clip| {
+            clip.item.group.is_some()
+                && clip.item.group == self.lead.item.group
+                && clip.start == self.lead.start
+        };
+        if texts.len() > 1 && !texts.iter().all(is_with_lead) {
+            return Vec::new();
+        }
+        let top = |clip: &Clip| {
+            let place = clip.item.transform.as_ref();
+            place.and_then(|place| place.y).unwrap_or(0.0)
+        };
+        texts.sort_by(|a, b| top(a).total_cmp(&top(b)));
+        texts
+    }
 }
 
 impl Items<'_> {
@@ -331,12 +357,26 @@ impl Items<'_> {
 }
 
 /// Names the section of what a text says.
-pub fn content(field: AnyElement, accent: Option<Button>) -> Section {
-    let content = Section::new("Content", vec![div().child(field).into_any_element()]);
-    match accent {
-        Some(accent) => content.beside(accent),
-        None => content,
+/// The fields, each with its accent. One alone has it beside the title.
+pub fn content(mut fields: Vec<(AnyElement, Option<Button>)>) -> Option<Section> {
+    if fields.len() == 1 {
+        let (field, accent) = fields.remove(0);
+        let content = Section::new("Content", vec![div().child(field).into_any_element()]);
+        return Some(match accent {
+            Some(accent) => content.beside(accent),
+            None => content,
+        });
     }
+    let rows = fields
+        .into_iter()
+        .enumerate()
+        .map(|(index, (field, accent))| {
+            let row = div().id(index).flex().items_center().gap(px(4.0));
+            let field = div().flex_1().min_w_0().child(field);
+            row.child(field).children(accent).into_any_element()
+        });
+    let rows: Vec<_> = rows.collect();
+    (!rows.is_empty()).then(|| Section::new("Content", rows))
 }
 
 #[cfg(test)]

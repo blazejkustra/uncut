@@ -168,6 +168,12 @@ fn a_font_is_found_by_its_name() {
     app.click(font);
     app.wait();
     app.picture("fonts");
+    let chosen = |app: &mut App, name: &str| {
+        let line = app.find_role("AXMenuItem", name);
+        line["value"] == "1"
+    };
+    assert!(chosen(&mut app, "As in the look"));
+    assert!(!chosen(&mut app, "DM Sans"));
     app.write("georgia");
     app.wait();
     app.picture("fonts-found");
@@ -526,6 +532,64 @@ fn a_double_click_on_a_component_leads_to_its_words() {
         is_third(it) && it["props"]["name"] == "Ada Moss"
     });
     assert!(named["props"]["role"] != "Ada Moss");
+}
+
+#[test]
+fn typed_words_stay_however_the_field_is_left() {
+    let studio = Studio::new(&json!([]));
+    let mut app = studio.open();
+    app.press("Inspector");
+    app.press("Titles");
+    let says = |words: &'static str| move |it: &Value| it.to_string().contains(words);
+    let type_in = |app: &mut App, name: &str, words: &str| {
+        let at = control(app, "AXTextArea", name);
+        app.click(at);
+        app.key("cmd+a");
+        app.write(words);
+    };
+
+    app.press("Add kicker and title at the playhead");
+    app.until("the title", |app| app.selected() == ["kicker-title-1"]);
+    app.key("escape");
+    let clip = app.on_lane("V2", 10.0);
+    app.click(clip);
+    app.until("the pair", |app| app.selected().len() == 2);
+    type_in(&mut app, "Text 1", "How it works");
+    app.picture("kicker-and-title");
+    app.key("tab");
+    saved_as(&mut app, &studio, "after Tab", says("How it works"));
+    type_in(&mut app, "Text 2", "Record and cut");
+    let viewer = app.place("Preview");
+    app.click(At(viewer.0 - 120.0, viewer.1 - 60.0));
+    saved_as(&mut app, &studio, "after a click", says("Record and cut"));
+    app.resize(960, 640);
+    app.picture("kicker-and-title-small");
+    app.resize(1440, 900);
+
+    search(&mut app, "end card");
+    app.press("Add end card at the playhead");
+    let is_card = |item: &Value| is_component(item, "end-card");
+    let card = saved_as(&mut app, &studio, "the end card", is_card);
+    type_in(&mut app, "Title", "Try it now");
+    let state = app.state();
+    let title = state["selected"][0].clone();
+    assert_eq!(title, card["id"]);
+    let kicker = app.on_lane("V2", 10.0);
+    app.click(kicker);
+    app.until("another item", |app| {
+        app.selected() != [title.as_str().unwrap()]
+    });
+    saved_as(&mut app, &studio, "with another item", says("Try it now"));
+    app.key("cmd+z");
+    app.until("undone", |_| !items(&studio).iter().any(says("Try it now")));
+
+    type_in(&mut app, "Text 1", "See uncut.example");
+    app.key("cmd+w");
+    app.until("closed", |app| {
+        app.find("Add clips").is_none() && app.says("New project")
+    });
+    assert!(items(&studio).iter().any(says("uncut.example")));
+    assert!(app.quit());
 }
 
 /// How different the picture is from another around a point of the window.

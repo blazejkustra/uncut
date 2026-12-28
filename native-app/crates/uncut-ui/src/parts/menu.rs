@@ -452,7 +452,7 @@ impl Menu {
             })
             .when(has_more, |it| it.aria_expanded(is_beside))
             .when(is_lit, |it| it.aria_active_descendant())
-            .when_some(item.checked, |it, checked| it.aria_selected(checked))
+            .when_some(item.checked, |it, checked| it.aria_toggled(checked.into()))
             .when_some(item.disabled.clone(), |it, reason| {
                 it.aria_description(format!("Unavailable. {reason}"))
                     .tooltip(Tip::view(reason, SharedString::default(), None))
