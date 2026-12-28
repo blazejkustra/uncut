@@ -1,12 +1,11 @@
 use uncut_compat::number::round;
 use uncut_model::transition::overlaps;
-use uncut_model::{Edge, Frame, ItemType, MediaKind, TimedModule, TrimItem};
+use uncut_model::{Edge, Frame, MediaKind, TimedModule, TrimItem};
 
 use super::desk::{Desk, Spot};
 use super::room::Busy;
 use super::snap::{Snap, nearest};
 use super::{Plan, Planned};
-use crate::component::is_drawn;
 use crate::source::known_length;
 
 /// A trim, and what the item becomes.
@@ -57,7 +56,7 @@ fn handle_of(transition: Option<&TimedModule>) -> Frame {
 
 impl Desk {
     /// Moves an edge by frames, to the right when positive: as far as the media, the neighbours on
-    /// a track beside the main one, and the item's own fades, keys, moves and transitions allow. A
+    /// a track beside the main one, and the item's own fades, moves and transitions allow. A
     /// main clip keeps its start, and the clips after it move along.
     pub fn trim(&self, item: &str, edge: Edge, by: Frame, snap: Option<&Snap>) -> Planned<Trim> {
         let spot = self.editable(item)?;
@@ -118,7 +117,7 @@ impl Desk {
         }
         Reach {
             earliest,
-            latest: item.duration - shortest(spot, &cuts, 0.0),
+            latest: item.duration - shortest(spot, &cuts),
         }
     }
 
@@ -143,16 +142,14 @@ impl Desk {
             let after = after.filter(|start| *start >= end);
             latest = after.map(|start| start - end).fold(latest, f64::min);
         }
-        let is_still = media.is_some_and(|media| media.kind == MediaKind::Image);
-        let is_overlay = item.item_type == ItemType::Text || is_drawn(item) || is_still;
         Reach {
-            earliest: shortest(spot, &cuts, last_key(spot, is_overlay)) - item.duration,
+            earliest: shortest(spot, &cuts) - item.duration,
             latest,
         }
     }
 
     /// Whether the item plays from a point in time, unlike a text or a still.
-    fn plays_a_time(&self, spot: &Spot) -> bool {
+    pub(super) fn plays_a_time(&self, spot: &Spot) -> bool {
         match self.media_of(spot.item) {
             Some(media) => media.kind != MediaKind::Image,
             None => spot.item.in_frame.is_some(),
@@ -160,22 +157,14 @@ impl Desk {
     }
 }
 
-/// The last key a trimmed end has to leave in the item. Overlays get their box keys cut instead.
-fn last_key(spot: &Spot, is_overlay: bool) -> Frame {
-    let keys = spot.item.keys.iter().flatten().map(|key| key.frame);
-    let keys = keys.filter(|_| !is_overlay);
-    let gain_keys = spot.item.gain_keys.iter().flatten().map(|key| key.frame);
-    keys.chain(gain_keys).fold(0.0, f64::max)
-}
-
 /// How short an item may get. A transition needs twice its length on both sides of the cut.
-fn shortest(spot: &Spot, cuts: &Cuts, last_key: Frame) -> Frame {
+fn shortest(spot: &Spot, cuts: &Cuts) -> Frame {
     let item = spot.item;
     let fades = item.fade_in.unwrap_or(0.0) + item.fade_out.unwrap_or(0.0);
     let moves = item.animation.iter().flat_map(|slots| slots.values());
     let longest_move = moves.map(|slot| slot.duration).fold(0.0, f64::max);
     let around_cuts = 2.0 * f64::max(length_of(cuts.into), length_of(cuts.out));
-    [1.0, around_cuts, fades, longest_move, last_key]
+    [1.0, around_cuts, fades, longest_move]
         .into_iter()
         .fold(1.0, f64::max)
 }

@@ -132,6 +132,15 @@ impl Cutter<'_> {
                 duration,
             ));
         }
+        if item
+            .gain_keys
+            .iter()
+            .flatten()
+            .any(|key| key.frame > duration)
+        {
+            let keys = item.gain_keys.take().unwrap_or_default();
+            item.gain_keys = filled(keys_to(with_cut_level(keys, duration), duration));
+        }
         if let Some(skips) = item.skips.take() {
             item.skips = skips_before(skips, duration);
         }
