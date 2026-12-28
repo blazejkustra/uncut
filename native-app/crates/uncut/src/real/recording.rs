@@ -73,14 +73,18 @@ impl TakeFolders for Folders {
 /// Tests draw a Mac of their own: `UNCUT_DRAWN_CAPTURE` is allowed, unasked or refused.
 #[cfg(feature = "driver")]
 fn drawn() -> Option<Arc<dyn Recorder>> {
-    use uncut_mac::capture::{DrawnAccess, drawn_recorder};
+    use uncut_mac::capture::{DrawnAccess, DrawnMac, drawn_recorder};
     let access = match std::env::var("UNCUT_DRAWN_CAPTURE").ok()?.as_str() {
         "unasked" => DrawnAccess::NotAsked,
         "refused" => DrawnAccess::Refused,
         _ => DrawnAccess::Allowed,
     };
-    let closed = std::env::var_os("UNCUT_DRAWN_CLOSED").map(PathBuf::from);
-    Some(drawn_recorder(access, closed))
+    let file = |name| std::env::var_os(name).map(PathBuf::from);
+    Some(drawn_recorder(DrawnMac {
+        access,
+        closed: file("UNCUT_DRAWN_CLOSED"),
+        unplugged: file("UNCUT_DRAWN_UNPLUGGED"),
+    }))
 }
 
 #[cfg(not(feature = "driver"))]

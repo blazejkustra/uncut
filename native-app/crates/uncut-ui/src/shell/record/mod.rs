@@ -33,6 +33,7 @@ use crate::recording::{Phase, Pick, Recording};
 use crate::theme;
 
 const SIDE: f32 = 16.0;
+const NONE_FOUND: &str = "None found";
 const LAYOUTS: [(MultiLayout, CameraPlace, &str); 5] = [
     (
         MultiLayout::BottomRight,
@@ -95,7 +96,7 @@ impl Record {
     fn preview(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (width, height) = self.canvas(cx);
         let recording = self.recording.read(cx);
-        let choice = recording.choice();
+        let choice = recording.wanted();
         let (has_screen, has_camera) = (choice.source.is_some(), choice.camera.is_on());
         if !has_screen && !has_camera {
             return None;
@@ -215,15 +216,17 @@ impl Record {
         now: Pick,
         set: fn(&mut crate::recording::Choice, Pick),
     ) -> AnyElement {
-        let is_there = !devices.is_empty();
+        let has_choice = !devices.is_empty() || now.is_on();
         let chosen = now.of(&devices);
         let at = devices.iter().position(|device| Some(device) == chosen);
+        let at = at.map(|at| at + 1).or((!now.is_on()).then_some(0));
         let names = std::iter::once("Off".to_string());
         let names = names.chain(devices.iter().map(|device| device.name.clone()));
         let names: Vec<_> = names.collect();
-        let shown = names.get(at.map_or(0, |at| at + 1)).cloned();
+        let shown = at.and_then(|at| names.get(at).cloned());
+        let shown = shown.unwrap_or_else(|| NONE_FOUND.to_string());
         let recording = self.recording.clone();
-        let select = Select::new(name, name, names, Some(at.map_or(0, |at| at + 1)), {
+        let select = Select::new(name, name, names, at, {
             move |index, _, cx| {
                 let pick = match index.checked_sub(1).and_then(|at| devices.get(at)) {
                     Some(device) => Pick::This(device.id.clone()),
@@ -235,8 +238,9 @@ impl Record {
             }
         });
         let select = select
-            .shown(shortened(&shown.unwrap_or_default(), 26))
-            .disabled((!is_there).then(|| format!("No {} was found", name.to_lowercase())));
+            .otherwise(NONE_FOUND)
+            .shown(shortened(&shown, 26))
+            .disabled((!has_choice).then(|| format!("No {} was found", name.to_lowercase())));
         row(name, select)
     }
 
@@ -256,7 +260,7 @@ impl Record {
     }
 
     fn layout_row(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let choice = self.recording.read(cx).choice();
+        let choice = self.recording.read(cx).wanted();
         if choice.source.is_none() || !choice.camera.is_on() {
             return None;
         }
@@ -310,7 +314,7 @@ impl Record {
     }
 
     fn afterwards(&self, cx: &mut Context<Self>) -> AnyElement {
-        let choice = self.recording.read(cx).choice().clone();
+        let choice = self.recording.read(cx).wanted();
         let plays = choice.plays();
         let mutes = plays.then(|| {
             self.switch("Mute it meanwhile", choice.mutes, |choice, on| {
@@ -423,7 +427,7 @@ impl Record {
             .on_press(move |_, window, cx| {
                 model.update(cx, |recording, cx| recording.start(window, cx));
             });
-        let subject = match recording.choice().parts().is_empty() {
+        let subject = match recording.wanted().parts().is_empty() {
             true => String::new(),
             false => recording.subject(),
         };

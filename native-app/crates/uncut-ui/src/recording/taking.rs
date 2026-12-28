@@ -132,6 +132,7 @@ impl Recording {
         let Some(project) = session.open().map(|open| open.snapshot.dir.clone()) else {
             return;
         };
+        let choice = choice.among(&self.there);
         let parts = choice.parts().into_iter();
         let device = |part| match part {
             Part::Screen => source.as_ref().map(|source| source.name.clone()),

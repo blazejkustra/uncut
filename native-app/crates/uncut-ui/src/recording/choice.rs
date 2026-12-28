@@ -91,6 +91,18 @@ pub struct There {
 }
 
 impl Choice {
+    /// Without the camera or the microphone when this Mac has none now.
+    pub fn among(&self, there: &There) -> Self {
+        let mut choice = self.clone();
+        if there.cameras.is_empty() {
+            choice.camera = Pick::Off;
+        }
+        if there.microphones.is_empty() {
+            choice.microphone = Pick::Off;
+        }
+        choice
+    }
+
     pub fn plays(&self) -> bool {
         let is_seen = self.source.is_some() || self.camera.is_on();
         self.plays.unwrap_or(!is_seen)
@@ -195,6 +207,26 @@ fn stamp() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_device_that_is_gone_is_left_out_and_not_asked_for_until_it_is_back() {
+        let choice = Choice {
+            source: Some("screen:1".into()),
+            camera: Pick::This("desk".into()),
+            ..Choice::default()
+        };
+        let mut there = There::default();
+        let left = choice.among(&there);
+        assert_eq!(left.rights(), [Right::Screen]);
+        assert_eq!(left.inputs(&there).unwrap().len(), 1);
+        there.cameras.push(Device {
+            id: "desk".into(),
+            name: "Desk camera".into(),
+        });
+        let back = choice.among(&there);
+        assert_eq!(back.rights(), [Right::Screen, Right::Camera]);
+        assert_eq!(back.camera, choice.camera);
+    }
 
     #[test]
     fn the_project_plays_for_a_voiceover_and_rests_for_pictures() {

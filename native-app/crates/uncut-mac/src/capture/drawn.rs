@@ -39,19 +39,29 @@ pub enum DrawnAccess {
     Refused,
 }
 
-struct Drawn {
-    access: DrawnAccess,
-    has_asked: AtomicBool,
+#[derive(Clone, Default)]
+pub struct DrawnMac {
+    pub access: DrawnAccess,
     /// The window is closed as soon as this file is there.
-    closed: Option<PathBuf>,
+    pub closed: Option<PathBuf>,
+    /// There is no camera and no microphone while this file is there.
+    pub unplugged: Option<PathBuf>,
 }
 
-pub fn drawn_recorder(access: DrawnAccess, closed: Option<PathBuf>) -> Arc<dyn Recorder> {
+struct Drawn {
+    mac: DrawnMac,
+    has_asked: AtomicBool,
+}
+
+pub fn drawn_recorder(mac: DrawnMac) -> Arc<dyn Recorder> {
     Arc::new(Drawn {
-        access,
+        mac,
         has_asked: AtomicBool::new(false),
-        closed,
     })
+}
+
+fn is_there(file: Option<&PathBuf>) -> bool {
+    file.is_some_and(|file| file.exists())
 }
 
 /// A thread that stops when this is dropped.
@@ -100,10 +110,10 @@ impl Drawn {
 
     /// A screen sends a picture only when something changes.
     fn screen(&self, id: &str, arrivals: Sender<Arrival>) -> Machine {
-        let (look, closed) = (Look::of(id), self.closed.clone());
+        let (look, closed) = (Look::of(id), self.mac.closed.clone());
         let mut shown = None;
         repeat(1.0 / 60.0, move |at| {
-            if closed.as_ref().is_some_and(|closed| closed.exists()) {
+            if is_there(closed.as_ref()) {
                 let gone = CaptureProblem::Gone("The window".into());
                 arrivals.try_send(Arrival::Ended(gone)).ok();
                 return false;
@@ -164,7 +174,7 @@ impl Open for Drawn {
 
 impl Recorder for Drawn {
     fn access(&self, _: Right) -> Access {
-        match self.access {
+        match self.mac.access {
             DrawnAccess::Allowed => Access::Allowed,
             DrawnAccess::Refused => Access::Refused,
             DrawnAccess::NotAsked if self.has_asked.load(Ordering::Relaxed) => Access::Allowed,
@@ -210,6 +220,9 @@ impl Recorder for Drawn {
     }
 
     fn cameras(&self) -> Vec<Device> {
+        if is_there(self.mac.unplugged.as_ref()) {
+            return Vec::new();
+        }
         let camera = |id: &str, name: &str| Device {
             id: id.into(),
             name: name.into(),
@@ -221,6 +234,9 @@ impl Recorder for Drawn {
     }
 
     fn microphones(&self) -> Vec<Device> {
+        if is_there(self.mac.unplugged.as_ref()) {
+            return Vec::new();
+        }
         vec![Device {
             id: "drawn".into(),
             name: "Drawn microphone".into(),

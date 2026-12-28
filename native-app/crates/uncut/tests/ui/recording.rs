@@ -127,6 +127,32 @@ fn a_window_a_camera_and_a_voice_land_on_the_timeline_together() {
 }
 
 #[test]
+fn a_mac_without_a_microphone_records_the_rest_until_one_is_plugged_in() {
+    let place = tempfile::tempdir().unwrap();
+    let unplugged = place.path().join("unplugged");
+    fs::write(&unplugged, "").unwrap();
+    let studio = studio("allowed").with("UNCUT_DRAWN_UNPLUGGED", unplugged.to_str().unwrap());
+    let mut app = studio.open();
+    record(&mut app);
+    app.until("the row", |app| app.says("Microphone, None found"));
+    choose_window(&mut app);
+    app.picture("record-no-microphone");
+    press_start(&mut app);
+    until_recorder(&mut app, "Recording");
+    app.until("a second", |app| seconds(app) > 1.2);
+    app.press("Stop and keep it");
+    app.until("the take", |app| {
+        app.state_now()["selected"]
+            .as_array()
+            .is_some_and(|it| it.len() == 1)
+    });
+    fs::remove_file(&unplugged).unwrap();
+    app.until("the microphone", |app| {
+        app.says("Microphone, Drawn microphone")
+    });
+}
+
+#[test]
 fn a_voice_is_recorded_while_the_project_plays_and_a_cancelled_one_leaves_nothing() {
     let studio = studio("unasked");
     let clip = studio.place.clip("shot.mp4", 12);

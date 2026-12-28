@@ -124,10 +124,11 @@ impl Recording {
     }
 
     /// What the take that runs records, or the next one.
-    fn wanted(&self) -> &Choice {
-        self.taking
-            .as_ref()
-            .map_or(&self.choice, |taking| &taking.choice)
+    pub fn wanted(&self) -> Choice {
+        match &self.taking {
+            Some(taking) => taking.choice.clone(),
+            None => self.choice.among(&self.there),
+        }
     }
 
     /// What is recorded, in a few words.
@@ -185,7 +186,7 @@ impl Recording {
     /// What macOS doesn't allow of what was chosen. The first of them.
     pub fn missing(&self) -> Option<(Right, Access)> {
         let access = |right: Right| (right, self.access.get(&right).copied());
-        let mut rights = self.choice.rights().into_iter().map(access);
+        let mut rights = self.wanted().rights().into_iter().map(access);
         rights.find_map(|(right, access)| {
             let access = access.filter(|access| *access != Access::Allowed)?;
             Some((right, access))
@@ -323,7 +324,8 @@ impl Recording {
 
     /// Why the button does nothing now.
     pub fn obstacle(&self) -> Option<SharedString> {
-        if self.choice.parts().is_empty() {
+        let wanted = self.wanted();
+        if wanted.parts().is_empty() {
             return Some("Choose something to record first".into());
         }
         match self.missing() {
@@ -336,7 +338,7 @@ impl Recording {
         if self.choice.source.is_some() && self.source.is_none() {
             return Some("That window isn't there any more".into());
         }
-        self.choice.inputs(&self.there).err().map(Into::into)
+        wanted.inputs(&self.there).err().map(Into::into)
     }
 
     fn select_placed(&mut self, cx: &mut Context<Self>) {

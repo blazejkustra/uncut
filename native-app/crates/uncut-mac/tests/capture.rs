@@ -8,7 +8,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
-use uncut_mac::capture::{DrawnAccess, drawn_recorder};
+use uncut_mac::capture::{DrawnAccess, DrawnMac, drawn_recorder};
 use uncut_media::capture::{
     CaptureProblem, Input, Part, Recorded, Recorder, Right, Take, TakePlan,
 };
@@ -39,7 +39,7 @@ fn everything(folder: &Path) -> TakePlan {
 }
 
 fn allowed() -> Arc<dyn Recorder> {
-    drawn_recorder(DrawnAccess::Allowed, None)
+    drawn_recorder(DrawnMac::default())
 }
 
 fn begun(recorder: &dyn Recorder, folder: &Path) -> Box<dyn Take> {
@@ -206,7 +206,10 @@ fn a_take_that_was_killed_can_be_played_nearly_to_its_end() {
 fn a_window_that_closes_ends_the_take_and_keeps_it() {
     let folder = tempfile::tempdir().unwrap();
     let closed = folder.path().join("closed");
-    let recorder = drawn_recorder(DrawnAccess::Allowed, Some(closed.clone()));
+    let recorder = drawn_recorder(DrawnMac {
+        closed: Some(closed.clone()),
+        ..DrawnMac::default()
+    });
     let take = begun(&*recorder, folder.path());
     assert_eq!(take.problem(), None);
     seconds(1.6);
@@ -245,7 +248,10 @@ fn a_take_that_is_cancelled_or_not_allowed_leaves_no_files() {
     let take = begun(&*allowed(), folder.path());
     seconds(0.5);
     drop(take);
-    let refused = drawn_recorder(DrawnAccess::Refused, None);
+    let refused = drawn_recorder(DrawnMac {
+        access: DrawnAccess::Refused,
+        ..DrawnMac::default()
+    });
     let problem = refused.prepare(&everything(folder.path())).err();
     assert_eq!(problem, Some(CaptureProblem::NotAllowed(Right::Screen)));
     let left = fs::read_dir(folder.path()).unwrap().count();

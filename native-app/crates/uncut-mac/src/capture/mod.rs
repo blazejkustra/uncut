@@ -21,7 +21,7 @@ use uncut_media::capture::{
     Watch,
 };
 
-pub use self::drawn::{DrawnAccess, drawn_recorder};
+pub use self::drawn::{DrawnAccess, DrawnMac, drawn_recorder};
 use self::samples::Picture;
 use self::take::MacTake;
 
