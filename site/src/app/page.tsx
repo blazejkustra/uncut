@@ -90,7 +90,7 @@ export default function Home() {
           description: DESCRIPTION,
           url: `${SITE_URL}/`,
           applicationCategory: "MultimediaApplication",
-          operatingSystem: "macOS",
+          operatingSystem: "macOS 14 or later",
           downloadUrl: DOWNLOAD_URL,
           codeRepository: REPO_URL,
           license: `${REPO_URL}/blob/main/LICENSE`,
@@ -122,7 +122,7 @@ export default function Home() {
               </p>
               <DownloadButtons />
               <p className="req">
-                For Apple silicon Macs. Free and open source. Needs ffmpeg from Homebrew. Uses code of FFmpeg licensed under the LGPLv2.1,{" "}
+                For Apple silicon Macs with macOS 14 or later. Free and open source. Uses code of FFmpeg licensed under the LGPLv2.1,{" "}
                 <a href={`${REPO_URL}/blob/main/THIRD_PARTY_NOTICES`}>see the third-party notices</a>.
               </p>
             </div>
@@ -265,10 +265,10 @@ export default function Home() {
         <section className="cta">
           <div className="wrap copy" data-reveal="">
             <h2>Start your next cut</h2>
-            <p className="sub">Install Claude Code or Codex, add ffmpeg from Homebrew, then tell Uncut what to make.</p>
+            <p className="sub">Install Claude Code or Codex, then tell Uncut what to make.</p>
             <DownloadButtons />
             <p className="req">
-              For Apple silicon Macs. Uses code of FFmpeg licensed under the LGPLv2.1,{" "}
+              For Apple silicon Macs with macOS 14 or later. Uses code of FFmpeg licensed under the LGPLv2.1,{" "}
               <a href={`${REPO_URL}/blob/main/THIRD_PARTY_NOTICES`}>see the third-party notices</a>.
             </p>
           </div>

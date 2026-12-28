@@ -32,7 +32,7 @@ export default function Privacy() {
           <p>
             <strong>Usage data is anonymous and on by default.</strong> Uncut sends a few counts so we know how many people use it and what breaks. No
             identifier of any kind is sent: no install id, no session id, nothing derived from your Mac, your name or your account. Turn it off any time in
-            Settings › App › Usage data (it stays off), or set <code>DO_NOT_TRACK=1</code> or <code>UNCUT_TELEMETRY=off</code>; then nothing is sent. Builds
+            Settings › Privacy (it stays off), or set <code>DO_NOT_TRACK=1</code> or <code>UNCUT_TELEMETRY=off</code>; then nothing is sent. Builds
             made from source send nothing either way. The legal basis is our legitimate interest in knowing how Uncut is used and fixing crashes; turning it off
             is your objection, and it takes effect at once.
           </p>
@@ -42,7 +42,7 @@ export default function Privacy() {
               <code>app:start</code>: the app started (and whether it runs headless).
             </li>
             <li>
-              <code>app:crash</code>: which process crashed, the error's class name and code, and a fingerprint of the top stack frames with folders and
+              <code>app:crash</code>, only if you turn on Send crash reports in Settings › Privacy (Uncut 0.0.x sends it with the rest): which process crashed, the error's class name and code, and a fingerprint of the top stack frames with folders and
               messages removed.
             </li>
             <li>
