@@ -178,6 +178,7 @@ pub(super) struct Entry {
     pub language: Option<String>,
     pub cache: Cache,
     pub cancel: Cancel,
+    pub is_wanted: bool,
     outcome: watch::Sender<Option<Outcome>>,
 }
 
@@ -189,6 +190,7 @@ impl Entry {
             language,
             cache,
             cancel: Cancel::default(),
+            is_wanted: false,
             outcome: watch::channel(None).0,
         }
     }
@@ -198,6 +200,10 @@ impl Entry {
             job: Some(self.job.clone()),
             outcome: self.outcome.subscribe(),
         }
+    }
+
+    pub fn is_waited_for(&self) -> bool {
+        self.outcome.receiver_count() > 0
     }
 
     fn end(mut self, outcome: Outcome) -> AnalysisJob {
@@ -269,6 +275,13 @@ impl Entries {
     pub fn running(&mut self, id: &str) -> Option<&mut Entry> {
         self.active()
             .find(|entry| entry.job.id == id && entry.job.phase == JobPhase::Running)
+    }
+
+    /// Somebody wants the result of a job whether or not they wait for it.
+    pub fn want(&mut self, id: &str) {
+        if let Some(entry) = self.active().find(|entry| entry.job.id == id) {
+            entry.is_wanted = true;
+        }
     }
 
     pub fn is_running(&self) -> bool {

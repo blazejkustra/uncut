@@ -62,6 +62,18 @@ struct Answered {
     outcome: Option<Outcome>,
 }
 
+/// A call that is ended while it waits gives its jobs up.
+struct Waiting<'a> {
+    queue: &'a Queue,
+    jobs: Vec<String>,
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.jobs.iter().for_each(|job| self.queue.give_up(job));
+    }
+}
+
 impl Asked {
     fn target(&self, media: &Media) -> Target {
         Target::of(&self.folder, &self.project, media)
@@ -264,11 +276,16 @@ impl AgentTools {
                     language: it.language.as_deref(),
                     is_placed: it.is_placed,
                 };
-                queue.request(&it.target, it.analyzer, wish)
+                queue.request_to_wait_for(&it.target, it.analyzer, wish)
             });
             requested.collect::<Vec<_>>()
         });
         let requested = requested.await?;
+        let jobs = requested.iter().filter_map(|it| it.job.as_ref());
+        let mut waiting = Waiting {
+            queue: &self.queue,
+            jobs: jobs.map(|job| job.id.clone()).collect(),
+        };
         let deadline = Instant::now() + self.patience;
         let mut answers = Vec::new();
         for requested in requested {
@@ -277,6 +294,7 @@ impl AgentTools {
                 outcome: timeout_at(deadline, requested.outcome()).await.ok(),
             });
         }
+        waiting.jobs.clear();
         Ok(answers)
     }
 

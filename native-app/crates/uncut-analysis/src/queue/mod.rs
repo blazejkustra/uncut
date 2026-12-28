@@ -74,6 +74,20 @@ impl Queue {
     /// joins a job that makes the same one, or gets a job of its own. Reads the file, so it isn't
     /// for a thread that mustn't wait.
     pub fn request(&self, target: &Target, analyzer: Analyzer, wish: Wish) -> Requested {
+        let requested = self.request_to_wait_for(target, analyzer, wish);
+        if let Some(job) = &requested.job {
+            self.shared.lock().want(&job.id);
+        }
+        requested
+    }
+
+    /// The same for someone who may call `give_up` while they wait.
+    pub fn request_to_wait_for(
+        &self,
+        target: &Target,
+        analyzer: Analyzer,
+        wish: Wish,
+    ) -> Requested {
         if let Some(result) = nothing_in(target, analyzer) {
             return Requested::settled(Outcome::Done {
                 result: Arc::new(result),
@@ -175,6 +189,11 @@ impl Queue {
     /// Stops a job, which leaves nothing behind. One that waits is over at once.
     pub fn cancel(&self, id: &str) {
         self.cancel_where(|entry| entry.job.id == id);
+    }
+
+    /// Stops a job that nobody waits for any more, unless somebody wants its result all the same.
+    pub fn give_up(&self, id: &str) {
+        self.cancel_where(|entry| entry.job.id == id && !entry.is_wanted && !entry.is_waited_for());
     }
 
     /// Stops the jobs of every project but this one.

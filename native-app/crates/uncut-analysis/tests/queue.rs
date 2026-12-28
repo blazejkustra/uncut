@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use tokio::time::timeout;
 use uncut_analysis::agent_tools::{AgentTools, Asked};
 use uncut_analysis::models::{Models, Source};
 use uncut_analysis::{
@@ -444,8 +445,7 @@ fn failures_are_sentences() {
     assert!(matches!(silent, Outcome::Done { result, .. } if result == nothing));
 }
 
-/// What an agent is told of a media whose job isn't over.
-fn told(room: &Room, tool: &str, arguments: Value) -> Value {
+fn asked_by_agent(room: &Room, arguments: Value) -> Asked {
     let media = ["a.mp4", "b.mp4"].map(|name| {
         let target = room.media(name);
         json!({ "id": target.media, "kind": "video", "name": name, "path": target.path })
@@ -457,16 +457,23 @@ fn told(room: &Room, tool: &str, arguments: Value) -> Value {
     let Value::Object(arguments) = arguments else {
         panic!("{arguments}");
     };
-    let asked = Asked {
+    Asked {
         folder: room.project(),
         project: Arc::new(Project::from_value(project).unwrap()),
         arguments,
-    };
+    }
+}
+
+fn now<T>(work: impl Future<Output = T>) -> T {
+    let mut runtime = tokio::runtime::Builder::new_current_thread();
+    runtime.enable_time().build().unwrap().block_on(work)
+}
+
+/// What an agent is told of a media whose job isn't over.
+fn told(room: &Room, tool: &str, arguments: Value) -> Value {
+    let asked = asked_by_agent(room, arguments);
     let tools = AgentTools::new(room.queue.clone(), Duration::from_millis(20));
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build();
-    let told = runtime.unwrap().block_on(async {
+    let told = now(async {
         match tool {
             "media_analyze" => tools.media_analyze(asked).await,
             _ => tools.transcript_read(asked).await,
@@ -506,4 +513,24 @@ fn an_agent_is_told_what_its_analysis_waits_for() {
     assert_eq!(second["transcript"], expected);
     let expected = "The transcript is waiting its turn after 0 s. Call transcript_read again with the same arguments; it joins the running job.";
     assert_eq!(second["note"], expected);
+}
+
+#[test]
+fn a_call_that_was_ended_takes_only_the_jobs_along_that_nobody_else_wants() {
+    let room = Room::new();
+    let wanted = room.ask("a.mp4", Analyzer::Loudness);
+    let tools = AgentTools::new(room.queue.clone(), PATIENCE);
+    for media in ["m-a.mp4", "m-b.mp4"] {
+        let sound = json!({ "media": media, "analyzers": ["loudness"] });
+        let call = tools.media_analyze(asked_by_agent(&room, sound));
+        let ended = now(async { timeout(Duration::from_millis(300), call).await });
+        assert!(ended.is_err());
+    }
+    let since = Instant::now();
+    while room.phases() != [JobPhase::Running, JobPhase::Cancelled] {
+        assert!(since.elapsed() < PATIENCE, "{:?}", room.phases());
+        thread::sleep(Duration::from_millis(10));
+    }
+    room.go();
+    assert!(matches!(outcome(wanted), Outcome::Done { .. }));
 }
