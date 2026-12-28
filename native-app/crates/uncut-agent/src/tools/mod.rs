@@ -70,6 +70,7 @@ pub(crate) use made::{Edited, Editor, Making, Others};
 pub use show::Shown;
 
 use crate::hosts::ProjectView;
+use crate::session::writing::short_name;
 use crate::team::ToolCaller;
 
 /// The arguments of a call.
@@ -227,10 +228,9 @@ pub fn only_looks(name: &str) -> bool {
     gate::LOOKING.contains(&name)
 }
 
-/// Whether a tool may cost the user money. That of a plugin may.
+/// Whether a tool may cost the user money.
 pub fn may_cost(name: &str) -> bool {
-    let is_own = is_known(name) || OUTSIDE.iter().any(|tool| tool.name == name);
-    matches!(name, "generate_media" | "voice_clone") || !is_own
+    matches!(short_name(name), "generate_media" | "voice_clone")
 }
 
 /// Whether the call changes the project that it is about.

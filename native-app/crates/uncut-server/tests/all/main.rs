@@ -23,6 +23,7 @@ mod library;
 mod link_imports;
 mod loudness;
 mod mcp_alone;
+mod mcp_alone_cancels;
 mod mcp_alone_cards;
 mod mcp_alone_exports;
 mod mix_levels;

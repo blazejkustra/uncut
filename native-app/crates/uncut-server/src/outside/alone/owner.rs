@@ -256,8 +256,9 @@ impl Owner {
     async fn make_of_footage(&self, message: &Value) -> Value {
         let mut params = message["params"].clone();
         let arguments: Map<String, Value> = arguments_of(&mut params);
-        let made = project::open(&self.core, &arguments).await;
-        let result = result_of(&self.core, made);
+        let edits = self.core.clients.edits_of(&params);
+        let made = project::open(&self.core, &arguments, &edits).await;
+        let result = result_of(&made, &edits);
         serde_json::json!({ "jsonrpc": "2.0", "id": message["id"], "result": result })
     }
 

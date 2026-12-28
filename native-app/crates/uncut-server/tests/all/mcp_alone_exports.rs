@@ -45,13 +45,12 @@ impl Exporting {
         this
     }
 
-    fn export(&mut self) -> u64 {
+    fn export(&mut self) {
         let asked = json!({ "preset": "draft", "loudness": "off", "folder": self.movies() });
         let id = self.agent.begin("export_video", asked);
         let begun = self.agent.said(id).ok().json();
         assert_eq!(begun["running"], "export_video", "{begun}");
         self.call = begun["call"].clone();
-        id
     }
 
     fn work(&self) -> PathBuf {
@@ -184,10 +183,6 @@ fn a_client_that_cancels_its_request_ends_the_export() {
     export.agent.cancel(waiting);
     export.assert_nothing_stays(&helpers);
     export.agent.call("call_status", which).refused(&["once"]);
-    let again = export.export();
-    let helpers = export.helpers();
-    export.agent.cancel(again);
-    export.assert_nothing_stays(&helpers);
     assert!(export.made().is_empty(), "{:?}", export.made());
 }
 

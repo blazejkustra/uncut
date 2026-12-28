@@ -47,6 +47,7 @@ use crate::imports::Imports;
 use crate::library_pictures::LibraryPictures;
 use crate::link_imports::LinkImports;
 use crate::liveness;
+use crate::outside::own::Clients;
 use crate::plugins::{self, Programs};
 use crate::recent_media::RecentMediaIndex;
 use crate::refusals;
@@ -117,6 +118,7 @@ pub(crate) struct Core {
     pub analyses: Arc<Analyses>,
     pub copies: Arc<Copies>,
     pub agents: AgentDesk,
+    pub clients: Clients,
     pub plugins: Arc<Plugins>,
     pub making: Arc<Making>,
     pub sounds: Arc<Sounds>,
@@ -375,6 +377,7 @@ impl Service {
             analyses,
             copies,
             agents,
+            clients: Clients::default(),
             plugins,
             making,
             sounds: Arc::new(sounds),

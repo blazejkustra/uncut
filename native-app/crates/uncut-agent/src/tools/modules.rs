@@ -3,6 +3,7 @@
 use serde_json::{Map, Value, json};
 use uncut_compat::json::is_truthy;
 use uncut_compat::text::utf16_len;
+use uncut_protocol::Refusal;
 use uncut_protocol::agent::TurnEdit;
 
 use super::{Call, ToolAnswer, ToolPart, arguments};
@@ -172,7 +173,7 @@ fn shader_written(written: WrittenShader) -> ToolAnswer {
 
 /// A tool that isn't Uncut's own. None when no plugin has it.
 pub async fn of_plugin(name: &str, call: Call) -> Option<ToolAnswer> {
-    let host = call.caller.hosts().workshop.as_ref()?;
+    let host = call.caller.hosts().workshop.clone()?;
     let asked = PluginCall {
         tool: name.to_owned(),
         arguments: call.arguments,
@@ -181,13 +182,19 @@ pub async fn of_plugin(name: &str, call: Call) -> Option<ToolAnswer> {
         turn: call.caller.turn().to_string(),
         work: call.caller.work().clone(),
     };
-    let answered = match host.call_plugin(asked).await {
-        Ok(answered) => answered?,
-        Err(refusal) => return Some(ToolAnswer::refused(refusal.message)),
+    let caller = call.caller.clone();
+    let answering = async move {
+        let answered = host.call_plugin(asked).await?;
+        if let Some(edit) = answered.as_ref().and_then(edit_of) {
+            caller.note_edit(edit, true).await;
+        }
+        Ok::<_, Refusal>(answered)
     };
-    if let Some(edit) = edit_of(&answered) {
-        call.caller.note_edit(edit, true).await;
-    }
+    let answered = match call.caller.to_the_end(answering).await {
+        Some(Ok(answered)) => answered?,
+        Some(Err(refusal)) => return Some(ToolAnswer::refused(refusal.message)),
+        None => return Some(ToolAnswer::refused("Uncut is closing.")),
+    };
     let parts = answered.said.into_iter().map(|said| match said {
         PluginSaid::Text(text) => ToolPart::Text(text),
         PluginSaid::Picture { kind, data } => ToolPart::Encoded { kind, data },

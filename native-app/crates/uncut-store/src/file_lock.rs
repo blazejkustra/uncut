@@ -527,7 +527,7 @@ mod tests {
         let file = folder.path().join("open");
         let close = |text: &str| {
             fs::write(lock_path(&file), text).unwrap();
-            fs::set_permissions(lock_path(&file), Permissions::from_mode(0)).unwrap();
+            fs::set_permissions(lock_path(&file), Permissions::from_mode(0o000)).unwrap();
         };
         close(r#"{"pid":1,"token":"init"}"#);
         assert!(FileLock::try_take(&file).unwrap().is_none());

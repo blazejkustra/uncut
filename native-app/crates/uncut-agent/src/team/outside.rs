@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -14,6 +14,7 @@ use uncut_store::session::OwnEdits;
 
 use super::alarms::Alarm;
 use super::asks::Cards;
+use super::client_edits::{ClientEdits, OfClient};
 use super::end::Ended;
 use super::member::{Held, Running};
 use super::send::new_turn_id;
@@ -44,28 +45,6 @@ pub(super) struct Outside {
     worked: HashMap<PathBuf, Worked>,
 }
 
-/// The edits of the open project that the client of a call made before, and in the call.
-#[derive(Debug, Default)]
-pub(super) struct OfClient {
-    earlier: HashSet<i64>,
-    added: Mutex<Vec<i64>>,
-}
-
-pub struct OutsideAnswer {
-    pub answer: ToolAnswer,
-    /// The revisions of the open project that the call made.
-    pub edits: Vec<i64>,
-}
-
-impl OutsideAnswer {
-    pub fn refused(why: impl Into<String>) -> Self {
-        Self {
-            answer: ToolAnswer::refused(why),
-            edits: Vec::new(),
-        }
-    }
-}
-
 /// What outside agents did in a project, also in its earlier openings.
 #[derive(Debug, Default)]
 struct Worked {
@@ -91,8 +70,7 @@ struct AtWork {
 
 struct Begun {
     caller: ToolCaller,
-    turn: String,
-    step: usize,
+    ending: CallEnd,
 }
 
 impl Agents {
@@ -107,59 +85,40 @@ impl Agents {
     }
 
     /// Runs a tool for an outside agent, which has to ask the user before big changes. Its work
-    /// ends when nobody waits for the answer any more. `earlier`: the revisions of the open project
-    /// that this client made.
+    /// ends when nobody waits for the answer any more. What it changes is noted under `edits`.
     pub async fn call_from_outside(
         &self,
         name: &str,
         arguments: Arguments,
-        earlier: HashSet<i64>,
-    ) -> OutsideAnswer {
+        edits: &Arc<ClientEdits>,
+    ) -> ToolAnswer {
         let name = short_name(name).to_string();
         let (tool, input) = (name.clone(), Value::Object(arguments.clone()));
-        let begun = self.wait_for(move |team| team.begin_outside_call(&tool, &input));
+        let agents = self.clone();
+        let begun = self.wait_for(move |team| team.begin_outside_call(agents, &tool, &input));
         let begun = match begun.await {
-            None => return OutsideAnswer::refused(CLOSING),
-            Some(Err(why)) => return OutsideAnswer::refused(why),
+            None => return ToolAnswer::refused(CLOSING),
+            Some(Err(why)) => return ToolAnswer::refused(why),
             Some(Ok(begun)) => begun,
         };
-        let ending = CallEnd {
-            agents: self.clone(),
-            turn: begun.turn,
-            step: begun.step,
-            ended: None,
-        };
-        let of_client = Arc::new(OfClient {
-            earlier,
-            ..OfClient::default()
-        });
-        let caller = begun.caller.of_client(&of_client);
+        let Begun { caller, ending } = begun;
+        let of_client = OfClient::new(edits, caller.chat_folder());
+        let caller = caller.of_client(of_client);
         let until_answered = caller.work().clone().drop_guard();
         let answer = caller.work_on(&name, arguments).await;
         until_answered.disarm();
         ending.with(&answer);
-        let edits = std::mem::take(&mut *of_client.added());
-        OutsideAnswer { answer, edits }
-    }
-}
-
-impl OfClient {
-    fn added(&self) -> MutexGuard<'_, Vec<i64>> {
-        self.added.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    pub fn add(&self, revision: i64) {
-        self.added().push(revision);
+        answer
     }
 }
 
 impl ToolCaller {
     /// The edits that count as the outside agent's own.
     pub(crate) fn own_edits(&self) -> OwnEdits {
-        let earlier = self.of_client.as_ref().map(|it| it.earlier.clone());
+        let revisions = self.of_client.as_ref().map(OfClient::revisions);
         OwnEdits {
             agent: self.agent().to_string(),
-            revisions: earlier.unwrap_or_default(),
+            revisions: revisions.unwrap_or_default(),
         }
     }
 }
@@ -180,7 +139,8 @@ impl Agents {
     }
 }
 
-/// Ends the step of a call, also of one that nobody waits for any more.
+/// Ends the step of a call, also of one that nobody waits for any more. The team makes it as it
+/// counts the call: a client can be gone before it hears that the call began.
 struct CallEnd {
     agents: Agents,
     turn: String,
@@ -212,7 +172,12 @@ impl Drop for CallEnd {
 }
 
 impl Team {
-    fn begin_outside_call(&mut self, tool: &str, input: &Value) -> Result<Begun, String> {
+    fn begin_outside_call(
+        &mut self,
+        agents: Agents,
+        tool: &str,
+        input: &Value,
+    ) -> Result<Begun, String> {
         self.look();
         let agent = self.outside_turn()?;
         self.alarms.cancel(&Alarm::Outside);
@@ -239,7 +204,13 @@ impl Team {
             at_work.calls += 1;
         }
         self.publish();
-        Ok(Begun { caller, turn, step })
+        let ending = CallEnd {
+            agents,
+            turn,
+            step,
+            ended: None,
+        };
+        Ok(Begun { caller, ending })
     }
 
     /// The agent whose turn is open for calls from outside, or why there can't be one.

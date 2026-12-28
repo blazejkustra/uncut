@@ -19,9 +19,9 @@ use uncut_store::{FileLock, Recents};
 use crate::support::alone::{Alone, command, film};
 use crate::support::{insert_title, read_project, service, titles};
 
-const SOON: Duration = Duration::from_secs(5);
+pub const SOON: Duration = Duration::from_secs(5);
 
-fn titles_in(film: &Path) -> Vec<String> {
+pub fn titles_in(film: &Path) -> Vec<String> {
     titles(&json!({ "project": read_project(film) }))
 }
 
@@ -136,11 +136,11 @@ fn now<T>(work: impl Future<Output = T>) -> T {
 }
 
 /// The owner in the project's lock.
-fn owner(film: &Path) -> Option<u32> {
+pub fn owner(film: &Path) -> Option<u32> {
     FileLock::holder(&film.join(".cache/open"))
 }
 
-fn wait_until(what: &str, is_so: impl Fn() -> bool) {
+pub fn wait_until(what: &str, is_so: impl Fn() -> bool) {
     let since = Instant::now();
     while !is_so() {
         assert!(since.elapsed() < Duration::from_secs(20), "never {what}");
@@ -301,15 +301,15 @@ fn a_project_that_the_app_has_is_worked_on_in_its_own_window() {
 }
 
 /// A window of the app that lets agents in.
-struct App {
-    gateway: Gateway,
+pub struct App {
+    pub gateway: Gateway,
     _runtime: Runtime,
-    door: OutsideDoor,
+    pub door: OutsideDoor,
     window: Arc<Service>,
 }
 
 impl App {
-    fn new(work: &Path) -> Self {
+    pub fn new(work: &Path) -> Self {
         let window = Arc::new(service(&work.join("app")));
         let door = OutsideDoor::in_folder(&work.join("data"));
         let front = Arc::clone(&window);
@@ -325,16 +325,16 @@ impl App {
         }
     }
 
-    fn open(&self, film: &Path) {
+    pub fn open(&self, film: &Path) {
         let dir = film.display().to_string();
         now(ask::<ProjectOpen>(&self.window.client(), ProjectAt { dir })).unwrap();
     }
 
-    fn close(&self) {
+    pub fn close(&self) {
         now(ask::<ProjectClose>(&self.window.client(), Nothing {})).unwrap();
     }
 
-    fn agent(&self, work: &Path) -> Alone {
+    pub fn agent(&self, work: &Path) -> Alone {
         let mut command = command(work, &[]);
         command
             .env("UNCUT_MCP_PORT", self.gateway.port().to_string())

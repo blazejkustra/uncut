@@ -9,11 +9,11 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
+use uncut_agent::ClientEdits;
 use uncut_agent::tools::may_cost;
 use uuid::Uuid;
 
-use super::own::OwnEdits;
-use super::{Answering, Forward, Working, project, route, tool_answer};
+use super::{Answering, Forward, Working, own, route, tool_answer};
 
 pub(super) const TOOL: &str = "call_status";
 /// Codex gives up on a call after 60 seconds.
@@ -27,9 +27,11 @@ const BROKEN: &str =
     "This call stopped after an error of its own. Read the project before you try again.";
 const CLOSING: &str = "Uncut is closing.";
 
+/// Of one client.
 pub(super) struct Calls {
     forward: Forward,
-    own: Arc<OwnEdits>,
+    client: String,
+    edits: Arc<ClientEdits>,
     patience: Duration,
     kept: Mutex<Vec<Kept>>,
 }
@@ -73,7 +75,8 @@ impl Calls {
     fn with_patience(forward: Forward, patience: Duration) -> Arc<Self> {
         Arc::new(Self {
             forward,
-            own: Arc::default(),
+            client: Uuid::new_v4().to_string(),
+            edits: Arc::default(),
             patience,
             kept: Mutex::default(),
         })
@@ -124,15 +127,14 @@ impl Calls {
             .filter(|call| call.tool == tool && call.arguments == arguments);
         if let Some(same) = same.next()
             && may_cost(&tool)
-            && tool != project::TOOL
         {
             return Err(runs_already(&same.id));
         }
         let request = message["id"].clone();
-        self.own.add_to(&mut message);
+        own::add_to(&mut message, &self.client, &self.edits);
         let (tell, result) = watch::channel(None);
         let cancel = CancellationToken::new();
-        let (answering, own) = ((self.forward)(message), Arc::clone(&self.own));
+        let (answering, edits) = ((self.forward)(message), Arc::clone(&self.edits));
         let (is_cancelled, name) = (cancel.clone(), tool.clone());
         let work = tokio::spawn(async move {
             let answer = tokio::select! {
@@ -143,7 +145,7 @@ impl Calls {
                 }
             };
             let mut answer = answer.unwrap_or_else(|| cancelled(&name));
-            own.take_from(&mut answer);
+            own::take_from(&mut answer, &edits);
             tell.send_replace(Some(answer));
         });
         let id = Uuid::new_v4().simple().to_string()[..8].to_string();
@@ -180,12 +182,21 @@ impl Calls {
         Ok(id.to_string())
     }
 
-    /// Clients that share this may count their requests alike. Then nothing is ended.
+    /// Clients without a session share one of these, and may count their requests alike. Then
+    /// nothing is ended.
     fn cancel(&self, request: &Value) {
         let mut kept = self.kept();
         let is_meant = |call: &Kept| call.is_running() && call.requests.contains(request);
         if kept.iter().filter(|call| is_meant(call)).count() == 1 {
             kept.retain(|call| !is_meant(call));
+        }
+    }
+
+    /// The request has its answer, so its id can come again.
+    fn note_answered(&self, id: &str, request: &Value) {
+        let mut kept = self.kept();
+        if let Some(call) = kept.iter_mut().find(|call| call.id == id) {
+            call.requests.retain(|known| known != request);
         }
     }
 
@@ -211,7 +222,7 @@ impl Calls {
             let mut result = result?;
             let ended = timeout(client.calls.patience, result.wait_for(Option::is_some)).await;
             let ended = ended.map(|ended| ended.ok().and_then(|answer| answer.clone()));
-            client.is_over = true;
+            client.is_over = ended.is_ok();
             let mut answer = match ended {
                 Ok(Some(answer)) => {
                     client.calls.forget(&client.id);
@@ -221,7 +232,12 @@ impl Calls {
                     tool_answer(&Value::Null, BROKEN, true)
                 }
                 Ok(None) => return None,
-                Err(_) => client.calls.still_running(&client.id).await?,
+                Err(_) => {
+                    let still_running = client.calls.still_running(&client.id).await;
+                    client.is_over = true;
+                    client.calls.note_answered(&client.id, &request);
+                    still_running?
+                }
             };
             answer["id"] = request;
             Some(answer)
@@ -388,8 +404,10 @@ mod tests {
         let result = calls.answer(call(4, TOOL, which)).await.unwrap();
         assert_eq!(result["id"], 4);
         assert_eq!(result["result"]["content"][0]["type"], "image", "{result}");
-        let anew = calls.answer(call(5, "generate_media", lake)).await.unwrap();
-        assert!(call_in(&anew).is_string());
+        for tool in ["generate_media", "of_a_plugin", "of_a_plugin"] {
+            let anew = calls.answer(call(5, tool, lake.clone())).await.unwrap();
+            assert!(call_in(&anew).is_string());
+        }
     }
 
     #[tokio::test]
@@ -407,7 +425,11 @@ mod tests {
         let begun = calls.answer(call(2, "screen_record", json!({}))).await;
         let which = json!({ "call": call_in(&begun.unwrap()) });
         assert_eq!(service.at_work.load(Ordering::SeqCst), 1);
+        let of_another = calls.answer(call(2, "ask_user", json!({})));
+        calls.answer(cancel(2)).await;
+        assert_eq!(of_another.await, None);
         let waiting = calls.answer(call(3, TOOL, which));
+        assert_eq!(calls.kept().len(), 1);
         calls.answer(cancel(3)).await;
         assert_eq!(waiting.await, None);
         service.is_idle().await;

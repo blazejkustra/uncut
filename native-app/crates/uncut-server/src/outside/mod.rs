@@ -5,7 +5,7 @@ pub(crate) mod alone;
 mod calls;
 mod gateway;
 mod kept;
-mod own;
+pub(crate) mod own;
 mod project;
 mod route;
 
@@ -14,7 +14,8 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 use tokio::task::JoinHandle;
-use uncut_agent::OutsideAnswer;
+use uncut_agent::ClientEdits;
+use uncut_agent::tools::ToolAnswer;
 
 use crate::Service;
 use crate::service::Core;
@@ -93,23 +94,20 @@ async fn answer(core: Arc<Core>, mut message: Value) -> Option<Value> {
 async fn call(core: &Arc<Core>, params: &mut Value) -> Value {
     let arguments = arguments_of(params);
     let name = params["name"].as_str().unwrap_or_default();
+    let edits = core.clients.edits_of(params);
     let done = match name {
-        project::TOOL => project::open(core, &arguments).await,
+        project::TOOL => project::open(core, &arguments, &edits).await,
         _ => {
-            let folder = core.shown.folder().unwrap_or_default();
-            let earlier = own::earlier(params, &folder);
             let agents = &core.agents.agents;
-            agents.call_from_outside(name, arguments, earlier).await
+            agents.call_from_outside(name, arguments, &edits).await
         }
     };
-    result_of(core, done)
+    result_of(&done, &edits)
 }
 
-fn result_of(core: &Core, done: OutsideAnswer) -> Value {
-    let mut result = done.answer.to_value();
-    if let Some(folder) = core.shown.folder() {
-        own::add_new(&mut result, &folder, done.edits);
-    }
+fn result_of(done: &ToolAnswer, edits: &ClientEdits) -> Value {
+    let mut result = done.to_value();
+    own::tell(&mut result, edits);
     result
 }
 

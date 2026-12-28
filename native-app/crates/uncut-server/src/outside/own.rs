@@ -1,65 +1,71 @@
-//! Which revisions of which project a client made. It brings them along when it takes one back: the
-//! program that has the project by then may be another one.
+//! Which edits a client made. The program that has the project keeps them as they are made and tells
+//! them with every answer. The client brings them along when it takes one back: another program may
+//! have the project by then.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
-use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
-use uncut_model::is_same_folder;
+use uncut_agent::{ByFolder, ClientEdits};
 
 use super::route::meta_of;
 
 const EDITS: &str = "uncut/edits";
+const CLIENT: &str = "uncut/client";
 const TAKE_BACK: [&str; 2] = ["project_undo", "project_redo"];
 
-type ByProject = HashMap<PathBuf, BTreeSet<i64>>;
-
+/// Of the clients whose calls this program answered.
 #[derive(Debug, Default)]
-pub(super) struct OwnEdits(Mutex<ByProject>);
+pub(crate) struct Clients(Mutex<HashMap<String, Arc<ClientEdits>>>);
 
-impl OwnEdits {
-    pub fn add_to(&self, message: &mut Value) {
-        let name = message["params"]["name"].as_str().unwrap_or_default();
-        if TAKE_BACK.contains(&name) {
-            let known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-            meta_of(&mut message["params"]).insert(EDITS.into(), json!(*known));
-        }
-    }
-
-    /// Keeps the new ones of an answer. The client doesn't get to see them.
-    pub fn take_from(&self, answer: &mut Value) {
-        let Some(result) = answer.get_mut("result").and_then(Value::as_object_mut) else {
-            return;
+impl Clients {
+    /// With what the message says of earlier ones.
+    pub fn edits_of(&self, params: &Value) -> Arc<ClientEdits> {
+        let meta = &params["_meta"];
+        let edits = match meta[CLIENT].as_str() {
+            Some(client) => {
+                let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+                Arc::clone(known.entry(client.to_string()).or_default())
+            }
+            None => Arc::default(),
         };
-        let Some(meta) = result.get_mut("_meta").and_then(Value::as_object_mut) else {
-            return;
-        };
-        let new = meta.remove(EDITS).unwrap_or_default();
-        if meta.is_empty() {
-            result.remove("_meta");
-        }
-        let new: ByProject = serde_json::from_value(new).unwrap_or_default();
-        let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        for (folder, revisions) in new {
-            known.entry(folder).or_default().extend(revisions);
-        }
+        edits.extend(edits_in(&meta[EDITS]));
+        edits
     }
 }
 
-/// The client's edits of a project, as its message says.
-pub(super) fn earlier(params: &Value, folder: &Path) -> HashSet<i64> {
-    let said = params["_meta"][EDITS].clone();
-    let said: ByProject = serde_json::from_value(said).unwrap_or_default();
-    let of_project = said
-        .into_iter()
-        .filter(|(known, _)| is_same_folder(known, folder));
-    of_project.flat_map(|(_, revisions)| revisions).collect()
+pub(super) fn add_to(message: &mut Value, client: &str, edits: &ClientEdits) {
+    let name = message["params"]["name"].as_str().unwrap_or_default();
+    let is_back = TAKE_BACK.contains(&name);
+    let meta = meta_of(&mut message["params"]);
+    meta.insert(CLIENT.into(), client.into());
+    if is_back {
+        meta.insert(EDITS.into(), json!(edits.all()));
+    }
 }
 
-pub(super) fn add_new(result: &mut Value, folder: &Path, revisions: Vec<i64>) {
-    if !revisions.is_empty() {
-        let new = ByProject::from([(folder.to_path_buf(), revisions.into_iter().collect())]);
-        meta_of(result).insert(EDITS.into(), json!(new));
+/// Keeps those of an answer. The client doesn't get to see them.
+pub(super) fn take_from(answer: &mut Value, edits: &ClientEdits) {
+    let Some(result) = answer.get_mut("result").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let Some(meta) = result.get_mut("_meta").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let told = meta.remove(EDITS).unwrap_or_default();
+    if meta.is_empty() {
+        result.remove("_meta");
     }
+    edits.extend(edits_in(&told));
+}
+
+pub(super) fn tell(result: &mut Value, edits: &ClientEdits) {
+    let all = edits.all();
+    if !all.is_empty() {
+        meta_of(result).insert(EDITS.into(), json!(all));
+    }
+}
+
+fn edits_in(value: &Value) -> ByFolder {
+    serde_json::from_value(value.clone()).unwrap_or_default()
 }

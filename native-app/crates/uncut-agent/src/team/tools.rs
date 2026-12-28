@@ -15,8 +15,9 @@ use uncut_protocol::agent::{
 
 use super::asks::{Asks, Cards};
 use super::cards::{Card, CardAnswer, Patience, Purpose, Verdict, new_card};
+use super::client_edits::OfClient;
 use super::copies::CopyInWork;
-use super::outside::{OUTSIDE, OfClient};
+use super::outside::OUTSIDE;
 use super::plans::PlanChanges;
 use super::{Agents, Team};
 use crate::hosts::{Hosts, ProjectView, on_project};
@@ -51,7 +52,7 @@ pub struct ToolCaller {
     pub(super) copy: Option<CopyInWork>,
     chat_folder: PathBuf,
     is_outside: bool,
-    pub(super) of_client: Option<Arc<OfClient>>,
+    pub(super) of_client: Option<OfClient>,
 }
 
 impl Agents {
@@ -133,10 +134,10 @@ impl ToolCaller {
     }
 
     /// For one call of an outside agent. Its work ends with the turn's, or alone.
-    pub(super) fn of_client(self, client: &Arc<OfClient>) -> Self {
+    pub(super) fn of_client(self, client: OfClient) -> Self {
         Self {
             work: self.work.child_token(),
-            of_client: Some(Arc::clone(client)),
+            of_client: Some(client),
             ..self
         }
     }
@@ -459,17 +460,28 @@ impl ToolCaller {
     /// Makes an edit of the turn. A turn that was stopped makes none any more.
     pub(crate) async fn edit(&self, making: Making) -> ToolAnswer {
         let copy = self.copy.clone();
+        let making = self.noted(making);
         let edited = self.with_turn(move |team, agent| team.edit(agent, copy.as_ref(), making));
         match edited.await {
-            Some(Some(edited)) => {
-                if let Some(edit) = edited.edit {
-                    self.made(edit.revision);
-                }
-                edited.answer
-            }
+            Some(Some(edited)) => edited.answer,
             Some(None) => ToolAnswer::refused(self.closed()),
             None => ToolAnswer::refused(STOPPED),
         }
+    }
+
+    /// Its client knows the edit as its own even when it doesn't wait for the answer.
+    fn noted(&self, making: Making) -> Making {
+        let Some(client) = self.of_client.clone().filter(|_| self.copy.is_none()) else {
+            return making;
+        };
+        Box::new(move |session, editor| {
+            let before = session.revision();
+            let edited = making(session, editor);
+            if session.revision() != before {
+                client.add(session.revision());
+            }
+            edited
+        })
     }
 
     /// The agent's next answer from Uncut says which calls failed because of their short names, and

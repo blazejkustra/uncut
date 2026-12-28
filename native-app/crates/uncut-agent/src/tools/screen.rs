@@ -1,6 +1,7 @@
 //! `screen_record`: the user allows it on a card, the window records.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -10,9 +11,9 @@ use uncut_protocol::{SavedPart, TakeKind};
 
 use super::modules::NOT_HERE;
 use super::{Arguments, Call, ToolAnswer, arguments};
-use crate::hosts::{ScreenWanted, TakeAdded, TakeMade};
+use crate::hosts::{ScreenWanted, TakeAdded, TakeMade, Workshop};
 use crate::js::head;
-use crate::team::{Asks, Patience, Verdict};
+use crate::team::{Asks, Patience, ToolCaller, Verdict};
 
 const LONGEST: f64 = 300.0;
 /// For asking macOS, counting down and saving the file.
@@ -77,12 +78,30 @@ pub async fn record(call: Call) -> ToolAnswer {
         opening: call.view.opening,
         turn: call.caller.turn().to_string(),
     };
-    let added = match workshop.add_take(made).await {
-        Ok(added) => added,
-        Err(refusal) => {
-            return ToolAnswer::refused(format!("The recording wasn't added: {}", refusal.message));
+    let (caller, workshop) = (call.caller.clone(), Arc::clone(workshop));
+    let adding = async move { add(&caller, &*workshop, made).await };
+    let added = match call.caller.to_the_end(adding).await {
+        Some(Ok(added)) => added,
+        Some(Err(why)) => {
+            return ToolAnswer::refused(format!("The recording wasn't added: {why}"));
         }
+        None => return ToolAnswer::refused("Uncut is closing."),
     };
+    let view = call.caller.view().await;
+    let mut answer = answer_of(&added, view.as_ref().map(|view| &*view.project));
+    if let Some(source) = source {
+        answer["source"] = source.into();
+    }
+    ToolAnswer::value(&answer)
+}
+
+async fn add(
+    caller: &ToolCaller,
+    workshop: &dyn Workshop,
+    made: TakeMade,
+) -> Result<TakeAdded, String> {
+    let added = workshop.add_take(made).await;
+    let added = added.map_err(|refusal| refusal.message)?;
     if let Some(revision) = added.revision {
         let summary = format!("Recorded {}", added.saved.name);
         let media = added.saved.media.iter().map(|part| part.media_id.clone());
@@ -93,14 +112,9 @@ pub async fn record(call: Call) -> ToolAnswer {
             at: None,
             media: Some(media.collect()),
         };
-        call.caller.note_edit(edit, true).await;
+        caller.note_edit(edit, true).await;
     }
-    let view = call.caller.view().await;
-    let mut answer = answer_of(&added, view.as_ref().map(|view| &*view.project));
-    if let Some(source) = source {
-        answer["source"] = source.into();
-    }
-    ToolAnswer::value(&answer)
+    Ok(added)
 }
 
 fn file_of(take: ScreenTake) -> Result<(PathBuf, Option<String>), String> {

@@ -167,6 +167,11 @@ impl Alone {
         self.write(&told.to_string());
     }
 
+    /// Whether an answer came while another one was waited for.
+    pub fn is_answered(&self, id: u64) -> bool {
+        self.early.contains_key(&id)
+    }
+
     #[track_caller]
     pub fn said(&mut self, id: u64) -> Said {
         let answer = self.answer(id);
