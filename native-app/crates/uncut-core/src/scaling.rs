@@ -42,6 +42,11 @@ pub fn scaled_with_its_box(
     })
 }
 
+/// Whether the box of a clip may grow with its scale from now on.
+pub(crate) fn can_scale_box(item: &Item, canvas: &Canvas, picture: Option<Size>) -> bool {
+    scales_box(item) || looks_the_same(item, canvas, picture)
+}
+
 fn scales_box(item: &Item) -> bool {
     let transform = item.transform.as_ref();
     transform.and_then(|it| it.scale_box) == Some(true)

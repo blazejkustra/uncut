@@ -4,10 +4,10 @@ use uncut_model::{Fit, Item, ItemType, JsonField as _, Keyframe, ModuleUse, Obje
 
 use super::side::Change;
 use super::stage::{Clip, Stage};
-use crate::clip_box::{ClipBox, Rect, Size, fitted};
+use crate::clip_box::{Rect, Size, fitted};
 use crate::effects::{MASK, MaskShape, mask_of};
 use crate::keys::KeyProperty;
-use crate::plan::item_box::{is_keyed, keys_field, keys_of, transform_field};
+use crate::plan::item_box::{is_keyed, kept_part, keys_field, keys_of, transform_field};
 
 /// A picture that covers this much of the canvas was meant to fill it: cameras differ a little from
 /// the shapes of films.
@@ -125,27 +125,6 @@ fn is_round_crop(item: &Item) -> bool {
 fn has_crop(item: &Item) -> bool {
     let mut effects = item.effects.iter().flatten();
     effects.any(|effect| effect.module == MASK)
-}
-
-/// The part of its box that a crop keeps, from the corner of the box as its numbers say it.
-fn kept_part(item: &Item, shown: &ClipBox, local: f64, fps: f64) -> Rect {
-    let room = shown.visible_part();
-    let own = shown.own();
-    let area = Size {
-        width: own.w,
-        height: own.h,
-    };
-    let crop = mask_of(item).map(|crop| crop.at(item.keys.as_deref(), local, area, fps));
-    let kept = crop.map(|crop| {
-        let window = Rect {
-            x: crop.x,
-            y: crop.y,
-            w: crop.w,
-            h: crop.h,
-        };
-        window.cut_to(&room)
-    });
-    kept.filter(|it| it.w >= 1.0 && it.h >= 1.0).unwrap_or(room)
 }
 
 /// The picture of a clip in its box, before the change.

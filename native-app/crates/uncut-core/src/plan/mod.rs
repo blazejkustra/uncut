@@ -55,6 +55,7 @@ mod transitions;
 mod trim;
 mod trim_to_fit;
 mod view;
+mod zooms;
 
 use uncut_model::{Id, Item, Op, Track};
 
@@ -116,6 +117,7 @@ pub use transitions::{
 };
 pub use trim::Trim;
 pub use view::{SlipWindow, media_second_at};
+pub use zooms::{View, Zoom, ZoomEdge, ZoomTimes, zooms_of};
 
 pub(crate) use footage::Footage;
 pub(crate) use room::{free_name, is_free};

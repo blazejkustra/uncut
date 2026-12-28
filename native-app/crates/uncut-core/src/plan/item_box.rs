@@ -3,8 +3,9 @@
 use serde_json::Value;
 use uncut_model::{Canvas, Fit, Frame, Item, ItemType, JsonField, Keyframe, Media, Transform};
 
-use crate::clip_box::{ClipBox, Size};
+use crate::clip_box::{ClipBox, Rect, Size};
 use crate::component::component_box;
+use crate::effects::mask_of;
 use crate::keys::KeyProperty;
 
 pub fn keys_of(item: &Item) -> &[Keyframe] {
@@ -31,6 +32,27 @@ pub fn item_box(item: &Item, media: Option<&Media>, canvas: &Canvas, local: Fram
     let picture = media.and_then(Size::of_media);
     let keys = item.keys.as_deref().filter(|_| has_place(item));
     ClipBox::at(transform, keys, canvas, picture, local)
+}
+
+/// The part of its box that a crop keeps, from the corner of the box as its numbers say it.
+pub(super) fn kept_part(item: &Item, shown: &ClipBox, local: f64, fps: f64) -> Rect {
+    let room = shown.visible_part();
+    let own = shown.own();
+    let area = Size {
+        width: own.w,
+        height: own.h,
+    };
+    let crop = mask_of(item).map(|crop| crop.at(item.keys.as_deref(), local, area, fps));
+    let kept = crop.map(|crop| {
+        let window = Rect {
+            x: crop.x,
+            y: crop.y,
+            w: crop.w,
+            h: crop.h,
+        };
+        window.cut_to(&room)
+    });
+    kept.filter(|it| it.w >= 1.0 && it.h >= 1.0).unwrap_or(room)
 }
 
 /// The field for an edit. No keys take it away.

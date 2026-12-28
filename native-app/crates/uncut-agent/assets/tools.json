@@ -638,6 +638,7 @@
         "set_speed",
         "replace_range",
         "reframe",
+        "zoom_to",
         "text_behind_subject",
         "track",
         "edit_captions"

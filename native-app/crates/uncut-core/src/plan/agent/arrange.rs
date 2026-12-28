@@ -6,14 +6,16 @@ use uncut_model::{JsonField, Object, Op, Project, RampEase, SpeedKey};
 use super::{at_op, check_fields, optional_text, project_after, whole};
 use crate::Actor;
 use crate::arrange::taken_ids;
+use crate::clip_box::Rect;
 use crate::edit::apply_unchecked_by;
 use crate::plan::desk::Desk;
 use crate::plan::detach::DetachTo;
 use crate::plan::replace::Replacement;
 use crate::plan::speed::Ramp;
+use crate::plan::zooms::ZoomTimes;
 
-/// Plain ops for each `put_on_main`, `detach_audio`, `set_speed` and `replace_range`, planned on
-/// the project as the ops before it leave it.
+/// Plain ops for each `put_on_main`, `detach_audio`, `set_speed`, `replace_range` and `zoom_to`,
+/// planned on the project as the ops before it leave it.
 pub fn expand_arrange(project: &Arc<Project>, ops: &[Value]) -> Result<Vec<Value>, String> {
     let mut expanded = Vec::with_capacity(ops.len());
     for (index, raw) in ops.iter().enumerate() {
@@ -51,6 +53,10 @@ fn planner(name: &str) -> Option<(&'static [&'static str], Planner)> {
         "replace_range" => Some((
             &["op", "item", "from", "to", "media", "in", "id"],
             replace_range,
+        )),
+        "zoom_to" => Some((
+            &["op", "item", "start", "box", "into", "hold", "out"],
+            zoom_to,
         )),
         _ => None,
     }
@@ -101,6 +107,24 @@ fn replace_range(desk: &Desk, item: &str, op: &Object) -> Result<Vec<Op>, String
         id,
     })?;
     Ok(replaced.plan.ops)
+}
+
+fn zoom_to(desk: &Desk, item: &str, op: &Object) -> Result<Vec<Op>, String> {
+    let start = frame(op, "start")?.ok_or("start is required (a timeline frame).")?;
+    let spot = desk.find(item).ok_or("there is no such item.")?;
+    if !(spot.start..spot.end()).contains(&start) {
+        return Err("start must be a frame where the item shows.".to_owned());
+    }
+    let side = |key: &str| op.get("box")?.get(key)?.as_f64();
+    let part = side("x").zip(side("y")).zip(side("w").zip(side("h")));
+    let part = part.filter(|(_, (w, h))| *w > 0.0 && *h > 0.0);
+    let ((x, y), (w, h)) = part.ok_or("box must be {x, y, w, h} in canvas pixels.")?;
+    let times = ZoomTimes {
+        into: frame(op, "into")?,
+        hold: frame(op, "hold")?,
+        out: frame(op, "out")?,
+    };
+    Ok(desk.zoom_to(item, start, &Rect { x, y, w, h }, &times)?.ops)
 }
 
 fn set_speed(desk: &Desk, item: &str, op: &Object) -> Result<Vec<Op>, String> {

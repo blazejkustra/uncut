@@ -1820,7 +1820,26 @@
           "type": "string",
           "description": "The new audio item's id (default audio-N)."
         },
-        "track": {
+        "zoomTo": {
+      "type": "object",
+      "required": ["op", "item", "start", "box"],
+      "additionalProperties": false,
+      "description": "Zoom to a part of a clip's picture: it moves in, holds and moves out again, as x, y and scale keys.",
+      "properties": {
+        "op": { "const": "zoom_to" },
+        "item": { "type": "string" },
+        "start": { "type": "integer", "minimum": 0 },
+        "box": {
+          "type": "object",
+          "required": ["x", "y", "w", "h"],
+          "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "w": { "type": "number" }, "h": { "type": "number" } }
+        },
+        "into": { "type": "integer", "minimum": 1 },
+        "hold": { "type": "integer", "minimum": 1 },
+        "out": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "track": {
           "type": "string",
           "description": "An audio track that is free there (default: picked or made)."
         }

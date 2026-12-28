@@ -32,7 +32,7 @@ use crate::captions::expand_captions;
 use crate::edit::apply_unchecked_by;
 
 /// Plain ops for `insert_device_frame`, `insert_text`, `edit_captions`, `put_on_main`, `detach_audio`, `set_speed`,
-/// `replace_range`, `place_item` and a transition with `allowTrim`. New clips get their sound on an audio track.
+/// `replace_range`, `zoom_to`, `place_item` and a transition with `allowTrim`. New clips get their sound on an audio track.
 /// Others are left as they are: what an edit makes of them is checked when it's applied.
 pub fn expand_ops(
     project: &Arc<Project>,
