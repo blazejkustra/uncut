@@ -20,6 +20,7 @@ use objc2_screen_capture_kit::{
 use uncut_media::Rate;
 use uncut_media::capture::{CaptureProblem, SOUND_RATE, TakePlan};
 
+use super::lasting::{Stopped, keep_open};
 use super::receiver::{Receiver, Told};
 use super::samples::{Picture, heard, sound_of};
 use super::sources::{Desktop, fitted, problem_of, size_of};
@@ -95,10 +96,19 @@ fn recorded_size(size: (f64, f64)) -> (usize, usize) {
     )
 }
 
-/// Uncut's own sound isn't in it.
+/// Uncut's own sound isn't in it. Any display carries it, and it goes on when that one goes away.
 pub fn open_sound(arrivals: Sender<Arrival>) -> Result<Running, CaptureProblem> {
+    let heard = arrivals.clone();
+    keep_open(
+        move |stopped| open_sound_once(heard.clone(), stopped),
+        arrivals,
+    )
+}
+
+fn open_sound_once(arrivals: Sender<Arrival>, stopped: Stopped) -> Result<Running, CaptureProblem> {
+    const NO_DISPLAY: &str = "The sound of the Mac can't be recorded while no display is on.";
     let filter = Desktop::now(false)?.any_screen();
-    let filter = filter.ok_or_else(|| CaptureProblem::Failed("There's no screen.".into()))?;
+    let filter = filter.ok_or_else(|| CaptureProblem::Failed(NO_DISPLAY.into()))?;
     // SAFETY: the values are of the kinds that these settings take.
     let settings = unsafe {
         let settings = SCStreamConfiguration::new();
@@ -111,7 +121,6 @@ pub fn open_sound(arrivals: Sender<Arrival>) -> Result<Running, CaptureProblem> 
         settings.setChannelCount(2);
         settings
     };
-    let stopped = arrivals.clone();
     start(
         &filter,
         &settings,
@@ -122,7 +131,7 @@ pub fn open_sound(arrivals: Sender<Arrival>) -> Result<Running, CaptureProblem> 
             }
         },
         move |problem| {
-            stopped.try_send(Arrival::Ended(problem)).ok();
+            stopped.try_send(problem).ok();
         },
     )
 }

@@ -4,6 +4,7 @@ mod camera;
 mod devices;
 mod drawn;
 mod file;
+mod lasting;
 mod microphone;
 mod receiver;
 mod rights;
