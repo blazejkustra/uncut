@@ -15,6 +15,7 @@ use std::time::Duration;
 use std::{env, process, thread};
 
 use clap::Parser as _;
+use uncut_media::capture::Recorder;
 
 use crate::cli::{Stops, data_folder_or_default, start_service};
 use crate::{Cards, Options, Telemetry, server_log};
@@ -52,6 +53,7 @@ fn serve(arguments: Arguments, change: impl FnOnce(Options) -> Options) -> Resul
     let service = start_service(&data_folder, telemetry.clone(), |options| {
         change(Options {
             cards: Cards::Nowhere(allowed),
+            recorder: recorder(),
             makes_small_copies: false,
             ..options
         })
@@ -77,6 +79,16 @@ fn serve(arguments: Arguments, change: impl FnOnce(Options) -> Options) -> Resul
     drop(service);
     telemetry.finish();
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn recorder() -> Option<Arc<dyn Recorder>> {
+    Some(uncut_mac::capture::recorder_without_app())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn recorder() -> Option<Arc<dyn Recorder>> {
+    None
 }
 
 fn absolute(path: &std::path::Path) -> Result<PathBuf, String> {

@@ -72,7 +72,7 @@ impl TakeFolders for Folders {
 
 /// Tests draw a Mac of their own: `UNCUT_DRAWN_CAPTURE` is allowed, unasked or refused.
 #[cfg(feature = "driver")]
-fn drawn() -> Option<Arc<dyn Recorder>> {
+pub fn drawn() -> Option<Arc<dyn Recorder>> {
     use uncut_mac::capture::{DrawnAccess, DrawnMac, drawn_recorder};
     use uncut_media::capture::Part;
     let access = match std::env::var("UNCUT_DRAWN_CAPTURE").ok()?.as_str() {

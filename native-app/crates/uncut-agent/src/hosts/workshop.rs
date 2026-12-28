@@ -6,6 +6,7 @@ use tokio_util::sync::CancellationToken;
 use uncut_core::plan::PluginLooks;
 use uncut_core::plan::agent::ShaderDef;
 use uncut_protocol::agent::IntendedFinding;
+use uncut_protocol::agent::ScreenAsk;
 use uncut_protocol::{Answer, SavedMulti};
 
 use super::{Edit, Picture};
@@ -84,6 +85,15 @@ pub struct TakeMade {
     pub turn: String,
 }
 
+/// A recording of the screen without a window.
+#[derive(Clone, Debug)]
+pub struct ScreenWanted {
+    pub project: PathBuf,
+    pub fps: f64,
+    pub asked: ScreenAsk,
+    pub work: CancellationToken,
+}
+
 /// The recording in the project's media: the screen, and the microphone when it was recorded too.
 #[derive(Clone, Debug)]
 pub struct TakeAdded {
@@ -122,6 +132,10 @@ pub trait Workshop: Send + Sync {
     fn plugin_tools(&self) -> Answer<Vec<Value>>;
     /// None when no plugin has the tool.
     fn call_plugin(&self, call: PluginCall) -> Answer<Option<PluginAnswered>>;
+    /// Whether `record_screen` works on this computer.
+    fn records_screen(&self) -> bool;
+    /// The file with the picture, and the name of what is in it.
+    fn record_screen(&self, wanted: ScreenWanted) -> Answer<(PathBuf, String)>;
     /// Puts it into the project's media.
     fn add_take(&self, take: TakeMade) -> Answer<TakeAdded>;
 }

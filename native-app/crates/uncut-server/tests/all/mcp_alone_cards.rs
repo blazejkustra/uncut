@@ -4,6 +4,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use tokio::runtime::Runtime;
 use uncut_protocol::{KeyProvider, KeysSet, ProjectAt, ProjectOpen, SetKey, call as ask};
 use uncut_server::{Asks, Cards, Service};
 
@@ -120,10 +121,13 @@ fn what_the_user_allowed_in_the_command_is_done_without_a_card() {
     }
 }
 
-fn lake(service: &Service, runtime: &tokio::runtime::Runtime) -> String {
-    let arguments =
-        json!({ "generator": "generate.veo", "prompt": "a lake at dawn", "seconds": 4 });
-    let params = json!({ "name": "generate_media", "arguments": arguments });
+fn lake(service: &Service, runtime: &Runtime) -> String {
+    let asked = json!({ "generator": "generate.veo", "prompt": "a lake at dawn", "seconds": 4 });
+    call_on(service, runtime, "generate_media", asked)
+}
+
+fn call_on(service: &Service, runtime: &Runtime, tool: &str, arguments: Value) -> String {
+    let params = json!({ "name": tool, "arguments": arguments });
     let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
     let answer = runtime.block_on(service.answer_outside(message)).unwrap();
     let text = answer["result"]["content"][0]["text"].as_str().unwrap();
@@ -132,7 +136,7 @@ fn lake(service: &Service, runtime: &tokio::runtime::Runtime) -> String {
 
 #[test]
 fn money_is_spent_only_with_the_flag_and_only_up_to_the_limit() {
-    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let runtime = Runtime::new().unwrap();
     let web = Web::new(google(film_bytes()));
     let folder = tempfile::tempdir().unwrap();
     let work = folder.path().canonicalize().unwrap();
@@ -173,4 +177,51 @@ fn money_is_spent_only_with_the_flag_and_only_up_to_the_limit() {
     }
     let refused = lake(&service, &runtime);
     assert!(refused.contains("past $10.00"), "{refused}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_screen_is_recorded_without_a_window_when_the_user_and_macos_allow_it() {
+    use uncut_mac::capture::{DrawnAccess, DrawnMac, drawn_recorder};
+    let runtime = Runtime::new().unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let work = folder.path().canonicalize().unwrap();
+    let film = film(&work, "Screen");
+    let start = |access| {
+        let mut options = options(&work);
+        options.cards = Cards::Nowhere(vec![Asks::Screen]);
+        options.recorder = Some(drawn_recorder(DrawnMac {
+            access,
+            ..DrawnMac::default()
+        }));
+        let service = Service::start(options).unwrap();
+        let at = ProjectAt {
+            dir: film.display().to_string(),
+        };
+        runtime
+            .block_on(ask::<ProjectOpen>(&service.client(), at))
+            .unwrap();
+        service
+    };
+    let count = |folder: &str| std::fs::read_dir(film.join(folder)).map_or(0, Iterator::count);
+    let refusing = start(DrawnAccess::Refused);
+    let asked = json!({ "seconds": 1.5, "withMic": true, "source": "Screen 1" });
+    let refused = call_on(&refusing, &runtime, "screen_record", asked.clone());
+    assert!(refused.contains("System Settings"), "{refused}");
+    assert_eq!(count("media/captures"), 0);
+    drop(refusing);
+
+    let service = start(DrawnAccess::Allowed);
+    let nowhere = json!({ "seconds": 1, "source": "Nowhere" });
+    let nowhere = call_on(&service, &runtime, "screen_record", nowhere);
+    assert!(nowhere.contains("Screen 1"), "{nowhere}");
+    let made = call_on(&service, &runtime, "screen_record", asked);
+    let made: Value = serde_json::from_str(&made).unwrap();
+    let seconds = made["seconds"].as_f64().unwrap();
+    assert!((seconds - 1.5).abs() < 0.3, "{made}");
+    assert_eq!(made["width"], 1920, "{made}");
+    assert!(made["microphone"]["path"].is_string(), "{made}");
+    let media = read_project(&film)["media"].as_array().unwrap().len();
+    assert_eq!(media, 2);
+    assert_eq!(count("media/captures/.unfinished"), 0);
 }

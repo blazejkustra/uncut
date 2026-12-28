@@ -100,17 +100,17 @@ pub fn run() -> ExitCode {
 /// The app is its own server when its first argument is `server`. This is how one is started over
 /// SSH. With `mcp` it works for an agent without a window. None: the app was asked for something
 /// else.
-pub fn run_in_app() -> Option<ExitCode> {
+pub fn run_in_app(change: impl FnOnce(Options) -> Options) -> Option<ExitCode> {
     let mut arguments: Vec<_> = env::args_os().collect();
     let first = arguments.get(1)?;
     if first == alone::ARGUMENT {
-        return Some(alone::run(|options| options));
+        return Some(alone::run(change));
     }
     if first != "server" {
         return None;
     }
     arguments.remove(1);
-    Some(run_as_asked(arguments, |options| options))
+    Some(run_as_asked(arguments, change))
 }
 
 /// The same with other options than an installed server has, for programs that check it.

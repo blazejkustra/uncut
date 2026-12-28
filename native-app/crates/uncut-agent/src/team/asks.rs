@@ -26,7 +26,7 @@ pub enum Cards {
 
 impl Asks {
     /// Those that can be allowed beforehand, with their words for a command line and what each is.
-    pub const ALLOWABLE: [(Self, &'static str, &'static str); 8] = [
+    const ALLOWABLE: [(Self, &'static str, &'static str); 8] = [
         (Self::Export, "export", "save the film as a video file"),
         (
             Self::Edit,
@@ -57,13 +57,19 @@ impl Asks {
         ),
     ];
 
+    /// Without those that this computer can't do without a window.
+    pub fn allowable() -> impl Iterator<Item = (Self, &'static str, &'static str)> {
+        let all = Self::ALLOWABLE.into_iter();
+        all.filter(|(asks, ..)| *asks != Self::Screen || cfg!(target_os = "macos"))
+    }
+
     pub fn of_flag(flag: &str) -> Option<Self> {
-        let mut known = Self::ALLOWABLE.iter();
+        let mut known = Self::allowable();
         known.find(|(_, name, _)| *name == flag).map(|it| it.0)
     }
 
     pub fn flag(self) -> Option<&'static str> {
-        let mut known = Self::ALLOWABLE.iter();
+        let mut known = Self::allowable();
         known.find(|(asks, ..)| *asks == self).map(|it| it.1)
     }
 }

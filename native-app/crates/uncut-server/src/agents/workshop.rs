@@ -7,7 +7,7 @@ use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 use uncut_agent::hosts::{
     ChecksAsked, Edit, Evidence, Kit, PluginAnswered, PluginCall, PluginRecorded, PluginSaid,
-    TakeAdded, TakeMade, Workshop, WrittenShader,
+    ScreenWanted, TakeAdded, TakeMade, Workshop, WrittenShader,
 };
 use uncut_checks::{PluginRule, RuleSpec, Severity};
 use uncut_core::plan::agent::ShaderDef;
@@ -20,7 +20,7 @@ use uncut_render::check_effect_shader;
 use super::client::LateClient;
 use super::studio::{FromPlugins, Known, Studio, check, evidence, try_on_a_picture};
 use super::{module_rows, shaders};
-use crate::capture::Declared;
+use crate::capture::{Declared, without_window};
 use crate::service::{Core, OpeningId};
 
 static MODULES: LazyLock<Modules> = LazyLock::new(|| crate::modules(None).unwrap_or_default());
@@ -172,6 +172,20 @@ impl Workshop for Shop {
                     recorded,
                 }
             }))
+        })
+    }
+
+    fn records_screen(&self) -> bool {
+        let core = self.client.core();
+        core.is_ok_and(|core| core.captures.recorder.is_some())
+    }
+
+    fn record_screen(&self, wanted: ScreenWanted) -> Answer<(PathBuf, String)> {
+        self.client.with_core(async move |core| {
+            let recorder = core.captures.recorder.clone();
+            let recorder = recorder.ok_or_else(|| refused("Nothing here can record."))?;
+            let work = move || without_window::record(&*recorder, &wanted).map_err(refused);
+            core.off_the_loop(work).await
         })
     }
 

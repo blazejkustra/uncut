@@ -52,6 +52,13 @@ pub fn recorder() -> Arc<dyn Recorder> {
     Arc::new(MacRecorder)
 }
 
+/// The same for a program that isn't an app. Without a connection to the window server,
+/// ScreenCaptureKit ends such a program.
+pub fn recorder_without_app() -> Arc<dyn Recorder> {
+    objc2_core_graphics::CGMainDisplayID();
+    recorder()
+}
+
 struct MacRecorder;
 
 impl Open for MacRecorder {

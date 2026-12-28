@@ -32,15 +32,15 @@ pub(super) struct Arguments {
 
 fn kind(flag: &str) -> Result<Asks, String> {
     Asks::of_flag(flag.trim()).ok_or_else(|| {
-        let known = Asks::ALLOWABLE.map(|(_, name, _)| name).join(", ");
-        format!("the kinds are {known}")
+        let known: Vec<_> = Asks::allowable().map(|(_, name, _)| name).collect();
+        format!("the kinds are {}", known.join(", "))
     })
 }
 
 fn help_of_allow() -> String {
-    let kinds = Asks::ALLOWABLE.map(|(_, name, what)| format!("\n  {name}: {what}"));
+    let kinds = Asks::allowable().map(|(_, name, what)| format!("\n  {name}: {what}"));
     format!(
         "Does what Uncut would ask the user about in its window. Refused without it. Can be given again, or with commas:{}",
-        kinds.concat()
+        kinds.collect::<String>()
     )
 }

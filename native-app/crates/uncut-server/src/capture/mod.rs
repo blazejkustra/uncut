@@ -5,6 +5,7 @@ mod declared;
 mod kept;
 pub(crate) mod names;
 mod unfinished;
+pub(crate) mod without_window;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -12,6 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tokio_util::sync::CancellationToken;
 use uncut_core::plan::Overrun;
+use uncut_media::capture::Recorder;
 use uncut_media::tools::Tools;
 use uncut_model::Id;
 use uncut_plugins::Plugins;
@@ -46,6 +48,8 @@ pub(crate) struct Captures {
     argent: Arc<Argent>,
     tools: Tools,
     project: ProjectThread,
+    /// Records this computer's screen when there is no window that does.
+    pub recorder: Option<Arc<dyn Recorder>>,
     /// By device.
     recording: Mutex<HashMap<String, Running>>,
     booting: Mutex<HashSet<String>>,
@@ -63,6 +67,7 @@ impl Captures {
         programs: Arc<Programs>,
         tools: Tools,
         project: ProjectThread,
+        recorder: Option<Arc<dyn Recorder>>,
     ) -> Arc<Self> {
         let argent = Arc::new(Argent::new(programs));
         plugins.provide(MODULE, Arc::new(ArgentTools(Arc::clone(&argent))));
@@ -70,6 +75,7 @@ impl Captures {
             argent,
             tools,
             project,
+            recorder,
             recording: Mutex::default(),
             booting: Mutex::default(),
         })

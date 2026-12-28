@@ -19,6 +19,7 @@ use tokio::runtime::{Builder, Handle, Runtime};
 use uncut_agent::Cards;
 use uncut_agent::environment::Variables;
 use uncut_core::release::VERSION;
+use uncut_media::capture::Recorder;
 use uncut_media::tools::Tools;
 use uncut_model::Modules;
 use uncut_plugins::generators::{Addresses, Keys};
@@ -82,6 +83,8 @@ pub struct Options {
     pub agent_variables: Variables,
     /// Where the user answers the cards of agents.
     pub cards: Cards,
+    /// Records the screen for agents when there is no window.
+    pub recorder: Option<Arc<dyn Recorder>>,
     pub plugin_places: Places,
     /// Skills of plugins that this run does without.
     pub skills_off: Vec<String>,
@@ -198,6 +201,7 @@ impl Options {
             agent_bridge: std::env::current_exe().unwrap_or_default(),
             agent_variables: Variables::of_this_process(),
             cards: Cards::InWindow,
+            recorder: None,
             plugin_places: plugin_places(),
             skills_off: skills_off(),
             service_addresses: Addresses::default(),
@@ -324,6 +328,7 @@ impl Service {
             Arc::clone(&programs),
             tools.clone(),
             project.clone(),
+            options.recorder,
         );
         capture::keep_for_its_users(&plugins, &options.data_folder, runtime.handle());
         let keys = options.key_place.store();

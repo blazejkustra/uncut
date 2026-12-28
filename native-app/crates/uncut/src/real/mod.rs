@@ -15,6 +15,8 @@ mod stills;
 pub mod updates;
 mod vector;
 
+#[cfg(feature = "driver")]
+pub use recording::drawn as drawn_devices;
 use std::any::Any;
 use std::ffi::OsString;
 use std::io;

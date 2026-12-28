@@ -5,12 +5,12 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use uncut_model::Project;
-use uncut_protocol::agent::{ScreenAsk, TurnEdit};
+use uncut_protocol::agent::{ScreenAsk, ScreenTake, TurnEdit};
 use uncut_protocol::{SavedPart, TakeKind};
 
 use super::modules::NOT_HERE;
 use super::{Arguments, Call, ToolAnswer, arguments};
-use crate::hosts::{TakeAdded, TakeMade};
+use crate::hosts::{ScreenWanted, TakeAdded, TakeMade};
 use crate::js::head;
 use crate::team::{Asks, Patience, Verdict};
 
@@ -27,9 +27,20 @@ pub async fn record(call: Call) -> ToolAnswer {
     let Some(workshop) = &call.caller.hosts().workshop else {
         return ToolAnswer::refused(NOT_HERE);
     };
+    if !call.caller.has_window() && !workshop.records_screen() {
+        return ToolAnswer::refused(
+            "Uncut can't record the screen of this computer without its window. Ask the user for a recording.",
+        );
+    }
     let longest = Duration::from_secs_f64(asked.seconds + AROUND_A_TAKE);
     let text = text_of(&asked);
     let asks = Asks::Screen;
+    let wanted = ScreenWanted {
+        project: call.view.folder.clone(),
+        fps: call.view.project.canvas.fps,
+        asked: asked.clone(),
+        work: call.caller.work().clone(),
+    };
     let answer = call.caller.ask(asks, &text, Patience::Approval, |card| {
         card.screen = Some(asked);
     });
@@ -41,21 +52,24 @@ pub async fn record(call: Call) -> ToolAnswer {
         return ToolAnswer::refused_with(&refusal);
     }
     let nothing = |why: &str| ToolAnswer::refused(format!("Nothing was recorded: {why}"));
-    let take = match call.caller.take(answer, longest).await {
-        Ok(take) => take,
+    let taken = match call.caller.has_window() {
+        true => call.caller.take(answer, longest).await.and_then(file_of),
+        false => {
+            let recorded = workshop.record_screen(wanted).await;
+            let recorded = recorded.map(|(path, source)| (path, Some(source)));
+            recorded.map_err(|refusal| refusal.message)
+        }
+    };
+    let (path, source) = match taken {
+        Ok(taken) => taken,
         Err(why) => return nothing(&why),
     };
-    let (path, problem) = (take.path, take.problem);
-    let Some(path) = path.filter(|_| problem.is_none()) else {
-        return nothing(problem.as_deref().unwrap_or("no file came back"));
-    };
-    let source = take
-        .source
+    let source = source
         .as_deref()
         .map(|name| head(name.trim(), LONGEST_NAME));
     let source = source.filter(|name| !name.is_empty());
     let made = TakeMade {
-        path: PathBuf::from(path),
+        path,
         source: source.clone(),
         opening: call.view.opening,
         turn: call.caller.turn().to_string(),
@@ -84,6 +98,14 @@ pub async fn record(call: Call) -> ToolAnswer {
         answer["source"] = source.into();
     }
     ToolAnswer::value(&answer)
+}
+
+fn file_of(take: ScreenTake) -> Result<(PathBuf, Option<String>), String> {
+    match (take.path, take.problem) {
+        (_, Some(problem)) => Err(problem),
+        (Some(path), None) => Ok((path.into(), take.source)),
+        (None, None) => Err("no file came back".to_string()),
+    }
 }
 
 fn answer_of(added: &TakeAdded, project: Option<&Project>) -> Value {

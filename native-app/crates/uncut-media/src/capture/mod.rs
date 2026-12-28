@@ -1,6 +1,7 @@
 //! Recording this Mac: what can be recorded, a take of it, and how pictures and sounds that arrive
 //! when they like become files that begin together and stay in time.
 
+mod named;
 mod pictures;
 mod sound;
 mod timing;
@@ -9,6 +10,7 @@ mod waits;
 use std::fmt;
 use std::path::PathBuf;
 
+pub use named::named;
 pub use pictures::PictureLine;
 pub use sound::{Piece, SOUND_RATE, SoundLine};
 pub use timing::Timing;
@@ -203,6 +205,12 @@ pub trait Recorder: Send + Sync {
     fn listen(&self, microphone: &str) -> Result<Box<dyn Listen>, CaptureProblem>;
     /// Opens everything the take needs. Nothing is kept until `begin`.
     fn prepare(&self, plan: &TakePlan, waits: &Waits) -> Result<Box<dyn Take>, CaptureProblem>;
+}
+
+impl fmt::Debug for dyn Recorder {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        to.write_str("Recorder")
+    }
 }
 
 /// A camera before a take. It closes when this is dropped.
