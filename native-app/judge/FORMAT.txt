@@ -15,6 +15,7 @@ only ever written by ts/generate.ts, ts/harvest.ts and ts/shrink.ts.
     random.jsonl            written by generate.ts from low seeds
     tests.jsonl             calls recorded from the TypeScript app's own tests (test/core)
   cases/regressions/      one line per bug found by random cases, made small by shrink.ts (may be absent)
+                          faults.jsonl: random cases that catch a fault no other committed case catches
   ts/                     the TypeScript side (Node 24, no build)
 
 Large sets are made from a seed when needed and stay out of git.
