@@ -419,6 +419,9 @@ impl Shell {
         self.models
             .stage
             .update(cx, |stage, cx| stage.switch(project.clone(), end, cx));
+        self.models
+            .transport
+            .update(cx, |transport, _| transport.forget_marks());
         let toasts = self.models.popups.read(cx).toasts.clone();
         toasts.update(cx, |toasts, cx| toasts.go_to(project, cx));
         self.models.elements.update(cx, Elements::switch);

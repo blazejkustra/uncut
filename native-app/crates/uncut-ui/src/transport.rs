@@ -18,6 +18,7 @@ use crate::host::{
 use crate::parts::{Popups, Toast};
 use crate::preferences::{on_preferences, preferences};
 
+use self::source::Marks;
 pub use self::source::Source;
 
 /// How often the time is written while it plays.
@@ -39,6 +40,8 @@ pub struct Transport {
     /// What brings the timeline's mix to its target.
     gain_db: f64,
     source: Option<Source>,
+    /// Of every media that was in the viewer since the project was opened.
+    marks: BTreeMap<Id, Marks>,
     /// The media under the pointer in the library.
     pointed: Option<Arc<Media>>,
     /// Why media can't be shown or heard, by their ids.
@@ -109,6 +112,7 @@ impl Transport {
             heard_at: 1.0,
             gain_db: 0.0,
             source: None,
+            marks: BTreeMap::new(),
             pointed: None,
             troubles: BTreeMap::new(),
         }

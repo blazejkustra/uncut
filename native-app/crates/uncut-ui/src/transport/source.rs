@@ -12,6 +12,9 @@ use crate::keymap::Command;
 
 const SOUND_SIZE: (f64, f64) = (1920.0, 1080.0);
 
+/// In and Out.
+pub(super) type Marks = (Option<f64>, Option<f64>);
+
 pub struct Source {
     pub media: Arc<Media>,
     /// In frames of the project, as all times here.
@@ -23,13 +26,13 @@ pub struct Source {
 }
 
 impl Source {
-    fn new(media: Arc<Media>, home: f64) -> Self {
+    fn new(media: Arc<Media>, (mark_in, mark_out): Marks, home: f64) -> Self {
         let probe = media.probe.as_ref();
         Self {
             end: probe.and_then(|probe| probe.frames).unwrap_or(0.0),
             media,
-            mark_in: None,
-            mark_out: None,
+            mark_in,
+            mark_out,
             home,
         }
     }
@@ -131,7 +134,8 @@ impl Transport {
             self.player.set_playhead(None);
             self.player.set_loudness_gain(0.0);
             self.player.show_source(media, self.fps());
-            self.source = Some(Source::new(media.clone(), home));
+            let marks = self.marks.get(&media.id).copied().unwrap_or_default();
+            self.source = Some(Source::new(media.clone(), marks, home));
         }
         if plays {
             self.player.play(1.0);
@@ -186,6 +190,7 @@ impl Transport {
         if let Some(said) = source.mark(command, frame) {
             cx.emit(said);
         }
+        self.keep_marks();
         cx.notify();
     }
 
@@ -196,6 +201,7 @@ impl Transport {
         };
         source.drag_mark(command, frame.round());
         let (from, to) = source.span();
+        self.keep_marks();
         let at = if command == Command::MarkOut {
             to
         } else {
@@ -208,8 +214,21 @@ impl Transport {
     pub fn clear_source_marks(&mut self, cx: &mut Context<Self>) {
         if let Some(source) = &mut self.source {
             (source.mark_in, source.mark_out) = (None, None);
+            self.keep_marks();
             cx.notify();
         }
+    }
+
+    fn keep_marks(&mut self) {
+        if let Some(source) = &self.source {
+            let marks = (source.mark_in, source.mark_out);
+            self.marks.insert(source.media.id.clone(), marks);
+        }
+    }
+
+    /// Another project is open now.
+    pub fn forget_marks(&mut self) {
+        self.marks.clear();
     }
 
     /// Plays or pauses the media in the viewer.

@@ -69,6 +69,11 @@ fn a_media_plays_on_its_own_and_its_marked_part_goes_on_the_timeline() {
     app.until("the timeline again", |app| app.state()["source"].is_null());
 
     let over = tile(&mut app, "other.mp4, 0:09");
+    app.double_click(over);
+    app.until("open again", |app| !app.state()["source"].is_null());
+    assert_eq!(marks(&mut app), json!([30.0, 90.0]), "its In and Out");
+    app.key("escape");
+    let over = tile(&mut app, "other.mp4, 0:09");
     app.right_click(over);
     app.press("Play in viewer");
     app.until("it plays from its menu", |app| {
