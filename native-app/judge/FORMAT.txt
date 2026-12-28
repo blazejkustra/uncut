@@ -437,7 +437,7 @@ The committed random cases are made again with
   node ts/generate.ts --family plan --seeds 100 --out cases/plan/random.jsonl
   node ts/generate.ts --family speed --seeds 40 --out cases/speed/random.jsonl
   node ts/generate.ts --family interchange --seeds 25 --out cases/interchange/random.jsonl
-  node ts/generate.ts --family keymap --seeds 16 --out cases/keymap/random.jsonl
+  node ts/generate.ts --family keymap --seeds 16 --native --out cases/keymap/random.jsonl
   node ts/generate.ts --family library --seeds 40 --out cases/library/random.jsonl
 
 
