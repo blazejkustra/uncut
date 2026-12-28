@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde_json::{Map, Value};
 use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use uncut_agent::tools::ToolAnswer;
+use uncut_model::is_same_folder;
 use uncut_protocol::{Client, Nothing, ProjectAt, ProjectClose, ProjectOpen, Refusal, call as ask};
 use uncut_store::Reason;
 
@@ -156,14 +157,15 @@ impl Owner {
         let id = &message["id"];
         let folder = path.canonicalize().map_err(|_| words::no_folder(path))?;
         if let Some(fixed) = &self.fixed
-            && fixed.canonicalize().ok().as_ref() != Some(&folder)
+            && !is_same_folder(fixed, &folder)
         {
             return Err(words::fixed(fixed));
         }
         let Ok(mut chosen) = self.chosen.try_write() else {
             return Err(words::AT_WORK.to_string());
         };
-        let is_open = self.core.shown.folder().as_ref() == Some(&folder);
+        let open = self.core.shown.folder();
+        let is_open = open.is_some_and(|open| is_same_folder(&open, &folder));
         if !is_open && self.core.shown.folder().is_some() {
             if self.has_jobs() {
                 return Err(words::AT_WORK.to_string());

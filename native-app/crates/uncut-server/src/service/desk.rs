@@ -11,7 +11,7 @@ use uncut_core::people::SeenInMedia;
 use uncut_core::plan::{NewSize, keep_people, resize_copy};
 use uncut_engine::Outlines;
 use uncut_media::Cancel;
-use uncut_model::{JsonField, Media, Project};
+use uncut_model::{JsonField, Media, Project, is_same_folder};
 use uncut_protocol::{
     BrokenProject, GoodVersion, HistoryState, PastProject, ProjectSnapshot, Refusal,
 };
@@ -283,7 +283,8 @@ impl Desk {
 
     /// The project in a folder beside the open one, for an agent. Its opening stays the same.
     pub fn look_beside(&mut self, folder: &Path) -> Result<ShownProject, Refusal> {
-        let known = self.beside.iter().position(|known| known.folder == folder);
+        let mut beside = self.beside.iter();
+        let known = beside.position(|known| is_same_folder(&known.folder, folder));
         let place = known.unwrap_or_else(|| {
             self.beside.push(Beside::new(folder));
             self.beside.len() - 1
@@ -366,7 +367,7 @@ impl Desk {
     }
 
     fn is_open_at(&self, folder: &Path) -> bool {
-        let is_folder = |open: &Opening| folder.canonicalize().is_ok_and(|it| it == open.folder());
+        let is_folder = |open: &Opening| is_same_folder(folder, open.folder());
         self.open.as_ref().is_some_and(is_folder)
     }
 
@@ -383,7 +384,7 @@ impl Desk {
 
     fn take_if_open(&mut self, folder: &Path) -> Option<Result<OpenProject, ProjectError>> {
         let storage = self.open.as_mut()?.session.storage_mut();
-        if !folder.is_absolute() || folder.canonicalize().ok()? != storage.folder() {
+        if !folder.is_absolute() || !is_same_folder(folder, storage.folder()) {
             return None;
         }
         if let Err(error) = storage.reopen() {
@@ -545,7 +546,7 @@ impl Desk {
         let place = place_beside(opening);
         let beside = place.and_then(|place| self.beside.get_mut(place));
         let is_it = |open: &&mut Opening| {
-            let is_beside = |it: &&mut Beside| it.folder == open.folder();
+            let is_beside = |it: &&mut Beside| is_same_folder(&it.folder, open.folder());
             open.id == opening || beside.as_ref().is_some_and(is_beside)
         };
         if let Some(open) = self.open.as_mut().filter(is_it) {
@@ -565,7 +566,8 @@ impl Desk {
 
     /// Hands the open project to another window's agent, which gives it back.
     pub(super) fn lend(&mut self, folder: &Path, to: &SyncSender<Loan>) {
-        let Some(open) = self.open.take_if(|open| open.folder() == folder) else {
+        let is_wanted = |open: &mut Opening| is_same_folder(open.folder(), folder);
+        let Some(open) = self.open.take_if(is_wanted) else {
             return;
         };
         let before = open.session.revision();

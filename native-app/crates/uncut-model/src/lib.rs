@@ -3,6 +3,7 @@
 
 mod fields;
 mod file_writer;
+mod folder;
 mod module;
 mod nesting;
 mod op;
@@ -18,6 +19,7 @@ mod validate;
 
 pub use fields::{FieldError, JsonField, KeyOrder};
 pub use file_writer::FileWriter;
+pub use folder::{FolderId, is_same_folder};
 pub use module::{Module, ModuleError, Modules, TransitionLimits};
 pub use nesting::{sequence_length, sequence_timeline};
 pub use op::*;

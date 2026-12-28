@@ -1,5 +1,11 @@
-use std::fs::{self, OpenOptions};
+#[cfg(target_os = "macos")]
+use std::ffi::OsString;
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
+#[cfg(not(target_os = "macos"))]
+use std::os::fd::AsRawFd;
+#[cfg(target_os = "macos")]
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -10,6 +16,7 @@ use std::time::{Duration, Instant, SystemTime};
 use rustix::io::Errno;
 use rustix::process::{Pid, test_kill_process};
 use serde_json::{Value, json};
+use uncut_model::FolderId;
 use uuid::Uuid;
 
 const POLL: Duration = Duration::from_millis(15);
@@ -27,6 +34,8 @@ static ASIDE: AtomicU64 = AtomicU64::new(0);
 pub struct FileLock {
     path: PathBuf,
     text: String,
+    /// Leads to the lock when its folder was renamed.
+    folder: Option<File>,
 }
 
 impl FileLock {
@@ -41,14 +50,19 @@ impl FileLock {
         let path = lock_path(file);
         let folder = parent_of(&path)?;
         fs::create_dir_all(folder)?;
-        let folder = fs::canonicalize(folder)?;
-        let folder = folder.to_string_lossy();
-        let text = owner_text(Some(&folder), gives_way);
+        let here = FolderId::of(folder)?;
+        let text = owner_text(Some(&fs::canonicalize(folder)?), gives_way);
+        let own_folder = File::open(folder)?;
+        let taken = |text| Self {
+            path: path.clone(),
+            text,
+            folder: Some(own_folder),
+        };
         if create(&path, &text)? {
-            return Ok(Some(Self { path, text }));
+            return Ok(Some(taken(text)));
         }
         if let Some(held) = Held::read(&path) {
-            if held.folder.as_deref().is_some_and(|held| held != folder) {
+            if !held.is_of(here) {
                 remove_if_same(&path, &held.text);
             } else if held.is_stale() {
                 break_stale(&path)?;
@@ -56,7 +70,7 @@ impl FileLock {
                 return Ok(None);
             }
         }
-        Ok(create(&path, &text)?.then_some(Self { path, text }))
+        Ok(create(&path, &text)?.then(|| taken(text)))
     }
 
     /// Takes the lock, waiting for a living owner. None after 10 seconds, or where no lock can be
@@ -79,7 +93,11 @@ impl FileLock {
                 _ => thread::sleep(POLL),
             }
         }
-        Ok(Some(Self { path, text }))
+        Ok(Some(Self {
+            path,
+            text,
+            folder: None,
+        }))
     }
 
     /// The living process that holds the file's lock.
@@ -94,14 +112,19 @@ impl FileLock {
 
 impl Drop for FileLock {
     fn drop(&mut self) {
-        remove_if_same(&self.path, &self.text);
+        let folder = self.folder.as_ref().and_then(path_now);
+        let name = self.path.file_name().unwrap_or_default();
+        let path = folder.map(|folder| folder.join(name));
+        remove_if_same(path.as_ref().unwrap_or(&self.path), &self.text);
     }
 }
 
 pub(crate) struct Held {
     text: String,
     pub pid: Option<u32>,
-    folder: Option<String>,
+    folder: Option<PathBuf>,
+    /// Older versions and the TypeScript app don't write it.
+    folder_id: Option<String>,
     gives_way: bool,
     made: SystemTime,
 }
@@ -121,11 +144,26 @@ impl Held {
                 .as_u64()
                 .and_then(|pid| u32::try_from(pid).ok())
                 .filter(|pid| *pid > 0),
-            folder: owner["folder"].as_str().map(str::to_string),
+            folder: owner["folder"].as_str().map(PathBuf::from),
+            folder_id: owner["folderId"].as_str().map(str::to_string),
             gives_way: owner["givesWay"] == true,
             text,
             made,
         })
+    }
+
+    /// False when it came along with a copy of the folder it was made in.
+    fn is_of(&self, here: FolderId) -> bool {
+        let Some(folder) = &self.folder else {
+            return true;
+        };
+        if self.folder_id == Some(here.to_string()) {
+            return true;
+        }
+        match FolderId::of(folder) {
+            Ok(there) => there == here,
+            Err(_) => self.folder_id.is_none(),
+        }
     }
 
     /// Whether another program has it that lets go when it is asked to.
@@ -194,13 +232,28 @@ fn parent_of(path: &Path) -> io::Result<&Path> {
     path.parent().ok_or_else(|| ErrorKind::InvalidInput.into())
 }
 
-pub(crate) fn owner_text(folder: Option<&str>, gives_way: bool) -> String {
+/// Where an open folder is by now.
+#[cfg(target_os = "macos")]
+fn path_now(folder: &File) -> Option<PathBuf> {
+    let path = rustix::fs::getpath(folder).ok()?;
+    Some(OsString::from_vec(path.into_bytes()).into())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn path_now(folder: &File) -> Option<PathBuf> {
+    fs::read_link(format!("/proc/self/fd/{}", folder.as_raw_fd())).ok()
+}
+
+pub(crate) fn owner_text(folder: Option<&Path>, gives_way: bool) -> String {
     let mut owner = json!({
         "pid": std::process::id(),
         "token": Uuid::new_v4().simple().to_string(),
     });
     if let Some(folder) = folder {
-        owner["folder"] = folder.into();
+        owner["folder"] = folder.to_string_lossy().into();
+        if let Ok(id) = FolderId::of(folder) {
+            owner["folderId"] = id.to_string().into();
+        }
     }
     if gives_way {
         owner["givesWay"] = true.into();
@@ -344,12 +397,47 @@ mod tests {
     #[test]
     fn a_copied_lock_holds_nothing() {
         let folder = tempfile::tempdir().unwrap();
-        let file = folder.path().join("open");
-        let elsewhere = r#"{"pid":1,"token":"original","folder":"/elsewhere/a.uncut/.cache"}"#;
-        fs::write(lock_path(&file), elsewhere).unwrap();
-        let lock = FileLock::try_take(&file).unwrap();
-        assert!(lock.is_some());
-        assert!(FileLock::try_take(&file).unwrap().is_none());
+        let [original, copy] = ["original", "copy"].map(|name| folder.path().join(name));
+        fs::create_dir(&copy).unwrap();
+        let _held = FileLock::try_take(&original.join("open")).unwrap().unwrap();
+        let of_original = fs::read_to_string(original.join("open.lock")).unwrap();
+        let of_older_version = json!({ "pid": 1, "token": "older", "folder": original });
+        for copied in [of_original, of_older_version.to_string()] {
+            fs::write(copy.join("open.lock"), copied).unwrap();
+            let lock = FileLock::try_take(&copy.join("open")).unwrap();
+            assert!(lock.is_some());
+            assert!(FileLock::try_take(&copy.join("open")).unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn a_lock_holds_its_folder_under_every_path() {
+        let place = tempfile::tempdir().unwrap();
+        let [folder, renamed] = ["film", "renamed"].map(|name| place.path().join(name));
+        let lock = FileLock::try_take(&folder.join("open")).unwrap().unwrap();
+        fs::rename(&folder, &renamed).unwrap();
+        assert!(FileLock::try_take(&renamed.join("open")).unwrap().is_none());
+        drop(lock);
+        assert!(files_in(&renamed).is_empty());
+
+        let of_older_version = json!({ "pid": 1, "token": "older", "folder": folder });
+        fs::write(renamed.join("open.lock"), of_older_version.to_string()).unwrap();
+        assert!(FileLock::try_take(&renamed.join("open")).unwrap().is_none());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_lock_holds_its_folder_under_the_path_of_its_volume() {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path().canonicalize().unwrap();
+        let of_volume = Path::new("/System/Volumes/Data").join(folder.strip_prefix("/").unwrap());
+        let _lock = FileLock::try_take(&folder.join("open")).unwrap().unwrap();
+        assert!(of_volume.join("open.lock").exists());
+        assert!(
+            FileLock::try_take(&of_volume.join("open"))
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::Duration;
 
+use uncut_model::is_same_folder;
 use uncut_protocol::Refusal;
 use uncut_store::Projects;
 use uncut_store::session::EditingSession;
@@ -59,7 +60,7 @@ pub(super) fn note(folder: &Path, thread: &ProjectThread) -> Arc<()> {
 fn thread_of(folder: &Path) -> Option<ProjectThread> {
     let known = known();
     let mut open = known.iter().filter(|it| it.is_open.strong_count() > 0);
-    let found = open.find(|it| it.folder == folder)?;
+    let found = open.find(|it| is_same_folder(&it.folder, folder))?;
     Some(found.thread.clone())
 }
 

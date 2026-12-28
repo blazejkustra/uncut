@@ -8,6 +8,7 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::time::{Instant, sleep};
 use uncut_media::trouble;
+use uncut_model::is_same_folder;
 use uncut_server::outside::{
     Forward, Gateway, folder_asked_for, not_open_here, port, project_asked_for, refusal,
     tool_answer,
@@ -130,7 +131,10 @@ impl Mac {
 
     fn window_with(&self, folder: &Path) -> Option<Arc<Running>> {
         let mut windows = self.0.windows.here().into_iter();
-        windows.find(|it| it.open_folder().as_deref() == Some(folder))
+        windows.find(|it| {
+            it.open_folder()
+                .is_some_and(|open| is_same_folder(&open, folder))
+        })
     }
 
     async fn open_project(&self, id: &Value, path: &Path) -> Value {

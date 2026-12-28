@@ -388,8 +388,9 @@ impl Session {
         self.begins = false;
     }
 
-    pub fn is_opening(&self, dir: &str) -> bool {
-        self.opening.as_deref() == Some(dir)
+    /// The folder of the project that is about to be open.
+    pub fn opening(&self) -> Option<&str> {
+        self.opening.as_deref()
     }
 
     pub fn is_opening_any(&self) -> bool {

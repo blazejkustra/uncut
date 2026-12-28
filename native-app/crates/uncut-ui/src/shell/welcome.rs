@@ -649,7 +649,7 @@ impl Welcome {
     fn state_of(&self, project: &RecentProject, cx: &App) -> State {
         let session = self.models.session.read(cx);
         match () {
-            () if session.is_opening(&project.dir) => State::Opening,
+            () if session.opening() == Some(project.dir.as_str()) => State::Opening,
             () if project.missing || session.is_lost(&project.dir) => State::Lost,
             () => State::There,
         }

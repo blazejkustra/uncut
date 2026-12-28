@@ -7,6 +7,7 @@ use gpui::{
     WeakEntity, Window, WindowId, point, px,
 };
 use tokio::sync::mpsc;
+use uncut_model::is_same_folder;
 use uncut_protocol::RecentProject;
 
 use crate::app::{is_driven, open_in_new_window, open_window, open_window_then};
@@ -65,8 +66,12 @@ pub fn shells(cx: &App) -> Vec<(AnyWindowHandle, Entity<Shell>)> {
 
 fn has(shell: &Entity<Shell>, dir: &str, cx: &App) -> bool {
     let session = shell.read(cx).models.session.read(cx);
-    let is_open = session.open().is_some_and(|open| open.snapshot.dir == dir);
-    is_open || session.is_opening(dir)
+    let known = [
+        session.open().map(|open| open.snapshot.dir.as_str()),
+        session.opening(),
+    ];
+    let mut known = known.into_iter().flatten();
+    known.any(|known| is_same_folder(Path::new(known), Path::new(dir)))
 }
 
 fn is_empty(shell: &Entity<Shell>, cx: &App) -> bool {
