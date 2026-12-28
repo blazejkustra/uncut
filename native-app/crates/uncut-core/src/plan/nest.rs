@@ -50,7 +50,11 @@ impl Desk {
             );
         }
         let items = spots.iter().map(|spot| spot.item.id.clone()).collect();
-        let item = unique_id("nested", &mut taken_ids(self.project()));
+        let mut taken = taken_ids(self.project());
+        let owners = taken.iter().filter_map(|id| id.split_once("-sequence"));
+        let owners: Vec<_> = owners.map(|(owner, _)| owner.to_owned()).collect();
+        taken.extend(owners);
+        let item = unique_id("nested", &mut taken);
         let op = NestItems {
             name: Some("Sequence".to_owned()),
             ..NestItems::new(items, format!("{item}-sequence"), item)
@@ -180,6 +184,21 @@ mod tests {
         assert!(back.project().sequences.is_none());
         assert_eq!(back.project().tracks.len(), 3);
         assert_eq!(played(back.project()), played(film.project()));
+    }
+
+    #[test]
+    fn clips_nest_again_after_a_nested_block_was_deleted() {
+        let film = film();
+        let nested = after(&film, &film.nest(&["b".to_owned()]).unwrap());
+        let deleted = after(&nested, &nested.delete(&["nested-1".to_owned()]).unwrap());
+        let again = after(&deleted, &deleted.nest(&["c".to_owned()]).unwrap());
+        assert!(again.find("nested-2").is_some());
+        let problems = uncut_model::validate_project(
+            &again.project().to_value(),
+            &uncut_model::Modules::default(),
+        );
+        let is_used_twice = |problem: &uncut_model::Problem| problem.code == "duplicate-id";
+        assert!(!problems.iter().any(is_used_twice), "{problems:?}");
     }
 
     #[test]

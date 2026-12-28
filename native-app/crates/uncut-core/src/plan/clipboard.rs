@@ -10,7 +10,7 @@ use super::fields::NewTrack;
 use super::pairs::is_empty_for_clip_sounds;
 use super::room::track_name;
 use super::{Plan, Planned};
-use crate::arrange::{taken_ids, unique_id, without_number};
+use crate::arrange::{group_around, taken_ids, unique_id, without_number};
 use crate::links::link_names;
 
 /// An item on the clipboard, as it was when it was copied.
@@ -246,7 +246,7 @@ impl<'a> Paste<'a> {
         item.insert("id".to_owned(), id.into());
         if let Some(group) = old.group.as_deref().filter(|group| !group.is_empty()) {
             let new = self.groups.entry(group);
-            let new = new.or_insert_with(|| format!("group-{id}"));
+            let new = new.or_insert_with(|| group_around(self.desk.project(), id, &[]));
             item.insert("group".to_owned(), new.as_str().into());
         }
         if let Some(link) = link_of(old).and_then(|link| self.links.get(link)) {

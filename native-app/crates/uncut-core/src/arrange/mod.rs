@@ -14,7 +14,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use uncut_model::timeline::timeline_problems;
-use uncut_model::{Id, Op, Project, Track};
+use uncut_model::{Id, Item, Op, Project, Track};
 
 pub use follow::{link_lines, with_links};
 pub(crate) use follow::{named_item, refusal, try_with_links, without_number};
@@ -46,6 +46,25 @@ pub fn taken_ids(project: &Project) -> HashSet<Id> {
     ids.extend(scenes.map(|scene| scene.id.clone()));
     ids.extend(sequences.map(|sequence| sequence.id.clone()));
     ids
+}
+
+/// Every item of the film and of its sequences.
+pub(crate) fn all_items(project: &Project) -> impl Iterator<Item = &Item> {
+    let sequences = project.sequences.iter().flatten();
+    let nested = sequences.flat_map(|sequence| &sequence.tracks);
+    let tracks = project.tracks.iter().chain(nested);
+    tracks.flat_map(|track| &track.items).map(|item| &**item)
+}
+
+/// The name of a new group around an item, which none but `members` has.
+pub(crate) fn group_around(project: &Project, item: &str, members: &[Id]) -> String {
+    let others = all_items(project).filter(|item| !members.contains(&item.id));
+    let mut taken: HashSet<_> = others.filter_map(|item| item.group.clone()).collect();
+    let name = format!("group-{item}");
+    match taken.contains(&name) {
+        true => unique_id(&name, &mut taken),
+        false => name,
+    }
 }
 
 /// The first free id of `base-1`, `base-2` and so on, which is taken from now on.

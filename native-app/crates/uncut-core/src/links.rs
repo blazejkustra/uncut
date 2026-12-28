@@ -9,7 +9,7 @@ use uncut_compat::number::round;
 use uncut_model::timeline::Starts;
 use uncut_model::{Frame, Item, ItemType, Op, Project, Track, UpdateItem};
 
-use crate::arrange::{link_set, unique_id};
+use crate::arrange::{all_items, link_set, unique_id};
 
 /// An item and the track it's on.
 #[derive(Clone, Copy, Debug)]
@@ -121,10 +121,9 @@ impl<'a> Links<'a> {
     }
 }
 
-/// The names of the links in use.
+/// The names of the links in use, those in sequences too.
 pub(crate) fn link_names(project: &Project) -> HashSet<String> {
-    let items = project.tracks.iter().flat_map(|track| &track.items);
-    items
+    all_items(project)
         .filter_map(|item| name_of(item).map(str::to_owned))
         .collect()
 }

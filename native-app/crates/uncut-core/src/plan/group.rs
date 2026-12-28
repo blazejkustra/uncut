@@ -12,7 +12,7 @@ use super::shift::misfit;
 use super::snap::{Snap, nearest};
 use super::trim::Trim;
 use super::{Plan, Planned, locked_track};
-use crate::arrange::shift_main_items;
+use crate::arrange::{group_around, shift_main_items};
 
 /// A move of several items by the same frames and lanes.
 #[derive(Clone, Debug, PartialEq)]
@@ -276,7 +276,8 @@ impl Desk {
         if spots.len() < 2 {
             return Err("Select two or more items off the main track to group them.".to_owned());
         }
-        let group = format!("group-{}", spots[0].item.id);
+        let members: Vec<_> = spots.iter().map(|spot| spot.item.id.clone()).collect();
+        let group = group_around(self.project(), &members[0], &members);
         let join = |spot: &Spot| Fields::new().text("group", &group).update(&spot.item.id);
         let ops = spots.iter().map(join).collect();
         Ok(Plan::new(ops, format!("Group {} items", spots.len())))

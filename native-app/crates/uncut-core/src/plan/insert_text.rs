@@ -11,7 +11,7 @@ use super::desk::Desk;
 use super::fields::{Fields, NewTrack};
 use super::room::Busy;
 use super::{Plan, Planned};
-use crate::arrange::{taken_ids, unique_id};
+use crate::arrange::{group_around, taken_ids, unique_id};
 use crate::builtin::TEXT_LOOK_MANIFESTS;
 use crate::text::{TextLook, safe_margin};
 
@@ -347,7 +347,7 @@ impl Desk {
         let companions: Vec<_> = companions
             .filter_map(|(id, text, lower)| Some((Look::find(id, plugins)?, text, lower)))
             .collect();
-        let group = (!companions.is_empty()).then(|| format!("group-{id}"));
+        let group = (!companions.is_empty()).then(|| group_around(self.project(), &id, &[]));
         let text = request.text.clone().unwrap_or_else(|| look.text());
         let item = |id: &str, text: &str, look: LookItem| {
             Fields::new()

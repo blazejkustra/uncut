@@ -14,7 +14,7 @@ use crate::properties::seek;
 use crate::real::{Place, clips, import, make};
 
 /// Clips of 3, 5 and 7 seconds, one after another, with their linked sounds.
-fn film(place: &Place) -> App {
+pub fn film(place: &Place) -> App {
     let mut app = place.open();
     let files = [3, 5, 7].map(|seconds| place.clip(&format!("take-{seconds}.mp4"), seconds));
     let files = files.each_ref().map(|file| file.as_path());
@@ -67,7 +67,7 @@ fn undo_and_redo(app: &mut App, place: &Place, before: &Value) {
     app.until("done again", |_| place.saved() == after);
 }
 
-fn edit(app: &mut App, place: &Place, change: impl FnOnce(&mut App)) {
+pub fn edit(app: &mut App, place: &Place, change: impl FnOnce(&mut App)) {
     let before = place.saved();
     change(app);
     app.until("another project", |_| place.saved() != before);

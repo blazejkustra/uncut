@@ -8,7 +8,8 @@ use uncut_core::Timeline;
 use uncut_core::arrange::with_links;
 use uncut_model::timeline::project_duration;
 use uncut_model::{
-    EditSequence, Frame, Id, Item, Object, Op, Project, Sequence, UpdateItem, sequence_timeline,
+    EditSequence, Frame, Id, Item, Object, Op, Project, Sequence, Track, TrackKind, UpdateItem,
+    sequence_timeline,
 };
 
 use super::ahead::State;
@@ -16,6 +17,7 @@ use super::{Entered, Session};
 use crate::timeline::plan::{Plan, Planned};
 
 const OF_THE_FILM: &str = "That belongs to the whole film. Go back to it first.";
+const EMPTY: &str = "That would leave nothing in the sequence. To delete it, go back to the film.";
 /// Fields of the project that count the film's frames or change every clip of it.
 const FILM_FIELDS: [&str; 5] = ["canvas", "markers", "scenes", "sections", "reviewNotes"];
 
@@ -28,12 +30,29 @@ pub(super) struct Level {
     pub came_from: Frame,
 }
 
-/// The timeline of a sequence as a film of its own.
+/// The timeline of a sequence as a film of its own. The film's timeline stands among its sequences
+/// in place of the opened one: a new id has to be free there too.
 fn inner_film(project: &Project, sequence: &Sequence) -> Project {
-    Project {
+    let mut inner = Project {
         review_notes: None,
         ..sequence_timeline(project, sequence)
+    };
+    let sequences = inner.sequences.iter_mut().flatten();
+    for opened in sequences.filter(|other| other.id == sequence.id) {
+        let opened = Arc::make_mut(opened);
+        opened.tracks.clone_from(&project.tracks);
+        opened.tracks.extend(tracks_for_scene_ids(project));
     }
+    inner
+}
+
+/// Empty tracks with the ids of the scenes, as a sequence has none itself.
+fn tracks_for_scene_ids(project: &Project) -> impl Iterator<Item = Arc<Track>> {
+    let scenes = project.scenes.iter().flatten();
+    scenes.map(|scene| {
+        let (id, name) = (scene.id.clone(), scene.name.clone());
+        Arc::new(Track::new(id, TrackKind::Text, name, Vec::new()))
+    })
 }
 
 /// The opened sequences that are still there, each with an item that plays it.
@@ -70,6 +89,10 @@ fn in_film(
     if ops.iter().any(is_of_the_film) {
         return Err(OF_THE_FILM.to_owned());
     }
+    let length = project_duration(&after.tracks);
+    if length == 0.0 {
+        return Err(EMPTY.to_owned());
+    }
     let sequence = film.sequence(&level.sequence).ok_or(OF_THE_FILM)?;
     let own = Arc::new(inner_film(film, sequence));
     let ops = with_links(&own, ops)?;
@@ -78,13 +101,16 @@ fn in_film(
     for op in ops {
         if is_inside(&op) {
             inside.push(op);
-        } else {
-            all.extend(edit_of(level, std::mem::take(&mut inside)));
-            all.push(op);
+            continue;
+        }
+        all.extend(edit_of(level, std::mem::take(&mut inside)));
+        match op {
+            Op::EditSequence(around) if around.sequence == level.sequence => all.extend(around.ops),
+            op => all.push(op),
         }
     }
     all.extend(edit_of(level, inside));
-    all.extend(lengths(film, levels, project_duration(&after.tracks)));
+    all.extend(lengths(film, levels, length));
     Ok(all)
 }
 
