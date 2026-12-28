@@ -46,11 +46,10 @@ fn decoded(bytes: &str) -> String {
     text::trim(&String::from_utf8_lossy(&bytes)).to_owned()
 }
 
-/// `[_BEG_]`, `[_TT_123]`.
+/// `[_BEG_]`, `[_TT_123]`, and `<|endoftext|>` of the models that only know English.
 fn is_special(piece: &str) -> bool {
-    let name = piece
-        .strip_prefix("[_")
-        .and_then(|name| name.strip_suffix(']'));
+    let inside = |open, close| piece.strip_prefix(open)?.strip_suffix(close);
+    let name = inside("[_", "]").or_else(|| inside("<|", "|>"));
     name.is_some_and(|name| {
         let mut characters = name.chars();
         characters.all(|c| c.is_ascii_alphanumeric() || c == '_')
@@ -223,6 +222,7 @@ mod tests {
             token(" (3", 1000, 1200, 0.7),
             token(" -", 1200, 1300, 0.7),
             token(" end", 1300, 9000, 0.7),
+            token("<|endoftext|>", 9000, 9000, 0.9),
         ];
         let answer = json!({
             "result": { "language": "pl" },
