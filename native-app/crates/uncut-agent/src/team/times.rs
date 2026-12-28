@@ -24,6 +24,8 @@ pub(super) struct Times {
     pub publish: Duration,
     /// A tool waits so long for its export, which goes on after that.
     pub export: Duration,
+    /// The same for an agent outside Uncut. Codex gives up on a call after 60 seconds.
+    pub export_outside: Duration,
     /// From an outside agent's last call until its turn ends.
     pub outside: Duration,
 }
@@ -35,6 +37,7 @@ impl Times {
             (milliseconds > 0).then(|| Duration::from_millis(milliseconds))
         };
         let answer = set("UNCUT_APPROVAL_MS");
+        let export = set("UNCUT_EXPORT_WAIT_MS");
         Self {
             idle: set("UNCUT_AGENT_IDLE_MS").unwrap_or(15 * MINUTE),
             handshake: set("UNCUT_AGENT_INIT_MS").unwrap_or(Duration::from_secs(10)),
@@ -45,7 +48,8 @@ impl Times {
             question: answer.unwrap_or(15 * MINUTE),
             permission: answer,
             publish: Duration::from_millis(80),
-            export: set("UNCUT_EXPORT_WAIT_MS").unwrap_or(25 * MINUTE),
+            export: export.unwrap_or(25 * MINUTE),
+            export_outside: export.unwrap_or(Duration::from_secs(45)),
             outside: set("UNCUT_EXTERNAL_IDLE_MS").unwrap_or(Duration::from_secs(30)),
         }
     }

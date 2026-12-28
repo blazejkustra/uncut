@@ -152,6 +152,7 @@ const TOOLS: &[Tool] = &[
 const OUTSIDE: &[Tool] = &[
     tool!("project_undo", own_steps::undo),
     tool!("project_redo", own_steps::redo),
+    tool!("export_status", export::status),
 ];
 
 static DESCRIBED_OUTSIDE: LazyLock<Vec<Value>> = LazyLock::new(|| {

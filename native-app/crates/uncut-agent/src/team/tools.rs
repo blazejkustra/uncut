@@ -152,7 +152,11 @@ impl ToolCaller {
     }
 
     pub fn export_wait(&self) -> Duration {
-        self.agents.shared.times.export
+        let times = &self.agents.shared.times;
+        match self.is_outside {
+            true => times.export_outside,
+            false => times.export,
+        }
     }
 
     /// What an export may be limited to.

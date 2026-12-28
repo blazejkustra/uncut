@@ -27,6 +27,7 @@ use crate::team::{Asks, EXPORTS, EXPORTS_OF_A_PART, Patience, ToolCaller, Verdic
 
 const USUAL_LUFS: f64 = -14.0;
 const LOOK_EVERY: Duration = Duration::from_millis(250);
+const WENT_AWAY: &str = "The export job went away.";
 const LOUDNESS: [&str; 5] = ["normal", "quiet", "broadcast", "target", "off"];
 const CODECS: [&str; 5] = ["h264", "hevc", "prores422", "prores422hq", "prores4444"];
 
@@ -55,7 +56,7 @@ pub async fn export(call: Call) -> ToolAnswer {
     };
     let jobs = desk.jobs();
     if let Some(job) = jobs.iter().find(|job| is_active(job)) {
-        return refusal(running_in_words(job));
+        return refusal(running_in_words(job, call.caller.is_outside()));
     }
     let part = TimelineRange::key_of(wanted.part.as_ref());
     let (of_part, all) = call.caller.exports_of(part.clone()).await;
@@ -120,6 +121,35 @@ pub async fn export(call: Call) -> ToolAnswer {
     call.caller.to_the_end(done).await.unwrap_or_else(closing)
 }
 
+/// `export_status`: how the newest export of an agent goes.
+pub async fn status(call: Call) -> ToolAnswer {
+    let caller = &call.caller;
+    let Some(desk) = caller.hosts().exports.clone() else {
+        return ToolAnswer::refused("Nothing here can export.");
+    };
+    let until = Instant::now() + caller.export_wait();
+    let mut jobs = desk.jobs().into_iter();
+    let Some(newest) = jobs.rfind(|job| job.agent == Some(true)) else {
+        return ToolAnswer::refused("No export was started since Uncut runs here.");
+    };
+    loop {
+        let jobs = desk.jobs();
+        let Some(job) = jobs.iter().find(|job| job.id == newest.id) else {
+            return ToolAnswer::refused_with(&json!({ "failed": WENT_AWAY }));
+        };
+        if !is_active(job) {
+            return over(job, None);
+        }
+        if caller.work().is_cancelled() {
+            return ToolAnswer::refused("The turn was stopped.");
+        }
+        if Instant::now() > until {
+            return still_running(job, true);
+        }
+        tokio::time::sleep(LOOK_EVERY).await;
+    }
+}
+
 /// An export that a call waits for.
 struct Running {
     caller: ToolCaller,
@@ -144,7 +174,7 @@ impl Running {
         loop {
             let jobs = self.desk.jobs();
             let Some(job) = jobs.iter().find(|job| job.id == id) else {
-                return ToolAnswer::refused_with(&json!({ "failed": "The export job went away." }));
+                return ToolAnswer::refused_with(&json!({ "failed": WENT_AWAY }));
             };
             if !is_active(job) {
                 return over(job, self.taken.as_deref());
@@ -154,16 +184,26 @@ impl Running {
                 return ToolAnswer::refused("The turn was stopped, so the export was cancelled.");
             }
             if Instant::now() > until {
-                return ToolAnswer::value(&json!({
-                    "state": job.phase,
-                    "output": self.output,
-                    "progress": number(round(job.progress * 100.0)),
-                    "note": "Still exporting; it goes on in the editor (the Export button shows its progress). Tell the user where it will be saved.",
-                }));
+                return still_running(job, self.caller.is_outside());
             }
             tokio::time::sleep(LOOK_EVERY).await;
         }
     }
+}
+
+fn still_running(job: &ExportJob, is_outside: bool) -> ToolAnswer {
+    let note = match is_outside {
+        true => "Still exporting. Call export_status until it says that the video is saved.",
+        false => {
+            "Still exporting; it goes on in the editor (the Export button shows its progress). Tell the user where it will be saved."
+        }
+    };
+    ToolAnswer::value(&json!({
+        "state": job.phase,
+        "output": job.output,
+        "progress": number(round(job.progress * 100.0)),
+        "note": note,
+    }))
 }
 
 fn refusal(why: String) -> ToolAnswer {
@@ -175,13 +215,17 @@ fn is_active(job: &ExportJob) -> bool {
     matches!(job.phase, Queued | Preparing | Rendering)
 }
 
-fn running_in_words(job: &ExportJob) -> String {
+fn running_in_words(job: &ExportJob, is_outside: bool) -> String {
     let how_far = match job.phase {
         ExportPhase::Rendering => format!("{}%", round(job.progress * 100.0)),
         phase => word_of(&phase),
     };
+    let next = match is_outside {
+        true => "Wait for it with export_status",
+        false => "Tell the user",
+    };
     format!(
-        "An export is already running ({}, {how_far}): one at a time. Tell the user, and export once it's done.",
+        "An export is already running ({}, {how_far}): one at a time. {next}, and export once it's done.",
         posix::basename(&job.output)
     )
 }

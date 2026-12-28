@@ -26,6 +26,7 @@ fn of_tool(tool: &str, input: Input<'_>) -> Option<String> {
         "project_read" => "Read the timeline".into(),
         "project_undo" => "Took back its last edit".into(),
         "project_redo" => "Put back its edit".into(),
+        "export_status" => "Checked the export".into(),
         "timeline_edit" if input.is_on("dryRun") => match input.words("summary") {
             Some(summary) => format!("Planned {}", with_small_first(summary)),
             None => "Planned an edit".into(),

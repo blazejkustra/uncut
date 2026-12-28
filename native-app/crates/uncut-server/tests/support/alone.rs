@@ -38,6 +38,7 @@ pub fn command(folder: &Path, arguments: &[&str]) -> Command {
         .arg(folder.join("data"))
         .args(arguments)
         .env("UNCUT_SHELL_ENV", "off")
+        .env("UNCUT_KEYS", "memory")
         .env("HOME", folder.join("home"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
