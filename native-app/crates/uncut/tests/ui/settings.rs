@@ -429,6 +429,8 @@ fn an_outside_agent_gets_its_setup_with_the_token_hidden() {
     app.press("Show token");
     assert!(app.says("sample-token-one"));
     app.picture("settings-outside");
+    assert!(app.says("claude mcp add --scope user uncut -- "));
+    app.press("Copy the command for Codex");
     app.press("New token");
     assert!(app.says("sample-token-two"));
 }

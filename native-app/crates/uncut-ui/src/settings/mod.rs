@@ -10,6 +10,7 @@ mod plugins;
 mod programs;
 mod rows;
 mod shortcuts;
+mod without_window;
 
 use std::rc::Rc;
 

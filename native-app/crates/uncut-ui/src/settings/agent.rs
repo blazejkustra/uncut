@@ -1,9 +1,9 @@
 //! The Agent page: the programs agents run in, the keys of services, and agents from outside.
 
 use gpui::{
-    AppContext as _, ClipboardItem, Context, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, px,
+    AppContext as _, ClipboardItem, Context, Div, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, Role, SharedString, Stateful, StatefulInteractiveElement as _,
+    Styled as _, Window, div, px,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
 
@@ -11,6 +11,7 @@ use super::Settings;
 use super::plugins::problem_of;
 use super::programs::{agents, tools};
 use super::rows::{Group, Row, free, row};
+use super::without_window;
 use crate::parts::{Button, Look as _, Segments, Switch, TextField, words};
 use crate::setup::{OutsideAgents, Secret, ServiceKey, SetupOrder, machine, order};
 use crate::theme;
@@ -68,6 +69,18 @@ const HIDDEN: &str = "••••••••";
 
 fn pretty(value: &serde_json::Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_default()
+}
+
+pub(super) fn command_box(id: &'static str, text: SharedString) -> Stateful<Div> {
+    words(text.clone(), theme::SMALL, theme::TEXT)
+        .id(id)
+        .role(Role::Label)
+        .aria_label(text)
+        .code()
+        .whitespace_normal()
+        .p(px(10.0))
+        .rounded(theme::RADIUS_CONTROL)
+        .bg(theme::LANE)
 }
 
 impl Settings {
@@ -188,15 +201,7 @@ impl Settings {
                 }));
             let renew = Button::quiet("new-token", "New token")
                 .on_press(|_, _, cx| order(SetupOrder::NewToken, cx));
-            let code = words(shown.clone(), theme::SMALL, theme::TEXT)
-                .id("setup-text")
-                .role(Role::Label)
-                .aria_label(shown)
-                .code()
-                .whitespace_normal()
-                .p(px(10.0))
-                .rounded(theme::RADIUS_CONTROL)
-                .bg(theme::LANE);
+            let code = command_box("setup-text", shown);
             let buttons = div()
                 .flex()
                 .gap(px(4.0))
@@ -253,6 +258,7 @@ impl Settings {
         if outside.are_let_in {
             rows.push(self.setup_text(outside, cx));
         }
+        rows.push(without_window::commands());
         Group::new("Outside agents", rows)
     }
 }
