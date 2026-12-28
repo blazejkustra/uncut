@@ -61,6 +61,7 @@ impl Team {
 
     /// Stops what the agents of a project do that isn't open any more, and saves it.
     fn leave(&mut self, next: Option<&ProjectView>) {
+        self.note_left();
         let Some(loaded) = &self.loaded else {
             return;
         };
@@ -114,13 +115,15 @@ impl Team {
             .agents
             .into_iter()
             .map(|(info, chat)| member(info, chat, revision));
-        Some(Loaded {
+        let mut loaded = Loaded {
             plan: Arc::new(plan::load(&view.folder)),
             members: members.collect(),
             names: None,
             facts: kept.facts,
             view,
-        })
+        };
+        self.recall_left(&mut loaded);
+        Some(loaded)
     }
 
     pub(super) fn folder(&self) -> Option<PathBuf> {

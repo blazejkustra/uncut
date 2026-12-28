@@ -1,0 +1,5 @@
+Uncut is a video editor. It runs here without its window, so nobody watches your edits: the user sees the result when they open the project in Uncut. A project that is open in Uncut is worked on there, where they see your edits appear.
+Start with project_read, and pass its revision as baseRevision to timeline_edit. Positions and lengths are integer frames at the project's fps. Group related ops into one timeline_edit with a short summary.
+With no project open, call project_open with a .uncut project or a folder of footage.
+Edits need nobody's yes, and project_undo takes back your last one. Some calls do need the user's yes, and without a window they are refused at once unless the user allowed that kind in the command of this server. {allowed} A refusal names the kind: tell the user, and don't look for a way around it. Ask your questions in your own chat; ask_user has nobody to answer it.
+docs_read {topic} gives each area's reference; without a topic it lists them. Read a topic before you first work in that area. After an edit that changes how things look, render_frames a few frames and look at them, because the user can't.

@@ -4,7 +4,7 @@ use uncut_protocol::agent::{CardKind, Choice, ItemCard, Question, QuestionAnswer
 
 use super::{Arguments, Call, ToolAnswer};
 use crate::js::head;
-use crate::team::{Patience, Verdict};
+use crate::team::{Asks, Patience, Verdict};
 
 const MOST_OPTIONS: usize = 6;
 const GO_ON: &str = "Don't invent what was asked about: go on with what you know (one of the options you offered, said in one line), or leave that part undone and say so in the reply's first sentence, or stop and ask in your reply. Never pick something you didn't offer.";
@@ -15,12 +15,16 @@ pub async fn ask(call: Call) -> ToolAnswer {
         Err(problem) => return ToolAnswer::refused(problem),
     };
     let asked = question.clone();
+    let (asks, patience) = (Asks::Question, Patience::Question);
     let answer = call
         .caller
-        .ask(&question.question, Patience::Question, move |card| {
+        .ask(asks, &question.question, patience, move |card| {
             card.question = Some(asked)
-        })
-        .await;
+        });
+    let answer = match answer.await {
+        Ok(answer) => answer,
+        Err(why) => return ToolAnswer::value(&json!({ "answered": false, "message": why })),
+    };
     let given = answer
         .reply
         .answer

@@ -10,7 +10,7 @@ use uncut_protocol::agent::TurnEdit;
 use super::import::{facts_of, line_of};
 use super::{Call, ToolAnswer};
 use crate::hosts::{Generated, Generators, MakeAsked, Priced};
-use crate::team::{MOST_SPENT, Patience, ToolCaller, Verdict};
+use crate::team::{Asks, MOST_SPENT, Patience, ToolCaller, Verdict};
 
 /// In dollars. What costs more is asked about.
 const ASKED_OVER: f64 = 1.0;
@@ -32,9 +32,11 @@ pub async fn generate(call: Call) -> ToolAnswer {
     if estimate > 0.0 && spent + estimate > MOST_SPENT {
         return past_the_cap(spent);
     }
-    if estimate > ASKED_OVER
-        && let Some(refusal) = ask(&call.caller, &priced).await
-    {
+    let is_asked = match call.caller.has_window() {
+        true => estimate > ASKED_OVER,
+        false => estimate > 0.0 || priced.biller.is_some(),
+    };
+    if is_asked && let Some(refusal) = ask(&call.caller, &priced).await {
         return refusal;
     }
     if !call.caller.reserve(estimate).await {
@@ -118,13 +120,16 @@ async fn ask(caller: &ToolCaller, priced: &Priced) -> Option<ToolAnswer> {
     let price = dollars(estimate);
     let text = format!("Generate {what}, about {price} on your {key} key");
     let fill = move |card: &mut uncut_protocol::agent::Approval| card.estimate = estimate;
-    let message = match caller.ask(&text, Patience::Approval, fill).await.verdict {
-        Verdict::Allowed => return None,
-        Verdict::Refused => format!(
+    let (asks, patience) = (Asks::Generate, Patience::Approval);
+    let answer = caller.ask(asks, &text, patience, fill).await;
+    let message = match answer.map(|answer| answer.verdict) {
+        Ok(Verdict::Allowed) => return None,
+        Err(why) => why,
+        Ok(Verdict::Refused) => format!(
             "The user didn't allow it (about {price} on their {key} key). Nothing was generated."
         ),
-        Verdict::TimedOut => "Nobody answered the approval in the Agent tab within 2 minutes, so nothing was generated.".to_string(),
-        Verdict::Stopped => "The turn was stopped, so nothing was generated.".to_string(),
+        Ok(Verdict::TimedOut) => "Nobody answered the approval in the Agent tab within 2 minutes, so nothing was generated.".to_string(),
+        Ok(Verdict::Stopped) => "The turn was stopped, so nothing was generated.".to_string(),
     };
     Some(ToolAnswer::refused_with(
         &json!({ "approved": false, "message": message, "next": CHEAPER }),

@@ -8,7 +8,7 @@ use uncut_protocol::{
 
 use super::{Call, ToolAnswer, arguments};
 use crate::js::head;
-use crate::team::{Patience, Verdict};
+use crate::team::{Asks, Patience, Verdict};
 
 const LONGEST_APP: usize = 200;
 const PICK: &str = "Pick one and call argent_boot with its device: the user is asked on a card before anything starts. A running one can be recorded now with argent_record.";
@@ -69,20 +69,22 @@ async fn asked(call: &Call, device: &CaptureDevice) -> Option<Value> {
         bundle_id: app_of(call).map(str::to_owned),
     };
     let text = format!("Start {}?", device.name);
-    let answer = call.caller.ask(&text, Patience::Approval, |card| {
+    let asks = Asks::Device;
+    let answer = call.caller.ask(asks, &text, Patience::Approval, |card| {
         card.boot = Some(about);
     });
-    let message = match answer.await.verdict {
-        Verdict::Allowed => {
+    let message = match answer.await.map(|answer| answer.verdict) {
+        Ok(Verdict::Allowed) => {
             call.caller.grant(grant).await;
             return None;
         }
-        Verdict::Refused => format!("The user didn't want {} started.", device.name),
-        Verdict::TimedOut => {
+        Err(why) => why,
+        Ok(Verdict::Refused) => format!("The user didn't want {} started.", device.name),
+        Ok(Verdict::TimedOut) => {
             "Nobody answered the card in the chat within 2 minutes, so nothing was started."
                 .to_owned()
         }
-        Verdict::Stopped => "The turn was stopped, so nothing was started.".to_owned(),
+        Ok(Verdict::Stopped) => "The turn was stopped, so nothing was started.".to_owned(),
     };
     Some(json!({
         "booted": false,

@@ -13,8 +13,10 @@ use uncut_protocol::agent::{
     AgentUi, Approval, CardReply, EditAsk, ExportSpans, ItemCard, ItemKind, Turn, TurnItem,
 };
 
+use super::asks::{Asks, Cards};
 use super::cards::{Card, CardAnswer, Patience, Purpose, Verdict, new_card};
 use super::copies::CopyInWork;
+use super::outside::OUTSIDE;
 use super::plans::PlanChanges;
 use super::{Agents, Team};
 use crate::hosts::{Hosts, ProjectView, on_project};
@@ -48,6 +50,7 @@ pub struct ToolCaller {
     /// The copy that the call is about, in place of the open project.
     pub(super) copy: Option<CopyInWork>,
     chat_folder: PathBuf,
+    is_outside: bool,
 }
 
 impl Agents {
@@ -128,6 +131,11 @@ impl ToolCaller {
         &self.turn
     }
 
+    /// The call came from an agent that isn't Uncut's.
+    pub fn is_outside(&self) -> bool {
+        self.is_outside
+    }
+
     pub fn home(&self) -> String {
         let home = self.agents.shared.options.environment.home();
         home.to_string_lossy().into_owned()
@@ -205,10 +213,14 @@ impl ToolCaller {
                 let edit = EditAsk {
                     lines: lines.collect(),
                 };
-                let asked = self.ask(&change.text, Patience::Approval, |card| {
+                let asked = self.ask(Asks::Edit, &change.text, Patience::Approval, |card| {
                     card.edit = Some(edit)
                 });
-                if let Some(refusal) = why_not(asked.await.verdict, &change.text) {
+                let refusal = match asked.await {
+                    Ok(answer) => why_not(answer.verdict, &change.text),
+                    Err(why) => Some(why),
+                };
+                if let Some(refusal) = refusal {
                     return ToolAnswer::refused(refusal);
                 }
             }
@@ -261,7 +273,29 @@ impl ToolCaller {
     }
 
     /// Asks the user on a card and waits for them. `fill` puts what the card is about on it.
+    /// Refused when there is no window to ask in and they didn't allow it beforehand.
     pub async fn ask(
+        &self,
+        asks: Asks,
+        text: &str,
+        patience: Patience,
+        fill: impl FnOnce(&mut Approval) + Send + 'static,
+    ) -> Result<CardAnswer, String> {
+        if let Some(decided) = self.cards().decide(asks, text) {
+            return decided.map(|()| CardAnswer::new(Verdict::Allowed, CardReply::default()));
+        }
+        Ok(self.show_card(text, patience, fill).await)
+    }
+
+    pub fn has_window(&self) -> bool {
+        matches!(self.cards(), Cards::InWindow)
+    }
+
+    fn cards(&self) -> &Cards {
+        &self.agents.shared.options.cards
+    }
+
+    async fn show_card(
         &self,
         text: &str,
         patience: Patience,
@@ -494,6 +528,7 @@ impl Team {
             known_changes: running.told_changes,
             copy: None,
             chat_folder: self.folder().unwrap_or_default(),
+            is_outside: running.session == OUTSIDE,
         })
     }
 

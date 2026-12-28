@@ -1,0 +1,12 @@
+[
+ {
+  "name": "project_undo",
+  "description": "Take back your last edit, also one within this session of work. Call it again for the one before. Leaves the project alone when the newest change is somebody else's. Answers with the project's new revision.",
+  "inputSchema": { "type": "object", "additionalProperties": false, "properties": {} }
+ },
+ {
+  "name": "project_redo",
+  "description": "Put back the edit that project_undo took back last, while nothing else has changed since. Answers with the project's new revision.",
+  "inputSchema": { "type": "object", "additionalProperties": false, "properties": {} }
+ }
+]

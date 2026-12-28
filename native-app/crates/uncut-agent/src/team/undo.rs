@@ -30,6 +30,8 @@ pub(super) struct EditFacts {
     /// Undoing these was refused, for this reason.
     blocked: HashMap<String, String>,
     undone_edits: HashSet<i64>,
+    /// Everything after this revision is an edit of the log.
+    pub settled_since: i64,
     needed_edits: HashMap<i64, String>,
 }
 
@@ -70,6 +72,7 @@ impl EditFacts {
             logged,
             blocked: HashMap::new(),
             undone_edits: session.undone_edits(),
+            settled_since: session.unlogged().last().map_or(0, |it| it.revision),
             needed_edits: HashMap::new(),
         }
     }

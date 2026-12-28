@@ -14,7 +14,7 @@ use super::{in_words, kit_of, state_for};
 use crate::js::head;
 use crate::permissions::paths::expand_home;
 use crate::posix;
-use crate::team::{Patience, Verdict};
+use crate::team::{Asks, Patience, Verdict};
 
 const NO_KIT: &str =
     "No kit to write into: pass kit (an id from brand_read) or name for a new kit.";
@@ -160,10 +160,11 @@ async fn asked(call: &Call, start: &Start, given: &Given) -> Result<Asked, Strin
     let before = kit_of(&state, &start.kit.id).unwrap_or(&start.kit);
     let after = given.added_to(before)?;
     let why = match verdict {
-        Verdict::Allowed => return Ok(Asked::allowed(after)),
-        Verdict::Refused => format!("The user kept the kit as it is: {DONT_ASK_AGAIN}"),
-        Verdict::TimedOut => format!("The user didn't answer: {DONT_ASK_AGAIN}"),
-        Verdict::Stopped => STOPPED.to_owned(),
+        Ok(Verdict::Allowed) => return Ok(Asked::allowed(after)),
+        Err(why) => why,
+        Ok(Verdict::Refused) => format!("The user kept the kit as it is: {DONT_ASK_AGAIN}"),
+        Ok(Verdict::TimedOut) => format!("The user didn't answer: {DONT_ASK_AGAIN}"),
+        Ok(Verdict::Stopped) => STOPPED.to_owned(),
     };
     let kept = BrandKit {
         colors: before.colors.clone(),
@@ -177,7 +178,11 @@ async fn asked(call: &Call, start: &Start, given: &Given) -> Result<Asked, Strin
     })
 }
 
-async fn ask_about(call: &Call, kit: &str, changes: Vec<BrandFieldChange>) -> Verdict {
+async fn ask_about(
+    call: &Call,
+    kit: &str,
+    changes: Vec<BrandFieldChange>,
+) -> Result<Verdict, String> {
     let fields = changes.iter().map(|change| change.field.to_lowercase());
     let fields = fields.collect::<Vec<_>>().join(" and ");
     let text = format!("Change the {fields} of the kit \"{kit}\"");
@@ -185,10 +190,11 @@ async fn ask_about(call: &Call, kit: &str, changes: Vec<BrandFieldChange>) -> Ve
         kit: kit.to_owned(),
         changes,
     };
-    let answer = call.caller.ask(&text, Patience::Approval, |card| {
+    let asks = Asks::Brand;
+    let answer = call.caller.ask(asks, &text, Patience::Approval, |card| {
         card.brand = Some(about);
     });
-    answer.await.verdict
+    answer.await.map(|answer| answer.verdict)
 }
 
 /// Whether the project uses the kit now.

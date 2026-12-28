@@ -15,6 +15,7 @@ use tokio::signal::unix::{Signal, SignalKind, signal};
 use uncut_scene::Fonts;
 
 use crate::http::is_loopback;
+use crate::outside::alone;
 use crate::pairing::{Pairing, TOKEN_FILE, load_or_make_token};
 use crate::{
     Access, Listening, Options, Service, Telemetry, modules, run_as_export_worker,
@@ -59,6 +60,9 @@ The agent is the Claude Code or Codex of this computer. Install one here and sig
 Emoji in titles and stickers need an emoji font (fonts-noto-color-emoji), and thumbnails of HDR
 footage have their right colours with ffmpeg 8 or later.
 
+uncut-server mcp gives Uncut's tools to a Claude Code or Codex of this computer; uncut-server mcp
+--help says how.
+
 uncut-server check-plugin FOLDER says what is wrong with a plugin.";
 
 /// Serves Uncut projects to an Uncut on another computer.
@@ -94,10 +98,15 @@ pub fn run() -> ExitCode {
 }
 
 /// The app is its own server when its first argument is `server`. This is how one is started over
-/// SSH. None: the app was asked for something else.
+/// SSH. With `mcp` it works for an agent without a window. None: the app was asked for something
+/// else.
 pub fn run_in_app() -> Option<ExitCode> {
     let mut arguments: Vec<_> = env::args_os().collect();
-    if arguments.get(1).is_none_or(|first| first != "server") {
+    let first = arguments.get(1)?;
+    if first == alone::ARGUMENT {
+        return Some(alone::run(|options| options));
+    }
+    if first != "server" {
         return None;
     }
     arguments.remove(1);
@@ -111,6 +120,12 @@ pub fn run_with(change: impl FnOnce(Options) -> Options) -> ExitCode {
         .or_else(run_as_plugin_check)
     {
         return code;
+    }
+    if env::args_os()
+        .nth(1)
+        .is_some_and(|first| first == alone::ARGUMENT)
+    {
+        return alone::run(change);
     }
     run_as_asked(env::args_os().collect(), change)
 }
@@ -140,12 +155,7 @@ fn serve(
     given_token: Option<String>,
     change: impl FnOnce(Options) -> Options,
 ) -> Result<(), String> {
-    let data_folder = arguments.data_dir.clone();
-    let data_folder = data_folder.filter(|folder| !folder.as_os_str().is_empty());
-    let data_folder = data_folder
-        .or_else(default_data_folder)
-        .ok_or("there is no home folder: use --data-dir")?;
-    let data_folder = std::path::absolute(data_folder).map_err(|error| error.to_string())?;
+    let data_folder = data_folder_or_default(arguments.data_dir.clone())?;
     server_log::start(&data_folder);
     let (token, token_file) = match given_token {
         Some(token) => (token, None),
@@ -185,11 +195,19 @@ fn serve(
     }
     service.watch_liveness();
     announce(&access, &listening, token_file.as_deref()).map_err(|error| error.to_string())?;
-    stops.wait(&service);
+    service.block_on(stops.come());
     tracing::info!("asked to stop");
     stop(service, listening);
     telemetry.finish();
     Ok(())
+}
+
+pub(crate) fn data_folder_or_default(chosen: Option<PathBuf>) -> Result<PathBuf, String> {
+    let chosen = chosen.filter(|folder| !folder.as_os_str().is_empty());
+    let folder = chosen
+        .or_else(default_data_folder)
+        .ok_or("there is no home folder: use --data-dir")?;
+    std::path::absolute(folder).map_err(|error| error.to_string())
 }
 
 /// Never listens beyond this computer with a token that can be guessed.
@@ -203,7 +221,7 @@ fn refuse_weak_token(host: &str, token: &str) -> Result<(), String> {
     ))
 }
 
-fn start_service(
+pub(crate) fn start_service(
     data_folder: &Path,
     telemetry: Telemetry,
     change: impl FnOnce(Options) -> Options,
@@ -244,13 +262,13 @@ fn announce(access: &Access, listening: &Listening, token_file: Option<&Path>) -
 }
 
 /// The signals that ask the program to stop, caught from the moment this is made.
-struct Stops {
+pub(crate) struct Stops {
     terminated: Signal,
     interrupted: Signal,
 }
 
 impl Stops {
-    fn listen(service: &Service) -> io::Result<Self> {
+    pub fn listen(service: &Service) -> io::Result<Self> {
         service.block_on(async {
             Ok(Self {
                 terminated: signal(SignalKind::terminate())?,
@@ -259,13 +277,11 @@ impl Stops {
         })
     }
 
-    fn wait(mut self, service: &Service) {
-        service.block_on(async {
-            tokio::select! {
-                _ = self.terminated.recv() => {}
-                _ = self.interrupted.recv() => {}
-            }
-        });
+    pub async fn come(mut self) {
+        tokio::select! {
+            _ = self.terminated.recv() => {}
+            _ = self.interrupted.recv() => {}
+        }
     }
 }
 

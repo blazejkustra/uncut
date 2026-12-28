@@ -2,6 +2,7 @@
 //! program and every alarm is a job for it, done in order.
 
 mod alarms;
+mod asks;
 mod budgets;
 mod cards;
 mod claude;
@@ -52,6 +53,7 @@ use crate::refusals;
 use crate::session::{BridgeProgram, Session, SessionId};
 use crate::usage::KnownWindows;
 use alarms::{Alarm, Alarms};
+pub use asks::{Asks, Cards};
 pub(crate) use budgets::{EXPORTS, EXPORTS_OF_A_PART, MOST_SPENT};
 pub use cards::{CardAnswer, Patience, Verdict};
 use member::Member;
@@ -78,6 +80,7 @@ pub struct Options {
     pub graphic_libraries: Option<PathBuf>,
     pub bridge: BridgeProgram,
     pub environment: Environment,
+    pub cards: Cards,
 }
 
 /// The agents, for everyone who asks something of them.

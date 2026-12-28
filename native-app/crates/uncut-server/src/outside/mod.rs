@@ -1,11 +1,12 @@
 //! Agents that aren't Uncut's, like Claude Code in a terminal or Cursor: they reach the open project
 //! over MCP on this computer, once the user lets them in.
 
+pub(crate) mod alone;
 mod gateway;
 mod kept;
 mod project;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -70,16 +71,20 @@ async fn answer(core: Arc<Core>, mut message: Value) -> Option<Value> {
 }
 
 async fn call(core: &Arc<Core>, params: &mut Value) -> Value {
-    let arguments = match params["arguments"].take() {
-        Value::Object(arguments) => arguments,
-        _ => Default::default(),
-    };
+    let arguments = arguments_of(params);
     let name = params["name"].as_str().unwrap_or_default();
     let answer = match name {
         project::TOOL => project::open(core, &arguments).await,
         _ => core.agents.agents.call_from_outside(name, arguments).await,
     };
     answer.to_value()
+}
+
+fn arguments_of(params: &mut Value) -> Map<String, Value> {
+    match params["arguments"].take() {
+        Value::Object(arguments) => arguments,
+        _ => Map::new(),
+    }
 }
 
 /// An error in the words of the protocol, for a message that no project could answer.

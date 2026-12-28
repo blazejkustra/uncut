@@ -5,6 +5,7 @@ use serde_json::json;
 use uncut_protocol::agent::PermissionAsk;
 
 use super::Team;
+use super::asks::Asks;
 use super::cards::{Patience, Verdict};
 use super::permits::{HIDDEN, STOPPED, give};
 use super::tools::ToolCaller;
@@ -48,11 +49,18 @@ impl ToolCaller {
             why: Some(why.join(" ")).filter(|why| !why.is_empty()),
             always: card.grant.is_some(),
         };
-        let answer = self
-            .ask(&card.title, Patience::Permission, move |approval| {
+        let asked = self.ask(
+            Asks::Read,
+            &card.title,
+            Patience::Permission,
+            move |approval| {
                 approval.permission = Some(shown);
-            })
-            .await;
+            },
+        );
+        let answer = match asked.await {
+            Ok(answer) => answer,
+            Err(why) => return Some(why),
+        };
         let said = match answer.verdict {
             Verdict::Stopped => return Some(STOPPED.to_string()),
             Verdict::Refused => "said no",

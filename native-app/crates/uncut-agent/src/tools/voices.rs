@@ -7,7 +7,7 @@ use super::arguments::{text, words};
 use super::modules::NOT_HERE;
 use super::{Call, ToolAnswer};
 use crate::js::head;
-use crate::team::{Patience, Verdict};
+use crate::team::{Asks, Patience, Verdict};
 
 const VOICEOVER: &str = "generate.reverb.voiceover";
 const CONSENT: &str = "I have the right to use this voice.";
@@ -53,14 +53,17 @@ pub async fn clone(call: Call) -> ToolAnswer {
     };
     let name = head(name, LONGEST_NAME);
     let card = format!("Clone the voice in {} as \"{name}\". {CONSENT}", media.name);
-    let answer = call.caller.ask(&card, Patience::Approval, |_| {}).await;
-    let message = match answer.verdict {
-        Verdict::Allowed => None,
-        Verdict::Refused => Some(
-            "The user didn't confirm they have the right to use this voice. Nothing was cloned.",
+    let (asks, patience) = (Asks::Voice, Patience::Approval);
+    let answer = call.caller.ask(asks, &card, patience, |_| {}).await;
+    let message = match answer.map(|answer| answer.verdict) {
+        Ok(Verdict::Allowed) => None,
+        Err(why) => Some(why),
+        Ok(Verdict::Refused) => Some(
+            "The user didn't confirm they have the right to use this voice. Nothing was cloned."
+                .to_string(),
         ),
-        Verdict::TimedOut | Verdict::Stopped => {
-            Some("Nothing was cloned: nobody confirmed the card.")
+        Ok(Verdict::TimedOut | Verdict::Stopped) => {
+            Some("Nothing was cloned: nobody confirmed the card.".to_string())
         }
     };
     if let Some(message) = message {

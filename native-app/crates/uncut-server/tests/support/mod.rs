@@ -1,6 +1,7 @@
 //! A service over the network and a client that speaks frames, as another program would.
 #![allow(dead_code)]
 
+pub mod alone;
 pub mod projects;
 pub mod sounds;
 pub mod talk;

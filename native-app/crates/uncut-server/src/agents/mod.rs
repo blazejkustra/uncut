@@ -20,7 +20,7 @@ use tokio::runtime::Handle;
 use tokio::sync::Notify;
 use uncut_agent::environment::{Environment, Variables};
 use uncut_agent::hosts::{Edit, Hosts, TellTurnEnd, Workshop as _};
-use uncut_agent::{Agents, BRIDGE_ARGUMENT, BridgeProgram, Options, TurnRefusal, checks_of};
+use uncut_agent::{Agents, BRIDGE_ARGUMENT, BridgeProgram, Cards, Options, TurnRefusal, checks_of};
 use uncut_protocol::agent::{AgentState, EditAt, TurnAt};
 use uncut_protocol::{Answer, ProjectChecks, ProjectSnapshot, Refusal};
 use uncut_store::session::Snapshot;
@@ -42,6 +42,7 @@ pub(crate) struct Start<'a> {
     /// Calls `run_as_mcp_bridge` first.
     pub bridge: PathBuf,
     pub variables: Variables,
+    pub cards: Cards,
     pub project: ProjectThread,
     pub shown: Arc<Shown>,
     pub order: &'a Arc<Order>,
@@ -77,6 +78,7 @@ impl AgentDesk {
                 arguments: vec![BRIDGE_ARGUMENT.to_string()],
             },
             environment: Environment::new(start.variables, start.version),
+            cards: start.cards,
         };
         let told = Arc::clone(&states);
         let studio = Studio::new(Arc::clone(&client));

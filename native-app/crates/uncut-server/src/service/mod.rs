@@ -16,13 +16,16 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use tokio::runtime::{Builder, Handle, Runtime};
+use uncut_agent::Cards;
 use uncut_agent::environment::Variables;
 use uncut_core::release::VERSION;
 use uncut_media::tools::Tools;
 use uncut_model::Modules;
 use uncut_plugins::generators::{Addresses, Keys};
 use uncut_plugins::{Places, Plugins};
-use uncut_protocol::{Answer, Client, Refusal};
+use uncut_protocol::{
+    AnalysisPhase, Answer, Client, GeneratePhase, ImportJob, ImportPhase, LinkPhase, Refusal,
+};
 use uncut_store::{Projects, Recents};
 
 pub(crate) use desk::{Desk, OpeningId, Reshaped, Shown, ShownMedia, ShownProject};
@@ -34,7 +37,7 @@ use crate::agents::{self, AgentDesk};
 use crate::analyses::{self, Analyses};
 use crate::capture::{self, Captures};
 use crate::copies::{self, Copies};
-use crate::exports::{Drawer, Exports};
+use crate::exports::{self, Drawer, Exports};
 use crate::footage::Footage;
 use crate::footage_search::FootageIndex;
 use crate::generate::{self, KeyPlace, Making};
@@ -77,6 +80,8 @@ pub struct Options {
     pub agent_bridge: PathBuf,
     /// The environment that the agents' programs are found and started with.
     pub agent_variables: Variables,
+    /// Where the user answers the cards of agents.
+    pub cards: Cards,
     pub plugin_places: Places,
     /// Skills of plugins that this run does without.
     pub skills_off: Vec<String>,
@@ -126,6 +131,32 @@ pub(crate) struct Core {
 }
 
 impl Core {
+    /// Whether something runs that outlives the call that began it, and needs the open project.
+    pub fn has_jobs(&self) -> bool {
+        let is_importing =
+            |job: &ImportJob| !matches!(job.phase, ImportPhase::Done | ImportPhase::Failed);
+        exports::is_busy(&self.exports.jobs().now())
+            || self.imports.jobs().now().iter().any(is_importing)
+            || self
+                .making
+                .jobs()
+                .now()
+                .iter()
+                .any(|job| matches!(job.phase, GeneratePhase::Running | GeneratePhase::Importing))
+            || self
+                .links
+                .jobs()
+                .now()
+                .iter()
+                .any(|job| matches!(job.phase, LinkPhase::Running | LinkPhase::Importing))
+            || self
+                .analyses
+                .jobs
+                .now()
+                .iter()
+                .any(|job| matches!(job.phase, AnalysisPhase::Queued | AnalysisPhase::Running))
+    }
+
     /// Does what may take a while away from the threads that answer.
     pub fn off_the_loop<T: Send + 'static>(
         &self,
@@ -166,6 +197,7 @@ impl Options {
             voice_model_address: address("UNCUT_REVERB_MODEL_URL"),
             agent_bridge: std::env::current_exe().unwrap_or_default(),
             agent_variables: Variables::of_this_process(),
+            cards: Cards::InWindow,
             plugin_places: plugin_places(),
             skills_off: skills_off(),
             service_addresses: Addresses::default(),
@@ -219,6 +251,10 @@ impl Service {
         let shown = Arc::new(Shown::new(Hub::new(&order, None), Hub::new(&order, None)));
         let recents = Recents::in_folder(&options.data_folder);
         let projects = Projects::new(Arc::clone(&options.modules), recents);
+        let projects = match &options.cards {
+            Cards::InWindow => projects,
+            Cards::Nowhere(_) => projects.giving_way(),
+        };
         let programs = Arc::new(Programs::new(
             options.agent_variables.clone(),
             &options.version,
@@ -314,6 +350,7 @@ impl Service {
             version: &options.version,
             bridge: options.agent_bridge,
             variables: options.agent_variables,
+            cards: options.cards,
             project: project.clone(),
             shown: Arc::clone(&shown),
             order: &order,

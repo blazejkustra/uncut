@@ -12,7 +12,7 @@ use super::modules::NOT_HERE;
 use super::{Arguments, Call, ToolAnswer, arguments};
 use crate::hosts::{TakeAdded, TakeMade};
 use crate::js::head;
-use crate::team::{Patience, Verdict};
+use crate::team::{Asks, Patience, Verdict};
 
 const LONGEST: f64 = 300.0;
 /// For asking macOS, counting down and saving the file.
@@ -29,10 +29,14 @@ pub async fn record(call: Call) -> ToolAnswer {
     };
     let longest = Duration::from_secs_f64(asked.seconds + AROUND_A_TAKE);
     let text = text_of(&asked);
-    let answer = call.caller.ask(&text, Patience::Approval, |card| {
+    let asks = Asks::Screen;
+    let answer = call.caller.ask(asks, &text, Patience::Approval, |card| {
         card.screen = Some(asked);
     });
-    let answer = answer.await;
+    let answer = match answer.await {
+        Ok(answer) => answer,
+        Err(why) => return ToolAnswer::refused_with(&not_approved(&why)),
+    };
     if let Some(refusal) = refusal_of(answer.verdict) {
         return ToolAnswer::refused_with(&refusal);
     }
@@ -138,9 +142,13 @@ fn refusal_of(verdict: Verdict) -> Option<Value> {
         }
         Verdict::Stopped => "The turn was stopped, so nothing was recorded.",
     };
-    Some(json!({
+    Some(not_approved(message))
+}
+
+fn not_approved(message: &str) -> Value {
+    json!({
         "approved": false,
         "message": message,
         "next": "Don't ask again in this turn unless the user asks.",
-    }))
+    })
 }

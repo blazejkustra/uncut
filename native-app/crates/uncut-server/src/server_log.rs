@@ -17,6 +17,15 @@ const LARGEST: u64 = 5 * 1024 * 1024;
 
 /// Writes to stderr and to the log of the data folder from now on.
 pub(crate) fn start(data_folder: &Path) {
+    start_with(data_folder, LevelFilter::INFO);
+}
+
+/// Only trouble goes to stderr, for a program that may never read what is written there.
+pub(crate) fn start_quietly(data_folder: &Path) {
+    start_with(data_folder, LevelFilter::WARN);
+}
+
+fn start_with(data_folder: &Path, level: LevelFilter) {
     let to_stderr = tracing_subscriber::fmt::layer()
         .with_writer(io::stderr)
         .with_ansi(io::stderr().is_terminal());
@@ -25,7 +34,8 @@ pub(crate) fn start(data_folder: &Path) {
         .with_writer(move || log.clone())
         .with_ansi(false);
     tracing_subscriber::registry()
-        .with(to_stderr.and_then(to_file).with_filter(LevelFilter::INFO))
+        .with(to_stderr.with_filter(level))
+        .with(to_file.with_filter(LevelFilter::INFO))
         .init();
 }
 

@@ -23,7 +23,7 @@ use super::{Arguments, Call, ToolAnswer};
 use crate::hosts::ExportDesk;
 use crate::permissions::Access;
 use crate::posix;
-use crate::team::{EXPORTS, EXPORTS_OF_A_PART, Patience, ToolCaller, Verdict};
+use crate::team::{Asks, EXPORTS, EXPORTS_OF_A_PART, Patience, ToolCaller, Verdict};
 
 const USUAL_LUFS: f64 = -14.0;
 const LOOK_EVERY: Duration = Duration::from_millis(250);
@@ -214,10 +214,15 @@ async fn ask(call: &Call, output: &str, is_auto: bool) -> Option<String> {
         always: false,
     };
     let fill = |card: &mut uncut_protocol::agent::Approval| card.permission = Some(permission);
+    let what = "Export the video";
     let asked = call
         .caller
-        .ask("Export the video", Patience::Permission, fill);
-    let said = match asked.await.verdict {
+        .ask(Asks::Export, what, Patience::Permission, fill);
+    let answer = match asked.await {
+        Ok(answer) => answer,
+        Err(why) => return Some(why),
+    };
+    let said = match answer.verdict {
         Verdict::Allowed => return None,
         Verdict::Stopped => return Some("The turn was stopped.".to_string()),
         Verdict::TimedOut => "didn't answer",

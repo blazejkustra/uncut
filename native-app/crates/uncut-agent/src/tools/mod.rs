@@ -32,6 +32,7 @@ mod made;
 mod measure;
 mod modules;
 mod outline;
+mod own_steps;
 mod peek;
 mod people;
 mod plan;
@@ -147,6 +148,17 @@ const TOOLS: &[Tool] = &[
     tool!("docs_read", docs::read),
 ];
 
+/// Tools for agents outside Uncut alone. Uncut's own have the undo buttons of their chat.
+const OUTSIDE: &[Tool] = &[
+    tool!("project_undo", own_steps::undo),
+    tool!("project_redo", own_steps::redo),
+];
+
+static DESCRIBED_OUTSIDE: LazyLock<Vec<Value>> = LazyLock::new(|| {
+    let described = serde_json::from_str(include_str!("../../assets/outside.json"));
+    described.unwrap_or_else(|error| panic!("assets/outside.json: {error}"))
+});
+
 /// Every tool of Uncut as the agents are told of it: name, description and schema.
 static DESCRIBED: LazyLock<Vec<Value>> = LazyLock::new(|| {
     let described = serde_json::from_str(include_str!("../../assets/tools.json"));
@@ -170,6 +182,11 @@ pub fn listed_beside(of_plugins: &[Value]) -> Vec<Value> {
         beside.any(|(own, other)| tool["name"] == *own && !is_there(other))
     };
     listed().into_iter().filter(|tool| !is_lost(tool)).collect()
+}
+
+/// Those that an agent outside Uncut may call beside them.
+pub fn listed_outside() -> Vec<Value> {
+    DESCRIBED_OUTSIDE.clone()
 }
 
 /// Makes files outside the project, or leaves it as it is.
@@ -208,7 +225,8 @@ pub fn is_known(name: &str) -> bool {
 }
 
 pub(crate) async fn run(name: &str, call: Call) -> ToolAnswer {
-    match TOOLS.iter().find(|tool| tool.name == name) {
+    let outside = OUTSIDE.iter().filter(|_| call.caller.is_outside());
+    match TOOLS.iter().chain(outside).find(|tool| tool.name == name) {
         Some(tool) => (tool.run)(call).await,
         None if is_known(name) => {
             ToolAnswer::refused(format!("{name} isn't in this build of Uncut yet."))
@@ -228,6 +246,10 @@ mod tests {
         let listed = listed();
         assert_eq!(listed.len(), TOOLS.len());
         assert!(listed.iter().all(|tool| tool["inputSchema"].is_object()));
+        let outside = listed_outside()
+            .into_iter()
+            .map(|tool| tool["name"].clone());
+        assert!(outside.eq(OUTSIDE.iter().map(|tool| tool.name)));
         assert!(is_known("render_frames") && !is_known("Bash"));
     }
 }

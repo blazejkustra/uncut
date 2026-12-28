@@ -22,6 +22,7 @@ mod history;
 mod library;
 mod link_imports;
 mod loudness;
+mod mcp_alone;
 mod mix_levels;
 mod people;
 mod plugins;
