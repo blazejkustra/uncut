@@ -1,5 +1,5 @@
 {"connection":"first","id":1,"request":{"method":"server.hello","payload":{}}}
-{"connection":"first","id":1,"reply":{"version":"0.0.1","node":"24.22.2","pid":84113,"mediaCore":{"version":"0.0.1"},"graphicToken":"<token>","home":"<home>","defaultParentDir":"<home>/Movies","hostname":"<host>"}}
+{"connection":"first","id":1,"reply":{"version":"<version>","node":"24.22.2","pid":84113,"mediaCore":{"version":"<version>"},"graphicToken":"<token>","home":"<home>","defaultParentDir":"<home>/Movies","hostname":"<host>"}}
 {"connection":"first","id":2,"request":{"method":"recents.list","payload":{}}}
 {"connection":"first","id":2,"reply":[]}
 {"connection":"first","id":3,"request":{"method":"project.get","payload":{}}}

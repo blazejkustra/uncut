@@ -495,7 +495,8 @@ everything it answered, recorded by load/record-rpc.ts through its real WebSocke
                     {connection, id, request: {method, payload}} or {connection, id, reply | error | event}
                   A connection numbers its requests. "first" and "second" are connections to two servers.
                   <work>, <reference>, <home>, <host> and <token> stand for folders and names of that
-                  run. The home of the native server is a new folder with Movies in it.
+                  run, and <version> for the version of the server. The home of the native server is a new
+                  folder with Movies in it.
   plugins.jsonl   the same for plugins, keys and generating, recorded by load/record-plugins.ts from a
                   server that finds the plugins of protocol/plugins and gets test/helpers/fake-claude.ts
                   as Claude Code. <data> is the server's data folder, <judge> is protocol/, and

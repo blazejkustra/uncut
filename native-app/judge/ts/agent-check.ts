@@ -86,6 +86,9 @@ const withoutArgent = (one: Recorded): Recorded =>
       .replaceAll("(argent_boot, argent_record, screen_record)", "(screen_record, or the argent tools if you have them)"),
   );
 
+const OWN_VERSION = /^version = "(.+)"$/m.exec(readFileSync(join(import.meta.dirname, "../../Cargo.toml"), "utf8"))![1]!;
+const withOwnVersion = (one: Recorded): Recorded => JSON.parse(JSON.stringify(one).replaceAll("uncut/0.0.1", `uncut/${OWN_VERSION}`));
+
 /** Records the chosen conversations again and keeps the others. */
 async function record(root: string) {
   const start = referenceServer(root);
@@ -108,7 +111,7 @@ if (!values.native) process.exit(0);
 const accepted = readAccepted(join(import.meta.dirname, "../agent/accepted.tsv"));
 const start = nativeServer(resolve(values.native));
 const chosen = SCENARIOS.filter(isChosen);
-const recorded = new Map(readRecording().map((one) => [one.name, withoutArgent(withShippedFonts(withHiddenAsks(one)))]));
+const recorded = new Map(readRecording().map((one) => [one.name, withOwnVersion(withoutArgent(withShippedFonts(withHiddenAsks(one))))]));
 let differences = 0;
 for (const scenario of chosen) {
   const expected = recorded.get(scenario.name);

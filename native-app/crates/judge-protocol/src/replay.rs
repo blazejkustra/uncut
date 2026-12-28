@@ -92,6 +92,7 @@ impl<'a> Replay<'a> {
             ("<judge>", text_of(&judge)),
             ("<bundled>", BUNDLED.into()),
             ("<host>", host_name()),
+            ("<version>", env!("CARGO_PKG_VERSION").into()),
             ("<sounds>", around.sounds.clone()),
         ];
         Ok(Self {
