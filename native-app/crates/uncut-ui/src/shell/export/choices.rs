@@ -358,11 +358,6 @@ impl Choices {
         }
     }
 
-    /// Whether what one of them was found to weigh tells something about the other.
-    pub fn compares_to(&self, other: &Self) -> bool {
-        self.codec() == other.codec() && self.is_transparent() == other.is_transparent()
-    }
-
     /// Doesn't know what is in the picture.
     pub fn guessed_megabytes(&self, film: &Film) -> f64 {
         let bitrate = self.own_bitrate().unwrap_or_else(|| {

@@ -36,12 +36,13 @@ const USUAL: Pieces = Pieces {
     length: 24,
     fewest: 16,
 };
-/// x264 looks 40 pictures ahead and spends less near the end of a video. In a piece of this length
-/// that makes up for the whole picture at its start, which a long video has far less often.
+/// x264 looks 40 pictures ahead and spends less near the end of a video, so its pieces are longer.
 const OF_X264: Pieces = Pieces {
     length: 48,
-    fewest: 8,
+    fewest: 16,
 };
+/// How far apart x264 puts pictures that stand on their own when nothing is cut.
+const GROUP_OF_X264: u32 = 250;
 
 /// About how many bytes an export writes. Makes its files in a folder beside `settings.output` that
 /// is gone at the end.
@@ -62,8 +63,11 @@ pub fn measure_size(
     };
     let pieces = pieces.of(pictures, job.times.rate.per_second());
     let files = write_pieces(&job, &folder, encoder, &pieces)?;
-    let bytes = if (settings.codec, encoder) == (Codec::H264, Encoder::Hardware) {
-        let group = job.encode_settings("".into(), encoder).group_on_the_mac();
+    let bytes = if settings.codec == Codec::H264 {
+        let group = match encoder {
+            Encoder::Hardware => job.encode_settings("".into(), encoder).group_on_the_mac(),
+            Encoder::Software => GROUP_OF_X264,
+        };
         let pieces = files.iter().map(|file| sizes_of_pictures(file));
         let pieces = pieces.collect::<Result<Vec<_>, _>>().map_err(unread)?;
         in_groups(&pieces, u64::from(group), pictures)
@@ -186,10 +190,10 @@ mod tests {
     fn pieces_lie_evenly_in_the_video_and_a_short_one_is_made_whole() {
         let whole = USUAL.of(100, 30.0);
         assert_eq!((whole.len(), whole[0].clone()), (1, 0..100));
-        let of_a_minute = OF_X264.of(1800, 30.0);
-        assert_eq!(of_a_minute.len(), 10);
-        let ends = (of_a_minute[0].clone(), of_a_minute[9].clone());
-        assert_eq!(ends, (66..114, 1686..1734));
+        let of_a_minute = USUAL.of(1800, 30.0);
+        assert_eq!(of_a_minute.len(), 20);
+        let ends = (of_a_minute[0].clone(), of_a_minute[19].clone());
+        assert_eq!(ends, (33..57, 1743..1767));
         assert_eq!(USUAL.of(1_000_000, 30.0).len(), 32);
     }
     #[test]

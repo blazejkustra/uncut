@@ -317,27 +317,14 @@ impl ExportSheet {
         self.sizes.update(cx, |sizes, cx| sizes.want(wanted, cx));
     }
 
-    /// None until something like it is measured: a guess knows nothing of what is in the picture.
+    /// None until it is measured: another quality or encoder may weigh twice as much.
     fn megabytes(&self, choices: &Choices, cx: &App) -> Option<f64> {
         let (sizes, film) = (self.sizes.read(cx), &self.film);
-        let guessed = choices.guessed_megabytes(film);
-        let size = |choices: &Choices| {
-            let sample = choices.sample(film);
-            sample.map_or(Size::Untold, |sample| sizes.of(&sample))
-        };
-        let like_another = || {
-            let presets = QUALITIES.map(|(quality, ..)| self.choices.preset(quality));
-            let others = [&self.choices].into_iter().chain(&presets);
-            let mut others = others.filter(|other| other.compares_to(choices));
-            others.find_map(|other| match size(other) {
-                Size::Megabytes(it) => Some(it / other.guessed_megabytes(film) * guessed),
-                _ => None,
-            })
-        };
-        let video = match size(choices) {
+        let sample = choices.sample(film);
+        let video = match sample.map_or(Size::Untold, |sample| sizes.of(&sample)) {
             Size::Megabytes(megabytes) => megabytes,
-            Size::Untold => guessed,
-            Size::Unknown => like_another()?,
+            Size::Untold => choices.guessed_megabytes(film),
+            Size::Unknown => return None,
         };
         Some(choices.with_page(video))
     }

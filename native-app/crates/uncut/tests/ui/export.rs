@@ -234,7 +234,7 @@ fn assert_kept(promise: f64, saved: &Value) {
     let bytes = std::fs::metadata(saved["output"].as_str().unwrap()).unwrap();
     let real = bytes.len() as f64 / 1e6;
     assert!(
-        (promise / real - 1.0).abs() < 0.25,
+        (promise / real - 1.0).abs() < 0.15,
         "{promise} of {real} MB"
     );
 }
