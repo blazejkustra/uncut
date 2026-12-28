@@ -266,6 +266,7 @@ fn a_plugin_from_a_folder_runs_only_after_a_yes_to_what_it_shows() {
     app.press("Not now");
     assert!(!is_on(&mut app, "Fake capture"));
 
+    app.scroll(At(460.0, 300.0), 2000);
     app.press("Fake capture");
     app.until("the question", |app| app.find(asks).is_some());
     let installed = installed(&studio);
