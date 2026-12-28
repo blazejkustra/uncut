@@ -23,16 +23,10 @@ use crate::shell::new_project::{PRESETS, RATES};
 use crate::shell::welcome::short_path;
 use crate::timeline::board::Board;
 use crate::timeline::plan::{
-    SIDES, TARGETS, one, resize_canvas, set_project, set_target, target_of,
+    FORMATS, SIDES, TARGETS, one, resize_canvas, set_project, set_target, target_of,
 };
 use crate::values::{Keep, apply, change, named, offered};
 
-const FORMATS: [(&str, f64, f64); 4] = [
-    ("16:9", 1920.0, 1080.0),
-    ("9:16", 1080.0, 1920.0),
-    ("1:1", 1080.0, 1080.0),
-    ("4:5", 1080.0, 1350.0),
-];
 const RATE_STAYS: &str = "The frame rate can only change while the timeline is empty.";
 
 /// The shapes of a new project without those that differ only in their frame rate.

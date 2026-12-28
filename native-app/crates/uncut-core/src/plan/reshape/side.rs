@@ -1,8 +1,9 @@
 //! The sides of the canvas, before and after.
 
-use uncut_core::clip_box::Rect;
-use uncut_core::text::safe_margin;
 use uncut_model::{Canvas, Theme};
+
+use crate::clip_box::Rect;
+use crate::text::safe_margin;
 
 #[derive(Clone, Copy)]
 pub(super) struct Side {

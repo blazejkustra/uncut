@@ -1,22 +1,18 @@
 //! Texts and captions, as easy to read as before and inside the margins.
 
-use uncut_core::Timeline;
-use uncut_core::captions::{automatic_line_length, caption_box};
-use uncut_core::clip_box::Rect;
-use uncut_core::text::TextPlacement;
 use uncut_model::{
     Canvas, Item, ItemType, JsonField as _, Keyframe, Object, Op, Project, Theme, Transform,
     UpdateItem,
 };
 
-use super::changed;
 use super::side::{Change, Side};
-use crate::outlines::outline_of;
-use crate::timeline::board::{Board, Clip};
-use crate::timeline::plan::Plan;
-use crate::timeline::plan::boxes::{keys_field, keys_of, transform_field};
-use crate::timeline::plan::item::one;
-use crate::timeline::plan::style::with_whole_words_in;
+use super::stage::{Clip, Stage};
+use super::{TextRuler, changed, whole_words};
+use crate::Timeline;
+use crate::captions::{automatic_line_length, caption_box};
+use crate::clip_box::Rect;
+use crate::plan::item_box::{keys_field, keys_of, transform_field};
+use crate::text::TextPlacement;
 
 /// Between two texts that would lie on each other, as a share of the shorter side.
 const APART: f64 = 0.015;
@@ -78,7 +74,7 @@ fn resized(change: Change, item: &Item) -> Object {
         set.extend([keys_field(keys.collect())]);
     }
     if let Some(own) = &item.style {
-        set.extend(one("style", style(change, own).to_value()));
+        set.insert("style".into(), style(change, own).to_value());
     }
     set
 }
@@ -142,17 +138,23 @@ fn middle_of(clip: &Clip) -> f64 {
 }
 
 /// Texts without a width that would go on past the margin get the one they had, or all there is.
-fn narrowed(board: &Board, plan: &Plan, texts: &[&Clip], change: Change) -> Vec<Op> {
-    let Some(made) = plan.made(board) else {
+fn narrowed(
+    stage: &Stage,
+    ops: &[Op],
+    texts: &[&Clip],
+    change: Change,
+    ruler: &mut dyn TextRuler,
+) -> Vec<Op> {
+    let Some(made) = made(stage, ops) else {
         return Vec::new();
     };
-    let before = Timeline::new(&board.project);
+    let before = Timeline::new(&stage.project);
     let (start, end) = change.across.free();
     let items = made.project().tracks.iter().flat_map(|track| &track.items);
     let narrowed = items.filter_map(|item| {
         let clip = texts.iter().find(|it| it.item.id == item.id)?;
         let own = item.transform.clone().filter(|own| own.w.is_none())?;
-        let (was, now) = (area_of(&before, clip)?, area_of(&made, clip)?);
+        let (was, now) = (area_of(ruler, &before, clip)?, area_of(ruler, &made, clip)?);
         let is_past = change.across.holds(was.x, was.w) && now.x + now.w > end;
         let wide = (was.w * change.sizes()).ceil() + 1.0;
         let set = transform_field(Transform {
@@ -187,8 +189,12 @@ impl Laid<'_> {
     }
 }
 
-fn area_of(timeline: &Timeline, clip: &Clip) -> Option<Rect> {
-    Some(outline_of(timeline, middle_of(clip), clip.id())?.area)
+fn made(stage: &Stage, ops: &[Op]) -> Option<Timeline> {
+    stage.after(ops).map(|project| Timeline::new(&project))
+}
+
+fn area_of(ruler: &mut dyn TextRuler, timeline: &Timeline, clip: &Clip) -> Option<Rect> {
+    ruler.area(timeline, middle_of(clip), clip.id())
 }
 
 /// Texts one above the other stay so when one of them has more lines now.
@@ -225,7 +231,7 @@ fn put_apart(laid: &mut [Laid], change: Change) {
     }
 }
 
-fn captions_laid<'a>(board: &'a Board, made: &Timeline) -> Vec<Laid<'a>> {
+fn captions_laid<'a>(stage: &'a Stage, made: &Timeline) -> Vec<Laid<'a>> {
     let place = |project: &Project, id: &str| {
         let mut items = project.tracks.iter().flat_map(|track| &track.items);
         let item = items.find(|it| it.id == id)?;
@@ -237,12 +243,14 @@ fn captions_laid<'a>(board: &'a Board, made: &Timeline) -> Vec<Laid<'a>> {
             h: at.height,
         })
     };
-    let clips = board.clips().map(|(_, clip)| clip);
-    let captions = clips.filter(|clip| clip.item.item_type == ItemType::Captions);
+    let captions = stage
+        .clips
+        .iter()
+        .filter(|clip| clip.item.item_type == ItemType::Captions);
     let laid = captions.filter_map(|clip| {
         Some(Laid {
             clip,
-            before: place(&board.project, clip.id())?,
+            before: place(&stage.project, clip.id())?,
             now: place(made.project(), clip.id())?,
             is_fixed: true,
         })
@@ -251,13 +259,19 @@ fn captions_laid<'a>(board: &'a Board, made: &Timeline) -> Vec<Laid<'a>> {
 }
 
 /// The texts moved between the margins and off each other, as they are laid out now.
-fn settled(board: &Board, plan: &Plan, texts: &[&Clip], change: Change) -> Vec<Op> {
-    let Some(made) = plan.made(board) else {
+fn settled(
+    stage: &Stage,
+    ops: &[Op],
+    texts: &[&Clip],
+    change: Change,
+    ruler: &mut dyn TextRuler,
+) -> Vec<Op> {
+    let Some(made) = made(stage, ops) else {
         return Vec::new();
     };
-    let before = Timeline::new(&board.project);
+    let before = Timeline::new(&stage.project);
     let now = texts.iter().filter_map(|clip| {
-        let (was, area) = (area_of(&before, clip)?, area_of(&made, clip)?);
+        let (was, area) = (area_of(ruler, &before, clip)?, area_of(ruler, &made, clip)?);
         let way = |side: Side, was: (f64, f64), now: (f64, f64)| match side.holds(was.0, was.1) {
             true => way_in(side, now.0, now.1),
             false => 0.0,
@@ -279,7 +293,7 @@ fn settled(board: &Board, plan: &Plan, texts: &[&Clip], change: Change) -> Vec<O
     });
     let (mut laid, areas): (Vec<Laid>, Vec<Rect>) = now.unzip();
     let areas: Vec<(&str, Rect)> = laid.iter().map(|it| it.clip.id()).zip(areas).collect();
-    laid.extend(captions_laid(board, &made));
+    laid.extend(captions_laid(stage, &made));
     put_apart(&mut laid, change);
     let project = made.project();
     let items = project.tracks.iter().flat_map(|track| &track.items);
@@ -334,29 +348,34 @@ fn captions(
     set
 }
 
-/// What becomes of the texts and the captions, after what `plan` does.
-pub(super) fn with_words(board: &Board, mut plan: Plan, change: Change, next: &Canvas) -> Plan {
-    let project = &board.project;
+/// The ops of a new shape with what becomes of the texts and the captions after them.
+pub(super) fn with_words(
+    stage: &Stage,
+    mut ops: Vec<Op>,
+    change: Change,
+    next: &Canvas,
+    ruler: &mut dyn TextRuler,
+) -> Vec<Op> {
+    let project = &stage.project;
     let of_type = |wanted: ItemType| {
-        let clips = board.clips().map(|(_, clip)| clip);
+        let clips = stage.clips.iter();
         clips.filter(move |clip| clip.item.item_type == wanted)
     };
     let texts: Vec<&Clip> = of_type(ItemType::Text).collect();
     let moved = texts
         .iter()
         .filter_map(|clip| changed(clip, resized(change, &clip.item)));
-    plan.ops.extend(moved);
+    ops.extend(moved);
     let canvases = (&project.canvas, next);
-    plan.ops
-        .extend(of_type(ItemType::Captions).filter_map(|clip| {
-            let set = captions(change, &clip.item, canvases, project.theme.as_ref());
-            changed(clip, set)
-        }));
-    let narrowed = narrowed(board, &plan, &texts, change);
-    plan.ops.extend(narrowed);
-    let ids = texts.iter().map(|clip| clip.id().to_string());
-    let mut plan = with_whole_words_in(board, plan, ids);
-    let settled = settled(board, &plan, &texts, change);
-    plan.ops.extend(settled);
-    plan
+    ops.extend(of_type(ItemType::Captions).filter_map(|clip| {
+        let set = captions(change, &clip.item, canvases, project.theme.as_ref());
+        changed(clip, set)
+    }));
+    ops.extend(narrowed(stage, &ops, &texts, change, ruler));
+    if let Some(made) = made(stage, &ops) {
+        let ids = texts.iter().map(|clip| clip.id());
+        ops.extend(whole_words(&made, ids, ruler));
+    }
+    ops.extend(settled(stage, &ops, &texts, change, ruler));
+    ops
 }

@@ -24,7 +24,7 @@ use looks::look_of;
 
 const LOOK: &str = "effect.look";
 const ADJUST: &str = "effect.color";
-const MASK: &str = "effect.mask";
+pub(crate) const MASK: &str = "effect.mask";
 const ZOOM_PULSE: &str = "effect.zoom-pulse";
 /// A sharpen's weight goes in sixteenths.
 const SHARPEN_STEPS: f64 = 16.0;

@@ -1,15 +1,13 @@
 //! Shots that fill the picture fill it in its new shape too, zoomed and centred as they were.
 
-use uncut_core::clip_box::{Rect, Size, fitted};
-use uncut_core::keys::KeyProperty;
 use uncut_model::{Fit, Item, ItemType, JsonField as _, Keyframe, ModuleUse, Object, Transform};
 
 use super::side::Change;
-use crate::timeline::board::{Board, Clip};
-use crate::timeline::plan::boxes::{is_keyed, key_value, keys_field, keys_of, transform_field};
-use crate::timeline::plan::{crop_now, crops_the_inside, is_active, used};
-use crate::values::effects::CROP;
-use crate::values::{picture_box, resting_box};
+use super::stage::{Clip, Stage};
+use crate::clip_box::{ClipBox, Rect, Size, fitted};
+use crate::effects::{MASK, MaskShape, mask_of};
+use crate::keys::KeyProperty;
+use crate::plan::item_box::{is_keyed, keys_field, keys_of, transform_field};
 
 /// A picture that covers this much of the canvas was meant to fill it: cameras differ a little from
 /// the shapes of films.
@@ -98,15 +96,15 @@ struct Shot<'a> {
 }
 
 /// What a shot becomes that fills the picture at some moment. None for any other item.
-pub(super) fn refilled(board: &Board, clip: &Clip, change: Change) -> Option<Object> {
-    let shot = Shot::new(board, clip, change)?;
+pub(super) fn refilled(stage: &Stage, clip: &Clip, change: Change) -> Option<Object> {
+    let shot = Shot::new(stage, clip, change)?;
     Some(shot.fields())
 }
 
 fn keyed_frames(clip: &Clip) -> Vec<f64> {
     let is_place = |key: &&Keyframe| {
         let mut properties = KeyProperty::ALL.iter();
-        properties.any(|it| *it != KeyProperty::Opacity && key_value(key, *it).is_some())
+        properties.any(|it| *it != KeyProperty::Opacity && it.of(key).is_some())
     };
     let moves = keys_of(&clip.item).iter().filter(is_place);
     let ends = [0.0, clip.duration - 1.0];
@@ -117,20 +115,42 @@ fn keyed_frames(clip: &Clip) -> Vec<f64> {
 }
 
 fn is_cropped(item: &Item) -> bool {
-    let effects = item.effects.as_deref().unwrap_or_default();
-    is_active(effects, CROP.module) && !crops_the_inside(item)
+    mask_of(item).is_some_and(|crop| !crop.invert)
 }
 
 fn is_round_crop(item: &Item) -> bool {
-    let effects = item.effects.as_deref().unwrap_or_default();
-    let crop = used(effects, CROP.module).and_then(|it| it.params.as_ref());
-    let shape = crop.and_then(|params| params.get("shape")?.as_str());
-    is_cropped(item) && shape.is_some_and(|shape| shape != "rectangle")
+    mask_of(item).is_some_and(|crop| !crop.invert && crop.shape != MaskShape::Rectangle)
+}
+
+fn has_crop(item: &Item) -> bool {
+    let mut effects = item.effects.iter().flatten();
+    effects.any(|effect| effect.module == MASK)
+}
+
+/// The part of its box that a crop keeps, from the corner of the box as its numbers say it.
+fn kept_part(item: &Item, shown: &ClipBox, local: f64, fps: f64) -> Rect {
+    let room = shown.visible_part();
+    let own = shown.own();
+    let area = Size {
+        width: own.w,
+        height: own.h,
+    };
+    let crop = mask_of(item).map(|crop| crop.at(item.keys.as_deref(), local, area, fps));
+    let kept = crop.map(|crop| {
+        let window = Rect {
+            x: crop.x,
+            y: crop.y,
+            w: crop.w,
+            h: crop.h,
+        };
+        window.cut_to(&room)
+    });
+    kept.filter(|it| it.w >= 1.0 && it.h >= 1.0).unwrap_or(room)
 }
 
 /// The picture of a clip in its box, before the change.
 struct Framed<'a> {
-    board: &'a Board,
+    stage: &'a Stage,
     clip: &'a Clip,
     before: Rect,
     /// The picture at scale 1.
@@ -141,10 +161,10 @@ struct Framed<'a> {
 
 impl Framed<'_> {
     fn moment(&self, frame: f64, is_rest: bool) -> Moment {
-        let (board, clip) = (self.board, self.clip);
+        let (stage, clip) = (self.stage, self.clip);
         let now = match is_rest {
-            true => resting_box(board, clip),
-            false => picture_box(board, clip, clip.start + frame),
+            true => stage.resting_box(clip),
+            false => stage.box_at(clip, frame),
         };
         let content = self.own.scaled_about(self.own.middle(), now.scale);
         let own = now.own();
@@ -160,7 +180,7 @@ impl Framed<'_> {
             ..rect
         };
         let (seen, reach) = if self.is_cropped {
-            let (_, kept) = crop_now(board, clip, clip.start + frame);
+            let kept = kept_part(&clip.item, &now, frame, stage.project.canvas.fps);
             let kept = kept.scaled_about((0.0, 0.0), now.grown);
             let kept = Rect {
                 x: kept.x - now.area.w / 2.0,
@@ -184,12 +204,12 @@ impl Framed<'_> {
 }
 
 impl<'a> Shot<'a> {
-    fn new(board: &Board, clip: &'a Clip, change: Change) -> Option<Self> {
+    fn new(stage: &Stage, clip: &'a Clip, change: Change) -> Option<Self> {
         let item = &clip.item;
         if item.item_type != ItemType::Clip || is_round_crop(item) {
             return None;
         }
-        let rest = resting_box(board, clip);
+        let rest = stage.resting_box(clip);
         let picture = clip.media.as_ref().and_then(|media| Size::of_media(media));
         let transform = item.transform.as_ref();
         let turn = transform
@@ -218,7 +238,7 @@ impl<'a> Shot<'a> {
 
         let is_tilted = is_canvas && turn != 0.0 && turn.cos() > TILTED && !is_cropped;
         let framed = Framed {
-            board,
+            stage,
             clip,
             before,
             own,
@@ -239,13 +259,16 @@ impl<'a> Shot<'a> {
             false => (cover.w, cover.h),
         };
         let is_still = !is_keyed(item, KeyProperty::X) && !is_keyed(item, KeyProperty::Y);
-        let has_crop = used(item.effects.as_deref().unwrap_or_default(), CROP.module).is_some();
         Some(Self {
             change,
             clip,
             turn,
             is_cropped,
-            is_plain: is_canvas && is_still && turn == 0.0 && !has_crop && rest.fit != Fit::Fill,
+            is_plain: is_canvas
+                && is_still
+                && turn == 0.0
+                && !has_crop(item)
+                && rest.fit != Fit::Fill,
             full,
             before,
             whole: (cover.w, cover.h),
@@ -315,7 +338,7 @@ impl<'a> Shot<'a> {
     /// The moments between the keys of a property beside this one.
     fn between(&self, property: KeyProperty, frame: f64) -> impl Iterator<Item = &Moment> {
         let keys = keys_of(&self.clip.item).iter();
-        let keyed = keys.filter(|key| key_value(key, property).is_some());
+        let keyed = keys.filter(|key| property.of(key).is_some());
         let frames: Vec<f64> = keyed.map(|key| key.frame).collect();
         let before = frames.iter().rfind(|it| **it < frame);
         let after = frames.iter().find(|it| **it > frame);
@@ -373,7 +396,7 @@ impl<'a> Shot<'a> {
 
     fn crop(&self, effect: &ModuleUse) -> ModuleUse {
         let mut effect = effect.clone();
-        if effect.module != CROP.module {
+        if effect.module != MASK {
             return effect;
         }
         let mut params = effect.params.take().unwrap_or_default();

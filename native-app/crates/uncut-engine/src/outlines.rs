@@ -3,6 +3,7 @@
 
 use uncut_components::{nodes, places, text_rotation};
 use uncut_core::clip_box::Rect;
+use uncut_core::plan::TextRuler;
 use uncut_core::text::safe_margin;
 use uncut_core::{Timeline, Visual};
 use uncut_model::{Frame, Id, ItemType};
@@ -98,6 +99,17 @@ impl Outlines {
             }
         }
         Some(fits.floor().max(1.0))
+    }
+}
+
+impl TextRuler for Outlines {
+    fn area(&mut self, timeline: &Timeline, frame: Frame, id: &str) -> Option<Rect> {
+        let mut outlines = self.at(timeline, frame.floor()).into_iter();
+        outlines.find(|it| it.item == id).map(|it| it.area)
+    }
+
+    fn whole_words_size(&mut self, timeline: &Timeline, id: &str) -> Option<f64> {
+        Self::whole_words_size(self, timeline, id)
     }
 }
 

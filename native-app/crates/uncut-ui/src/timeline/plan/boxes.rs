@@ -1,6 +1,7 @@
 //! Where an item is in the picture, and the keys of its place, size and opacity.
 
 use uncut_core::keys::KeyProperty;
+use uncut_core::plan::{has_place, is_keyed, keys_field, keys_of, transform_field};
 use uncut_core::scaling::{is_scaled, scaled_with_its_box};
 use uncut_model::{Fit, Item, ItemType, JsonField as _, Keyframe, Object, Transform};
 
@@ -42,20 +43,6 @@ fn field_of(key: &mut Keyframe, property: KeyProperty) -> &mut Option<f64> {
     }
 }
 
-pub fn keys_of(item: &Item) -> &[Keyframe] {
-    item.keys.as_deref().unwrap_or_default()
-}
-
-/// A graphic fills the picture and has no keys, whatever its file says. Its elements move instead.
-pub fn has_place(item: &Item) -> bool {
-    item.item_type != ItemType::Graphic
-}
-
-pub fn is_keyed(item: &Item, property: KeyProperty) -> bool {
-    let mut keys = keys_of(item).iter();
-    has_place(item) && keys.any(|key| key_value(key, property).is_some())
-}
-
 pub(super) fn with_key(
     keys: &[Keyframe],
     property: KeyProperty,
@@ -86,29 +73,6 @@ pub(super) fn without_key(keys: &[Keyframe], property: KeyProperty, frame: f64) 
     };
     keys.retain(has_value);
     keys
-}
-
-pub(super) fn keys_field(keys: Vec<Keyframe>) -> (String, Json) {
-    let keys = match keys.is_empty() {
-        true => Json::Null,
-        false => keys.to_value(),
-    };
-    ("keys".to_string(), keys)
-}
-
-pub(super) fn transform_field(mut transform: Transform) -> (String, Json) {
-    let usual = |value: &mut Option<f64>, default: f64| {
-        *value = value.filter(|it| *it != default);
-    };
-    usual(&mut transform.scale, 1.0);
-    usual(&mut transform.opacity, 1.0);
-    usual(&mut transform.radius, 0.0);
-    usual(&mut transform.rotate, 0.0);
-    transform.fit = transform.fit.filter(|fit| *fit != Fit::Contain);
-    let transform = transform.to_value();
-    let is_empty = transform.as_object().is_none_or(Object::is_empty);
-    let transform = if is_empty { Json::Null } else { transform };
-    ("transform".to_string(), transform)
 }
 
 pub(super) fn is_text(clip: &Clip) -> bool {

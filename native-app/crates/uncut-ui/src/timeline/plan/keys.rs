@@ -2,11 +2,12 @@
 
 use serde_json::Value as Json;
 use uncut_core::keys::KeyProperty;
+use uncut_core::plan::{keys_field, keys_of};
 use uncut_model::{GainKey, JsonField as _, KeyEase, Keyframe, RampEase, SpeedKey};
 
 use super::super::board::{Board, Clip};
 use super::super::curves::{Curve, Knot, ramp_ease};
-use super::boxes::{keys_field, keys_of, with_key, with_scaling_box, without_key};
+use super::boxes::{with_key, with_scaling_box, without_key};
 use super::item::{one, set_item};
 use super::speed::{set_speed, set_speed_keys};
 use super::{Planned, placed};

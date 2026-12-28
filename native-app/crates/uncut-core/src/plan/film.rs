@@ -13,6 +13,7 @@ use uncut_model::{
 use super::clipboard::{Copied, Pasted};
 use super::desk::Desk;
 use super::fields::Fields;
+use super::reshape::{TextRuler, fit_items};
 use super::{Plan, Planned};
 
 /// The slowest a clip gets that is too short for its place.
@@ -243,13 +244,15 @@ impl Desk {
         Ok(Film(items.collect()))
     }
 
-    /// Puts a film after what is on the timeline. An empty project takes the film's canvas too. A
-    /// picture without a clip isn't brought, and a text without new words keeps its own.
+    /// Puts a film after what is on the timeline. An empty project takes the film's canvas too, and
+    /// any other has the film fitted to its own. A picture without a clip isn't brought, and a text
+    /// without new words keeps its own.
     pub fn use_film(
         &self,
         film: &Film,
         canvas: &Canvas,
         fills: &HashMap<Id, FilmFill>,
+        ruler: &mut dyn TextRuler,
     ) -> Planned<Pasted> {
         let project = self.project();
         if project.canvas == *canvas {
@@ -263,7 +266,11 @@ impl Desk {
                     canvas.fps, project.canvas.fps
                 ));
             }
-            return self.fill_film(film, fills);
+            let mut pasted = self.fill_film(film, fills)?;
+            let made = self.draft(&pasted.plan.ops)?;
+            let fitted = fit_items(&made, canvas, &pasted.items, ruler);
+            pasted.plan.ops.extend(fitted);
+            return Ok(pasted);
         }
         let (changed, ops) = with_canvas(project, canvas);
         let mut pasted = Desk::new(Arc::new(changed)).fill_film(film, fills)?;
@@ -340,6 +347,20 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Timeline;
+    use crate::clip_box::Rect;
+
+    struct NoFonts;
+
+    impl TextRuler for NoFonts {
+        fn area(&mut self, _: &Timeline, _: Frame, _: &str) -> Option<Rect> {
+            None
+        }
+
+        fn whole_words_size(&mut self, _: &Timeline, _: &str) -> Option<f64> {
+            None
+        }
+    }
 
     fn media(id: &str, frames: u32) -> Value {
         json!({ "id": id, "kind": "video", "name": id, "path": format!("{id}.mp4"),
@@ -390,7 +411,8 @@ mod tests {
             ("b".to_owned(), clip("short")),
             ("title".to_owned(), FilmFill::Text("New".to_owned())),
         ]);
-        let used = other.use_film(&film, &canvas, &fills).unwrap();
+        let used = other.use_film(&film, &canvas, &fills, &mut NoFonts);
+        let used = used.unwrap();
         let sent: Vec<Value> = used.plan.ops.iter().map(JsonField::to_value).collect();
         assert_eq!(sent[0]["set"]["canvas"]["fps"], 60);
         assert_eq!(sent[2]["set"]["probe"]["frames"], 30);

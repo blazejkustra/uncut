@@ -1,19 +1,17 @@
 //! What doesn't fill the picture: panels, pictures in the picture, logos and components.
 
 use serde_json::Value as Json;
-use uncut_core::clip_box::Rect;
-use uncut_core::component::usual_scale;
-use uncut_core::keys::KeyProperty;
 use uncut_model::{
     Canvas, Fit, Item, ItemType, JsonField as _, Keyframe, ModuleUse, Object, Transform,
 };
 
 use super::side::Change;
-use crate::timeline::board::{Board, Clip};
-use crate::timeline::plan::boxes::{has_place, is_keyed, keys_field, keys_of, transform_field};
-use crate::timeline::plan::item::one;
-use crate::values::effects::CROP;
-use crate::values::resting_box;
+use super::stage::{Clip, Stage};
+use crate::clip_box::Rect;
+use crate::component::usual_scale;
+use crate::effects::MASK;
+use crate::keys::KeyProperty;
+use crate::plan::item_box::{has_place, is_keyed, keys_field, keys_of, transform_field};
 
 /// How a box grows: a panel from edge to edge with its sides, and everything else in its shape.
 #[derive(Clone, Copy, PartialEq)]
@@ -42,8 +40,8 @@ fn round(rect: Rect) -> Rect {
 }
 
 impl<'a> Boxed<'a> {
-    fn new(board: &Board, clip: &'a Clip, change: Change) -> Self {
-        let shown = resting_box(board, clip);
+    fn new(stage: &Stage, clip: &'a Clip, change: Change) -> Self {
+        let shown = stage.resting_box(clip);
         let base = match clip.item.item_type {
             ItemType::Component => shown.content,
             _ => shown.area.cut_to(&shown.content),
@@ -143,7 +141,7 @@ impl<'a> Boxed<'a> {
         }
         if let Some(effects) = &item.effects {
             let effects = effects.iter().map(|it| cropped(it, shares).to_value());
-            set.extend(one("effects", Json::Array(effects.collect())));
+            set.insert("effects".into(), effects.collect());
         }
         set
     }
@@ -186,7 +184,7 @@ fn stretched(change: Change, area: &Rect) -> Rect {
 fn cropped(effect: &ModuleUse, (across, down): (f64, f64)) -> ModuleUse {
     let mut effect = effect.clone();
     let params = effect.params.as_mut();
-    if let Some(params) = params.filter(|_| effect.module == CROP.module) {
+    if let Some(params) = params.filter(|_| effect.module == MASK) {
         let small = across.min(down);
         for (key, share) in [
             ("x", across),
@@ -266,7 +264,7 @@ fn keep_apart(change: Change, boxes: &mut [Boxed]) {
 
 /// The boxes of these clips and components.
 pub(super) fn boxes_of<'a>(
-    board: &Board,
+    stage: &Stage,
     change: Change,
     clips: impl Iterator<Item = &'a Clip>,
 ) -> Vec<Boxed<'a>> {
@@ -274,7 +272,7 @@ pub(super) fn boxes_of<'a>(
         matches!(clip.item.item_type, ItemType::Clip | ItemType::Component) && has_place(&clip.item)
     };
     let boxes = clips.filter(has_box);
-    let boxes = boxes.map(|clip| Boxed::new(board, clip, change)).collect();
+    let boxes = boxes.map(|clip| Boxed::new(stage, clip, change)).collect();
     let mut boxes = with_parents(boxes);
     keep_apart(change, &mut boxes);
     boxes

@@ -1,11 +1,12 @@
 //! Effects on an item's picture and on a track's sound.
 
 use serde_json::Value as Json;
+use uncut_core::plan::{is_keyed, keys_field, keys_of};
 use uncut_model::shader::SHADER_EFFECT;
 use uncut_model::{Item, JsonField as _, Mixer, ModuleUse, Object, Track};
 
 use super::super::board::Board;
-use super::boxes::{is_keyed, keys_field, keys_of, with_key};
+use super::boxes::with_key;
 use super::item::{one, set_item, set_track};
 use super::{Plan, Planned, placed};
 use crate::values::effects::{ADJUST, Choice, DUCK, Effect, LOOK, MASK, Param};

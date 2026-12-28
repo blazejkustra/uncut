@@ -62,3 +62,58 @@ fn an_edit_is_a_template_for_other_footage_and_words() {
     client.ok("project.undo", json!({}));
     assert!(!read_project(&second).to_string().contains("panel-weekly"));
 }
+
+#[test]
+fn a_template_is_fitted_to_the_shape_of_the_project_it_goes_into() {
+    let server = Server::start();
+    let mut client = server.connect();
+    let clip = server.work().join("clip.mp4");
+    project(&server, &mut client, "Wide", &[video("walk", &clip)]);
+    let place = json!({ "x": 960, "y": 0, "w": 960, "h": 1080, "fit": "cover" });
+    let shot = |id: &str, media: &str| json!({ "id": id, "type": "clip", "media": media, "in": 0, "duration": 10 });
+    let mut half = shot("half", "walk");
+    half["start"] = json!(0);
+    half["transform"] = place;
+    let title = json!({ "id": "hello", "type": "text", "text": "Hello", "start": 0, "duration": 10,
+        "style": { "size": 100 }, "transform": { "x": 1400, "y": 900 } });
+    let ops = json!([
+        { "op": "insert_item", "track": "main", "item": shot("shot", "walk") },
+        { "op": "add_track", "track": { "id": "over", "kind": "video", "name": "Over" }, "index": 0 },
+        { "op": "insert_item", "track": "over", "item": half },
+        { "op": "insert_item", "track": "text", "item": title },
+    ]);
+    client.ok("project.edit", json!({ "ops": ops }));
+    client.ok(
+        "templates.saveFilm",
+        json!({ "name": "Halves", "description": "" }),
+    );
+
+    let tall = project(&server, &mut client, "Tall", &[video("swim", &clip)]);
+    let mut own = shot("own", "swim");
+    own["transform"] = json!({ "x": 40, "y": 40, "w": 400, "h": 300 });
+    client.ok("project.edit", json!({ "ops": [
+        { "op": "update_project", "set": { "canvas": { "width": 1080, "height": 1920, "fps": 30 } } },
+        { "op": "insert_item", "track": "main", "item": own },
+    ] }));
+    let places = ["shot", "half"].map(|id| json!({ "id": id, "media": "swim" }));
+    client.ok(
+        "templates.useFilm",
+        json!({ "id": "halves", "places": places }),
+    );
+
+    let used = read_project(&tall);
+    let items = items(&used);
+    let number = |item: &Value, key: &str| item["transform"][key].as_f64().unwrap();
+    let is_own = |item: &&&Value| item["transform"]["w"] == 400;
+    assert_eq!(items.iter().filter(is_own).count(), 1, "{used}");
+    let title = items.iter().find(|item| item["type"] == "text").unwrap();
+    assert!(number(title, "x") < 1080.0, "{title}");
+    assert!((960.0..1920.0).contains(&number(title, "y")), "{title}");
+    let half = items.iter().find(|item| item["id"] == "half-1").unwrap();
+    let sides = ["x", "y", "w", "h"].map(|side| number(half, side));
+    assert_eq!(sides, [540.0, 0.0, 540.0, 1920.0], "{half}");
+    assert_eq!(used["canvas"]["height"], 1920);
+
+    client.ok("project.undo", json!({}));
+    assert_eq!(self::items(&read_project(&tall)).len(), 1);
+}

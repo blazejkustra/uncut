@@ -1,18 +1,16 @@
 //! What a value of an item is now.
 
-use std::sync::Arc;
-
 use serde_json::Value as Json;
-use uncut_core::clip_box::{ClipBox, Size};
-use uncut_core::component::component_box;
+use uncut_core::clip_box::ClipBox;
 use uncut_core::keys::{KeyProperty, value_at};
+use uncut_core::plan::item_box;
 use uncut_core::text::{TextDecor, TextLook, TextPlacement, look_of};
-use uncut_model::{Item, ItemType, ModuleUse, TimedModule, Track, Transform};
+use uncut_model::{Item, ItemType, ModuleUse, TimedModule, Track};
 
 use super::effects::{CROP, MASK, Param};
 use super::{Slot, Value};
 use crate::timeline::board::{Board, Clip};
-use crate::timeline::plan::{has_place, move_option, sound_of};
+use crate::timeline::plan::{move_option, sound_of};
 
 /// The frame of the item under the playhead, or the nearest it has.
 pub fn local_frame(clip: &Clip, frame: f64) -> f64 {
@@ -21,27 +19,13 @@ pub fn local_frame(clip: &Clip, frame: f64) -> f64 {
 
 /// Where a clip or a component is in the picture at a frame of the project.
 pub fn picture_box(board: &Board, clip: &Clip, frame: f64) -> ClipBox {
-    let canvas = &board.project.canvas;
     let local = local_frame(clip, frame);
-    if let Some(component) = component_box(&clip.item, canvas, local) {
-        return component;
-    }
-    let rest = Transform::new();
-    let transform = clip.item.transform.as_ref().unwrap_or(&rest);
-    let picture = clip.media.as_ref().and_then(|media| Size::of_media(media));
-    let keys = clip.item.keys.as_deref().filter(|_| has_place(&clip.item));
-    ClipBox::at(transform, keys, canvas, picture, local)
-}
-
-/// The same without its keys.
-pub fn resting_box(board: &Board, clip: &Clip) -> ClipBox {
-    let mut item = (*clip.item).clone();
-    item.keys = None;
-    let clip = Clip {
-        item: Arc::new(item),
-        ..clip.clone()
-    };
-    picture_box(board, &clip, clip.start)
+    item_box(
+        &clip.item,
+        clip.media.as_deref(),
+        &board.project.canvas,
+        local,
+    )
 }
 
 /// A text as it is drawn: its own numbers, else those of its look.

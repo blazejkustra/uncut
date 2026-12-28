@@ -19,6 +19,7 @@ mod film;
 mod footage;
 mod group;
 pub(crate) mod insert_text;
+mod item_box;
 mod items;
 mod labels;
 mod lanes;
@@ -37,6 +38,7 @@ mod preview;
 mod put_on_main;
 mod reframe;
 mod replace;
+mod reshape;
 mod reshoot;
 mod retime_graphics;
 mod room;
@@ -70,6 +72,7 @@ pub use group::{Drag, GroupMove};
 pub use insert_text::{
     AddedText, InsertedText, Moves, PluginLooks, TextPreset, TextRequest, text_presets,
 };
+pub use item_box::{has_place, is_keyed, item_box, keys_field, keys_of, transform_field};
 pub use items::ItemSwitch;
 pub use labels::item_name;
 pub use link::drift_label;
@@ -90,6 +93,7 @@ pub use place_take::{Take, TakeKind, place_take};
 pub use preview::{Place, Preview};
 pub use put_on_main::PutOnMain;
 pub use replace::{Replaced, Replacement};
+pub use reshape::{FORMATS, NewSize, SIDES, TextRuler, resize_canvas, resize_copy, whole_words};
 pub use reshoot::{NewTake, Overrun, Reshoot, plan_reshoot};
 pub use retime_graphics::{
     RemovedSpan, Retimed, RetimedGraphic, retime_notes, with_graphic_retime,

@@ -1,14 +1,15 @@
 //! How a text looks and moves.
 
 use serde_json::{Value as Json, json};
+use uncut_core::plan::whole_words;
 use uncut_core::text::{Align, look_of_preset};
-use uncut_model::{JsonField as _, Object, Op, TimedModule, UpdateItem};
+use uncut_model::{JsonField as _, Object, Op, TimedModule};
 
 use super::super::board::Board;
 use super::boxes::set_box;
 use super::item::{one, set_item};
 use super::{Plan, Planned, placed};
-use crate::outlines::whole_words_size;
+use crate::outlines::with_outlines;
 use crate::values::{Slot, TextNow, Value, animation, text_look};
 
 /// A null takes a field away, and the look's shows again.
@@ -49,35 +50,18 @@ pub fn show_text(board: &Board, id: &str, text: &str) -> Planned {
 }
 
 /// Makes the texts that a plan adds or writes smaller where a word would go on in the next line.
-pub fn with_whole_words(board: &Board, plan: Plan) -> Plan {
+pub fn with_whole_words(board: &Board, mut plan: Plan) -> Plan {
     let written = plan.ops.iter().filter_map(|op| match op {
         Op::InsertItem(op) => op.item.get("id")?.as_str().map(str::to_string),
         Op::UpdateItem(op) => op.set.contains_key("text").then(|| op.item.to_string()),
         _ => None,
     });
     let written: Vec<String> = written.collect();
-    with_whole_words_in(board, plan, written)
-}
-
-pub fn with_whole_words_in(
-    board: &Board,
-    mut plan: Plan,
-    texts: impl IntoIterator<Item = String>,
-) -> Plan {
     let Some(made) = plan.made(board) else {
         return plan;
     };
-    let smaller: Vec<Op> = texts
-        .into_iter()
-        .filter_map(|id| {
-            let size = whole_words_size(&made, &id)?;
-            let items = made.project().tracks.iter().flat_map(|track| &track.items);
-            let item = items.into_iter().find(|item| item.id == *id)?;
-            let mut style = item.style.clone().unwrap_or_default();
-            style.insert("size".to_string(), size.to_value());
-            Some(UpdateItem::new(id, one("style", style)).into())
-        })
-        .collect();
+    let written = written.iter().map(String::as_str);
+    let smaller = with_outlines(|ruler| whole_words(&made, written, ruler));
     plan.ops.extend(smaller);
     plan
 }

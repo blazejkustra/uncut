@@ -1,13 +1,11 @@
 //! An item put somewhere else in the picture, at another size or turned, as one change.
 
 use uncut_core::keys::KeyProperty;
+use uncut_core::plan::{is_keyed, keys_field, keys_of, transform_field};
 use uncut_model::{JsonField as _, Object, Transform};
 
 use super::super::board::{Board, Clip};
-use super::boxes::{
-    is_keyed, is_text, keys_field, keys_of, transform_field, with_key, with_scaling_box,
-    with_whole_box,
-};
+use super::boxes::{is_text, with_key, with_scaling_box, with_whole_box};
 use super::item::set_item;
 use super::{Planned, placed};
 use crate::values::local_frame;

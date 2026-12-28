@@ -46,10 +46,9 @@ pub use arrange::{
     add_media, drop_media, is_generated, media_lane, place_of_added, start_of_files,
 };
 pub use boxes::{
-    has_place, is_keyed, key_value, keys_of, property_of, reset_box, set_box, set_fit,
-    set_zooms_inside, toggle_key, zooms_inside,
+    key_value, property_of, reset_box, set_box, set_fit, set_zooms_inside, toggle_key, zooms_inside,
 };
-pub use canvas::{SIDES, resize_canvas, resize_copy};
+pub use canvas::{resize_canvas, resize_copy};
 pub use captions::{edit_captions, highlight_captions, set_caption_lines, style_captions};
 pub use crop::{crop_now, crops_the_inside, set_crop, uncropped};
 pub use cut::{blade, close_gap, delete, ripple_delete, split, split_all};
@@ -94,7 +93,9 @@ pub use style::{
     set_look_of_text, set_style, set_text, set_text_number, show_text, switch_around,
 };
 pub use trim::{Along, set_length, trim, trim_to_fit};
-pub use uncut_core::plan::{Copied, Origin, Snap, TrackSwitch as Switch};
+pub use uncut_core::plan::{
+    Copied, FORMATS, Origin, SIDES, Snap, TrackSwitch as Switch, has_place, is_keyed, keys_of,
+};
 pub use value::{Fade, delete_track, flip, rename_track, set_fade, set_volume, sound_of};
 
 /// How near an edge must come to stick, in frames.

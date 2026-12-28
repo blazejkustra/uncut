@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use uncut_compat::json as own_json;
 use uncut_compat::trouble;
 use uncut_core::plan::{Desk, Film, FilmFill, FilmPart};
+use uncut_engine::Outlines;
 use uncut_model::{Canvas, JsonField as _, Op, Project};
 use uncut_protocol::{FilledPlace, FilmPlace, FilmTemplate, PlaceKind, TemplateInfo};
 use uncut_store::write_atomic;
@@ -135,7 +136,12 @@ impl Kept {
             Some((place.id, media.or(place.text.map(FilmFill::Text))?))
         });
         let desk = Desk::new(Arc::clone(project));
-        let pasted = desk.use_film(&self.film, &self.canvas, &filled.collect())?;
+        let pasted = desk.use_film(
+            &self.film,
+            &self.canvas,
+            &filled.collect(),
+            &mut Outlines::default(),
+        )?;
         Ok((pasted.plan.ops, format!("Use {}", self.info.name)))
     }
 }
