@@ -161,10 +161,18 @@ pub fn rename_project(board: &Board, name: &str) -> Planned {
 pub fn set_transition(board: &Board, id: &str, transition: Option<(&str, f64)>) -> Planned {
     let desk = board.desk();
     let plan = match transition {
-        Some((module, length)) => desk.set_transition(id, module, Some(length)),
+        Some((module, length)) => return transition_of(board, id, module, Some(length)),
         None => desk.remove_transition(id),
     };
     plan.map(Plan::from)
+}
+
+/// A transition on the cut before a clip, which says so when it got fewer frames than asked for.
+pub fn transition_of(board: &Board, id: &str, module: &str, length: Option<f64>) -> Planned {
+    let desk = board.desk();
+    let plan = desk.set_transition(id, module, length)?;
+    let note = length.and_then(|length| desk.shortened_note(id, module, length));
+    Ok(Plan::from(plan).noting(note))
 }
 
 /// One edit of several items, each planned on what the ones before leave. Items it can't be done

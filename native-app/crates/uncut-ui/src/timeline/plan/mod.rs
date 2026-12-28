@@ -62,7 +62,7 @@ pub use effects::{
 pub use elements::{New, Spot, add_new, drop_new};
 pub use item::{
     entries_of, for_all, one, rename_project, set_entries, set_entry, set_item, set_project,
-    set_prop, set_transition, track,
+    set_prop, set_transition, track, transition_of,
 };
 pub use keys::{add_knot, ease_knot, move_knot, remove_knot};
 pub use link::{link, move_into_sync, unlink};

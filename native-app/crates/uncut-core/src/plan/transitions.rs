@@ -258,6 +258,30 @@ impl Desk {
         Ok(Plan::new(vec![op.into()], summary))
     }
 
+    /// What to say when a transition gets fewer frames than asked for, with why.
+    pub fn shortened_note(&self, item: &str, module: &str, wanted: Frame) -> Option<String> {
+        let limits = self.transition_limits(item, module).ok()?;
+        if round(wanted) <= limits.most {
+            return None;
+        }
+        let spot = self.find(item)?;
+        let shorter = f64::min(spot.previous()?.duration, spot.item.duration);
+        let info = transition_info(module);
+        let why = match info {
+            Some(info) if limits.most == info.most_frames => {
+                format!("a {} can't be longer", info.name.to_lowercase())
+            }
+            _ if limits.most == (shorter / 2.0).floor() => "that's half of the shorter clip".into(),
+            _ => "the clips have no more to give".to_owned(),
+        };
+        let frames = if limits.most == 1.0 {
+            "frame"
+        } else {
+            "frames"
+        };
+        Some(format!("{} {frames}: {why}.", to_text(limits.most)))
+    }
+
     pub fn remove_transition(&self, item: &str) -> Planned {
         let spot = self.cut_before(item)?;
         let Some(before) = &spot.item.transition_in else {

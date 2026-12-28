@@ -13,27 +13,32 @@ use super::board::{Board, Clip, Lane};
 use super::geometry::{Box, Edge, FLAT_BELOW, NAME_STRIP, Scale, Target, clip_box};
 use super::overlay::Overlay;
 use super::paint::shaped;
-use super::plan::{Plan, Planned, trim_to_fit};
+use super::plan::{Planned, transition_of, trim_to_fit};
 use crate::parts::{Popups, Run, Toast};
 use crate::session::Session;
 use crate::theme;
 
-/// A short one is still wide enough to take hold of.
+/// A short one is still wide enough to take hold of, though it is drawn as long as it is.
 const LEAST_WIDTH: f32 = 14.0;
+const LEAST_DRAWN: f32 = 3.0;
 /// How far the edges of a transition reach into it and out of it.
 const EDGE: (f32, f32) = (5.0, 4.0);
 /// A click this near to a cut means the cut, or this part of a narrow clip.
 const NEAR_CUT: (f32, f32) = (4.0, 0.2);
 
-/// Where a transition lies: under the names of the clips it joins.
+/// Where a transition is taken hold of: under the names of the clips it joins.
 pub fn transition_box(row: (f32, f32), scale: &Scale, clip: &Clip) -> Option<Box> {
+    transition_place(row, scale, clip, LEAST_WIDTH)
+}
+
+fn transition_place(row: (f32, f32), scale: &Scale, clip: &Clip, least_width: f32) -> Option<Box> {
     let length = clip.item.transition_in.as_ref()?.duration;
     let whole = clip_box(row, scale, clip.start - length / 2.0, length);
     let above = match whole.h >= FLAT_BELOW {
         true => NAME_STRIP,
         false => whole.h / 3.0,
     };
-    let w = whole.w.max(LEAST_WIDTH);
+    let w = whole.w.max(least_width);
     Some(Box {
         x: whole.x + (whole.w - w) / 2.0,
         y: whole.y + above,
@@ -120,9 +125,7 @@ fn length_on(board: &Board, id: &str, module: &str, seconds: Option<f64>) -> Opt
 /// A transition on a cut.
 pub fn put_transition(board: &Board, id: &str, module: &str, seconds: Option<f64>) -> Planned {
     let length = length_on(board, id, module, seconds);
-    let plan = board.desk().set_transition(id, module, length);
-    let plan = plan.map_err(|problem| with_names(board, &problem))?;
-    Ok(Plan::from(plan))
+    transition_of(board, id, module, length).map_err(|problem| with_names(board, &problem))
 }
 
 /// What a transition would do on a cut, in a few words for its tile.
@@ -198,9 +201,7 @@ pub fn cut_near(board: &Board, frame: f64) -> Result<Id, String> {
 pub fn drop_transition(board: &Board, module: &str, seconds: Option<f64>, frame: f64) -> Planned {
     let cut = cut_near(board, frame)?;
     let length = usual_length(module, board.fps, seconds);
-    let plan = board.desk().set_transition(&cut, module, length);
-    let plan = plan.map_err(|problem| with_names(board, &problem))?;
-    Ok(Plan::from(plan))
+    transition_of(board, &cut, module, length).map_err(|problem| with_names(board, &problem))
 }
 
 impl Overlay<'_> {
@@ -219,7 +220,7 @@ impl Overlay<'_> {
             |index: usize| matches!(hover, Some(Target::Transition { clip, .. }) if *clip == index);
         for (index, clip) in board.lanes[main].clips.iter().enumerate() {
             let is_chosen = chosen == Some(&clip.item.id);
-            match transition_box(row, &self.scale, clip) {
+            match transition_place(row, &self.scale, clip, LEAST_DRAWN) {
                 Some(place) => {
                     let bounds = self.placed(place);
                     if bounds.intersects(&self.area) {
