@@ -92,12 +92,14 @@ fn moved(effects: Arc<ClipEffects>, visual: &Visual, project: &Project) -> Arc<C
     let (Some(mask), Some(clip_box)) = (&effects.mask, &visual.clip_box) else {
         return effects;
     };
+    let own = clip_box.own();
     let area = Size {
-        width: clip_box.area.w,
-        height: clip_box.area.h,
+        width: own.w,
+        height: own.h,
     };
     let keys = visual.item.keys.as_deref();
     let now = mask.at(keys, visual.local, area, project.canvas.fps);
+    let now = now.grown(clip_box.grown);
     if now == *mask {
         return effects;
     }

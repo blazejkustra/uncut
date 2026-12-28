@@ -20,6 +20,7 @@ use uncut_store::session::{AgentEdit, Edit, SessionError};
 use super::gate::in_words;
 use super::made::{Edited, Editor};
 use super::outline::{end_of, seconds};
+use super::scaled::scale_with_boxes;
 use super::sights::Sights;
 use super::{Arguments, Call, ToolAnswer, ToolPart};
 use crate::hosts::Kit;
@@ -297,6 +298,7 @@ fn plan(
     let ops = expand_subjects(project, ops, |ops| Ok(expand(ops)?.ops), &mut look)?;
     let mut placed = expand(&ops)?;
     placed.ops = expand_shaders(placed.ops, &kit.shaders)?;
+    scale_with_boxes(project, &mut placed.ops);
     let notes = placed.notes.iter().map(|note| note.to_value()).collect();
     let read = placed.ops.iter().map(|op| Op::from_value(op.clone()));
     // Ops of a wrong shape go on as they are: the edit is refused with what is wrong.

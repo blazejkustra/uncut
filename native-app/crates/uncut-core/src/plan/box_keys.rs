@@ -155,9 +155,10 @@ impl Desk {
     /// The value of a property at a frame of an item with its box there, as a key keeps it.
     fn key_value(&self, item: &Item, shown: &ClipBox, property: KeyProperty, local: Frame) -> f64 {
         let hundredths = |value: f64| round(value * 100.0) / 100.0;
+        let own = shown.own();
         let area = Size {
-            width: shown.area.w,
-            height: shown.area.h,
+            width: own.w,
+            height: own.h,
         };
         let mask = mask_of(item);
         let mask = mask.map(|mask| mask.at(item.keys.as_deref(), local, area, self.fps()));
@@ -166,8 +167,8 @@ impl Desk {
             mask.unwrap_or_else(|| hundredths(shown.opacity))
         };
         match property {
-            KeyProperty::X => round(shown.area.x),
-            KeyProperty::Y => round(shown.area.y),
+            KeyProperty::X => round(own.x),
+            KeyProperty::Y => round(own.y),
             KeyProperty::Scale => hundredths(shown.scale),
             KeyProperty::Opacity => hundredths(shown.opacity),
             KeyProperty::MaskX => of_mask(|mask| mask.x),

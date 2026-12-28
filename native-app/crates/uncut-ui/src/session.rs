@@ -47,6 +47,8 @@ pub struct Session {
     open: Option<Open>,
     /// The project with a drag already in it, or another one that is looked at.
     draft: Option<Draft>,
+    /// The edit of the words in a field that is still typed into.
+    typed: Option<Plan>,
     /// What the user did and the service has yet to answer, oldest first.
     steps: Vec<Step>,
     /// The project after those steps.
@@ -141,6 +143,7 @@ impl Session {
             client,
             open: None,
             draft: None,
+            typed: None,
             steps: Vec::new(),
             ahead: None,
             last_step: 0,
@@ -715,6 +718,24 @@ impl Session {
                 false => Draft::new(plan, &board),
             });
         self.set_draft(draft, cx);
+    }
+
+    /// Shows words as they are typed, and holds the edit that they become.
+    pub fn preview_typed(
+        &mut self,
+        shown: Option<&Plan>,
+        typed: Option<Plan>,
+        cx: &mut Context<Self>,
+    ) {
+        self.preview(shown, cx);
+        self.typed = typed;
+    }
+
+    /// Another edit counts on the words that are being typed, so they are kept first.
+    pub fn keep_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(typed) = self.typed.take() {
+            self.edit(Ok(typed), window, cx);
+        }
     }
 
     /// Shows another state of the project without changing it.

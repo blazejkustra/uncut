@@ -100,7 +100,7 @@ fn mask_now(board: &Board, clip: &Clip, param: &Param, frame: f64) -> f64 {
     let local = local_frame(clip, frame);
     let keyed = property.and_then(|it| value_at(keys, it, local, board.fps));
     let own = keyed.unwrap_or_else(|| param_now(clip.item.effects.as_deref(), param));
-    let area = picture_box(board, clip, frame).area;
+    let area = picture_box(board, clip, frame).own();
     match param.key {
         "w" if own <= 0.0 => area.w.round(),
         "h" if own <= 0.0 => area.h.round(),
@@ -180,14 +180,15 @@ pub fn read(board: &Board, clip: &Clip, value: Value, frame: f64) -> f64 {
 
 fn read_box(board: &Board, clip: &Clip, value: Value, frame: f64) -> f64 {
     let now = picture_box(board, clip, frame);
+    let own = now.own();
     match value {
-        Value::X => now.area.x.round(),
-        Value::Y => now.area.y.round(),
-        Value::Width => now.area.w.round(),
-        Value::Height => now.area.h.round(),
+        Value::X => own.x.round(),
+        Value::Y => own.y.round(),
+        Value::Width => own.w.round(),
+        Value::Height => own.h.round(),
         Value::Scale => percent(now.scale).round(),
         Value::Opacity => percent(now.opacity).round(),
-        Value::Radius => now.radius.round(),
+        Value::Radius => (now.radius / now.grown).round(),
         Value::Rotation => {
             let transform = clip.item.transform.as_ref();
             transform.and_then(|it| it.rotate).unwrap_or(0.0)

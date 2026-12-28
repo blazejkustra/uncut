@@ -78,6 +78,21 @@ impl Ground {
             && clip_box.radius == 0.0
     }
 
+    /// The canvas as a transition moves it, for a clip that reaches beyond it: the other clip of the
+    /// cut comes right after its edge.
+    pub fn moved_canvas(&self, layer: &Layer) -> Option<Rect> {
+        let cut = &layer.cut;
+        let grown = layer.clip_box.map_or(1.0, |clip_box| clip_box.grown);
+        if grown <= 1.0 || (cut.shift_x, cut.shift_y) == (0.0, 0.0) {
+            return None;
+        }
+        let shift = Vec2::new(
+            round(cut.shift_x * self.scale.0),
+            round(cut.shift_y * self.scale.1),
+        );
+        Some(self.area() + shift)
+    }
+
     fn rect(&self, rect: clip_box::Rect) -> Rect {
         let rect = Rect::new(rect.x, rect.y, rect.x + rect.w, rect.y + rect.h);
         self.place().transform_rect_bbox(rect)
@@ -143,10 +158,15 @@ impl Shown {
             }
             let rest = layer.resting_area.unwrap_or(clip_box.area);
             let shown = Self::on_whole_pixels(clip_box, rest, ground.scale, opacity);
-            return if layer.cut.zoom == 1.0 {
+            let shown = if layer.cut.zoom == 1.0 {
                 shown
             } else {
                 shown.in_the_middle()
+            };
+            let canvas = ground.moved_canvas(layer);
+            return Self {
+                seen: canvas.map_or(shown.seen, |canvas| shown.seen.intersect(canvas)),
+                ..shown
             };
         }
         let frame = ground.rect(clip_box.area);

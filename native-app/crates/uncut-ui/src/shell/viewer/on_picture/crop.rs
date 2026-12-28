@@ -5,7 +5,7 @@ use gpui::{App, Context, CursorStyle, MouseDownEvent, Pixels, Point as Place, Wi
 use uncut_core::clip_box::Rect;
 use uncut_model::{Id, ItemType};
 
-use super::handles::{Offers, Sight, cursor_of, paint_areas, paint_box};
+use super::handles::{NEAR, Offers, Sight, cursor_of, paint_areas, paint_box};
 use super::pull::{Aim, Pull};
 use super::shape::{Grip, Manner, Point, Shape, turned};
 use super::snap::{Guide, Lines};
@@ -14,7 +14,7 @@ use crate::parts::{hold, release_hold};
 use crate::theme;
 use crate::timeline::board::{Board, Clip};
 use crate::timeline::plan::{Placement, crop_now, crops_the_inside, set_crop};
-use crate::values::{Keep, Value, apply_while_cropping, read};
+use crate::values::{Keep, Value, apply_while_cropping, picture_box, read};
 
 #[derive(Clone, Debug)]
 pub struct Cropped {
@@ -24,6 +24,8 @@ pub struct Cropped {
     /// The part of the box with a picture, and what is kept of it, from the corner of the box.
     room: Rect,
     kept: Rect,
+    /// How much larger the box is than its own numbers say.
+    grown: f64,
     /// The clip's own place.
     place: Point,
     hides_inside: bool,
@@ -99,12 +101,14 @@ fn cut_to(area: &Rect, room: &Rect) -> Rect {
 impl Cropped {
     fn new(board: &Board, clip: &Clip, whole: Shape, frame: f64) -> Self {
         let (room, kept) = crop_now(board, clip, frame);
+        let grown = picture_box(board, clip, frame).grown;
         let at = |value| read(board, clip, value, frame);
         Self {
             item: clip.item.id.clone(),
             whole,
-            room,
-            kept,
+            room: room.scaled_about((0.0, 0.0), grown),
+            kept: kept.scaled_about((0.0, 0.0), grown),
+            grown,
             place: (at(Value::X), at(Value::Y)),
             hides_inside: crops_the_inside(&clip.item),
         }
@@ -158,7 +162,8 @@ impl Cropped {
             true => within_room(&self.kept, &to, &self.room),
             false => cut_to(&to, &self.room),
         };
-        let note = format!("{} × {}", kept.w.round(), kept.h.round());
+        let side = |length: f64| (length / self.grown).round();
+        let note = format!("{} × {}", side(kept.w), side(kept.h));
         Recropped {
             kept,
             place: Placement::default(),
@@ -191,7 +196,7 @@ impl Cropped {
                 ..Placement::default()
             },
             guides: Vec::new(),
-            note: format!("{x}, {y}"),
+            note: format!("{}, {}", (x / self.grown).round(), (y / self.grown).round()),
         }
     }
 }
@@ -224,6 +229,19 @@ impl OnPicture {
         Some(cropped)
     }
 
+    /// The handle or the edge of the crop at a point.
+    pub(super) fn crop_pull(
+        &self,
+        cropped: &Cropped,
+        at: Place<Pixels>,
+        sight: &Sight,
+    ) -> Option<Pull> {
+        let shape = cropped.shape();
+        let handles = sight.handles(&shape, Offers::Crop, self.viewer.get());
+        let edge = || shape.edge_at(sight.on_canvas(at), NEAR / sight.scale);
+        super::near(&handles, at).or_else(|| edge().map(Pull::Size))
+    }
+
     pub(super) fn crop_in_picture(&self, id: Option<Id>, cx: &mut Context<Self>) {
         let desk = self.models.desk.clone();
         desk.update(cx, |desk, cx| desk.crop_in_picture(id, cx));
@@ -249,8 +267,7 @@ impl OnPicture {
             return false;
         };
         let at = sight.on_canvas(event.position);
-        let handles = sight.handles(&cropped.shape(), Offers::Crop, self.viewer.get());
-        let pull = super::near(&handles, event.position);
+        let pull = self.crop_pull(&cropped, event.position, sight);
         let is_done = event.click_count == 2 || !cropped.whole.holds(at);
         if pull.is_none() && is_done {
             self.crop_in_picture(None, cx);
@@ -301,7 +318,8 @@ impl OnPicture {
         let Some(held) = &self.crop else { return };
         let Some(to) = &held.to else { return };
         let id = &held.cropped.item;
-        let planned = |board: &Board, frame| set_crop(board, id, &to.kept, &to.place, frame);
+        let kept = to.kept.scaled_about((0.0, 0.0), 1.0 / held.cropped.grown);
+        let planned = |board: &Board, frame| set_crop(board, id, &kept, &to.place, frame);
         apply_while_cropping(&self.models, keep, planned, window, cx);
     }
 
@@ -346,6 +364,7 @@ mod tests {
             },
             room: area(0.0, 0.0, 800.0, 400.0),
             kept: area(200.0, 100.0, 400.0, 200.0),
+            grown: 1.0,
             place: (100.0, 50.0),
             hides_inside: false,
         }

@@ -226,7 +226,9 @@ impl Compositor {
         self.lay_straight(&turned.layer, frames, &mut turned.room, opacity)?;
         turned.room.begin(&mut self.shop);
         if let Some(region) = turned.finish(&mut self.shop, ground) {
-            let cover = Cover::of(region.area(), 1.0);
+            let canvas = ground.moved_canvas(layer);
+            let seen = canvas.map_or(region.area(), |canvas| region.area().intersect(canvas));
+            let cover = Cover::of(seen, 1.0);
             let cover = cover.with_reveal(layer.cut.reveal, ground.sheet.size);
             let mode = layer.effects.as_ref().map(|effects| effects.blend);
             let mode = mode.unwrap_or(BlendMode::Normal);

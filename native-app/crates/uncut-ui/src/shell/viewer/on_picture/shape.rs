@@ -89,6 +89,22 @@ impl Shape {
         across.abs() <= self.area.w / 2.0 && down.abs() <= self.area.h / 2.0
     }
 
+    /// The side or the corner that goes through a point, or right beside it.
+    pub fn edge_at(&self, at: Point, reach: f64) -> Option<Grip> {
+        let (across, down) = self.within(at);
+        let side = |at: f64, length: f64| {
+            let inside = reach.min(length / 4.0);
+            match () {
+                () if at < -reach || at > length + reach => None,
+                () if at <= inside => Some(-1),
+                () if at >= length - inside => Some(1),
+                () => Some(0),
+            }
+        };
+        let grip = Grip(side(across, self.area.w)?, side(down, self.area.h)?);
+        (grip != Grip(0, 0)).then_some(grip)
+    }
+
     /// A point of the canvas, counted from the corner of the box along its sides.
     pub fn within(&self, (x, y): Point) -> Point {
         let middle = self.middle();

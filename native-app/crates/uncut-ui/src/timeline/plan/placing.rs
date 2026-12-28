@@ -5,7 +5,8 @@ use uncut_model::{JsonField as _, Object, Transform};
 
 use super::super::board::{Board, Clip};
 use super::boxes::{
-    is_keyed, is_text, keys_field, keys_of, transform_field, with_key, with_whole_box,
+    is_keyed, is_text, keys_field, keys_of, transform_field, with_key, with_scaling_box,
+    with_whole_box,
 };
 use super::item::set_item;
 use super::{Planned, placed};
@@ -58,6 +59,7 @@ pub fn put(board: &Board, id: &str, to: &Placement, frame: f64, verb: &str) -> P
     if let Some(size) = to.size.filter(|_| is_text(clip)) {
         set.extend([style_with_size(clip, size)]);
     }
+    let set = with_scaling_box(board, clip, set);
     set_item(board, id, set, format!("{verb} {}", clip.name))
 }
 

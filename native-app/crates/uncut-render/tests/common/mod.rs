@@ -63,6 +63,7 @@ pub fn boxed(area: Rect, content: Rect) -> ClipBox {
         area,
         fit: Fit::Fill,
         scale: 1.0,
+        grown: 1.0,
         opacity: 1.0,
         radius: 0.0,
         content,

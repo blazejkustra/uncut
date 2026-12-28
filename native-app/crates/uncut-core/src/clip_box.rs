@@ -41,16 +41,32 @@ pub struct Rect {
 }
 
 impl Rect {
-    fn middle(&self) -> (f64, f64) {
+    pub fn middle(&self) -> (f64, f64) {
         (self.x + self.w / 2.0, self.y + self.h / 2.0)
     }
 
-    fn scaled_about(&self, (x, y): (f64, f64), scale: f64) -> Self {
+    pub fn scaled_about(&self, (x, y): (f64, f64), scale: f64) -> Self {
+        if scale == 1.0 {
+            return *self;
+        }
         Self {
             x: x + (self.x - x) * scale,
             y: y + (self.y - y) * scale,
             w: self.w * scale,
             h: self.h * scale,
+        }
+    }
+
+    /// What both have in common. Its sides are 0 when that is nothing.
+    pub fn cut_to(&self, other: &Self) -> Self {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        let right = f64::min(self.x + self.w, other.x + other.w);
+        let bottom = f64::min(self.y + self.h, other.y + other.h);
+        Self {
+            x,
+            y,
+            w: (right - x).max(0.0),
+            h: (bottom - y).max(0.0),
         }
     }
 
@@ -70,6 +86,8 @@ pub struct ClipBox {
     pub fit: Fit,
     /// Of the picture, about the middle of the box.
     pub scale: f64,
+    /// How much of that the box and its corners took along: all of it, or 1.
+    pub grown: f64,
     pub opacity: f64,
     /// Of the corners, at most half the shorter side.
     pub radius: f64,
@@ -88,7 +106,7 @@ impl ClipBox {
     ) -> Self {
         let keyed = |property| value_at(keys, property, local, canvas.fps);
         let rest = resting_area(transform, canvas, picture);
-        let area = Rect {
+        let own = Rect {
             x: keyed(KeyProperty::X).unwrap_or(rest.x),
             y: keyed(KeyProperty::Y).unwrap_or(rest.y),
             ..rest
@@ -97,19 +115,30 @@ impl ClipBox {
         let scale = keyed(KeyProperty::Scale)
             .unwrap_or(own_scale)
             .max(SMALLEST_SCALE);
+        let grown = match transform.scale_box {
+            Some(true) => scale,
+            _ => 1.0,
+        };
+        let area = own.scaled_about(own.middle(), grown);
         let opacity = keyed(KeyProperty::Opacity)
             .or(transform.opacity)
             .unwrap_or(1.0);
         let fit = transform.fit.unwrap_or(Fit::Contain);
-        let radius = transform.radius.unwrap_or(0.0).max(0.0);
+        let radius = transform.radius.unwrap_or(0.0).max(0.0) * grown;
         Self {
             area,
             fit,
             scale,
+            grown,
             opacity: opacity.clamp(0.0, 1.0),
             radius: radius.min(area.w / 2.0).min(area.h / 2.0),
-            content: fitted(area, fit, picture).scaled_about(area.middle(), scale),
+            content: fitted(own, fit, picture).scaled_about(own.middle(), scale),
         }
+    }
+
+    /// The box as its numbers say it, before it grew with its scale.
+    pub fn own(&self) -> Rect {
+        self.area.scaled_about(self.area.middle(), 1.0 / self.grown)
     }
 
     /// The box moved and zoomed by a transition. Its size stays.
@@ -135,18 +164,14 @@ impl ClipBox {
         }
     }
 
-    /// The part of the box its picture covers, from the box's corner.
+    /// The part of the box its picture covers, from the corner of the box as its numbers say it.
     pub fn visible_part(&self) -> Rect {
-        let (area, content) = (self.area, self.content);
-        let left = f64::max(area.x, content.x);
-        let top = f64::max(area.y, content.y);
-        let right = f64::min(area.x + area.w, content.x + content.w);
-        let bottom = f64::min(area.y + area.h, content.y + content.h);
+        let seen = self.area.cut_to(&self.content);
         Rect {
-            x: left - area.x,
-            y: top - area.y,
-            w: (right - left).max(0.0),
-            h: (bottom - top).max(0.0),
+            x: (seen.x - self.area.x) / self.grown,
+            y: (seen.y - self.area.y) / self.grown,
+            w: seen.w / self.grown,
+            h: seen.h / self.grown,
         }
     }
 }

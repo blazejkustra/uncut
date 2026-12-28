@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use crate::app::{App, At};
+use crate::inspector::{press, typed};
 
 fn film_at(frame: f64, lane: &str) -> App {
     let mut app = App::start(&["--sample", "film", "--size", "1440x900"]);
@@ -244,4 +245,43 @@ fn the_picture_is_made_larger_moved_and_shown_alone() {
     assert!(picture(&mut app)[2] > fitted[2]);
     app.key("escape");
     assert_eq!(picture(&mut app), fitted);
+}
+
+#[test]
+fn a_zoomed_clip_moves_until_its_edge_meets_the_frame() {
+    let mut app = film_at(50.0, "V1");
+    app.press("Inspector");
+    let whole = area(&mut app);
+    typed(&mut app, "Scale", "200");
+    let [x, y, w, h] = area(&mut app);
+    assert_eq!([x, y, w, h], [-960.0, -540.0, 3840.0, 2160.0]);
+    let from = box_at(&mut app);
+    let scale = app.state()["onPicture"]["scale"].as_f64().unwrap();
+    let to = by(from, 960.0 * scale - 3.0, 200.0 * scale);
+    app.drag(from, to, "");
+    let moved = area(&mut app);
+    assert!(near(moved[0], 0.0, 1.0), "at the edge: {moved:?}");
+    assert!(moved[1] > y && moved[2..] == [w, h], "{moved:?}");
+    app.picture("zoomed-to-its-edge");
+
+    let transform = app.state()["item"]["transform"].clone();
+    assert_eq!(
+        (&transform["x"], &transform["w"]),
+        (&960.into(), &1920.into())
+    );
+    app.press("Zoom inside box");
+    assert_eq!(area(&mut app)[2], whole[2], "the box stays");
+    app.picture("zoomed-inside-its-box");
+}
+
+#[test]
+fn a_text_goes_to_the_centre_with_the_words_that_were_just_typed() {
+    let mut app = film_at(40.0, "V2");
+    app.press("Inspector");
+    app.focus("AXTextArea", "Text");
+    app.key("cmd+a");
+    app.write("Longer words than the title had before");
+    press(&mut app, "To the centre");
+    let [x, _, w, _] = area(&mut app);
+    assert!(near(x + w / 2.0, 960.0, 1.0), "{x} {w}");
 }

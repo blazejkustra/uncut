@@ -9,7 +9,7 @@ use crate::host::Rect;
 use crate::theme;
 
 /// Points around a handle that belong to it.
-const NEAR: f64 = 9.0;
+pub const NEAR: f64 = 9.0;
 /// From the edge of the box to the handle that turns it.
 const TURN_AWAY: f64 = 26.0;
 /// Points of a side that has room for a handle in its middle.

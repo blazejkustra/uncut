@@ -68,4 +68,16 @@ impl ClipMask {
             ..*self
         }
     }
+    /// The mask of a box that is so many times larger.
+    pub fn grown(&self, by: f64) -> Self {
+        Self {
+            x: self.x * by,
+            y: self.y * by,
+            w: self.w * by,
+            h: self.h * by,
+            radius: self.radius * by,
+            feather: self.feather * by,
+            ..*self
+        }
+    }
 }

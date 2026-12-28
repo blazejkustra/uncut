@@ -50,6 +50,9 @@ pub fn apply_while_cropping(
 ) {
     let frame = models.transport.read(cx).frame();
     models.session.update(cx, |session, cx| {
+        if keep != Keep::Nothing {
+            session.keep_typed(window, cx);
+        }
         let Some(board) = session.kept_board() else {
             return;
         };
@@ -57,6 +60,29 @@ pub fn apply_while_cropping(
             Keep::Draft => session.preview(planned(&board, frame).ok().as_ref(), cx),
             Keep::Edit => session.edit(planned(&board, frame), window, cx),
             Keep::Nothing => session.preview(None, cx),
+        }
+    });
+}
+
+/// Words that are typed: one edit once they are done or something else is changed. `shown` is how
+/// they look until then.
+pub fn apply_typed(
+    models: &Models,
+    keep: Keep,
+    shown: impl FnOnce(&Board) -> Planned,
+    typed: impl FnOnce(&Board) -> Planned,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if keep != Keep::Draft {
+        let session = &models.session;
+        session.update(cx, |session, cx| session.preview_typed(None, None, cx));
+        return apply(models, keep, |board, _| typed(board), window, cx);
+    }
+    models.session.update(cx, |session, cx| {
+        if let Some(board) = session.kept_board() {
+            let shown = shown(&board).ok();
+            session.preview_typed(shown.as_ref(), typed(&board).ok(), cx);
         }
     });
 }
@@ -225,7 +251,7 @@ fn crop_shape(board: &Board, ids: &[Id], param: &'static Param, frame: f64) -> S
     let Some(clip) = ids.iter().find_map(|id| board.clip(id)) else {
         return shape;
     };
-    let area = picture_box(board, clip, frame).area;
+    let area = picture_box(board, clip, frame).own();
     let side = |whole: f64| {
         let whole = whole.round().max(2.0);
         ((1.0, whole), Some(whole))

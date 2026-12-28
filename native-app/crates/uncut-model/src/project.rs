@@ -161,6 +161,8 @@ json_struct! { Transform {
     w: f64 = "w",
     h: f64 = "h",
     scale: f64 = "scale",
+    /// The scale is that of the box too, which else cuts the zoomed picture off.
+    scale_box: bool = "scaleBox",
     rotate: f64 = "rotate",
     opacity: f64 = "opacity",
     fit: Fit = "fit",

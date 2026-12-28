@@ -152,6 +152,7 @@ fn plan(layers: usize) -> FramePlan {
             area: whole,
             fit: Fit::Fill,
             scale: 1.0,
+            grown: 1.0,
             opacity: 1.0,
             radius: 0.0,
             content: whole,

@@ -6,7 +6,7 @@ use uncut_model::{GainKey, JsonField as _, KeyEase, Keyframe, RampEase, SpeedKey
 
 use super::super::board::{Board, Clip};
 use super::super::curves::{Curve, Knot, ramp_ease};
-use super::boxes::{keys_field, keys_of, with_key, without_key};
+use super::boxes::{keys_field, keys_of, with_key, with_scaling_box, without_key};
 use super::item::{one, set_item};
 use super::speed::{set_speed, set_speed_keys};
 use super::{Planned, placed};
@@ -49,7 +49,8 @@ fn write(
     match curve {
         Curve::Key(property) => {
             let keys = with_knots(keys_of(&clip.item), property, &knots);
-            set_item(board, id, [keys_field(keys)].into_iter().collect(), summary)
+            let set = [keys_field(keys)].into_iter().collect();
+            set_item(board, id, with_scaling_box(board, clip, set), summary)
         }
         Curve::Volume => {
             let own = clip.item.gain_db.unwrap_or(0.0);

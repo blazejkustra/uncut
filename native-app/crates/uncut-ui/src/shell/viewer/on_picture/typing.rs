@@ -23,8 +23,9 @@ use crate::menus::{Ask, ask_panel};
 use crate::outlines::letters_of;
 use crate::session::Pick;
 use crate::theme;
-use crate::timeline::plan::{set_text, show_text};
-use crate::values::{Keep, apply};
+use crate::timeline::board::Board;
+use crate::timeline::plan::{Plan, set_text, show_text};
+use crate::values::{Keep, apply_typed};
 
 /// Points of the caret, and around the box of the text that still belong to it.
 const CARET: f64 = 2.0;
@@ -116,11 +117,12 @@ impl OnPicture {
     ) {
         let models = self.models.clone();
         window.defer(cx, move |window, cx| {
-            let planned = |board: &_, _| match keep {
-                Keep::Draft => show_text(board, &id, &words),
-                _ => set_text(board, &id, &words),
+            let shown = |board: &Board| show_text(board, &id, &words);
+            let typed = |board: &Board| match words.trim().is_empty() {
+                true => Ok(Plan::default()),
+                false => set_text(board, &id, &words),
             };
-            apply(&models, keep, planned, window, cx);
+            apply_typed(&models, keep, shown, typed, window, cx);
         });
     }
 

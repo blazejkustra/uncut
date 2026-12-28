@@ -7,7 +7,7 @@ use super::shape::{Grip, Manner, Point, Shape};
 use super::snap::{Guide, Lines};
 use crate::timeline::board::{Board, Clip};
 use crate::timeline::plan::{Placement, Planned, for_all, put};
-use crate::values::{Value, read, text_look};
+use crate::values::{Value, picture_box, read, text_look};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pull {
@@ -27,6 +27,8 @@ pub struct Moving {
     y: f64,
     w: Option<f64>,
     size: f64,
+    /// How much larger the box is than its own numbers say.
+    grown: f64,
     /// Its place is that of its lower edge.
     hangs: bool,
 }
@@ -78,6 +80,10 @@ impl Moving {
             y: read(board, clip, Value::Y, frame),
             w: place.and_then(|place| place.w),
             size: place.map_or(0.0, |place| place.size),
+            grown: match is_text {
+                true => 1.0,
+                false => picture_box(board, clip, frame).grown,
+            },
             hangs: item.anchor.as_deref() == Some("bottom"),
         }
     }
@@ -86,9 +92,10 @@ impl Moving {
     fn corner(&self, now: &Shape) -> (Option<f64>, Option<f64>) {
         let (before, now) = (self.shape.area, now.area);
         let lower = if self.hangs { now.h - before.h } else { 0.0 };
+        let inside = |grew: f64| grew * (1.0 - 1.0 / self.grown) / 2.0;
         (
-            Some(self.x + now.x - before.x),
-            Some(self.y + now.y - before.y + lower),
+            Some(self.x + now.x - before.x + inside(now.w - before.w)),
+            Some(self.y + now.y - before.y + inside(now.h - before.h) + lower),
         )
     }
 
@@ -108,8 +115,8 @@ impl Moving {
             return Placement {
                 x,
                 y,
-                w: Some(now.area.w),
-                h: Some(now.area.h),
+                w: Some(now.area.w / self.grown),
+                h: Some(now.area.h / self.grown),
                 ..Placement::default()
             };
         }

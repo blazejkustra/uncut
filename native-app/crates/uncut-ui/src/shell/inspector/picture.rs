@@ -10,6 +10,7 @@ use crate::assets::Icon;
 use crate::number;
 use crate::parts::{Button, Entry, Item, Popups, Switch, go_home};
 use crate::theme;
+use crate::timeline::board::Clip;
 use crate::timeline::plan::{self, SPEEDS, add_effect, is_ramped, remove_effect, set_look, used};
 use crate::values::Value;
 use crate::values::effects::{ADJUSTMENTS, CROP, LOOK, LOOK_STRENGTH, LOOKS};
@@ -49,9 +50,12 @@ impl Items<'_> {
             self.pair(Value::X, Value::Y, cx),
             self.pair(Value::Width, Value::Height, cx),
             self.value(Value::Scale, cx),
+        ];
+        rows.extend(self.zoom_inside());
+        rows.extend([
             self.value(Value::Rotation, cx),
             self.value(Value::Opacity, cx),
-        ];
+        ]);
         if is_clip {
             rows.push(self.value(Value::Radius, cx));
             rows.push(self.select(
@@ -79,6 +83,12 @@ impl Items<'_> {
             true => section.beside(button),
             false => section,
         }
+    }
+
+    fn zoom_inside(&self) -> Option<AnyElement> {
+        plan::zooms_inside(self.lead)?;
+        let is_inside = |clip: &Clip| plan::zooms_inside(clip) == Some(true);
+        Some(self.switch("Zoom inside box", is_inside, plan::set_zooms_inside))
     }
 
     pub fn crop(&self, cx: &App) -> Section {

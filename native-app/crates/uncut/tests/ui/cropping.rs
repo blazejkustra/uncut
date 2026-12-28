@@ -59,6 +59,14 @@ fn a_clip_is_cropped_in_the_picture_and_slides_under_its_crop() {
     app.drag(right, At(right.0 - 60.0, right.1), "shift");
     let shaped = crop(&mut app);
     assert!((shaped[2] / shaped[3] - w / h).abs() < 0.02, "{shaped:?}");
+
+    let before = app.state()["item"]["transform"].clone();
+    let corner = handle(&mut app, "Size(Grip(1, 1))");
+    let beside = At(corner.0 + 5.0, corner.1 - 25.0);
+    app.drag(beside, At(beside.0 - 30.0, beside.1), "");
+    assert_eq!(app.state()["onPicture"]["crops"], true);
+    assert_eq!(app.state()["item"]["transform"], before);
+    assert!(crop(&mut app)[2] < shaped[2], "its edge went along");
     app.press("Done");
     assert_eq!(app.state()["onPicture"]["crops"], false);
 

@@ -286,9 +286,10 @@ impl Desk {
     fn rest_at(&self, item: &Item, local: Frame) -> Result<Seen, String> {
         if item.item_type != ItemType::Text {
             let shown = self.box_at(item, local).ok_or(GONE)?;
+            let own = shown.own();
             return Ok(Seen {
-                x: shown.area.x,
-                y: shown.area.y,
+                x: own.x,
+                y: own.y,
                 size: shown.scale,
             });
         }

@@ -295,7 +295,7 @@ pub fn pulse_of(item: &Item) -> Option<Pulse> {
 
 /// The whole pixels the effects work on: the picture as it fits its box, before any zoom.
 pub fn picture_size(clip_box: &ClipBox, picture: Option<Size>) -> Size {
-    let fitted = fitted(clip_box.area, clip_box.fit, picture);
+    let fitted = fitted(clip_box.own(), clip_box.fit, picture);
     Size {
         width: round(fitted.w).max(1.0),
         height: round(fitted.h).max(1.0),

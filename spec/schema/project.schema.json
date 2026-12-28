@@ -298,6 +298,7 @@
         "w": { "type": "number" },
         "h": { "type": "number" },
         "scale": { "type": "number", "exclusiveMinimum": 0, "description": "Clips: zooms the picture about the box's centre; the box clips it (D75)." },
+        "scaleBox": { "type": "boolean", "description": "Clips: scale makes the box larger or smaller too, about its centre, with its corners and its crop, so the box doesn't cut a zoomed picture off. x, y, w and h stay the box at scale 1. Without it scale zooms inside the box." },
         "rotate": { "type": "number" },
         "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
         "fit": { "enum": ["contain", "cover", "fill"], "description": "Clips: how the picture sits in the box at scale 1 (default contain)." },

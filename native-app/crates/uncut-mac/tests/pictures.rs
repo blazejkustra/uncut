@@ -36,6 +36,7 @@ fn plan() -> FramePlan {
                 area,
                 fit: Fit::Fill,
                 scale: 1.0,
+                grown: 1.0,
                 opacity: 1.0,
                 radius: 24.0,
                 content: area,

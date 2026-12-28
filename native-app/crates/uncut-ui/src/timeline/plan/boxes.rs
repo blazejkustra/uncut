@@ -1,6 +1,7 @@
 //! Where an item is in the picture, and the keys of its place, size and opacity.
 
 use uncut_core::keys::KeyProperty;
+use uncut_core::scaling::{is_scaled, scaled_with_its_box};
 use uncut_model::{Fit, Item, ItemType, JsonField as _, Keyframe, Object, Transform};
 
 use serde_json::Value as Json;
@@ -139,11 +140,42 @@ pub(super) fn with_whole_box(board: &Board, clip: &Clip, transform: &mut Transfo
         }),
         ..clip.clone()
     };
-    let area = picture_box(board, &unkeyed, clip.start).area;
+    let area = picture_box(board, &unkeyed, clip.start).own();
     transform.x = Some(area.x.round());
     transform.y = Some(area.y.round());
     transform.w = Some(area.w.round());
     transform.h = Some(area.h.round());
+}
+
+/// The same change, with a scale that takes the box along where nobody asked for another one.
+pub(super) fn with_scaling_box(board: &Board, clip: &Clip, mut set: Object) -> Object {
+    let own = &clip.item;
+    let mut after = (**own).clone();
+    if let Some(transform) = set.get("transform") {
+        after.transform = Transform::from_value(transform.clone()).ok();
+    }
+    if let Some(keys) = set.get("keys") {
+        after.keys = Vec::from_value(keys.clone()).ok();
+    }
+    let canvas = &board.project.canvas;
+    let scaled = scaled_with_its_box(canvas, clip.media.as_deref(), Some(own), &after);
+    set.extend(scaled.map(transform_field));
+    set
+}
+
+/// Whether the scale of a clip zooms its picture in a box that stays, once it has one.
+pub fn zooms_inside(clip: &Clip) -> Option<bool> {
+    let is_clip = clip.item.item_type == ItemType::Clip && is_scaled(&clip.item);
+    let transform = clip.item.transform.as_ref();
+    is_clip.then(|| transform.and_then(|it| it.scale_box) != Some(true))
+}
+
+pub fn set_zooms_inside(board: &Board, id: &str, is_inside: bool) -> Planned {
+    let clip = board.at(placed(board, id)?);
+    let mut transform = clip.item.transform.clone().unwrap_or_else(Transform::new);
+    transform.scale_box = Some(!is_inside);
+    let set = Object::from_iter([transform_field(transform)]);
+    set_item(board, id, set, format!("Scale of {}", clip.name))
 }
 
 /// A value with keys changes at the playhead, the others change for the whole item.
@@ -154,7 +186,8 @@ pub fn set_box(board: &Board, id: &str, value: Value, now: f64, frame: f64) -> P
     let property = value.key_property();
     if let Some(property) = property.filter(|it| is_keyed(&clip.item, *it)) {
         let keys = with_key(keys_of(&clip.item), property, local_frame(clip, frame), now);
-        return set_item(board, id, Object::from_iter([keys_field(keys)]), summary);
+        let set = with_scaling_box(board, clip, Object::from_iter([keys_field(keys)]));
+        return set_item(board, id, set, summary);
     }
     let mut transform = clip.item.transform.clone().unwrap_or_else(Transform::new);
     if matches!(value, Value::X | Value::Y | Value::Width | Value::Height) {
@@ -173,7 +206,7 @@ pub fn set_box(board: &Board, id: &str, value: Value, now: f64, frame: f64) -> P
         _ => return Err("That value isn't one of the picture's.".into()),
     }
     let set = Object::from_iter([transform_field(transform)]);
-    set_item(board, id, set, summary)
+    set_item(board, id, with_scaling_box(board, clip, set), summary)
 }
 
 pub fn set_fit(board: &Board, id: &str, fit: Fit) -> Planned {
@@ -261,7 +294,7 @@ mod tests {
         let zoomed = set_box(&board, id, Value::Scale, 150.0, 0.0).unwrap();
         assert_eq!(
             sent(&zoomed)[0]["set"],
-            json!({ "transform": { "scale": 1.5 } })
+            json!({ "transform": { "scale": 1.5, "scaleBox": true } })
         );
         assert!(
             set_box(&board, id, Value::Scale, 100.0, 0.0)
@@ -280,7 +313,7 @@ mod tests {
         let zoomed = set_box(&board, id, Value::Scale, 150.0, 0.0).unwrap();
         assert_eq!(
             sent(&zoomed)[0]["set"]["transform"],
-            json!({ "scale": 1.5, "radius": 24 })
+            json!({ "scale": 1.5, "scaleBox": true, "radius": 24 })
         );
     }
 }

@@ -293,11 +293,13 @@ impl OnPicture {
         }
         self.models.transport.read(cx).pause();
         window.focus(&self.focus, cx);
+        let was_cropped = self.cropped(cx).is_some();
         if self.take_crop(event, &sight, cx) {
             return;
         }
         let handles = self.handles(cx);
-        if let Some(pull) = near(&handles, event.position) {
+        let pull = near(&handles, event.position).filter(|_| !was_cropped);
+        if let Some(pull) = pull {
             self.take(pull, None, event.position, &sight, cx);
             return;
         }
@@ -442,7 +444,11 @@ impl OnPicture {
         let hover = if is_playing || !is_inside {
             None
         } else {
-            let handle = near(&self.handles(cx), at).map(Hover::Handle);
+            let handle = match self.cropped(cx) {
+                Some(cropped) => self.crop_pull(&cropped, at, sight),
+                None => near(&self.handles(cx), at),
+            };
+            let handle = handle.map(Hover::Handle);
             let board = self.models.session.read(cx).kept_board();
             let at = sight.on_canvas(at);
             handle

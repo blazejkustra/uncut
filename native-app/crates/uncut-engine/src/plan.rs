@@ -363,7 +363,9 @@ fn resting_area_of(visual: &Visual, project: &Project) -> Option<Rect> {
     let picture = Size::of_media(media_of(project, &visual.item)?);
     let untouched = Transform::new();
     let transform = visual.item.transform.as_ref().unwrap_or(&untouched);
-    Some(resting_area(transform, &project.canvas, picture))
+    let rest = resting_area(transform, &project.canvas, picture);
+    let grown = visual.clip_box.map_or(1.0, |clip_box| clip_box.grown);
+    Some(rest.scaled_about(rest.middle(), grown))
 }
 
 fn background_of(project: &Project) -> [f32; 4] {

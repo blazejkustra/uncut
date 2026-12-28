@@ -22,6 +22,7 @@ mod params;
 pub mod plan;
 pub mod release;
 pub mod review;
+pub mod scaling;
 pub mod sound;
 pub mod source;
 mod span;

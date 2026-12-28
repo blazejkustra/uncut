@@ -21,7 +21,7 @@ use crate::timeline::board::Board;
 use crate::timeline::plan::{
     Planned, change_element, rename_project, set_entry, set_prop, set_text,
 };
-use crate::values::{Keep, apply};
+use crate::values::{Keep, apply_typed};
 
 /// What the words belong to.
 #[derive(Clone, Debug, PartialEq)]
@@ -200,8 +200,8 @@ fn write(
 ) {
     let models = models.clone();
     window.defer(cx, move |window, cx| {
-        let planned = |board: &Board, _| target.plan(board, &words);
-        apply(&models, keep, planned, window, cx);
+        let planned = |board: &Board| target.plan(board, &words);
+        apply_typed(&models, keep, planned, planned, window, cx);
     });
 }
 

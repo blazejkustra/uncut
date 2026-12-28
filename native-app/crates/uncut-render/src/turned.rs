@@ -84,5 +84,6 @@ fn upright(layer: &Layer, clip_box: &ClipBox, by: Vec2) -> Layer {
     upright.motion.dx += by.x;
     upright.motion.dy += by.y;
     upright.cut.reveal = None;
+    (upright.cut.shift_x, upright.cut.shift_y) = (0.0, 0.0);
     upright
 }
