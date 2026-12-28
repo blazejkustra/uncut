@@ -500,6 +500,8 @@ everything it answered, recorded by load/record-rpc.ts through its real WebSocke
                   server that finds the plugins of protocol/plugins and gets test/helpers/fake-claude.ts
                   as Claude Code. <data> is the server's data folder, <judge> is protocol/, and
                   <bundled> is where the shipped plugins are: a folder there, "builtin:" here.
+                  To record this or library.jsonl again, UNCUT_REFERENCE has to name a built checkout whose
+                  plugins/bundled.json is the one of this branch: the server lists those plugins.
   loudness.jsonl  the same for export.loudness, recorded by load/record-loudness.ts: without a project, with
                   an empty and a silent one, over edits, before and after an analysis has measured what
                   the music ducks under, and with two questions at once, where the first is cancelled.
