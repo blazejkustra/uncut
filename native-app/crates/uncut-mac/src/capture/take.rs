@@ -97,7 +97,7 @@ impl MacTake {
             rate: Rate::of(plan.fps),
             files: Vec::new(),
             devices: Vec::new(),
-            _awake: KeepAwake::new("Uncut is recording"),
+            _awake: KeepAwake::with_display("Uncut is recording"),
         };
         for (input, path) in &plan.inputs {
             let part = input.part();

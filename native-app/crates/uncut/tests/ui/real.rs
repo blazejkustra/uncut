@@ -235,8 +235,10 @@ fn footage_is_dropped_played_and_there_again_after_a_restart() {
     app.key("space");
     app.until("two seconds in", |app| app.number("frame") > 60.0);
     assert_eq!(app.state()["playing"], true);
+    assert!(app.keeps_the_display_on());
     app.key("space");
     app.until("still", |app| app.state()["playing"] == false);
+    app.until("the display may sleep", |app| !app.keeps_the_display_on());
     let pictures = drawn(&mut app) - before;
     assert!(pictures > 40.0, "{pictures} pictures in two seconds");
     assert!(app.quit(), "it ended with an error");

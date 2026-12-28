@@ -14,7 +14,16 @@ unsafe impl Sync for KeepAwake {}
 impl KeepAwake {
     /// `reason` shows in the system's own tools.
     pub fn new(reason: &str) -> Self {
-        let options = NSActivityOptions::UserInitiated;
+        Self::begin(NSActivityOptions::UserInitiated, reason)
+    }
+
+    /// The display stays on too.
+    pub fn with_display(reason: &str) -> Self {
+        let display = NSActivityOptions::IdleDisplaySleepDisabled;
+        Self::begin(NSActivityOptions::UserInitiated | display, reason)
+    }
+
+    fn begin(options: NSActivityOptions, reason: &str) -> Self {
         let reason = NSString::from_str(reason);
         Self(NSProcessInfo::processInfo().beginActivityWithOptions_reason(options, &reason))
     }

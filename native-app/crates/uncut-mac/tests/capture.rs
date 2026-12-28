@@ -222,6 +222,24 @@ fn a_window_that_closes_ends_the_take_and_keeps_it() {
 }
 
 #[test]
+fn the_display_stays_on_while_a_take_runs() {
+    let folder = tempfile::tempdir().unwrap();
+    let keeps_display_on = || {
+        let mut pmset = Command::new("pmset");
+        let listed = pmset.args(["-g", "assertions"]).output().unwrap().stdout;
+        let ours = format!("pid {}(", std::process::id());
+        String::from_utf8_lossy(&listed).lines().any(|line| {
+            line.contains(&ours)
+                && line.contains("PreventUserIdleDisplaySleep")
+                && line.contains("Uncut is recording")
+        })
+    };
+    let take = begun(&*allowed(), folder.path());
+    assert!(keeps_display_on());
+    drop(take);
+}
+
+#[test]
 fn a_take_that_is_cancelled_or_not_allowed_leaves_no_files() {
     let folder = tempfile::tempdir().unwrap();
     let take = begun(&*allowed(), folder.path());

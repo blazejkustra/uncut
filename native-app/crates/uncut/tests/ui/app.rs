@@ -543,6 +543,14 @@ impl App {
         self.has_quit()
     }
 
+    pub fn keeps_the_display_on(&self) -> bool {
+        let mut pmset = Command::new("pmset");
+        let listed = pmset.args(["-g", "assertions"]).output().unwrap().stdout;
+        let ours = format!("pid {}(", self.child.id());
+        let is_ours = |line: &str| line.contains(&ours) && line.contains("UserIdleDisplaySleep");
+        String::from_utf8_lossy(&listed).lines().any(is_ours)
+    }
+
     /// As its menu in the Dock and a logout ask for it.
     pub fn ask_to_quit_from_outside(&self) {
         let process = self.child.id();

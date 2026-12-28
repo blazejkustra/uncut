@@ -3,13 +3,14 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use uncut_audio::Level;
 use uncut_core::Timeline;
 use uncut_engine::{Platform, Player, Program};
+use uncut_mac::KeepAwake;
 use uncut_model::Media;
 use uncut_protocol::{
     Client, Nothing, ProxyPhase, ProxyState, ProxyStates, Subscription, subscribe,
 };
 use uncut_ui::host::{
-    EngineError, Levels, Loud, Pixels, Playback, PlayerStats, PlayheadTrack, Position, TellPlayer,
-    View, ViewerView, WindowHost, WindowView,
+    EngineError, Levels, Loud, Pixels, Playback, PlayerEvent, PlayerStats, PlayheadTrack, Position,
+    TellPlayer, View, ViewerView, WindowHost, WindowView,
 };
 
 use super::material::Material;
@@ -50,6 +51,7 @@ pub fn start(
     follow: impl FnOnce(Notified),
 ) -> Arc<dyn Playback> {
     let library = Arc::clone(&footage) as _;
+    let tell = awake_while_it_plays(tell);
     let started = platform.and_then(|platform| Player::start(platform, library, tell));
     match started {
         Ok(player) => {
@@ -66,6 +68,21 @@ pub fn start(
             Arc::new(Broken(error))
         }
     }
+}
+
+fn awake_while_it_plays(tell: TellPlayer) -> TellPlayer {
+    let awake = Mutex::new(None);
+    Arc::new(move |event| {
+        if let PlayerEvent::Moved(position) = &event {
+            let mut awake = awake.lock().unwrap_or_else(PoisonError::into_inner);
+            if position.rate == 0.0 {
+                *awake = None;
+            } else {
+                awake.get_or_insert_with(|| KeepAwake::with_display("Uncut is playing"));
+            }
+        }
+        tell(event);
+    })
 }
 
 /// The player looks again when another copy of the footage is finished.
