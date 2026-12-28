@@ -274,3 +274,43 @@ fn ramps_reversed_held_and_looped_clips_play_the_frames_they_play_here() {
     assert!(list.contains("00:00:07:10 00:00:09:10 00:00:00:00 00:00:02:00\nM2   AX       -030.0"));
     assert!(list.contains("004  AX       AA/V  C        00:00:09:10 00:00:10:00 00:00:06:00"));
 }
+
+#[test]
+fn what_a_file_leaves_out_is_said_once_for_each_kind() {
+    let clip = |id: &str, kind: &str, start: f64| {
+        json!({
+            "id": id, "type": kind, "name": id, "media": "talk", "in": 0, "duration": 50,
+            "start": start, "link": "l", "animation": { "in": { "module": "move.pop", "duration": 5 } },
+        })
+    };
+    let words = |id: &str, start: f64| json!({ "id": id, "type": "captions", "source": "talk", "start": start, "duration": 20 });
+    let picture = clip("Picture", "clip", 0.0);
+    let captions = json!([words("one", 0.0), words("two", 30.0)]);
+    let cut_together = film(&json!([picture]), &json!([clip("Voice", "audio", 0.0)]));
+    let mut late = film(&json!([picture]), &json!([clip("Voice", "audio", 10.0)])).to_value();
+    late["tracks"].as_array_mut().unwrap().push(json!({
+        "id": "t", "kind": "text", "name": "Captions", "items": captions,
+    }));
+    let late = Project::from_value(late).unwrap();
+
+    let animation = "Picture's animation is left out.";
+    assert_eq!(
+        written(&cut_together, TimelineFormat::Edl).warnings,
+        [animation]
+    );
+    assert_eq!(
+        written(&late, TimelineFormat::Edl).warnings,
+        [
+            animation,
+            "Voice isn't in the EDL: only sound that is cut with the main track is.",
+            "Track Captions isn't in the EDL: an EDL has one picture track.",
+        ]
+    );
+    assert_eq!(
+        written(&late, TimelineFormat::Fcpxml).warnings,
+        [
+            "The animations of 2 items are left out.",
+            "2 items are left out: only clips, sounds and plain text carry over.",
+        ]
+    );
+}

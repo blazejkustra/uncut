@@ -107,20 +107,21 @@ impl ExportSheet {
         name: &'static str,
         suits: &'static str,
         is_chosen: bool,
-        facts: Option<(String, String)>,
+        facts: Option<(String, Option<String>)>,
         cx: &mut Context<Self>,
         choose: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> AnyElement {
         let spoken = facts
-            .as_ref()
-            .map_or(String::new(), |(lines, size)| format!(", {lines}, {size}"));
+            .iter()
+            .flat_map(|(lines, size)| [Some(lines), size.as_ref()]);
+        let spoken: String = spoken.flatten().map(|fact| format!(", {fact}")).collect();
         let end = match facts {
             Some((lines, size)) => div()
                 .flex()
                 .flex_col()
                 .items_end()
                 .child(words(lines, theme::SMALL, theme::TEXT).figures())
-                .child(words(size, theme::SMALL, theme::TEXT_2).figures())
+                .children(size.map(|size| words(size, theme::SMALL, theme::TEXT_2).figures()))
                 .into_any_element(),
             None => icon(Icon::ChevronRight, 14.0, theme::TEXT_2).into_any_element(),
         };
@@ -160,7 +161,7 @@ impl ExportSheet {
         let size = alone.size(&self.film);
         let facts = (
             format!("{}p", size.0.min(size.1)),
-            size_words(self.megabytes(&alone, cx)),
+            self.megabytes(&alone, cx).map(size_words),
         );
         let is_chosen = !self.choices.is_custom && self.choices.quality == quality;
         self.choice(

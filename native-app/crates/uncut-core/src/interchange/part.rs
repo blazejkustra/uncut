@@ -1,9 +1,9 @@
 //! What a clip plays of its file, in the terms of other editors: they know no loops, and tell
 //! speeds as points in time.
 
-use uncut_model::{Frame, Item, Media, MediaKind};
+use uncut_model::{Frame, Item, Media, MediaKind, Project};
 
-use super::losses::Warnings;
+use super::losses::{ENDS_EARLY, FORWARDS, LOOP, Losses};
 use crate::source::known_length;
 
 /// How many frames of a ramp are written as one straight line.
@@ -30,24 +30,18 @@ impl Part {
         }
     }
 
-    pub fn new(item: &Item, media: &Media, name: &str, warnings: &mut Warnings) -> Self {
+    pub fn new(project: &Project, item: &Item, media: &Media, losses: &mut Losses) -> Self {
         if media.kind == MediaKind::Image {
             return Self::unmapped(item.duration);
         }
         let player = Player::new(item, media);
         if item.reverse == Some(true) && !player.is_reversed {
-            warnings.insert(format!(
-                "{name} plays forwards: the length of its file isn't known."
-            ));
+            losses.of_item(FORWARDS, project, item);
         }
         let duration = player.duration();
         if duration < item.duration {
-            let why = if item.loops == Some(true) {
-                "plays once: its loop is left out"
-            } else {
-                "ends with its file"
-            };
-            warnings.insert(format!("{name} {why}."));
+            let is_loop = item.loops == Some(true);
+            losses.of_item(if is_loop { LOOP } else { ENDS_EARLY }, project, item);
         }
         if player.is_plain(duration) {
             return Self {

@@ -32,8 +32,8 @@ use self::choices::{
     Captions, Choices, DEFAULT_LUFS, Film, QUALITIES, RangeKind, Span, clean_name, has_captions,
 };
 pub use self::kept::KeptExport;
-use self::sizes::Sizes;
-use self::still::Still;
+use self::sizes::{Size, Sizes};
+use self::still::{Parts, Still};
 use self::strip::Held;
 use self::subtitles::Asked;
 use self::timeline::Lossy;
@@ -296,10 +296,13 @@ impl ExportSheet {
         if self.film.end <= 0.0 {
             return;
         }
-        let has_captions = self.choices.captions == Captions::BurnedIn;
+        let parts = Parts {
+            has_captions: self.choices.captions == Captions::BurnedIn,
+            is_transparent: self.choices.is_transparent(),
+        };
         let shown = self.shown.min(self.film.end - 1.0).max(0.0);
         self.still.update(cx, |still, cx| {
-            still.show(project, has_captions, shown, cx);
+            still.show(project, parts, shown, cx);
         });
         let presets = QUALITIES.map(|(quality, ..)| self.choices.preset(quality));
         let wanted = [&self.choices].into_iter().chain(&presets);
@@ -307,17 +310,29 @@ impl ExportSheet {
         self.sizes.update(cx, |sizes, cx| sizes.want(wanted, cx));
     }
 
-    fn megabytes(&self, choices: &Choices, cx: &App) -> f64 {
+    /// None until something like it is measured: a guess knows nothing of what is in the picture.
+    fn megabytes(&self, choices: &Choices, cx: &App) -> Option<f64> {
         let (sizes, film) = (self.sizes.read(cx), &self.film);
-        let measured = |choices: &Choices| sizes.of(&choices.sample(film)?);
-        let like_another = || {
-            choices.sample(film)?;
-            let presets = QUALITIES.map(|(quality, ..)| self.choices.preset(quality));
-            let mut others = [&self.choices].into_iter().chain(&presets);
-            let ratio = others.find_map(|it| Some(measured(it)? / it.guessed_megabytes(film)))?;
-            Some(ratio * choices.guessed_megabytes(film))
+        let guessed = choices.guessed_megabytes(film);
+        let size = |choices: &Choices| {
+            let sample = choices.sample(film);
+            sample.map_or(Size::Untold, |sample| sizes.of(&sample))
         };
-        choices.megabytes(film, measured(choices).or_else(like_another))
+        let like_another = || {
+            let presets = QUALITIES.map(|(quality, ..)| self.choices.preset(quality));
+            let others = [&self.choices].into_iter().chain(&presets);
+            let mut others = others.filter(|other| other.compares_to(choices));
+            others.find_map(|other| match size(other) {
+                Size::Megabytes(it) => Some(it / other.guessed_megabytes(film) * guessed),
+                _ => None,
+            })
+        };
+        let video = match size(choices) {
+            Size::Megabytes(megabytes) => megabytes,
+            Size::Untold => guessed,
+            Size::Unknown => like_another()?,
+        };
+        Some(choices.with_page(video))
     }
 
     fn file(&self, cx: &App) -> String {

@@ -1,12 +1,13 @@
+use std::collections::HashMap;
+
 use uncut_compat::number::{round, to_text};
 use uncut_model::timeline::main_starts;
-use uncut_model::{Frame, Item, ItemType, Media, Project, Track};
+use uncut_model::{Frame, Item, ItemType, Media, Project, Track, TrackKind};
 
-use super::losses::{Warnings, warn_of_dissolve, warn_of_losses};
+use super::losses::{HELD_FRAME, LONE_SOUND, Losses, NO_FILE, ONE_SPEED, PICTURE_TRACK};
 use super::part::Part;
 use super::{SourceFile, WrittenTimeline, has_sound};
 use crate::links::Links;
-use crate::plan::item_name;
 use crate::sound::tracks_on;
 
 /// The clip before the one that is written.
@@ -45,10 +46,12 @@ struct EdlWriter<'a> {
     project: &'a Project,
     file: &'a dyn Fn(&Media) -> SourceFile,
     links: Links<'a>,
+    /// By item.
+    main_starts: HashMap<&'a str, Frame>,
     /// The ids of the tracks that aren't heard.
     silent: Vec<&'a str>,
     lines: Vec<String>,
-    warnings: Warnings,
+    losses: Losses,
     events: usize,
     previous: Option<Previous<'a>>,
 }
@@ -59,9 +62,10 @@ pub(super) fn write(project: &Project, file: &dyn Fn(&Media) -> SourceFile) -> W
         project,
         file,
         links: Links::new(&project.tracks),
+        main_starts: starts_on_main(project),
         silent: silent_tracks(project),
         lines: vec![title, "FCM: NON-DROP FRAME".to_owned(), String::new()],
-        warnings: Warnings::new(),
+        losses: Losses::default(),
         events: 0,
         previous: None,
     };
@@ -70,7 +74,7 @@ pub(super) fn write(project: &Project, file: &dyn Fn(&Media) -> SourceFile) -> W
     }
     WrittenTimeline {
         text: writer.lines.join("\n") + "\n",
-        warnings: writer.warnings.into_iter().collect(),
+        warnings: writer.losses.sentences(),
     }
 }
 
@@ -80,44 +84,55 @@ impl<'a> EdlWriter<'a> {
             for (item, start) in track.items.iter().zip(main_starts(&track.items)) {
                 self.add_item(track, item, start);
             }
+        } else if track.kind == TrackKind::Audio {
+            for item in &track.items {
+                if !self.is_cut_with_main(item) {
+                    self.losses.of_item(LONE_SOUND, self.project, item);
+                }
+            }
         } else if !track.items.is_empty() {
-            let name = &track.name;
-            self.warnings.insert(format!(
-                "Track {name} isn't in the EDL: an EDL has one picture track."
-            ));
+            self.losses.of_track(PICTURE_TRACK, track);
         }
     }
 
+    /// Whether an event of a clip on the main track stands for this sound too.
+    fn is_cut_with_main(&self, sound: &Item) -> bool {
+        let start = sound.start.unwrap_or_default();
+        self.links.mates(&sound.id).any(|mate| {
+            let clip = mate.item;
+            mate.track.is_main()
+                && clip.media == sound.media
+                && clip.in_frame == sound.in_frame
+                && clip.duration == sound.duration
+                && self.main_starts.get(clip.id.as_str()) == Some(&start)
+        })
+    }
+
     fn add_item(&mut self, track: &Track, item: &'a Item, start: Frame) {
-        warn_of_losses(self.project, item, &mut self.warnings);
+        self.losses.of_any_file(self.project, item);
         let mut all = self.project.media.iter();
         let media = all.find(|media| Some(&media.id) == item.media.as_ref());
         let media = media.filter(|_| item.item_type == ItemType::Clip);
-        let name = item_name(self.project, item);
         let Some(media) = media else {
-            self.warnings
-                .insert(format!("{name} isn't in the EDL: it has no source file."));
+            self.losses.of_item(NO_FILE, self.project, item);
             self.previous = None;
             return;
         };
-        let part = Part::new(item, media, &name, &mut self.warnings);
+        let part = Part::new(self.project, item, media, &mut self.losses);
         if part.moving < 1.0 {
             self.previous = None;
             return;
         }
         let source = Source::new(&part);
         if item.speed_curve().is_some() {
-            self.warnings.insert(format!(
-                "{name}'s speed changes are written as one even speed."
-            ));
+            self.losses.of_item(ONE_SPEED, self.project, item);
         }
         if part.moving < part.duration {
-            self.warnings
-                .insert(format!("{name}'s held last frame is left out."));
+            self.losses.of_item(HELD_FRAME, self.project, item);
         }
         let transition = item.transition_in.as_ref();
         if let Some(transition) = transition {
-            warn_of_dissolve(&name, transition, &mut self.warnings);
+            self.losses.of_transition(self.project, item, transition);
         }
         self.events += 1;
         let head = format!(
@@ -182,6 +197,14 @@ impl<'a> EdlWriter<'a> {
         let fps = self.project.canvas.fps;
         frames.map(|frame| timecode(frame, fps)).join(" ")
     }
+}
+
+fn starts_on_main(project: &Project) -> HashMap<&str, Frame> {
+    let items = project.tracks.iter().filter(|track| track.is_main());
+    let placed = items.flat_map(|track| track.items.iter().zip(main_starts(&track.items)));
+    placed
+        .map(|(item, start)| (item.id.as_str(), start))
+        .collect()
 }
 
 fn silent_tracks(project: &Project) -> Vec<&str> {

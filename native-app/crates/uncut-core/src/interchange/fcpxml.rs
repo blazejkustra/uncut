@@ -9,12 +9,11 @@ use uncut_model::timeline::gap_of;
 use uncut_model::{Frame, Item, ItemType, Media, MediaKind, Project, TrackKind};
 
 use super::formats::{Formats, FrameLength};
-use super::losses::{Warnings, warn_of_dissolve, warn_of_losses};
+use super::losses::{GAP, HIDDEN_TRACK, Losses, NOT_CARRIED};
 use super::part::Part;
 use super::xml::escaped;
 use super::{SourceFile, WrittenTimeline, has_sound};
 use crate::Layout;
-use crate::plan::item_name;
 use crate::sound::tracks_on;
 
 const TITLE_EFFECT: &str =
@@ -50,7 +49,7 @@ struct FcpxmlWriter<'a> {
     titles: usize,
     /// By track, whether it is heard.
     tracks_on: Vec<bool>,
-    warnings: Warnings,
+    losses: Losses,
 }
 
 pub(super) fn write(project: &Project, file: &dyn Fn(&Media) -> SourceFile) -> WrittenTimeline {
@@ -67,7 +66,7 @@ pub(super) fn write(project: &Project, file: &dyn Fn(&Media) -> SourceFile) -> W
         used: HashSet::new(),
         titles: 0,
         tracks_on: tracks_on(project),
-        warnings: Warnings::new(),
+        losses: Losses::default(),
     };
     let layout = Layout::new(&project.tracks);
     let connected = writer.connected(&layout);
@@ -75,7 +74,7 @@ pub(super) fn write(project: &Project, file: &dyn Fn(&Media) -> SourceFile) -> W
     let body = writer.body(&spine, &connected);
     WrittenTimeline {
         text: writer.document(&body, layout.duration, file),
-        warnings: writer.warnings.into_iter().collect(),
+        warnings: writer.losses.sentences(),
     }
 }
 
@@ -91,12 +90,11 @@ impl<'a> FcpxmlWriter<'a> {
 
     /// None for what doesn't carry over.
     fn clip_of(&mut self, item: &'a Item, track: usize) -> Option<Clip<'a>> {
-        warn_of_losses(self.project, item, &mut self.warnings);
+        self.losses.of_any_file(self.project, item);
         let has_text = item.text.as_ref().is_some_and(|text| !text.is_empty());
         let part = if self.is_usable(item) {
             let (_, media) = self.media_of(item)?;
-            let name = item_name(self.project, item);
-            Part::new(item, media, &name, &mut self.warnings)
+            Part::new(self.project, item, media, &mut self.losses)
         } else if item.item_type == ItemType::Text && has_text {
             Part::unmapped(item.duration)
         } else {
@@ -125,9 +123,7 @@ impl<'a> FcpxmlWriter<'a> {
                 main.map_or(1, |main| (main as i64 - index as i64).max(1))
             };
             if track.hidden == Some(true) {
-                let name = &track.name;
-                self.warnings
-                    .insert(format!("Hidden track {name} is left out."));
+                self.losses.of_track(HIDDEN_TRACK, track);
                 continue;
             }
             for (item, start) in track.items.iter().zip(layout.starts(index)) {
@@ -140,10 +136,7 @@ impl<'a> FcpxmlWriter<'a> {
                         });
                     }
                 } else {
-                    let name = item_name(self.project, item);
-                    self.warnings.insert(format!(
-                        "{name} is left out: only clips, sounds and plain text carry over."
-                    ));
+                    self.losses.of_item(NOT_CARRIED, self.project, item);
                 }
             }
         }
@@ -171,10 +164,7 @@ impl<'a> FcpxmlWriter<'a> {
             let clip = self.clip_of(item, main.unwrap_or_default());
             let clip = clip.filter(|_| is_clip);
             if clip.is_none() {
-                let name = item_name(self.project, item);
-                self.warnings.insert(format!(
-                    "{name} is a gap in the file: only clips carry over."
-                ));
+                self.losses.of_item(GAP, self.project, item);
             }
             let played = clip.as_ref().map_or(0.0, |clip| clip.part.duration);
             add(clip, played);
@@ -230,8 +220,8 @@ impl<'a> FcpxmlWriter<'a> {
         };
         let mut written = String::new();
         if let Some(transition) = &clip.item.transition_in {
-            let name = item_name(self.project, clip.item);
-            warn_of_dissolve(&name, transition, &mut self.warnings);
+            self.losses
+                .of_transition(self.project, clip.item, transition);
             let from = self.frame.time(stretch.offset - transition.duration / 2.0);
             let length = self.frame.time(transition.duration);
             written = format!(

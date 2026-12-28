@@ -350,16 +350,20 @@ impl Choices {
         }
     }
 
-    /// `measured` is what `sample` was found to weigh. Until then it is a guess that doesn't know
-    /// what is in the picture.
-    pub fn megabytes(&self, film: &Film, measured: Option<f64>) -> f64 {
-        let megabytes = measured.unwrap_or_else(|| self.guessed_megabytes(film));
+    /// Of the file, where the video and its sound take `video`.
+    pub fn with_page(&self, video: f64) -> f64 {
         match self.review {
-            true => megabytes * AS_TEXT,
-            false => megabytes,
+            true => video * AS_TEXT,
+            false => video,
         }
     }
 
+    /// Whether what one of them was found to weigh tells something about the other.
+    pub fn compares_to(&self, other: &Self) -> bool {
+        self.codec() == other.codec() && self.is_transparent() == other.is_transparent()
+    }
+
+    /// Doesn't know what is in the picture.
     pub fn guessed_megabytes(&self, film: &Film) -> f64 {
         let bitrate = self.own_bitrate().unwrap_or_else(|| {
             let whole = preset_bitrate(self.quality, self.codec(), self.size(film), self.fps(film));
@@ -382,7 +386,11 @@ impl Choices {
     }
 
     /// What will be written, in one sentence.
-    pub fn sentence(&self, film: &Film, megabytes: f64) -> String {
+    pub fn sentence(&self, film: &Film, megabytes: Option<f64>) -> String {
+        let weight = megabytes.map_or_else(
+            || "Its size isn't known yet".to_string(),
+            |megabytes| format!("About {}", size_words(megabytes)),
+        );
         let (width, height) = self.size(film);
         let clear = if self.is_transparent() {
             ", transparent"
@@ -390,14 +398,12 @@ impl Choices {
             ""
         };
         if self.review {
-            let size = size_words(megabytes);
-            return format!("A web page with the video in it, {width}×{height}. About {size}.");
+            return format!("A web page with the video in it, {width}×{height}. {weight}.");
         }
         format!(
-            "{width}×{height}, {}, {}{clear}. About {}.",
+            "{width}×{height}, {}, {}{clear}. {weight}.",
             rate_words(self.fps(film)),
             codec_name(self.codec()),
-            size_words(megabytes),
         )
     }
 
@@ -512,7 +518,7 @@ mod tests {
                     "motionBlur": true })
         );
         assert_eq!(
-            plain.sentence(&film(), plain.megabytes(&film(), None)),
+            plain.sentence(&film(), Some(plain.guessed_megabytes(&film()))),
             "1920×1080, 30 fps, H.264. About 16 MB."
         );
         let only_sound = Film {

@@ -12,11 +12,19 @@ use crate::exports::{Exports, is_active};
 const SETTLES: Duration = Duration::from_millis(300);
 const MEGABYTE: f64 = 1e6;
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Size {
+    Megabytes(f64),
+    /// It couldn't be measured.
+    Untold,
+    /// Nobody has measured it yet.
+    Unknown,
+}
+
 pub struct Sizes {
     exports: Entity<Exports>,
     wanted: Vec<Export>,
-    /// In megabytes. None for one that couldn't be measured.
-    known: Vec<(Export, Option<f64>)>,
+    known: Vec<(Export, Size)>,
     measuring: Option<(Export, Task<()>)>,
 }
 
@@ -38,9 +46,9 @@ impl Sizes {
         }
     }
 
-    pub fn of(&self, export: &Export) -> Option<f64> {
+    pub fn of(&self, export: &Export) -> Size {
         let known = self.known.iter().find(|(known, _)| known == export);
-        known.and_then(|(_, megabytes)| *megabytes)
+        known.map_or(Size::Unknown, |(_, size)| *size)
     }
 
     /// The first one is measured first.
@@ -93,8 +101,8 @@ impl Sizes {
         if answer.cancelled == Some(true) {
             return;
         }
-        let megabytes = answer.bytes.map(|bytes| bytes / MEGABYTE);
-        self.known.push((export, megabytes));
+        let measured = answer.bytes.map(|bytes| Size::Megabytes(bytes / MEGABYTE));
+        self.known.push((export, measured.unwrap_or(Size::Untold)));
         self.measure(cx);
         cx.notify();
     }

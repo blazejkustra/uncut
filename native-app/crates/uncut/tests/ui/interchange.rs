@@ -39,7 +39,7 @@ fn a_timeline_is_written_for_another_editor_with_what_it_leaves_out() {
     pick(&mut app, "For another editor, None", ".fcpxml");
     app.press("Write the timeline file");
     app.until("written", |app| toast(app) == "Film.fcpxml is written");
-    assert!(app.says("Film.fcpxml is written. 2 things didn't carry over."));
+    assert!(app.says("Film.fcpxml is written. Not everything carried over."));
     app.picture("interchange-written");
     app.press("Write the timeline file");
     app.until("refused", |app| {

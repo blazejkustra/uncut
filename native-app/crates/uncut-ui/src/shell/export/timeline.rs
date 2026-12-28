@@ -28,7 +28,7 @@ pub struct Lossy {
 
 impl Lossy {
     pub fn words(&self) -> String {
-        left_out::summary(&format!("{} is written.", self.name), &self.lost)
+        format!("{} is written. Not everything carried over.", self.name)
     }
 
     pub fn see_all(&self) -> Button {

@@ -7,29 +7,64 @@ use uncut_core::Timeline;
 use uncut_engine::shown_in_video;
 use uncut_model::Project;
 
-use crate::host::{Artwork, Grab};
+use crate::host::{Artwork, Grab, Pixels};
 use crate::pictures::picture;
 
+const NO_BACKGROUND: &str = "#00000000";
+/// The two greys behind what is transparent, and the side of their squares in pixels.
+const GREYS: [u8; 2] = [0x46, 0x5a];
+const SQUARE: usize = 16;
+
 /// What of the project is in the video.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Parts {
+    pub has_captions: bool,
+    pub is_transparent: bool,
+}
+
 #[derive(Clone)]
 struct Film {
     project: Arc<Project>,
-    has_captions: bool,
+    parts: Parts,
     timeline: Arc<Timeline>,
 }
 
 impl Film {
-    fn new(project: &Arc<Project>, has_captions: bool) -> Self {
-        let shown = Arc::new(shown_in_video(project, has_captions));
+    fn new(project: &Arc<Project>, parts: Parts) -> Self {
+        let mut shown = shown_in_video(project, parts.has_captions);
+        if parts.is_transparent {
+            shown.canvas.background = Some(NO_BACKGROUND.to_string());
+        }
         Self {
             project: project.clone(),
-            has_captions,
-            timeline: Arc::new(Timeline::new(&shown)),
+            parts,
+            timeline: Arc::new(Timeline::new(&Arc::new(shown))),
         }
     }
 
-    fn is_of(&self, project: &Arc<Project>, has_captions: bool) -> bool {
-        Arc::ptr_eq(&self.project, project) && self.has_captions == has_captions
+    fn is_of(&self, project: &Arc<Project>, parts: Parts) -> bool {
+        Arc::ptr_eq(&self.project, project) && self.parts == parts
+    }
+}
+
+/// The squares that stand for nothing show wherever the picture is transparent.
+fn over_squares(pixels: Pixels) -> Pixels {
+    let mut bytes = Arc::unwrap_or_clone(pixels.bytes);
+    let rows = bytes.chunks_exact_mut(pixels.width as usize * 4);
+    for (y, row) in rows.enumerate() {
+        for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let grey = u32::from(GREYS[(x / SQUARE + y / SQUARE) % 2]);
+            let [parts @ .., alpha] = pixel;
+            let share = u32::from(*alpha);
+            for part in parts {
+                *part = ((u32::from(*part) * share + grey * (255 - share)) / 255) as u8;
+            }
+            *alpha = 255;
+        }
+    }
+    Pixels {
+        bytes: Arc::new(bytes),
+        ..pixels
     }
 }
 
@@ -76,17 +111,17 @@ impl Still {
     pub fn show(
         &mut self,
         project: &Arc<Project>,
-        has_captions: bool,
+        parts: Parts,
         frame: f64,
         cx: &mut Context<Self>,
     ) {
         let film = self.film.as_ref();
-        let is_same_film = film.is_some_and(|film| film.is_of(project, has_captions));
+        let is_same_film = film.is_some_and(|film| film.is_of(project, parts));
         if is_same_film && self.frame == frame {
             return;
         }
         if !is_same_film {
-            self.film = Some(Film::new(project, has_captions));
+            self.film = Some(Film::new(project, parts));
         }
         self.frame = frame;
         self.is_late = true;
@@ -99,11 +134,17 @@ impl Still {
         }
         let Some(film) = &self.film else { return };
         self.is_late = false;
+        let is_transparent = film.parts.is_transparent;
         let (timeline, frame, height) = (film.timeline.clone(), self.frame, self.height);
         let (artwork, open) = (self.artwork.clone(), self.grab.take());
         let drawn = cx.background_spawn(async move {
             let mut grab = open.or_else(|| artwork.grab())?;
-            let image = grab.grab(&timeline, frame, height).and_then(picture);
+            let image = grab.grab(&timeline, frame, height);
+            let image = match is_transparent {
+                true => image.map(over_squares),
+                false => image,
+            };
+            let image = image.and_then(picture);
             Some((grab, image))
         });
         self.drawing = Some(cx.spawn(async move |this, cx| {

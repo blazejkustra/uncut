@@ -72,7 +72,9 @@ fn wait_until(app: &mut App, index: usize, is_so: impl Fn(&Value) -> bool) -> Va
 fn what_is_chosen_is_what_the_exporter_is_asked_for() {
     let mut app = sheet();
     app.picture("export");
-    assert!(app.find("1920×1080, 30 fps, H.264. About 17 MB.").is_some());
+    app.until("a size", |app| {
+        app.says("1920×1080, 30 fps, H.264. About 17 MB.")
+    });
     pick(&mut app, "Loudness, Normal, −14 LUFS", "Quieter, −16 LUFS");
     app.press("Custom");
     app.picture("export-custom");
@@ -116,10 +118,10 @@ fn a_part_is_exported_with_the_handles_or_the_marks() {
 #[test]
 fn an_export_runs_on_when_the_sheet_is_closed_and_waits_for_the_one_before() {
     let mut app = sheet();
-    app.press("High, 1080p, 27 MB");
+    press_last(&mut app, "High, 1080p");
     app.key("cmd+return");
     wait_for(&mut app, 0, "rendering");
-    app.press("Draft, 720p, 5.1 MB");
+    press_last(&mut app, "Draft, 720p");
     let name = app.place("File name");
     app.click(name);
     app.key("cmd+a");
@@ -150,7 +152,7 @@ fn an_export_runs_on_when_the_sheet_is_closed_and_waits_for_the_one_before() {
 #[test]
 fn the_dock_and_a_logout_wait_for_the_answer_while_an_export_runs() {
     let mut app = sheet();
-    app.press("High, 1080p, 27 MB");
+    press_last(&mut app, "High, 1080p");
     app.key("cmd+return");
     wait_for(&mut app, 0, "rendering");
     app.key("escape");
@@ -168,7 +170,7 @@ fn the_dock_and_a_logout_wait_for_the_answer_while_an_export_runs() {
 #[test]
 fn a_file_that_is_there_is_replaced_only_when_asked() {
     let mut app = sheet();
-    app.press("Draft, 720p, 5.1 MB");
+    press_last(&mut app, "Draft, 720p");
     app.key("cmd+return");
     wait_for(&mut app, 0, "done");
     app.key("cmd+return");
@@ -215,11 +217,25 @@ fn what_a_video_does_not_have_cannot_be_chosen() {
     assert!(job(&mut app, 0).is_null());
 }
 
-/// What the line under the sheet promises, in megabytes.
-fn promised(app: &mut App) -> f64 {
-    let line = names(app, "1920×1080, 30 fps, H.264. About ").remove(0);
-    let size = line.rsplit("About ").next().unwrap();
-    size.trim_end_matches(" MB.").parse().unwrap()
+/// What the line under the sheet promises, in megabytes. None until it is measured.
+fn promised(app: &mut App) -> Option<f64> {
+    let line = names(app, "1920×1080, 30 fps, ").remove(0);
+    let (_, size) = line.rsplit_once("About ")?;
+    Some(size.trim_end_matches(" MB.").parse().unwrap())
+}
+
+fn measured(app: &mut App) -> f64 {
+    app.until("a measured size", |app| promised(app).is_some());
+    promised(app).unwrap()
+}
+
+fn assert_kept(promise: f64, saved: &Value) {
+    let bytes = std::fs::metadata(saved["output"].as_str().unwrap()).unwrap();
+    let real = bytes.len() as f64 / 1e6;
+    assert!(
+        (promise / real - 1.0).abs() < 0.25,
+        "{promise} of {real} MB"
+    );
 }
 
 fn sheets_picture(app: &mut App) -> RgbaImage {
@@ -249,10 +265,8 @@ fn the_sheet_shows_the_film_as_it_will_be_and_promises_its_size() {
     app.press("Titles");
     app.press("Add big title at the playhead");
     app.press("Export");
-    let guess = promised(&mut app);
     app.until("the title", has_title);
-    app.until("a measured size", |app| promised(app) != guess);
-    let promise = promised(&mut app);
+    let promise = measured(&mut app);
     app.picture("export-real-frame");
     let before = sheets_picture(&mut app);
     let start = middle(&app.find_role("AXSlider", "Start"));
@@ -262,13 +276,30 @@ fn the_sheet_shows_the_film_as_it_will_be_and_promises_its_size() {
     });
     app.picture("export-frame-at-the-handle");
     pick(&mut app, "Range, Custom", "Whole timeline");
-    app.until("the size of all of it", |app| promised(app) == promise);
+    app.until("the size of all of it", |app| {
+        promised(app) == Some(promise)
+    });
     app.key("cmd+return");
     let saved = wait_for(&mut app, 0, "done");
-    let bytes = std::fs::metadata(saved["output"].as_str().unwrap()).unwrap();
-    let real = bytes.len() as f64 / 1e6;
-    assert!(
-        (promise / real - 1.0).abs() < 0.25,
-        "{promise} of {real} MB"
-    );
+    assert_kept(promise, &saved);
+}
+
+#[test]
+fn a_transparent_film_shows_as_one_and_weighs_what_the_sheet_says() {
+    let place = Place::new();
+    let mut app = place.open();
+    app.press("Titles");
+    app.press("Add big title at the playhead");
+    app.press("Export");
+    app.press("Custom");
+    pick(&mut app, "Codec, H.264", "ProRes 4444, a master");
+    app.press("Transparent background");
+    app.until("the squares", |app| {
+        sheets_picture(app).get_pixel(8, 8).0[0] > 40
+    });
+    let promise = measured(&mut app);
+    app.picture("export-transparent");
+    app.key("cmd+return");
+    let saved = wait_for(&mut app, 0, "done");
+    assert_kept(promise, &saved);
 }
