@@ -388,7 +388,7 @@ impl Talk {
         let asked = key.0.clone();
         let film = cx.background_spawn(async move {
             let (before, after) = (agents.before(&asked)?, agents.after(&asked)?);
-            Some((strip(&before, None), strip(&after, Some(&before))))
+            Some((strip(&before, None), strip(&after, Some(&*before))))
         });
         cx.spawn(async move |this, cx| {
             let film = film.await;
