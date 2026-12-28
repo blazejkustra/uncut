@@ -9,6 +9,7 @@ mod overlay;
 mod pointed;
 mod source;
 mod spot;
+mod time_field;
 mod transport_bar;
 mod volume;
 
@@ -102,7 +103,7 @@ impl Viewer {
                 Overlay::new(models.clone(), toasts, area, framing.clone(), window, cx)
             }),
             transport: cx.new(|cx| TransportBar::new(models.clone(), framing.clone(), cx)),
-            source: cx.new(|cx| SourceBar::new(models.clone(), cx)),
+            source: cx.new(|cx| SourceBar::new(models.clone(), window, cx)),
             shown: None,
             models,
             framing,

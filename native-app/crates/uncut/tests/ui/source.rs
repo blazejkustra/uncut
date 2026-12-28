@@ -75,3 +75,63 @@ fn a_media_plays_on_its_own_and_its_marked_part_goes_on_the_timeline() {
         app.state_now()["source"]["playing"] == true
     });
 }
+
+fn marks(app: &mut App) -> serde_json::Value {
+    app.state()["source"]["marks"].clone()
+}
+
+fn on_strip(app: &mut App, part: f64) -> At {
+    let strip = app.find("The whole media").unwrap();
+    let side = |name: &str| strip[name].as_f64().unwrap();
+    let across = side("x") + side("width") * part;
+    At(across, side("y") + side("height") / 2.0)
+}
+
+/// A minute of footage has five points a second, so the handles lie on what is near a mark.
+#[test]
+fn a_click_beside_a_mark_moves_the_playhead_and_no_mark_goes_silently() {
+    let place = Place::new();
+    let mut app = place.with_clip(60);
+    let over = tile(&mut app, "shot.mp4, 1:00");
+    app.double_click(over);
+    app.until("open", |app| !app.state()["source"].is_null());
+    let width = |app: &mut App| app.find("The whole media").unwrap()["width"].clone();
+    let before = width(&mut app);
+    app.press("Time");
+    app.key("cmd+a");
+    app.write("0:12");
+    app.key("return");
+    app.until("at 12 s", |app| app.state()["source"]["frame"] == 360.0);
+    app.key("i");
+    let beside = on_strip(&mut app, 12.6 / 60.0);
+    app.click(beside);
+    app.until("the playhead", |app| {
+        app.state()["source"]["frame"].as_f64() > Some(365.0)
+    });
+    assert_eq!(marks(&mut app)[0], 360.0);
+    app.picture("source-beside-in");
+    app.key("o");
+    let out = marks(&mut app)[1].as_f64().unwrap();
+    assert!((365.0..400.0).contains(&out), "{out}");
+    assert_eq!(width(&mut app), before, "the strip keeps its width");
+
+    app.key("home");
+    app.key("o");
+    app.until("said", |app| {
+        app.state()["toast"] == "Out has to come after In"
+    });
+    assert_eq!(marks(&mut app), json!([360.0, out]));
+
+    let handle = on_strip(&mut app, 12.2 / 60.0);
+    let to = on_strip(&mut app, 0.5);
+    app.drag(handle, to, "");
+    app.until("dragged", |app| marks(app)[0] == out - 1.0);
+    assert_eq!(marks(&mut app)[1], out, "a handle stops before the other");
+    app.key("end");
+    app.key("left");
+    app.key("i");
+    app.until("said", |app| {
+        app.state()["toast"] == "Out was before the new In, so it's cleared"
+    });
+    app.picture("source-out-cleared");
+}

@@ -5,16 +5,16 @@ use gpui::{
     ParentElement as _, Render, Role, StatefulInteractiveElement as _, Styled as _, Window, div,
     px,
 };
-use gpui_kit::component::input::{InputEvent, InputState};
 
 use super::framing::Framing;
+use super::time_field::TimeField;
 use super::volume::Volume;
 use crate::assets::Icon;
 use crate::commands::run;
 use crate::desk::Models;
 use crate::keymap::{Command, key_for};
-use crate::number::{leading_zeros, timecode_text, typed_time};
-use crate::parts::{Button, Entry, Item, Look as _, Popups, TextField, go_home, ring, words};
+use crate::number::timecode_text;
+use crate::parts::{Button, Entry, Item, Look as _, Popups, words};
 use crate::stage::Tool;
 use crate::theme;
 
@@ -91,7 +91,7 @@ pub struct TransportBar {
     models: Models,
     framing: Entity<Framing>,
     fitted: Fitted,
-    typing: Option<Entity<InputState>>,
+    time: Entity<TimeField>,
 }
 
 impl TransportBar {
@@ -119,11 +119,12 @@ impl TransportBar {
             }
         })
         .detach();
+        let time = cx.new(|cx| TimeField::new(models.transport.clone(), cx));
         Self {
             models,
             framing,
             fitted: Fitted::default(),
-            typing: None,
+            time,
         }
     }
 
@@ -133,75 +134,6 @@ impl TransportBar {
             self.fitted = fitted;
             cx.notify();
         }
-    }
-
-    fn type_time(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let transport = self.models.transport.read(cx);
-        let now = timecode_text(transport.frame(), transport.fps());
-        let input = cx.new(|cx| InputState::new(window, cx).default_value(now));
-        cx.subscribe_in(&input, window, |this, input, event, window, cx| {
-            let goes = matches!(event, InputEvent::PressEnter { .. });
-            if !(goes || matches!(event, InputEvent::Blur)) || this.typing.take().is_none() {
-                return;
-            }
-            cx.notify();
-            if goes {
-                go_home(window, cx);
-                let text = input.read(cx).value();
-                this.models.transport.update(cx, |transport, cx| {
-                    if let Some(frame) = typed_time(&text, transport.fps()) {
-                        transport.seek(frame, cx);
-                    }
-                });
-            }
-        })
-        .detach();
-        input.update(cx, |input, cx| {
-            input.focus(window, cx);
-            input.select_all(window, cx);
-        });
-        self.typing = Some(input);
-        cx.notify();
-    }
-
-    fn time(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        if let Some(input) = &self.typing {
-            return div()
-                .w(px(108.0))
-                .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                    if event.keystroke.key == "escape" {
-                        cx.stop_propagation();
-                        this.typing = None;
-                        go_home(window, cx);
-                        cx.notify();
-                    }
-                }))
-                .child(TextField::new("Time", input))
-                .into_any_element();
-        }
-        let transport = self.models.transport.read(cx);
-        let time = timecode_text(transport.frame(), transport.fps());
-        let zeros = leading_zeros(&time);
-        let (quiet, loud) = time.split_at(zeros);
-        div()
-            .id("time")
-            .role(Role::Button)
-            .aria_label("Time")
-            .aria_value(time.clone())
-            .tab_index(0)
-            .flex()
-            .px(px(4.0))
-            .mx(px(-4.0))
-            .rounded(theme::RADIUS_CONTROL)
-            .cursor_text()
-            .focus_visible(ring)
-            .hover(|style| style.bg(theme::HOVER))
-            .type_size(theme::BODY)
-            .figures()
-            .on_click(cx.listener(|this, _, window, cx| this.type_time(window, cx)))
-            .child(div().text_color(theme::DISABLED).child(quiet.to_string()))
-            .child(div().text_color(theme::TEXT).child(loud.to_string()))
-            .into_any_element()
     }
 
     fn end_time(&self, cx: &App) -> impl IntoElement + use<> {
@@ -454,7 +386,7 @@ impl Render for TransportBar {
                     .flex()
                     .items_center()
                     .gap(px(8.0))
-                    .child(self.time(cx))
+                    .child(self.time.clone())
                     .children(has(Part::EndTime).then(|| self.end_time(cx)))
                     .children(self.canvas(cx).filter(|_| has(Part::Canvas)))
                     .children(self.rate(cx))

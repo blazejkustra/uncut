@@ -7,7 +7,7 @@ use gpui::Context;
 use uncut_core::plan::MediaPart;
 use uncut_model::{Media, MediaKind};
 
-use super::Transport;
+use super::{Said, Transport};
 use crate::keymap::Command;
 
 const SOUND_SIZE: (f64, f64) = (1920.0, 1080.0);
@@ -63,13 +63,30 @@ impl Source {
         })
     }
 
-    fn mark(&mut self, command: Command, frame: f64) {
-        if command == Command::MarkIn {
-            self.mark_in = Some(frame);
-            self.mark_out = self.mark_out.filter(|to| *to > frame);
-        } else {
+    /// Never empties the other mark without a word.
+    fn mark(&mut self, command: Command, frame: f64) -> Option<Said> {
+        let (from, to) = self.span();
+        if command == Command::MarkOut {
+            if frame <= from {
+                return Some(Said("Out has to come after In"));
+            }
             self.mark_out = Some(frame);
-            self.mark_in = self.mark_in.filter(|from| *from < frame);
+            return None;
+        }
+        if frame == to || frame >= self.end {
+            return Some(Said("In has to come before Out"));
+        }
+        self.mark_in = Some(frame);
+        let passed = self.mark_out.take_if(|to| *to < frame);
+        passed.map(|_| Said("Out was before the new In, so it's cleared"))
+    }
+
+    /// A handle stops one frame before the other.
+    fn drag_mark(&mut self, command: Command, frame: f64) {
+        let (from, to) = self.span();
+        match command {
+            Command::MarkOut => self.mark_out = Some(frame.max(from + 1.0).min(self.end)),
+            _ => self.mark_in = Some(frame.min(to - 1.0).max(0.0)),
         }
     }
 
@@ -162,11 +179,30 @@ impl Transport {
         self.read(cx);
     }
 
-    pub fn mark_source(&mut self, command: Command, frame: f64, cx: &mut Context<Self>) {
-        if let Some(source) = &mut self.source {
-            source.mark(command, frame.round().clamp(0.0, source.end));
-            cx.notify();
+    fn mark_source(&mut self, command: Command, frame: f64, cx: &mut Context<Self>) {
+        let Some(source) = &mut self.source else {
+            return;
+        };
+        if let Some(said) = source.mark(command, frame) {
+            cx.emit(said);
         }
+        cx.notify();
+    }
+
+    /// The picture goes along with the handle.
+    pub fn drag_source_mark(&mut self, command: Command, frame: f64, cx: &mut Context<Self>) {
+        let Some(source) = &mut self.source else {
+            return;
+        };
+        source.drag_mark(command, frame.round());
+        let (from, to) = source.span();
+        let at = if command == Command::MarkOut {
+            to
+        } else {
+            from
+        };
+        cx.notify();
+        self.seek_source(at, true, cx);
     }
 
     pub fn clear_source_marks(&mut self, cx: &mut Context<Self>) {

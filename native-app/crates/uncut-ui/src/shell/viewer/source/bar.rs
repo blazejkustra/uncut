@@ -1,33 +1,48 @@
 //! The controls of a media in the viewer: back to the timeline, play, In and Out, and Add.
 
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, Context, Div, InteractiveElement as _, IntoElement, ParentElement as _,
-    Render, Role, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Div, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, Role, StatefulInteractiveElement as _, Styled as _, Window, div,
+    px,
 };
 
-use super::strip::Held;
+use super::strip::Grip;
 use crate::assets::Icon;
 use crate::commands::run;
 use crate::desk::Models;
 use crate::keymap::{Command, key_for};
-use crate::number::{seconds, timecode_text};
-use crate::parts::{Button, Look as _, words};
+use crate::number::seconds;
+use crate::parts::{Button, Look as _, Popups, Toast, words};
 use crate::shell::library::add_part_to_timeline;
+use crate::shell::viewer::time_field::TimeField;
 use crate::theme;
+use crate::transport::Said;
 
 /// The strip over the transport.
 pub const SOURCE_STRIP: f32 = 40.0;
 
+/// Of the column beside the strip, which stays as wide with marks as without.
+const LENGTH: f32 = 88.0;
+
 pub struct SourceBar {
     pub(super) models: Models,
-    pub(super) held: Option<Held>,
+    pub(super) grip: Option<Grip>,
+    time: Entity<TimeField>,
     /// Of the strip.
     pub(super) width: f32,
 }
 
 impl SourceBar {
-    pub fn new(models: Models, cx: &mut Context<Self>) -> Self {
+    pub fn new(models: Models, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        cx.subscribe_in(
+            &models.transport,
+            window,
+            |_, _, said: &Said, window, cx| {
+                Popups::toast(Toast::new(said.0), window, cx);
+            },
+        )
+        .detach();
+        let time = cx.new(|cx| TimeField::new(models.transport.clone(), cx));
         cx.observe(&models.transport, |_, _, cx| cx.notify())
             .detach();
         cx.observe(&models.pictures, |_, _, cx| cx.notify())
@@ -35,7 +50,8 @@ impl SourceBar {
         cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
         Self {
             models,
-            held: None,
+            grip: None,
+            time,
             width: 0.0,
         }
     }
@@ -101,7 +117,6 @@ impl SourceBar {
     fn times(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let transport = self.models.transport.read(cx);
         let (source, fps) = (transport.source()?, transport.fps());
-        let time = timecode_text(transport.source_frame(), fps);
         let (from, to) = source.span();
         let is_marked = source.part().is_some();
         let length = words(seconds((to - from) / fps), theme::SMALL, theme::TEXT_2).figures();
@@ -110,6 +125,7 @@ impl SourceBar {
             .height(theme::DENSE)
             .icon_size(12.0)
             .colour(theme::TEXT_2)
+            .disabled((!is_marked).then_some("Nothing is marked"))
             .on_press(move |_, _, cx| {
                 models.update(cx, |transport, cx| transport.clear_source_marks(cx));
             });
@@ -120,15 +136,17 @@ impl SourceBar {
             .gap(px(12.0))
             .h(px(SOURCE_STRIP))
             .px(px(16.0))
-            .child(words(time, theme::BODY, theme::TEXT).figures().flex_none())
+            .child(div().flex_none().child(self.time.clone()))
             .children(self.strip(cx))
             .child(
                 div()
+                    .w(px(LENGTH))
                     .flex()
                     .flex_none()
                     .items_center()
+                    .justify_end()
                     .child(length)
-                    .when(is_marked, |it| it.child(clear)),
+                    .child(clear),
             );
         Some(row.into_any_element())
     }

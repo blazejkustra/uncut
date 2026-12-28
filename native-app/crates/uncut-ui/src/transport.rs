@@ -50,6 +50,11 @@ pub struct Jumped;
 
 impl EventEmitter<Jumped> for Transport {}
 
+/// Why a mark wasn't set, or what became of the other one.
+pub struct Said(pub &'static str);
+
+impl EventEmitter<Said> for Transport {}
+
 const FASTEST: f64 = 8.0;
 
 /// Redraws the view when the playhead rests at another frame. While it plays, values with keys

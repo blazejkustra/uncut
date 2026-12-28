@@ -18,6 +18,8 @@ use crate::theme;
 const HEIGHT: f32 = 28.0;
 const HANDLE: f32 = 7.0;
 const TILE: f32 = 50.0;
+/// A press that moves less than this is a click, which moves the playhead and no handle.
+const DRAGS_AFTER: f32 = 3.0;
 
 /// What the pointer holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +38,14 @@ impl Held {
     }
 }
 
+/// The pointer since it went down.
+#[derive(Clone, Copy)]
+pub struct Grip {
+    held: Held,
+    pressed_at: Pixels,
+    is_drag: bool,
+}
+
 /// Where things are along the strip, from 0 to 1.
 struct Parts {
     from: f32,
@@ -45,16 +55,47 @@ struct Parts {
 
 impl SourceBar {
     fn move_held(&mut self, held: Held, frame: f64, cx: &mut Context<Self>) {
-        self.models.transport.update(cx, |transport, cx| {
-            if held != Held::Playhead {
-                transport.mark_source(held.command(), frame, cx);
-            }
-            transport.seek_source(frame, true, cx);
+        self.models
+            .transport
+            .update(cx, |transport, cx| match held {
+                Held::Playhead => transport.seek_source(frame, true, cx),
+                _ => transport.drag_source_mark(held.command(), frame, cx),
+            });
+    }
+
+    /// The handle at a place, else the playhead.
+    fn held_at(&self, x: f32, cx: &App) -> Held {
+        let Some(Parts { from, to, .. }) = self.parts(cx) else {
+            return Held::Playhead;
+        };
+        let (from, to) = (from * self.width, to * self.width);
+        match x {
+            x if (from..from + HANDLE).contains(&x) => Held::In,
+            x if (to - HANDLE..=to).contains(&x) => Held::Out,
+            _ => Held::Playhead,
+        }
+    }
+
+    fn press(&mut self, area: Bounds<Pixels>, x: Pixels, frame: f64, cx: &mut Context<Self>) {
+        self.grip = Some(Grip {
+            held: self.held_at(f32::from(x - area.left()), cx),
+            pressed_at: x,
+            is_drag: false,
         });
+        self.move_held(Held::Playhead, frame, cx);
+    }
+
+    fn drag(&mut self, x: Pixels, frame: f64, cx: &mut Context<Self>) {
+        let Some(grip) = &mut self.grip else { return };
+        grip.is_drag |= f32::from((x - grip.pressed_at).abs()) > DRAGS_AFTER;
+        if grip.is_drag || grip.held == Held::Playhead {
+            let held = grip.held;
+            self.move_held(held, frame, cx);
+        }
     }
 
     fn let_go(&mut self, cx: &mut Context<Self>) {
-        if self.held.take().is_some() {
+        if self.grip.take().is_some() {
             self.models
                 .transport
                 .update(cx, |transport, cx| transport.end_scrub(cx));
@@ -89,18 +130,17 @@ impl SourceBar {
                     let is_here = phase == DispatchPhase::Bubble && hitbox.is_hovered(window);
                     if is_here && event.button == MouseButton::Left {
                         window.prevent_default();
+                        let x = event.position.x;
                         pressed.update(cx, |this, cx| {
-                            this.held = Some(Held::Playhead);
-                            this.move_held(Held::Playhead, frame_at(area, event.position.x), cx);
+                            this.press(area, x, frame_at(area, x), cx);
                         });
                     }
                 });
                 let moved = this.clone();
                 window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                    let held = moved.read(cx).held;
-                    if let Some(held) = held.filter(|_| phase == DispatchPhase::Capture) {
-                        let frame = frame_at(area, event.position.x);
-                        moved.update(cx, |this, cx| this.move_held(held, frame, cx));
+                    if phase == DispatchPhase::Capture && moved.read(cx).grip.is_some() {
+                        let x = event.position.x;
+                        moved.update(cx, |this, cx| this.drag(x, frame_at(area, x), cx));
                     }
                 });
                 window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
@@ -150,6 +190,7 @@ impl SourceBar {
             .rounded(px(2.0))
             .cursor(CursorStyle::ResizeLeftRight)
             .focus_visible(ring)
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
                 let by = match event.keystroke.modifiers.shift {
                     true => fps.round(),
@@ -166,14 +207,6 @@ impl SourceBar {
                     .transport
                     .update(cx, |transport, cx| transport.end_scrub(cx));
             }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
-                    window.prevent_default();
-                    cx.stop_propagation();
-                    this.held = Some(held);
-                }),
-            )
             .into_any_element()
     }
 
