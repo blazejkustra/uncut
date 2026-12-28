@@ -238,6 +238,16 @@ fn assert_kept(promise: f64, saved: &Value) {
     );
 }
 
+/// With the playhead where all of its letters are there.
+fn add_title(app: &mut App) {
+    app.press("Titles");
+    app.press("Add big title at the playhead");
+    app.press("Time");
+    app.key("cmd+a");
+    app.write("0:01");
+    app.key("return");
+}
+
 fn sheets_picture(app: &mut App) -> RgbaImage {
     let node = app.find_role("AXImage", "Picture");
     let window = app.state()["window"][0].as_f64().unwrap();
@@ -262,8 +272,7 @@ fn the_sheet_shows_the_film_as_it_will_be_and_promises_its_size() {
     assert_eq!(empty.find("End time").unwrap()["value"], "00:00:00:00");
     empty.quit();
     let mut app = place.with_footage("mandelbrot=s=1920x1080:r=30");
-    app.press("Titles");
-    app.press("Add big title at the playhead");
+    add_title(&mut app);
     app.press("Export");
     app.until("the title", has_title);
     let promise = measured(&mut app);
@@ -288,14 +297,13 @@ fn the_sheet_shows_the_film_as_it_will_be_and_promises_its_size() {
 fn a_transparent_film_shows_as_one_and_weighs_what_the_sheet_says() {
     let place = Place::new();
     let mut app = place.open();
-    app.press("Titles");
-    app.press("Add big title at the playhead");
+    add_title(&mut app);
     app.press("Export");
     app.press("Custom");
     pick(&mut app, "Codec, H.264", "ProRes 4444, a master");
     app.press("Transparent background");
     app.until("the squares", |app| {
-        sheets_picture(app).get_pixel(8, 8).0[0] > 40
+        sheets_picture(app).get_pixel(8, 8).0[0] > 40 && has_title(app)
     });
     let promise = measured(&mut app);
     app.picture("export-transparent");
