@@ -96,6 +96,36 @@ fn five_hundred_random_seeks_find_the_right_frame() {
 }
 
 #[test]
+fn a_jump_leaves_out_what_nothing_needs_and_the_frames_after_it_are_whole() {
+    const FROM: usize = 150;
+    let file = open("hevc-layers.mp4");
+    let index = file.index().unwrap();
+    let sample = index.sample_of(FROM);
+    let needless = index.needless(file.bytes(), 0..sample);
+    assert!(
+        needless.len() > sample * 3 / 4,
+        "{} of {sample}",
+        needless.len()
+    );
+
+    let times: Vec<_> = (FROM..FROM + 40).map(|rank| index.start(rank)).collect();
+    let pictures = |lane: &dyn FrameSource, times: &[MediaTime]| -> Vec<_> {
+        let picture = |at: &MediaTime| channels(&in_memory(&lane.wait(*at, LIMIT).unwrap()));
+        times
+            .iter()
+            .map(|at| picture(at).remove(0).values)
+            .collect()
+    };
+    let played = lane_of(&file);
+    for rank in 0..FROM {
+        played.wait(index.start(rank), LIMIT).unwrap();
+    }
+    let jumped = lane_of(&file);
+    jumped.seek(times[0]);
+    assert!(pictures(&*jumped, &times) == pictures(&*played, &times));
+}
+
+#[test]
 fn backwards_every_frame_comes_too() {
     for name in [
         "h264-bframes.mp4",

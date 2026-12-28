@@ -114,6 +114,8 @@ struct Renderer {
     /// The layer has to be drawn again although the picture is the same.
     is_dirty: bool,
     held_since: Option<Instant>,
+    /// The last jump whose picture was whole.
+    drawn_jump: u64,
     last_tick: Option<HostTime>,
     ledger: Ledger,
     /// The jump whose pictures were told to be ready.
@@ -170,6 +172,7 @@ impl Renderer {
             shown: None,
             is_dirty: false,
             held_since: None,
+            drawn_jump: 0,
             last_tick: None,
             ledger: Ledger::default(),
             told_ready: None,
@@ -437,15 +440,19 @@ impl Renderer {
     fn is_worth_drawing(&mut self, gathered: &Gathered) -> bool {
         if gathered.is_exact {
             self.held_since = None;
+            self.drawn_jump = self.target.jumps;
             return true;
         }
         if !self.moment.is_moving {
-            let has_given_up = self.target.has_waited_long_enough();
+            let has_given_up = self.target.has_waited_long_enough(gathered.has_gap);
             self.target.is_reached |= has_given_up;
             return has_given_up;
         }
         if !gathered.has_gap {
             return true;
+        }
+        if self.drawn_jump != self.target.jumps {
+            return self.target.has_waited_long_enough(true);
         }
         self.held_since.get_or_insert_with(Instant::now).elapsed() >= HOLD
     }

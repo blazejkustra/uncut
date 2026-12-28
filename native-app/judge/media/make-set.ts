@@ -64,6 +64,7 @@ function makeVideos() {
   ffmpeg(...picture(), "-vf", BT709, ...HEVC(":keyint=60:open-gop=1"), "-pix_fmt", "yuv420p", at("hevc-8bit.mp4"));
   ffmpeg(...picture(), ...sound("stereo"), "-vf", BT709, ...HEVC(":keyint=60"), "-pix_fmt", "yuv420p10le", ...AAC, at("hevc-10bit.mov"));
   ffmpeg(...picture(), ...HEVC(":keyint=30"), "-pix_fmt", "yuv420p", "-tag:v", "hev1", at("hevc-hev1.mp4"));
+  ffmpeg(...picture(), ...HEVC(":keyint=240:temporal-layers=4:b-adapt=0:bframes=7"), "-pix_fmt", "yuv420p", at("hevc-layers.mp4"));
   ffmpeg(...picture(), "-vf", bt2020("arib-std-b67"), ...HEVC(":keyint=60"), "-pix_fmt", "yuv420p10le", at("hlg.mp4"));
   ffmpeg(...picture(), "-vf", bt2020("smpte2084"), ...HEVC(":keyint=60"), "-pix_fmt", "yuv420p10le", at("pq.mp4"));
   for (const [name, rate] of [

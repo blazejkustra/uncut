@@ -285,7 +285,7 @@ impl Random {
 }
 
 /// Every video of the set that can be read, by name.
-pub const VIDEOS: [&str; 26] = [
+pub const VIDEOS: [&str; 27] = [
     "h264-bframes.mp4",
     "h264-open-gop.mp4",
     "h264-one-gop.mp4",
@@ -298,6 +298,7 @@ pub const VIDEOS: [&str; 26] = [
     "hevc-8bit.mp4",
     "hevc-10bit.mov",
     "hevc-hev1.mp4",
+    "hevc-layers.mp4",
     "hlg.mp4",
     "pq.mp4",
     "vfr.mp4",

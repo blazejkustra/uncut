@@ -580,4 +580,7 @@ fn drag_to_a_picture_that_never_comes() {
     assert_eq!(shown_number(&player), 24);
     let took = asked.elapsed();
     assert!(took < Duration::from_millis(700), "{took:?}");
+    player.end_scrub();
+    player.seek(130.0);
+    assert_eq!(shown_number(&player), 24, "the last picture stays");
 }

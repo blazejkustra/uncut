@@ -16,8 +16,10 @@ use crate::Wanted;
 /// While something is dragged, a picture that is being decoded gets this long before the newest
 /// position takes over. Without it a fast drag would show nothing until it ends.
 const CHASE_LIMIT: Duration = Duration::from_millis(150);
-/// After this long the picture is drawn without what is missing.
+/// After this long a clip shows an earlier frame than the one asked for.
 const PATIENCE: Duration = Duration::from_secs(1);
+/// A clip without any frame would leave a black picture. By now its lane has failed or never will.
+const PATIENCE_BEFORE_BLACK: Duration = Duration::from_secs(10);
 
 /// The frame to show while nothing plays, or to begin with.
 pub struct Target {
@@ -77,8 +79,14 @@ impl Target {
         self.is_reached = false;
     }
 
-    pub fn has_waited_long_enough(&self) -> bool {
-        self.since.elapsed() >= PATIENCE
+    /// `has_gap` when a clip has nothing to show.
+    pub fn has_waited_long_enough(&self, has_gap: bool) -> bool {
+        let patience = if has_gap {
+            PATIENCE_BEFORE_BLACK
+        } else {
+            PATIENCE
+        };
+        self.since.elapsed() >= patience
     }
 }
 

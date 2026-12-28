@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
@@ -45,6 +45,8 @@ struct Run {
     next_rank: usize,
     /// Frames shown before this one lean on a sync sample the run didn't start with.
     first_rank: usize,
+    /// Samples on the way to the first frame wanted that nothing after them needs.
+    needless: HashSet<usize>,
     /// What was asked of the decoder: nothing while it works, then the picture or none.
     asked: BTreeMap<usize, Option<Result<NativePicture, i32>>>,
     /// How many frames in a row had no picture.
@@ -77,12 +79,20 @@ impl VideoReader {
             .ok_or_else(|| unsupported("it has no index"))
     }
 
+    /// What can be left out from this sample to the first one that is shown from `target` on.
+    fn needless(&self, from: usize, target: usize) -> Result<HashSet<usize>, MediaError> {
+        let index = self.index()?;
+        let shown = (from..index.len()).find(|sample| index.rank_of(*sample) >= target);
+        let needless = shown.map(|shown| index.needless(self.file.bytes(), from..shown));
+        Ok(needless.into_iter().flatten().collect())
+    }
+
     /// Hands over the next sample. A damaged one is noted and left out.
     fn submit(&mut self) -> Result<(), MediaError> {
         let number = self.run.next_sample;
         let rank = self.index()?.rank_of(number);
         self.run.next_sample += 1;
-        if rank < self.run.first_rank {
+        if rank < self.run.first_rank || self.run.needless.contains(&number) {
             return Ok(());
         }
         if self.session.is_none() {
@@ -209,6 +219,8 @@ impl FrameReader for VideoReader {
             && target >= self.run.next_rank
             && start <= self.run.next_sample;
         if is_ahead {
+            let needless = self.needless(self.run.next_sample, target)?;
+            self.run.needless = needless;
             self.run.next_rank = target;
             self.run.asked = self.run.asked.split_off(&target);
             return Ok(());
@@ -216,11 +228,13 @@ impl FrameReader for VideoReader {
         if self.is_size_new || !index.forgets_the_past(self.file.bytes(), start) {
             self.session = None;
         }
+        let needless = self.needless(start, target)?;
         self.run = Run {
             number: self.run.number.wrapping_add(1),
             next_sample: start,
             next_rank: target,
             first_rank,
+            needless,
             ..Run::default()
         };
         Ok(())
