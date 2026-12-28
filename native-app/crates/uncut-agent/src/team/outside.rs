@@ -12,6 +12,7 @@ use uncut_store::iso_now;
 use uncut_store::session::OwnEdits;
 
 use super::alarms::Alarm;
+use super::asks::Cards;
 use super::end::Ended;
 use super::member::{Held, Running};
 use super::send::new_turn_id;
@@ -80,6 +81,9 @@ impl Agents {
     pub async fn outside_tools(&self) -> Vec<Value> {
         let mut offered = self.offered_tools().await;
         offered.extend(tools::listed_outside());
+        if matches!(self.shared.options.cards, Cards::Nowhere(_)) {
+            tools::without_window(&mut offered);
+        }
         offered
     }
 

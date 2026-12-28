@@ -185,6 +185,16 @@ pub fn listed_beside(of_plugins: &[Value]) -> Vec<Value> {
     listed().into_iter().filter(|tool| !is_lost(tool)).collect()
 }
 
+/// Describes them as they work without a window.
+pub fn without_window(listed: &mut [Value]) {
+    let recording = listed
+        .iter_mut()
+        .find(|tool| tool["name"] == "screen_record");
+    if let Some(recording) = recording {
+        recording["description"] = screen::WITHOUT_WINDOW.into();
+    }
+}
+
 /// Those that an agent outside Uncut may call beside them.
 pub fn listed_outside() -> Vec<Value> {
     DESCRIBED_OUTSIDE.clone()

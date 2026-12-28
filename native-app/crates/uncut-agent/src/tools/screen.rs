@@ -20,6 +20,9 @@ const AROUND_A_TAKE: f64 = 123.0;
 const LONGEST_SOURCE: usize = 200;
 const LONGEST_NAME: usize = 120;
 
+/// For an agent that works without a window, in place of the usual words.
+pub(super) const WITHOUT_WINDOW: &str = "Record the user's screen or a window (a browser window shows as its page title) on this Mac for some seconds, as media of the project. It works only when the user allowed it in the command of this server (--allow screen), and then it records at once, without another question: tell the user what you are about to record before you call it. In a project that is open in Uncut the user is asked on a card there instead, whatever the command allows. The result gives the media id and the source's name.";
+
 pub async fn record(call: Call) -> ToolAnswer {
     let Some(asked) = asked_of(&call.arguments) else {
         return ToolAnswer::refused("seconds must be more than 0 and at most 300.");
