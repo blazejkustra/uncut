@@ -8,50 +8,49 @@ use super::desk::{Desk, Spot};
 use super::fields::move_to;
 use super::footage::Footage;
 use super::room::{Busy, is_free};
+use super::sound_tracks::{hold_sound_tracks, why_it_stayed};
 use crate::arrange::{Taken, move_away, named_item};
 use crate::edit::apply_unchecked;
 
 /// What stands over the footage and doesn't go along with it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LeftBehind {
+    /// A sentence for each track of sounds that would have landed on others.
+    pub sound_tracks: Vec<String>,
     pub locked: usize,
     /// Over a clip that was deleted.
     pub over_deleted: usize,
+    /// How many clips were deleted.
+    pub deleted: usize,
     pub without_room: usize,
 }
 
 impl LeftBehind {
-    fn count(&self) -> usize {
-        self.locked + self.over_deleted + self.without_room
-    }
-
-    /// "2 items stayed where they were: 1 is locked, 1 stood over a deleted clip."
+    /// "The voice-over stayed where it was: it would have overlapped. 2 items over the deleted clip
+    /// stayed."
     pub fn sentence(&self) -> Option<String> {
-        let reason = |count: usize, one: &str, many: &str| {
-            (count > 0).then(|| format!("{count} {}", verb(count, one, many)))
+        let items = |count: usize| match count {
+            1 => "1 item".to_owned(),
+            count => format!("{count} items"),
         };
-        let reasons = [
-            reason(self.locked, "is locked", "are locked"),
-            reason(
-                self.over_deleted,
-                "stood over a deleted clip",
-                "stood over deleted clips",
-            ),
-            reason(self.without_room, "had no room", "had no room"),
-        ];
-        let reasons: Vec<_> = reasons.into_iter().flatten().collect();
-        let count = self.count();
-        let stayed = verb(
-            count,
-            "item stayed where it was",
-            "items stayed where they were",
-        );
-        (count > 0).then(|| format!("{count} {stayed}: {}.", reasons.join(", ")))
+        let mut sentences = self.sound_tracks.clone();
+        if self.over_deleted > 0 {
+            let clips = if self.deleted == 1 { "clip" } else { "clips" };
+            let items = items(self.over_deleted);
+            sentences.push(format!("{items} over the deleted {clips} stayed."));
+        }
+        if self.locked > 0 {
+            let items = if self.locked == 1 { "item" } else { "items" };
+            sentences.push(format!("{} locked {items} stayed.", self.locked));
+        }
+        if self.without_room > 0 {
+            sentences.push(format!(
+                "{} stayed: there was no room.",
+                items(self.without_room)
+            ));
+        }
+        (!sentences.is_empty()).then(|| sentences.join(" "))
     }
-}
-
-fn verb<'a>(count: usize, one: &'a str, many: &'a str) -> &'a str {
-    if count == 1 { one } else { many }
 }
 
 /// An edit with the moves of what follows its footage.
@@ -61,10 +60,10 @@ pub struct Followed {
     pub left: LeftBehind,
 }
 
-struct OverlayMove {
-    item: Id,
-    from: Frame,
-    to: Frame,
+pub(super) struct OverlayMove {
+    pub item: Id,
+    pub from: Frame,
+    pub to: Frame,
 }
 
 impl OverlayMove {
@@ -87,7 +86,8 @@ impl OverlayMove {
 impl Desk {
     /// The plan with the moves that keep what lies over the footage at its moment of it, when the
     /// plan changes the times of main clips. What has no room on its track goes to another one.
-    /// Captions, what is linked to a main clip and what is locked stay.
+    /// Captions, what is linked to a main clip and what is locked stay, and so does a sound track
+    /// whose sounds would land on others.
     pub fn with_overlays(&self, plan: Plan) -> Plan {
         self.following(plan).plan
     }
@@ -133,7 +133,8 @@ impl Desk {
         let touched: HashSet<_> = plan.ops.iter().filter_map(named_item).collect();
         let is_placed = |spot: &Spot| spot.is_main() || touched.contains(spot.item.id.as_str());
         let mut moves = Vec::new();
-        let mut left = LeftBehind::default();
+        let mut over_deleted = Vec::new();
+        let mut locked = Vec::new();
         for spot in after.spots() {
             let is_led = || after.mates(&spot.item.id).any(|mate| is_placed(&mate));
             let is_new = self.find(&spot.item.id).is_none();
@@ -144,7 +145,9 @@ impl Desk {
             let mates = after.mates(&spot.item.id).map(|mate| mate.start);
             let lead = mates.fold(spot.start, f64::min);
             let Some(led_to) = footage.moved(lead) else {
-                left.over_deleted += usize::from(!footage.is_join(spot.start));
+                if !footage.is_join(spot.start) {
+                    over_deleted.push(spot);
+                }
                 continue;
             };
             let to = (spot.start + led_to - lead).max(0.0);
@@ -152,7 +155,7 @@ impl Desk {
                 continue;
             }
             if spot.is_locked() {
-                left.locked += 1;
+                locked.push(spot);
                 continue;
             }
             moves.push(OverlayMove {
@@ -161,6 +164,20 @@ impl Desk {
                 to,
             });
         }
+        let stay = hold_sound_tracks(self, &after, &touched, &mut moves);
+        let is_said = |spot: &&Spot| stay.contains(&spot.track.id);
+        let count_of = |spots: &[Spot]| spots.iter().filter(|spot| !is_said(spot)).count();
+        let tracks = after.project().tracks.iter();
+        let left = LeftBehind {
+            sound_tracks: tracks
+                .filter(|track| stay.contains(&track.id))
+                .map(|track| why_it_stayed(after.project(), track))
+                .collect(),
+            locked: count_of(&locked),
+            over_deleted: count_of(&over_deleted),
+            deleted: footage.deleted(),
+            without_room: 0,
+        };
         Some((after, moves, left))
     }
 

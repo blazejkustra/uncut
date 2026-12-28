@@ -11,7 +11,8 @@ use super::{Look, Scene, short_label};
 use crate::theme;
 use crate::timeline::board::{Board, ClipKind};
 
-/// Cards narrower than this say nothing, and the captions show their name.
+/// Cards narrower than this say nothing. Where most of the speech is in such, the captions show
+/// their name.
 const LEAST: f64 = 26.0;
 const INSET: f32 = 4.0;
 
@@ -58,8 +59,11 @@ pub fn block_at(blocks: &[Block], local: f64) -> Option<&Block> {
 }
 
 fn says_something(blocks: &[Block], per_frame: f64) -> bool {
-    let long: f64 = blocks.iter().map(|block| block.to - block.from).sum();
-    !blocks.is_empty() && long / blocks.len() as f64 * per_frame >= LEAST
+    let length = |block: &Block| block.to - block.from;
+    let all: f64 = blocks.iter().map(length).sum();
+    let wide = blocks.iter().map(length);
+    let wide: f64 = wide.filter(|length| length * per_frame >= LEAST).sum();
+    !blocks.is_empty() && wide * 2.0 >= all
 }
 
 impl Look<'_> {

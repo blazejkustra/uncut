@@ -68,10 +68,12 @@ impl Cards {
         }
         let settings = CaptionSettings::new(item, &project.canvas, project.theme.as_ref());
         let texts = Texts::new(item, &heard);
-        let cards: Vec<_> = heard
+        let heard = by_clip(heard);
+        let mut cards: Vec<_> = heard
             .chunk_by(|a, b| a.clip == b.clip)
             .flat_map(|words| Grouping::new(&settings, project.canvas.fps, &texts).cards_of(words))
             .collect();
+        cards.sort_by(|one, other| one.words[0].from.total_cmp(&other.words[0].from));
         Self(timed(cards, project, item))
     }
 
@@ -79,8 +81,7 @@ impl Cards {
         &self.0
     }
 
-    /// The card at a frame. Cards of tracks that sound together may overlap: which one shows is then
-    /// a matter of this search's steps, and those are the TypeScript app's.
+    /// The card at a frame.
     pub fn at(&self, frame: Frame) -> Option<&Card> {
         let frame = whole(frame);
         let mut cards = self.as_slice();
@@ -138,6 +139,17 @@ fn heard_words<'a>(project: &'a Project, item: &'a Item) -> Vec<HeardWord<'a>> {
     for word in &mut heard {
         word.index += firsts[word.media];
     }
+    heard
+}
+
+/// The words of each clip one after another: two that speak at once have theirs in turns.
+fn by_clip(mut heard: Vec<HeardWord>) -> Vec<HeardWord> {
+    let mut places = HashMap::new();
+    for word in &heard {
+        let next = places.len();
+        places.entry(word.clip).or_insert(next);
+    }
+    heard.sort_by_key(|word| places[word.clip]);
     heard
 }
 

@@ -46,6 +46,7 @@ mod shift;
 mod slip;
 mod snap;
 mod sound;
+mod sound_tracks;
 mod speed;
 mod split;
 mod track;

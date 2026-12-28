@@ -111,7 +111,7 @@ fn main_index(tracks: &[Arc<Track>]) -> usize {
 }
 
 /// "Voiceover 2", and not "Voiceovers".
-fn is_voiceover(name: &str) -> bool {
+pub(super) fn is_voiceover(name: &str) -> bool {
     let start = name.get(..VOICEOVER.len());
     let is_named = start.is_some_and(|start| start.eq_ignore_ascii_case(VOICEOVER));
     let next = name.as_bytes().get(VOICEOVER.len());

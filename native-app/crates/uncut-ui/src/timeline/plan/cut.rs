@@ -133,7 +133,7 @@ mod tests {
         assert_eq!((start("fixed"), start("gone")), (220.0, 40.0));
         assert_eq!(
             plan.note.as_deref(),
-            Some("2 items stayed where they were: 1 is locked, 1 stood over a deleted clip.")
+            Some("1 item over the deleted clip stayed. 1 locked item stayed.")
         );
     }
 

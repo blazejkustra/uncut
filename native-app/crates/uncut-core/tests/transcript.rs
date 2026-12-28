@@ -212,6 +212,38 @@ fn no_word_of_a_sentence_is_left_alone_on_a_card() {
 }
 
 #[test]
+fn two_voices_at_once_have_whole_cards_in_turns() {
+    let said = "We walk down to the water every evening.";
+    let words = said.split(' ').enumerate().map(|(index, text)| {
+        let start = index as f64 * 0.4;
+        json!({ "text": text, "start": start, "end": start + 0.3 })
+    });
+    let voice = |id: &str, start: u32| {
+        json!({ "id": id, "kind": "audio", "name": id, "items": [
+            { "id": format!("{id}-1"), "type": "audio", "media": "one", "in": 0, "start": start, "duration": 100 }] })
+    };
+    let mut project = desk().project().to_value();
+    let captions = json!({ "id": "captions", "type": "captions", "source": "one", "start": 0,
+        "duration": 300, "anyTrack": true, "words": words.collect::<Vec<_>>() });
+    project["tracks"] = json!([
+        { "id": "text", "kind": "text", "name": "Text", "items": [captions] },
+        { "id": "main", "kind": "video", "role": "main", "name": "Main", "items": [] },
+        voice("first", 0), voice("second", 50),
+    ]);
+    let project = Project::from_value(project).unwrap();
+    let cards = Cards::new(&project, &project.tracks[0].items[0]);
+    let texts: Vec<_> = cards
+        .as_slice()
+        .iter()
+        .map(|card| card.line_texts().join(" "))
+        .collect();
+    let halves = ["We walk down to the", "water every evening."];
+    assert_eq!(texts, [halves[0], halves[0], halves[1], halves[1]]);
+    let first = &cards.as_slice()[0];
+    assert_eq!((first.from, first.to), (0.0, 50.0));
+}
+
+#[test]
 fn subtitles_come_back_from_their_file() {
     let desk = captioned();
     let cues = without_overlaps(&cues_of(&desk));

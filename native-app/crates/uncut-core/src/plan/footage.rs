@@ -36,6 +36,12 @@ impl<'a> Footage<'a> {
         })
     }
 
+    /// How many clips are gone.
+    pub(super) fn deleted(&self) -> usize {
+        let gone = |old: &&Spot| !self.after.contains_key(old.item.id.as_str());
+        self.before.iter().filter(gone).count()
+    }
+
     /// Where the footage under a frame of the timeline before plays now. After the end it's the
     /// distance from the end that stays, in a gap the one from the clip before it. None when the
     /// clip there is gone.
