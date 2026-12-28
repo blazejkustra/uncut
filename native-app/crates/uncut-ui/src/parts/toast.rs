@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Animation, AnimationExt as _, AnyElement, Context, InteractiveElement as _, IntoElement,
+    Animation, AnimationExt as _, AnyElement, Context, Div, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     Task, Window, div, px,
 };
@@ -20,7 +20,7 @@ pub struct Toast {
     text: SharedString,
     is_error: bool,
     stays: bool,
-    action: Option<(SharedString, Run)>,
+    actions: Vec<(SharedString, Run)>,
     project: Option<String>,
     is_of_window: bool,
     /// What it says in a narrow title bar, if that is its place.
@@ -34,7 +34,7 @@ impl Toast {
             text: text.into(),
             is_error: false,
             stays: false,
-            action: None,
+            actions: Vec::new(),
             project: None,
             is_of_window: false,
             beside_export: None,
@@ -58,7 +58,7 @@ impl Toast {
     }
 
     pub fn action(mut self, name: impl Into<SharedString>, run: Run) -> Self {
-        self.action = Some((name.into(), run));
+        self.actions.push((name.into(), run));
         self
     }
 
@@ -91,9 +91,9 @@ impl Toast {
 fn time_for(toast: &Toast) -> Duration {
     const PER_LETTER: Duration = Duration::from_millis(80);
     let time = PER_LETTER * toast.text.chars().count() as u32;
-    let least = match toast.action {
-        Some(_) => theme::TOAST_WITH_CHOICE,
-        None => theme::TOAST_FOR,
+    let least = match toast.actions.is_empty() {
+        true => theme::TOAST_FOR,
+        false => theme::TOAST_WITH_CHOICE,
     };
     time.clamp(least, theme::TOAST_MOST)
 }
@@ -234,18 +234,24 @@ impl Toasts {
             .items_center()
             .gap(px(4.0))
             .child(text)
-            .children(Self::action(toast, cx).map(|button| div().flex_none().child(button)));
+            .children(Self::actions(toast, cx));
         Some(line.into_any_element())
     }
 
-    fn action(toast: &Toast, cx: &mut Context<Self>) -> Option<Button> {
-        let (name, run) = toast.action.clone()?;
+    fn actions(toast: &Toast, cx: &mut Context<Self>) -> Option<Div> {
         let close = cx.entity().downgrade();
-        let button = Button::quiet("action", name).height(theme::DENSE);
-        Some(button.on_press(move |_, window, cx| {
-            close.update(cx, Self::close).ok();
-            run(window, cx);
-        }))
+        let buttons = toast.actions.iter().cloned().enumerate();
+        let buttons = buttons.map(|(index, (name, run))| {
+            let close = close.clone();
+            Button::quiet(("action", index), name)
+                .height(theme::DENSE)
+                .on_press(move |_, window, cx| {
+                    close.update(cx, Self::close).ok();
+                    run(window, cx);
+                })
+        });
+        let is_any = !toast.actions.is_empty();
+        is_any.then(|| div().flex_none().flex().children(buttons))
     }
 }
 
@@ -254,7 +260,7 @@ impl Render for Toasts {
         let Some(toast) = self.shown.as_ref().filter(|_| !self.is_in_title_bar()) else {
             return div().into_any_element();
         };
-        let action = Self::action(toast, cx);
+        let actions = Self::actions(toast, cx);
         let close = cx.entity().downgrade();
         let bar = div()
             .id("toast")
@@ -288,7 +294,7 @@ impl Render for Toasts {
                     .whitespace_normal()
                     .line_clamp(MOST_LINES),
             )
-            .children(action)
+            .children(actions)
             .when(!toast.is_error, |it| it.pr(px(12.0)))
             .when(toast.is_error, |it| {
                 it.child(

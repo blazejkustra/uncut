@@ -2,6 +2,7 @@
 
 use std::path::Path;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{App, Context, Window};
 use uncut_protocol::{CaptureRecover, CaptureUnfinished, Nothing, UnfinishedTake, WhichTake, call};
@@ -9,7 +10,10 @@ use uncut_protocol::{CaptureRecover, CaptureUnfinished, Nothing, UnfinishedTake,
 use super::Recording;
 use crate::desk::Section;
 use crate::menus::open_library;
-use crate::parts::{Popups, Toast};
+use crate::parts::{Popups, Run, Toast};
+
+pub(super) const UNFINISHED: &str = "unfinished takes";
+const POINTS_FOR: Duration = Duration::from_millis(1600);
 
 impl Recording {
     /// None while a take runs, which isn't finished either.
@@ -63,23 +67,60 @@ impl Recording {
     }
 
     fn tell_of_unfinished(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = match self.unfinished().len() {
-            0 => return,
-            1 => "A recording wasn't finished".to_string(),
-            count => format!("{count} recordings weren't finished"),
+        let toast = match self.unfinished() {
+            [] => return,
+            [take] => {
+                let (added, deleted) = (take.id.clone(), take.id.clone());
+                let add = Self::later(cx, move |this, window, cx| {
+                    this.add_unfinished(added.clone(), window, cx);
+                });
+                let delete = Self::later(cx, move |this, window, cx| {
+                    this.delete_unfinished(&deleted, window, cx);
+                });
+                Toast::new("A recording wasn't finished")
+                    .action("Delete", delete)
+                    .action("Add", add)
+            }
+            takes => Toast::new(format!("{} recordings weren't finished", takes.len()))
+                .action("Show", Self::later(cx, Self::show_unfinished)),
         };
-        let models = self.models.clone();
-        let show = move |window: &mut Window, cx: &mut App| {
-            open_library(Section::Media, &models, window, cx);
-        };
-        let toast = Toast::new(text).action("Show", Rc::new(show));
+        let toast = toast.about(UNFINISHED);
         window.defer(cx, move |window, cx| {
             Popups::toast(toast, window, cx);
         });
     }
 
+    fn later(
+        cx: &Context<Self>,
+        run: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Run {
+        let this = cx.weak_entity();
+        Rc::new(move |window, cx| {
+            this.update(cx, |this, cx| run(this, window, cx)).ok();
+        })
+    }
+
+    fn show_unfinished(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        open_library(Section::Media, &self.models, window, cx);
+        self.pointing = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(POINTS_FOR).await;
+            this.update(cx, |this, cx| {
+                this.pointing = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+        cx.notify();
+    }
+
+    /// Whether the unfinished takes stand out for a moment.
+    pub fn points_at_unfinished(&self) -> bool {
+        self.pointing.is_some()
+    }
+
     pub fn add_unfinished(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.unfinished.retain(|take| take.id != id);
+        Popups::close_about(UNFINISHED, window, cx);
         let client = self.models.session.read(cx).client.clone();
         let adding = call::<CaptureRecover>(&client, WhichTake { id });
         cx.spawn_in(window, async move |this, cx| {

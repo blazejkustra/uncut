@@ -59,6 +59,7 @@ pub struct Recording {
     asked: Option<Asked>,
     /// Takes that an earlier run of Uncut couldn't add.
     unfinished: Vec<UnfinishedTake>,
+    pointing: Option<Task<()>>,
     /// Items that will be selected as soon as the project has them.
     placed: Vec<Id>,
     is_shown: bool,
@@ -110,6 +111,7 @@ impl Recording {
             taking: None,
             asked: None,
             unfinished: Vec::new(),
+            pointing: None,
             placed: Vec::new(),
             is_shown: false,
             looking: None,

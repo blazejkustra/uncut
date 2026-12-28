@@ -343,6 +343,8 @@ fn an_agent_gets_its_recording_after_the_user_allowed_the_screen() {
     assert!(answer.contains("Cook in Buddy"), "{answer}");
 }
 
+const ONE_CUT_OFF: &str = "A recording wasn't finished";
+
 /// The film as the user finds it when Uncut was killed in the middle of a take.
 fn after_a_crash(studio: &Studio, sets_up: impl FnOnce(&mut App)) -> App {
     let mut app = studio.open();
@@ -369,14 +371,15 @@ fn takes_that_a_crash_cut_off_are_offered_until_the_user_chose() {
     });
     app.picture("record-unfinished");
     assert_eq!(studio.place.saved()["media"], json!([]));
-    let add = middle(&starting(&mut app, "Add Take"));
-    app.click(add);
+    app.until("the message", |app| app.says(ONE_CUT_OFF));
+    app.press("Add");
     app.until("the take", |app| {
         let state = app.state_now();
         state["selected"].as_array().is_some_and(|it| it.len() == 3)
     });
     app.picture("record-unfinished-added");
     assert!(!app.says("Unfinished take"));
+    assert!(!app.says(ONE_CUT_OFF));
     let length = app.state()["item"]["duration"].as_f64().unwrap();
     assert!(length >= 60.0, "{length}");
     app.key("cmd+z");
@@ -390,11 +393,59 @@ fn takes_that_a_crash_cut_off_are_offered_until_the_user_chose() {
     let delete = middle(&starting(&mut app, "Delete Voiceover"));
     app.click(delete);
     app.until("it is gone", |app| !app.says("Unfinished take"));
+    assert!(!app.says(ONE_CUT_OFF));
     assert_eq!(fs::read_dir(bin.path()).unwrap().count(), 1);
     drop(app);
     let mut app = studio.open();
     ready(&mut app);
     assert!(!app.says("Unfinished take"));
+}
+
+/// How blue the left end of the first unfinished take is.
+fn blue_of_the_row(app: &mut App) -> i32 {
+    let row = app.tree().into_iter().find(|node| {
+        let name = node["name"].as_str();
+        name.is_some_and(|name| name.starts_with("Unfinished take"))
+    });
+    let row = row.unwrap();
+    let middle = middle(&row);
+    let left = middle.0 - row["width"].as_f64().unwrap() / 2.0 + 5.0;
+    let width = app.number_in("/window/0");
+    let shot = app.pixels();
+    let scale = f64::from(shot.width()) / width;
+    let pixel = shot.get_pixel((left * scale) as u32, (middle.1 * scale) as u32);
+    i32::from(pixel[2]) - i32::from(pixel[0])
+}
+
+#[test]
+fn several_unfinished_takes_are_pointed_at_and_the_last_goes_from_its_message() {
+    let bin = tempfile::tempdir().unwrap();
+    let studio = studio("allowed").with("UNCUT_BIN", bin.path().to_str().unwrap());
+    let sound_only = |app: &mut App| pick(app, "Camera", "Off");
+    drop(after_a_crash(&studio, sound_only));
+    let mut app = after_a_crash(&studio, sound_only);
+    app.until("the message", |app| {
+        app.says("2 recordings weren't finished")
+    });
+    app.press("Library");
+    assert!(!app.says("Unfinished take"));
+    app.press("Show");
+    app.until("they are lit", |app| blue_of_the_row(app) > 10);
+    app.picture_now("record-unfinished-shown");
+    app.until("they are not", |app| blue_of_the_row(app) < 5);
+    let add = middle(&starting(&mut app, "Add Voiceover"));
+    app.click(add);
+    app.until("the take", |app| !app.selected().is_empty());
+    drop(app);
+
+    let mut app = studio.open_at("960x640");
+    ready(&mut app);
+    app.until("the message", |app| app.says(ONE_CUT_OFF));
+    app.picture("record-unfinished-small");
+    app.press("Delete");
+    app.until("it is gone", |app| !app.says("Unfinished take"));
+    assert!(!app.says(ONE_CUT_OFF));
+    assert_eq!(fs::read_dir(bin.path()).unwrap().count(), 1);
 }
 
 #[test]

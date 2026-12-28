@@ -1,5 +1,6 @@
 //! The line of a take that Uncut couldn't add before it ended.
 
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     Role, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
@@ -14,14 +15,17 @@ use crate::theme;
 pub struct Unfinished {
     recording: Entity<Recording>,
     shown: Vec<UnfinishedTake>,
+    stands_out: bool,
 }
 
 impl Unfinished {
     pub fn new(recording: &Entity<Recording>, cx: &mut Context<Self>) -> Self {
         cx.observe(recording, |this, recording, cx| {
-            let now = recording.read(cx).unfinished();
-            if this.shown != now {
+            let recording = recording.read(cx);
+            let (now, stands_out) = (recording.unfinished(), recording.points_at_unfinished());
+            if this.shown != now || this.stands_out != stands_out {
                 this.shown = now.to_vec();
+                this.stands_out = stands_out;
                 cx.notify();
             }
         })
@@ -29,18 +33,20 @@ impl Unfinished {
         Self {
             recording: recording.clone(),
             shown: Vec::new(),
+            stands_out: false,
         }
     }
 }
 
 impl Render for Unfinished {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let takes = self.shown.iter().map(|take| notice(take, &self.recording));
+        let takes = self.shown.iter();
+        let takes = takes.map(|take| notice(take, self.stands_out, &self.recording));
         div().flex_none().flex().flex_col().children(takes)
     }
 }
 
-fn notice(take: &UnfinishedTake, recording: &Entity<Recording>) -> AnyElement {
+fn notice(take: &UnfinishedTake, stands_out: bool, recording: &Entity<Recording>) -> AnyElement {
     let text = format!("Unfinished take, {}", number::clock(take.seconds));
     let id = |part: &str| SharedString::from(format!("{part} {}", take.id));
     let (adds, added) = (recording.clone(), take.id.clone());
@@ -68,10 +74,15 @@ fn notice(take: &UnfinishedTake, recording: &Entity<Recording>) -> AnyElement {
         .mx(px(12.0))
         .mb(px(8.0))
         .h(px(32.0))
-        .pl(px(10.0))
-        .pr(px(4.0))
+        .pl(px(9.0))
+        .pr(px(3.0))
         .rounded(theme::RADIUS_CONTROL)
+        .border_1()
+        .border_color(theme::RAISED)
         .bg(theme::RAISED)
+        .when(stands_out, |it| {
+            it.border_color(theme::ACCENT).bg(theme::GHOST)
+        })
         .child(
             words(text, theme::SMALL, theme::TEXT)
                 .flex_1()

@@ -17,6 +17,7 @@ use uncut_protocol::{
 };
 
 use super::choice::{Choice, files_in, folder_name, kind_of};
+use super::unfinished::UNFINISHED;
 use super::{Phase, Recording};
 use crate::agent::TakeAsked;
 use crate::app::is_driven;
@@ -156,6 +157,7 @@ impl Recording {
             part => choice.device(part, &self.there),
         };
         let parts: Vec<_> = parts.map(|part| (part, device(part))).collect();
+        Popups::close_about(UNFINISHED, window, cx);
         self.problem = None;
         self.phase = Phase::Asking;
         self.taking = Some(Taking {
