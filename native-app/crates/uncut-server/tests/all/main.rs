@@ -6,6 +6,7 @@ mod agent_critic;
 mod agent_graphics;
 mod agent_plans;
 mod agent_processes;
+mod agent_reads;
 mod agent_tools;
 mod analysis;
 mod attacks;

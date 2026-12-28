@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde_json::Value;
 use uncut_compat::text::trim;
@@ -11,6 +12,8 @@ use uncut_protocol::agent::{Turn, TurnCopy, TurnEdit};
 use super::Team;
 use super::member::Member;
 use super::tools::ToolCaller;
+use crate::hosts::{MediaDesk, ProjectView};
+use crate::permissions::{RealDisk, real};
 use crate::tools::{self, Arguments, changes_project, takes_project};
 
 const ARGUMENT: &str = "project";
@@ -133,6 +136,29 @@ impl ToolCaller {
 }
 
 impl Team {
+    /// Whether a file, by its path without links, is media of the open project or of a copy that the
+    /// chat made, and really is a picture, a video or a sound.
+    pub(super) fn is_film_media(&self, agent: &str, path: &str, home: &str) -> bool {
+        let (Some(loaded), Some(member)) = (&self.loaded, self.member(agent)) else {
+            return false;
+        };
+        let hosts = &self.shared.hosts;
+        let has = |view: &ProjectView| {
+            let folder = view.folder.display().to_string();
+            let mut media = view.project.media.iter();
+            media.any(|media| real(&media.path, &folder, home, &RealDisk) == path)
+        };
+        let is_in_copy = || {
+            let mut copies = member.copies_beside(&loaded.view.folder).into_iter();
+            copies.any(|copy| {
+                let seen = hosts.desk.beside(Path::new(&copy.dir));
+                seen.is_ok_and(|view| has(&view))
+            })
+        };
+        let is_media = |host: &Arc<dyn MediaDesk>| host.is_media(Path::new(path));
+        (has(&loaded.view) || is_in_copy()) && hosts.media.as_ref().is_some_and(is_media)
+    }
+
     fn copy_named(&self, agent: &str, name: &str) -> Result<Option<CopyInWork>, String> {
         let (Some(loaded), Some(member)) = (&self.loaded, self.member(agent)) else {
             return Ok(None);

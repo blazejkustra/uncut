@@ -1,6 +1,6 @@
 //! What the agents' tools bring into the project and take out of it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{Map, Value};
@@ -10,6 +10,7 @@ use uncut_agent::hosts::{
     MakeAsked, MediaDesk, Moment, NotGenerated, Priced, Reused,
 };
 use uncut_analysis::footage::Note;
+use uncut_media::probe::is_really_media;
 use uncut_protocol::{AddedSound, Answer, CloneVoice, Export, ExportJob, Refusal, VoiceInfo};
 
 use super::client::LateClient;
@@ -74,6 +75,11 @@ impl MediaDesk for LateClient {
             clips: status.clips as usize,
             indexed: status.indexed as usize,
         }
+    }
+
+    fn is_media(&self, file: &Path) -> bool {
+        self.core()
+            .is_ok_and(|core| is_really_media(&core.tools, file))
     }
 }
 

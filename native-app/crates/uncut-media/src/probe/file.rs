@@ -5,7 +5,7 @@ use std::path::Path;
 
 use uncut_model::MediaProbe;
 
-use crate::bytes::FileBytes;
+use crate::bytes::{ByteSource, FileBytes};
 use crate::probe::{Probe, ffprobe, probe_headers, svg};
 use crate::tools::{Input, Tools};
 use crate::{MediaError, MediaKind};
@@ -81,6 +81,24 @@ pub fn probe_file(tools: &Tools, path: &Path) -> Result<Probe, MediaError> {
         probe.colour = ffprobe::stream_colour(tools, path);
     }
     Ok(probe)
+}
+
+/// Whether a file is a picture, a video or a sound by its name and by what is in it. ffprobe takes
+/// some texts for a video or a list of files, so it isn't asked about a text.
+pub fn is_really_media(tools: &Tools, path: &Path) -> bool {
+    let is_file = check_path(path).is_ok() && is_media_path(path);
+    let is_svg = has_extension(path, &["svg"]);
+    is_file && (is_svg || !is_text(path)) && probe_with_length(tools, path).is_ok()
+}
+
+/// A file that can't be read counts as one.
+fn is_text(path: &Path) -> bool {
+    let Ok(file) = FileBytes::open(path) else {
+        return true;
+    };
+    let mut head = [0; 4096];
+    let count = file.read_up_to(0, &mut head);
+    count.map_or(true, |count| !head[..count].contains(&0))
 }
 
 fn probe_with_length(tools: &Tools, path: &Path) -> Result<Probe, MediaError> {

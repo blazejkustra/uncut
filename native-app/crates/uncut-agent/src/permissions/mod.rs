@@ -106,6 +106,9 @@ pub struct Scope<'a> {
     pub claude_folders: &'a [String],
     pub data_folder: Option<&'a str>,
     pub disk: &'a dyn Disk,
+    /// Whether the file at this path without links is media of the film, and really a picture, a
+    /// video or a sound.
+    pub is_film_media: &'a dyn Fn(&str) -> bool,
 }
 
 /// A command that runs exactly as it was asked, in a folder of its own.
@@ -378,6 +381,10 @@ impl<'a> Judge<'a> {
         }
         let grant = format!("Read:{path}");
         if self.is_granted(&grant) {
+            return Decision::ALLOW;
+        }
+        let is_auto = self.scope.access == Access::Auto;
+        if is_auto && tool == "Read" && (self.scope.is_film_media)(path) {
             return Decision::ALLOW;
         }
         let title = match tool {

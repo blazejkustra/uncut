@@ -139,6 +139,7 @@ impl Team {
             claude_folders: &claude_folders(set, &home, &RealDisk),
             data_folder: options.data_folder.to_str(),
             disk: &RealDisk,
+            is_film_media: &|path| self.is_film_media(agent, path, &home),
         };
         decide(&scope)
     }

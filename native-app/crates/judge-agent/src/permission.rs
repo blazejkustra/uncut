@@ -76,6 +76,7 @@ pub fn answer(input: &Value, disks: &HashMap<String, FakeDisk>) -> Result<Value>
                 claude_folders: &scope.claude_folders,
                 data_folder: scope.data_folder.as_deref(),
                 disk: disk(&name)?,
+                is_film_media: &|_| false,
             };
             decision(decide(&tool, &input, &scope))
         }

@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
@@ -88,4 +88,6 @@ pub trait MediaDesk: Send + Sync {
     /// Keeps what is on screen in a file for searches.
     fn describe(&self, file: PathBuf, moments: Vec<Moment>) -> Answer<()>;
     fn indexed(&self) -> Indexed;
+    /// Reads the file itself to say whether it is a picture, a video or a sound.
+    fn is_media(&self, file: &Path) -> bool;
 }

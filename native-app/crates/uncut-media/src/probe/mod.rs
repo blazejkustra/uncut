@@ -17,7 +17,7 @@ pub(crate) use ffprobe::{main_picture, mastering_peak, of_type, streams};
 pub(crate) use file::image_input;
 pub use file::{
     AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, check_path, describe_failure,
-    is_image_path, is_media_path, kind_by_name, probe_file, project_probe,
+    is_image_path, is_media_path, is_really_media, kind_by_name, probe_file, project_probe,
 };
 pub use svg::{MAX_SVG_BYTES, svg_size};
 

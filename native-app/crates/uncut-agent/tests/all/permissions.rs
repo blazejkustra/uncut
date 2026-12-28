@@ -62,6 +62,7 @@ impl Place {
             claude_folders: &[],
             data_folder: None,
             disk: &RealDisk,
+            is_film_media: &|_| false,
         };
         ask(&scope)
     }
