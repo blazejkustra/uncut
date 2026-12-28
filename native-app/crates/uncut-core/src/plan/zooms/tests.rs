@@ -135,6 +135,34 @@ fn a_zoom_gets_longer_and_shorter_and_stays_until_the_clip_ends_without_time_to_
 }
 
 #[test]
+fn both_halves_of_a_cut_move_belong_to_the_zoom() {
+    let start = desk((1920, 1080), json!({}));
+    let now = zoomed(&start, 30.0, part(1200.0, 700.0, 640.0));
+    let halves = |at: f64| {
+        let split = json!([{ "op": "split_item", "item": "c", "at": at, "newId": "d" }]);
+        let ops = Vec::<Op>::from_value(split).unwrap();
+        let cut = Desk::new(now.draft(&ops).unwrap());
+        let items = &cut.project().tracks[0].items;
+        let zooms = items.iter().map(|item| cut.zooms(item).into_iter());
+        zooms
+            .map(|zooms| {
+                zooms
+                    .map(|it| (it.from, it.until, it.to))
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        halves(40.0),
+        [vec![(30.0, 40.0, 40.0)], vec![(0.0, 86.0, 107.0)]]
+    );
+    assert_eq!(
+        halves(140.0),
+        [vec![(30.0, 126.0, 140.0)], vec![(0.0, 0.0, 7.0)]]
+    );
+}
+
+#[test]
 fn what_the_clip_did_before_stays_around_a_zoom() {
     let keys = json!([
         { "frame": 0, "scale": 1, "opacity": 0 },

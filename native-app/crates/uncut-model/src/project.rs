@@ -199,6 +199,8 @@ json_struct! { MadeFor {
     /// The print of what it got in its place. Only true while the item still has that.
     got: String = "got",
     ;
+    /// What it got, under the same names. After a change it tells what is still as it was given.
+    gave: Object = "gave",
 } }
 
 json_struct! { SpeedSpan {

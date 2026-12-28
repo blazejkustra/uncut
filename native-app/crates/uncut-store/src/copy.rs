@@ -39,6 +39,9 @@ pub struct CopyFormat {
     pub height: f64,
 }
 
+/// What of a project's name its copy keeps.
+type BaseOf = fn(&str) -> &str;
+
 struct Place {
     folder: PathBuf,
     name: String,
@@ -52,7 +55,7 @@ impl Projects {
         format: &CopyFormat,
     ) -> Result<OpenProject, ProjectError> {
         let suffix = format!(" {}", in_a_name(&format.label));
-        let place = self.copy_folder(from.folder(), from.text(), &suffix, |folder| {
+        let place = self.copy_folder(from.folder(), from.text(), (without_shape, &suffix), |folder| {
             let mut change = AgentChange::new(DEFAULT_AGENT_ID);
             let note = copy_note(&from.project().name, format);
             change.fields = vec![(AgentField::PendingNote, Some(note))];
@@ -69,7 +72,8 @@ impl Projects {
     pub fn duplicate(&self, folder: &Path) -> Result<PathBuf, ProjectError> {
         let folder = real_folder(folder, "The project folder")?;
         self.read(&folder)?;
-        let copy = self.copy_folder(&folder, &read_text(&folder)?, " copy", |_| Ok(()))?;
+        let named = (str::trim as BaseOf, " copy");
+        let copy = self.copy_folder(&folder, &read_text(&folder)?, named, |_| Ok(()))?;
         let name = self.read(&copy)?.project.name.clone();
         self.recents().touch(&copy, &name);
         Ok(copy)
@@ -79,14 +83,14 @@ impl Projects {
         &self,
         from: &Path,
         text: &str,
-        suffix: &str,
+        (base_of, suffix): (BaseOf, &str),
         finish: impl FnOnce(&Path) -> io::Result<()>,
     ) -> Result<PathBuf, ProjectError> {
         let failed = |error| ProjectError::io(from, error);
         let project = json::parse(text).map_err(io::Error::other);
         let project = project.map_err(failed)?;
         let name = project["name"].as_str().unwrap_or_default();
-        let place = reserve(from, name, suffix).map_err(failed)?;
+        let place = reserve(from, base_of(name), suffix).map_err(failed)?;
         let made = moved_text(text, from, &place)
             .and_then(|text| {
                 copy_files(from, &place.folder, Path::new(""))?;
@@ -126,6 +130,25 @@ fn as_folder(name: &str) -> String {
     let name = name.replace(is_refused, "-");
     let name = name.trim_matches(|letter: char| letter == '.' || letter.is_whitespace());
     name.to_owned()
+}
+
+/// "Moves" for "Moves 9x16" and "Moves 9x16 2".
+fn without_shape(name: &str) -> &str {
+    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|it| it.is_ascii_digit());
+    let is_shape = |text: &str| {
+        let sides = text.split_once('x');
+        sides.is_some_and(|(width, height)| is_number(width) && is_number(height))
+    };
+    let Some((before, last)) = name.rsplit_once(' ') else {
+        return name;
+    };
+    if is_shape(last) {
+        return without_shape(before);
+    }
+    match before.rsplit_once(' ') {
+        Some((before, shape)) if is_number(last) && is_shape(shape) => without_shape(before),
+        _ => name,
+    }
 }
 
 /// Makes `<name><suffix>.uncut` beside the project, or `<name><suffix> 2.uncut` and so on.
@@ -208,12 +231,22 @@ fn copy_note(name: &str, format: &CopyFormat) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::in_a_name;
+    use super::{in_a_name, without_shape};
 
     #[test]
     fn a_shape_fits_in_a_folder_name() {
         assert_eq!(in_a_name("9:16"), "9x16");
         assert_eq!(in_a_name("Story (9:16)"), "Storyx9x16x");
         assert_eq!(in_a_name("square"), "square");
+    }
+
+    #[test]
+    fn a_new_shape_takes_the_place_of_the_old_one_in_a_name() {
+        for name in ["Moves", "Moves 9x16", "Moves 9x16 2", "Moves 9x16 16x9 2"] {
+            assert_eq!(without_shape(name), "Moves");
+        }
+        for name in ["Trip 2", "9x16", "Phoenix", "Day 4x", "Moves 9x16 copy"] {
+            assert_eq!(without_shape(name), name);
+        }
     }
 }

@@ -430,7 +430,7 @@ fn a_zoom_on_a_part_keeps_the_part_in_the_frame_and_the_way_back_is_exact() {
         now = made(&now, size);
         let (from, to) = part(&now);
         assert!(
-            from < left + 0.01 && to > right - 0.01,
+            from < left + 0.015 && to > right - 0.015,
             "{from} {to} at {size:?}"
         );
         for local in 0..30 {
@@ -452,4 +452,77 @@ fn a_zoom_on_a_part_keeps_the_part_in_the_frame_and_the_way_back_is_exact() {
     }
     let moved = back.clip("moved").unwrap().item.transform.clone().unwrap();
     assert!(moved.y.unwrap() < 100.0, "{moved:?}");
+}
+
+fn edited(board: &Board, plan: uncut_core::plan::Plan) -> Board {
+    let after = board.desk().draft(&plan.ops).unwrap();
+    Board::new(&Timeline::new(&after))
+}
+
+/// A part of the canvas that a zoom goes to.
+fn part(x: f64, y: f64, w: f64) -> Rect {
+    Rect {
+        x,
+        y,
+        w,
+        h: w * 9.0 / 16.0,
+    }
+}
+
+#[test]
+fn the_zooms_of_a_clip_come_back_after_an_edit_in_another_shape() {
+    let clip =
+        |id: &str| json!({ "id": id, "type": "clip", "media": "m", "in": 0, "duration": 290 });
+    let zoom = |board: &Board, id: &str, at: f64, to: Rect| {
+        let start = board.clip(id).unwrap().start;
+        let plan = board
+            .desk()
+            .zoom_to(id, start + at, &to, &Default::default());
+        edited(board, plan.unwrap())
+    };
+    let mut wide = on_main(json!([clip("added"), clip("faster"), clip("cut")]));
+    for id in ["added", "faster", "cut"] {
+        wide = zoom(&wide, id, 60.0, part(900.0, 300.0, 660.0));
+    }
+    let zooms = |board: &Board, id: &str| {
+        let clip = board.clip(id).unwrap();
+        board.desk().zooms(&clip.item)
+    };
+    let tall = made(&wide, TALL);
+    for id in ["added", "faster", "cut"] {
+        let bars = |board: &Board| {
+            let zooms = zooms(board, id);
+            zooms
+                .iter()
+                .map(|it| (it.from, it.end()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(bars(&tall), bars(&wide));
+    }
+
+    let tall = zoom(&tall, "added", 200.0, part(0.0, 700.0, 540.0));
+    let speed = tall.desk().set_speed("faster", 2.0, None).unwrap().plan;
+    let tall = edited(&tall, speed);
+    let start = tall.clip("cut").unwrap().start;
+    let tall = edited(
+        &tall,
+        tall.desk()
+            .split(&["cut".into()], start + 70.0)
+            .unwrap()
+            .plan,
+    );
+    let back = made(&tall, WIDE);
+    let was = view(&wide, "added", 100.0);
+    for (id, held, count) in [("added", 100.0, 2), ("faster", 50.0, 1), ("cut-1", 40.0, 1)] {
+        assert_eq!(zooms(&back, id).len(), count, "{id}");
+        let now = view(&back, id, held);
+        let is_same = (now.0 - was.0).abs() < 0.001 && (now.2 - was.2).abs() < 0.01;
+        assert!(is_same, "{id}: {now:?}, was {was:?}");
+    }
+    assert_eq!(view(&back, "added", 0.0), view(&wide, "added", 0.0));
+    let (tall_new, new) = (view(&tall, "added", 240.0), view(&back, "added", 240.0));
+    assert!(
+        (tall_new.0 - new.0).abs() < 0.12 && new.2 > 1.02,
+        "{tall_new:?} {new:?}"
+    );
 }

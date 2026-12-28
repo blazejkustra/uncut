@@ -1,5 +1,6 @@
 //! The timeline of a sequence as a film of its own, and what is edited in it as an edit of the film.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -8,7 +9,7 @@ use uncut_model::{
     EditSequence, Frame, Id, Item, Op, Project, Sequence, Track, TrackKind, sequence_timeline,
 };
 
-use crate::arrange::with_links;
+use crate::arrange::{all_items, try_ops, try_with_links, with_links};
 use crate::edit::{ended_at, fields_ending_at};
 
 const OF_THE_FILM: &str = "That belongs to the whole film. Go back to it first.";
@@ -38,6 +39,63 @@ pub fn inner_film(project: &Project, sequence: &Sequence) -> Project {
         opened.tracks.extend(tracks_for_scene_ids(project));
     }
     inner
+}
+
+/// One edit of a film and of its sequences, planned timeline by timeline. Each is planned on the
+/// film as the ones before it leave it, so that no new id is made twice.
+pub(crate) struct Levels {
+    film: Arc<Project>,
+    ops: Vec<Op>,
+}
+
+impl Levels {
+    pub fn new(film: &Arc<Project>) -> Self {
+        Self {
+            film: Arc::clone(film),
+            ops: Vec::new(),
+        }
+    }
+
+    /// The film's own timeline, or that of a sequence.
+    pub fn timeline(&self, sequence: Option<&str>) -> Option<Arc<Project>> {
+        match sequence {
+            Some(id) => Some(Arc::new(inner_film(&self.film, self.film.sequence(id)?))),
+            None => Some(Arc::clone(&self.film)),
+        }
+    }
+
+    /// Adds what is planned for one timeline. The edit stays as it is when that can't be made.
+    pub fn add(&mut self, sequence: Option<&str>, ops: Vec<Op>) -> Result<(), String> {
+        if ops.is_empty() {
+            return Ok(());
+        }
+        let (after, ops) = match sequence {
+            Some(id) => {
+                let timeline = self.timeline(sequence).ok_or(OF_THE_FILM)?;
+                let ops = with_links(&timeline, &ops)?;
+                try_ops(&timeline, &ops)?;
+                let ops = vec![EditSequence::new(id.to_owned(), ops).into()];
+                (try_ops(&self.film, &ops)?, ops)
+            }
+            None => (try_with_links(&self.film, &ops)??, ops),
+        };
+        if let Some(id) = id_used_twice(&after) {
+            return Err(format!("id \"{id}\" is used more than once"));
+        }
+        self.film = after;
+        self.ops.extend(ops);
+        Ok(())
+    }
+
+    pub fn into_ops(self) -> Vec<Op> {
+        self.ops
+    }
+}
+
+fn id_used_twice(film: &Project) -> Option<&Id> {
+    let mut seen = HashSet::new();
+    let mut ids = all_items(film).map(|item| &item.id);
+    ids.find(|id| !seen.insert(*id))
 }
 
 /// Empty tracks with the ids of the scenes, as a sequence has none itself.

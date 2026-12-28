@@ -20,6 +20,9 @@ pub(super) fn place_frames(keys: &[Keyframe]) -> Vec<Frame> {
     frames
 }
 
+/// Keys so close to each other are one move: a cut leaves a key on each frame of the one it parts.
+const ONE_MOVE: f64 = 3.0;
+
 /// The clip stays where it is from one frame to another.
 struct Stay {
     from: Frame,
@@ -49,6 +52,44 @@ fn stays(frames: &[Frame], duration: Frame, look: impl Fn(Frame) -> View) -> Vec
     stays
 }
 
+/// The stay at which a move that arrives at or leaves another one begins or ends, before or after.
+fn end_of_move(stays: &[Stay], index: usize, is_before: bool) -> Option<usize> {
+    let next = |index: usize| match is_before {
+        true => index.checked_sub(1),
+        false => Some(index + 1).filter(|next| *next < stays.len()),
+    };
+    let mut end = next(index)?;
+    let grows = stays[end].view.scale > stays[index].view.scale;
+    while let Some(further) = next(end) {
+        let (now, then) = (&stays[end], &stays[further]);
+        let gap = f64::max(now.from - then.until, then.from - now.until);
+        let is_passing = now.until - now.from < 1.0 && gap <= ONE_MOVE;
+        let goes_on = match grows {
+            true => then.view.scale >= now.view.scale,
+            false => then.view.scale <= now.view.scale,
+        };
+        if !is_passing || !goes_on {
+            break;
+        }
+        end = further;
+    }
+    Some(end)
+}
+
+/// Whether a cut parted the move of a zoom at this stay, which is the first or the last.
+fn is_parted(stays: &[Stay], index: usize) -> bool {
+    let beside = match index {
+        0 => stays.get(1),
+        _ if index + 1 == stays.len() => stays.get(index - 1),
+        _ => None,
+    };
+    beside.is_some_and(|beside| {
+        let stay = &stays[index];
+        let gap = f64::max(stay.from - beside.until, beside.from - stay.until);
+        gap <= ONE_MOVE && beside.view.scale < stay.view.scale
+    })
+}
+
 /// `own` is the scale of the clip without keys.
 pub(super) fn zooms_in(
     keys: &[Keyframe],
@@ -58,18 +99,23 @@ pub(super) fn zooms_in(
 ) -> Vec<Zoom> {
     let stays = stays(&place_frames(keys), row.duration, look);
     let base = stays.iter().map(|stay| stay.view.scale).fold(own, f64::min);
-    let is_zoom =
-        |stay: &Stay| stay.view.scale > base * LEAST_GROWTH && stay.until - stay.from >= row.least;
+    let is_zoom = |index: usize| {
+        let stay = &stays[index];
+        let is_held = stay.until - stay.from >= row.least;
+        stay.view.scale > base * LEAST_GROWTH && (is_held || is_parted(&stays, index))
+    };
     let ease_at = |frame: Frame| {
         let mut keys = keys.iter().rev();
         let key = keys.find(|key| key.frame == frame && KeyProperty::Scale.of(key).is_some());
         key.and_then(|key| key.ease).unwrap_or(KeyEase::Linear)
     };
-    let zoom_of = |(index, stay): (usize, &Stay)| {
-        let before = index.checked_sub(1).map(|index| &stays[index]);
-        let after = stays.get(index + 1);
-        let to = after.map_or(stay.until, |after| after.from);
+    let zoom_of = |index: usize| {
+        let stay = &stays[index];
+        let before = end_of_move(&stays, index, true).map(|index| &stays[index]);
+        let after = end_of_move(&stays, index, false);
         let is_touching = after.is_some_and(is_zoom);
+        let after = after.map(|index| &stays[index]);
+        let to = after.map_or(stay.until, |after| after.from);
         Zoom {
             from: before.map_or(stay.from, |before| before.until),
             held: stay.from,
@@ -86,7 +132,7 @@ pub(super) fn zooms_in(
             },
         }
     };
-    let zooms = stays.iter().enumerate().filter(|(_, stay)| is_zoom(stay));
+    let zooms = (0..stays.len()).filter(|index| is_zoom(*index));
     zooms.map(zoom_of).collect()
 }
 
@@ -102,7 +148,8 @@ pub(super) fn rest_of(
             .any(|zoom| zoom.held <= frame && frame <= zoom.until)
     };
     let frames = place_frames(keys).into_iter();
-    frames.filter(|frame| !is_held(*frame)).map(look).next()
+    let views = frames.filter(|frame| !is_held(*frame)).map(look);
+    views.min_by(|one, other| one.scale.total_cmp(&other.scale))
 }
 
 /// The keys without those that make these zooms.

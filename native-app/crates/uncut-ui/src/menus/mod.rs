@@ -17,7 +17,7 @@ use gpui::{App, Pixels, Point, SharedString, Window};
 use uncut_core::plan::SoundToUse;
 use uncut_model::{Item as Clipped, ItemType, Media, MediaKind};
 
-pub use self::acts::{Act, Key};
+pub use self::acts::{Act, Does, Key};
 pub use self::cuts::cut_menu;
 pub use self::field::{ask as ask_word, ask_new as ask_name_of_new};
 pub use self::on::On;
@@ -25,8 +25,8 @@ pub use self::places::{
     lane_menu, media_menu, note_menu, picture_menu, ruler_menu, section_menu, track_menu,
 };
 pub use self::steps::{
-    Ask, add_chips, ask_panel, leave_sequence, open_library, open_panel, open_sequence,
-    seek_in_film, show_media,
+    Ask, Why, add_chips, ask_panel, leave_sequence, needs_film, open_library, open_panel,
+    open_sequence, seek_in_film, show_media,
 };
 pub use self::text::{copy_text_or_clips, open_text_menu};
 use crate::desk::Models;

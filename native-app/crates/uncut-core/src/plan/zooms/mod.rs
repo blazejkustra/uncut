@@ -26,6 +26,7 @@ const SHORT_HOLD: f64 = 1.0;
 const LEAST_HOLD: f64 = 0.2;
 
 const NOT_A_CLIP: &str = "Select a video or a picture to zoom to a part of it.";
+const A_SEQUENCE: &str = "A sequence can't zoom. Open it and zoom a clip in it.";
 const ALL_OF_IT: &str = "That is the whole picture. Draw a smaller part to zoom to it.";
 const ZOOM_GONE: &str = "That zoom isn't there any more.";
 
@@ -161,6 +162,9 @@ struct Zooming<'a> {
 impl<'a> Zooming<'a> {
     fn of(desk: &'a Desk, item: &str) -> Result<Self, String> {
         let spot = desk.find(item).ok_or(GONE)?;
+        if spot.item.sequence.is_some() {
+            return Err(A_SEQUENCE.into());
+        }
         let media = desk.media_of(spot.item);
         let media = media.filter(|media| media.kind != MediaKind::Audio);
         let media = media.filter(|_| spot.item.item_type == ItemType::Clip);

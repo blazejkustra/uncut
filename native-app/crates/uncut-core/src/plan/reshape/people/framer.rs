@@ -1,7 +1,7 @@
 //! Frames the shots of a film, and cuts a clip in which several shots of its video follow each
 //! other where the next one needs another part of the picture.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use uncut_model::{Frame, Id, ItemType, Op, Project};
@@ -16,11 +16,18 @@ use crate::plan::reshape::memory::{Origin, reframed};
 use crate::plan::shot_changes::{Pieces, cut_into};
 
 pub(super) struct Framer<'a> {
-    before: Size,
-    seen: &'a SeenInMedia,
-    taken: HashSet<Id>,
-    /// How many shots were framed.
+    pub before: Size,
+    pub seen: &'a SeenInMedia,
+}
+
+/// What frames the shots of a timeline.
+#[derive(Default)]
+pub(super) struct Framed {
+    pub ops: Vec<Op>,
+    /// How many shots get another crop.
     pub count: usize,
+    /// False when the shots can't be cut together.
+    pub is_whole: bool,
 }
 
 /// A clip that nobody framed by hand.
@@ -45,27 +52,20 @@ struct Cut {
     origins: HashMap<Id, Origin>,
 }
 
-impl<'a> Framer<'a> {
-    pub fn new(project: &Project, before: Size, seen: &'a SeenInMedia) -> Self {
-        Self {
-            before,
-            seen,
-            taken: taken_ids(project),
-            count: 0,
-        }
-    }
-
-    pub fn ops_of(&mut self, timeline: Arc<Project>) -> Vec<Op> {
-        self.framed(&Desk::new(timeline)).unwrap_or_default()
+impl Framer<'_> {
+    /// The shots of a timeline, or only one of them.
+    pub fn framed(&self, desk: &Desk, only: Option<&str>) -> Framed {
+        let mut shots = shots(desk, self.before);
+        shots.retain(|shot| only.is_none_or(|only| shot.spot.item.id == only));
+        self.framed_together(desk, &shots).unwrap_or_default()
     }
 
     /// Every shot by itself first, to find its crop. Then only the cuts between two crops stay.
-    fn framed(&mut self, desk: &Desk) -> Option<Vec<Op>> {
-        let shots = shots(desk, self.before);
+    fn framed_together(&self, desk: &Desk, shots: &[Shot]) -> Option<Framed> {
         let wholes: Vec<Whole> = shots.iter().map(|shot| self.whole(desk, shot)).collect();
-        let made = made_project(desk, &shots);
+        let made = made_project(desk, shots);
         let changes = wholes.iter().map(|whole| whole.changes.clone()).collect();
-        let all = Cut::new(desk, &made, &wholes, changes, &mut self.taken.clone())?;
+        let all = Cut::new(desk, &made, &wholes, changes)?;
         let mut crops = self.crops_in(&all);
         let views = wholes.iter().zip(&all.ids);
         let views: Vec<Vec<View>> = views
@@ -76,19 +76,23 @@ impl<'a> Framer<'a> {
             let later = views.iter().skip(1);
             later.map(|view| view.from).collect()
         });
-        let cut = Cut::new(desk, &made, &wholes, cuts.collect(), &mut self.taken)?;
-        let mut ops = cut.ops.clone();
+        let cut = Cut::new(desk, &made, &wholes, cuts.collect())?;
+        let mut framed = Framed {
+            ops: cut.ops.clone(),
+            count: 0,
+            is_whole: true,
+        };
         for (ids, views) in cut.ids.iter().zip(views) {
             let is_whole = ids.len() == 1;
             for (id, view) in ids.iter().zip(views) {
                 if view.crop.is_some() || !is_whole {
                     let op = cut.op_of(id, view.crop.as_ref());
-                    self.count += usize::from(op.is_some() && view.crop.is_some());
-                    ops.extend(op);
+                    framed.count += usize::from(op.is_some() && view.crop.is_some());
+                    framed.ops.extend(op);
                 }
             }
         }
-        Some(ops)
+        Some(framed)
     }
 
     fn whole(&self, desk: &Desk, shot: &Shot) -> Whole {
@@ -169,11 +173,11 @@ impl Cut {
         made: &Arc<Project>,
         wholes: &[Whole],
         cuts: Vec<Vec<Frame>>,
-        taken: &mut HashSet<Id>,
     ) -> Option<Self> {
+        let mut taken = taken_ids(desk.project());
         let (mut ops, mut ids) = (Vec::new(), Vec::with_capacity(wholes.len()));
         for (whole, cuts) in wholes.iter().zip(&cuts) {
-            let pieces: Pieces = cut_into(&whole.id, cuts, taken);
+            let pieces: Pieces = cut_into(&whole.id, cuts, &mut taken);
             ops.extend(pieces.ops);
             ids.push(pieces.ids);
         }

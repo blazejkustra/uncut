@@ -12,8 +12,9 @@ use uncut_model::{
 
 use super::desk::Desk;
 use super::labels::item_name;
+use super::reshape::{TextRuler, fit_items};
 use super::{Copied, Pasted, Plan, Planned};
-use crate::arrange::{taken_ids, unique_id, without_number};
+use crate::arrange::{moved_keys, taken_ids, unique_id, without_number};
 use crate::text::{has_shipped_fonts, name_shipped_font};
 
 /// The project that items were copied from, as it was then.
@@ -31,14 +32,15 @@ pub struct PastedAcross {
 }
 
 impl Desk {
-    /// Pastes what this project can take, with the media and the colour tables that it lacks.
-    /// `folder` is this project's own.
+    /// Pastes what this project can take, with the media and the colour tables that it lacks. In a
+    /// film of another shape the items are fitted as in a new format. `folder` is this project's own.
     pub fn paste_from(
         &self,
         origin: &Origin,
         copied: &[Copied],
         folder: &Path,
         frame: Frame,
+        ruler: &mut dyn TextRuler,
     ) -> Planned<PastedAcross> {
         let mut carrier = Carrier::new(self, origin, folder);
         let carried = copied.iter().map(|copy| (copy, carrier.carry(copy)));
@@ -69,7 +71,14 @@ impl Desk {
         }
         let with_kept = Desk::new(self.draft(&ops)?);
         let mut pasted = with_kept.paste(&kept, frame)?;
+        let made = with_kept.draft(&pasted.plan.ops)?;
         ops.append(&mut pasted.plan.ops);
+        ops.extend(fit_items(
+            &made,
+            &origin.project.canvas,
+            &pasted.items,
+            ruler,
+        ));
         pasted.plan.ops = ops;
         Ok(PastedAcross { pasted, left_out })
     }
@@ -302,8 +311,7 @@ fn retime(item: &mut Item, rate: f64) {
         .flat_map(|slots| slots.values_mut())
         .for_each(lasts);
     if let Some(keys) = &mut item.keys {
-        keys.iter_mut().for_each(|key| scale(&mut key.frame));
-        keys.dedup_by_key(|key| key.frame);
+        *keys = moved_keys(keys, |frame| (frame * rate).floor());
     }
     if let Some(keys) = &mut item.speed_keys {
         keys.iter_mut().for_each(|key| scale(&mut key.frame));
@@ -320,6 +328,21 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::Timeline;
+    use crate::clip_box::Rect;
+    use crate::plan::{NewSize, resize_canvas};
+
+    struct NoFonts;
+
+    impl TextRuler for NoFonts {
+        fn area(&mut self, _: &Timeline, _: f64, _: &str) -> Option<Rect> {
+            None
+        }
+
+        fn whole_words_size(&mut self, _: &Timeline, _: &str) -> Option<f64> {
+            None
+        }
+    }
 
     fn project(fps: u32, media: Value, items: Value) -> Arc<Project> {
         let project = json!({
@@ -360,7 +383,7 @@ mod tests {
     fn paste_all(origin: &Origin, into: &Desk, folder: &str) -> (PastedAcross, Arc<Project>) {
         let ids = ["words", "panel", "a", "b"].map(str::to_owned);
         let copied = Desk::new(Arc::clone(&origin.project)).copy(&ids);
-        let across = into.paste_from(origin, &copied, Path::new(folder), 0.0);
+        let across = into.paste_from(origin, &copied, Path::new(folder), 0.0, &mut NoFonts);
         let across = across.unwrap();
         let after = into.draft(&across.pasted.plan.ops).unwrap();
         (across, after)
@@ -395,5 +418,45 @@ mod tests {
         assert!(across.left_out.is_empty());
         assert_eq!(after.media.len(), 2);
         assert_eq!(after.main_track().unwrap().items.len(), 4);
+    }
+
+    #[test]
+    fn a_clip_framed_for_another_shape_is_fitted_to_the_film_it_goes_into() {
+        let clip = json!({ "id": "b", "type": "clip", "media": "sea", "duration": 90 });
+        let mut media = film("sea", "/footage/sea.mp4");
+        media["probe"]["width"] = json!(1920);
+        media["probe"]["height"] = json!(1080);
+        let wide = Desk::new(project(30, json!([media]), json!([[], [clip], []])));
+        let size = NewSize {
+            width: 1080.0,
+            height: 1920.0,
+            keeps_places: false,
+        };
+        let ops = resize_canvas(wide.project(), size, &mut NoFonts).ops;
+        let tall = Desk::new(wide.draft(&ops).unwrap());
+        let own_box = json!([{ "op": "update_item", "item": "b", "set": { "madeFor": null,
+            "transform": { "x": -1500, "y": 0, "w": 3413.33, "h": 1920, "fit": "cover" } } }]);
+        let framed = tall.draft(&Vec::<Op>::from_value(own_box).unwrap());
+        let paste = |project: &Arc<Project>, into: &Desk| {
+            let copied = Desk::new(Arc::clone(project)).copy(&["b".to_owned()]);
+            let origin = Origin {
+                project: Arc::clone(project),
+                folder: "/movies/Tall.uncut".into(),
+            };
+            let folder = Path::new("/movies/Wide.uncut");
+            let across = into.paste_from(&origin, &copied, folder, 90.0, &mut NoFonts);
+            let after = into.draft(&across.unwrap().pasted.plan.ops).unwrap();
+            let track = after.main_track().unwrap().clone();
+            assert_eq!(track.items.len(), 2);
+            Item::clone(&track.items[1])
+        };
+        let framed = paste(&framed.unwrap(), &wide).transform.unwrap();
+        assert_eq!((framed.x, framed.w), (Some(0.0), Some(1920.0)));
+        let back = paste(tall.project(), &wide);
+        assert_eq!((back.transform, back.made_for), (None, None));
+        let there = paste(wide.project(), &tall);
+        let resized = &tall.project().main_track().unwrap().items[0];
+        assert_eq!(there.transform, resized.transform);
+        assert!(there.made_for.is_some());
     }
 }

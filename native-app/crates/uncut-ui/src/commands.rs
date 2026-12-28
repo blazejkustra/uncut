@@ -8,7 +8,7 @@ use uncut_model::Id;
 
 use crate::desk::Models;
 use crate::keymap::Command;
-use crate::menus::{Act, Key, On, add_chips};
+use crate::menus::{Act, Does, Key, On, add_chips};
 use crate::settings::{Page, open_settings};
 use crate::shell::{draw_zoom, words_chip};
 use crate::stage::{PickedKey, Tool};
@@ -73,10 +73,19 @@ pub fn act(act: Act, models: &Models, window: &mut Window, cx: &mut App) {
     act.run(&on, models, window, cx);
 }
 
-/// An act of the menu bar. One with a key of its own does what the key does.
+/// An act of the menu bar. One with a key of its own does what the key does, and a step without any
+/// says why it can't be done.
 pub fn from_menu_bar(it: Act, models: &Models, window: &mut Window, cx: &mut App) {
     match it.row().key {
         Key::Of(command) => run(command, models, window, cx),
+        Key::None if matches!(it.row().does, Does::Step(..)) => {
+            match it.obstacle(&On::here(models, cx), models, cx) {
+                Some(why) => models
+                    .session
+                    .update(cx, |_, cx| Session::say(why, window, cx)),
+                None => act(it, models, window, cx),
+            }
+        }
         _ => act(it, models, window, cx),
     }
 }

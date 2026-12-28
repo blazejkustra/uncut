@@ -278,7 +278,7 @@ fn what_is_nested_and_locked_goes_along() {
     let film = Arc::new(Project::from_value(film).unwrap());
     let now = kept(&film, TALL, &seen(|_| vec![0.3]));
     let sequence = &now.sequences.as_ref().unwrap()[0];
-    let nested = sequence_timeline(&now, sequence);
+    let nested = inner_film(&now, sequence);
     assert!((0.4..0.6).contains(&place(&nested, "deep", 0.3, 0.0)));
     assert_eq!(nested.tracks[0].locked, Some(true));
     assert_eq!(shaped(&now, WIDE).sequences, film.sequences);
@@ -399,4 +399,86 @@ fn people_far_away_count_when_nobody_nearer_is_there() {
     assert!((0.4..0.6).contains(&alone), "{alone}");
     let beside = place(&with_far(vec![0.3]), "hill", 0.3, 0.0);
     assert!((0.4..0.6).contains(&beside), "{beside}");
+}
+
+#[test]
+fn a_shot_with_a_zoom_on_a_part_is_framed_for_the_person_around_the_zoom() {
+    let zoom = json!({ "transform": { "scaleBox": true }, "keys": [
+        { "frame": 90, "scale": 1, "x": 0, "y": 0, "ease": "inOut" },
+        { "frame": 110, "scale": 3, "x": 1700, "y": 800, "ease": "inOut" },
+        { "frame": 180, "scale": 3, "x": 1700, "y": 800, "ease": "inOut" },
+        { "frame": 200, "scale": 1, "x": 0, "y": 0 },
+    ] });
+    let film = film(json!([with(piece("talk", 0, 300), zoom)]));
+    let plain = shaped(&film, TALL);
+    let halves = |project: &Arc<Project>, at: f64| {
+        let split = json!([{ "op": "split_item", "item": "talk", "at": at, "newId": "talk-1" }]);
+        made(project, &Vec::<Op>::from_value(split).unwrap())
+    };
+    let person = seen(|_| vec![0.8]);
+    let now = kept(&film, TALL, &person);
+    for frame in [0.0, 90.0, 200.0, 299.0] {
+        let at = place(&now, "talk", 0.8, frame);
+        assert!((0.4..0.6).contains(&at), "{frame}: {at}");
+    }
+    let part = |project: &Project, frame| place(project, "talk", 0.2, frame);
+    assert!((part(&now, 150.0) - part(&plain, 150.0)).abs() < 0.001);
+    assert_eq!(shaped(&now, WIDE).tracks, film.tracks);
+
+    let cut = kept(&halves(&film, 100.0), TALL, &person);
+    let at = |frame: f64| match frame < 100.0 {
+        true => place(&cut, "talk", 0.5, frame),
+        false => place(&cut, "talk-1", 0.5, frame - 100.0),
+    };
+    for frame in 1..300 {
+        let step = at(f64::from(frame)) - at(f64::from(frame - 1));
+        assert!(step.abs() < 0.4, "{frame}: {step}");
+    }
+    for frame in [0.0, 90.0, 150.0, 200.0] {
+        assert!((at(frame) - place(&now, "talk", 0.5, frame)).abs() < 0.01);
+    }
+}
+
+/// Two talks with their sound, one of them in a sequence. The film has the ids that the sound of the
+/// other gets first when it is cut.
+fn film_with_a_sequence() -> Arc<Project> {
+    let linked = |id: &str, link: &str| with(piece(id, 0, 300), json!({ "link": link }));
+    let sound = |id: &str, link: &str| {
+        json!({ "id": id, "type": "audio", "media": "take", "start": 0, "duration": 300,
+            "link": link })
+    };
+    let lane = |id: &str, items: Value| json!({ "id": id, "kind": "audio", "name": "Sound", "items": items });
+    let mut film = (*film(json!([linked("talk", "l"), linked("talk-1", "m")])))
+        .clone()
+        .to_value();
+    let mut inside = film["tracks"][0].clone();
+    inside["id"] = "inside".into();
+    inside["items"] = json!([linked("deep", "k")]);
+    let sounds = json!([
+        sound("s", "l"),
+        with(sound("s-1", "m"), json!({ "start": 300 }))
+    ]);
+    film["tracks"]
+        .as_array_mut()
+        .unwrap()
+        .push(lane("sound", sounds));
+    let nested = lane("nested", json!([sound("s-2", "k")]));
+    film["sequences"] = json!([{ "id": "q", "name": "Part", "tracks": [inside, nested] }]);
+    Arc::new(Project::from_value(film).unwrap())
+}
+
+#[test]
+fn a_cut_shot_with_sound_in_a_sequence_gets_ids_that_the_film_does_not_have() {
+    let film = film_with_a_sequence();
+    let now = kept(&film, TALL, &edited());
+    let sequence = &now.sequences.as_ref().unwrap()[0];
+    for tracks in [&now.tracks, &sequence.tracks] {
+        assert!(tracks.iter().all(|track| track.items.len() % 4 == 0));
+        assert!(tracks.iter().all(|track| track.items.len() >= 4));
+    }
+    let ids: Vec<&String> = crate::arrange::all_items(&now)
+        .map(|item| &item.id)
+        .collect();
+    let once: std::collections::HashSet<_> = ids.iter().collect();
+    assert_eq!(ids.len(), once.len(), "{ids:?}");
 }

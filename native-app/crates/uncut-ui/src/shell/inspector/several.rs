@@ -99,7 +99,7 @@ impl Items<'_> {
         match seen.asked(self.lead.id()) {
             Some(told) => rows.extend(self.under_way(&told)),
             None => {
-                rows.extend(self.behind_person());
+                rows.extend(self.behind_person(cx));
                 rows.extend(self.by_sound(cx));
             }
         }
@@ -108,7 +108,7 @@ impl Items<'_> {
     }
 
     /// Texts go behind whoever is in the clip under them, all with one edit.
-    pub fn behind_person(&self) -> Vec<AnyElement> {
+    pub fn behind_person(&self, cx: &App) -> Vec<AnyElement> {
         let clips = self.ids.iter().filter_map(|id| self.board.clip(id));
         let mut kinds = clips.map(|clip| clip.item.item_type);
         if !kinds.all(|kind| kind == ItemType::Text) {
@@ -120,7 +120,7 @@ impl Items<'_> {
         let texts: Vec<Id> = [first.clone()].into_iter().chain(others).collect();
         let seen = self.models.seen.clone();
         let button = Button::secondary("behind-subject", "Put behind the person")
-            .disabled(self.locked.clone().or(why))
+            .disabled(self.why_not_followed(why, cx))
             .on_press(move |_, _, cx| {
                 seen.update(cx, |seen, cx| seen.put_behind(texts.clone(), cx));
             });

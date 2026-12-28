@@ -16,6 +16,7 @@ use std::sync::Arc;
 use uncut_model::timeline::timeline_problems;
 use uncut_model::{Id, Item, Op, Project, Track};
 
+pub(crate) use self::retime::moved_keys;
 pub use follow::{link_lines, with_links};
 pub(crate) use follow::{named_item, refusal, solo_items, try_with_links, without_number};
 pub use gaps::{Placement, gap_ops, shift_main_items};

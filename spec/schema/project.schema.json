@@ -166,12 +166,13 @@
       "type": "object",
       "required": ["width", "height", "was", "got"],
       "additionalProperties": false,
-      "description": "Written by the app when an item goes along with a new shape of the film: the canvas it was made for and what it had there (null where it had nothing), so that the way back is exact. Only true while the print in got is that of what the item has now.",
+      "description": "Written by the app when an item goes along with a new shape of the film: the canvas it was made for and what it had there (null where it had nothing), so that the way back is exact. While the print in got is that of what the item has now, all of it is true. After a change, what is still as in gave is.",
       "properties": {
         "width": { "type": "number", "exclusiveMinimum": 0 },
         "height": { "type": "number", "exclusiveMinimum": 0 },
         "was": { "type": "object" },
-        "got": { "type": "string" }
+        "got": { "type": "string" },
+        "gave": { "type": "object" }
       }
     },
     "speedSpan": {

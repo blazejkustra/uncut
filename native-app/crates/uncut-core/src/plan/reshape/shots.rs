@@ -22,6 +22,8 @@ const TILTED: f64 = 0.9;
 
 /// A zoom this large looks at a part of the picture, and a smaller one only comes closer.
 pub(super) const PART: f64 = 1.35;
+/// A zoom comes at least this much closer in the new shape, so that it stays a zoom.
+const STILL_A_ZOOM: f64 = 1.025;
 
 type Pair = (f64, f64);
 
@@ -197,11 +199,12 @@ struct Loose {
 }
 
 impl Loose {
-    /// The picture still covers the canvas, and is no smaller than without the zoom.
-    fn share(&self, zoom: &Zoom, now: &Moment) -> f64 {
+    /// The picture still covers the canvas, and is a little larger than without the zoom. A move
+    /// comes from there.
+    fn share(&self, growth: f64, now: &Moment) -> f64 {
         let across = self.view.0 / (now.reach.w * self.growth);
         let down = self.view.1 / (now.reach.h * self.growth);
-        let least = across.max(down).max(1.0 / zoom.growth);
+        let least = across.max(down).max(STILL_A_ZOOM / growth);
         self.contained.max(least).min(1.0)
     }
 
@@ -214,11 +217,12 @@ impl Loose {
         }
         let mut keys = keys_of(&clip.item).to_vec();
         for key in &mut keys {
-            let held = |zoom: &&Zoom| zoom.held <= key.frame && key.frame <= zoom.until;
-            let zoom = zooms.iter().find(held);
+            let around = |zoom: &&Zoom| zoom.from <= key.frame && key.frame <= zoom.to;
+            let zoom = zooms.iter().find(around);
             let now = moments.iter().find(|it| it.frame == key.frame);
             if let (Some(zoom), Some(now), Some(scale)) = (zoom, now, key.scale) {
-                key.scale = Some(scale * self.share(zoom, now));
+                let growth = scale / (zoom.view.scale / zoom.growth);
+                key.scale = Some(scale * self.share(growth, now));
             }
         }
         for now in moments {

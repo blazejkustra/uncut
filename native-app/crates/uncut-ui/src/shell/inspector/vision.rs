@@ -13,6 +13,7 @@ use uncut_protocol::FoundFace;
 use super::rows::{Items, note};
 use super::section::Section;
 use crate::desk::Models;
+use crate::menus::{Why, needs_film};
 use crate::number::clock;
 use crate::parts::{Button, Notice, Select, Switch, words};
 use crate::seen::{FACE_BLUR, Picking, Told, looked_for};
@@ -131,7 +132,7 @@ impl Items<'_> {
         let why = self.board.desk().to_see(&look).err();
         let seen = self.models.seen.clone();
         let button = Button::secondary("reframe", "Reframe to follow the subject")
-            .disabled(self.locked.clone().or(why))
+            .disabled(self.why_not_followed(why, cx))
             .on_press(move |_, _, cx| seen.update(cx, |seen, cx| seen.reframe(&id, cx)));
         vec![
             note(
@@ -139,6 +140,13 @@ impl Items<'_> {
             ),
             placed(button),
         ]
+    }
+
+    /// Why nothing can be found in the footage for these items, first what holds for all of them.
+    pub fn why_not_followed(&self, why: Option<String>, cx: &App) -> Why {
+        let locked = self.locked.clone().map(Into::into);
+        let of_film = locked.or_else(|| needs_film(self.models, cx));
+        of_film.or_else(|| why.map(Into::into))
     }
 
     fn tracking(&self, cx: &App) -> Vec<AnyElement> {
@@ -155,7 +163,7 @@ impl Items<'_> {
             rows.push(placed(button));
         }
         if self.item().item_type == ItemType::Text {
-            rows.extend(self.behind_person());
+            rows.extend(self.behind_person(cx));
         }
         rows
     }
@@ -229,7 +237,7 @@ impl Items<'_> {
         ));
         let model = self.models.seen.clone();
         let button = Button::secondary("follow-object", "Follow an object")
-            .disabled(self.locked.clone())
+            .disabled(self.why_not_followed(None, cx))
             .on_press(move |_, _, cx| {
                 model.update(cx, |seen, cx| seen.pick(Some(picking.clone()), cx));
             });

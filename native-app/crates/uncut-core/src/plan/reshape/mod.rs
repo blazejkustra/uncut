@@ -1,6 +1,7 @@
 //! A new shape of the canvas, with what lies on it moved and scaled along.
 
 mod memory;
+mod mended;
 mod people;
 mod rest;
 mod shots;
@@ -24,7 +25,7 @@ use self::stage::{Clip, Stage};
 use self::words::with_words;
 use super::Plan;
 use crate::Timeline;
-use crate::clip_box::Rect;
+use crate::clip_box::{Rect, Size};
 
 pub const SIDES: (f64, f64) = (16.0, 8192.0);
 
@@ -192,13 +193,17 @@ pub fn resize_copy(project: &Arc<Project>, size: NewSize, ruler: &mut dyn TextRu
     plan
 }
 
-/// Fits items that were made for the canvas `from` to the one of the project they are in.
+/// Fits items that were made for the canvas `from` to the one of the project they are in. They
+/// remember what they were.
 pub(super) fn fit_items(
     project: &Project,
     from: &Canvas,
     items: &[Id],
     ruler: &mut dyn TextRuler,
 ) -> Vec<Op> {
+    if Size::of_canvas(from) == Size::of_canvas(&project.canvas) {
+        return Vec::new();
+    }
     let mut alone = project.clone();
     alone.canvas = Canvas {
         width: from.width,
@@ -210,7 +215,7 @@ pub(super) fn fit_items(
             .items
             .retain(|item| items.contains(&item.id));
     }
-    let mut ops = reshaped(&Stage::new(Arc::new(alone)), &project.canvas, ruler);
+    let mut ops = resized(&Stage::new(Arc::new(alone)), &project.canvas, ruler);
     ops.retain(|op| matches!(op, Op::UpdateItem(it) if items.contains(&it.item)));
-    ops
+    unlocked(project, ops)
 }

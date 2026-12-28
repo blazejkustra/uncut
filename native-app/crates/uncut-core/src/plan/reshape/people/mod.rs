@@ -4,6 +4,7 @@
 mod crops;
 mod framer;
 mod glide;
+mod parts;
 #[cfg(test)]
 mod tests;
 
@@ -11,18 +12,18 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use uncut_model::{
-    Canvas, EditSequence, Fit, Id, Item, ItemType, Keyframe, Media, MediaKind, Object, Project,
-    Transform, sequence_timeline,
+    Canvas, Fit, Id, Item, ItemType, Keyframe, Media, MediaKind, Object, Project, Transform,
 };
 
 use self::crops::{Crop, Piece};
 use self::framer::Framer;
 use self::glide::glide;
+use self::parts::Parts;
 use super::memory::{Origin, made_as};
 use super::shots::{ALMOST, PART, has_crop};
 use super::unlocked;
-use crate::arrange::with_links;
 use crate::clip_box::{Rect, Size, fitted};
+use crate::inside::{Levels, inner_film};
 use crate::keys::KeyProperty;
 use crate::people::{Person, SeenInMedia, Watched};
 use crate::plan::box_keys::says_something;
@@ -84,29 +85,50 @@ pub fn people_to_find(project: &Arc<Project>, before: Size) -> Footage {
 /// Frames the shots of a film anew for whoever was seen in them. Shots without anybody, and those
 /// that somebody framed by hand, stay as they are.
 pub fn keep_people(project: &Arc<Project>, before: Size, seen: &SeenInMedia) -> Plan {
-    let mut framed = Framer::new(project, before, seen);
-    let ops = framed.ops_of(Arc::clone(project));
-    let mut ops = unlocked(project, ops);
-    for sequence in project.sequences.iter().flatten() {
-        let inside = Arc::new(sequence_timeline(project, sequence));
-        let changed = framed.ops_of(Arc::clone(&inside));
-        let changed = with_links(&inside, &changed).unwrap_or_default();
-        if !changed.is_empty() {
-            let changed = unlocked(&inside, changed);
-            ops.push(EditSequence::new(sequence.id.clone(), changed).into());
-        }
-    }
-    let shots = match framed.count {
+    let framer = Framer { before, seen };
+    let sequences = project.sequences.iter().flatten();
+    let sequences = sequences.map(|sequence| Some(sequence.id.as_str()));
+    let mut levels = Levels::new(project);
+    let count: usize = std::iter::once(None)
+        .chain(sequences)
+        .map(|sequence| frame_timeline(&mut levels, sequence, &framer))
+        .sum();
+    let shots = match count {
         1 => "1 shot".to_owned(),
         count => format!("{count} shots"),
     };
-    Plan::new(ops, format!("Keep people in the picture ({shots})"))
+    let summary = format!("Keep people in the picture ({shots})");
+    Plan::new(levels.into_ops(), summary)
+}
+
+/// Frames all shots of a timeline together. When that can't be made, each that can be by itself.
+fn frame_timeline(levels: &mut Levels, sequence: Option<&str>, framer: &Framer) -> usize {
+    let Some(timeline) = levels.timeline(sequence) else {
+        return 0;
+    };
+    let framed = framer.framed(&Desk::new(Arc::clone(&timeline)), None);
+    let ops = unlocked(&timeline, framed.ops);
+    if framed.is_whole && levels.add(sequence, ops).is_ok() {
+        return framed.count;
+    }
+    let mut count = 0;
+    let items = timeline.tracks.iter().flat_map(|track| &track.items);
+    for item in items {
+        let Some(now) = levels.timeline(sequence) else {
+            break;
+        };
+        let alone = framer.framed(&Desk::new(Arc::clone(&now)), Some(&item.id));
+        if levels.add(sequence, unlocked(&now, alone.ops)).is_ok() {
+            count += alone.count;
+        }
+    }
+    count
 }
 
 /// The film, and each sequence that plays in it.
 fn timelines(project: &Arc<Project>) -> Vec<Arc<Project>> {
     let sequences = project.sequences.iter().flatten();
-    let inside = sequences.map(|sequence| Arc::new(sequence_timeline(project, sequence)));
+    let inside = sequences.map(|sequence| Arc::new(inner_film(project, sequence)));
     std::iter::once(Arc::clone(project)).chain(inside).collect()
 }
 
@@ -125,6 +147,7 @@ struct Shot<'a> {
     near: Pan,
     far: Pan,
     view: (f64, f64),
+    parts: Parts,
 }
 
 fn shots<'a>(desk: &'a Desk, before: Size) -> Vec<Shot<'a>> {
@@ -132,8 +155,20 @@ fn shots<'a>(desk: &'a Desk, before: Size) -> Vec<Shot<'a>> {
         .spots()
         .filter_map(|spot| Shot::made(desk.project(), spot, before))
         .collect();
+    shots.sort_by_key(|shot| (shot.spot.lane, shot.spot.index));
+    for index in 1..shots.len() {
+        let (before, after) = shots.split_at_mut(index);
+        let (one, next) = (&mut before[index - 1], &mut after[0]);
+        if is_right_after(&one.spot, &next.spot) && one.media == next.media {
+            one.parts.go_on_in(&mut next.parts, one.spot.item.duration);
+        }
+    }
     shots.sort_by(|one, other| one.spot.start.total_cmp(&other.spot.start));
     shots
+}
+
+fn is_right_after(one: &Spot, next: &Spot) -> bool {
+    one.lane == next.lane && (one.start + one.item.duration - next.start).abs() < 1.0
 }
 
 impl<'a> Shot<'a> {
@@ -149,8 +184,8 @@ impl<'a> Shot<'a> {
                 size: before,
             },
         };
-        is_free(&origin.item, media, &project.canvas, origin.size)
-            .then(|| Self::of(project, spot, origin))?
+        let canvas = canvas_of(origin.size, &project.canvas);
+        is_free(&origin.item, media, &canvas).then(|| Self::of(project, spot, origin))?
     }
 
     fn of(project: &Project, spot: Spot<'a>, origin: Origin) -> Option<Self> {
@@ -158,9 +193,12 @@ impl<'a> Shot<'a> {
         let media = media_of(project, item)?;
         let picture = Size::of_media(media)?;
         let canvas = Size::of_canvas(&project.canvas);
-        let (least, most) = scales_of(item);
+        let parts = canvas_of(origin.size, &project.canvas);
+        let parts = Parts::of(&origin.item, media, &parts);
+        let (least, most) = scales_of(item, &parts);
         let far = Pan::new(canvas, picture, least)?;
         Some(Self {
+            parts,
             media: media.id.clone(),
             near: Pan::new(canvas, picture, most)?,
             far,
@@ -176,7 +214,7 @@ impl<'a> Shot<'a> {
         watched: &'s Watched,
         before: Option<&Self>,
     ) -> Piece<'s> {
-        let (least, most) = scales_of(self.spot.item);
+        let (least, most) = scales_of(self.spot.item, &self.parts);
         let is_next = |before: &Self| {
             before.spot.lane == self.spot.lane && before.spot.index + 1 == self.spot.index
         };
@@ -188,7 +226,7 @@ impl<'a> Shot<'a> {
             far: self.far.clone(),
             sights: self.sights(project, watched, shot),
             frames: item.duration,
-            can_move: least == most,
+            can_move: least == most && self.parts.is_empty(),
             shot,
             is_next: before.is_some_and(is_next),
         }
@@ -202,8 +240,19 @@ impl<'a> Shot<'a> {
         let is_all = item.loops == Some(true) && watched.starts.is_empty();
         let shown = |sight: &&Sight| is_all || (from <= sight.seconds && sight.seconds <= to);
         let shown: Vec<&Sight> = watched.sights.iter().filter(shown).collect();
+        let zoomed = self.parts.spans.iter();
+        let zoomed: Vec<_> = zoomed
+            .map(|part| [part.from, part.to].map(|at| seconds_seen(project, item, at)))
+            .map(|ends| (ends[0].min(ends[1]), ends[0].max(ends[1])))
+            .collect();
+        let is_zoomed = |sight: &Sight| {
+            let mut zoomed = zoomed.iter();
+            zoomed.any(|(from, to)| (from..=to).contains(&&sight.seconds))
+        };
+        let wide = shown.iter().filter(|sight| !is_zoomed(sight));
+        let wide: Vec<&Sight> = wide.copied().collect();
         if !shown.is_empty() {
-            return shown;
+            return wide;
         }
         let away = |sight: &&Sight| (sight.seconds - from).abs();
         let beside = watched.sights.iter().filter(|sight| {
@@ -218,7 +267,7 @@ impl<'a> Shot<'a> {
     fn framed(&self, project: &Project, crop: &Crop) -> Object {
         let item = self.spot.item;
         match crop {
-            Crop::Rests(middle) => self.with_window(*middle, self.resting_keys(*middle)),
+            Crop::Rests(middle) => self.with_window(*middle, self.resting_keys(project, *middle)),
             Crop::Follows(person) => {
                 let fps = project.canvas.fps;
                 let path = path_of(&self.middles(project, person), &self.near, fps);
@@ -243,18 +292,42 @@ impl<'a> Shot<'a> {
         (0..item.duration as usize).map(middle).collect()
     }
 
-    /// Its zooms stay and look at this part of the picture.
-    fn resting_keys(&self, middle: f64) -> Vec<Keyframe> {
+    /// Its zooms stay and look at this part of the picture. Those on a part keep theirs.
+    fn resting_keys(&self, project: &Project, middle: f64) -> Vec<Keyframe> {
+        let item = self.spot.item;
         let along = self.along();
-        let mut keys = keys_of(self.spot.item).to_vec();
+        let own = keys_of(item);
+        let least = scales_of(item, &self.parts).0;
+        let rest = self.looks_at(project, &without_keys(item), 0.0);
+        let shift =
+            self.far.place_zoomed(self.inside(middle), least) - self.far.place_zoomed(rest, least);
+        let mut keys = own.to_vec();
         for key in &mut keys {
             along.clear(key);
-            if let Some(scale) = key.scale {
-                along.set(key, self.far.place_zoomed(self.inside(middle), scale));
-            }
+            let Some(scale) = key.scale else {
+                continue;
+            };
+            let share = self.parts.share_at(key.frame);
+            let place = match share > 0.0 {
+                true => {
+                    let was = self.looks_at(project, item, key.frame);
+                    self.far.place_zoomed(was, scale) + shift * (1.0 - share)
+                }
+                false => self.far.place_zoomed(self.inside(middle), scale),
+            };
+            along.set(key, hundredths(place));
         }
         keys.retain(says_something);
         keys
+    }
+
+    /// The point of the picture that is in the middle of the canvas along the pan.
+    fn looks_at(&self, project: &Project, item: &Item, frame: f64) -> f64 {
+        let content = item_box(item, media_of(project, item), &project.canvas, frame).content;
+        match self.far.is_across {
+            true => (self.view.0 / 2.0 - content.x) / content.w,
+            false => (self.view.1 / 2.0 - content.y) / content.h,
+        }
     }
 
     fn along(&self) -> KeyProperty {
@@ -302,40 +375,56 @@ impl<'a> Shot<'a> {
     }
 }
 
-/// How large a clip is at least and at most.
-fn scales_of(item: &Item) -> (f64, f64) {
-    let keyed = keys_of(item).iter().filter_map(|key| key.scale);
-    let (least, most) = keyed.fold((f64::MAX, f64::MIN), |(least, most), scale| {
-        (least.min(scale), most.max(scale))
-    });
-    if least <= most {
-        return (least, most);
-    }
-    let scale = item.transform.as_ref().and_then(|it| it.scale);
-    let scale = scale.unwrap_or(1.0);
-    (scale, scale)
-}
-
-/// The whole picture fills a canvas of this size, and nobody chose a part of it.
-fn is_free(item: &Item, media: &Media, canvas: &Canvas, size: Size) -> bool {
-    let canvas = Canvas {
+fn canvas_of(size: Size, now: &Canvas) -> Canvas {
+    Canvas {
         width: size.width,
         height: size.height,
-        ..canvas.clone()
+        ..now.clone()
+    }
+}
+
+fn without_keys(item: &Item) -> Item {
+    Item {
+        keys: None,
+        ..item.clone()
+    }
+}
+
+/// How large a clip is at least and at most, but for its zooms on a part.
+fn scales_of(item: &Item, parts: &Parts) -> (f64, f64) {
+    let scales = |is_out: &dyn Fn(f64) -> bool| -> Vec<f64> {
+        let keys = keys_of(item).iter().filter(|key| !is_out(key.frame));
+        keys.filter_map(|key| key.scale).collect()
     };
-    let (least, most) = scales_of(item);
+    let own = item.transform.as_ref().and_then(|it| it.scale);
+    let least = scales(&|frame| parts.share_at(frame) > 0.0)
+        .into_iter()
+        .reduce(f64::min)
+        .unwrap_or(own.unwrap_or(1.0));
+    let most = scales(&|frame| parts.reach(frame)).into_iter();
+    (least, most.fold(least, f64::max))
+}
+
+/// The whole picture fills the canvas, and nobody chose a part of it but for a while.
+fn is_free(item: &Item, media: &Media, canvas: &Canvas) -> bool {
+    let parts = Parts::of(item, media, canvas);
+    let least = scales_of(item, &parts).0;
+    let shows_rest = parts.leave_some_of(item) && parts.leave_from_rest(item, media, canvas);
+    if least < 0.999 || !shows_rest {
+        return false;
+    }
+    let item = &parts.taken_from(item);
+    let (_, most) = scales_of(item, &Parts::default());
     let is_zoomed = is_keyed(item, KeyProperty::Scale);
     let is_moved = is_keyed(item, KeyProperty::X) || is_keyed(item, KeyProperty::Y);
     let turn = item.transform.as_ref().and_then(|it| it.rotate);
-    if least < 0.999 || most >= PART || (is_moved && !is_zoomed) {
+    if most >= PART || (is_moved && !is_zoomed) {
         return false;
     }
     if turn.unwrap_or(0.0) != 0.0 || has_crop(item) {
         return false;
     }
-    let mut still = item.clone();
-    still.keys = None;
-    let rest = item_box(&still, Some(media), &canvas, 0.0);
+    let rest = item_box(&without_keys(item), Some(media), canvas, 0.0);
     let own = rest.own();
     let whole = Rect {
         x: 0.0,

@@ -70,7 +70,7 @@ pub fn can_zoom(on: &On, models: &Models, cx: &App) -> Why {
 }
 
 /// What looks at footage first knows only the film itself.
-fn needs_film(models: &Models, cx: &App) -> Why {
+pub fn needs_film(models: &Models, cx: &App) -> Why {
     let is_inside = !models.session.read(cx).opened_ones().is_empty();
     let why = "Close the sequence first: this works on clips of the film itself";
     is_inside.then(|| why.into())

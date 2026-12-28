@@ -5,6 +5,7 @@ use uncut_compat::number::round;
 use uncut_model::{Frame, GainKey, Item, JsonField, Keyframe, Object, TimedModule};
 
 use crate::edit::{box_keys_to, gain_keys_to, scaled_key};
+use crate::keys::KeyProperty;
 
 /// How the time of an item changes.
 #[derive(Clone, Copy, Debug)]
@@ -28,19 +29,21 @@ pub fn retime_set(item: &Item, fields: Object, to: Retiming) -> Object {
     let mut set = fields;
     set.insert("duration".to_owned(), json::number(duration));
     if let Some(keys) = item.keys.as_ref().filter(|keys| !keys.is_empty()) {
-        let keys = keys.iter().map(|key| Keyframe {
-            frame: scaled_key(key.frame, ratio, duration),
-            ..key.clone()
-        });
-        let keys = box_keys_to(keys.collect(), duration, fps, whole);
+        let keys = moved_keys(keys, |frame| scaled_key(frame, ratio, duration));
+        let keys = box_keys_to(keys, duration, fps, whole);
         set.insert("keys".to_owned(), keys.to_value());
     }
     if let Some(keys) = item.gain_keys.as_ref().filter(|keys| !keys.is_empty()) {
-        let keys = keys.iter().map(|key| GainKey {
-            frame: scaled_key(key.frame, ratio, duration),
-            ..key.clone()
-        });
-        let keys = gain_keys_to(keys.collect(), duration);
+        let mut moved: Vec<GainKey> = Vec::new();
+        for key in keys {
+            let frame = scaled_key(key.frame, ratio, duration);
+            moved.pop_if(|last| last.frame == frame);
+            moved.push(GainKey {
+                frame,
+                ..key.clone()
+            });
+        }
+        let keys = gain_keys_to(moved, duration);
         set.insert("gainKeys".to_owned(), keys.to_value());
     }
     if let Some(animation) = &item.animation {
@@ -65,10 +68,61 @@ pub fn retime_set(item: &Item, fields: Object, to: Retiming) -> Object {
     set
 }
 
+/// Keys at other frames. Of those that come together on one, the last counts.
+pub(crate) fn moved_keys(keys: &[Keyframe], to: impl Fn(Frame) -> Frame) -> Vec<Keyframe> {
+    let mut moved: Vec<Keyframe> = Vec::new();
+    let mut was = f64::NAN;
+    for key in keys {
+        let mut now = Keyframe {
+            frame: to(key.frame),
+            ..key.clone()
+        };
+        if let Some(last) = moved.pop_if(|last| last.frame == now.frame && key.frame != was) {
+            for property in KeyProperty::ALL {
+                if let (None, Some(value)) = (property.of(&now), property.of(&last)) {
+                    property.set(&mut now, value);
+                }
+            }
+        }
+        was = key.frame;
+        moved.push(now);
+    }
+    moved
+}
+
 fn positive(frames: Frame) -> Value {
     if frames > 0.0 {
         json::number(frames)
     } else {
         Value::Null
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_that_come_together_become_one_with_the_last_values() {
+        let key = |frame: f64, x: Option<f64>, scale: Option<f64>| Keyframe {
+            x,
+            scale,
+            ..Keyframe::new(frame)
+        };
+        let keys = [
+            key(0.0, Some(1.0), Some(1.0)),
+            key(1.0, None, Some(1.2)),
+            key(2.0, Some(3.0), Some(1.4)),
+            key(8.0, Some(4.0), None),
+            key(8.0, None, Some(2.0)),
+        ];
+        let moved = moved_keys(&keys, |frame| (frame / 2.0).round());
+        let wanted = [
+            key(0.0, Some(1.0), Some(1.0)),
+            key(1.0, Some(3.0), Some(1.4)),
+            key(4.0, Some(4.0), None),
+            key(4.0, None, Some(2.0)),
+        ];
+        assert_eq!(moved, wanted);
     }
 }

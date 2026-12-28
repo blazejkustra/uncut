@@ -7,6 +7,7 @@ use uncut_model::Id;
 
 use super::super::board::Board;
 use super::{Plan, Planned};
+use crate::outlines::with_outlines;
 
 fn put(board: &Board, pasted: Pasted) -> Planned {
     let landing = Plan::landing(board, pasted.plan)?;
@@ -27,7 +28,10 @@ pub fn paste_from(
     folder: &Path,
     frame: f64,
 ) -> Planned {
-    let across = board.desk().paste_from(origin, copied, folder, frame)?;
+    let across = with_outlines(|ruler| {
+        let desk = board.desk();
+        desk.paste_from(origin, copied, folder, frame, ruler)
+    })?;
     let names = listed(&across.left_out);
     let why = match origin.folder == folder {
         true => "What it plays was deleted.",
