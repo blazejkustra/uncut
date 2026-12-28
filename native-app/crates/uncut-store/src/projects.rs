@@ -11,7 +11,7 @@ use uncut_core::text::TEXT_LOOKS;
 use uncut_model::{Canvas, JsonField, Modules, Problem, Project, file_text, validate_project};
 
 use crate::error::{ProjectError, Reason};
-use crate::file_lock::FileLock;
+use crate::handover::take_lock;
 use crate::in_project::{LeadsOut, check_own_files, write_in_project};
 use crate::open_project::OpenProject;
 use crate::recents::Recents;
@@ -30,6 +30,7 @@ pub struct Projects {
     modules: Arc<Modules>,
     recents: Recents,
     newest_shown: Arc<Mutex<HashMap<PathBuf, i64>>>,
+    pub(crate) gives_way: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -72,6 +73,16 @@ impl Projects {
             modules,
             recents,
             newest_shown: Arc::default(),
+            gives_way: false,
+        }
+    }
+
+    /// Those that this program opens for an agent alone. It looks at `is_wanted` and lets go of one
+    /// when another program waits for it.
+    pub fn giving_way(self) -> Self {
+        Self {
+            gives_way: true,
+            ..self
         }
     }
 
@@ -110,15 +121,20 @@ impl Projects {
             let _ = fs::remove_dir_all(&folder);
             return Err(ProjectError::io(&folder, error));
         }
-        let lock = take_lock(&folder)?;
+        let lock = take_lock(&folder, self.gives_way)?;
         Ok(OpenProject::begin(self.clone(), folder, file, lock, true))
     }
 
-    /// Opens a project folder. Refused at once while another process has it open.
+    /// Opens a project folder. Refused at once while another process has it open, and after a while
+    /// when that one works for an agent and doesn't let go.
     pub fn open(&self, folder: &Path) -> Result<OpenProject, ProjectError> {
         let folder = real_folder(folder, "The project folder")?;
-        let file = self.read(&folder)?;
-        let lock = take_lock(&folder)?;
+        let before = self.read(&folder)?;
+        let lock = take_lock(&folder, self.gives_way)?;
+        let file = match read_text(&folder)? == before.text {
+            true => before,
+            false => self.read(&folder)?,
+        };
         Ok(OpenProject::begin(self.clone(), folder, file, lock, false))
     }
 
@@ -219,22 +235,6 @@ pub(crate) fn real_folder(folder: &Path, label: &str) -> Result<PathBuf, Project
         let missing = format!("{} does not exist", folder.display());
         ProjectError::reading(folder, &error, missing)
     })
-}
-
-/// None in a folder where no lock can be made, a read-only one for example: the project opens
-/// without a guard.
-pub(crate) fn take_lock(folder: &Path) -> Result<Option<FileLock>, ProjectError> {
-    let file = folder.join(CACHE).join("open");
-    match FileLock::try_take(&file) {
-        Ok(Some(lock)) => Ok(Some(lock)),
-        Err(_) => Ok(None),
-        Ok(None) => {
-            let message = "This project is open in another Uncut window.";
-            let mut error = ProjectError::new(Reason::OpenElsewhere, message).at(folder);
-            error.holder = FileLock::holder(&file);
-            Err(error)
-        }
-    }
 }
 
 /// What the note of a project that waits for its first clip says: the format it was made with.

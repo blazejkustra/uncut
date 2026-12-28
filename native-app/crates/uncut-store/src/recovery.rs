@@ -11,10 +11,11 @@ use uncut_model::{FileWriter, Project, validate_project};
 
 use crate::error::{ProjectError, Reason};
 use crate::explained::summary;
+use crate::handover::take_lock;
 use crate::history::{HISTORY_FILE, History, Row};
 use crate::in_project::{new_file_in_project, write_in_project};
 use crate::open_project::OpenProject;
-use crate::projects::{PROJECT_FILE, Projects, read_text, real_folder, take_lock};
+use crate::projects::{PROJECT_FILE, Projects, read_text, real_folder};
 
 const MOST_LOOKED_AT: usize = 50;
 const MOST_SET_ASIDE: usize = 100;
@@ -46,7 +47,7 @@ impl Projects {
     /// Opens a project whose file is broken at its last good version.
     pub fn open_last_good(&self, folder: &Path) -> Result<OpenProject, ProjectError> {
         let folder = real_folder(folder, "The project folder")?;
-        let lock = take_lock(&folder)?;
+        let lock = take_lock(&folder, self.gives_way)?;
         if self.is_broken(&folder)? {
             let (_, project) = self.last_good(&folder).ok_or_else(|| {
                 let message = "The history of this project has no version that can be opened.";

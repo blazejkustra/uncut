@@ -33,12 +33,17 @@ impl FileLock {
     /// Takes the lock, or gives None at once when a living process holds it. A lock made for
     /// another folder came along with a copy of this one, and holds nothing here.
     pub fn try_take(file: &Path) -> io::Result<Option<Self>> {
+        Self::try_take_to_lend(file, false)
+    }
+
+    /// The same, and the lock says whether its owner gives way to others.
+    pub(crate) fn try_take_to_lend(file: &Path, gives_way: bool) -> io::Result<Option<Self>> {
         let path = lock_path(file);
         let folder = parent_of(&path)?;
         fs::create_dir_all(folder)?;
         let folder = fs::canonicalize(folder)?;
         let folder = folder.to_string_lossy();
-        let text = owner_text(Some(&folder));
+        let text = owner_text(Some(&folder), gives_way);
         if create(&path, &text)? {
             return Ok(Some(Self { path, text }));
         }
@@ -62,7 +67,7 @@ impl FileLock {
 
     fn wait_for(file: &Path, patience: Duration) -> io::Result<Option<Self>> {
         let path = lock_path(file);
-        let text = owner_text(None);
+        let text = owner_text(None, false);
         let started = Instant::now();
         fs::create_dir_all(parent_of(&path)?)?;
         while !create(&path, &text)? {
@@ -79,9 +84,11 @@ impl FileLock {
 
     /// The living process that holds the file's lock.
     pub fn holder(file: &Path) -> Option<u32> {
-        Held::read(&lock_path(file))
-            .filter(|held| !held.is_stale())?
-            .pid
+        Self::held(file)?.pid
+    }
+
+    pub(crate) fn held(file: &Path) -> Option<Held> {
+        Held::read(&lock_path(file)).filter(|held| !held.is_stale())
     }
 }
 
@@ -91,15 +98,16 @@ impl Drop for FileLock {
     }
 }
 
-struct Held {
+pub(crate) struct Held {
     text: String,
-    pid: Option<u32>,
+    pub pid: Option<u32>,
     folder: Option<String>,
+    gives_way: bool,
     made: SystemTime,
 }
 
 impl Held {
-    fn read(path: &Path) -> Option<Self> {
+    pub fn read(path: &Path) -> Option<Self> {
         let text = fs::read_to_string(path).ok()?;
         let made = fs::metadata(path).ok()?.modified().ok()?;
         let owner: Value = serde_json::from_str(&text).unwrap_or_default();
@@ -114,13 +122,23 @@ impl Held {
                 .and_then(|pid| u32::try_from(pid).ok())
                 .filter(|pid| *pid > 0),
             folder: owner["folder"].as_str().map(str::to_string),
+            gives_way: owner["givesWay"] == true,
             text,
             made,
         })
     }
 
-    fn is_stale(&self) -> bool {
-        let age = self.made.elapsed().unwrap_or_default();
+    /// Whether another program has it that lets go when it is asked to.
+    pub fn is_lent(&self) -> bool {
+        self.gives_way && self.pid != Some(std::process::id())
+    }
+
+    pub fn age(&self) -> Duration {
+        self.made.elapsed().unwrap_or_default()
+    }
+
+    pub fn is_stale(&self) -> bool {
+        let age = self.age();
         let Some(pid) = self.pid else {
             return age > UNREADABLE;
         };
@@ -176,13 +194,16 @@ fn parent_of(path: &Path) -> io::Result<&Path> {
     path.parent().ok_or_else(|| ErrorKind::InvalidInput.into())
 }
 
-fn owner_text(folder: Option<&str>) -> String {
+pub(crate) fn owner_text(folder: Option<&str>, gives_way: bool) -> String {
     let mut owner = json!({
         "pid": std::process::id(),
         "token": Uuid::new_v4().simple().to_string(),
     });
     if let Some(folder) = folder {
         owner["folder"] = folder.into();
+    }
+    if gives_way {
+        owner["givesWay"] = true.into();
     }
     owner.to_string()
 }
@@ -202,7 +223,7 @@ fn create(path: &Path, text: &str) -> io::Result<bool> {
 }
 
 /// Removes a file that still holds the text. One that changed in the meantime is put back.
-fn remove_if_same(path: &Path, text: &str) {
+pub(crate) fn remove_if_same(path: &Path, text: &str) {
     let mut aside = path.as_os_str().to_os_string();
     let turn = ASIDE.fetch_add(1, Ordering::Relaxed) + 1;
     aside.push(format!(".aside-{}-{turn}", std::process::id()));
@@ -222,7 +243,7 @@ fn break_stale(lock: &Path) -> io::Result<()> {
     let mut guard = lock.as_os_str().to_os_string();
     guard.push(".break");
     let guard = PathBuf::from(guard);
-    let text = owner_text(None);
+    let text = owner_text(None, false);
     if create(&guard, &text)? {
         remove_if_stale(lock);
         remove_if_same(&guard, &text);

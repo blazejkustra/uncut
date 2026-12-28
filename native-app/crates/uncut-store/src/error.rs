@@ -15,6 +15,8 @@ pub enum Reason {
     ChangedOnDisk,
     Io,
     OpenElsewhere,
+    /// A program that works for an agent alone has it, and didn't let go in time.
+    AgentAtWork,
 }
 
 impl Reason {
@@ -28,6 +30,7 @@ impl Reason {
             Self::ChangedOnDisk => "changed-on-disk",
             Self::Io => "io",
             Self::OpenElsewhere => "open-elsewhere",
+            Self::AgentAtWork => "agent-at-work",
         }
     }
 }
@@ -39,7 +42,7 @@ pub struct ProjectError {
     pub message: String,
     pub folder: Option<PathBuf>,
     pub details: Vec<Problem>,
-    /// The process that has the project open (`Reason::OpenElsewhere`).
+    /// The process that has the project open (`Reason::OpenElsewhere`, `Reason::AgentAtWork`).
     pub holder: Option<u32>,
 }
 

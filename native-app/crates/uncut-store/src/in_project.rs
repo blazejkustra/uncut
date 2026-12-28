@@ -9,10 +9,11 @@ use std::{fmt, fs};
 use crate::atomic::write_atomic;
 
 /// What Uncut writes while a project is open. A project in which one of them leads out isn't opened.
-const OWN_FILES: [&str; 4] = [
+const OWN_FILES: [&str; 5] = [
     "project.json",
     ".cache",
     ".cache/open.lock",
+    ".cache/open.wanted",
     ".cache/pending-revision.json",
 ];
 

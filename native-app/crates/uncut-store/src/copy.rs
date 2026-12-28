@@ -12,18 +12,20 @@ use uncut_compat::text::{first_units, utf16_len};
 use uncut_model::file_text;
 
 use crate::error::ProjectError;
+use crate::handover::take_lock;
 use crate::history::{AgentChange, AgentField, DEFAULT_AGENT_ID, History};
 use crate::in_project::write_in_project;
 use crate::open_project::OpenProject;
-use crate::projects::{MAX_NAME_LENGTH, PROJECT_FILE, Projects, read_text, real_folder, take_lock};
+use crate::projects::{MAX_NAME_LENGTH, PROJECT_FILE, Projects, read_text, real_folder};
 
-const LEFT_BEHIND: [&str; 9] = [
+const LEFT_BEHIND: [&str; 10] = [
     PROJECT_FILE,
     "history.db",
     "history.db-wal",
     "history.db-shm",
     "agent",
     ".cache/open.lock",
+    ".cache/open.wanted",
     ".cache/trash",
     ".cache/work",
     ".cache/match-first-clip",
@@ -69,7 +71,7 @@ impl Projects {
             },
         )?;
         let file = self.read(&place)?;
-        let lock = take_lock(&place)?;
+        let lock = take_lock(&place, self.gives_way)?;
         Ok(OpenProject::begin(self.clone(), place, file, lock, true))
     }
 
