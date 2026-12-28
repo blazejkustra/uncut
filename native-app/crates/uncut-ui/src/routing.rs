@@ -3,15 +3,15 @@
 use std::path::Path;
 
 use gpui::{
-    AnyWindowHandle, App, Bounds, Entity, Global, MenuItem, Pixels, Point, Size, WeakEntity,
-    Window, WindowId, point, px,
+    AnyWindowHandle, App, Bounds, Context, Entity, Global, MenuItem, Pixels, Point, Size,
+    WeakEntity, Window, WindowId, point, px,
 };
 use tokio::sync::mpsc;
 use uncut_protocol::RecentProject;
 
-use crate::app::{is_driven, open_in_new_window, open_window};
-use crate::shell::Shell;
-use crate::shell::menus::{NewWindow, OpenRecent, with_folders};
+use crate::app::{is_driven, open_in_new_window, open_window, open_window_then};
+use crate::shell::menus::{NewProject, NewWindow, OpenProject, OpenRecent, with_folders};
+use crate::shell::{Shell, choose_project, window_tabs};
 
 /// How far a new window lies from the one in front.
 const STEP: f32 = 28.0;
@@ -79,6 +79,38 @@ pub fn empty_windows(cx: &App) -> Vec<AnyWindowHandle> {
     let shells = shells(cx).into_iter();
     let empty = shells.filter(|(_, shell)| is_empty(shell, cx));
     empty.map(|(window, _)| window).collect()
+}
+
+/// A window that shows Welcome of the same computer as this one, beside it.
+pub fn other_welcome(window: &Window, cx: &App) -> Option<(AnyWindowHandle, Entity<Shell>)> {
+    let own = window.window_handle();
+    let shells = shells(cx);
+    let (_, this) = shells.iter().find(|(window, _)| *window == own)?;
+    let computer = this.read(cx).computer(cx);
+    let mut others = shells.iter().filter(|(window, _)| *window != own);
+    let other =
+        others.find(|(_, shell)| is_empty(shell, cx) && shell.read(cx).computer(cx) == computer);
+    other.cloned()
+}
+
+/// Takes the window away. Where it was no tab, Welcome comes forward.
+pub fn leave_to_welcome(window: &mut Window, cx: &mut App) {
+    let is_tab = window_tabs::count(window) > 1;
+    let welcome = other_welcome(window, cx);
+    window.remove_window();
+    let Some((window, shell)) = welcome else {
+        return;
+    };
+    cx.defer(move |cx| {
+        window
+            .update(cx, |_, window, cx| {
+                shell.update(cx, |shell, cx| shell.read_recents(window, cx));
+            })
+            .ok();
+        if !is_tab {
+            bring_forward(window, cx);
+        }
+    });
 }
 
 pub fn is_open_somewhere(dir: &str, cx: &App) -> bool {
@@ -163,17 +195,45 @@ pub fn listen(app: &gpui::Application) -> (Wishes, mpsc::UnboundedReceiver<Wish>
             finder.send(Wish::Open(path));
         }
     });
-    app.on_reopen(|cx| {
-        if cx.windows().is_empty() {
-            open_window(cx);
-        }
-    });
+    app.on_reopen(come_back);
     (wishes, receive)
+}
+
+/// After a click in the Dock while no window shows. macOS brings the ones in the Dock back itself.
+pub fn come_back(cx: &mut App) {
+    if shells(cx).is_empty() {
+        open_window(cx);
+    }
 }
 
 pub fn install(asked: mpsc::UnboundedReceiver<Wish>, cx: &mut App) {
     cx.set_global(Asked(Some(asked)));
     cx.on_action(|recent: &OpenRecent, cx| open(recent.dir.clone(), None, cx));
+    cx.on_action(|_: &NewProject, cx| {
+        in_a_window(cx, |shell, window, cx| shell.new_project(window, cx));
+    });
+    cx.on_action(|_: &OpenProject, cx| {
+        in_a_window(cx, |_, window, cx| choose_project(window, cx));
+    });
+}
+
+/// For the menu bar while none of the windows for projects is in front.
+fn in_a_window(cx: &mut App, run: fn(&mut Shell, &mut Window, &mut Context<Shell>)) {
+    let run_in_last = move |cx: &mut App| {
+        let Some((window, shell)) = shells(cx).pop() else {
+            return;
+        };
+        bring_forward(window, cx);
+        window
+            .update(cx, |_, window, cx| {
+                shell.update(cx, |shell, cx| run(shell, window, cx));
+            })
+            .ok();
+    };
+    cx.defer(move |cx| match shells(cx).is_empty() {
+        true => open_window_then(run_in_last, cx),
+        false => run_in_last(cx),
+    });
 }
 
 fn follow(mut asked: mpsc::UnboundedReceiver<Wish>, cx: &App) {

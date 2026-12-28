@@ -161,3 +161,15 @@ fn the_open_project_is_renamed_in_place() {
         (&json!("Other"), &json!(true))
     );
 }
+
+#[test]
+fn the_project_that_was_closed_last_comes_first_in_the_recent_ones() {
+    let server = Server::start();
+    let mut client = server.connect();
+    let film = server.film(&mut client);
+    client.ok("project.duplicate", dir(&film));
+    let first = |client: &mut Connection| client.ok("recents.list", json!({}))[0]["name"].take();
+    assert_eq!(first(&mut client), "Film copy");
+    client.ok("project.close", json!({}));
+    assert_eq!(first(&mut client), "Film");
+}

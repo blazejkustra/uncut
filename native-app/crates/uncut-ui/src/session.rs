@@ -50,6 +50,8 @@ struct Draft {
 
 pub struct Session {
     pub client: Arc<dyn Client>,
+    /// The window goes with the project.
+    is_ending: bool,
     open: Option<Open>,
     /// The project with a drag already in it, or another one that is looked at.
     draft: Option<Draft>,
@@ -159,6 +161,7 @@ impl Session {
         .detach();
         Self {
             client,
+            is_ending: false,
             open: None,
             draft: None,
             typed: None,
@@ -234,6 +237,7 @@ impl Session {
     /// Takes a change of the open project, after the answers that are still to come: they are older.
     fn hear(&mut self, snapshot: Option<ProjectSnapshot>, cx: &mut Context<Self>) {
         match snapshot {
+            None if self.is_ending => {}
             Some(snapshot) if self.is_sending() && self.is_of_open(&snapshot) => {
                 self.heard = Some(snapshot);
             }
@@ -671,12 +675,35 @@ impl Session {
     }
 
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_then(|this, _, cx| this.take(None, cx), window, cx);
+    }
+
+    /// Shows the project until `leave` takes its window away.
+    pub fn close_with_window(
+        &mut self,
+        leave: fn(&mut Window, &mut App),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.is_ending = true;
+        self.close_then(move |_, window, cx| window.defer(cx, leave), window, cx);
+    }
+
+    fn close_then(
+        &self,
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let answer = call::<ProjectClose>(&self.client, Nothing {});
         cx.spawn_in(window, async move |this, cx| {
             let answer = answer.await;
             this.update_in(cx, |this, window, cx| match answer {
-                Ok(()) => this.take(None, cx),
-                Err(refusal) => this.complain(&refusal, window, cx),
+                Ok(()) => then(this, window, cx),
+                Err(refusal) => {
+                    this.is_ending = false;
+                    this.complain(&refusal, window, cx);
+                }
             })
             .ok();
         })

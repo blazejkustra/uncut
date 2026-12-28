@@ -2,6 +2,7 @@
 //! The app passes them in.
 
 use std::any::Any;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -154,6 +155,9 @@ pub enum LinkDrag {
     Left,
 }
 
+/// A place on the screens as macOS counts: up from the bottom of the first one.
+pub type Corner = (f64, f64);
+
 /// Answers whether the link can be let go here.
 pub type TellLink = Box<dyn Fn(LinkDrag) -> bool>;
 
@@ -165,6 +169,13 @@ pub trait WindowHost: uncut_engine::WindowHost {
     fn set_least_size(&self, window: WindowView, size: (f64, f64));
     /// Keeps its upper left corner where it can, and stays on the screen.
     fn set_size(&self, window: WindowView, size: (f64, f64));
+    /// Its upper left corner.
+    fn corner(&self, window: WindowView) -> Option<Corner>;
+    /// With this corner when that is on the same screen, else in the middle.
+    fn stand(&self, window: WindowView, size: (f64, f64), corner: Option<Corner>);
+    /// None when the window isn't in the full screen. Else it turns true when the window has left it,
+    /// which takes macOS a second.
+    fn leaves_full_screen(&self, window: WindowView) -> Option<Rc<Cell<bool>>>;
     fn show_without_focus(&self, window: WindowView);
     fn take_links(&self, window: WindowView, tell: TellLink);
     /// As its red button does.

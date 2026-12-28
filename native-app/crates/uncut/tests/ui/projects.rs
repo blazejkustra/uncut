@@ -209,7 +209,7 @@ fn leaving_names_a_message_that_was_not_sent() {
         app.says("A message to the agent isn't sent. It won't be kept")
     });
     app.picture("leave-unsent");
-    app.press("Discard and leave");
+    app.press("Discard and close");
     app.until("closed", |app| app.state()["project"].is_null());
 }
 
@@ -224,7 +224,7 @@ fn leaving_asks_only_when_something_would_be_lost() {
         app.says("Not saved. The disk is full.")
     });
     app.key("cmd+w");
-    app.until("the question", |app| app.says("Leave this project?"));
+    app.until("the question", |app| app.says("Close this project?"));
     app.picture("leave");
     app.press("Cancel");
     assert!(!app.state()["project"].is_null());

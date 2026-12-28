@@ -574,7 +574,7 @@ impl App {
     }
 
     /// Waits for the end. False when it ended badly.
-    fn has_quit(mut self) -> bool {
+    pub fn has_quit(mut self) -> bool {
         let start = Instant::now();
         loop {
             if let Some(status) = self.child.try_wait().unwrap() {

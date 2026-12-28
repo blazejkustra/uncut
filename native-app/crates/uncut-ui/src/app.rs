@@ -22,10 +22,10 @@ use crate::preferences::{self, Keeper};
 use crate::routing::{self, Wishes};
 use crate::setup::{self, Setup};
 use crate::shell::window_tabs::GROUP;
-use crate::shell::{Shell, WELCOME_LEAST, menus};
+use crate::shell::{Shell, menus};
 use crate::theme;
 use crate::updates::{self, StartUpdates};
-use crate::window_size;
+use crate::window_size::{self, WELCOME_LEAST};
 
 pub struct Options {
     /// Makes what a new window works with.
@@ -75,7 +75,7 @@ impl Start {
 pub fn run(mut options: Options) {
     let app = gpui_platform::application()
         .with_assets(Assets)
-        .with_quit_mode(QuitMode::LastWindowClosed);
+        .with_quit_mode(QuitMode::Explicit);
     let asked = routing::listen(&app);
     std::mem::replace(&mut options.wishes, Box::new(|_| ()))(asked.0);
     app.run(move |cx| {
@@ -168,8 +168,7 @@ pub fn open_window_then(then: impl FnOnce(&mut App) + 'static, cx: &mut App) {
             window.defer(cx, move |_, _| host.show_without_focus(view));
         }
         if let Some(dir) = project {
-            let session = shell.read(cx).models.session.clone();
-            session.update(cx, |session, cx| session.open_at(dir, window, cx));
+            shell.update(cx, |shell, cx| shell.start_with(dir, window, cx));
         }
         #[cfg(feature = "driver")]
         crate::driver::add_window(&shell, view, window, cx);

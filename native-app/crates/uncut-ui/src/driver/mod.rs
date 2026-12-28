@@ -191,6 +191,8 @@ enum Order {
         payload: Value,
     },
     Windows,
+    /// A click on the app's icon while none of its windows shows.
+    Dock,
     Quit,
 }
 
@@ -318,6 +320,10 @@ async fn obey(order: Order, windows: &RefCell<Vec<Rc<Driven>>>, cx: &mut AsyncAp
     let count = windows.borrow().len();
     match order {
         Order::Windows => return Ok(json!(count)),
+        Order::Dock => {
+            cx.update(crate::routing::come_back);
+            return Ok(Value::Null);
+        }
         Order::Quit => {
             cx.update(|cx| cx.quit());
             return Ok(Value::Null);
@@ -404,7 +410,7 @@ impl Driven {
             Order::Time { what } => return self.time(what, cx).await,
             Order::WatchPlay => return self.watch_play(cx).await,
             Order::Call { method, payload } => return self.call(&method, payload, cx).await,
-            Order::Windows | Order::Quit => {}
+            Order::Windows | Order::Dock | Order::Quit => {}
         }
         self.turn(cx).await;
         self.turn(cx).await;

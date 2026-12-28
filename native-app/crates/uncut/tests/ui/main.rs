@@ -11,6 +11,7 @@ mod chat;
 mod chats;
 mod checks;
 mod clip_effects;
+mod closing;
 mod context;
 mod controls;
 mod cropping;

@@ -8,6 +8,7 @@ pub mod broken;
 mod chat;
 mod divider;
 mod dropping;
+mod edit_menu;
 mod effects;
 mod elsewhere;
 mod ended;
@@ -50,7 +51,6 @@ use gpui::{
     InteractiveElement as _, IntoElement, MouseDownEvent, ParentElement as _, Render, Role,
     Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 
 #[cfg(feature = "driver")]
 use self::chat::Composer;
@@ -69,7 +69,6 @@ use self::library::Library;
 pub use self::library::{add_to_timeline, choose_files};
 pub use self::link::{open as import_from_link, open_with as import_this_link};
 pub use self::missing::open as find_missing;
-use self::notes::paste_notes;
 pub use self::notes::{SHOT_GONE, ask_about_note, choose_notes, take_notes};
 use self::pointers::Pointers;
 pub use self::rail::Rail;
@@ -78,12 +77,12 @@ pub use self::title_bar::drag_area;
 use self::viewer::Viewer;
 pub use self::viewer::draw_zoom;
 use self::welcome::Welcome;
+pub use self::welcome::choose_project;
 use self::window_tabs::WindowTabs;
 use crate::agent::Talk;
 use crate::analyses::Analyses;
 use crate::app::is_driven;
 use crate::away::{Arrived, Away};
-use crate::clipboard::{import_copied, of_system};
 use crate::commands::{act, from_menu_bar};
 use crate::copies::Copies;
 use crate::desk::{Desk, Models, Section, keep_panels};
@@ -97,10 +96,10 @@ use crate::kits::Kits;
 use crate::layout::{Arrangement, Panel, TITLE_BAR};
 use crate::leaving::{self, Generations, Leave};
 use crate::loudness::Loudness;
-use crate::menus::{Act, Ask, copy_text_or_clips};
+use crate::menus::{Act, Ask};
 use crate::missing::Missing;
 use crate::outside_change::OutsideChanges;
-use crate::parts::{filling, give_up_hold, go_home, kept, popups, shadow};
+use crate::parts::{Popups, filling, give_up_hold, go_home, kept, popups, shadow};
 use crate::pictures::Pictures;
 use crate::preferences::on_preferences;
 use crate::seen::SeenThings;
@@ -115,16 +114,12 @@ use crate::timeline::panel::TimelinePanel;
 use crate::timeline::strip::Strip;
 use crate::transport::{Jumped, Transport};
 use crate::updates;
-use crate::window_size;
+use crate::window_size::Stand;
 use crate::words::Words;
-
-/// The smallest window for the welcome screen and for an open project.
-pub const WELCOME_LEAST: (f64, f64) = (760.0, 560.0);
-const EDITOR_LEAST: (f64, f64) = (960.0, 600.0);
 
 pub struct Shell {
     pub models: Models,
-    view: WindowView,
+    stand: Stand,
     title: Entity<TitleBar>,
     tabs: Entity<WindowTabs>,
     library: Entity<Library>,
@@ -250,7 +245,7 @@ impl Shell {
             cx.new(|cx| Pointers::new(models.clone(), viewer, library, cx))
         };
         Self {
-            view,
+            stand: Stand::new(models.host.clone(), view),
             title: cx.new(|cx| TitleBar::new(models.clone(), cx)),
             tabs,
             library,
@@ -337,7 +332,7 @@ impl Shell {
         cx.observe_window_bounds(window, |this, window, cx| {
             let desk = this.models.desk.clone();
             desk.update(cx, |desk, cx| desk.resized(window, cx));
-            window_size::keep(this.is_open(cx), window, cx);
+            this.stand.keep(window, cx);
         })
         .detach();
         let leaves = models.clone();
@@ -434,17 +429,20 @@ impl Shell {
         let toasts = self.models.popups.read(cx).toasts.clone();
         toasts.update(cx, |toasts, cx| toasts.go_to(project, cx));
         self.models.elements.update(cx, Elements::switch);
-        self.models
-            .desk
-            .update(cx, |desk, cx| desk.show_full(false, window, cx));
-        self.name_window(window, cx);
         let is_open = self.is_open(cx);
+        let desk = self.models.desk.clone();
+        let is_shrinking = desk.update(cx, |desk, cx| desk.show_full(false, window, cx));
+        if !is_open {
+            Popups::close_all(window, cx);
+            if window.is_fullscreen() && !is_shrinking {
+                window.toggle_fullscreen();
+            }
+        }
+        self.name_window(window, cx);
         if let Some(away) = &self.away {
             away.update(cx, |away, _| away.has_project = is_open);
         }
-        let least = if is_open { EDITOR_LEAST } else { WELCOME_LEAST };
-        let (host, view) = (self.models.host.clone(), self.view);
-        window_size::fit(is_open, least, host, view, window, cx);
+        self.stand.fit(is_open, window, cx);
         self.read_recents(window, cx);
         if is_open {
             go_home(window, cx);
@@ -457,9 +455,35 @@ impl Shell {
     }
 
     /// The menu bar, the Dock and the welcome screen show them.
-    fn read_recents(&self, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn read_recents(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.welcome
             .update(cx, |welcome, cx| welcome.refresh(window, cx));
+    }
+
+    /// Opens a project in a window that was made for it.
+    pub fn start_with(&mut self, dir: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.stand.starts_with_project();
+        let session = self.models.session.clone();
+        session.update(cx, |session, cx| session.open_at(dir, window, cx));
+    }
+
+    /// The other computer that this window shows, by its name.
+    pub fn computer(&self, cx: &gpui::App) -> Option<String> {
+        let away = self.away.as_ref()?;
+        Some(away.read(cx).name().to_string())
+    }
+
+    pub fn new_project(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let welcome = self.welcome.clone();
+        leaving::ask(
+            Leave::Project,
+            &self.models,
+            window,
+            cx,
+            move |window, cx| {
+                welcome.update(cx, |welcome, cx| welcome.new_project(window, cx));
+            },
+        );
     }
 
     #[cfg(feature = "driver")]
@@ -879,52 +903,6 @@ impl Shell {
             .child(div().flex_1().min_h_0().child(self.welcome.clone()))
             .into_any_element()
     }
-
-    fn with_edit_actions(&self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
-        if !self.is_open(cx) {
-            return root.on_action(cx.listener(|this, _: &Paste, window, cx| {
-                if let Some(copied) = of_system(cx) {
-                    paste_footage(&copied, &this.welcome, window, cx);
-                }
-            }));
-        }
-        root.on_action(cx.listener(|this, _: &Undo, window, cx| {
-            if this.models.slip.read(cx).is_open() {
-                this.models.slip.update(cx, Slip::undo);
-                return;
-            }
-            let session = this.models.session.clone();
-            session.update(cx, |session, cx| session.undo(window, cx));
-        }))
-        .on_action(cx.listener(|this, _: &Redo, window, cx| {
-            if this.models.slip.read(cx).is_open() {
-                this.models.slip.update(cx, Slip::redo);
-                return;
-            }
-            let session = this.models.session.clone();
-            session.update(cx, |session, cx| session.redo(window, cx));
-        }))
-        .on_action(cx.listener(|this, _: &Cut, window, cx| {
-            if !this.is_in_library(window, cx) {
-                act(Act::Cut, &this.models, window, cx);
-            }
-        }))
-        .on_action(cx.listener(|this, _: &Copy, window, cx| {
-            copy_text_or_clips(&this.models, window, cx);
-        }))
-        .on_action(cx.listener(|this, _: &Paste, window, cx| {
-            if paste_notes(&this.models, window, cx) {
-                return;
-            }
-            let copied = of_system(cx);
-            if !import_copied(copied, &this.models, window, cx) {
-                act(Act::Paste, &this.models, window, cx);
-            }
-        }))
-        .on_action(cx.listener(|this, _: &SelectAll, window, cx| {
-            act(Act::SelectAll, &this.models, window, cx);
-        }))
-    }
 }
 
 impl Render for Shell {
@@ -955,16 +933,7 @@ impl Render for Shell {
                 first_start::open(&this.models, window, cx);
             }))
             .on_action(cx.listener(|this, _: &menus::NewProject, window, cx| {
-                let welcome = this.welcome.clone();
-                leaving::ask(
-                    Leave::Project,
-                    &this.models,
-                    window,
-                    cx,
-                    move |window, cx| {
-                        welcome.update(cx, |welcome, cx| welcome.new_project(window, cx));
-                    },
-                );
+                this.new_project(window, cx);
             }))
             .on_action(|_: &menus::OpenProject, window, cx| welcome::choose_project(window, cx))
             .on_action(cx.listener(|this, _: &menus::CloseProject, window, cx| {

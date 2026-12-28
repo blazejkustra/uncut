@@ -217,7 +217,7 @@ fn a_closed_tab_asks_and_ends_the_work_of_its_project() {
     app.picture("tab-renamed");
 
     app.press("Close Harbour");
-    app.until("the question", |app| app.says("Close this window?"));
+    app.until("the question", |app| app.says("Close this project?"));
     app.picture("tab-asks");
     app.press("Stop and close");
     app.until("one window", |app| {

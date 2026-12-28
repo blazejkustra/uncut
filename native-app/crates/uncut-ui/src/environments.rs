@@ -101,7 +101,7 @@ pub fn follow(cx: &mut App) {
     .detach();
 }
 
-/// The app ends with its last window, so the new one comes first.
+/// The new one comes first, so that there is always one.
 fn change_windows(cx: &mut App) {
     let empty = routing::empty_windows(cx);
     let close = move |cx: &mut App| {

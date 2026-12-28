@@ -338,6 +338,16 @@ impl Popups {
         });
     }
 
+    /// What lay over a project that is gone.
+    pub fn close_all(window: &mut Window, cx: &mut App) {
+        popups(window, cx).update(cx, |this, cx| {
+            this.close_menu(window, cx);
+            this.close_panel(window, cx);
+            this.sheets.clear();
+            cx.notify();
+        });
+    }
+
     pub fn close_sheet(window: &mut Window, cx: &mut App) {
         popups(window, cx).update(cx, |this, cx| {
             if let Some(sheet) = this.sheets.pop() {

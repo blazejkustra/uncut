@@ -319,9 +319,10 @@ impl Desk {
         self.full.is_some()
     }
 
-    pub fn show_full(&mut self, shows: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// Whether the window itself changes its size for that.
+    pub fn show_full(&mut self, shows: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if shows == self.is_full() {
-            return;
+            return false;
         }
         let grows = shows && !window.is_fullscreen() && !crate::app::is_driven(cx);
         let has_grown = matches!(self.full, Some(Full::Growing | Full::Grown));
@@ -330,6 +331,7 @@ impl Desk {
         }
         self.full = shows.then_some(if grows { Full::Growing } else { Full::AsItWas });
         cx.notify();
+        grows || has_grown
     }
 
     /// The window has another size, perhaps because macOS left the full screen.

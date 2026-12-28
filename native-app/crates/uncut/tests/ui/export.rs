@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use crate::app::{App, At, middle};
 use crate::real::Place;
 
-fn sheet() -> App {
+pub fn sheet() -> App {
     let mut app = App::start(&["--sample", "film", "--size", "1440x900"]);
     app.press("Export");
     app

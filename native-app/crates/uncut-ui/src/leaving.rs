@@ -21,7 +21,7 @@ use crate::making::runs;
 use crate::parts::{Button, Popups, Run, go_home, icon, sheet, words};
 use crate::routing;
 use crate::session::Session;
-use crate::shell::is_typing;
+use crate::shell::{is_typing, window_tabs};
 use crate::theme;
 
 const WIDTH: f32 = 440.0;
@@ -34,6 +34,8 @@ const MOST_LOOKS: usize = 30;
 pub enum Leave {
     /// The window stays, and with it what doesn't need the project.
     Project,
+    ProjectAndWindow,
+    /// Of a window without a project.
     Window,
     App,
 }
@@ -41,7 +43,7 @@ pub enum Leave {
 impl Leave {
     fn title(self) -> &'static str {
         match self {
-            Self::Project => "Leave this project?",
+            Self::Project | Self::ProjectAndWindow => "Close this project?",
             Self::Window => "Close this window?",
             Self::App => "Quit Uncut?",
         }
@@ -49,8 +51,7 @@ impl Leave {
 
     fn verb(self) -> &'static str {
         match self {
-            Self::Project => "leave",
-            Self::Window => "close",
+            Self::Project | Self::ProjectAndWindow | Self::Window => "close",
             Self::App => "quit",
         }
     }
@@ -390,7 +391,9 @@ impl Render for LeaveSheet {
         let (at_once, wait) = choices(self.leave, &self.left);
         let waits = self.waits.then(|| {
             let text = match self.leave {
-                Leave::Project => "The project closes as soon as this is done.",
+                Leave::Project | Leave::ProjectAndWindow => {
+                    "The project closes as soon as this is done."
+                }
                 Leave::Window => "The window closes as soon as this is done.",
                 Leave::App => "Uncut quits as soon as this is done.",
             };
@@ -500,15 +503,45 @@ pub fn leave_app(cx: &mut App, done: fn(&mut App)) {
         .ok();
 }
 
-pub fn leave_project(models: &Models, window: &mut Window, cx: &mut App) {
-    let session = models.session.clone();
-    ask(Leave::Project, models, window, cx, move |window, cx| {
-        session.update(cx, |session, cx| session.close(window, cx));
+/// Closes the project, and the window becomes Welcome. It goes too when Welcome is open already or
+/// when it is one of several tabs.
+pub fn close_project(models: &Models, window: &mut Window, cx: &mut App) {
+    let models = models.clone();
+    window.defer(cx, move |window, cx| {
+        let leave = match has_company(window, cx) {
+            true => Leave::ProjectAndWindow,
+            false => Leave::Project,
+        };
+        let asked = models.clone();
+        ask(leave, &asked, window, cx, move |window, cx| {
+            let models = models.clone();
+            window.defer(cx, move |window, cx| end(leave, &models, window, cx));
+        });
     });
 }
 
-/// For the red button of a window: false when the user is asked first.
+fn has_company(window: &Window, cx: &App) -> bool {
+    window_tabs::count(window) > 1 || routing::other_welcome(window, cx).is_some()
+}
+
+fn end(asked: Leave, models: &Models, window: &mut Window, cx: &mut App) {
+    let session = models.session.clone();
+    match (has_company(window, cx), asked) {
+        (false, _) => session.update(cx, |session, cx| session.close(window, cx)),
+        // Welcome opened while the user was asked, and nobody asked about the exports.
+        (true, Leave::Project) => close_project(models, window, cx),
+        (true, _) => session.update(cx, |session, cx| {
+            session.close_with_window(routing::leave_to_welcome, window, cx);
+        }),
+    }
+}
+
+/// For the red button of a window: false when the window doesn't close now.
 pub fn may_close(models: &Models, window: &mut Window, cx: &mut App) -> bool {
+    if models.session.read(cx).open().is_some() {
+        close_project(models, window, cx);
+        return false;
+    }
     if is_settled(models, window, cx) && pending(Leave::Window, models, cx).is_empty() {
         return true;
     }

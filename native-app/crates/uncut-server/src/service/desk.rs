@@ -400,10 +400,21 @@ impl Desk {
     }
 
     pub fn close(&mut self) {
-        self.open = None;
+        if let Some(open) = self.open.take() {
+            self.note_last(&open.session);
+        }
         self.shown.hide();
         self.shown.snapshots.set(None);
         self.shown.history.set(None);
+    }
+
+    /// The project somebody worked in last comes first in the list, however long ago it was opened.
+    fn note_last(&self, session: &EditingSession) {
+        let folder = session.storage().folder();
+        if folder.join("project.json").is_file() {
+            let name = &session.project().name;
+            self.projects.recents().touch(folder, name);
+        }
     }
 
     pub fn snapshot(&mut self) -> Result<ProjectSnapshot, Refusal> {

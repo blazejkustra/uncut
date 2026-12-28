@@ -51,7 +51,7 @@ pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value 
     let canvas = board
         .as_deref()
         .map(|board| board.project.canvas.to_value());
-    let size = window.viewport_size();
+    let (size, corner) = (window.viewport_size(), window.bounds().origin);
     let place = shell.lanes(cx).read(cx).place();
     let place = [
         place.left(),
@@ -61,6 +61,7 @@ pub fn of(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Value 
     ];
     json!({
         "window": [f32::from(size.width), f32::from(size.height)],
+        "windowAt": [f32::from(corner.x), f32::from(corner.y)],
         "firstDrawnAt": shell.first_drawn_ms,
         "project": project,
         "lanes": board.as_deref().map(lanes),

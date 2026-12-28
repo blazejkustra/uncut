@@ -1,5 +1,6 @@
 //! The Mac's windows, as the interface asks for them.
 
+use std::cell::Cell;
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::ptr::NonNull;
@@ -13,7 +14,7 @@ use uncut_mac::window::{
 };
 use uncut_media::trouble;
 use uncut_ui::host::{
-    EngineError, LinkDrag, Playhead, TellLink, ViewerView, WindowHost, WindowView,
+    Corner, EngineError, LinkDrag, Playhead, TellLink, ViewerView, WindowHost, WindowView,
 };
 
 /// Where the pictures of a window go, once its viewer is open.
@@ -142,6 +143,21 @@ impl WindowHost for MacHost {
         if let Some(view) = gpui_view(window) {
             view.fit(width, height);
         }
+    }
+
+    fn corner(&self, window: WindowView) -> Option<Corner> {
+        gpui_view(window)?.corner()
+    }
+
+    fn stand(&self, window: WindowView, (width, height): (f64, f64), corner: Option<Corner>) {
+        if let Some(view) = gpui_view(window) {
+            view.stand(width, height, corner);
+        }
+    }
+
+    fn leaves_full_screen(&self, window: WindowView) -> Option<Rc<Cell<bool>>> {
+        let view = gpui_view(window)?;
+        view.is_full_screen().then(|| view.listen_for_exit())
     }
 
     fn show_without_focus(&self, window: WindowView) {

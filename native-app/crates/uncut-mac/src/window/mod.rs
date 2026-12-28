@@ -3,6 +3,7 @@
 
 mod access;
 mod composed;
+mod full_screen;
 mod hands;
 mod layers;
 mod links;
@@ -14,8 +15,10 @@ use std::time::Duration;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{MainThreadMarker, msg_send};
-use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEventType, NSScreen, NSView};
-use objc2_foundation::{NSProcessInfo, NSSize, NSUserDefaults, ns_string};
+use objc2_app_kit::{
+    NSApplication, NSApplicationActivationPolicy, NSEventType, NSScreen, NSView, NSWindow,
+};
+use objc2_foundation::{NSPoint, NSProcessInfo, NSRect, NSSize, NSUserDefaults, ns_string};
 
 pub use access::AccessNode;
 pub use composed::{Composed, Composer};
@@ -77,23 +80,36 @@ impl GpuiView {
         let Some(window) = self.0.window() else {
             return;
         };
-        let mut frame = window.frame();
-        let top = frame.origin.y + frame.size.height;
-        frame.size = NSSize::new(width, height);
-        frame.origin.y = top - height;
-        if let Some(screen) = window.screen() {
-            let room = screen.visibleFrame();
-            let (right, above) = (
-                room.origin.x + room.size.width,
-                room.origin.y + room.size.height,
-            );
-            frame.size.width = width.min(room.size.width);
-            frame.size.height = height.min(room.size.height);
-            let (most_x, most_y) = (right - frame.size.width, above - frame.size.height);
-            frame.origin.x = frame.origin.x.clamp(room.origin.x, most_x);
-            frame.origin.y = (top - frame.size.height).clamp(room.origin.y, most_y);
-        }
-        window.setFrame_display(frame, true);
+        place(
+            &window,
+            corner_of(window.frame()),
+            NSSize::new(width, height),
+        );
+    }
+
+    /// The upper left corner, as macOS counts: up from the bottom of the first screen.
+    pub fn corner(&self) -> Option<(f64, f64)> {
+        let corner = corner_of(self.0.window()?.frame());
+        Some((corner.x, corner.y))
+    }
+
+    /// With this corner when that is on the window's screen, else in the middle.
+    pub fn stand(&self, width: f64, height: f64, corner: Option<(f64, f64)>) {
+        let Some(window) = self.0.window() else {
+            return;
+        };
+        let size = NSSize::new(width, height);
+        let Some(room) = window.screen().map(|screen| screen.visibleFrame()) else {
+            place(&window, corner_of(window.frame()), size);
+            return;
+        };
+        let corner = corner.map(|(x, y)| NSPoint::new(x, y));
+        let corner = corner.filter(|corner| has(room, *corner));
+        let middle = NSPoint::new(
+            room.origin.x + (room.size.width - width) / 2.0,
+            room.origin.y + (room.size.height + height) / 2.0,
+        );
+        place(&window, corner.unwrap_or(middle), size);
     }
 
     /// The window can't get smaller, and grows if it is.
@@ -130,6 +146,36 @@ impl GpuiView {
             .window()
             .map_or(1.0, |window| window.backingScaleFactor())
     }
+}
+
+fn corner_of(frame: NSRect) -> NSPoint {
+    NSPoint::new(frame.origin.x, frame.origin.y + frame.size.height)
+}
+
+fn has(room: NSRect, corner: NSPoint) -> bool {
+    let (right, top) = (
+        room.origin.x + room.size.width,
+        room.origin.y + room.size.height,
+    );
+    (room.origin.x..right).contains(&corner.x) && corner.y > room.origin.y && corner.y <= top
+}
+
+/// Moves and shrinks it as far as its screen needs.
+fn place(window: &NSWindow, corner: NSPoint, size: NSSize) {
+    let mut size = size;
+    let mut origin = NSPoint::new(corner.x, corner.y - size.height);
+    if let Some(screen) = window.screen() {
+        let room = screen.visibleFrame();
+        size.width = size.width.min(room.size.width);
+        size.height = size.height.min(room.size.height);
+        let most = NSPoint::new(
+            room.origin.x + room.size.width - size.width,
+            room.origin.y + room.size.height - size.height,
+        );
+        origin.x = corner.x.clamp(room.origin.x, most.x);
+        origin.y = (corner.y - size.height).clamp(room.origin.y, most.y);
+    }
+    window.setFrame_display(NSRect::new(origin, size), true);
 }
 
 /// The physical key of the key event being handled, as macOS numbers them.

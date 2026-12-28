@@ -15,7 +15,7 @@ use crate::clipboard::{copy_selected, cut_selected};
 use crate::commands;
 use crate::desk::{Models, Section};
 use crate::layout::{Panel, ViewKind};
-use crate::leaving::leave_project;
+use crate::leaving::close_project;
 use crate::number::typed;
 use crate::parts::Popups;
 use crate::shell::{draft_of, export_marked, item_chip, moment_chip};
@@ -506,7 +506,7 @@ pub fn close(_: &On, models: &Models, window: &mut Window, cx: &mut App) {
     if models.popups.read(cx).has_sheet() {
         Popups::close_sheet(window, cx);
     } else if models.session.read(cx).open().is_some() {
-        leave_project(models, window, cx);
+        close_project(models, window, cx);
     } else {
         window.remove_window();
     }

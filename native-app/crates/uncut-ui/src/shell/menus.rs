@@ -14,7 +14,7 @@ use super::naming::short_path;
 use crate::desk::Models;
 use crate::keymap::Choice;
 use crate::layout::{Panel, ViewKind};
-use crate::leaving::{self, leave_project};
+use crate::leaving::{self, close_project};
 use crate::menus::{Act, Key, key_text};
 use crate::parts::{Entry, Item};
 use crate::preferences::preferences;
@@ -450,7 +450,7 @@ pub fn project_entries(models: &Models, cx: &App) -> Vec<Entry> {
         .key("⌘O")
         .into(),
         Item::new("Close project", move |window, cx| {
-            leave_project(&closes, window, cx);
+            close_project(&closes, window, cx);
         })
         .key("⌘W")
         .into(),
