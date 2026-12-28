@@ -219,7 +219,8 @@ fn what_a_video_does_not_have_cannot_be_chosen() {
 
 /// What the line under the sheet promises, in megabytes. None until it is measured.
 fn promised(app: &mut App) -> Option<f64> {
-    let line = names(app, "1920×1080, 30 fps, ").remove(0);
+    let mut lines = names(app, "").into_iter();
+    let line = lines.find(|line| line.contains("0, 30 fps, ")).unwrap();
     let (_, size) = line.rsplit_once("About ")?;
     Some(size.trim_end_matches(" MB.").parse().unwrap())
 }
