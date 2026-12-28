@@ -45,7 +45,7 @@ use crate::parts::{Button, Scrollbar};
 use crate::preferences::{prefer, preferences};
 use crate::session::Switched;
 use crate::theme;
-use crate::timeline::board::{Board, Clip};
+use crate::timeline::board::{Board, Clip, ClipKind};
 use crate::timeline::plan::sound_of;
 use crate::transport::redraw_when_still;
 use crate::values::{is_sound, leader};
@@ -316,6 +316,7 @@ impl Inspector {
         let count = (items.ids.len() > 1).then(|| items.count(cx));
         let sections = match kind {
             _ if !is_one_kind => several::sections(&items, cx),
+            Kind::Clip if lead.kind == ClipKind::Nested => vec![items.sequence()],
             Kind::Clip => clip_sections(&items, cx),
             Kind::Sound => sound_sections(&items, cx),
             Kind::Text => self.text_sections(&items, window, cx),

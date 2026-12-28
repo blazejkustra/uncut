@@ -15,7 +15,7 @@ use crate::agent::{
 };
 use crate::assets::Icon;
 use crate::desk::Models;
-use crate::menus::open_text_menu;
+use crate::menus::{open_text_menu, seek_in_film};
 use crate::number::clock;
 use crate::parts::{Button, Look as _, icon, readable, ring, sentence, words};
 use crate::theme;
@@ -79,16 +79,21 @@ pub fn chip_icon(kind: &ChipKind) -> Icon {
 
 /// Goes to a frame, and selects the item there.
 pub fn go_to(models: &Models, frame: Option<f64>, item: Option<&str>, cx: &mut App) {
+    if let Some(frame) = frame {
+        let board = models.session.read(cx).kept_board();
+        let is_here = item.is_some_and(|id| board.is_some_and(|board| board.find(id).is_some()));
+        match is_here {
+            true => models
+                .transport
+                .update(cx, |transport, cx| transport.seek(frame, cx)),
+            false => seek_in_film(models, frame, cx),
+        }
+    }
     if let Some(item) = item {
         let id = item.to_string();
         models.session.update(cx, |session, cx| {
             session.select(&id, crate::session::Pick::Only, false, cx)
         });
-    }
-    if let Some(frame) = frame {
-        models
-            .transport
-            .update(cx, |transport, cx| transport.seek(frame, cx));
     }
 }
 

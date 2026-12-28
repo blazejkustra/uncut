@@ -13,6 +13,7 @@ use super::sections::section_problem;
 use super::stage::item_after;
 use super::{Actor, Base, EditError, apply_after, apply_edit};
 use crate::captions::with_kept_cards;
+use crate::links::Links;
 
 /// The author of what the user did.
 pub const USER: &str = "user";
@@ -117,7 +118,7 @@ fn touched(project: &Project, op: &Op) -> Vec<String> {
 }
 
 /// What an op changes without naming it: the items of a track it deletes, the item after a cut it
-/// rolls.
+/// rolls, what is linked to the clips it nests.
 fn touched_beside(project: &Project, op: &Op) -> Vec<Id> {
     match op {
         Op::DeleteTrack(op) => {
@@ -134,6 +135,11 @@ fn touched_beside(project: &Project, op: &Op) -> Vec<Id> {
                 .next()
                 .and_then(|(track, index)| item_after(&DraftTrack::of(track), index).ok()?);
             next.into_iter().collect()
+        }
+        Op::NestItems(op) => {
+            let links = Links::new(&project.tracks);
+            let mates = op.items.iter().flat_map(|id| links.mates(id));
+            mates.map(|mate| mate.item.id.clone()).collect()
         }
         _ => Vec::new(),
     }

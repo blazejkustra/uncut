@@ -15,7 +15,7 @@ use crate::assets::Icon;
 use crate::commands::run;
 use crate::desk::Models;
 use crate::keymap::{Command, key_for};
-use crate::menus::{Act, key_text, selection_menu};
+use crate::menus::{Act, key_text, leave_sequence, selection_menu};
 use crate::number;
 use crate::parts::{Button, Change, Item, Look as _, Popups, Slider, words};
 use crate::preferences::{on_preferences, prefer, preferences};
@@ -101,6 +101,29 @@ impl EditBar {
                 Tool::Hand,
                 Command::ToolHand,
             ))
+    }
+
+    /// Which sequence is opened, and the way back to the timeline around it.
+    fn way_back(&self, cx: &App) -> Option<AnyElement> {
+        let session = self.models.session.read(cx);
+        let mut opened = session.opened();
+        let here = opened.pop()?;
+        let around = opened.pop().unwrap_or_else(|| session.name());
+        let models = self.models.clone();
+        let back = Button::quiet("leave-sequence", around.clone())
+            .named(format!("Back to {around}"))
+            .with_icon(Icon::Back)
+            .on_press(move |_, _, cx| leave_sequence(&models, cx));
+        let way = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(6.0))
+            .pr(px(14.0))
+            .child(back)
+            .child(words("/", theme::BODY, theme::TEXT_3))
+            .child(name(here));
+        Some(way.into_any_element())
     }
 
     fn values(&self, window: &Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -382,6 +405,7 @@ impl Render for EditBar {
                 .flex()
                 .min_w_0()
                 .items_center()
+                .children(self.way_back(cx))
                 .child(self.tools(cx))
                 .child(
                     div()

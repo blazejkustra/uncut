@@ -15,6 +15,8 @@ use crate::timeline::drag::drop_at;
 use crate::timeline::incoming::{Incoming, SoundDrag, What};
 use crate::timeline::plan::media_lane;
 
+const TO_THE_MEDIA: &str = "The files go to the media. Drag them from there into the sequence.";
+
 impl Lanes {
     /// Something from elsewhere is held over the lanes, or left them.
     pub(super) fn bring(&mut self, what: What, event: &MouseMoveEvent, cx: &mut Context<Self>) {
@@ -139,7 +141,11 @@ impl Lanes {
             media_lane(&board, drop).map(str::to_string)
         });
         let leaves_overlays = (!self.models.stage.read(cx).linking).then_some(true);
-        let place = Some(DropPlace {
+        let is_inside = self.models.session.read(cx).is_inside();
+        if is_inside {
+            Popups::toast(Toast::new(TO_THE_MEDIA), window, cx);
+        }
+        let place = (!is_inside).then_some(DropPlace {
             frame,
             track,
             leaves_overlays,

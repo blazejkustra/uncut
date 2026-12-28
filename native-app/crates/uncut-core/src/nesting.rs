@@ -1,5 +1,6 @@
 //! Sequences played out: a timeline without sequence items that shows and sounds the same.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -38,7 +39,7 @@ fn flattened(project: &Project, through: &mut Vec<Id>) -> Result<Project, EditEr
     for item in &main.items {
         if is_sequence(item) {
             let part = played_part(project, item, through)?;
-            played.add_sequence(item, starts[item.id.as_str()], part.as_ref());
+            played.add_sequence(project, item, starts[item.id.as_str()], part.as_ref());
         } else {
             played.add(item);
         }
@@ -80,6 +81,8 @@ struct Played {
     items: Vec<Arc<Item>>,
     above: Vec<Arc<Track>>,
     below: Vec<Arc<Track>>,
+    /// Beside Main, by the track that they came from.
+    at_home: HashMap<Id, Vec<Arc<Item>>>,
     /// Empty frames before the next item, beside its own gap.
     owed: Frame,
 }
@@ -88,7 +91,11 @@ impl Played {
     /// Every main track is replaced: a project that isn't valid may have two.
     fn instead_of(&self, track: &Arc<Track>) -> Vec<Arc<Track>> {
         if !track.is_main() {
-            return vec![Arc::clone(track)];
+            let mut track = Arc::clone(track);
+            if let Some(items) = self.at_home.get(&track.id) {
+                Arc::make_mut(&mut track).items.extend_from_slice(items);
+            }
+            return vec![track];
         }
         let main = Track {
             items: self.items.clone(),
@@ -108,7 +115,13 @@ impl Played {
         self.items.push(item);
     }
 
-    fn add_sequence(&mut self, item: &Item, start: Frame, part: Option<&Project>) {
+    fn add_sequence(
+        &mut self,
+        project: &Project,
+        item: &Item,
+        start: Frame,
+        part: Option<&Project>,
+    ) {
         self.owed += gap_of(item);
         let tracks = part.map_or(&[][..], |part| &part.tracks);
         let main = tracks.iter().position(|track| track.is_main());
@@ -129,7 +142,20 @@ impl Played {
             if track.is_main() {
                 continue;
             }
-            let track = Arc::new(beside_main(track, &item.id, start));
+            let mut track = beside_main(track, &item.id, start);
+            let home = project.tracks.iter().find(|home| {
+                Some(&home.id) == track.home.as_ref() && !home.is_main() && home.kind == track.kind
+            });
+            if let Some(home) = home.filter(|_| is_as_at_home(&track)) {
+                if has_room(home, &track.items) {
+                    let items = self.at_home.entry(home.id.clone()).or_default();
+                    items.append(&mut track.items);
+                    continue;
+                }
+                track.mixer = home.mixer.clone();
+                track.hidden = home.hidden;
+            }
+            let track = Arc::new(track);
             if main.is_some_and(|main| index < main) {
                 self.above.push(track);
             } else {
@@ -137,6 +163,24 @@ impl Played {
             }
         }
     }
+}
+
+/// Whether nothing on a track of a sequence stands against the level, the effects and the look of
+/// the one that it came from.
+pub(crate) fn is_as_at_home(track: &Track) -> bool {
+    track.mixer.is_none() && track.hidden != Some(true)
+}
+
+/// Whether a track is empty where these items play.
+pub(crate) fn has_room(track: &Track, items: &[Arc<Item>]) -> bool {
+    let range = |item: &Item| {
+        let start = item.start.unwrap_or(0.0);
+        (start, start + item.duration)
+    };
+    items.iter().map(|item| range(item)).all(|(from, to)| {
+        let mut taken = track.items.iter().map(|item| range(item));
+        !taken.any(|(start, end)| from < end && start < to)
+    })
 }
 
 fn beside_main(track: &Track, owner: &str, start: Frame) -> Track {

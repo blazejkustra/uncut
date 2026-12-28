@@ -127,6 +127,16 @@ impl Stage {
         }
     }
 
+    /// Another timeline of the project is shown whole.
+    pub fn show_other(&mut self, end: f64, cx: &mut Context<Self>) {
+        self.curves.clear();
+        self.picked = None;
+        (self.mark_in, self.mark_out) = (None, None);
+        (self.zoom, self.scroll, self.scroll_y) = (None, 0.0, 0.0);
+        self.end = end;
+        cx.notify();
+    }
+
     /// Forgets what belonged to the project before.
     pub fn switch(&mut self, project: Option<String>, end: f64, cx: &mut Context<Self>) {
         let mut kept = preferences(cx).lane_heights.iter();

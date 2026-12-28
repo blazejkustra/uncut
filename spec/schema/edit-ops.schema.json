@@ -108,7 +108,7 @@
         },
         {
           "type": "object",
-          "description": "Put neighbouring main-track items (in order) into a new sequence, played by one new sequence item in their place. Nothing moves on the timeline. Clear transitions into the first item and after the last first; a clip with a linked sound can't nest until it's unlinked.",
+          "description": "Put neighbouring main-track items (in order) into a new sequence, played by one new sequence item in their place. Nothing moves on the timeline. Clear transitions into the first item and after the last first; sounds linked to the items go in with them, unless they play on beyond them.",
           "required": ["op", "items", "sequence", "item"],
           "additionalProperties": false,
           "properties": {

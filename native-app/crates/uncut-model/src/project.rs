@@ -339,6 +339,8 @@ json_struct! { Track {
     items: Vec<Arc<Item>> = "items",
     ;
     role: TrackRole = "role",
+    /// In a sequence: the track of the film that its items play on.
+    home: Id = "home",
     locked: bool = "locked",
     hidden: bool = "hidden",
     mixer: Mixer = "mixer",
@@ -357,6 +359,7 @@ impl Track {
             name: self.name.clone(),
             items: Vec::new(),
             role: self.role,
+            home: self.home.clone(),
             locked: self.locked,
             hidden: self.hidden,
             mixer: self.mixer.clone(),

@@ -2,6 +2,7 @@
 //! edits on their way.
 
 mod ahead;
+mod inside;
 
 use std::sync::Arc;
 
@@ -17,6 +18,7 @@ use uncut_protocol::{
 };
 
 use self::ahead::{Kind, State, Step, Versions, undo_of_first};
+use self::inside::Level;
 use crate::names::Names;
 use crate::parts::{Popups, Toast};
 use crate::shell::broken;
@@ -54,6 +56,10 @@ pub struct Session {
     /// The project after those steps.
     ahead: Option<State>,
     last_step: u64,
+    /// The opened sequences, each inside of the one before.
+    levels: Vec<Level>,
+    /// The timeline of the innermost one.
+    inside: Option<State>,
     /// A change of somebody else that came while an answer was awaited.
     heard: Option<ProjectSnapshot>,
     pub selected: Vec<Id>,
@@ -114,11 +120,17 @@ fn is_about_the_file(refusal: &Refusal) -> bool {
 pub struct Switched;
 /// A draft came, changed or went, and the picture with it.
 pub struct Drafted;
+/// The window went into a sequence or out of one, and the playhead goes to a frame of the timeline
+/// that it shows now.
+pub struct Entered {
+    pub frame: f64,
+}
 /// The project changed: the player needs the new timeline.
 pub struct Edited;
 
 impl gpui::EventEmitter<Switched> for Session {}
 impl gpui::EventEmitter<Edited> for Session {}
+impl gpui::EventEmitter<Entered> for Session {}
 impl gpui::EventEmitter<Drafted> for Session {}
 
 impl Session {
@@ -147,6 +159,8 @@ impl Session {
             steps: Vec::new(),
             ahead: None,
             last_step: 0,
+            levels: Vec::new(),
+            inside: None,
             heard: None,
             selected: Vec::new(),
             gap: None,
@@ -178,8 +192,13 @@ impl Session {
         draft.or_else(|| Some(self.kept()?.timeline.clone()))
     }
 
-    /// The project with every edit of the user in it, also those on their way.
+    /// What the window works on: the film, or the sequence that is opened.
     fn kept(&self) -> Option<&State> {
+        self.inside.as_ref().or_else(|| self.film())
+    }
+
+    /// The project with every edit of the user in it, also those on their way.
+    fn film(&self) -> Option<&State> {
         let answered = self.open.as_ref().map(|open| &open.versions.now);
         self.ahead.as_ref().or(answered)
     }
@@ -275,6 +294,7 @@ impl Session {
             self.draft = None;
         }
         self.ahead = self.after_steps();
+        self.look_inside(cx);
         self.keep_selection();
         cx.emit(Edited);
         cx.notify();
@@ -290,6 +310,7 @@ impl Session {
         let was_ahead = self.ahead.is_some();
         self.ahead = self.after_steps();
         if was_ahead || self.ahead.is_some() {
+            self.look_inside(cx);
             self.keep_selection();
             cx.emit(Drafted);
         }
@@ -385,6 +406,7 @@ impl Session {
         self.unsaved = None;
         self.steps.clear();
         (self.ahead, self.heard) = (None, None);
+        (self.levels, self.inside) = (Vec::new(), None);
     }
 
     fn complain(&self, refusal: &Refusal, window: &mut Window, cx: &mut Context<Self>) {
@@ -791,7 +813,11 @@ impl Session {
     /// Sends a plan, or says why it can't be made. It shows at once.
     pub fn edit(&mut self, planned: Planned, window: &mut Window, cx: &mut Context<Self>) {
         let plan = match planned {
-            Ok(plan) => self.with_marks(self.settled(plan)),
+            Ok(plan) => self.for_film(self.with_marks(self.settled(plan))),
+            Err(reason) => Err(reason),
+        };
+        let plan = match plan {
+            Ok(plan) => plan,
             Err(reason) => {
                 self.preview(None, cx);
                 Self::say(self.names.read_prose(&reason), window, cx);

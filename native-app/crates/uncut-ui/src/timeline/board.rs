@@ -9,6 +9,7 @@ use uncut_core::component::DRAWN_COMPONENTS;
 use uncut_core::plan::Desk;
 use uncut_core::text::without_marks;
 use uncut_core::{Layout, Timeline};
+use uncut_model::timeline::main_starts;
 use uncut_model::{Id, Item, ItemType, Media, MediaKind, Project, Track, TrackKind};
 
 use super::related::Related;
@@ -185,6 +186,9 @@ pub struct Board {
     pub lanes: Vec<Lane>,
     pub end: f64,
     pub fps: f64,
+    /// What sequences on the main track show, by the item that plays them. The clips count from its
+    /// start.
+    nested: Arc<HashMap<Id, Vec<Clip>>>,
     places: HashMap<Id, At>,
     related: OnceLock<Related>,
     desk: OnceLock<Arc<Desk>>,
@@ -207,7 +211,13 @@ impl Board {
             number,
             clips: clips_of(track, layout.starts(index), &media),
         });
-        Self::of(project.clone(), lanes.collect(), project.canvas.fps)
+        let lanes: Vec<Lane> = lanes.collect();
+        let nested = Arc::new(shown_by_sequences(&lanes, timeline.project(), &media));
+        let fps = project.canvas.fps;
+        Self {
+            nested,
+            ..Self::of(project.clone(), lanes, fps)
+        }
     }
 
     fn of(project: Arc<Project>, lanes: Vec<Lane>, fps: f64) -> Self {
@@ -223,10 +233,16 @@ impl Board {
             lanes,
             end,
             fps,
+            nested: Arc::default(),
             places,
             related: OnceLock::new(),
             desk: OnceLock::new(),
         }
+    }
+
+    /// The clips that a sequence shows, counted from the start of the item that plays it.
+    pub fn shown_by(&self, sequence: &str) -> &[Clip] {
+        self.nested.get(sequence).map_or(&[], Vec::as_slice)
     }
 
     /// What edits of the project are planned on.
@@ -360,7 +376,10 @@ impl Board {
                 lane.clips.insert(at, clip);
             }
         }
-        Self::of(self.project.clone(), lanes, self.fps)
+        Self {
+            nested: self.nested.clone(),
+            ..Self::of(self.project.clone(), lanes, self.fps)
+        }
     }
 
     /// The item beside another, or the one on the next lane that lies nearest. Without an item it's
@@ -435,6 +454,34 @@ fn clips_of(track: &Track, starts: &[f64], media: &HashMap<&str, &Arc<Media>>) -
     let mut clips: Vec<Clip> = clips.collect();
     clips.sort_by(|a, b| a.start.total_cmp(&b.start));
     clips
+}
+
+/// `flat`: the project without sequences, with what they play on its main track.
+fn shown_by_sequences(
+    lanes: &[Lane],
+    flat: &Project,
+    media: &HashMap<&str, &Arc<Media>>,
+) -> HashMap<Id, Vec<Clip>> {
+    let main = lanes.iter().find(|lane| lane.is_main());
+    let clips = main.into_iter().flat_map(|lane| &lane.clips);
+    let mut nested = clips
+        .filter(|clip| clip.kind == ClipKind::Nested)
+        .peekable();
+    let track = flat.tracks.iter().find(|track| track.is_main());
+    let Some(track) = track.filter(|_| nested.peek().is_some()) else {
+        return HashMap::new();
+    };
+    let shown = clips_of(track, &main_starts(&track.items), media);
+    let part = |outer: &Clip| {
+        let first = shown.partition_point(|clip| clip.start < outer.start);
+        let last = shown.partition_point(|clip| clip.start < outer.end());
+        let clips = shown[first..last].iter().map(|clip| Clip {
+            start: clip.start - outer.start,
+            ..clip.clone()
+        });
+        (outer.item.id.clone(), clips.collect())
+    };
+    nested.map(part).collect()
 }
 
 fn lane_kind(track: &Track) -> LaneKind {

@@ -16,7 +16,7 @@ use crate::agent::Showing;
 use crate::assets::Icon;
 use crate::desk::{Models, Section};
 use crate::layout::Panel;
-use crate::menus::{Ask, ask_panel, open_library, open_panel};
+use crate::menus::{Ask, ask_panel, open_library, open_panel, seek_in_film};
 use crate::number::clock;
 use crate::parts::{Button, Look as _};
 use crate::shell::is_typing;
@@ -147,9 +147,7 @@ impl AgentChange {
         let Some(change) = self.shown.take() else {
             return;
         };
-        self.models.transport.update(cx, |transport, cx| {
-            transport.seek(change.from, cx);
-        });
+        seek_in_film(&self.models, change.from, cx);
         self.models.session.update(cx, |session, cx| {
             let board = session.kept_board();
             let item = change

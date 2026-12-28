@@ -303,7 +303,7 @@ pub fn values_of(board: &Board, clip: &Clip) -> Vec<Value> {
     use Value::*;
     match clip.item.item_type {
         _ if is_sound(board, clip) => vec![Length, Volume, FadeIn, FadeOut],
-        ItemType::Captions => vec![Length],
+        ItemType::Captions | ItemType::Sequence => vec![Length],
         ItemType::Text => vec![Length, TextSize, Opacity],
         ItemType::Graphic | ItemType::Component => vec![Length, Opacity],
         _ if !clip.is_timed() => vec![Length, Scale, Opacity],

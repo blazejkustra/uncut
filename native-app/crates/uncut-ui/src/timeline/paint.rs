@@ -271,6 +271,7 @@ impl Look<'_> {
         let (_, _, wave) = colours(self.clip.kind);
         match self.lane.kind {
             LaneKind::Sound => self.paint_wave(scene, theme::faded(wave, self.alpha), window, cx),
+            _ if self.clip.kind == ClipKind::Nested => self.paint_nested(scene, window, cx),
             _ => self.paint_film(scene, window, cx),
         }
         self.paint_beats(scene, window);
@@ -328,6 +329,34 @@ impl Look<'_> {
     fn body(&self) -> Bounds<Pixels> {
         let strip = point(px(0.0), px(NAME_STRIP));
         Bounds::from_corners(self.bounds.origin + strip, self.bounds.bottom_right())
+    }
+
+    /// The pictures of the clips that a sequence plays, each over its part of the block.
+    fn paint_nested(&self, scene: &Scene, window: &mut Window, cx: &mut App) {
+        let per_frame = scene.scale.per_frame;
+        let trimmed = self.clip.source_in - self.clip.item.in_frame.unwrap_or(0.0);
+        for clip in scene.board.shown_by(self.clip.id()) {
+            let left = self.bounds.left() + px(((clip.start - trimmed) * per_frame) as f32);
+            let width = px((clip.duration * per_frame) as f32);
+            let part = Bounds::new(
+                point(left, self.bounds.top()),
+                size(width, self.bounds.size.height),
+            );
+            let bounds = part.intersect(&self.bounds);
+            let visible = bounds.intersect(&self.visible);
+            if visible.is_empty() {
+                continue;
+            }
+            let look = Look {
+                clip,
+                lane: self.lane,
+                bounds,
+                visible,
+                is_selected: false,
+                alpha: self.alpha,
+            };
+            look.paint_film(scene, window, cx);
+        }
     }
 
     /// Frames in the media's shape side by side. They are counted from the media's start, so they

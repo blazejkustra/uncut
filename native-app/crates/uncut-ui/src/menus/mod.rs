@@ -23,13 +23,16 @@ pub use self::on::On;
 pub use self::places::{
     lane_menu, media_menu, note_menu, picture_menu, ruler_menu, section_menu, track_menu,
 };
-pub use self::steps::{Ask, add_chips, ask_panel, open_library, open_panel, show_media};
+pub use self::steps::{
+    Ask, add_chips, ask_panel, leave_sequence, open_library, open_panel, open_sequence,
+    seek_in_film, show_media,
+};
 pub use self::text::{copy_text_or_clips, open_text_menu};
 use crate::desk::Models;
 use crate::keymap::key_for;
 use crate::number;
 use crate::parts::{Entry, Item, Popups};
-use crate::timeline::board::{Board, Clip, Lane};
+use crate::timeline::board::{Board, Clip, ClipKind, Lane};
 use crate::timeline::plan::{Plan, Planned, SPEEDS, has_own_sound, link, replace_media, set_speed};
 
 /// The key a menu shows for an act.
@@ -175,7 +178,9 @@ pub fn clip_menu(on: On, models: &Models, cx: &App) -> Vec<Entry> {
     };
     let is_one = rows.on.items.len() == 1;
     let is_captions = clip.item.item_type == ItemType::Captions;
-    rows.act(Act::AddToChat).line();
+    rows.act_if(clip.kind == ClipKind::Nested, Act::OpenSequence)
+        .act(Act::AddToChat)
+        .line();
     if !is_captions {
         rows.acts(&[Act::Cut, Act::Copy, Act::Paste, Act::Duplicate])
             .line();
@@ -335,7 +340,7 @@ fn arrange_acts(rows: &mut Rows, board: &Board, lane: &Lane, clip: &Clip) {
     let is_nested = item.item_type == ItemType::Sequence;
     let is_several = rows.on.items.len() > 1;
     rows.act_if(can_go_on_main, Act::PutOnMain)
-        .act_if(lane.is_main() && !is_nested, Act::Nest)
+        .act_if((lane.is_main() || is_under_main) && !is_nested, Act::Nest)
         .act_if(is_nested, Act::Unnest)
         .act_if(is_in_group, Act::Ungroup)
         .act_if(is_several && !is_in_group && !lane.is_main(), Act::Group);

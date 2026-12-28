@@ -102,7 +102,7 @@ use crate::parts::{filling, give_up_hold, go_home, kept, popups, shadow};
 use crate::pictures::Pictures;
 use crate::preferences::on_preferences;
 use crate::seen::SeenThings;
-use crate::session::{Drafted, Edited, Session, Switched};
+use crate::session::{Drafted, Edited, Entered, Session, Switched};
 use crate::setup::machine;
 use crate::slip::Slip;
 use crate::sounds::{Listening, Sounds};
@@ -360,6 +360,10 @@ impl Shell {
                 .update(cx, |stage, cx| stage.set_end(end, cx));
         })
         .detach();
+        cx.subscribe(&models.session, |this, _, entered: &Entered, cx| {
+            this.enter(entered.frame, cx);
+        })
+        .detach();
         cx.subscribe(&models.session, |this, _, _: &Drafted, cx| {
             this.show_timeline(cx);
         })
@@ -398,6 +402,17 @@ impl Shell {
             .transport
             .update(cx, |transport, cx| transport.show(timeline, end, cx));
         end
+    }
+
+    /// Another timeline of the same project stands in the window.
+    fn enter(&self, frame: f64, cx: &mut Context<Self>) {
+        let end = self.show_timeline(cx);
+        self.models
+            .stage
+            .update(cx, |stage, cx| stage.show_other(end, cx));
+        self.models
+            .transport
+            .update(cx, |transport, cx| transport.seek(frame, cx));
     }
 
     fn switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {

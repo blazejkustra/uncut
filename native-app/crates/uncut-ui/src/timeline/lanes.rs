@@ -252,8 +252,7 @@ impl Lanes {
             | Target::Drift { lane, clip }
             | Target::Transition { lane, clip, .. } => {
                 let id = board.lanes[lane].clips[clip].item.id.clone();
-                if event.click_count == 2 && self.models.slip.update(cx, |it, cx| it.open(&id, cx))
-                {
+                if event.click_count == 2 && self.open_clip(&board, &id, cx) {
                     return;
                 }
                 if event.click_count == 2 {

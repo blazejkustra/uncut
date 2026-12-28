@@ -4,12 +4,14 @@ use std::rc::Rc;
 
 use gpui::{AnyElement, App, IntoElement as _, ParentElement as _, Styled as _, div, px};
 use uncut_core::plan::{LayerStep, key_ease};
-use uncut_model::ItemType;
+use uncut_model::{Id, ItemType};
 
 use super::rows::{Items, row};
+use super::section::Section;
 use crate::assets::Icon;
 use crate::commands::run;
 use crate::keymap::Command;
+use crate::menus::open_sequence;
 use crate::parts::{Button, Entry, Item, Popups};
 use crate::theme;
 use crate::timeline::board::Board;
@@ -167,6 +169,25 @@ impl Items<'_> {
                 |board, id, on| board.desk().set_hold(id, on).map(plan::Plan::from),
             ),
         ]
+    }
+
+    /// What a sequence has to set is in it.
+    pub fn sequence(&self) -> Section {
+        let models = self.models.clone();
+        let one = <&[Id; 1]>::try_from(&self.ids[..]);
+        let id = one.map(|[id]| id.clone());
+        let why = id.is_err().then_some("Select one sequence to open it");
+        let button = Button::secondary("open-sequence", "Open")
+            .disabled(why)
+            .on_press(move |_, _, cx| {
+                if let Ok(id) = &id {
+                    open_sequence(&models, id, cx);
+                }
+            });
+        Section::new(
+            "Sequence",
+            vec![div().flex().child(button).into_any_element()],
+        )
     }
 
     /// As long as the picture it lies over.

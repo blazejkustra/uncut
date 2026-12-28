@@ -3,12 +3,23 @@
 use gpui::{Context, MouseDownEvent, Window, point, px};
 
 use super::Lanes;
-use crate::menus::{On, clip_menu, cut_menu, lane_menu, open_selection_menu};
+use crate::menus::{On, clip_menu, cut_menu, lane_menu, open_selection_menu, open_sequence};
 use crate::parts::Popups;
 use crate::session::Pick;
+use crate::timeline::board::{Board, ClipKind};
 use crate::timeline::geometry::{Target, clip_box};
 
 impl Lanes {
+    /// Goes into a sequence, or shows which part of its media a clip plays.
+    pub(super) fn open_clip(&self, board: &Board, id: &str, cx: &mut Context<Self>) -> bool {
+        let clip = board.clip(id);
+        if clip.is_some_and(|clip| clip.kind == ClipKind::Nested) {
+            open_sequence(&self.models, id, cx);
+            return true;
+        }
+        self.models.slip.update(cx, |slip, cx| slip.open(id, cx))
+    }
+
     /// The menu of what is selected, at the first item, or of the playhead's moment.
     pub fn open_selection_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(board) = self.board(cx) else { return };

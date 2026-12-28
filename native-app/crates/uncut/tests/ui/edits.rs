@@ -255,3 +255,45 @@ fn a_transition_longer_than_the_spare_frames_says_how_long_it_is() {
         app.picture("a-short-transition");
     });
 }
+
+#[test]
+fn clips_nest_with_their_sounds_and_the_sequence_opens() {
+    let place = Place::new();
+    let mut app = film(&place);
+    let count = |app: &mut App| (clips(app, "V1").len(), clips(app, "A1").len());
+    let (first, last) = (app.on_lane("V1", 150.0), app.on_lane("V1", 350.0));
+    app.click(first);
+    app.click_with(last, "shift");
+    edit(&mut app, &place, |app| {
+        app.right_click(first);
+        app.press("Nest");
+    });
+    assert_eq!(count(&mut app), (2, 1));
+    app.picture("nested");
+    app.double_click(first);
+    app.until("the sequence", |app| app.find("Back to Film").is_some());
+    assert_eq!(count(&mut app), (2, 2));
+    app.wait();
+    app.picture("sequence-opened");
+    edit(&mut app, &place, |app| {
+        let at = app.on_lane("V1", 30.0);
+        app.click(at);
+        app.key("shift+delete");
+        app.until("one clip less", |app| clips(app, "V1").len() == 1);
+    });
+    app.press("Back to Film");
+    app.until("the film", |app| app.find("Back to Film").is_none());
+    let nested = clips(&mut app, "V1")[1].clone();
+    assert_eq!(
+        (nested["start"].as_f64(), nested["duration"].as_f64()),
+        (Some(90.0), Some(210.0))
+    );
+    edit(&mut app, &place, |app| {
+        let at = app.on_lane("V1", 150.0);
+        app.right_click(at);
+        app.press("Unnest");
+    });
+    assert_eq!(count(&mut app), (2, 2));
+    assert_eq!(start_of(&mut app, "take-7.mp4"), 90.0);
+    app.picture("unnested");
+}

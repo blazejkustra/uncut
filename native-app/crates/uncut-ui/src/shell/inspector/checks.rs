@@ -10,6 +10,7 @@ use uncut_protocol::{
 };
 
 use crate::desk::Models;
+use crate::menus::seek_in_film;
 use crate::number::clock;
 use crate::parts::{Button, Look as _, Scrollbar, nothing, ring, words};
 use crate::session::Session;
@@ -57,14 +58,12 @@ fn without_tools(hint: &str) -> String {
 
 /// Goes to its place, with what it is about selected.
 fn go_to(models: &Models, finding: &CheckFinding, cx: &mut App) {
+    if let Some(frame) = finding.frame {
+        seek_in_film(models, frame, cx);
+    }
     models.session.update(cx, |session, cx| {
         session.set_selection(finding.items.clone(), cx);
     });
-    if let Some(frame) = finding.frame {
-        models
-            .transport
-            .update(cx, |transport, cx| transport.seek(frame, cx));
-    }
 }
 
 impl Checks {

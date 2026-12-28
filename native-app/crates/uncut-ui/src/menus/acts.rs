@@ -109,6 +109,7 @@ acts! {
     FitToVideo: "Fit to video", None, Edit(|on, board| fit_to_video(board, on.one()?));
     PutOnMain: "Put on the main track", None, Edit(|on, board| put_on_main(board, on.first()?));
     Nest: "Nest", None, Edit(|on, board| nest(board, &on.items));
+    OpenSequence: "Open", None, Step(steps::always, steps::open_this_sequence);
     Unnest: "Unnest", None, Edit(|on, board| unnest(board, on.one()?));
     Group: "Group", None, Edit(|on, board| group(board, &on.items));
     Ungroup: "Ungroup", None, Edit(|on, board| ungroup(board, &on.selected));

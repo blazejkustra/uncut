@@ -96,6 +96,13 @@ pub fn open_marked(models: &Models, window: &mut Window, cx: &mut App) {
 }
 
 fn open_with(range: RangeKind, models: &Models, window: &mut Window, cx: &mut App) {
+    let marked_in_sequence = models
+        .session
+        .update(cx, |session, cx| session.back_to_film(0.0, cx));
+    let range = match marked_in_sequence {
+        true => RangeKind::All,
+        false => range,
+    };
     let Some(film) = film_of(models, cx) else {
         return;
     };

@@ -293,6 +293,7 @@
         "id": { "$ref": "#/$defs/id" },
         "kind": { "enum": ["video", "text", "audio"] },
         "role": { "const": "main", "description": "The main track (V1 in the app). Its items have no start: each follows the one before it, after its gap (D224). Transitions go between its clips." },
+        "home": { "$ref": "#/$defs/id", "description": "Only in a sequence: the film's track that its items play on, with the level and the effects of that one while this one has no mixer of its own." },
         "name": { "type": "string" },
         "locked": { "type": "boolean" },
         "hidden": { "type": "boolean" },

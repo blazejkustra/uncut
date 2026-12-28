@@ -24,6 +24,40 @@ use crate::timeline::plan::{
     set_speed,
 };
 
+/// Shows the timeline of a sequence in place of the one that plays it.
+pub fn open_sequence(models: &Models, item: &str, cx: &mut App) {
+    let frame = models.transport.read(cx).frame();
+    models
+        .session
+        .update(cx, |session, cx| session.enter(item, frame, cx));
+}
+
+/// Goes back from a sequence to the timeline that plays it.
+pub fn leave_sequence(models: &Models, cx: &mut App) {
+    let frame = models.transport.read(cx).frame();
+    models
+        .session
+        .update(cx, |session, cx| session.leave(frame, cx));
+}
+
+/// Puts the playhead on a frame of the film, out of a sequence that is opened.
+pub fn seek_in_film(models: &Models, frame: f64, cx: &mut App) {
+    let was_inside = models
+        .session
+        .update(cx, |session, cx| session.back_to_film(frame, cx));
+    if !was_inside {
+        models
+            .transport
+            .update(cx, |transport, cx| transport.seek(frame, cx));
+    }
+}
+
+pub fn open_this_sequence(on: &On, models: &Models, _: &mut Window, cx: &mut App) {
+    if let Ok(id) = on.one() {
+        open_sequence(models, id, cx);
+    }
+}
+
 /// Why something is off, or nothing.
 pub type Why = Option<SharedString>;
 
