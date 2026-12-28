@@ -9,8 +9,8 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     Anchor, App, AppContext as _, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement as _, IntoElement, KeyDownEvent, ParentElement as _, Pixels, Point, Render,
-    Role, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, Window,
-    canvas, div, point, px,
+    Role, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
+    Task, Window, canvas, div, point, px,
 };
 
 use gpui_kit::component::FocusTrapElement as _;
@@ -110,6 +110,7 @@ pub struct Menu {
     name: SharedString,
     entries: Rc<Vec<Entry>>,
     lit: Option<usize>,
+    scroll: ScrollHandle,
     focus: FocusHandle,
     area: Rc<Cell<Bounds<Pixels>>>,
     /// Where the entries with a menu of their own are.
@@ -156,6 +157,7 @@ impl Menu {
             name,
             entries,
             lit: None,
+            scroll: ScrollHandle::new(),
             focus: cx.focus_handle(),
             area: Rc::default(),
             rows: Rc::default(),
@@ -169,7 +171,14 @@ impl Menu {
             let first = menu.position(|item| item.disabled.is_none());
             first.filter(|_| by_keyboard)
         });
+        menu.show_lit();
         menu
+    }
+
+    fn show_lit(&self) {
+        if let Some(lit) = self.lit {
+            self.scroll.scroll_to_item(lit);
+        }
     }
 
     fn position(&self, wanted: impl Fn(&Item) -> bool) -> Option<usize> {
@@ -321,6 +330,7 @@ impl Menu {
             letter if letter.chars().count() == 1 => self.find(letter),
             _ => {}
         }
+        self.show_lit();
         cx.notify();
     }
 
@@ -537,6 +547,7 @@ impl Render for Menu {
                     .max_w(px(WIDEST))
                     .max_h(px(560.0))
                     .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
                     .p(px(5.0))
                     .type_size(theme::BODY)
                     .whitespace_nowrap()
