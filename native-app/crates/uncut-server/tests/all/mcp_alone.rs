@@ -344,45 +344,47 @@ impl App {
 }
 
 #[test]
-fn an_agent_that_chose_no_project_works_on_the_one_in_front_in_the_app() {
+fn an_agent_that_chose_no_project_stays_with_the_one_it_read_last() {
     let folder = tempfile::tempdir().unwrap();
     let work = folder.path().canonicalize().unwrap();
     let films = [film(&work, "First"), film(&work, "Second")];
-    let window = Arc::new(service(&work.join("app")));
-    let client = window.client();
-    let open = |film: &Path| {
-        let dir = film.display().to_string();
-        now(ask::<ProjectOpen>(&client, ProjectAt { dir })).unwrap();
-    };
-    let door = OutsideDoor::in_folder(&work.join("data"));
-    let front = Arc::clone(&window);
-    let forward: Forward = Arc::new(move |message| front.answer_outside(message));
-    let token = door.token().unwrap();
-    let runtime = Runtime::new().unwrap();
-    let gateway = runtime.block_on(Gateway::open(0, token, forward)).unwrap();
-    let mut command = command(&work, &[]);
-    command
-        .env("UNCUT_MCP_PORT", gateway.port().to_string())
-        .env("UNCUT_EXTERNAL_IDLE_MS", "200");
-    let mut agent = Alone::of(&mut command);
+    let at = films[1].display().to_string();
+    let mut earlier = Alone::start(&work, &["--project", &at]);
+    earlier.title("precious", 300);
+    drop(earlier);
+    let app = App::new(&work);
+    let mut agent = app.agent(&work);
 
     let nothing = agent.call("project_read", json!({}));
     nothing.refused(&["project_open", "Let agents outside Uncut"]);
-    door.set_open(true).unwrap();
+    app.door.set_open(true).unwrap();
     let nothing = agent.call("project_read", json!({}));
     nothing.refused(&["project_open"]);
-    open(&films[0]);
+    app.open(&films[0]);
     agent.title("one", 0);
-    open(&films[1]);
+
+    app.open(&films[1]);
+    let elsewhere = ["Second.uncut", "project_read"];
+    agent.call("project_undo", json!({})).refused(&elsewhere);
+    agent
+        .edit(&json!(1), &[insert_title("stray", 0)], "Stray")
+        .refused(&elsewhere);
+    agent.call("project_check", json!({})).ok();
+    assert_eq!(owner(&films[0]), Some(agent.process.id()));
+    agent.revision();
+    let of_others = agent.call("project_undo", json!({}));
+    of_others.refused(&["precious"]);
+    assert_eq!(titles_in(&films[1]), ["precious"]);
+
     agent.title("two", 0);
-    now(ask::<ProjectClose>(&client, Nothing {})).unwrap();
+    app.close();
     agent.title("alone", 30);
     assert_eq!(owner(&films[1]), Some(agent.process.id()));
     wait_until("let go", || owner(&films[1]).is_none());
-    open(&films[0]);
+    app.open(&films[0]);
     agent.title("back", 30);
     assert_eq!(titles_in(&films[0]), ["one", "back"]);
-    assert_eq!(titles_in(&films[1]), ["two", "alone"]);
+    assert_eq!(titles_in(&films[1]), ["precious", "two", "alone"]);
 }
 
 #[test]

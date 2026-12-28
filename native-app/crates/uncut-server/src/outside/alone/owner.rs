@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde_json::{Map, Value};
 use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use tokio::time::timeout;
+use uncut_agent::tools::only_looks;
 use uncut_model::is_same_folder;
 use uncut_protocol::{Client, Nothing, ProjectAt, ProjectClose, ProjectOpen, Refusal, call as ask};
 use uncut_store::Reason;
@@ -21,6 +22,7 @@ use super::words;
 use crate::Asks;
 use crate::service::{Core, LocalClient};
 
+const READ: &str = "project_read";
 const LOOKS_AGAIN_AFTER: Duration = Duration::from_millis(100);
 
 /// For what looks at the project between calls.
@@ -39,7 +41,8 @@ pub(super) struct Owner {
     chosen: RwLock<Option<PathBuf>>,
     /// The project was chosen and wasn't open here since.
     is_new_choice: AtomicBool,
-    /// Nobody chose a project, so it is the one that the user works on in the app.
+    /// The agent opened no project, so it works on the one that it read last of those that the user
+    /// had in front in the app.
     follows_app: AtomicBool,
 }
 
@@ -97,6 +100,12 @@ impl Owner {
     }
 
     async fn work(&self, message: Value) -> Result<Value, String> {
+        if self.follows_app.load(Ordering::Relaxed)
+            && let Some(in_front) = self.app.project_in_front().await
+        {
+            let tool = message["params"]["name"].as_str().unwrap_or_default();
+            self.settle(tool, in_front).await?;
+        }
         let mut folder = None;
         for _ in 0..CHANGES_OF_HANDS {
             match self.hold().await? {
@@ -114,6 +123,27 @@ impl Owner {
             tokio::time::sleep(LOOKS_AGAIN_AFTER).await;
         }
         Err(words::no_answer(&folder.unwrap_or_default()))
+    }
+
+    /// The agent goes over to another project by reading it. Until then it can look at the one that
+    /// it read last, and changes neither.
+    async fn settle(&self, tool: &str, in_front: PathBuf) -> Result<(), String> {
+        let known = self.chosen.read().await.clone();
+        let is_known = known
+            .as_deref()
+            .map(|known| is_same_folder(known, &in_front));
+        match is_known {
+            Some(true) => return Ok(()),
+            Some(false) if tool != READ && only_looks(tool) => return Ok(()),
+            _ if !only_looks(tool) => return Err(words::not_read(&in_front, known.as_deref())),
+            _ => {}
+        }
+        let mut chosen = self.free_to_choose().await?;
+        if self.core.shown.folder().is_some() {
+            self.let_go_for_another().await?;
+        }
+        *chosen = Some(in_front);
+        Ok(())
     }
 
     async fn free_to_choose(&self) -> Result<RwLockWriteGuard<'_, Option<PathBuf>>, String> {
@@ -135,13 +165,8 @@ impl Owner {
             return Ok(Held::Here(chosen));
         }
         drop(chosen);
-        let mut chosen = self.chosen.write().await;
+        let chosen = self.chosen.write().await;
         if self.core.shown.folder().is_none() {
-            if self.follows_app.load(Ordering::Relaxed)
-                && let Some(in_front) = self.app.project_in_front().await
-            {
-                *chosen = Some(in_front);
-            }
             let folder = chosen.as_deref().ok_or(words::NO_PROJECT)?;
             if !self.take(folder).await? {
                 let folder = folder

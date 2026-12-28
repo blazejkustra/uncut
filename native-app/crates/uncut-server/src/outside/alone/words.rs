@@ -23,6 +23,21 @@ pub(super) fn door_is_shut(project: &Path) -> String {
     )
 }
 
+/// Another project is in front in the app than the one that the agent read, if it read any.
+pub(super) fn not_read(in_front: &Path, known: Option<&Path>) -> String {
+    let stay = known.map(|known| {
+        format!(
+            " To stay with the one you read, call project_open with {}.",
+            known.display()
+        )
+    });
+    format!(
+        "Nothing was done: the user works on {} in Uncut now, and you haven't read it. Call project_read to go on with it.{}",
+        in_front.display(),
+        stay.unwrap_or_default()
+    )
+}
+
 pub(super) fn no_answer(project: &Path) -> String {
     format!(
         "{} is open in another program, and Uncut didn't answer for it. The user closes the project there, or turns \"Let agents outside Uncut work on the open project\" in Uncut's Settings, Agent, off and on again. Then try again: this server needs no restart.",
