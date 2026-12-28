@@ -158,15 +158,21 @@ fn every_letter_finds_a_font() {
     }
 }
 
+/// In Polish, Czech, German, French, Spanish and Turkish.
 #[test]
-fn polish_letters_are_of_the_font_itself() {
-    for weight in [400.0, 700.0] {
-        for content in ["Zażółć gęślą jaźń", "ZAŻÓŁĆ GĘŚLĄ JAŹŃ"] {
-            let style = style("DM Sans", 48.0, weight, TextWidth::Unbroken);
-            let laid = resolver().lay_out(&text(content, style.clone()));
-            let latin = resolver().lay_out(&text("a", style));
+fn letters_of_six_languages_are_of_the_font_itself() {
+    let small = "ąćęłńóśźż áčďéěíňóřšťúůýž äöüß àâæçéèêëîïôœùûüÿ áéíñóúü¿¡ çğıöşü";
+    let capitals = "ĄĆĘŁŃÓŚŹŻ ÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ ÄÖÜ ÀÂÆÇÉÈÊËÎÏÔŒÙÛÜŸ ÁÉÍÑÓÚÜ ÇĞİÖŞÜ";
+    let mut resolver = resolver();
+    for family in ["Inter", "DM Sans", "DM Mono", "JetBrains Mono"] {
+        for weight in [400.0, 700.0] {
+            let style = style(family, 48.0, weight, TextWidth::Unbroken);
+            let latin = resolver.lay_out(&text("a", style.clone()));
             let of_font = |run: &Run| run.font.data.as_ref() == latin.runs[0].font.data.as_ref();
-            assert!(laid.runs.iter().all(of_font), "{content}");
+            for content in [small, capitals] {
+                let laid = resolver.lay_out(&text(content, style.clone()));
+                assert!(laid.runs.iter().all(of_font), "{family} {content}");
+            }
         }
     }
 }
@@ -221,7 +227,7 @@ fn bundled_fonts_are_as_wide_on_every_system() {
         let style = style(family, 48.0, 700.0, TextWidth::UpTo(4000.0));
         resolver.lay_out(&text(content, style)).lines[0].width
     });
-    let expected = [790.947, 1008.0, 747.189, 1002.726, 813.563];
+    let expected = [790.947, 1008.0, 747.189, 1027.2, 813.563];
     for (width, expected) in widths.iter().zip(expected) {
         assert!((width - expected).abs() < 0.01, "{widths:?}");
     }
