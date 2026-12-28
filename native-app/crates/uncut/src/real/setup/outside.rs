@@ -172,7 +172,7 @@ impl Mac {
     async fn open_footage(&self, message: Value) -> Option<Value> {
         let empty = || {
             let windows = self.0.windows.here();
-            windows.into_iter().rfind(|it| it.open_folder().is_none())
+            windows.into_iter().rfind(|it| it.has_room())
         };
         if empty().is_none() {
             self.0.windows.wish(Wish::Window);

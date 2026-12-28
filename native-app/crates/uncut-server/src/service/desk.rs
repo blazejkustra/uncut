@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -30,6 +31,7 @@ pub(crate) struct Shown {
     pub snapshots: Arc<Hub<Option<ProjectSnapshot>>>,
     pub history: Arc<Hub<Option<HistoryState>>>,
     open: Mutex<Option<ShownProject>>,
+    is_waiting: AtomicBool,
 }
 
 #[derive(Clone, Debug)]
@@ -104,7 +106,13 @@ impl Shown {
             snapshots,
             history,
             open: Mutex::default(),
+            is_waiting: AtomicBool::new(false),
         }
+    }
+
+    /// No project is open here, and none is about to be.
+    pub fn is_empty(&self) -> bool {
+        !self.is_waiting.load(Ordering::Relaxed) && self.open().is_none()
     }
 
     pub fn project(&self) -> Option<ShownProject> {
@@ -224,9 +232,17 @@ impl Desk {
         let _quiet = elsewhere::pause();
         let session = match self.take_if_open(folder) {
             Some(again) => again.map_err(refusals::of_project)?,
-            None => self.projects.open(folder).map_err(refusals::of_project)?,
+            None => self.wait_for(folder)?,
         };
         Ok(self.begin(EditingSession::new(session)))
+    }
+
+    /// Another program may take seconds to let go of the project.
+    fn wait_for(&self, folder: &Path) -> Result<OpenProject, Refusal> {
+        self.shown.is_waiting.store(true, Ordering::Relaxed);
+        let opened = self.projects.open(folder);
+        self.shown.is_waiting.store(false, Ordering::Relaxed);
+        opened.map_err(refusals::of_project)
     }
 
     /// Copies the open project for another shape and opens the copy in its place.
@@ -410,6 +426,13 @@ impl Desk {
         self.shown.history.set(None);
     }
 
+    /// Puts the open project first in the recent ones.
+    pub fn list_open_first(&self) {
+        if let Some(open) = &self.open {
+            self.list_first(&open.session);
+        }
+    }
+
     /// The project somebody worked in last comes first in the list, however long ago it was opened.
     fn list_first(&self, session: &EditingSession) {
         let folder = session.storage().folder();
@@ -426,13 +449,6 @@ impl Desk {
     pub fn opening(&self) -> Option<OpeningId> {
         self.open.as_ref().map(|open| OpeningId {
             id: open.id,
-    /// Puts the open project first in the recent ones.
-    pub fn list_open_first(&self) {
-        if let Some(open) = &self.open {
-            self.list_first(&open.session);
-        }
-    }
-
             folder: open.session.storage().folder().to_path_buf(),
         })
     }

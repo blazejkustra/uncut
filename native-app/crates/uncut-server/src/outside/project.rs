@@ -56,7 +56,7 @@ pub(super) async fn open(core: &Arc<Core>, arguments: &Map<String, Value>) -> To
         let shown = folder.display();
         return ToolAnswer::refused(format!("{shown} isn't a folder on this Mac."));
     }
-    if core.shown.folder().is_some() {
+    if !core.shown.is_empty() {
         return ToolAnswer::refused("This Uncut window has a project open already.");
     }
     let wanted = arguments.get("name").and_then(Value::as_str).map(str::trim);

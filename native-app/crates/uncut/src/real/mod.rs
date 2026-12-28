@@ -121,6 +121,12 @@ impl Running {
         folder
     }
 
+    pub fn has_room(&self) -> bool {
+        let mut has_room = false;
+        self.with_service(|service| has_room = service.has_room());
+        has_room
+    }
+
     /// Answers a message of an outside agent.
     pub async fn answer_outside(&self, message: Value) -> Option<Value> {
         let id = message["id"].clone();

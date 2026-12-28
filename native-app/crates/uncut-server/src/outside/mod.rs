@@ -31,6 +31,11 @@ impl Service {
         self.core().shown.folder()
     }
 
+    /// Whether another project may open here.
+    pub fn has_room(&self) -> bool {
+        self.core().shown.is_empty()
+    }
+
     /// Answers one message of an outside agent. None: it wants no answer.
     pub fn answer_outside(&self, message: Value) -> Answering {
         let core = Arc::clone(self.core());
