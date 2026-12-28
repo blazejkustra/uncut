@@ -35,7 +35,13 @@ fn a_pill_leads_to_what_the_agent_changed_and_follow_agent_goes_there_by_itself(
             read(),
             edit("Add titles", &titles),
             show(json!({ "select": ["harbour"], "panel": "checks" })),
+            { "sleep": 2500 },
             { "text": "There." },
+        ],
+        [
+            { "tool": "format_change", "args": { "format": "9:16", "where": "here" } },
+            show(json!({ "frame": 300 })),
+            { "text": "It is vertical." },
         ],
         [{ "sleep": 3500 }, show(json!({ "select": ["boats"] })), { "text": "And there." }],
     ]));
@@ -46,16 +52,28 @@ fn a_pill_leads_to_what_the_agent_changed_and_follow_agent_goes_there_by_itself(
     app.until("the pill", |app| app.says(pill));
     until(&mut app, "the end", are_over(1));
     assert!(is_at(&mut app, 0.0, &json!([])));
+    let pill = "Agent changed 2 places. Go there";
+    app.until("the whole turn", |app| app.says(pill));
     assert!(app.state()["panels"]["inspector"].as_f64() > Some(0.0));
     assert!(app.says("Check again"));
     app.picture("agent-change");
     app.press(pill);
-    assert!(is_at(&mut app, 300.0, &json!(["harbour"])));
+    assert!(is_at(&mut app, 300.0, &json!([])));
     assert!(!app.says(pill));
+
+    say(&mut app, "Make this vertical");
+    until(&mut app, "the vertical film", are_over(2));
+    let pill = "Agent changed the whole film. Go there";
+    app.until("the whole film", |app| app.says(pill));
+    app.picture("agent-changed-film");
+    app.press("History");
+    app.picture("agent-changed-history");
+    app.key("cmd+z");
+    app.until("the next edit", |app| !app.says(pill));
 
     app.press("Follow agent");
     say(&mut app, "And the boats?");
-    until(&mut app, "the second end", are_over(2));
+    until(&mut app, "the last end", are_over(3));
     app.until("the boats", |app| is_at(app, 420.0, &json!(["boats"])));
     assert!(!app.says("Agent changed 0:14 to 0:16. Go there"));
 }

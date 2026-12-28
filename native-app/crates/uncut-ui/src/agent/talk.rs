@@ -3,12 +3,12 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use gpui::{AppContext as _, Context, EventEmitter, Window};
+use gpui::{App, AppContext as _, Context, EventEmitter, Task, Window};
 use tokio::sync::mpsc;
 
 use super::{
     Access, Agent, AgentState, Agents, Chip, Effort, Focus, Manner, Message, News, Order, Place,
-    Status, Strip, Turn, TurnStatus, strip,
+    Reach, Status, Strip, Turn, TurnStatus, reach, strip,
 };
 use crate::preferences::{AgentChoice, prefer, preferences};
 use crate::setup::machine;
@@ -401,6 +401,15 @@ impl Talk {
         })
         .detach();
         None
+    }
+
+    /// What a turn changed in the film.
+    pub fn reach(&self, turn: String, cx: &App) -> Task<Option<Reach>> {
+        let agents = self.agents.clone();
+        cx.background_spawn(async move {
+            let (before, after) = (agents.before(&turn)?, agents.after(&turn)?);
+            reach(&before, &after)
+        })
     }
 
     /// An order for the agent that shows.

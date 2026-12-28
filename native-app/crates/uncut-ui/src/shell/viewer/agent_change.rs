@@ -1,5 +1,5 @@
 //! What an agent points the user at: a panel opens, and a pill over the picture leads to the
-//! stretch it changed. Only with Follow agent on, and nobody at work, does the playhead go there by
+//! stretch it changed. After the turn it names all that the turn changed, for a while. Only with Follow agent on, and nobody at work, does the playhead go there by
 //! itself.
 
 use std::time::{Duration, Instant};
@@ -7,12 +7,12 @@ use std::time::{Duration, Instant};
 use gpui::{
     Context, DispatchPhase, InteractiveElement as _, IntoElement, MouseDownEvent, MouseUpEvent,
     ParentElement as _, Render, Role, ScrollEvent, StatefulInteractiveElement as _, Styled as _,
-    Window, canvas, div, px,
+    Task, Window, canvas, div, px,
 };
 use uncut_model::Id;
 use uncut_protocol::agent::UiPanel;
 
-use crate::agent::Showing;
+use crate::agent::{AgentState, Reach, Showing, TurnStatus};
 use crate::assets::Icon;
 use crate::desk::{Models, Section};
 use crate::layout::Panel;
@@ -30,8 +30,17 @@ const HIGH: f32 = 30.0;
 struct Change {
     agent: String,
     item: Option<Id>,
-    from: f64,
-    to: f64,
+    reach: Reach,
+    /// The turn is over, and this is the project it left. The next edit takes the pill away.
+    left_at: Option<u64>,
+}
+
+/// The turn that pointed at something last, while it runs.
+struct Pointing {
+    turn: String,
+    agent: String,
+    /// Where the user or the playhead went.
+    went_to: Option<Reach>,
 }
 
 pub struct AgentChange {
@@ -41,7 +50,11 @@ pub struct AgentChange {
     known: Option<String>,
     /// It is about a project newer than the one that is here.
     waiting: Option<Showing>,
+    pointing: Option<Pointing>,
+    /// Of a turn that is over, whose last edit may not be here yet.
+    whole: Option<Change>,
     shown: Option<Change>,
+    leaves: Option<Task<()>>,
     touched: Option<Instant>,
     is_held: bool,
 }
@@ -54,6 +67,8 @@ impl AgentChange {
         .detach();
         cx.observe_in(&models.session, window, |this, _, window, cx| {
             this.take(window, cx);
+            this.take_whole(cx);
+            this.make_way(cx);
         })
         .detach();
         cx.observe_keystrokes(|this, _, _, _| this.touched = Some(Instant::now()))
@@ -63,7 +78,10 @@ impl AgentChange {
             project: None,
             known: None,
             waiting: None,
+            pointing: None,
+            whole: None,
             shown: None,
+            leaves: None,
             touched: None,
             is_held: false,
         }
@@ -77,11 +95,92 @@ impl AgentChange {
             self.project.clone_from(&state.project);
             self.known = id.cloned();
             self.waiting = None;
+            self.pointing = None;
+            self.whole = None;
             self.dismiss(cx);
         } else if id.is_some() && id != self.known.as_ref() {
             self.known = id.cloned();
             self.waiting.clone_from(&state.showing);
+            self.pointing = state.showing.as_ref().map(|it| Pointing {
+                turn: it.turn.clone(),
+                agent: it.agent.clone(),
+                went_to: None,
+            });
             self.take(window, cx);
+        }
+        let is_over = |it: &mut Pointing| {
+            let mut turns = state.turns.iter().rev();
+            let turn = turns.find(|turn| turn.id == it.turn);
+            turn.is_some_and(|turn| turn.status != TurnStatus::Running)
+        };
+        if let Some(over) = self.pointing.take_if(is_over) {
+            self.sum_up(over, &state, cx);
+        }
+    }
+
+    fn sum_up(&mut self, over: Pointing, state: &AgentState, cx: &mut Context<Self>) {
+        let mut agents = state.agents.iter();
+        let agent = agents.find(|it| it.id == over.agent);
+        let left_at = agent.and_then(|it| it.hand.revisions.last().copied());
+        let project = state.project.clone();
+        let reach = self.models.talk.read(cx).reach(over.turn, cx);
+        cx.spawn(async move |this, cx| {
+            let reach = reach.await;
+            this.update(cx, |this, cx| {
+                if this.project != project || this.pointing.is_some() {
+                    return;
+                }
+                let is_new = |it: &Reach| Some(*it) != over.went_to;
+                this.whole = reach.filter(is_new).map(|reach| Change {
+                    agent: over.agent,
+                    item: None,
+                    reach,
+                    left_at,
+                });
+                this.leave_later(cx);
+                this.take_whole(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn take_whole(&mut self, cx: &mut Context<Self>) {
+        let revision = self.revision(cx);
+        let is_here = |it: &mut Change| revision >= it.left_at;
+        if let Some(whole) = self.whole.take_if(is_here) {
+            self.shown = Some(whole);
+            self.leave_later(cx);
+            cx.notify();
+        }
+    }
+
+    fn revision(&self, cx: &Context<Self>) -> Option<u64> {
+        let open = self.models.session.read(cx).open();
+        open.map(|open| open.snapshot.revision)
+    }
+
+    /// The project went on since the turn.
+    fn make_way(&mut self, cx: &mut Context<Self>) {
+        let left_at = self.shown.as_ref().and_then(|it| it.left_at);
+        if left_at.is_some() && self.revision(cx) > left_at {
+            self.dismiss(cx);
+        }
+    }
+
+    fn leave_later(&mut self, cx: &mut Context<Self>) {
+        self.leaves = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(theme::TOAST_MOST).await;
+            this.update(cx, Self::dismiss).ok();
+        }));
+    }
+
+    /// It stays as long as the pointer is on it.
+    fn hover(&mut self, is_over: bool, cx: &mut Context<Self>) {
+        match is_over {
+            true => self.leaves = None,
+            false if self.pointing.is_none() => self.leave_later(cx),
+            false => {}
         }
     }
 
@@ -99,11 +198,12 @@ impl AgentChange {
         let Some((from, to)) = stretch(&board, showing.frame, showing.item.as_deref()) else {
             return;
         };
+        self.leaves = None;
         self.shown = Some(Change {
             agent: showing.agent,
             item: showing.item,
-            from,
-            to,
+            reach: Reach::Stretch(from, to),
+            left_at: None,
         });
         if self.models.talk.read(cx).follows && self.is_idle(window, cx) {
             self.go(cx);
@@ -147,7 +247,10 @@ impl AgentChange {
         let Some(change) = self.shown.take() else {
             return;
         };
-        seek_in_film(&self.models, change.from, cx);
+        if let Some(pointing) = &mut self.pointing {
+            pointing.went_to = Some(change.reach);
+        }
+        seek_in_film(&self.models, change.reach.start(), cx);
         self.models.session.update(cx, |session, cx| {
             let board = session.kept_board();
             let item = change
@@ -171,7 +274,7 @@ impl AgentChange {
         let agents = &self.models.talk.read(cx).state().agents;
         let place = agents.iter().position(|it| it.id == change.agent);
         let ink = place.map_or(theme::DISABLED, theme::agent);
-        let text = told(change.from, change.to, fps);
+        let text = told(change.reach, fps);
         let go = Button::quiet("agent-change", text.clone())
             .named(format!("{text}. Go there"))
             .height(theme::DENSE)
@@ -179,13 +282,17 @@ impl AgentChange {
         let close = Button::icon("agent-change-close", Icon::Close, "Dismiss")
             .height(theme::DENSE)
             .icon_size(12.0)
-            .on_press(cx.listener(|this, _, _, cx| this.dismiss(cx)));
+            .on_press(cx.listener(|this, _, _, cx| {
+                this.pointing = None;
+                this.dismiss(cx);
+            }));
         let dot = div().size(px(7.0)).flex_none().rounded_full().bg(ink);
         div()
             .id("agent-change-pill")
             .role(Role::Group)
             .aria_label("What the agent changed")
             .occlude()
+            .on_hover(cx.listener(|this, is_over: &bool, _, cx| this.hover(*is_over, cx)))
             .popover()
             .flex()
             .items_center()
@@ -255,11 +362,13 @@ fn stretch(board: &Board, frame: Option<f64>, item: Option<&str>) -> Option<(f64
     Some((frame, end))
 }
 
-fn told(from: f64, to: f64, fps: f64) -> String {
-    let [from, to] = [from, to].map(|frame| clock(frame / fps));
-    match from == to {
-        true => format!("Agent changed {from}"),
-        false => format!("Agent changed {from} to {to}"),
+fn told(reach: Reach, fps: f64) -> String {
+    let at = |frame: f64| clock(frame / fps);
+    match reach {
+        Reach::Film => "Agent changed the whole film".to_string(),
+        Reach::Places(count, _) => format!("Agent changed {count} places"),
+        Reach::Stretch(from, to) if at(from) == at(to) => format!("Agent changed {}", at(from)),
+        Reach::Stretch(from, to) => format!("Agent changed {} to {}", at(from), at(to)),
     }
 }
 
@@ -292,7 +401,7 @@ mod tests {
         let board = sample();
         let words = |frame, item| {
             let (from, to) = stretch(&board, frame, item)?;
-            Some(told(from, to, 30.0))
+            Some(told(Reach::Stretch(from, to), 30.0))
         };
         let said = |text: &str| Some(text.to_string());
         assert_eq!(words(None, Some("b")), said("Agent changed 0:04 to 0:06"));

@@ -4,6 +4,7 @@
 mod brief;
 mod focus;
 mod hand;
+mod reach;
 mod strip;
 mod talk;
 mod text;
@@ -19,6 +20,7 @@ use uncut_protocol::agent::UiPanel;
 pub use brief::{Fact, KINDS, Topic, lines};
 pub use focus::Focus;
 pub use hand::{Glide, Hand, Helper, Part, Stop, Whereabouts, helper_progress};
+pub use reach::{Reach, reach};
 pub use strip::{Block, Strip, strip};
 pub use talk::{Returned, Talk};
 pub use text::{linked, whole_words};
@@ -83,6 +85,7 @@ pub struct AgentState {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Showing {
     pub id: String,
+    pub turn: String,
     pub agent: String,
     /// Of the project that has it.
     pub revision: u64,

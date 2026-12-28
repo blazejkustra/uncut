@@ -459,13 +459,11 @@ fn intended_of(plan: &Arc<wire::AgentPlan>) -> Option<&[wire::IntendedFinding]> 
 
 /// Its id begins with that of its turn.
 fn showing(ui: &wire::AgentUi, turns: &[wire::AgentTurn]) -> Showing {
-    let of = ui.id.rsplit_once('-').map(|(turn, _)| turn);
-    let turn = turns
-        .iter()
-        .rev()
-        .find(|it| Some(it.turn.id.as_str()) == of);
+    let of = ui.id.rsplit_once('-').map_or("", |(turn, _)| turn);
+    let turn = turns.iter().rev().find(|it| it.turn.id == of);
     Showing {
         id: ui.id.clone(),
+        turn: of.to_string(),
         agent: turn.map_or("", |it| agent_of(&it.turn)).to_string(),
         revision: u64::try_from(ui.revision).unwrap_or_default(),
         frame: ui.frame,
