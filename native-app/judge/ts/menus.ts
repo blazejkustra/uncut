@@ -84,7 +84,7 @@ function entriesOf({ planners, sections, review }: Core & Json): ReadonlyArray<r
     [{ place: on("three"), choose: ["Delete"] }, (p) => edit.planDelete(p, "three")],
     [{ place: on("three"), select: ["three", "four"], choose: ["Delete 2 items"] }, (p) => clipboard.planDeleteMany(p, ["three", "four"])],
     [{ place: on("three"), choose: ["Delete and close the gap"] }, (p) => edit.planRippleDelete(p, ["three"])],
-    [{ place: on("inset"), choose: ["Arrange", "Put on the main track"] }, (p) => arrange.planPutOnMain(p, "inset")],
+    [{ place: on("inset"), choose: ["Arrange", "Put on the main track"] }, (p) => edit.withOverlayRipple(p, arrange.planPutOnMain(p, "inset") as any)],
     [{ place: on("middle"), choose: ["Detach audio"] }, (p) => arrange.planDetachAudio(p, "middle", arrange.takenIds(p))],
     [{ place: on("middle"), choose: ["Speed", "1.5×"] }, speed(1.5)],
     [{ place: on("middle"), choose: ["Speed", "Custom…"], type: "0.8" }, speed(0.8)],
@@ -136,8 +136,22 @@ function afterwards(plan: Plan, name: string): Project {
   const session = new EditingSession(core, structuredClone(PROJECT) as unknown as Project);
   const planned = plan(session.snapshot.project) as Json;
   if ("problem" in planned) throw new Error(`${name}: ${planned.problem}`);
-  return session.run({ do: "edit", ops: planned.ops }).project;
+  return withFollowingNotes(PROJECT as unknown as Project, session.run({ do: "edit", ops: planned.ops }).project);
 }
+
+/** In the native app a review note stays at its place in the clip of the main track that it is about. */
+function withFollowingNotes(before: Project, after: Project): Project {
+  const starts = core.timeline.layout(after).starts;
+  const placed = [...core.timeline.layout(before).starts].map(([id, start]) => ({ id, start, item: mainItem(before, id) }));
+  const follow = (frame: number) => {
+    const clip = placed.find(({ item, start }) => item && frame >= start && frame < start + item.duration);
+    const now = clip && mainItem(after, clip.id) ? starts.get(clip.id) : undefined;
+    return now === undefined ? frame : now + frame - clip!.start;
+  };
+  return { ...after, reviewNotes: after.reviewNotes?.map((note) => ({ ...note, frame: follow(note.frame) })) };
+}
+
+const mainItem = (project: Project, id: string) => project.tracks.find((track) => track.role === "main")?.items.find((item) => item.id === id);
 
 const entries = entriesOf(known).map(([entry, plan]) => ({ ...entry, after: afterwards(plan, entry.choose.join(", ")) }));
 const out = join(import.meta.dirname, "../../crates/uncut/tests/ui/context.json");
