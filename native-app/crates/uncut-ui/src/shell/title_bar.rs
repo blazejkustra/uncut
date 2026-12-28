@@ -20,6 +20,9 @@ use crate::theme;
 /// The room the window's own three buttons take.
 const TRAFFIC_LIGHTS: f32 = 76.0;
 const EXPORT_WIDTH: f32 = 72.0;
+/// Below this the names of files have no room here.
+const NARROW: f32 = 1200.0;
+const WIDEST_TOLD: f32 = 270.0;
 const LONGEST_NAME: usize = 100;
 
 pub struct TitleBar {
@@ -32,6 +35,8 @@ impl TitleBar {
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.desk, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.exports, |_, _, cx| cx.notify()).detach();
+        let toasts = models.popups.read(cx).toasts.clone();
+        cx.observe(&toasts, |_, _, cx| cx.notify()).detach();
         Self {
             models,
             renaming: None,
@@ -231,12 +236,17 @@ impl Render for TitleBar {
             None => "Export".to_string(),
         };
         let export_words = exporting.unwrap_or("Export".into());
+        let toasts = models.popups.read(cx).toasts.clone();
+        let is_narrow = window.viewport_size().width < px(NARROW);
+        let told = toasts.update(cx, |toasts, cx| toasts.in_title_bar(is_narrow, cx));
         let right = div()
             .flex_1()
+            .min_w_0()
             .flex()
             .items_center()
             .justify_end()
             .gap(px(2.0))
+            .children(told.map(|told| div().flex_none().max_w(px(WIDEST_TOLD)).child(told)))
             .child(undo)
             .child(redo)
             .child(div().w(px(12.0)))

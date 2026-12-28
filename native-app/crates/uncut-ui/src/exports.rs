@@ -110,19 +110,20 @@ impl Exports {
         let toast = match job.phase {
             ExportPhase::Done if away::of(window, cx).is_some() => {
                 let done = job.clone();
-                Toast::new(format!("{name} is ready")).action(
-                    "Download…",
-                    std::rc::Rc::new(move |window, cx| download(&done, window, cx)),
-                )
+                Toast::new(format!("{name} is ready"))
+                    .beside_export("Ready")
+                    .action(
+                        "Download…",
+                        std::rc::Rc::new(move |window, cx| download(&done, window, cx)),
+                    )
             }
             ExportPhase::Done => {
                 let output = job.output.clone();
-                Toast::new(format!("{name} is saved")).action(
-                    "Show in Finder",
-                    std::rc::Rc::new(move |window, cx| {
-                        crate::away::reveal(output.as_ref(), window, cx);
-                    }),
-                )
+                let show = std::rc::Rc::new(move |window: &mut Window, cx: &mut gpui::App| {
+                    crate::away::reveal(output.as_ref(), window, cx);
+                });
+                let saved = Toast::new(format!("{name} is saved")).beside_export("Saved");
+                saved.action("Show in Finder", show)
             }
             ExportPhase::Failed => Toast::error(format!("{name} wasn't exported. {}", why(job))),
             _ => return,

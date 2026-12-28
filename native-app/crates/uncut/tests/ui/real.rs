@@ -453,6 +453,11 @@ fn an_export_from_the_sheet_becomes_a_file() {
     });
     assert_eq!(app.state()["toast"], "Film.mp4 is saved");
     app.picture("real-export");
+    app.key("escape");
+    app.until("the sheet is gone", |app| app.state()["sheet"] == false);
+    app.picture("export-saved");
+    app.resize(960, 640);
+    app.picture("export-saved-small");
     let output = app.state()["exports"][0]["output"].clone();
     let output = Path::new(output.as_str().unwrap());
     assert!(output.ends_with("Movies/Film.mp4"), "{output:?}");

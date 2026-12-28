@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    Animation, AnimationExt as _, Context, InteractiveElement as _, IntoElement,
+    Animation, AnimationExt as _, AnyElement, Context, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, Role, SharedString, StatefulInteractiveElement as _, Styled as _,
     Task, Window, div, px,
 };
@@ -23,6 +23,8 @@ pub struct Toast {
     action: Option<(SharedString, Run)>,
     project: Option<String>,
     is_of_window: bool,
+    /// What it says in a narrow title bar, if that is its place.
+    beside_export: Option<&'static str>,
     about: Option<SharedString>,
 }
 
@@ -35,6 +37,7 @@ impl Toast {
             action: None,
             project: None,
             is_of_window: false,
+            beside_export: None,
             about: None,
         }
     }
@@ -68,6 +71,12 @@ impl Toast {
     /// Stays when another project is opened.
     pub fn of_window(mut self) -> Self {
         self.is_of_window = true;
+        self
+    }
+
+    /// Stands in the title bar while a project is open, where it lies on nothing.
+    pub fn beside_export(mut self, in_short: &'static str) -> Self {
+        self.beside_export = Some(in_short);
         self
     }
 
@@ -187,22 +196,53 @@ impl Toasts {
     pub fn text(&self) -> Option<SharedString> {
         self.shown.as_ref().map(|toast| toast.text.clone())
     }
+
+    fn is_in_title_bar(&self) -> bool {
+        let toast = self.shown.as_ref();
+        self.project.is_some() && toast.is_some_and(|toast| toast.beside_export.is_some())
+    }
+
+    /// For the title bar, when that is its place.
+    pub fn in_title_bar(&self, is_narrow: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let toast = self.shown.as_ref().filter(|_| self.is_in_title_bar())?;
+        let short = toast.beside_export.filter(|_| is_narrow);
+        let shown = short.map_or(toast.text.clone(), SharedString::from);
+        let text = words(shown, theme::SMALL, theme::TEXT_2)
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis_start();
+        let line = div()
+            .id("toast")
+            .role(Role::Status)
+            .aria_label(toast.text.clone())
+            .on_hover(cx.listener(|this, is_over: &bool, _, cx| this.hover(*is_over, cx)))
+            .flex()
+            .min_w_0()
+            .items_center()
+            .gap(px(4.0))
+            .child(text)
+            .children(Self::action(toast, cx).map(|button| div().flex_none().child(button)));
+        Some(line.into_any_element())
+    }
+
+    fn action(toast: &Toast, cx: &mut Context<Self>) -> Option<Button> {
+        let (name, run) = toast.action.clone()?;
+        let close = cx.entity().downgrade();
+        let button = Button::quiet("action", name).height(theme::DENSE);
+        Some(button.on_press(move |_, window, cx| {
+            close.update(cx, Self::close).ok();
+            run(window, cx);
+        }))
+    }
 }
 
 impl Render for Toasts {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let Some(toast) = &self.shown else {
+        let Some(toast) = self.shown.as_ref().filter(|_| !self.is_in_title_bar()) else {
             return div().into_any_element();
         };
-        let action = toast.action.clone().map(|(name, run)| {
-            let close = cx.entity().downgrade();
-            Button::quiet("action", name)
-                .height(theme::DENSE)
-                .on_press(move |_, window, cx| {
-                    close.update(cx, Self::close).ok();
-                    run(window, cx);
-                })
-        });
+        let action = Self::action(toast, cx);
         let close = cx.entity().downgrade();
         let bar = div()
             .id("toast")
