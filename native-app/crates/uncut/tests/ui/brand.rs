@@ -119,7 +119,7 @@ fn a_kit_is_used_in_one_step_and_takes_a_logo_where_it_is_dropped() {
     fs::write(&logo, LOGO).unwrap();
     let mut app = place.open();
     app.resize(1440, 900);
-    let mut looks = |app: &mut App, name: &str| {
+    let looks = |app: &mut App, name: &str| {
         ["1", "3"].map(|time| {
             seek(app, time);
             app.picture(&format!("kit-{name}-{time}"));
