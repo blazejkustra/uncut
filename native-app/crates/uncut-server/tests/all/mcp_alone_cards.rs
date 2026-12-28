@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 #[cfg(target_os = "macos")]
 use uncut_mac::capture::{DrawnAccess, DrawnMac, drawn_recorder};
+#[cfg(target_os = "macos")]
+use uncut_media::capture::Part;
 use uncut_protocol::{
     KeyProvider, KeysSet, PluginsEnable, ProjectAt, ProjectOpen, SetKey, WhichPlugin, call as ask,
 };
@@ -200,13 +202,10 @@ fn money_is_spent_only_with_the_flag_and_only_up_to_the_limit() {
 
 /// Records a drawn screen without a window.
 #[cfg(target_os = "macos")]
-fn recording_on(work: &Path, film: &Path, access: DrawnAccess) -> Service {
+fn recording_on(work: &Path, film: &Path, mac: DrawnMac) -> Service {
     let mut options = options(work);
     options.cards = Cards::Nowhere(vec![Asks::Screen]);
-    options.recorder = Some(drawn_recorder(DrawnMac {
-        access,
-        ..DrawnMac::default()
-    }));
+    options.recorder = Some(drawn_recorder(mac));
     let service = Service::start(options).unwrap();
     let at = ProjectAt {
         dir: film.display().to_string(),
@@ -222,7 +221,7 @@ fn a_recording_that_nobody_waits_for_any_more_is_thrown_away() {
     let folder = tempfile::tempdir().unwrap();
     let work = folder.path().canonicalize().unwrap();
     let film = film(&work, "Screen");
-    let service = recording_on(&work, &film, DrawnAccess::Allowed);
+    let service = recording_on(&work, &film, DrawnMac::default());
     let captures = film.join("media/captures");
     let takes = || {
         let files = std::fs::read_dir(&captures).into_iter().flatten();
@@ -238,10 +237,22 @@ fn a_recording_that_nobody_waits_for_any_more_is_thrown_away() {
     };
     let params = json!({ "name": "screen_record", "arguments": { "seconds": 60 } });
     let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
-    let answering = service.answer_outside(message);
+    let answering = service.answer_outside(message.clone());
     wait_for(1);
     drop(answering);
     wait_for(0);
+    drop(service);
+
+    let silent = DrawnMac {
+        silent: vec![Part::Screen],
+        ..DrawnMac::default()
+    };
+    let service = recording_on(&work, &film, silent);
+    let answering = service.answer_outside(message);
+    wait_for(1);
+    drop(answering);
+    drop(service);
+    assert_eq!(takes(), 0, "the service ended before its recording");
     let media = read_project(&film)["media"].as_array().unwrap().len();
     assert_eq!(media, 0);
 }
@@ -253,7 +264,13 @@ fn the_screen_is_recorded_without_a_window_when_the_user_and_macos_allow_it() {
     let folder = tempfile::tempdir().unwrap();
     let work = folder.path().canonicalize().unwrap();
     let film = film(&work, "Screen");
-    let start = |access| recording_on(&work, &film, access);
+    let start = |access| {
+        let mac = DrawnMac {
+            access,
+            ..DrawnMac::default()
+        };
+        recording_on(&work, &film, mac)
+    };
     let count = |folder: &str| std::fs::read_dir(film.join(folder)).map_or(0, Iterator::count);
     let refusing = start(DrawnAccess::Refused);
     let asked = json!({ "seconds": 1.5, "withMic": true, "source": "Screen 1" });

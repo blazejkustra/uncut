@@ -27,6 +27,7 @@ const NO_MICROPHONE: &str = "macOS doesn't let the app that runs you use the mic
 pub(crate) fn record(
     recorder: &dyn Recorder,
     wanted: &ScreenWanted,
+    waits: &Waits,
 ) -> Result<(PathBuf, String), String> {
     let source = source(recorder, wanted.asked.source.as_deref())?;
     let mut inputs = vec![Input::Screen(source.id.clone())];
@@ -40,7 +41,7 @@ pub(crate) fn record(
         left_out: Vec::new(),
     };
     let taken = recorder
-        .prepare(&plan, &Waits::default())
+        .prepare(&plan, waits)
         .map_err(told)
         .and_then(|take| {
             files.note();

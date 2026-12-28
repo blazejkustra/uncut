@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 use uncut_core::plan::Overrun;
 use uncut_media::capture::Recorder;
@@ -50,6 +51,8 @@ pub(crate) struct Captures {
     project: ProjectThread,
     /// Records this computer's screen when there is no window that does.
     pub recorder: Option<Arc<dyn Recorder>>,
+    /// Read by each recording of that recorder until its files are complete or gone.
+    pub recorder_at_work: Arc<RwLock<()>>,
     /// By device.
     recording: Mutex<HashMap<String, Running>>,
     booting: Mutex<HashSet<String>>,
@@ -76,6 +79,7 @@ impl Captures {
             tools,
             project,
             recorder,
+            recorder_at_work: Arc::default(),
             recording: Mutex::default(),
             booting: Mutex::default(),
         })

@@ -16,6 +16,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use tokio::runtime::{Builder, Handle, Runtime};
+use tokio::time::timeout;
 use uncut_agent::Cards;
 use uncut_agent::environment::Variables;
 use uncut_core::release::VERSION;
@@ -58,6 +59,7 @@ use crate::voices::{self, Voices};
 
 const WORKERS: usize = 4;
 const BLOCKING_WORKERS: usize = 8;
+const LONGEST_LAST_TAKE: Duration = Duration::from_secs(5);
 
 /// What a service is started with.
 #[derive(Clone, Debug)]
@@ -473,6 +475,10 @@ impl Drop for Service {
         self.core.imports.stop();
         self.core.project.stop();
         self.threads.drain(..).for_each(join);
+        let recorder_at_work = Arc::clone(&self.core.captures.recorder_at_work);
+        let recorder_rests =
+            async { timeout(LONGEST_LAST_TAKE, recorder_at_work.write_owned()).await };
+        let _recorder_rests = self.block_on(recorder_rests);
         if let Some(runtime) = self.runtime.take() {
             runtime.shutdown_timeout(Duration::from_millis(100));
         }

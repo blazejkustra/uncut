@@ -11,6 +11,7 @@ use uncut_agent::hosts::{
 };
 use uncut_checks::{PluginRule, RuleSpec, Severity};
 use uncut_core::plan::agent::ShaderDef;
+use uncut_media::capture::Waits;
 use uncut_media::trouble;
 use uncut_model::Modules;
 use uncut_plugins::{Call, Called, Content, Rule};
@@ -184,8 +185,20 @@ impl Workshop for Shop {
         self.client.with_core(async move |core| {
             let recorder = core.captures.recorder.clone();
             let recorder = recorder.ok_or_else(|| refused("Nothing here can record."))?;
-            let work = move || without_window::record(&*recorder, &wanted).map_err(refused);
-            core.off_the_loop(work).await
+            let (turn, waits) = (wanted.work.clone(), Waits::default());
+            let waited = waits.clone();
+            let at_work = Arc::clone(&core.captures.recorder_at_work);
+            let at_work = at_work.read_owned().await;
+            let work = move || {
+                let _at_work = at_work;
+                without_window::record(&*recorder, &wanted, &waited).map_err(refused)
+            };
+            let mut recording = core.off_the_loop(work);
+            if let Some(recorded) = turn.run_until_cancelled(&mut recording).await {
+                return recorded;
+            }
+            waits.give_up();
+            recording.await
         })
     }
 
