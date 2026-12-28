@@ -16,6 +16,8 @@ use objc2_core_video::{
 use uncut_media::capture::Shot;
 
 const MOST_CHANNELS: usize = 16;
+/// A channel this much quieter than the loudest one (30 dB) has no microphone.
+const LEAST_VOICE: f32 = 0.03;
 
 /// A picture in planes of video range, as cameras and screens send them.
 #[derive(Clone)]
@@ -125,6 +127,62 @@ fn list_size(sample: &CMSampleBuffer) -> Option<usize> {
 
 /// The floats of a sound sample in two channels. A single one is heard on both sides.
 pub fn sound_of(sample: &CMSampleBuffer) -> Option<Vec<[f32; 2]>> {
+    read(sample, two_sides)
+}
+
+/// A microphone, whichever of its device's channels it is on. It is heard on both sides.
+#[derive(Default)]
+pub struct Voice {
+    /// The loudest sample of each channel so far.
+    peaks: Vec<f32>,
+    /// How much of each channel is in the sound now.
+    parts: Vec<f32>,
+}
+
+impl Voice {
+    pub fn hear(&mut self, sample: &CMSampleBuffer) -> Option<Vec<[f32; 2]>> {
+        read(sample, |buffers| self.mix(buffers))
+    }
+
+    /// The mean of the channels that somebody speaks into. An unused one would only add its hum and
+    /// make the others quieter.
+    fn mix(&mut self, buffers: &[(&[f32], usize)]) -> Vec<[f32; 2]> {
+        let channels = buffers.iter().flat_map(|(samples, turns)| {
+            (0..*turns).map(|first| samples.iter().skip(first).step_by(*turns))
+        });
+        let channels: Vec<_> = channels.collect();
+        self.peaks.resize(channels.len(), 0.0);
+        for (peak, channel) in self.peaks.iter_mut().zip(&channels) {
+            *peak = channel.clone().fold(*peak, |most, it| most.max(it.abs()));
+        }
+        let least = self.peaks.iter().copied().fold(0.0, f32::max) * LEAST_VOICE;
+        let used = self.peaks.iter().filter(|peak| **peak >= least).count();
+        let parts = self.peaks.iter().map(|peak| match *peak >= least {
+            true => 1.0 / used as f32,
+            false => 0.0,
+        });
+        let parts: Vec<f32> = parts.collect();
+        if self.parts.len() != parts.len() {
+            self.parts.clone_from(&parts);
+        }
+        let length = channels.iter().map(ExactSizeIterator::len).min();
+        let mut mixed = vec![[0.0; 2]; length.unwrap_or_default()];
+        let step = 1.0 / mixed.len().max(1) as f32;
+        for (channel, (from, to)) in channels.into_iter().zip(self.parts.iter().zip(&parts)) {
+            for (index, (sides, sample)) in mixed.iter_mut().zip(channel).enumerate() {
+                let part = from + (to - from) * index as f32 * step;
+                *sides = sides.map(|side| side + part * sample);
+            }
+        }
+        self.parts = parts;
+        mixed
+    }
+}
+
+fn read(
+    sample: &CMSampleBuffer,
+    of: impl FnOnce(&[(&[f32], usize)]) -> Vec<[f32; 2]>,
+) -> Option<Vec<[f32; 2]>> {
     // CoreMedia refuses a list of any other size, also a larger one.
     let size = list_size(sample).filter(|size| *size <= mem::size_of::<Buffers>())?;
     let empty = AudioBuffer {
@@ -160,7 +218,7 @@ pub fn sound_of(sample: &CMSampleBuffer) -> Option<Vec<[f32; 2]>> {
     // SAFETY: the sample is made of 32-bit floats, as the devices are asked to send them, and the
     // block is alive.
     let channels = buffers.iter().map(|buffer| unsafe { floats(buffer) });
-    Some(two_sides(&channels.collect::<Vec<_>>()))
+    Some(of(&channels.collect::<Vec<_>>()))
 }
 
 /// The samples of a buffer and how many channels take turns in it.
@@ -187,20 +245,8 @@ fn two_sides(buffers: &[(&[f32], usize)]) -> Vec<[f32; 2]> {
         return sides.map(|(left, right)| [*left, *right]).collect();
     }
     let sides = first.chunks_exact(*turns);
-    let mut sides: Vec<_> = sides
-        .map(|sample| [sample[0], sample[1.min(turns - 1)]])
-        .collect();
-    fill_silent_side(&mut sides);
-    sides
-}
-
-/// An interface with one microphone plugged in sends a channel of zeros beside it.
-fn fill_silent_side(sides: &mut [[f32; 2]]) {
-    if sides.iter().all(|[_, right]| *right == 0.0) {
-        for side in sides {
-            side[1] = side[0];
-        }
-    }
+    let sides = sides.map(|sample| [sample[0], sample[1.min(turns - 1)]]);
+    sides.collect()
 }
 
 pub fn loudest(samples: &[[f32; 2]]) -> f32 {
@@ -324,8 +370,57 @@ mod tests {
     #[test]
     fn one_channel_is_heard_on_both_sides() {
         let sample = separate([&[0.25, -0.5, 0.75]]);
-        let heard = sound_of(&sample);
-        assert_eq!(heard, Some(vec![[0.25; 2], [-0.5; 2], [0.75; 2]]));
+        let heard = Some(vec![[0.25; 2], [-0.5; 2], [0.75; 2]]);
+        assert_eq!(sound_of(&sample), heard);
+        assert_eq!(Voice::default().hear(&sample), heard);
+    }
+
+    #[test]
+    fn a_sound_on_the_left_alone_stays_there() {
+        let sides = [[0.25, 0.0], [0.5, 0.0]];
+        let sample = SoundFormat::new().unwrap().sample(&sides, 0).unwrap();
+        assert_eq!(sound_of(&sample), Some(sides.to_vec()));
+        let heard = Voice::default().hear(&sample);
+        assert_eq!(heard, Some(vec![[0.25; 2], [0.5; 2]]));
+    }
+
+    /// What a voice becomes that is `parts` as loud in each channel, beside a hum of the preamps.
+    fn voice_in<const CHANNELS: usize>(parts: [f32; CHANNELS]) -> f32 {
+        const HUM: f32 = 0.001;
+        let wave: Vec<f32> = (0..480).map(|at| 0.8 * (at as f32 * 0.1).sin()).collect();
+        let channels = parts.map(|part| {
+            let samples = wave.iter().enumerate();
+            let samples = samples.map(|(at, wave)| part * wave + HUM * (at as f32 * 1.7).cos());
+            samples.collect::<Vec<f32>>()
+        });
+        let heard = Voice::default().hear(&separate(channels.each_ref().map(Vec::as_slice)));
+        let heard = heard.unwrap();
+        assert!(heard.iter().all(|[left, right]| left == right));
+        loudest(&heard)
+    }
+
+    #[test]
+    fn a_microphone_is_as_loud_on_every_input_and_never_too_loud() {
+        for loud in [
+            voice_in([1.0]),
+            voice_in([1.0, 0.0]),
+            voice_in([0.0, 1.0]),
+            voice_in([0.0, 0.0, 0.0, 1.0]),
+            voice_in([1.0, 1.0]),
+        ] {
+            assert!((loud - 0.8).abs() < 0.01, "{loud}");
+        }
+    }
+
+    #[test]
+    fn a_second_voice_comes_in_without_a_jump() {
+        const LENGTH: usize = 480;
+        let mut voice = Voice::default();
+        let (steady, silent) = ([0.5; LENGTH], [0.0; LENGTH]);
+        voice.hear(&separate([&steady, &silent]));
+        let heard = voice.hear(&separate([&steady, &steady])).unwrap();
+        let steps = heard.array_windows().map(|[a, b]| (b[0] - a[0]).abs());
+        assert!(steps.fold(0.0, f32::max) < 0.01);
     }
 
     #[test]

@@ -1,5 +1,5 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use crossbeam_channel::Sender;
 use dispatch2::DispatchQueue;
@@ -12,7 +12,7 @@ use uncut_media::capture::{CaptureProblem, Listen, SOUND_RATE};
 
 use super::Arrival;
 use super::devices::{Session, Take};
-use super::samples::{loudest, sound_of};
+use super::samples::{Voice, loudest};
 
 pub fn open(id: &str, arrivals: Sender<Arrival>) -> Result<Session, CaptureProblem> {
     start(id, move |at, samples| {
@@ -24,8 +24,10 @@ fn start(
     id: &str,
     hear: impl Fn(f64, Vec<[f32; 2]>) + Send + Sync + 'static,
 ) -> Result<Session, CaptureProblem> {
+    let voice = Mutex::<Voice>::default();
     let take: Take = Box::new(move |at, sample| {
-        if let Some(samples) = sound_of(sample) {
+        let mut voice = voice.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(samples) = voice.hear(sample) {
             hear(at, samples);
         }
     });
