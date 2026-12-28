@@ -161,7 +161,7 @@ async function keepResults(play: Play, file: string, results: Footage["results"]
 /** The native app also finds dissolves, so its results of a video have a version of their own. */
 function addDissolves(file: string) {
   const kept = JSON.parse(readFileSync(file, "utf8"));
-  writeFileSync(file, JSON.stringify({ ...kept, version: 3, result: { ...kept.result, dissolves: [] } }));
+  writeFileSync(file, JSON.stringify({ ...kept, version: 4, result: { ...kept.result, dissolves: [] } }));
 }
 
 /** What is said in a file, by the start and the end of each word, so that no speech model is asked. */

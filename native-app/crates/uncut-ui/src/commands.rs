@@ -9,6 +9,7 @@ use uncut_model::Id;
 use crate::desk::Models;
 use crate::keymap::Command;
 use crate::menus::{Act, Does, Key, On, add_chips};
+use crate::session::Session;
 use crate::settings::{Page, open_settings};
 use crate::shell::{draw_zoom, words_chip};
 use crate::stage::{PickedKey, Tool};

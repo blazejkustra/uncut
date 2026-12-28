@@ -7,6 +7,7 @@
 mod correlator;
 mod dissolves;
 mod log;
+mod pushes;
 mod windows;
 
 use std::collections::HashSet;
@@ -22,6 +23,7 @@ use uncut_media::tools::{Tools, follow};
 use self::correlator::{Correlator, Grey, Motion};
 use self::dissolves::{Dissolves, Jump};
 use self::log::{Cut, Shape, VideoLog};
+use self::pushes::pushes;
 use self::windows::{Light, Sample, rounded, windows_of};
 use crate::job::{AnalysisError, Job, time_limit};
 use crate::messages::{is_no_stream, out_time_in, unreadable};
@@ -49,6 +51,8 @@ const SAME_CUT: usize = 2;
 /// What looks like a dissolve this many frames beside a cut is the cut. At the ends of a file it's
 /// the file that begins or ends.
 const BESIDE_CUT: usize = 6;
+/// A push whose middle is this many frames beside a dissolve is that dissolve.
+const BESIDE_PUSH: usize = 15;
 /// The seconds around a part that are looked at too, for the cuts and dissolves at its ends.
 const AROUND: f64 = 2.0;
 /// Two frames less alike than this don't match.
@@ -279,6 +283,21 @@ fn summed_up(frames: Frames, mut log: VideoLog, length: Option<f64>) -> Value {
         score: jump.score,
     }));
     cuts.sort_by(|one, other| one.seconds.total_cmp(&other.seconds));
+    let moves: Vec<Option<Motion>> = seen
+        .iter()
+        .enumerate()
+        .map(|(frame, seen)| {
+            let motion = seen.motion.filter(|_| !breaks.contains(&frame));
+            motion.filter(|motion| motion.likeness >= LEAST_LIKENESS)
+        })
+        .collect();
+    let mut pushed = pushes(&moves, &times);
+    pushed.retain(|frame| {
+        let mut changes = dissolves.iter();
+        changes.all(|other| other.abs_diff(*frame) > BESIDE_PUSH)
+    });
+    let mut dissolves = [dissolves, pushed].concat();
+    dissolves.sort_unstable();
     let dissolves = dissolves
         .into_iter()
         .filter(|frame| (BESIDE_CUT + 1..seen.len().saturating_sub(BESIDE_CUT)).contains(frame))
@@ -290,9 +309,7 @@ fn summed_up(frames: Frames, mut log: VideoLog, length: Option<f64>) -> Value {
         .enumerate()
         .map(|(frame, (seen, time))| Sample {
             seconds: *time,
-            motion: seen
-                .motion
-                .filter(|motion| motion.likeness >= LEAST_LIKENESS && !breaks.contains(&frame)),
+            motion: moves[frame],
             blur: log.blur(frame),
             light: seen.light,
         })

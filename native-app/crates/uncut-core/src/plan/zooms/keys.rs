@@ -9,6 +9,8 @@ use crate::plan::box_keys::says_something;
 
 /// The picture has to grow by this much for a zoom.
 const LEAST_GROWTH: f64 = 1.02;
+/// A zoom that a cut parted may have come this far only.
+const LEAST_PARTED: f64 = 1.001;
 const PLACE: [KeyProperty; 3] = [KeyProperty::X, KeyProperty::Y, KeyProperty::Scale];
 
 /// The frames of the keys that move or scale a clip, in order.
@@ -102,7 +104,8 @@ pub(super) fn zooms_in(
     let is_zoom = |index: usize| {
         let stay = &stays[index];
         let is_held = stay.until - stay.from >= row.least;
-        stay.view.scale > base * LEAST_GROWTH && (is_held || is_parted(&stays, index))
+        let growth = stay.view.scale / base;
+        (is_held && growth > LEAST_GROWTH) || (growth > LEAST_PARTED && is_parted(&stays, index))
     };
     let ease_at = |frame: Frame| {
         let mut keys = keys.iter().rev();
