@@ -32,10 +32,10 @@ pub(super) struct WorkOrder {
     pub target_lufs: Option<f64>,
     pub motion_blur: Option<(u16, f64)>,
     pub burn_captions: bool,
-    /// A file beside the video, and what is in it.
-    pub subtitles_file: Option<(PathBuf, String)>,
-    /// A track in the video as SRT, and its language.
-    pub subtitle_track: Option<(String, String)>,
+    /// Files beside the video, and what is in them.
+    pub subtitles_files: Vec<(PathBuf, String)>,
+    /// Tracks in the video as SRT, and their languages.
+    pub subtitle_tracks: Vec<(String, String)>,
     /// The output is a page for a reviewer, which has to know this.
     pub review: Option<Value>,
     /// Nothing is saved: only how large the file becomes is asked for.
@@ -105,7 +105,7 @@ impl WorkOrder {
             target_lufs: self.target_lufs,
             motion_blur: self.motion_blur,
             burn_captions: self.burn_captions,
-            soft_subtitles: self.subtitle_track,
+            soft_subtitles: self.subtitle_tracks,
             page: self.review.as_ref().map(page_of),
         };
         Ok((self.folder, settings))

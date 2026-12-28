@@ -138,7 +138,9 @@ fn target(tool: &str, input: &Value, project: Option<&Arc<Project>>) -> CursorTa
         }
         "transcript_read" | "transcript_edit" => Some(words(input)),
         "beat_grid" => range(&input["range"]).or_else(centre_of_item),
-        "captions_make" | "graphic_elements" | "graphic_element_edit" => centre_of_item(),
+        "captions_make" | "captions_translate" | "graphic_elements" | "graphic_element_edit" => {
+            centre_of_item()
+        }
         "ui_show" => {
             let first = list(&input["select"]).find_map(Value::as_str);
             let item = first.map(|item| place.of_item(item, ItemPart::Centre));

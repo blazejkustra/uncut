@@ -6,12 +6,12 @@ use serde_json::{Map, Value, json};
 use uncut_agent::hosts::{self as told, ChecksAsked, Edit};
 use uncut_checks::{
     BrandPalette, Evidence, GraphicFonts, Machine, PluginRule, Request, RuleSet, SoundProfile,
-    disabled_rules, place_theme_fonts, run, sound_sheet,
+    StandIn, disabled_rules, place_theme_fonts, run, sound_sheet,
 };
 use uncut_compat::json::number;
 use uncut_compat::number::{parse, round, to_fixed};
 use uncut_engine::Inspector;
-use uncut_model::{Id, ItemType};
+use uncut_model::{Id, ItemType, Project};
 use uncut_protocol::PluginChecks;
 use uncut_protocol::agent::IntendedFinding;
 use uncut_scene::has_emoji;
@@ -224,6 +224,7 @@ fn row(check: &Value, fps: f64) -> Value {
 }
 
 struct Looked<'a> {
+    project: &'a Project,
     inspector: &'a Inspector,
     has_emoji_font: bool,
     /// The fonts that graphics ask for, by their files. One that can't be drawn isn't there.
@@ -232,7 +233,7 @@ struct Looked<'a> {
 }
 
 impl<'a> Looked<'a> {
-    fn at(bench: &'a mut Bench, edit: &Edit, brand: Option<BrandPalette>) -> Self {
+    fn at(bench: &'a mut Bench, edit: &'a Edit, brand: Option<BrandPalette>) -> Self {
         let project = &edit.project;
         let inspector = bench.inspector(edit);
         let mut graphics = HashMap::new();
@@ -251,6 +252,7 @@ impl<'a> Looked<'a> {
             }
         }
         Self {
+            project,
             has_emoji_font: inspector.has_emoji_font(),
             inspector,
             graphics,
@@ -274,6 +276,16 @@ impl Evidence for Looked<'_> {
 
     fn lacks_emoji(&self, words: &str) -> bool {
         has_emoji(words) && !self.has_emoji_font
+    }
+
+    fn stand_ins(&self, font: Option<&str>, words: &str) -> Vec<StandIn> {
+        let found = self.inspector.stand_ins(self.project, font, words);
+        let found = found.into_iter().map(|it| StandIn {
+            lacking: it.lacking,
+            family: it.family,
+            letters: it.letters,
+        });
+        found.collect()
     }
 
     fn machine(&self) -> Option<Machine> {

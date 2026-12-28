@@ -9,9 +9,9 @@ mod write;
 
 pub use decode::decode;
 pub use import::ImportedCues;
-pub use languages::{LANGUAGES, SubtitleLanguage, language_tag};
+pub use languages::{LANGUAGES, SubtitleLanguage, language_named, language_tag};
 pub use read::{MOST_CUES, ReadSubtitles, TimedText, read_subtitles};
-pub use write::{Cue, cues_of, time_text, without_overlaps, write_subtitles};
+pub use write::{Cue, cues_in, cues_of, time_text, without_overlaps, write_subtitles};
 
 use uncut_model::{Track, TrackKind};
 

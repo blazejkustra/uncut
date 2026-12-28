@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use uncut_model::{CaptionEdit, CaptionWord, Id, Item, Op};
+use uncut_model::{CaptionEdit, CaptionLanguage, CaptionTranslation, CaptionWord, Id, Item, Op};
 
 use super::make::to_list;
 use crate::plan::fields::Fields;
@@ -15,6 +15,7 @@ pub(super) struct Section {
     pub words: Vec<CaptionWord>,
     pub edits: Vec<CaptionEdit>,
     pub breaks: Vec<f64>,
+    pub translations: Vec<CaptionLanguage>,
 }
 
 impl Section {
@@ -40,6 +41,52 @@ impl Section {
         self.breaks.extend(other.breaks);
         self.breaks.sort_by(f64::total_cmp);
         self.breaks.dedup();
+        for other in other.translations {
+            self.take_translation(other);
+        }
+    }
+
+    fn take_translation(&mut self, other: CaptionLanguage) {
+        let mut own = self.translations.iter_mut();
+        let Some(own) = own.find(|own| own.language == other.language) else {
+            return self.translations.push(other);
+        };
+        let is_free = |card: &CaptionTranslation, own: &CaptionLanguage| {
+            let mut cards = own.cards.iter();
+            cards.all(|known| known.to < card.from || card.to < known.from)
+        };
+        for card in other.cards {
+            if is_free(&card, own) {
+                own.cards.push(card);
+            }
+        }
+        own.cards.sort_by(|a, b| a.from.total_cmp(&b.from));
+    }
+
+    /// The translations of older words, over the new words that are said at the same time. What was
+    /// translated stays with them, so that a card whose words are others now counts as changed.
+    pub fn with_translations_of(mut self, old: &Self) -> Self {
+        let middle = |word: &CaptionWord| f64::midpoint(word.start, word.end);
+        let moved = |card: &CaptionTranslation| {
+            let first = old.words.get(card.from as usize)?;
+            let last = old.words.get(card.to as usize)?;
+            let is_in = |word: &CaptionWord| (first.start..=last.end).contains(&middle(word));
+            let from = self.words.iter().position(is_in)?;
+            let to = self.words.iter().rposition(is_in)?;
+            Some(CaptionTranslation {
+                from: from as f64,
+                to: to as f64,
+                without: None,
+                ..card.clone()
+            })
+        };
+        let translations = old.translations.iter().map(|translation| {
+            let mut cards: Vec<_> = translation.cards.iter().filter_map(moved).collect();
+            cards.dedup_by(|next, card| next.from <= card.to);
+            CaptionLanguage::new(translation.language.clone(), cards)
+        });
+        self.translations = translations.collect();
+        self
     }
 
     pub fn says_the_same(&self, other: &Self) -> bool {
@@ -100,9 +147,30 @@ pub(super) fn sections_of(item: &Item) -> Vec<Section> {
                     .filter(|place| is_in(**place))
                     .map(|place| place - first)
                     .collect(),
+                translations: item
+                    .translations
+                    .iter()
+                    .flatten()
+                    .map(|translation| {
+                        let cards = translation.cards.iter();
+                        let cards = cards.filter(|card| is_in(card.from) && is_in(card.to));
+                        let cards = cards.map(|card| moved_by(card, -first));
+                        CaptionLanguage::new(translation.language.clone(), cards.collect())
+                    })
+                    .collect(),
             }
         })
         .collect()
+}
+
+fn moved_by(card: &CaptionTranslation, words: f64) -> CaptionTranslation {
+    let without = card.without.as_ref();
+    CaptionTranslation {
+        from: card.from + words,
+        to: card.to + words,
+        without: without.map(|places| places.iter().map(|place| place + words).collect()),
+        ..card.clone()
+    }
 }
 
 /// The sections as one list of words, in the fields of captions.
@@ -147,6 +215,7 @@ pub(super) fn words_set(item: &Item, sections: &[Section]) -> Fields {
 pub(super) fn with_fixes(set: Fields, item: &Item, sections: &[Section]) -> Fields {
     let mut edits = Vec::new();
     let mut breaks = Vec::new();
+    let mut translated = Section::default();
     let mut first = 0.0;
     for section in sections {
         edits.extend(section.edits.iter().map(|edit| CaptionEdit {
@@ -154,6 +223,11 @@ pub(super) fn with_fixes(set: Fields, item: &Item, sections: &[Section]) -> Fiel
             ..edit.clone()
         }));
         breaks.extend(section.breaks.iter().map(|place| place + first));
+        for translation in &section.translations {
+            let cards = translation.cards.iter().map(|card| moved_by(card, first));
+            let language = translation.language.clone();
+            translated.take_translation(CaptionLanguage::new(language, cards.collect()));
+        }
         first += section.words.len() as f64;
     }
     set.when(edits != item.edits.clone().unwrap_or_default(), |set| {
@@ -162,6 +236,10 @@ pub(super) fn with_fixes(set: Fields, item: &Item, sections: &[Section]) -> Fiel
     .when(breaks != item.breaks.clone().unwrap_or_default(), |set| {
         set.list_or_null("breaks", to_list(&breaks))
     })
+    .when(
+        translated.translations != item.translations.clone().unwrap_or_default(),
+        |set| set.list_or_null("translations", to_list(&translated.translations)),
+    )
 }
 
 /// Takes the words of a media out of captions. None when they hold no others.

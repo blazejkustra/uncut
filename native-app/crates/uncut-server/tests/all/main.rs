@@ -4,6 +4,7 @@ mod agent_brand;
 mod agent_copies;
 mod agent_critic;
 mod agent_graphics;
+mod agent_languages;
 mod agent_plans;
 mod agent_processes;
 mod agent_reads;

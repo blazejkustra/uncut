@@ -1,6 +1,8 @@
 //! The words of the captions as a file of their own, without the film.
 
-use gpui::{Context, Window};
+use std::rc::Rc;
+
+use gpui::{App, Context, Window};
 use uncut_protocol::{ExportSubtitlesFile, SaveSubtitles, SubtitleFormat, call};
 
 use super::{ExportSheet, Problem};
@@ -33,33 +35,50 @@ impl ExportSheet {
             return;
         };
         let folder = self.folder.trim_end_matches('/');
-        let output = format!("{folder}/{}.{}", self.file(cx), ending(format));
-        let asked = SaveSubtitles {
-            output,
-            overwrite: replaces.then_some(true),
-        };
+        let start = format!("{folder}/{}", self.file(cx));
+        let ending = ending(format);
+        let overwrite = replaces.then_some(true);
+        let languages = self.choices.written_languages(&self.film).into_iter();
+        let mut asked: Vec<_> = languages
+            .map(|language| SaveSubtitles {
+                output: match &language.code {
+                    Some(code) => format!("{start}.{code}.{ending}"),
+                    None => format!("{start}.{ending}"),
+                },
+                overwrite,
+                language: Some(language.key.clone()),
+            })
+            .collect();
+        if asked.is_empty() {
+            asked.push(SaveSubtitles {
+                output: format!("{start}.{ending}"),
+                overwrite,
+                language: None,
+            });
+        }
         self.is_asking = true;
         self.problem = None;
         let exports = self.models.exports.clone();
         exports.update(cx, |exports, cx| exports.remember(&self.folder, cx));
         let client = self.models.session.read(cx).client.clone();
-        let saved = call::<ExportSubtitlesFile>(&client, asked);
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let saved = saved.await;
+            let mut written = Vec::new();
+            let mut refused = None;
+            for asked in asked {
+                match call::<ExportSubtitlesFile>(&client, asked).await {
+                    Ok(saved) => written.push(saved.path),
+                    Err(refusal) => {
+                        refused = Some(refusal);
+                        break;
+                    }
+                }
+            }
             this.update_in(cx, |this, window, cx| {
                 this.is_asking = false;
-                match saved {
-                    Ok(saved) => {
-                        let name = file_name(&saved.path).to_string();
-                        let toast = Toast::new(format!("{name} is written"));
-                        let show =
-                            std::rc::Rc::new(move |window: &mut Window, cx: &mut gpui::App| {
-                                crate::away::reveal(saved.path.as_ref(), window, cx);
-                            });
-                        Popups::toast(toast.action("Show in Finder", show), window, cx);
-                    }
-                    Err(refusal) => {
+                match refused {
+                    None => say_written(&written, window, cx),
+                    Some(refusal) => {
                         this.problem = Some(Problem {
                             can_replace: refusal.reason == "exists",
                             words: refusal.message.into(),
@@ -73,4 +92,18 @@ impl ExportSheet {
         })
         .detach();
     }
+}
+
+fn say_written(paths: &[String], window: &mut Window, cx: &mut App) {
+    let Some(first) = paths.first().cloned() else {
+        return;
+    };
+    let says = match paths.len() {
+        1 => format!("{} is written", file_name(&first)),
+        count => format!("{count} subtitles files are written"),
+    };
+    let show = Rc::new(move |window: &mut Window, cx: &mut App| {
+        crate::away::reveal(first.as_ref(), window, cx);
+    });
+    Popups::toast(Toast::new(says).action("Show in Finder", show), window, cx);
 }

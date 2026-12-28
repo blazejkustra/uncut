@@ -20,6 +20,10 @@ pub struct KeptExport {
     loudness: Option<ExportLoudness>,
     captions: Captions,
     language: String,
+    #[serde(default)]
+    burned: Option<String>,
+    #[serde(default)]
+    left_out: Vec<String>,
     subtitles: Option<SubtitleFormat>,
     motion_blur: Option<bool>,
 }
@@ -39,6 +43,8 @@ impl KeptExport {
             loudness: Some(choices.loudness).filter(|it| *it != usual.loudness),
             captions: choices.captions,
             language: LANGUAGES[choices.language].0.to_string(),
+            burned: choices.burned.clone(),
+            left_out: choices.left_out.clone(),
             subtitles: choices.subtitles,
             motion_blur: choices.motion_blur,
         }
@@ -64,6 +70,8 @@ impl KeptExport {
             loudness: loudness.unwrap_or(usual.loudness),
             captions: self.captions,
             language: language.unwrap_or(0),
+            burned: self.burned.clone(),
+            left_out: self.left_out.clone(),
             subtitles: self.subtitles,
             motion_blur: self.motion_blur,
             ..usual
@@ -90,6 +98,8 @@ mod tests {
             marks: None,
             selection: None,
             notes: Vec::new(),
+            languages: Vec::new(),
+            shown: Vec::new(),
         };
         let large = film((3840.0, 2160.0), 60.0);
         let mut chosen = Choices::new(&large);

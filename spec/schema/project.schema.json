@@ -201,6 +201,7 @@
       }
     },
     "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "language": { "type": "string", "pattern": "^[a-z]{2,3}$", "description": "ISO 639, e.g. en." },
     "link": {
       "$ref": "#/$defs/id",
       "description": "D347: clips and sounds with the same link are edited together by delta: the same move, the same trim of an edge that lined up with the edited one, a split at the same timeline frame where it falls inside, deleted together. A sound's own J or L cut (its edge trimmed alone) stays as it is. Unlink removes it."
@@ -543,6 +544,35 @@
                 "pause": { "type": "number", "minimum": 0, "maximum": 10 }
               }
             },
+            "language": { "$ref": "#/$defs/language", "description": "The language the words are spoken in, once the captions have a translation. Absent when it isn't known." },
+            "translations": {
+              "type": "array",
+              "description": "The captions in other languages. Each card translates a range of the words, so it follows cuts and moves as they do. The app splits its text into the cards that show.",
+              "items": {
+                "type": "object",
+                "required": ["language", "cards"],
+                "additionalProperties": false,
+                "properties": {
+                  "language": { "$ref": "#/$defs/language" },
+                  "cards": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["from", "to", "text", "original"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "from": { "type": "integer", "minimum": 0, "description": "Index of the first word it translates." },
+                        "to": { "type": "integer", "minimum": 0, "description": "Index of the last one." },
+                        "text": { "type": "string" },
+                        "original": { "type": "string", "description": "What the words said when they were translated: other words now mean that the original changed." },
+                        "without": { "type": "array", "description": "Words in between that weren't heard then, so the translation leaves them out.", "items": { "type": "integer", "minimum": 0 } }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "shown": { "type": "array", "minItems": 1, "maxItems": 2, "uniqueItems": true, "description": "The languages in the picture: \"spoken\" or the language of a translation. A second one is smaller, below the first. Absent = spoken.", "items": { "anyOf": [{ "const": "spoken" }, { "$ref": "#/$defs/language" }] } },
             "hideFillers": { "type": "boolean", "description": "Leave hesitations (um, uh, yyy) out of the captions." },
             "coversMain": { "type": "boolean", "description": "The captions cover the whole film: their duration grows and shrinks with it (Make captions sets it). An edit that makes them shorter than the film takes it away. Captions draw only inside [start, start + duration)." },
             "anyTrack": { "type": "boolean", "description": "D215: follow every clip or sound that plays the source on any track (each at its own start), not only the main track's clips; Make captions sets it for media that isn't heard through the main track (a take's microphone on a Voiceover track). Absent = through the main track only." }

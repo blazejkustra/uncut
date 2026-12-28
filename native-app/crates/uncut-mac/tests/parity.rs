@@ -95,7 +95,7 @@ fn the_viewer_shows_what_the_export_has() {
         target_lufs: None,
         motion_blur: None,
         burn_captions: true,
-        soft_subtitles: None,
+        soft_subtitles: Vec::new(),
         page: None,
     };
     let platform = uncut_mac::platform(tools()).unwrap();

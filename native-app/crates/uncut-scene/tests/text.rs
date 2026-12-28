@@ -178,6 +178,21 @@ fn letters_of_six_languages_are_of_the_font_itself() {
 }
 
 #[test]
+fn letters_that_a_font_lacks_are_told_with_the_one_that_stands_in() {
+    let fonts = Fonts::load(&[]);
+    let named: Arc<[FontName]> = [FontName::named("DM Sans"), FontName::AnySans].into();
+    let missing = fonts.stand_ins(&named, "Zażółć, Добрый 🔥");
+    let [cyrillic] = missing.as_slice() else {
+        panic!("{missing:?}");
+    };
+    assert_eq!(cyrillic.lacking, "DM Sans");
+    assert_eq!(cyrillic.family.as_deref(), Some("Liberation Sans"));
+    assert_eq!(cyrillic.letters, ["Д", "о", "б", "р", "ы", "й"]);
+    let nowhere = fonts.stand_ins(&named, "\u{e123}");
+    assert_eq!(nowhere[0].family, None);
+}
+
+#[test]
 fn letters_are_as_wide_as_in_a_browser() {
     let size = 33.0871;
     for (letters, thousandths) in [("f", 342.574), ("fy", 930.225), ("me", 1491.740)] {

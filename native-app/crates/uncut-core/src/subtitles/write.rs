@@ -6,7 +6,7 @@ use uncut_compat::text::trim;
 use uncut_model::{Frame, ItemType};
 
 use super::{SubtitleFormat, is_subtitle_track};
-use crate::captions::{Card, Cards, on_one_line};
+use crate::captions::{Card, Cards, SPOKEN, on_one_line, shown_languages};
 use crate::plan::Desk;
 
 static BOLD: LazyLock<Regex> = LazyLock::new(|| compiled(r"\*\*([\s\S]+?)\*\*"));
@@ -21,8 +21,16 @@ pub struct Cue {
     pub text: String,
 }
 
-/// The cards of all captions and the texts of all subtitle tracks that show, in timeline order.
+/// The cards of all captions and the texts of all subtitle tracks that show, in timeline order. Of
+/// two languages in the picture the main one.
 pub fn cues_of(desk: &Desk) -> Vec<Cue> {
+    cues_in(desk, None)
+}
+
+/// The same in one language: [`SPOKEN`], or that of a translation, which subtitle tracks have none
+/// of.
+pub fn cues_in(desk: &Desk, language: Option<&str>) -> Vec<Cue> {
+    let is_translation = language.is_some_and(|language| language != SPOKEN);
     let duration = desk.layout().duration;
     let mut cues = Vec::new();
     let mut add = |from: Frame, to: Frame, text: &str| {
@@ -41,11 +49,17 @@ pub fn cues_of(desk: &Desk) -> Vec<Cue> {
         let text = spot.item.text.as_ref();
         match spot.item.item_type {
             ItemType::Captions => {
-                for card in Cards::new(desk.project(), spot.item).as_slice() {
+                let language = match language {
+                    Some(SPOKEN) => None,
+                    Some(language) => Some(language),
+                    None => shown_languages(spot.item)[0],
+                };
+                let cards = Cards::in_language(desk.project(), spot.item, language);
+                for card in cards.as_slice() {
                     add(card.from, card.to, &card.line_texts().join("\n"));
                 }
             }
-            ItemType::Text if is_subtitle_track(spot.track) => {
+            ItemType::Text if !is_translation && is_subtitle_track(spot.track) => {
                 if let Some(text) = text {
                     add(spot.start, spot.end(), &without_markup(text));
                 }

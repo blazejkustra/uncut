@@ -8,10 +8,11 @@ use std::sync::Arc;
 use rustix::fs::{Access, access};
 use serde_json::Value;
 use uncut_compat::trouble;
+use uncut_core::captions::{SPOKEN, language_name};
 use uncut_core::flatten_sequences;
 use uncut_core::plan::Desk;
 use uncut_core::subtitles::{
-    Cue, SubtitleFormat, TimedText, cues_of, decode, read_subtitles, write_subtitles,
+    Cue, SubtitleFormat, TimedText, cues_in, decode, read_subtitles, write_subtitles,
 };
 use uncut_engine::why_not_writable;
 use uncut_model::Project;
@@ -50,7 +51,7 @@ fn save_file(open: &ShownProject, asked: &SaveSubtitles) -> Result<SavedSubtitle
     access(folder, Access::WRITE_OK).map_err(|error| not_writable(error.into()))?;
     let files = ProjectFiles::new(&open.folder, &project);
     check_place(path, &project, &files, asked.overwrite.unwrap_or(false))?;
-    let cues = cues_to_save(&project)?;
+    let cues = cues_to_save(&project, asked.language.as_deref())?;
     let text = write_subtitles(&cues, project.canvas.fps, format);
     write_atomic(path, &text).map_err(not_writable)?;
     Ok(SavedSubtitles {
@@ -95,12 +96,23 @@ pub(crate) fn check_place(
     Ok(())
 }
 
-pub(crate) fn cues_to_save(project: &Arc<Project>) -> Result<Vec<Cue>, Refusal> {
-    let cues = cues_of(&Desk::new(Arc::clone(project)));
-    if cues.is_empty() {
-        return Err(refusal("empty", NO_SUBTITLES));
+/// In a language as an export asks for it, or in the one that shows.
+pub(crate) fn cues_to_save(
+    project: &Arc<Project>,
+    language: Option<&str>,
+) -> Result<Vec<Cue>, Refusal> {
+    let cues = cues_in(&Desk::new(Arc::clone(project)), language);
+    if !cues.is_empty() {
+        return Ok(cues);
     }
-    Ok(cues)
+    match language.filter(|language| *language != SPOKEN) {
+        Some(language) => {
+            let name = language_name(language);
+            let message = format!("The captions have no translation to {name} yet.");
+            Err(refusal("empty", message))
+        }
+        None => Err(refusal("empty", NO_SUBTITLES)),
+    }
 }
 
 /// The cues of a file someone imports, or a sentence that says why there are none.

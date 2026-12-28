@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::{App, Bounds, ContentMask, SharedString, Window, fill, point, px, size};
-use uncut_core::captions::Cards;
+use uncut_core::captions::{Cards, shown_languages};
 use uncut_model::{Id, Project};
 
 use super::{Look, Scene, short_label};
@@ -39,7 +39,7 @@ pub fn blocks(project: &Project, captions: &[(Id, f64)]) -> Blocks {
     let items = || project.tracks.iter().flat_map(|track| &track.items);
     let blocks = captions.iter().filter_map(|(id, start)| {
         let item = items().find(|item| item.id == *id)?;
-        let cards = Cards::new(project, item);
+        let cards = Cards::in_language(project, item, shown_languages(item)[0]);
         let block = |card: &uncut_core::captions::Card| Block {
             from: card.from - start,
             to: card.to - start,

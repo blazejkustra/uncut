@@ -53,6 +53,7 @@ mod subtitles;
 mod text_cut;
 mod timeline_file;
 mod timeline_range;
+mod translate;
 mod voices;
 
 use std::pin::Pin;
@@ -117,6 +118,7 @@ const TOOLS: &[Tool] = &[
     tool!("transcript_read", analyses::read_transcript),
     tool!("transcript_edit", text_cut::edit),
     tool!("captions_make", captions::make),
+    tool!("captions_translate", translate::translate),
     tool!("media_import", import::import),
     tool!("media_download", download::download),
     tool!("media_search", footage::search),

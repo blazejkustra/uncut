@@ -51,7 +51,7 @@ impl Studio {
             target_lufs: None,
             motion_blur: None,
             burn_captions: true,
-            soft_subtitles: None,
+            soft_subtitles: Vec::new(),
             page: None,
         }
     }

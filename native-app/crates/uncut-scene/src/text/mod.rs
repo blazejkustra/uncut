@@ -10,6 +10,7 @@ mod interface;
 mod layout;
 mod points;
 mod shape;
+mod stand_ins;
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -21,6 +22,7 @@ pub use font_files::{
 pub use fonts::{FontName, Fonts};
 pub use layout::{Laid, Line, PanelRect, PlacedGlyph, Run};
 pub(crate) use points::{outline_of, points_in};
+pub use stand_ins::StandIn;
 
 pub(crate) use drawing_fonts::DrawingFonts;
 pub(crate) use emoji::Bitmaps;

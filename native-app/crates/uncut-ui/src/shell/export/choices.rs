@@ -9,6 +9,7 @@ use uncut_protocol::{
     ExportSubtitles, ExportVideo, SubtitleFormat,
 };
 
+use super::languages::FilmLanguage;
 use crate::number::lufs;
 
 pub const LANGUAGES: [(&str, &str); 21] = [
@@ -91,6 +92,10 @@ pub struct Film {
     pub selection: Option<Span>,
     /// Worth knowing before the export.
     pub notes: Vec<String>,
+    /// Those of the captions, once something is translated.
+    pub languages: Vec<FilmLanguage>,
+    /// The keys of those in the picture.
+    pub shown: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -106,8 +111,12 @@ pub struct Choices {
     pub alpha: bool,
     pub loudness: ExportLoudness,
     pub captions: Captions,
-    /// A place in `LANGUAGES`.
+    /// A place in `LANGUAGES`, for captions without a translation.
     pub language: usize,
+    /// The language in the picture. None is what the film shows.
+    pub burned: Option<String>,
+    /// Languages without a file or track.
+    pub left_out: Vec<String>,
     pub subtitles: Option<SubtitleFormat>,
     /// Written by itself, never with the video.
     pub timeline: Option<TimelineFormat>,
@@ -272,6 +281,8 @@ impl Choices {
             loudness: preset_loudness(film.target_lufs),
             captions: Captions::BurnedIn,
             language: 0,
+            burned: None,
+            left_out: Vec::new(),
             subtitles: None,
             timeline: None,
             motion_blur: None,
@@ -416,6 +427,7 @@ impl Choices {
         if film.has_captions && has_none {
             notes.push("The video will have no captions.".into());
         }
+        notes.extend(self.language_notes(film));
         notes.extend(film.notes.iter().cloned());
         notes
     }
@@ -440,6 +452,10 @@ impl Choices {
     pub fn request(&self, film: &Film, output: String, overwrite: bool) -> Export {
         let has_track = self.captions == Captions::Track;
         let has_subtitles = film.has_captions && (has_track || self.subtitles.is_some());
+        let is_burned = self.captions == Captions::BurnedIn;
+        let written = self.written_languages(film).into_iter();
+        let written: Vec<_> = written.map(|language| language.key.clone()).collect();
+        let is_plain = written.is_empty();
         let (kind, (from, to)) = self.span(film);
         Export {
             output,
@@ -450,10 +466,14 @@ impl Choices {
             subtitles: has_subtitles.then(|| ExportSubtitles {
                 file: self.subtitles,
                 track: has_track.then_some(true),
-                language: has_track.then(|| LANGUAGES[self.language].0.to_string()),
+                language: (has_track && is_plain).then(|| LANGUAGES[self.language].0.to_string()),
+                languages: (!is_plain).then_some(written),
             }),
-            burn_captions: (film.has_captions && self.captions != Captions::BurnedIn)
-                .then_some(false),
+            burn_captions: (film.has_captions && !is_burned).then_some(false),
+            caption_languages: self
+                .burned_language(film)
+                .filter(|_| is_burned)
+                .map(|language| vec![language.to_string()]),
             range: (kind != RangeKind::All).then(|| ExportRange {
                 from: from.round(),
                 to: to.round(),
@@ -497,6 +517,8 @@ mod tests {
             marks: Some((30.0, 90.0)),
             selection: None,
             notes: Vec::new(),
+            languages: Vec::new(),
+            shown: Vec::new(),
         }
     }
 
@@ -568,6 +590,44 @@ mod tests {
         choices.captions = Captions::None;
         choices.subtitles = None;
         assert_eq!(choices.notes(&film()), ["The video will have no captions."]);
+    }
+
+    #[test]
+    fn translated_captions_go_out_in_every_language_that_is_wanted() {
+        let language = |key: &str, name: &str, open| FilmLanguage {
+            key: key.into(),
+            name: name.into(),
+            code: Some(key.into()),
+            open,
+        };
+        let film = Film {
+            languages: vec![
+                language("spoken", "Polish", 0),
+                language("de", "German", 2),
+                language("en", "English", 0),
+            ],
+            shown: vec!["en".into()],
+            ..film()
+        };
+        let mut choices = Choices::new(&film);
+        choices.burned = Some("de".into());
+        choices.subtitles = Some(SubtitleFormat::Srt);
+        let asked = |choices: &Choices| choices.request(&film, "/m/Film.mp4".into(), false);
+        let first = asked(&choices);
+        assert_eq!(first.caption_languages, Some(vec!["de".to_string()]));
+        let languages = first.subtitles.unwrap().languages.unwrap();
+        assert_eq!(languages, ["spoken", "de", "en"]);
+        let old = "2 cards of the German captions aren't up to date.";
+        assert_eq!(choices.notes(&film), [old]);
+
+        choices.captions = Captions::Track;
+        choices.left_out = vec!["de".into()];
+        let second = asked(&choices);
+        assert_eq!(second.caption_languages, None);
+        let subtitles = second.subtitles.unwrap();
+        assert_eq!(subtitles.language, None);
+        assert_eq!(subtitles.languages.unwrap(), ["spoken", "en"]);
+        assert!(choices.notes(&film).is_empty());
     }
 
     #[test]

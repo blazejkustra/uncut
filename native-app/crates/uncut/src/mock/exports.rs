@@ -107,6 +107,7 @@ fn job_of(id: String, dir: String, project: &Arc<Project>, export: &Export) -> E
         error: None,
         warnings: None,
         subtitles_file: None,
+        more_subtitles_files: None,
         subtitle_track: None,
         burn_captions: export.burn_captions,
         range,

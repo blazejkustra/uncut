@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use gpui::{AppContext as _, Context, RenderImage, Task};
 use uncut_core::Timeline;
+use uncut_core::captions::with_languages;
 use uncut_engine::shown_in_video;
 use uncut_model::Project;
 
@@ -16,9 +17,11 @@ const GREYS: [u8; 2] = [0x46, 0x5a];
 const SQUARE: usize = 16;
 
 /// What of the project is in the video.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct Parts {
     pub has_captions: bool,
+    /// Of the captions. None is what the film shows.
+    pub language: Option<String>,
     pub is_transparent: bool,
 }
 
@@ -32,6 +35,9 @@ struct Film {
 impl Film {
     fn new(project: &Arc<Project>, parts: Parts) -> Self {
         let mut shown = shown_in_video(project, parts.has_captions);
+        if let Some(language) = &parts.language {
+            with_languages(&mut shown, std::slice::from_ref(language));
+        }
         if parts.is_transparent {
             shown.canvas.background = Some(NO_BACKGROUND.to_string());
         }
@@ -42,8 +48,8 @@ impl Film {
         }
     }
 
-    fn is_of(&self, project: &Arc<Project>, parts: Parts) -> bool {
-        Arc::ptr_eq(&self.project, project) && self.parts == parts
+    fn is_of(&self, project: &Arc<Project>, parts: &Parts) -> bool {
+        Arc::ptr_eq(&self.project, project) && self.parts == *parts
     }
 }
 
@@ -116,7 +122,7 @@ impl Still {
         cx: &mut Context<Self>,
     ) {
         let film = self.film.as_ref();
-        let is_same_film = film.is_some_and(|film| film.is_of(project, parts));
+        let is_same_film = film.is_some_and(|film| film.is_of(project, &parts));
         if is_same_film && self.frame == frame {
             return;
         }

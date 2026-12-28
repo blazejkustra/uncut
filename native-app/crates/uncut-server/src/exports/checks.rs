@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use rustix::fs::{Access, access};
 use uncut_compat::trouble;
+use uncut_core::captions::{SPOKEN, shown_languages, with_languages};
 use uncut_core::edit::{FrameRange, slice_project};
 use uncut_core::ended::{ended_graphics, ended_sentence};
 use uncut_core::few::first_few;
@@ -15,7 +16,7 @@ use uncut_core::{Timeline, flatten_sequences};
 use uncut_engine::{encoder_for, why_not_writable, would_replace_footage};
 use uncut_media::tools::Tools;
 use uncut_media::{Codec, Encoder, Encoders};
-use uncut_model::{Canvas, JsonField, Project};
+use uncut_model::{Canvas, Item, ItemType, JsonField, Project};
 use uncut_protocol::{
     Export, ExportCodec, ExportEncoder, ExportJob, ExportLoudness, ExportPhase, ExportQuality,
     ExportRange, ExportVideo, Refusal,
@@ -110,6 +111,9 @@ impl Checks<'_> {
             manifest(&open.project, &review_id(), from, size)
         });
         let burn_captions = asked.burn_captions.unwrap_or(true);
+        let project = in_languages(project, asked.caption_languages.as_deref());
+        let paths = subtitles.files.iter();
+        let mut paths = paths.map(|(path, _)| path.display().to_string());
         let job = ExportJob {
             id: Uuid::new_v4().to_string(),
             project_dir: open.folder.display().to_string(),
@@ -135,14 +139,9 @@ impl Checks<'_> {
             elapsed_seconds: None,
             error: None,
             warnings: left_out.map(|sentence| vec![sentence]),
-            subtitles_file: subtitles
-                .file
-                .as_ref()
-                .map(|(path, _)| path.display().to_string()),
-            subtitle_track: subtitles
-                .track
-                .as_ref()
-                .map(|(_, language)| language.clone()),
+            subtitles_file: paths.next(),
+            more_subtitles_files: Some(paths.collect()).filter(|more: &Vec<_>| !more.is_empty()),
+            subtitle_track: subtitles.languages(),
             burn_captions: (!burn_captions).then_some(false),
             range: range
                 .and_then(|range| range.within(&whole))
@@ -170,8 +169,8 @@ impl Checks<'_> {
             target_lufs,
             motion_blur: motion_blur.then(|| blur_of(&project)),
             burn_captions,
-            subtitles_file: subtitles.file,
-            subtitle_track: subtitles.track,
+            subtitles_files: subtitles.files,
+            subtitle_tracks: subtitles.tracks,
             review,
             is_measured: false,
         };
@@ -271,10 +270,10 @@ impl Checks<'_> {
 /// The subtitles that go along with a video.
 #[derive(Default)]
 struct Subtitles {
-    /// A file beside it, and what is in it.
-    file: Option<(PathBuf, String)>,
-    /// A track in it, and its language.
-    track: Option<(String, String)>,
+    /// Files beside it, and what is in them.
+    files: Vec<(PathBuf, String)>,
+    /// Tracks in it, and their languages.
+    tracks: Vec<(String, String)>,
 }
 
 impl Subtitles {
@@ -289,23 +288,67 @@ impl Subtitles {
         if wanted.file.is_none() && !wants_track {
             return Ok(Self::default());
         }
-        let cues = cues_to_save(project)?;
-        let fps = project.canvas.fps;
-        let file = match wanted.file.map(format_of) {
-            Some(format) => {
-                let path = output.with_extension(format.ending());
+        let spoken = spoken_language(project).or(wanted.language);
+        let mut subtitles = Self::default();
+        let languages = wanted.languages.filter(|languages| !languages.is_empty());
+        let languages = languages.map_or(vec![None], |all| all.into_iter().map(Some).collect());
+        for language in languages {
+            let cues = cues_to_save(project, language.as_deref())?;
+            let shown = || shown_language(project).unwrap_or_else(|| SPOKEN.to_owned());
+            let code = match language.clone().unwrap_or_else(shown) {
+                own if own == SPOKEN => spoken.clone(),
+                own => Some(own),
+            };
+            let fps = project.canvas.fps;
+            if let Some(format) = wanted.file.map(format_of) {
+                let code = code.as_ref().filter(|_| language.is_some());
+                let ending = code.map_or_else(
+                    || format.ending().to_owned(),
+                    |code| format!("{code}.{}", format.ending()),
+                );
+                let path = output.with_extension(ending);
                 check_place(&path, project, files, asked.overwrite.unwrap_or(false))?;
-                Some((path, write_subtitles(&cues, fps, format)))
+                let text = write_subtitles(&cues, fps, format);
+                subtitles.files.push((path, text));
             }
-            None => None,
-        };
-        let track = wants_track.then(|| {
-            let cues = without_overlaps(&cues);
-            let text = write_subtitles(&cues, fps, SubtitleFormat::Srt);
-            (text, language_tag(wanted.language.as_deref()))
-        });
-        Ok(Self { file, track })
+            if wants_track {
+                let text = write_subtitles(&without_overlaps(&cues), fps, SubtitleFormat::Srt);
+                let tag = language_tag(code.as_deref());
+                subtitles.tracks.push((text, tag));
+            }
+        }
+        Ok(subtitles)
     }
+
+    fn languages(&self) -> Option<String> {
+        let tags: Vec<_> = self.tracks.iter().map(|(_, tag)| tag.as_str()).collect();
+        (!tags.is_empty()).then(|| tags.join(", "))
+    }
+}
+
+fn captions_in(project: &Project) -> impl Iterator<Item = &Arc<Item>> {
+    let items = project.tracks.iter().flat_map(|track| &track.items);
+    items.filter(|item| item.item_type == ItemType::Captions)
+}
+
+fn spoken_language(project: &Project) -> Option<String> {
+    captions_in(project).find_map(|item| item.language.clone())
+}
+
+/// The main language in the picture, None for the spoken one.
+fn shown_language(project: &Project) -> Option<String> {
+    let captions = captions_in(project).next()?;
+    shown_languages(captions)[0].map(str::to_owned)
+}
+
+/// The project with the captions in the languages an export asks for.
+fn in_languages(project: Arc<Project>, languages: Option<&[String]>) -> Arc<Project> {
+    let Some(languages) = languages else {
+        return project;
+    };
+    let mut project = Arc::unwrap_or_clone(project);
+    with_languages(&mut project, languages);
+    Arc::new(project)
 }
 
 fn review_id() -> String {

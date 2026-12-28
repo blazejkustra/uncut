@@ -9,9 +9,11 @@ use super::{Card, CardWord, Cards};
 use crate::edit::EditError;
 use crate::nesting::flatten_sequences;
 
-/// The cards that show in the frames [from, to), with nothing of the time outside of them.
+/// The cards that show in the frames [from, to), with nothing of the time outside of them. In every
+/// language that is in the picture.
 pub(crate) fn cards_within(project: &Project, item: &Item, from: Frame, to: Frame) -> Vec<Card> {
-    let cards = Cards::new(project, item).0.into_iter();
+    let shown = Cards::shown(project, item).into_iter();
+    let cards = shown.flat_map(|shown| shown.cards.0);
     let shown = cards.filter(|card| card.from < to && card.to > from);
     shown
         .map(|card| Card {

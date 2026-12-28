@@ -8,7 +8,7 @@ use uncut_model::{
     Frame, Id, Item, ItemType, MediaKind, Object, Project, Track, TrackKind, Transform,
 };
 
-use crate::captions::{Cards, caption_at, caption_motion};
+use crate::captions::{Cards, ShownCards, cards_at};
 use crate::clip_box::{ClipBox, Size};
 use crate::component::{SOLID, component_box};
 use crate::effects::{pulse_of, takes_effects};
@@ -64,7 +64,7 @@ struct Lane {
     /// By item. None for captions, which show their cards.
     spans: Vec<Option<Span>>,
     /// By item. Made when a frame first needs them.
-    cards: Vec<OnceLock<Cards>>,
+    cards: Vec<OnceLock<Vec<ShownCards>>>,
     dips: Vec<Dip>,
 }
 
@@ -114,7 +114,7 @@ impl Timeline {
                         visuals.push(self.item_at(track, index, span, frame));
                     }
                     Some(_) => {}
-                    None => visuals.extend(self.card_at(track, lane, index, frame)),
+                    None => visuals.extend(self.cards_at(track, lane, index, frame)),
                 }
             }
             visuals.extend(lane.dips.iter().filter_map(|dip| dip.at(track, frame)));
@@ -189,21 +189,18 @@ impl Timeline {
         }
     }
 
-    fn card_at(
-        &self,
-        track: &Arc<Track>,
-        lane: &Lane,
-        index: usize,
-        frame: Frame,
-    ) -> Option<Visual> {
+    fn cards_at(&self, track: &Arc<Track>, lane: &Lane, index: usize, frame: Frame) -> Vec<Visual> {
         let item = &track.items[index];
-        let cards = lane.cards[index].get_or_init(|| Cards::new(&self.project, item));
-        let card = caption_at(&self.project, item, cards, frame)?;
-        let start = card.start.unwrap_or(0.0);
-        Some(Visual {
-            motion: caption_motion(&self.project, item, frame),
-            ..Visual::still(Arc::new(card), track, frame - start, 1.0)
-        })
+        let shown = lane.cards[index].get_or_init(|| Cards::shown(&self.project, item));
+        let cards = cards_at(&self.project, item, shown, frame).into_iter();
+        let visual = |(card, motion): (Item, _)| {
+            let start = card.start.unwrap_or(0.0);
+            Visual {
+                motion,
+                ..Visual::still(Arc::new(card), track, frame - start, 1.0)
+            }
+        };
+        cards.map(visual).collect()
     }
 }
 

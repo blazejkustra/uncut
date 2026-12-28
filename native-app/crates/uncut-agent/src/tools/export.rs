@@ -403,6 +403,7 @@ impl Wanted {
             overwrite: None,
             subtitles: None,
             burn_captions: None,
+            caption_languages: None,
             range: self.part.as_ref().map(|part| ExportRange {
                 from: part.from,
                 to: part.to,

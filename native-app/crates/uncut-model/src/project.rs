@@ -262,6 +262,27 @@ json_struct! { CaptionEdit {
     ;
 } }
 
+json_struct! {
+    /// What a stretch of captions says in another language. `from` and `to` are its first and last
+    /// word.
+    CaptionTranslation {
+        from: f64 = "from",
+        to: f64 = "to",
+        text: String = "text",
+        /// What the words said when they were translated.
+        original: String = "original",
+        ;
+        /// Words in between that weren't heard then.
+        without: Vec<f64> = "without",
+    }
+}
+
+json_struct! { CaptionLanguage {
+    language: String = "language",
+    cards: Vec<CaptionTranslation> = "cards",
+    ;
+} }
+
 json_struct! { CaptionLines {
     ;
     max_chars: f64 = "maxChars",
@@ -325,6 +346,11 @@ json_struct! { Item {
     hide_fillers: bool = "hideFillers",
     covers_main: bool = "coversMain",
     any_track: bool = "anyTrack",
+    /// The one the words are spoken in.
+    language: String = "language",
+    translations: Vec<CaptionLanguage> = "translations",
+    /// The languages in the picture, "spoken" for the words themselves.
+    shown: Vec<String> = "shown",
     /// "bottom" on a drawn caption card, never in a project.
     anchor: String = "anchor",
     fade_in: Frame = "fadeIn",

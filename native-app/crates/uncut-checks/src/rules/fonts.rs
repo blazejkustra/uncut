@@ -1,21 +1,24 @@
 use std::collections::HashSet;
 
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use serde_json::Value;
 use uncut_compat::text::trim;
+use uncut_core::captions::{Cards, SPOKEN, language_name};
 use uncut_core::text::{SHIPPED_MONO, SHIPPED_SANS, has_shipped_fonts, instead_of_system};
 use uncut_model::{Frame, Id, Item, ItemType, Project};
 
 use super::Findings;
 use crate::check::{Check, Finding};
 use crate::context::{Context, first_of};
-use crate::evidence::{Evidence, Machine, Missing};
+use crate::evidence::{Evidence, Machine, Missing, StandIn};
 use crate::sound::SoundProfile;
 use crate::text::single_spaced;
 
 const HINT: &str = "Use DM Sans, DM Mono, a font of the brand kit or one installed on this Mac, or add the font's file to the kit (brand_write fonts with file).";
 const EMOJI_HINT: &str = "Tell the user to install an emoji font on the computer that Uncut runs on (fonts-noto-color-emoji on Debian and Ubuntu) and to start Uncut again, or leave the emoji out.";
 const SYSTEM_HINT: &str = "On a Mac they keep its system font. To have the same letters and line breaks everywhere, give them a font that ships with Uncut: Inter, DM Sans, JetBrains Mono or DM Mono.";
+const LETTERS_HINT: &str = "Nothing is missing on the picture, but these letters look different from the rest. For one look, set the captions in a font that has them.";
+const MOST_LETTERS: usize = 6;
 const OF_THEME: &str = "font-missing:theme:";
 const LONGEST_NAME: usize = 80;
 /// What CSS always draws, and the names every Mac knows for its own fonts.
@@ -112,6 +115,7 @@ pub(crate) fn missing_fonts(context: &Context, evidence: &dyn Evidence, findings
     in_captions(context, &mut shelf, findings);
     in_graphics(context, &mut shelf, findings);
     in_emoji(context, evidence, findings);
+    in_letters(context, evidence, findings);
 }
 
 /// Texts and captions of an older project, where the system's font isn't there.
@@ -173,6 +177,89 @@ fn in_emoji(context: &Context, evidence: &dyn Evidence, findings: &mut Findings)
             .at(first_of(starts.into_iter()))
             .hint(EMOJI_HINT),
     );
+}
+
+/// Captions in a language whose letters their font lacks, one finding for each language.
+fn in_letters(context: &Context, evidence: &dyn Evidence, findings: &mut Findings) {
+    let captions = shown_items(context).filter(|(item, _)| item.item_type == ItemType::Captions);
+    let mut lacking: IndexMap<(Option<String>, StandIn), Vec<_>> = IndexMap::new();
+    for (item, start) in captions {
+        let font = item.style.as_ref().and_then(|style| style.get("font"));
+        let font = font.and_then(Value::as_str);
+        for shown in Cards::shown(context.project, item) {
+            let words = foreign_words(&shown.cards);
+            if words.is_empty() {
+                continue;
+            }
+            for found in evidence.stand_ins(font, &words) {
+                let same = lacking.keys().position(|(language, other)| {
+                    *language == shown.language
+                        && (&other.lacking, &other.family) == (&found.lacking, &found.family)
+                });
+                let place = (item.id.clone(), start);
+                match same {
+                    Some(index) => lacking[index].push(place),
+                    None => {
+                        lacking.insert((shown.language.clone(), found), vec![place]);
+                    }
+                }
+            }
+        }
+    }
+    for ((language, stand_in), places) in lacking {
+        let (items, starts): (Vec<_>, Vec<_>) = places.into_iter().unzip();
+        let code = language.as_deref().unwrap_or(SPOKEN);
+        let of = language.as_deref().map_or_else(
+            || "The captions".to_owned(),
+            |language| format!("The {} captions", language_name(language)),
+        );
+        let StandIn {
+            lacking,
+            family,
+            letters,
+        } = stand_in;
+        let some: Vec<_> = letters
+            .iter()
+            .take(MOST_LETTERS)
+            .map(String::as_str)
+            .collect();
+        let more = if letters.len() > MOST_LETTERS {
+            " and others"
+        } else {
+            ""
+        };
+        let have = format!(
+            "{of} have letters that {lacking} lacks ({}{more})",
+            some.join(" ")
+        );
+        let key = format!(
+            "font-missing:letters:{code}:{}",
+            family.as_deref().unwrap_or("none")
+        );
+        let finding = match &family {
+            Some(family) => Finding::new(key, format!("{have}: {family} stands in for them."))
+                .hint(LETTERS_HINT)
+                .info(),
+            None => Finding::new(
+                key,
+                format!("{have}, and no font here has them: boxes are drawn."),
+            )
+            .hint(HINT),
+        };
+        findings.add(finding.items(items).at(first_of(starts.into_iter())));
+    }
+}
+
+/// Each word with other letters than the plain ones, once.
+fn foreign_words(cards: &Cards) -> String {
+    let texts = cards.as_slice().iter().flat_map(|card| card.line_texts());
+    let mut seen = IndexSet::new();
+    for text in texts {
+        let words = text.split_whitespace().filter(|word| !word.is_ascii());
+        seen.extend(words.map(str::to_owned));
+    }
+    let words: Vec<_> = seen.iter().map(String::as_str).collect();
+    words.join(" ")
 }
 
 /// What a text or captions say, and what a component is given to say.

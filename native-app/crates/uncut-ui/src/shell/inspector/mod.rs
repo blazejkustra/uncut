@@ -32,7 +32,7 @@ use gpui::{
 };
 use uncut_model::{Id, ItemType};
 
-use self::captions::{CaptionCards, Gallery};
+use self::captions::{CaptionCards, Gallery, Translations};
 use self::checks::Checks;
 use self::history::History;
 use self::rows::Items;
@@ -60,6 +60,7 @@ pub struct Inspector {
     history: Option<Entity<History>>,
     shows_checks: bool,
     captions: Entity<CaptionCards>,
+    translations: Entity<Translations>,
     gallery: Entity<Gallery>,
     checks: Entity<Checks>,
     /// What lies on the canvas stays where it is when the canvas gets another shape.
@@ -142,6 +143,7 @@ impl Inspector {
         redraw_when_still(&models.transport, cx);
         Self {
             captions: cx.new(|cx| CaptionCards::new(models.clone(), cx)),
+            translations: cx.new(|cx| Translations::new(models.clone(), cx)),
             gallery: cx.new(|_| Gallery::new(models.clone())),
             checks: cx.new(|cx| Checks::new(models.clone(), cx)),
             models,
@@ -397,12 +399,31 @@ impl Inspector {
         });
         let is_one = items.ids.len() == 1;
         let shown = is_one.then(|| lead.id.clone());
+        let is_translated = lead
+            .translations
+            .as_ref()
+            .is_some_and(|all| !all.is_empty());
+        let translated = shown.clone().filter(|_| is_translated);
+        self.translations.update(cx, |translations, cx| {
+            translations.show(translated.clone(), cx);
+        });
         self.captions
             .update(cx, |captions, cx| captions.show(shown, cx));
         let words =
             is_one.then(|| Section::new("Words", vec![self.captions.clone().into_any_element()]));
         let gallery = Section::new("Style", vec![self.gallery.clone().into_any_element()]);
-        let mut sections: Vec<Section> = words.into_iter().chain([gallery]).collect();
+        let translations = translated.map(|_| {
+            Section::new(
+                "Translation",
+                vec![self.translations.clone().into_any_element()],
+            )
+        });
+        let mut sections: Vec<Section> = words.into_iter().collect();
+        let languages = items.languages(cx);
+        match translations {
+            Some(translations) => sections.extend([languages, translations, gallery]),
+            None => sections.extend([gallery, languages]),
+        }
         sections.extend(items.caption_sections());
         sections.extend([
             items.look_of_text(),

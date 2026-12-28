@@ -6,13 +6,16 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use uncut_components::ThemeStyle;
 use uncut_core::Timeline;
 use uncut_core::moves::Motion;
 use uncut_core::transition::TransitionEffect;
 use uncut_media::Cancel;
 use uncut_model::{Item, Project};
 use uncut_scene::kurbo::{Affine, Rect};
-use uncut_scene::{Command, Fill, Fonts, Letters, NodeBox, PictureSource, Shutter, scale_of};
+use uncut_scene::{
+    Command, Fill, Fonts, Letters, NodeBox, PictureSource, Shutter, StandIn, scale_of,
+};
 use uncut_script::{FoundElements, Patience};
 
 use crate::MediaLibrary;
@@ -62,6 +65,12 @@ impl Inspector {
     /// Whether a font is there: a bundled one, one of the project or one of the system.
     pub fn has_font(&self, family: &str) -> bool {
         self.fonts.has(family)
+    }
+
+    /// Letters that the font of a text lacks. It is named as in a style, None for the usual one.
+    pub fn stand_ins(&self, project: &Project, font: Option<&str>, text: &str) -> Vec<StandIn> {
+        let fonts = ThemeStyle::of(project).fonts(font);
+        self.fonts.stand_ins(&fonts, text)
     }
 
     pub fn has_emoji_font(&self) -> bool {

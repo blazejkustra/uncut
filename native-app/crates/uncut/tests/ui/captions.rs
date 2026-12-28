@@ -351,7 +351,7 @@ fn the_words_become_a_file_and_an_old_one_is_replaced_only_when_told() {
     app.until("replaced", |_| fs::read_to_string(&file).unwrap() == text);
 }
 
-fn find_file(talk: &Talk, app: &App, ending: &str) -> std::path::PathBuf {
+pub fn find_file(talk: &Talk, app: &App, ending: &str) -> std::path::PathBuf {
     let folders = [
         app.home().join("Movies"),
         talk.place.path(),
@@ -362,7 +362,7 @@ fn find_file(talk: &Talk, app: &App, ending: &str) -> std::path::PathBuf {
         .filter_map(|folder| fs::read_dir(folder).ok());
     let mut files = files.flatten().flatten().map(|file| file.path());
     files
-        .find(|path| path.extension().is_some_and(|it| it == ending))
+        .find(|path| path.to_string_lossy().ends_with(ending))
         .expect("the file")
 }
 

@@ -39,7 +39,16 @@ const NOT_CONTENT: [&str; 16] = [
 ];
 
 /// Fields of captions that are compared as the cards they make.
-const IN_CARDS: [&str; 5] = ["source", "words", "edits", "breaks", "coversMain"];
+const IN_CARDS: [&str; 8] = [
+    "source",
+    "words",
+    "edits",
+    "breaks",
+    "coversMain",
+    "language",
+    "translations",
+    "shown",
+];
 
 /// What an edit did to a section the user locked. Nobody may change what plays there, and an agent
 /// may neither unlock it nor change what it plays through.

@@ -50,7 +50,10 @@ pub use boxes::{
     key_value, property_of, reset_box, set_box, set_fit, set_zooms_inside, toggle_key, zooms_inside,
 };
 pub use canvas::{Keeps, resize_canvas, resize_copy};
-pub use captions::{edit_captions, highlight_captions, set_caption_lines, style_captions};
+pub use captions::{
+    edit_captions, highlight_captions, remove_translation, set_caption_lines, show_captions,
+    style_captions, translate_card,
+};
 pub use crop::{crop_now, crops_the_inside, set_crop, uncropped};
 pub use cut::{Reach, blade, close_gap, delete, ripple_delete, split, split_all};
 pub use detach::{detach_audio, has_own_sound};

@@ -52,3 +52,12 @@ pub fn language_tag(code: Option<&str>) -> String {
         None => "und".to_owned(),
     }
 }
+
+/// A language by its code, its tag or its English name.
+pub fn language_named(name: &str) -> Option<&'static SubtitleLanguage> {
+    let name = trim(name).to_lowercase();
+    let is_named = |language: &&SubtitleLanguage| {
+        language.code == name || language.tag == name || language.name.to_lowercase() == name
+    };
+    LANGUAGES.iter().find(is_named)
+}

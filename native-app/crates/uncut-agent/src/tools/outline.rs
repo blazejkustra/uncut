@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 use uncut_compat::json::{is_truthy, number, stringify, to_text};
 use uncut_compat::number::to_fixed;
 use uncut_compat::text::utf16_len;
-use uncut_core::captions::Cards;
+use uncut_core::captions::{Cards, TranslationState};
 use uncut_core::plan::Desk;
 use uncut_core::subtitles::cues_of;
 use uncut_core::{Layout, sound};
@@ -301,9 +301,11 @@ impl<'a> Outline<'a> {
             let count = item["words"].as_array().map_or(0, Vec::len);
             if let Some(fields) = shown.as_object_mut() {
                 fields.shift_remove("words");
+                fields.shift_remove("translations");
             }
             shown["start"] = start;
             shown["words"] = count.into();
+            self.add_translations(&mut shown, captions);
             self.add_cards(&mut shown, captions, range);
             return shown;
         }
@@ -314,6 +316,26 @@ impl<'a> Outline<'a> {
             shown["mediaName"] = media.name.as_str().into();
         }
         shown
+    }
+
+    /// How far each language is. captions_translate gives the texts.
+    fn add_translations(&self, shown: &mut Value, captions: &Item) {
+        let Some(translations) = &captions.translations else {
+            return;
+        };
+        let desk = Desk::new(Arc::clone(self.project));
+        let counted = translations.iter().map(|translation| {
+            let cards = desk.translation_cards(&captions.id, &translation.language);
+            let cards = cards.unwrap_or_default();
+            let count = |state| cards.iter().filter(|card| card.state == state).count();
+            json!({
+                "language": translation.language,
+                "cards": count(TranslationState::Done),
+                "changed": count(TranslationState::Changed),
+                "missing": count(TranslationState::Missing),
+            })
+        });
+        shown["translations"] = counted.collect();
     }
 
     fn add_cards(&self, shown: &mut Value, captions: &Item, range: Option<Range>) {

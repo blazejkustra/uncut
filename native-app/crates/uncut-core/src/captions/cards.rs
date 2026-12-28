@@ -74,7 +74,7 @@ impl Cards {
             .flat_map(|words| Grouping::new(&settings, project.canvas.fps, &texts).cards_of(words))
             .collect();
         cards.sort_by(|one, other| one.words[0].from.total_cmp(&other.words[0].from));
-        Self(timed(cards, project, item))
+        Self(timed(cards, project, item, None))
     }
 
     pub fn as_slice(&self) -> &[Card] {
@@ -114,7 +114,7 @@ fn whole(frame: Frame) -> Frame {
 }
 
 /// The words of the captions' source that the timeline plays.
-fn heard_words<'a>(project: &'a Project, item: &'a Item) -> Vec<HeardWord<'a>> {
+pub(super) fn heard_words<'a>(project: &'a Project, item: &'a Item) -> Vec<HeardWord<'a>> {
     let words = item.words.as_deref().unwrap_or_default();
     let sources = sources_in(item);
     if sources.is_empty() {
@@ -164,7 +164,7 @@ fn followed<'a>(project: &'a Project, source: &str) -> HashSet<&'a str> {
 }
 
 /// The words as they show.
-struct Texts<'a> {
+pub(super) struct Texts<'a> {
     item: &'a Item,
     /// The last correction of each word.
     corrections: HashMap<usize, &'a str>,
@@ -172,7 +172,7 @@ struct Texts<'a> {
 }
 
 impl<'a> Texts<'a> {
-    fn new(item: &'a Item, heard: &[HeardWord]) -> Self {
+    pub fn new(item: &'a Item, heard: &[HeardWord]) -> Self {
         let corrections = item.edits.iter().flatten();
         let heard = heard.iter().map(|word| word.index);
         Self {
@@ -185,7 +185,7 @@ impl<'a> Texts<'a> {
     }
 
     /// None for a word that doesn't show.
-    fn of(&self, index: usize) -> Option<String> {
+    pub fn of(&self, index: usize) -> Option<String> {
         let word = self.item.words.as_ref()?.get(index)?;
         let correction = self.corrections.get(&index).copied();
         let hides_fillers = self.item.hide_fillers == Some(true);
@@ -223,10 +223,10 @@ pub(crate) fn without_marks(text: &str) -> String {
 }
 
 /// A card before it has its frames.
-struct Draft<'a> {
+pub(super) struct Draft<'a> {
     clip: &'a str,
     source: &'a str,
-    words: Vec<CardWord>,
+    pub words: Vec<CardWord>,
     /// How many of the words each line has.
     lines: Vec<usize>,
 }
@@ -275,7 +275,7 @@ impl<'a> Grouping<'a> {
         }
         let cards = whole.into_iter();
         cards
-            .flat_map(|phrase| self.cards_in(&words[0], phrase.words))
+            .flat_map(|phrase| self.settings.cards_in(self.fps, &words[0], phrase.words))
             .collect()
     }
 
@@ -310,16 +310,23 @@ impl<'a> Grouping<'a> {
         }
         phrases
     }
+}
 
+impl CaptionSettings {
     /// As few cards as hold the words, each about as long as the others.
-    fn cards_in(&self, heard: &HeardWord<'a>, words: Vec<CardWord>) -> Vec<Draft<'a>> {
+    pub(super) fn cards_in<'a>(
+        &self,
+        fps: f64,
+        heard: &HeardWord<'a>,
+        words: Vec<CardWord>,
+    ) -> Vec<Draft<'a>> {
         let text = PhraseText::new(&words);
         let cards = evenly(words.len(), |from, to| {
-            let seconds = (words[to - 1].to - words[from].from) / self.fps;
-            let is_short = seconds <= self.settings.seconds + SECONDS_SLACK;
-            let has_room = text.lines_from(from, to, self.settings) <= self.settings.lines;
+            let seconds = (words[to - 1].to - words[from].from) / fps;
+            let is_short = seconds <= self.seconds + SECONDS_SLACK;
+            let has_room = text.lines_from(from, to, self) <= self.lines;
             let fits = to - from == 1 || (is_short && has_room);
-            let most = self.settings.line_length * self.settings.lines;
+            let most = self.line_length * self.lines;
             fits.then(|| text.unevenness(from, to, most))
         });
         let mut words = words.into_iter();
@@ -335,8 +342,8 @@ impl<'a> Grouping<'a> {
     fn lines_in(&self, text: &PhraseText, card: &Range<usize>) -> Vec<usize> {
         let lines = evenly(card.len(), |from, to| {
             let (from, to) = (card.start + from, card.start + to);
-            let fits = to - from == 1 || text.is_line(from, to, self.settings);
-            fits.then(|| text.unevenness(from, to, self.settings.line_length))
+            let fits = to - from == 1 || text.is_line(from, to, self);
+            fits.then(|| text.unevenness(from, to, self.line_length))
         });
         lines.iter().map(Range::len).collect()
     }
@@ -355,10 +362,7 @@ impl PhraseText {
         for word in words {
             before.push(before[before.len() - 1] + utf16_len(&word.text) + 1);
         }
-        let ends_clause = |word: &CardWord| {
-            let text = word.text.trim_end_matches(CLOSERS);
-            text.ends_with(CLAUSE_ENDS)
-        };
+        let ends_clause = |word: &CardWord| ends_clause(&word.text) || ends_sentence(&word.text);
         Self {
             before,
             ends_clause: words.iter().map(ends_clause).collect(),
@@ -402,7 +406,10 @@ impl PhraseText {
 
 /// Splits `count` things into as few parts as possible, and of those ways takes the one with the
 /// least cost. `cost` is None for a part that is too big, and so is every bigger one.
-fn evenly(count: usize, cost: impl Fn(usize, usize) -> Option<f64>) -> Vec<Range<usize>> {
+pub(super) fn evenly(
+    count: usize,
+    cost: impl Fn(usize, usize) -> Option<f64>,
+) -> Vec<Range<usize>> {
     // From each thing on: how many parts, what they cost, and where the first of them ends.
     let mut best = vec![(0, 0.0, count); count + 1];
     for from in (0..count).rev() {
@@ -423,24 +430,29 @@ fn evenly(count: usize, cost: impl Fn(usize, usize) -> Option<f64>) -> Vec<Range
     parts
 }
 
-fn ends_sentence(word: &str) -> bool {
+pub(super) fn ends_clause(word: &str) -> bool {
+    word.trim_end_matches(CLOSERS).ends_with(CLAUSE_ENDS)
+}
+
+pub(super) fn ends_sentence(word: &str) -> bool {
     let closed = word.trim_end_matches(CLOSERS);
     let lower = word.to_lowercase();
     closed.ends_with(SENTENCE_ENDS) && !ABBREVIATIONS.contains(&lower.trim_end_matches(CLOSERS))
 }
 
-/// Gives the cards their frames, inside the captions' own.
-fn timed(drafts: Vec<Draft>, project: &Project, item: &Item) -> Vec<Card> {
+/// Gives the cards their frames, inside the captions' own. With a reading speed, in letters a second,
+/// they stay as long as reading takes where the next one leaves them the time.
+pub(super) fn timed(
+    drafts: Vec<Draft>,
+    project: &Project,
+    item: &Item,
+    reading_speed: Option<f64>,
+) -> Vec<Card> {
     let fps = project.canvas.fps;
     let hold = round(HOLD_SECONDS * fps);
     let least = round(LEAST_SECONDS * fps);
     let limits = limits(project, item);
-    let window = if covers_film(project, item) {
-        f64::NEG_INFINITY..f64::INFINITY
-    } else {
-        let start = item.start.unwrap_or(0.0);
-        start..start + item.duration
-    };
+    let window = window_of(project, item);
     let next_starts: Vec<_> = drafts
         .iter()
         .skip(1)
@@ -450,6 +462,11 @@ fn timed(drafts: Vec<Draft>, project: &Project, item: &Item) -> Vec<Card> {
     for (index, draft) in drafts.into_iter().enumerate() {
         let from = draft.words[0].from;
         let heard_until = draft.words.iter().map(|word| word.to).fold(from, f64::max);
+        let reading = reading_speed.map_or(0.0, |speed| {
+            let letters: usize = draft.words.iter().map(|word| letters_in(&word.text)).sum();
+            (letters as f64 / speed * fps).ceil()
+        });
+        let least = least.max(reading);
         let mut to = (from + 1.0).max(heard_until + hold).max(from + least);
         if let Some(next) = next_starts.get(index).copied()
             && next - to < BRIDGE_SECONDS * fps
@@ -472,6 +489,29 @@ fn timed(drafts: Vec<Draft>, project: &Project, item: &Item) -> Vec<Card> {
         }
     }
     cards
+}
+
+/// The frames that captions show in.
+pub(super) fn window_of(project: &Project, item: &Item) -> Range<Frame> {
+    if covers_film(project, item) {
+        return f64::NEG_INFINITY..f64::INFINITY;
+    }
+    let start = item.start.unwrap_or(0.0);
+    start..start + item.duration
+}
+
+/// How long a word and the space after it take to read. A letter of Chinese or Japanese is worth
+/// two.
+pub(super) fn letters_in(word: &str) -> usize {
+    let letters = word
+        .chars()
+        .map(|letter| if is_wide(letter) { 2 } else { 1 });
+    letters.sum::<usize>() + 1
+}
+
+/// Letters of the scripts that are written without spaces.
+pub(super) fn is_wide(letter: char) -> bool {
+    matches!(letter, '\u{3000}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{ff00}'..='\u{ffef}')
 }
 
 /// The words of a card that are heard in these frames, and how many of them each line has.

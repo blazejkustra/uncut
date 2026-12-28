@@ -145,6 +145,10 @@ pub struct Export {
     pub subtitles: Option<ExportSubtitles>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub burn_captions: Option<bool>,
+    /// The languages of the captions in the picture, "spoken" for the words themselves. Without it
+    /// those that the film shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_languages: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<ExportRange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -282,8 +286,13 @@ pub struct ExportSubtitles {
     pub file: Option<SubtitleFormat>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub track: Option<bool>,
+    /// What the words are spoken in, where the captions don't know it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// A file and a track for each: "spoken", or the language of a translation. Without it there is
+    /// one in the language that shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub languages: Option<Vec<String>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -334,6 +343,9 @@ pub struct ExportJob {
     pub warnings: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subtitles_file: Option<String>,
+    /// Those after the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub more_subtitles_files: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subtitle_track: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

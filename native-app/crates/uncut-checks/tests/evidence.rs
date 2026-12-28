@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use serde_json::{Value, json};
 use uncut_checks::{
     BrandPalette, Evidence, GraphicFonts, Machine, Missing, NoEvidence, Report, Request, RuleSet,
-    run,
+    StandIn, run,
 };
 use uncut_model::{Id, JsonField, Project};
 
@@ -190,6 +190,78 @@ fn emoji_without_a_font_are_one_finding_with_every_item() {
     let finding = &fonts.next().unwrap().finding;
     assert_eq!(finding.items.as_deref().unwrap(), ["fire", "hot"]);
     assert_eq!(finding.frame, Some(30.0));
+    assert!(fonts.next().is_none());
+}
+
+struct LatinFonts;
+
+impl Evidence for LatinFonts {
+    fn speech_media(&self) -> Option<&HashSet<Id>> {
+        None
+    }
+
+    fn brand(&self) -> Option<Option<&BrandPalette>> {
+        None
+    }
+
+    fn has_font(&self, _family: &str) -> Option<bool> {
+        Some(true)
+    }
+
+    fn stand_ins(&self, _font: Option<&str>, words: &str) -> Vec<StandIn> {
+        assert_eq!(words, "Привет");
+        vec![StandIn {
+            lacking: "DM Sans".to_owned(),
+            family: Some("Helvetica".to_owned()),
+            letters: ["П", "р", "и", "в", "е", "т"].map(str::to_owned).to_vec(),
+        }]
+    }
+
+    fn graphic_fonts(&self, _src: &str) -> Option<GraphicFonts> {
+        None
+    }
+}
+
+#[test]
+fn a_language_whose_letters_the_font_lacks_names_the_one_that_stands_in() {
+    let captions = json!({
+        "id": "words", "type": "captions", "start": 0, "duration": 60, "source": "cam",
+        "words": [
+            { "text": "Hello", "start": 0, "end": 0.5 },
+            { "text": "there.", "start": 0.5, "end": 1 },
+        ],
+        "translations": [{
+            "language": "ru",
+            "cards": [{ "from": 0, "to": 1, "text": "Привет Привет", "original": "Hello there." }],
+        }],
+        "shown": ["spoken", "ru"],
+    });
+    let film = json!({
+        "format": "uncut/0",
+        "name": "Film",
+        "canvas": { "width": 1080, "height": 1350, "fps": 30 },
+        "media": [{ "id": "cam", "kind": "video", "name": "cam.mp4", "path": "media/cam.mp4",
+            "probe": { "frames": 60, "fps": 30, "hasAudio": true } }],
+        "tracks": [{ "id": "main", "kind": "video", "role": "main", "name": "Main", "items": [
+            { "id": "a", "type": "clip", "media": "cam", "in": 0, "duration": 60 }] },
+            { "id": "text", "kind": "text", "name": "Text", "items": [captions] }],
+    });
+    let film = Project::from_value(film).expect("a project");
+    let request = Request {
+        rules: RuleSet::Agent,
+        ..Request::default()
+    };
+    let report = run(&film, &LatinFonts, request);
+    let mut fonts = report
+        .checks
+        .iter()
+        .filter(|check| check.rule == "font-missing");
+    let finding = &fonts.next().unwrap().finding;
+    assert_eq!(
+        finding.message,
+        "The Russian captions have letters that DM Sans lacks (П р и в е т): Helvetica stands in for them."
+    );
+    assert_eq!(finding.items.as_deref().unwrap(), ["words"]);
     assert!(fonts.next().is_none());
 }
 

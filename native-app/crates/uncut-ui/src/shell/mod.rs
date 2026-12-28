@@ -38,6 +38,7 @@ mod start;
 mod title_bar;
 mod titles;
 mod transcript;
+mod translate;
 mod viewer;
 mod welcome;
 pub mod window_tabs;

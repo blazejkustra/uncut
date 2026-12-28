@@ -5,6 +5,7 @@ mod choices;
 mod fonts;
 mod gone;
 mod kept;
+mod languages;
 mod queue;
 mod settings;
 mod sizes;
@@ -158,6 +159,8 @@ fn film_of(models: &Models, cx: &App) -> Option<Film> {
         }),
         selection: selected_span(&board, &session.selected),
         notes: notes_of(&board),
+        languages: languages::languages_of(&board, models, cx),
+        shown: languages::shown_in(&board),
     })
 }
 
@@ -311,6 +314,7 @@ impl ExportSheet {
         }
         let parts = Parts {
             has_captions: self.choices.captions == Captions::BurnedIn,
+            language: self.choices.burned_language(&self.film).map(str::to_string),
             is_transparent: self.choices.is_transparent(),
         };
         let shown = self.shown.min(self.film.end - 1.0).max(0.0);

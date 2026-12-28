@@ -15,6 +15,7 @@ use crate::commands::run;
 use crate::keymap::Command;
 use crate::menus::{Act, key_text};
 use crate::parts::{Button, Look as _, Popups, Select, words};
+use crate::shell::translate::TranslateCaptions;
 use crate::theme;
 use crate::words::{Find, PAUSES, Sweep};
 
@@ -210,7 +211,7 @@ impl Transcript {
     fn captions_row(&self, cx: &App) -> AnyElement {
         let has_some = self.has_captions(cx);
         let state = match has_some {
-            true => "On the timeline",
+            true => "",
             false => "Not made yet",
         };
         let label = if has_some { "Remake…" } else { "Make…" };
@@ -228,8 +229,20 @@ impl Transcript {
                 let panel = cx.new(|cx| MakeCaptions::new(models.clone(), has_some, cx));
                 Popups::panel_under(press, panel.into(), window, cx);
             });
+        let models = self.models.clone();
+        let translate = has_some.then(|| {
+            Button::secondary("translate-captions", "Translate…")
+                .named("Translate the captions")
+                .height(theme::DENSE)
+                .size(theme::SMALL)
+                .on_press(move |press, window, cx| {
+                    let panel = cx.new(|cx| TranslateCaptions::new(models.clone(), None, cx));
+                    Popups::panel_under(press, panel.into(), window, cx);
+                })
+        });
         let state = words(state, theme::SMALL, theme::TEXT_3).truncate();
-        row("Captions", state, make)
+        let actions = div().flex().gap(px(4.0)).children(translate).child(make);
+        row("Captions", state, actions)
     }
 
     fn model_row(&self, cx: &App) -> AnyElement {

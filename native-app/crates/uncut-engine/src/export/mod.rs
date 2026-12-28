@@ -62,8 +62,8 @@ pub struct ExportSettings {
     /// Sub-frames per frame and the shutter in degrees. `None` draws none.
     pub motion_blur: Option<(u16, f64)>,
     pub burn_captions: bool,
-    /// The subtitles as text, and their ISO 639-2 language, for a soft track.
-    pub soft_subtitles: Option<(String, String)>,
+    /// The subtitles as text, and their ISO 639-2 language, for soft tracks.
+    pub soft_subtitles: Vec<(String, String)>,
     /// The output is this page, with the video in it.
     pub page: Option<Page>,
 }
@@ -204,17 +204,20 @@ fn with_subtitles(
     folder: &WorkFolder,
     video: PathBuf,
 ) -> Result<PathBuf, EngineError> {
-    let Some((text, language)) = &settings.soft_subtitles else {
+    if settings.soft_subtitles.is_empty() {
         return Ok(video);
-    };
+    }
     let failed = |error| EngineError::Media { media: None, error };
-    let srt = folder.file("subtitles.srt");
-    std::fs::write(&srt, text).map_err(|error| failed(error.into()))?;
-    let subtitles = SoftSubtitles {
-        srt: &srt,
-        language,
-        is_shown: !settings.burn_captions,
-    };
+    let mut subtitles = Vec::new();
+    for (index, (text, language)) in settings.soft_subtitles.iter().enumerate() {
+        let srt = folder.file(&format!("subtitles-{index}.srt"));
+        std::fs::write(&srt, text).map_err(|error| failed(error.into()))?;
+        subtitles.push(SoftSubtitles {
+            srt,
+            language: language.clone(),
+            is_shown: index == 0 && !settings.burn_captions,
+        });
+    }
     let to = folder.file(&format!("subtitled.{}", settings.codec.extension()));
     add_subtitles(&video, &subtitles, &to, &platform.tools).map_err(failed)?;
     Ok(to)

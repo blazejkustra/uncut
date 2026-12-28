@@ -20,7 +20,7 @@ const KEYED: [&str; 8] = [
     "x", "y", "scale", "opacity", "maskX", "maskY", "maskW", "maskH",
 ];
 
-const CAPTION_FIELDS: [&str; 9] = [
+const CAPTION_FIELDS: [&str; 12] = [
     "edits",
     "breaks",
     "mode",
@@ -30,6 +30,9 @@ const CAPTION_FIELDS: [&str; 9] = [
     "start",
     "duration",
     "coversMain",
+    "language",
+    "translations",
+    "shown",
 ];
 
 pub fn update_line(project: &Project, id: &str, set: &Object) -> String {
@@ -384,10 +387,25 @@ fn captions_words(key: &str, value: &Value, fps: f64) -> Option<String> {
         "hideFillers" if is_on => "fillers hidden".to_owned(),
         "hideFillers" => "fillers shown".to_owned(),
         "words" => format!("{} words from the transcript", list.len()),
+        "translations" if list.is_empty() => "no translations".to_owned(),
+        "translations" => {
+            let languages: Vec<_> = list.iter().map(translation).collect();
+            format!("translations {}", languages.join(", "))
+        }
+        "shown" if list.is_empty() => "shown as spoken".to_owned(),
+        "shown" => {
+            let languages: Vec<_> = list.iter().map(to_text).collect();
+            format!("shown in {}", languages.join(" and "))
+        }
         "duration" if value.is_number() => format!("covering {}", seconds_of(value, fps)),
         _ => return None,
     };
     Some(words)
+}
+
+fn translation(translation: &Value) -> String {
+    let cards = translation["cards"].as_array().map_or(0, Vec::len);
+    format!("{} ({cards} cards)", text_of(translation.get("language")))
 }
 
 fn correction(edit: &Value) -> String {

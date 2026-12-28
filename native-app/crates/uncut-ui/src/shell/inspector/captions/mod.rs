@@ -2,6 +2,8 @@
 
 mod cards;
 mod gallery;
+mod languages;
+mod translations;
 
 use gpui::{
     AnyElement, App, IntoElement as _, ParentElement as _, SharedString, Styled as _, Window, div,
@@ -22,6 +24,7 @@ use crate::values::{Keep, apply, change, named, offered};
 
 pub use self::cards::CaptionCards;
 pub use self::gallery::Gallery;
+pub use self::translations::Translations;
 
 const FIELD: f32 = 72.0;
 /// What the box of the word being said starts with.

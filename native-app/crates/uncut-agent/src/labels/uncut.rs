@@ -1,6 +1,7 @@
 //! Uncut's own tools.
 
 use uncut_compat::number;
+use uncut_core::subtitles::language_named;
 
 use super::{Input, clip};
 use crate::js::{head, patterns_in_any_case};
@@ -45,6 +46,7 @@ fn of_tool(tool: &str, input: Input<'_>) -> Option<String> {
         "transcript_read" => transcript_read(input),
         "transcript_edit" => transcript_cut(input),
         "captions_make" => captions(input),
+        "captions_translate" => translated(input),
         "subtitles_export" => subtitles(input),
         "timeline_export" => {
             let format = if input.text("format") == Some("edl") {
@@ -386,6 +388,16 @@ fn captions(input: Input<'_>) -> String {
     match input.text("media").or_else(|| input.text("item")) {
         Some(of) => format!("Made {kind} for {of}"),
         None => format!("Made {kind}"),
+    }
+}
+
+fn translated(input: Input<'_>) -> String {
+    let language = input.text("language").unwrap_or_default();
+    let name = language_named(language).map_or(language, |language| language.name);
+    match input.list("cards").len() {
+        0 => format!("Read the captions to translate to {name}"),
+        1 => format!("Translated a caption to {name}"),
+        count => format!("Translated {count} captions to {name}"),
     }
 }
 

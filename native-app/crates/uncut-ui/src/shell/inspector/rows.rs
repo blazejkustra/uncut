@@ -78,7 +78,11 @@ pub fn over(name: impl Into<SharedString>, control: impl IntoElement) -> AnyElem
 }
 
 pub fn note(text: impl Into<SharedString>) -> AnyElement {
-    words(text, theme::SMALL, theme::TEXT_3)
+    let text = text.into();
+    words(text.clone(), theme::SMALL, theme::TEXT_3)
+        .id(text.clone())
+        .role(Role::Label)
+        .aria_label(text)
         .whitespace_normal()
         .py(px(4.0))
         .into_any_element()

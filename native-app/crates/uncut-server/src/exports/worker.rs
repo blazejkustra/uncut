@@ -103,7 +103,7 @@ fn work(mut order: WorkOrder, cancel: &Cancel) -> Told {
     let is_measured = order.is_measured;
     #[cfg(target_os = "macos")]
     let _awake = (!is_measured).then(|| uncut_mac::KeepAwake::new("Exporting a video"));
-    let subtitles_file = order.subtitles_file.take();
+    let subtitles_files = std::mem::take(&mut order.subtitles_files);
     let (folder, settings) = match order.settings() {
         Ok(settings) => settings,
         Err(message) => {
@@ -140,7 +140,7 @@ fn work(mut order: WorkOrder, cancel: &Cancel) -> Told {
         )
     });
     let made = made.and_then(|report| {
-        if let Some((path, text)) = subtitles_file {
+        for (path, text) in subtitles_files {
             write_beside(&path, &text, settings.overwrite)?;
         }
         Ok(report)

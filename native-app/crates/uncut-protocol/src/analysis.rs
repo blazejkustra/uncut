@@ -172,6 +172,9 @@ pub struct SaveSubtitles {
     pub output: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overwrite: Option<bool>,
+    /// "spoken", or the language of a translation. Without it the one that shows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

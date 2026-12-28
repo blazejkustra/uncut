@@ -49,8 +49,8 @@ impl Drawer {
             target_lufs: None,
             motion_blur: None,
             burn_captions: false,
-            subtitles_file: None,
-            subtitle_track: None,
+            subtitles_files: Vec::new(),
+            subtitle_tracks: Vec::new(),
             review: None,
             is_measured: false,
         };

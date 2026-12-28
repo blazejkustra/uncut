@@ -22,12 +22,25 @@ pub trait Evidence {
     fn lacks_emoji(&self, _words: &str) -> bool {
         false
     }
+    /// Letters of these words that their font lacks. It is named as in a style.
+    fn stand_ins(&self, _font: Option<&str>, _words: &str) -> Vec<StandIn> {
+        Vec::new()
+    }
     /// The computer that draws the picture, when it is known.
     fn machine(&self) -> Option<Machine> {
         None
     }
     /// The fonts the graphic of a file asks for.
     fn graphic_fonts(&self, src: &str) -> Option<GraphicFonts>;
+}
+
+/// Letters that another font draws.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct StandIn {
+    pub lacking: String,
+    /// None where no font has them.
+    pub family: Option<String>,
+    pub letters: Vec<String>,
 }
 
 /// Nobody has looked at anything.

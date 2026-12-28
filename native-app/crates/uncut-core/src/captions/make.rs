@@ -328,7 +328,7 @@ impl Desk {
                 }),
                 Some(fresh) => {
                     fixes_dropped += section.fixes();
-                    sections.push(fresh);
+                    sections.push(fresh.with_translations_of(&section));
                 }
                 None if self.is_played(&section.source) => sections.push(section),
                 None => {}

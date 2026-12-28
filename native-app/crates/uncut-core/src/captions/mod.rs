@@ -12,13 +12,15 @@ mod pieces;
 mod settings;
 mod sources;
 mod styles;
+mod translate;
+mod translated;
 
 pub use agent::expand_captions;
 pub(crate) use cards::without_marks;
 pub use cards::{Card, CardWord, Cards};
 pub(crate) use cover::with_covering_captions;
-pub(crate) use drawn::caption_motion;
-pub use drawn::{CaptionBox, caption_at, caption_box};
+pub(crate) use drawn::cards_at;
+pub use drawn::{CaptionBox, caption_box};
 pub(crate) use edit::on_one_line;
 pub use edit::{CaptionsEdit, CardBreak, ListedCard, WordFix};
 pub(crate) use kept::{cards_within, with_kept_cards};
@@ -27,6 +29,11 @@ pub(crate) use settings::caption_height;
 pub use settings::{CaptionSettings, automatic_line_length};
 pub(crate) use sources::without_media;
 pub use styles::{CAPTION_STYLES, CaptionStyle, Highlight};
+pub use translate::{
+    LanguagePlace, TranslationCard, TranslationState, checked_language, language_name,
+    reading_letters, with_languages,
+};
+pub use translated::{SPOKEN, ShownCards, shown_languages, translation_of};
 
 use serde_json::Value;
 use uncut_compat::json;

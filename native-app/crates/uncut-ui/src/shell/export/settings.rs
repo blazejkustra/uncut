@@ -197,7 +197,12 @@ impl ExportSheet {
                 it.captions = ALL[index].0;
             })
             .disabled(reason);
-        let language = (now == Captions::Track && self.film.has_captions).then(|| {
+        let is_translated = self.film.is_translated();
+        let has_plain_track = now == Captions::Track && self.film.has_captions && !is_translated;
+        let burned = (now == Captions::BurnedIn && is_translated).then(|| self.burned_language(cx));
+        let written = (now == Captions::Track && is_translated)
+            .then(|| self.written_languages("track-languages", cx));
+        let language = has_plain_track.then(|| {
             let names = LANGUAGES.iter().map(|(_, name)| name.to_string());
             let chosen = self.choices.language;
             self.select(
@@ -209,7 +214,14 @@ impl ExportSheet {
                 |index, it| it.language = index,
             )
         });
-        row("Captions", div().flex().children(language).child(how))
+        let control = div()
+            .flex()
+            .min_w_0()
+            .children(language)
+            .children(burned)
+            .children(written)
+            .child(how);
+        row("Captions", control)
     }
 
     fn subtitles(&self, cx: &Context<Self>) -> AnyElement {
@@ -235,8 +247,12 @@ impl ExportSheet {
             .disabled((!self.film.has_captions).then_some(NO_CAPTIONS));
         let this = cx.entity();
         let only = (now.is_some() && self.film.has_captions).then(|| {
-            Button::quiet("only-subtitles", "Only this file")
-                .named("Write only the subtitles file")
+            let (label, name) = match self.choices.written_languages(&self.film).len() {
+                0 | 1 => ("Only this file", "Write only the subtitles file"),
+                _ => ("Only these", "Write only the subtitles files"),
+            };
+            Button::quiet("only-subtitles", label)
+                .named(name)
                 .size(theme::SMALL)
                 .height(theme::DENSE)
                 .colour(theme::TEXT_2)
@@ -244,10 +260,16 @@ impl ExportSheet {
                     this.update(cx, |this, cx| this.save_subtitles(false, window, cx));
                 })
         });
-        row(
-            "Subtitles file",
-            div().flex().items_center().children(only).child(control),
-        )
+        let written = (now.is_some() && self.film.is_translated())
+            .then(|| self.written_languages("file-languages", cx));
+        let control = div()
+            .flex()
+            .items_center()
+            .min_w_0()
+            .children(only)
+            .children(written)
+            .child(control);
+        row("Subtitles file", control)
     }
 
     fn loudness(&self, cx: &Context<Self>) -> AnyElement {

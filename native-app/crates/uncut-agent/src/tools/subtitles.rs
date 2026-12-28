@@ -5,8 +5,9 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use uncut_compat::json::{number, to_text};
 use uncut_compat::text::trim;
+use uncut_core::captions::{SPOKEN, checked_language};
 use uncut_core::plan::Desk;
-use uncut_core::subtitles::{SubtitleFormat, cues_of, time_text};
+use uncut_core::subtitles::{SubtitleFormat, cues_in, time_text};
 use uncut_protocol::{ExportSubtitlesFile, SaveSubtitles, call as ask};
 
 use super::arguments::{check_flag, given, is_on, text};
@@ -38,9 +39,14 @@ pub async fn export(call: Call) -> ToolAnswer {
             "subtitles_export saves inside the project folder only ({folder}). Pass a path in it, or leave path out; the user can save the subtitles anywhere from the Export dialog (Subtitles only)."
         ));
     }
+    let language = match language(&call.arguments) {
+        Ok(language) => language,
+        Err(problem) => return ToolAnswer::refused(problem),
+    };
     let asked = SaveSubtitles {
         output: real_path,
         overwrite: Some(is_on(&call.arguments, "overwrite")),
+        language: language.clone(),
     };
     let saved = match ask::<ExportSubtitlesFile>(&call.caller.hosts().client, asked).await {
         Ok(saved) => saved,
@@ -53,7 +59,7 @@ pub async fn export(call: Call) -> ToolAnswer {
         }
     };
     let fps = project.canvas.fps;
-    let cues = cues_of(&Desk::new(Arc::clone(project)));
+    let cues = cues_in(&Desk::new(Arc::clone(project)), language.as_deref());
     let first = cues.iter().take(CUES_SHOWN).map(|cue| {
         let time = |frame| time_text(frame, fps, format);
         json!({
@@ -70,6 +76,15 @@ pub async fn export(call: Call) -> ToolAnswer {
         "first": first.collect::<Vec<_>>(),
         "note": NOTE,
     }))
+}
+
+/// As an export asks for it. None is the one in the picture.
+fn language(arguments: &Arguments) -> Result<Option<String>, String> {
+    match text(arguments, "language") {
+        None => Ok(None),
+        Some(SPOKEN) => Ok(Some(SPOKEN.to_string())),
+        Some(language) => checked_language(language).map(|known| Some(known.code.to_string())),
+    }
 }
 
 /// Where the file goes and what is in it.
