@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+#[cfg(target_os = "macos")]
+use uncut_core::release::Channel;
 use uncut_store::{SecretStore, SecretsInMemory};
 
 /// Where the user's keys are kept.
@@ -50,10 +52,9 @@ impl KeyPlace {
 /// Development builds never meet the keys of an installed Uncut.
 #[cfg(target_os = "macos")]
 fn of_the_system() -> Arc<dyn SecretStore> {
-    Arc::new(if option_env!("UNCUT_RELEASE").is_some() {
-        uncut_mac::Keychain::of_uncut()
-    } else {
-        uncut_mac::Keychain::named("Uncut API keys (development)")
+    Arc::new(match Channel::own() {
+        Channel::Stable | Channel::Nightly => uncut_mac::Keychain::of_uncut(),
+        Channel::Local => uncut_mac::Keychain::named("Uncut API keys (development)"),
     })
 }
 

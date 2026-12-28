@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use uncut_compat::trouble;
 use uncut_media::Token;
 use uncut_store::{Secret, SecretStore, write_atomic};
@@ -37,7 +38,16 @@ struct Stored {
     #[serde(default)]
     active: String,
     #[serde(default)]
-    remotes: Vec<Environment>,
+    remotes: Vec<Remote>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Remote {
+    #[serde(flatten)]
+    known: Environment,
+    /// The older app keeps its tokens here, and shares the file.
+    #[serde(flatten)]
+    of_others: Map<String, Value>,
 }
 
 #[derive(Clone)]
@@ -56,19 +66,20 @@ impl Environments {
 
     /// The servers in the order they were added.
     pub fn all(&self) -> Vec<Environment> {
-        self.read().remotes
+        let remotes = self.read().remotes;
+        remotes.into_iter().map(|it| it.known).collect()
     }
 
     /// The one that windows open in, unless it is this Mac.
     pub fn active(&self) -> Option<Environment> {
-        let Stored { active, remotes } = self.read();
-        remotes.into_iter().find(|it| it.id == active)
+        let active = self.read().active;
+        self.all().into_iter().find(|it| it.id == active)
     }
 
     /// `LOCAL` for this Mac.
     pub fn set_active(&self, id: &str) -> Result<(), String> {
         let mut stored = self.read();
-        if id != LOCAL && !stored.remotes.iter().any(|it| it.id == id) {
+        if id != LOCAL && !stored.remotes.iter().any(|it| it.known.id == id) {
             return Err(GONE.to_string());
         }
         stored.active = id.to_string();
@@ -113,7 +124,10 @@ impl Environments {
         let kept = self.tokens.set(&secret_of(&added.id), &token);
         kept.map_err(|problem| problem.0)?;
         let mut stored = self.read();
-        stored.remotes.push(added.clone());
+        stored.remotes.push(Remote {
+            known: added.clone(),
+            of_others: Map::new(),
+        });
         self.write(&stored)?;
         Ok(added)
     }
@@ -122,9 +136,9 @@ impl Environments {
     pub fn rename(&self, id: &str, name: &str) -> Result<(), String> {
         let name = tidy(name);
         let mut stored = self.read();
-        let known = stored.remotes.iter_mut().find(|it| it.id == id);
-        if let Some(known) = known.filter(|_| !name.is_empty()) {
-            known.name = name;
+        let remote = stored.remotes.iter_mut().find(|it| it.known.id == id);
+        if let Some(remote) = remote.filter(|_| !name.is_empty()) {
+            remote.known.name = name;
             self.write(&stored)?;
         }
         Ok(())
@@ -132,7 +146,7 @@ impl Environments {
 
     pub fn remove(&self, id: &str) -> Result<(), String> {
         let mut stored = self.read();
-        stored.remotes.retain(|it| it.id != id);
+        stored.remotes.retain(|it| it.known.id != id);
         if stored.active == id {
             stored.active = LOCAL.to_string();
         }
@@ -197,5 +211,18 @@ mod tests {
             Environments::read_place("studio.local", "short"),
             Err(NO_TOKEN.to_string())
         );
+    }
+
+    #[test]
+    fn the_token_that_the_older_app_keeps_in_the_file_stays() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join(FILE);
+        let old = r#"{"active":"local","remotes":[{"id":"env-1","name":"Studio","url":"http://studio.local:8790","token":"djEw"}]}"#;
+        fs::write(&file, old).unwrap();
+        let known = Environments::in_folder(folder.path(), KeyPlace::Memory);
+        known.set_active("env-1").unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains(r#""token": "djEw""#), "{text}");
+        assert_eq!(known.active().unwrap().name, "Studio");
     }
 }
