@@ -124,7 +124,7 @@ pub(super) fn says_something(key: &Keyframe) -> bool {
 }
 
 /// Sets the keys of an item, or removes the field when there are none.
-pub(super) fn set_keys(fields: Fields, keys: &[Keyframe]) -> Fields {
+pub(crate) fn set_keys(fields: Fields, keys: &[Keyframe]) -> Fields {
     if keys.is_empty() {
         fields.null("keys")
     } else {

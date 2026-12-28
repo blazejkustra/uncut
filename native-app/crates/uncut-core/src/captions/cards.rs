@@ -6,6 +6,7 @@ use uncut_compat::text::utf16_len;
 use uncut_model::timeline::{gap_of, main_starts, resolve_starts};
 use uncut_model::{Frame, Item, ItemType, Project};
 
+use super::cover::covers_film;
 use super::on_one_line;
 use super::settings::CaptionSettings;
 use super::sources::sources_in;
@@ -440,7 +441,7 @@ fn timed(drafts: Vec<Draft>, project: &Project, item: &Item) -> Vec<Card> {
     let hold = round(HOLD_SECONDS * fps);
     let least = round(LEAST_SECONDS * fps);
     let limits = limits(project, item);
-    let window = if item.covers_main == Some(true) {
+    let window = if covers_film(project, item) {
         f64::NEG_INFINITY..f64::INFINITY
     } else {
         let start = item.start.unwrap_or(0.0);
@@ -464,18 +465,39 @@ fn timed(drafts: Vec<Draft>, project: &Project, item: &Item) -> Vec<Card> {
         if let Some(limit) = limits.get(&(draft.source, draft.clip)) {
             to = to.min(*limit).max(from + 1.0);
         }
+        let (words, lines) = heard_in(&window, draft.words, &draft.lines);
         let (from, to) = (from.max(window.start), to.min(window.end));
-        if from < to {
+        if from < to && !words.is_empty() {
             cards.push(Card {
                 from,
                 to,
                 clip: draft.clip.to_owned(),
-                words: draft.words,
-                lines: draft.lines,
+                words,
+                lines,
             });
         }
     }
     cards
+}
+
+/// The words of a card that are heard in these frames, and how many of them each line has.
+fn heard_in(
+    window: &Range<Frame>,
+    words: Vec<CardWord>,
+    lines: &[usize],
+) -> (Vec<CardWord>, Vec<usize>) {
+    let mut words = words.into_iter();
+    let mut kept = Vec::new();
+    let mut kept_lines = Vec::new();
+    for count in lines {
+        let line = words.by_ref().take(*count);
+        let line = line.filter(|word| window.contains(&f64::midpoint(word.from, word.to)));
+        let before = kept.len();
+        kept.extend(line);
+        kept_lines.push(kept.len() - before);
+    }
+    kept_lines.retain(|count| *count > 0);
+    (kept, kept_lines)
 }
 
 /// Where the cards of a clip end at the latest. No limit where the same source plays on.

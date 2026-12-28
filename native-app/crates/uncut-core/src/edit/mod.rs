@@ -36,6 +36,8 @@ pub use turns::{
 use draft::{Draft, Halt};
 use loops::SharedLoops;
 
+use crate::captions::with_covering_captions;
+
 const MAX_NAME_LENGTH: usize = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -110,9 +112,10 @@ fn apply_after(
         Err(Halt::Unread) => return Err(invalid(validate_project(&draft.to_value(), modules))),
         Ok(()) => {}
     }
-    let after = match draft.finish() {
-        Ok(project) => Arc::new(project),
-        Err(value) => return Err(invalid(validate_project(&value, modules))),
+    let after = match (draft.finish(), base) {
+        (Ok(after), Base::Project(before)) => Arc::new(with_covering_captions(before, after)),
+        (Ok(after), Base::Unchecked(_)) => Arc::new(after),
+        (Err(value), _) => return Err(invalid(validate_project(&value, modules))),
     };
     let problems = match base {
         Base::Project(before) => {
@@ -152,7 +155,8 @@ pub(crate) fn apply_unchecked_by(
         Halt::Refused(error) => error,
         Halt::Unread => unreadable(),
     })?;
-    let after = Arc::new(draft.finish().map_err(|_| unreadable())?);
+    let after = draft.finish().map_err(|_| unreadable())?;
+    let after = Arc::new(with_covering_captions(before, after));
     check_locks(before, &after, actor)?;
     Ok(after)
 }

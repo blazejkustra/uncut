@@ -54,7 +54,16 @@ fn listed(names: &[String]) -> String {
 /// Copies right after the items themselves.
 pub fn duplicate(board: &Board, ids: &[Id]) -> Planned {
     let pasted = board.desk().duplicate(ids);
-    put(board, pasted.ok_or("Select something first.")??)
+    put(board, pasted.ok_or_else(|| nothing_to_copy(ids))??)
+}
+
+/// Why none of these can be copied.
+pub fn nothing_to_copy(ids: &[Id]) -> String {
+    let why = match ids {
+        [] => "Select something first.",
+        _ => "Captions follow the speech, so they can't be copied.",
+    };
+    why.to_string()
 }
 
 #[cfg(test)]

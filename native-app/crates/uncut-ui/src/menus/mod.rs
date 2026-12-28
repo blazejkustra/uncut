@@ -180,7 +180,7 @@ pub fn clip_menu(on: On, models: &Models, cx: &App) -> Vec<Entry> {
         rows.acts(&[Act::Cut, Act::Copy, Act::Paste, Act::Duplicate])
             .line();
     }
-    rows.act_if(!is_captions, Act::Split);
+    rows.act(Act::Split);
     if is_one {
         clip_changes(&mut rows, lane, clip);
     }

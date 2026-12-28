@@ -507,7 +507,7 @@
               }
             },
             "hideFillers": { "type": "boolean", "description": "Leave hesitations (um, uh, yyy) out of the captions." },
-            "coversMain": { "type": "boolean", "description": "Draw wherever the source plays on the main track, whatever start and duration say (Make captions sets it); without it the captions draw only inside [start, start + duration)." },
+            "coversMain": { "type": "boolean", "description": "The captions cover the whole film: their duration grows and shrinks with it (Make captions sets it). An edit that makes them shorter than the film takes it away. Captions draw only inside [start, start + duration)." },
             "anyTrack": { "type": "boolean", "description": "D215: follow every clip or sound that plays the source on any track (each at its own start), not only the main track's clips; Make captions sets it for media that isn't heard through the main track (a take's microphone on a Voiceover track). Absent = through the main track only." }
           },
           "required": ["source"]

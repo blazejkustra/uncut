@@ -1,14 +1,14 @@
 use serde_json::Value;
 use uncut_compat::text::trim;
-use uncut_model::timeline::{main_end, project_duration};
 use uncut_model::{
-    CaptionMode, CaptionWord, DeleteItem, DeleteTrack, Frame, Id, Item, ItemType, JsonField, Media,
+    CaptionMode, CaptionWord, DeleteItem, DeleteTrack, Id, Item, ItemType, JsonField, Media,
     MediaKind, Object, Op, TrackKind,
 };
 
 use super::DEFAULT_LOOK;
+use super::cover::{film_end, from_the_start};
 use super::lines::{checked_lines, with_lines};
-use super::sources::{Section, joined_words, sections_of, with_fixes, words_set};
+use super::sources::{Section, joined_halves, joined_words, sections_of, with_fixes, words_set};
 use super::styles::{CaptionStyle, no_style};
 use crate::arrange::{taken_ids, unique_id};
 use crate::links::SoundParts;
@@ -145,17 +145,6 @@ impl Desk {
         })
     }
 
-    /// The frames that captions cover.
-    fn covered(&self, any_track: bool) -> Frame {
-        let project = self.project();
-        let end = if any_track {
-            project_duration(&project.tracks)
-        } else {
-            main_end(project)
-        };
-        end.max(1.0)
-    }
-
     fn needs_any_track(&self, sections: &[Section]) -> bool {
         let mut sections = sections.iter();
         sections.any(|section| !self.is_heard_on_main(&section.source))
@@ -236,7 +225,7 @@ impl Desk {
             ));
         }
         let old = std::iter::once(lane).chain(others);
-        let old: Vec<_> = old.flat_map(|spot| sections_of(spot.item)).collect();
+        let old = joined_halves(old.flat_map(|spot| sections_of(spot.item)));
         let words = materials.iter().map(|material| material.words.len()).sum();
         let lines = materials[0].lines.clone();
         let (sections, fixes_dropped) = self.remade_sections(old, materials);
@@ -245,13 +234,24 @@ impl Desk {
             1 => "Remake captions (1 fix dropped)".to_owned(),
             count => format!("Remake captions ({count} fixes dropped)"),
         };
-        let mut ops = vec![self.lane_update(lane.item, &sections, lines, request)];
-        for other in others {
-            ops.push(DeleteItem::new(other.item.id.clone()).into());
-            if other.track.items.len() == 1 {
-                ops.push(DeleteTrack::new(other.track.id.clone()).into());
-            }
-        }
+        let beside = others.iter().filter(|other| other.lane == lane.lane);
+        let halves: Vec<_> = std::iter::once(lane)
+            .chain(beside)
+            .map(|spot| &**spot.item)
+            .collect();
+        let mut ops = vec![self.lane_update(&halves, &sections, lines, request)];
+        ops.extend(
+            others
+                .iter()
+                .map(|other| DeleteItem::new(other.item.id.clone()).into()),
+        );
+        let mut left = others.chunk_by(|one, next| one.lane == next.lane);
+        let is_empty = |gone: &&[Spot]| gone[0].track.items.len() == gone.len();
+        ops.extend(
+            left.by_ref()
+                .filter(is_empty)
+                .map(|gone| DeleteTrack::new(gone[0].track.id.clone()).into()),
+        );
         Ok(MadeCaptions {
             plan: Plan::new(ops, summary),
             item: lane.item.id.clone(),
@@ -272,9 +272,6 @@ impl Desk {
         let mut sections: Vec<Section> = Vec::new();
         let mut fixes_dropped = 0;
         for section in old {
-            if sections.iter().any(|known| known.source == section.source) {
-                continue;
-            }
             let own = new.iter().position(|fresh| fresh.source == section.source);
             match own.map(|index| new.remove(index)) {
                 Some(fresh) if fresh.says_the_same(&section) => sections.push(Section {
@@ -303,7 +300,7 @@ impl Desk {
         let lines = materials[0].lines.clone();
         let mut sections = sections_of(lane.item);
         sections.extend(materials.into_iter().map(Section::from));
-        let update = self.lane_update(lane.item, &sections, lines, request);
+        let update = self.lane_update(&[lane.item], &sections, lines, request);
         Ok(MadeCaptions {
             plan: Plan::new(vec![update], "Make captions"),
             item: lane.item.id.clone(),
@@ -315,16 +312,16 @@ impl Desk {
 
     fn lane_update(
         &self,
-        item: &Item,
+        halves: &[&Item],
         sections: &[Section],
         lines: Object,
         request: &CaptionsRequest,
     ) -> Op {
+        let item = halves[0];
         let any_track = self.needs_any_track(sections);
-        let duration = self.covered(any_track);
+        let duration = film_end(self.project(), any_track);
         let had_any_track = item.any_track == Some(true);
-        let mut set = words_set(item, sections)
-            .number("start", 0.0)
+        let mut set = from_the_start(words_set(item, sections), halves)
             .number("duration", duration)
             .flag("coversMain", true)
             .when(any_track, |set| set.flag("anyTrack", true))
@@ -400,7 +397,7 @@ impl Desk {
         request: &CaptionsRequest,
     ) -> Fields {
         let any_track = self.needs_any_track(sections);
-        let duration = self.covered(any_track);
+        let duration = film_end(self.project(), any_track);
         let look = if style.is_some() {
             DEFAULT_LOOK
         } else {

@@ -28,12 +28,11 @@ const RISE: f64 = 0.4;
 const OLD_SHADOW: (f64, f64, f64) = (2.0, 18.0, 0.45);
 
 /// What fades a text beside its moves: its own opacity.
-pub fn text_opacity(item: &Item) -> f64 {
-    let own = item
-        .transform
-        .as_ref()
-        .and_then(|transform| transform.opacity);
-    own.unwrap_or(1.0).clamp(0.0, 1.0)
+pub fn text_opacity(visual: &Visual) -> f64 {
+    let transform = visual.item.transform.as_ref();
+    let own = transform.and_then(|transform| transform.opacity);
+    let keyed = visual.motion.keyed_opacity;
+    keyed.or(own).unwrap_or(1.0).clamp(0.0, 1.0)
 }
 
 /// Its turn about the middle of its box, in degrees clockwise.

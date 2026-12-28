@@ -4,6 +4,7 @@ use uncut_model::{Canvas, CaptionMode, Frame, Item, ItemType, Project, Theme, Tr
 use super::cards::{Card, Cards};
 use super::settings::{is_karaoke, line_count};
 use super::style_of;
+use crate::moves::Motion;
 use crate::text::{TextDecor, TextPlacement, look_of};
 
 /// Keeps a "]" of a word apart from the "]]" that ends an accent.
@@ -70,6 +71,20 @@ pub fn caption_at(project: &Project, item: &Item, cards: &Cards, frame: Frame) -
     text.transform = Some(transform);
     text.anchor = Some("bottom".to_owned());
     Some(text)
+}
+
+/// How the keys of captions move the card at a frame of the project.
+pub(crate) fn caption_motion(project: &Project, item: &Item, frame: Frame) -> Motion {
+    let mut motion = Motion::default();
+    if item.keys.is_none() {
+        return motion;
+    }
+    let local = frame - item.start.unwrap_or(0.0);
+    let local = local.min(item.duration - 1.0).max(0.0);
+    motion.apply_keys(item, local, project.canvas.fps);
+    let height = caption_box(item, &project.canvas, project.theme.as_ref()).height;
+    motion.keyed_y = motion.keyed_y.map(|top| top + height);
+    motion
 }
 
 fn text_at(item: &Item, card: &Card, frame: Frame) -> String {

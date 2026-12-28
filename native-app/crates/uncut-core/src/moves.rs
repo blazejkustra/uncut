@@ -40,6 +40,8 @@ pub struct Motion {
     /// Where keys put a text's box, in place of its transform.
     pub keyed_x: Option<f64>,
     pub keyed_y: Option<f64>,
+    /// Of a text, in place of its transform's.
+    pub keyed_opacity: Option<f64>,
     /// None when every word is there.
     pub words: Option<WordMotion>,
     /// How many characters of a text show. None when all do.
@@ -61,6 +63,7 @@ impl Default for Motion {
             scale: 1.0,
             keyed_x: None,
             keyed_y: None,
+            keyed_opacity: None,
             words: None,
             characters: None,
             blur: None,
@@ -213,13 +216,9 @@ impl Moving<'_> {
 
     /// The keys of a text. Those of a clip or a component are in its box.
     fn apply_keys(&mut self, item: &Item, at: Frame) {
-        if self.text.is_none() {
-            return;
+        if self.text.is_some() {
+            self.motion.apply_keys(item, at, self.canvas.fps);
         }
-        let keyed = |property| value_at(item.keys.as_deref(), property, at, self.canvas.fps);
-        self.motion.keyed_x = keyed(KeyProperty::X);
-        self.motion.keyed_y = keyed(KeyProperty::Y);
-        self.motion.scale *= keyed(KeyProperty::Scale).unwrap_or(1.0);
     }
 
     fn finish(self) -> (f64, Motion) {
@@ -237,6 +236,14 @@ impl Moving<'_> {
 }
 
 impl Motion {
+    pub(crate) fn apply_keys(&mut self, item: &Item, at: Frame, fps: f64) {
+        let keyed = |property| value_at(item.keys.as_deref(), property, at, fps);
+        self.keyed_x = keyed(KeyProperty::X);
+        self.keyed_y = keyed(KeyProperty::Y);
+        self.keyed_opacity = keyed(KeyProperty::Opacity);
+        self.scale *= keyed(KeyProperty::Scale).unwrap_or(1.0);
+    }
+
     fn play_words(&mut self, text: &str, params: Params, share: f64, way: Way) {
         let progress = word_progress(word_count(text), share, way);
         match &mut self.words {

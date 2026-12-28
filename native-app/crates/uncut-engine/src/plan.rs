@@ -304,12 +304,13 @@ fn layer_of(visual: Visual, content: Content, project: &Project) -> Layer {
     });
     let (opacity, motion) = match kind {
         ItemType::Text => {
+            let opacity = visual.opacity * text_opacity(&visual);
             let turned = text_rotation(&visual.item) + visual.motion.rotate.unwrap_or(0.0);
             let motion = Motion {
                 rotate: Some(turned),
                 ..visual.motion
             };
-            (visual.opacity * text_opacity(&visual.item), motion)
+            (opacity, motion)
         }
         ItemType::Graphic => (visual.opacity, visual.motion),
         ItemType::Component => (visual.opacity, motion_of_component(&visual)),

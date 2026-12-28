@@ -30,6 +30,18 @@ impl Section {
         self.edits.len() + self.breaks.len()
     }
 
+    /// Adds the fixes of another half where this one has none.
+    fn take_fixes(&mut self, other: Self) {
+        for edit in other.edits {
+            if self.edits.iter().all(|own| own.word != edit.word) {
+                self.edits.push(edit);
+            }
+        }
+        self.breaks.extend(other.breaks);
+        self.breaks.sort_by(f64::total_cmp);
+        self.breaks.dedup();
+    }
+
     pub fn says_the_same(&self, other: &Self) -> bool {
         let texts = |section: &Self| -> Vec<String> {
             let words = section.words.iter();
@@ -103,6 +115,22 @@ pub(super) fn joined_words(sections: &[Section]) -> Vec<CaptionWord> {
         })
     });
     words.collect()
+}
+
+/// Each media once, with the fixes of all the captions it had, as those split in two have.
+pub(super) fn joined_halves(sections: impl Iterator<Item = Section>) -> Vec<Section> {
+    let mut joined: Vec<Section> = Vec::new();
+    for section in sections {
+        match joined
+            .iter_mut()
+            .find(|known| known.source == section.source)
+        {
+            Some(known) if known.says_the_same(&section) => known.take_fixes(section),
+            Some(_) => {}
+            None => joined.push(section),
+        }
+    }
+    joined
 }
 
 /// The words of captions that get these sections.

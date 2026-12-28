@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use uncut_model::timeline::{Starts, resolve_starts, timeline_problems};
-use uncut_model::{Edge, Frame, Item, ItemType, Marker, Project, Scene, TimedModule, Track};
+use uncut_model::{Edge, Frame, Item, Marker, Project, Scene, TimedModule, Track};
 
 use super::EditError;
 use super::cut::Cutter;
@@ -170,10 +170,6 @@ impl<'a> Slicer<'a> {
         let item = &on.items[index];
         let start = self.starts[item.id.as_str()];
         let FrameRange { from, to } = self.range;
-        if item.item_type == ItemType::Captions && item.covers_main == Some(true) {
-            self.moved.insert(&item.id, f64::max(0.0, start - from));
-            return Ok(());
-        }
         let end = start + item.duration;
         let is_outside = end <= from || start >= to;
         let is_cut = index == 0 || self.cuts_transition(item, start);

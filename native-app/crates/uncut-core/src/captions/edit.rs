@@ -4,9 +4,9 @@ use serde_json::Value;
 use uncut_compat::json;
 use uncut_compat::number::to_text;
 use uncut_compat::text::{first_units, is_white_space, trim, utf16_len};
-use uncut_model::timeline::main_end;
 use uncut_model::{CaptionEdit, CaptionMode, Frame, Item, Object, Project};
 
+use super::cover::{covers_film, film_end, from_the_start, reaches_ends};
 use super::lines::{checked_lines, with_lines};
 use super::make::{own_lines, to_list};
 use super::styles::same_json;
@@ -76,16 +76,25 @@ impl Desk {
         changes.change_lines(edit.lines.as_ref())?;
         changes.hide_fillers(edit.hide_fillers);
         if edit.cover {
+            self.check_alone(item)?;
             changes.cover(self.project());
         }
         Ok(changes.into_plan(item))
     }
 
+    fn check_alone(&self, item: &str) -> Result<(), String> {
+        let is_alone = self
+            .find(item)
+            .is_some_and(|spot| spot.track.items.len() == 1);
+        if is_alone {
+            return Ok(());
+        }
+        Err("Other captions on its track are in the way. Remake the captions to join them, or delete the others.".to_owned())
+    }
+
     /// Whether captions show over the whole main track.
     pub fn captions_cover_main(&self, item: &Item) -> bool {
-        let start = item.start.unwrap_or(0.0);
-        let reaches_ends = start <= 0.0 && start + item.duration >= main_end(self.project());
-        item.covers_main == Some(true) || reaches_ends
+        reaches_ends(self.project(), item)
     }
 }
 
@@ -237,12 +246,12 @@ impl Changes<'_> {
     }
 
     fn cover(&mut self, project: &Project) {
-        if self.item.covers_main == Some(true) {
+        if covers_film(project, self.item) {
             return;
         }
-        let duration = main_end(project).max(1.0);
+        let duration = film_end(project, self.item.any_track == Some(true));
         let cover = |set: Fields| {
-            set.number("start", 0.0)
+            from_the_start(set, &[self.item])
                 .number("duration", duration)
                 .flag("coversMain", true)
         };

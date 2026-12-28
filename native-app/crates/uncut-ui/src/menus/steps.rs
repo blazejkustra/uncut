@@ -165,8 +165,8 @@ pub fn cut(_: &On, models: &Models, window: &mut Window, cx: &mut App) {
     cut_selected(models, window, cx);
 }
 
-pub fn copy(_: &On, models: &Models, _: &mut Window, cx: &mut App) {
-    copy_selected(models, cx);
+pub fn copy(_: &On, models: &Models, window: &mut Window, cx: &mut App) {
+    copy_selected(models, window, cx);
 }
 
 pub fn show_keys(on: &On, models: &Models, _: &mut Window, cx: &mut App) {

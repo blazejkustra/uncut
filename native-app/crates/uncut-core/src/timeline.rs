@@ -8,7 +8,7 @@ use uncut_model::{
     Frame, Id, Item, ItemType, MediaKind, Object, Project, Track, TrackKind, Transform,
 };
 
-use crate::captions::{Cards, caption_at};
+use crate::captions::{Cards, caption_at, caption_motion};
 use crate::clip_box::{ClipBox, Size};
 use crate::component::{SOLID, component_box};
 use crate::effects::{pulse_of, takes_effects};
@@ -200,7 +200,10 @@ impl Timeline {
         let cards = lane.cards[index].get_or_init(|| Cards::new(&self.project, item));
         let card = caption_at(&self.project, item, cards, frame)?;
         let start = card.start.unwrap_or(0.0);
-        Some(Visual::still(Arc::new(card), track, frame - start, 1.0))
+        Some(Visual {
+            motion: caption_motion(&self.project, item, frame),
+            ..Visual::still(Arc::new(card), track, frame - start, 1.0)
+        })
     }
 }
 

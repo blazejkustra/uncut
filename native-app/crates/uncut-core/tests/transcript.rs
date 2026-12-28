@@ -14,7 +14,9 @@ use uncut_core::subtitles::{
 use uncut_core::transcript::{
     CaptionsAsked, CutWords, Speech, TextCutRequest, Transcribed, Transcript,
 };
-use uncut_model::{CaptionMode, Item, ItemType, JsonField, Modules, Project, validate_project};
+use uncut_model::{
+    CaptionMode, Edge, Item, ItemType, JsonField, Modules, Op, Project, validate_project,
+};
 
 /// Two takes on Main, with an animation on the first and the same words in both files.
 fn desk() -> Desk {
@@ -312,4 +314,105 @@ fn a_sentence_without_its_first_filler_starts_with_a_capital() {
     let made = desk().make_captions(&speech, &request).unwrap();
     let desk = after(&desk(), &made.plan.ops);
     assert_eq!(texts(&desk, &captions(&desk)[0])[0].1, "Today we");
+}
+
+/// Captions made over the clips of both takes, which are 300 frames long.
+fn made_over_all() -> Desk {
+    let desk = desk();
+    let made = desk
+        .make_all_captions(&transcribed(), &asked(), None)
+        .unwrap();
+    after(&desk, &made.plan.ops)
+}
+
+#[test]
+fn captions_grow_with_the_film_until_they_are_trimmed() {
+    let desk = made_over_all();
+    let lane = captions(&desk).remove(0);
+    let shorten = desk.trim("b", Edge::End, -30.0, None).unwrap();
+    let shorter = after(&desk, &shorten.plan.ops);
+    assert_eq!(captions(&shorter)[0].duration, 270.0);
+    let back = shorter.trim("b", Edge::End, 30.0, None).unwrap();
+    assert_eq!(captions(&after(&shorter, &back.plan.ops))[0], lane);
+
+    let length = json!({ "op": "update_item", "item": lane.id, "set": { "duration": 100 } });
+    let trims = [
+        desk.trim(&lane.id, Edge::End, -200.0, None)
+            .unwrap()
+            .plan
+            .ops,
+        desk.trim(&lane.id, Edge::Start, 160.0, None)
+            .unwrap()
+            .plan
+            .ops,
+        vec![Op::from_value(length).unwrap()],
+    ];
+    for trim in trims {
+        let trimmed = after(&desk, &trim);
+        let block = captions(&trimmed).remove(0);
+        assert_eq!(block.covers_main, None);
+        let within = block.start.unwrap()..=block.start.unwrap() + block.duration;
+        let cards = Cards::new(trimmed.project(), &block);
+        assert!(!cards.as_slice().is_empty());
+        for card in cards.as_slice() {
+            assert!(within.contains(&card.from) && within.contains(&card.to));
+        }
+        let shorter = after(&trimmed, &shorten.plan.ops);
+        assert_eq!(captions(&shorter)[0], block);
+    }
+}
+
+#[test]
+fn split_captions_have_the_words_of_each_half_and_are_joined_when_remade() {
+    let desk = made_over_all();
+    let lane = captions(&desk).remove(0);
+    let all = texts(&desk, &lane);
+    let second_word = Cards::new(desk.project(), &lane).as_slice()[0].words[1].from;
+
+    let split = desk
+        .split(std::slice::from_ref(&lane.id), second_word)
+        .unwrap();
+    let halved = after(&desk, &split.plan.ops);
+    assert_eq!(halved.project().main_track(), desk.project().main_track());
+    let halves = captions(&halved);
+    let [first, second] = &halves[..] else {
+        panic!("two captions items");
+    };
+    assert_eq!(first.style, second.style);
+    let said = |item: &Item| -> String {
+        let texts = texts(&halved, item).into_iter().map(|(_, text)| text);
+        texts.collect::<Vec<_>>().join(" ")
+    };
+    assert_eq!(said(first), "Hello");
+    let whole: Vec<_> = all.iter().map(|(_, text)| text.as_str()).collect();
+    assert_eq!(format!("Hello {}", said(second)), whole.join(" "));
+
+    let away = halved.split(std::slice::from_ref(&first.id), 200.0);
+    assert_eq!(
+        away.unwrap_err(),
+        "Move the playhead over the selected item to split it."
+    );
+    let closed = halved
+        .delete_closing_up(std::slice::from_ref(&first.id))
+        .unwrap();
+    assert_eq!(&captions(&after(&halved, &closed.ops))[0], second);
+
+    let fix = CaptionsEdit {
+        words: vec![WordFix {
+            index: 1.0,
+            text: Some("hm".to_owned()),
+        }],
+        ..CaptionsEdit::default()
+    };
+    let fixed = halved.edit_captions(&second.id, &fix).unwrap();
+    let halved = after(&halved, &fixed.ops);
+    let remade = halved
+        .make_all_captions(&transcribed(), &asked(), None)
+        .unwrap();
+    let joined = after(&halved, &remade.plan.ops);
+    let [lane] = &captions(&joined)[..] else {
+        panic!("one captions item");
+    };
+    assert_eq!((lane.duration, lane.covers_main), (300.0, Some(true)));
+    assert!(texts(&joined, lane)[0].1.starts_with("Hello hm"));
 }

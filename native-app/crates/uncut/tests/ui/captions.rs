@@ -6,6 +6,8 @@ use std::fs;
 use serde_json::{Value, json};
 
 use crate::app::{App, At, middle};
+use crate::inspector::{flip, typed, typed_length};
+use crate::properties::seek;
 use crate::real::clips;
 use crate::settings::at_page;
 use crate::studio::named;
@@ -132,6 +134,61 @@ fn new_captions_get_the_style_chosen_in_the_settings() {
     app.press("Karaoke");
     app.wait();
     assert_eq!(item(&mut app)["style"], made);
+}
+
+fn captions_ends(app: &mut App) -> Vec<f64> {
+    let state = app.state();
+    let lanes = state["lanes"].as_array().unwrap().iter();
+    let clips = lanes.flat_map(|lane| lane["clips"].as_array().cloned().unwrap_or_default());
+    let captions = clips.filter(|clip| clip["kind"] == "captions");
+    let end = |clip: Value| clip["start"].as_f64().unwrap() + clip["duration"].as_f64().unwrap();
+    captions.map(end).collect()
+}
+
+#[test]
+fn chosen_captions_alone_are_split_and_shortened() {
+    let talk = Talk::new();
+    let mut app = made(&talk);
+    select(&mut app);
+    assert_eq!(item(&mut app)["coversMain"], true);
+    seek(&mut app, "3");
+    app.key("cmd+b");
+    app.until("two halves", |app| captions_ends(app).len() == 2);
+    app.picture("captions-split");
+    typed_length(&mut app, "2");
+    app.until("shorter", |app| captions_ends(app) == [90.0, 150.0]);
+    seek(&mut app, "6");
+    app.picture("captions-shortened");
+    app.key("cmd+b");
+    app.until("why not", |app| {
+        app.says("Move the playhead over the selected item to split it.")
+    });
+    app.key("cmd+c");
+    app.until("why not", |app| {
+        app.says("Captions follow the speech, so they can't be copied.")
+    });
+    assert_eq!(clips(&mut app, "V1").len(), 1);
+    app.key("cmd+z");
+    app.key("cmd+z");
+    app.until("whole", |app| captions_ends(app) == [240.0]);
+}
+
+#[test]
+fn a_key_fades_the_captions_in_the_viewer() {
+    let talk = Talk::new();
+    let mut app = made(&talk);
+    select(&mut app);
+    seek(&mut app, "1.33");
+    flip(&mut app, "Add a key for opacity");
+    app.picture("captions-keys-first");
+    seek(&mut app, "4.66");
+    typed(&mut app, "Opacity", "0");
+    app.until("two keys", |app| {
+        item(app)["keys"]
+            .as_array()
+            .is_some_and(|keys| keys.len() == 2)
+    });
+    app.picture("captions-keys-last");
 }
 
 #[test]

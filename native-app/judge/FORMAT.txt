@@ -255,6 +255,11 @@ TRANSCRIPT and CAPTIONS. What is said in the media, cuts by words, captions and 
                           The native app balances the cards and lines of a sentence and leaves no single
                           word behind a short pause, on purpose. Cases whose source says so expect that
                           split; new ones of ts/generate.ts expect the old one.
+                          Captions draw only in their own frames, each word in the ones it is heard in. With
+                          coversMain they grow and shrink with the film, and an edit that makes them
+                          shorter takes coversMain away. They split like other items, and what is selected
+                          is all that a split cuts or a duplicate makes room for. "the block of captions is
+                          ours on purpose" says so in a source, in every family.
   captions.make           {project, media, speech, mode?, look?, captionStyle?, lines?, hideFillers?,
                           id?} -> a plan with {itemId, remade, words, fixesDropped}
   captions.edit, captions.style, captions.highlight   {project, item, ...} -> a plan

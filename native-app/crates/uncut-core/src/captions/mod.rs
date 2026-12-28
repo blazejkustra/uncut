@@ -2,6 +2,7 @@
 
 mod agent;
 mod cards;
+mod cover;
 mod drawn;
 mod edit;
 mod lines;
@@ -13,6 +14,8 @@ mod styles;
 pub use agent::expand_captions;
 pub(crate) use cards::without_marks;
 pub use cards::{Card, CardWord, Cards};
+pub(crate) use cover::with_covering_captions;
+pub(crate) use drawn::caption_motion;
 pub use drawn::{CaptionBox, caption_at, caption_box};
 pub(crate) use edit::on_one_line;
 pub use edit::{CaptionsEdit, CardBreak, ListedCard, WordFix};

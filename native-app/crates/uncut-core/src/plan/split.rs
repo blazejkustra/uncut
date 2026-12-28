@@ -17,14 +17,14 @@ pub struct Split {
 
 impl Desk {
     /// Splits the selected items at the playhead, or with nothing selected everything there.
-    /// Captions aren't split: they follow the speech.
     pub fn split(&self, selected: &[Id], playhead: Frame) -> Planned<Split> {
-        let frame = playhead.floor();
-        let selected = selected.iter().filter_map(|id| self.find(id));
-        let selected = selected.filter(|spot| spot.item.item_type != ItemType::Captions);
-        let selected: Vec<_> = selected.collect();
         if selected.is_empty() {
             return self.split_all(playhead);
+        }
+        let frame = playhead.floor();
+        let selected: Vec<_> = selected.iter().filter_map(|id| self.find(id)).collect();
+        if selected.is_empty() {
+            return Err(GONE.to_owned());
         }
         let count = selected.len();
         let under = selected.into_iter().filter(|spot| spot.is_cut_at(frame));
@@ -131,9 +131,6 @@ impl Desk {
     /// The blade: cuts the item it's pressed on. No ops at its edges.
     pub fn split_with_blade(&self, item: &str, frame: Frame, alone: bool) -> Planned<Split> {
         let spot = self.find(item).ok_or(GONE)?;
-        if spot.item.item_type == ItemType::Captions {
-            return Err("Captions follow the speech: cut the clip under them instead.".to_owned());
-        }
         spot.check_unlocked()?;
         let frame = round(frame);
         if !spot.is_cut_at(frame) {

@@ -74,7 +74,7 @@ pub use mixer::{
 };
 pub use moves::{move_option, set_move_option};
 pub use parts::{change_element, moved_span, reset_element};
-pub use paste::{duplicate, paste, paste_from};
+pub use paste::{duplicate, nothing_to_copy, paste, paste_from};
 pub use placing::{Placement, put};
 pub use rearrange::{
     add_track_beside, fit_to_video, group, lock_around_stretch, lock_the_rest, mark_stretch,

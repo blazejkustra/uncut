@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use uncut_model::{DeleteItem, Id, Item, Op};
+use uncut_model::{DeleteItem, Id, Item, ItemType, Op};
 
 use super::desk::{Desk, Spot};
 use super::fields::move_to;
@@ -63,7 +63,7 @@ impl Desk {
     ) -> Result<Vec<Op>, String> {
         let deleted = deleted
             .iter()
-            .filter(|spot| spot.lane == lane && !spot.is_main());
+            .filter(|spot| spot.lane == lane && !spot.is_main() && !is_captions(spot.item));
         let mut deleted: Vec<_> = deleted.collect();
         deleted.sort_by(|one, other| one.end().total_cmp(&other.end()));
         if deleted.is_empty() {
@@ -77,7 +77,7 @@ impl Desk {
         let freed_to: Vec<_> = freed_to.collect();
         let mut ops = Vec::new();
         for spot in self.spots_on(lane) {
-            if gone.contains(spot.item.id.as_str()) {
+            if gone.contains(spot.item.id.as_str()) || is_captions(spot.item) {
                 continue;
             }
             let before = deleted.partition_point(|other| other.end() <= spot.start);
@@ -91,6 +91,11 @@ impl Desk {
         }
         Ok(ops)
     }
+}
+
+/// They stay where the speech is.
+fn is_captions(item: &Item) -> bool {
+    item.item_type == ItemType::Captions
 }
 
 /// The item after this one that isn't deleted too.

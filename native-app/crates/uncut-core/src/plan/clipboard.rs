@@ -56,8 +56,7 @@ impl Desk {
 
     /// The selected items for the clipboard, in the order of time. Captions can't be copied.
     pub fn copy(&self, items: &[Id]) -> Vec<Copied> {
-        let mut spots = self.find_all(items);
-        spots.retain(|spot| spot.item.item_type != ItemType::Captions);
+        let mut spots = self.copyable(items);
         spots.sort_by(|one, other| one.start.total_cmp(&other.start));
         let first = spots.first().map_or(0.0, |spot| spot.start);
         let copy = |spot: &Spot| Copied {
@@ -72,6 +71,12 @@ impl Desk {
             offset: spot.start - first,
         };
         spots.iter().map(copy).collect()
+    }
+
+    fn copyable(&self, items: &[Id]) -> Vec<Spot<'_>> {
+        let mut spots = self.find_all(items);
+        spots.retain(|spot| spot.item.item_type != ItemType::Captions);
+        spots
     }
 
     /// Pastes copied items at a frame. Clips from the main track are inserted there after the clip
@@ -99,7 +104,7 @@ impl Desk {
     /// Copies a selection to right after its end. None when nothing in it can be copied.
     pub fn duplicate(&self, items: &[Id]) -> Option<Planned<Pasted>> {
         let copied = self.copy(items);
-        let ends = self.find_all(items).into_iter().map(|spot| spot.end());
+        let ends = self.copyable(items).into_iter().map(|spot| spot.end());
         let end = ends.fold(f64::NEG_INFINITY, f64::max);
         (!copied.is_empty()).then(|| self.paste(&copied, end))
     }

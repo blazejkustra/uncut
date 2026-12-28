@@ -5,12 +5,13 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui::{App, ClipboardEntry, ClipboardItem, Global, Window};
+use uncut_model::Id;
 use uncut_protocol::Import;
 
 use crate::app::is_driven;
 use crate::desk::Models;
 use crate::timeline::lanes::import_from_this_mac;
-use crate::timeline::plan::{Copied, Origin, delete, paste_from};
+use crate::timeline::plan::{Copied, Origin, delete, nothing_to_copy, paste_from};
 
 #[derive(Default)]
 pub struct Clipboard {
@@ -34,27 +35,32 @@ pub fn count(cx: &App) -> usize {
         .map_or(0, |clipboard| clipboard.copied.len())
 }
 
-/// Keeps the selection. False if nothing in it can be copied.
-pub fn copy_selected(models: &Models, cx: &mut App) -> bool {
+/// Keeps the selection, and returns what of it was copied. Says why when nothing can be.
+pub fn copy_selected(models: &Models, window: &mut Window, cx: &mut App) -> Vec<Id> {
     let session = models.session.read(cx);
     let (Some(board), Some(open)) = (session.kept_board(), session.open()) else {
-        return false;
+        return Vec::new();
     };
     let copied = board.desk().copy(&session.selected);
+    if copied.is_empty() {
+        let why = nothing_to_copy(&session.selected);
+        models
+            .session
+            .update(cx, |session, cx| session.edit(Err(why), window, cx));
+        return Vec::new();
+    }
+    let ids = copied.iter().map(|copy| copy.item.id.clone()).collect();
     let origin = Some(Origin {
         project: Arc::clone(board.desk().project()),
         folder: open.snapshot.dir.clone().into(),
     });
-    let has_any = !copied.is_empty();
-    if has_any {
-        let system = of_system(cx);
-        *cx.default_global::<Clipboard>() = Clipboard {
-            copied,
-            origin,
-            system,
-        };
-    }
-    has_any
+    let system = of_system(cx);
+    *cx.default_global::<Clipboard>() = Clipboard {
+        copied,
+        origin,
+        system,
+    };
+    ids
 }
 
 /// A driven app leaves the clipboard of the person at this Mac alone.
@@ -89,12 +95,13 @@ pub fn import_copied(
 }
 
 pub fn cut_selected(models: &Models, window: &mut Window, cx: &mut App) {
-    if !copy_selected(models, cx) {
+    let copied = copy_selected(models, window, cx);
+    if copied.is_empty() {
         return;
     }
     models.session.update(cx, |session, cx| {
         if let Some(board) = session.kept_board() {
-            let plan = delete(&board, &session.selected).map(|mut plan| {
+            let plan = delete(&board, &copied).map(|mut plan| {
                 plan.summary = plan.summary.replacen("Delete", "Cut", 1);
                 plan
             });

@@ -5,7 +5,7 @@ mod add;
 pub mod agent;
 mod background;
 mod beats;
-mod box_keys;
+pub(crate) mod box_keys;
 mod brand;
 mod clipboard;
 mod close_gap;

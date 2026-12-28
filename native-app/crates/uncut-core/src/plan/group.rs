@@ -112,11 +112,13 @@ impl Desk {
 
     /// Moves a selection. Everything keeps its distance in time and across tracks and has to find
     /// room where it lands. With clips of the main track among them they move in time only, and the
-    /// items linked to those go along.
+    /// items linked to those go along. Captions move only among themselves.
     pub fn move_group(&self, items: &[Id], drag: &Drag, snap: Option<&Snap>) -> Planned<GroupMove> {
-        let spots = self.find_all(items).into_iter();
-        let spots = spots.filter(|spot| spot.item.item_type != ItemType::Captions);
-        let spots: Vec<_> = spots.collect();
+        let is_captions = |spot: &Spot| spot.item.item_type == ItemType::Captions;
+        let mut spots = self.find_all(items);
+        if !spots.iter().all(is_captions) {
+            spots.retain(|spot| !is_captions(spot));
+        }
         if spots.is_empty() {
             return Err("Nothing to move.".to_owned());
         }
