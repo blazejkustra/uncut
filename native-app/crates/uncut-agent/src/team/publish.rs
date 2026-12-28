@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use uncut_protocol::agent::{AgentInfo, AgentState, AgentStatus, AgentTurn};
+use uncut_protocol::agent::{AgentInfo, AgentState, AgentStatus, AgentTurn, Turn};
 
 use super::alarms::Alarm;
 use super::member::Member;
@@ -52,9 +52,17 @@ impl Team {
 fn state_of(loaded: &Loaded) -> Option<AgentState> {
     let agents: Vec<_> = loaded.members.iter().map(info_of).collect();
     let first = agents.first()?.clone();
+    let shown = |turn: &Arc<Turn>| {
+        let mut members = loaded.members.iter();
+        let mut shown = Arc::clone(turn);
+        if let Some(aside) = members.find_map(|member| member.aside_from(turn)) {
+            Arc::make_mut(&mut shown).items.truncate(aside);
+        }
+        shown
+    };
     let turns = in_order(&loaded.members).map(|held| AgentTurn {
         undo: loaded.facts.state_of(&held.turn),
-        turn: Arc::clone(&held.turn),
+        turn: shown(&held.turn),
     });
     Some(AgentState {
         dir: loaded.view.folder.display().to_string(),

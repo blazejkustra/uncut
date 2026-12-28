@@ -144,6 +144,38 @@ fn the_critic_finds_something_sees_it_fixed_and_passes() {
 }
 
 #[test]
+fn what_is_said_to_the_reminder_stays_out_of_the_chat_and_its_time_counts() {
+    let title = |place: u32| edit(&[insert_title(&format!("t{place}"), place * 60)], "A title");
+    let work = |first: u32| {
+        let mut steps = vec![read(), json!({ "sleep": 1200 })];
+        steps.extend((first..first + 5).map(title));
+        steps
+    };
+    let aside = json!({ "text": "This was a small request, so I haven't run the critic." });
+    let more = [title(20), json!({ "text": "Added one more." })];
+    let plan = json!([work(0), [aside], work(10), more]);
+    let mut talk = Talk::new(&plan, &[]);
+    let turns = [(); 2].map(|()| {
+        let turn = talk.send("Add five titles");
+        talk.over(&turn)
+    });
+    assert_eq!(talk.prompts().len(), 4);
+    let said = |turn: &Value| {
+        let items = turn["items"].as_array().unwrap().iter();
+        let texts = items.filter(|item| item["kind"] == "text");
+        texts.map(|item| item["text"].clone()).collect::<Vec<_>>()
+    };
+    let [small, large] = &turns;
+    assert_eq!(said(small), ["Done: 6 steps."]);
+    assert_eq!(
+        said(large),
+        ["Done: 6 steps.", "Added one more.", "Done: 1 step."]
+    );
+    let seconds = small["seconds"].as_f64().unwrap();
+    assert!(seconds >= 1.2, "{seconds}");
+}
+
+#[test]
 fn the_critic_judges_a_copy_in_its_own_shape() {
     let judge = json!({ "tool": "review_submit", "args": { "project": "Film 9x16" } });
     let steps = [

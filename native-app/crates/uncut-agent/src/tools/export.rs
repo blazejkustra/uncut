@@ -95,9 +95,9 @@ pub async fn export(call: Call) -> ToolAnswer {
         return refusal(format!("{folder} already has too many files named {file}."));
     };
     let is_auto = call.caller.access() == Access::Auto;
-    let said = call.caller.said().await;
+    let (said, answers) = (call.caller.said().await, call.caller.answers().await);
     let is_named = || {
-        let mut said = said.iter();
+        let mut said = said.iter().chain(&answers);
         said.any(|message| is_named_in(message, &folder, &project_folder, &home))
     };
     let is_usual =

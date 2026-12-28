@@ -301,6 +301,7 @@ impl Shell {
                     this.show_timeline(cx);
                 }
                 Ask::WriteComponent(id) => this.write_component(id.clone(), window, cx),
+                Ask::WriteTranslation => this.write_translation(window, cx),
                 _ => {}
             },
         )

@@ -88,3 +88,8 @@ the timeline for another editor	results.5.result.content.0.text	what is left out
 pages to read	results.0.result.content.0.text	captions of several media have word ids of their own, and the page about edits says where they stand
 pages to read	results.6.result.content.0.text	the page about footage says where captions show, that they split, and that keys move them
 modules and shaders	results.4.result.content.0.text	an end card has a size of its own, so that it reads on a tall picture
+captions of what is said, film 1	last state.turns.0.items.34	what the agent only says to the critic's reminder, which the user never asked for, stays out of the chat
+captions of what is said, film 2	last state.turns.0.items.13	what the agent only says to the critic's reminder, which the user never asked for, stays out of the chat
+captions of what is said, film 3	last state.turns.0.items.13	what the agent only says to the critic's reminder, which the user never asked for, stays out of the chat
+a whole film	last state.turns.0.items.14	what the agent only says to the critic's reminder, which the user never asked for, stays out of the chat
+a whole film	last state.turns.0.items.15	what the agent only says to the critic's reminder, which the user never asked for, stays out of the chat

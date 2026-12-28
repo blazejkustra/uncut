@@ -6,7 +6,7 @@ use std::fs;
 use serde_json::{Value, json};
 
 use crate::app::App;
-use crate::captions::{find_file, item, make, open_card, select};
+use crate::captions::{find_file, item, make, on_captions, open_card, select};
 use crate::inspector::pick;
 use crate::studio::{named, ready};
 use crate::talk::Talk;
@@ -86,6 +86,16 @@ fn captions_are_translated_by_the_agent_changed_by_hand_and_written_in_every_lan
     let note = "A translation has no times of its own words, so its cards show whole.";
     assert!(app.says(note));
     app.picture("polish-alone");
+    let second = on_captions(&mut app, 150.0);
+    app.double_click(second);
+    app.wait();
+    app.picture("card-opened");
+    app.key("cmd+a");
+    app.write("Łodzie odpływają o świcie.");
+    app.key("return");
+    app.until("the second card", |app| {
+        polish(app)[1]["text"] == "Łodzie odpływają o świcie."
+    });
 
     app.press("Export");
     pick(&mut app, "Subtitles file, None", ".srt");

@@ -136,6 +136,47 @@ fn nothing_is_written_outside_the_project_without_a_yes() {
     assert!(read_project(&talk.film)["tracks"].is_array());
 }
 
+#[test]
+fn a_folder_typed_into_a_question_is_the_users_own_word() {
+    let question = json!({ "question": "Where should it go?", "options": ["Desktop"] });
+    let steps = [
+        read(),
+        edit(&[insert_title("one", 0)], "A title"),
+        call("ask_user", question),
+        call(
+            "export_video",
+            json!({ "folder": "Desktop", "preset": "draft", "loudness": "off" }),
+        ),
+    ];
+    let export_after = |answer: Value| {
+        let mut talk = Talk::new(&json!([steps]), &[]);
+        fs::create_dir_all(talk.server.work().join("home/Desktop")).unwrap();
+        let turn = talk.client.ok("agent.send", auto("Give it a title"))["turnId"].clone();
+        let mut cards = Vec::new();
+        loop {
+            let state = talk.state(|state| {
+                let card = &state["agents"][0]["approval"]["id"];
+                let is_over = state["agents"][0]["status"] == "idle";
+                is_over && state["turns"][0]["id"] == turn
+                    || card.is_string() && !cards.contains(card)
+            });
+            let card = state["agents"][0]["approval"]["id"].clone();
+            if card.is_null() {
+                break;
+            }
+            let reply = json!({ "id": card, "allow": cards.is_empty(), "answer": answer });
+            talk.client.ok("agent.approve", reply);
+            cards.push(card);
+        }
+        (cards.len(), talk.answers()[3].is_refused)
+    };
+    assert_eq!(
+        export_after(json!({ "choices": [], "text": "Desktop" })),
+        (1, false)
+    );
+    assert_eq!(export_after(json!({ "choices": ["Desktop"] })), (2, true));
+}
+
 /// A take that holds a few words, on the main track of the film.
 fn spoken_film(talk: &mut Talk) {
     let file = talk.server.work().join("Footage/take.mp4");

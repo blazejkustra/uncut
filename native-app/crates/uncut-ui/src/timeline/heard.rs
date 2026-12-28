@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gpui::{AppContext as _, Context, Pixels, Point, Task};
+use uncut_core::captions::shown_languages;
 use uncut_core::plan::{BeatMap, Beats, LEAST_BEAT_PIXELS};
 use uncut_core::sound::duck_media;
 use uncut_core::{DuckCurve, Envelope, Timeline, duck_curves};
@@ -14,6 +15,7 @@ use super::board::{Board, Clip};
 use super::lanes::Lanes;
 use super::paint::{Blocks, block_at, blocks, captions_of};
 use crate::analyses::Analyses;
+use crate::menus::{Ask, ask_panel};
 
 const DUCK: &str = "audio.duck";
 
@@ -135,7 +137,8 @@ impl Lanes {
         }));
     }
 
-    /// Brings the playhead to the card that was pressed, whose words the inspector then has.
+    /// Brings the playhead to the card that was pressed, whose words or translation the
+    /// Inspector then has.
     pub(super) fn go_to_card(
         &mut self,
         board: &Board,
@@ -154,6 +157,9 @@ impl Lanes {
         self.models
             .transport
             .update(cx, |transport, cx| transport.seek(frame, cx));
+        if shown_languages(&clip.item)[0].is_some() {
+            ask_panel(Ask::WriteTranslation, &self.models, cx);
+        }
     }
 
     fn draw_ducking(&mut self, project: &Arc<Project>, cx: &mut Context<Self>) {

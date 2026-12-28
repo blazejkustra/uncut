@@ -26,6 +26,9 @@ pub async fn ask(call: Call) -> ToolAnswer {
         .answer
         .filter(|_| answer.verdict == Verdict::Allowed);
     let given = given.map(|given| cleaned(&question, given));
+    if let Some(typed) = given.as_ref().and_then(|given| given.text.as_ref()) {
+        call.caller.note_answer(typed).await;
+    }
     let mut card = ItemCard::new(CardKind::Question);
     card.outcome = Some(
         if given.is_some() {

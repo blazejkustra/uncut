@@ -4,6 +4,7 @@ use gpui::{Context, Window};
 use uncut_model::Id;
 
 use super::Shell;
+use super::inspector::Inspector;
 use crate::commands::act;
 use crate::layout::Panel;
 use crate::menus::Act;
@@ -31,15 +32,25 @@ impl Shell {
         composer.update(cx, |composer, cx| composer.focus(window, cx));
     }
 
-    /// The fields of a component get the keyboard, in an Inspector that shows.
-    pub(super) fn write_component(&mut self, id: Id, window: &mut Window, cx: &mut Context<Self>) {
+    fn show_inspector(&self, window: &mut Window, cx: &mut Context<Self>) {
         let still = self.models.is_still(cx);
         self.models.desk.update(cx, |desk, cx| {
             if !desk.is_open(Panel::Inspector, window) {
                 desk.toggle(Panel::Inspector, still, window, cx);
             }
         });
+    }
+
+    /// The fields of a component get the keyboard, in an Inspector that shows.
+    pub(super) fn write_component(&mut self, id: Id, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_inspector(window, cx);
         self.inspector
             .update(cx, |inspector, cx| inspector.write_words(id, cx));
+    }
+
+    /// The translated card at the playhead gets the keyboard, in an Inspector that shows.
+    pub(super) fn write_translation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_inspector(window, cx);
+        self.inspector.update(cx, Inspector::write_translation);
     }
 }

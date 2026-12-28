@@ -8,7 +8,7 @@ use std::time::Instant;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use uncut_protocol::agent::{
-    AgentImage, AgentUi, ContextUse, ExportSpans, QueuedMessage, Review, Turn,
+    AgentImage, AgentUi, ContextUse, ExportSpans, ItemKind, QueuedMessage, Review, Turn,
 };
 
 use super::cards::Card;
@@ -87,6 +87,8 @@ pub(super) struct Rights {
     /// What the user wrote since the chat was opened, the newest last. Older messages are read from
     /// a file of the project, so they allow nothing.
     pub said: Vec<String>,
+    /// What the user typed into the cards of questions.
+    pub answers: Vec<String>,
     pub is_web_used: bool,
     /// Texts like secrets that came from files.
     pub secrets: BTreeSet<String>,
@@ -145,6 +147,8 @@ pub(super) struct Running {
     pub refusals: HashMap<String, String>,
     pub work_done: WorkDone,
     pub is_reminded: bool,
+    /// How many items the turn had when it was asked for the critic.
+    pub reminded_at: Option<usize>,
     /// It was given more to do after its first end.
     pub has_gone_on: bool,
     pub plan_changes: PlanChanges,
@@ -214,6 +218,7 @@ impl Running {
             refusals: HashMap::new(),
             work_done: WorkDone::default(),
             is_reminded: false,
+            reminded_at: None,
             has_gone_on: false,
             plan_changes: PlanChanges::default(),
             told_changes: PlanChanges::default(),
@@ -328,6 +333,17 @@ impl Member {
             .rev()
             .map(|held| &held.turn)
             .find(|turn| turn.id == running.turn)
+    }
+
+    /// What the agent said to the reminder of the critic when it did nothing for it. The user never
+    /// asked, so the chat leaves it out.
+    pub fn aside_from(&self, turn: &Turn) -> Option<usize> {
+        let running = self.running.as_ref().filter(|it| it.turn == turn.id)?;
+        let after = running.reminded_at?;
+        let mut answer = turn.items.get(after..)?.iter();
+        answer
+            .all(|item| item.kind != ItemKind::Step)
+            .then_some(after)
     }
 
     /// What the next message has to tell of changes by others.

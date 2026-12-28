@@ -33,20 +33,19 @@ impl Places {
             w: canvas.width,
             h: canvas.height,
         };
-        let place = |visual: &Visual| match visual.clip_box {
-            Some(clip_box) => Some(clip_box.area),
-            None if is_graphic(&visual.item) => Some(whole),
+        let is_under = |visual: &&Visual| match visual.clip_box {
+            Some(clip_box) => holds(&clip_box.area, at),
+            None if is_graphic(&visual.item) => holds(&whole, at),
             None => {
-                let mut layers = layers.iter();
-                drawn_area(layers.find(|layer| layer.item == visual.item.id)?)
+                let own = layers.iter().filter(|layer| layer.item == visual.item.id);
+                own.filter_map(drawn_area).any(|area| holds(&area, at))
             }
         };
         let visuals = timeline.visuals_at(frame);
-        let under = visuals.iter().rev().filter(|visual| {
-            let area = place(visual);
-            area.is_some_and(|area| holds(&area, at))
-        });
-        under.map(|visual| visual.item.id.clone()).collect()
+        let under = visuals.iter().rev().filter(is_under);
+        let mut items: Vec<Id> = under.map(|visual| visual.item.id.clone()).collect();
+        items.dedup();
+        items
     }
 }
 

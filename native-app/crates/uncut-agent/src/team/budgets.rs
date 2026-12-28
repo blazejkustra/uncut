@@ -7,6 +7,7 @@ use super::copies::CopyInWork;
 use super::member::Running;
 use super::tools::ToolCaller;
 use crate::hosts::on_project;
+use crate::permissions::{RealDisk, named_folders};
 
 pub const EXPORTS_OF_A_PART: usize = 3;
 pub const EXPORTS: usize = 10;
@@ -89,6 +90,28 @@ impl ToolCaller {
     pub async fn said(&self) -> Vec<String> {
         let said = self.with_turn(|team, agent| Some(team.member(agent)?.rights.said.clone()));
         said.await.flatten().unwrap_or_default()
+    }
+
+    /// What the user typed into the cards of questions since the chat was opened.
+    pub async fn answers(&self) -> Vec<String> {
+        let answers =
+            self.with_turn(|team, agent| Some(team.member(agent)?.rights.answers.clone()));
+        answers.await.flatten().unwrap_or_default()
+    }
+
+    /// Folders the user types into a card count as those in a message do. The answer is kept as
+    /// "to Desktop", for whoever looks for a place in it.
+    pub async fn note_answer(&self, answer: &str) {
+        let (answer, home) = (format!("to {answer}"), self.home());
+        self.with_turn(move |team, agent| {
+            let folder = team.folder().unwrap_or_default();
+            let named = named_folders(&answer, &folder.to_string_lossy(), &home, &RealDisk);
+            team.take_named_folders(agent, &named);
+            if let Some(member) = team.member_mut(agent) {
+                member.rights.answers.push(answer);
+            }
+        })
+        .await;
     }
 
     /// In dollars.

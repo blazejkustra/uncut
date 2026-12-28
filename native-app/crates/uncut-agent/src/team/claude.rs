@@ -545,6 +545,7 @@ impl Team {
         if let Some(failure) = running.failure.clone() {
             return self.finish(agent, Ended::failed(failure));
         }
+        let has_gone_on = running.has_gone_on;
         if !is_error && !has_failed(result) {
             if let Some(reminder) = self.reminder(agent) {
                 self.say(
@@ -553,7 +554,7 @@ impl Team {
                 );
                 return;
             }
-            let seconds = result["duration_ms"].as_f64();
+            let seconds = result["duration_ms"].as_f64().filter(|_| !has_gone_on);
             return self.tidy_up(agent, seconds);
         }
         let why = self

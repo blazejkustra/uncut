@@ -13,7 +13,7 @@ use gpui::{
     Window, div, px, uniform_list,
 };
 use gpui_kit::component::input::{Enter, Escape, InputEvent, TextareaState};
-use uncut_core::captions::{TranslationCard, TranslationState, language_name};
+use uncut_core::captions::{TranslationCard, TranslationState, language_name, shown_languages};
 use uncut_model::{Id, Project};
 
 use crate::desk::Models;
@@ -40,6 +40,8 @@ pub struct Translations {
     /// The card at the playhead, or the last one before it.
     now: Option<usize>,
     typing: Option<Typing>,
+    /// The card at the playhead gets the keyboard when it is drawn.
+    writes: bool,
     clock: Option<Task<()>>,
     scroll: UniformListScrollHandle,
 }
@@ -95,6 +97,7 @@ impl Translations {
             cards: Arc::default(),
             now: None,
             typing: None,
+            writes: false,
             clock: None,
             scroll: UniformListScrollHandle::new(),
         }
@@ -170,6 +173,25 @@ impl Translations {
                 .scroll_to_item(after.saturating_sub(1), ScrollStrategy::Nearest);
             cx.notify();
         }
+    }
+
+    /// In the first language of the picture.
+    pub fn write_at_playhead(&mut self, cx: &mut Context<Self>) {
+        self.writes = true;
+        cx.notify();
+    }
+
+    fn write_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.finish_typing(window, cx);
+        let board = self.board(cx);
+        let clip = board.as_ref().zip(self.item.as_ref());
+        let clip = clip.and_then(|(board, id)| board.clip(id));
+        let shown = clip.and_then(|clip| shown_languages(&clip.item)[0].map(str::to_string));
+        if shown.is_some() {
+            self.language = shown;
+            self.refresh(cx);
+        }
+        self.start_typing(window, cx);
     }
 
     fn start_typing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -486,7 +508,10 @@ impl Translations {
 }
 
 impl Render for Translations {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::mem::take(&mut self.writes) {
+            self.write_shown(window, cx);
+        }
         let language = self.language.clone();
         let parts = language.map(|language| {
             let head = self.head(&language, cx);

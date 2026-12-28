@@ -50,6 +50,8 @@ use crate::timeline::plan::{Keeps, sound_of};
 use crate::transport::redraw_when_still;
 use crate::values::{is_sound, leader};
 
+const TRANSLATION: &str = "Translation";
+
 pub struct Inspector {
     models: Models,
     typed: Vec<Typed>,
@@ -67,6 +69,8 @@ pub struct Inspector {
     keeps: Keeps,
     /// The component whose words get the keyboard when they are drawn.
     writes: Option<Id>,
+    /// The translation comes in sight when it is drawn.
+    shows_translation: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -154,6 +158,7 @@ impl Inspector {
             shows_checks: false,
             keeps: Keeps::default(),
             writes: None,
+            shows_translation: false,
         }
     }
 
@@ -211,6 +216,18 @@ impl Inspector {
         cx.notify();
     }
 
+    /// The keyboard goes to the translated card at the playhead, in sight.
+    pub fn write_translation(&mut self, cx: &mut Context<Self>) {
+        prefer(cx, |preferences| {
+            preferences.closed_sections.remove(TRANSLATION);
+        });
+        self.shows_translation = true;
+        self.translations
+            .update(cx, |translations, cx| translations.write_at_playhead(cx));
+        self.show(Tab::Values, cx);
+        cx.notify();
+    }
+
     fn tabs(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let shown = self.tab();
         let tab = |name: &'static str, tab: Tab| {
@@ -262,6 +279,11 @@ impl Inspector {
             None => Vec::new(),
         };
         self.drop_words(&selected, window, cx);
+        let translation = sections.iter().position(|it| it.name == TRANSLATION);
+        if let Some(place) = translation.filter(|_| self.shows_translation) {
+            self.scroll.scroll_to_item(place);
+        }
+        self.shows_translation = false;
         let sections: Vec<_> = sections
             .into_iter()
             .map(|section| {
@@ -414,7 +436,7 @@ impl Inspector {
         let gallery = Section::new("Style", vec![self.gallery.clone().into_any_element()]);
         let translations = translated.map(|_| {
             Section::new(
-                "Translation",
+                TRANSLATION,
                 vec![self.translations.clone().into_any_element()],
             )
         });

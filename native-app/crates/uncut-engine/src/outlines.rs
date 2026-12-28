@@ -44,16 +44,19 @@ impl Default for Outlines {
 }
 
 impl Outlines {
-    /// Of everything that shows at the frame, the lowest first.
+    /// Of everything that shows at the frame, the lowest first. Captions in two languages have one
+    /// box around both.
     pub fn at(&mut self, timeline: &Timeline, frame: Frame) -> Vec<Outline> {
         let layers = self.planner.plan(timeline, frame, &|_| None).plan.layers;
         let visuals = timeline.visuals_at(frame);
-        let outlines = visuals.iter().filter_map(|visual| {
-            let mut layers = layers.iter();
-            let layer = layers.find(|layer| layer.item == visual.item.id);
-            outline_of(visual, layer, timeline)
-        });
-        outlines.collect()
+        let mut outlines: Vec<Outline> = Vec::new();
+        for visual in &visuals {
+            let is_known = outlines.iter().any(|it| it.item == visual.item.id);
+            if !is_known && let Some(outline) = outline_of(visual, &layers, timeline) {
+                outlines.push(outline);
+            }
+        }
+        outlines
     }
 
     /// Of a text that shows at the frame.
@@ -121,7 +124,7 @@ fn text_of(visual: &Visual, timeline: &Timeline) -> Option<TextNode> {
     }
 }
 
-fn outline_of(visual: &Visual, layer: Option<&Layer>, timeline: &Timeline) -> Option<Outline> {
+fn outline_of(visual: &Visual, layers: &[Layer], timeline: &Timeline) -> Option<Outline> {
     let of = |area, turn| Outline {
         item: visual.item.id.clone(),
         area,
@@ -144,10 +147,24 @@ fn outline_of(visual: &Visual, layer: Option<&Layer>, timeline: &Timeline) -> Op
             ..of(whole, 0.0)
         });
     }
-    let layer = layer?;
+    let own = layers.iter().filter(|layer| layer.item == visual.item.id);
+    let around = |areas: Vec<Rect>| areas.into_iter().reduce(union);
     match visual.item.item_type {
-        ItemType::Text => Some(of(framed_area(layer)?, text_rotation(&visual.item))),
-        _ => Some(of(drawn_area(layer)?, 0.0)),
+        ItemType::Text => {
+            let area = around(own.filter_map(framed_area).collect())?;
+            Some(of(area, text_rotation(&visual.item)))
+        }
+        _ => Some(of(around(own.filter_map(drawn_area).collect())?, 0.0)),
+    }
+}
+
+fn union(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+    Rect {
+        x,
+        y,
+        w: (a.x + a.w).max(b.x + b.w) - x,
+        h: (a.y + a.h).max(b.y + b.h) - y,
     }
 }
 
@@ -185,9 +202,13 @@ mod tests {
     use std::sync::Arc;
 
     use serde_json::json;
-    use uncut_model::{JsonField as _, Project};
+    use uncut_core::captions::CaptionsRequest;
+    use uncut_core::plan::Desk;
+    use uncut_core::transcript::{Speech, Transcript};
+    use uncut_model::{JsonField as _, Op, Project};
 
     use super::*;
+    use crate::Places;
 
     #[test]
     fn letters_have_their_places_and_words_stay_whole_in_a_smaller_size() {
@@ -217,6 +238,50 @@ mod tests {
         assert_eq!((second.line, letters.nearest(-5.0, 1e5)), (1, 11));
         assert_eq!(letters.lines_away(11, -1), 2);
         assert_eq!(letters.between(2..15).len(), 2);
+    }
+
+    #[test]
+    fn captions_in_two_languages_have_one_box_around_both() {
+        let project = json!({
+            "format": "uncut/0",
+            "name": "Languages",
+            "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+            "media": [{ "id": "talk", "kind": "video", "name": "talk", "path": "talk.mp4",
+                "probe": { "frames": 60, "fps": 30, "hasAudio": true } }],
+            "tracks": [{ "id": "main", "kind": "video", "role": "main", "name": "Main", "items": [
+                { "id": "a", "type": "clip", "media": "talk", "in": 0, "duration": 60 }] }],
+        });
+        let heard = json!({ "hasAudio": true, "language": "en", "seconds": 2,
+            "words": [{ "text": "Hello.", "start": 0, "end": 1.5 }] });
+        let speech = Speech::of(Transcript::from_analysis(&heard).expect("a transcript"));
+        let after = |desk: &Desk, ops: &[Op]| Desk::new(desk.draft(ops).expect("a project"));
+        let desk = Desk::new(Arc::new(Project::from_value(project).expect("a project")));
+        let request = CaptionsRequest::new("talk".to_owned());
+        let made = desk.make_captions(&speech, &request).expect("captions");
+        let desk = after(&desk, &made.plan.ops);
+        let mut items = desk.project().tracks.iter().flat_map(|track| &track.items);
+        let captions = items.find(|item| item.item_type == ItemType::Captions);
+        let id = captions.expect("captions").id.clone();
+        let texts = [("w0".to_owned(), "Cześć.".to_owned())];
+        let plan = desk.translate_captions(&id, "pl", Some("en"), &texts);
+        let desk = after(&desk, &plan.expect("a translation").ops);
+
+        let captions = |languages: &[Option<&str>]| {
+            let plan = desk.show_captions(&id, languages).expect("the languages");
+            let timeline = Timeline::new(after(&desk, &plan.ops).project());
+            let mut found = Outlines::default().at(&timeline, 20.0);
+            found.retain(|it| it.item == id);
+            assert_eq!(found.len(), 1);
+            let middle = found[0].area.x + found[0].area.w / 2.0;
+            let mut places = Places::default();
+            let mut is_on = |y: f64| places.items_at(&timeline, 20.0, (middle, y))[0] == id;
+            let area = found[0].area;
+            let hits = (0..40).filter(|part| is_on(area.y + area.h * f64::from(*part) / 40.0));
+            (area.h, hits.count() as f64 * area.h / 40.0)
+        };
+        let (one, both) = (captions(&[None]), captions(&[None, Some("pl")]));
+        assert!(both.0 > one.0 * 1.5, "{one:?} {both:?}");
+        assert!(both.1 > one.1 * 1.4, "{one:?} {both:?}");
     }
 
     #[test]

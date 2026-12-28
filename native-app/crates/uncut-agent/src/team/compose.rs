@@ -22,7 +22,7 @@ use crate::hosts::on_project;
 use crate::js::head;
 use crate::message::{self, Known, calls, directions, lines, mentions};
 use crate::notes::{self, Note, note_since};
-use crate::permissions::Access;
+use crate::permissions::{Access, NamedFolder};
 use crate::session::codex_items::CodexItems;
 use crate::session::{SessionId, Setup, codex};
 use crate::{claude_skills, models, prompt, refusals};
@@ -56,7 +56,7 @@ impl Team {
             return Err(refusals::project_was_closed());
         }
         if !accepted.is_compact {
-            self.take_named_folders(&accepted.agent, &prepared);
+            self.take_named_folders(&accepted.agent, &prepared.named);
             prepared.plan = self.read_plan();
         }
         let setup = self.setup_of(&accepted, &prepared);
@@ -99,16 +99,12 @@ impl Team {
     }
 
     /// The first tool that needs one of them asks the user for it.
-    fn take_named_folders(&mut self, agent: &str, prepared: &Prepared) {
+    pub(super) fn take_named_folders(&mut self, agent: &str, named: &[NamedFolder]) {
         let Some(member) = self.member_mut(agent) else {
             return;
         };
         let rights = &mut member.rights;
-        for named in prepared
-            .named
-            .iter()
-            .filter(|named| named.problem.is_none())
-        {
+        for named in named.iter().filter(|named| named.problem.is_none()) {
             let is_known =
                 rights.folders.contains(&named.folder) || rights.named.contains(&named.folder);
             if !is_known && rights.named.len() < MOST_NAMED_FOLDERS {

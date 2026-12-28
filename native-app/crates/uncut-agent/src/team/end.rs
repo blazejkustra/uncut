@@ -17,10 +17,13 @@ use crate::cleanup;
 use crate::hosts::{TurnEnd, on_project};
 use crate::message::nudge::{self, Finished};
 use crate::notes::note_since;
-use crate::session::writing::{is_uncuts, settle_items};
+use crate::session::writing::{is_uncuts, settle_items, short_name};
 
 const FOLLOW_THE_PLAN: &str =
     "Change what no longer follows it, then finish. Say in your reply what you changed for it.";
+
+/// A long translation comes in many parts, each an edit.
+const TRANSLATES: &str = "captions_translate";
 
 /// How a turn ended.
 #[derive(Debug)]
@@ -87,6 +90,7 @@ impl Team {
         let Some(member) = self.member_mut(agent) else {
             return false;
         };
+        let aside = member.running_turn().and_then(|it| member.aside_from(it));
         let Some(running) = member.running.take() else {
             return false;
         };
@@ -97,6 +101,7 @@ impl Team {
         }
         let lasted = running.started.elapsed();
         member.change_turn(&running.turn, |turn| {
+            turn.items.truncate(aside.unwrap_or(usize::MAX));
             turn.status = ended.status;
             turn.error = ended.error;
             turn.finished_at = Some(iso_now());
@@ -177,6 +182,12 @@ impl Team {
             return None;
         }
         let done = running.work_done;
+        let is_translation = |edit: &&TurnEdit| {
+            let item = edit.at.and_then(|at| turn.items.get(at));
+            let tool = item.and_then(|item| item.tool.as_deref());
+            tool.is_some_and(|tool| short_name(tool) == TRANSLATES)
+        };
+        let translations = turn.edits.iter().filter(is_translation).count();
         let reminder = nudge::reminder(&Finished {
             access: running.access,
             prompt: &turn.prompt,
@@ -186,9 +197,10 @@ impl Team {
             has_planned: done.has_planned,
             reviews: done.reviews,
             graphic_writes: done.graphic_writes,
-            edits: turn.edits.len(),
+            edits: turn.edits.len() - translations,
         });
         running.is_reminded = reminder.is_some();
+        running.reminded_at = reminder.is_some().then_some(turn.items.len());
         reminder
     }
 

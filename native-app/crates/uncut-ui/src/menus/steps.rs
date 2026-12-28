@@ -130,6 +130,8 @@ pub enum Ask {
     Inspect { shows_checks: bool },
     /// The Inspector shows, with the first words of the component ready to be typed over.
     WriteComponent(Id),
+    /// The Inspector shows, with the translated card at the playhead ready to be typed over.
+    WriteTranslation,
     /// What it is drawn with changed, and the project didn't.
     DrawPicture,
     /// The track's name is typed in its head.

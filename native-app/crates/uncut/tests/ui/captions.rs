@@ -48,7 +48,7 @@ pub fn item(app: &mut App) -> Value {
     app.state()["item"].clone()
 }
 
-fn on_captions(app: &mut App, frame: f64) -> At {
+pub fn on_captions(app: &mut App, frame: f64) -> At {
     let state = app.state();
     let lanes = state["lanes"].as_array().unwrap();
     let has = |lane: &&Value| {
