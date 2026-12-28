@@ -348,22 +348,27 @@ pub fn of_settings(settings: &Settings, cx: &App) -> Value {
     })
 }
 
-/// Something was asked for and isn't here yet.
-pub fn is_waiting(shell: &Shell, cx: &App) -> bool {
+/// What was asked for and isn't here yet.
+pub fn waiting_for(shell: &Shell, cx: &App) -> Vec<&'static str> {
     let models = &shell.models;
-    models.session.read(cx).is_opening_any()
-        || models.stills.read(cx).is_waiting()
-        || models.glimpse.read(cx).is_waiting()
-        || models.imports.read(cx).is_waiting()
-        || models.pictures.read(cx).is_waiting()
-        || models.analyses.read(cx).is_waiting()
-        || models.words.read(cx).is_waiting()
-        || models.sounds.read(cx).is_waiting()
-        || models.finder.read(cx).is_waiting()
-        || models.elements.read(cx).is_reading()
-        || shell.library().read(cx).titles().read(cx).is_waiting(cx)
-        || shell.library().read(cx).effects().read(cx).is_waiting(cx)
-        || models.desk.read(cx).is_moving()
+    let library = shell.library().read(cx);
+    let parts = [
+        ("a project", models.session.read(cx).is_opening_any()),
+        ("stills", models.stills.read(cx).is_waiting()),
+        ("a frame of a media", models.glimpse.read(cx).is_waiting()),
+        ("an import", models.imports.read(cx).is_waiting()),
+        ("thumbnails", models.pictures.read(cx).is_waiting()),
+        ("analyses", models.analyses.read(cx).is_waiting()),
+        ("the transcript", models.words.read(cx).is_waiting()),
+        ("sounds", models.sounds.read(cx).is_waiting()),
+        ("a search", models.finder.read(cx).is_waiting()),
+        ("elements", models.elements.read(cx).is_reading()),
+        ("titles", library.titles().read(cx).is_waiting(cx)),
+        ("effects", library.effects().read(cx).is_waiting(cx)),
+        ("a move", models.desk.read(cx).is_moving()),
+    ];
+    let waiting = parts.into_iter().filter(|(_, is_waiting)| *is_waiting);
+    waiting.map(|(name, _)| name).collect()
 }
 
 pub fn draws(shell: &Shell, cx: &App) -> Value {

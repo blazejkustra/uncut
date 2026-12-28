@@ -213,11 +213,10 @@ impl Shown {
         }
     }
 
-    fn is_waiting(&self, cx: &App) -> bool {
+    fn waiting_for(&self, cx: &App) -> Vec<&'static str> {
         match self {
-            Self::Project(shell) => state::is_waiting(shell.read(cx), cx),
-            Self::Recorder(_) => false,
-            Self::Settings(_) => false,
+            Self::Project(shell) => state::waiting_for(shell.read(cx), cx),
+            Self::Recorder(_) | Self::Settings(_) => Vec::new(),
         }
     }
 
@@ -466,13 +465,18 @@ impl Driven {
         let start = Instant::now();
         let mut quiet = 0;
         while quiet < QUIET_TURNS {
-            if start.elapsed() > LONGEST_WAIT {
-                return Err("The window never came to rest".into());
-            }
             let has_drawn = self.turn(cx).await;
-            let is_waiting = requests::are_on_their_way()
-                || self.see(cx, |shown, _, cx| shown.is_waiting(cx))?;
-            quiet = if has_drawn || is_waiting {
+            let mut waits = requests::on_their_way();
+            waits.extend(self.see(cx, |shown, _, cx| shown.waiting_for(cx))?);
+            if start.elapsed() > LONGEST_WAIT {
+                let what = if waits.is_empty() {
+                    "it draws again and again".to_string()
+                } else {
+                    format!("it waits for {}", waits.join(", "))
+                };
+                return Err(format!("The window never came to rest: {what}"));
+            }
+            quiet = if has_drawn || !waits.is_empty() {
                 0
             } else {
                 quiet + 1
