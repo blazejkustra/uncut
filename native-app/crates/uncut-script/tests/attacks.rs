@@ -9,6 +9,10 @@ use std::time::Duration;
 use common::Desk;
 use rustix::time::{ClockId, clock_gettime};
 
+/// All 2^32 items take minutes. `JSON.stringify` can only be stopped by the memory it fills, after
+/// 1.4 s on a quiet machine and several times that on a busy one.
+const FAR_FROM_ENDLESS: Duration = Duration::from_secs(30);
+
 /// What this thread has worked, so that other programs don't count.
 fn processor_time() -> Duration {
     let time = clock_gettime(ClockId::ThreadCPUTime);
@@ -253,7 +257,11 @@ fn endless_work_is_stopped() {
         let started = processor_time();
         let message = desk.refusal(&format!("{sparse} {body}"));
         assert!(
-            processor_time() - started < Duration::from_secs(3),
+            message.contains(stopped) || message.contains("more than 5000000 items"),
+            "{body}: {message}"
+        );
+        assert!(
+            processor_time() - started < FAR_FROM_ENDLESS,
             "{body}: {message}"
         );
     }
