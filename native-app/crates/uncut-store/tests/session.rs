@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use common::{Place, title};
 use serde_json::{Value, json};
-use uncut_store::history::RowKind;
-use uncut_store::session::{AgentEdit, Edit, RefusalKind, SessionError};
+use uncut_store::history::{DEFAULT_AGENT_ID, RowKind};
+use uncut_store::session::{AgentEdit, Edit, OwnEdits, RefusalKind, SessionError, StepRefusal};
 use uncut_store::{EditingSession, Loaded};
 
 const TURN: &str = "turn-1";
@@ -136,6 +136,46 @@ fn one_edit_of_a_turn_is_taken_out_and_stays_out_after_a_restart() {
     session.undo().unwrap();
     assert_eq!(texts(&session), ["1", "2"]);
     assert!(session.undone_edits().is_empty());
+}
+
+#[test]
+fn an_agent_takes_back_only_its_own_edits_one_at_a_time() {
+    let place = Place::new();
+    let mut session = new_session(&place);
+    session.edit(&Edit::new(insert("one", 0))).unwrap();
+    session.edit(&by_agent(insert("two", 30))).unwrap();
+    session.edit(&by_agent(insert("three", 60))).unwrap();
+    let mut own = OwnEdits {
+        agent: DEFAULT_AGENT_ID.to_owned(),
+        turns: [TURN.to_owned()].into(),
+        known_to: 0,
+    };
+    let undone = session.undo_own(&own, TURN).unwrap();
+    assert!(undone.edit.contains("three"), "{}", undone.edit);
+    session.undo_own(&own, TURN).unwrap();
+    assert_eq!(texts(&session), ["one"]);
+    let more = session.undo_own(&own, TURN);
+    assert!(matches!(more, Err(StepRefusal::Nothing)));
+    drop(session);
+
+    let mut session = open(&place);
+    session.redo_own(&own, TURN).unwrap();
+    session.redo_own(&own, TURN).unwrap();
+    assert_eq!(texts(&session), ["one", "two", "three"]);
+    let more = session.redo_own(&own, TURN);
+    assert!(matches!(more, Err(StepRefusal::Nothing)));
+    session.undo().unwrap();
+    assert_eq!(texts(&session), ["one", "two"]);
+    let of_user = session.undo_own(&own, TURN);
+    assert!(matches!(of_user, Err(StepRefusal::OfOthers(_))));
+
+    session.edit(&by_agent(insert("four", 90))).unwrap();
+    own.turns.clear();
+    let of_another_program = session.undo_own(&own, TURN);
+    assert!(matches!(of_another_program, Err(StepRefusal::OfOthers(_))));
+    own.known_to = session.revision();
+    session.undo_own(&own, TURN).unwrap();
+    assert_eq!(texts(&session), ["one", "two"]);
 }
 
 #[test]

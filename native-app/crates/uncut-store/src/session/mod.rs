@@ -3,6 +3,7 @@
 
 mod authors;
 mod edit;
+mod own_steps;
 mod refusal;
 mod storage;
 mod unlogged;
@@ -15,6 +16,7 @@ use uncut_core::links::legacy_link_ops;
 use uncut_model::{JsonField, Modules, Problem, Project, validate_project};
 
 pub use edit::{AgentEdit, Edit};
+pub use own_steps::{OwnEdits, OwnStep, StepRefusal};
 pub use refusal::{EditRefusal, RefusalKind, SessionError};
 pub use storage::Storage;
 pub use unlogged::{StepNote, UnloggedChange};
@@ -361,13 +363,18 @@ impl<S: Storage> EditingSession<S> {
     /// Takes back one edit and keeps the later ones, as one step of undo. Refused when a later edit
     /// builds on it.
     pub fn undo_edit(&mut self, revision: i64, label: &str) -> Result<Snapshot, SessionError> {
+        self.take_out(revision, self.new_row(RowKind::UndoTurn, label))
+    }
+
+    fn take_out(&mut self, revision: i64, row: NewRow) -> Result<Snapshot, SessionError> {
         let (initial, log) = (&self.initial, &self.log);
         let (project, log) = undo_edit(initial, &self.project, log, revision, &self.modules)
             .map_err(EditRefusal::of_undone_turn)?;
         self.require_valid(&project, "Undoing the edit would make the project invalid")?;
+        let label = row.label.clone();
         let row = NewRow {
             undo_turn: Some(one_edit(revision)),
-            ..self.new_row(RowKind::UndoTurn, label)
+            ..row
         };
         let cursor = self.next_step();
         self.commit(Next {
@@ -376,7 +383,7 @@ impl<S: Storage> EditingSession<S> {
             row,
             cursor,
         })?;
-        self.finish_turn(label);
+        self.finish_turn(&label);
         Ok(self.snapshot())
     }
 

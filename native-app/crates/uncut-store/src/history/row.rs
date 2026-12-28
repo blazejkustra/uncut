@@ -118,7 +118,7 @@ pub fn one_edit(revision: i64) -> String {
 
 impl Row {
     /// The revision of the edit that this row took back alone.
-    pub(super) fn undone_edit(&self) -> Option<i64> {
+    pub(crate) fn undone_edit(&self) -> Option<i64> {
         let undone = self.undo_turn.as_ref()?;
         undone.strip_prefix(ONE_EDIT)?.parse().ok()
     }
