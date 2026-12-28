@@ -113,7 +113,7 @@ impl Note {
 impl Drop for Note {
     fn drop(&mut self) {
         if fs::read_to_string(&self.path).is_ok_and(|text| text == self.text) {
-            remove_if_same(&self.path, &self.text);
+            remove_if_same(&self.path, Some(&self.text));
         }
     }
 }

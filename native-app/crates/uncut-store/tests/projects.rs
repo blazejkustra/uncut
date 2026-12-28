@@ -3,6 +3,7 @@ mod common;
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
+use std::process::Command;
 
 use common::{Place, renamed};
 use serde_json::Value;
@@ -257,6 +258,33 @@ fn one_opener_at_a_time() {
     assert!(place.projects.open(&folder).is_err());
     drop(editor);
     assert!(place.projects.open(&folder).is_ok());
+}
+
+#[test]
+fn a_project_that_is_replaced_while_it_is_open_has_one_owner() {
+    let place = Place::new();
+    let mut before = place.create("Film");
+    before.add_title("a");
+    let [folder, backup] = ["Film", "Backup"].map(|name| place.folder(name));
+    let copied = Command::new("cp")
+        .arg("-R")
+        .args([&folder, &backup])
+        .status();
+    assert!(copied.unwrap().success());
+    fs::remove_dir_all(&folder).unwrap();
+    fs::rename(&backup, &folder).unwrap();
+
+    let mut now = place.open("Film");
+    let late = before.save(renamed(before.0.project(), "Late"), "Rename");
+    assert_eq!(late.unwrap_err().reason, Reason::OpenElsewhere);
+    now.add_title("b");
+    drop(before);
+    assert!(place.projects.open(&folder).is_err());
+
+    fs::remove_dir_all(folder.join(".cache")).unwrap();
+    now.add_title("c");
+    assert!(place.projects.open(&folder).is_err());
+    assert_eq!(now.titles(), ["a", "b", "c"]);
 }
 
 #[test]

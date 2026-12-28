@@ -1,20 +1,22 @@
+use std::collections::BTreeSet;
 #[cfg(target_os = "macos")]
 use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, Write};
 #[cfg(not(target_os = "macos"))]
 use std::os::fd::AsRawFd;
 #[cfg(target_os = "macos")]
 use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use rustix::io::Errno;
-use rustix::process::{Pid, test_kill_process};
+use rustix::process::{Pid, geteuid, test_kill_process};
 use serde_json::{Value, json};
 use uncut_model::FolderId;
 use uuid::Uuid;
@@ -26,14 +28,46 @@ const LONG_HOLD: Duration = Duration::from_secs(10);
 /// The owner of a lock without a readable owner died while writing it.
 const UNREADABLE: Duration = Duration::from_secs(1);
 
+/// The first process of the computer. It is as old as the last start.
+const FIRST: u32 = 1;
+/// Another user of this computer sees whose lock it is too.
+const MODE: u32 = 0o644;
+
 static ASIDE: AtomicU64 = AtomicU64::new(0);
+/// The texts of the locks that this process holds or is about to take. A lock with its number and
+/// another text came back with a backup, or is of an earlier process.
+static OWN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+#[derive(Debug)]
+struct Owner {
+    text: String,
+}
+
+impl Owner {
+    fn new(folder: Option<&Path>, gives_way: bool) -> Self {
+        let text = owner_text(folder, gives_way);
+        Self::all().insert(text.clone());
+        Self { text }
+    }
+
+    fn all() -> MutexGuard<'static, BTreeSet<String>> {
+        OWN.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Drop for Owner {
+    fn drop(&mut self) {
+        Self::all().remove(&self.text);
+    }
+}
 
 /// `<file>.lock`, which every process that shares the file respects. It names its owner's process,
 /// and is removed when dropped, unless someone else holds it by then.
 #[derive(Debug)]
 pub struct FileLock {
-    path: PathBuf,
-    text: String,
+    file: PathBuf,
+    owner: Owner,
+    gives_way: bool,
     /// Leads to the lock when its folder was renamed.
     folder: Option<File>,
 }
@@ -51,26 +85,34 @@ impl FileLock {
         let folder = parent_of(&path)?;
         fs::create_dir_all(folder)?;
         let here = FolderId::of(folder)?;
-        let text = owner_text(Some(&fs::canonicalize(folder)?), gives_way);
         let own_folder = File::open(folder)?;
-        let taken = |text| Self {
-            path: path.clone(),
-            text,
+        let lock = Self {
+            file: file.to_path_buf(),
+            owner: Owner::new(Some(&fs::canonicalize(folder)?), gives_way),
+            gives_way,
             folder: Some(own_folder),
         };
-        if create(&path, &text)? {
-            return Ok(Some(taken(text)));
+        if create(&path, &lock.owner.text)? {
+            return Ok(Some(lock));
         }
-        if let Some(held) = Held::read(&path) {
-            if !held.is_of(here) {
-                remove_if_same(&path, &held.text);
-            } else if held.is_stale() {
-                break_stale(&path)?;
-            } else {
-                return Ok(None);
+        break_lock(&path, |held| !held.is_of(here) || held.is_stale())?;
+        Ok(create(&path, &lock.owner.text)?.then_some(lock))
+    }
+
+    /// Takes the lock again when its file went away. False when somebody else has it by now.
+    pub(crate) fn hold_on(&mut self) -> bool {
+        let there = fs::read_to_string(lock_path(&self.file)).ok();
+        if there.as_ref() == Some(&self.owner.text) {
+            return true;
+        }
+        match Self::try_take_to_lend(&self.file, self.gives_way) {
+            Ok(Some(lock)) => {
+                *self = lock;
+                true
             }
+            Ok(None) => false,
+            Err(_) => true,
         }
-        Ok(create(&path, &text)?.then(|| taken(text)))
     }
 
     /// Takes the lock, waiting for a living owner. None after 10 seconds, or where no lock can be
@@ -81,23 +123,24 @@ impl FileLock {
 
     fn wait_for(file: &Path, patience: Duration) -> io::Result<Option<Self>> {
         let path = lock_path(file);
-        let text = owner_text(None, false);
+        let lock = Self {
+            file: file.to_path_buf(),
+            owner: Owner::new(None, false),
+            gives_way: false,
+            folder: None,
+        };
         let started = Instant::now();
         fs::create_dir_all(parent_of(&path)?)?;
-        while !create(&path, &text)? {
+        while !create(&path, &lock.owner.text)? {
             if started.elapsed() >= patience {
                 return Ok(None);
             }
             match Held::read(&path) {
-                Some(held) if held.is_stale() => break_stale(&path)?,
+                Some(held) if held.is_stale() => break_lock(&path, Held::is_stale)?,
                 _ => thread::sleep(POLL),
             }
         }
-        Ok(Some(Self {
-            path,
-            text,
-            folder: None,
-        }))
+        Ok(Some(lock))
     }
 
     /// The living process that holds the file's lock.
@@ -106,34 +149,43 @@ impl FileLock {
     }
 
     pub(crate) fn held(file: &Path) -> Option<Held> {
-        Held::read(&lock_path(file)).filter(|held| !held.is_stale())
+        let path = lock_path(file);
+        let here = FolderId::of(path.parent()?).ok()?;
+        Held::read(&path).filter(|held| held.is_of(here) && !held.is_stale())
     }
 }
 
 impl Drop for FileLock {
     fn drop(&mut self) {
         let folder = self.folder.as_ref().and_then(path_now);
-        let name = self.path.file_name().unwrap_or_default();
+        let known = lock_path(&self.file);
+        let name = known.file_name().unwrap_or_default();
         let path = folder.map(|folder| folder.join(name));
-        remove_if_same(path.as_ref().unwrap_or(&self.path), &self.text);
+        remove_if_same(path.as_ref().unwrap_or(&known), Some(&self.owner.text));
     }
 }
 
 pub(crate) struct Held {
-    text: String,
+    /// None when it isn't for this user to read.
+    text: Option<String>,
     pub pid: Option<u32>,
     folder: Option<PathBuf>,
     /// Older versions and the TypeScript app don't write it.
-    folder_id: Option<String>,
+    folder_id: Option<FolderId>,
     gives_way: bool,
     made: SystemTime,
 }
 
 impl Held {
     pub fn read(path: &Path) -> Option<Self> {
-        let text = fs::read_to_string(path).ok()?;
+        let text = match fs::read_to_string(path) {
+            Ok(text) => Some(text),
+            Err(error) if error.kind() == ErrorKind::PermissionDenied => read_own(path),
+            Err(_) => return None,
+        };
         let made = fs::metadata(path).ok()?.modified().ok()?;
-        let owner: Value = serde_json::from_str(&text).unwrap_or_default();
+        let owner = text.as_ref().map(|text| serde_json::from_str(text));
+        let owner: Value = owner.and_then(Result::ok).unwrap_or_default();
         let pid = if owner.is_number() {
             &owner
         } else {
@@ -145,7 +197,7 @@ impl Held {
                 .and_then(|pid| u32::try_from(pid).ok())
                 .filter(|pid| *pid > 0),
             folder: owner["folder"].as_str().map(PathBuf::from),
-            folder_id: owner["folderId"].as_str().map(str::to_string),
+            folder_id: owner["folderId"].as_str().and_then(FolderId::parse),
             gives_way: owner["givesWay"] == true,
             text,
             made,
@@ -157,8 +209,10 @@ impl Held {
         let Some(folder) = &self.folder else {
             return true;
         };
-        if self.folder_id == Some(here.to_string()) {
-            return true;
+        match self.folder_id {
+            Some(own) if own == here => return true,
+            Some(own) if own.is_beside(here) => return false,
+            _ => {}
         }
         match FolderId::of(folder) {
             Ok(there) => there == here,
@@ -177,14 +231,29 @@ impl Held {
 
     pub fn is_stale(&self) -> bool {
         let age = self.age();
+        let Some(text) = &self.text else {
+            return started_after(FIRST, self.made);
+        };
         let Some(pid) = self.pid else {
             return age > UNREADABLE;
         };
+        if pid == std::process::id() {
+            return !Owner::all().contains(text);
+        }
         if !is_alive(pid) {
             return true;
         }
         age >= LONG_HOLD && started_after(pid, self.made)
     }
+}
+
+/// A file of this user that says nobody may read it.
+fn read_own(path: &Path) -> Option<String> {
+    let owner = fs::metadata(path).ok()?.uid();
+    if owner == geteuid().as_raw() {
+        fs::set_permissions(path, Permissions::from_mode(MODE)).ok()?;
+    }
+    fs::read_to_string(path).ok()
 }
 
 fn is_alive(pid: u32) -> bool {
@@ -266,7 +335,7 @@ fn create(path: &Path, text: &str) -> io::Result<bool> {
     let file = OpenOptions::new()
         .write(true)
         .create_new(true)
-        .mode(0o600)
+        .mode(MODE)
         .open(path);
     match file {
         Ok(mut file) => file.write_all(text.as_bytes()).map(|()| true),
@@ -276,7 +345,11 @@ fn create(path: &Path, text: &str) -> io::Result<bool> {
 }
 
 /// Removes a file that still holds the text. One that changed in the meantime is put back.
-pub(crate) fn remove_if_same(path: &Path, text: &str) {
+pub(crate) fn remove_if_same(path: &Path, text: Option<&str>) {
+    let is_same = |path: &Path| fs::read_to_string(path).ok().as_deref() == text;
+    if !is_same(path) {
+        return;
+    }
     let mut aside = path.as_os_str().to_os_string();
     let turn = ASIDE.fetch_add(1, Ordering::Relaxed) + 1;
     aside.push(format!(".aside-{}-{turn}", std::process::id()));
@@ -284,31 +357,31 @@ pub(crate) fn remove_if_same(path: &Path, text: &str) {
     if fs::rename(path, &aside).is_err() {
         return;
     }
-    if fs::read_to_string(&aside).ok().as_deref() != Some(text) {
+    if !is_same(&aside) {
         let _ = fs::hard_link(&aside, path);
     }
     let _ = fs::remove_file(&aside);
 }
 
-/// Removes a stale lock. One process breaks at a time and judges the lock again, so that two
-/// waiting processes never both take it.
-fn break_stale(lock: &Path) -> io::Result<()> {
+/// Removes a lock that holds nothing. One process breaks at a time and judges the lock again, so
+/// that two waiting processes never both take it.
+fn break_lock(lock: &Path, holds_nothing: impl Fn(&Held) -> bool) -> io::Result<()> {
     let mut guard = lock.as_os_str().to_os_string();
     guard.push(".break");
     let guard = PathBuf::from(guard);
-    let text = owner_text(None, false);
-    if create(&guard, &text)? {
-        remove_if_stale(lock);
-        remove_if_same(&guard, &text);
+    let owner = Owner::new(None, false);
+    if create(&guard, &owner.text)? {
+        remove_if(lock, holds_nothing);
+        remove_if_same(&guard, Some(&owner.text));
     } else {
-        remove_if_stale(&guard);
+        remove_if(&guard, Held::is_stale);
     }
     Ok(())
 }
 
-fn remove_if_stale(path: &Path) {
-    if let Some(held) = Held::read(path).filter(Held::is_stale) {
-        remove_if_same(path, &held.text);
+fn remove_if(path: &Path, holds_nothing: impl Fn(&Held) -> bool) {
+    if let Some(held) = Held::read(path).filter(holds_nothing) {
+        remove_if_same(path, held.text.as_deref());
     }
 }
 
@@ -423,6 +496,44 @@ mod tests {
         let of_older_version = json!({ "pid": 1, "token": "older", "folder": folder });
         fs::write(renamed.join("open.lock"), of_older_version.to_string()).unwrap();
         assert!(FileLock::try_take(&renamed.join("open")).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_lock_that_came_back_from_a_backup_holds_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("open");
+        let lock = FileLock::try_take(&file).unwrap().unwrap();
+        let of_this_process = fs::read_to_string(lock_path(&file)).unwrap();
+        drop(lock);
+        fs::write(lock_path(&file), of_this_process).unwrap();
+        drop(FileLock::try_take(&file).unwrap().unwrap());
+
+        let here = FolderId::of(folder.path()).unwrap().to_string();
+        let (device, inode) = here.split_once(':').unwrap();
+        let of_another = |id: String| {
+            let lock =
+                json!({ "pid": 1, "token": "init", "folder": folder.path(), "folderId": id });
+            fs::write(lock_path(&file), lock.to_string()).unwrap();
+            FileLock::try_take(&file).unwrap()
+        };
+        assert!(of_another(format!("{device}:{inode}")).is_none());
+        assert!(of_another(format!("{device}9:{inode}")).is_none());
+        assert!(of_another(format!("{device}:{inode}9")).is_some());
+    }
+
+    #[test]
+    fn a_lock_that_nobody_here_can_read_holds_while_its_owner_may_live() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("open");
+        let close = |text: &str| {
+            fs::write(lock_path(&file), text).unwrap();
+            fs::set_permissions(lock_path(&file), Permissions::from_mode(0)).unwrap();
+        };
+        close(r#"{"pid":1,"token":"init"}"#);
+        assert!(FileLock::try_take(&file).unwrap().is_none());
+        fs::remove_file(lock_path(&file)).unwrap();
+        close(DEAD);
+        assert!(FileLock::try_take(&file).unwrap().is_some());
     }
 
     #[cfg(target_os = "macos")]

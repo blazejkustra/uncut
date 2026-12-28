@@ -18,6 +18,20 @@ impl FolderId {
             inode: found.ino(),
         })
     }
+
+    /// As it is written out.
+    pub fn parse(text: &str) -> Option<Self> {
+        let (device, inode) = text.split_once(':')?;
+        Some(Self {
+            device: device.parse().ok()?,
+            inode: inode.parse().ok()?,
+        })
+    }
+
+    /// Whether they are two folders of one disk. A disk that comes back can have another number.
+    pub fn is_beside(self, other: Self) -> bool {
+        self.device == other.device && self.inode != other.inode
+    }
 }
 
 impl fmt::Display for FolderId {

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use uncut_compat::json;
-use uncut_model::{FileWriter, JsonField, Modules, Project};
+use uncut_model::{FileWriter, FolderId, JsonField, Modules, Project};
 
 use crate::clock::iso_now;
 use crate::error::{ProjectError, Reason};
@@ -17,6 +17,7 @@ use crate::recovery::replace_broken;
 
 const OUTSIDE_LABEL: &str = "Changed outside Uncut";
 const OUTSIDE_STOP: &str = "Undo stops at the change made to project.json outside Uncut, so it isn't lost by accident. To go back further, pick an earlier version in History.";
+const LOST: &str = "This project was replaced, or opened by another program, while it was open here, so nothing was saved. Close it and open it again.";
 const COMPACTED_STOP: &str = "Older steps aren't kept: History keeps the last 1000 changes.";
 
 /// How `project.json` last came from the disk. An agent that read the project before has to read
@@ -77,10 +78,12 @@ pub struct HistoryEntry {
 pub struct OpenProject {
     projects: Projects,
     folder: PathBuf,
+    /// Of the folder as it was opened. Another one can be in its place by now.
+    folder_id: Option<FolderId>,
     contents: Contents,
     writer: FileWriter,
     history: History,
-    _lock: Option<FileLock>,
+    lock: Option<FileLock>,
 }
 
 #[derive(Debug)]
@@ -120,11 +123,12 @@ impl OpenProject {
         }
         let open = Self {
             projects,
+            folder_id: FolderId::of(&folder).ok(),
             folder,
             contents,
             writer: FileWriter::default(),
             history,
-            _lock: lock,
+            lock,
         };
         if is_new || !open.projects.gives_way() {
             open.projects
@@ -255,6 +259,9 @@ impl OpenProject {
         row: &NewRow,
         cursor: Cursor,
     ) -> Result<(), ProjectError> {
+        if !self.is_still_held() {
+            return Err(ProjectError::new(Reason::OpenElsewhere, LOST).at(&self.folder));
+        }
         if self.is_changed_on_disk() {
             let message = "project.json was changed outside Uncut; reload it before editing";
             return Err(ProjectError::new(Reason::ChangedOnDisk, message).at(&self.folder));
@@ -276,6 +283,15 @@ impl OpenProject {
         PendingRow::remove(&self.folder);
         self.after_change(is_renamed);
         Ok(())
+    }
+
+    /// Whether the folder is the one that was opened and nobody else took it over.
+    fn is_still_held(&mut self) -> bool {
+        let Ok(now) = FolderId::of(&self.folder) else {
+            return true;
+        };
+        let is_replaced = self.folder_id.is_some_and(|opened| opened.is_beside(now));
+        !is_replaced && self.lock.as_mut().is_none_or(FileLock::hold_on)
     }
 
     /// Leaves word of a revision that is about to be saved, so that a crash halfway doesn't lose its
