@@ -1,10 +1,13 @@
 use std::collections::HashMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Value, json};
+use uncut_core::plan::{NewSize, resize_copy};
+use uncut_engine::Outlines;
 use uncut_media::Cancel;
-use uncut_model::{Media, Project};
+use uncut_model::{JsonField, Media, Project};
 use uncut_protocol::{
     BrokenProject, GoodVersion, HistoryState, PastProject, ProjectSnapshot, Refusal,
 };
@@ -197,6 +200,37 @@ impl Desk {
         let open = opened(&mut self.open)?;
         let copy = self.projects.copy(open.session.storage(), format);
         Ok(self.begin(EditingSession::new(copy.map_err(refusals::of_project)?)))
+    }
+
+    /// The same beside the open project, which stays open, with everything fitted to the shape.
+    pub fn copy_beside(
+        &mut self,
+        opening: u64,
+        label: String,
+        size: NewSize,
+    ) -> Result<PathBuf, Refusal> {
+        let open = self.open.as_ref().filter(|open| open.id == opening);
+        let open = open.ok_or_else(refusals::project_was_closed)?;
+        let format = CopyFormat {
+            label,
+            width: size.width,
+            height: size.height,
+        };
+        let copy = self.projects.copy(open.session.storage(), &format);
+        let mut copy = EditingSession::new(copy.map_err(refusals::of_project)?);
+        let folder = copy.storage().folder().to_path_buf();
+        let plan = resize_copy(copy.project(), size, &mut Outlines::default());
+        let edit = Edit {
+            summary: Some(plan.summary),
+            ..Edit::new(plan.ops.iter().map(JsonField::to_value).collect())
+        };
+        if let Err(error) = copy.edit(&edit) {
+            drop(copy);
+            self.projects.recents().forget(&folder);
+            let _ = fs::remove_dir_all(&folder);
+            return Err(refusals::of_session(error));
+        }
+        Ok(folder)
     }
 
     /// Renames a project whether or not it is open.

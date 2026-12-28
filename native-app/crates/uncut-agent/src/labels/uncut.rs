@@ -19,6 +19,11 @@ pub(super) fn label(tool: &str, input: Input<'_>) -> Option<String> {
             None => "Planned an edit".into(),
         },
         "timeline_edit" => summary_or("Edited the timeline"),
+        "format_change" => match (format(input), input.text("where")) {
+            (Some(format), Some("copy")) => format!("Made a {format} copy"),
+            (Some(format), _) => format!("Made the film {format}"),
+            _ => "Changed the film's format".into(),
+        },
         "modules_list" => match input.text("kind") {
             Some(kind) => format!("Checked the {kind} modules"),
             None => "Checked the installed modules".into(),
@@ -156,6 +161,11 @@ pub(super) fn doing(tool: &str, input: Input<'_>) -> Option<String> {
             Some(summary) => format!("Editing the timeline: {summary}"),
             None => "Editing the timeline".into(),
         },
+        "format_change" => match (format(input), input.text("where")) {
+            (Some(format), Some("copy")) => format!("Making a {format} copy"),
+            (Some(format), _) => format!("Fitting the film to {format}"),
+            _ => "Changing the film's format".into(),
+        },
         "graphic_elements" => "Reading the graphic's elements".into(),
         "graphic_element_edit" => "Editing the graphic's elements".into(),
         "graphic_write" => match (input.text("from"), input.words("name")) {
@@ -169,6 +179,10 @@ pub(super) fn doing(tool: &str, input: Input<'_>) -> Option<String> {
         },
         _ => return None,
     })
+}
+
+fn format(input: Input<'_>) -> Option<String> {
+    crate::tools::format_of(input.0.as_object()?)
 }
 
 fn short_name(path: &str) -> String {

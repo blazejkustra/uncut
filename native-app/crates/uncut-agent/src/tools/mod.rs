@@ -18,6 +18,7 @@ mod edit;
 mod export;
 mod export_place;
 mod footage;
+mod format;
 mod frames;
 mod gate;
 mod generate;
@@ -60,6 +61,7 @@ use serde_json::{Map, Value};
 
 pub use answer::{ToolAnswer, ToolPart};
 pub use docs::graphics_guide;
+pub(crate) use format::label_of as format_of;
 pub(crate) use gate::{Gate, gate};
 pub(crate) use made::{Edited, Editor, Making, Others};
 pub use show::Shown;
@@ -97,6 +99,7 @@ macro_rules! tool {
 const TOOLS: &[Tool] = &[
     tool!("project_read", project::read),
     tool!("timeline_edit", edit::edit),
+    tool!("format_change", format::change),
     tool!("modules_list", modules::list),
     tool!("shader_write", modules::write_shader),
     tool!("project_check", check::check),

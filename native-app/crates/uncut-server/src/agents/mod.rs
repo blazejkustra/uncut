@@ -3,6 +3,7 @@
 mod client;
 mod desk;
 pub(crate) mod download;
+mod formats;
 mod media;
 mod module_rows;
 mod shaders;
@@ -96,6 +97,7 @@ impl AgentDesk {
             generators: Some(client.clone()),
             media: Some(client.clone()),
             exports: Some(client.clone()),
+            formats: Some(client.clone()),
             skills: Some(client.clone()),
             workshop: Some(shop.clone()),
             turn_ended: Some(turn_ended),

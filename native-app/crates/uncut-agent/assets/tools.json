@@ -1355,6 +1355,50 @@
   }
  },
  {
+  "name": "format_change",
+  "description": "Give the whole film another shape, as the user's New format does: the canvas changes, what filled it still fills it, and texts, components and pictures get a place and size that read as well there; captions, nested sequences and keys go along. where \"here\" changes this project, as one undo step: use it when the user wants this film in that shape (\"make this vertical\"). where \"copy\" makes another project beside this one and leaves this one alone: use it when they want a version besides it (\"a square version too\", \"also for Reels\"); the user opens the copy. When neither is clear, use \"here\". One call does all of it: don't set the canvas with timeline_edit and don't move items by hand for it. keepPlaces true changes the canvas alone: only when the user says nothing may move. Look at the result with render_frames or contact_sheet and mend only what looks wrong.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "where"
+   ],
+   "properties": {
+    "where": {
+     "enum": [
+      "here",
+      "copy"
+     ],
+     "description": "here: this project. copy: another version beside it."
+    },
+    "format": {
+     "enum": [
+      "9:16",
+      "1:1",
+      "4:5",
+      "16:9"
+     ],
+     "description": "1080x1920, 1080x1080, 1080x1350 or 1920x1080."
+    },
+    "width": {
+     "type": "integer",
+     "minimum": 16,
+     "maximum": 8192,
+     "description": "Another size instead of format, in even pixels, with height."
+    },
+    "height": {
+     "type": "integer",
+     "minimum": 16,
+     "maximum": 8192
+    },
+    "keepPlaces": {
+     "type": "boolean",
+     "description": "true: only the canvas changes and every item stays where it is."
+    }
+   }
+  }
+ },
+ {
   "name": "modules_list",
   "description": "Installed modules (transitions, text styles, components, effects, audio processors…). Without arguments: every module's id and purpose by kind, and the plugins. kind: that kind's modules whole, with their params schema (components also their placement: default size, devices' screens; text styles their look; transitions their frame limits); showsInPreview says whether the preview draws (or plays) a module as the export does. ids: just those modules, whole.",
   "inputSchema": {

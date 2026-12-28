@@ -5,6 +5,8 @@ use uncut_core::words::{announce_op, describe_op};
 use uncut_model::{JsonField, Op, Project};
 
 use super::Arguments;
+use super::arguments::text;
+use super::format::label_of;
 use crate::js::head;
 use crate::message::lines::BIG_EDIT_OPS;
 use crate::permissions::Access;
@@ -66,8 +68,8 @@ fn is_dry_run(tool: &str, arguments: &Arguments) -> bool {
     tool == "timeline_edit" && arguments.get("dryRun") == Some(&Value::Bool(true))
 }
 
-/// Cuts by transcript, and edits that remove something, change the project's settings or have many
-/// ops.
+/// Another shape of the film, cuts by transcript, and edits that remove something, change the
+/// project's settings or have many ops.
 pub(crate) fn big_change(
     tool: &str,
     arguments: &Arguments,
@@ -76,11 +78,18 @@ pub(crate) fn big_change(
     if arguments.get("dryRun") == Some(&Value::Bool(true)) {
         return None;
     }
+    if tool == "format_change" {
+        let is_here = text(arguments, "where") == Some("here");
+        let format = label_of(arguments).filter(|_| is_here)?;
+        return Some(BigChange {
+            text: format!("Fit the whole film to {format}"),
+            lines: Vec::new(),
+        });
+    }
     if tool == "transcript_edit" {
         let arguments = Value::Object(arguments.clone());
-        let text = crate::labels::done(tool, &arguments, Default::default());
         return Some(BigChange {
-            text,
+            text: crate::labels::done(tool, &arguments, Default::default()),
             lines: Vec::new(),
         });
     }
@@ -164,5 +173,21 @@ mod tests {
         assert!(is_big(Value::Array(vec![small.clone(); BIG_EDIT_OPS + 1])));
         assert!(is_big(json!([small, { "op": "delete_item", "item": "a" }])));
         assert!(is_big(json!([{ "op": "update_project", "set": {} }])));
+    }
+
+    #[test]
+    fn another_shape_is_asked_about_unless_it_is_a_copy() {
+        let project = Project::from_value(json!({
+            "format": "uncut/0", "name": "A", "canvas": { "width": 1920, "height": 1080, "fps": 30 },
+            "media": [], "tracks": [],
+        }));
+        let project = project.unwrap();
+        let asked = |to: &str| {
+            let arguments = json!({ "format": "9:16", "where": to });
+            let change = big_change("format_change", arguments.as_object().unwrap(), &project);
+            change.map(|change| change.text)
+        };
+        assert_eq!(asked("here").as_deref(), Some("Fit the whole film to 9:16"));
+        assert_eq!(asked("copy"), None);
     }
 }

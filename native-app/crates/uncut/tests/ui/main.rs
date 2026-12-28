@@ -52,6 +52,7 @@ mod real;
 mod recording;
 mod remembered;
 mod remote;
+mod reshaping;
 mod sections;
 mod settings;
 mod shell;

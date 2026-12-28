@@ -8,7 +8,7 @@ use crate::controls::choose;
 use crate::inspector::flip;
 use crate::real::Place;
 
-fn read(path: &std::path::Path) -> Value {
+pub fn read(path: &std::path::Path) -> Value {
     serde_json::from_str(&fs::read_to_string(path.join("project.json")).unwrap()).unwrap()
 }
 

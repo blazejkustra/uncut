@@ -1,6 +1,7 @@
 //! What the agents need of the rest of Uncut. The service layer has it, tests give their own.
 
 mod exports;
+mod formats;
 mod frames;
 mod generate;
 mod graphics;
@@ -18,6 +19,7 @@ use uncut_protocol::agent::TurnStatus;
 use uncut_store::EditingSession;
 
 pub use exports::*;
+pub use formats::*;
 pub use frames::*;
 pub use generate::*;
 pub use graphics::*;
@@ -76,6 +78,7 @@ pub struct Hosts {
     pub generators: Option<Arc<dyn Generators>>,
     pub media: Option<Arc<dyn MediaDesk>>,
     pub exports: Option<Arc<dyn ExportDesk>>,
+    pub formats: Option<Arc<dyn Formats>>,
     pub skills: Option<Arc<dyn InstalledSkills>>,
     pub workshop: Option<Arc<dyn Workshop>>,
     /// Hears of each turn that is over.
@@ -106,6 +109,7 @@ impl Hosts {
             generators: None,
             media: None,
             exports: None,
+            formats: None,
             skills: None,
             workshop: None,
             turn_ended: None,
