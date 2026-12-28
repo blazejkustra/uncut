@@ -181,7 +181,7 @@ impl ExportSheet {
             .map(|tile| {
                 let frame = self.film.end * (tile as f64 + 0.5) / TILES as f64;
                 let picture = self.frame_at(frame.floor(), HEIGHT, cx);
-                let tile = div().w(px(width)).h(px(HEIGHT)).bg(theme::RAISED);
+                let tile = div().flex().w(px(width)).h(px(HEIGHT)).bg(theme::RAISED);
                 tile.children(picture.map(|picture| {
                     img(picture)
                         .w(px(width))

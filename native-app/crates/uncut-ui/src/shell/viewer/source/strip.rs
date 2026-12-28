@@ -228,7 +228,7 @@ impl SourceBar {
                 .collect()
         });
         let tiles = pictures.into_iter().map(|picture| {
-            let tile = div().flex_1().min_w_0().h_full().overflow_hidden();
+            let tile = div().flex().flex_1().min_w_0().h_full().overflow_hidden();
             tile.children(
                 picture.map(|picture| img(picture).size_full().object_fit(ObjectFit::Cover)),
             )

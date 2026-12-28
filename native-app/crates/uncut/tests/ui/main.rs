@@ -25,6 +25,7 @@ mod finding;
 mod first_start;
 mod following;
 mod formats;
+mod framed;
 mod holds;
 mod inside;
 mod inspector;

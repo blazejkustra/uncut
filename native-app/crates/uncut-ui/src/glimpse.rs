@@ -234,6 +234,7 @@ impl Render for Glimpse {
             .aria_label(SharedString::from(format!("{} at {at}", moment.media.name)))
             .absolute()
             .inset_0()
+            .flex()
             .p(px(INSET))
             .bg(theme::STAGE)
             .child(

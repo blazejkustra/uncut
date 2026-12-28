@@ -129,7 +129,7 @@ impl Place {
         self.on_the_timeline(&clip)
     }
 
-    fn on_the_timeline(&self, clip: &Path) -> App {
+    pub fn on_the_timeline(&self, clip: &Path) -> App {
         let mut app = self.open();
         import(&mut app, &[clip]);
         app.press("Add shot.mp4 to the end of the main track");

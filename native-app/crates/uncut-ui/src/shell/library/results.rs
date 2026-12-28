@@ -98,6 +98,7 @@ impl Row {
             .flex_none()
             .w(px(PICTURE.0))
             .h(px(PICTURE.1))
+            .flex()
             .rounded(theme::RADIUS_CLIP)
             .overflow_hidden()
             .bg(theme::RAISED)

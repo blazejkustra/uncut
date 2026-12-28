@@ -80,6 +80,7 @@ fn place((width, height): (f32, f32)) -> Div {
     div()
         .w(px(width))
         .h(px(height))
+        .flex()
         .flex_none()
         .rounded(theme::RADIUS_CLIP)
         .overflow_hidden()

@@ -508,6 +508,7 @@ impl Library {
             .relative()
             .w_full()
             .h(px(width * 9.0 / 16.0))
+            .flex()
             .rounded(theme::RADIUS_CLIP)
             .overflow_hidden()
             .bg(theme::RAISED)

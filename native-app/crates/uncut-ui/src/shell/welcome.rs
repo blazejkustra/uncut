@@ -850,6 +850,7 @@ fn thumbnail(card: Option<&Card>, width: f32, height: f32) -> gpui::Div {
         false => px(3.0),
     };
     div()
+        .flex()
         .flex_none()
         .w(px(width))
         .h(px(height))

@@ -125,6 +125,7 @@ impl Gallery {
             .child(
                 div()
                     .h(px(TILE))
+                    .flex()
                     .rounded(theme::RADIUS_CONTROL)
                     .overflow_hidden()
                     .bg(theme::RAISED)

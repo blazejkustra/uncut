@@ -156,7 +156,7 @@ impl Shown {
         let sides = sides.map(|(index, (side, image))| {
             let picture = image.clone().map(|image| {
                 let size = image.size(0);
-                let mut place = div().w_full().min_h_0().flex_shrink(1.0);
+                let mut place = div().flex().w_full().min_h_0().flex_shrink(1.0);
                 place.style().aspect_ratio = Some(size.width.0 as f32 / size.height.0 as f32);
                 place.child(
                     img(ImageSource::Render(image))
