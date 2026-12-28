@@ -13,6 +13,8 @@ use wgpu::{TextureFormat, TextureUsages, TextureView};
 pub struct LayerPresenter {
     layer: Retained<CAMetalLayer>,
     has_device: bool,
+    /// Something takes the pictures that are presented without a transaction.
+    has_display: bool,
 }
 
 // SAFETY: Core Animation lets a Metal layer be drawn into from one thread other than the main one.
@@ -35,10 +37,11 @@ impl LayerDrawable {
 }
 
 impl LayerPresenter {
-    pub(super) fn new(layer: Retained<CAMetalLayer>) -> Self {
+    pub(super) fn new(layer: Retained<CAMetalLayer>, has_display: bool) -> Self {
         Self {
             layer,
             has_device: false,
+            has_display,
         }
     }
 
@@ -77,6 +80,10 @@ impl Presenter for LayerPresenter {
     }
 
     fn present(&mut self, gpu: &Gpu, drawable: LayerDrawable) {
+        if !self.has_display {
+            self.present_in_transaction(gpu, drawable);
+            return;
+        }
         in_a_transaction(|| self.layer.setPresentsWithTransaction(false));
         after_the_work(gpu, |buffer| {
             buffer.presentDrawable(ProtocolObject::from_ref(&*drawable.drawable));

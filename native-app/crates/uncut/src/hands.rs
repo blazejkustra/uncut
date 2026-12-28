@@ -2,11 +2,24 @@
 
 use std::time::Duration;
 
+use image::RgbaImage;
 use serde_json::{Value, json};
-use uncut_mac::window::{AccessNode, GpuiView, MouseKind, processor_time, screen_is_on};
+use uncut_mac::window::{AccessNode, Composer, GpuiView, MouseKind, processor_time, screen_is_on};
 use uncut_ui::driver::{Hands, Held, Pointer};
 
-pub struct MacHands(pub GpuiView);
+pub struct MacHands {
+    view: GpuiView,
+    composer: Option<Composer>,
+}
+
+impl MacHands {
+    pub fn new(view: GpuiView) -> Self {
+        Self {
+            view,
+            composer: Composer::new(),
+        }
+    }
+}
 
 fn keys(held: Held) -> uncut_mac::window::Hands {
     uncut_mac::window::Hands {
@@ -38,23 +51,23 @@ impl Hands for MacHands {
             Pointer::MiddleDrag => MouseKind::MiddleDrag,
             Pointer::MiddleUp => MouseKind::MiddleUp,
         };
-        keys(held).mouse(&self.0, kind, at.0, at.1, clicks);
+        keys(held).mouse(&self.view, kind, at.0, at.1, clicks);
     }
 
     fn scroll(&self, at: (f64, f64), by: (i32, i32), held: Held) {
-        keys(held).scroll(&self.0, at.0, at.1, by.0, by.1);
+        keys(held).scroll(&self.view, at.0, at.1, by.0, by.1);
     }
 
     fn key(&self, code: u16, held: Held) {
-        keys(held).key(&self.0, code);
+        keys(held).key(&self.view, code);
     }
 
     fn text(&self, text: &str) {
-        uncut_mac::window::Hands::text(&self.0, text);
+        uncut_mac::window::Hands::text(&self.view, text);
     }
 
     fn resize(&self, width: f64, height: f64) {
-        self.0.resize(width, height);
+        self.view.resize(width, height);
     }
 
     fn window_menu(&self) -> Vec<String> {
@@ -62,15 +75,21 @@ impl Hands for MacHands {
     }
 
     fn is_covered(&self) -> bool {
-        uncut_mac::window::Hands::is_covered(&self.0)
+        uncut_mac::window::Hands::is_covered(&self.view)
     }
 
     fn perform(&self, action: &str) -> bool {
-        uncut_mac::window::Hands::perform(&self.0, action)
+        uncut_mac::window::Hands::perform(&self.view, action)
     }
 
     fn tree(&self) -> Vec<Value> {
-        self.0.access_tree().into_iter().map(node).collect()
+        self.view.access_tree().into_iter().map(node).collect()
+    }
+
+    fn picture(&self) -> Option<RgbaImage> {
+        let picture = self.view.composed(self.composer.as_ref()?)?;
+        let (width, height) = (picture.width as u32, picture.rows.len() as u32);
+        RgbaImage::from_raw(width, height, picture.rows.concat().concat())
     }
 
     fn screen_is_on(&self) -> bool {

@@ -110,7 +110,7 @@ impl uncut_engine::WindowHost for MacHost {
         }
         let scale = gpui_view(window).map_or(2.0, |view| view.scale());
         let view = VideoView::open(scale)?;
-        view.attach(player, Box::new(Paced(timer_pacer(60.0))));
+        view.attach_in_the_dark(player, Box::new(Paced(timer_pacer(60.0))));
         Ok(Box::new(DarkViewer(view)))
     }
 
@@ -203,6 +203,6 @@ impl WindowHost for MacHost {
     #[cfg(feature = "driver")]
     fn hands(&self, window: WindowView) -> Box<dyn uncut_ui::driver::Hands> {
         let view = gpui_view(window).expect("a driven window has a view");
-        Box::new(crate::hands::MacHands(view))
+        Box::new(crate::hands::MacHands::new(view))
     }
 }

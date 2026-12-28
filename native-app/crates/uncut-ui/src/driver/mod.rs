@@ -3,7 +3,6 @@
 
 mod clock;
 mod focus;
-mod picture;
 mod requests;
 mod server;
 mod state;
@@ -70,6 +69,8 @@ pub trait Hands {
     fn perform(&self, action: &str) -> bool;
     /// JSON objects with depth, role, name, value and place.
     fn tree(&self) -> Vec<Value>;
+    /// The window as Core Animation puts all of its layers together.
+    fn picture(&self) -> Option<RgbaImage>;
     fn screen_is_on(&self) -> bool;
     /// The processor time this process has used.
     fn processor_time(&self) -> Duration;
@@ -220,19 +221,24 @@ impl Shown {
         }
     }
 
+    /// Until the player has drawn the frame it is at.
+    fn wait_for_picture(&self, cx: &App) {
+        if let Self::Project(shell) = self {
+            shell
+                .read(cx)
+                .models
+                .transport
+                .read(cx)
+                .player()
+                .last_picture();
+        }
+    }
+
     fn draws(&self, cx: &App) -> Value {
         match self {
             Self::Project(shell) => state::draws(shell.read(cx), cx),
             Self::Recorder(_) => json!({}),
             Self::Settings(settings) => json!({ "window": settings.read(cx).draws }),
-        }
-    }
-
-    fn picture(&self, window: &mut Window, cx: &mut App) -> Result<RgbaImage, String> {
-        match self {
-            Self::Project(shell) => shell.update(cx, |shell, cx| picture::of(shell, window, cx)),
-            Self::Recorder(_) => picture::plain(window),
-            Self::Settings(_) => picture::plain(window),
         }
     }
 }
@@ -457,7 +463,9 @@ impl Driven {
         let own = windows.iter().find(|window| window["id"] == json!(id));
         own.is_some_and(|window| {
             let frame = &window["frame"];
-            frame["dirty"] == json!(true) || frame["next_frame_callbacks"] != json!(0)
+            frame["dirty"] == json!(true)
+                || frame["needs_present"] == json!(true)
+                || frame["next_frame_callbacks"] != json!(0)
         })
     }
 
@@ -492,7 +500,9 @@ impl Driven {
         if !now {
             self.wait_idle(cx).await.ok();
         }
-        let picture = self.see(cx, Shown::picture)??;
+        // The layer has it as soon as the player has answered.
+        self.see(cx, |shown, _, cx| shown.wait_for_picture(cx))?;
+        let picture = self.hands.picture().ok_or("The window has no layers")?;
         picture.save(path).map_err(|error| error.to_string())?;
         let (width, height) = picture.dimensions();
         let screen = if self.hands.screen_is_on() {

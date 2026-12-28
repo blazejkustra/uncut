@@ -38,7 +38,16 @@ impl VideoView {
     }
 
     pub fn attach(&self, player: &Player, pacer: Box<dyn Pacer>) {
-        let presenter = LayerPresenter::new(self.0.metal_layer());
+        self.attach_to(player, pacer, true);
+    }
+
+    /// For a Mac whose display is off or locked.
+    pub fn attach_in_the_dark(&self, player: &Player, pacer: Box<dyn Pacer>) {
+        self.attach_to(player, pacer, false);
+    }
+
+    fn attach_to(&self, player: &Player, pacer: Box<dyn Pacer>, has_display: bool) {
+        let presenter = LayerPresenter::new(self.0.metal_layer(), has_display);
         let surface = player.attach(presenter, pacer);
         self.0.ivars().surface.replace(Some(surface));
         self.0.fill();

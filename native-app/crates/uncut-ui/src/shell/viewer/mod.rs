@@ -49,7 +49,6 @@ pub struct Viewer {
     shown: Option<Id>,
     framing: Entity<Framing>,
     height: f32,
-    corner: std::cell::Cell<Option<(f64, f64)>>,
     picture_area: PictureArea,
     /// Shows the transport over a full screen until it ends.
     awake: Option<Task<()>>,
@@ -109,7 +108,6 @@ impl Viewer {
             models,
             framing,
             height: 44.0,
-            corner: std::cell::Cell::default(),
             picture_area,
             awake: None,
         }
@@ -160,12 +158,6 @@ impl Viewer {
         Some(Bounds::new(point(x, y), size(w, h)))
     }
 
-    /// Where the player's view starts in the window.
-    #[cfg(feature = "driver")]
-    pub fn corner(&self) -> Option<(f64, f64)> {
-        self.corner.get()
-    }
-
     #[cfg(feature = "driver")]
     pub fn notes(&self, cx: &App) -> Vec<String> {
         let notes = self.overlay.read(cx).notes.iter();
@@ -180,8 +172,6 @@ impl Viewer {
 
     /// Tells the player where the picture goes, in the pixels of its layer.
     fn place(&self, bounds: Bounds<Pixels>, window: &Window, cx: &App) {
-        self.corner
-            .set(Some((bounds.left().into(), bounds.top().into())));
         let scale = f64::from(window.scale_factor());
         let area = (bounds.size.width.into(), bounds.size.height.into());
         let Some(picture) = self.picture(area, scale, cx) else {

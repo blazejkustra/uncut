@@ -483,11 +483,6 @@ impl Shell {
     }
 
     #[cfg(feature = "driver")]
-    pub fn viewer_corner(&self, cx: &gpui::App) -> Option<(f64, f64)> {
-        self.viewer.read(cx).corner()
-    }
-
-    #[cfg(feature = "driver")]
     pub fn notes(&self, cx: &gpui::App) -> Vec<String> {
         self.viewer.read(cx).notes(cx)
     }
