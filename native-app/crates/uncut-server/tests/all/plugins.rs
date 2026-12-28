@@ -354,10 +354,10 @@ fn a_plugin_ends_with_the_service_and_writes_nothing_to_the_project() {
     drop(folder);
 }
 
-/// The plugins' programs run in their own folder.
+/// The plugins' programs run in their own folder. On Linux Node calls itself MainThread.
 fn processes_in(folder: &str) -> usize {
     let found = std::process::Command::new("lsof")
-        .args(["-a", "-d", "cwd", "-c", "node", "-Fn"])
+        .args(["-a", "-d", "cwd", "-c", "node", "-c", "MainThread", "-Fn"])
         .output();
     let found = String::from_utf8(found.unwrap().stdout).unwrap();
     found

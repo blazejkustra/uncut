@@ -7,8 +7,9 @@ use tokio::process::{Child, Command};
 
 use crate::group::GroupId;
 
-/// Waits for the end of its input, which comes when this program is gone in whatever way.
-const WATCH: &str = "while read -r line; do :; done; kill -KILL -- \"-$1\" 2>/dev/null";
+/// Waits for the end of its input, which comes when this program is gone in whatever way. The shell
+/// of Debian takes no `kill -KILL --`.
+const WATCH: &str = "while read -r line; do :; done; kill -s KILL -- \"-$1\" 2>/dev/null";
 
 /// A shell that sleeps until then. Drop it before the program it is over.
 #[derive(Debug)]
