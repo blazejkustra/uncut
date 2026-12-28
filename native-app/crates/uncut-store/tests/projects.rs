@@ -270,6 +270,7 @@ fn a_read_only_folder_opens_without_a_guard_and_without_saving_history() {
         }
     };
     allow(0o555);
+    let for_an_agent = place.projects.clone().giving_way().open(&folder);
     let mut editor = place.open("Fixed");
     let problem = editor.0.history().problem().unwrap().to_string();
     let error = editor
@@ -284,6 +285,12 @@ fn a_read_only_folder_opens_without_a_guard_and_without_saving_history() {
     assert_eq!(
         (editor.0.revision(), editor.0.project().name.as_str()),
         (1, "Fixed")
+    );
+    let refused = for_an_agent.unwrap_err();
+    assert_eq!(refused.reason, Reason::Io);
+    assert!(
+        refused.message.contains("open.lock can't be written"),
+        "{refused}"
     );
 }
 

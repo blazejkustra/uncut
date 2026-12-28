@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use std::{fs, io, thread};
 
+use uncut_compat::trouble;
+
 use crate::error::{ProjectError, Reason};
 use crate::file_lock::{FileLock, Held, owner_text, remove_if_same};
 use crate::in_project::write_in_project;
@@ -26,8 +28,9 @@ pub fn is_wanted(folder: &Path) -> bool {
     })
 }
 
-/// The project's lock. `gives_way`: this program lets go of it for others. None in a folder where no
-/// lock can be made, a read-only one for example: the project opens without a guard.
+/// The project's lock. `gives_way`: this program works for an agent and lets go of it for others.
+/// Where no lock can be made, in a read-only folder for example, the user's project opens without a
+/// guard (None), and one for an agent doesn't.
 pub(crate) fn take_lock(folder: &Path, gives_way: bool) -> Result<Option<FileLock>, ProjectError> {
     let file = folder.join(CACHE).join(LOCK);
     let take = || FileLock::try_take_to_lend(&file, gives_way);
@@ -35,6 +38,7 @@ pub(crate) fn take_lock(folder: &Path, gives_way: bool) -> Result<Option<FileLoc
     if is_free() {
         match take() {
             Ok(Some(lock)) => return Ok(Some(lock)),
+            Err(error) if gives_way => return Err(no_guard(folder, &error)),
             Err(_) => return Ok(None),
             Ok(None) => {}
         }
@@ -55,6 +59,14 @@ pub(crate) fn take_lock(folder: &Path, gives_way: bool) -> Result<Option<FileLoc
         }
         thread::sleep(LOOKS_AGAIN_AFTER);
     }
+}
+
+fn no_guard(folder: &Path, error: &io::Error) -> ProjectError {
+    let message = format!(
+        "{CACHE}/{LOCK}.lock can't be written, which keeps other programs from changing the project while an agent works on it. {}",
+        trouble::sentence(error)
+    );
+    ProjectError::new(Reason::Io, message).at(folder)
 }
 
 fn refusal(folder: &Path, holder: Option<&Held>) -> ProjectError {
