@@ -1,20 +1,24 @@
 use std::fmt;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use uncut_compat::json;
+use uncut_core::text::has_shipped_fonts;
 use uncut_model::{FileWriter, FolderId, JsonField, Modules, Project};
 
 use crate::clock::iso_now;
 use crate::error::{ProjectError, Reason};
 use crate::file_lock::FileLock;
 use crate::history::{Author, Cursor, History, HistoryError, LoggedEdit, NewRow, Row, RowKind};
-use crate::in_project::write_in_project;
+use crate::in_project::{new_file_in_project, write_in_project};
 use crate::outside::outside_lines;
 use crate::pending::PendingRow;
 use crate::projects::{PROJECT_FILE, ProjectFile, Projects, read_text};
 use crate::recovery::replace_broken;
 
+/// `project.json` from before the first change made here. The TypeScript app may not open a later one.
+const OLD_VERSION: &str = "project (old Uncut).json";
 const OUTSIDE_LABEL: &str = "Changed outside Uncut";
 const OUTSIDE_STOP: &str = "Undo stops at the change made to project.json outside Uncut, so it isn't lost by accident. To go back further, pick an earlier version in History.";
 const LOST: &str = "This project was replaced, or opened by another program, while it was open here, so nothing was saved. Close it and open it again.";
@@ -271,6 +275,7 @@ impl OpenProject {
             at: Some(row.at.clone().unwrap_or_else(iso_now)),
             ..row.clone()
         };
+        self.keep_old_version();
         self.announce(&row, &cursor, &text);
         if let Err(error) = write_in_project(&self.folder, PROJECT_FILE, &text) {
             PendingRow::remove(&self.folder);
@@ -292,6 +297,20 @@ impl OpenProject {
         };
         let is_replaced = self.folder_id.is_some_and(|opened| opened.is_beside(now));
         !is_replaced && self.lock.as_mut().is_none_or(FileLock::hold_on)
+    }
+
+    /// Once for a project that wasn't made here.
+    fn keep_old_version(&self) {
+        if has_shipped_fonts(&self.contents.project) {
+            return;
+        }
+        let text = self.contents.text.as_bytes();
+        match new_file_in_project(&self.folder, OLD_VERSION, text) {
+            Err(error) if error.kind() != ErrorKind::AlreadyExists => {
+                tracing::warn!("there is no copy for the older Uncut: {error}");
+            }
+            _ => {}
+        }
     }
 
     /// Leaves word of a revision that is about to be saved, so that a crash halfway doesn't lose its

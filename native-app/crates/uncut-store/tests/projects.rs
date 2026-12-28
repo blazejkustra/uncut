@@ -162,6 +162,25 @@ fn undo_and_its_labels_come_back_after_closing() {
 }
 
 #[test]
+fn a_project_of_the_older_app_keeps_its_file_from_before_the_first_change() {
+    const OLD_VERSION: &str = "project (old Uncut).json";
+    let place = Place::new();
+    let mut editor = place.create("Film");
+    editor.add_title("made-here");
+    drop(editor);
+    let folder = place.folder("Film");
+    assert!(!folder.join(OLD_VERSION).exists());
+    edit_by_hand(&folder, |project| project["textLooks"] = 1.into());
+    let before = fs::read_to_string(folder.join("project.json")).unwrap();
+    let mut editor = place.open("Film");
+    assert!(!folder.join(OLD_VERSION).exists());
+    editor.add_title("first");
+    editor.add_title("second");
+    let kept = fs::read_to_string(folder.join(OLD_VERSION)).unwrap();
+    assert_eq!(kept, before);
+}
+
+#[test]
 fn a_change_made_while_closed_is_a_revision_undo_stops_at() {
     let place = Place::new();
     let mut editor = place.create("Outside");
