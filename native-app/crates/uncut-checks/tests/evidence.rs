@@ -222,7 +222,7 @@ impl Evidence for Linux {
 
 #[test]
 fn without_the_macs_fonts_an_older_project_hears_what_is_used_instead() {
-    let messages = |looks: u32| {
+    let messages = |looks: u32, rule: &str| {
         let title = |id: &str, start: u32, style: serde_json::Value| json!({ "id": id, "type": "text", "text": id, "start": start, "duration": 30, "style": style });
         let titles = [
             title("one", 0, json!({ "preset": "text.title" })),
@@ -244,14 +244,22 @@ fn without_the_macs_fonts_an_older_project_hears_what_is_used_instead() {
             ..Request::default()
         };
         let checks = run(&film, &Linux, request).checks.into_iter();
-        let fonts = checks.filter(|check| check.rule == "font-missing");
-        let messages: Vec<_> = fonts.map(|check| check.finding.message).collect();
+        let found = checks.filter(|check| check.rule == rule);
+        let messages: Vec<_> = found.map(|check| check.finding.message).collect();
         messages
     };
     let avenir = "\"three\" asks for the font \"Avenir\", which isn't bundled, in the brand kit or installed on the server: it falls back to Inter.";
     let system = "2 texts are set in the Mac's system font, which the server doesn't have: Inter and JetBrains Mono are used instead, so lines can break at other words.";
-    assert_eq!(messages(1), [avenir, system]);
-    assert_eq!(messages(2), [avenir]);
+    assert_eq!(messages(1, "font-missing"), [avenir, system]);
+    assert_eq!(messages(2, "font-missing"), [avenir]);
+    let faces = "Text uses 2 typefaces (DM Sans and Avenir); one family with a real size scale looks designed.";
+    for looks in [1, 2] {
+        assert_eq!(
+            messages(looks, "one-typeface"),
+            [faces],
+            "Inter is no third"
+        );
+    }
 }
 
 #[test]

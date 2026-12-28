@@ -6,8 +6,8 @@ use std::sync::Arc;
 use uncut_scene::kurbo::Vec2;
 use uncut_scene::{
     Color, Command, DrawList, Fill, FontName, Fonts, Laid, Letters, Node, NodeContent, Panel,
-    PictureSource, Resolver, Shadow, Stroke, TextAlign, TextNode, TextPart, TextSpan, TextStyle,
-    TextWidth, family_in,
+    PictureSource, Resolver, Run, Shadow, Stroke, TextAlign, TextNode, TextPart, TextSpan,
+    TextStyle, TextWidth, family_in,
 };
 
 const CANVAS: (u32, u32) = (1920, 1080);
@@ -159,6 +159,19 @@ fn every_letter_finds_a_font() {
 }
 
 #[test]
+fn polish_letters_are_of_the_font_itself() {
+    for weight in [400.0, 700.0] {
+        for content in ["Zażółć gęślą jaźń", "ZAŻÓŁĆ GĘŚLĄ JAŹŃ"] {
+            let style = style("DM Sans", 48.0, weight, TextWidth::Unbroken);
+            let laid = resolver().lay_out(&text(content, style.clone()));
+            let latin = resolver().lay_out(&text("a", style));
+            let of_font = |run: &Run| run.font.data.as_ref() == latin.runs[0].font.data.as_ref();
+            assert!(laid.runs.iter().all(of_font), "{content}");
+        }
+    }
+}
+
+#[test]
 fn letters_are_as_wide_as_in_a_browser() {
     let size = 33.0871;
     for (letters, thousandths) in [("f", 342.574), ("fy", 930.225), ("me", 1491.740)] {
@@ -208,7 +221,7 @@ fn bundled_fonts_are_as_wide_on_every_system() {
         let style = style(family, 48.0, 700.0, TextWidth::UpTo(4000.0));
         resolver.lay_out(&text(content, style)).lines[0].width
     });
-    let expected = [790.947, 1008.0, 760.940, 1002.726, 813.563];
+    let expected = [790.947, 1008.0, 747.189, 1002.726, 813.563];
     for (width, expected) in widths.iter().zip(expected) {
         assert!((width - expected).abs() < 0.01, "{widths:?}");
     }

@@ -1,6 +1,7 @@
 //! The fonts that ship with the app, which are the same on every machine.
 
-use uncut_model::{InsertItem, ItemType, Object, Op, Project};
+use serde_json::Value;
+use uncut_model::{InsertItem, Item, ItemType, Object, Op, Project};
 
 use super::look::house_font;
 use super::placement::look_of;
@@ -78,9 +79,28 @@ pub fn name_shipped_font_in(project: &Project, item: &mut Object) {
     }
 }
 
+/// Names a shipped font in the style that an edit gives a text or captions with a look.
+pub fn name_font_of_look(project: &Project, item: &Item, set: &mut Object) {
+    let Some(Value::Object(style)) = set.get("style") else {
+        return;
+    };
+    let mut style = Some(style.clone());
+    name_shipped_font(project, item.item_type, &mut style);
+    set.insert("style".to_owned(), style.into());
+}
+
+/// Whether an edit gives an item another of the looks for texts or for captions.
+pub fn has_another_look(item: &Item, set: &Object) -> bool {
+    let look = |style: Option<&Object>| {
+        ["preset", "captionStyle"].map(|key| style.and_then(|style| style.get(key)).cloned())
+    };
+    let style = set.get("style").and_then(Value::as_object);
+    style.is_some() && look(style) != look(item.style.as_ref())
+}
+
 #[cfg(test)]
 mod tests {
-    use serde_json::{Value, json};
+    use serde_json::json;
     use uncut_model::JsonField as _;
 
     use super::*;
@@ -119,6 +139,33 @@ mod tests {
             project(None, &json!({ "sans": "Avenir" })),
         ] {
             assert_eq!(named(&kept, title.clone()), Value::Null);
+        }
+    }
+
+    #[test]
+    fn another_look_in_an_older_project_names_one_too() {
+        let item = json!({ "id": "t", "type": "text", "start": 0, "duration": 30, "text": "Hi",
+            "style": { "preset": "text.kicker", "size": 40 } });
+        let item = Item::from_value(item).unwrap();
+        let older = project(Some(1), &json!({}));
+        for (style, is_another, font) in [
+            (json!({ "preset": "text.title" }), true, json!(SHIPPED_SANS)),
+            (
+                json!({ "preset": "text.mono-label" }),
+                true,
+                json!(SHIPPED_MONO),
+            ),
+            (json!({ "preset": "text.big-title" }), true, Value::Null),
+            (
+                json!({ "preset": "text.kicker", "size": 50 }),
+                false,
+                Value::Null,
+            ),
+        ] {
+            let mut set = json!({ "style": style }).as_object().cloned().unwrap();
+            assert_eq!(has_another_look(&item, &set), is_another);
+            name_font_of_look(&older, &item, &mut set);
+            assert_eq!(set["style"]["font"], font);
         }
     }
 }

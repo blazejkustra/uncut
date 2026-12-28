@@ -12,7 +12,7 @@ use uncut_core::plan::agent::{
     unknown_op,
 };
 use uncut_core::plan::{Desk, Look, retime_notes, with_graphic_retime};
-use uncut_core::text::name_shipped_font_in;
+use uncut_core::text::{has_another_look, name_font_of_look, name_shipped_font_in};
 use uncut_model::{JsonField, Op, Project};
 use uncut_protocol::agent::TurnEdit;
 use uncut_store::EditingSession;
@@ -329,12 +329,27 @@ fn plan(
     })
 }
 
-/// New texts and captions look the same on every machine.
+/// New texts and captions, and those with another look, look the same on every machine.
 fn name_fonts(project: &Project, ops: &mut [Value]) {
-    for op in ops.iter_mut().filter(|op| op["op"] == "insert_item") {
-        if let Some(item) = op.get_mut("item").and_then(Value::as_object_mut) {
-            name_shipped_font_in(project, item);
+    for op in ops {
+        if op["op"] == "insert_item" {
+            if let Some(item) = op.get_mut("item").and_then(Value::as_object_mut) {
+                name_shipped_font_in(project, item);
+            }
+        } else if op["op"] == "update_item" {
+            name_font_of_new_look(project, op);
         }
+    }
+}
+
+fn name_font_of_new_look(project: &Project, op: &mut Value) {
+    let mut items = project.tracks.iter().flat_map(|track| &track.items);
+    let item = items.find(|item| op["item"] == *item.id);
+    let set = op.get_mut("set").and_then(Value::as_object_mut);
+    if let (Some(item), Some(set)) = (item, set)
+        && has_another_look(item, set)
+    {
+        name_font_of_look(project, item, set);
     }
 }
 

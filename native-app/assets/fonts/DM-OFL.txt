@@ -1,13 +1,14 @@
-DM Sans (DMSans-Variable.woff2):
+DM Sans (DMSans-Variable.ttf), version 4.004 with Latin Extended, unchanged from
+https://github.com/google/fonts/tree/main/ofl/dmsans:
 Copyright 2014 The DM Sans Project Authors (https://github.com/googlefonts/dm-fonts)
 
-DM Mono (DMMono-Regular.woff2, DMMono-Medium.woff2):
+DM Mono (DMMono-Regular.ttf, DMMono-Medium.ttf):
 Copyright 2020 The DM Mono Project Authors (https://www.github.com/googlefonts/dm-mono)
 crates/uncut-scene/tests/fonts holds DM Mono Medium with its ASCII letters only, for tests.
 
 These Font Software are licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
-https://openfontlicense.org
+https://scripts.sil.org/OFL
 
 
 -----------------------------------------------------------
@@ -70,7 +71,7 @@ Name(s) unless explicit written permission is granted by the corresponding
 Copyright Holder. This restriction only applies to the primary font name as
 presented to the users.
 
-4) The name(s) of the Copyright Holder(s) and the Author(s) of the Font
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
 Software shall not be used to promote, endorse or advertise any
 Modified Version, except to acknowledge the contribution(s) of the
 Copyright Holder(s) and the Author(s) or with their explicit written

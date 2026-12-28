@@ -233,6 +233,22 @@ fn text_takes_coloured_runs() {
 }
 
 #[test]
+fn polish_letters_of_a_graphic_are_of_its_font() {
+    let desk = Desk::new();
+    let node = desk.node("return text({ text: 'aZażółć gęślą jaźń', font: 'DM Sans', size: 60 })");
+    let NodeContent::Text(text) = node.content else {
+        panic!("a text");
+    };
+    let laid = desk.resolver.borrow_mut().lay_out(&text);
+    let of_font = laid.runs[0].font.data.as_ref();
+    assert!(
+        laid.runs
+            .iter()
+            .all(|run| run.font.data.as_ref() == of_font)
+    );
+}
+
+#[test]
 fn strokes_end_round_unless_told() {
     let desk = Desk::new();
     for (stroke, cap) in [

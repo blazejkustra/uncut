@@ -168,6 +168,7 @@ CHECKS. A finding is {id, key, severity, message, itemIds?, frame?, range?: {sta
 fix?: {summary, ops}, hint?}, `id` being the rule's. Findings come in the order the app lists them.
   checks.run          {project, set, sound?, without?, speechMedia?, kit?, plugins?, fonts?}
                       -> {checks: [finding], hard: [key]}
+                      The system font and Inter count as one typeface, ours on purpose.
                       set          "editor" (what the panel shows) or "agent" (what agents read)
                       sound        the sound profile of the brief
                       without      rules left out of this run, besides those the project turned off

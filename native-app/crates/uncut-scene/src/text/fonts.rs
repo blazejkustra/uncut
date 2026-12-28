@@ -34,8 +34,8 @@ const BUNDLED: [(&str, &[u8]); 11] = [
     bundled!(STAND_IN, "LiberationSans-BoldItalic.ttf"),
 ];
 
-/// As wide as Helvetica, letter by letter. It has the letters that DM Sans lacks, the Polish ones
-/// among them, so that lines break at the same place on every system.
+/// As wide as Helvetica, letter by letter. It has letters that DM Sans lacks, the Greek and the
+/// Cyrillic ones, so that lines break at the same place on every system.
 const STAND_IN: &str = "Liberation Sans";
 const MONO: &str = "JetBrains Mono";
 

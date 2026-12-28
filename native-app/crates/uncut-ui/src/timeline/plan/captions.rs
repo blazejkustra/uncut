@@ -4,6 +4,7 @@ use serde_json::Value;
 use uncut_core::captions::{CaptionsEdit, Highlight};
 use uncut_model::{JsonField, Object};
 
+use super::style::with_font_of_look;
 use super::{Plan, Planned};
 use crate::timeline::board::Board;
 
@@ -23,7 +24,8 @@ pub fn set_caption_lines(board: &Board, id: &str, key: &str, value: Option<f64>)
 }
 
 pub fn style_captions(board: &Board, id: &str, style: &str) -> Planned {
-    Ok(Plan::from(board.desk().style_captions(id, style)?))
+    let plan = Plan::from(board.desk().style_captions(id, style)?);
+    Ok(with_font_of_look(board, id, plan))
 }
 
 pub fn highlight_captions(board: &Board, id: &str, highlight: &Highlight) -> Planned {

@@ -14,7 +14,8 @@ use crate::cargo;
 
 const LINE: &str = "==============================================================================";
 /// Parts of the list that only the old app has.
-const OF_THE_OLD_APP: [&str; 5] = [
+const OF_THE_OLD_APP: [&str; 6] = [
+    "Fonts: DM Sans",
     "Electron",
     "npm",
     "Licence texts",
@@ -22,13 +23,10 @@ const OF_THE_OLD_APP: [&str; 5] = [
     "Graphic libraries",
 ];
 /// Where the list says that something lies, and where this app has it.
-const PLACES: [(&str, &str); 2] = [
-    (", licence in Resources/fonts/OFL.txt)", ")"),
-    (
-        "Shipped in Resources/sfx",
-        "Shipped inside the app's program",
-    ),
-];
+const PLACES: [(&str, &str); 1] = [(
+    "Shipped in Resources/sfx",
+    "Shipped inside the app's program",
+)];
 const TEXTS: [&str; 6] = [
     "LICENSE",
     "LICENCE",

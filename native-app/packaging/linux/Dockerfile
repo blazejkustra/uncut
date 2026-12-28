@@ -40,6 +40,7 @@ RUN --mount=type=cache,id=uncut-registry,target=/usr/local/cargo/registry \
  && mkdir -p /out/bin \
  && cp "/target/$RUST_TARGET/release/uncut-server" /out/bin/ \
  && cp packaging/linux/uncut-server ../LICENSE ../THIRD_PARTY_NOTICES /out/ \
+ && mkdir /out/fonts && cp assets/fonts/*-OFL.txt /out/fonts/ \
  && cp /whisper/whisper-cli /out/bin/ && cp /whisper/LICENSE /out/LICENSE.whisper.cpp \
  && chmod 755 /out/uncut-server
 

@@ -2,7 +2,7 @@
 
 use serde_json::{Value as Json, json};
 use uncut_core::plan::whole_words;
-use uncut_core::text::{Align, look_of_preset};
+use uncut_core::text::{Align, look_of_preset, name_font_of_look};
 use uncut_model::{JsonField as _, Object, Op, TimedModule};
 
 use super::super::board::Board;
@@ -93,7 +93,22 @@ pub fn set_look_of_text(board: &Board, id: &str, preset: &str) -> Planned {
     change.extend(one("preset", preset));
     change.extend(one("size", size.to_value()));
     change.extend(one("weight", look.weight.to_value()));
-    set_style(board, id, change, "Look of the text")
+    let plan = set_style(board, id, change, "Look of the text")?;
+    Ok(with_font_of_look(board, id, plan))
+}
+
+/// A look brings a font that every machine has.
+pub fn with_font_of_look(board: &Board, id: &str, mut plan: Plan) -> Plan {
+    let Some(clip) = board.clip(id) else {
+        return plan;
+    };
+    let own = clip.item.style.clone().map(Json::Object);
+    plan.ops.retain_mut(|op| {
+        let Op::UpdateItem(op) = op else { return true };
+        name_font_of_look(&board.project, &clip.item, &mut op.set);
+        op.set.len() > 1 || op.set.get("style") != own.as_ref()
+    });
+    plan
 }
 
 pub fn set_align(board: &Board, id: &str, align: Align) -> Planned {
