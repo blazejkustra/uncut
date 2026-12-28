@@ -29,7 +29,24 @@ const ONE_MOVE: f64 = 3.0;
 struct Stay {
     from: Frame,
     until: Frame,
+    /// Where a move with a key on each frame really ends here, and where the next begins: its first
+    /// and last steps are too small to see.
+    arrives: Frame,
+    leaves: Frame,
     view: View,
+}
+
+impl Stay {
+    fn goes_on_to(&mut self, frame: Frame) {
+        let is_one_move = frame - self.until <= ONE_MOVE;
+        if is_one_move && self.arrives == self.until {
+            self.arrives = frame;
+        }
+        if !is_one_move {
+            self.leaves = frame;
+        }
+        self.until = frame;
+    }
 }
 
 fn stays(frames: &[Frame], duration: Frame, look: impl Fn(Frame) -> View) -> Vec<Stay> {
@@ -37,10 +54,12 @@ fn stays(frames: &[Frame], duration: Frame, look: impl Fn(Frame) -> View) -> Vec
     for frame in frames {
         let view = look(*frame);
         match stays.last_mut().filter(|stay| stay.view.is_like(&view)) {
-            Some(stay) => stay.until = *frame,
+            Some(stay) => stay.goes_on_to(*frame),
             None => stays.push(Stay {
                 from: *frame,
                 until: *frame,
+                arrives: *frame,
+                leaves: *frame,
                 view,
             }),
         }
@@ -114,20 +133,26 @@ pub(super) fn zooms_in(
     };
     let zoom_of = |index: usize| {
         let stay = &stays[index];
-        let before = end_of_move(&stays, index, true).map(|index| &stays[index]);
+        let before = end_of_move(&stays, index, true);
+        let from = before.map_or(stay.from, |before| match before + 1 < index {
+            true => stays[before].leaves,
+            false => stays[before].until,
+        });
         let after = end_of_move(&stays, index, false);
+        let to = after.map_or(stay.until, |after| match index + 1 < after {
+            true => stays[after].arrives,
+            false => stays[after].from,
+        });
         let is_touching = after.is_some_and(is_zoom);
-        let after = after.map(|index| &stays[index]);
-        let to = after.map_or(stay.until, |after| after.from);
         Zoom {
-            from: before.map_or(stay.from, |before| before.until),
+            from,
             held: stay.from,
             until: stay.until,
             to,
             view: stay.view,
             growth: stay.view.scale / base,
             is_touching,
-            into: before.map_or(KeyEase::InOut, |before| ease_at(before.until)),
+            into: before.map_or(KeyEase::InOut, |_| ease_at(from)),
             out: after.map_or(KeyEase::InOut, |_| ease_at(stay.until)),
             leaves: match is_touching || to == stay.until {
                 true => row.moving,
