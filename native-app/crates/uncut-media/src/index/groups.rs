@@ -108,7 +108,9 @@ impl VideoIndex {
                 Some(Standing {
                     layer,
                     is_switch: HEVC_SWITCH.contains(&kind),
-                    is_unused: kind < HEVC_TRAILING && kind % 2 == 0 && layer + 1 == layers,
+                    is_unused: kind < HEVC_TRAILING
+                        && kind.is_multiple_of(2)
+                        && layer + 1 == layers,
                 })
             }
             VideoCodec::ProRes | VideoCodec::Av1 => None,
