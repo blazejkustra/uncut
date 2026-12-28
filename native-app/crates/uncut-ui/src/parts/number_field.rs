@@ -35,6 +35,9 @@ enum Label {
 type OnChange = Rc<dyn Fn(Change, &mut Window, &mut App)>;
 type Read = Rc<dyn Fn(&str) -> Option<f64>>;
 
+/// What a toast is about that says why a typed value wasn't taken.
+const UNREADABLE: &str = "a typed number";
+
 /// Points of a drag for one step.
 const DRAG_STEP: f32 = 2.0;
 
@@ -222,12 +225,15 @@ impl Rules {
             return;
         }
         match self.parse(text) {
-            Some(value) if self.is_mixed || value != self.value => {
-                self.send(Change::Set(value), window, cx);
+            Some(value) => {
+                window.defer(cx, |window, cx| Popups::settle(UNREADABLE, window, cx));
+                if self.is_mixed || value != self.value {
+                    self.send(Change::Set(value), window, cx);
+                }
             }
-            Some(_) => {}
             None => {
-                let toast = Toast::new(format!("Can't read \"{}\". {}", text.trim(), self.hint));
+                let toast = Toast::new(format!("Can't read \"{}\". {}", text.trim(), self.hint))
+                    .about(UNREADABLE);
                 window.defer(cx, move |window, cx| {
                     Popups::toast(toast, window, cx);
                 });

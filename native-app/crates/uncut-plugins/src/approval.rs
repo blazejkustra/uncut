@@ -66,12 +66,11 @@ pub fn asks(plugin: &Plugin) -> Vec<String> {
     }
     let all = &plugin.contributions;
     if all.skills.is_empty() {
-        return vec![
-            "It doesn't run a program: it only adds text looks, components and checks, and its \
-             components are drawn in a sandbox with no network. Allow it if you want them in \
-             Uncut."
-                .to_string(),
-        ];
+        return vec![format!(
+            "It doesn't run a program: it only adds {}{}. Allow it if you want them in Uncut.",
+            all_of(&kinds_of(all)),
+            sandbox_of(all)
+        )];
     }
     let what = match all.skills.len() {
         1 => "a skill".to_string(),
@@ -80,20 +79,44 @@ pub fn asks(plugin: &Plugin) -> Vec<String> {
     let mut asks = vec![format!(
         "It doesn't run a program itself, but it adds {what}. {SKILLS_ASK} {TRUST}"
     )];
-    let has_others = all.looks.len()
-        + all.components.len()
-        + all.rules.len()
-        + all.filters.len()
-        + all.shaders.len()
-        > 0;
-    if has_others {
-        asks.push(
-            "Its text looks, components and checks are data Uncut reads, and its components are \
-             drawn in a sandbox with no network."
-                .to_string(),
-        );
+    let kinds = kinds_of(all);
+    if !kinds.is_empty() {
+        asks.push(format!(
+            "Its {} are data Uncut reads{}.",
+            all_of(&kinds),
+            sandbox_of(all)
+        ));
     }
     asks
+}
+
+fn sandbox_of(all: &Contributions) -> &'static str {
+    match all.components.is_empty() {
+        true => "",
+        false => ", and its components are drawn in a sandbox with no network",
+    }
+}
+
+/// What a plugin adds as data.
+fn kinds_of(all: &Contributions) -> Vec<&'static str> {
+    let kinds = [
+        ("text looks", all.looks.len()),
+        ("components", all.components.len()),
+        ("colour looks", all.filters.len()),
+        ("effects", all.shaders.len()),
+        ("checks", all.rules.len()),
+    ];
+    let here = kinds.into_iter().filter(|(_, count)| *count > 0);
+    here.map(|(name, _)| name).collect()
+}
+
+/// "one, two and three"
+fn all_of(words: &[&str]) -> String {
+    match words {
+        [] => "nothing yet".to_string(),
+        [one] => (*one).to_string(),
+        [others @ .., last] => format!("{} and {last}", others.join(", ")),
+    }
 }
 
 fn asks_of_program(plugin: &Plugin) -> Vec<String> {
@@ -107,12 +130,8 @@ fn asks_of_program(plugin: &Plugin) -> Vec<String> {
     }];
     let capabilities = plugin.manifest.capabilities.iter();
     let words: Vec<_> = capabilities.map(|one| in_words(one)).collect();
-    if let Some((last, others)) = words.split_last() {
-        let words = match others {
-            [] => (*last).to_string(),
-            _ => format!("{} and {last}", others.join(", ")),
-        };
-        asks.push(format!("It says it will {words}."));
+    if !words.is_empty() {
+        asks.push(format!("It says it will {}.", all_of(&words)));
     }
     if !plugin.contributions.skills.is_empty() && !plugin.is_bundled() {
         asks.push(SKILLS_ASK.to_string());

@@ -26,8 +26,8 @@ use crate::app::host_of_app;
 use crate::clipboard::import_copied;
 use crate::host::{WindowHost, WindowView};
 use crate::settings::Settings;
-use crate::shell::Shell;
 use crate::shell::record::Bar;
+use crate::shell::{Shell, paste_footage};
 
 pub use requests::Watched;
 
@@ -595,6 +595,11 @@ impl Driven {
         let item = ClipboardItem { entries };
         self.see(cx, |shown, window, cx| {
             if let Shown::Project(shell) = shown {
+                if !shell.read(cx).is_open(cx) {
+                    let welcome = shell.read(cx).start_page().clone();
+                    paste_footage(&item, &welcome, window, cx);
+                    return;
+                }
                 if outside {
                     let models = shell.read(cx).models.clone();
                     import_copied(Some(item), &models, window, cx);

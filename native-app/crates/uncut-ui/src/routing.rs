@@ -11,7 +11,7 @@ use uncut_protocol::RecentProject;
 
 use crate::app::{is_driven, open_in_new_window, open_window};
 use crate::shell::Shell;
-use crate::shell::menus::{NewWindow, OpenRecent};
+use crate::shell::menus::{NewWindow, OpenRecent, with_folders};
 
 /// How far a new window lies from the one in front.
 const STEP: f32 = 28.0;
@@ -191,11 +191,9 @@ fn follow(mut asked: mpsc::UnboundedReceiver<Wish>, cx: &App) {
 pub fn show_in_dock(recents: &[RecentProject], cx: &App) {
     const MOST: usize = 10;
     let recents = recents.iter().filter(|project| !project.missing).take(MOST);
-    let mut items: Vec<MenuItem> = recents
-        .map(|project| {
-            let dir = project.dir.clone();
-            MenuItem::action(project.name.clone(), OpenRecent { dir })
-        })
+    let mut items: Vec<MenuItem> = with_folders(recents.collect())
+        .into_iter()
+        .map(|(name, dir)| MenuItem::action(name, OpenRecent { dir }))
         .collect();
     if !items.is_empty() {
         items.push(MenuItem::separator());

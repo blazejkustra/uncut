@@ -220,6 +220,17 @@ fn a_plugin_adds_its_text_style_and_its_component() {
     }
     app.wait();
     app.picture("titles-plugin");
+    app.key("cmd+,");
+    app.press("Plugins");
+    app.until("what stays", |app| {
+        app.says("The open project uses it, and keeps its effects")
+    });
+    app.picture("plugin-in-use");
+    app.press("Remove Taste extra");
+    app.until("back in the catalog", |app| {
+        app.find("Get Taste extra").is_some()
+    });
+    assert_eq!(items(&studio).len(), 2);
     assert!(app.quit());
 }
 

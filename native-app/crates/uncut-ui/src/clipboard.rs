@@ -68,7 +68,7 @@ pub fn of_system(cx: &App) -> Option<ClipboardItem> {
     (!is_driven(cx)).then(|| cx.read_from_clipboard()).flatten()
 }
 
-fn files_of(item: &ClipboardItem) -> Vec<String> {
+pub fn files_of(item: &ClipboardItem) -> Vec<String> {
     let paths = item.entries().iter().filter_map(|entry| match entry {
         ClipboardEntry::ExternalPaths(paths) => Some(paths.paths()),
         _ => None,

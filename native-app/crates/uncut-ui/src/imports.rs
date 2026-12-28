@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use gpui::{App, Context, Entity, Window};
 use tokio::sync::mpsc;
+use uncut_media::probe::VIDEO_EXTENSIONS;
 use uncut_protocol::{
     CanvasSize, ImportJob, ImportPhase, ImportResult, ImportedTimeline, MediaJobs, Nothing,
     Subscription, subscribe,
@@ -96,7 +97,12 @@ fn new_format(result: &ImportResult) -> Option<String> {
     let CanvasSize {
         width, height, fps, ..
     } = result.canvas.as_ref()?;
-    let first = result.imported.first();
+    let is_video = |path: &str| {
+        let ending = Path::new(path).extension()?.to_str()?.to_lowercase();
+        Some(VIDEO_EXTENSIONS.contains(&ending.as_str()))
+    };
+    let mut imported = result.imported.iter();
+    let first = imported.find(|it| is_video(&it.path) == Some(true));
     let like = first.map_or("its first clip", |first| file_name(&first.path));
     Some(format!(
         "The project is {width} × {height} at {fps} fps now, like {like}"
@@ -274,7 +280,7 @@ impl Imports {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use uncut_protocol::FailedFile;
+    use uncut_protocol::{FailedFile, ImportedFile};
 
     fn failed(name: &str) -> FailedFile {
         FailedFile {
@@ -293,6 +299,24 @@ mod tests {
         result.failed.push(failed("Warm.cube"));
         let one = "Cold.CUBE is a look of this project now";
         assert_eq!(new_tables(&asked, &result).as_deref(), Some(one));
+    }
+
+    #[test]
+    fn the_new_format_names_the_video_that_set_it() {
+        let file = |name: &str| ImportedFile {
+            path: format!("/tmp/{name}"),
+            id: name.to_string(),
+            name: name.to_string(),
+            via: "native".to_string(),
+        };
+        let canvas = serde_json::json!({ "width": 1280, "height": 720, "fps": 30 });
+        let result = ImportResult {
+            imported: vec![file("holiday.heic"), file("take.MP4")],
+            canvas: serde_json::from_value(canvas).unwrap(),
+            ..ImportResult::default()
+        };
+        let said = "The project is 1280 × 720 at 30 fps now, like take.MP4";
+        assert_eq!(new_format(&result).as_deref(), Some(said));
     }
 
     #[test]

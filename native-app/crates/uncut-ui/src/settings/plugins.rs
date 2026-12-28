@@ -1,14 +1,17 @@
 //! The Plugins page: what is here, what the catalog has, and what each may do.
 
 use gpui::{
-    AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement as _, Role,
     SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, point, px, svg,
 };
+
+use uncut_model::{JsonField as _, Project};
 
 use super::rows::{Group, Row, free, row};
 use super::{Settings, add_plugin, allow_plugin};
 use crate::assets::Icon;
 use crate::parts::{Button, Notice, Switch, words};
+use crate::routing::shells;
 use crate::setup::{Adds, Plugin, PluginState, SetupOrder, SetupState, Terms, machine, order};
 use crate::theme;
 
@@ -32,6 +35,24 @@ fn said(plugin: &Plugin, text: &'static str) -> AnyElement {
         .role(Role::Status)
         .aria_label(format!("{}, {text}", plugin.name))
         .into_any_element()
+}
+
+const KEPT: &str = "The open project uses it, and keeps its effects when you remove the plugin.";
+
+/// Its effects and colour looks go by their ids, which begin with the plugin's, and so do the
+/// scripts of its components. A text only has the values of its look.
+fn uses(project: &Project, plugin: &str) -> bool {
+    let text = project.to_value().to_string();
+    let ids = [format!("\"{plugin}."), format!("\"graphics/{plugin}.")];
+    ids.iter().any(|id| text.contains(id))
+}
+
+fn is_in_use(plugin: &str, cx: &App) -> bool {
+    shells(cx).iter().any(|(_, shell)| {
+        let session = shell.read(cx).models.session.read(cx);
+        let board = session.kept_board();
+        board.is_some_and(|board| uses(&board.project, plugin))
+    })
 }
 
 fn controls(plugin: &Plugin, cx: &Context<Settings>) -> AnyElement {
@@ -121,15 +142,18 @@ fn plugin(plugin: &Plugin, cx: &Context<Settings>) -> Row {
             .into_any_element(),
     };
     let text = div().flex_1().min_w_0().child(name).child(about);
-    let added = added(&plugin.terms);
-    let added = (!added.is_empty()).then(|| {
-        words(added.clone(), theme::SMALL, theme::TEXT_3)
-            .id(SharedString::from(format!("{} adds", plugin.id)))
+    let line = |what: &str, text: String| {
+        words(text.clone(), theme::SMALL, theme::TEXT_3)
+            .id(SharedString::from(format!("{} {what}", plugin.id)))
             .role(Role::Note)
-            .aria_label(added)
+            .aria_label(text)
             .whitespace_normal()
-    });
-    let text = text.children(added);
+    };
+    let added = added(&plugin.terms);
+    let is_here = matches!(plugin.state, PluginState::On | PluginState::Off);
+    let text = text
+        .children((!added.is_empty()).then(|| line("adds", added)))
+        .children((is_here && is_in_use(&plugin.id, cx)).then(|| line("use", KEPT.to_string())));
     let line = div()
         .flex()
         .items_center()

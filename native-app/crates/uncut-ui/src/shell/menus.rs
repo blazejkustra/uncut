@@ -1,6 +1,7 @@
 //! The menu bar and the keys that belong to it. What is in it comes from the table of `crate::menus`.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use gpui::{
     Action, App, Global, KeyBinding, KeyBindingContextPredicate, Menu, MenuItem, OsAction,
@@ -9,6 +10,7 @@ use gpui::{
 use gpui_kit::component::input::{Copy, Cut, Paste, Redo, SelectAll, Undo};
 use uncut_protocol::RecentProject;
 
+use super::naming::short_path;
 use crate::desk::Models;
 use crate::keymap::Choice;
 use crate::layout::{Panel, ViewKind};
@@ -255,18 +257,32 @@ fn in_capitals(name: &str) -> String {
     words.join(" ")
 }
 
+/// The name of each project and its folder. Those that share a name say where they are.
+pub fn with_folders(projects: Vec<&RecentProject>) -> Vec<(String, String)> {
+    let named = projects.iter().map(|project| {
+        let is_shared = projects.iter().filter(|it| it.name == project.name).count() > 1;
+        let name = match (is_shared, Path::new(&project.dir).parent()) {
+            (true, Some(folder)) => {
+                let folder = short_path(&folder.display().to_string(), None);
+                format!("{}, in {folder}", project.name)
+            }
+            _ => project.name.clone(),
+        };
+        (name, project.dir.clone())
+    });
+    named.collect()
+}
+
 fn recent_menu(recents: &[RecentProject]) -> Menu {
-    let open = |project: &RecentProject| {
-        let dir = project.dir.clone();
-        MenuItem::action(project.name.clone(), OpenRecent { dir })
-    };
+    let named = with_folders(recents.iter().collect());
+    let open = |(name, dir): (String, String)| MenuItem::action(name, OpenRecent { dir });
     let nothing = || {
         let dir = String::new();
         MenuItem::action("No recent projects", OpenRecent { dir }).disabled(true)
     };
     let items = match recents.is_empty() {
         true => vec![nothing()],
-        false => recents.iter().map(open).collect(),
+        false => named.into_iter().map(open).collect(),
     };
     Menu {
         name: "Open Recent".into(),

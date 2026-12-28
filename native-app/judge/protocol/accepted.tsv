@@ -29,6 +29,15 @@ plugins.install	differs uncut.skills skillsHash	The bundled skills teach the nat
 plugins.uninstall	differs uncut.skills skillsHash	The bundled skills teach the native graphics, so their text has another fingerprint.
 plugins.enable	differs uncut.skills skillsHash	The bundled skills teach the native graphics, so their text has another fingerprint.
 plugins.disable	differs uncut.skills skillsHash	The bundled skills teach the native graphics, so their text has another fingerprint.
+plugins.catalog	differs uncut.example-kit asks	The consent names the kinds of things that this plugin adds.
+plugins.catalog	differs typegpu.effects asks	The consent names the kinds of things that this plugin adds.
+plugins.enable	differs typegpu.effects asks	The consent names the kinds of things that this plugin adds.
+plugins.list	differs typegpu.effects asks	The consent names the kinds of things that this plugin adds.
+plugins.approve	differs typegpu.effects asks	The consent names the kinds of things that this plugin adds.
+plugins.install	differs judge.lower-thirds asks	The consent names the kinds of things that this plugin adds.
+plugins.list	differs judge.lower-thirds asks	The consent names the kinds of things that this plugin adds.
+plugins.approve	differs judge.lower-thirds asks	The consent names the kinds of things that this plugin adds.
+plugins.revoke	differs judge.lower-thirds asks	The consent names the kinds of things that this plugin adds.
 generate.list	differs generate.svg name kinds seconds	Drawings are made as SVG only, and never as videos.
 generate.list	not ready	Local plugins whose program isn't there for the native app yet are listed with that reason.
 project.open	says project.json has 1 problem => The project: its tracks must be a list.	People read what is wrong and where.

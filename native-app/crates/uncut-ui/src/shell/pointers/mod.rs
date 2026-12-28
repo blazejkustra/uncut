@@ -30,6 +30,8 @@ const RESTS_AFTER_TOUCH: Duration = Duration::from_secs(3);
 const INSIDE: f32 = 10.0;
 /// The first name beside the chat, the way down to the next one, and the space to the chat.
 const WAITS_AT: f32 = TITLE_BAR + 84.0;
+/// Beside the tabs of the Inspector, over none of its fields.
+const WAITS_AT_INSPECTOR: f32 = TITLE_BAR + (theme::HEAD - NAME_HIGH) / 2.0;
 const WAITS_EVERY: f32 = 34.0;
 const BESIDE_CHAT: f32 = 8.0;
 const MOST_HELPERS: usize = 4;
@@ -99,6 +101,7 @@ struct Sites {
     picture: Option<Bounds<Pixels>>,
     transcript: Option<Bounds<Pixels>>,
     chat: Option<f32>,
+    names_wait_at: f32,
     width: f32,
     height: f32,
 }
@@ -303,6 +306,10 @@ impl Pointers {
             picture: picture.filter(|_| !desk.shows_plan),
             transcript: is_read.then(|| self.library.read(cx).transcript().read(cx).in_sight()),
             chat: (size_of_panels.chat > 0.0).then_some(width - size_of_panels.chat),
+            names_wait_at: match size_of_panels.inspector > 0.0 {
+                true => WAITS_AT_INSPECTOR,
+                false => WAITS_AT,
+            },
             width,
             height: room.height.into(),
         }
@@ -394,7 +401,7 @@ impl Pointers {
     ) -> Vec<AnyElement> {
         let state = self.models.talk.read(cx).state().clone();
         let lay = Lay::now(&self.models, cx);
-        let mut waits_at = WAITS_AT;
+        let mut waits_at = sites.names_wait_at;
         let mut all = Vec::new();
         for (row, agent) in state.agents.iter().enumerate() {
             let waits = sites.beside_chat(waits_at);

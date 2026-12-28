@@ -170,17 +170,23 @@ fn ended_note(item: &Item) -> Note {
 /// With the graphic's two ways out.
 fn ended_plate(note: &Note, item: &Id, models: &Models) -> AnyElement {
     let (asks, asked) = (models.clone(), item.clone());
-    let ask = Button::secondary("remake", "Ask the agent to remake it")
+    let dense = |button: Button| button.size(theme::SMALL).height(theme::DENSE);
+    let ask = dense(Button::secondary("remake", "Ask the agent to remake it"))
         .on_press(move |_, _, cx| ended::ask_to_remake(&asked, &asks, cx));
     let (removes, removed) = (models.clone(), item.clone());
-    let remove = Button::secondary("remove-ended", "Remove")
-        .size(theme::SMALL)
-        .height(theme::DENSE)
+    let remove = dense(Button::secondary("remove-ended", "Remove"))
         .on_press(move |_, window, cx| ended::remove(&removed, &removes, window, cx));
-    let notice = Notice::new(item.clone(), note.text.clone())
-        .help(ask)
-        .beside();
-    plate(notice).child(remove).into_any_element()
+    let ways = div()
+        .flex()
+        .flex_wrap()
+        .gap(px(6.0))
+        .child(ask)
+        .child(remove);
+    plate(Notice::new(item.clone(), note.text.clone()))
+        .flex_col()
+        .items_start()
+        .child(ways)
+        .into_any_element()
 }
 
 fn plate(text: impl IntoElement) -> gpui::Div {

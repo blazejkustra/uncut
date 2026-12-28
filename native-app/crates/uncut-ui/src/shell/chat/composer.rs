@@ -8,7 +8,8 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point, px,
 };
 use gpui_kit::component::input::{
-    Backspace, DeleteToBeginningOfLine, Enter, Escape, InputEvent, MoveDown, MoveUp, TextareaState,
+    Backspace, DeleteToBeginningOfLine, Enter, Escape, InputEvent, MoveDown, MoveUp, Textarea,
+    TextareaState,
 };
 
 use super::super::brand::piece::brief_to_chat;
@@ -741,14 +742,12 @@ pub fn chips_row(
 
 /// The field with its rows, as in the chat and on Welcome.
 pub fn composer(
-    name: &'static str,
-    draft: &Entity<TextareaState>,
+    field: Textarea,
     lines: f32,
     chips: Option<AnyElement>,
     left: Vec<AnyElement>,
     right: Vec<AnyElement>,
 ) -> impl IntoElement {
-    let field = bare_textarea(name, draft, theme::CHAT);
     frame(
         div().min_h(px(lines)).pt(px(4.0)).child(field),
         chips,

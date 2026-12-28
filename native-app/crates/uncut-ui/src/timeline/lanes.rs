@@ -36,8 +36,9 @@ use super::paint::{Scene, signs_of};
 use super::plan::{Snap, move_into_sync, pull};
 use super::sound_line::Part;
 use crate::away;
-use crate::desk::Models;
+use crate::desk::{Models, Section};
 use crate::host::Rect;
+use crate::menus::open_library;
 use crate::parts::{Popups, Toast, go_home};
 use crate::preferences::preferences;
 use crate::session::Pick;
@@ -867,6 +868,9 @@ pub fn import_from_this_mac(
 ) {
     if crate::shell::take_notes(&mut import.paths, models, window, cx) {
         return;
+    }
+    if import.drop.is_none() && !import.paths.is_empty() {
+        open_library(Section::Media, models, window, cx);
     }
     let models = models.clone();
     let files = import.paths.iter().map(PathBuf::from).collect();

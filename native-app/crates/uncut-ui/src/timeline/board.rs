@@ -7,6 +7,7 @@ use std::sync::{Arc, OnceLock};
 use gpui::SharedString;
 use uncut_core::component::DRAWN_COMPONENTS;
 use uncut_core::plan::Desk;
+use uncut_core::text::without_marks;
 use uncut_core::{Layout, Timeline};
 use uncut_model::{Id, Item, ItemType, Media, MediaKind, Project, Track, TrackKind};
 
@@ -491,7 +492,11 @@ fn sound_kind(item: &Item, track: &Track) -> ClipKind {
 
 pub fn name_of(item: &Item, media: Option<&Media>) -> SharedString {
     let given = item.name.clone().filter(|name| !name.is_empty());
-    let text = || item.text.as_deref().map(one_line);
+    let text = || {
+        item.text
+            .as_deref()
+            .map(|text| one_line(&without_marks(text)))
+    };
     let file = || media.map(|media| media.name.clone());
     let captions = || (item.item_type == ItemType::Captions).then(|| "Captions".to_owned());
     given

@@ -24,6 +24,7 @@ use crate::assets::Icon;
 use crate::desk::{Models, Section};
 use crate::parts::{Button, Scrollbar, Select, TextField, words};
 use crate::preferences::{new_lengths, on_preferences, preferences};
+use crate::session::Switched;
 use crate::theme;
 use crate::timeline::plan::{New, Spot, add_new};
 
@@ -80,6 +81,14 @@ impl TitleLibrary {
         .detach();
         cx.observe(&samples, |_, _, cx| cx.notify()).detach();
         cx.observe(&models.session, |_, _, cx| cx.notify()).detach();
+        cx.subscribe_in(
+            &models.session,
+            window,
+            |this, _, _: &Switched, window, cx| {
+                this.show_all_again(window, cx);
+            },
+        )
+        .detach();
         on_preferences(cx, |_, cx| cx.notify());
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search titles"));
         cx.subscribe(&input, |this, _, event, cx| {
@@ -100,6 +109,15 @@ impl TitleLibrary {
             width: 0.0,
             scroll: ScrollHandle::new(),
         }
+    }
+
+    fn show_all_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.only = None;
+        self.unfolded.clear();
+        self.scroll.set_offset(gpui::Point::default());
+        self.input
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        cx.notify();
     }
 
     pub fn set_width(&mut self, width: f32, cx: &mut Context<Self>) {

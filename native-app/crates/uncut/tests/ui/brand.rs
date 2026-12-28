@@ -17,9 +17,20 @@ fn with_title(place: &Place) {
     let tracks = project["tracks"].as_array_mut().unwrap();
     let texts = tracks.iter_mut().find(|track| track["kind"] == "text");
     let mut item = title("Hello", 0)["item"].clone();
+    item["text"] = json!("Hello [[bay]]");
     item["style"] = json!({ "color": "#2288ff" });
     texts.unwrap()["items"] = json!([item]);
     fs::write(file, project.to_string()).unwrap();
+}
+
+fn texts(place: &Place) -> Vec<Value> {
+    let project = place.saved();
+    let tracks = project["tracks"].as_array().unwrap().iter();
+    let items = tracks.flat_map(|track| track["items"].as_array().unwrap());
+    items
+        .map(|item| item["text"].clone())
+        .filter(Value::is_string)
+        .collect()
 }
 
 fn colour(place: &Place) -> Value {
@@ -71,6 +82,19 @@ fn a_kit_a_template_and_a_skill_are_used_from_the_window() {
     app.press("Save the template");
     app.until("the template", |app| app.says("Weekly, "));
     assert!(place.data().join("templates/weekly/film.json").is_file());
+    let weekly = named(&mut app, "Weekly, ");
+    app.click(weekly);
+    let words = app.find_role("AXTextField", "Words at 0:00");
+    assert_eq!(words["value"], "Hello bay");
+    app.click(middle(&words));
+    app.key("cmd+a");
+    app.write("Hello harbour");
+    app.picture("template-words");
+    app.press("Put it on the timeline");
+    app.until("the words with their mark", |_| {
+        texts(place).contains(&json!("Hello [[harbour]]"))
+    });
+    app.picture("template-placed");
 
     let at = field(&mut app);
     app.click(at);

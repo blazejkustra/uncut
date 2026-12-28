@@ -8,6 +8,7 @@ use gpui::{
     Styled as _, Window, div, px,
 };
 use gpui_kit::component::input::{InputEvent, InputState};
+use uncut_core::text::{reworded, without_marks};
 use uncut_model::MediaKind;
 use uncut_protocol::{
     FilledPlace, FilmPlace, PlaceKind, SaveFilm, TemplateInfo, TemplatesSaveFilm, TemplatesUseFilm,
@@ -107,7 +108,7 @@ impl FilmPage {
             let input = cx.new(|cx| {
                 InputState::new(window, cx)
                     .placeholder("Words")
-                    .default_value(place.shown.clone())
+                    .default_value(without_marks(&place.shown))
             });
             (place.id.clone(), input)
         });
@@ -189,10 +190,13 @@ impl FilmPage {
             media: media.clone(),
             text: None,
         });
-        let of_texts = self.texts.iter().map(|(id, input)| FilledPlace {
-            id: id.clone(),
-            media: None,
-            text: Some(input.read(cx).value().to_string()),
+        let of_texts = self.places(PlaceKind::Text).filter_map(|place| {
+            let typed = self.texts.get(&place.id)?.read(cx).value();
+            Some(FilledPlace {
+                id: place.id.clone(),
+                media: None,
+                text: Some(reworded(&place.shown, &typed)),
+            })
         });
         let asked = UseFilm {
             id: self.template.id.clone(),

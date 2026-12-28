@@ -75,12 +75,13 @@ pub use self::rail::Rail;
 use self::title_bar::TitleBar;
 pub use self::title_bar::drag_area;
 use self::viewer::Viewer;
-use self::welcome::Welcome;
+pub use self::welcome::paste_footage;
+use self::welcome::{Welcome, add_from_this_mac};
 use self::window_tabs::WindowTabs;
 use crate::agent::Talk;
 use crate::analyses::Analyses;
 use crate::app::is_driven;
-use crate::away::{Arrived, Away, bring_footage};
+use crate::away::{Arrived, Away};
 use crate::clipboard::{import_copied, of_system};
 use crate::commands::{act, from_menu_bar};
 use crate::copies::Copies;
@@ -839,6 +840,11 @@ impl Shell {
     }
 
     /// Tabs and notices lie under the window's own buttons.
+    #[cfg(feature = "driver")]
+    pub fn start_page(&self) -> &Entity<Welcome> {
+        &self.welcome
+    }
+
     fn welcome(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let transport = &self.models.transport;
         transport.update(cx, |transport, _| transport.place_playhead(None));
@@ -860,7 +866,11 @@ impl Shell {
 
     fn with_edit_actions(&self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
         if !self.is_open(cx) {
-            return root;
+            return root.on_action(cx.listener(|this, _: &Paste, window, cx| {
+                if let Some(copied) = of_system(cx) {
+                    paste_footage(&copied, &this.welcome, window, cx);
+                }
+            }));
         }
         root.on_action(cx.listener(|this, _: &Undo, window, cx| {
             if this.models.slip.read(cx).is_open() {
@@ -963,10 +973,7 @@ impl Render for Shell {
             false => {
                 let welcome = self.welcome.clone();
                 root.on_drop(move |paths: &ExternalPaths, window, cx| {
-                    let welcome = welcome.clone();
-                    bring_footage(paths, window, cx, move |paths, window, cx| {
-                        welcome.update(cx, |welcome, cx| welcome.add_footage(paths, window, cx));
-                    });
+                    add_from_this_mac(paths, &welcome, window, cx);
                 })
             }
         };

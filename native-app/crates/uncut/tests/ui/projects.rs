@@ -1,6 +1,7 @@
 //! Projects between windows, on the disk and when they are left.
 
 use std::fs;
+use std::process::Command;
 
 use serde_json::{Value, json};
 
@@ -333,6 +334,60 @@ fn a_name_has_at_most_a_hundred_letters() {
         Some(true)
     );
     assert_eq!(app.state()["trouble"], Value::Null);
+}
+
+fn recents(app: &mut App) -> Vec<String> {
+    let menus = app.tell(json!({ "do": "menus" }));
+    let file = menus
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|menu| menu["name"] == "File");
+    let mut items = file.unwrap()["items"].as_array().unwrap().iter();
+    let recent = items.find(|item| item["name"] == "Open Recent").unwrap();
+    let recent = recent["items"].as_array().unwrap().iter();
+    recent
+        .map(|item| item["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn the_start_page_tells_projects_apart_and_takes_a_paste() {
+    let place = Place::new();
+    let mut app = place.with_footage("testsrc2=s=400x400:r=30:d=4");
+    app.press("Titles");
+    let search = app.place("Search titles");
+    app.click(search);
+    app.write("arrow");
+    go_to_welcome(&mut app);
+    let other = place.path().join("Second/Film.uncut");
+    fs::create_dir(other.parent().unwrap()).unwrap();
+    let copied = Command::new("cp")
+        .arg("-R")
+        .args([place.film(), other.clone()])
+        .status();
+    assert!(copied.unwrap().success());
+    app.tell(json!({ "do": "open", "path": other }));
+    app.until("the other film", |app| !app.state()["project"].is_null());
+    let search = app.find_role("AXTextField", "Search titles");
+    assert_eq!(search["value"].as_str().unwrap_or_default(), "");
+    go_to_welcome(&mut app);
+    app.until("both in the menu", |app| recents(app).len() == 2);
+    let names = recents(&mut app);
+    assert!(
+        names[0].starts_with("Film, in ") && names[0].ends_with("Second"),
+        "{names:?}"
+    );
+    assert!(
+        names[1].starts_with("Film, in ") && names[1] != names[0],
+        "{names:?}"
+    );
+
+    app.tell(json!({ "do": "paste", "paths": [place.path().join("shot.mp4")] }));
+    app.until("the footage", |app| app.find("Remove shot.mp4").is_some());
+    app.picture("welcome-pasted");
+    app.resize(960, 640);
+    app.picture("welcome-pasted-960");
 }
 
 #[test]

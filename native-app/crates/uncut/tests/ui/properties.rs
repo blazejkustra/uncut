@@ -410,4 +410,6 @@ fn a_length_is_typed_in_seconds_frames_or_as_a_timecode() {
     app.until("the reason", |app| app.says("Can't read \"a while\""));
     app.picture("length-unread");
     assert_eq!(clips(&mut app, "V1")[0]["duration"], 100.0);
+    typed_length(&mut app, "2s");
+    app.until("no reason any more", |app| !app.says("Can't read"));
 }

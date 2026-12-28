@@ -6,10 +6,10 @@ use std::time::Duration;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, InteractiveElement as _,
-    IntoElement, ObjectFit, ParentElement as _, PathPromptOptions, Render, Role, ScrollHandle,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, img,
-    px,
+    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, ExternalPaths,
+    InteractiveElement as _, IntoElement, ObjectFit, ParentElement as _, PathPromptOptions, Render,
+    Role, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, Window, div, img, px,
 };
 use gpui_kit::component::input::{InputEvent, InputState, TextareaState};
 use jiff::ZonedDateTime;
@@ -27,12 +27,13 @@ use super::title_bar::drag_area;
 use crate::agent::{Chip, ChipKind};
 use crate::assets::Icon;
 use crate::away;
+use crate::clipboard::files_of;
 use crate::desk::{Models, Section};
 use crate::exports::{exporting, status_alone};
 use crate::number::clock;
 use crate::parts::{
     Button, Entry, Item, Look as _, Notice, Popups, Scrollbar, TextField, Toast, Toasts,
-    bottom_fade, nothing, ring, words,
+    bare_textarea, bottom_fade, nothing, ring, words,
 };
 use crate::pictures::Card;
 use crate::routing;
@@ -762,14 +763,10 @@ impl Welcome {
             });
         };
         let footage = chips_row(&self.footage, &self.models, remove, cx);
-        let field = composer(
-            "Describe the video",
-            &self.draft,
-            72.0,
-            footage,
-            left,
-            right,
-        );
+        let this = cx.entity();
+        let field = bare_textarea("Describe the video", &self.draft, theme::CHAT)
+            .on_paste(move |item, window, cx| paste_footage(item, &this, window, cx));
+        let field = composer(field, 72.0, footage, left, right);
         let projects = self.projects(cx);
         div()
             .w_full()
@@ -857,13 +854,45 @@ fn thumbnail(card: Option<&Card>, width: f32, height: f32) -> gpui::Div {
         .w(px(width))
         .h(px(height))
         .rounded(radius)
+        .overflow_hidden()
         .bg(theme::RAISED)
         .children(picture.map(|picture| {
             img(picture)
-                .size_full()
+                .w(px(width))
+                .h(px(height))
                 .object_fit(ObjectFit::Cover)
                 .rounded(radius)
         }))
+}
+
+/// Files that were copied in the Finder join the footage. False when there are none.
+pub fn paste_footage(
+    item: &ClipboardItem,
+    welcome: &Entity<Welcome>,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    let files = files_of(item);
+    if files.is_empty() {
+        return false;
+    }
+    let files = ExternalPaths(files.iter().map(Into::into).collect());
+    let welcome = welcome.clone();
+    window.defer(cx, move |window, cx| {
+        add_from_this_mac(&files, &welcome, window, cx)
+    });
+    true
+}
+
+pub fn add_from_this_mac(
+    files: &ExternalPaths,
+    welcome: &Entity<Welcome>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    away::bring_footage(files, window, cx, |files, window, cx| {
+        welcome.update(cx, |welcome, cx| welcome.add_footage(files, window, cx));
+    });
 }
 
 /// The agent that is ready, or what stands in its way.

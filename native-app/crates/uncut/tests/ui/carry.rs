@@ -78,6 +78,7 @@ fn a_sound_over_the_pictures_goes_to_a_sound_track_and_escape_lets_go_of_it() {
 #[test]
 fn files_dropped_beside_the_timeline_join_the_media() {
     let mut app = App::film();
+    app.press("Titles");
     let viewer = app.place("Viewer");
     let drop = json!({ "do": "drop", "x": viewer.0, "y": viewer.1,
         "paths": ["/tmp/harbour.mov", "/tmp/gulls.wav"], "hovers": true });
