@@ -49,7 +49,7 @@ pub use boxes::{
     has_place, is_keyed, key_value, keys_of, property_of, reset_box, set_box, set_fit,
     set_zooms_inside, toggle_key, zooms_inside,
 };
-pub use canvas::{SIDES, resize_canvas};
+pub use canvas::{SIDES, resize_canvas, resize_copy};
 pub use captions::{edit_captions, highlight_captions, set_caption_lines, style_captions};
 pub use crop::{crop_now, crops_the_inside, set_crop, uncropped};
 pub use cut::{blade, close_gap, delete, ripple_delete, split, split_all};

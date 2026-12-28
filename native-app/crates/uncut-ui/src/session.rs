@@ -21,7 +21,7 @@ use crate::names::Names;
 use crate::parts::{Popups, Toast};
 use crate::shell::broken;
 use crate::timeline::board::{Board, Gap};
-use crate::timeline::plan::{Plan, Planned, resize_canvas};
+use crate::timeline::plan::{Plan, Planned, resize_copy};
 
 pub struct Open {
     pub snapshot: ProjectSnapshot,
@@ -582,7 +582,7 @@ impl Session {
                     this.take(Some(snapshot), cx);
                     let board = this.kept_board();
                     if let Some(board) = board {
-                        let plan = resize_canvas(&board, size, keeps_places);
+                        let plan = resize_copy(&board, size, keeps_places);
                         this.edit(Ok(plan), window, cx);
                     }
                 }
