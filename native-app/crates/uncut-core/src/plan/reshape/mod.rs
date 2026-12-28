@@ -1,5 +1,6 @@
 //! A new shape of the canvas, with what lies on it moved and scaled along.
 
+mod memory;
 mod rest;
 mod shots;
 mod side;
@@ -13,6 +14,7 @@ use uncut_model::{
     UpdateItem, UpdateProject, UpdateTrack, sequence_timeline,
 };
 
+use self::memory::resized;
 use self::rest::{boxes_of, sized};
 use self::shots::refilled;
 use self::side::Change;
@@ -76,7 +78,7 @@ fn changed(clip: &Clip, mut set: Object) -> Option<Op> {
 }
 
 /// The canvas and everything on these tracks.
-fn resized(stage: &Stage, next: &Canvas, ruler: &mut dyn TextRuler) -> Vec<Op> {
+fn reshaped(stage: &Stage, next: &Canvas, ruler: &mut dyn TextRuler) -> Vec<Op> {
     let project = &stage.project;
     let mut ops = vec![UpdateProject::new(one("canvas", next.to_value())).into()];
     let change = Change::new(&project.canvas, next, project.theme.as_ref());
@@ -206,7 +208,7 @@ pub(super) fn fit_items(
             .items
             .retain(|item| items.contains(&item.id));
     }
-    let mut ops = resized(&Stage::new(Arc::new(alone)), &project.canvas, ruler);
+    let mut ops = reshaped(&Stage::new(Arc::new(alone)), &project.canvas, ruler);
     ops.retain(|op| matches!(op, Op::UpdateItem(it) if items.contains(&it.item)));
     ops
 }

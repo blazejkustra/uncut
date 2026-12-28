@@ -162,6 +162,18 @@
     }
   },
   "$defs": {
+    "madeFor": {
+      "type": "object",
+      "required": ["width", "height", "was", "got"],
+      "additionalProperties": false,
+      "description": "Written by the app when an item goes along with a new shape of the film: the canvas it was made for and what it had there (null where it had nothing), so that the way back is exact. Only true while the print in got is that of what the item has now.",
+      "properties": {
+        "width": { "type": "number", "exclusiveMinimum": 0 },
+        "height": { "type": "number", "exclusiveMinimum": 0 },
+        "was": { "type": "object" },
+        "got": { "type": "string" }
+      }
+    },
     "speedSpan": {
       "type": "object",
       "required": ["frames", "speed", "duration"],
@@ -357,6 +369,7 @@
         "locked": { "type": "boolean" },
         "motionBlur": { "type": "boolean", "description": "D291: false keeps this item sharp in an export with motion blur on (graphics, for now)." },
         "group": { "type": "string", "minLength": 1, "maxLength": 64, "description": "D157: items with the same group move, trim and delete together on the timeline (a kicker and its title); Ungroup removes it." },
+        "madeFor": { "$ref": "#/$defs/madeFor" },
         "transform": { "$ref": "#/$defs/transform" },
         "keys": { "type": "array", "items": { "$ref": "#/$defs/keyframe" } },
         "transitionIn": { "$ref": "#/$defs/timedModule", "description": "Main track only: the transition from the previous item into this one." },

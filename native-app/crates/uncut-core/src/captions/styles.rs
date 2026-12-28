@@ -3,7 +3,7 @@ use uncut_compat::json;
 use uncut_compat::number::round;
 use uncut_model::{Canvas, CaptionMode, Item, JsonField, Object};
 
-use super::{DEFAULT_LOOK, on_captions};
+use super::{DEFAULT_LOOK, caption_height, on_captions};
 use crate::plan::fields::Fields;
 use crate::plan::{Desk, Plan, Planned};
 use crate::text::look_of_preset;
@@ -161,7 +161,7 @@ impl CaptionStyle {
         CAPTION_STYLES.iter().find(|style| style.id == id)
     }
 
-    /// The whole style of captions on a canvas of this height.
+    /// The whole style of captions, whose lengths are shares of this height.
     pub fn fields(&self, height: f64) -> Object {
         let fields = Fields::new()
             .text("preset", DEFAULT_LOOK)
@@ -284,7 +284,7 @@ impl Desk {
     pub fn style_captions(&self, item: &str, style: &str) -> Planned {
         let captions = on_captions(self, item)?;
         let style = CaptionStyle::find(style).ok_or_else(|| no_style(style))?;
-        let fields = Value::Object(style.fields(self.project().canvas.height));
+        let fields = Value::Object(style.fields(caption_height(&self.project().canvas)));
         let own = Value::Object(captions.style.clone().unwrap_or_default());
         let own_mode = captions.mode.unwrap_or(CaptionMode::Line);
         let mode = style.mode.filter(|mode| *mode != own_mode);

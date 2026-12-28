@@ -191,6 +191,16 @@ json_struct! { SpeedKey {
     ease: RampEase = "ease",
 } }
 
+json_struct! { MadeFor {
+    width: f64 = "width",
+    height: f64 = "height",
+    /// What the item had on that canvas. Null where it had nothing.
+    was: Object = "was",
+    /// The print of what it got in its place. Only true while the item still has that.
+    got: String = "got",
+    ;
+} }
+
 json_struct! { SpeedSpan {
     /// Of the media, played before the length was rounded.
     frames: Frame = "frames",
@@ -273,6 +283,8 @@ json_struct! { Item {
     gap: Frame = "gap",
     locked: bool = "locked",
     group: String = "group",
+    /// Of an item that went along with a new shape of the film.
+    made_for: MadeFor = "madeFor",
     transform: Transform = "transform",
     keys: Vec<Keyframe> = "keys",
     transition_in: TimedModule = "transitionIn",

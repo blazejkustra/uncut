@@ -85,7 +85,7 @@ fn a_shot_that_fills_the_picture_fills_every_shape_and_looks_at_the_same_point()
         shot("chosen", whole, json!([])),
         shot(
             "pushed",
-            json!({ "x": 0 }),
+            json!({ "x": 0, "scaleBox": true }),
             json!([
                 { "frame": 0, "scale": 1, "x": 0, "ease": "inOut" },
                 { "frame": 29, "scale": 2, "x": 200 },
@@ -350,4 +350,76 @@ fn locked_tracks_and_what_is_nested_go_along_and_places_can_stay() {
     assert_eq!(inside.h, Some(3840.0));
     let kept = resize_canvas(&board, TALL, true);
     assert_eq!(kept.ops.len(), 1);
+}
+
+#[test]
+fn a_zoom_on_a_part_keeps_the_part_in_the_frame_and_the_way_back_is_exact() {
+    let title = |id: &str, y: f64| {
+        json!({ "id": id, "type": "text", "text": "Baker Beach / San Francisco", "start": 0,
+            "duration": 90, "transform": { "x": 200, "y": y, "w": 1500 },
+            "style": { "size": 110 } })
+    };
+    let track =
+        |id: &str, item: Value| json!({ "id": id, "kind": "text", "name": id, "items": [item] });
+    let still = json!({ "scale": 1, "x": 0, "y": 0, "ease": "inOut" });
+    let near = json!({ "scale": 3, "x": 1700, "y": 500, "ease": "inOut" });
+    let at = |place: &Value, frame: f64| {
+        let mut key = place.clone();
+        key["frame"] = frame.into();
+        key
+    };
+    let zoomed = shot(
+        "zoomed",
+        json!({ "scaleBox": true }),
+        json!([
+            at(&still, 4.0),
+            at(&near, 10.0),
+            at(&near, 20.0),
+            at(&still, 26.0)
+        ]),
+    );
+    let captions = json!({ "id": "said", "type": "captions", "start": 0, "duration": 90,
+        "transform": { "x": 72, "y": 930, "w": 1776 }, "style": { "size": 49 },
+        "words": [{ "text": "Hello", "start": 0, "end": 2 }] });
+    let board = board(json!([
+        track("T1", captions),
+        track("T2", title("title", 300.0)),
+        track("T3", title("moved", 600.0)),
+        { "id": "main", "kind": "video", "role": "main", "name": "Main", "items": [zoomed] },
+    ]));
+    let part = |board: &Board| {
+        let clip = board.clip("zoomed").unwrap();
+        let content = picture_box(board, clip, 15.0).content;
+        let canvas = &board.project.canvas;
+        let (left, width) = (-content.x / content.w, canvas.width / content.w);
+        (left, left + width)
+    };
+    let (left, right) = part(&board);
+    let mut now = Board::new(&Timeline::new(&board.project));
+    for size in [TALL, SQUARE, PORTRAIT] {
+        now = made(&now, size);
+        let (from, to) = part(&now);
+        assert!(
+            from < left + 0.01 && to > right - 0.01,
+            "{from} {to} at {size:?}"
+        );
+        for local in 0..30 {
+            assert!(
+                is_covered(&now, "zoomed", f64::from(local)),
+                "{local} at {size:?}"
+            );
+        }
+        let style = now.clip("said").unwrap().item.style.clone().unwrap();
+        assert_eq!(style["size"].as_f64(), Some(74.0), "at {size:?}");
+    }
+    let mut project = (*now.project).clone();
+    let moved = Arc::make_mut(&mut project.tracks[2]);
+    let moved = Arc::make_mut(&mut moved.items[0]);
+    moved.transform.as_mut().unwrap().y = Some(40.0);
+    let back = made(&Board::new(&Timeline::new(&Arc::new(project))), WIDE);
+    for id in ["zoomed", "title", "said"] {
+        assert_eq!(back.clip(id).unwrap().item, board.clip(id).unwrap().item);
+    }
+    let moved = back.clip("moved").unwrap().item.transform.clone().unwrap();
+    assert!(moved.y.unwrap() < 100.0, "{moved:?}");
 }

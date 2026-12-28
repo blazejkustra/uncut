@@ -19,9 +19,11 @@ const DETAIL_CHARS: usize = 1500;
 const MOST_IDS: usize = 12;
 const SOLID: &str = "component.solid";
 
-const TIMING: [&str; 5] = ["id", "type", "start", "duration", "in"];
+/// The timing has lines of its own, and what an item was made for is only for the app.
+const UNLISTED: [&str; 6] = ["id", "type", "start", "duration", "in", "madeFor"];
 /// What the first line of an added item says already.
-const SAID_WHEN_ADDED: [&str; 12] = [
+const SAID_WHEN_ADDED: [&str; 13] = [
+    "madeFor",
     "id",
     "type",
     "start",
@@ -430,7 +432,7 @@ fn changed_item(after: &Project, was: Placed<'_>, now: Placed<'_>) -> Vec<Change
     let id = &now.item.id;
     let timing = (!timing.is_empty())
         .then(|| format!("Changed {}: {}", item_label(after, id), timing.join(", ")));
-    let set = changed_fields(&was.item.to_value(), &now.item.to_value(), &TIMING);
+    let set = changed_fields(&was.item.to_value(), &now.item.to_value(), &UNLISTED);
     let lines = timing.into_iter().chain(field_lines(after, now.item, &set));
     lines
         .map(|text| Change::of_item(text, "Changed", id, None))

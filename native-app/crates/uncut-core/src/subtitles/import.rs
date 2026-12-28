@@ -88,7 +88,7 @@ impl Desk {
     }
 
     fn subtitle_place(&self) -> Place {
-        let look = self.look_item(DEFAULT_LOOK, 1.0);
+        let look = self.caption_look(DEFAULT_LOOK, 1.0);
         let look = look.expect("the captions' look comes with the app");
         let project = self.project();
         let mut captions = Item::new("captions".to_owned(), ItemType::Captions, 1.0);

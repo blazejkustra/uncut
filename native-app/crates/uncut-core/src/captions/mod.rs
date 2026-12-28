@@ -23,6 +23,7 @@ pub(crate) use edit::on_one_line;
 pub use edit::{CaptionsEdit, CardBreak, ListedCard, WordFix};
 pub(crate) use kept::{cards_within, with_kept_cards};
 pub use make::{CaptionsRequest, MadeCaptions, RemadePieces};
+pub(crate) use settings::caption_height;
 pub use settings::{CaptionSettings, automatic_line_length};
 pub(crate) use sources::without_media;
 pub use styles::{CAPTION_STYLES, CaptionStyle, Highlight};

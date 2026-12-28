@@ -7,6 +7,8 @@ use super::style_of;
 use crate::text::{TextDecor, TextPlacement, look_of, safe_margin};
 
 /// The longest line that reads well.
+/// The usual captions are 74 pixels large on a picture 1080 pixels wide.
+const ON_A_PHONE: f64 = 1.52;
 const LINE_LENGTH: f64 = 32.0;
 /// No line is made shorter than this: a longer word breaks inside it.
 const LEAST_LINE_LENGTH: f64 = 4.0;
@@ -54,6 +56,15 @@ impl CaptionSettings {
                 .map(|words| round(words) as usize),
             pause: pause.map_or(PAUSE_SECONDS, |pause| pause.clamp(0.0, 10.0)),
         }
+    }
+}
+
+/// The height that the sizes of new captions are shares of. A picture that is no wider than high is
+/// watched on a phone, where letters have to be larger.
+pub(crate) fn caption_height(canvas: &Canvas) -> f64 {
+    match canvas.width <= canvas.height {
+        true => canvas.width * ON_A_PHONE,
+        false => canvas.height,
     }
 }
 

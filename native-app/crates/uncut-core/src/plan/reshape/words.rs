@@ -9,28 +9,38 @@ use super::side::{Change, Side};
 use super::stage::{Clip, Stage};
 use super::{TextRuler, changed, whole_words};
 use crate::Timeline;
-use crate::captions::{automatic_line_length, caption_box};
+use crate::captions::{automatic_line_length, caption_box, caption_height};
 use crate::clip_box::Rect;
 use crate::plan::item_box::{keys_field, keys_of, transform_field};
 use crate::text::TextPlacement;
 
 /// Between two texts that would lie on each other, as a share of the shorter side.
 const APART: f64 = 0.015;
+/// What of a style is as large as the letters are, in pixels.
+const LENGTHS: [(&str, &[&str]); 3] = [
+    ("stroke", &["width"]),
+    ("shadow", &["x", "y", "blur"]),
+    ("background", &["padding", "radius"]),
+];
 /// A text this close to the middle was put there, as a share of the side.
 const NEAR_MIDDLE: f64 = 0.005;
 
-fn style(change: Change, style: &Object) -> Object {
+fn style(by: f64, style: &Object) -> Object {
     let mut style = style.clone();
     if let Some(size) = style.get("size").and_then(|it| it.as_f64()) {
-        let size = (size * change.sizes()).round().max(1.0);
+        let size = (size * by).round().max(1.0);
         style.insert("size".into(), size.into());
     }
-    let stroke = style.get_mut("stroke").and_then(|it| it.as_object_mut());
-    if let Some((stroke, width)) =
-        stroke.and_then(|it| it.get("width")?.as_f64().map(|width| (it, width)))
-    {
-        let width = (width * change.sizes() * 100.0).round() / 100.0;
-        stroke.insert("width".into(), width.into());
+    for (part, lengths) in LENGTHS {
+        let Some(part) = style.get_mut(part).and_then(|it| it.as_object_mut()) else {
+            continue;
+        };
+        for length in lengths {
+            if let Some(own) = part.get(*length).and_then(|it| it.as_f64()) {
+                let own = (own * by * 100.0).round() / 100.0;
+                part.insert((*length).into(), own.into());
+            }
+        }
     }
     style
 }
@@ -74,7 +84,7 @@ fn resized(change: Change, item: &Item) -> Object {
         set.extend([keys_field(keys.collect())]);
     }
     if let Some(own) = &item.style {
-        set.insert("style".into(), style(change, own).to_value());
+        set.insert("style".into(), style(change.sizes(), own).to_value());
     }
     set
 }
@@ -318,7 +328,8 @@ fn captions(
     let before = caption_box(item, from, theme);
     let (across, down) = (change.across, change.down);
     let mut now = item.clone();
-    now.style = item.style.as_ref().map(|own| style(change, own));
+    let by = caption_height(to) / caption_height(from);
+    now.style = item.style.as_ref().map(|own| style(by, own));
     if let Some(own) = &mut now.transform {
         let most = across.most(before.x, own.w.unwrap_or(1.0));
         own.w = own.w.map(|w| (w * change.sizes().min(most)).round());

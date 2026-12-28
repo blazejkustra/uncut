@@ -5,11 +5,11 @@ use uncut_model::{
     MediaKind, Object, Op, TrackKind,
 };
 
-use super::DEFAULT_LOOK;
 use super::cover::{film_end, from_the_start};
 use super::lines::{checked_lines, with_lines};
 use super::sources::{Section, joined_halves, joined_words, sections_of, with_fixes, words_set};
 use super::styles::{CaptionStyle, no_style};
+use super::{DEFAULT_LOOK, caption_height};
 use crate::arrange::{taken_ids, unique_id};
 use crate::links::SoundParts;
 use crate::plan::fields::{Fields, NewTrack};
@@ -135,7 +135,7 @@ impl Desk {
             ));
         }
         let look = request.look();
-        if self.look_item(look, 1.0).is_none() {
+        if self.caption_look(look, 1.0).is_none() {
             return Err(format!(
                 "There's no text look called {look}. modules_list with kind \"text-style\" lists \
                  them."
@@ -385,7 +385,7 @@ impl Desk {
         }
         if let Some(look) = &request.look
             && Some(look.as_str()) != own_look(item)
-            && let Some(fields) = self.look_item(look, duration)
+            && let Some(fields) = self.caption_look(look, duration)
         {
             set = set
                 .value("style", Value::Object(fields.style))
@@ -459,13 +459,13 @@ impl Desk {
         } else {
             request.look()
         };
-        let look = self.look_item(look, duration);
+        let look = self.caption_look(look, duration);
         let look = look.expect("the look was found before");
         let own_mode = style.and_then(|style| style.mode);
         let own_mode = own_mode.map(|mode| mode.to_string());
         let mode = own_mode.or_else(|| request.mode.clone());
         let mode = mode.unwrap_or_else(|| CaptionMode::Line.to_string());
-        let height = self.project().canvas.height;
+        let height = caption_height(&self.project().canvas);
         let own_lines = Fields::new().number("maxLines", 1.0).into_object();
         Fields::new()
             .text("id", id)

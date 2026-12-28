@@ -6,8 +6,9 @@ use super::side::Change;
 use super::stage::{Clip, Stage};
 use crate::clip_box::{Rect, Size, fitted};
 use crate::effects::{MASK, MaskShape, mask_of};
-use crate::keys::KeyProperty;
+use crate::keys::{KeyProperty, value_at};
 use crate::plan::item_box::{is_keyed, kept_part, keys_field, keys_of, transform_field};
+use crate::plan::zooms::{Zoom, zooms_of};
 
 /// A picture that covers this much of the canvas was meant to fill it: cameras differ a little from
 /// the shapes of films.
@@ -18,6 +19,9 @@ const NEAR: f64 = 2.0;
 /// The cosine of the most a shot of the whole canvas is tilted and still meant to fill it, black
 /// corners or not.
 const TILTED: f64 = 0.9;
+
+/// A zoom this large looks at a part of the picture, and a smaller one only comes closer.
+const PART: f64 = 1.35;
 
 type Pair = (f64, f64);
 
@@ -48,6 +52,8 @@ struct Moment {
     /// What shows of the clip, and what of it the new box doesn't cut off, from the middle of the box.
     seen: Rect,
     reach: Rect,
+    /// How much of the scale stays, so that the part a zoom looks at has room in the new shape.
+    loosened: f64,
 }
 
 impl Moment {
@@ -178,6 +184,46 @@ impl Framed<'_> {
             scale: now.scale,
             seen,
             reach,
+            loosened: 1.0,
+        }
+    }
+}
+
+/// How much the zooms on a part have to give for the whole part to be seen in the new shape.
+struct Loose {
+    contained: f64,
+    view: Pair,
+    growth: f64,
+}
+
+impl Loose {
+    /// The picture still covers the canvas, and is no smaller than without the zoom.
+    fn share(&self, zoom: &Zoom, now: &Moment) -> f64 {
+        let across = self.view.0 / (now.reach.w * self.growth);
+        let down = self.view.1 / (now.reach.h * self.growth);
+        let least = across.max(down).max(1.0 / zoom.growth);
+        self.contained.max(least).min(1.0)
+    }
+
+    fn loosen(&self, stage: &Stage, clip: &Clip, moments: &mut [Moment]) {
+        let canvas = &stage.project.canvas;
+        let mut zooms = zooms_of(&clip.item, clip.media.as_deref(), canvas);
+        zooms.retain(|zoom| zoom.growth >= PART);
+        if zooms.is_empty() {
+            return;
+        }
+        let mut keys = keys_of(&clip.item).to_vec();
+        for key in &mut keys {
+            let held = |zoom: &&Zoom| zoom.held <= key.frame && key.frame <= zoom.until;
+            let zoom = zooms.iter().find(held);
+            let now = moments.iter().find(|it| it.frame == key.frame);
+            if let (Some(zoom), Some(now), Some(scale)) = (zoom, now, key.scale) {
+                key.scale = Some(scale * self.share(zoom, now));
+            }
+        }
+        for now in moments {
+            let scale = value_at(Some(&keys), KeyProperty::Scale, now.frame, canvas.fps);
+            now.loosened = scale.map_or(1.0, |scale| scale / now.scale);
         }
     }
 }
@@ -224,7 +270,7 @@ impl<'a> Shot<'a> {
             is_cropped,
             is_tilted,
         };
-        let moments: Vec<Moment> = keyed_frames(clip)
+        let mut moments: Vec<Moment> = keyed_frames(clip)
             .into_iter()
             .map(|frame| framed.moment(frame, false))
             .collect();
@@ -237,6 +283,13 @@ impl<'a> Shot<'a> {
             true => (filling.seen.w, filling.seen.h),
             false => (cover.w, cover.h),
         };
+        let growth = share_of(view_of(next, turn), shape) / share_of(view, shape);
+        let loose = Loose {
+            contained: (next.0 / canvas.0).min(next.1 / canvas.1) / growth,
+            view: view_of(next, turn),
+            growth,
+        };
+        loose.loosen(stage, clip, &mut moments);
         let is_still = !is_keyed(item, KeyProperty::X) && !is_keyed(item, KeyProperty::Y);
         Some(Self {
             change,
@@ -252,7 +305,7 @@ impl<'a> Shot<'a> {
             before,
             whole: (cover.w, cover.h),
             fitted: own.w / cover.w,
-            growth: share_of(view_of(next, turn), shape) / share_of(view, shape),
+            growth,
             rest: framed.moment(0.0, true),
             moments,
         })
@@ -274,15 +327,17 @@ impl<'a> Shot<'a> {
             return self.at_small(now);
         }
         let aim = now.aim(self.change.from(), self.turn);
-        let mut aimed = (aim.0 * self.growth, aim.1 * self.growth);
+        let growth = self.growth * now.loosened;
+        let mut aimed = (aim.0 * growth, aim.1 * growth);
         if now.covers(aim, full) {
             let large = others.filter(|it| it.is_as_large_as(full));
-            let reach = large.fold(now.reach, |all, it| all.cut_to(&it.reach));
+            let reach_of = |it: &Moment| it.reach.scaled_about((0.0, 0.0), it.loosened);
+            let reach = large.fold(reach_of(now), |all, it| all.cut_to(&reach_of(it)));
             aimed = self.within(aimed, &reach, view_of(next, self.turn));
         }
         let away = turned(aimed, self.turn);
         let middle = (next.0 / 2.0 - away.0, next.1 / 2.0 - away.1);
-        self.landed(middle, now.scale * self.fitted)
+        self.landed(middle, now.scale * self.fitted * now.loosened)
     }
 
     /// The nearest place to look at where the picture still covers the new canvas.

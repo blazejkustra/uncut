@@ -13,6 +13,7 @@ use super::room::Busy;
 use super::{Plan, Planned};
 use crate::arrange::{group_around, taken_ids, unique_id};
 use crate::builtin::TEXT_LOOK_MANIFESTS;
+use crate::captions::caption_height;
 use crate::text::{TextLook, safe_margin};
 
 /// The `look` blocks of the manifests of plugins, by the ids of their modules.
@@ -123,6 +124,11 @@ impl<'a> Look<'a> {
     }
 
     fn item(&self, desk: &Desk, duration: Frame) -> LookItem {
+        self.item_in(desk, duration, desk.project().canvas.height)
+    }
+
+    /// `height` is what the size of the letters is a share of.
+    fn item_in(&self, desk: &Desk, duration: Frame, height: f64) -> LookItem {
         let project = desk.project();
         let canvas = &project.canvas;
         let look = &self.drawn;
@@ -141,7 +147,7 @@ impl<'a> Look<'a> {
                     fields.number("w", round(canvas.width * look.w.unwrap_or_default()))
                 })
         };
-        let size = round(canvas.height * look.size);
+        let size = round(height * look.size);
         let style = if self.is_builtin {
             Fields::new()
                 .text("preset", self.id)
@@ -294,10 +300,21 @@ impl TextTracks {
 }
 
 impl Desk {
-    /// None for a look that doesn't come with the app.
-    pub(crate) fn look_item(&self, look: &str, duration: Frame) -> Option<LookItem> {
+    /// The look for captions, with room for two lines above the margin. None for a look that doesn't
+    /// come with the app.
+    pub(crate) fn caption_look(&self, look: &str, duration: Frame) -> Option<LookItem> {
         let plugins = PluginLooks::new();
-        Some(Look::find(look, &plugins)?.item(self, duration))
+        let canvas = &self.project().canvas;
+        let look = Look::find(look, &plugins)?;
+        let height = caption_height(canvas);
+        let mut item = look.item_in(self, duration, height);
+        let two_lines = 2.0 * height * look.drawn.size * look.drawn.line_height;
+        let lowest = canvas.height - safe_margin(canvas, self.project().theme.as_ref()) - two_lines;
+        let is_too_low = item.transform["y"].as_f64().is_some_and(|y| y > lowest);
+        if is_too_low {
+            json::insert(&mut item.transform, "y", round(lowest).to_value());
+        }
+        Some(item)
     }
 
     /// Adds a text in a look, and the texts the look comes with, on the uppermost text tracks with

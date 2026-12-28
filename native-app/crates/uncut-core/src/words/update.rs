@@ -37,6 +37,7 @@ pub fn update_line(project: &Project, id: &str, set: &Object) -> String {
     let fps = project.canvas.fps;
     let mut set = set.clone();
     set.shift_remove("speedSpan");
+    set.shift_remove("madeFor");
     let set = &set;
     let only = only_field(set);
     if let Some(("text", Value::String(text))) = only {
