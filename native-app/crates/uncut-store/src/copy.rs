@@ -55,14 +55,19 @@ impl Projects {
         format: &CopyFormat,
     ) -> Result<OpenProject, ProjectError> {
         let suffix = format!(" {}", in_a_name(&format.label));
-        let place = self.copy_folder(from.folder(), from.text(), (without_shape, &suffix), |folder| {
-            let mut change = AgentChange::new(DEFAULT_AGENT_ID);
-            let note = copy_note(&from.project().name, format);
-            change.fields = vec![(AgentField::PendingNote, Some(note))];
-            History::open(folder)
-                .save_agent(&change)
-                .map_err(io::Error::other)
-        })?;
+        let place = self.copy_folder(
+            from.folder(),
+            from.text(),
+            (without_shape, &suffix),
+            |folder| {
+                let mut change = AgentChange::new(DEFAULT_AGENT_ID);
+                let note = copy_note(&from.project().name, format);
+                change.fields = vec![(AgentField::PendingNote, Some(note))];
+                History::open(folder)
+                    .save_agent(&change)
+                    .map_err(io::Error::other)
+            },
+        )?;
         let file = self.read(&place)?;
         let lock = take_lock(&place)?;
         Ok(OpenProject::begin(self.clone(), place, file, lock, true))
