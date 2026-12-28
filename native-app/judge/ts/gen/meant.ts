@@ -1,5 +1,5 @@
 import type { Answer, Case } from "../lib/cases.ts";
-import type { Core, Item, Project } from "../lib/core.ts";
+import type { Core, Item, Op, Problem, Project } from "../lib/core.ts";
 import { asJson } from "../lib/core.ts";
 import { visualsAt, withMoves } from "../answer/frames.ts";
 import type { Step } from "../answer/index.ts";
@@ -73,6 +73,43 @@ export function withTextsAlone(core: Core, project: Project): Project {
   return { ...project, tracks: project.tracks.map((track) => ({ ...track, items: track.items.map(plain) })) };
 }
 
+/** Graphics and components take the moves of texts in the native app. Here they keep only entrances that begin alike in both. */
+export function withSameEntrances(core: Core, project: Project): Project {
+  const opacityOf = (item: Item, text?: string) => core.timeline.animationAt({ ...item, text }, 0, project.canvas).opacity;
+  const plain = (item: Item): Item => {
+    const isMoved = item.type === "component" || item.type === "graphic";
+    if (!isMoved || !item.animation?.in || opacityOf(item) === opacityOf(item, "")) return item;
+    const { in: _, ...animation } = item.animation;
+    return { ...item, animation };
+  };
+  return { ...project, tracks: project.tracks.map((track) => ({ ...track, items: track.items.map(plain) })) };
+}
+
+/**
+ * Where a sequence is cut inside a volume curve, the native app keeps the level at the new end. Here
+ * the sounds that are cut there have no curve.
+ */
+export function withUncutCurves(core: Core, project: Project): Project {
+  const MARK = 1000;
+  const curved = new Set<string>();
+  const inSequences = (change: (item: Item) => Item): Project => ({
+    ...project,
+    sequences: project.sequences?.map((sequence) => ({
+      ...sequence,
+      tracks: sequence.tracks.map((track) => ({ ...track, items: track.items.map(change) })),
+    })),
+  });
+  const marked = inSequences((item) => {
+    if (!item.gainKeys?.length) return item;
+    curved.add(item.id);
+    return { ...item, gainKeys: item.gainKeys.map((key, index, keys) => (index === keys.length - 1 ? { ...key, db: MARK } : key)) };
+  });
+  const played = core.nesting.flattenSequences(marked).tracks.flatMap((track) => track.items);
+  const isCut = (id: string) => played.some((item) => item.id.endsWith(`--${id}`) && item.gainKeys?.at(-1)?.db !== MARK);
+  const cut = new Set([...curved].filter(isCut));
+  return inSequences(({ gainKeys, ...item }) => (cut.has(item.id) || !gainKeys ? item : { ...item, gainKeys }));
+}
+
 const TIMES = ["speed", "speedKeys", "reverse", "loop", "hold"] as const;
 
 /**
@@ -92,24 +129,64 @@ const hasCaptions = (project: Project) => project.tracks.some((track) => track.i
 
 /**
  * Whether both apps make the edit in the same way. It links nothing, leaves the time of sounds alone,
- * locks nothing beside captions, adds no review notes or captions over the whole film, and takes no
- * sequence of several tracks apart.
+ * locks nothing beside captions, adds no review notes or captions over the whole film, takes no
+ * sequence of several tracks apart, and cuts none with volume curves where a section is locked: the
+ * TypeScript app loses the level at the cut and takes that for a change of the section.
  */
 export function isSameEdit(project: Project, step: Step): boolean {
   if (step.do !== "edit") return true;
   if (/"link(edTo)?":"|"coversMain":true|"reviewNotes":\[\{/.test(JSON.stringify(step.ops))) return false;
   const items = new Map(project.tracks.flatMap((track) => track.items.map((item) => [item.id, item])));
+  if (project.sections?.length && /"type":"captions"/.test(JSON.stringify(step.ops))) return false;
   const ops = step.ops as ReadonlyArray<any>;
   const layered = new Set(project.sequences?.filter((sequence) => sequence.tracks.length > 1).map((sequence) => sequence.id));
+  const isLockedOverCurves = !!project.sections?.length && JSON.stringify(project.sequences ?? []).includes('"gainKeys"');
   const differs = (op: any) => {
     const item = items.get(op?.item);
     if (!item) return hasCaptions(project) && !!op?.set?.sections;
+    const isCut = item.type === "sequence" && ["split_item", "trim_item"].includes(op.op);
+    if (isCut && isLockedOverCurves) return true;
     if (op.op === "unnest_item" && layered.has(item.sequence!)) return true;
     const setsTime = TIMES.some((key) => key in (op.set ?? {}));
     const slipsTimed = op.op === "slip_item" && TIMES.some((key) => item[key]);
     return slipsTimed || (setsTime && (item.type === "audio" || ops.length > 1));
   };
   return !ops.some(differs);
+}
+
+/**
+ * Whether the native app makes more of an edit: a volume curve that reaches past the new end of its
+ * item is cut there, and captions of a part of the film go along with the speech they stand over.
+ * Undoing a turn makes the edits after it again, so there it asks nothing of films that have captions.
+ */
+export function carriesMore(core: Core, first: Project, project: Project, step: Step, linksFollow: boolean): boolean {
+  if (step.do === "undoTurn" || step.do === "redoTurn") return hasCaptions(first) || hasCaptions(project);
+  if (step.do !== "edit") return false;
+  const made = unchecked(core, project, step.ops as ReadonlyArray<Op>, linksFollow);
+  if (!made) return false;
+  const reachesPast = ({ code, path }: Problem) => code === "key-range" && path.endsWith("/gainKeys");
+  return made.problems.some(reachesPast) || (hasCaptions(project) && speechOf(core, project) !== made.speech);
+}
+
+/** What an edit leaves, also when that has problems. Nothing for an edit that can't be made at all. */
+function unchecked(core: Core, project: Project, ops: ReadonlyArray<Op>, linksFollow: boolean): { speech: string; problems: ReadonlyArray<Problem> } | undefined {
+  try {
+    const linked = linksFollow ? core.follow.withLinks(project, ops) : { ops };
+    if ("problem" in linked) return undefined;
+    const edited = core.ops.applyEdit(core.ops.createSession(project), { actor: "user", ops: linked.ops }).project;
+    return { speech: speechOf(core, edited), problems: core.validation.validateProject(asJson(edited), core.modules) };
+  } catch {
+    return undefined;
+  }
+}
+
+/** All that is heard or lies on the main track, with its times. */
+function speechOf(core: Core, project: Project): string {
+  const flat = core.nesting.flattenSequences(project);
+  const starts = core.rules.resolveStarts(flat);
+  const items = flat.tracks.filter((track) => track.kind !== "text").flatMap((track) => track.items);
+  const timed = items.map((item) => [item.id, item.media, item.mute, starts.get(item.id), item.in, item.duration, ...TIMES.map((key) => item[key])]);
+  return JSON.stringify(timed);
 }
 
 const without = (project: Project, ids: ReadonlySet<string>): Project => ({
@@ -187,10 +264,25 @@ export function inNativeWords(answer: Answer): Answer {
   return JSON.parse(text.replace(ONE_SPEED, ONE_SPEED_NOW));
 }
 
-/** Whether captions name a media for single words: the native app looks for that media too. */
-export function namesOtherTakes({ fn, input }: Question): boolean {
+/** Whether the native app checks a project in another way: captions may name a media for single words, and sounds may ramp and play backwards. */
+export function isCheckedOtherwise({ fn, input }: Question): boolean {
   if (fn !== "validate.project") return false;
   const lists = (value: any, key: string): Array<any> => (Array.isArray(value?.[key]) ? value[key] : []);
   const items = lists(input.project, "tracks").flatMap((track) => lists(track, "items"));
-  return items.some((item) => item?.type === "captions" && lists(item, "words").some((word) => word?.source));
+  const namesTakes = (item: any) => item?.type === "captions" && lists(item, "words").some((word) => word?.source);
+  const isTurned = (item: any) => item?.type === "audio" && (item.reverse || lists(item, "speedKeys").length > 0);
+  return items.some((item) => namesTakes(item) || isTurned(item));
+}
+
+/** The native app has one action more. */
+export function withNativeActions(core: Core): Core {
+  const { ACTION_IDS, ACTIONS } = core.keymap;
+  const id = "zoomToPart";
+  const action = { id, group: "Edit", keys: ["Z"], does: "Zoom to a part of the picture" };
+  const ids = ACTION_IDS as unknown as Array<string>;
+  if (!ids.includes(id)) {
+    ids.splice(ids.indexOf("deselect"), 0, id);
+    (ACTIONS as unknown as Array<typeof action>).push(action);
+  }
+  return core;
 }

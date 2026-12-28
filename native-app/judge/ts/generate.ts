@@ -4,7 +4,7 @@ import { dirname } from "node:path";
 import { parseArgs } from "node:util";
 import { firedRules } from "./answer/checks.ts";
 import { answer } from "./answer/index.ts";
-import { inNativeWords, namesOtherTakes, visualsAsMeant } from "./gen/meant.ts";
+import { inNativeWords, isCheckedOtherwise, visualsAsMeant, withNativeActions } from "./gen/meant.ts";
 import { GENERATORS } from "./gen/families.ts";
 import { FEATURE_OF } from "./gen/features.ts";
 import { exampleProjects } from "./gen/world.ts";
@@ -39,7 +39,8 @@ if (!families.length) {
 
 if (values.out) mkdirSync(dirname(values.out), { recursive: true });
 const output = values.out ? createWriteStream(values.out) : process.stdout;
-const core = await loadCore(values.core);
+const loaded = await loadCore(values.core);
+const core = values.native ? withNativeActions(loaded) : loaded;
 const examples = exampleProjects(core);
 
 async function write(line: Line) {
@@ -61,7 +62,7 @@ async function generate(family: Family, seed: number) {
       for (const meant of visualsAsMeant(core, projects.resolve(task.input.project), task)) await write({ ...task, ...meant, source });
       continue;
     }
-    if (values.native && namesOtherTakes(task)) continue;
+    if (values.native && isCheckedOtherwise(task)) continue;
     const expect = answer(core, projects, task);
     if ("crash" in expect) throw new Error(`${task.id} has no answer: ${expect.crash}`);
     const covers = task.fn === "checks.run" && "ok" in expect ? { covers: firedRules(expect.ok as Parameters<typeof firedRules>[0]) } : {};

@@ -14,7 +14,7 @@ import { interchangeDrafts } from "./interchange.ts";
 import { keymapDrafts } from "./keymap.ts";
 import { libraryDrafts } from "./library.ts";
 import { planDrafts, speedDrafts } from "./plans.ts";
-import { framesOfSameCaptions, isSameEdit, projectOfSameEdits } from "./meant.ts";
+import { carriesMore, framesOfSameCaptions, isSameEdit, projectOfSameEdits, withUncutCurves } from "./meant.ts";
 import { sampleManifest, sampleOp, sampleProject, sampleProps } from "./schemas.ts";
 import { captionDrafts, transcriptDrafts } from "./spoken.ts";
 import { breakRules, breakShape } from "./spoil.ts";
@@ -121,7 +121,8 @@ function* sessionDrafts({ core, examples, seed, steps, native }: Generation, fam
   const answers = script.map((step) => answerStep(core, session, step));
   for (let index = 0; index < steps; index++) {
     const step = asJson(linksFollow ? writer.next() : writer.apply());
-    if (native && !isSameEdit(session.snapshot.project, step)) continue;
+    const current = session.snapshot.project;
+    if (native && (!isSameEdit(current, step) || carriesMore(core, project, current, step, linksFollow))) continue;
     script.push(step);
     answers.push(answerStep(core, session, step));
     if (index % 6 !== 5) continue;
@@ -179,13 +180,14 @@ function* validateDrafts({ core, examples, seed }: Generation): Generator<Draft>
 
 const FRAMES = 12;
 
-function* timelineDrafts({ core, examples, seed }: Generation): Generator<Draft> {
+function* timelineDrafts({ core, examples, seed, native }: Generation): Generator<Draft> {
   const rng = randomFor("timeline", seed);
   const project = randomProject(core, rng, examples);
   const define = `@timeline-${seed}`;
   yield { define, project };
   yield { id: `timeline.layout.${seed}`, fn: "timeline.layout", input: { project: define }, tolerance: "exact" };
-  if (project.sequences) yield { id: `timeline.flatten.${seed}`, fn: "timeline.flatten", input: { project: define }, tolerance: "float-sum" };
+  const flattened = native ? withUncutCurves(core, project) : define;
+  if (project.sequences) yield { id: `timeline.flatten.${seed}`, fn: "timeline.flatten", input: { project: flattened }, tolerance: "float-sum" };
   const frames = tellingFrames(core, project, rng, FRAMES);
   yield { id: `timeline.visualsAt.${seed}`, fn: "timeline.visualsAt", input: { project: define, frames }, tolerance: "float" };
 }
