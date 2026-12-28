@@ -2,11 +2,12 @@ use super::Timing;
 
 pub const SOUND_RATE: u32 = 48_000;
 
-/// A sound this far from its place has a hole before it, or was there already.
-const HOLE: i64 = SOUND_RATE as i64 / 50;
 /// A device's clock runs a little faster or slower than the computer's. Up to this far it's left
 /// alone.
 const SLACK: i64 = SOUND_RATE as i64 / 1000;
+/// A sound further than this from its place has a hole before it, or was there already. macOS sends
+/// its own sound in pieces of 20 ms, and one that is missing counts however the clocks differ.
+const HOLE: i64 = SOUND_RATE as i64 / 50 - 2 * SLACK;
 /// One sample in this many is left out or said twice until the sound is back in its place.
 const NUDGE_EVERY: usize = 480;
 
@@ -125,6 +126,24 @@ mod tests {
         assert_eq!((after[11_999], after[12_000]), (0.0, 1.0));
         assert_eq!(line.end(2.0), Some(Piece::Silence(12_000)));
         assert_eq!(line.written(), 96_000);
+    }
+
+    #[test]
+    fn a_lost_piece_becomes_silence_at_once_wherever_the_clock_is_by_then() {
+        const PIECE: usize = 960;
+        let mut timing = Timing::default();
+        timing.run(0.0);
+        let samples = vec![[0.5; 2]; PIECE];
+        for drift in [-SLACK, 0, SLACK] {
+            let mut line = SoundLine::default();
+            line.place(0.0, &samples, &timing);
+            let after = 2 * PIECE as i64 + drift;
+            let at = after as f64 / f64::from(SOUND_RATE);
+            let pieces = line.place(at, &samples, &timing);
+            let missing = (PIECE as i64 + drift).unsigned_abs();
+            assert!(pieces[0] == Piece::Silence(missing), "{drift}");
+            assert_eq!(line.written(), after.unsigned_abs() + PIECE as u64);
+        }
     }
 
     #[test]
