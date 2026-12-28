@@ -269,6 +269,21 @@ fn a_device_that_sends_nothing_is_named_and_the_wait_can_be_given_up() {
 }
 
 #[test]
+fn a_sound_of_the_mac_that_never_came_is_told_and_not_kept_as_silence() {
+    let folder = tempfile::tempdir().unwrap();
+    let recorder = drawn_recorder(DrawnMac {
+        silent: vec![Part::System],
+        ..DrawnMac::default()
+    });
+    let take = begun(&*recorder, folder.path());
+    seconds(1.2);
+    let recorded = take.finish().unwrap();
+    let parts: Vec<_> = recorded.parts.iter().map(|it| it.part).collect();
+    assert_eq!(parts, [Part::Screen, Part::Camera, Part::Microphone]);
+    assert_eq!(recorded.lost, [CaptureProblem::Silent(Part::System)]);
+}
+
+#[test]
 fn a_take_that_is_cancelled_or_not_allowed_leaves_no_files() {
     let folder = tempfile::tempdir().unwrap();
     let take = begun(&*allowed(), folder.path());

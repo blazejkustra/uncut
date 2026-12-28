@@ -175,6 +175,27 @@ fn a_microphone_that_sends_nothing_is_waited_for_by_name() {
 }
 
 #[test]
+fn a_take_without_the_sound_of_the_mac_says_so() {
+    let studio = studio("allowed").with("UNCUT_DRAWN_SILENT", "System");
+    let mut app = studio.open();
+    record(&mut app);
+    app.press("Sound of the Mac");
+    press_start(&mut app);
+    until_recorder(&mut app, "Recording");
+    app.until("a second", |app| seconds(app) > 1.2);
+    app.press("Stop and keep it");
+    app.until("the voice", |app| {
+        app.state_now()["selected"]
+            .as_array()
+            .is_some_and(|it| it.len() == 1)
+    });
+    app.until("the news", |app| {
+        app.says_now("The sound of the Mac is missing")
+    });
+    app.picture("record-lost-sound");
+}
+
+#[test]
 fn a_voice_is_recorded_while_the_project_plays_and_a_cancelled_one_leaves_nothing() {
     let studio = studio("unasked");
     let clip = studio.place.clip("shot.mp4", 12);

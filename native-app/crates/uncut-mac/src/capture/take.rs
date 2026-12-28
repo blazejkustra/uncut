@@ -119,6 +119,7 @@ impl MacTake {
                 arrivals,
                 file: None,
                 has_first: part == Part::System,
+                has_any: false,
                 heard_at: Instant::now(),
             };
             let thread = thread::Builder::new().name(format!("uncut-take-{part:?}"));
@@ -192,21 +193,24 @@ impl Take for MacTake {
             frames.max(1)
         };
         let mut parts = Vec::new();
-        let mut problem = None;
+        let mut lost = Vec::new();
         for (_, written) in self.end() {
             match written {
                 Some(Ok(part)) => parts.push(part),
-                Some(Err(why)) => problem = Some(why),
+                Some(Err(why)) => lost.push(why),
                 None => {}
             }
         }
         if parts.is_empty() {
-            let why = problem.or_else(|| self.problem());
+            let why = lost.pop().or_else(|| self.problem());
             return Err(why.unwrap_or(CaptureProblem::Failed("Nothing was recorded.".into())));
         }
+        let told = self.problem();
+        lost.retain(|why| Some(why) != told.as_ref());
         Ok(Recorded {
             seconds: frames as f64 / self.rate.per_second(),
             parts,
+            lost,
         })
     }
 }
@@ -227,6 +231,8 @@ struct Line {
     arrivals: Receiver<Arrival>,
     file: Option<TakeFile>,
     has_first: bool,
+    /// Something came, before the take began or in it.
+    has_any: bool,
     heard_at: Instant,
 }
 
@@ -294,6 +300,7 @@ impl Line {
         timing: &Timing,
     ) -> Result<bool, CaptureProblem> {
         self.heard_at = Instant::now();
+        self.has_any = true;
         let is_after = |at: f64| timing.has_begun() && !timing.is_running() && self.is_ending(at);
         let is_over = match (arrival, order) {
             (Arrival::Picture(at, picture), Order::Pictures(line)) => {
@@ -377,6 +384,9 @@ impl Line {
     }
 
     fn complete(mut self, order: &mut Order, frames: u64) -> Written {
+        if !self.has_any {
+            return Err(CaptureProblem::Silent(self.part));
+        }
         let seconds = frames as f64 / self.rate.per_second();
         match order {
             Order::Pictures(line) => show_until(self.file.as_ref(), line, seconds)?,

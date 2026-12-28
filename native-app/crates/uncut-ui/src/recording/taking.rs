@@ -509,7 +509,7 @@ impl Recording {
         };
         self.rest_player(cx);
         self.enter(Phase::Saving, cx);
-        let why = take.problem();
+        let stopped = take.problem();
         let recorded = cx.background_spawn(async move { take.finish() });
         let is_for_agent = self.is_for_agent();
         let work = cx.spawn(async move |this, cx| {
@@ -519,13 +519,18 @@ impl Recording {
                     .ok();
                 return;
             }
+            let stopped = stopped.map(|why| format!("The recording stopped. {why}"));
+            let lost = recorded.iter().flat_map(|it| &it.lost);
+            let lost = lost.map(ToString::to_string);
+            let troubles = stopped.into_iter().chain(lost).collect();
             let saving = this.update(cx, |this, cx| this.save(recorded, cx));
             let saved = match saving {
                 Ok(Ok(saving)) => saving.await,
                 Ok(Err(why)) => Err(why),
                 Err(_) => return,
             };
-            this.update(cx, |this, cx| this.saved(saved, why, cx)).ok();
+            this.update(cx, |this, cx| this.saved(saved, troubles, cx))
+                .ok();
         });
         if let Some(taking) = &mut self.taking {
             taking.work = Some(work);
@@ -578,17 +583,19 @@ impl Recording {
     fn saved(
         &mut self,
         saved: Result<Saved, SharedString>,
-        why: Option<CaptureProblem>,
+        mut troubles: Vec<String>,
         cx: &mut Context<Self>,
     ) {
         let home = self.taking.as_ref().map(|taking| taking.home);
         let places = self.wanted().places;
         self.leave(cx);
         let toast = match saved {
-            Err(problem) => Toast::error(match why {
-                Some(why) => format!("{why} {problem}").into(),
-                None => problem,
-            }),
+            Err(problem) => {
+                if !troubles.iter().any(|it| it.contains(&*problem)) {
+                    troubles.push(problem.to_string());
+                }
+                Toast::error(troubles.join(" "))
+            }
             Ok(saved) => {
                 self.placed = saved.items;
                 self.select_placed(cx);
@@ -598,12 +605,12 @@ impl Recording {
                     "in Media"
                 };
                 let done = format!("{} is {place}.", saved.name);
-                if why.is_none() && saved.left_out.is_empty() {
+                troubles.extend(saved.left_out);
+                if troubles.is_empty() {
                     Toast::new(done)
                 } else {
-                    let stopped = why.map(|why| format!("The recording stopped. {why}"));
-                    let lines = stopped.into_iter().chain(saved.left_out).chain([done]);
-                    Toast::error(lines.collect::<Vec<_>>().join(" "))
+                    troubles.push(done);
+                    Toast::error(troubles.join(" "))
                 }
             }
         };

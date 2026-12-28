@@ -182,6 +182,8 @@ pub struct Recorded {
     /// All of them have this length and began at the same moment.
     pub seconds: f64,
     pub parts: Vec<RecordedPart>,
+    /// Why other parts have no file.
+    pub lost: Vec<CaptureProblem>,
 }
 
 /// Records this Mac. Calls block, some of them for seconds, and come from any thread.
