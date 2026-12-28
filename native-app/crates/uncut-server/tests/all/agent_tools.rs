@@ -13,7 +13,7 @@ use crate::support::web::{Asked, Said, Web};
 use crate::support::{insert_title, read_project};
 use serde_json::{Value, json};
 
-const KEY: &str = "sk-test-not-real-0123456789";
+pub(super) const KEY: &str = "sk-test-not-real-0123456789";
 
 fn auto(prompt: &str) -> Value {
     json!({ "prompt": prompt, "access": "auto" })
@@ -307,14 +307,14 @@ fn a_turn_exports_a_part_three_times_and_never_over_a_file() {
     assert!(!desktop.join("gone.mp4").exists());
 }
 
-fn film_bytes() -> Vec<u8> {
+pub(super) fn film_bytes() -> Vec<u8> {
     let folder = tempfile::tempdir().unwrap();
     let file = folder.path().join("veo.mp4");
     clip(&file, "purple");
     fs::read(file).unwrap()
 }
 
-fn google(film: Vec<u8>) -> impl Fn(&Asked, &str) -> Said {
+pub(super) fn google(film: Vec<u8>) -> impl Fn(&Asked, &str) -> Said {
     move |asked, here| {
         if asked.path.ends_with(":predictLongRunning") {
             return Said::json(200, &json!({ "name": "models/veo/operations/fast" }));

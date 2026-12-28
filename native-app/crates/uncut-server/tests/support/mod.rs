@@ -85,7 +85,7 @@ pub fn service(folder: &Path) -> Service {
     Service::start(options(folder)).unwrap()
 }
 
-fn options(folder: &Path) -> Options {
+pub fn options(folder: &Path) -> Options {
     let options = Options::new(folder.join("data"), Arc::new(modules(None).unwrap()));
     Options {
         export_worker: env!("CARGO_BIN_EXE_uncut-server").into(),
