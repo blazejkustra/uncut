@@ -113,7 +113,7 @@ function cutSpans(core: Core, project: Project, item: Item, cards: ReadonlyArray
 /**
  * The frames of every run of words that takes several cards or lines, or has a word alone after a short
  * pause, and of the cards that the end of the block cuts. Of captions with keys, which move them only in
- * the native app, the frames of every card.
+ * the native app, the frames of every card, and of captions with two voices at once every frame.
  */
 function splitSpans(core: Core, project: Project, item: Item): Array<readonly [number, number]> {
   const { pause } = core.captionRules.captionSettings(item, project);
@@ -123,6 +123,7 @@ function splitSpans(core: Core, project: Project, item: Item): Array<readonly [n
   const runs: Array<Array<Card>> = [];
   let isLone = false;
   const cards = core.captions.captionCards(project, withoutWindow);
+  if (hasVoicesAtOnce(cards)) return [[-Infinity, Infinity]];
   if (item.keys?.length) return cards.map((card) => [card.from, card.to]);
   for (const card of cards) {
     const last = runs.at(-1)?.at(-1);
@@ -139,6 +140,12 @@ function splitSpans(core: Core, project: Project, item: Item): Array<readonly [n
   }
   const resplit = runs.filter((cards) => cards.length > 1 || cards[0]!.lines.length > 1);
   return [...resplit.map((run) => [run[0]!.from, run.at(-1)!.to] as const), ...cutSpans(core, project, item, cards)];
+}
+
+/** Whether a clip speaks on after another has begun: there the TypeScript app starts a new card at each change. */
+function hasVoicesAtOnce(cards: ReadonlyArray<Card>): boolean {
+  const clips = cards.map((card) => card.clip);
+  return clips.some((clip, index) => clip !== clips[index - 1] && clips.indexOf(clip) < index);
 }
 
 function endsSentence(core: Core, word: string): boolean {
