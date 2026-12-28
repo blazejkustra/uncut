@@ -44,7 +44,11 @@ impl Asks {
             "voice",
             "clone a voice; the user confirms that they have the right to use it",
         ),
-        (Self::Device, "device", "start a simulator or an emulator"),
+        (
+            Self::Device,
+            "device",
+            "start a simulator or an emulator; needs the Argent plugin, which is in Uncut's Settings, Plugins",
+        ),
         (
             Self::Brand,
             "brand",

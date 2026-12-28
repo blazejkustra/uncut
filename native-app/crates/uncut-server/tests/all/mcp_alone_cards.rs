@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
-use uncut_protocol::{KeyProvider, KeysSet, ProjectAt, ProjectOpen, SetKey, call as ask};
+use uncut_protocol::{
+    KeyProvider, KeysSet, PluginsEnable, ProjectAt, ProjectOpen, SetKey, WhichPlugin, call as ask,
+};
 use uncut_server::{Asks, Cards, Service};
 
 use super::agent_tools::{KEY, film_bytes, google};
@@ -15,6 +17,18 @@ use crate::support::web::Web;
 use crate::support::{options, read_project, titles};
 
 const AT_ONCE: Duration = Duration::from_secs(10);
+
+/// One press in Uncut's settings.
+fn add_argent(work: &Path) {
+    let app = Service::start(options(work)).unwrap();
+    let argent = WhichPlugin {
+        id: "argent.capture".into(),
+    };
+    Runtime::new()
+        .unwrap()
+        .block_on(ask::<PluginsEnable>(&app.client(), argent))
+        .unwrap();
+}
 
 fn agent_on(work: &Path, film: &Path, allowed: &[&str]) -> Alone {
     let at = film.display().to_string();
@@ -75,7 +89,9 @@ fn every_kind_of_card_is_refused_at_once_and_names_its_flag() {
     let folder = tempfile::tempdir().unwrap();
     let work = folder.path().canonicalize().unwrap();
     let film = film(&work, "Cards");
+    add_argent(&work);
     let mut agent = agent_on(&work, &film, &[]);
+    assert!(agent.tools().contains(&"argent_boot".to_string()));
     agent.title("one", 0);
     let calls = that_need_a_yes(&work, &film, &mut agent);
     let house = json!({ "name": "House", "colors": colours("#FF0000") });
@@ -104,6 +120,7 @@ fn what_the_user_allowed_in_the_command_is_done_without_a_card() {
     let folder = tempfile::tempdir().unwrap();
     let work = folder.path().canonicalize().unwrap();
     let film = film(&work, "Allowed");
+    add_argent(&work);
     let mut agent = agent_on(&work, &film, &["--allow", "edit,brand", "--allow", "read"]);
     agent.title("one", 0);
     delete(&mut agent, "one").ok();

@@ -146,6 +146,13 @@ impl Alone {
         self.answer(id)
     }
 
+    pub fn tools(&mut self) -> Vec<String> {
+        let listed = self.ask("tools/list", json!({}));
+        let tools = listed["result"]["tools"].as_array().unwrap().iter();
+        let names = tools.filter_map(|tool| tool["name"].as_str());
+        names.map(str::to_string).collect()
+    }
+
     pub fn begin(&mut self, tool: &str, arguments: Value) -> u64 {
         self.send(
             "tools/call",

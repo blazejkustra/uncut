@@ -47,13 +47,7 @@ fn a_film_is_opened_edited_undone_and_exported_without_the_app() {
     let hello = agent.ask("initialize", json!({ "protocolVersion": "2025-06-18" }));
     assert_eq!(hello["result"]["serverInfo"]["name"], "uncut");
     agent.write(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
-    let listed = agent.ask("tools/list", json!({}))["result"]["tools"].take();
-    let names: Vec<_> = listed
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|it| &it["name"])
-        .collect();
+    let names = agent.tools();
     for tool in [
         "project_open",
         "timeline_edit",
@@ -61,8 +55,9 @@ fn a_film_is_opened_edited_undone_and_exported_without_the_app() {
         "project_redo",
         "export_video",
     ] {
-        assert!(names.contains(&&json!(tool)), "{tool}");
+        assert!(names.contains(&tool.to_string()), "{tool}");
     }
+    assert!(!names.contains(&"argent_boot".to_string()));
 
     let nowhere = work.join("Nowhere.uncut");
     agent
