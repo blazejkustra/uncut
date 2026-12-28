@@ -30,6 +30,7 @@ export interface Core {
   readonly checks: typeof import("../../../../packages/core/src/checks/checks.ts");
   readonly soundRoles: typeof import("../../../../packages/core/src/checks/soundRoles.ts");
   readonly layoutChecks: typeof import("../../../../packages/core/src/checks/layout.ts");
+  readonly looks: typeof import("../../../../packages/core/src/text/looks.ts");
   readonly fonts: typeof import("../../../../packages/core/src/visual/fonts.ts");
   readonly contributions: typeof import("../../../../packages/core/src/plugins/contributions.ts");
   readonly library: typeof import("../../../../packages/core/src/audio/library.ts");
@@ -67,6 +68,7 @@ export async function loadCore(root: string = REPOSITORY): Promise<Core> {
     checks: await source("checks/checks.ts"),
     soundRoles: await source("checks/soundRoles.ts"),
     layoutChecks: await source("checks/layout.ts"),
+    looks: await source("text/looks.ts"),
     fonts: await source("visual/fonts.ts"),
     contributions: await source("plugins/contributions.ts"),
     library: await source("audio/library.ts"),

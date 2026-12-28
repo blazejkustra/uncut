@@ -40,6 +40,18 @@ export function framesOfSameCaptions(core: Core, project: Project, frames: Reado
   return frames.filter((frame) => !isSplitAt(frame).length);
 }
 
+const HOUSE_FONTS: Readonly<Record<string, string>> = { "DM Sans": "sans", "DM Mono": "mono" };
+
+/** A theme's fonts reach the looks in the native app. Here such a text names the font of its look itself. */
+export function withFontsOfLooks(core: Core, project: Project): Project {
+  const named = (item: Item): Item => {
+    const { font } = core.looks.textLook(item.style?.preset);
+    const isThemed = HOUSE_FONTS[font] && project.theme?.fonts?.[HOUSE_FONTS[font]];
+    return isThemed && !item.style?.font ? { ...item, style: { ...item.style, font } } : item;
+  };
+  return { ...project, tracks: project.tracks.map((track) => ({ ...track, items: track.items.map(named) })) };
+}
+
 const TIMES = ["speed", "speedKeys", "reverse", "loop", "hold"] as const;
 
 /**

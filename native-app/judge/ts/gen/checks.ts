@@ -2,6 +2,7 @@ import type { Core, Project } from "../lib/core.ts";
 import type { Draft, Generation } from "./families.ts";
 import type { Random } from "../lib/random.ts";
 import type { CheckInput } from "../answer/checks.ts";
+import { withFontsOfLooks } from "./meant.ts";
 import { maybe, without } from "./parts.ts";
 import { KIT_COLOURS } from "./tasteParts.ts";
 import { tasteProject } from "./tasteWorld.ts";
@@ -88,7 +89,7 @@ function pluginQuestion(rng: Random): Json {
 }
 
 export function* checkDrafts({ core, examples, seed }: Generation, rng: Random): Generator<Draft> {
-  const project = rng.chance(0.88) ? tasteProject(core, rng) : randomProject(core, rng, examples);
+  const project = withFontsOfLooks(core, rng.chance(0.88) ? tasteProject(core, rng) : randomProject(core, rng, examples));
   const define = `@checks-${seed}`;
   const ask = (name: string, input: Json) => ({ id: `checks.${name}.${seed}`, fn: `checks.${name.split("-")[0]}`, input, tolerance: "exact" });
   const { agent, editor, sheet, roles } = questionsOn(core, rng, project);

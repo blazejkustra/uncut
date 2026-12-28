@@ -387,7 +387,8 @@ Run from anywhere with Node 24. Needs the packages of the app: `pnpm install --f
   node ts/rust-faults.ts               the same for the Rust crates; hold the machine's lock, it builds.
                                        Random cases too, but for audio, plan, speed, transcript, captions
                                        and interchange, where the TypeScript app is no longer the measure;
-                                       those of edit have no linked sound (ts/gen/meant.ts)
+                                       those of edit have no linked sound, and those of checks name the
+                                       font of a look where the theme has another (ts/gen/meant.ts)
   node ts/model.ts                     the answers crates/uncut-model/tests/node.jsonl holds: looks,
                                        shader checks and example projects
   node ts/core.ts                      the answers crates/uncut-core/tests/node.jsonl holds: looks, effects,
