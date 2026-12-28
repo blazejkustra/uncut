@@ -1820,7 +1820,13 @@
           "type": "string",
           "description": "The new audio item's id (default audio-N)."
         },
-        "zoomTo": {
+        "track": {
+          "type": "string",
+          "description": "An audio track that is free there (default: picked or made)."
+        }
+      }
+    },
+    "zoomTo": {
       "type": "object",
       "required": ["op", "item", "start", "box"],
       "additionalProperties": false,
@@ -1837,12 +1843,6 @@
         "into": { "type": "integer", "minimum": 1 },
         "hold": { "type": "integer", "minimum": 1 },
         "out": { "type": "integer", "minimum": 1 }
-      }
-    },
-    "track": {
-          "type": "string",
-          "description": "An audio track that is free there (default: picked or made)."
-        }
       }
     },
     "reframe": {
