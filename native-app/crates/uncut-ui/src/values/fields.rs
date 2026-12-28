@@ -24,8 +24,8 @@ pub enum Keep {
     Nothing,
 }
 
-/// Plans on the project as it is kept, with the frame at the playhead. It ends cropping in the
-/// picture, which shows a clip without its crop, so that the change is seen.
+/// Plans on the project as it is kept, with the frame at the playhead. It ends a crop or a zoom that
+/// is drawn on the picture, which shows a clip without it, so that the change is seen.
 pub fn apply(
     models: &Models,
     keep: Keep,
@@ -34,9 +34,7 @@ pub fn apply(
     cx: &mut App,
 ) {
     if keep != Keep::Nothing {
-        models
-            .desk
-            .update(cx, |desk, cx| desk.crop_in_picture(None, cx));
+        models.desk.update(cx, |desk, cx| desk.stop_drawing(cx));
     }
     apply_while_cropping(models, keep, planned, window, cx);
 }

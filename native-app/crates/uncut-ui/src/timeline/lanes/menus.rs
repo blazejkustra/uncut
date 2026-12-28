@@ -72,6 +72,11 @@ impl Lanes {
                 let entries = clip_menu(on, &self.models, cx);
                 Popups::menu_of(clip.name.clone(), event.position, entries, window, cx);
             }
+            Target::Zoom {
+                lane, clip, zoom, ..
+            } => {
+                self.open_zoom_menu(&board, (lane, clip), zoom, event, window, cx);
+            }
             Target::Transition { lane, clip, .. } => {
                 let id = board.lanes[lane].clips[clip].item.id.clone();
                 session.update(cx, |session, cx| session.set_cut(Some(id.clone()), cx));

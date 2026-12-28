@@ -14,6 +14,7 @@ use super::plan::{
     trim,
 };
 use super::sound_line::Hold;
+use super::zooms::HeldZoom;
 use crate::number;
 use crate::session::Pick;
 use crate::slip::{cut_of, ends_of};
@@ -60,6 +61,7 @@ pub enum Kind {
         id: Id,
     },
     Sound(Hold),
+    Zoom(HeldZoom),
     Marquee {
         before: Vec<Id>,
     },
@@ -200,6 +202,7 @@ impl Drag {
                 let to = self.now.0 / scale.per_frame;
                 Some(board.desk().stretch_transition(id, to).map(Plan::from))
             }
+            Kind::Zoom(held) => Some(held.plan(board, frames, snap)),
             Kind::Slip { .. } | Kind::Roll { .. } | Kind::Key { .. } => None,
             Kind::Sound(_) | Kind::Marquee { .. } | Kind::Pan => None,
         }
@@ -336,6 +339,7 @@ impl Drag {
                 let words = told(&transition.module, transition.duration, board.fps);
                 Some(Note::change(words, None))
             }
+            Kind::Zoom(held) => held.note(board, plan),
             Kind::Sound(hold) => Some(Note::change(hold.words.clone(), None)),
             Kind::Marquee { .. } | Kind::Pan => None,
         }

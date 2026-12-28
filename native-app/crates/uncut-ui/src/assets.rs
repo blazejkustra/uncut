@@ -153,6 +153,7 @@ icons! {
     Italic = "italic",
     Reset = "rotate-ccw",
     Area = "square-dashed-mouse-pointer",
+    ZoomPart = "scan-search",
     Follow = "locate-fixed",
     Mention = "at-sign",
     Accent = "highlighter",

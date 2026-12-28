@@ -409,6 +409,11 @@ impl Desk {
         zooming.change(&zooms, "Change the length of a zoom")
     }
 
+    /// The clip as it is without its zooms.
+    pub fn remove_zooms(&self, item: &str) -> Planned {
+        Zooming::of(self, item)?.change(&[], "Remove the zooms")
+    }
+
     pub fn remove_zoom(&self, item: &str, index: usize) -> Planned {
         let zooming = Zooming::of(self, item)?;
         zooming.zoom(index)?;

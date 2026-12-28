@@ -31,6 +31,7 @@ mod speed;
 mod style;
 mod trim;
 mod value;
+mod zoom;
 
 use std::collections::HashMap;
 
@@ -94,9 +95,11 @@ pub use style::{
 };
 pub use trim::{Along, set_length, trim, trim_to_fit};
 pub use uncut_core::plan::{
-    Copied, FORMATS, Origin, SIDES, Snap, TrackSwitch as Switch, has_place, is_keyed, keys_of,
+    Copied, FORMATS, Origin, SIDES, Snap, TrackSwitch as Switch, ZoomEdge, has_place, is_keyed,
+    keys_of,
 };
 pub use value::{Fade, delete_track, flip, rename_track, set_fade, set_volume, sound_of};
+pub use zoom::{clip_to_zoom, unzoomed, zoom_to};
 
 /// How near an edge must come to stick, in frames.
 pub fn pull(points_per_frame: f64) -> f64 {

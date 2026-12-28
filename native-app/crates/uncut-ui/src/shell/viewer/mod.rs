@@ -23,6 +23,7 @@ use gpui::{
 use uncut_model::Id;
 
 use self::framing::{Framing, PictureArea, Room};
+pub use self::on_picture::draw_zoom;
 use self::overlay::Overlay;
 use self::source::{SOURCE_STRIP, SourceBar};
 use self::transport_bar::TransportBar;

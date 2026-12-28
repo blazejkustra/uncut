@@ -8,6 +8,7 @@ mod pull;
 mod shape;
 mod snap;
 mod typing;
+mod zooming;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -33,6 +34,8 @@ use self::pull::{Aim, Aimed, Held, Moving, Pull};
 use self::shape::Shape;
 use self::snap::{Guide, Lines};
 use self::typing::Typing;
+use self::zooming::HeldZoom;
+pub use self::zooming::draw_zoom;
 use super::framing::{Framing, PictureArea, Room};
 
 use crate::commands::run;
@@ -89,6 +92,7 @@ pub struct OnPicture {
     held: Option<Held>,
     element: Option<HeldElement>,
     crop: Option<HeldCrop>,
+    zoom: Option<HeldZoom>,
     hover: Option<Hover>,
     nudge: Option<Nudge>,
     typing: Option<Typing>,
@@ -104,7 +108,7 @@ impl OnPicture {
         cx: &mut Context<Self>,
     ) -> Self {
         cx.observe(&models.session, |this, _, cx| {
-            this.keep_crop(cx);
+            this.keep_drawing(cx);
             cx.notify();
         })
         .detach();
@@ -118,7 +122,7 @@ impl OnPicture {
             let is_playing = transport.read(cx).is_playing();
             if was_playing != is_playing {
                 was_playing = is_playing;
-                this.crop_in_picture(None, cx);
+                this.stop_drawing(cx);
                 cx.notify();
             }
         })
@@ -134,6 +138,7 @@ impl OnPicture {
             held: None,
             element: None,
             crop: None,
+            zoom: None,
             hover: None,
             nudge: None,
             typing: None,
@@ -293,6 +298,12 @@ impl OnPicture {
         }
         self.models.transport.read(cx).pause();
         window.focus(&self.focus, cx);
+        self.models
+            .stage
+            .update(cx, |stage, cx| stage.pick_key(None, cx));
+        if self.take_zoom(event, &sight, cx) {
+            return;
+        }
         let was_cropped = self.cropped(cx).is_some();
         if self.take_crop(event, &sight, cx) {
             return;
@@ -374,6 +385,7 @@ impl OnPicture {
         self.held = None;
         self.element = None;
         self.crop = None;
+        self.zoom = None;
         self.keep(&Aimed::default(), Keep::Nothing, window, cx);
         cx.notify();
     }
@@ -412,7 +424,7 @@ impl OnPicture {
             from_middle: keys.alt,
             snaps: snapping != keys.platform,
         };
-        if self.pull_crop(at, &aim, window, cx) {
+        if self.pull_zoom(aim.at, cx) || self.pull_crop(at, &aim, window, cx) {
             return;
         }
         let Some(held) = &self.held else {
@@ -441,7 +453,7 @@ impl OnPicture {
     fn look_at(&mut self, at: Point<Pixels>, sight: &Sight, cx: &mut Context<Self>) {
         let is_playing = self.models.transport.read(cx).is_playing();
         let is_inside = self.viewer.get().contains(&at);
-        let hover = if is_playing || !is_inside {
+        let hover = if is_playing || !is_inside || self.zooming(cx).is_some() {
             None
         } else {
             let handle = match self.cropped(cx) {
@@ -466,7 +478,8 @@ impl OnPicture {
             cx.notify();
         }
         self.let_go_of_typed();
-        if self.drop_crop(window, cx) || self.drop_element(window, cx) {
+        if self.drop_zoom(window, cx) || self.drop_crop(window, cx) || self.drop_element(window, cx)
+        {
             return;
         }
         let Some(held) = self.held.take() else {
@@ -676,6 +689,9 @@ impl OnPicture {
                 false => CursorStyle::Arrow,
             };
         }
+        if self.zooming(cx).is_some() {
+            return CursorStyle::Crosshair;
+        }
         if let Some(cursor) = self.element_cursor(cx) {
             return cursor;
         }
@@ -710,6 +726,10 @@ impl OnPicture {
             return;
         }
         if self.models.transport.read(cx).is_playing() {
+            return;
+        }
+        if let Some(id) = self.zooming(cx) {
+            self.paint_zoom(&id, &sight, window, cx);
             return;
         }
         if let Some(Hover::Item(id)) = self.hover.clone()
@@ -768,7 +788,9 @@ impl OnPicture {
         let element = self.element.as_ref().and_then(|held| held.to.as_ref());
         let crop = self.crop.as_ref().and_then(|held| held.to.as_ref());
         let note = item.map(|to| &to.note);
+        let zoom = self.zoom.as_ref().and_then(|held| held.to.as_ref());
         let note = note.or(crop.map(|to| &to.note));
+        let note = note.or(zoom.map(|to| &to.note));
         let note = note.or(element.map(|to| &to.note))?;
         let viewer = self.viewer.get();
         let at = note_place(window.mouse_position() - viewer.origin, viewer.size);
@@ -811,6 +833,7 @@ impl OnPicture {
             "typing": self.typing.is_some(),
             "typed": self.told_typing(cx),
             "crops": self.cropped(cx).is_some(),
+            "zooms": self.zooming(cx).is_some(),
             "scale": sight.map(|sight| sight.scale),
             "picture": sight.map(|sight| {
                 let picture = sight.picture;
@@ -882,6 +905,7 @@ impl Render for OnPicture {
             .overflow_hidden()
             .child(layer.absolute().inset_0().size_full())
             .children(progress)
+            .children(self.zoom_hint(cx))
             .children(self.note(window))
             .children(field)
     }

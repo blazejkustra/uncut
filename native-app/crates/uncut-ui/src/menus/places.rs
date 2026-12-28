@@ -4,7 +4,7 @@
 use gpui::App;
 use uncut_model::{MediaKind, SectionState, TrackKind};
 
-use super::{Act, On, Rows, plays_a_flow};
+use super::{Act, On, Rows, is_picture, plays_a_flow};
 use crate::desk::Models;
 use crate::parts::Entry;
 use crate::timeline::board::Board;
@@ -135,9 +135,11 @@ pub fn picture_menu(on: On, models: &Models, cx: &App) -> Vec<Entry> {
     };
     let board = rows.board.clone();
     let has_sound = rows.on.clip(&board).is_some_and(has_own_sound);
+    let is_clip = rows.on.clip(&board).is_some_and(is_picture);
     rows.act(Act::AddToChat)
         .line()
         .act(Act::Split)
+        .act_if(is_clip, Act::ZoomToPart)
         .act_if(has_sound, Act::DetachAudio)
         .line()
         .acts(&[Act::BringForward, Act::SendBackward, Act::ResetPosition])

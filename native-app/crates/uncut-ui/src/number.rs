@@ -51,6 +51,11 @@ pub fn percent(value: f64) -> String {
     format!("{} %", (value * 100.0).round())
 }
 
+/// How many times larger.
+pub fn times(value: f64) -> String {
+    format!("{}×", (value * 10.0).round() / 10.0)
+}
+
 pub fn speed(value: f64) -> String {
     format!("{}×", (value * 100.0).round() / 100.0)
 }

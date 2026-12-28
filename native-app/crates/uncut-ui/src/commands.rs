@@ -10,13 +10,13 @@ use crate::desk::Models;
 use crate::keymap::Command;
 use crate::menus::{Act, Key, On, add_chips};
 use crate::settings::{Page, open_settings};
-use crate::shell::words_chip;
+use crate::shell::{draw_zoom, words_chip};
 use crate::stage::{PickedKey, Tool};
 use crate::timeline::board::{Board, Lane, LaneKind};
 use crate::timeline::curves::Curve;
 use crate::timeline::element_rows::delete_chosen;
 use crate::timeline::geometry::marks_of;
-use crate::timeline::plan::{Planned, remove_knot, set_transition};
+use crate::timeline::plan::{Plan, Planned, remove_knot, set_transition};
 use crate::transport::Transport;
 
 /// Shown on controls whose feature isn't in this build.
@@ -48,6 +48,7 @@ pub fn run(command: Command, models: &Models, window: &mut Window, cx: &mut App)
         Command::Delete => delete_selected(Act::Delete, models, window, cx),
         Command::RippleDelete => delete_selected(Act::RippleDelete, models, window, cx),
         Command::Duplicate => act(Act::Duplicate, models, window, cx),
+        Command::ZoomToPart => draw_zoom(models, window, cx),
         Command::AddToChat => add_to_chat(models, window, cx),
         Command::Deselect => deselect(models, cx),
         Command::ZoomIn | Command::ZoomOut => {
@@ -160,6 +161,27 @@ fn delete_key(models: &Models, window: &mut Window, cx: &mut App) -> bool {
     is_there
 }
 
+/// Removes the picked zoom. False when there is none.
+fn delete_zoom(models: &Models, window: &mut Window, cx: &mut App) -> bool {
+    let picked = models.stage.update(cx, |stage, _| stage.picked_zoom.take());
+    let session = models.session.read(cx);
+    let Some((item, index)) = picked.filter(|(item, _)| session.selected.contains(item)) else {
+        return false;
+    };
+    let board = session.kept_board();
+    let clip = board.as_ref().and_then(|board| board.clip(&item));
+    let is_there = clip.is_some_and(|clip| {
+        let zooms = board.as_ref().map(|board| board.desk().zooms(&clip.item));
+        zooms.is_some_and(|zooms| index < zooms.len())
+    });
+    if is_there {
+        edit(models, window, cx, |board, _, _| {
+            board.desk().remove_zoom(&item, index).map(Plan::from)
+        });
+    }
+    is_there
+}
+
 /// The frames of the keys of what is selected, else of every item with an open lane of keys.
 fn key_frames(models: &Models, cx: &App) -> Vec<f64> {
     let session = models.session.read(cx);
@@ -225,7 +247,10 @@ pub fn show_keys(models: &Models, id: &str, cx: &mut App) {
 }
 
 fn delete_selected(how: Act, models: &Models, window: &mut Window, cx: &mut App) {
-    if delete_key(models, window, cx) || delete_chosen(models, window, cx) {
+    if delete_key(models, window, cx)
+        || delete_zoom(models, window, cx)
+        || delete_chosen(models, window, cx)
+    {
         return;
     }
     if models.words.read(cx).has_picked() {
@@ -251,7 +276,8 @@ fn deselect(models: &Models, cx: &mut App) {
         models.words.update(cx, |words, cx| words.clear(cx));
         return;
     }
-    if models.stage.read(cx).picked.is_some() {
+    let stage = models.stage.read(cx);
+    if stage.picked.is_some() || stage.picked_zoom.is_some() {
         models
             .stage
             .update(cx, |stage, cx| stage.pick_key(None, cx));

@@ -8,6 +8,7 @@ use super::curves::{Curve, Found, found_at};
 use super::cuts::transition_at;
 use super::paint::drift_of;
 use super::sound_line::{Part, part_at};
+use super::zooms::{ZoomPart, loose_marks, zoom_at};
 
 /// Space above and below a clip in its lane.
 pub const INSET: f32 = 3.0;
@@ -323,6 +324,13 @@ pub enum Target {
         clip: usize,
         frame: f64,
     },
+    /// A zoom on its clip, counted from the first.
+    Zoom {
+        lane: usize,
+        clip: usize,
+        zoom: usize,
+        part: ZoomPart,
+    },
     /// The transition into a clip of the main track.
     Transition {
         lane: usize,
@@ -350,12 +358,12 @@ pub const MARKS_ABOVE: f32 = 5.0;
 const MARK_REACH: f32 = 4.0;
 
 /// The key whose mark is at a point of a clip.
-fn mark_at(clip: &Clip, place: &Box, scale: &Scale, x: f32, y: f32) -> Option<f64> {
+fn mark_at(board: &Board, clip: &Clip, place: &Box, scale: &Scale, x: f32, y: f32) -> Option<f64> {
     let down = place.y + place.h - MARKS_ABOVE;
     if (y - down).abs() > MARK_REACH || place.w < BARE_BELOW {
         return None;
     }
-    let mut frames = marks_of(clip);
+    let mut frames = loose_marks(board, clip);
     frames.retain(|frame| (scale.x(clip.start + frame) - x).abs() <= MARK_REACH);
     frames.first().copied()
 }
@@ -433,6 +441,17 @@ pub fn target_at(board: &Board, rows: &Rows, scale: &Scale, x: f32, y: f32) -> T
             return Target::Drift { lane, clip: *clip };
         }
     }
+    for (clip, place) in &near {
+        let clip = *clip;
+        if let Some((zoom, part)) = zoom_at(board, &clips[clip], place, scale, (x, y)) {
+            return Target::Zoom {
+                lane,
+                clip,
+                zoom,
+                part,
+            };
+        }
+    }
     let edges = near.iter().flat_map(|(clip, there)| {
         let reach = reach_into(there);
         [
@@ -457,7 +476,7 @@ pub fn target_at(board: &Board, rows: &Rows, scale: &Scale, x: f32, y: f32) -> T
         return Target::Empty { lane: Some(lane) };
     };
     let clip = *clip;
-    match mark_at(&clips[clip], place, scale, x, y) {
+    match mark_at(board, &clips[clip], place, scale, x, y) {
         Some(frame) => Target::Mark { lane, clip, frame },
         None => Target::Clip { lane, clip },
     }

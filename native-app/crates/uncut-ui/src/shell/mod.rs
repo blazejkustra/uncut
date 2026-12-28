@@ -75,6 +75,7 @@ pub use self::rail::Rail;
 use self::title_bar::TitleBar;
 pub use self::title_bar::drag_area;
 use self::viewer::Viewer;
+pub use self::viewer::draw_zoom;
 use self::welcome::Welcome;
 use self::window_tabs::WindowTabs;
 use crate::agent::Talk;
@@ -110,7 +111,6 @@ use crate::stage::Stage;
 use crate::stills::Stills;
 use crate::theme;
 use crate::timeline::panel::TimelinePanel;
-use crate::timeline::plan::uncropped;
 use crate::timeline::strip::Strip;
 use crate::transport::{Jumped, Transport};
 use crate::updates;
@@ -394,10 +394,7 @@ impl Shell {
         let end = timeline
             .as_ref()
             .map_or(0.0, |timeline| timeline.layout().duration);
-        let timeline = match &self.models.desk.read(cx).cropped {
-            Some(id) => timeline.map(|it| uncropped(it, id)),
-            None => timeline,
-        };
+        let timeline = timeline.map(|it| self.models.desk.read(cx).as_drawn_on(it));
         self.models
             .transport
             .update(cx, |transport, cx| transport.show(timeline, end, cx));
@@ -539,9 +536,7 @@ impl Shell {
             desk.update(cx, |desk, cx| desk.show_full(false, window, cx));
             return true;
         }
-        if self.models.desk.read(cx).cropped.is_some() {
-            let desk = self.models.desk.clone();
-            desk.update(cx, |desk, cx| desk.crop_in_picture(None, cx));
+        if self.models.desk.update(cx, Desk::stop_drawing) {
             return true;
         }
         if self.models.desk.read(cx).shows_plan {

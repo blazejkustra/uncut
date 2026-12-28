@@ -36,17 +36,19 @@ enum Part {
     Edits,
     Hand,
     Steps,
+    Zoom,
     Area,
 }
 
 impl Part {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Canvas,
         Self::EndTime,
         Self::Jumps,
         Self::Edits,
         Self::Hand,
         Self::Steps,
+        Self::Zoom,
         Self::Area,
     ];
 }
@@ -81,7 +83,8 @@ impl Fitted {
     fn width(&self) -> f32 {
         let of = |part: Part, width: f32| if self.has(part) { width } else { 0.0 };
         let left = TIME + of(Part::EndTime, END_TIME) + of(Part::Canvas, CANVAS);
-        let right = ZOOM + 2.0 * BUTTON + of(Part::Hand, BUTTON) + of(Part::Area, BUTTON);
+        let tools = [Part::Hand, Part::Zoom, Part::Area].map(|part| of(part, BUTTON));
+        let right = ZOOM + 2.0 * BUTTON + tools.iter().sum::<f32>();
         let pairs = [Part::Jumps, Part::Edits, Part::Steps].map(|part| of(part, 2.0 * BUTTON));
         ENDS + 2.0 * left.max(right) + BUTTON + pairs.iter().sum::<f32>()
     }
@@ -289,6 +292,14 @@ impl TransportBar {
             .on_press(move |_, window, cx| run(next, &models, window, cx))
     }
 
+    fn zoom_to_part(&self, cx: &App) -> Button {
+        let is_on = self.models.desk.read(cx).zooming.is_some();
+        let command = Command::ZoomToPart;
+        self.step("zoom-to-part", Icon::ZoomPart, command.does(), command, cx)
+            .colour(theme::TEXT_2)
+            .selected(is_on)
+    }
+
     fn point_at_area(&self, cx: &App) -> Button {
         let is_on = self.models.talk.read(cx).points_at_picture;
         let talk = self.models.talk.clone();
@@ -401,6 +412,7 @@ impl Render for TransportBar {
                     .justify_end()
                     .gap(px(BETWEEN))
                     .children(has(Part::Hand).then(|| self.hand(cx)))
+                    .children(has(Part::Zoom).then(|| self.zoom_to_part(cx)))
                     .children(has(Part::Area).then(|| self.point_at_area(cx)))
                     .child(self.volume(cx))
                     .child(self.zoom_menu(cx))

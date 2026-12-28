@@ -30,3 +30,4 @@ mod ruler;
 pub mod sound_line;
 mod stretches;
 pub mod strip;
+pub mod zooms;

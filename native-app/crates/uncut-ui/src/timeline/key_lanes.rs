@@ -5,7 +5,8 @@ use uncut_model::KeyEase;
 
 use super::board::{Board, Clip};
 use super::curves::{Axis, Curve, Knot, is_inside};
-use super::geometry::{BARE_BELOW, CURVE_LANE, MARKS_ABOVE, Rows, Scale, clip_box, marks_of};
+use super::geometry::{BARE_BELOW, CURVE_LANE, MARKS_ABOVE, Rows, Scale, clip_box};
+use super::zooms::loose_marks;
 use crate::parts::paint_diamonds;
 use crate::stage::PickedKey;
 use crate::theme;
@@ -169,7 +170,7 @@ impl KeyLanes<'_> {
             if place.w < BARE_BELOW {
                 continue;
             }
-            for frame in marks_of(clip) {
+            for frame in loose_marks(self.board, clip) {
                 let x = self.scale.x(clip.start + frame);
                 let x = x.clamp(place.x + 5.0, place.x + place.w - 5.0);
                 let middle = area.origin + point(px(x), px(place.y + place.h - MARKS_ABOVE));

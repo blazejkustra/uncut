@@ -222,6 +222,34 @@ fn plays_a_flow(media: &Media) -> bool {
     source.is_some_and(|it| it.module == "argent.capture" && it.extra.contains_key("flow"))
 }
 
+fn is_picture(clip: &Clip) -> bool {
+    clip.item.item_type == ItemType::Clip && clip.item.media.is_some()
+}
+
+/// For a zoom on its clip, at the playhead.
+pub fn zoom_menu(models: &Models, cx: &App) -> Vec<Entry> {
+    let picked = models.stage.read(cx).picked_zoom.clone();
+    let (draws, removes) = (models.clone(), models.clone());
+    let draw = Item::new("Draw its part again", move |window, cx| {
+        crate::shell::draw_zoom(&draws, window, cx);
+    });
+    let remove = Item::new("Remove the zoom", move |window, cx| {
+        let Some((id, index)) = &picked else { return };
+        removes.session.update(cx, |session, cx| {
+            if let Some(board) = session.kept_board() {
+                let plan = board.desk().remove_zoom(id, *index).map(Plan::from);
+                session.edit(plan, window, cx);
+            }
+        });
+    });
+    let key = key_text(Act::Delete, cx);
+    vec![
+        draw.key(key_text(Act::ZoomToPart, cx)).into(),
+        Entry::Line,
+        remove.key(key).danger().into(),
+    ]
+}
+
 fn plays_media(clip: &Clip) -> bool {
     let item = &clip.item;
     matches!(item.item_type, ItemType::Clip | ItemType::Audio) && item.media.is_some()
@@ -235,7 +263,8 @@ fn clip_changes(rows: &mut Rows, lane: &Lane, clip: &Clip) {
     if clip.item.item_type == ItemType::Clip && clip.is_timed() {
         past_the_end(rows, clip);
     }
-    rows.act_if(has_own_sound(clip), Act::DetachAudio)
+    rows.act_if(is_picture(clip), Act::ZoomToPart)
+        .act_if(has_own_sound(clip), Act::DetachAudio)
         .act_if(is_sound && !lane.is_main(), Act::FitToVideo);
     if plays_media(clip) {
         replace_menu(rows, clip);

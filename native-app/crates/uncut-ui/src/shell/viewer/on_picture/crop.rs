@@ -247,12 +247,18 @@ impl OnPicture {
         desk.update(cx, |desk, cx| desk.crop_in_picture(id, cx));
     }
 
-    /// The crop is left with another selection.
-    pub(super) fn keep_crop(&self, cx: &mut Context<Self>) {
+    pub(super) fn stop_drawing(&self, cx: &mut Context<Self>) {
+        let desk = self.models.desk.clone();
+        desk.update(cx, |desk, cx| desk.stop_drawing(cx));
+    }
+
+    /// The crop and the zoom that are drawn are left with another selection.
+    pub(super) fn keep_drawing(&self, cx: &mut Context<Self>) {
         let session = self.models.session.read(cx);
-        let cropped = self.models.desk.read(cx).cropped.as_ref();
-        if cropped.is_some_and(|id| !session.selected.contains(id)) {
-            self.crop_in_picture(None, cx);
+        let desk = self.models.desk.read(cx);
+        let drawn_on = desk.cropped.as_ref().or(desk.zooming.as_ref());
+        if drawn_on.is_some_and(|id| !session.selected.contains(id)) {
+            self.stop_drawing(cx);
         }
     }
 

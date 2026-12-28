@@ -98,6 +98,7 @@ commands! {
         Delete: "Delete", ["⌫", "Delete"];
         RippleDelete: "Delete and close the gap", ["⇧⌫", "⇧Delete"];
         Duplicate: "Duplicate", ["⌘D"];
+        ZoomToPart: "Zoom to a part of the picture", ["Z"];
         Deselect: "Deselect", ["Esc"];
     }
     Timeline {

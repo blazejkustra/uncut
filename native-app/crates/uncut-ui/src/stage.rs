@@ -47,6 +47,8 @@ pub struct Stage {
     /// What the rows of elements take under each track.
     element_rooms: HashMap<Id, f32>,
     pub picked: Option<PickedKey>,
+    /// A clip, and which of its zooms.
+    pub picked_zoom: Option<(Id, usize)>,
     /// Points per frame. `None` fits the project.
     zoom: Option<f64>,
     scroll: f64,
@@ -76,6 +78,7 @@ impl Default for Stage {
             curves: HashMap::new(),
             element_rooms: HashMap::new(),
             picked: None,
+            picked_zoom: None,
             zoom: None,
             scroll: 0.0,
             scroll_y: 0.0,
@@ -130,7 +133,7 @@ impl Stage {
     /// Another timeline of the project is shown whole.
     pub fn show_other(&mut self, end: f64, cx: &mut Context<Self>) {
         self.curves.clear();
-        self.picked = None;
+        (self.picked, self.picked_zoom) = (None, None);
         (self.mark_in, self.mark_out) = (None, None);
         (self.zoom, self.scroll, self.scroll_y) = (None, 0.0, 0.0);
         self.end = end;
@@ -262,10 +265,15 @@ impl Stage {
     }
 
     pub fn pick_key(&mut self, picked: Option<PickedKey>, cx: &mut Context<Self>) {
-        if self.picked != picked {
-            self.picked = picked;
+        if self.picked != picked || self.picked_zoom.is_some() {
+            (self.picked, self.picked_zoom) = (picked, None);
             cx.notify();
         }
+    }
+
+    pub fn pick_zoom(&mut self, zoom: Option<(Id, usize)>, cx: &mut Context<Self>) {
+        (self.picked, self.picked_zoom) = (None, zoom);
+        cx.notify();
     }
 
     fn lane_height(&self, id: &str, kind: LaneKind) -> f32 {

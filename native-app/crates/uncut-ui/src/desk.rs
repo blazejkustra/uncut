@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use gpui::{App, AppContext as _, Context, Entity, Window};
 use serde::{Deserialize, Serialize};
+use uncut_core::Timeline;
 use uncut_model::{Id, Modules};
 
 use crate::agent::Talk;
@@ -36,6 +37,7 @@ use crate::sounds::{Listening, Sounds};
 use crate::stage::Stage;
 use crate::stills::Stills;
 use crate::theme;
+use crate::timeline::plan::{uncropped, unzoomed};
 use crate::transport::Transport;
 use crate::words::Words;
 
@@ -143,6 +145,9 @@ pub struct Desk {
     pub marked: Option<Id>,
     /// The clip whose crop is changed in the picture, where all of it shows meanwhile.
     pub cropped: Option<Id>,
+    /// The clip that gets a zoom to the part drawn on its picture, which shows without zooms
+    /// meanwhile.
+    pub zooming: Option<Id>,
     /// The review note whose spot shows on the picture.
     pub note: Option<Id>,
     moving: Option<(Arrangement, Instant)>,
@@ -172,6 +177,7 @@ impl Desk {
             shapes,
             section: Section::default(),
             cropped: None,
+            zooming: None,
             note: None,
             shows_plan: false,
             is_recording: false,
@@ -362,10 +368,34 @@ impl Desk {
     }
 
     pub fn crop_in_picture(&mut self, item: Option<Id>, cx: &mut Context<Self>) {
-        if self.cropped != item {
-            self.cropped = item;
+        self.draw_on(item, None, cx);
+    }
+
+    pub fn zoom_in_picture(&mut self, item: Option<Id>, cx: &mut Context<Self>) {
+        self.draw_on(None, item, cx);
+    }
+
+    fn draw_on(&mut self, cropped: Option<Id>, zooming: Option<Id>, cx: &mut Context<Self>) {
+        if self.cropped != cropped || self.zooming != zooming {
+            (self.cropped, self.zooming) = (cropped, zooming);
             cx.emit(crate::menus::Ask::DrawPicture);
             cx.notify();
+        }
+    }
+
+    /// Ends the crop or the zoom that is drawn on the picture. False when there is none.
+    pub fn stop_drawing(&mut self, cx: &mut Context<Self>) -> bool {
+        let is_drawing = self.cropped.is_some() || self.zooming.is_some();
+        self.draw_on(None, None, cx);
+        is_drawing
+    }
+
+    /// The project as the picture shows it while a crop or a zoom is drawn on it.
+    pub fn as_drawn_on(&self, timeline: Arc<Timeline>) -> Arc<Timeline> {
+        match (&self.cropped, &self.zooming) {
+            (Some(id), _) => uncropped(timeline, id),
+            (_, Some(id)) => unzoomed(timeline, id),
+            _ => timeline,
         }
     }
 

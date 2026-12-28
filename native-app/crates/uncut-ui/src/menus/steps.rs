@@ -20,8 +20,8 @@ use crate::parts::Popups;
 use crate::shell::{draft_of, export_marked, item_chip, moment_chip};
 use crate::timeline::board::{Board, locked_lane};
 use crate::timeline::plan::{
-    Planned, rename_item as with_name, rename_media as with_media_name, replace_marked as in_marks,
-    set_speed,
+    Planned, clip_to_zoom, rename_item as with_name, rename_media as with_media_name,
+    replace_marked as in_marks, set_speed,
 };
 
 /// Shows the timeline of a sequence in place of the one that plays it.
@@ -60,6 +60,12 @@ pub fn open_this_sequence(on: &On, models: &Models, _: &mut Window, cx: &mut App
 
 /// Why something is off, or nothing.
 pub type Why = Option<SharedString>;
+
+pub fn can_zoom(on: &On, models: &Models, cx: &App) -> Why {
+    let board = models.session.read(cx).kept_board()?;
+    let clip = clip_to_zoom(&board, &on.selected, on.playhead);
+    clip.err().map(Into::into)
+}
 
 /// Something a panel of the window does for a menu.
 #[derive(Clone, Debug, PartialEq)]

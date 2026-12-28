@@ -2,11 +2,13 @@
 
 mod arrived;
 mod blade;
+mod cursor;
 mod holds;
 mod keys;
 mod menus;
 mod skim;
 mod taken;
+mod zooms;
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -15,10 +17,10 @@ use std::sync::Arc;
 
 use gpui::accesskit;
 use gpui::{
-    App, AppContext as _, Bounds, Context, CursorStyle, DispatchPhase, DragMoveEvent, Element as _,
-    Entity, ExternalPaths, FocusHandle, Hitbox, HitboxBehavior, InteractiveElement as _,
-    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
-    MouseUpEvent, ParentElement as _, PinchEvent, Pixels, Point, Render, Role, ScrollEvent,
+    App, AppContext as _, Bounds, Context, DispatchPhase, DragMoveEvent, Element as _, Entity,
+    ExternalPaths, FocusHandle, Hitbox, HitboxBehavior, InteractiveElement as _, IntoElement,
+    KeyDownEvent, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement as _, PinchEvent, Pixels, Point, Render, Role, ScrollEvent,
     StatefulInteractiveElement as _, Styled as _, Window, canvas, div, px,
 };
 use uncut_model::Id;
@@ -34,7 +36,6 @@ use super::key_lanes::KeyLanes;
 use super::overlay::Overlay;
 use super::paint::{Scene, signs_of};
 use super::plan::{Snap, move_into_sync, pull};
-use super::sound_line::Part;
 use crate::away;
 use crate::desk::{Models, Section};
 use crate::host::Rect;
@@ -278,6 +279,14 @@ impl Lanes {
             Target::Mark { lane, clip, frame } => {
                 self.press_mark(&board, (lane, clip), frame, cx);
             }
+            Target::Zoom {
+                lane,
+                clip,
+                zoom,
+                part,
+            } => {
+                self.press_zoom(&board, (lane, clip), (zoom, part), event, window, cx);
+            }
             Target::Empty { .. } => {
                 let adds = modifiers.shift || modifiers.platform;
                 let before = match adds {
@@ -477,6 +486,7 @@ impl Lanes {
         match &drag.kind {
             Kind::Marquee { .. } => self.click_space(event, cx),
             Kind::Sound(hold) => self.click_sound(hold, cx),
+            Kind::Zoom(held) => self.show_zoom(&held.id, held.index, cx),
             Kind::Trim { id, edge } => {
                 if let Some(board) = self.board(cx) {
                     self.click_edge(&board, id, *edge, cx);
@@ -604,34 +614,6 @@ impl Lanes {
         }
     }
 
-    fn cursor(&self, cx: &App) -> CursorStyle {
-        if let Some(drag) = &self.drag {
-            return match drag.kind {
-                Kind::Trim { .. }
-                | Kind::Slip { .. }
-                | Kind::Roll { .. }
-                | Kind::Stretch { .. } => CursorStyle::ResizeLeftRight,
-                Kind::Sound(ref hold) => cursor_of(hold.part),
-                Kind::Marquee { .. } => CursorStyle::Arrow,
-                Kind::Move { .. } | Kind::Copy { .. } if !drag.is_real => CursorStyle::PointingHand,
-                Kind::Copy { .. } => CursorStyle::DragCopy,
-                Kind::Key { .. } => CursorStyle::PointingHand,
-                _ => CursorStyle::ClosedHand,
-            };
-        }
-        match (self.models.stage.read(cx).tool, &self.hover) {
-            (Tool::Hand, _) => CursorStyle::OpenHand,
-            (Tool::Blade, _) => CursorStyle::Crosshair,
-            (Tool::Slip | Tool::Roll, Some(Target::Clip { .. })) => CursorStyle::ResizeLeftRight,
-            (_, Some(Target::Trim { .. } | Target::Transition { is_edge: true, .. })) => {
-                CursorStyle::ResizeLeftRight
-            }
-            (Tool::Select, Some(Target::Sound { part, .. })) => cursor_of(*part),
-            (_, Some(_)) => CursorStyle::PointingHand,
-            _ => CursorStyle::Arrow,
-        }
-    }
-
     fn place_playhead(&self, cx: &mut Context<Self>) {
         let area = self.bounds.get();
         let scale = self.scale(cx);
@@ -688,6 +670,9 @@ impl Lanes {
         if let Some(marked) = &self.models.desk.read(cx).marked {
             over.marked(&board, marked, window);
         }
+        let hover = self.hover.as_ref().filter(|_| self.drag.is_none());
+        let picked_zoom = self.models.stage.read(cx).picked_zoom.clone();
+        over.zooms(&board, picked_zoom.as_ref(), hover, window, cx);
         let keys = KeyLanes {
             kept: &kept,
             board: &board,
@@ -698,7 +683,6 @@ impl Lanes {
             lit: self.lit,
         };
         keys.paint(area, window);
-        let hover = self.hover.as_ref().filter(|_| self.drag.is_none());
         over.cuts(&board, cut.as_ref(), hover, window, cx);
         over.sound_handles(&board, hover, window);
         over.edge(&board, self.drag.as_ref(), self.hover.as_ref(), window);
@@ -832,14 +816,6 @@ impl Lanes {
                 .h(px(height))
         });
         rows.collect()
-    }
-}
-
-fn cursor_of(part: Part) -> CursorStyle {
-    match part {
-        Part::Line => CursorStyle::ResizeUpDown,
-        Part::Key(_) => CursorStyle::PointingHand,
-        Part::Fade(_) => CursorStyle::ResizeLeftRight,
     }
 }
 
