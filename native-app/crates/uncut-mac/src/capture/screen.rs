@@ -25,7 +25,7 @@ use super::samples::{Picture, sound_of};
 use super::sources::{Desktop, fitted, problem_of, size_of};
 use super::{Arrival, Running};
 
-/// What the encoder of every Mac takes.
+/// What the encoder of every Mac takes, either way round.
 const MOST_PIXELS: (u32, u32) = (3840, 2160);
 /// Pictures that the system may have under way. It allows 8.
 const QUEUE: isize = 8;
@@ -48,7 +48,7 @@ pub fn open_picture(
     let gone = || CaptureProblem::Gone("That screen or window".into());
     let filter = Desktop::now(false)?.filter(source, &plan.left_out);
     let filter = filter.ok_or_else(gone)?;
-    let (width, height) = fitted(size_of(&filter), MOST_PIXELS);
+    let (width, height) = recorded_size(size_of(&filter));
     let picture = Rate::of(plan.fps).picture();
     // SAFETY: the values are of the kinds that these settings take, and the constants are
     // CoreGraphics' and CoreVideo's.
@@ -78,6 +78,19 @@ pub fn open_picture(
         },
         move |problem| {
             stopped.try_send(Arrival::Ended(problem)).ok();
+        },
+    )
+}
+
+fn recorded_size(size: (f64, f64)) -> (usize, usize) {
+    let (long, short) = MOST_PIXELS;
+    let is_tall = size.1 > size.0;
+    fitted(
+        size,
+        if is_tall {
+            (short, long)
+        } else {
+            (long, short)
         },
     )
 }
@@ -189,5 +202,18 @@ impl Drop for Stream {
         // SAFETY: the stream is alive, and the block may run on any thread.
         unsafe { self.stream.stopCaptureWithCompletionHandler(Some(&tell)) };
         wait.recv_timeout(LONGEST_STOP).ok();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tall_screen_keeps_as_many_pixels_as_a_wide_one() {
+        assert_eq!(recorded_size((2560.0, 1440.0)), (2560, 1440));
+        assert_eq!(recorded_size((1440.0, 2560.0)), (1440, 2560));
+        assert_eq!(recorded_size((5120.0, 2880.0)), (3840, 2160));
+        assert_eq!(recorded_size((2880.0, 5120.0)), (2160, 3840));
     }
 }
