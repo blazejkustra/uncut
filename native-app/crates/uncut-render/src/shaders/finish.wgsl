@@ -40,6 +40,8 @@ const LUMA = vec3f(0.2126, 0.7152, 0.0722);
 // The clumps of film grain on a canvas whose shorter side has 1080 pixels.
 const FINE_CLUMP = 1.5;
 const COARSE_CLUMP = 3.0;
+// Along each side of a pixel that is larger than one of that canvas.
+const MOST_GRAIN_SAMPLES = 4.0;
 
 // `scaled` is the same colour, which beside an edge may be greener than green.
 fn keyed(finish: Finish, colour: vec4f, scaled: vec3f) -> vec4f {
@@ -110,16 +112,30 @@ fn random_at(cell: vec2i, seed: u32) -> f32 {
   return f32(state.x >> 8u) / 8388607.5 - 1.0;
 }
 
-// Smooth noise around 0 with a deviation of 1, in clumps this many pixels large. Clumps smaller than a
-// pixel melt into it, though less than they really would: a small preview has to show them too.
+// Smooth noise around 0 with a deviation of 1, in clumps this many pixels large.
 fn clumps(at: vec2f, side: f32, seed: u32) -> f32 {
-  let turned = vec2f(0.8 * at.x - 0.6 * at.y, 0.6 * at.x + 0.8 * at.y) / max(side, 1.0);
+  let turned = vec2f(0.8 * at.x - 0.6 * at.y, 0.6 * at.x + 0.8 * at.y) / side;
   let cell = vec2i(floor(turned));
   let f = fract(turned);
   let ease = f * f * (3.0 - 2.0 * f);
   let upper = mix(random_at(cell, seed), random_at(cell + vec2i(1, 0), seed), ease.x);
   let lower = mix(random_at(cell + vec2i(0, 1), seed), random_at(cell + vec2i(1, 1), seed), ease.x);
-  return mix(upper, lower, ease.y) / 0.43 * sqrt(min(side, 1.0));
+  return mix(upper, lower, ease.y) / 0.43;
+}
+
+// The mean over a pixel, so that a small viewer shows the grain of the export as it looks from afar.
+fn grain_at(finish: Finish, place: vec2f, share: f32) -> f32 {
+  let count = clamp(ceil(1.0 / finish.grain_unit), 1.0, MOST_GRAIN_SAMPLES);
+  var sum = 0.0;
+  for (var y = 0.5; y < count; y += 1.0) {
+    for (var x = 0.5; x < count; x += 1.0) {
+      let at = place + vec2f(x, y) / count - 0.5;
+      let fine = clumps(at, FINE_CLUMP * finish.grain_unit, finish.grain_seed);
+      let coarse = clumps(at, COARSE_CLUMP * finish.grain_unit, finish.grain_seed ^ 0x5bd1e995u);
+      sum += coarse * share + fine * (1.0 - share);
+    }
+  }
+  return sum / (count * count) / length(vec2f(share, 1.0 - share));
 }
 
 // Film grain makes a colour a bit lighter or darker: not at all in black, most in the middle, little and
@@ -129,11 +145,7 @@ fn grained(finish: Finish, colour: vec3f, at: vec2f) -> vec3f {
     return colour;
   }
   let light = clamp(dot(colour, LUMA), 0.0, 1.0);
-  let place = at - finish.dressed.xy;
-  let fine = clumps(place, FINE_CLUMP * finish.grain_unit, finish.grain_seed);
-  let coarse = clumps(place, COARSE_CLUMP * finish.grain_unit, finish.grain_seed ^ 0x5bd1e995u);
-  let share = mix(0.75, 0.25, light);
-  let noise = (coarse * share + fine * (1.0 - share)) / length(vec2f(share, 1.0 - share));
+  let noise = grain_at(finish, at - finish.dressed.xy, mix(0.75, 0.25, light));
   let strength = 1.7 * (1.0 - exp(-3.0 * light)) * (1.0 - 0.85 * light);
   let change = noise * strength * finish.grain / max(light, 1e-3);
   return clamp(colour * max(1.0 + change, 0.0), vec3f(0.0), vec3f(1.0));

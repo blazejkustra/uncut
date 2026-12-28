@@ -83,6 +83,16 @@ impl Recipe {
         }
     }
 
+    /// Whether one of the steps works on single pixels or on a number of them, so that it looks
+    /// different on a smaller picture.
+    pub fn counts_pixels(effects: &ClipEffects) -> bool {
+        effects.pixelate.is_some()
+            || effects.rgb_split.is_some()
+            || effects.sharpen.is_some()
+            || effects.posterize.is_some()
+            || effects.shake.is_some()
+    }
+
     /// Whether a pixel of the result depends on more than its own place.
     pub fn looks_around(&self) -> bool {
         self.block > 1.0

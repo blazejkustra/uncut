@@ -144,6 +144,7 @@ pub fn packed(frame: &Frame) -> Vec<u8> {
     bytes
 }
 
+#[derive(Debug)]
 pub struct Likeness {
     pub ssim: f64,
     /// On a scale of 0 to 255.

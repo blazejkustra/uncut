@@ -31,4 +31,5 @@ vello_gpu.workspace = true
 wgpu.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 uncut-media = { workspace = true, features = ["test-support"] }

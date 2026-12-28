@@ -149,8 +149,7 @@ impl Clips {
     fn lay_plain(&mut self, shop: &mut Workshop, clip: &Clip, ground: &mut Ground) {
         let shown = &clip.shown;
         let sigma = clip.layer.cut.blur * ground.scale.1;
-        let size = canvas_size(shown.content, ground.scale);
-        let shaded = self.shaded(shop, clip, (shown.content, size), shown.seen);
+        let (own, shaded) = self.plain(shop, clip, ground.scale);
         let draw = |shop: &mut Workshop, to: &Region, area, before, cover: Cover| {
             if let Some(shaded) = &shaded {
                 crate::ground::lay_into(shop, to, shaded, cover, (before, Blend::Over));
@@ -164,7 +163,7 @@ impl Clips {
                 content: shown.content,
                 cover,
             };
-            footage::draw(shop, &clip.footage, &place);
+            footage::draw(shop, &own, &place);
         };
         if sigma <= 0.0 {
             let Some(area) = pixels_of(shown.seen, ground.area()) else {
@@ -298,13 +297,14 @@ impl Clips {
         scale: (f64, f64),
     ) -> Picture {
         let content = clip.shown.content;
-        let size = clip.own_size();
+        let drawn = clip.drawn_scale(effects, scale);
+        let size = clip.own_size(scale, drawn);
         let zoom = (content.width() / size.0, content.height() / size.1);
         let own = Size {
             width: size.0,
             height: size.1,
         };
-        let recipe = Recipe::of(effects, own, scale.1, clip.layer.seconds);
+        let recipe = Recipe::of(effects, own, drawn.1, clip.layer.seconds);
         let is_zoomed = !is_same_size(content, size);
         // Steps are made in the picture's own pixels, and a zoom then smooths them.
         let is_stepped_first = is_zoomed && recipe.levels.is_some();
@@ -312,7 +312,7 @@ impl Clips {
             let place = scaled(recipe.place, zoom) + content.origin().to_vec2();
             return Picture::Footage {
                 footage: self
-                    .footage(shop, clip, scale)
+                    .footage(shop, clip, (size, drawn))
                     .unwrap_or(clip.footage.clone()),
                 recipe,
                 content: place,
@@ -326,7 +326,7 @@ impl Clips {
         if let Some(kept) = self.kept_plate(clip, &recipe, (size, wanted)) {
             return Picture::Plate(kept);
         }
-        let footage = self.footage(shop, clip, scale);
+        let footage = self.footage(shop, clip, (size, drawn));
         let footage = footage.as_ref().unwrap_or(&clip.footage);
         let grades = self.table_of(shop, &recipe);
         let mut plate = Plate::new(shop, footage, &recipe, grades.as_ref(), (size, wanted));
@@ -337,9 +337,33 @@ impl Clips {
         Picture::Plate(plate)
     }
 
+    /// The footage of a clip without effects, and what its shaders made of it at the size it is shown.
+    /// In a small viewer the footage has gone through them already.
+    fn plain(
+        &mut self,
+        shop: &mut Workshop,
+        clip: &Clip,
+        scale: (f64, f64),
+    ) -> (Footage, Option<Region>) {
+        if scale.0 < 1.0 || scale.1 < 1.0 {
+            let drawn = clip.drawn_scale(&ClipEffects::default(), scale);
+            let own = clip.own_size(scale, drawn);
+            let footage = self.footage(shop, clip, (own, drawn));
+            return (footage.unwrap_or_else(|| clip.footage.clone()), None);
+        }
+        let content = clip.shown.content;
+        let size = canvas_size(content, scale);
+        let shaded = self.shaded(shop, clip, (content, size), clip.shown.seen);
+        (clip.footage.clone(), shaded)
+    }
+
     /// The whole picture as the clip's shaders leave it, at its own size. `None` without any.
-    fn footage(&mut self, shop: &mut Workshop, clip: &Clip, scale: (f64, f64)) -> Option<Footage> {
-        let (width, height) = clip.own_size();
+    fn footage(
+        &mut self,
+        shop: &mut Workshop,
+        clip: &Clip,
+        ((width, height), scale): ((f64, f64), (f64, f64)),
+    ) -> Option<Footage> {
         let own = Rect::new(0.0, 0.0, width, height);
         let shaded = self.shaded(shop, clip, (own, canvas_size(own, scale)), own)?;
         Some(Footage::of_sheet(&shaded.sheet))
@@ -439,17 +463,29 @@ impl Laid<'_> {
 }
 
 impl Clip<'_> {
-    /// The size its picture has before any zoom, in whole pixels.
-    fn own_size(&self) -> (f64, f64) {
+    /// How many pixels per canvas pixel its picture is drawn with before it is laid down. Shaders and
+    /// steps that count in pixels need them all, also when a small viewer shows fewer.
+    fn drawn_scale(&self, effects: &ClipEffects, shown: (f64, f64)) -> (f64, f64) {
+        if self.layer.shaders.is_empty() && !Recipe::counts_pixels(effects) {
+            return shown;
+        }
+        (shown.0.max(1.0), shown.1.max(1.0))
+    }
+
+    /// The size its picture has before any zoom, in whole pixels, at the scale it is drawn with.
+    fn own_size(&self, shown: (f64, f64), drawn: (f64, f64)) -> (f64, f64) {
         let content = self.shown.content;
         let zoom = self.layer.clip_box.map_or(1.0, |clip_box| clip_box.scale);
-        let side = |length: f64| {
-            if zoom == 1.0 {
+        let side = |length: f64, shrink: f64| {
+            if shrink == 1.0 {
                 return length;
             }
-            (length / zoom).round().max(1.0)
+            (length / shrink).round().max(1.0)
         };
-        (side(content.width()), side(content.height()))
+        (
+            side(content.width(), zoom * shown.0 / drawn.0),
+            side(content.height(), zoom * shown.1 / drawn.1),
+        )
     }
 
     /// Shaders are the only step that moves on its own. Shaking moves the picture's place.
