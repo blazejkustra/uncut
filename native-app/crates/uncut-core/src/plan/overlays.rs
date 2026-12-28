@@ -150,7 +150,7 @@ impl Desk {
                 }
                 continue;
             };
-            let to = (spot.start + led_to - lead).max(0.0);
+            let to = spot.start - lead + led_to.max(0.0);
             if to == spot.start {
                 continue;
             }

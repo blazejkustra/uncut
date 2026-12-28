@@ -131,6 +131,9 @@ impl Leader<'_> {
             true => self.now.duration,
             false => round(now.local_at(edges[last])),
         };
+        if offset < self.before.duration {
+            from = from.min(self.now.duration - 1.0);
+        }
         from = from.max(-self.start);
 
         let mut part = self.part_of(mate, rate);

@@ -65,7 +65,12 @@ pub fn delete(board: &Board, ids: &[Id], reach: Reach) -> Planned {
 
 /// Deletes clips and closes the space they took.
 pub fn ripple_delete(board: &Board, ids: &[Id], reach: Reach) -> Planned {
-    let plan = board.desk().delete_closing_up(ids)?;
+    let desk = board.desk();
+    let ids = &match reach {
+        Reach::Linked => desk.with_unlocked_mates(ids),
+        Reach::Alone => ids.to_vec(),
+    };
+    let plan = desk.delete_closing_up(ids)?;
     Ok(reach.applied(board, ids, plan).moving_the_rest())
 }
 
@@ -127,15 +132,12 @@ mod tests {
     #[test]
     fn a_ripple_delete_closes_the_space_and_keeps_the_gap_before_it() {
         let plan = ripple_delete(&sample(), &["b".into()], Reach::Linked).unwrap();
-        assert_eq!(
-            sent(&plan)[2],
-            json!({ "op": "update_item", "item": "c", "set": { "gap": 20 } })
-        );
+        let gap = json!({ "op": "update_item", "item": "c", "set": { "gap": 20 } });
+        assert!(sent(&plan).as_array().unwrap().contains(&gap));
         let sound = ripple_delete(&sample(), &["s".into()], Reach::Linked).unwrap();
-        assert_eq!(
-            sent(&sound)[1],
-            json!({ "op": "move_item", "item": "u", "start": 20 })
-        );
+        let after = sound.preview(&sample());
+        let starts = ["b", "u"].map(|id| after.clip(id).unwrap().start);
+        assert_eq!(starts, [20.0, 20.0]);
         assert!(delete(&sample(), &[], Reach::Linked).is_err());
     }
 

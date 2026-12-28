@@ -135,7 +135,7 @@ fn a_camera_that_was_cut_first_gets_the_good_sound_under_each_piece() {
     let place = Place::new();
     let files = ["camera.mp4", "mic.wav"].map(|name| place.path().join(name));
     camera(&files[0]);
-    make(&["-f", "lavfi", "-i", &room(1, 0.0, 60.0)], &files[1]);
+    make(&["-f", "lavfi", "-i", &room(1, 17.0, 43.0)], &files[1]);
     let mut app = place.open();
     import(&mut app, &[&files[0]]);
     app.press("Add camera.mp4 to the end of the main track");
@@ -172,12 +172,14 @@ fn a_camera_that_was_cut_first_gets_the_good_sound_under_each_piece() {
     edit(&mut app, &place, |app| {
         flip(app, "Use the sound of mic.wav");
         app.until("it says so", |app| {
-            app.says("The film uses the sound of mic.wav.")
+            app.says(
+                "The film uses the sound of mic.wav. \
+                 The sound of camera.mp4 stays at the start.",
+            )
         });
         app.picture("pieces-used");
     });
-    assert_eq!(heard(&place, "camera.mp4"), Vec::<[f64; 3]>::new());
-    let mic = [[0.0, 300.0, 375.0], [300.0, 720.0, 855.0]];
+    let mic = [[135.0, 300.0, 0.0], [300.0, 720.0, 345.0]];
     assert_eq!(heard(&place, "mic.wav"), mic);
 
     edit(&mut app, &place, |app| {
@@ -186,5 +188,6 @@ fn a_camera_that_was_cut_first_gets_the_good_sound_under_each_piece() {
         app.key("shift+delete");
     });
     app.picture("pieces-first-deleted");
-    assert_eq!(heard(&place, "mic.wav"), [[0.0, 420.0, 855.0]]);
+    assert_eq!(heard(&place, "mic.wav"), [[0.0, 420.0, 345.0]]);
+    assert_eq!(heard(&place, "camera.mp4"), Vec::<[f64; 3]>::new());
 }

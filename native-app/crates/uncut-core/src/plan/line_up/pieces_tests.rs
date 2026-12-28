@@ -219,6 +219,25 @@ fn every_later_edit_takes_the_good_sound_along() {
 }
 
 #[test]
+fn a_shorter_good_sound_closes_up_as_far_as_its_picture() {
+    let pieces = [
+        (19.0, 400.0, 1.0),
+        (719.0, 500.0, 1.0),
+        (1519.0, 800.0, 1.0),
+    ];
+    let (now, _) = used(&film(&pieces, (0.0, 2400.0)), &["piece-0", "mic"], 0.0);
+    let starts = |desk: &Desk, media: &str| {
+        let plays = |spot: &Spot| spot.item.media.as_deref() == Some(media) && !spot.is_main();
+        let mut starts: Vec<_> = desk.spots().filter(plays).map(|spot| spot.start).collect();
+        starts.sort_by(f64::total_cmp);
+        starts
+    };
+    assert_eq!(starts(&now, "mic"), [131.0, 400.0, 900.0]);
+    let plan = now.delete_closing_up(&now.with_mates("piece-0")).unwrap();
+    assert_eq!(starts(&after(&now, &plan.ops), "mic"), [0.0, 500.0]);
+}
+
+#[test]
 fn pieces_in_another_order_at_another_speed_and_shown_twice_get_their_own_part() {
     let pieces = [
         (2000.0, 300.0, 1.0),

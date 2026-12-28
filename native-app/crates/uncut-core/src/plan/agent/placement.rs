@@ -3,11 +3,12 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use uncut_compat::number::{round, to_text};
+use uncut_model::timeline::gap_of;
 use uncut_model::transition::overlaps;
 use uncut_model::{Frame, Id, Item, JsonField, MediaKind, Object, Project, Track, TrackKind};
 
 use super::{at_op, check_fields, frames, project_after, whole};
-use crate::arrange::taken_ids;
+use crate::arrange::{clear_transition, taken_ids};
 use crate::plan::desk::{Desk, Spot};
 use crate::plan::fields::Fields;
 use crate::plan::room::{Busy, free_name, span_of};
@@ -175,7 +176,7 @@ impl Placed {
                 self.put(&item, &track.id, start, how);
             }
             Way::FreeTrack => self.place_beside(&item, track, wanted, &desk, &taken),
-            Way::Ripple => self.push_later(&item, track, wanted)?,
+            Way::Ripple => self.push_later(&item, track, wanted, &desk)?,
         }
         Ok(())
     }
@@ -286,8 +287,15 @@ impl Placed {
         self.put(item, &new, wanted, how);
     }
 
-    /// At the frame asked for, where what is on the track from there on moves later.
-    fn push_later(&mut self, item: &Placing, track: &Track, wanted: Frame) -> Result<(), String> {
+    /// At the frame asked for, where what is on the track from there on moves later, and the main
+    /// track from the first clip on that something of it is linked to.
+    fn push_later(
+        &mut self,
+        item: &Placing,
+        track: &Track,
+        wanted: Frame,
+        desk: &Desk,
+    ) -> Result<(), String> {
         let others = track.items.iter();
         let others: Vec<_> = others
             .filter(|other| Some(other.id.as_str()) != item.own())
@@ -328,8 +336,14 @@ impl Placed {
                 locked.id
             ));
         }
+        let clip_of = |other: &Arc<Item>| desk.mates(&other.id).find(Spot::is_main);
+        let clips = later.iter().filter_map(|other| clip_of(other));
+        if let Some(first) = clips.min_by(|one, other| one.start.total_cmp(&other.start)) {
+            self.widen_gap(&first, shift);
+        }
+        let unled = later.iter().filter(|other| clip_of(other).is_none());
         // The last one first, so that none passes through another.
-        for other in later.iter().rev() {
+        for other in unled.rev() {
             let op = Fields::new()
                 .text("op", "move_item")
                 .text("item", &other.id)
@@ -346,6 +360,14 @@ impl Placed {
         );
         self.put(item, &track.id, wanted, how);
         Ok(())
+    }
+
+    fn widen_gap(&mut self, clip: &Spot, by: Frame) {
+        if clip.item.transition_in.is_some() {
+            self.ops.push(clear_transition(&clip.item.id).to_value());
+        }
+        let gap = Fields::new().number("gap", gap_of(clip.item) + by);
+        self.ops.push(gap.update(&clip.item.id).to_value());
     }
 }
 

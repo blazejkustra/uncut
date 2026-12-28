@@ -190,3 +190,6 @@ fn drop_transitions<'a>(items: impl IntoIterator<Item = &'a Item>) -> Vec<Op> {
     }
     dropped.into_iter().map(|id| clear_transition(id)).collect()
 }
+
+#[cfg(test)]
+mod in_step_tests;

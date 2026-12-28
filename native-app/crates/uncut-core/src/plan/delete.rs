@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use uncut_model::{DeleteItem, Id, Item, ItemType, Op};
+use uncut_model::{DeleteItem, Frame, Id, Item, ItemType, Op, TrackKind};
 
 use super::desk::{Desk, Spot};
 use super::fields::move_to;
@@ -34,6 +34,7 @@ impl Desk {
     }
 
     /// Deletes items and closes up: what is after them on their tracks moves left by their length.
+    /// A linked item goes where its clip goes, however long what lay on its own track was.
     pub fn delete_closing_up(&self, items: &[Id]) -> Planned {
         let spots = self.deletable(items)?;
         let gone: HashSet<_> = spots.iter().map(|spot| spot.item.id.as_str()).collect();
@@ -45,49 +46,82 @@ impl Desk {
         if let Some(main) = self.project().main_track() {
             ops.extend(pass_on_gaps(main, &gone));
         }
+        let closing = Closing::new(self, &spots, gone);
         for lane in 0..self.project().tracks.len() {
-            ops.extend(self.close_up(lane, &spots, &gone)?);
+            ops.extend(closing.moves_on(lane)?);
         }
         Ok(Plan::new(
             with_graphic_retime(self.project(), ops).ops,
             summary("Ripple delete", &spots),
         ))
     }
+}
 
-    /// Moves what is after deleted items on a track beside the main one.
-    fn close_up(
-        &self,
-        lane: usize,
-        deleted: &[Spot],
-        gone: &HashSet<&str>,
-    ) -> Result<Vec<Op>, String> {
-        let deleted = deleted
+/// How far what stays goes left when items are deleted.
+struct Closing<'a> {
+    desk: &'a Desk,
+    gone: HashSet<&'a str>,
+    /// On each track, where a deleted item ended and how much is freed up to there.
+    freed: Vec<Vec<(Frame, Frame)>>,
+}
+
+impl<'a> Closing<'a> {
+    fn new(desk: &'a Desk, deleted: &[Spot], gone: HashSet<&'a str>) -> Self {
+        let mut freed = vec![Vec::new(); desk.project().tracks.len()];
+        let mut deleted: Vec<_> = deleted
             .iter()
-            .filter(|spot| spot.lane == lane && !spot.is_main() && !is_captions(spot.item));
-        let mut deleted: Vec<_> = deleted.collect();
+            .filter(|spot| !is_captions(spot.item))
+            .collect();
         deleted.sort_by(|one, other| one.end().total_cmp(&other.end()));
-        if deleted.is_empty() {
+        for spot in deleted {
+            let lane: &mut Vec<(Frame, Frame)> = &mut freed[spot.lane];
+            let before = lane.last().map_or(0.0, |(_, freed)| *freed);
+            lane.push((spot.end(), before + spot.item.duration));
+        }
+        Self { desk, gone, freed }
+    }
+
+    fn back_on_its_track(&self, spot: &Spot) -> Frame {
+        let freed = &self.freed[spot.lane];
+        let before = freed.partition_point(|(end, _)| *end <= spot.start);
+        before.checked_sub(1).map_or(0.0, |last| freed[last].1)
+    }
+
+    /// The linked item that this one follows: a clip of the main track, or the picture of a sound.
+    fn leader_of(&self, spot: &Spot) -> Option<Spot<'a>> {
+        let stays = |mate: &Spot| !self.gone.contains(mate.item.id.as_str());
+        let mates: Vec<_> = self.desk.mates(&spot.item.id).filter(stays).collect();
+        let picture = |mate: &&Spot| {
+            spot.track.kind == TrackKind::Audio && mate.track.kind != TrackKind::Audio
+        };
+        let on_main = mates.iter().find(|mate| mate.is_main());
+        on_main.or_else(|| mates.iter().find(picture)).copied()
+    }
+
+    /// The moves on a track beside the main one of what follows nothing.
+    fn moves_on(&self, lane: usize) -> Result<Vec<Op>, String> {
+        let mut spots: Vec<_> = self.desk.spots_on(lane).collect();
+        if self.freed[lane].is_empty() || spots.iter().any(Spot::is_main) {
             return Ok(Vec::new());
         }
-        let mut freed = 0.0;
-        let freed_to = deleted.iter().map(|spot| {
-            freed += spot.item.duration;
-            freed
-        });
-        let freed_to: Vec<_> = freed_to.collect();
+        spots.sort_by(|one, other| one.start.total_cmp(&other.start));
+        spots.retain(|spot| !self.gone.contains(spot.item.id.as_str()) && !is_captions(spot.item));
         let mut ops = Vec::new();
-        for spot in self.spots_on(lane) {
-            if gone.contains(spot.item.id.as_str()) || is_captions(spot.item) {
-                continue;
-            }
-            let before = deleted.partition_point(|other| other.end() <= spot.start);
-            let Some(back) = before.checked_sub(1).map(|last| freed_to[last]) else {
-                continue;
-            };
-            if spot.is_locked() {
+        let mut end = 0.0;
+        for spot in spots {
+            let leader = self.leader_of(&spot);
+            let back = self.back_on_its_track(leader.as_ref().unwrap_or(&spot));
+            if back > 0.0 && spot.is_locked() {
                 return Err("A locked item after it can't move to close the gap.".to_owned());
             }
-            ops.push(move_to(&spot.item.id, None, spot.start - back));
+            let start = match leader {
+                Some(_) => spot.start - back,
+                None => f64::max(spot.start - back, end),
+            };
+            if leader.is_none() && start != spot.start {
+                ops.push(move_to(&spot.item.id, None, start));
+            }
+            end = f64::max(end, start + spot.item.duration);
         }
         Ok(ops)
     }

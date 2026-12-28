@@ -36,22 +36,17 @@ pub(super) struct Pieces {
     pub ids: Vec<Id>,
 }
 
-/// Cuts an item at these frames of it, which rise.
+/// Cuts an item at these frames of it, which rise. The last cut is made first, so that the in
+/// point of each piece is counted from the start of the whole.
 pub(super) fn cut_into(item: &str, cuts: &[Frame], taken: &mut HashSet<Id>) -> Pieces {
-    let mut pieces = Pieces {
-        ops: Vec::with_capacity(cuts.len()),
-        ids: vec![item.to_owned()],
-    };
-    let mut from = 0.0;
-    for cut in cuts {
-        let new_id = unique_id(without_number(item), taken);
-        let last = pieces.ids[pieces.ids.len() - 1].clone();
-        let split = SplitItem::new(last, cut - from, new_id.clone());
-        pieces.ops.push(split.into());
-        pieces.ids.push(new_id);
-        from = *cut;
+    let new_ids = cuts.iter().map(|_| unique_id(without_number(item), taken));
+    let new_ids: Vec<_> = new_ids.collect();
+    let splits = cuts.iter().zip(&new_ids).rev();
+    let splits = splits.map(|(cut, id)| SplitItem::new(item.to_owned(), *cut, id.clone()).into());
+    Pieces {
+        ops: splits.collect(),
+        ids: [item.to_owned()].into_iter().chain(new_ids).collect(),
     }
-    pieces
 }
 
 impl Desk {

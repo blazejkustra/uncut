@@ -1,6 +1,7 @@
 //! Linked items follow by the difference: what an edit does to one of them, the others get too.
 //! Nothing is worked out from the other item, so an edge that was trimmed alone stays where it is.
 
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -18,7 +19,7 @@ use super::paced::{Leader, is_paced};
 use super::retime::{Retiming, retime_set};
 use super::round::starts;
 use super::round::{Round, Taken, in_frame, is_ramped, shows_by_in_point, speed_of};
-use super::spans::{Span, segments_of, spans_of};
+use super::spans::{PieceLink, Segment, Span, segments_of, spans_of};
 use super::{check_timeline, try_ops};
 use crate::edit::{EditError, apply_unchecked};
 use crate::links::{Links, Placed};
@@ -84,7 +85,8 @@ impl Linked {
 fn follow_links(project: &Arc<Project>, ops: &[Op]) -> Result<Linked, String> {
     let links = Links::new(&project.tracks);
     let changes_speed = changes_speed(ops);
-    if ops.is_empty() || (links.is_empty() && !changes_speed) {
+    let left_alone = split_alone(project, &links, ops);
+    if ops.is_empty() || (links.is_empty() && !changes_speed && left_alone.is_empty()) {
         return Ok(Linked {
             ops: ops.to_vec(),
             after: None,
@@ -106,6 +108,11 @@ fn follow_links(project: &Arc<Project>, ops: &[Op]) -> Result<Linked, String> {
     {
         done = follow.make_room(after);
     }
+    if !left_alone.is_empty()
+        && let Ok(after) = done
+    {
+        done = follow.unlink(&left_alone, after);
+    }
     let ops_after = follow.all;
     match done {
         Ok(after) => Ok(Linked {
@@ -121,6 +128,26 @@ fn follow_links(project: &Arc<Project>, ops: &[Op]) -> Result<Linked, String> {
             Err(refusal(why.strip_suffix('.').unwrap_or(why)))
         }
     }
+}
+
+/// The parts split off items that carry a link that nothing else has. It would link the parts to
+/// each other.
+fn split_alone<'a>(project: &Project, links: &Links, ops: &'a [Op]) -> Vec<&'a str> {
+    let items = project.tracks.iter().flat_map(|track| &track.items);
+    let alone = items.filter(|item| item.link.is_some() && links.member_id(&item.id).is_none());
+    let mut alone: HashSet<&str> = alone.map(|item| item.id.as_str()).collect();
+    let mut parts = Vec::new();
+    for op in ops {
+        if let Op::SplitItem(op) = op
+            && alone.contains(op.item.as_str())
+        {
+            alone.insert(&op.new_id);
+            parts.push(op.new_id.as_str());
+        }
+    }
+    let relinked: HashSet<_> = solo_items(ops).collect();
+    parts.retain(|part| !relinked.contains(part));
+    parts
 }
 
 /// Why a linked item keeps an edit from being made.
@@ -205,6 +232,23 @@ impl<'a> Follow<'a> {
         let is_done = moved.is_empty();
         self.all.extend(moved);
         Ok(is_done.then_some(after))
+    }
+
+    /// Takes the items that are still there out of their links.
+    fn unlink(
+        &mut self,
+        parts: &[&str],
+        after: Option<Arc<Project>>,
+    ) -> Result<Option<Arc<Project>>, EditError> {
+        let after = match after {
+            Some(after) => after,
+            None => self.apply_all()?,
+        };
+        let items = after.tracks.iter().flat_map(|track| &track.items);
+        let linked = items.filter(|item| parts.contains(&item.id.as_str()));
+        let unlinked = linked.filter_map(|item| PieceLink::Cleared.op_for(&item.id, item));
+        self.all.extend(unlinked);
+        Ok(None)
     }
 
     fn apply_all(&mut self) -> Result<Arc<Project>, EditError> {
@@ -516,7 +560,7 @@ impl<'a> Change<'a> {
             let cut_off = number::round(cut / old).clamp(0.0, item.duration - 1.0);
             (from, 0.0, cut_off)
         } else {
-            let latest = if is_end_shared {
+            let latest = if offset < self.driver.duration {
                 now.duration - 1.0
             } else {
                 f64::INFINITY
@@ -562,13 +606,8 @@ impl<'a> Change<'a> {
         let segments = segments_of(spans, from, to);
         let base = without_number(&item.id);
         let mut ids = vec![item.id.clone()];
-        for pair in segments.windows(2) {
-            let id = taken.new_item(base);
-            let before = ids[ids.len() - 1].clone();
-            let at = pair[1].from - pair[0].from;
-            ops.push(SplitItem::new(before, at, id.clone()).into());
-            ids.push(id);
-        }
+        ids.extend(segments[1..].iter().map(|_| taken.new_item(base)));
+        ops.extend(splits_at(&segments, &ids, item));
         let mut wanted = HashMap::new();
         for (segment, id) in segments.iter().zip(ids) {
             let Some(span) = segment.span else {
@@ -597,22 +636,24 @@ impl<'a> Change<'a> {
     }
 
     /// What the mate covers before its parts move. An edge in line with the driver's goes with it,
-    /// as far as the mate's media reaches.
+    /// as far as the mate's media reaches. One over a part that was cut off the driver goes to the
+    /// cut, and one beside the driver stays.
     fn stretch_of(&self, spans: &[Span], item: &Item) -> (Frame, Frame) {
         let start = self.round.start_before(item);
         let end = start + item.duration;
         let driver_start = self.round.start_before(self.driver);
         let driver_end = driver_start + self.driver.duration;
         let (before, after) = room_of(self.round.before, item);
-        let from = if start == driver_start {
-            spans[0].from
-        } else {
-            start
+        let (first, last) = (spans[0].from, spans[spans.len() - 1].to);
+        let from = match start.total_cmp(&driver_start) {
+            Ordering::Less => start,
+            Ordering::Equal => first,
+            Ordering::Greater => f64::max(start, first),
         };
-        let to = if end == driver_end {
-            spans[spans.len() - 1].to
-        } else {
-            end
+        let to = match end.total_cmp(&driver_end) {
+            Ordering::Less => f64::min(end, last),
+            Ordering::Equal => last,
+            Ordering::Greater => end,
         };
         (f64::max(from, start - before), f64::min(to, end + after))
     }
@@ -654,6 +695,22 @@ impl<'a> Change<'a> {
         placed.extend(gaps.ops);
         Ok(placed)
     }
+}
+
+/// Cuts an item into these parts of it. Where in points are rounded the last part is cut off
+/// first, so that each counts its own from the start of the whole.
+fn splits_at(segments: &[Segment], ids: &[Id], item: &Item) -> Vec<Op> {
+    let is_rounded = is_ramped(item) || speed_of(item) != 1.0;
+    let split = |index: usize| {
+        let whole = if is_rounded { 0 } else { index - 1 };
+        let at = segments[index].from - segments[whole].from;
+        SplitItem::new(ids[whole].clone(), at, ids[index].clone()).into()
+    };
+    let mut splits: Vec<_> = (1..segments.len()).map(split).collect();
+    if is_rounded {
+        splits.reverse();
+    }
+    splits
 }
 
 /// A linked item at its new speed.

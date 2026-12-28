@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use uncut_compat::number::round;
@@ -99,6 +99,14 @@ impl Desk {
     pub fn with_mates(&self, item: &str) -> Vec<Id> {
         let mates = self.mates(item).map(|mate| mate.item.id.clone());
         [item.to_owned()].into_iter().chain(mates).collect()
+    }
+
+    /// These items, and those linked to them that aren't locked.
+    pub fn with_unlocked_mates(&self, items: &[Id]) -> Vec<Id> {
+        let mates = items.iter().flat_map(|item| self.mates(item));
+        let mates = mates.filter(|mate| !mate.is_locked() && !items.contains(&mate.item.id));
+        let mates: BTreeSet<_> = mates.map(|mate| mate.item.id.clone()).collect();
+        items.iter().cloned().chain(mates).collect()
     }
 
     /// Whether a selection is one item and exactly those linked to it, and shown as that item.
