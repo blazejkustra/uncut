@@ -536,6 +536,8 @@ Only this is different in every run, and it is still checked:
     drawings made ahead, which the native app doesn't do.
   - "elapsedSeconds" is no longer than the run.
   - "until", when a source takes searches again, is no more than a day away.
+  - A project made here has "textLooks" 2, where the recording has 1: its own fonts are Inter and
+    JetBrains Mono, which ship with the app, and no longer those of the system.
 
 Every stream is compared event by event. Between streams nothing is asked, with one exception: events
 of project.subscribe and answers to calls come in the order of the recording, so a client knows of a

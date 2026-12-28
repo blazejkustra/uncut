@@ -83,6 +83,8 @@ impl Comparer {
                 "elapsedSeconds" => actual
                     .as_f64()
                     .is_some_and(|taken| self.can_have_taken(taken)),
+                // A new project's own fonts are the ones that ship with the native app.
+                "textLooks" if actual.as_f64() == Some(2.0) => expected.as_f64() == Some(1.0),
                 _ => expected.as_f64() == actual.as_f64(),
             },
             (Value::String(expected), Value::String(actual)) if expected.starts_with(IN_FOLDER) => {

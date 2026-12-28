@@ -69,6 +69,14 @@ const LAST_ASK = String.raw`\"Bash(*agent/turns*)\"`;
 const withHiddenAsks = (one: Recorded): Recorded =>
   JSON.parse(JSON.stringify(one).replaceAll(LAST_ASK, [LAST_ASK, ...HIDDEN.map((name) => String.raw`\"Bash(${name})\"`)].join(",")));
 
+/** The own fonts of a new project ship with the native app, and a check names what stands in for a missing font. */
+const withShippedFonts = (one: Recorded): Recorded =>
+  JSON.parse(
+    JSON.stringify(one)
+      .replaceAll(/(?<=textLooks\\*":\s*)1/g, "2")
+      .replaceAll("falls back to another font", "falls back to Inter"),
+  );
+
 /** Records the chosen conversations again and keeps the others. */
 async function record(root: string) {
   const start = referenceServer(root);
@@ -91,7 +99,7 @@ if (!values.native) process.exit(0);
 const accepted = readAccepted(join(import.meta.dirname, "../agent/accepted.tsv"));
 const start = nativeServer(resolve(values.native));
 const chosen = SCENARIOS.filter(isChosen);
-const recorded = new Map(readRecording().map((one) => [one.name, withHiddenAsks(one)]));
+const recorded = new Map(readRecording().map((one) => [one.name, withShippedFonts(withHiddenAsks(one))]));
 let differences = 0;
 for (const scenario of chosen) {
   const expected = recorded.get(scenario.name);
