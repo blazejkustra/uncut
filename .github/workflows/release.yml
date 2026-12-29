@@ -66,8 +66,8 @@ jobs:
           fi
           VERSION="${TAG#v}"
           ZIP="$RUNNER_TEMP/cask/Uncut-$VERSION-arm64-mac.zip"
-          gh release download "$TAG" --pattern "Uncut-$VERSION-arm64-mac.zip" --dir "$RUNNER_TEMP/cask"
-          gh release download "$TAG" --pattern uncut.rb --dir "$RUNNER_TEMP"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "Uncut-$VERSION-arm64-mac.zip" --dir "$RUNNER_TEMP/cask"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern uncut.rb --dir "$RUNNER_TEMP"
           SUM="$(sha256sum "$ZIP" | cut -d' ' -f1)"
           if ! grep -qF "sha256 \"$SUM\"" "$RUNNER_TEMP/uncut.rb" || ! grep -qF "version \"$VERSION\"" "$RUNNER_TEMP/uncut.rb"; then
             echo "::error::The cask in $TAG is not for the zip in $TAG."

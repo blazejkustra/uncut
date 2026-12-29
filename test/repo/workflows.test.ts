@@ -22,6 +22,14 @@ test("a new push replaces a pull request's checks, and never those of a commit o
   assert.ok(ci.includes("cancel-in-progress: ${{ github.event_name == 'pull_request' }}"));
 });
 
+test("gh release names its repository, which a job without a checkout can't guess", () => {
+  for (const name of ["release.yml", "native-release.yml"]) {
+    const calls = workflow(name).match(/gh release .*/g) ?? [];
+    assert.ok(calls.length > 0, name);
+    for (const call of calls) assert.match(call, /--repo "\$GITHUB_REPOSITORY"/, `${name}: ${call}`);
+  }
+});
+
 test("a published release puts its own cask into the Homebrew tap, if it is the latest one", () => {
   const release = workflow("release.yml");
   assert.match(release, /release:\s+types: \[published\]/);
