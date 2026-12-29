@@ -99,7 +99,7 @@ fn programs_after(signal: &str) {
         json!([[{ "text": "Busy" }, { "sleep": 600_000 }]]).to_string(),
     )
     .unwrap();
-    let claude = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test/helpers/fake-claude.ts");
+    let claude = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../judge/fakes/fake-claude.ts");
     let variables = [
         ("UNCUT_CLAUDE", claude.to_str().unwrap()),
         ("FAKE_PLAN", plan.to_str().unwrap()),

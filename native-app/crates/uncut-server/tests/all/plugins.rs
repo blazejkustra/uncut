@@ -21,7 +21,7 @@ fn repository(path: &str) -> PathBuf {
 
 /// The TypeScript app's fake plugin with other fields in its manifest.
 fn fake(folder: &Path, changes: Value) {
-    let from = repository("test/helpers/fake-plugin");
+    let from = repository("native-app/judge/fakes/fake-plugin");
     fs::create_dir_all(folder).unwrap();
     fs::copy(from.join("server.ts"), folder.join("server.ts")).unwrap();
     let manifest = fs::read_to_string(from.join("uncut.module.json")).unwrap();
@@ -415,4 +415,19 @@ fn an_author_is_told_what_is_wrong_with_a_plugin() {
     );
     fs::write(tool.join("uncut.module.json"), "{").unwrap();
     assert!(check(&tool).1.contains("isn't valid JSON"));
+}
+
+#[test]
+fn the_plugins_that_come_with_uncut_have_no_problems() {
+    let folders = ["plugins", "plugins/catalog"].map(|folder| fs::read_dir(repository(folder)));
+    let folders = folders.into_iter().flat_map(|entries| entries.unwrap());
+    let folders: Vec<_> = folders.map(|entry| entry.unwrap().path()).collect();
+    let plugins = folders
+        .iter()
+        .filter(|it| it.is_dir() && !it.ends_with("catalog"));
+    let checks: Vec<_> = plugins.map(|it| (it, check(it))).collect();
+    assert!(checks.len() > 6);
+    for (folder, (is_fine, said)) in checks {
+        assert!(is_fine, "{}: {said}", folder.display());
+    }
 }

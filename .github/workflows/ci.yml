@@ -1,20 +1,6 @@
-# Every push to main and every PR (#89, D254): the quick checks (typecheck, lint, format, file size)
-# on one Linux job, and the whole suite, the fast tests + the packaged-app tests (test/app), split
-# over 5 parallel macOS jobs. Each job builds the app itself, then runs its share of the test files
-# (scripts/test-shard.ts, balanced by test/durations.json): fast files two at a time, then app
-# files one at a time. 5 because GitHub runs at most 5 macOS jobs
-# at once on this plan: a 6th would only queue.
-#
-# Skipped on these runners, each with its reason in the log and the job summary
-# (test/helpers/capabilities.ts): what needs a real GPU and media engine (preview = export pixel
-# parity, playback smoothness and frame pacing, the WebGPU shaders' pixels; the runner is an Apple
-# Virtualization VM with a paravirtual GPU), a real audio output (audible playback, the preview's
-# mix vs the export's; the runner has "Apple Virtual Sound Device"), a screen bigger than the
-# runner's 1024×674, the user's footage (UNCUT_FOOTAGE_DIR) and the real claude/argent CLIs.
-#
-# An app test file that fails is run once more (--retries 1). A pass on the retry still shows as a
-# ::warning:: and as "flaky" in the job summary, so a flake is seen and fixed, never hidden. A file in
-# test/quarantine.json still runs and shows in the summary, but can't fail the run.
+# The TypeScript in the repository: types, lint, format and the repo checks, on one Linux job, for every
+# push to main and every pull request. The native app's checks and tests run on a developer's Mac
+# (`cargo xtask gate` in native-app/).
 name: CI
 
 on:
@@ -22,17 +8,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  # Nightly too (was app-tests.yml): the same run on main, so a flake shows up without a push.
-  schedule:
-    - cron: "17 3 * * *"
 
 permissions:
   contents: read
 
-# A new push to a PR replaces its running check; every push to main finishes (D253), so a broken
-# commit on main is always pinned down. So each commit outside a PR is its own group: a group keeps a
-# single pending run, and a shared one would let each new push cancel the run waiting. queue: max can't
-# help: GitHub rejects it next to a cancel-in-progress expression.
+# A new push to a PR replaces its running check; every push to main finishes, so a broken commit on
+# main is always pinned down.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -42,23 +23,15 @@ env:
   COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
 
 jobs:
-  # The quick checks, on Linux and without building the app, so they answer in a minute or two:
-  # types, lint (oxlint), formatting (oxfmt) and no source file over 1000 lines.
   checks:
     name: typecheck, lint, format
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Needs Mac verification?
-        if: github.event_name == 'pull_request'
-        continue-on-error: true
-        run: node scripts/mac-verification.ts
       - run: corepack enable
       - name: Find the pnpm store
         run: echo "PNPM_STORE=$(pnpm store path --silent)" >> "$GITHUB_ENV"
@@ -68,7 +41,6 @@ jobs:
           path: ${{ env.PNPM_STORE }}
           key: checks-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: checks-${{ runner.os }}-
-      # No install scripts: nothing here runs Electron or the native media core.
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Typecheck
         if: ${{ !cancelled() }}
@@ -79,101 +51,6 @@ jobs:
       - name: Format (pnpm format to fix)
         if: ${{ !cancelled() }}
         run: pnpm format:check
-      - name: File size
+      - name: Repo checks (pnpm test:repo)
         if: ${{ !cancelled() }}
-        run: node --test test/repo/file-size.test.ts
-
-  # The headless Linux server (infra/server): image and tarball built and paired with in containers.
-  # Nothing leaves the runner.
-  server-package:
-    name: linux server ${{ matrix.arch }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-latest
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - run: corepack enable
-      - run: pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm server:check
-
-  # The LGPL ffmpeg, ffprobe and whisper-cli the app ships, built from their pinned sources (cached).
-  bundled-tools:
-    name: bundled tools
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - uses: ./.github/actions/bundled-tools
-      - run: node --test test/media/bundled-tools.test.ts
-
-  test:
-    name: tests ${{ matrix.shard }}/5
-    runs-on: macos-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5]
-    env:
-      # electron-builder skips signing on PRs; the app is only ad-hoc signed ("-", no certificate in
-      # this workflow) and Apple silicon won't run it unsigned, nor verify a half-signed bundle.
-      CSC_FOR_PULL_REQUEST: "true"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - run: corepack enable
-      - name: Find the pnpm store
-        run: echo "PNPM_STORE=$(pnpm store path --silent)" >> "$GITHUB_ENV"
-      - name: Cache pnpm store, Electron, electron-builder and cargo
-        uses: actions/cache@v4
-        with:
-          path: |
-            ${{ env.PNPM_STORE }}
-            ~/Library/Caches/electron
-            ~/Library/Caches/electron-builder
-            ~/.cargo/registry
-            native/media/target
-          key: app-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'native/media/Cargo.lock') }}
-          restore-keys: app-${{ runner.os }}-${{ runner.arch }}-
-      # The tests use Homebrew's ffmpeg, which has VideoToolbox too: Draft and Standard exports, the
-      # server's proxies and several fixtures encode with h264_videotoolbox on the runner's VM. A wedged
-      # session fails its file at test-shard's --file-limit-s instead of holding the job. The
-      # bundled-tools job checks the LGPL ffmpeg the app ships.
-      - run: brew install ffmpeg
-      - run: pnpm install --frozen-lockfile
-      # The fast tests start the bundled server and media core (pnpm build, part of dist); the app
-      # tests launch the packaged app.
-      - run: pnpm dist
-      # After the build: the Rust crates' licences come from the cargo registry it fills (a cold
-      # cache, as on main's first run, has none before it).
-      - name: Licence notices
-        if: matrix.shard == 1
-        run: node scripts/notices.ts --check
-      - name: Tests, shard ${{ matrix.shard }} of 5
-        run: node scripts/test-shard.ts --shard $(( ${{ matrix.shard }} - 1 )) --of 5 --retries 1
-      - name: Keep the test output
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-output-${{ matrix.shard }}
-          path: |
-            test-output/**/*.png
-            test-output/shard-*.json
-            test-output/skipped-checks.txt
-          if-no-files-found: ignore
-          retention-days: 7
+        run: pnpm test:repo

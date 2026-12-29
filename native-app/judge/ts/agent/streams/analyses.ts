@@ -56,11 +56,7 @@ export const ANALYSES: ReadonlyArray<Scenario> = [
         { tool: "beat_grid", args: {} },
         { text: "It takes a while." },
       ],
-      [
-        ...TAKES.map((media) => ({ tool: "media_analyze", args: { media } })),
-        { tool: "media_rank", args: {} },
-        { tool: "beat_grid", args: {} },
-      ],
+      [...TAKES.map((media) => ({ tool: "media_analyze", args: { media } })), { tool: "media_rank", args: {} }, { tool: "beat_grid", args: {} }],
     ],
     run: async (play) => {
       await play.film();

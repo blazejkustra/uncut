@@ -8,7 +8,7 @@
 
 ## Tests
 
-<!-- Short bullets: what you ran (pnpm test:fast, an app test, a manual check) and what you didn't verify. -->
+<!-- Short bullets: what you ran (cargo xtask test, a crate's tests, pnpm test, a look at it in the app) and what you didn't verify. -->
 
 -
 

@@ -55,7 +55,7 @@ export function CodexMark() {
   );
 }
 
-/** The app icon's cut U (apps/web/src/editor/wordmark.css). */
+/** The app icon's cut U. */
 export function CutU() {
   return (
     <svg viewBox="280 230 464 562" aria-hidden="true" focusable="false">

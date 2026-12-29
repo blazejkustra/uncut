@@ -36,7 +36,7 @@ fn add_argent(work: &Path) {
 
 fn agent_on(work: &Path, film: &Path, allowed: &[&str]) -> Alone {
     let at = film.display().to_string();
-    let helpers = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test/helpers");
+    let helpers = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../judge/fakes");
     let mut arguments = vec!["--project", &at];
     arguments.extend(allowed);
     let mut command = command(work, &arguments);

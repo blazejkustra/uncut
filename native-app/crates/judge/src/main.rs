@@ -10,7 +10,6 @@ mod edits;
 mod effects;
 mod files;
 mod frames;
-mod generate;
 mod interchange;
 mod keymap;
 mod library;
@@ -26,17 +25,16 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::Result;
-use clap::{Args, Parser, Subcommand};
+use clap::{Parser, Subcommand};
 
 use crate::answer::Answerer;
 use crate::check::{CheckOptions, Tally};
-use crate::generate::Seeds;
 use crate::tolerance::Tolerances;
 
 #[derive(Parser)]
 #[command(about = "Compares the native app with the TypeScript app, case by case")]
 struct Cli {
-    /// The judge's folder, with its cases, tolerances and TypeScript side
+    /// The judge's folder, with its cases and tolerances
     #[arg(long, global = true, default_value = files::JUDGE_FOLDER)]
     judge: PathBuf,
     /// The built-in modules
@@ -63,12 +61,10 @@ enum Command {
         #[command(flatten)]
         options: CheckOptions,
     },
-    /// Check a family's committed cases, those of past bugs and, with --seeds, fresh random ones
+    /// Check a family's committed cases and those of past bugs
     Run {
         #[arg(long)]
         family: String,
-        #[command(flatten)]
-        seeds: Seeds,
         /// Check the cases of these functions only
         #[arg(long = "function")]
         functions: Vec<String>,
@@ -76,8 +72,6 @@ enum Command {
         #[arg(long, default_value_t = 20)]
         stop_after: usize,
     },
-    /// Write random cases with the TypeScript side
-    Generate(GenerateArgs),
     /// Compare two files of answers
     Diff {
         expected: PathBuf,
@@ -96,17 +90,6 @@ enum Command {
         #[arg(long)]
         features: PathBuf,
     },
-}
-
-#[derive(Args)]
-struct GenerateArgs {
-    #[arg(long)]
-    family: String,
-    #[command(flatten)]
-    seeds: Seeds,
-    /// Default: standard output
-    #[arg(long)]
-    out: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
@@ -137,24 +120,14 @@ fn run(cli: Cli) -> Result<bool> {
         }
         Command::Run {
             family,
-            seeds,
             functions,
             stop_after,
         } => {
             let mut tally = Tally::new(CheckOptions::of_run(functions, stop_after));
-            let (answerer, tolerances) = (answerer()?, tolerances(None)?);
             let committed = files::family_cases(&cli.judge, &family)?;
-            tally.check(&answerer, &tolerances, files::open(&committed)?)?;
-            println!("committed cases: {}", tally.summary());
-            if let Some(mut generator) = seeds.start(&cli.judge, &family)? {
-                tally.check(&answerer, &tolerances, vec![generator.input()?])?;
-                if !tally.is_done() {
-                    generator.finish()?;
-                }
-            }
+            tally.check(&answerer()?, &tolerances(None)?, files::open(&committed)?)?;
             Ok(tally.finish())
         }
-        Command::Generate(args) => generate::write(&cli.judge, &args),
         Command::Diff {
             expected,
             actual,

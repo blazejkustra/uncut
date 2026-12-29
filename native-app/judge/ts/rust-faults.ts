@@ -5,20 +5,17 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import type { RustFault } from "./faults/fault.ts";
 import { RUST_FAULTS } from "./faults/rust.ts";
-import { FAMILIES, type Family } from "./lib/cases.ts";
-import { REPOSITORY } from "./lib/core.ts";
+import { FAMILIES, type Family } from "./lib/families.ts";
+import { REPOSITORY } from "./lib/repository.ts";
 
 const USAGE = `node rust-faults.ts
-Breaks a scratch copy of the Rust crates, one fault at a time, and shows whether the judge catches it:
-first with the committed cases and the regressions, then with random ones, but for the families the
-TypeScript app no longer measures (COMMITTED_ONLY). Every fault is a build.
-  --seeds <n>   random seeds per family (default 1000)
+Breaks a scratch copy of the Rust crates, one fault at a time, and shows whether the judge catches it
+with the committed cases and the regressions. Every fault is a build.
   --family <f>  only the faults of one family
   --only <text> only the faults whose name contains the text`;
 
 const { values } = parseArgs({
   options: {
-    seeds: { type: "string", default: "1000" },
     family: { type: "string" },
     only: { type: "string" },
     help: { type: "boolean", default: false },
@@ -28,13 +25,6 @@ if (values.help) {
   console.log(USAGE);
   process.exit(0);
 }
-
-/**
- * What these answer was changed in the native app on purpose: sound goes along with the time of its
- * picture, words and captions follow the sound, and timeline files carry more. Their committed cases
- * say what is meant; a random one would only ask the TypeScript app about its old ways.
- */
-const COMMITTED_ONLY: ReadonlySet<Family> = new Set(["audio", "plan", "speed", "transcript", "captions", "interchange"]);
 
 const APP = join(REPOSITORY, "native-app");
 const JUDGE = join(APP, "judge");
@@ -73,22 +63,10 @@ function judge(args: ReadonlyArray<string>) {
 const isChosen = (fault: RustFault) => (!values.family || fault.family === values.family) && (!values.only || fault.name.includes(values.only));
 const chosen = RUST_FAULTS.filter(isChosen);
 const families = FAMILIES.filter((family) => chosen.some((fault) => fault.family === family));
-const casesOf = new Map<Family, ReadonlyArray<string>>();
-
-function writeRandomCases(family: Family): string {
-  const file = join(scratch, `${family}.jsonl`);
-  const made = judge(["generate", "--family", family, "--seeds", values.seeds, "--seed", "100001", "--out", file]);
-  if (!made.ok) throw new Error(made.output);
-  return file;
-}
-
-function casesFor(family: Family): ReadonlyArray<string> {
-  const committed = [join(JUDGE, "cases", family), join(JUDGE, "cases/regressions")];
-  return COMMITTED_ONLY.has(family) ? committed : [...committed, writeRandomCases(family)];
-}
+const casesFor = (family: Family) => [join(JUDGE, "cases", family), join(JUDGE, "cases/regressions")];
 
 function firstDifference(family: Family): string | undefined {
-  for (const cases of casesOf.get(family)!) {
+  for (const cases of casesFor(family)) {
     const { ok, output } = judge(["check", "--stop-after", "1", cases]);
     const found = /^DIFFERS (.*)$/m.exec(output)?.[1];
     if (found) return found.slice(0, 170);
@@ -125,7 +103,6 @@ let missed = 0;
 try {
   copyCrates();
   build();
-  for (const family of families) casesOf.set(family, casesFor(family));
   requireClean("before any fault");
   for (const fault of chosen) {
     const found = inject(fault);

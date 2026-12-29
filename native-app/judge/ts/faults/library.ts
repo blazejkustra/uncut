@@ -13,7 +13,9 @@ export const LIBRARY_FAULTS: ReadonlyArray<RustFault> = [
     ["a clip nobody may give away isn't said to be one", "self.alias.filter(|alias| alias.is_clip)?;", "self.alias.filter(|alias| !alias.is_clip)?;"],
   ]),
   ...inLibrary("pack.rs", [["the sounds that answer a name come in any order", "20.0 - 5.0 * place as f64", "20.0 + 5.0 * place as f64"]]),
-  ...inLibrary("files.rs", [["a file isn't found by the name in another spelling", "query.matches(&by_words) || query.is_named_in(file.name)", "query.matches(&by_words)"]]),
+  ...inLibrary("files.rs", [
+    ["a file isn't found by the name in another spelling", "query.matches(&by_words) || query.is_named_in(file.name)", "query.matches(&by_words)"],
+  ]),
   ...inLibrary("credits.rs", [
     ["a sound used twice is named twice", "if !seen.insert(credit.library_id.clone()) {", "if false && !seen.insert(credit.library_id.clone()) {"],
     ["a sound under CC BY is thanked only", "Licence::By => credits.attribution.push(credit),", "Licence::By => credits.public_domain.push(credit),"],

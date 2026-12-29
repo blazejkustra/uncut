@@ -8,12 +8,20 @@ export const CHECK_FAULTS: ReadonlyArray<RustFault> = [
     ["text-read-time: a second and a half is enough", "f64::max(2.0, word_count", "f64::max(1.5, word_count"],
     ["text-read-time: a longer text may run into the next", "next - end < extra ||", "false && next < extra ||"],
     ["font of the theme isn't looked up", "themed.map_or(token, String::as_str)", "token"],
-    ["music-ducking: captions say nothing about speech", "speech: speech.chain(captioned).collect(),", "speech: speech.chain(captioned.filter(|_| false)).collect(),"],
+    [
+      "music-ducking: captions say nothing about speech",
+      "speech: speech.chain(captioned).collect(),",
+      "speech: speech.chain(captioned.filter(|_| false)).collect(),",
+    ],
   ]),
   ...inChecks("rules/text.rs", [
     ["last-text-hold: two seconds are enough", "let needed = 3.0 * context.fps;", "let needed = 2.0 * context.fps;"],
     ["late-text: a text may start in the last two seconds", "text.start > context.end - closing", "text.start > context.end - closing / 2.0"],
-    ["trailing-period: a locked text is changed", "(!text.is_locked()).then(|| Fix::new(summary, ops))\n}\n\npub(crate) fn filler_phrases", "Some(Fix::new(summary, ops))\n}\n\npub(crate) fn filler_phrases"],
+    [
+      "trailing-period: a locked text is changed",
+      "(!text.is_locked()).then(|| Fix::new(summary, ops))\n}\n\npub(crate) fn filler_phrases",
+      "Some(Fix::new(summary, ops))\n}\n\npub(crate) fn filler_phrases",
+    ],
     ["crowded-text: three texts are fine", "const TEXTS_AT_ONCE: usize = 2;", "const TEXTS_AT_ONCE: usize = 3;"],
     ["crowded-text: a footnote counts", "if !context.is_footnote(text) {", "if true || !context.is_footnote(text) {"],
     ["one-typeface: the first family wins", "Reverse(face.texts.len())", "Reverse(face.texts.len().min(1))"],
@@ -21,9 +29,17 @@ export const CHECK_FAULTS: ReadonlyArray<RustFault> = [
     ["text-edge: a text may touch the whole margin", "sides_too_close(context, text, margin / 2.0)", "sides_too_close(context, text, margin / 4.0)"],
   ]),
   ...inChecks("text.rs", [
-    ["trailing-period: an abbreviation loses its period", "if !ends_with_abbreviation(&text[..start + period]) =>", "if true || !ends_with_abbreviation(&text[..start + period]) =>"],
+    [
+      "trailing-period: an abbreviation loses its period",
+      "if !ends_with_abbreviation(&text[..start + period]) =>",
+      "if true || !ends_with_abbreviation(&text[..start + period]) =>",
+    ],
     ["dot-separators: a bullet becomes a comma", "Some(point) if index > 0 || starts_line => {", "Some(point) if index > 0 && starts_line => {"],
-    ["dot-separators: a star between numbers is one between words", "if before.ends_with(is_digit) && after.starts_with(is_digit) {", "if false && before.ends_with(is_digit) && after.starts_with(is_digit) {"],
+    [
+      "dot-separators: a star between numbers is one between words",
+      "if before.ends_with(is_digit) && after.starts_with(is_digit) {",
+      "if false && before.ends_with(is_digit) && after.starts_with(is_digit) {",
+    ],
     ["filler-phrases: only the first is named", "if !found.contains(&phrase) {", "if found.is_empty() {"],
   ]),
   ...inChecks("rules/motion.rs", [
@@ -48,14 +64,20 @@ export const CHECK_FAULTS: ReadonlyArray<RustFault> = [
   ]),
   ...inChecks("sound/events.rs", [["sound: a riser hits with its start", "SfxKind::Riser => (end - round(RISER_LEAD_SECONDS * fps), end + after),", ""]]),
   ...inChecks("sound/names.rs", [["sound: the bundled boom is a meme", 'const DRAMATIC_BOOM: &str = "dramatic-boom";', 'const DRAMATIC_BOOM: &str = "boom";']]),
-  ...inChecks("sound/parts.rs", [["sound: a long file named like an effect is one", "const LONGEST_EFFECT_SECONDS: f64 = 15.0;", "const LONGEST_EFFECT_SECONDS: f64 = 150.0;"]]),
+  ...inChecks("sound/parts.rs", [
+    ["sound: a long file named like an effect is one", "const LONGEST_EFFECT_SECONDS: f64 = 15.0;", "const LONGEST_EFFECT_SECONDS: f64 = 150.0;"],
+  ]),
   ...inChecks("rules/canvas.rs", [["canvas-format: nearly 4:5 isn't", ".abs() < 0.01 {", ".abs() < 0.001 {"]]),
   ...inChecks("rules/brand.rs", [
     ["brand-colours: the kit's first colour is always nearest", "min_by_key(|other| distance(other))", "min_by_key(|other| distance(other).min(0))"],
     ["brand-colours: outlines may have any colour", 'for part in ["stroke", "background"] {', 'for part in ["background"] {'],
   ]),
   ...inChecks("rules/fonts.rs", [
-    ["font-missing: a font the graphic brings is missing", "let mut seen: HashSet<_> = fonts.own.iter()", "let mut seen: HashSet<_> = fonts.own.iter().take(0)"],
+    [
+      "font-missing: a font the graphic brings is missing",
+      "let mut seen: HashSet<_> = fonts.own.iter()",
+      "let mut seen: HashSet<_> = fonts.own.iter().take(0)",
+    ],
     ["font-missing: a text repeats what the theme's finding says", "|| is_themed(context, family) {", "|| false && is_themed(context, family) {"],
   ]),
   ...inChecks("rules/layout.rs", [
@@ -70,5 +92,7 @@ export const CHECK_FAULTS: ReadonlyArray<RustFault> = [
     ["checks.run: rules a project turned off run", "let off = [disabled_rules(project), request.without];", "let off = [&[], request.without];"],
   ]),
   ...inChecks("switch.rs", [["checks.run: the project's other settings of checks go", 'checks.shift_remove("disabled");', "checks.clear();"]]),
-  ...inChecks("plugin_answer.rs", [["checks.run: a plugin may add any number of findings", "const MOST_FINDINGS: usize = 100;", "const MOST_FINDINGS: usize = 1000;"]]),
+  ...inChecks("plugin_answer.rs", [
+    ["checks.run: a plugin may add any number of findings", "const MOST_FINDINGS: usize = 100;", "const MOST_FINDINGS: usize = 1000;"],
+  ]),
 ];

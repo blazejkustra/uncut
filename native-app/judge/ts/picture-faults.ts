@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PICTURE_FAULTS, type PictureFault } from "./faults/pictures.ts";
-import { REPOSITORY } from "./lib/core.ts";
+import { REPOSITORY } from "./lib/repository.ts";
 
 /** Breaks a scratch copy of the Rust crates, one fault at a time, and shows whether the picture judge catches it. With a pattern: only faults whose name or file it matches. */
 
@@ -16,7 +16,8 @@ const target = join(scratch, "target");
 
 function copyCrates() {
   mkdirSync(copy, { recursive: true });
-  for (const name of [".cargo", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "assets", "c", "crates"]) cpSync(join(APP, name), join(copy, name), { recursive: true });
+  for (const name of [".cargo", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "assets", "c", "crates"])
+    cpSync(join(APP, name), join(copy, name), { recursive: true });
   for (const name of ["spec", "assets"]) cpSync(join(REPOSITORY, name), join(scratch, name), { recursive: true });
 }
 

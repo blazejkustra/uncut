@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { BrokenCopy, type SourceFault } from "./broken-copy.ts";
-import { REPOSITORY } from "./core.ts";
+import { REPOSITORY } from "./repository.ts";
 
 /** What makes the media the tests play, and the media when they are made already. */
 const MEDIA_SET = ["judge/media", "target/media-set"];

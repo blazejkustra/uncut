@@ -34,7 +34,7 @@ impl Bench {
         let web = Web::new(answer);
         let server = Server::start_with(|folder, mut options| {
             let claude = Path::new(env!("CARGO_MANIFEST_DIR"));
-            let claude = claude.join("../../../test/helpers/fake-claude.ts");
+            let claude = claude.join("../../judge/fakes/fake-claude.ts");
             options.agent_variables.set("UNCUT_CLAUDE", claude);
             options
                 .agent_variables

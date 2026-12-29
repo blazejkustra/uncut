@@ -1,4 +1,4 @@
-// Website analytics consent in a real browser (D284). The site is built (pnpm site:build, the Next
+// Website analytics consent in a real browser. The site is built (pnpm site:build, the Next
 // static export in site/out) and served locally with the headers from the generated site/out/_headers
 // (each page's CSP with the hashes of its inline scripts) and the real Pages middleware
 // (site/functions/_middleware.ts) in front of HTML; the country comes from a CF-IPCountry request
@@ -121,6 +121,7 @@ before(async () => {
 after(async () => {
   await browser?.close();
   server?.close();
+  server?.closeAllConnections();
 });
 
 type Visit = { page: Page; offsite: Array<string>; errors: Array<string> };
@@ -422,10 +423,10 @@ async function assertFinishedPlayback(page: Page, label: string) {
   for (const sel of PLAYBACKS) assert.equal(await page.$eval(sel, (e) => (e as HTMLElement).dataset.finished), "true", `${label}: ${sel}`);
   assert.equal(await hiddenRowCount(page), 0, label);
   const agent = await page.$eval(".agent-pb", (e) => e.textContent ?? "");
-  assert.match(agent, /Imported 7 files/);
-  assert.match(agent, /Storyboard, 4 beats/);
-  assert.match(agent, /Cut and passed: 21 s/);
-  assert.doesNotMatch(agent, /Approved/);
+  assert.match(agent, /Brief: One orbit in 24 seconds, desert to night/);
+  assert.match(agent, /Storyboard with 5 shots/);
+  assert.match(agent, /The aurora holds longest\./);
+  assert.match(agent, /13 edits/);
   const critic = await page.$$eval(".cp-value", (values) => values.map((v) => (v as HTMLElement).dataset.v));
   assert.deepEqual(critic, ["9", "9", "9", "9"]);
 }
@@ -475,7 +476,7 @@ test(
 
       await v.page.$eval(".agent-pb", (e) => e.scrollIntoView({ block: "center" }));
       await agentReaches(v.page, "its prompt sent", '.agent-pb:not([data-paused]) .pb-user[data-state="done"]', 15000);
-      await agentReaches(v.page, "a step running", '.agent-pb .pb-step[data-state="run"]', 15000);
+      await agentReaches(v.page, "a step running", '.agent-pb .pb-work[data-state="run"]', 15000);
       assert.deepEqual(await heights(), before, `no layout change at ${w}`);
 
       await v.page.$eval("footer", (e) => e.scrollIntoView());

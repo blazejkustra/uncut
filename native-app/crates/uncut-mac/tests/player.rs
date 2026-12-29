@@ -81,7 +81,7 @@ impl Stage {
 }
 
 /// 500 places in films of every rate, at every speed and in ramps, with the moment of the file the
-/// TypeScript core shows there. `judge/ts/player-seeks.ts` writes them.
+/// TypeScript core shows there.
 #[test]
 fn a_seek_shows_the_very_frame_the_typescript_core_names() {
     let cases: Value = serde_json::from_str(include_str!("seeks.json")).expect("the seeks");

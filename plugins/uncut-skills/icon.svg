@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="280 230 464 562">
-  <!-- Uncut's mark: the app icon's U with its cut (apps/web/src/editor/Wordmark.tsx). -->
+  <!-- Uncut's mark: the app icon's U with its cut. -->
   <defs>
     <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
       <rect width="1024" height="1024" fill="#fff"/>

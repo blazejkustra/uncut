@@ -1,6 +1,8 @@
 import type { SourceFault, TestName } from "../lib/broken-copy.ts";
 
-const of = (file: string) => (test: string): TestName => ["uncut-plugins", file, test];
+const of =
+  (file: string) =>
+  (test: string): TestName => ["uncut-plugins", file, test];
 const approvals = of("approvals");
 const programs = of("programs");
 const installs = of("installs");
@@ -134,7 +136,8 @@ export const PLUGIN_FAULTS: ReadonlyArray<SourceFault> = [
     name: "a new copy runs under the old approval",
     file: "uncut-plugins/src/service.rs",
     find: "        let forgotten = self.settings.set_plugin_approval(&id, None);\n        forgotten.map_err(|error| {\n            PluginError::new(\n                PluginReason::Io,\n                format!(\"{name} wasn't installed",
-    replace: "        let forgotten = Ok::<_, std::io::Error>(());\n        forgotten.map_err(|error| {\n            PluginError::new(\n                PluginReason::Io,\n                format!(\"{name} wasn't installed",
+    replace:
+      "        let forgotten = Ok::<_, std::io::Error>(());\n        forgotten.map_err(|error| {\n            PluginError::new(\n                PluginReason::Io,\n                format!(\"{name} wasn't installed",
     caughtBy: installs("the_old_approval_is_gone_before_the_new_copy_is_there"),
   },
   {

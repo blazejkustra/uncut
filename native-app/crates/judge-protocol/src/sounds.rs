@@ -1,5 +1,5 @@
 //! Plays Openverse and Freesound with the answers of protocol/sounds.json, so that no search leaves
-//! this computer. `load/sound-source.ts` does the same for the TypeScript app.
+//! this computer.
 
 use std::collections::HashMap;
 use std::fs;

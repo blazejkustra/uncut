@@ -48,7 +48,7 @@ export const AGENT_FAULTS: ReadonlyArray<SourceFault> = [
     name: "links aren't followed",
     file: "uncut-agent/src/permissions/paths.rs",
     find: "            return Some((found, posix::below(path, existing).unwrap_or_default()));\n",
-    replace: "            return Some((found, \"\")).map(|(_, rest)| (path.to_string(), rest));\n",
+    replace: '            return Some((found, "")).map(|(_, rest)| (path.to_string(), rest));\n',
     caughtBy: rules("a_link_out_is_outside_for_files_too"),
   },
   {
@@ -170,7 +170,8 @@ export const AGENT_FAULTS: ReadonlyArray<SourceFault> = [
     file: "uncut-core/src/edit/turns.rs",
     find: "        project = applied.map_err(|error| TurnError::Depends(dependency(edit, what, &error)))?;\n",
     replace:
-      "        let applied = applied.map_err(|error| TurnError::Depends(dependency(edit, what, &error)));\n" + "        project = applied.unwrap_or(project);\n",
+      "        let applied = applied.map_err(|error| TurnError::Depends(dependency(edit, what, &error)));\n" +
+      "        project = applied.unwrap_or(project);\n",
     caughtBy: talk("a_turn_that_a_later_edit_builds_on_is_undone_as_a_whole_or_not_at_all"),
   },
   {
@@ -281,15 +282,15 @@ export const AGENT_FAULTS: ReadonlyArray<SourceFault> = [
   {
     name: "Codex is told to trust the project",
     file: "uncut-agent/src/session/codex.rs",
-    find: "\"{}={{trust_level=\\\"untrusted\\\"}}\"",
-    replace: "\"{}={{trust_level=\\\"trusted\\\"}}\"",
+    find: '"{}={{trust_level=\\"untrusted\\"}}"',
+    replace: '"{}={{trust_level=\\"trusted\\"}}"',
     caughtBy: talk("codex_is_told_never_to_trust_a_project"),
   },
   {
     name: "a program of the project counts as the user's shell",
     file: "uncut-agent/src/session/codex.rs",
     find: "SHELLS.contains(&program) || ",
-    replace: "program.ends_with(\"sh\") || ",
+    replace: 'program.ends_with("sh") || ',
     caughtBy: ["uncut-agent", "lib", "session::codex::tests::only_a_shell_of_the_system_or_of_the_user_is_one"],
   },
   {
@@ -309,8 +310,8 @@ export const AGENT_FAULTS: ReadonlyArray<SourceFault> = [
   {
     name: "a read runs with the user's aliases",
     file: "uncut-agent/src/permissions/shell/reads.rs",
-    find: "format!(\"/bin/sh -c {}\", quoted(&script))",
-    replace: "format!(\"eval {}\", quoted(&script))",
+    find: 'format!("/bin/sh -c {}", quoted(&script))',
+    replace: 'format!("eval {}", quoted(&script))',
     caughtBy: rules("a_read_runs_without_the_users_aliases_and_functions"),
   },
   {
@@ -330,8 +331,8 @@ export const AGENT_FAULTS: ReadonlyArray<SourceFault> = [
   {
     name: "a sign-in through a gateway is lost",
     file: "uncut-agent/src/environment/names.rs",
-    find: "\"CLAUDE_CODE_USE_GATEWAY\",",
-    replace: "\"CLAUDE_CODE_USE_GATEWAYS\",",
+    find: '"CLAUDE_CODE_USE_GATEWAY",',
+    replace: '"CLAUDE_CODE_USE_GATEWAYS",',
     caughtBy: variables,
   },
   {
@@ -345,7 +346,7 @@ export const AGENT_FAULTS: ReadonlyArray<SourceFault> = [
     name: "files behind a link are swept as old copies",
     file: "uncut-media/src/copies/leftovers.rs",
     find: "place_in_project(project, folder)",
-    replace: "place_in_project(Path::new(\"/\"), folder)",
+    replace: 'place_in_project(Path::new("/"), folder)',
     caughtBy: ["uncut-media", "lib", "copies::leftovers::tests::files_behind_a_link_out_of_the_project_are_no_copies"],
   },
 ];

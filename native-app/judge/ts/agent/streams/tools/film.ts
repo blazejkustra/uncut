@@ -10,14 +10,11 @@ const call = (tool: string, args: Json = {}) => ({ tool, args });
 const READ = call("project_read");
 const edit = (summary: string, ...ops: ReadonlyArray<Json>) => call("timeline_edit", { baseRevision: "$rev", summary, ops });
 
-const HTML = `<style>body{margin:0}h1{position:absolute;left:40px;top:40px;font:700 60px "DM Sans";color:#fff}</style><h1>Hello</h1>
-<script>function render(t, info) { document.querySelector("h1").style.opacity = Math.min(1, t); }</script>`;
 const SCRIPT = `import { text } from "uncut";
 export default function render(t) {
   return text({ x: 40, y: 40, text: "Hello", font: "DM Sans", size: 60, weight: 700, opacity: Math.min(1, t) });
 }`;
-/** The same picture in the words of each app. */
-const opener = { graphic: "opener", html: HTML, js: SCRIPT };
+const opener = { graphic: "opener", js: SCRIPT };
 
 const SUBTITLED = "1\n00:00:00,200 --> 00:00:01,200\nThis is a test card\n\n2\n00:00:01,500 --> 00:00:02,800\nAnd it counts\n";
 const card = (id: string, start: number, text: string) => ({

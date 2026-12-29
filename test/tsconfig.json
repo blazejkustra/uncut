@@ -1,7 +1,7 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": {
-    // page.evaluate callbacks run in the app's renderer.
+    // page.evaluate callbacks run in the browser.
     "lib": ["es2024", "dom", "dom.iterable"]
   },
   "include": ["."]

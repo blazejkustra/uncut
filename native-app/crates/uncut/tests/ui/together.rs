@@ -1,8 +1,7 @@
 //! One film through all of it: cut by its words, captioned, slipped, rolled, mixed. Undone to the
 //! start and done again.
 //!
-//! With `UNCUT_FILMS` naming a folder, the film stays there as `before.uncut` and `after.uncut` for
-//! `judge/ts/window-check.ts`.
+//! With `UNCUT_FILMS` naming a folder, the film stays there as `before.uncut` and `after.uncut`.
 
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -1,6 +1,13 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "ignorePatterns": ["assets/**"],
+  "ignorePatterns": [
+    "native-app/target/**",
+    "native-app/crates/uncut-voice/assets/**",
+    // What the pictures beside them were made of.
+    "native-app/judge/scenes/**",
+    // Its names are filled in when the app makes a plugin of it.
+    "native-app/crates/uncut-plugins/starters/**"
+  ],
   "rules": {
     // House idioms: `(stop(), close())` and `a && b()` as statements, control characters in the
     // sanitizers' regexes, a spread that snapshots a map before the loop deletes from it, and a
@@ -13,8 +20,8 @@
   },
   "overrides": [
     {
-      // Wrapped into assets/graphic-libs/ui.js, where its top-level functions are the library's API.
-      "files": ["apps/web/src/uiparts/runtime.ts"],
+      // Uncut joins these files into one, where the others use its names.
+      "files": ["native-app/crates/uncut-script/src/library/icons.js"],
       "rules": { "no-unused-vars": "off" }
     }
   ]

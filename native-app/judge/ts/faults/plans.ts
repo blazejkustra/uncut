@@ -25,24 +25,44 @@ export const PLAN_FAULTS: ReadonlyArray<RustFault> = [
     ["a slip pushes the picture the other way", "self.slip(item, -round(by))", "self.slip(item, round(by))"],
     ["a roll eats the whole next clip", "f64::min(next.duration - 1.0,", "f64::min(next.duration,"],
   ]),
-  ...inPlan("split.rs", [["linked items are each split twice", "if mates.any(|mate| kept.contains(mate.item.id.as_str())) {", "if false && mates.any(|mate| kept.contains(mate.item.id.as_str())) {"]]),
+  ...inPlan("split.rs", [
+    [
+      "linked items are each split twice",
+      "if mates.any(|mate| kept.contains(mate.item.id.as_str())) {",
+      "if false && mates.any(|mate| kept.contains(mate.item.id.as_str())) {",
+    ],
+  ]),
   ...inPlan("delete.rs", [
     ["a delete closes the gap on Main", "ops.extend(keep_places(spot.track, &gone));", "let _ = spot;"],
     ["a locked item moves to close up", "if spot.is_locked() {", "if false && spot.is_locked() {"],
   ]),
   ...inPlan("clipboard.rs", [
-    ["pasted items stay linked to the originals", 'item.insert("link".to_owned(), link.as_str().into());', "let _ = link; item.insert(\"link\".to_owned(), old.link.clone().into());"],
+    [
+      "pasted items stay linked to the originals",
+      'item.insert("link".to_owned(), link.as_str().into());',
+      'let _ = link; item.insert("link".to_owned(), old.link.clone().into());',
+    ],
     ["a paste ignores what it pushes on Main", "if pushed == 0.0 {", "if pushed >= 0.0 {"],
   ]),
-  ...inPlan("close_gap.rs", [["a gap is still there on the frame of the next item", "gap.from <= frame && frame < gap.to", "gap.from <= frame && frame <= gap.to"]]),
-  ...inPlan("overlays.rs", [["an overlay follows the start of its clip", "now.start + round(local).max(0.0)", "now.start + (frame - old.start).min(round(local)).max(0.0)"]]),
+  ...inPlan("close_gap.rs", [
+    ["a gap is still there on the frame of the next item", "gap.from <= frame && frame < gap.to", "gap.from <= frame && frame <= gap.to"],
+  ]),
+  ...inPlan("overlays.rs", [
+    ["an overlay follows the start of its clip", "now.start + round(local).max(0.0)", "now.start + (frame - old.start).min(round(local)).max(0.0)"],
+  ]),
   ...inPlan("put_on_main.rs", [["a part of another length is linked", "&& part.item.duration == picture.item.duration", ""]]),
-  ...inPlan("replace.rs", [["the piece starts at the media's first frame", "|fields| fields.number(\"in\", with.media_from)", "|fields| fields.number(\"in\", 0.0)"]]),
+  ...inPlan("replace.rs", [
+    ["the piece starts at the media's first frame", '|fields| fields.number("in", with.media_from)', '|fields| fields.number("in", 0.0)'],
+  ]),
   ...inSpeed("speed.rs", [
     ["speed is kept to a hundredth", "round(speed * 1000.0) / 1000.0", "round(speed * 100.0) / 100.0"],
     ["a sound runs past its media", "stock.fit(from, new, round(wanted).max(1.0));", "(from, round(wanted).max(1.0));"],
     ["a ramp keeps the clip's length", "let duration = f64::max(1.0, round(local_frame(keys, span)));", "let duration = item.duration;"],
     ["a reversed clip starts where it did", "let from = f64::max(0.0, (from_end + ROUNDING).floor());", "let from = item.in_frame.unwrap_or(0.0);"],
-    ["a transition that no longer fits stops a new speed", "if spot.is_main() {\n            let around", "if false && spot.is_main() {\n            let around"],
+    [
+      "a transition that no longer fits stops a new speed",
+      "if spot.is_main() {\n            let around",
+      "if false && spot.is_main() {\n            let around",
+    ],
   ]),
 ];

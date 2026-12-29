@@ -26,7 +26,7 @@ fn size() -> String {
 }
 
 pub fn helper(name: &str) -> String {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test/helpers");
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../judge/fakes");
     folder.join(name).display().to_string()
 }
 

@@ -92,11 +92,11 @@ impl Tally {
         }
     }
 
-    pub fn is_done(&self) -> bool {
+    fn is_done(&self) -> bool {
         self.differing >= self.options.stop_after
     }
 
-    pub fn summary(&self) -> String {
+    fn summary(&self) -> String {
         let agreeing = self.checked - self.differing;
         format!("{agreeing} of {} cases agree", self.checked)
     }

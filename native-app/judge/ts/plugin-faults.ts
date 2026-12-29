@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { PLUGIN_FAULTS } from "./faults/plugins.ts";
 import { SOUND_FAULTS } from "./faults/sounds.ts";
 import type { SourceFault, TestName } from "./lib/broken-copy.ts";
-import { REPOSITORY } from "./lib/core.ts";
+import { REPOSITORY } from "./lib/repository.ts";
 
 /**
  * Breaks the plugins, the services, the media on servers and the sound library in a scratch copy, one fault at a time;
@@ -14,7 +14,7 @@ import { REPOSITORY } from "./lib/core.ts";
  * name or by their place in the list.
  */
 const COPIED = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo", "c", "crates", "assets", "judge"];
-const LINKED = ["apps", "assets", "packages", "plugins", "test", "spec", "node_modules", "package.json"];
+const LINKED = ["assets", "packages", "plugins", "spec", "node_modules", "package.json"];
 const LONGEST_TEST_MS = 240_000;
 const FAULTS = [...PLUGIN_FAULTS, ...SOUND_FAULTS];
 

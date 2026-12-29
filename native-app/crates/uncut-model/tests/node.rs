@@ -1,4 +1,4 @@
-//! Answers of the TypeScript core, made by judge/ts/model.ts.
+//! Answers of the TypeScript core.
 
 use std::path::{Path, PathBuf};
 

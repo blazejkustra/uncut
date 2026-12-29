@@ -1,12 +1,11 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 const PATIENCE = 20_000;
 
 export type Reply = { ok: any } | { error: any };
 
-/** A server with one client on it. Both servers look the same from here. */
+/** A server with one client on it. */
 export interface Server {
   readonly pid: number;
   call(method: string, payload?: unknown): Promise<Reply>;
@@ -20,11 +19,7 @@ export interface Start {
   readonly dataFolder: string;
 }
 
-export interface StartServer {
-  (start: Start): Promise<Server>;
-  /** What the graphics of this app are written in. */
-  readonly language: "html" | "js";
-}
+export type StartServer = (start: Start) => Promise<Server>;
 
 interface Program {
   readonly child: ChildProcess;
@@ -92,48 +87,10 @@ async function stopProgram({ child, ended }: Program, socket: WebSocket, signal:
   await ended;
 }
 
-/** The built server of the TypeScript app, in a checkout with every package installed. */
-export function referenceServer(root: string): StartServer {
-  const start = async ({ variables, dataFolder }: Start) => {
-    const settings = {
-      UNCUT_TOKEN: "",
-      UNCUT_PORT: "",
-      UNCUT_DATA_DIR: dataFolder,
-      UNCUT_MEDIA_BIN: join(root, "native/media/target/release/uncut-media"),
-      UNCUT_MODULES_DIR: join(root, "spec/modules/builtin"),
-      UNCUT_PROXIES: "off",
-      UNCUT_TELEMETRY: "off",
-    };
-    const program = await startProgram(process.execPath, [join(root, "apps/server/dist/server.mjs")], { ...variables, ...settings });
-    const { port, token } = program.ready;
-    const socket = await openSocket(`ws://127.0.0.1:${port}/ws?token=${encodeURIComponent(token)}`);
-    const waiting = new Waiting();
-    const send = (frame: unknown) => socket.send(JSON.stringify(frame));
-    socket.onmessage = ({ data }) => {
-      const frame = JSON.parse(String(data));
-      const id = Number(frame.requestId);
-      if (frame._tag === "Exit") waiting.answer(id, replyOf(frame.exit));
-      if (frame._tag !== "Chunk") return;
-      for (const value of frame.values) waiting.tell(id, value);
-      send({ _tag: "Ack", requestId: frame.requestId });
-    };
-    const ask = (method: string, payload: unknown) => (id: number) => send({ _tag: "Request", id: String(id), tag: method, payload, headers: [] });
-    return {
-      pid: program.child.pid!,
-      call: (method: string, payload: unknown = {}) => waiting.ask(method, ask(method, payload)),
-      follow: (method: string, tell: (value: any) => void) => waiting.follow(tell, ask(method, {})),
-      stop: (signal: NodeJS.Signals = "SIGTERM") => stopProgram(program, socket, signal),
-    };
-  };
-  return Object.assign(start, { language: "html" as const });
-}
-
-const replyOf = (exit: any): Reply => (exit._tag === "Success" ? { ok: exit.value ?? null } : { error: exit.cause[0]?.error ?? exit.cause });
-
 const TOKEN = "a-token-for-the-judge-0123456789";
 
 export function nativeServer(program: string): StartServer {
-  const start = async ({ variables, dataFolder }: Start) => {
+  return async ({ variables, dataFolder }) => {
     const started = await startProgram(program, ["--data-dir", dataFolder], { ...variables, UNCUT_TOKEN: TOKEN });
     const socket = await openSocket(`ws://127.0.0.1:${started.ready.port}/ws?token=${TOKEN}`);
     const waiting = new Waiting();
@@ -156,5 +113,4 @@ export function nativeServer(program: string): StartServer {
       stop: (signal: NodeJS.Signals = "SIGTERM") => stopProgram(started, socket, signal),
     };
   };
-  return Object.assign(start, { language: "js" as const });
 }

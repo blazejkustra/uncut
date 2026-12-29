@@ -1,6 +1,6 @@
 # The native app (native-app/), signed, notarized and put in a draft release. It never runs by itself:
-# release.yml starts it (gh workflow run release.yml --ref <branch> -f native=true), because GitHub
-# only takes a dispatch for a workflow that the default branch has, and this file may not be there yet.
+# release.yml starts it (gh workflow run release.yml --ref <branch> -f native=true), and
+# publishing its draft runs the Homebrew job there.
 #
 # The draft gets everything but stable-appcast.xml, the list that installed apps read: it is signed with
 # a key that is only on the maintainer's Mac (cargo xtask release appcast). The app itself never becomes

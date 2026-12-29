@@ -1,4 +1,4 @@
-// Website analytics consent (D284): the pure decisions in site/src/consent.ts and the Pages Function
+// Website analytics consent: the pure decisions in site/src/consent.ts and the Pages Function
 // that sets the region cookie (site/functions/_middleware.ts). The browser flow is in
 // test/repo/site-analytics-browser.test.ts.
 import { test } from "node:test";

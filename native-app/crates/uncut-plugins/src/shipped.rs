@@ -18,18 +18,7 @@ use crate::manifest::MANIFEST_FILE;
 #[include = "*/icon.svg"]
 #[include = "bundled.json"]
 #[include = "catalog/*/*"]
-#[exclude = "*.test.ts"]
 struct Plugins;
-
-/// The scene scripts of the catalog's components, by plugin folder. They join the files above.
-#[derive(RustEmbed)]
-#[folder = "scenes"]
-struct Scenes;
-
-/// Manifests that tell this app something else than the TypeScript app, in place of those above.
-#[derive(RustEmbed)]
-#[folder = "native"]
-struct Native;
 
 #[derive(RustEmbed)]
 #[folder = "../../../packages/plugin-sdk/src"]
@@ -47,10 +36,7 @@ struct List {
 }
 
 pub(crate) fn file(path: &str) -> Option<Cow<'static, [u8]>> {
-    Native::get(path)
-        .or_else(|| Plugins::get(path))
-        .or_else(|| Scenes::get(path))
-        .map(|file| file.data)
+    Plugins::get(path).map(|file| file.data)
 }
 
 /// The plugins that are part of Uncut.
@@ -74,16 +60,10 @@ fn folders(is_wanted: impl Fn(&str, &[String]) -> bool) -> Vec<Folder> {
                     .to_string(),
             )
         })
-        .filter(|folder| !is_template(folder))
         .filter(|folder| id_of(folder).is_some_and(|id| is_wanted(&id, &list)))
         .collect();
     found.sort_unstable();
     found.into_iter().map(Folder::Shipped).collect()
-}
-
-fn is_template(folder: &str) -> bool {
-    let name = folder.rsplit('/').next().unwrap_or_default();
-    name.starts_with(['_', '.'])
 }
 
 fn id_of(folder: &str) -> Option<String> {
@@ -99,7 +79,7 @@ fn id_of(folder: &str) -> Option<String> {
 /// Writes the files of a shipped plugin into an empty folder.
 pub(crate) fn unpack(folder: &str, into: &Path) -> io::Result<()> {
     let below = format!("{folder}/");
-    for path in Plugins::iter().chain(Scenes::iter()) {
+    for path in Plugins::iter() {
         if let Some(name) = path.strip_prefix(&below)
             && let Some(bytes) = file(&path)
         {

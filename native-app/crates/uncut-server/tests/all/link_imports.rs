@@ -131,7 +131,7 @@ fn fake_yt_dlp(folder: &Path, variables: &[(&str, String)]) -> PathBuf {
     let programs = folder.join("bin");
     fs::create_dir(&programs).unwrap();
     let native = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let stand_in = native.join("../../../test/helpers/fake-yt-dlp.ts");
+    let stand_in = native.join("../../judge/fakes/fake-yt-dlp.ts");
     let variables = variables.iter();
     let variables: String = variables
         .map(|(name, value)| format!("export {name}='{value}'\n"))

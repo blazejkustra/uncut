@@ -1,4 +1,4 @@
-// The exact sources of the tools Uncut ships. scripts/notices.ts names them in THIRD_PARTY_NOTICES.
+// The exact sources of the tools Uncut ships. THIRD_PARTY_NOTICES names them too.
 export interface ToolSource {
   readonly name: "ffmpeg" | "dav1d" | "whisper.cpp";
   readonly version: string;

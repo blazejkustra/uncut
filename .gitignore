@@ -5,7 +5,7 @@ node_modules/
 test-output/
 
 # Prose stays private (planning notes, specs), never committed; only the root README and CONTRIBUTING
-# and GitHub's pull request template (D253) are published
+# and GitHub's pull request template are published
 planning/
 *.md
 !/README.md
@@ -20,18 +20,11 @@ fixtures/
 
 # Build outputs
 dist/
-apps/*/dist/
-# pnpm dist:signed's notarized DMGs (D247).
 release/
 !/native-app/crates/xtask/src/release/
-native/media/target/
 # The bundled media tools (node native/tools/build.ts).
 native/tools/out/
 native/tools/work/
-# The Apple Vision helper (node native/vision/build.ts).
-native/vision/out/
-# D258: the plugins the desktop build lays out for electron-builder.
-apps/desktop/stage/
 
 # Finder aliases (one held a home path)
 * alias

@@ -94,7 +94,7 @@ impl Home {
         let folder = self.root.join(folder);
         fs::create_dir_all(&folder).unwrap();
         fs::copy(
-            repository("test/helpers/fake-plugin/server.ts"),
+            repository("native-app/judge/fakes/fake-plugin/server.ts"),
             folder.join("server.ts"),
         )
         .unwrap();
@@ -115,7 +115,8 @@ pub fn basic_variables() -> Vec<(String, OsString)> {
 }
 
 pub fn fake_manifest() -> Value {
-    let manifest = fs::read_to_string(repository("test/helpers/fake-plugin").join(MANIFEST));
+    let manifest =
+        fs::read_to_string(repository("native-app/judge/fakes/fake-plugin").join(MANIFEST));
     serde_json::from_str(&manifest.unwrap()).unwrap()
 }
 
