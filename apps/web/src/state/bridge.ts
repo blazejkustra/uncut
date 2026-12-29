@@ -46,7 +46,8 @@ export type MenuCommand =
   | { readonly type: "open-recent"; readonly dir: string }
   // #76 (D256): View › hide or show a part of the editor, focus mode.
   | { readonly type: "toggle-panel"; readonly panel: "lib" | "side" | "bottom" }
-  | { readonly type: "focus-mode" };
+  | { readonly type: "focus-mode" }
+  | { readonly type: "native-app" };
 
 /** Recording on this Mac (D114): macOS's answer for the microphone, camera and screen recording. */
 export type MediaAccessKind = "microphone" | "camera" | "screen";
@@ -128,6 +129,10 @@ export interface UncutBridge {
   readonly setUpdateBusy?: (busy: boolean) => void;
   readonly checkForUpdates?: () => Promise<void>;
   readonly installUpdate?: () => Promise<"installing" | "busy" | "not-ready">;
+  /** The notice about the native Uncut: its state now and as it changes, and the user's answer ("get" opens the download). */
+  readonly nativeApp?: () => Promise<NativeAppState>;
+  readonly onNativeApp?: (listener: (state: NativeAppState) => void) => () => void;
+  readonly answerNativeApp?: (answer: "get" | "keep") => Promise<void>;
   /** Outside agents over MCP (Settings › App); absent outside the desktop app. */
   readonly mcpState?: () => Promise<McpState>;
   readonly setMcpEnabled?: (enabled: boolean) => Promise<McpState>;
@@ -150,6 +155,14 @@ export type UpdateStatus =
   | { readonly kind: "none"; readonly manual: boolean; readonly version: string }
   | { readonly kind: "downloading"; readonly manual: boolean; readonly version: string; readonly percent: number }
   | { readonly kind: "downloaded"; readonly version: string };
+
+/** The native Uncut (apps/desktop/src/ipc.ts). */
+export interface NativeAppState {
+  readonly isOut: boolean;
+  readonly asks: boolean;
+  readonly macos: string;
+  readonly runsHere: boolean;
+}
 
 /** What the mini recorder shows (D209). */
 export interface MiniRecorderState {

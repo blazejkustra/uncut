@@ -25,5 +25,8 @@ export const testBackground = isTestBackground(process.env);
 // screen source. Never macOS's prompts, never the real camera, microphone or screen.
 export const mediaTest = testMedia(process.env);
 
+/** This Mac's macOS version; tests (UNCUT_CDP) can be on another one. */
+export const macosVersion = () => (process.env.UNCUT_CDP && process.env.UNCUT_TEST_MACOS) || process.getSystemVersion();
+
 export const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 export const appUrl = devServerUrl ? new URL(devServerUrl) : pathToFileURL(path.join(__dirname, "renderer", "index.html"));

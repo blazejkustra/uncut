@@ -5,6 +5,7 @@ import { NewProject } from "./NewProject.tsx";
 import { StatusLine } from "../panels/StatusLine.tsx";
 import { EnvironmentChip } from "./Environments.tsx";
 import { UncutMark } from "../editor/Wordmark.tsx";
+import { openNativeNotice, useNativeApp } from "../state/nativeApp.ts";
 import { actions, useAppPick } from "../state/store.ts";
 import "./welcome.css";
 
@@ -24,6 +25,7 @@ export function Welcome() {
   );
   const remote = environment.kind === "remote";
   const offline = connection !== "connected";
+  const { isOut: nativeIsOut } = useNativeApp();
   return (
     <div className="welcome" data-testid="welcome">
       <div className="welcome-bar">
@@ -103,6 +105,11 @@ export function Welcome() {
       </div>
       <div className="welcome-foot">
         <StatusLine />
+        {nativeIsOut && (
+          <button className="link-btn" data-testid="native-line" onClick={openNativeNotice}>
+            See the new Uncut
+          </button>
+        )}
       </div>
     </div>
   );

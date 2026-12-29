@@ -3,6 +3,7 @@ import { actions } from "./actions.ts";
 import { online, state } from "./core.ts";
 import { justClosedProject } from "./actions/project.ts";
 import { environmentsUsable, flagOn } from "../../settings/labs.ts";
+import { openNativeNotice } from "../nativeApp.ts";
 import { panels } from "../../editor/layout.ts";
 import { linkImportReady, openLinkImport } from "../../panels/library/linkImport.ts";
 import { slip, slipOpen } from "../../timeline/slip/slipView.ts";
@@ -17,6 +18,7 @@ export function runCommand(command: MenuCommand) {
   // Settings and the shortcuts sheet are local UI: they open while the server is away too.
   if (command.type === "open-settings") return actions.openSettings();
   if (command.type === "shortcuts") return actions.openShortcuts();
+  if (command.type === "native-app") return openNativeNotice();
   // Everything below talks to the server; while it's away the buttons are disabled too.
   if (!online()) return;
   if (command.type === "open-setup") return actions.openSetup();
