@@ -4742,7 +4742,7 @@ dependencies = [
 
 [[package]]
 name = "judge"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -4761,7 +4761,7 @@ dependencies = [
 
 [[package]]
 name = "judge-agent"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -4774,7 +4774,7 @@ dependencies = [
 
 [[package]]
 name = "judge-pictures"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -4793,7 +4793,7 @@ dependencies = [
 
 [[package]]
 name = "judge-protocol"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -4811,7 +4811,7 @@ dependencies = [
 
 [[package]]
 name = "judge-sounds"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -9244,7 +9244,7 @@ checksum = "eaea85b334db583fe3274d12b4cd1880032beab409c0d774be044d4480ab9a94"
 
 [[package]]
 name = "uncut"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "clap",
@@ -9275,7 +9275,7 @@ dependencies = [
 
 [[package]]
 name = "uncut-agent"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "indexmap",
@@ -9303,7 +9303,7 @@ dependencies = [
 
 [[package]]
 name = "uncut-analysis"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "jiff 1.1.1",
  "realfft",
@@ -9329,7 +9329,7 @@ dependencies = [
 
 [[package]]
 name = "uncut-audio"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "crossbeam-channel",
  "ebur128",
@@ -9347,7 +9347,7 @@ dependencies = [
 
 [[package]]
 name = "uncut-checks"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "indexmap",
  "serde_json",
@@ -9359,7 +9359,7 @@ dependencies = [
 
 [[package]]
 name = "uncut-compat"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "icu_normalizer",
  "regex",
@@ -9372,7 +9372,7 @@ dependencies = [
 
 [[package]]
 name = "uncut-components"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "libm",
  "serde",
@@ -9386,7 +9386,7 @@ dependencies = [
 
 [[package]]
 name = "uncut-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "indexmap",
@@ -9404,7 +9404,7 @@ dependencies = [
 
 [[package]]
 name = "uncut-engine"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "crossbeam-channel",
@@ -9428,7 +9428,7 @@ dependencies = [
 
 [[package]]
 name = "uncut-features"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aho-corasick",
  "arrayvec",
@@ -9525,7 +9525,7 @@ dependencies = [
 
 [[package]]
 name = "uncut-keymap"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -9534,7 +9534,7 @@ dependencies = [
 
 [[package]]
 name = "uncut-mac"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "block2 0.6.2",
  "crossbeam-channel",
@@ -9578,14 +9578,14 @@ dependencies = [
 
 [[package]]
 name = "uncut-maths"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "uncut-media"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "regex",
@@ -9608,7 +9608,7 @@ dependencies = [
 
 [[package]]
 name = "uncut-model"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "indexmap",
  "rustc-hash 2.1.5",
@@ -9621,7 +9621,7 @@ dependencies = [
 
 [[package]]
 name = "uncut-plugins"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -9651,7 +9651,7 @@ dependencies = [
 
 [[package]]
 name = "uncut-protocol"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "indexmap",
  "serde",
@@ -9662,7 +9662,7 @@ dependencies = [
 
 [[package]]
 name = "uncut-render"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytemuck",
  "glifo",
@@ -9687,7 +9687,7 @@ dependencies = [
 
 [[package]]
 name = "uncut-scene"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "i_overlay",
  "image",
@@ -9711,7 +9711,7 @@ dependencies = [
 
 [[package]]
 name = "uncut-script"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "libm",
  "rquickjs",
@@ -9730,7 +9730,7 @@ dependencies = [
 
 [[package]]
 name = "uncut-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -9781,7 +9781,7 @@ dependencies = [
 
 [[package]]
 name = "uncut-store"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "indexmap",
  "libc",
@@ -9802,7 +9802,7 @@ dependencies = [
 
 [[package]]
 name = "uncut-ui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "gpui",
@@ -9830,7 +9830,7 @@ dependencies = [
 
 [[package]]
 name = "uncut-voice"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "candle-core",
  "half",
@@ -11440,7 +11440,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",

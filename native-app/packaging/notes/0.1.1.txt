@@ -1,0 +1,11 @@
+The first update of the native Uncut, to see that updating works. The app does the same as 0.1.0; only its list of third-party licences is tidied up.
+
+**Coming from 0.1.0:** Uncut finds this version by itself. When it says "Uncut 0.1.1 is ready", choose **Restart to update**, or go on working and it installs when you quit. **Check for Updates…** in the app menu looks at once.
+
+**Coming from 0.0.x:** read [what changes with the native app](https://github.com/blazejkustra/uncut/releases/tag/v0.1.0) first.
+
+**Install**
+
+Download `Uncut-arm64.dmg`, or run `brew install --cask blazejkustra/tap/uncut`. It needs a Mac with Apple silicon and macOS 14 or later.
+
+The files with `latest-mac.yml` and an older version in their names are for the older app's own updates.
