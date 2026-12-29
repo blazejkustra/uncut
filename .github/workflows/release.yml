@@ -12,6 +12,8 @@
 # release's update zip (scripts/homebrew-cask.ts) and pushes it to blazejkustra/homebrew-tap
 # (Casks/uncut.rb), for `brew install --cask blazejkustra/tap/uncut`. Secret: HOMEBREW_TAP_TOKEN
 # (contents read and write on the tap repo); without it the job says so and does nothing.
+# The native app: versions from 0.1.0 on. By hand with native=true, native-release.yml makes its draft,
+# and the dmg job never runs for its tags. Its release brings its own cask (uncut.rb).
 name: Release
 
 on:
@@ -29,13 +31,28 @@ on:
         description: "Only push the Homebrew cask for this published release tag (e.g. v0.0.4); empty builds a dmg"
         required: false
         default: ""
+      native:
+        description: "Build the native app (native-app/) and put it in a draft release"
+        type: boolean
+        default: false
+      native_dry:
+        description: "With native: stop before the draft release"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 jobs:
+  native:
+    if: github.event_name == 'workflow_dispatch' && inputs.native
+    uses: ./.github/workflows/native-release.yml
+    with:
+      dry: ${{ inputs.native_dry }}
+    secrets: inherit
+
   dmg:
-    if: github.event_name != 'release' && !inputs.cask_tag
+    if: github.event_name != 'release' && !inputs.cask_tag && !inputs.native && (github.event_name != 'push' || startsWith(github.ref_name, 'v0.0.'))
     runs-on: macos-latest
     timeout-minutes: 90
     env:
@@ -142,7 +159,7 @@ jobs:
   # prerelease or an older release published late (by hand too), so the cask never goes back. One
   # run at a time, so two pushes to the tap never race.
   homebrew:
-    if: (github.event_name == 'release' && !github.event.release.prerelease && startsWith(github.event.release.tag_name, 'v')) || inputs.cask_tag
+    if: (github.event_name == 'release' && !github.event.release.prerelease && startsWith(github.event.release.tag_name, 'v')) || (inputs.cask_tag && !inputs.native)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
@@ -174,8 +191,19 @@ jobs:
             exit 0
           fi
           VERSION="${TAG#v}"
+          ZIP="$RUNNER_TEMP/cask/Uncut-$VERSION-arm64-mac.zip"
           gh release download "$TAG" --pattern "Uncut-$VERSION-arm64-mac.zip" --dir "$RUNNER_TEMP/cask"
-          node scripts/homebrew-cask.ts --version "$TAG" --zip "$RUNNER_TEMP/cask/Uncut-$VERSION-arm64-mac.zip" --out "$RUNNER_TEMP/uncut.rb"
+          case "$VERSION" in
+            0.0.*) node scripts/homebrew-cask.ts --version "$TAG" --zip "$ZIP" --out "$RUNNER_TEMP/uncut.rb" ;;
+            *)
+              gh release download "$TAG" --pattern uncut.rb --dir "$RUNNER_TEMP"
+              SUM="$(sha256sum "$ZIP" | cut -d' ' -f1)"
+              if ! grep -qF "sha256 \"$SUM\"" "$RUNNER_TEMP/uncut.rb" || ! grep -qF "version \"$VERSION\"" "$RUNNER_TEMP/uncut.rb"; then
+                echo "::error::The cask in $TAG is not for the zip in $TAG."
+                exit 1
+              fi
+              ;;
+          esac
           cat "$RUNNER_TEMP/uncut.rb"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4

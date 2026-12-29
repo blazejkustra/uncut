@@ -1,0 +1,53 @@
+{
+  "manifest": "uncut.module/0",
+  "apiVersion": "uncut.module/1",
+  "version": "1.2.0",
+  "author": "The judge",
+  "license": "MIT",
+  "id": "judge.lower-thirds",
+  "kind": "pack",
+  "name": "Lower thirds",
+  "description": "A look and a skill.",
+  "runtime": {
+    "type": "data"
+  },
+  "contributes": {
+    "looks": [
+      {
+        "id": "judge.lower-thirds.name",
+        "name": "Name line",
+        "description": "A name on a dark bar.",
+        "look": {
+          "size": 0.05,
+          "weight": 700,
+          "color": "#FFFFFF",
+          "align": "left",
+          "w": 0.5,
+          "x": 0.06,
+          "y": 0.78,
+          "text": "Name, role"
+        }
+      }
+    ],
+    "skills": [
+      {
+        "name": "judge-lower-thirds",
+        "title": "Lower thirds",
+        "description": "Names of people on camera.",
+        "instructions": "One for each person."
+      }
+    ],
+    "rules": [
+      {
+        "id": "judge.lower-thirds.end",
+        "title": "Ends on an end card",
+        "description": "At least two seconds.",
+        "severity": "warn",
+        "rule": {
+          "type": "end-card",
+          "seconds": 2
+        }
+      }
+    ]
+  }
+}

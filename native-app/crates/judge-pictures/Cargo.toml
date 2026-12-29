@@ -1,0 +1,28 @@
+[package]
+name = "judge-pictures"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap = { workspace = true, features = ["env"] }
+image = { workspace = true, features = ["png"] }
+uncut-core.workspace = true
+uncut-engine = { workspace = true, features = ["test-support"] }
+uncut-features.workspace = true
+uncut-media = { workspace = true, features = ["test-support"] }
+uncut-model.workspace = true
+uncut-render.workspace = true
+uncut-scene.workspace = true
+uncut-script.workspace = true
+wgpu.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+uncut-mac.workspace = true

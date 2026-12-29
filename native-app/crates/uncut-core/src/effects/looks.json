@@ -1,0 +1,18 @@
+[
+  {"id": "natural", "name": "Natural", "description": "A touch more contrast and colour, nothing that shows", "look": {"adjust": {"contrast": 0.06, "vibrance": 0.3, "saturation": 0.04}, "curve": [[0, 0], [0.25, 0.235], [0.75, 0.775], [1, 1]]}},
+  {"id": "warm", "name": "Warm", "description": "Golden, sunlit tones", "look": {"adjust": {"temperature": 0.45, "tint": -0.04, "saturation": 0.06}}},
+  {"id": "cool", "name": "Cool", "description": "Blue, crisp tones", "look": {"adjust": {"temperature": -0.45, "tint": 0.03}}},
+  {"id": "vintage", "name": "Vintage", "description": "Faded warm print with soft blacks", "look": {"mono": 0.25, "adjust": {"temperature": 0.3, "contrast": -0.1}, "blue": [[0, 0.12], [1, 0.88]], "red": [[0, 0.04], [0.5, 0.54], [1, 1]], "fade": 0.06}},
+  {"id": "film", "name": "Film", "description": "Gentle S-curve, teal shadows, warm highlights", "look": {"curve": [[0, 0.04], [0.25, 0.22], [0.5, 0.5], [0.75, 0.8], [1, 0.97]], "shadowTint": {"color": [0.1, 0.45, 0.5], "amount": 0.12}, "highlightTint": {"color": [1, 0.75, 0.5], "amount": 0.1}, "adjust": {"saturation": -0.08}}},
+  {"id": "teal-orange", "name": "Teal & Orange", "description": "Teal shadows and orange highlights, the blockbuster look", "look": {"shadowTint": {"color": [0, 0.55, 0.65], "amount": 0.28}, "highlightTint": {"color": [1, 0.6, 0.25], "amount": 0.24}, "adjust": {"contrast": 0.12, "saturation": 0.1}}},
+  {"id": "bw", "name": "B&W", "description": "Black and white", "look": {"mono": 1, "adjust": {"contrast": 0.1}}},
+  {"id": "noir", "name": "Noir", "description": "Hard black and white with deep shadows", "look": {"mono": 1, "curve": [[0, 0], [0.3, 0.14], [0.7, 0.88], [1, 1]], "adjust": {"exposure": -0.2}}},
+  {"id": "fade", "name": "Fade", "description": "Lifted blacks and quiet colour", "look": {"fade": 0.14, "adjust": {"saturation": -0.25, "contrast": -0.15}}},
+  {"id": "vivid", "name": "Vivid", "description": "Bold, saturated colour", "look": {"adjust": {"saturation": 0.35, "vibrance": 0.3, "contrast": 0.15}}},
+  {"id": "moody", "name": "Moody", "description": "Darker, cooler, less colour", "look": {"adjust": {"exposure": -0.25, "saturation": -0.2, "contrast": 0.1, "temperature": -0.15}, "shadowTint": {"color": [0.1, 0.2, 0.45], "amount": 0.15}}},
+  {"id": "sepia", "name": "Sepia", "description": "Old photograph brown", "look": {"mixer": [0.393, 0.769, 0.189, 0.349, 0.686, 0.168, 0.272, 0.534, 0.131], "adjust": {"contrast": 0.05}}},
+  {"id": "cinematic", "name": "Cinematic", "description": "Crushed contrast with a teal and amber split", "look": {"curve": [[0, 0], [0.25, 0.2], [0.5, 0.5], [0.75, 0.8], [1, 1]], "shadowTint": {"color": [0, 0.4, 0.5], "amount": 0.16}, "highlightTint": {"color": [1, 0.7, 0.35], "amount": 0.14}, "fade": 0.03, "adjust": {"saturation": -0.05}}},
+  {"id": "pastel", "name": "Pastel", "description": "Soft, bright and light", "look": {"adjust": {"contrast": -0.25, "saturation": -0.15, "exposure": 0.2}, "fade": 0.1}},
+  {"id": "golden", "name": "Golden hour", "description": "Late sun, warm highlights", "look": {"adjust": {"temperature": 0.65, "saturation": 0.1}, "highlightTint": {"color": [1, 0.7, 0.3], "amount": 0.18}}},
+  {"id": "arctic", "name": "Arctic", "description": "Icy blue and bright", "look": {"adjust": {"temperature": -0.6, "exposure": 0.1, "saturation": -0.1, "highlights": 0.15}}}
+]

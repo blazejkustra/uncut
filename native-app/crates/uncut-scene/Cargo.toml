@@ -1,0 +1,33 @@
+[package]
+name = "uncut-scene"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+uncut-compat.workspace = true
+uncut-features.workspace = true
+uncut-maths.workspace = true
+i_overlay.workspace = true
+image = { workspace = true, features = ["png"] }
+kurbo.workspace = true
+libm.workspace = true
+lyon_tessellation.workspace = true
+parley.workspace = true
+peniko.workspace = true
+skrifa.workspace = true
+taffy.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+unicode-segmentation.workspace = true
+usvg.workspace = true
+wuff.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

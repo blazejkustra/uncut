@@ -12,6 +12,8 @@
 //   { text, slow: ms } stream the text in pieces, ms apart (a test can look mid-stream)
 //   { crash: true }    exit at once, mid-turn, with no result (and a line on stderr)
 //   { exit: true }     finish the turn, then exit (as an idle claude that went away)
+//   { exit: "next" }   finish the turn, then exit at the next message, unread
+//   { exit: "deaf" }   finish the turn, then stop reading and stay
 //   { missing: name, args } claude's own failure for a tool it doesn't have (bare name): the call
 //     shows, then an is_error tool_result "No such tool available" (the MCP server isn't asked)
 //   { raw: {...} }      D218: one stream-json line as given (a rate_limit_event, an assistant message with `error`)
@@ -41,7 +43,7 @@
 // allowed, partial } to $FAKE_PROMPT_LOG (resume: the session it continued, null for the very
 // first message), and $FAKE_TOOLS_LOG gets the tools/list names once per process.
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 type Step =
@@ -56,7 +58,7 @@ type Step =
   | { raw: Record<string, unknown> }
   | { result: Record<string, unknown> }
   | { crash: true }
-  | { exit: true }
+  | { exit: true | "next" | "deaf" }
   | { usage: Record<string, number>; model?: string; contextWindow?: number };
 interface RpcReply {
   id: number;
@@ -281,7 +283,7 @@ async function playTurn(prompt: string, images: Array<{ media_type: string; byte
   }
   let rev = 0;
   let steps = 0;
-  let exitAfter = false;
+  let exitAfter: true | "next" | "deaf" | undefined;
   let usage: { usage: Record<string, number>; model?: string; contextWindow?: number } | undefined;
   const started = Date.now();
   for (let k = 0; k < plan.length; k++) {
@@ -311,7 +313,7 @@ async function playTurn(prompt: string, images: Array<{ media_type: string; byte
       return await new Promise<never>(() => {});
     }
     if ("exit" in step) {
-      exitAfter = true;
+      exitAfter = step.exit;
       continue;
     }
     if ("usage" in step) {
@@ -530,12 +532,18 @@ async function playTurn(prompt: string, images: Array<{ media_type: string; byte
     session_id: sessionId,
     ...(usage?.contextWindow ? { modelUsage: { [model]: { inputTokens: 1, contextWindow: usage.contextWindow } } } : {}),
   });
-  if (exitAfter) await new Promise<void>((r) => process.stdout.write("", () => r())).then(() => quit(0));
+  if (exitAfter === "next") leavesUnread = true;
+  if (exitAfter === "deaf") {
+    process.stdin.destroy();
+    closeSync(0);
+  }
+  if (exitAfter === true) await new Promise<void>((r) => process.stdout.write("", () => r())).then(() => quit(0));
 }
 
 // Messages are played one at a time, in order; control requests are answered at once.
 const queue: Array<{ prompt: string; images: Array<{ media_type: string; bytes: number }> }> = [];
 let busy = false;
+let leavesUnread = false;
 const pump = async () => {
   if (busy) return;
   busy = true;
@@ -605,6 +613,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     return;
   }
   if (msg.type === "user") {
+    if (leavesUnread) quit(0);
     const content = msg.message?.content;
     const prompt =
       typeof content === "string"

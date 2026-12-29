@@ -1,0 +1,93 @@
+# The only place a tolerance may be set. A case names one rule.
+# Two numbers match when they are equal, or when at least one has a fraction and the gap is within
+# `absolute`, or within `relative` times the larger of the two. Two whole numbers must be equal.
+
+[rules.exact]
+absolute = 0
+relative = 0
+reason = "Whole numbers, text, ids, order, refusals and ops."
+
+[rules.float]
+absolute = 1e-9
+relative = 1e-9
+reason = "Gains, boxes, springs and curves: sin, exp and pow may differ in the last bit between Node and Rust."
+
+[rules.float-sum]
+absolute = 1.000001e-6
+relative = 0
+reason = "Values stored rounded to a millionth: a last-bit difference before the rounding can move the stored value by one step."
+
+# Pictures, compared by `judge-pictures`. `similarity` is the least SSIM of the grey pictures, for
+# texts only around what is drawn. `colour` is the most that the mean colour of one of 48 by 27
+# regions may differ, of 255. `edge` is the most pixels an edge of the drawn box may be off at 1080p.
+
+[pictures.footage]
+similarity = 0.985
+colour = 2
+edge = 1
+reason = "JUDGE.md section 5, plain footage, box and crop: the scaler and its rounding differ, not what is shown."
+
+[pictures.still]
+similarity = 0.985
+colour = 2
+edge = 1
+reason = "The same bar as footage. The TypeScript app scales stills with the same filter."
+
+[pictures.text]
+similarity = 0.95
+colour = 3
+edge = 2
+reason = "JUDGE.md section 5, text: another rasteriser smooths edges in its own way. Lines and places must be the same."
+
+[pictures.effect]
+similarity = 0.95
+colour = 22
+edge = 8
+reason = "JUDGE.md section 5: an effect or a move does what it is for, it needn't match the TypeScript app. Wide enough for its steps, light and noise, and too narrow for an effect that is missing, wrong or the other way round."
+
+[pictures.transition]
+similarity = 0.9
+colour = 30
+edge = 8
+reason = "JUDGE.md section 5, the same for transitions. The TypeScript app draws the shape of a reveal at a quarter of the size, which moves the edge of a slat by some pixels."
+
+[pictures.component]
+similarity = 0.93
+colour = 3
+edge = 2
+reason = "DESIGN.md section 13: components are drawn again from the same measures, letters and soft shadows by another rasteriser."
+
+[pictures.scene]
+similarity = 0.995
+colour = 1
+edge = 1
+reason = "A script against the picture a person approved. Only another graphics processor may round differently."
+
+[pictures.scene-size]
+similarity = 0.97
+colour = 4.5
+edge = 2
+reason = "JUDGE.md section 5: preview against export keeps the bars of the TypeScript app. The same script at the preview's size and at the export's, the latter made smaller. A blur over the edge of a glow is 4.2 of 255 off, everything else at most 3.1."
+
+# Mixes, compared by `judge-sounds`. `level` is the most that a 100 ms window may differ on one side,
+# in dB, with everything under -60 dB taken as silence. `offset` is the most a mix may be early or
+# late and `length` the most it may be longer or shorter, both in samples at 48 kHz.
+
+[sounds.mix]
+level = 0.5
+offset = 24
+length = 1
+reason = "JUDGE.md section 5, mixer and fades: 0.5 dB in every 100 ms, per channel. It allows a video frame of offset, which would let a shift by one 480-sample block pass, so half a millisecond is asked for."
+
+# Sounds at another speed that keep their pitch, compared second by second by what is heard of them:
+# `level` and `band` (thirds of an octave within 15 dB of the loudest) in dB, `lag` (in the middle of
+# all seconds) and `worst-lag` in ms, `pitch` in cents, `length` in samples at 48 kHz.
+
+[sounds.stretched]
+level = 1.2
+lag = 7
+worst-lag = 30
+pitch = 15
+band = 3
+length = 1
+reason = "Kept pitch lays pieces of 43 ms over each other, each taken from up to 21 ms beside its place. Which place is best is a matter of small numbers, so two programs that sound the same differ in every sample. atempo is up to 1 dB louder where bursts follow digital silence."

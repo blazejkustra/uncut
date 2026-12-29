@@ -2,90 +2,129 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { usePlayback } from "./usePlayback.ts";
 
-const IMAGE_WIDTH = 520;
-const IMAGE_HEIGHT = 1040;
-const LINE_REACH = 19;
-const SEGMENT_PAUSE_MS = 420;
+const IMAGE_WIDTH = 592;
+const IMAGE_HEIGHT = 1076;
+const LINE_REACH = 20;
+const PAUSE_MS = 420;
 const HOLD_MS = 1600;
 
-type Line = { y: number; words: ReadonlyArray<readonly [number, number]>; endsSegment?: boolean };
+type Line = { y: number; words: ReadonlyArray<readonly [number, number]>; pauseAfter?: number };
 
 const LINES: ReadonlyArray<Line> = [
   {
-    y: 562,
+    y: 588,
     words: [
-      [35, 144],
-      [159, 214],
-      [227, 249],
-      [262, 299],
-      [313, 404],
-      [419, 461],
+      [33, 153],
+      [168, 235],
+      [251, 329],
+      [343, 379],
+      [392, 423],
+      [437, 499],
     ],
   },
   {
-    y: 609,
+    y: 636,
     words: [
-      [34, 112],
-      [126, 158],
-      [171, 277],
-      [292, 333],
-      [348, 415],
-    ],
-  },
-  { y: 656, words: [[36, 115]], endsSegment: true },
-  {
-    y: 767,
-    words: [
-      [35, 105],
-      [118, 150],
-      [164, 199],
-      [214, 298],
-      [313, 333],
-      [346, 407],
+      [33, 122],
+      [136, 176],
+      [192, 270],
+      [283, 334],
+      [348, 388],
+      [403, 480],
     ],
   },
   {
-    y: 814,
+    y: 684,
     words: [
-      [34, 97],
-      [111, 133],
-      [146, 183],
-      [197, 259],
-      [274, 366],
-      [380, 429],
+      [33, 126],
+      [204, 252],
+      [267, 313],
+      [327, 385],
+      [398, 467],
+      [481, 554],
+    ],
+    pauseAfter: 0,
+  },
+  {
+    y: 732,
+    words: [
+      [34, 66],
+      [82, 189],
+      [203, 231],
+      [244, 284],
+      [299, 361],
+      [375, 434],
+      [451, 482],
     ],
   },
   {
-    y: 861,
+    y: 780,
     words: [
-      [34, 88],
-      [103, 193],
+      [33, 141],
+      [155, 226],
+      [241, 293],
+      [370, 424],
+      [437, 522],
     ],
-    endsSegment: true,
+    pauseAfter: 2,
   },
   {
-    y: 973,
+    y: 828,
     words: [
-      [35, 78],
-      [92, 137],
-      [151, 200],
-      [214, 258],
-      [272, 334],
-      [349, 376],
-      [390, 401],
-      [416, 470],
+      [32, 72],
+      [88, 134],
+      [150, 240],
+      [256, 299],
+      [316, 334],
+      [348, 386],
     ],
   },
   {
-    y: 1019,
+    y: 876,
     words: [
-      [36, 131],
-      [145, 193],
-      [207, 244],
-      [258, 335],
-      [351, 434],
+      [33, 142],
+      [219, 283],
+      [296, 336],
+      [351, 436],
+      [452, 494],
+      [510, 539],
     ],
-    endsSegment: true,
+    pauseAfter: 0,
+  },
+  {
+    y: 924,
+    words: [
+      [34, 52],
+      [68, 120],
+      [135, 222],
+      [237, 293],
+      [306, 346],
+      [361, 447],
+    ],
+    pauseAfter: 5,
+  },
+  {
+    y: 972,
+    words: [
+      [33, 82],
+      [97, 126],
+      [140, 180],
+      [196, 259],
+      [273, 332],
+      [346, 386],
+      [401, 486],
+    ],
+  },
+  {
+    y: 1020,
+    words: [
+      [33, 108],
+      [121, 194],
+      [210, 285],
+      [298, 338],
+      [353, 415],
+      [429, 516],
+    ],
   },
 ];
 
@@ -100,14 +139,14 @@ const WORDS: ReadonlyArray<Word> = LINES.flatMap((line) =>
     x0,
     x1,
     y: line.y,
-    wait: spokenMs(x0, x1) + (line.endsSegment && i === line.words.length - 1 ? SEGMENT_PAUSE_MS : 0),
+    wait: spokenMs(x0, x1) + (i === line.pauseAfter ? PAUSE_MS : 0),
   })),
 );
 
 const WAITS: ReadonlyArray<number> = [...WORDS.map((w) => w.wait), HOLD_MS];
 
 function wordBox(word: Word): CSSProperties {
-  const pad = 4;
+  const pad = 6;
   return {
     left: `${((word.x0 - pad) / IMAGE_WIDTH) * 100}%`,
     width: `${((word.x1 - word.x0 + 2 * pad) / IMAGE_WIDTH) * 100}%`,

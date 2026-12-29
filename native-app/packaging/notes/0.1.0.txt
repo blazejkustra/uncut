@@ -1,0 +1,15 @@
+Uncut is now a native Mac app, written in Rust. It needs a Mac with Apple silicon and **macOS 14 or later**.
+
+**Coming from an older Uncut**
+
+- Your projects, settings, plugins, brand kits and templates are there when you start it. Both versions use the same folder.
+- Type in your API keys for OpenAI, Google, ElevenLabs and Freesound once again. The same goes for paired servers: remove them and add them again.
+- The older version isn't replaced by itself. Drag this one to Applications to replace it. To keep both, first rename the older one, for example to `Uncut old.app`.
+- Some edits made here, such as scaling a clip or changing its speed to 1.7x, can't be read by the older version. Before it changes an older project for the first time, Uncut keeps a copy in the project's folder: `project (old Uncut).json`. To go back, quit Uncut, choose Show Package Contents on the project in Finder, set `project.json` aside and give the copy that name.
+- HTML graphics made in the older version stay in the project, and the native app doesn't draw them.
+
+**Install**
+
+Download `Uncut-arm64.dmg`, or run `brew install --cask blazejkustra/tap/uncut`. Uncut updates itself after that.
+
+The files with `latest-mac.yml` and an older version in their names are for the older app's own updates.

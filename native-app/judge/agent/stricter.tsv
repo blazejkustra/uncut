@@ -1,0 +1,7 @@
+# Where the native app asks and the TypeScript app didn't. Columns: case, why.
+agent.permission.random.826	it writes a file whose name starts with a dot
+agent.permission.random.1053	it writes a file whose name starts with a dot
+agent.permission.random.1132	it writes a file whose name starts with a dot
+agent.permission.known.370	Claude Code asks before commands that name such files
+agent.permission.known.371	Claude Code asks before commands that name such files
+agent.permission.known.372	Claude Code asks before commands that name such files

@@ -1,0 +1,95 @@
+# Meant differences of the agents, for agent-check.ts. Columns: conversation, path, why. * stands for anything.
+*	*context.systemTools	an estimate from the length of the tools, whose texts about graphics are others
+*	*context.conversation	what is left of the context after the prompt and the tools, which are shorter
+Claude Code isn't there	last state.turns.0.error	the system's own words for a program that isn't there
+the user edits beside the agent	*state.turns.0.undo.reason	it names what can't be done without the turn too
+*	prompts.*.argv.23	the prompt has fewer than 8,000 characters now, and graphics are scene scripts in it
+*	prompts.*.system	the prompt has fewer than 8,000 characters now, and graphics are scene scripts in it
+*	prompts.*.threadConfig.developerInstructions	the prompt has fewer than 8,000 characters now, and graphics are scene scripts in it
+*	system prompt	the prompt has fewer than 8,000 characters now, and graphics are scene scripts in it
+addresses that aren't downloaded	last state.turns.0.items.11.*	an address with a password in it is refused before its host is looked at
+addresses that aren't downloaded	results.11.result.*	an address with a password in it is refused before its host is looked at
+pages to read	last state.turns.0.items.7.error	the page speaks of scene scripts where the TypeScript app has HTML graphics
+pages to read	last state.turns.0.items.8.error	the page speaks of scene scripts where the TypeScript app has HTML graphics
+pages to read	last state.turns.0.items.9.error	the page speaks of scene scripts where the TypeScript app has HTML graphics
+pages to read	results.1.result.content.0.text	the page speaks of scene scripts where the TypeScript app has HTML graphics
+pages to read	results.3.result.content.0.text	an edit that gives a clip a ramp or plays it backwards may unlink its sound here, and the page says so
+pages to read	results.7.result.content.0.text	the page speaks of scene scripts where the TypeScript app has HTML graphics
+pages to read	results.8.result.content.0.text	the page speaks of scene scripts where the TypeScript app has HTML graphics
+pages to read	results.9.result.content.0.text	the page speaks of scene scripts where the TypeScript app has HTML graphics
+where subtitles may not go	last state.turns.0.items.7.*	stricter: subtitles go neither into the agent's own folder nor over a link that leads to another file of the project
+where subtitles may not go	results.7.result.*	stricter: subtitles go neither into the agent's own folder nor over a link that leads to another file of the project
+where subtitles may not go	last state.turns.0.items.16.*	stricter: subtitles go neither into the agent's own folder nor over a link that leads to another file of the project
+where subtitles may not go	results.16.result.*	stricter: subtitles go neither into the agent's own folder nor over a link that leads to another file of the project
+where subtitles may not go	last state.turns.0.items.19.*	stricter: subtitles go neither into the agent's own folder nor over a link that leads to another file of the project
+where subtitles may not go	results.19.result.*	stricter: subtitles go neither into the agent's own folder nor over a link that leads to another file of the project
+every change when the user says no	prompts.1.args.9	the prompt asks for a drawing only, since a page of HTML is no picture any more
+files that an agent brings in	results.3.result.content.0.text	a file of a known kind that can't be read is called damaged
+files that can't be brought in	results.10.result.content.0.text	a file of a known kind that can't be read is called damaged
+a reference that the user points at	last state.turns.0.items.3.error	the core of the TypeScript app doesn't know WAV files here, so it takes a sound for no media at all
+a reference that the user points at	results.3.result.content.0.text	the core of the TypeScript app doesn't know WAV files here, so it takes a sound for no media at all
+measured sound, colour and place	results.11.result.content.0.measured.levels	the voice comes out of another AAC decoder, 0.1 LU louder
+measured sound, colour and place	results.11.result.content.0.measured.roles.voice.lufs	the voice comes out of another AAC decoder, 0.1 LU louder
+measured sound, colour and place	results.11.result.content.0.measured.overTime.voice.2	the voice comes out of another AAC decoder, 0.1 LU louder
+measured sound, colour and place	results.12.result.content.0.measured.frames.*	the picture is the one that our renderer draws; the untouched clip measures as the colours it was made of (44, 88, 152), which the TypeScript app misses by up to 6
+measured sound, colour and place	results.13.result.content.0.measured.*	the picture is the one that our renderer draws; the untouched clip measures as the colours it was made of (44, 88, 152), which the TypeScript app misses by up to 6
+measured sound, colour and place	results.14.result.content.0.measured.frames.0.background	one step of 255 in the red of a flat picture
+measured sound, colour and place	results.15.result.content.0.measured.frames.0.background	one step of 255 in the red of a flat picture
+asking before a big change	card.edit.lines.*	the card says what will be done once the user agrees
+every change when the user says no	card.edit.lines.*	the card says what will be done once the user agrees
+exports that aren't made	card.permission.why	a folder that any message of the chat names counts
+exports for the user	card.permission.why	a folder that any message of the chat names counts
+captions of what is said, film 3	last state.turns.0.edits.2.lines.0	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	last state.turns.0.edits.3.lines.0	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	results.1.result.content.0.text	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	results.2.result.content.0.text	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	results.3.result.content.0.text	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	results.4.result.content.0.text	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	results.5.result.content.0.text	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	results.6.result.content.0.text	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	results.7.result.content.0.text	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	results.8.result.content.0.text	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	results.9.result.content.0.text	captions share out the words of a sentence evenly over their cards
+captions of what is said, film 3	results.11.result.content.0.text	captions share out the words of a sentence evenly over their cards
+pages to read	results.2.result.content.0.text	graphics and components take every animation but those of words and letters, and the page says so
+analyses that take longer than a call	last state.turns.1.items.4.error	what ffmpeg says goes to the log, and people read that the file may be damaged
+analyses that take longer than a call	results.5.result.content.0.text	what ffmpeg says goes to the log, and people read that the file may be damaged
+analyses that take longer than a call	results.6.result.content.0.text	what ffmpeg says goes to the log, and people read that the file may be damaged
+analyses that take longer than a call	results.7.result.content.0.text	what ffmpeg says goes to the log, and people read that the file may be damaged
+analyses that take longer than a call	results.8.result.content.0.text	what ffmpeg says goes to the log, and people read that the file may be damaged
+analyses that take longer than a call	results.9.result.content.0.text	what ffmpeg says goes to the log, and people read that the file may be damaged
+cutting by the words, film 1	last state.turns.0.items.12.error	what ffmpeg says goes to the log, and people read that the file may be damaged
+cutting by the words, film 1	results.12.result.content.0.text	what ffmpeg says goes to the log, and people read that the file may be damaged
+footage that was measured before	results.16.result.content.0.text	a pause is where the sound is quiet, and an old transcript is said to have inexact times
+footage that was measured before	results.82.result.content.0.text	a pause is where the sound is quiet, and an old transcript is said to have inexact times
+footage that was measured before	results.83.result.content.0.text	a pause is where the sound is quiet, and an old transcript is said to have inexact times
+footage that was measured before	results.84.result.content.0.text	a pause is where the sound is quiet, and an old transcript is said to have inexact times
+footage that was measured before	results.85.result.content.0.text	a pause is where the sound is quiet, and an old transcript is said to have inexact times
+footage that was measured before	results.88.result.content.0.text	a pause is where the sound is quiet, and an old transcript is said to have inexact times
+footage that was measured before	results.89.result.content.0.text	a pause is where the sound is quiet, and an old transcript is said to have inexact times
+footage that was measured before	results.90.result.content.0.text	a pause is where the sound is quiet, and an old transcript is said to have inexact times
+footage that was measured before	results.91.result.content.0.text	a pause is where the sound is quiet, and an old transcript is said to have inexact times
+footage that was measured before	results.92.result.content.0.text	a pause is where the sound is quiet, and an old transcript is said to have inexact times
+footage that was measured before	results.93.result.content.0.text	a pause is where the sound is quiet, and an old transcript is said to have inexact times
+footage that was measured before	results.94.result.content.0.text	a pause is where the sound is quiet, and an old transcript is said to have inexact times
+cutting by the words, film 1	results.43.result.content.0.text	a pause is where the sound is quiet, and an old transcript is said to have inexact times
+cutting by the words, film 2	results.2.result.content.0.text	a pause begins and ends where the sound is quiet
+cutting by the words, film 2	results.5.result.content.0.text	a pause begins and ends where the sound is quiet
+cutting by the words, film 2	results.13.result.content.0.text	a pause is where the sound is quiet, and an old transcript is said to have inexact times
+cutting by the words, film 3	results.13.result.content.0.text	a pause is where the sound is quiet, and an old transcript is said to have inexact times
+a whole film	results.4.result.content.0.text	a pause is where the sound is quiet, and an old transcript is said to have inexact times
+footage that was measured before	results.95.result.content.0.text	a pause is where the sound is quiet, and an old transcript is said to have inexact times
+footage that was measured before	results.96.result.content.0.text	a pause is where the sound is quiet, and an old transcript is said to have inexact times
+footage that was measured before	results.98.result.content.0.text	a pause is where the sound is quiet, and an old transcript is said to have inexact times
+footage that was measured before	results.104.result.content.0.text	a pause is where the sound is quiet, and an old transcript is said to have inexact times
+the timeline for another editor	results.2.result.content.0.text	what is left out goes by the name of its file, which a person knows, instead of its id
+the timeline for another editor	results.4.result.content.0.text	what is left out goes by the name of its file, which a person knows, instead of its id
+the timeline for another editor	results.5.result.content.0.text	what is left out goes by the name of its file, which a person knows, instead of its id
+pages to read	results.0.result.content.0.text	captions of several media have word ids of their own, and the page about edits says where they stand
+pages to read	results.6.result.content.0.text	the page about footage says where captions show, that they split, and that keys move them
+modules and shaders	results.4.result.content.0.text	an end card has a size of its own, so that it reads on a tall picture
+captions of what is said, film 1	last state.turns.0.items.34	what the agent only says to the critic's reminder, which the user never asked for, stays out of the chat
+captions of what is said, film 2	last state.turns.0.items.13	what the agent only says to the critic's reminder, which the user never asked for, stays out of the chat
+captions of what is said, film 3	last state.turns.0.items.13	what the agent only says to the critic's reminder, which the user never asked for, stays out of the chat
+a whole film	last state.turns.0.items.14	what the agent only says to the critic's reminder, which the user never asked for, stays out of the chat
+a whole film	last state.turns.0.items.15	what the agent only says to the critic's reminder, which the user never asked for, stays out of the chat

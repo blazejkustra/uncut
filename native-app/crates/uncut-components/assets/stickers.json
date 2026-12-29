@@ -1,0 +1,1327 @@
+{
+ "art": [
+  {
+   "id": "burst",
+   "name": "Wow burst",
+   "keywords": "wow boom comic star explosion",
+   "group": "Shapes & bursts",
+   "color": "#FFD23F",
+   "text": {
+    "value": "WOW",
+    "size": 46,
+    "max": 96,
+    "x": 100,
+    "y": 101,
+    "fill": "#111111",
+    "turn": 0
+   },
+   "body": "<polygon points=\"100,6 119,52 168,30 152,80 196,100 152,120 168,170 119,148 100,194 81,148 32,170 48,120 4,100 48,80 32,30 81,52\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/>"
+  },
+  {
+   "id": "arrow",
+   "name": "Arrow",
+   "keywords": "point pointer this look here curved",
+   "group": "Arrows & marks",
+   "color": "#FFFFFF",
+   "body": "<path d=\"M40 160 C 50 90, 100 60, 150 62\" fill=\"none\" stroke=\"#111111\" stroke-width=\"22\" stroke-linecap=\"round\"/><path d=\"M40 160 C 50 90, 100 60, 150 62\" fill=\"none\" stroke=\"{{c}}\" stroke-width=\"12\" stroke-linecap=\"round\"/><polygon points=\"176,62 136,36 140,90\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/>"
+  },
+  {
+   "id": "heart",
+   "name": "Heart",
+   "keywords": "love like favourite favorite",
+   "group": "Shapes & bursts",
+   "color": "#FF3B5C",
+   "body": "<path d=\"M100 176 L 30 104 C 4 76, 20 28, 60 28 C 80 28, 94 42, 100 54 C 106 42, 120 28, 140 28 C 180 28, 196 76, 170 104 Z\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><ellipse cx=\"62\" cy=\"64\" rx=\"14\" ry=\"9\" fill=\"#FFFFFF\" opacity=\"0.55\" transform=\"rotate(-30 62 64)\"/>"
+  },
+  {
+   "id": "bubble",
+   "name": "Speech bubble",
+   "keywords": "talk chat say comment quote typing",
+   "group": "Bubbles",
+   "color": "#FFFFFF",
+   "body": "<path d=\"M30 40 H170 A18 18 0 0 1 188 58 V122 A18 18 0 0 1 170 140 H86 L52 172 L58 140 H30 A18 18 0 0 1 12 122 V58 A18 18 0 0 1 30 40 Z\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><circle cx=\"64\" cy=\"90\" r=\"10\" fill=\"#111111\"/><circle cx=\"100\" cy=\"90\" r=\"10\" fill=\"#111111\"/><circle cx=\"136\" cy=\"90\" r=\"10\" fill=\"#111111\"/>"
+  },
+  {
+   "id": "new",
+   "name": "New badge",
+   "keywords": "new label tag fresh latest",
+   "group": "Badges",
+   "color": "#FF3B5C",
+   "text": {
+    "value": "NEW",
+    "size": 54,
+    "max": 140,
+    "x": 100,
+    "y": 101,
+    "fill": "#FFFFFF",
+    "turn": -8
+   },
+   "body": "<g transform=\"rotate(-8 100 100)\"><rect x=\"14\" y=\"58\" width=\"172\" height=\"84\" rx=\"22\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/></g>"
+  },
+  {
+   "id": "sparkle",
+   "name": "Sparkle",
+   "keywords": "shine magic star twinkle clean",
+   "group": "Shapes & bursts",
+   "color": "#FFE14D",
+   "body": "<path d=\"M100 10 C 108 70, 130 92, 190 100 C 130 108, 108 130, 100 190 C 92 130, 70 108, 10 100 C 70 92, 92 70, 100 10 Z\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><path d=\"M160 22 C 163 38, 168 43, 184 46 C 168 49, 163 54, 160 70 C 157 54, 152 49, 136 46 C 152 43, 157 38, 160 22 Z\" fill=\"#FFFFFF\" stroke=\"#111111\" stroke-width=\"4\" stroke-linejoin=\"round\"/>"
+  },
+  {
+   "id": "check",
+   "name": "Check",
+   "keywords": "done yes correct tick ok",
+   "group": "Shapes & bursts",
+   "color": "#3DDC84",
+   "body": "<circle cx=\"100\" cy=\"100\" r=\"84\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><path d=\"M58 102 L 88 132 L 144 72\" fill=\"none\" stroke=\"#FFFFFF\" stroke-width=\"20\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\" stroke-dasharray=\"1 1\" stroke-dashoffset=\"{{d}}\"/>"
+  },
+  {
+   "id": "circle-hand",
+   "name": "Hand-drawn circle",
+   "keywords": "circle ring around mark highlight marker scribble",
+   "group": "Arrows & marks",
+   "color": "#FF3B30",
+   "enter": "draw",
+   "size": [
+    560,
+    300
+   ]
+  },
+  {
+   "id": "underline",
+   "name": "Underline",
+   "keywords": "line under mark emphasis marker stroke",
+   "group": "Arrows & marks",
+   "color": "#FF3B30",
+   "enter": "draw",
+   "size": [
+    560,
+    80
+   ]
+  },
+  {
+   "id": "underline-double",
+   "name": "Double underline",
+   "keywords": "line under twice mark emphasis marker",
+   "group": "Arrows & marks",
+   "color": "#FF3B30",
+   "enter": "draw",
+   "size": [
+    560,
+    110
+   ]
+  },
+  {
+   "id": "highlight",
+   "name": "Highlighter",
+   "keywords": "highlight marker mark text emphasis yellow",
+   "group": "Arrows & marks",
+   "color": "#FFE14D",
+   "enter": "draw",
+   "size": [
+    560,
+    120
+   ]
+  },
+  {
+   "id": "box-hand",
+   "name": "Hand-drawn box",
+   "keywords": "box frame rectangle around mark scribble",
+   "group": "Arrows & marks",
+   "color": "#FF3B30",
+   "enter": "draw",
+   "size": [
+    560,
+    300
+   ]
+  },
+  {
+   "id": "strike",
+   "name": "Strike-through",
+   "keywords": "strike line through cross out wrong no mark",
+   "group": "Arrows & marks",
+   "color": "#FF3B30",
+   "enter": "draw",
+   "size": [
+    560,
+    80
+   ]
+  },
+  {
+   "id": "cross-out",
+   "name": "Cross out",
+   "keywords": "cross x wrong no mark scribble cancel",
+   "group": "Arrows & marks",
+   "color": "#FF3B30",
+   "enter": "draw",
+   "size": [
+    420,
+    240
+   ]
+  },
+  {
+   "id": "squiggle",
+   "name": "Squiggle",
+   "keywords": "wave wavy line under mark scribble",
+   "group": "Arrows & marks",
+   "color": "#FF3B30",
+   "enter": "draw",
+   "size": [
+    560,
+    80
+   ]
+  },
+  {
+   "id": "arrow-hand",
+   "name": "Hand-drawn arrow",
+   "keywords": "arrow point pointer this look here marker scribble",
+   "group": "Arrows & marks",
+   "color": "#FF3B30",
+   "enter": "draw",
+   "body": "<path d=\"M28 170 C 40 110, 84 66, 160 52\" fill=\"none\" stroke=\"{{c}}\" stroke-width=\"13\" stroke-linecap=\"round\" pathLength=\"1\" stroke-dasharray=\"1 1\" stroke-dashoffset=\"{{d}}\"/><path d=\"M128 30 L164 51 L138 84\" fill=\"none\" stroke=\"{{c}}\" stroke-width=\"13\" stroke-linecap=\"round\" stroke-linejoin=\"round\" opacity=\"{{f}}\"/>"
+  },
+  {
+   "id": "arrow-loop",
+   "name": "Loop arrow",
+   "keywords": "arrow loop curly point pointer this look here",
+   "group": "Arrows & marks",
+   "color": "#FFFFFF",
+   "enter": "draw",
+   "body": "<path d=\"M18 156 C 60 156, 92 134, 94 102 C 96 70, 58 64, 54 94 C 50 124, 100 134, 130 110 C 150 94, 160 80, 168 62\" fill=\"none\" stroke=\"#111111\" stroke-width=\"22\" stroke-linecap=\"round\" pathLength=\"1\" stroke-dasharray=\"1 1\" stroke-dashoffset=\"{{d}}\"/><path d=\"M18 156 C 60 156, 92 134, 94 102 C 96 70, 58 64, 54 94 C 50 124, 100 134, 130 110 C 150 94, 160 80, 168 62\" fill=\"none\" stroke=\"{{c}}\" stroke-width=\"11\" stroke-linecap=\"round\" pathLength=\"1\" stroke-dasharray=\"1 1\" stroke-dashoffset=\"{{d}}\"/><path d=\"M140 74 L168 60 L176 92\" fill=\"none\" stroke=\"#111111\" stroke-width=\"22\" stroke-linecap=\"round\" stroke-linejoin=\"round\" opacity=\"{{f}}\"/><path d=\"M140 74 L168 60 L176 92\" fill=\"none\" stroke=\"{{c}}\" stroke-width=\"11\" stroke-linecap=\"round\" stroke-linejoin=\"round\" opacity=\"{{f}}\"/>"
+  },
+  {
+   "id": "arrow-down",
+   "name": "Arrow down",
+   "keywords": "arrow down below link description point",
+   "group": "Arrows & marks",
+   "color": "#FFFFFF",
+   "enter": "draw",
+   "body": "<path d=\"M104 18 C 70 60, 134 96, 100 158\" fill=\"none\" stroke=\"#111111\" stroke-width=\"22\" stroke-linecap=\"round\" pathLength=\"1\" stroke-dasharray=\"1 1\" stroke-dashoffset=\"{{d}}\"/><path d=\"M104 18 C 70 60, 134 96, 100 158\" fill=\"none\" stroke=\"{{c}}\" stroke-width=\"11\" stroke-linecap=\"round\" pathLength=\"1\" stroke-dasharray=\"1 1\" stroke-dashoffset=\"{{d}}\"/><path d=\"M72 134 L100 168 L130 138\" fill=\"none\" stroke=\"#111111\" stroke-width=\"22\" stroke-linecap=\"round\" stroke-linejoin=\"round\" opacity=\"{{f}}\"/><path d=\"M72 134 L100 168 L130 138\" fill=\"none\" stroke=\"{{c}}\" stroke-width=\"11\" stroke-linecap=\"round\" stroke-linejoin=\"round\" opacity=\"{{f}}\"/>"
+  },
+  {
+   "id": "arrow-block",
+   "name": "Block arrow",
+   "keywords": "arrow right next point bold",
+   "group": "Arrows & marks",
+   "color": "#FFD23F",
+   "body": "<polygon points=\"16,76 112,76 112,36 186,100 112,164 112,124 16,124\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><path d=\"M26 86 H104\" stroke=\"#FFFFFF\" stroke-opacity=\"0.55\" stroke-width=\"7\" stroke-linecap=\"round\"/>"
+  },
+  {
+   "id": "tick",
+   "name": "Tick",
+   "keywords": "check done yes correct ok marker hand",
+   "group": "Arrows & marks",
+   "color": "#3DDC84",
+   "enter": "draw",
+   "body": "<path d=\"M34 106 C 50 120, 64 136, 78 154 C 102 106, 134 66, 172 38\" fill=\"none\" stroke=\"{{c}}\" stroke-width=\"20\" stroke-linecap=\"round\" stroke-linejoin=\"round\" pathLength=\"1\" stroke-dasharray=\"1 1\" stroke-dashoffset=\"{{d}}\"/>"
+  },
+  {
+   "id": "x-hand",
+   "name": "Hand-drawn X",
+   "keywords": "cross wrong no cancel marker x",
+   "group": "Arrows & marks",
+   "color": "#FF3B30",
+   "enter": "draw",
+   "body": "<path d=\"M44 42 C 80 84, 120 124, 158 160 M158 40 C 120 80, 84 120, 44 162\" fill=\"none\" stroke=\"{{c}}\" stroke-width=\"20\" stroke-linecap=\"round\" pathLength=\"1\" stroke-dasharray=\"1 1\" stroke-dashoffset=\"{{d}}\"/>"
+  },
+  {
+   "id": "emphasis",
+   "name": "Emphasis lines",
+   "keywords": "lines pop shock attention look action",
+   "group": "Arrows & marks",
+   "color": "#FFD23F",
+   "enter": "draw",
+   "body": "<path d=\"M74 70 L40 30 M104 54 L100 10 M58 102 L14 94 M126 146 L160 186 M96 162 L100 196 M142 118 L186 126\" fill=\"none\" stroke=\"#111111\" stroke-width=\"20\" stroke-linecap=\"round\" pathLength=\"1\" stroke-dasharray=\"1 1\" stroke-dashoffset=\"{{d}}\"/><path d=\"M74 70 L40 30 M104 54 L100 10 M58 102 L14 94 M126 146 L160 186 M96 162 L100 196 M142 118 L186 126\" fill=\"none\" stroke=\"{{c}}\" stroke-width=\"10\" stroke-linecap=\"round\" pathLength=\"1\" stroke-dasharray=\"1 1\" stroke-dashoffset=\"{{d}}\"/>"
+  },
+  {
+   "id": "question",
+   "name": "Question mark",
+   "keywords": "question what why ask hmm confused",
+   "group": "Arrows & marks",
+   "color": "#FFD23F",
+   "enter": "draw",
+   "body": "<path d=\"M62 70 C 60 28, 142 24, 142 70 C 142 100, 100 102, 100 134\" fill=\"none\" stroke=\"#111111\" stroke-width=\"30\" stroke-linecap=\"round\" pathLength=\"1\" stroke-dasharray=\"1 1\" stroke-dashoffset=\"{{d}}\"/><path d=\"M62 70 C 60 28, 142 24, 142 70 C 142 100, 100 102, 100 134\" fill=\"none\" stroke=\"{{c}}\" stroke-width=\"18\" stroke-linecap=\"round\" pathLength=\"1\" stroke-dasharray=\"1 1\" stroke-dashoffset=\"{{d}}\"/><circle cx=\"100\" cy=\"170\" r=\"13\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\" opacity=\"{{f}}\"/>"
+  },
+  {
+   "id": "star",
+   "name": "Star",
+   "keywords": "star rating favourite favorite best gold",
+   "group": "Shapes & bursts",
+   "color": "#FFC531",
+   "body": "<polygon points=\"100,16 122.3,73.3 183.7,76.8 136.1,115.7 151.7,175.2 100,142 48.3,175.2 63.9,115.7 16.3,76.8 77.7,73.3\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><ellipse cx=\"82\" cy=\"88\" rx=\"11\" ry=\"6\" fill=\"#FFFFFF\" opacity=\"0.6\" transform=\"rotate(-35 82 88)\"/>"
+  },
+  {
+   "id": "boom",
+   "name": "Boom",
+   "keywords": "boom bang pow explosion comic blast",
+   "group": "Shapes & bursts",
+   "color": "#FF7A1A",
+   "text": {
+    "value": "BOOM",
+    "size": 40,
+    "max": 100,
+    "x": 100,
+    "y": 101,
+    "fill": "#111111",
+    "turn": 0
+   },
+   "body": "<polygon points=\"100,8 118,44 150,18 148,58 192,52 162,88 196,118 156,124 172,170 128,148 112,192 92,152 54,186 58,140 10,150 38,112 6,78 48,72 30,30 76,46\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><polygon points=\"100,33.8 113,59.7 136,41 134.6,69.8 166.2,65.4 144.6,91.4 169.1,113 140.3,117.3 151.8,150.4 120.2,134.6 108.6,166.2 94.2,137.4 66.9,161.9 69.8,128.8 35.2,136 55.4,108.6 32.3,84.2 62.6,79.8 49.6,49.6 82.7,61.1\" fill=\"#FFE14D\"/>"
+  },
+  {
+   "id": "starburst",
+   "name": "Starburst",
+   "keywords": "burst star spiky flash price deal",
+   "group": "Shapes & bursts",
+   "color": "#FF3B5C",
+   "text": {
+    "value": "!",
+    "size": 92,
+    "max": 120,
+    "x": 100,
+    "y": 104,
+    "fill": "#FFFFFF",
+    "turn": 0
+   },
+   "body": "<polygon points=\"100,4 111.2633,28.8864 129.6656,8.6986 132.6873,35.8475 156.4274,22.3344 150.9117,49.0883 177.6656,43.5726 164.1525,67.3127 191.3014,70.3344 171.1136,88.7367 196,100 171.1136,111.2633 191.3014,129.6656 164.1525,132.6873 177.6656,156.4274 150.9117,150.9117 156.4274,177.6656 132.6873,164.1525 129.6656,191.3014 111.2633,171.1136 100,196 88.7367,171.1136 70.3344,191.3014 67.3127,164.1525 43.5726,177.6656 49.0883,150.9117 22.3344,156.4274 35.8475,132.6873 8.6986,129.6656 28.8864,111.2633 4,100 28.8864,88.7367 8.6986,70.3344 35.8475,67.3127 22.3344,43.5726 49.0883,49.0883 43.5726,22.3344 67.3127,35.8475 70.3344,8.6986 88.7367,28.8864\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/>"
+  },
+  {
+   "id": "twinkles",
+   "name": "Twinkles",
+   "keywords": "sparkle sparkles shine magic stars clean new",
+   "group": "Shapes & bursts",
+   "color": "#FFFFFF",
+   "body": "<path d=\"M72 54C77.22 92.86 91.14 106.78 130 112C91.14 117.22 77.22 131.14 72 170C66.78 131.14 52.86 117.22 14 112C52.86 106.78 66.78 92.86 72 54Z\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"5\" stroke-linejoin=\"round\"/><path d=\"M150 22C152.88 43.44 160.56 51.12 182 54C160.56 56.88 152.88 64.56 150 86C147.12 64.56 139.44 56.88 118 54C139.44 51.12 147.12 43.44 150 22Z\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"5\" stroke-linejoin=\"round\"/><path d=\"M150 130C151.98 144.74 157.26 150.02 172 152C157.26 153.98 151.98 159.26 150 174C148.02 159.26 142.74 153.98 128 152C142.74 150.02 148.02 144.74 150 130Z\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"5\" stroke-linejoin=\"round\"/>"
+  },
+  {
+   "id": "lightning",
+   "name": "Lightning bolt",
+   "keywords": "lightning fast power energy zap flash",
+   "group": "Shapes & bursts",
+   "color": "#FFD23F",
+   "body": "<polygon points=\"122,8 38,116 92,116 72,194 166,78 110,78 136,8\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><path d=\"M112 26 L62 98\" stroke=\"#FFFFFF\" stroke-opacity=\"0.6\" stroke-width=\"7\" stroke-linecap=\"round\"/>"
+  },
+  {
+   "id": "cross",
+   "name": "Cross",
+   "keywords": "no wrong cancel x stop",
+   "group": "Shapes & bursts",
+   "color": "#FF3B30",
+   "body": "<circle cx=\"100\" cy=\"100\" r=\"84\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><path d=\"M68 68 L132 132 M132 68 L68 132\" fill=\"none\" stroke=\"#FFFFFF\" stroke-width=\"20\" stroke-linecap=\"round\" pathLength=\"1\" stroke-dasharray=\"1 1\" stroke-dashoffset=\"{{d}}\"/>"
+  },
+  {
+   "id": "blob",
+   "name": "Blob",
+   "keywords": "blob shape organic backdrop spot",
+   "group": "Shapes & bursts",
+   "color": "#7C5CFF",
+   "body": "<path d=\"M100 18 C 150 14, 190 50, 184 104 C 178 158, 136 190, 92 184 C 44 178, 12 140, 18 92 C 24 48, 56 22, 100 18 Z\" fill=\"{{c}}\"/>"
+  },
+  {
+   "id": "confetti",
+   "name": "Confetti",
+   "keywords": "confetti celebrate party congrats hooray",
+   "group": "Shapes & bursts",
+   "body": "<rect x=\"30\" y=\"40\" width=\"24\" height=\"11\" rx=\"2\" fill=\"#FF3B5C\" transform=\"rotate(30 42 45)\"/><circle cx=\"150\" cy=\"40\" r=\"9\" fill=\"#FFD23F\"/><rect x=\"118\" y=\"88\" width=\"26\" height=\"11\" rx=\"2\" fill=\"#3DDC84\" transform=\"rotate(-40 131 93)\"/><circle cx=\"58\" cy=\"122\" r=\"8\" fill=\"#4DA3FF\"/><rect x=\"146\" y=\"146\" width=\"22\" height=\"10\" rx=\"2\" fill=\"#FF8A00\" transform=\"rotate(60 157 151)\"/><circle cx=\"100\" cy=\"172\" r=\"7\" fill=\"#FF3B5C\"/><path d=\"M70 72 q 8 -14 16 0 t 16 0\" fill=\"none\" stroke=\"#7C5CFF\" stroke-width=\"7\" stroke-linecap=\"round\"/><rect x=\"28\" y=\"160\" width=\"20\" height=\"9\" rx=\"2\" fill=\"#FFD23F\" transform=\"rotate(-20 38 164)\"/><circle cx=\"178\" cy=\"104\" r=\"7\" fill=\"#3DDC84\"/><rect x=\"92\" y=\"22\" width=\"20\" height=\"9\" rx=\"2\" fill=\"#4DA3FF\" transform=\"rotate(15 102 26)\"/><path d=\"M128 178 q 6 -12 12 0 t 12 0\" fill=\"none\" stroke=\"#FF3B5C\" stroke-width=\"6\" stroke-linecap=\"round\"/>"
+  },
+  {
+   "id": "speech",
+   "name": "Talk bubble",
+   "keywords": "speech bubble talk say hi hello chat quote",
+   "group": "Bubbles",
+   "color": "#FFFFFF",
+   "text": {
+    "value": "Hi!",
+    "size": 52,
+    "max": 140,
+    "x": 100,
+    "y": 92,
+    "fill": "#111111",
+    "turn": 0
+   },
+   "body": "<path d=\"M100 26 C 154 26, 188 54, 188 92 C 188 130, 154 158, 100 158 C 88 158, 76 156, 66 153 L 30 180 L 40 142 C 22 129, 12 112, 12 92 C 12 54, 46 26, 100 26 Z\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/>"
+  },
+  {
+   "id": "thought",
+   "name": "Thought bubble",
+   "keywords": "think thought hmm idea wonder dream",
+   "group": "Bubbles",
+   "color": "#FFFFFF",
+   "text": {
+    "value": "Hmm",
+    "size": 42,
+    "max": 116,
+    "x": 104,
+    "y": 92,
+    "fill": "#111111",
+    "turn": 0
+   },
+   "body": "<circle cx=\"26\" cy=\"186\" r=\"7\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"5\" stroke-linejoin=\"round\"/><circle cx=\"46\" cy=\"164\" r=\"11\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"5\" stroke-linejoin=\"round\"/><path d=\"M62 142 C 30 144, 14 118, 30 98 C 14 76, 34 46, 62 54 C 70 28, 112 22, 126 44 C 150 30, 186 50, 176 78 C 196 96, 184 134, 154 132 C 148 152, 112 158, 100 142 C 88 156, 66 154, 62 142 Z\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/>"
+  },
+  {
+   "id": "shout",
+   "name": "Shout bubble",
+   "keywords": "shout yell omg wow comic exclaim loud",
+   "group": "Bubbles",
+   "color": "#FFE14D",
+   "text": {
+    "value": "OMG",
+    "size": 44,
+    "max": 108,
+    "x": 100,
+    "y": 94,
+    "fill": "#111111",
+    "turn": 0
+   },
+   "body": "<polygon points=\"20,60 46,52 50,22 80,44 104,14 120,46 156,24 154,58 190,64 164,90 192,118 156,122 160,156 124,140 112,168 92,142 40,188 58,136 18,140 36,104 8,84\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/>"
+  },
+  {
+   "id": "tip",
+   "name": "Tip box",
+   "keywords": "tip callout note box hint pro advice",
+   "group": "Bubbles",
+   "color": "#1C1C1F",
+   "text": {
+    "value": "Pro tip",
+    "size": 38,
+    "max": 150,
+    "x": 100,
+    "y": 86,
+    "fill": "#FFFFFF",
+    "turn": 0
+   },
+   "body": "<path d=\"M24 34 H176 A14 14 0 0 1 190 48 V124 A14 14 0 0 1 176 138 H72 L40 174 L46 138 H24 A14 14 0 0 1 10 124 V48 A14 14 0 0 1 24 34 Z\" fill=\"{{c}}\" stroke=\"#FFFFFF\" stroke-width=\"5\" stroke-linejoin=\"round\"/>"
+  },
+  {
+   "id": "chat",
+   "name": "Chat",
+   "keywords": "chat message messages text dm conversation typing",
+   "group": "Bubbles",
+   "color": "#2F80FF",
+   "body": "<path d=\"M44 34 H112 A30 30 0 0 1 112 94 H52 L28 110 L32 88 A30 30 0 0 1 44 34 Z\" fill=\"#E9E9EB\" stroke=\"#111111\" stroke-width=\"5\" stroke-linejoin=\"round\"/><circle cx=\"56\" cy=\"64\" r=\"7\" fill=\"#8E8E93\"/><circle cx=\"78\" cy=\"64\" r=\"7\" fill=\"#8E8E93\"/><circle cx=\"100\" cy=\"64\" r=\"7\" fill=\"#8E8E93\"/><path d=\"M96 104 H156 A30 30 0 0 1 168 162 L172 180 L150 164 H96 A30 30 0 0 1 96 104 Z\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"5\" stroke-linejoin=\"round\"/><path d=\"M92 124 H146 M92 144 H128\" stroke=\"#FFFFFF\" stroke-width=\"8\" stroke-linecap=\"round\"/>"
+  },
+  {
+   "id": "sale",
+   "name": "Sale tag",
+   "keywords": "sale price discount deal offer tag shop",
+   "group": "Badges",
+   "color": "#FF3B30",
+   "text": {
+    "value": "SALE",
+    "size": 44,
+    "max": 90,
+    "x": 82,
+    "y": 101,
+    "fill": "#FFFFFF",
+    "turn": -6
+   },
+   "body": "<g transform=\"rotate(-6 100 100)\"><path d=\"M30 52 H148 L186 100 L148 148 H30 A14 14 0 0 1 16 134 V66 A14 14 0 0 1 30 52 Z\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><circle cx=\"154\" cy=\"100\" r=\"9\" fill=\"#FFFFFF\" stroke=\"#111111\" stroke-width=\"4\" stroke-linejoin=\"round\"/></g>"
+  },
+  {
+   "id": "hot",
+   "name": "Hot badge",
+   "keywords": "hot trending popular deal flame",
+   "group": "Badges",
+   "color": "#FF6A00",
+   "text": {
+    "value": "HOT",
+    "size": 46,
+    "max": 96,
+    "x": 118,
+    "y": 101,
+    "fill": "#FFFFFF",
+    "turn": 0
+   },
+   "body": "<rect x=\"12\" y=\"58\" width=\"176\" height=\"84\" rx=\"42\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><path d=\"M48 72 C 66 88, 72 102, 62 118 C 58 126, 40 126, 36 116 C 32 104, 42 98, 44 88 C 48 94, 50 96, 52 92 C 54 86, 52 78, 48 72 Z\" fill=\"#FFE14D\" stroke=\"#111111\" stroke-width=\"4\" stroke-linejoin=\"round\"/>"
+  },
+  {
+   "id": "free",
+   "name": "Free badge",
+   "keywords": "free gift giveaway offer deal",
+   "group": "Badges",
+   "color": "#3DDC84",
+   "text": {
+    "value": "FREE",
+    "size": 44,
+    "max": 128,
+    "x": 100,
+    "y": 101,
+    "fill": "#111111",
+    "turn": 0
+   },
+   "body": "<polygon points=\"100,4 111.2633,28.8864 129.6656,8.6986 132.6873,35.8475 156.4274,22.3344 150.9117,49.0883 177.6656,43.5726 164.1525,67.3127 191.3014,70.3344 171.1136,88.7367 196,100 171.1136,111.2633 191.3014,129.6656 164.1525,132.6873 177.6656,156.4274 150.9117,150.9117 156.4274,177.6656 132.6873,164.1525 129.6656,191.3014 111.2633,171.1136 100,196 88.7367,171.1136 70.3344,191.3014 67.3127,164.1525 43.5726,177.6656 49.0883,150.9117 22.3344,156.4274 35.8475,132.6873 8.6986,129.6656 28.8864,111.2633 4,100 28.8864,88.7367 8.6986,70.3344 35.8475,67.3127 22.3344,43.5726 49.0883,49.0883 43.5726,22.3344 67.3127,35.8475 70.3344,8.6986 88.7367,28.8864\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/>"
+  },
+  {
+   "id": "live",
+   "name": "Live badge",
+   "keywords": "live stream streaming now on air broadcast",
+   "group": "Badges",
+   "color": "#FF2D55",
+   "text": {
+    "value": "LIVE",
+    "size": 44,
+    "max": 108,
+    "x": 116,
+    "y": 101,
+    "fill": "#FFFFFF",
+    "turn": 0
+   },
+   "body": "<rect x=\"12\" y=\"62\" width=\"176\" height=\"76\" rx=\"16\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><circle cx=\"46\" cy=\"100\" r=\"11\" fill=\"#FFFFFF\"/>"
+  },
+  {
+   "id": "seal",
+   "name": "Discount seal",
+   "keywords": "seal discount percent off deal sale offer stamp",
+   "group": "Badges",
+   "color": "#FFD23F",
+   "text": {
+    "value": "-50%",
+    "size": 50,
+    "max": 104,
+    "x": 100,
+    "y": 101,
+    "fill": "#111111",
+    "turn": 0
+   },
+   "body": "<polygon points=\"100,6 110.7031,18.7015 124.329,9.203 131.38,24.2419 147,18.5936 149.9184,34.945 166.468,33.532 165.055,50.0816 181.4064,53 175.7581,68.62 190.797,75.671 181.2985,89.2969 194,100 181.2985,110.7031 190.797,124.329 175.7581,131.38 181.4064,147 165.055,149.9184 166.468,166.468 149.9184,165.055 147,181.4064 131.38,175.7581 124.329,190.797 110.7031,181.2985 100,194 89.2969,181.2985 75.671,190.797 68.62,175.7581 53,181.4064 50.0816,165.055 33.532,166.468 34.945,149.9184 18.5936,147 24.2419,131.38 9.203,124.329 18.7015,110.7031 6,100 18.7015,89.2969 9.203,75.671 24.2419,68.62 18.5936,53 34.945,50.0816 33.532,33.532 50.0816,34.945 53,18.5936 68.62,24.2419 75.671,9.203 89.2969,18.7015\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><circle cx=\"100\" cy=\"100\" r=\"66\" fill=\"none\" stroke=\"#111111\" stroke-width=\"3\" stroke-dasharray=\"7 7\"/>"
+  },
+  {
+   "id": "ribbon",
+   "name": "Ribbon",
+   "keywords": "ribbon banner best top pick award winner label",
+   "group": "Badges",
+   "color": "#7C5CFF",
+   "text": {
+    "value": "BEST",
+    "size": 40,
+    "max": 124,
+    "x": 100,
+    "y": 97,
+    "fill": "#FFFFFF",
+    "turn": 0
+   },
+   "body": "<polygon points=\"8,88 48,88 48,144 8,144 24,116\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><polygon points=\"192,88 152,88 152,144 192,144 176,116\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><polygon points=\"8,88 48,88 48,144 8,144 24,116\" fill=\"#000000\" opacity=\"0.28\"/><polygon points=\"192,88 152,88 152,144 192,144 176,116\" fill=\"#000000\" opacity=\"0.28\"/><rect x=\"30\" y=\"64\" width=\"140\" height=\"64\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/>"
+  },
+  {
+   "id": "before",
+   "name": "Before label",
+   "keywords": "before after comparison then old label tag",
+   "group": "Badges",
+   "color": "#FFFFFF",
+   "text": {
+    "value": "BEFORE",
+    "size": 40,
+    "max": 156,
+    "x": 100,
+    "y": 101,
+    "fill": "#111111",
+    "turn": 0
+   },
+   "body": "<rect x=\"10\" y=\"64\" width=\"180\" height=\"72\" rx=\"12\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/>"
+  },
+  {
+   "id": "after",
+   "name": "After label",
+   "keywords": "after before comparison now new result label tag",
+   "group": "Badges",
+   "color": "#3DDC84",
+   "text": {
+    "value": "AFTER",
+    "size": 40,
+    "max": 156,
+    "x": 100,
+    "y": 101,
+    "fill": "#111111",
+    "turn": 0
+   },
+   "body": "<rect x=\"10\" y=\"64\" width=\"180\" height=\"72\" rx=\"12\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/>"
+  },
+  {
+   "id": "soon",
+   "name": "Coming soon",
+   "keywords": "soon coming tape label teaser upcoming",
+   "group": "Badges",
+   "color": "#FFE14D",
+   "text": {
+    "value": "SOON",
+    "size": 46,
+    "max": 160,
+    "x": 100,
+    "y": 103,
+    "fill": "#111111",
+    "turn": -4
+   },
+   "body": "<g transform=\"rotate(-4 100 100)\"><polygon points=\"6,66 194,60 190,82 196,104 192,126 194,140 8,146 12,124 6,104 12,84\" fill=\"{{c}}\"/></g>"
+  },
+  {
+   "id": "like",
+   "name": "Like",
+   "keywords": "like thumbs up approve good social",
+   "group": "Social",
+   "color": "#2F80FF",
+   "body": "<circle cx=\"100\" cy=\"100\" r=\"86\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><path d=\"M58 96 H80 V150 H58 Z\" fill=\"#FFFFFF\" stroke=\"#FFFFFF\" stroke-width=\"5\" stroke-linejoin=\"round\"/><path d=\"M90 150 V96 L112 52 C 117 43, 133 46, 131 61 L 127 84 H150 C 161 84, 167 95, 163 105 L 153 141 C 151 147, 145 150, 139 150 Z\" fill=\"#FFFFFF\" stroke=\"#FFFFFF\" stroke-width=\"5\" stroke-linejoin=\"round\"/>"
+  },
+  {
+   "id": "love",
+   "name": "Love",
+   "keywords": "love heart like favourite favorite social",
+   "group": "Social",
+   "color": "#FF3B5C",
+   "body": "<circle cx=\"100\" cy=\"100\" r=\"86\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><path d=\"M100 150 L 62 112 C 48 98, 56 70, 78 70 C 88 70, 96 76, 100 84 C 104 76, 112 70, 122 70 C 144 70, 152 98, 138 112 Z\" fill=\"#FFFFFF\"/>"
+  },
+  {
+   "id": "bell",
+   "name": "Bell",
+   "keywords": "bell notification notify alert subscribe social",
+   "group": "Social",
+   "color": "#FFD23F",
+   "body": "<circle cx=\"100\" cy=\"160\" r=\"15\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><path d=\"M100 26 C 138 26, 150 56, 150 92 V124 L168 148 H32 L50 124 V92 C 50 56, 62 26, 100 26 Z\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><path d=\"M72 56 C 66 66, 64 78, 64 92\" fill=\"none\" stroke=\"#FFFFFF\" stroke-opacity=\"0.65\" stroke-width=\"8\" stroke-linecap=\"round\"/><circle cx=\"152\" cy=\"44\" r=\"17\" fill=\"#FF3B30\" stroke=\"#111111\" stroke-width=\"5\" stroke-linejoin=\"round\"/>"
+  },
+  {
+   "id": "play",
+   "name": "Play button",
+   "keywords": "play video watch start button social",
+   "group": "Social",
+   "color": "#FF3B5C",
+   "body": "<circle cx=\"100\" cy=\"100\" r=\"86\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><polygon points=\"82,62 82,138 144,100\" fill=\"#FFFFFF\" stroke=\"#FFFFFF\" stroke-width=\"10\" stroke-linejoin=\"round\"/>"
+  },
+  {
+   "id": "comment",
+   "name": "Comment",
+   "keywords": "comment reply message talk social",
+   "group": "Social",
+   "color": "#FFFFFF",
+   "body": "<path d=\"M100 28 C 154 28, 186 58, 186 96 C 186 134, 154 162, 100 162 C 86 162, 74 160, 62 156 L 24 178 L 36 140 C 20 128, 14 112, 14 96 C 14 58, 46 28, 100 28 Z\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><path d=\"M58 82 H142 M58 110 H118\" stroke=\"#111111\" stroke-width=\"11\" stroke-linecap=\"round\"/>"
+  },
+  {
+   "id": "share",
+   "name": "Share",
+   "keywords": "share send forward repost social",
+   "group": "Social",
+   "color": "#3DDC84",
+   "body": "<path d=\"M110 36 L186 98 L110 160 V122 C 68 120, 40 136, 16 170 C 22 114, 50 78, 110 72 Z\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/>"
+  },
+  {
+   "id": "save",
+   "name": "Save",
+   "keywords": "save bookmark keep later social",
+   "group": "Social",
+   "color": "#FFD23F",
+   "body": "<path d=\"M56 22 H144 A10 10 0 0 1 154 32 V180 L100 142 L46 180 V32 A10 10 0 0 1 56 22 Z\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/>"
+  },
+  {
+   "id": "follow",
+   "name": "Follow",
+   "keywords": "follow add friend person user plus social",
+   "group": "Social",
+   "color": "#7C5CFF",
+   "body": "<circle cx=\"100\" cy=\"100\" r=\"86\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><circle cx=\"86\" cy=\"80\" r=\"22\" fill=\"#FFFFFF\"/><path d=\"M46 146 C 46 118, 64 106, 86 106 C 108 106, 126 118, 126 146 Z\" fill=\"#FFFFFF\"/><path d=\"M152 70 V110 M132 90 H172\" stroke=\"#FFFFFF\" stroke-width=\"12\" stroke-linecap=\"round\"/>"
+  },
+  {
+   "id": "views",
+   "name": "Views",
+   "keywords": "views eye watch look seen social",
+   "group": "Social",
+   "color": "#2F80FF",
+   "body": "<path d=\"M12 100 C 44 48, 156 48, 188 100 C 156 152, 44 152, 12 100 Z\" fill=\"#FFFFFF\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/><circle cx=\"100\" cy=\"100\" r=\"34\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"5\" stroke-linejoin=\"round\"/><circle cx=\"100\" cy=\"100\" r=\"14\" fill=\"#111111\"/><circle cx=\"111\" cy=\"89\" r=\"6\" fill=\"#FFFFFF\"/>"
+  },
+  {
+   "id": "cursor",
+   "name": "Click",
+   "keywords": "click cursor pointer mouse tap press",
+   "group": "Social",
+   "color": "#FFFFFF",
+   "body": "<path d=\"M48 22 L36 6 M34 44 L14 42 M66 16 L72 -2\" stroke=\"#111111\" stroke-width=\"7\" stroke-linecap=\"round\" transform=\"translate(0 6)\"/><path d=\"M62 34 L62 164 L94 134 L116 182 L140 172 L118 126 L162 126 Z\" fill=\"{{c}}\" stroke=\"#111111\" stroke-width=\"6\" stroke-linejoin=\"round\"/>"
+  }
+ ],
+ "emoji": [
+  [
+   "🔥",
+   "fire",
+   "hot lit flame trending"
+  ],
+  [
+   "😂",
+   "laughing",
+   "lol funny joy tears haha"
+  ],
+  [
+   "🤣",
+   "rolling laughing",
+   "lol funny rofl haha"
+  ],
+  [
+   "😍",
+   "heart eyes",
+   "love crush adore"
+  ],
+  [
+   "🥰",
+   "smiling hearts",
+   "love cute adore"
+  ],
+  [
+   "😎",
+   "cool",
+   "sunglasses chill smooth"
+  ],
+  [
+   "🤔",
+   "thinking",
+   "hmm wonder question"
+  ],
+  [
+   "🤯",
+   "mind blown",
+   "wow shocked explode amazing"
+  ],
+  [
+   "😱",
+   "screaming",
+   "shock scared omg wow"
+  ],
+  [
+   "😮",
+   "surprised",
+   "wow omg open mouth"
+  ],
+  [
+   "😭",
+   "crying",
+   "sad tears sob"
+  ],
+  [
+   "😢",
+   "sad",
+   "tear cry unhappy"
+  ],
+  [
+   "😅",
+   "sweat smile",
+   "phew nervous relief"
+  ],
+  [
+   "😊",
+   "smile",
+   "happy blush glad"
+  ],
+  [
+   "😀",
+   "grin",
+   "happy smile face"
+  ],
+  [
+   "😉",
+   "wink",
+   "flirt joke"
+  ],
+  [
+   "🙃",
+   "upside down",
+   "silly irony"
+  ],
+  [
+   "😴",
+   "sleeping",
+   "tired zzz bored"
+  ],
+  [
+   "🥳",
+   "party face",
+   "celebrate birthday hooray"
+  ],
+  [
+   "🤩",
+   "star struck",
+   "wow amazing excited"
+  ],
+  [
+   "😡",
+   "angry",
+   "mad rage furious"
+  ],
+  [
+   "🤬",
+   "cursing",
+   "angry swear mad"
+  ],
+  [
+   "🤫",
+   "shush",
+   "quiet secret silence"
+  ],
+  [
+   "🫡",
+   "salute",
+   "respect yes sir"
+  ],
+  [
+   "🥲",
+   "smile tear",
+   "bittersweet touched"
+  ],
+  [
+   "😬",
+   "grimace",
+   "awkward oops yikes"
+  ],
+  [
+   "🙄",
+   "eye roll",
+   "whatever annoyed bored"
+  ],
+  [
+   "🤡",
+   "clown",
+   "silly joke fool"
+  ],
+  [
+   "💀",
+   "skull",
+   "dead lol dying"
+  ],
+  [
+   "👻",
+   "ghost",
+   "boo spooky halloween"
+  ],
+  [
+   "👽",
+   "alien",
+   "ufo space"
+  ],
+  [
+   "🤖",
+   "robot",
+   "ai bot machine tech"
+  ],
+  [
+   "💩",
+   "poop",
+   "funny bad"
+  ],
+  [
+   "👍",
+   "thumbs up",
+   "like yes ok good approve"
+  ],
+  [
+   "👎",
+   "thumbs down",
+   "dislike no bad"
+  ],
+  [
+   "👏",
+   "clap",
+   "applause bravo congrats"
+  ],
+  [
+   "🙌",
+   "raised hands",
+   "hooray celebrate praise"
+  ],
+  [
+   "🙏",
+   "pray",
+   "please thanks hope"
+  ],
+  [
+   "💪",
+   "muscle",
+   "strong power gym flex"
+  ],
+  [
+   "👀",
+   "eyes",
+   "look watch see"
+  ],
+  [
+   "👋",
+   "wave",
+   "hello hi bye"
+  ],
+  [
+   "👉",
+   "point right",
+   "this here next"
+  ],
+  [
+   "👈",
+   "point left",
+   "this here back"
+  ],
+  [
+   "👆",
+   "point up",
+   "above this"
+  ],
+  [
+   "👇",
+   "point down",
+   "below this subscribe"
+  ],
+  [
+   "✌️",
+   "peace",
+   "victory two"
+  ],
+  [
+   "🤞",
+   "fingers crossed",
+   "luck hope"
+  ],
+  [
+   "🤝",
+   "handshake",
+   "deal agree partner"
+  ],
+  [
+   "✍️",
+   "writing",
+   "note write"
+  ],
+  [
+   "🧠",
+   "brain",
+   "smart think idea"
+  ],
+  [
+   "❤️",
+   "red heart",
+   "love like"
+  ],
+  [
+   "💔",
+   "broken heart",
+   "sad breakup"
+  ],
+  [
+   "💖",
+   "sparkling heart",
+   "love cute"
+  ],
+  [
+   "💯",
+   "hundred",
+   "perfect score 100 keep it real"
+  ],
+  [
+   "✨",
+   "sparkles",
+   "magic shine new clean"
+  ],
+  [
+   "⭐",
+   "star",
+   "favourite favorite rating"
+  ],
+  [
+   "🌟",
+   "glowing star",
+   "shine special"
+  ],
+  [
+   "⚡",
+   "lightning",
+   "fast power energy zap"
+  ],
+  [
+   "💥",
+   "boom",
+   "explosion bang collision"
+  ],
+  [
+   "💫",
+   "dizzy",
+   "stars magic"
+  ],
+  [
+   "💬",
+   "speech bubble",
+   "chat talk comment"
+  ],
+  [
+   "💭",
+   "thought bubble",
+   "think idea"
+  ],
+  [
+   "💡",
+   "light bulb",
+   "idea tip smart"
+  ],
+  [
+   "❓",
+   "question",
+   "what ask help"
+  ],
+  [
+   "❗",
+   "exclamation",
+   "important alert warning"
+  ],
+  [
+   "⚠️",
+   "warning",
+   "caution alert danger"
+  ],
+  [
+   "✅",
+   "check",
+   "done yes correct tick ok"
+  ],
+  [
+   "❌",
+   "cross",
+   "no wrong cancel x"
+  ],
+  [
+   "🚫",
+   "prohibited",
+   "no forbidden stop"
+  ],
+  [
+   "🛑",
+   "stop",
+   "halt sign"
+  ],
+  [
+   "🎉",
+   "party popper",
+   "celebrate congrats tada hooray"
+  ],
+  [
+   "🎊",
+   "confetti",
+   "celebrate party"
+  ],
+  [
+   "🎁",
+   "gift",
+   "present giveaway"
+  ],
+  [
+   "🏆",
+   "trophy",
+   "win winner champion award"
+  ],
+  [
+   "🥇",
+   "gold medal",
+   "first winner"
+  ],
+  [
+   "🎯",
+   "target",
+   "goal bullseye aim"
+  ],
+  [
+   "🚀",
+   "rocket",
+   "launch fast ship space"
+  ],
+  [
+   "📈",
+   "chart up",
+   "growth increase stonks"
+  ],
+  [
+   "📉",
+   "chart down",
+   "decrease loss"
+  ],
+  [
+   "💰",
+   "money bag",
+   "cash rich dollar"
+  ],
+  [
+   "💸",
+   "money flying",
+   "spend cash"
+  ],
+  [
+   "💎",
+   "gem",
+   "diamond value"
+  ],
+  [
+   "⏰",
+   "alarm clock",
+   "time wake deadline"
+  ],
+  [
+   "⏳",
+   "hourglass",
+   "time wait loading"
+  ],
+  [
+   "📌",
+   "pin",
+   "pinned important"
+  ],
+  [
+   "📍",
+   "location",
+   "place map here"
+  ],
+  [
+   "🔔",
+   "bell",
+   "notification subscribe alert"
+  ],
+  [
+   "🔒",
+   "lock",
+   "secure private"
+  ],
+  [
+   "🔑",
+   "key",
+   "access unlock"
+  ],
+  [
+   "🛠️",
+   "tools",
+   "build fix repair"
+  ],
+  [
+   "⚙️",
+   "gear",
+   "settings config"
+  ],
+  [
+   "💻",
+   "laptop",
+   "computer code work"
+  ],
+  [
+   "📱",
+   "phone",
+   "mobile app"
+  ],
+  [
+   "⌨️",
+   "keyboard",
+   "type code"
+  ],
+  [
+   "🎥",
+   "movie camera",
+   "film video record"
+  ],
+  [
+   "📸",
+   "camera flash",
+   "photo picture"
+  ],
+  [
+   "🎬",
+   "clapper",
+   "action film scene cut"
+  ],
+  [
+   "🎤",
+   "microphone",
+   "sing talk podcast"
+  ],
+  [
+   "🎧",
+   "headphones",
+   "music listen audio"
+  ],
+  [
+   "🎵",
+   "music note",
+   "song melody"
+  ],
+  [
+   "🎮",
+   "game",
+   "controller play gaming"
+  ],
+  [
+   "📚",
+   "books",
+   "learn study read"
+  ],
+  [
+   "📝",
+   "memo",
+   "notes write list"
+  ],
+  [
+   "🔍",
+   "magnifier",
+   "search find zoom look"
+  ],
+  [
+   "🔗",
+   "link",
+   "chain url"
+  ],
+  [
+   "📦",
+   "package",
+   "box ship delivery"
+  ],
+  [
+   "🐛",
+   "bug",
+   "error issue insect"
+  ],
+  [
+   "☕",
+   "coffee",
+   "drink morning break"
+  ],
+  [
+   "🍕",
+   "pizza",
+   "food lunch"
+  ],
+  [
+   "🍔",
+   "burger",
+   "food lunch"
+  ],
+  [
+   "🍿",
+   "popcorn",
+   "movie watch snack"
+  ],
+  [
+   "🍻",
+   "cheers",
+   "beer drinks toast"
+  ],
+  [
+   "🎂",
+   "cake",
+   "birthday celebrate"
+  ],
+  [
+   "🌈",
+   "rainbow",
+   "pride colours colors"
+  ],
+  [
+   "☀️",
+   "sun",
+   "sunny summer weather"
+  ],
+  [
+   "🌙",
+   "moon",
+   "night sleep"
+  ],
+  [
+   "❄️",
+   "snowflake",
+   "cold winter"
+  ],
+  [
+   "🌊",
+   "wave water",
+   "ocean sea surf"
+  ],
+  [
+   "🌍",
+   "earth",
+   "world globe planet"
+  ],
+  [
+   "🌸",
+   "blossom",
+   "flower spring"
+  ],
+  [
+   "🌵",
+   "cactus",
+   "desert plant"
+  ],
+  [
+   "🐶",
+   "dog",
+   "puppy pet"
+  ],
+  [
+   "🐱",
+   "cat",
+   "kitten pet"
+  ],
+  [
+   "🦄",
+   "unicorn",
+   "magic rare"
+  ],
+  [
+   "🐐",
+   "goat",
+   "greatest best"
+  ],
+  [
+   "🦋",
+   "butterfly",
+   "change pretty"
+  ],
+  [
+   "✈️",
+   "plane",
+   "travel flight trip"
+  ],
+  [
+   "🚗",
+   "car",
+   "drive road"
+  ],
+  [
+   "🏁",
+   "finish flag",
+   "race end done"
+  ],
+  [
+   "➡️",
+   "arrow right",
+   "next forward"
+  ],
+  [
+   "⬅️",
+   "arrow left",
+   "back previous"
+  ],
+  [
+   "⬆️",
+   "arrow up",
+   "up above"
+  ],
+  [
+   "⬇️",
+   "arrow down",
+   "down below"
+  ],
+  [
+   "🔄",
+   "repeat",
+   "refresh loop again"
+  ],
+  [
+   "🆕",
+   "new",
+   "fresh latest"
+  ],
+  [
+   "🆒",
+   "cool button",
+   "cool"
+  ],
+  [
+   "🔴",
+   "red circle",
+   "record live dot"
+  ],
+  [
+   "🟢",
+   "green circle",
+   "go online dot"
+  ]
+ ]
+}

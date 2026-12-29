@@ -1,0 +1,138 @@
+[
+ {
+  "file": "music.wav",
+  "arguments": [
+   "-f",
+   "lavfi",
+   "-i",
+   "aevalsrc=exprs='0.22*sin(2*PI*220*t)+0.12*sin(2*PI*330*t)|0.22*sin(2*PI*220*t)+0.12*sin(2*PI*440*t)':channel_layout=stereo:s=48000:d=10",
+   "-c:a",
+   "pcm_s16le"
+  ]
+ },
+ {
+  "file": "speech.wav",
+  "arguments": [
+   "-f",
+   "lavfi",
+   "-i",
+   "aevalsrc=exprs='0.35*sin(2*PI*180*t)*between(mod(t\\,3)\\,0.5\\,1.9)*(0.7+0.3*sin(2*PI*4*t))':channel_layout=mono:s=48000:d=10",
+   "-c:a",
+   "pcm_s16le"
+  ]
+ },
+ {
+  "file": "sweep.wav",
+  "arguments": [
+   "-f",
+   "lavfi",
+   "-i",
+   "aevalsrc=exprs='0.3*sin(2*PI*(60*t+440*t*t))':channel_layout=mono:s=48000:d=10",
+   "-c:a",
+   "pcm_s16le"
+  ]
+ },
+ {
+  "file": "loud.wav",
+  "arguments": [
+   "-f",
+   "lavfi",
+   "-i",
+   "aevalsrc=exprs='0.95*sin(2*PI*100*t)+0.3*sin(2*PI*1500*t)*between(mod(t\\,1)\\,0\\,0.1)':channel_layout=mono:s=48000:d=10",
+   "-c:a",
+   "pcm_s16le"
+  ]
+ },
+ {
+  "file": "ticks.wav",
+  "arguments": [
+   "-f",
+   "lavfi",
+   "-i",
+   "aevalsrc=exprs='0.5*sin(2*PI*(500+200*floor(4*t))*t)*lt(mod(t\\,0.25)\\,0.05)|0.4*sin(2*PI*(900+100*floor(4*t))*t)*lt(mod(t\\,0.25)\\,0.05)':channel_layout=stereo:s=48000:d=10",
+   "-c:a",
+   "pcm_s16le"
+  ]
+ },
+ {
+  "file": "ticks-44100.wav",
+  "arguments": [
+   "-f",
+   "lavfi",
+   "-i",
+   "aevalsrc=exprs='0.5*sin(2*PI*(500+200*floor(4*t))*t)*lt(mod(t\\,0.25)\\,0.05)|0.4*sin(2*PI*(3000+400*floor(4*t))*t)*lt(mod(t\\,0.25)\\,0.05)':channel_layout=stereo:s=44100:d=10",
+   "-c:a",
+   "pcm_s16le"
+  ]
+ },
+ {
+  "file": "surround.wav",
+  "arguments": [
+   "-f",
+   "lavfi",
+   "-i",
+   "aevalsrc=exprs='0.2*sin(2*PI*220*t)|0.2*sin(2*PI*330*t)|0.2*sin(2*PI*1000*t)|0.2*sin(2*PI*50*t)|0.2*sin(2*PI*2500*t)|0.2*sin(2*PI*4100*t)':channel_layout=5.1:s=48000:d=10",
+   "-c:a",
+   "pcm_s16le"
+  ]
+ },
+ {
+  "file": "short.wav",
+  "arguments": [
+   "-f",
+   "lavfi",
+   "-i",
+   "aevalsrc=exprs='0.4*sin(2*PI*440*t)*(1-t/1.5)|0.4*sin(2*PI*660*t)*t/1.5':channel_layout=stereo:s=48000:d=1.5",
+   "-c:a",
+   "pcm_s16le"
+  ]
+ },
+ {
+  "file": "bursts.wav",
+  "arguments": [
+   "-f",
+   "lavfi",
+   "-i",
+   "aevalsrc=exprs='(0.2+1.1*lt(mod(t\\,0.7)\\,0.02)+0.8*between(mod(t\\,1.3)\\,0.6\\,0.9))*sin(2*PI*440*t)|(0.2+0.9*between(mod(t\\,1.1)\\,0.3\\,0.35))*sin(2*PI*310*t)+0.5*lt(mod(t\\,0.9)\\,0.2)*sin(2*PI*5200*t)':channel_layout=stereo:s=48000:d=10",
+   "-c:a",
+   "pcm_s16le"
+  ]
+ },
+ {
+  "file": "noisy.wav",
+  "arguments": [
+   "-f",
+   "lavfi",
+   "-i",
+   "aevalsrc=exprs='0.25*sin(2*PI*220*t)*lt(mod(t\\,1)\\,0.6)+0.0077*(2*random(0)-1)|0.2*sin(2*PI*1800*t)*lt(mod(t\\,1)\\,0.6)+0.0077*(2*random(0)-1)':channel_layout=stereo:s=48000:d=10",
+   "-af",
+   "aresample=40000,aresample=48000",
+   "-c:a",
+   "pcm_s16le"
+  ]
+ },
+ {
+  "file": "hiss.wav",
+  "arguments": [
+   "-f",
+   "lavfi",
+   "-i",
+   "aevalsrc=exprs='(0.0388+0.116*between(t\\,2.5\\,3.5))*(2*random(0)-1)':channel_layout=mono:s=48000:d=10",
+   "-af",
+   "aresample=40000,aresample=48000",
+   "-c:a",
+   "pcm_s16le"
+  ]
+ },
+ {
+  "file": "voice.wav",
+  "arguments": [
+   "-f",
+   "lavfi",
+   "-i",
+   "aevalsrc=exprs='(0.25*sin(2*PI*1*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.125*sin(2*PI*2*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0833*sin(2*PI*3*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0625*sin(2*PI*4*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.05*sin(2*PI*5*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0417*sin(2*PI*6*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0357*sin(2*PI*7*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0313*sin(2*PI*8*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0278*sin(2*PI*9*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.025*sin(2*PI*10*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0227*sin(2*PI*11*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0208*sin(2*PI*12*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0192*sin(2*PI*13*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0179*sin(2*PI*14*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0167*sin(2*PI*15*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0156*sin(2*PI*16*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0147*sin(2*PI*17*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0139*sin(2*PI*18*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0132*sin(2*PI*19*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0125*sin(2*PI*20*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0119*sin(2*PI*21*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0114*sin(2*PI*22*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0109*sin(2*PI*23*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t)))+0.0104*sin(2*PI*24*(120*t-20/(2*PI*0.7)*cos(2*PI*0.7*t))))*pow(max(0\\,sin(2*PI*1.7*t))\\,0.7)':channel_layout=mono:s=48000:d=10",
+   "-c:a",
+   "pcm_s16le"
+  ]
+ }
+]

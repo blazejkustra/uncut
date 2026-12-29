@@ -1,0 +1,12 @@
+*
+!LICENSE
+!THIRD_PARTY_NOTICES
+!assets
+!native-app
+!packages/plugin-sdk
+!plugins
+!spec
+native-app/target
+**/node_modules
+**/.DS_Store
+native-app/judge

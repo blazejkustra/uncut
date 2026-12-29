@@ -135,8 +135,8 @@ test("installs from the dmg, onboards, opens an empty project, imports, and reme
     assert.equal(t.license, "CC0-1.0");
     assert.ok(readFileSync(join(installed, "Contents/Resources/sfx", t.file)).equals(readFileSync(resolve("assets/sfx", t.file))), t.file);
   }
-  // The Argent capture plugin ships as a bundled plugin (D98): its manifest, server and icon (D281), no tests or notes.
-  const shipped = join(installed, "Contents/Resources/plugins/argent-capture");
+  // The Argent capture plugin ships in the catalog: its manifest, server and icon (D281), no tests or notes.
+  const shipped = join(installed, "Contents/Resources/plugins/catalog/argent-capture");
   assert.deepEqual(readFileSync(join(shipped, "uncut.module.json")), readFileSync(resolve("plugins/argent-capture/uncut.module.json")));
   assert.ok(readFileSync(join(shipped, "server.ts")).equals(readFileSync(resolve("plugins/argent-capture/server.ts"))));
   assert.deepEqual(readdirSync(shipped).sort(), ["icon.svg", "server.ts", "uncut.module.json"]);
@@ -147,22 +147,19 @@ test("installs from the dmg, onboards, opens an empty project, imports, and reme
   for (const f of readdirSync(whisper)) assert.ok(readFileSync(join(whisper, f)).equals(readFileSync(resolve("plugins/whisper-transcribe", f))), f);
   assert.deepEqual(readdirSync(join(installed, "Contents/Resources/plugins")).sort(), [
     "apple-vision",
-    "argent-capture",
     "catalog",
     "reverb-tts",
     "uncut-elevenlabs",
     "uncut-skills",
     "whisper-transcribe",
   ]);
-  // The catalog (D103): every plugin in plugins/catalog, as in the repo, off until enabled.
+  // The catalog (D103): Argent and every plugin in plugins/catalog, as in the repo, off until enabled.
   const catalog = join(installed, "Contents/Resources/plugins/catalog");
   assert.deepEqual(
     readdirSync(catalog).sort(),
-    readdirSync(resolve("plugins/catalog"))
-      .filter((n) => !n.startsWith(".") && !n.startsWith("_"))
-      .sort(),
+    ["argent-capture", ...readdirSync(resolve("plugins/catalog"))].filter((n) => !n.startsWith(".") && !n.startsWith("_")).sort(),
   );
-  for (const name of readdirSync(catalog))
+  for (const name of readdirSync(catalog).filter((n) => n !== "argent-capture"))
     for (const f of readdirSync(join(catalog, name)))
       assert.ok(readFileSync(join(catalog, name, f)).equals(readFileSync(resolve("plugins/catalog", name, f))), `${name}/${f}`);
   // The plugin SDK (D102): plugins on the app's Node import "@uncut/plugin-sdk" from here.

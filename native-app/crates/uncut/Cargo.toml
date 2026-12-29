@@ -1,0 +1,51 @@
+[package]
+name = "uncut"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["driver"]
+# The test driver. The released build is made without it.
+driver = ["uncut-engine/test-support", "uncut-ui/driver"]
+
+[dependencies]
+base64.workspace = true
+clap.workspace = true
+crossbeam-channel.workspace = true
+image = { workspace = true, features = ["jpeg"] }
+jiff.workspace = true
+resvg.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+tracing.workspace = true
+uncut-audio.workspace = true
+uncut-core.workspace = true
+uncut-engine.workspace = true
+uncut-features.workspace = true
+uncut-mac.workspace = true
+uncut-media.workspace = true
+uncut-model.workspace = true
+uncut-protocol.workspace = true
+uncut-script.workspace = true
+uncut-server.workspace = true
+uncut-store.workspace = true
+uncut-ui.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+image = { workspace = true, features = ["png"] }
+uncut-analysis.workspace = true
+tempfile.workspace = true
+uncut-voice = { workspace = true, features = ["test-support"] }
+
+[[test]]
+name = "ui"
+path = "tests/ui/main.rs"
+required-features = ["driver"]

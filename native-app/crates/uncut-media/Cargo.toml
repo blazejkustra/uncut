@@ -1,0 +1,37 @@
+[package]
+name = "uncut-media"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+uncut-compat.workspace = true
+uncut-features.workspace = true
+uncut-model.workspace = true
+uncut-store.workspace = true
+base64.workspace = true
+regex.workspace = true
+reqwest = { workspace = true, features = ["blocking"] }
+rustix = { workspace = true, features = ["event", "process"] }
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["net"] }
+url.workspace = true
+
+[features]
+# The synthetic media set and its measures, for the tests of this crate and of the platforms.
+test-support = []
+
+[dev-dependencies]
+uncut-media = { path = ".", features = ["test-support"] }
+tempfile.workspace = true

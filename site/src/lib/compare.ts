@@ -13,7 +13,7 @@ export type Comparison = Article & {
   rival: string;
 };
 
-const UNCUT_BASICS = `Uncut is free under the [MIT licence](https://github.com/blazejkustra/uncut/blob/main/LICENSE) and runs on Apple silicon Macs with macOS 13 or later. It needs Claude Code or Codex installed and signed in, plus ffmpeg, and it has no Uncut account or quota. Its limits are real too: it is a young project on a 0.x version, with a small community.`;
+const UNCUT_BASICS = `Uncut is free under the [MIT licence](https://github.com/blazejkustra/uncut/blob/main/LICENSE) and runs on Apple silicon Macs with macOS 14 or later. It needs Claude Code or Codex installed and signed in, and it has no Uncut account or quota. Its limits are real too: it is a young project on a 0.x version, with a small community.`;
 
 const UNCUT_SOURCES = `- [Uncut README, including what leaves your Mac](https://github.com/blazejkustra/uncut#privacy)`;
 
@@ -31,34 +31,30 @@ ${UNCUT_BASICS}
 | | Uncut | Palmier Pro |
 | --- | --- | --- |
 | Licence | MIT, current source public | GPLv3 through v0.7.6; later binaries are proprietary and their source is unpublished |
-| Requires | Apple silicon, macOS 13 or later | Apple silicon, macOS 26 |
-| App | Electron | Native Swift |
+| Requires | Apple silicon, macOS 14 or later | Apple silicon, macOS 26 |
+| App | Native, Rust | Native, Swift |
 | Price | Free, you pay your agent's provider | Free; Pro $29 a month, Max $69 a month (discounted from $49 and $99) |
 | Credits | None from Uncut; generators use your own keys | 5,000 a month on Pro, 12,000 on Max, for generation |
 | Agent | Your Claude Code or Codex inside the app | Claude, Codex or Cursor over MCP, plus an in-app agent |
-| External agents | No external MCP entry | Yes, local MCP server while the app is open |
+| External agents | Yes, over MCP, with the app open or closed | Yes, local MCP server while the app is open |
 | Review | A separate critic scores rendered frames | No equivalent described in its README |
-| Interchange | SRT and WebVTT | Render or NLE XML export |
+| Interchange | FCPXML in and out, EDL out, SRT and WebVTT | Render or NLE XML export |
 
 ## Where Palmier Pro is better
 
-- **Native Mac app.** It is written from scratch in Swift, while Uncut is an Electron app.
 - **Generation inside the timeline.** Seedance, Kling and Nano Banana Pro are available from the editor on paid plans, with no keys to manage.
-- **Any MCP agent.** Claude Code, Codex, Cursor and Claude Desktop can all connect. Uncut's agent runs only inside the app.
-- **Handing off to other editors.** Its free plan lists NLE XML export. Uncut has no project interchange.
-- **Footage search.** Its free plan lists local footage search. Uncut's media search covers metadata only.
 - **Reach.** Its repo has about 14,700 stars, so far more people have tried it.
 
 ## Where Uncut is better
 
 - **Current open source.** You can read, fork and build what you run. Palmier's newest releases ship without published source.
-- **Older Macs.** Uncut runs from macOS 13, and Palmier needs macOS 26.
+- **Older Macs.** Uncut runs from macOS 14, and Palmier needs macOS 26.
 - **A built-in reviewer.** A separate agent process scores rendered frames, and any blocker sends the edit back, for up to three rounds in a turn.
 - **Nothing to subscribe to.** Generation uses your own OpenAI, Google and ElevenLabs keys at their prices. This also means you set those keys up yourself.
 
 ## Which to pick
 
-Pick Palmier Pro if you want a native app, generation with no key setup, or NLE export. Pick Uncut if you want an MIT codebase, run an older macOS, or want a critic in the loop.
+Pick Palmier Pro if you want generation with no key setup, or the product more people have tried. Pick Uncut if you want an MIT codebase, run an older macOS, or want a critic in the loop.
 
 ## Sources
 
@@ -80,7 +76,7 @@ ${UNCUT_BASICS}
 | --- | --- | --- |
 | Form | Mac app with a timeline | Skill for an agent with shell access |
 | Licence | MIT | MIT |
-| Output | Editable project, then H.264 or HEVC export | \`edit/final.mp4\`, from an edit decision list |
+| Output | Editable project, then H.264, HEVC or ProRes export | \`edit/final.mp4\`, from an edit decision list |
 | Agents | Claude Code or Codex | Claude Code, Codex, Hermes, Openclaw and others |
 | Transcription | Local, whisper.cpp | ElevenLabs Scribe, with your key |
 | Checking | Separate critic scores rendered frames | Self-evaluation at every cut, up to three fix passes |
@@ -130,17 +126,17 @@ ${UNCUT_BASICS}
 | AI credits | None from Uncut | 100 once on Free; 400, 800 or 1,500 a month on paid plans |
 | Transcript editing | Yes, transcribed locally | Yes |
 | AI agent | Your Claude Code or Codex | Underlord |
-| Voice | ElevenLabs with your own key | Voice cloning and Regenerate Speech built in |
-| Sharing | None | Links with comments on the video |
+| Voice | Voiceover on your Mac with Reverb, or ElevenLabs with your own key | Voice cloning and Regenerate Speech built in |
+| Sharing | A review page in a folder that you send or host yourself | Links with comments on the video |
 
 The media hours and credits above come from Descript's pricing page, which lists two unlabelled prices per plan. We read the lower one as annual billing because the page says annual saves up to 35%.
 
 ## Where Descript is better
 
-- **Working with other people.** Send a link and get comments on the video. Uncut has no sharing.
+- **Working with other people.** Send a link and get comments on the video. Uncut exports a review page, and its comments come back as a file that you import.
 - **Audio repair.** Studio Sound removes noise and enhances voices in one click.
 - **Voice tools.** Cloning and regenerating speech are built in, with no separate account.
-- **No setup.** No agent, ffmpeg or Homebrew to install first.
+- **No setup.** No agent to install and sign in to first.
 - **Maturity.** A long-established product with a large user base.
 
 ## Where Uncut is better
@@ -230,21 +226,21 @@ ${UNCUT_BASICS}
 | Metering | None from Uncut | Indexing 5 h a month on Free, 75 h on Pro; 100 MCP calls a week on Free |
 | Storage | Your disk | 720p proxy of every clip in the cloud by default; originals stay on your drive unless uploaded |
 | Agents | Claude Code or Codex in the app | Claude Code, Codex, Kino Agent, ChatGPT, Claude Desktop, Cursor, VS Code and cloud agents |
-| Search | Project metadata only | Across a library by what is said or shown, and by person |
-| Review | None | Links, frame comments, multiplayer timeline (review links on Pro) |
-| Export | H.264, HEVC | H.264, HEVC, VP9, AV1, ProRes, including transparent ProRes 4444 |
-| Project interchange | None | Imports from Resolve, Premiere, Final Cut, CapCut and After Effects (Beta) |
+| Search | Speech in your footage on your Mac, and pictures once the agent has described them | Across a library by what is said or shown, and by person |
+| Review | A review page in a folder, comments come back as a file | Links, frame comments, multiplayer timeline (review links on Pro) |
+| Export | H.264, HEVC, ProRes, including transparent ProRes 4444 | H.264, HEVC, VP9, AV1, ProRes, including transparent ProRes 4444 |
+| Project interchange | FCPXML in and out, EDL out | Imports from Resolve, Premiere, Final Cut, CapCut and After Effects (Beta) |
 
 ## Where Kino is better
 
 All of this is from Kino's docs, apart from the skills, which ship in its app.
 
-- **Finding a moment.** Search across hours of footage by speech, visuals or person. Uncut has no equivalent.
+- **Finding a moment.** Search across hours of footage by speech, visuals or person. Uncut finds speech, and pictures only once the agent has described them.
 - **Client review.** Viewers comment on a frame in the browser with no account, and the agent can pick those comments up.
 - **Teams.** A multiplayer timeline with cursors, seats and delivery links.
 - **Reach.** Windows and Linux, plus agents that work in the cloud.
-- **Pro formats.** BRAW, REDCODE, ProRes and DNx in, ProRes and alpha out.
-- **Migration.** Import from other editors, though Kino labels this Beta.
+- **Pro formats.** BRAW, REDCODE, ProRes and DNx in.
+- **Migration.** Import from Resolve, Premiere, CapCut and After Effects too, though Kino labels this Beta. Uncut reads FCPXML.
 - **Skills.** It ships 20 agent skills, which we read: the audio and reframing recipes are detailed and clearly drawn from real productions.
 
 ## Where Uncut is better
@@ -293,13 +289,13 @@ export const GUIDE: Article = {
 
 ## Edit with Claude Code in Uncut
 
-1. **Install what it needs.** [Download Uncut](https://github.com/blazejkustra/uncut#download) for an Apple silicon Mac, install [Claude Code](https://claude.com/claude-code) and sign in, then run \`brew install ffmpeg\`. For transcripts, add \`brew install whisper-cpp\`. Uncut checks all of this on first launch.
+1. **Install what it needs.** [Download Uncut](https://github.com/blazejkustra/uncut#download) for an Apple silicon Mac, install [Claude Code](https://claude.com/claude-code) and sign in. ffmpeg and whisper.cpp come with Uncut, and it downloads a speech model once. It checks all of this on first launch.
 2. **Start a project and add footage.** Drop your clips into the media panel. They stay where they are on your Mac.
 3. **Say what you want.** Describe the film as you would to an editor: "Cut these takes into a 45 second launch film, keep the best delivery, add captions". Type \`/\` to pick a skill such as \`/talking-head\` or \`/launch-promo\`.
 4. **Watch it plan and build.** The agent writes a brief and a storyboard, then edits the timeline while you watch. It can read transcripts, look at frames and rank takes.
 5. **Let the critic look.** A separate process with none of the conversation scores rendered frames. Blockers send the edit back, for up to three rounds in a turn.
 6. **Take over.** Undo the whole turn, ask for a change with \`@\` pointing at a clip, or trim by hand on the same timeline.
-7. **Export.** H.264 or HEVC, the whole edit or a range, with optional subtitles.
+7. **Export.** H.264, HEVC or ProRes, the whole edit or a range, with optional subtitles.
 
 ## What it costs and what leaves your Mac
 
@@ -310,7 +306,7 @@ Uncut is free and has no account. The agent's work counts against your Claude pl
 - The agent sees sampled frames. It can miss what happens between them, so watch the result yourself.
 - A passed review means a separate model found no blockers. Taste is still yours.
 - Long projects fill the agent's context. Uncut shows a meter, and it helps to work in short turns.
-- Uncut is Mac only, and it exports H.264 and HEVC, with no ProRes or project interchange yet.
+- Uncut is Mac only. Timelines go to other editors as FCPXML or an EDL, which leave out effects and keyframes.
 
 Codex works in Uncut as well. The critic still runs through Claude Code, so keep that installed if you want reviews.
 

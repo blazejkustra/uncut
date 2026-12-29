@@ -1,0 +1,50 @@
+{
+ "format": "uncut/0",
+ "name": "kicker-title",
+ "canvas": {
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "background": "#20242c"
+ },
+ "textLooks": 1,
+ "tracks": [
+  {
+   "id": "over",
+   "kind": "text",
+   "name": "Over",
+   "items": [
+    {
+     "id": "text",
+     "type": "text",
+     "start": 0,
+     "duration": 60,
+     "text": "Zażółć gęślą jaźń",
+     "style": {
+      "preset": "text.kicker-title"
+     }
+    }
+   ]
+  },
+  {
+   "id": "main",
+   "kind": "video",
+   "role": "main",
+   "name": "Main",
+   "items": [
+    {
+     "id": "ground",
+     "type": "component",
+     "component": "component.solid",
+     "duration": 60,
+     "props": {
+      "color": "#1b3a57",
+      "to": "#5a2a4d",
+      "angle": 135
+     }
+    }
+   ]
+  }
+ ],
+ "media": []
+}

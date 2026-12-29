@@ -29,7 +29,7 @@
         "margin": { "type": "integer", "minimum": 0 }
       }
     },
-    "textLooks": { "const": 1, "description": "Stamped on projects created from D80 on: text in the six older looks (title, header, lower third, footnote, mono label, captions) or with no preset draws no soft shadow by default. Absent (projects made before): it does, as it always did." },
+    "textLooks": { "enum": [1, 2], "description": "Stamped on projects created from D80 on: text in the six older looks (title, header, lower third, footnote, mono label, captions) or with no preset draws no soft shadow by default. Absent (projects made before): it does, as it always did. 2 (every new project of the native app): \"sans\" and \"mono\" without a font of the theme are Inter and JetBrains Mono, which ship with the app; before, they are the fonts of the system." },
     "media": { "type": "array", "items": { "$ref": "#/$defs/media" } },
     "tracks": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/track" } },
     "sequences": {
@@ -104,7 +104,17 @@
               "h": { "type": "number", "minimum": 0, "maximum": 1 }
             }
           },
-          "resolved": { "type": "boolean" }
+          "resolved": { "type": "boolean" },
+          "lost": {
+            "type": "object",
+            "required": ["source", "frame"],
+            "additionalProperties": false,
+            "description": "Written by the app when an edit took what the note is about out of the film. The moment of the media, sequence or item (source) that it was about, with which it finds its place again.",
+            "properties": {
+              "source": { "$ref": "#/$defs/id" },
+              "frame": { "type": "number" }
+            }
+          }
         }
       }
     },
@@ -152,7 +162,47 @@
     }
   },
   "$defs": {
+    "madeFor": {
+      "type": "object",
+      "required": ["width", "height", "was", "got"],
+      "additionalProperties": false,
+      "description": "Written by the app when an item goes along with a new shape of the film: the canvas it was made for and what it had there (null where it had nothing), so that the way back is exact. While the print in got is that of what the item has now, all of it is true. After a change, what is still as in gave is.",
+      "properties": {
+        "width": { "type": "number", "exclusiveMinimum": 0 },
+        "height": { "type": "number", "exclusiveMinimum": 0 },
+        "was": { "type": "object" },
+        "got": { "type": "string" },
+        "gave": { "type": "object" }
+      }
+    },
+    "speedSpan": {
+      "type": "object",
+      "required": ["frames", "speed", "duration"],
+      "additionalProperties": false,
+      "description": "Written by the app with a speed whose length had to be rounded: how many frames of the media the item played before that. Only true while the item has this speed and this duration.",
+      "properties": {
+        "frames": { "type": "number", "exclusiveMinimum": 0 },
+        "speed": { "type": "number", "exclusiveMinimum": 0 },
+        "duration": { "$ref": "#/$defs/frame" }
+      }
+    },
+    "speedKeys": {
+      "type": "array",
+      "minItems": 1,
+      "description": "D327: a speed ramp. The speed of a clip or a sound over its own frames: held before the first key and after the last, eased between two by the ease of the key it leaves. Wins over speed. It plays the integral of the curve, so its media stretch is the area under it. A split or trimmed piece keeps keys outside its frames (negative or past its end) so its curve stays the same. The sound goes through the same curve.",
+      "items": {
+        "type": "object",
+        "required": ["frame", "speed"],
+        "additionalProperties": false,
+        "properties": {
+          "frame": { "type": "integer", "description": "Frames from the item's start (may be outside it)." },
+          "speed": { "type": "number", "minimum": 0.1, "maximum": 10 },
+          "ease": { "enum": ["linear", "in", "out", "inOut"], "description": "Shapes the change from this key to the next (default linear; in, out and inOut are cubic)." }
+        }
+      }
+    },
     "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "language": { "type": "string", "pattern": "^[a-z]{2,3}$", "description": "ISO 639, e.g. en." },
     "link": {
       "$ref": "#/$defs/id",
       "description": "D347: clips and sounds with the same link are edited together by delta: the same move, the same trim of an edge that lined up with the edited one, a split at the same timeline frame where it falls inside, deleted together. A sound's own J or L cut (its edge trimmed alone) stays as it is. Unlink removes it."
@@ -257,6 +307,7 @@
         "id": { "$ref": "#/$defs/id" },
         "kind": { "enum": ["video", "text", "audio"] },
         "role": { "const": "main", "description": "The main track (V1 in the app). Its items have no start: each follows the one before it, after its gap (D224). Transitions go between its clips." },
+        "home": { "$ref": "#/$defs/id", "description": "Only in a sequence: the film's track that its items play on, with the level and the effects of that one while this one has no mixer of its own." },
         "name": { "type": "string" },
         "locked": { "type": "boolean" },
         "hidden": { "type": "boolean" },
@@ -283,6 +334,7 @@
         "w": { "type": "number" },
         "h": { "type": "number" },
         "scale": { "type": "number", "exclusiveMinimum": 0, "description": "Clips: zooms the picture about the box's centre; the box clips it (D75)." },
+        "scaleBox": { "type": "boolean", "description": "Clips: scale makes the box larger or smaller too, about its centre, with its corners and its crop, so the box doesn't cut a zoomed picture off. x, y, w and h stay the box at scale 1. Without it scale zooms inside the box." },
         "rotate": { "type": "number" },
         "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
         "fit": { "enum": ["contain", "cover", "fill"], "description": "Clips: how the picture sits in the box at scale 1 (default contain)." },
@@ -319,6 +371,7 @@
         "locked": { "type": "boolean" },
         "motionBlur": { "type": "boolean", "description": "D291: false keeps this item sharp in an export with motion blur on (graphics, for now)." },
         "group": { "type": "string", "minLength": 1, "maxLength": 64, "description": "D157: items with the same group move, trim and delete together on the timeline (a kicker and its title); Ungroup removes it." },
+        "madeFor": { "$ref": "#/$defs/madeFor" },
         "transform": { "$ref": "#/$defs/transform" },
         "keys": { "type": "array", "items": { "$ref": "#/$defs/keyframe" } },
         "transitionIn": { "$ref": "#/$defs/timedModule", "description": "Main track only: the transition from the previous item into this one." },
@@ -349,21 +402,8 @@
             "in": { "$ref": "#/$defs/frame" },
             "speed": { "type": "number", "exclusiveMinimum": 0, "description": "Playback rate of the media (D125): 2 plays twice as fast, so the clip covers twice the media frames per timeline frame." },
             "keepPitch": { "type": "boolean", "description": "D125: false lets a sped-up or slowed-down sound change pitch (like tape); absent or true keeps the pitch." },
-            "speedKeys": {
-              "type": "array",
-              "minItems": 1,
-              "description": "D327: a speed ramp. The clip's speed over its own frames: held before the first key and after the last, eased between two by the ease of the key it leaves. Wins over speed. The clip plays the integral of the curve, so its media stretch is the area under it. A split or trimmed piece keeps keys outside its frames (negative or past its end) so its curve stays the same. A ramped clip plays without its sound.",
-              "items": {
-                "type": "object",
-                "required": ["frame", "speed"],
-                "additionalProperties": false,
-                "properties": {
-                  "frame": { "type": "integer", "description": "Frames from the clip's start (may be outside the clip)." },
-                  "speed": { "type": "number", "minimum": 0.1, "maximum": 10 },
-                  "ease": { "enum": ["linear", "in", "out", "inOut"], "description": "Shapes the change from this key to the next (default linear; in, out and inOut are cubic)." }
-                }
-              }
-            },
+            "speedKeys": { "$ref": "#/$defs/speedKeys" },
+            "speedSpan": { "$ref": "#/$defs/speedSpan" },
             "reverse": { "type": "boolean", "description": "D327: the clip plays its media backwards. Its in counts from the media's end (in 0 = the media's last frame first). Not with loop or hold." },
             "mute": { "type": "boolean", "description": "D123: the clip's own sound is off (Detach audio sets it; its sound then lives on an audio item). Absent = it plays its media's sound." },
             "link": { "$ref": "#/$defs/link" },
@@ -479,12 +519,12 @@
             "mode": { "enum": ["line", "word", "single"], "description": "line: a card of 1-2 lines at a time; word: the card with the speaking word accented (karaoke); single: one word at a time. Default line." },
             "words": {
               "type": "array",
-              "description": "D82: a snapshot of the source's transcript taken when the captions were made: each word's text and where it's heard, in seconds of the media file. Index = transcript_read's word id. Without it nothing is drawn.",
+              "description": "D82: a snapshot of the source's transcript taken when the captions were made: each word's text and where it's heard, in seconds of the media file. Index = transcript_read's word id. Captions of several media hold the words of each one after the other, those of the item's source first. Without it nothing is drawn.",
               "items": {
                 "type": "object",
                 "required": ["text", "start", "end"],
                 "additionalProperties": false,
-                "properties": { "text": { "type": "string" }, "start": { "type": "number", "minimum": 0 }, "end": { "type": "number", "minimum": 0 }, "filler": { "type": "boolean", "description": "A hesitation (um, uh); hidden with hideFillers." } }
+                "properties": { "text": { "type": "string" }, "start": { "type": "number", "minimum": 0 }, "end": { "type": "number", "minimum": 0 }, "filler": { "type": "boolean", "description": "A hesitation (um, uh); hidden with hideFillers." }, "source": { "$ref": "#/$defs/id", "description": "The media the word is from, in captions of several media. Without it, the item's source." } }
               }
             },
             "edits": {
@@ -505,8 +545,37 @@
                 "pause": { "type": "number", "minimum": 0, "maximum": 10 }
               }
             },
+            "language": { "$ref": "#/$defs/language", "description": "The language the words are spoken in, once the captions have a translation. Absent when it isn't known." },
+            "translations": {
+              "type": "array",
+              "description": "The captions in other languages. Each card translates a range of the words, so it follows cuts and moves as they do. The app splits its text into the cards that show.",
+              "items": {
+                "type": "object",
+                "required": ["language", "cards"],
+                "additionalProperties": false,
+                "properties": {
+                  "language": { "$ref": "#/$defs/language" },
+                  "cards": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["from", "to", "text", "original"],
+                      "additionalProperties": false,
+                      "properties": {
+                        "from": { "type": "integer", "minimum": 0, "description": "Index of the first word it translates." },
+                        "to": { "type": "integer", "minimum": 0, "description": "Index of the last one." },
+                        "text": { "type": "string" },
+                        "original": { "type": "string", "description": "What the words said when they were translated: other words now mean that the original changed." },
+                        "without": { "type": "array", "description": "Words in between that weren't heard then, so the translation leaves them out.", "items": { "type": "integer", "minimum": 0 } }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "shown": { "type": "array", "minItems": 1, "maxItems": 2, "uniqueItems": true, "description": "The languages in the picture: \"spoken\" or the language of a translation. A second one is smaller, below the first. Absent = spoken.", "items": { "anyOf": [{ "const": "spoken" }, { "$ref": "#/$defs/language" }] } },
             "hideFillers": { "type": "boolean", "description": "Leave hesitations (um, uh, yyy) out of the captions." },
-            "coversMain": { "type": "boolean", "description": "Draw wherever the source plays on the main track, whatever start and duration say (Make captions sets it); without it the captions draw only inside [start, start + duration)." },
+            "coversMain": { "type": "boolean", "description": "The captions cover the whole film: their duration grows and shrinks with it (Make captions sets it). An edit that makes them shorter than the film takes it away. Captions draw only inside [start, start + duration)." },
             "anyTrack": { "type": "boolean", "description": "D215: follow every clip or sound that plays the source on any track (each at its own start), not only the main track's clips; Make captions sets it for media that isn't heard through the main track (a take's microphone on a Voiceover track). Absent = through the main track only." }
           },
           "required": ["source"]
@@ -525,6 +594,10 @@
             "fadeIn": { "$ref": "#/$defs/frame" },
             "fadeOut": { "$ref": "#/$defs/frame" },
             "loop": { "type": "boolean" },
+            "hold": { "type": "boolean", "description": "Goes on in silence when it runs past the end of its media, as the sound of a held clip." },
+            "speedKeys": { "$ref": "#/$defs/speedKeys" },
+            "speedSpan": { "$ref": "#/$defs/speedSpan" },
+            "reverse": { "type": "boolean", "description": "Plays the media backwards, as on clips: its in counts from the media's end. Not with loop or hold." },
             "gainKeys": {
               "type": "array",
               "items": { "type": "object", "required": ["frame", "db"], "additionalProperties": false, "properties": { "frame": { "$ref": "#/$defs/frame" }, "db": { "type": "number" } } }

@@ -1,0 +1,65 @@
+{
+  "manifest": "uncut.module/0",
+  "apiVersion": "uncut.module/1",
+  "version": "1.2.0",
+  "author": "The judge",
+  "license": "MIT",
+  "id": "judge.singer",
+  "kind": "generator",
+  "name": "Singer",
+  "description": "Sings.",
+  "runtime": {
+    "type": "process",
+    "command": "node",
+    "args": [
+      "server.ts"
+    ]
+  },
+  "capabilities": [
+    "network",
+    "api-key"
+  ],
+  "generators": [
+    {
+      "id": "singer.song",
+      "name": "Song",
+      "media": "audio",
+      "provider": "elevenlabs",
+      "billing": "Billed to your credits",
+      "promptLabel": "Lyrics",
+      "maxPrompt": 20,
+      "seconds": [
+        5,
+        10
+      ],
+      "options": [
+        {
+          "id": "mood",
+          "label": "Mood",
+          "type": "choice",
+          "default": "calm",
+          "choices": [
+            {
+              "value": "calm",
+              "label": "Calm"
+            },
+            {
+              "value": "loud",
+              "label": "Loud"
+            }
+          ]
+        },
+        {
+          "id": "choir",
+          "label": "Choir",
+          "type": "toggle",
+          "default": true
+        }
+      ],
+      "price": {
+        "unit": "second",
+        "usd": 0.01
+      }
+    }
+  ]
+}

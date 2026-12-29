@@ -1,0 +1,59 @@
+{
+ "format": "uncut/0",
+ "name": "still-turned",
+ "canvas": {
+  "width": 960,
+  "height": 540,
+  "fps": 30,
+  "background": "#20242c"
+ },
+ "textLooks": 1,
+ "media": [
+  {
+   "id": "picture",
+   "kind": "image",
+   "name": "turned.jpg",
+   "path": "media/turned.jpg",
+   "probe": {
+    "width": 600,
+    "height": 800
+   }
+  }
+ ],
+ "tracks": [
+  {
+   "id": "over",
+   "kind": "video",
+   "name": "Over",
+   "items": [
+    {
+     "id": "still",
+     "type": "clip",
+     "media": "picture",
+     "start": 0,
+     "in": 0,
+     "duration": 20
+    }
+   ]
+  },
+  {
+   "id": "main",
+   "kind": "video",
+   "role": "main",
+   "name": "Main",
+   "items": [
+    {
+     "id": "ground",
+     "type": "component",
+     "component": "component.solid",
+     "duration": 20,
+     "props": {
+      "color": "#1b3a57",
+      "to": "#5a2a4d",
+      "angle": 135
+     }
+    }
+   ]
+  }
+ ]
+}

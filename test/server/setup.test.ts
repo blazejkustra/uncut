@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { addArgent } from "../helpers/argent-plugin.ts";
 import { BUNDLE, MEDIA, connect, killAll, startServer } from "../helpers/server.ts";
 import { fallbackPathDirs, mergePath, nvmBinDirs, parseShellOutput } from "../../apps/server/src/app/shellEnv.ts";
 
@@ -346,7 +347,9 @@ test("a login shell that doesn't answer still finds an argent installed with nvm
   writeFileSync(join(bin, "argent"), `#!/usr/bin/env node\nconsole.log(process.argv[2] === "--version" ? "0.28.0" : "{}");\n`);
   chmodSync(join(bin, "argent"), 0o755);
   const shell = script(join(root, "shells"), "nvm-garbage", "echo 'welcome!'");
-  const plugins = { UNCUT_BUNDLED_PLUGINS_DIR: resolve("plugins"), UNCUT_PLUGINS_DIR: "" };
+  const dataDir = join(root, "nvm-data");
+  addArgent(dataDir);
+  const plugins = { UNCUT_BUNDLED_PLUGINS_DIR: resolve("plugins"), UNCUT_PLUGINS_DIR: "", UNCUT_DATA_DIR: dataDir };
   const { byId, capture } = await checkClean({ ...launchdEnv({ SHELL: shell, HOME: home }), ...baseEnv(), ...plugins }, true);
   assert.deepEqual([byId.argent.status, byId.argent.path, byId.argent.version], ["ready", join(bin, "argent"), "0.28.0"]);
   assert.deepEqual([capture.installed, capture.version], [true, "0.28.0"]);

@@ -418,6 +418,66 @@
       "returns": "{ media, item, remade, mode, words, cards: [{ from, to, words: 'w12–w18', text }] (the first 40; frames of the edit), cardCount, revision, notes? }"
     },
     {
+      "name": "captions_translate",
+      "description": "The captions in another language, translated by you: nothing else does it. Call it with language to get the first part (up to 60 cards: id, frames, the words, room in letters), then again with cards [{card, text}] for all of them; the answer has the next part, until left is 0. Missing or unknown cards are refused by name and nothing is put in. Each part is one edit, so what is done stays when you are stopped. A card follows its words through cuts, moves and speed; one whose words were changed later comes again with changed: true. The spoken captions must be there first (captions_make). Fix a translation by sending its card again.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "language"
+        ],
+        "properties": {
+          "language": {
+            "type": "string",
+            "description": "The language to translate to: a code like en, pl, de."
+          },
+          "cards": {
+            "type": "array",
+            "minItems": 1,
+            "description": "The translations of the part you were given, one for each card.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "card",
+                "text"
+              ],
+              "properties": {
+                "card": {
+                  "type": "string",
+                  "description": "Its id, e.g. w12."
+                },
+                "text": {
+                  "type": "string",
+                  "description": "The translation, without line breaks."
+                }
+              }
+            }
+          },
+          "item": {
+            "type": "string",
+            "description": "The captions item, when the film has captions of several takes and you want these. Left out: all, one after the other."
+          },
+          "only": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these cards, translated or not: to translate some again."
+          },
+          "show": {
+            "enum": [
+              "instead",
+              "below",
+              "no"
+            ],
+            "description": "Where the language goes once every card is translated: instead of the spoken words in the picture, below them and smaller, or in files only. Left out: as it is (new languages are in files only)."
+          }
+        }
+      },
+      "returns": "{ item, language, spoken?, left, cards: [{ card, from, to, text, room, changed?, translation? }] (the next part), translated?, tooLong?: [{ card, letters, room }], revision?, note }"
+    },
+    {
       "name": "timeline_export",
       "description": "Save the timeline for Final Cut or Resolve next to project.json. media_import of a .fcpxml in an empty project builds one.",
       "inputSchema": {
@@ -451,7 +511,8 @@
           "overwrite": {
             "type": "boolean",
             "description": "Replace a file already there (never a subtitles file the project imported)."
-          }
+          },
+          "language": { "type": "string", "description": "The language to write, when the captions are translated: \"spoken\" or a code like en. Left out: the one in the picture." }
         }
       },
       "returns": "{ path, format, cues, first: [{ from, to, time, text }] (the first 5; frames of the edit), note }"
@@ -1826,12 +1887,38 @@
         }
       }
     },
+    "zoomTo": {
+      "type": "object",
+      "required": ["op", "item", "start", "box"],
+      "additionalProperties": false,
+      "description": "Zoom to a part of a clip's picture: it moves in, holds and moves out again, as x, y and scale keys.",
+      "properties": {
+        "op": { "const": "zoom_to" },
+        "item": { "type": "string" },
+        "start": { "type": "integer", "minimum": 0 },
+        "box": {
+          "type": "object",
+          "required": ["x", "y", "w", "h"],
+          "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "w": { "type": "number" }, "h": { "type": "number" } }
+        },
+        "into": { "type": "integer", "minimum": 1 },
+        "hold": { "type": "integer", "minimum": 1 },
+        "out": { "type": "integer", "minimum": 1 }
+      }
+    },
     "reframe": {
       "type": "object",
       "required": ["op", "item"],
       "additionalProperties": false,
-      "description": "D328: auto reframe a video clip to the project's canvas (e.g. 16:9 footage on a 9:16 canvas): its box becomes the picture at cover size, with x (or y) keys that follow the largest face (else the person's outline), smoothed, moving only when the subject leaves the middle, kept inside the picture. zoom 1 to 4 zooms in as well. Other keys stay. The faces are found first (on-device, cached), which can take a while on a long clip.",
+      "description": "D328: auto reframe a video clip to the project's canvas (e.g. 16:9 footage on a 9:16 canvas): its box becomes the picture at cover size, with x (or y) keys that follow the largest face (else the person's outline), smoothed, moving only when the subject leaves the middle, kept inside the picture. zoom 1 to 4 zooms in as well. Other keys stay. A clip with several shots in it is split where the next shot needs another crop, on its first frame, and each shot is framed by itself; one without anybody shows its middle. The faces are found first (on-device, cached), which can take a while on a long clip.",
       "properties": { "op": { "const": "reframe" }, "item": { "type": "string" }, "zoom": { "type": "number", "minimum": 1, "maximum": 4 } }
+    },
+    "splitAtShots": {
+      "type": "object",
+      "required": ["op", "items"],
+      "additionalProperties": false,
+      "description": "Cut video clips wherever their video goes on with another shot, at hard cuts and in the middle of dissolves; linked sound is split along, and every piece stays in place. The shots are found first (cached), which can take a while on a long file. Refused when there are none. project_read then lists the pieces.",
+      "properties": { "op": { "const": "split_at_shots" }, "items": { "type": "array", "items": { "type": "string" }, "minItems": 1 } }
     },
     "track": {
       "type": "object",
@@ -1846,6 +1933,13 @@
         "box": { "type": "object", "properties": { "x": { "type": "number" }, "y": { "type": "number" }, "w": { "type": "number" }, "h": { "type": "number" } } },
         "scale": { "type": "boolean" }
       }
+    },
+    "syncBySound": {
+      "type": "object",
+      "required": ["op", "items"],
+      "additionalProperties": false,
+      "description": "Line up recordings of the same thing by their sound. The first on Main stays (else the earliest); the others move to where the same sound is at the same time. Refused when it isn't certain that they share a sound. sound: the one of them that is heard from then on, linked to the picture that stays.",
+      "properties": { "op": { "const": "sync_by_sound" }, "items": { "type": "array", "items": { "type": "string" }, "minItems": 2 }, "sound": { "type": "string" } }
     },
     "textBehindSubject": {
       "type": "object",

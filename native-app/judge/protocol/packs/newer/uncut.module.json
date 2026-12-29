@@ -1,0 +1,13 @@
+{
+  "manifest": "uncut.module/0",
+  "apiVersion": "uncut.module/3",
+  "version": "1.2.0",
+  "author": "The judge",
+  "license": "MIT",
+  "id": "judge.newer",
+  "kind": "pack",
+  "name": "Newer",
+  "runtime": {
+    "type": "data"
+  }
+}

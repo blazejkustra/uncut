@@ -1,57 +1,30 @@
 "use client";
-import type { ReactNode } from "react";
-import {
-  ArrowUp,
-  AtSign,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  Clapperboard,
-  ClipboardList,
-  Gauge,
-  Images,
-  LoaderCircle,
-  MousePointer,
-  Paperclip,
-  Pencil,
-  PencilLine,
-  Sparkles,
-  Square,
-  Undo,
-} from "./icons.tsx";
+import { ArrowUp, ChevronDown, ChevronRight, Plus, Square } from "./icons.tsx";
 import { usePlayback } from "./usePlayback.ts";
 
-const PROMPT = "Cut a 20 second travel film from today's drone clips. Golden hour to blue hour, a quiet title up front, soft music under it.";
-const REPLY = "Cut and passed: 21 s, the title over the coast road up front, six shots from golden hour to blue hour, soft music under it.";
-const BRIEF = "Brief: A 21 s travel film of day four in Croatia: a quiet title, six drone shots from golden hour to blue hour, soft music under it";
+const PROMPT = "Cut a 24 second film of one orbit. Soft music, a quiet title.";
+const REPLY = "Six shots in 24 seconds, from the desert to the night side. The aurora holds longest.";
+const SHOT_FRAMES = [130, 110, 110, 120, 140, 110];
 const ALT =
-  "The agent's turn on the Croatia film: the prompt asks for a 20 second travel film, then imported 7 files, wrote the brief, proposed a storyboard of 4 beats, cut the travel film into six shots with titles and music, critic round 1 passed, a closing summary, 2 edits and an Undo turn button.";
+  "The agent's turn on a film of one orbit: the prompt asks for 24 seconds with soft music and a quiet title, then the agent writes a brief, plans a storyboard with 5 shots, cuts the film and sums it up. A card lists 13 edits with Compare, Show edits and Undo.";
 
 const IDLE_MS = 500;
-const TYPE_MS = 20;
+const TYPE_MS = 30;
 const SENT_MS = 650;
 const DONE_MS = 220;
 const WORD_MS = 55;
 const HOLD_MS = 6500;
 
-type RowKind = "media" | "step" | "card" | "log" | "edit" | "critic";
-type Row = { kind: RowKind; doing?: string; done: string; icon?: ReactNode; runMs: number };
+type Row = { kind: "work"; doing: string; runMs: number } | { kind: "plan"; done: string; runMs: number };
+
+const WORKED = "Worked for a moment";
 
 const ROWS: ReadonlyArray<Row> = [
-  { kind: "media", doing: "Importing 7 files", done: "Imported 7 files", runMs: 850 },
-  { kind: "step", doing: "Writing the brief", done: "Wrote the brief", runMs: 800 },
-  { kind: "card", done: BRIEF, icon: <ClipboardList />, runMs: 420 },
-  { kind: "step", doing: "Proposing a storyboard of 4 beats", done: "Proposed a storyboard of 4 beats", runMs: 900 },
-  { kind: "card", done: "Storyboard, 4 beats", icon: <Clapperboard />, runMs: 420 },
-  { kind: "log", doing: "Reading the timeline, and 1 more", done: "Read the timeline, and 1 more", runMs: 650 },
-  {
-    kind: "edit",
-    doing: "Editing the timeline: Cut the travel film: six shots, titles, music",
-    done: "Cut the travel film: six shots, titles, music",
-    runMs: 1400,
-  },
-  { kind: "log", doing: "Asking the critic for a review, and 2 more", done: "Asked the critic for a review, and 2 more", runMs: 700 },
-  { kind: "critic", doing: "Running", done: "Passed", runMs: 1200 },
+  { kind: "work", doing: "Starting", runMs: 900 },
+  { kind: "plan", done: "Brief: One orbit in 24 seconds, desert to night", runMs: 420 },
+  { kind: "work", doing: "Thinking", runMs: 1000 },
+  { kind: "plan", done: "Storyboard with 5 shots", runMs: 420 },
+  { kind: "work", doing: "Thinking", runMs: 1600 },
 ];
 
 const REPLY_WORD_ENDS = REPLY.split(" ").reduce<Array<number>>((ends, word) => [...ends, (ends.at(-1) ?? -1) + 1 + word.length], []);
@@ -68,8 +41,8 @@ function buildTimeline() {
   const sent = mark(SENT_MS);
   const rows = ROWS.map((row) => ({ row, runAt: mark(row.runMs), doneAt: mark(DONE_MS) }));
   const reply = mark(WORD_MS, REPLY_WORD_ENDS.length);
-  const foot = mark(HOLD_MS);
-  return { waits, typing, sent, rows, reply, foot };
+  const end = mark(HOLD_MS);
+  return { waits, typing, sent, rows, reply, end };
 }
 
 const TIMELINE = buildTimeline();
@@ -92,84 +65,71 @@ function Revealing({ text, shown, live }: { text: string; shown: number; live: b
   );
 }
 
-function StatusIcon({ state, done }: { state: RowState; done: ReactNode }) {
-  return (
-    <span className="pb-icon" data-state={state}>
-      <LoaderCircle className="pb-spin" />
-      <span className="pb-final">{done}</span>
-    </span>
-  );
-}
-
-function Words({ doing, done }: { doing?: string | undefined; done: string }) {
-  return (
-    <span className="pb-swap">
-      <span className="pb-doing">{doing}</span>
-      <span className="pb-done">{done}</span>
-    </span>
-  );
-}
-
 function ThreadRow({ row, state }: { row: Row; state: RowState }) {
-  if (row.kind === "card") {
+  if (row.kind === "plan") {
     return (
-      <div className="pb-row pb-card" data-state={state}>
-        {row.icon}
-        <span className="pb-ellipsis">{row.done}</span>
-        <ChevronRight className="pb-chev" />
+      <div className="pb-row pb-plan" data-state={state}>
+        <span>{row.done}</span>
+        <b>Open the plan</b>
       </div>
     );
   }
-  if (row.kind === "critic") {
-    return (
-      <div className="pb-row pb-card pb-critic" data-state={state}>
-        <span className="pb-critic-icon">
-          <StatusIcon state={state} done={<Gauge />} />
-        </span>
-        <span className="pb-critic-name">Critic, round 1</span>
-        <Words doing={row.doing} done={row.done} />
-        <ChevronRight className="pb-chev" />
-      </div>
-    );
-  }
-  const finalIcon = row.kind === "media" ? <Images /> : row.kind === "edit" ? <PencilLine /> : <Check />;
   return (
-    <div className={`pb-row pb-step ${row.kind}`} data-state={state}>
-      {row.kind === "log" && <ChevronRight className="pb-lead" />}
-      <StatusIcon state={state} done={finalIcon} />
-      <Words doing={row.doing} done={row.done} />
-      {(row.kind === "media" || row.kind === "edit") && <ChevronRight className="pb-chev" />}
+    <div className="pb-row pb-work" data-state={state}>
+      <span className="pb-doing">{row.doing}</span>
+      <span className="pb-done">
+        {WORKED}
+        <ChevronRight />
+      </span>
+    </div>
+  );
+}
+
+function EditsCard({ state }: { state: RowState }) {
+  return (
+    <div className="pb-row pb-edits" data-state={state}>
+      <div className="pb-edits-head">
+        <b>13 edits</b>
+        <span>0:00 to 0:24</span>
+      </div>
+      <svg className="pb-shots" viewBox="0 0 720 6" preserveAspectRatio="none">
+        {SHOT_FRAMES.map((frames, i) => {
+          const start = SHOT_FRAMES.slice(0, i).reduce((sum, n) => sum + n, 0);
+          return <rect key={start} x={start} width={frames - 5} height="6" />;
+        })}
+      </svg>
+      <div className="pb-edits-foot">
+        <span>Compare</span>
+        <span>Show edits</span>
+        <span className="pb-undo">Undo</span>
+      </div>
     </div>
   );
 }
 
 function Composer({ step }: { step: number }) {
-  const { typing, sent, foot } = TIMELINE;
+  const { typing, sent, end } = TIMELINE;
   const typed = step < sent ? Math.max(0, step - typing) : 0;
-  const sendState = step >= foot ? "idle" : step >= sent ? "stop" : typed > 0 ? "ready" : "idle";
+  const sendState = step >= end ? "idle" : step >= sent ? "stop" : typed > 0 ? "ready" : "idle";
   return (
     <div className="pb-composer">
-      <div className="pb-composer-ctx">
-        <MousePointer />
-        Playhead 00:00:01:15
-      </div>
       <div className="pb-composer-box">
         <span className="pb-placeholder" data-hidden={typed > 0}>
-          Ask for an edit; @ to point at media or a clip, / for a skill
+          Ask for an edit
         </span>
         <span className="pb-typed">
           <Revealing text={PROMPT} shown={typed} live={typed > 0} />
         </span>
       </div>
       <div className="pb-composer-foot">
-        <Paperclip />
-        <AtSign />
+        <Plus />
         <span className="pb-model">
-          <b>Claude</b> Default <ChevronDown />
+          <b>Opus 5.6</b> High <ChevronDown />
+        </span>
+        <span className="pb-model">
+          Auto <ChevronDown />
         </span>
         <span className="pb-spacer" />
-        <Gauge />
-        <Sparkles />
         <span className="pb-send" data-state={sendState}>
           <ArrowUp />
           <Square />
@@ -181,9 +141,10 @@ function Composer({ step }: { step: number }) {
 
 export default function AgentPlayback() {
   const { root, step, finished } = usePlayback(TIMELINE.waits);
-  const { sent, rows, reply, foot } = TIMELINE;
+  const { sent, rows, reply, end } = TIMELINE;
   const wordsShown = Math.min(step - reply + 1, REPLY_WORD_ENDS.length);
   const replyChars = wordsShown > 0 ? REPLY_WORD_ENDS[wordsShown - 1]! : 0;
+  const atEnd = step >= end ? "done" : "off";
   return (
     <div ref={root} className="pb agent-pb" role="img" aria-label={ALT} data-finished={finished}>
       <div className="pb-body" aria-hidden="true">
@@ -192,21 +153,14 @@ export default function AgentPlayback() {
             {PROMPT}
           </div>
           {rows.map(({ row, runAt, doneAt }) => (
-            <ThreadRow key={row.done} row={row} state={rowState(step, runAt, doneAt)} />
+            <ThreadRow key={runAt} row={row} state={rowState(step, runAt, doneAt)} />
           ))}
           <div className="pb-row pb-reply" data-state={step >= reply ? "done" : "off"}>
-            <Revealing text={REPLY} shown={replyChars} live={step >= reply && step < foot} />
+            <Revealing text={REPLY} shown={replyChars} live={step >= reply && step < end} />
           </div>
-          <div className="pb-row pb-foot" data-state={step >= foot ? "done" : "off"}>
-            <span className="pb-edits">
-              <Pencil />2 edits
-            </span>
-            <span className="pb-turn">Claude Code, 24 s</span>
-            <span className="pb-spacer" />
-            <span className="pb-undo">
-              <Undo />
-              Undo turn
-            </span>
+          <EditsCard state={atEnd} />
+          <div className="pb-row pb-foot" data-state={atEnd}>
+            Opus 5.6
           </div>
         </div>
         <Composer step={step} />

@@ -1,0 +1,29 @@
+# name, frame, rule of tolerances.toml
+# text-kicker-title is in judge/pictures: the TypeScript app draws it there with the DM Sans of assets/fonts,
+# which has the Polish letters, put in the place of its own in apps/desktop/dist/main.cjs.
+video-plain	30	footage
+video-contain	30	footage
+video-cover-rounded	30	footage
+video-half-opacity	30	footage
+video-spring-keys	14	footage
+video-speed	37	footage
+video-speed-ramp	37	footage
+video-hlg	30	footage
+video-pq	30	footage
+video-pq-mastered	30	footage
+text-title	40	text
+text-big-title	40	text
+text-lower-third	40	text
+text-kicker-title	40	text
+text-quote	40	text
+text-highlight	40	text
+text-outline	40	text
+text-boxed-label	40	text
+text-title-animated	22	text
+text-header-animated	18	text
+still-plain	10	still
+still-clear	10	still
+still-turned	10	still
+still-mirrored	10	still
+still-drawing	10	still
+still-drawing-cut	10	still

@@ -24,6 +24,7 @@ import { join, resolve } from "node:path";
 import type { Page } from "puppeteer-core";
 
 import { projectChecks, type Project } from "../../packages/core/src/index.ts";
+import { addArgent } from "../helpers/argent-plugin.ts";
 import { launchApp, lockApps, unlockApps, type LaunchedApp, waitForWelcome } from "../helpers/app.ts";
 import { probe } from "../helpers/phase6-fixture.ts";
 import { DEVICE, FLOW, FLOW_YAML, makeFiles, PICTURE_PROMPT, placeSteps, recordSteps } from "../helpers/phase7-fixture.ts";
@@ -179,7 +180,7 @@ before(async () => {
   // The speech model is already there (Setup downloaded it once): nothing is fetched.
   mkdirSync(join(root, "data", "models"), { recursive: true });
   writeFileSync(join(root, "data", "models", MODEL_FILE), MODEL_BYTES);
-  writeFileSync(join(root, "data", "settings.json"), JSON.stringify({ onboarded: true }));
+  addArgent(join(root, "data"), { onboarded: true });
   for (const f of [resultLog(), argentLog(), whisperLog(), join(root, "prompts.jsonl")]) writeFileSync(f, "");
   // The stub OpenAI images API: a real PNG back for /v1/images/generations.
   const png = join(root, "files", "desk.png");

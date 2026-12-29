@@ -1,0 +1,138 @@
+# The native app (native-app/), signed, notarized and put in a draft release. It never runs by itself:
+# release.yml starts it (gh workflow run release.yml --ref <branch> -f native=true), because GitHub
+# only takes a dispatch for a workflow that the default branch has, and this file may not be there yet.
+#
+# The draft gets everything but stable-appcast.xml, the list that installed apps read: it is signed with
+# a key that is only on the maintainer's Mac (cargo xtask release appcast). The app itself never becomes
+# a workflow artifact, which anybody could download before the release.
+# Secrets: MACOS_CERT_P12, MACOS_CERT_PASSWORD, APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD and
+# UNCUT_TELEMETRY_TOKEN, as in release.yml.
+name: Native release
+
+on:
+  workflow_call:
+    inputs:
+      dry:
+        description: "Build, notarize and check, without a draft release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: native-release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: native-app
+
+env:
+  RELEASE: ${{ github.workspace }}/native-app/target/release-files
+  # The public half: what an installed app checks its updates with.
+  UNCUT_UPDATE_PUBLIC_KEY: pfzCYmqCDGeEdqVaOFncnDG0NZMME0XpOPhGmawHWvU=
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Version, notes and secrets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_SECRETS: ${{ secrets.MACOS_CERT_P12 != '' && secrets.MACOS_CERT_PASSWORD != '' && secrets.APPLE_ID != '' && secrets.APPLE_TEAM_ID != '' && secrets.APPLE_APP_PASSWORD != '' }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "native-app/Cargo.toml has no release version: $VERSION"
+          [ "$HAS_SECRETS" = true ] || fail "A signing secret is missing."
+          [ -f "packaging/notes/$VERSION.txt" ] || fail "Write packaging/notes/$VERSION.txt first."
+          TAGS="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName')"
+          if grep -qx "v$VERSION" <<< "$TAGS"; then fail "There is a release or a draft v$VERSION already."; fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Signing keychain
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          KC="$RUNNER_TEMP/uncut-signing.keychain-db"
+          echo "UNCUT_NOTARY_KEYCHAIN=$KC" >> "$GITHUB_ENV"
+          KC_PASS="$(openssl rand -hex 24)"
+          security create-keychain -p "$KC_PASS" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KC_PASS" "$KC"
+          echo "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -P "$MACOS_CERT_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" "$KC" > /dev/null
+          # One argument per keychain already in the list (their paths have no spaces).
+          # shellcheck disable=SC2046
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          xcrun notarytool store-credentials uncut-notary --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --keychain "$KC"
+
+      - uses: ./.github/actions/bundled-tools
+
+      # Xcode 26 and later come without it. The interface's shaders are compiled while building.
+      - name: Metal compiler
+        run: xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+
+      - name: Rust, as rust-toolchain.toml says
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            native-app/target/debug
+            native-app/target/dist
+            native-app/target/sparkle
+          key: native-release-${{ hashFiles('native-app/rust-toolchain.toml', 'native-app/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: native-release-${{ hashFiles('native-app/rust-toolchain.toml', 'native-app/Cargo.lock') }}-
+
+      - name: App, disk image and zip, notarized
+        env:
+          UNCUT_SIGN_IDENTITY: Developer ID Application
+          UNCUT_NOTARY_PROFILE: uncut-notary
+          UNCUT_TELEMETRY_TOKEN: ${{ secrets.UNCUT_TELEMETRY_TOKEN }}
+        run: cargo xtask dist --version "$VERSION" --out target/dist-out
+
+      # The older app looks for its updates in the newest release too, so its last version goes along.
+      - name: The files of the release
+        run: |
+          mkdir -p "$RELEASE"
+          cd target/dist-out
+          cp "Uncut-$VERSION-arm64-mac.zip" "Uncut-$VERSION-arm64.dmg" uncut.rb "$RELEASE/"
+          cp "Uncut-$VERSION-arm64.dmg" "$RELEASE/Uncut-arm64.dmg"
+          cp "$GITHUB_WORKSPACE"/native/tools/out/sources/* "$RELEASE/"
+          cd "$GITHUB_WORKSPACE/native-app"
+          cargo xtask release carry "$RELEASE"
+          cargo xtask release check "$RELEASE" --without-appcast
+
+      - name: Sums
+        run: |
+          cd "$RELEASE"
+          { echo "Uncut $VERSION of $GITHUB_SHA"; echo '```'; shasum -a 256 -- *; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Draft release
+        if: ${{ !inputs.dry }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" "$RELEASE"/* --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "Uncut $VERSION" --notes-file "packaging/notes/$VERSION.txt"
+
+      - name: Remove the signing keychain
+        if: always() && env.UNCUT_NOTARY_KEYCHAIN != ''
+        run: security delete-keychain "$UNCUT_NOTARY_KEYCHAIN"

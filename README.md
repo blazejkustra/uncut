@@ -1,6 +1,6 @@
 # Uncut
 
-An AI-first video editor for macOS: it runs your installed Claude Code or Codex, which edits with you on a real timeline.
+An AI-first video editor for macOS: a native app, written in Rust, that runs your installed Claude Code or Codex, which edits with you on a real timeline.
 
 **Why this over Palmier or video-use?** Uncut is MIT licensed with no credits, and your own agent works inside the app on a timeline you can keep cutting by hand, with a separate critic reviewing rendered frames. Palmier's current builds are closed source; video-use hands back a finished file with no timeline. [Full comparisons](https://uncut.video/vs/).
 
@@ -8,11 +8,11 @@ If Uncut is useful to you, [star it on GitHub](https://github.com/blazejkustra/u
 
 https://github.com/user-attachments/assets/04bffd94-ba59-4d17-a648-4982aff295ae
 
-![Uncut editing a travel film from drone footage: the title "Day four" over a Croatian coast road at golden hour in the preview, the day's clips in the media panel, a timeline with text, graphics, six clips with transitions and music, and the agent's brief, storyboard and passed review](docs/hero.png)
+![Uncut with a film made from NASA footage of Earth: the title "Above Earth" over a desert coast seen from orbit in the preview, six clips and a music file in the media panel, a timeline with titles, transitions and music, and the agent's chat with its storyboard and a card of 13 edits with Undo](docs/hero.png)
 
 ## Download
 
-**[Download Uncut for macOS](https://github.com/blazejkustra/uncut/releases/latest/download/Uncut-arm64.dmg)** (Apple silicon, macOS 13 or later). Signed and notarized, and it updates itself from [GitHub releases](https://github.com/blazejkustra/uncut/releases). Website: [uncut.video](https://uncut.video).
+**[Download Uncut for macOS](https://github.com/blazejkustra/uncut/releases/latest/download/Uncut-arm64.dmg)** (Apple silicon, macOS 14 or later). Signed and notarized, and it updates itself from [GitHub releases](https://github.com/blazejkustra/uncut/releases). Website: [uncut.video](https://uncut.video).
 
 Or with [Homebrew](https://brew.sh):
 
@@ -21,6 +21,8 @@ brew install --cask blazejkustra/tap/uncut
 ```
 
 The app updates itself after that, so there's no need for `brew upgrade` (`brew uninstall --zap --cask uncut` also removes its data).
+
+**Coming from Uncut 0.0.x?** Those versions were an Electron app and don't turn into this one by themselves: drag the new one to Applications. It finds your projects, settings, plugins and brand kits; type in your API keys once again. To keep the older one too, rename it first. Before Uncut changes an older project for the first time, it keeps a copy that the older version can open: `project (old Uncut).json` in the project's folder.
 
 ffmpeg and whisper.cpp come with the app. On first launch Uncut checks the rest and shows how to install anything missing:
 
@@ -115,7 +117,7 @@ Compound, sync and multicam clips and auditions are left out with a warning.
 Environments (Settings › Labs) lets the Mac app edit on another machine. The server for that machine builds into a container image with Docker or OrbStack:
 
 ```sh
-pnpm server:image
+docker build -f native-app/packaging/linux/Dockerfile -t uncut-server .
 docker run -d --name uncut-server -p 127.0.0.1:8790:8790 -v uncut-server:/data \
   -e UNCUT_PUBLIC_URL=http://127.0.0.1:8790 uncut-server
 docker logs uncut-server
@@ -123,35 +125,38 @@ docker logs uncut-server
 
 The log ends with a `uncut://pair?...` line. Paste it into Settings › Environments › Add environment. `UNCUT_PUBLIC_URL` is the address the app will use, since a server in a container can't see its published port. The token, settings and projects live in the `/data` volume.
 
-The server speaks plain http, so keep the port on loopback and reach it through an SSH tunnel, Tailscale or an https proxy (with `-e UNCUT_PUBLIC_URL=https://...`). The agent needs Claude Code or Codex in the image: build your own `FROM uncut-server`, install it, and sign in with `docker exec -it uncut-server claude`. Whisper transcription needs `whisper-cli` the same way.
+The server speaks plain http, so keep the port on loopback and reach it through an SSH tunnel, Tailscale or an https proxy (with `-e UNCUT_PUBLIC_URL=https://...`). The agent needs Claude Code or Codex in the image: build your own `FROM uncut-server`, install it, and sign in with `docker exec -it uncut-server claude`.
 
-`pnpm server:tarball` puts `uncut-server-linux-<arch>.tar.gz` in `release/`, for a machine without Docker. It needs Node 24 and ffmpeg on PATH: run `./uncut-server --host 0.0.0.0` (port 8790, data in `~/.uncut-server`, change them with `--port` and `--data-dir`). Every export also needs Electron on a display: set `UNCUT_RENDER_BIN` to a script that starts it with `--no-sandbox`, as `scripts/remote-docker/electron-render.sh` does. The image has this built in.
+For a machine without Docker, add `--target tarball -o release .` to the build in place of `-t uncut-server .`.
 
-`pnpm server:check` builds both and tests them in containers. `node scripts/server-image-check.ts --app` also pairs the packaged app.
+The app and the server have to be of the same kind: Uncut 0.0.x pairs only with the server that `pnpm server:image` builds.
 
 ## Connect an outside agent
 
-Agents outside Uncut can use the same tools as its own agent. Turn on Settings › App › Outside agents, then pick your client there for its setup with your token. For Claude Code:
+Agents outside Uncut can use the same tools as its own agent. Pick your client in Settings › Agent › Outside agents for its setup. For Claude Code:
 
 ```sh
-claude mcp add --transport http --scope user uncut http://127.0.0.1:47821/mcp --header "Authorization: Bearer <token>"
+claude mcp add --scope user uncut -- /Applications/Uncut.app/Contents/MacOS/uncut mcp
 ```
 
-Or install the plugin, which reads the token by itself and adds `/uncut:open-footage` to open a footage folder as a new project:
+This works with Uncut closed too. To let the agent work on a project that is open in the app, turn on the switch there.
+
+With the app open and that switch on, a plugin works as well. It reads the token by itself and adds `/uncut:open-footage` to open a footage folder as a new project:
 
 ```sh
 claude plugin marketplace add blazejkustra/uncut
 claude plugin install uncut@uncut
 ```
 
-Claude Desktop connects through `mcp-remote` and Cursor through `~/.cursor/mcp.json`. ChatGPT connects only to servers on the internet, so it can't reach this one.
+Codex, Claude Desktop and Cursor run the same `uncut mcp`. ChatGPT connects only to servers on the internet, so it can't reach this one.
 
-- **Off by default.** Nothing listens until you turn it on, and it stops when you turn it off.
-- **This Mac only.** It binds to 127.0.0.1, requires a bearer token made for your install (Settings › New token replaces it), and refuses requests with a foreign Host or any Origin, so a web page can't reach it.
+- **Off by default.** No agent outside Uncut gets into a project that is open in the app until you turn it on.
+- **This Mac only.** Nothing listens on the network. The door for the plugin binds to 127.0.0.1, requires a bearer token made for your install, and refuses requests with a foreign Host or any Origin, so a web page can't reach it.
+- **Your yes for the big things.** With Uncut closed, exports, large edits, paid generation and screen recording need `--allow` in the command, for example `uncut mcp --allow export,edit`.
 - **You stay in charge.** The agent works in its own tab, its turns undo like any other, and big changes wait for your Allow. Stop ends its turn.
 - **Unmetered.** Uncut counts nothing and charges nothing for it. The client you connect bills as it normally does.
 
-The tools answer for the project in the focused window. With no project open, `project_open` opens a footage folder or a `.uncut` project.
+With no project open, `project_open` opens a footage folder or a `.uncut` project.
 
 ## Review pages
 
@@ -165,11 +170,19 @@ The limit: there is no live multiplayer and no automatic sync. Reviewers don't s
 
 ## Development
 
-You need an Apple silicon Mac, Node 24, pnpm (through corepack), Rust and ffmpeg. A build from source uses the ffmpeg and whisper-cli on your PATH, unless you run `pnpm tools:build` first (it needs cmake, meson and ninja).
+The native app is in `native-app/`. You need an Apple silicon Mac with Xcode, Rust (through rustup) and ffmpeg:
 
 ```sh
 git clone https://github.com/blazejkustra/uncut
-cd uncut
+cd uncut/native-app
+cargo run --release -p uncut            # builds and opens the app
+cargo xtask test                        # the tests of all crates
+cargo xtask dist                        # Uncut Local.app, a dmg and a zip (needs node native/tools/build.ts first)
+```
+
+Uncut 0.0.x, the Electron app, is in `apps/` and `packages/`. For that one you need Node 24, pnpm (through corepack), Rust and ffmpeg. A build from source uses the ffmpeg and whisper-cli on your PATH, unless you run `pnpm tools:build` first (it needs cmake, meson and ninja).
+
+```sh
 corepack enable
 pnpm install
 pnpm dev            # builds the media core, server and shell, opens the app
@@ -189,12 +202,12 @@ pnpm site:build     # its static export in site/out, ready for Cloudflare Pages 
 
 Uncut is made by Błażej Kustra, who is the controller for the usage data below. Contact: kustrablazej@gmail.com.
 
-**Usage data is anonymous and on by default.** Uncut sends a few counts so we know how many people use it and what breaks. No identifier of any kind is sent: no install id, no session id, nothing derived from your Mac, your name or your account. Turn it off any time in Settings › App › Usage data (it stays off), or set `DO_NOT_TRACK=1` or `UNCUT_TELEMETRY=off`; then nothing is sent. Builds made from source send nothing either way. The legal basis is our legitimate interest in knowing how Uncut is used and fixing crashes; turning it off is your objection, and it takes effect at once.
+**Usage data is anonymous and on by default.** Uncut sends a few counts so we know how many people use it and what breaks. No identifier of any kind is sent: no install id, no session id, nothing derived from your Mac, your name or your account. Turn it off any time in Settings › Privacy (it stays off), or set `DO_NOT_TRACK=1` or `UNCUT_TELEMETRY=off`; then nothing is sent. Builds made from source send nothing either way. The legal basis is our legitimate interest in knowing how Uncut is used and fixing crashes; turning it off is your objection, and it takes effect at once.
 
 Uncut sends only these events, each with the app version, macOS or Linux, the processor type and whether it runs in the desktop app:
 
 - `app:start`: the app started (and whether it runs headless).
-- `app:crash`: which process crashed, the error's class name and code, and a fingerprint of the top stack frames with folders and messages removed.
+- `app:crash`, only if you turn on Send crash reports in Settings › Privacy (Uncut 0.0.x sends it with the rest): which process crashed, the error's class name and code, and a fingerprint of the top stack frames with folders and messages removed.
 - `export:complete`, `export:fail`, `export:cancel`: how long the export took, its length, quality, codec, encoder, size and frame rate, whether it was a range or had subtitles, or the stage that failed.
 - `agent:turn`, `agent:fail`: whether an agent turn finished, failed or was cancelled, how long it took, how many edits and steps, or a fixed word for why it failed (usage limit, rate limit, signed out and so on).
 

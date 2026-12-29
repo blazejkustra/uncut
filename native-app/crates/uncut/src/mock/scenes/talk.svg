@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="72" viewBox="16 440 128 72">
+<linearGradient id="sky19" x1="0" y1="0" x2="0" y2="1">
+<stop offset="0" stop-color="#5b6168"/>
+<stop offset="1" stop-color="#454a50"/>
+</linearGradient>
+<rect x="16" y="440" width="128" height="72" fill="#454a50"/>
+<rect x="16" y="440" width="128" height="72" fill="url(#sky19)"/>
+<circle cx="80" cy="468.8" r="12.24" fill="#b89a83"/>
+<path d="M54.08 512 C55.519 487.52 104.48 487.52 105.92 512Z" fill="#33414d"/>
+</svg>

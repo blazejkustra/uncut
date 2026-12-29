@@ -1,0 +1,68 @@
+[package]
+name = "uncut-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+uncut-agent.workspace = true
+uncut-analysis.workspace = true
+uncut-audio.workspace = true
+uncut-checks.workspace = true
+uncut-compat.workspace = true
+uncut-core.workspace = true
+uncut-engine.workspace = true
+uncut-features.workspace = true
+uncut-media.workspace = true
+uncut-model.workspace = true
+uncut-plugins.workspace = true
+uncut-protocol.workspace = true
+uncut-render.workspace = true
+uncut-scene.workspace = true
+uncut-script.workspace = true
+uncut-store.workspace = true
+axum = { workspace = true, features = ["ws"] }
+base64.workspace = true
+clap = { workspace = true, features = ["env"] }
+crossbeam-channel.workspace = true
+futures-util = { workspace = true, features = ["sink"] }
+httpdate.workspace = true
+image = { workspace = true, features = ["jpeg", "png"] }
+indexmap.workspace = true
+jiff.workspace = true
+percent-encoding.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+rust-embed = { workspace = true, features = ["debug-embed"] }
+rustix = { workspace = true, features = ["event", "fs", "param", "pipe", "process", "system", "time"] }
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-tungstenite.workspace = true
+tokio-util = { workspace = true, features = ["io"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+libc.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+uncut-mac.workspace = true
+uncut-voice.workspace = true
+
+[dev-dependencies]
+uncut-engine = { workspace = true, features = ["test-support"] }
+uncut-media = { workspace = true, features = ["test-support"] }
+tokio-tungstenite.workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+uncut-voice = { workspace = true, features = ["test-support"] }

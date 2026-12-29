@@ -1,0 +1,43 @@
+---
+name: Talking head with subtitles
+description: A tight cut of someone talking to camera, with the filler taken out and burned-in subtitles from the transcript.
+---
+
+<inputs>
+Use only what this project has; don't ask for more and don't invent anything.
+- Project: {{project}}
+- Media:
+{{media}}
+- Brand: {{kit}}
+- Canvas: {{canvas}}. Length: {{length|as long as the strongest take needs, under a minute for a social cut}}.
+</inputs>
+
+<direction>
+A clean, tight cut of the speaker that keeps their meaning and their voice. Cut from the transcript: take out fillers, false starts, repeats and long pauses, keep whole sentences, and keep a pause when it lands a point. Never change what was said or the order that changes its meaning.
+Open on the strongest line that stands on its own; it can move to the start if it makes sense there.
+Hide jump cuts with a gentle punch-in on emphasis, alternating framings, or real b-roll from the media over the voice. Keep the face in the same place across cuts.
+Subtitles on every line, from the transcript with names and product words spelled right: short groups of a few words, at most two lines, placed clear of the platform's buttons and the bottom of the frame, in the kit's font. One highlighted word per line at most.
+Never: words the speaker didn't say, captions that bounce on every word, music that competes with the voice, effects over speech.
+</direction>
+
+<structure>
+- Hook: the strongest line in the first two seconds, subtitled from frame 0.
+- Body: one idea per beat of the talk, a few seconds each, in the speaker's order.
+- Close: the call to action as said, then the logo and URL from the kit if there is one.
+</structure>
+
+<build>
+- Transcribe first, then cut by the transcript.
+- Make the subtitles from the same transcript after cutting, and read them through once against the audio.
+- Voice clear and levelled around -14 LUFS; any music ducked well under it, or none.
+- Check the hook, every punch-in and the subtitles at phone size.
+</build>
+
+<gotchas>
+- A cut in the middle of a breath sounds wrong; cut in the gaps.
+- Subtitles that sit too low get covered by the platform's interface.
+</gotchas>
+
+<start>
+Transcribe, propose the cut as a list of the lines you keep, then make it, add the subtitles, and check the result before finishing.
+</start>

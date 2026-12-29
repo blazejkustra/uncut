@@ -1,0 +1,43 @@
+[package]
+name = "uncut-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The test driver. Every build has it except the released one.
+driver = ["gpui/test-support", "gpui_platform/test-support"]
+
+[dependencies]
+base64.workspace = true
+gpui.workspace = true
+gpui-kit.workspace = true
+gpui_platform.workspace = true
+image = { workspace = true, default-features = false, features = ["png"] }
+jiff.workspace = true
+raw-window-handle.workspace = true
+rust-embed.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+uncut-components.workspace = true
+uncut-core.workspace = true
+uncut-engine.workspace = true
+uncut-features.workspace = true
+uncut-keymap.workspace = true
+uncut-media.workspace = true
+uncut-model.workspace = true
+uncut-protocol.workspace = true
+uncut-script.workspace = true
+url.workspace = true
+
+# So that -p uncut-ui builds the same files as the workspace.
+[dev-dependencies]
+uncut-engine = { workspace = true, features = ["test-support"] }
+uncut-ui = { path = ".", features = ["driver"] }

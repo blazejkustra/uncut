@@ -1,0 +1,21 @@
+{
+  "manifest": "uncut.module/0",
+  "apiVersion": "uncut.module/1",
+  "id": "%id%",
+  "kind": "pack",
+  "name": %name%,
+  "icon": "icon.svg",
+  "version": "0.1.0",
+  "description": "A tool for the agent that counts the words on screen.",
+  "author": %author%,
+  "license": "MIT",
+  "runtime": { "type": "process", "command": "node", "args": ["server.ts"] },
+  "capabilities": ["project:read"],
+  "agentTools": [
+    {
+      "name": "%tool%_word_count",
+      "description": "Counts the words of every text in the open project. Use it to keep titles short.",
+      "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+    }
+  ]
+}

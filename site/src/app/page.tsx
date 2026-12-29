@@ -49,7 +49,7 @@ const MORE: Array<[string, string]> = [
   ["Sound and music", "A built-in sound library, online sound search and music ducked under speech."],
   ["Effects and looks", "Filters, colour looks, transitions and text animations, previewed on the GPU."],
   ["Plugins", "Looks, components, checks and agent tools in a folder, with a catalog to browse."],
-  ["Export", "H.264 or HEVC, loudness for social or broadcast, optional subtitles."],
+  ["Export", "H.264, HEVC or ProRes, loudness for social or broadcast, optional subtitles."],
 ];
 
 type FeatureProps = {
@@ -90,7 +90,7 @@ export default function Home() {
           description: DESCRIPTION,
           url: `${SITE_URL}/`,
           applicationCategory: "MultimediaApplication",
-          operatingSystem: "macOS",
+          operatingSystem: "macOS 14 or later",
           downloadUrl: DOWNLOAD_URL,
           codeRepository: REPO_URL,
           license: `${REPO_URL}/blob/main/LICENSE`,
@@ -122,7 +122,7 @@ export default function Home() {
               </p>
               <DownloadButtons />
               <p className="req">
-                For Apple silicon Macs. Free and open source. Needs ffmpeg from Homebrew. Uses code of FFmpeg licensed under the LGPLv2.1,{" "}
+                For Apple silicon Macs with macOS 14 or later. Free and open source. Uses code of FFmpeg licensed under the LGPLv2.1,{" "}
                 <a href={`${REPO_URL}/blob/main/THIRD_PARTY_NOTICES`}>see the third-party notices</a>.
               </p>
             </div>
@@ -130,11 +130,11 @@ export default function Home() {
           <div className="wrap wide">
             <ZoomShot
               className="shot"
-              src="/assets/img/editor.webp"
-              width={3200}
-              height={1904}
+              src="/assets/img/editor-v2.webp"
+              width={2880}
+              height={1720}
               fetchPriority="high"
-              alt="The Uncut editor cutting a travel film from drone footage: a media library of Croatian coast clips, the title Day four over a coastal road at golden hour in the preview, a timeline with a kicker, titles, a graphic, six clips with transitions and music, and the agent panel with its brief, an approved storyboard and a passed review."
+              alt="The Uncut editor with a film made from NASA footage of Earth: six clips and a music file in the media panel, the title Above Earth over a desert coast seen from orbit in the preview, the agent's chat with a storyboard of 5 shots and a card of 13 edits with Undo, and a timeline with titles, six clips joined by transitions, and music."
             />
           </div>
         </div>
@@ -179,11 +179,11 @@ export default function Home() {
             <TimelineShot>
               <img
                 className="timeline-shot"
-                src="/assets/img/timeline-v2.webp"
+                src="/assets/img/timeline-v3.webp"
                 width={2080}
-                height={620}
+                height={488}
                 loading="lazy"
-                alt="The timeline of the Croatia film: a kicker track with Croatia, a text track with Day four and Golden hour on the coast, a Title accent graphic, the main track with drone shots joined by transitions, and the Evening theme music bed."
+                alt="The timeline of the Above Earth film: a track with the title, a track with the lines Ninety minutes, once around and Past the solar array, the main track with shots of Earth from orbit, some joined by transitions, and the music with its fade in."
               />
             </TimelineShot>
           </div>
@@ -192,11 +192,11 @@ export default function Home() {
         <Feature size="narrow" title="Cut the talk by its words" line="Transcription runs on your Mac. Fillers and long pauses go in one click.">
           <TranscriptWords>
             <img
-              src="/assets/img/transcript.webp"
-              width={520}
-              height={1040}
+              src="/assets/img/transcript-v2.webp"
+              width={592}
+              height={1076}
               loading="lazy"
-              alt="The transcript panel with buttons to remove filler words and pauses over 0.5 s, to make captions from the transcript, and the transcribed talk below with its timecodes."
+              alt="The transcript panel: 2 fillers and 4 pauses over 0.5 s, each with a Remove button, a button to make captions, and the transcribed narration below with its fillers underlined and the length of each pause."
             />
           </TranscriptWords>
         </Feature>
@@ -208,11 +208,11 @@ export default function Home() {
           line="Animated titles and end cards. Captions burn in or play word by word, with SRT and WebVTT in and out."
         >
           <img
-            src="/assets/img/text.webp"
-            width={520}
-            height={1040}
+            src="/assets/img/text-v2.webp"
+            width={592}
+            height={1314}
             loading="lazy"
-            alt="Text presets: title, text, lower third, big title, kicker and title, highlight word, caption, stroked title, outline and boxed label."
+            alt="The titles panel with a search field and text styles: title, text, lower third, big title, kicker and title, highlight word, caption, stroked title, outline and boxed label."
           />
         </Feature>
 
@@ -220,15 +220,15 @@ export default function Home() {
           <div className="wrap">
             <div data-reveal="" className="copy center">
               <h2>Record straight into the project</h2>
-              <p className="sub">Your screen, camera and mic, or iOS simulators and Android emulators.</p>
+              <p className="sub">Your screen, camera and mic. Add the Argent plugin for iOS simulators and Android emulators.</p>
             </div>
             <figure className="panel capture" data-reveal="">
               <img
-                src="/assets/img/capture.webp"
-                width={520}
-                height={490}
+                src="/assets/img/capture-v2.webp"
+                width={592}
+                height={980}
                 loading="lazy"
-                alt="The capture panel recording an iPhone 16 iOS simulator, with a Record button, the flow, maximum length, orientation, the app to open, and options to show touches and cut still parts."
+                alt="The record panel with a screen and a camera chosen: a preview of a sample screen with the camera in its bottom right corner, the camera position, a microphone with its level, a switch for the sound of the Mac, and the Record button."
               />
             </figure>
           </div>
@@ -265,10 +265,10 @@ export default function Home() {
         <section className="cta">
           <div className="wrap copy" data-reveal="">
             <h2>Start your next cut</h2>
-            <p className="sub">Install Claude Code or Codex, add ffmpeg from Homebrew, then tell Uncut what to make.</p>
+            <p className="sub">Install Claude Code or Codex, then tell Uncut what to make.</p>
             <DownloadButtons />
             <p className="req">
-              For Apple silicon Macs. Uses code of FFmpeg licensed under the LGPLv2.1,{" "}
+              For Apple silicon Macs with macOS 14 or later. Uses code of FFmpeg licensed under the LGPLv2.1,{" "}
               <a href={`${REPO_URL}/blob/main/THIRD_PARTY_NOTICES`}>see the third-party notices</a>.
             </p>
           </div>

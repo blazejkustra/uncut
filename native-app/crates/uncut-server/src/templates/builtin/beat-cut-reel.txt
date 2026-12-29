@@ -1,0 +1,47 @@
+---
+name: Beat-cut reel
+description: A fast reel of the best moments of your footage, cut on the song's beats, with the biggest shot on the drop.
+---
+
+<inputs>
+Use only what this project has; don't ask for more and don't invent anything.
+- Project: {{project}}
+- Footage:
+{{footage}}
+- Song: {{music}}
+- Brand: {{kit}}
+- Canvas: {{canvas}}. Length: {{length|the song's length}}.
+</inputs>
+
+<direction>
+A reel that feels edited to the music: every cut lands on a beat, the energy follows the song. Pick the strongest moments of the footage: steady, sharp, well exposed, something moving in the frame. Leave out shaky, blurred or frozen stretches and gaps in the recording.
+Fill the canvas: reframe each shot for this aspect ratio rather than letterboxing it, keeping the subject where the eye already is from the shot before.
+Text is optional and sparse: at most a short title at the start and the brand at the end, using the kit's fonts and logo files.
+Never: speed ramps or effects on every cut, the same shot twice, transitions that hide weak footage, invented captions or claims.
+</direction>
+
+<structure>
+{{tempo}}, {{beats|cut on the beats}}.
+- Open: the most striking shot on frame 0, already in motion. No fade from black.
+- Build: shots of one or two beats, wider first, getting tighter and faster towards the drop.
+- Drop ({{drop|the song's biggest moment}}): the best shot of all lands exactly here.
+- After the drop: the fastest cutting, then slow down for the last bar.
+- End: the last shot or the logo held on the final downbeat, the music ending with it, not cut off.
+</structure>
+
+<build>
+- Analyse the footage for clean stretches and the song for its beat grid and drop before cutting.
+- Place every cut on a beat frame; big changes on downbeats.
+- Trim the song so it ends on a phrase, and fade only its last beat if it has to stop early.
+- Keep the music around -14 LUFS; mute the clips' own sound unless it adds something.
+- Watch it through once at full speed and fix any cut that lands off the beat.
+</build>
+
+<gotchas>
+- A clip trimmed past a drop in its recording jumps; check the cut points.
+- Two similar shots in a row read as a jump cut; separate them or pick one.
+</gotchas>
+
+<start>
+Pick the shots and lay out the beat map first, then cut the reel, check it against the beats, and leave it on the timeline with the song.
+</start>

@@ -27,7 +27,8 @@
       "title": { "type": "string", "maxLength": 200, "description": "One line under the logo. Markup: [[accent]], **bold**." },
       "code": { "type": "string", "maxLength": 200, "description": "A command in a mono chip, e.g. npx your-tool init." },
       "url": { "type": "string", "maxLength": 200 },
-      "background": { "type": "string", "minLength": 1, "x-control": "color", "description": "Fills the box (a theme token or CSS colour); leave it out to show what's under the card." }
+      "background": { "type": "string", "minLength": 1, "x-control": "color", "description": "Fills the box (a theme token or CSS colour); leave it out to show what's under the card." },
+      "size": { "type": "number", "minimum": 0.3, "maximum": 3, "description": "How large everything on the card is, against the shorter side of its box. 1 is the size on a wide picture; 1.25 reads well on a tall one (9:16). Without it the card shrinks with the width of the box." }
     }
   },
   "component": {

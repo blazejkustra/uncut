@@ -1,0 +1,46 @@
+# What the native server answers differently on purpose. Columns: method, difference, why.
+# "absent <key>": the answer leaves out that key, and only that.
+# "adds <key>": objects of the answer have that key beside those of the recording.
+# "differs <id> <keys>": the item with that id has something else under those keys, and only there.
+# "not ready": local items of the recording that are ready may be not ready, when they say why.
+# "says <recorded> => <own>": the message of that refusal has other words, and exactly these.
+# "waits <lane>": the method is refused as not available until that lane builds it. The line has to go then.
+server.hello	absent node	DESIGN.md section 13, item 7: there is no Node to name.
+server.hello	absent graphicToken	DESIGN.md section 13, item 1: graphics are drawn natively, so no page needs a token.
+link.jobs	absent status	A job that ended has no status. The TypeScript server writes it as null, against its own contract.
+plugins.list	adds command	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.list	adds fingerprint	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.approve	adds command	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.approve	adds fingerprint	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.revoke	adds command	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.revoke	adds fingerprint	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.install	adds command	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.install	adds fingerprint	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.uninstall	adds command	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.uninstall	adds fingerprint	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.enable	adds command	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.enable	adds fingerprint	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.disable	adds command	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.disable	adds fingerprint	An approval is for the program as it was shown, so the list shows the whole command and what the approval has to name.
+plugins.list	differs uncut.skills skillsHash	The bundled skills teach the native graphics, so their text has another fingerprint.
+plugins.approve	differs uncut.skills skillsHash	The bundled skills teach the native graphics, so their text has another fingerprint.
+plugins.revoke	differs uncut.skills skillsHash	The bundled skills teach the native graphics, so their text has another fingerprint.
+plugins.install	differs uncut.skills skillsHash	The bundled skills teach the native graphics, so their text has another fingerprint.
+plugins.uninstall	differs uncut.skills skillsHash	The bundled skills teach the native graphics, so their text has another fingerprint.
+plugins.enable	differs uncut.skills skillsHash	The bundled skills teach the native graphics, so their text has another fingerprint.
+plugins.disable	differs uncut.skills skillsHash	The bundled skills teach the native graphics, so their text has another fingerprint.
+plugins.catalog	differs uncut.example-kit asks	The consent names the kinds of things that this plugin adds.
+plugins.catalog	differs typegpu.effects asks	The consent names the kinds of things that this plugin adds.
+plugins.enable	differs typegpu.effects asks	The consent names the kinds of things that this plugin adds.
+plugins.list	differs typegpu.effects asks	The consent names the kinds of things that this plugin adds.
+plugins.approve	differs typegpu.effects asks	The consent names the kinds of things that this plugin adds.
+plugins.install	differs judge.lower-thirds asks	The consent names the kinds of things that this plugin adds.
+plugins.list	differs judge.lower-thirds asks	The consent names the kinds of things that this plugin adds.
+plugins.approve	differs judge.lower-thirds asks	The consent names the kinds of things that this plugin adds.
+plugins.revoke	differs judge.lower-thirds asks	The consent names the kinds of things that this plugin adds.
+generate.list	differs generate.svg name kinds seconds	Drawings are made as SVG only, and never as videos.
+generate.list	not ready	Local plugins whose program isn't there for the native app yet are listed with that reason.
+project.open	says project.json has 1 problem => The project: its tracks must be a list.	People read what is wrong and where.
+project.open	says project.json has 1 problem => The project: its format isn't one that this version of Uncut knows.	People read what is wrong and where.
+library.search	says Openverse answered 500. => Openverse has trouble of its own. Try again later.	People read what the server did; its number goes to the log.
+library.add	says Openverse answered 404. => Openverse doesn't have it any more.	People read what the server did; its number goes to the log.

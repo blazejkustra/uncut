@@ -1,0 +1,17 @@
+# Shader effects of the catalogue: name, frame, rule, project, why it is open when it is. Made by judge/load/shader-exports.ts.
+shader-ripple	41	effect	shaders
+shader-rgb-shift	101	effect	shaders
+shader-halftone	161	effect	shaders
+shader-crt	221	effect	shaders
+shader-spotlight	281	effect	shaders
+shader-duotone	341	effect	shaders
+shader-ripple-strong	401	effect	shaders
+shader-rgb-shift-strong	461	effect	shaders
+shader-halftone-strong	521	effect	shaders	one dot takes its colour and size from a point on the edge between two colours, where the scalers differ
+shader-crt-strong	581	effect	shaders
+shader-spotlight-strong	641	effect	shaders
+shader-duotone-strong	701	effect	shaders
+shader-ripple-in-a-box	761	effect	shaders
+shader-crt-in-a-box	821	effect	shaders
+shader-rgb-shift-slow	881	effect	shaders
+shader-three-at-once	941	effect	shaders

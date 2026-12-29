@@ -14,6 +14,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { addArgent } from "../helpers/argent-plugin.ts";
 import { launchApp, lockApps, unlockApps, waitForWelcome, type LaunchedApp } from "../helpers/app.ts";
 
 const APP = resolve("dist/mac-arm64/Uncut.app/Contents/MacOS/Uncut");
@@ -102,6 +103,7 @@ before(async () => {
   writeFileSync(join(root, "prompts.jsonl"), "");
   writeFileSync(join(root, "results.jsonl"), "");
   writeFileSync(join(root, "argent.jsonl"), "");
+  addArgent(join(root, "data"), { onboarded: true });
 });
 after(async () => {
   for (const app of apps) await app.close();

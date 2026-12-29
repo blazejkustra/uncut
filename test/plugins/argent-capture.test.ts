@@ -16,6 +16,7 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 import { toDevice, compareVersions, prepOf } from "../../plugins/argent-capture/server.ts";
+import { addArgent } from "../helpers/argent-plugin.ts";
 import { BUNDLE, connect, killAll, startServer } from "../helpers/server.ts";
 
 const PLUGIN_DIR = resolve("plugins/argent-capture");
@@ -380,6 +381,7 @@ test(
       log: join(base, "argent.jsonl"),
     };
     for (const f of [files.prompts, files.results, files.log]) writeFileSync(f, "");
+    addArgent(join(base, "data"));
     const server = await startServer({
       env: {
         UNCUT_DATA_DIR: join(base, "data"),
@@ -397,11 +399,10 @@ test(
     });
     const client = await connect(server.ready.port, server.ready.token);
     try {
-      // Shipped with the app, so allowed without asking (D97).
       const listed = await client.ok("plugins.list");
       const argent = listed.find((p: any) => p.id === "argent.capture");
       assert.equal(argent.status, "ready");
-      assert.equal(argent.source, "bundled");
+      assert.equal(argent.source, "user");
       assert.deepEqual(argent.tools, ["argent_list_devices", "argent_record", "argent_reshoot"]);
 
       const agent = client.subscribe("agent.subscribe");

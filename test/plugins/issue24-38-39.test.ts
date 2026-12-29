@@ -15,6 +15,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { addArgent } from "../helpers/argent-plugin.ts";
 import { BUNDLE, connect, killAll, startServer } from "../helpers/server.ts";
 
 const FAKE_ARGENT = resolve("test/helpers/fake-argent/argent");
@@ -51,6 +52,7 @@ test(
       log: join(base, "argent.jsonl"),
     };
     for (const f of [files.prompts, files.results, files.log]) writeFileSync(f, "");
+    addArgent(join(base, "data"));
     const dataDir = join(base, "data");
     const server = await startServer({
       env: {

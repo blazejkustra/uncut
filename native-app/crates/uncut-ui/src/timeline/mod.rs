@@ -1,0 +1,33 @@
+//! The timeline: its model, its geometry, the plans behind its edits, and its view.
+
+pub mod applied;
+pub mod board;
+mod changes;
+pub mod counts;
+pub mod curves;
+mod cut_bar;
+pub mod cuts;
+mod drag;
+mod edit_bar;
+pub mod element_rows;
+pub mod geometry;
+mod head_level;
+mod heads;
+pub mod heard;
+pub mod incoming;
+mod key_heads;
+mod key_lanes;
+pub mod lanes;
+pub mod lay;
+pub mod loudness;
+pub mod markers;
+mod overlay;
+pub mod paint;
+pub mod panel;
+pub mod plan;
+mod related;
+mod ruler;
+pub mod sound_line;
+mod stretches;
+pub mod strip;
+pub mod zooms;
