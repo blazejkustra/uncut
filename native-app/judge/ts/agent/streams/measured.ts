@@ -1,8 +1,6 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { PHRASE_TAKE_MIN_S } from "../../../../../apps/server/src/analysis/phrases.ts";
-import { type AnalysisResult, cacheFile, fingerprint, readCached, writeCached } from "../../../../../apps/server/src/analysis/queue/cache.ts";
-import { encodeEnvelope } from "../../../../../packages/core/src/text/transcript/speech.ts";
 import { Random } from "../../lib/random.ts";
 import type { Play } from "./play.ts";
 
@@ -20,6 +18,11 @@ interface Footage {
 }
 
 const FPS = 30;
+/** A take from this length on is read phrase by phrase. */
+const PHRASES_FROM_S = 15;
+const ENVELOPE = { rate: 100, db0: -100, step: 0.5 };
+const VERSIONS: Readonly<Record<Analyzer, number>> = { loudness: 2, video: 4, transcript: 2, beats: 2 };
+const SAMPLE_BYTES = 1 << 20;
 const ENGLISH = "So this is the app. um Uh, erm you know I mean, right? no tests it's **now** 🚀 umm… say".split(" ");
 const POLISH = "No, znaczy jakby tak jakby, wiesz yyy eee, hmm żółw Gęś. aplikacja działa no yyy… mhm teraz".split(" ");
 const ms = (seconds: number) => Number(seconds.toFixed(3));
@@ -54,6 +57,11 @@ function study(rng: Random, seconds: number, cuts: number): Json {
   };
 }
 
+function stored(envelope: ReadonlyArray<number>): Json {
+  const levels = envelope.map((db) => Math.max(0, Math.min(255, Math.round((Math.fround(db) - ENVELOPE.db0) / ENVELOPE.step))));
+  return { ...ENVELOPE, data: Buffer.from(levels).toString("base64") };
+}
+
 function speech(rng: Random, count: number, hasPhrases: boolean): { readonly transcript: Json; readonly loudness: Json } {
   const language = rng.pick(["en", "pl"]);
   const texts = language === "pl" ? POLISH : ENGLISH;
@@ -61,7 +69,7 @@ function speech(rng: Random, count: number, hasPhrases: boolean): { readonly tra
   const spans: Array<Json> = [];
   const silences: Array<Json> = [];
   let at = rng.decimal(0, 1.5, 3);
-  const lastStart = hasPhrases ? Infinity : PHRASE_TAKE_MIN_S - 5;
+  const lastStart = hasPhrases ? Infinity : PHRASES_FROM_S - 5;
   while (words.length < count && at < lastStart) {
     const again = spans.at(-1);
     const repeated = again && rng.chance(0.25) ? words.slice(again.words[0], again.words[1]).map((word) => word.text as string) : [];
@@ -85,7 +93,7 @@ function speech(rng: Random, count: number, hasPhrases: boolean): { readonly tra
   const spoken = hasPhrases ? { phrases: spans } : {};
   return {
     transcript: { hasAudio: true, seconds, language, requestedLanguage: "auto", model: "large-v3-turbo-q5_0", segments: spans, words, ...spoken },
-    loudness: { ...loud(rng, seconds, silences), ...(hasPhrases ? { envelope: encodeEnvelope(Float32Array.from(envelope), 100) } : {}) },
+    loudness: { ...loud(rng, seconds, silences), ...(hasPhrases ? { envelope: stored(envelope) } : {}) },
   };
 }
 
@@ -140,36 +148,42 @@ function footageOf(rng: Random): Array<Footage> {
 const FOLDER = "footage";
 const pathOf = ({ id, name }: Footage) => (id === "cam-2" ? `${FOLDER}/other/${name}` : `${FOLDER}/${name}`);
 
-async function store(play: Play, footage: Footage) {
+function store(play: Play, footage: Footage) {
   const file = play.path(pathOf(footage));
   mkdirSync(dirname(file), { recursive: true });
   if (footage.isGone) return;
   writeFileSync(file, footage.name);
-  await keepResults(play, file, footage.results);
+  keepResults(play, file, footage.results);
+}
+
+/** A file's name in the cache: its size and a sample of its start, its middle and its end. */
+function fingerprint(file: string): string {
+  const bytes = readFileSync(file);
+  const length = Math.min(SAMPLE_BYTES, bytes.length);
+  const starts = [0, Math.max(0, Math.floor(bytes.length / 2) - SAMPLE_BYTES / 2), bytes.length - length];
+  const hash = createHash("sha256").update(`uncut-fingerprint/1\0${bytes.length}\0`);
+  for (const start of starts) hash.update(bytes.subarray(start, start + length));
+  return hash.digest("hex").slice(0, 32);
 }
 
 /** The open film knows these results of a file as if it had measured it. */
-async function keepResults(play: Play, file: string, results: Footage["results"]) {
-  const print = await fingerprint(file);
-  for (const [analyzer, result] of Object.entries(results) as Array<[Analyzer, Json]>) {
-    await writeCached(play.folder, print, analyzer, result as AnalysisResult);
-    if (!(await readCached(play.folder, print, analyzer))) throw new Error(`the ${analyzer} of ${file} doesn't look like one`);
-    if (analyzer === "video" && play.language === "js") addDissolves(cacheFile(play.folder, print, analyzer));
+function keepResults(play: Play, file: string, results: Footage["results"]) {
+  const print = fingerprint(file);
+  const folder = join(play.folder, ".cache/analysis", print);
+  mkdirSync(folder, { recursive: true });
+  for (const [analyzer, measured] of Object.entries(results) as Array<[Analyzer, Json]>) {
+    const result = analyzer === "video" ? { ...measured, dissolves: [] } : measured;
+    const kept = { format: "uncut.analysis/0", analyzer, version: VERSIONS[analyzer], fingerprint: print, createdAt: new Date().toISOString(), result };
+    writeFileSync(join(folder, `${analyzer}.json`), `${JSON.stringify(kept)}\n`);
   }
 }
 
-/** The native app also finds dissolves, so its results of a video have a version of their own. */
-function addDissolves(file: string) {
-  const kept = JSON.parse(readFileSync(file, "utf8"));
-  writeFileSync(file, JSON.stringify({ ...kept, version: 4, result: { ...kept.result, dissolves: [] } }));
-}
-
 /** What is said in a file, by the start and the end of each word, so that no speech model is asked. */
-export async function keepSpeech(play: Play, file: string, seconds: number, said: ReadonlyArray<readonly [string, number, number]>) {
+export function keepSpeech(play: Play, file: string, seconds: number, said: ReadonlyArray<readonly [string, number, number]>) {
   const words = said.map(([text, start, end]) => ({ text, start, end, p: 0.9 }));
   const segments = [{ text: words.map(({ text }) => text).join(" "), start: words[0]!.start, end: words.at(-1)!.end, words: [0, words.length] }];
   const model = "large-v3-turbo-q5_0";
-  await keepResults(play, file, { transcript: { hasAudio: true, seconds, language: "en", requestedLanguage: "auto", model, segments, words, phrases: segments } });
+  keepResults(play, file, { transcript: { hasAudio: true, seconds, language: "en", requestedLanguage: "auto", model, segments, words, phrases: segments } });
 }
 
 function timelineOf(rng: Random): Array<Json> {
@@ -197,7 +211,7 @@ export async function fillFilm(play: Play, seed: number) {
   installSpeechModel(play);
   const rng = new Random(seed);
   const footage = footageOf(rng);
-  for (const one of footage) await store(play, one);
+  for (const one of footage) store(play, one);
   const media = footage.map((one) => ({
     op: "add_media",
     media: { id: one.id, kind: one.kind, name: one.name, path: play.path(pathOf(one)), ...(one.probe ? { probe: one.probe } : {}) },

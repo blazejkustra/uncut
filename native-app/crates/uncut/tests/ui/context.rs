@@ -1,5 +1,5 @@
 //! The entries of the context menus make the edits of the TypeScript window, which
-//! judge/ts/menus.ts wrote into context.json.
+//! context.json has.
 
 use std::collections::HashMap;
 use std::fs;

@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 
 type Json = Record<string, any>;
 
-/** The graphics of the two apps are written in other languages, so their tools answer in other words. */
+/** The recorded app wrote its graphics in HTML, so these tools answered in other words. */
 const GRAPHIC_TOOLS = ["graphic_write", "graphic_elements", "graphic_element_edit"];
 
 /** How long an export took and how large its file is are another value on every run. */

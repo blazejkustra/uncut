@@ -11,7 +11,7 @@ import { Play } from "./agent/streams/play.ts";
  */
 const [program, seconds = "30"] = process.argv.slice(2);
 if (!program) throw new Error("Which uncut-server?");
-const FAKES = resolve(import.meta.dirname, "../../../test/helpers");
+const FAKES = resolve(import.meta.dirname, "../fakes");
 const SETTLED_MS = 3000;
 
 const asks = { subtype: "can_use_tool", tool_name: "Bash", input: { command: "npm install one" }, tool_use_id: "one" };
@@ -40,12 +40,11 @@ async function measure(when: string) {
 
 let pid = 0;
 const native = nativeServer(resolve(program));
-const startAndKnow = async (settings: Start) => {
+const start = async (settings: Start) => {
   const server = await native(settings);
   pid = server.pid;
   return server;
 };
-const start = Object.assign(startAndKnow, { language: native.language });
 const play = new Play(start, { name: "idle", plan, run: async () => {} }, FAKES);
 try {
   await play.begin();

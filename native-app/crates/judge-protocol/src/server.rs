@@ -10,15 +10,15 @@ use uncut_server::{Options, SoundPlaces};
 
 const SERVES: &str = "UNCUT_JUDGE_SERVES";
 const SOUNDS: &str = "UNCUT_JUDGE_SOUNDS";
-/// Plays Claude Code in the TypeScript app's tests.
+/// Plays Claude Code.
 const FAKE_CLAUDE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../test/helpers/fake-claude.ts"
+    "/../../judge/fakes/fake-claude.ts"
 );
-/// Plays yt-dlp there.
+/// Plays yt-dlp.
 const FAKE_YT_DLP: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../test/helpers/fake-yt-dlp.ts"
+    "/../../judge/fakes/fake-yt-dlp.ts"
 );
 pub const TOKEN: &str = "the-token-of-the-protocol-judge";
 

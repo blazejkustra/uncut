@@ -1,4 +1,4 @@
-# name, frame, rule of tolerances.toml, project, why it is open when it is. judge/load/caption-exports.ts writes them.
+# name, frame, rule of tolerances.toml, project, why it is open when it is.
 captions-box-10	10	text
 captions-box-34	34	text
 captions-outline-10	10	text

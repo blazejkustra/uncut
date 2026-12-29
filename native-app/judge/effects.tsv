@@ -1,4 +1,4 @@
-# name, frame, rule of tolerances.toml, project. judge/load/effect-exports.ts writes them.
+# name, frame, rule of tolerances.toml, project.
 transition-crossfade-early	34	transition	transitions-1
 transition-crossfade-middle	40	transition	transitions-1
 transition-crossfade-late	46	transition	transitions-1

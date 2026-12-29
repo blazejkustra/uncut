@@ -51,7 +51,7 @@ struct Bench {
 impl Bench {
     fn new() -> Self {
         let server = Server::start_with(|folder, mut options| {
-            let helpers = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test/helpers");
+            let helpers = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../judge/fakes");
             let program = helpers.join("fake-argent/argent");
             options.agent_variables.set("ARGENT_BIN", program);
             options

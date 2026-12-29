@@ -1,4 +1,4 @@
-//! Answers of the TypeScript core, made by judge/ts/core.ts.
+//! Answers of the TypeScript core.
 
 use std::path::PathBuf;
 use std::sync::Arc;

@@ -30,34 +30,28 @@ struct Set {
     list: &'static str,
     /// In the folder of reference pictures.
     folder: &'static str,
-    made_by: &'static str,
 }
 
 const SETS: [Set; 5] = [
     Set {
         list: "pictures.tsv",
         folder: "frames-sited",
-        made_by: "judge/load/sited-exports.ts",
     },
     Set {
         list: "components.tsv",
         folder: "components",
-        made_by: "judge/load/component-exports.ts",
     },
     Set {
         list: "effects.tsv",
         folder: "effects",
-        made_by: "judge/load/effect-exports.ts",
     },
     Set {
         list: "shaders.tsv",
         folder: "shaders",
-        made_by: "judge/load/shader-exports.ts",
     },
     Set {
         list: "captions.tsv",
         folder: "captions",
-        made_by: "judge/load/caption-exports.ts",
     },
 ];
 const REFERENCES: &str = "uncut-reference/native-reference";
@@ -220,9 +214,8 @@ fn judge_films(cli: &Cli, tolerances: &Tolerances, set: &Set) -> Result<Option<b
     }
     if skipped > 0 {
         println!(
-            "SKIPPED {skipped} cases: there is no {}. {} makes it.",
-            folders.reference.display(),
-            set.made_by
+            "SKIPPED {skipped} cases: there is no {}",
+            folders.reference.display()
         );
     }
     let changed = drawn_in_another_order(&cases, &folders, cli, others)?;

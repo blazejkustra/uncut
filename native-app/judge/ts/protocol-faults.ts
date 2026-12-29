@@ -3,10 +3,10 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writ
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PROTOCOL_FAULTS, type ProtocolFault } from "./faults/protocol.ts";
-import { REPOSITORY } from "./lib/core.ts";
+import { REPOSITORY } from "./lib/repository.ts";
 
 const APP = join(REPOSITORY, "native-app");
-const LINKED = ["apps", "assets", "packages", "plugins", "test"];
+const LINKED = ["assets", "packages", "plugins"];
 const scratch = mkdtempSync(join(tmpdir(), "judge-protocol-faults-"));
 const copy = join(scratch, "repository");
 const target = join(scratch, "target");
@@ -17,6 +17,7 @@ function copyCrates() {
     cpSync(join(APP, name), join(copy, "native-app", name), { recursive: true });
   cpSync(join(REPOSITORY, "spec"), join(copy, "spec"), { recursive: true });
   for (const name of LINKED) symlinkSync(join(REPOSITORY, name), join(copy, name));
+  symlinkSync(join(APP, "judge"), join(copy, "native-app/judge"));
 }
 
 function build() {

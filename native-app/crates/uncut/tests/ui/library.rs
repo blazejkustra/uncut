@@ -129,7 +129,7 @@ fn moments_and_media_of_other_projects_come_onto_the_timeline() {
 /// The folder of a "yt-dlp" that is the stand-in of the TypeScript app's tests.
 fn put_yt_dlp(studio: &Studio) {
     let place = &studio.place;
-    let helper = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test/helpers");
+    let helper = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../judge/fakes");
     let log = place.path().join("yt-dlp.jsonl");
     let lines = format!(
         "export FAKE_YTDLP_VIDEO='{}' FAKE_YTDLP_TITLE='Sunset over the sea'\nexport FAKE_YTDLP_LOG='{}'\nexec '{}' '{}' \"$@\"",

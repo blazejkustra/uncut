@@ -1,4 +1,4 @@
-//! How long one edit takes in the 2,000-item project that judge/load/projects.ts writes:
+//! How long one edit takes in a project of 2,000 items:
 //! `cargo run --release -p uncut-core --example edit_time`
 
 use std::hint::black_box;

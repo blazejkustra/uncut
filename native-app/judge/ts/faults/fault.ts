@@ -1,4 +1,4 @@
-import type { Family } from "../lib/cases.ts";
+import type { Family } from "../lib/families.ts";
 
 export interface RustFault {
   readonly name: string;

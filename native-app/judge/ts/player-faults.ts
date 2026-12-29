@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PLAYER_FAULTS, type PlayerFault } from "./faults/player.ts";
-import { REPOSITORY } from "./lib/core.ts";
+import { REPOSITORY } from "./lib/repository.ts";
 
 /** Breaks the player in a scratch copy, one fault at a time; its tests must notice. Holds nothing: take the machine's lock. */
 const APP = join(REPOSITORY, "native-app");

@@ -1,4 +1,4 @@
-# name, frame, rule of tolerances.toml, project, why it is open when it is. judge/load/component-exports.ts writes them.
+# name, frame, rule of tolerances.toml, project, why it is open when it is.
 shape-rectangle-70	70	component	film-1
 shape-circle-70	145	component	film-1
 shape-line-70	220	component	film-1

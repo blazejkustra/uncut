@@ -48,7 +48,7 @@ export class Play {
   private server!: Server;
   private readonly scratch: string;
   private readonly plain: Plain;
-  private start: StartServer;
+  private readonly start: StartServer;
   private readonly scenario: Scenario;
   private readonly fakes: string;
   private statuses: Array<string> = [];
@@ -70,22 +70,13 @@ export class Play {
     return join(this.scratch, name);
   }
 
-  /** What the graphics of the app that plays are written in. */
-  get language() {
-    return this.start.language;
-  }
-
-  /** `<name>` of a graphic that the plan writes stands for its file, in the language of this app. */
+  /** `<name>` of a graphic that the plan writes stands for its file. */
   private planned() {
-    const { language } = this.start;
     const plan = this.scenario.plan.map((steps) =>
-      steps.map((step) => {
-        if (typeof step.graphic !== "string") return step;
-        return { tool: "graphic_write", args: { name: `${step.graphic}.${language}`, [language === "js" ? "script" : "html"]: step[language] } };
-      }),
+      steps.map((step) => (typeof step.graphic === "string" ? { tool: "graphic_write", args: { name: `${step.graphic}.js`, script: step.js } } : step)),
     );
     const text = JSON.stringify(plan).replaceAll("<scratch>", this.scratch);
-    return graphicsOf(this.scenario.plan).reduce((all, name) => all.replaceAll(`"<${name}>"`, `"graphics/${name}.${language}"`), text);
+    return graphicsOf(this.scenario.plan).reduce((all, name) => all.replaceAll(`"<${name}>"`, `"graphics/${name}.js"`), text);
   }
 
   async begin() {
@@ -225,24 +216,13 @@ export class Play {
     renameSync(this.path("next.json"), this.path(name));
   }
 
-  /** Closes the server and opens the film again, with another server's program when one is given. */
-  async restart(start = this.start) {
+  /** Closes the server and opens the film again. */
+  async restart() {
     await this.server.stop();
-    this.start = start;
     this.state = null;
     await this.begin();
     await this.ok("project.open", { dir: this.folder });
     await this.until("the agents again", (state) => state?.dir === this.folder);
-  }
-
-  /** What a server saves of the agents, as the other server shows it after this one. */
-  async compareSaved(other: StartServer): Promise<string | undefined> {
-    const kept = () => JSON.stringify(savedOf(this.state));
-    await this.restart();
-    const before = kept();
-    await this.restart(other);
-    const after = kept();
-    return before === after ? undefined : `${before}\nthe other server shows\n${after}`;
   }
 
   /** What the agent's program was given and what its tools answered, and the project's file. */
@@ -265,21 +245,12 @@ export class Play {
   }
 }
 
-/** The graphics that a plan writes in the language of each app. */
+/** The graphics that a plan writes. */
 const graphicsOf = (plan: Plan) =>
   plan
     .flat()
     .map((step) => step.graphic)
     .filter((name) => typeof name === "string");
-
-const savedOf = ({ agents, turns, plan }: any) => ({
-  agents: agents.map(({ id, name, focus, colour, threadStart }: any) => ({ id, name, focus, colour, threadStart })),
-  turns: turns.map(sorted),
-  plan: sorted(plan),
-});
-
-/** Without the undo: its words may differ. */
-const sorted = (value: any) => ({ ...Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))), undo: value.undo?.state });
 
 /** The state as `agent.watch` tells it: each change has only the turns that are new or different. */
 class Watched {

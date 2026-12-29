@@ -1,4 +1,4 @@
-# Shader effects of the catalogue: name, frame, rule, project, why it is open when it is. Made by judge/load/shader-exports.ts.
+# Shader effects of the catalogue: name, frame, rule, project, why it is open when it is.
 shader-ripple	41	effect	shaders
 shader-rgb-shift	101	effect	shaders
 shader-halftone	161	effect	shaders

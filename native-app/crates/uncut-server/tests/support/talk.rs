@@ -12,7 +12,7 @@ use uncut_server::Options;
 use super::{Connection, Server};
 
 pub fn helpers() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test/helpers")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../judge/fakes")
 }
 
 /// A film with the first agent, whose turns the fake plays from a plan.

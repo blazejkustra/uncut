@@ -21,7 +21,7 @@ fn repository(path: &str) -> PathBuf {
 
 /// The TypeScript app's fake plugin with other fields in its manifest.
 fn fake(folder: &Path, changes: Value) {
-    let from = repository("test/helpers/fake-plugin");
+    let from = repository("native-app/judge/fakes/fake-plugin");
     fs::create_dir_all(folder).unwrap();
     fs::copy(from.join("server.ts"), folder.join("server.ts")).unwrap();
     let manifest = fs::read_to_string(from.join("uncut.module.json")).unwrap();

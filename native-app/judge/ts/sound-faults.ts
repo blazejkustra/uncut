@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SOUND_FAULTS, type SoundFault } from "./faults/sound.ts";
-import { REPOSITORY } from "./lib/core.ts";
+import { REPOSITORY } from "./lib/repository.ts";
 
 const APP = join(REPOSITORY, "native-app");
 const SOUND_LIST = "assets/sfx/library.json";

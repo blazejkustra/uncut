@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A stand-in for the `argent` CLI (D98 tests), run through the shim test/helpers/fake-argent/argent
+// A stand-in for the `argent` CLI, run through the shim fake-argent/argent
 // (point ARGENT_BIN at it). It never touches a device or Argent's tool-server. It implements:
 //   --version                                   FAKE_ARGENT_VERSION, default 0.28.0
 //   run list-devices --json                      FAKE_ARGENT_DEVICES (JSON) or a default set, plus
@@ -21,7 +21,7 @@
 // waits before it ends it). A stop that finished logs { completed: "screen-recording-stop" }.
 // Every call appends { argv, cwd, pid, at } to $FAKE_ARGENT_LOG; a call that would stop Argent's
 // server, stop all simulator servers or shut down a device is logged with forbidden: true (the tests
-// assert there are none). A boot (D143: only on the user's click) is allowed and logged boot: true. Recording state lives in $FAKE_ARGENT_STATE (default: the
+// assert there are none). A boot (only on the user's click) is allowed and logged boot: true. Recording state lives in $FAKE_ARGENT_STATE (default: the
 // log's folder), one file per device, since each call is its own process.
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

@@ -5,15 +5,15 @@ import { join } from "node:path";
 import { AGENT_TOOL_FAULTS } from "./faults/agent-tools.ts";
 import { AGENT_FAULTS } from "./faults/agents.ts";
 import type { SourceFault, TestName } from "./lib/broken-copy.ts";
-import { REPOSITORY } from "./lib/core.ts";
+import { REPOSITORY } from "./lib/repository.ts";
 
 /**
- * Breaks the agents in a scratch copy, one fault at a time; their tests must notice. The tests play
- * the fakes of the TypeScript app, so the copy stands beside links to it. Holds nothing: take one of
+ * Breaks the agents in a scratch copy, one fault at a time; their tests must notice. The tests read
+ * the plugins and the spec of the repository, so the copy stands beside links to them. Holds nothing: take one of
  * the machine's locks. Arguments choose faults by a part of their name or by their place in the list.
  */
 const COPIED = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo", "c", "crates", "assets", "judge"];
-const LINKED = ["apps", "assets", "packages", "plugins", "test", "spec", "node_modules", "package.json"];
+const LINKED = ["assets", "packages", "plugins", "spec", "node_modules", "package.json"];
 const LONGEST_TEST_MS = 240_000;
 const FAULTS: ReadonlyArray<SourceFault> = [...AGENT_FAULTS, ...AGENT_TOOL_FAULTS];
 
