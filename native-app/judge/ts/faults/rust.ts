@@ -82,9 +82,7 @@ export const RUST_FAULTS: ReadonlyArray<RustFault> = [
     ["a typewriter is a character ahead", "+ DUE) as usize", "+ 1.0) as usize"],
     ["a pop doesn't overshoot", "const PAST: f64 = 1.70158;", "const PAST: f64 = 0.0;"],
   ]),
-  ...faults("timeline", "uncut-core/src/effects/motion.rs", [
-    ["a pulse runs backwards", "0.5 - 0.5 * libm::cos", "0.5 + 0.5 * libm::cos"],
-  ]),
+  ...faults("timeline", "uncut-core/src/effects/motion.rs", [["a pulse runs backwards", "0.5 - 0.5 * libm::cos", "0.5 + 0.5 * libm::cos"]]),
   ...faults("timeline", "uncut-core/src/transcript/heard.rs", [
     ["a word belongs to the clip that plays its start", "(word.start + word.end) / 2.0", "word.start"],
     ["words are heard in a reversed clip", "filter(|_| item.reverse != Some(true))", "filter(|_| true)"],
@@ -95,9 +93,7 @@ export const RUST_FAULTS: ReadonlyArray<RustFault> = [
     ["an abbreviation ends a sentence", "closed.ends_with(SENTENCE_ENDS) && !ABBREVIATIONS", "closed.ends_with(SENTENCE_ENDS) || ABBREVIATIONS"],
     ["a hidden word makes a pause", "heard_until = heard_until.max(heard.to);\n", ""],
   ]),
-  ...faults("timeline", "uncut-core/src/links.rs", [
-    ["old links aren't followed", "followed.contains(id).then_some(Link::To(id))", "None"],
-  ]),
+  ...faults("timeline", "uncut-core/src/links.rs", [["old links aren't followed", "followed.contains(id).then_some(Link::To(id))", "None"]]),
   ...faults("timeline", "uncut-maths/src/keys.rs", [
     [
       "a spring stops at the next key",
@@ -183,11 +179,7 @@ export const RUST_FAULTS: ReadonlyArray<RustFault> = [
     ["a moved item keeps its gap", "        item.gap = None;\n", ""],
     ["a moved item keeps its transition", "item.transition_in = None;", ""],
     ["an item moves to a locked track", "guard_track(&self.tracks[target])?;", ""],
-    [
-      "a locked item goes with its track",
-      "            guard(track, item)?;\n        }\n        self.tracks.retain",
-      "        }\n        self.tracks.retain",
-    ],
+    ["a locked item goes with its track", "            guard(track, item)?;\n        }\n        self.tracks.retain", "        }\n        self.tracks.retain"],
   ]),
   ...faults("apply", "uncut-core/src/edit/ops.rs", [
     ["a media in the props of an element isn't used", "|| props.any(|props| refers_to(props, id))", ""],
@@ -197,21 +189,13 @@ export const RUST_FAULTS: ReadonlyArray<RustFault> = [
   ...faults("apply", "uncut-core/src/edit/nest.rs", [
     ["a nested run keeps its first gap", "Arc::make_mut(&mut items[0]).gap = None;", ""],
     ["a sequence that plays twice is unnested", "&& uses.count() == 1", "&& uses.count() > 0"],
-    [
-      "the sequence of a locked item can be edited",
-      "if item.sequence() == Some(&op.sequence) {",
-      "if false && item.sequence() == Some(&op.sequence) {",
-    ],
+    ["the sequence of a locked item can be edited", "if item.sequence() == Some(&op.sequence) {", "if false && item.sequence() == Some(&op.sequence) {"],
   ]),
-  ...faults("apply", "uncut-core/src/edit/locks.rs", [
-    ["a locked item can be linked anew", ".or_else(|| self.relinked(item))", ""],
-  ]),
+  ...faults("apply", "uncut-core/src/edit/locks.rs", [["a locked item can be linked anew", ".or_else(|| self.relinked(item))", ""]]),
   ...faults("apply", "uncut-core/src/edit/sections.rs", [
     ["the agent can unlock a section", "if actor == Actor::Agent\n", "if false && actor == Actor::Agent\n"],
   ]),
-  ...faults("apply", "uncut-core/src/edit/inert.rs", [
-    ["keys an item had already are refused", "|| self.has(keys)", ""],
-  ]),
+  ...faults("apply", "uncut-core/src/edit/inert.rs", [["keys an item had already are refused", "|| self.has(keys)", ""]]),
   ...faults("edit", "uncut-core/src/arrange/follow.rs", [
     ["a linked sound stays when its clip goes", "ChangeKind::Deleted => self.delete(mate),", "ChangeKind::Deleted => Ok(Vec::new()),"],
     ["an item edited alone takes its mates along", "(solo == Some(true)).then_some", "(false && solo == Some(true)).then_some"],
@@ -222,12 +206,14 @@ export const RUST_FAULTS: ReadonlyArray<RustFault> = [
     ["a mate keeps its distance when the speed changes", "let lead = (offset * old - cut) / new;", "let lead = (offset * new - cut) / new;"],
     ["an edge that was trimmed alone jumps to the clip's", "if start == driver_start {", "if true {"],
   ]),
-  ...faults("edit", "uncut-core/src/arrange/round.rs", [
-    ["an item that lost its place starts at 0", "starts.insert(&item.id, f64::NAN);", ""],
-  ]),
+  ...faults("edit", "uncut-core/src/arrange/round.rs", [["an item that lost its place starts at 0", "starts.insert(&item.id, f64::NAN);", ""]]),
   ...faults("edit", "uncut-core/src/arrange/spans.rs", [
     ["the parts of a cut clip keep one link", "PieceLink::New(taken.new_link())", "PieceLink::Kept"],
-    ["a part with another media keeps its link", "span.link = if span.is_foreign {\n            PieceLink::Cleared", "span.link = if span.is_foreign {\n            PieceLink::Kept"],
+    [
+      "a part with another media keeps its link",
+      "span.link = if span.is_foreign {\n            PieceLink::Cleared",
+      "span.link = if span.is_foreign {\n            PieceLink::Kept",
+    ],
   ]),
   ...faults("edit", "uncut-core/src/arrange/gaps.rs", [["a transition stays over a changed cut", "|| follows_another", ""]]),
   ...faults("edit", "uncut-core/src/arrange/retime.rs", [
@@ -253,7 +239,11 @@ export const RUST_FAULTS: ReadonlyArray<RustFault> = [
     ],
   ]),
   ...faults("edit", "uncut-store/src/session/mod.rs", [
-    ["an edit after an undone turn joins its step", "fn finish_turn(&mut self, label: &str) {\n        self.joined_turn = None;", "fn finish_turn(&mut self, label: &str) {"],
+    [
+      "an edit after an undone turn joins its step",
+      "fn finish_turn(&mut self, label: &str) {\n        self.joined_turn = None;",
+      "fn finish_turn(&mut self, label: &str) {",
+    ],
     ["a new edit keeps what redo would do", "cursor.future.clear();", ""],
     ["undo leaves nothing to redo", "cursor.future.push(self.revision);", ""],
   ]),
@@ -270,11 +260,7 @@ export const RUST_FAULTS: ReadonlyArray<RustFault> = [
     ["the end of an item plays past the range", "tail: f64::max(0.0, end - to),", "tail: 0.0,"],
   ]),
   ...faults("audio", "uncut-core/src/nesting.rs", [
-    [
-      "sounds beside a sequence's main begin with the project",
-      "item.start.unwrap_or(0.0) + start",
-      "item.start.unwrap_or(0.0)",
-    ],
+    ["sounds beside a sequence's main begin with the project", "item.start.unwrap_or(0.0) + start", "item.start.unwrap_or(0.0)"],
   ]),
   ...CHECK_FAULTS,
   ...PLAN_FAULTS,

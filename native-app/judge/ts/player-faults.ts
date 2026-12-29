@@ -33,14 +33,22 @@ function test([crate, name]: PlayerFault["caughtBy"]): string | undefined {
   const run = cargo("--", name);
   if (!/running [1-9]/.test(run.stdout)) throw new Error(`There is no test ${name}`);
   if (run.status === 0) return undefined;
-  return /panicked at [^\n]*\n[^\n]*/.exec(run.stdout + run.stderr)?.[0].replace(/\s+/g, " ").slice(0, 200) ?? "it failed";
+  return (
+    /panicked at [^\n]*\n[^\n]*/
+      .exec(run.stdout + run.stderr)?.[0]
+      .replace(/\s+/g, " ")
+      .slice(0, 200) ?? "it failed"
+  );
 }
 
 function inject(fault: PlayerFault): string | undefined {
   const path = join(copy, "crates", fault.file);
   const source = readFileSync(path, "utf8");
   if (source.split(fault.find).length !== 2) throw new Error(`"${fault.name}": its text must be in ${fault.file} exactly once`);
-  writeFileSync(path, source.replace(fault.find, () => fault.replace));
+  writeFileSync(
+    path,
+    source.replace(fault.find, () => fault.replace),
+  );
   try {
     return test(fault.caughtBy);
   } finally {

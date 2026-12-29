@@ -6,7 +6,9 @@ import { parseArgs } from "node:util";
 
 const { values } = parseArgs({ options: { out: { type: "string", default: resolve(import.meta.dirname, "../../target/media-set") } } });
 const out = resolve(values.out);
-const stamp = createHash("sha256").update(readFileSync(import.meta.filename)).digest("hex");
+const stamp = createHash("sha256")
+  .update(readFileSync(import.meta.filename))
+  .digest("hex");
 const stampFile = join(out, "stamp");
 if (existsSync(stampFile) && readFileSync(stampFile, "utf8") === stamp) {
   console.log(out);
@@ -79,7 +81,22 @@ function makeVideos() {
   const faded = "format=yuva444p10le,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='1023*X/W'";
   ffmpeg(...picture(), "-vf", `${faded},${BT709}`, "-c:v", "prores_ks", "-profile:v", "4444", "-frames:v", "30", at("prores-4444.mov"));
   ffmpeg(...picture(), "-c:v", "libsvtav1", "-preset", "10", "-crf", "20", "-g", "60", "-pix_fmt", "yuv420p", "-svtav1-params", "lp=2", at("av1.mp4"));
-  ffmpeg(...picture(), ...sound("stereo"), "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-b:v", "3M", "-c:a", "libopus", "-shortest", at("vp9.webm"));
+  ffmpeg(
+    ...picture(),
+    ...sound("stereo"),
+    "-c:v",
+    "libvpx-vp9",
+    "-deadline",
+    "realtime",
+    "-cpu-used",
+    "8",
+    "-b:v",
+    "3M",
+    "-c:a",
+    "libopus",
+    "-shortest",
+    at("vp9.webm"),
+  );
 }
 
 function makeVariants() {
@@ -94,7 +111,23 @@ function makeVariants() {
   copy("h264-bframes.mp4", "container.mkv", []);
   copy("h264-bframes.mp4", "transport.ts", []);
   ffmpeg("-i", at("h264-bframes.mp4"), "-itsoffset", "0.5", "-i", at("h264-bframes.mp4"), "-map", "1:v", "-map", "0:a", "-c", "copy", at("late-picture.mp4"));
-  ffmpeg("-i", at("h264-bframes.mp4"), "-itsoffset", "0.5", "-i", at("h264-bframes.mp4"), "-map", "0:v", "-map", "1:a", "-c", "copy", "-movie_timescale", "48000", at("late-sound.mp4"));
+  ffmpeg(
+    "-i",
+    at("h264-bframes.mp4"),
+    "-itsoffset",
+    "0.5",
+    "-i",
+    at("h264-bframes.mp4"),
+    "-map",
+    "0:v",
+    "-map",
+    "1:a",
+    "-c",
+    "copy",
+    "-movie_timescale",
+    "48000",
+    at("late-sound.mp4"),
+  );
 }
 
 function makeSounds() {

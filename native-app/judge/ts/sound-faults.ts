@@ -37,7 +37,10 @@ function inject(fault: SoundFault): string | undefined {
   const path = join(copy, "native-app/crates/uncut-audio/src", fault.file);
   const source = readFileSync(path, "utf8");
   if (source.split(fault.find).length !== 2) throw new Error(`"${fault.name}": its text must be in ${fault.file} exactly once`);
-  writeFileSync(path, source.replace(fault.find, () => fault.replace));
+  writeFileSync(
+    path,
+    source.replace(fault.find, () => fault.replace),
+  );
   try {
     build();
     return judge(fault.caughtBy);

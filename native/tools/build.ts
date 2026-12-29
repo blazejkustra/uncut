@@ -91,7 +91,8 @@ function layOutBinaries(whisperSrc: string) {
   copyFileSync(join(INSTALLED, "bin/ffmpeg"), join(OUT, "bin/ffmpeg"));
   copyFileSync(join(INSTALLED, "bin/ffprobe"), join(OUT, "bin/ffprobe"));
   copyFileSync(join(whisperSrc, "build/bin/whisper-cli"), join(OUT, "bin/whisper-cli"));
-  for (const file of readdirSync(join(INSTALLED, "lib")).filter((f) => FFMPEG_LIBRARY.test(f))) copyFileSync(join(INSTALLED, "lib", file), join(OUT, "lib", file));
+  for (const file of readdirSync(join(INSTALLED, "lib")).filter((f) => FFMPEG_LIBRARY.test(f)))
+    copyFileSync(join(INSTALLED, "lib", file), join(OUT, "lib", file));
 }
 
 function layOutLicences(ffmpegSrc: string, dav1dSrc: string, whisperSrc: string) {

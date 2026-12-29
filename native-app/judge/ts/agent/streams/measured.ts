@@ -82,14 +82,23 @@ function speech(rng: Random, count: number, hasPhrases: boolean): { readonly tra
       at += length + (rng.chance(0.15) ? rng.decimal(0.3, 1.2, 3) : rng.decimal(0, 0.1, 3));
     }
     const [start, end] = [words[first]!.start, words.at(-1)!.end];
-    spans.push({ text: words.slice(first).map((word) => word.text).join(" "), start, end: ms(end + rng.pick([0, 0.2])), words: [first, words.length] });
+    spans.push({
+      text: words
+        .slice(first)
+        .map((word) => word.text)
+        .join(" "),
+      start,
+      end: ms(end + rng.pick([0, 0.2])),
+      words: [first, words.length],
+    });
     const pause = rng.decimal(0.2, 2.5, 3);
     if (rng.chance(0.8)) silences.push({ start: ms(end + rng.decimal(0, 0.15, 3)), end: ms(at + pause) });
     at += pause;
   }
   const seconds = ms(at);
   const envelope = Array.from({ length: Math.ceil(seconds * 100) }, () => rng.decimal(-75, -60));
-  for (const { start, end } of words) for (let window = Math.floor(start * 100); window < (end + 0.08) * 100; window++) envelope[window] = rng.decimal(-32, -12);
+  for (const { start, end } of words)
+    for (let window = Math.floor(start * 100); window < (end + 0.08) * 100; window++) envelope[window] = rng.decimal(-32, -12);
   const spoken = hasPhrases ? { phrases: spans } : {};
   return {
     transcript: { hasAudio: true, seconds, language, requestedLanguage: "auto", model: "large-v3-turbo-q5_0", segments: spans, words, ...spoken },
@@ -132,7 +141,13 @@ function footageOf(rng: Random): Array<Footage> {
     { id: "cam-2", kind: "video", name: "Cam 2.mp4", probe: probe(12.4), results: { video: study(rng, 12, 0) } },
     { id: "cam-3", kind: "video", name: "Cam 3.mp4", results: { video: study(rng, 20, 9) } },
     { id: "long", kind: "video", name: "Long.mov", probe: probe(640), results: { video: study(rng, 640, 210), loudness: loud(rng, 640, silences) } },
-    { id: "blind", kind: "video", name: "Blind.mp4", probe: probe(3), results: { video: { hasVideo: false }, transcript: { hasAudio: false }, loudness: { hasAudio: false } } },
+    {
+      id: "blind",
+      kind: "video",
+      name: "Blind.mp4",
+      probe: probe(3),
+      results: { video: { hasVideo: false }, transcript: { hasAudio: false }, loudness: { hasAudio: false } },
+    },
     { id: "mute", kind: "video", name: "Mute.mp4", probe: probe(9, { hasAudio: false }), results: { video: study(rng, 9, 1) } },
     { id: "gone", kind: "video", name: "Gone.mp4", probe: probe(9), isGone: true, results: {} },
     { id: "mic", kind: "audio", name: "Mic.wav", probe: probe(talk.transcript.seconds), results: talk },
@@ -140,7 +155,13 @@ function footageOf(rng: Random): Array<Footage> {
     { id: "breath", kind: "audio", name: "Breath.wav", probe: probe(4), results: { transcript: { ...cam.transcript, segments: [], words: [] } } },
     { id: "song", kind: "audio", name: "Song.mp3", probe: probe(120), results: { beats: rhythm(rng, 120, true) } },
     { id: "loop", kind: "audio", name: "Loop.mp3", probe: probe(40), results: { beats: rhythm(rng, 40, false) } },
-    { id: "hum", kind: "audio", name: "Hum.wav", probe: probe(8), results: { beats: { hasAudio: true, seconds: 8, bpm: null, confidence: 0.04, beats: [], onsets: [] } } },
+    {
+      id: "hum",
+      kind: "audio",
+      name: "Hum.wav",
+      probe: probe(8),
+      results: { beats: { hasAudio: true, seconds: 8, bpm: null, confidence: 0.04, beats: [], onsets: [] } },
+    },
     { id: "still", kind: "image", name: "Still.png", probe: { width: 100, height: 100 }, results: {} },
   ];
 }
@@ -240,18 +261,36 @@ export const KNOWN_QUESTIONS: ReadonlyArray<Json> = [
   analyze({ media: "long", analyzers: ["video", "silence"] }),
   ...[{}, { by: null, window: null }, { by: "best", window: 3 }, { by: "stability" }, { by: "sharpness" }, { by: "exposure", window: 600 }].map(rank),
   ...[{ by: "size" }, { by: 4 }, { window: 0 }, { window: 2.5 }, { window: 601 }, { window: "5" }, { media: ["cam"], folder: "/x" }].map(rank),
-  ...[[], "cam", ["cam", "cam-3", "cam"], ["cam", 3], ["x", "cam", "y"], ["still", "mic"], ["still", "blind", "gone", "cam-2"], {}].map((media) => rank({ media })),
-  ...["<scratch>/footage/other", "'<scratch>/footage/other/'", "<scratch>/foot", "footage", " ", 4, "~/none", "~/", "~/a/.././none//b/", "$HOME", "<scratch>/footage/Cam 1.mp4"].map(
-    (folder) => rank({ folder }),
+  ...[[], "cam", ["cam", "cam-3", "cam"], ["cam", 3], ["x", "cam", "y"], ["still", "mic"], ["still", "blind", "gone", "cam-2"], {}].map((media) =>
+    rank({ media }),
   ),
+  ...[
+    "<scratch>/footage/other",
+    "'<scratch>/footage/other/'",
+    "<scratch>/foot",
+    "footage",
+    " ",
+    4,
+    "~/none",
+    "~/",
+    "~/a/.././none//b/",
+    "$HOME",
+    "<scratch>/footage/Cam 1.mp4",
+  ].map((folder) => rank({ folder })),
   ...[{}, { item: "beat" }, { item: "noise" }, { item: "take" }, { item: 5 }, { item: "music", range: { start: 400, end: 700 } }].map(grid),
   ...[{ range: { start: 1 } }, { range: "all" }, { range: { start: 9, end: 2 } }, { snap: [0, 311, 500, -4, 3.5, "x", 2000] }, { snap: 40 }].map(grid),
   grid({ item: "beat", range: { start: 5000, end: 6000 }, snap: [3100] }),
-  ...[{}, { media: 4 }, { media: "nothing" }, { item: 4 }, { item: "nothing" }, { item: "words" }, { item: "take", media: "cam" }, { media: "still" }].map(read),
-  ...[{ format: "json" }, { from: -1 }, { from: 1.5 }, { language: "English" }, { language: 4 }, { range: { start: 3, end: 1 } }].map((args) => read({ media: "cam", ...args })),
+  ...[{}, { media: 4 }, { media: "nothing" }, { item: 4 }, { item: "nothing" }, { item: "words" }, { item: "take", media: "cam" }, { media: "still" }].map(
+    read,
+  ),
+  ...[{ format: "json" }, { from: -1 }, { from: 1.5 }, { language: "English" }, { language: 4 }, { range: { start: 3, end: 1 } }].map((args) =>
+    read({ media: "cam", ...args }),
+  ),
   ...[{ item: "take" }, { item: "voice", media: "mic", format: "words" }, { media: "cam" }, { media: "cam", format: "words", language: "auto" }].map(read),
   ...[{ media: "mute" }, { media: "blind" }, { media: "breath" }, { media: "breath", format: "words" }].map(read),
-  ...[{ from: 60 }, { from: 5000 }, { range: { start: 100_000, end: 100_001 } }, { range: { start: 30, end: 300 } }].map((args) => read({ media: "mic", ...args })),
+  ...[{ from: 60 }, { from: 5000 }, { range: { start: 100_000, end: 100_001 } }, { range: { start: 30, end: 300 } }].map((args) =>
+    read({ media: "mic", ...args }),
+  ),
   read({ media: "lecture", from: 40 }),
   read({ media: "lecture", from: 1190, format: "words" }),
   read({ media: "lecture", from: 1500, format: "words", range: { start: 0, end: 90_000 } }),

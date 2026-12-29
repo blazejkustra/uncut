@@ -169,5 +169,9 @@ const named = [...names()];
 for (const name of named) {
   const other = rng.pick(named);
   answer("names", [name, other], Math.sign(name.localeCompare(other, "en")));
-  answer("plain", name, ["NFC", "NFD", "NFKD"].map((form) => name.normalize(form)));
+  answer(
+    "plain",
+    name,
+    ["NFC", "NFD", "NFKD"].map((form) => name.normalize(form)),
+  );
 }

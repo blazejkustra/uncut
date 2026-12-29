@@ -1,6 +1,8 @@
 import type { SourceFault, TestName } from "../lib/broken-copy.ts";
 
-const server = (file: string) => (test: string): TestName => ["uncut-server", file, test];
+const server =
+  (file: string) =>
+  (test: string): TestName => ["uncut-server", file, test];
 const library = server("library");
 const links = server("link_imports");
 const recent = server("recent_media");
