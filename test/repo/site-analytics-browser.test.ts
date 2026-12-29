@@ -121,6 +121,7 @@ before(async () => {
 after(async () => {
   await browser?.close();
   server?.close();
+  server?.closeAllConnections();
 });
 
 type Visit = { page: Page; offsite: Array<string>; errors: Array<string> };
