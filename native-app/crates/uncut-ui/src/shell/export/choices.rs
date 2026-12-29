@@ -1,5 +1,5 @@
 //! What is chosen in the Export sheet, and what it means for the file. The sizes, rates and
-//! bitrates are those of the reference app's `packages/core/src/export.ts`.
+//! bitrates are those of Uncut 0.0.x.
 
 use serde::{Deserialize, Serialize};
 use uncut_core::interchange::TimelineFormat;

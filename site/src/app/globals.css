@@ -1,4 +1,4 @@
-/* Uncut site. Tokens from apps/web/src/styles.css; fonts are DM Sans and DM Mono (OFL, public/assets/fonts/OFL.txt). */
+/* Uncut site. Fonts are DM Sans and DM Mono (OFL, public/assets/fonts/OFL.txt). */
 @font-face { font-family: "DM Sans"; src: url("/assets/fonts/DMSans-Variable.woff2") format("woff2"); font-weight: 100 1000; font-display: swap; }
 @font-face { font-family: "DM Mono"; src: url("/assets/fonts/DMMono-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "DM Mono"; src: url("/assets/fonts/DMMono-Medium.woff2") format("woff2"); font-weight: 500; font-display: swap; }
@@ -98,7 +98,7 @@ p, li { text-wrap: pretty; }
 .btn-nav .apple { width: 14px; height: 14px; flex: none; margin-top: -2px; }
 .top nav a:focus-visible { outline: 2px solid var(--select); outline-offset: 3px; }
 
-/* The wordmark: the app icon's cut U and the name with one sweep of light (apps/web/src/editor/wordmark.css). */
+/* The wordmark: the app icon's cut U and the name with one sweep of light. */
 .wordmark { display: inline-flex; align-items: center; gap: 9px; text-decoration: none; color: var(--fg); }
 .wordmark svg { width: 14px; height: 17px; flex: none; }
 .wordmark span {
