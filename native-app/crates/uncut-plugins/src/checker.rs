@@ -24,15 +24,25 @@ pub fn check_plugin(folder: &Path, reserved: &Reserved) -> (Option<Plugin>, Vec<
         let shown = folder.display();
         return missing(format!("There's no {MANIFEST_FILE} at the top of {shown}."));
     }
-    let shipped = [bundled(), catalog()].concat();
+    let mut shipped = [bundled(), catalog()].concat();
     let own = Folder::OnDisk(folder.clone());
+    let source = shipped.iter().position(|it| is_source_of(&folder, it));
+    let is_done_by_uncut =
+        source.is_some_and(|place| !shipped[place].shown().contains("/catalog/"));
+    let users = match source {
+        Some(place) => {
+            shipped[place] = own.clone();
+            Vec::new()
+        }
+        None => vec![own.clone()],
+    };
     let root = |source, folders| Root {
         source,
         place: Place::These(folders),
     };
     let roots = [
         root(PluginSource::Bundled, shipped),
-        root(PluginSource::User, vec![own.clone()]),
+        root(PluginSource::User, users),
     ];
     let mut found = discover(&roots, reserved);
     if let Some(broken) = found.broken.into_iter().find(|it| it.folder == own) {
@@ -44,9 +54,16 @@ pub fn check_plugin(folder: &Path, reserved: &Reserved) -> (Option<Plugin>, Vec<
         .as_ref()
         .map(|it| it.warnings.clone())
         .unwrap_or_default();
-    problems.extend(plugin.iter().filter_map(missing_program));
+    if !is_done_by_uncut {
+        problems.extend(plugin.iter().filter_map(missing_program));
+    }
     problems.extend(check(&folder, Limits::default()).err().map(|it| it.message));
     (plugin, problems)
+}
+
+/// Whether the folder is where a plugin that comes with Uncut is written, in Uncut's repository.
+fn is_source_of(folder: &Path, shipped: &Folder) -> bool {
+    matches!(shipped, Folder::Shipped(path) if folder.ends_with(Path::new("plugins").join(path)))
 }
 
 fn missing_program(plugin: &Plugin) -> Option<String> {

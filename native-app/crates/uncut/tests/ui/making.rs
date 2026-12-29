@@ -206,10 +206,7 @@ fn freesound_asks_for_its_key_where_the_sounds_are() {
 }
 
 fn manifest(folder: &std::path::Path, version: &str) {
-    let from = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../judge/fakes/fake-plugin"
-    );
+    let from = concat!(env!("CARGO_MANIFEST_DIR"), "/../../judge/fakes/fake-plugin");
     let from = PathBuf::from(from);
     fs::create_dir_all(folder).unwrap();
     fs::copy(from.join("server.ts"), folder.join("server.ts")).unwrap();

@@ -115,7 +115,8 @@ pub fn basic_variables() -> Vec<(String, OsString)> {
 }
 
 pub fn fake_manifest() -> Value {
-    let manifest = fs::read_to_string(repository("native-app/judge/fakes/fake-plugin").join(MANIFEST));
+    let manifest =
+        fs::read_to_string(repository("native-app/judge/fakes/fake-plugin").join(MANIFEST));
     serde_json::from_str(&manifest.unwrap()).unwrap()
 }
 
