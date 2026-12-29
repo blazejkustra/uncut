@@ -13,20 +13,8 @@ use super::Plan;
 use crate::cargo;
 
 const LINE: &str = "==============================================================================";
-/// Parts of the list that only the old app has.
-const OF_THE_OLD_APP: [&str; 6] = [
-    "Fonts: DM Sans",
-    "Electron",
-    "npm",
-    "Licence texts",
-    "Rust crates",
-    "Graphic libraries",
-];
-/// Where the list says that something lies, and where this app has it.
-const PLACES: [(&str, &str); 1] = [(
-    "Shipped in Resources/sfx",
-    "Shipped inside the app's program",
-)];
+/// The part of the list about what only the website ships.
+const OF_THE_WEBSITE: &str = "The website";
 const TEXTS: [&str; 6] = [
     "LICENSE",
     "LICENCE",
@@ -82,12 +70,8 @@ fn of_the_repository(plan: &Plan) -> anyhow::Result<String> {
     let line = format!("{LINE}\n");
     let mut parts = all.split(&line).skip(1);
     while let (Some(name), Some(text)) = (parts.next(), parts.next()) {
-        let name = name.trim();
-        if !OF_THE_OLD_APP.iter().any(|old| name.starts_with(old)) {
-            let moved = PLACES
-                .iter()
-                .fold(text.to_string(), |text, (from, to)| text.replace(from, to));
-            add(&mut notices, name, &moved);
+        if !name.starts_with(OF_THE_WEBSITE) {
+            add(&mut notices, name.trim(), text);
         }
     }
     Ok(notices)

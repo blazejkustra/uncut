@@ -149,10 +149,18 @@ test("LICENSE is MIT and every package says so", () => {
   assert.match(readFileSync("native-app/Cargo.toml", "utf8"), /^license = "MIT"$/m);
 });
 
-test("THIRD_PARTY_NOTICES names the fonts, Simple Icons, no bundled music and the programs Uncut doesn't ship", () => {
+test("THIRD_PARTY_NOTICES names what the app and the site ship, and the licence files it points to are there", () => {
   const notices = readFileSync("THIRD_PARTY_NOTICES", "utf8");
-  assert.match(notices, /SIL OPEN FONT LICENSE Version 1\.1/);
-  assert.doesNotMatch(notices, /Music library|cozy-\d\.m4a/, "no bundled music (D274)");
+  assert.doesNotMatch(notices, /Music library|cozy-\d\.m4a/, "no bundled music");
   assert.match(notices, /Simple Icons \(CC0 1\.0\)[\s\S]*simple-icons@16\.33\.0/);
-  for (const name of ["ffmpeg", "whisper.cpp", "Electron", "LICENSES.chromium.html", "effect@", "react@", "serde@"]) assert.ok(notices.includes(name), name);
+  for (const name of ["FFmpeg", "dav1d", "whisper.cpp", "Sparkle", "Verbalis", "Lucide", "TypeGPU", "Freesound", "t3code", "React", "Next.js"])
+    assert.ok(notices.includes(name), name);
+  for (const font of ["DM", "Inter", "JetBrainsMono", "LiberationSans"]) assert.ok(files.includes(`native-app/assets/fonts/${font}-OFL.txt`), font);
+  for (const file of [
+    "crates/uncut-ui/assets/icons/LICENSE-LUCIDE.txt",
+    "crates/uncut-voice/assets/verbalis/LICENSE.txt",
+    "crates/uncut-voice/assets/verbalis/LICENSE-UNICODE.txt",
+    "packaging/sparkle.LICENSE.txt",
+  ])
+    assert.ok(files.includes(`native-app/${file}`), file);
 });
