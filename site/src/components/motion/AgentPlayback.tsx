@@ -160,7 +160,7 @@ export default function AgentPlayback() {
           </div>
           <EditsCard state={atEnd} />
           <div className="pb-row pb-foot" data-state={atEnd}>
-            Opus 5.6, 5 s
+            Opus 5.6
           </div>
         </div>
         <Composer step={step} />
