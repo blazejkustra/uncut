@@ -8,7 +8,7 @@ If Uncut is useful to you, [star it on GitHub](https://github.com/blazejkustra/u
 
 https://github.com/user-attachments/assets/04bffd94-ba59-4d17-a648-4982aff295ae
 
-![Uncut editing a travel film from drone footage: the title "Day four" over a Croatian coast road at golden hour in the preview, the day's clips in the media panel, a timeline with text, graphics, six clips with transitions and music, and the agent's brief, storyboard and passed review](docs/hero.png)
+![Uncut with a film made from NASA footage of Earth: the title "Above Earth" over a desert coast seen from orbit in the preview, six clips and a music file in the media panel, a timeline with titles, transitions and music, and the agent's chat with its storyboard and a card of 13 edits with Undo](docs/hero.png)
 
 ## Download
 
