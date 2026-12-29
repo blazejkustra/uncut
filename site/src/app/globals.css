@@ -223,7 +223,7 @@ figure { margin: 0; }
 .panel { justify-self: center; width: 100%; max-width: 460px; }
 .panel.narrow { max-width: 380px; }
 .panel.wide { max-width: 560px; }
-.panel.capture { margin: 48px auto 0; max-width: 520px; }
+.panel.capture { margin: 48px auto 0; max-width: 380px; }
 .panel img { border-radius: var(--radius); border: 1px solid var(--border-strong); background: var(--panel); }
 .panel img { width: 100%; box-shadow: 0 30px 90px -40px rgb(109 140 255 / 25%); }
 

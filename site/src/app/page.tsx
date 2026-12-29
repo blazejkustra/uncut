@@ -131,10 +131,10 @@ export default function Home() {
             <ZoomShot
               className="shot"
               src="/assets/img/editor.webp"
-              width={3200}
-              height={1904}
+              width={2880}
+              height={1720}
               fetchPriority="high"
-              alt="The Uncut editor cutting a travel film from drone footage: a media library of Croatian coast clips, the title Day four over a coastal road at golden hour in the preview, a timeline with a kicker, titles, a graphic, six clips with transitions and music, and the agent panel with its brief, an approved storyboard and a passed review."
+              alt="The Uncut editor with a film made from NASA footage of Earth: six clips and a music file in the media panel, the title Above Earth over a desert coast seen from orbit in the preview, the agent's chat with a storyboard of 5 shots and a card of 13 edits with Undo, and a timeline with titles, six clips joined by transitions, and music."
             />
           </div>
         </div>
@@ -179,11 +179,11 @@ export default function Home() {
             <TimelineShot>
               <img
                 className="timeline-shot"
-                src="/assets/img/timeline-v2.webp"
+                src="/assets/img/timeline-v3.webp"
                 width={2080}
-                height={620}
+                height={488}
                 loading="lazy"
-                alt="The timeline of the Croatia film: a kicker track with Croatia, a text track with Day four and Golden hour on the coast, a Title accent graphic, the main track with drone shots joined by transitions, and the Evening theme music bed."
+                alt="The timeline of the Above Earth film: a track with the title, a track with the lines Ninety minutes, once around and Past the solar array, the main track with shots of Earth from orbit, some joined by transitions, and the music with its fade in."
               />
             </TimelineShot>
           </div>
@@ -192,11 +192,11 @@ export default function Home() {
         <Feature size="narrow" title="Cut the talk by its words" line="Transcription runs on your Mac. Fillers and long pauses go in one click.">
           <TranscriptWords>
             <img
-              src="/assets/img/transcript.webp"
-              width={520}
-              height={1040}
+              src="/assets/img/transcript-v2.webp"
+              width={592}
+              height={1076}
               loading="lazy"
-              alt="The transcript panel with buttons to remove filler words and pauses over 0.5 s, to make captions from the transcript, and the transcribed talk below with its timecodes."
+              alt="The transcript panel: 2 fillers and 4 pauses over 0.5 s, each with a Remove button, a button to make captions, and the transcribed narration below with its fillers underlined and the length of each pause."
             />
           </TranscriptWords>
         </Feature>
@@ -209,10 +209,10 @@ export default function Home() {
         >
           <img
             src="/assets/img/text.webp"
-            width={520}
-            height={1040}
+            width={592}
+            height={1314}
             loading="lazy"
-            alt="Text presets: title, text, lower third, big title, kicker and title, highlight word, caption, stroked title, outline and boxed label."
+            alt="The titles panel with a search field and text styles: title, text, lower third, big title, kicker and title, highlight word, caption, stroked title, outline and boxed label."
           />
         </Feature>
 
@@ -225,10 +225,10 @@ export default function Home() {
             <figure className="panel capture" data-reveal="">
               <img
                 src="/assets/img/capture.webp"
-                width={520}
-                height={490}
+                width={592}
+                height={980}
                 loading="lazy"
-                alt="The capture panel recording an iPhone 16 iOS simulator, with a Record button, the flow, maximum length, orientation, the app to open, and options to show touches and cut still parts."
+                alt="The record panel with a screen and a camera chosen: a preview of a sample screen with the camera in its bottom right corner, the camera position, a microphone with its level, a switch for the sound of the Mac, and the Record button."
               />
             </figure>
           </div>
