@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Plugins start from the template: `pnpm plugin:new your.id`, then `pnpm plugin:check plugins/catalog/your-id`, then a pull request that adds only that folder.
+        Start one in Uncut: Settings › Plugins › Read the guide › Make one. Check it with `/Applications/Uncut.app/Contents/MacOS/uncut check-plugin FOLDER`, then open a pull request that adds only that folder below `plugins/catalog/`.
   - type: input
     id: id
     attributes:
@@ -26,7 +26,7 @@ body:
       label: Does it run a program?
       options:
         - No, data only (looks, components, checks)
-        - Yes, a process on Uncut's Node
+        - Yes, a process on the user's Node or Bun
     validations:
       required: true
   - type: textarea

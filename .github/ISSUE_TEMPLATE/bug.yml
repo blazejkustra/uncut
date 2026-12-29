@@ -48,7 +48,7 @@ body:
         - Captions and transcription
         - Capture (Argent)
         - Plugins
-        - Remote environments
+        - Environments (remote servers)
         - Setup and install
         - Something else
   - type: textarea

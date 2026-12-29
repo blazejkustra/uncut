@@ -22,7 +22,7 @@ brew install --cask blazejkustra/tap/uncut
 
 The app updates itself after that, so there's no need for `brew upgrade` (`brew uninstall --zap --cask uncut` also removes its data).
 
-**Coming from Uncut 0.0.x?** Those versions were an Electron app and don't turn into this one by themselves: drag the new one to Applications. It finds your projects, settings, plugins and brand kits; type in your API keys once again. To keep the older one too, rename it first. Before Uncut changes an older project for the first time, it keeps a copy that the older version can open: `project (old Uncut).json` in the project's folder.
+**Coming from Uncut 0.0.x?** Those versions were an Electron app and don't turn into this one by themselves: drag the new one to Applications. It finds your projects, settings, plugins and brand kits; type in your API keys once again. To keep the older one too, rename it first. Before Uncut changes an older project for the first time, it keeps a copy that the older version can open: `project (old Uncut).json` in the project's folder. The code of those versions is at tag [v0.0.10](https://github.com/blazejkustra/uncut/tree/v0.0.10).
 
 ffmpeg and whisper.cpp come with the app. On first launch Uncut checks the rest and shows how to install anything missing:
 
@@ -129,7 +129,7 @@ The server speaks plain http, so keep the port on loopback and reach it through 
 
 For a machine without Docker, add `--target tarball -o release .` to the build in place of `-t uncut-server .`.
 
-The app and the server have to be of the same kind: Uncut 0.0.x pairs only with the server that `pnpm server:image` builds.
+The app and the server have to be of the same kind: Uncut 0.0.x pairs only with a server built from tag v0.0.10.
 
 ## Connect an outside agent
 
@@ -170,7 +170,7 @@ The limit: there is no live multiplayer and no automatic sync. Reviewers don't s
 
 ## Development
 
-The native app is in `native-app/`. You need an Apple silicon Mac with Xcode, Rust (through rustup) and ffmpeg:
+The app is in `native-app/`, a Rust workspace. You need an Apple silicon Mac with Xcode, Rust (through rustup) and ffmpeg:
 
 ```sh
 git clone https://github.com/blazejkustra/uncut
@@ -180,21 +180,14 @@ cargo xtask test                        # the tests of all crates
 cargo xtask dist                        # Uncut Local.app, a dmg and a zip (needs node native/tools/build.ts first)
 ```
 
-Uncut 0.0.x, the Electron app, is in `apps/` and `packages/`. For that one you need Node 24, pnpm (through corepack), Rust and ffmpeg. A build from source uses the ffmpeg and whisper-cli on your PATH, unless you run `pnpm tools:build` first (it needs cmake, meson and ninja).
+A build from source uses the ffmpeg and whisper-cli on your PATH. `cargo xtask dist` packs the app's own, which `node native/tools/build.ts` builds from the root of the repository (it needs cmake, meson and ninja).
+
+The website is in `site/` (Next.js). It needs Node 24 and pnpm (through corepack):
 
 ```sh
 corepack enable
 pnpm install
-pnpm dev            # builds the media core, server and shell, opens the app
-```
-
-```sh
-pnpm test:fast      # typecheck and every test outside test/app
-pnpm test           # everything, including the packaged-app tests (run pnpm dist first)
-pnpm dist           # an ad-hoc signed .app and dmg in dist/
-pnpm tools:build    # the LGPL ffmpeg, ffprobe and whisper-cli the app ships, in native/tools/out
-pnpm dist:signed    # a Developer ID signed, notarized dmg in release/ (needs pnpm tools:build)
-pnpm site:dev       # the website (site/, Next.js) at localhost:3000
+pnpm site:dev       # the website at localhost:3000
 pnpm site:build     # its static export in site/out, ready for Cloudflare Pages (site/DEPLOY.txt)
 ```
 
@@ -229,7 +222,7 @@ Bug reports, fixes and plugins are welcome. See [CONTRIBUTING.md](CONTRIBUTING.m
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). Bundled fonts, sound effects, icons, tools and packages, with their licences, are listed in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES). Not affiliated with Anthropic or OpenAI.
+MIT, see [LICENSE](LICENSE). Bundled fonts, sound effects, icons and tools, with their licences, are listed in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES). Not affiliated with Anthropic or OpenAI.
 
 This software uses code of [FFmpeg](https://ffmpeg.org) licensed under the LGPLv2.1. Its source is attached to every [release](https://github.com/blazejkustra/uncut/releases), and `native/tools` is the recipe that builds it. Uncut's authors don't own FFmpeg.
 
