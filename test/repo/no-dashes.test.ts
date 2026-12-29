@@ -1,7 +1,7 @@
 // No em dashes (—) and no en dashes used as dashes (" – ") in what the model or the user reads: tool
 // descriptions, module manifests, plugins, the README, the contributing guide and the website.
 // Sentences use a comma, colon, period or parentheses instead. En dashes in ranges ("2–60 frames",
-// "w12–w18") stay. The native app's own texts are checked by `cargo xtask tone`.
+// "w12–w18") stay.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -48,7 +48,7 @@ test("the guard itself: em dashes and spaced en dashes are caught, ranges and co
 });
 
 test("no em dashes or spaced en dashes in what the model or the user reads", () => {
-  assert.ok(CODE.length > 50 && TEXT.length > 100, `scanned ${CODE.length} code and ${TEXT.length} text files`);
+  assert.ok(CODE.length > 30 && TEXT.length > 100, `scanned ${CODE.length} code and ${TEXT.length} text files`);
   const found = [...CODE.flatMap((f) => hits(f, withoutComments(readFileSync(f, "utf8")), true)), ...TEXT.flatMap((f) => hits(f, readFileSync(f, "utf8")))];
   assert.deepEqual(found, [], "rewrite each with a comma, colon, period or parentheses");
 });

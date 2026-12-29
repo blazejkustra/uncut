@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "pnpm typecheck && node --test --test-concurrency=3 \"test/**/*.test.ts\"",
+    "test:repo": "node --test \"test/infra/*.test.ts\" \"test/repo/{file-size,launch-hygiene,no-dashes,ui-separators,workflows,site-analytics,site-compare,site-drafts}.test.ts\"",
     "test:file": "node --test",
     "typecheck": "tsc -p tsconfig.json && tsc -p packages/plugin-sdk && tsc -p native-app/judge && tsc -p test && tsc -p site",
     "lint": "oxlint --deny-warnings",
@@ -20,7 +21,6 @@
     "oxfmt": "0.74.0",
     "oxlint": "1.89.0",
     "puppeteer-core": "23.11.1",
-    "typegpu": "0.12.6",
     "typescript": "7.0.2"
   },
   "license": "MIT",

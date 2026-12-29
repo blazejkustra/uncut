@@ -23,9 +23,6 @@ importers:
       puppeteer-core:
         specifier: 23.11.1
         version: 23.11.1
-      typegpu:
-        specifier: 0.12.6
-        version: 0.12.6
       typescript:
         specifier: 7.0.2
         version: 7.0.2
