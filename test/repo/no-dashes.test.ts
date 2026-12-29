@@ -1,8 +1,7 @@
-// D285: no em dashes (—) and no en dashes used as dashes (" – ") in anything the model or the user
-// reads: the system prompt and docs, tool descriptions and results, module manifests, skills, the
-// app's UI copy, the README and the website (its pages and blog posts). Sentences use a comma, colon, period or parentheses
-// instead. En dashes in ranges ("2–60 frames", "w12–w18") stay. Code comments, the verbatim
-// licences (THIRD_PARTY_NOTICES) and planning/ aren't scanned.
+// No em dashes (—) and no en dashes used as dashes (" – ") in what the model or the user reads: tool
+// descriptions, module manifests, plugins, the README, the contributing guide and the website.
+// Sentences use a comma, colon, period or parentheses instead. En dashes in ranges ("2–60 frames",
+// "w12–w18") stay. The native app's own texts are checked by `cargo xtask tone`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -19,14 +18,7 @@ const walk = (dir: string, keep: (f: string) => boolean): Array<string> =>
     : [];
 
 /** Code: string literals, template text and JSX text, comments left out. */
-const CODE = [
-  ...walk("apps/server/src", (f) => /\.tsx?$/.test(f)),
-  ...walk("apps/web/src", (f) => /\.tsx?$/.test(f)),
-  ...walk("apps/desktop/src", (f) => /\.tsx?$/.test(f)),
-  ...walk("packages/core/src", (f) => /\.tsx?$/.test(f)),
-  ...walk("plugins", (f) => /\.tsx?$/.test(f)),
-  ...walk("site/src", (f) => /\.tsx?$/.test(f)),
-];
+const CODE = [...walk("plugins", (f) => /\.(tsx?|js)$/.test(f)), ...walk("site/src", (f) => /\.tsx?$/.test(f))];
 /** Text the model or the user reads as it is. */
 const TEXT = [
   "spec/agent/tools.json",
@@ -34,6 +26,7 @@ const TEXT = [
   ...walk("spec/modules", (f) => f.endsWith(".json")),
   ...walk("plugins", (f) => f.endsWith(".json")),
   "README.md",
+  "CONTRIBUTING.md",
   ...walk("site/content", (f) => f.endsWith(".md")),
 ];
 
@@ -55,10 +48,7 @@ test("the guard itself: em dashes and spaced en dashes are caught, ranges and co
 });
 
 test("no em dashes or spaced en dashes in what the model or the user reads", () => {
-  assert.ok(CODE.length > 100 && TEXT.length > 100, `scanned ${CODE.length} code and ${TEXT.length} text files`);
-  const found = [
-    ...CODE.flatMap((f) => hits(f, withoutComments(readFileSync(f, "utf8")), true)),
-    ...TEXT.filter(existsSync).flatMap((f) => hits(f, readFileSync(f, "utf8"))),
-  ];
+  assert.ok(CODE.length > 50 && TEXT.length > 100, `scanned ${CODE.length} code and ${TEXT.length} text files`);
+  const found = [...CODE.flatMap((f) => hits(f, withoutComments(readFileSync(f, "utf8")), true)), ...TEXT.flatMap((f) => hits(f, readFileSync(f, "utf8")))];
   assert.deepEqual(found, [], "rewrite each with a comma, colon, period or parentheses");
 });

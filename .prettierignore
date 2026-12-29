@@ -1,8 +1,10 @@
-# oxfmt formats code only (TypeScript, JavaScript). Left alone: vendored libraries and generated data
-# (assets/), JSON the app, pnpm and scripts write themselves, YAML, Markdown and HTML pages, and
-# stylesheets, which keep their one-line rules.
-assets/
+# oxfmt formats TypeScript and JavaScript only. Left alone: the native app's crates (rustfmt has the
+# Rust, and their scripts are part of the program), the scenes of the judge, data, configs, prose,
+# pages, and stylesheets, which keep their one-line rules.
+native-app/crates/
+native-app/judge/scenes/
 *.json
+*.toml
 *.yml
 *.yaml
 *.md

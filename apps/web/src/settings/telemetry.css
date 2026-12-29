@@ -1,2 +1,0 @@
-/* Usage data (issue #103, D283): the setup wizard's quiet line and the Settings note's link. */
-.wiz-usage-line a, [data-testid="settings-telemetry-note"] a { color: var(--fg); text-decoration: underline; text-underline-offset: 2px; }
