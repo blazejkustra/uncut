@@ -49,7 +49,7 @@ const MORE: Array<[string, string]> = [
   ["Sound and music", "A built-in sound library, online sound search and music ducked under speech."],
   ["Effects and looks", "Filters, colour looks, transitions and text animations, previewed on the GPU."],
   ["Plugins", "Looks, components, checks and agent tools in a folder, with a catalog to browse."],
-  ["Export", "H.264 or HEVC, loudness for social or broadcast, optional subtitles."],
+  ["Export", "H.264, HEVC or ProRes, loudness for social or broadcast, optional subtitles."],
 ];
 
 type FeatureProps = {
@@ -220,7 +220,7 @@ export default function Home() {
           <div className="wrap">
             <div data-reveal="" className="copy center">
               <h2>Record straight into the project</h2>
-              <p className="sub">Your screen, camera and mic, or iOS simulators and Android emulators.</p>
+              <p className="sub">Your screen, camera and mic. Add the Argent plugin for iOS simulators and Android emulators.</p>
             </div>
             <figure className="panel capture" data-reveal="">
               <img
