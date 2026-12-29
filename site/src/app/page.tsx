@@ -130,7 +130,7 @@ export default function Home() {
           <div className="wrap wide">
             <ZoomShot
               className="shot"
-              src="/assets/img/editor.webp"
+              src="/assets/img/editor-v2.webp"
               width={2880}
               height={1720}
               fetchPriority="high"
@@ -208,7 +208,7 @@ export default function Home() {
           line="Animated titles and end cards. Captions burn in or play word by word, with SRT and WebVTT in and out."
         >
           <img
-            src="/assets/img/text.webp"
+            src="/assets/img/text-v2.webp"
             width={592}
             height={1314}
             loading="lazy"
@@ -224,7 +224,7 @@ export default function Home() {
             </div>
             <figure className="panel capture" data-reveal="">
               <img
-                src="/assets/img/capture.webp"
+                src="/assets/img/capture-v2.webp"
                 width={592}
                 height={980}
                 loading="lazy"
