@@ -1,8 +1,10 @@
 THE JUDGE'S CASE FORMAT, AND WHAT THE RUST SIDE MUST PROVIDE
 
-The TypeScript core answers every case first; its answer is stored in the case as `expect`.
-The Rust binary `judge` (crates/judge) answers the same cases and compares. Golden answers are
-only ever written by ts/generate.ts, ts/harvest.ts and ts/shrink.ts.
+The TypeScript core of Uncut 0.0.x answered every case; its answer is stored in the case as `expect`.
+The Rust binary `judge` (crates/judge) answers the same cases and compares. The recordings here can't
+be made again from this repository: the TypeScript app and the generators that asked it are at tag
+v0.0.10 and in the history before the commit that removed them. A new case is written by hand, or an
+answer changed on purpose says so in its `source`.
 
 
 1. FILES
@@ -12,13 +14,12 @@ only ever written by ts/generate.ts, ts/harvest.ts and ts/shrink.ts.
   cases/<family>/         committed cases, *.jsonl (families: edit, apply, validate, timeline, audio,
                           checks, plan, speed, transcript, captions, library,
                           interchange, keymap)
-    random.jsonl            written by generate.ts from low seeds
+    random.jsonl            random cases, made from low seeds
     tests.jsonl             calls recorded from the TypeScript app's own tests (test/core)
-  cases/regressions/      one line per bug found by random cases, made small by shrink.ts (may be absent)
+  cases/regressions/      one line per bug found by random cases, made small (may be absent)
                           faults.jsonl: random cases that catch a fault no other committed case catches
-  ts/                     the TypeScript side (Node 24, no build)
-
-Large sets are made from a seed when needed and stay out of git.
+  fakes/                  programs that play Claude Code, Codex, yt-dlp and a plugin in tests
+  ts/                     tools in TypeScript (Node 24, no build), section 8
 
 
 2. LINES
@@ -35,9 +36,8 @@ A file is JSON, one object per line, UTF-8. A line is a definition or a case.
     fn           the function to call, section 4
     input        its arguments
     tolerance    a rule of tolerances.toml
-    source       the generator command, or the test file and line it was recorded from
+    source       the command it was made with, or the test file and line it was recorded from
                  "ours on purpose" in it: the answer is the native app's, which does better there.
-                 New ones of ts/generate.ts expect the old answer.
     expect       {"ok": value} or {"refused": {"kind", "message", "details"}}
                  A program that answers must never read it.
 
@@ -47,7 +47,7 @@ A file is JSON, one object per line, UTF-8. A line is a definition or a case.
     {...}                                   the project itself (it may be invalid, or not an object)
   A project is an object with both "base" and "patch" only in the second form.
 
-  <patch> is the one history.db stores (apps/server/src/project/jsonPatch.ts), applied in order:
+  <patch> is the one history.db stores (crates/uncut-store), applied in order:
     {"p": path, "v": value}                 set or replace; an empty path replaces everything
     {"p": path, "d": 1}                     delete an object's key
     {"p": path, "s": [at, count, items]}    splice a list
@@ -89,9 +89,6 @@ TIMELINE. These work on the project as it plays: sequences flattened first, exce
                       colour layer of a dip or flash ("dip:<item>").
                       In the native app graphics and components take every animation but those of words
                       and letters, and captions share out the words of a sentence evenly, on purpose.
-                      With --native, as judge generate asks for it, ts/generate.ts expects the moves
-                      the TypeScript app gives a text, and asks for frames where the captions are
-                      split another way without those captions (<id>.without.<captions>).
 
 AUDIO, on the flattened project too.
   audio.audibleAt     {project, frames, envelopes?} -> [{frame, heard: [{item, track, gain, source, muted}]}]
@@ -113,8 +110,7 @@ AUDIO, on the flattened project too.
 
 EDIT.
   edit.session        {project, agents?: [{id, name}], steps} -> {steps: [answer]}, one per step
-  It is the open project as the server keeps it (apps/server/src/project/projects.ts and
-  projects/edit.ts), without disk and clock. Revision 0 is the given project, both undo stacks are
+  It is the open project as the server keeps it, without disk and clock. Revision 0 is the given project, both undo stacks are
   empty, and the default agent is {"id": "ag-main", "name": "Editor"}.
 
   Steps:
@@ -128,8 +124,8 @@ EDIT.
     {"do": "undo"} {"do": "redo"}     Cmd-Z and Shift-Cmd-Z. An empty stack: nothing happens.
     {"do": "undoTurn", turnId, label} {"do": "redoTurn", turnId, label}
     {"do": "look", frames}       changes nothing; the answer is {layout, visualsAt, audibleAt} as the
-                                 functions above give them (no ducking). With `native: true`,
-                                 as generate.ts --native writes it: no audibleAt
+                                 functions above give them (no ducking). With `native: true`:
+                                 no audibleAt
 
   A step's answer is {"ok": {revision, canUndo, canRedo, patch}} or {"refused": {kind, message, details}}.
   `patch` leads from the project before the step to the one after it. Any correct patch will do: the
@@ -178,7 +174,7 @@ fix?: {summary, ops}, hint?}, `id` being the rule's. Findings come in the order 
                       fonts        {available: [name in lower case], graphics: {src: {asked, own}}}: the
                                    installed families, and those a graphic asks for and brings itself
                       hard         the findings that keep an agent's work from passing its review
-                      Texts in the generated projects belong to no group, and only shapes outlast the last
+                      Texts in the random projects belong to no group, and only shapes outlast the last
                       one: in the native app texts of one group that start together count as one, and a
                       component with words that is there the longest is the last text.
   checks.soundSheet   {project, sound?, speechMedia?} -> the list of sounds and moments agents get
@@ -195,8 +191,8 @@ fix?: {summary, ops}, hint?}, `id` being the rule's. Findings come in the order 
   half of it. No Rust text can hold that, so both answers have U+FFFD there.
 
 PLAN and SPEED. What a hand on the timeline, the Inspector or an agent asks of the planners. The
-project is one the window has open: valid, its old linkedTo links converted. ts/answer/plans.ts calls
-each planner of the TypeScript app the way its window does, and lists the input of every function.
+project is one the window has open: valid, its old linkedTo links converted. Each
+planner of the TypeScript app was called the way its window did.
   A plan is one of
     {"problem"}   a sentence for the user
     null          nothing to do (the gesture has no meaning there)
@@ -215,7 +211,7 @@ each planner of the TypeScript app the way its window does, and lists the input 
   plan.placeMedia names a track only for a single file: with more, the TypeScript planner looks at the
   track as it was before the first of them, and breaks when they are dropped behind the last clip.
   crates/uncut-core/tests/plans.rs has that case.
-  plan.addComponent, plan.setDevice, plan.setScreen and plan.alignScreen come from ts/gen/elements.ts.
+  plan.addComponent, plan.setDevice, plan.setScreen and plan.alignScreen are random cases.
   No case adds a device frame at a rate like 29.97: the TypeScript app refuses every one there, because
   the length it gives it isn't a whole number of frames. The native app adds it.
   plan.expand leaves out what the TypeScript planner has no sound answer for:
@@ -259,7 +255,7 @@ TRANSCRIPT and CAPTIONS. What is said in the media, cuts by words, captions and 
   captions.cards          {project, item} -> {list, extent, coversMain} or null
                           The native app balances the cards and lines of a sentence and leaves no single
                           word behind a short pause, on purpose. Cases whose source says so expect that
-                          split; new ones of ts/generate.ts expect the old one.
+                          split.
                           Captions draw only in their own frames, each word in the ones it is heard in. With
                           coversMain they grow and shrink with the film, and an edit that makes them
                           shorter takes coversMain away. They split like other items, and what is selected
@@ -276,8 +272,8 @@ TRANSCRIPT and CAPTIONS. What is said in the media, cuts by words, captions and 
   captions.importFiles    {project, files: [{cues, name}]} -> a plan for each, planned one after another
   captions.fileNames      {codes, names} -> {tags, formats, offered}
   Texts cut in the middle of a surrogate pair have U+FFFD there, as in CHECKS.
-  Left out are plans in which the TypeScript planner trips over itself (tripsOverItself in
-  ts/gen/spoken.ts, about 1 in 100 questions). A clip whose linked sound is longer: a word cut after its end
+  Left out are plans in which the TypeScript planner trips over itself (about 1 in 100
+  questions). A clip whose linked sound is longer: a word cut after its end
   gives a split without the id of the new piece, which no edit takes; the native app refuses the cut.
   cutWords, removePauses and removeFillers make several cuts in one plan: a later one writes its shorter
   animation into the op of an earlier one, or into the loop that the pieces of a split share in memory.
@@ -297,7 +293,7 @@ INTERCHANGE. Timelines as files of other editors.
   interchange.write  {project, format: "fcpxml" | "edl"} -> {text, warnings}: the file of the project without
                      its sequences, and what it can't carry. The native app says more on purpose: which
                      clips are heard, their speeds, each file's size and rate, and names for ids. Cases
-                     whose source says so expect that; new ones of ts/generate.ts don't.
+                     whose source says so expect that.
   interchange.read   {text} -> {name, fps, canvas?, clips, warnings}, or {problem}
   interchange.plan   {project, text, media: [{path, id, kind}]} -> {ops, warnings, clips}, or {problem}. The
                      ops are one text, because the file of a project keeps the order of their fields.
@@ -339,16 +335,13 @@ a dryRun step is compared the same way and then dropped. A step expected to be r
 Reads cases from the files and folders given, or from standard input. Every command streams: a file
 can be larger than memory.
 
-  judge answer [paths]                 the answers, for shrink.ts and for a look by hand
+  judge answer [paths]                 the answers, for a look by hand
   judge check [paths] [--family f] [--only id] [--function fn]... [--stop-after n]
                                        answers each case and compares it with its expect. Prints
                                        "DIFFERS <id> <path>: expected ..., got ..." per failure, then
                                        "<n> of <m> cases agree". Exit 1 on a difference and on 0 cases.
-  judge run --family <f> [--seeds n] [--seed s] [--function fn]... [--stop-after n]
-                                       check of cases/<f> and of cases/regressions, then of the random
-                                       cases ts/generate.ts writes for those seeds (none by default)
-  judge generate --family <f> --seeds n [--seed s] [--out file]
-                                       ts/generate.ts
+  judge run --family <f> [--function fn]... [--stop-after n]
+                                       check of cases/<f> and of cases/regressions
   judge diff <expected.jsonl> <actual.jsonl> --cases <paths> --tolerances <file>
                                        compares two files of answers; a missing answer is a failure
   judge report [paths] --features <FEATURES.tsv>
@@ -379,76 +372,40 @@ If the judge has to rebuild a rule itself, that rule is in the wrong crate.
   Object key order shows in a few texts and in the order of problems: keep the file's order.
 
 
-8. COMMANDS OF THE TYPESCRIPT SIDE
+8. THE TOOLS IN TYPESCRIPT
 
-Run from anywhere with Node 24. Needs the packages of the app: `pnpm install --frozen-lockfile`.
+Run from anywhere with Node 24, after `pnpm install --frozen-lockfile`. Those that break a copy of the
+source build it: hold the machine's lock.
 
-  node ts/generate.ts --family edit --seed 1 --seeds 200 [--steps 50] [--out file]
-  node ts/answer.ts [paths]            the answers of the TypeScript core
-  node ts/answer.ts --check [paths]    compare them with the stored ones
-  node ts/report.ts [paths]            how often each op, refusal and problem code occurs
-  node ts/faults.ts                    break a copy of the core in many ways; each must be caught
-  node ts/rust-faults.ts               the same for the Rust crates; hold the machine's lock, it builds.
-                                       Random cases too, but for audio, plan, speed, transcript, captions
-                                       and interchange, where the TypeScript app is no longer the measure;
-                                       those of edit have no linked sound, and those of checks name the
-                                       font of a look where the theme has another (ts/gen/meant.ts)
-  node ts/model.ts                     the answers crates/uncut-model/tests/node.jsonl holds: looks,
-                                       shader checks and example projects
-  node ts/core.ts                      the answers crates/uncut-core/tests/node.jsonl holds: looks, effects,
-                                       captions, words, slices, section marks,
-                                       history lines, drifts of linked items
-  node ts/compat.ts                    the answers crates/uncut-compat/tests/node.jsonl holds
-  node ts/shrink.ts --id <id> --with "<command that answers>" [paths]
-  node ts/harvest.ts --out cases --tests <a checkout of the same commit with every package installed>
-  node ts/server-check.ts --server <the same kind of checkout> [paths]
-                                       run the edit sessions through the real project server
-  node ts/store-check.ts --server <the same> --probe <store_probe> [paths]
-                                       run them there with closing, outside changes and jumps in between,
-                                       repeat every write in uncut-store, and compare both folders byte
-                                       for byte and as each app opens them. The same sessions also run
-                                       in EditingSession: every answer, project.json and row must be
-                                       equal but for the times. Also damaged and locked files.
-                                       The probe: cargo build --release -p uncut-store --example store_probe
+  node ts/compat.ts                    the answers crates/uncut-compat/tests/node.jsonl holds: what Node
+                                       gives where JavaScript and Rust differ
+  node ts/agent-check.ts --native <uncut-server>
+                                       whole conversations with the fake Claude Code and Codex, compared
+                                       with the ones in agent/
+  node ts/agent-idle.ts <uncut-server> the processor time of a server whose agent says nothing
+  node media/make-set.ts               the media that tests and tools share, made with ffmpeg
 
-  node ts/footage-check.ts --native <footage> [--files 5000]
-                                       index the same made-up projects with both apps and search in them:
-                                       the same hits in the same order, in the index each made and in one
-                                       that both read. Prints the times, the memory and the idle CPU.
-                                       The program: cargo build --release -p uncut-analysis --example footage
-                                       Run by the Electron of the TypeScript app (ELECTRON_RUN_AS_NODE=1),
-                                       as SQLite in Homebrew's node rounds the scores another way.
-
-  node ts/sounds.ts                    the projects, media and mixes of sounds/ (section 10). With
-                                       --compare <folder of recorded mixes> it changes nothing and shows
-                                       how far the same graph is from what the app exported
-  node ts/sound-faults.ts              break the source of uncut-audio in a copy; judge-sounds must
-                                       notice each. Hold the machine's lock, it builds
-
-Checkpoint, 100,000 seeds, nothing kept on disk, one line per process and as many as the Mac allows:
-
-  node ts/generate.ts --family edit --seed 1 --seeds 25000 | judge check
-
-The committed random cases are made again with
-  node ts/generate.ts --family edit --seeds 25 --out cases/edit/random.jsonl
-  node ts/generate.ts --family apply --seeds 20 --out cases/apply/random.jsonl
-  node ts/generate.ts --family <validate|timeline|audio> --seeds 20 --out cases/<family>/random.jsonl (timeline with --native)
-  node ts/generate.ts --family checks --seeds 110 --native --out cases/checks/random.jsonl
-  node ts/generate.ts --family plan --seeds 100 --out cases/plan/random.jsonl
-  node ts/generate.ts --family speed --seeds 40 --out cases/speed/random.jsonl
-  node ts/generate.ts --family interchange --seeds 25 --out cases/interchange/random.jsonl
-  node ts/generate.ts --family keymap --seeds 16 --native --out cases/keymap/random.jsonl
-  node ts/generate.ts --family library --seeds 40 --out cases/library/random.jsonl
+  node ts/rust-faults.ts               break the Rust crates in many ways in a copy; each must be caught
+  node ts/agent-faults.ts              the same for the agent and its tools
+  node ts/copies-faults.ts             for copies of projects and files
+  node ts/export-faults.ts             for the exporter, from a clean checkout
+  node ts/graphics-faults.ts           for scripts, components, shaders and motion blur in the engine
+  node ts/picture-faults.ts            for the pictures that judge-pictures compares
+  node ts/player-faults.ts             for the player, with the tests of uncut-engine and uncut-mac
+  node ts/plugin-faults.ts             for plugins
+  node ts/protocol-faults.ts           for uncut-server, with judge-protocol
+  node ts/sound-faults.ts              for uncut-audio, with judge-sounds
 
 
 9. WHAT THESE CASES DON'T REACH
 
-  - Texts of the History tab: ts/core.ts asks about describeOp, and ts/store-check.ts compares the rows
-    of both apps. Nothing asks about the notes agents get (locksNote, sectionsNote, sequencesNote).
-  - Planners of graphics' elements, of looks and effects, of section marks and slices (ts/core.ts asks
-    about the last two), and what a take of the recorder puts on the timeline.
+  - Texts of the History tab: crates/uncut-core/tests/node.jsonl has answers of describeOp.
+    Nothing asks about the notes agents get (locksNote, sectionsNote, sequencesNote).
+  - Planners of graphics' elements, of looks and effects, of section marks and slices
+    (crates/uncut-core/tests/node.jsonl has the last two), and what a take of the recorder puts on
+    the timeline.
   - Going back to a revision from History, a project.json changed outside, undoStop, and the history's
-    compaction: ts/store-check.ts compares what they leave on disk and what opens from it.
+    compaction.
   - The text of a "malformed-op" refusal.
   - Which families a graphic's HTML asks for, which fonts are installed, whether a transcript has
     words, and the brand kit's file: the cases give what was found.
@@ -460,7 +417,7 @@ The cases were made from the TypeScript core at commit 2836b840 with Node 24.22.
 10. SOUNDS
 
 sounds/ holds what `judge-sounds` compares: whole projects and the mix the TypeScript app exports of
-each. Written by ts/sounds.ts, except waiting.tsv.
+each.
 
   cases.jsonl     {name, feature, project, envelopes?, targetLufs?, loudnessGainDb?, isStretched?}, one per
                   line. envelopes: by media id, {rate, runs: [[count, db], ...]}, for ducking and for
@@ -489,7 +446,7 @@ how much later it is heard, its pitch, and every third of an octave that can be 
 11. PROTOCOL
 
 protocol/ holds what `judge-protocol` compares: a session of requests to the TypeScript server and
-everything it answered, recorded by load/record-rpc.ts through its real WebSocket.
+everything it answered, recorded through its real WebSocket.
 
   session.jsonl   one line per request, answer and event, in the order they happened:
                     {connection, id, request: {method, payload}} or {connection, id, reply | error | event}
@@ -497,13 +454,11 @@ everything it answered, recorded by load/record-rpc.ts through its real WebSocke
                   <work>, <reference>, <home>, <host> and <token> stand for folders and names of that
                   run, and <version> for the version of the server. The home of the native server is a new
                   folder with Movies in it.
-  plugins.jsonl   the same for plugins, keys and generating, recorded by load/record-plugins.ts from a
-                  server that finds the plugins of protocol/plugins and gets test/helpers/fake-claude.ts
+  plugins.jsonl   the same for plugins, keys and generating, recorded from a server
+                  that finds the plugins of protocol/plugins and gets fakes/fake-claude.ts
                   as Claude Code. <data> is the server's data folder, <judge> is protocol/, and
                   <bundled> is where the shipped plugins are: a folder there, "builtin:" here.
-                  To record this or library.jsonl again, UNCUT_REFERENCE has to name a built checkout whose
-                  plugins/bundled.json is the one of this branch: the server lists those plugins.
-  loudness.jsonl  the same for export.loudness, recorded by load/record-loudness.ts: without a project, with
+  loudness.jsonl  the same for export.loudness: without a project, with
                   an empty and a silent one, over edits, before and after an analysis has measured what
                   the music ducks under, and with two questions at once, where the first is cancelled.
   accepted.tsv    what the native server answers differently on purpose, with the reason: a key that is
@@ -512,9 +467,9 @@ everything it answered, recorded by load/record-rpc.ts through its real WebSocke
                   of the list is built.
   media.json      [{file, arguments}]: how ffmpeg makes the files the session imports.
   library.jsonl   the same for the sound library, the media of other projects, the footage index and
-                  imports from links, recorded by load/record-library.ts. A line {file: {path, text?, runs?}}
+                  imports from links. A line {file: {path, text?, runs?}}
                   is a file that is there from then on; without a text it is the tone of sounds.json.
-                  test/helpers/fake-yt-dlp.ts plays yt-dlp. A sound's id with 16 hex digits is made from its
+                  fakes/fake-yt-dlp.ts plays yt-dlp. A sound's id with 16 hex digits is made from its
                   path, so it is compared as an id. Of link.jobs, footage.status and analysis.jobs it has only the
                   states the recorder waited for: the native server has to come to the same ones, in any steps.
   sounds.json     [{path, with?, status?, headers?, json?, tone?}]: how Openverse and Freesound answer in
@@ -547,40 +502,3 @@ Every stream is compared event by event. Between streams nothing is asked, with 
 of project.subscribe and answers to calls come in the order of the recording, so a client knows of a
 change before the call that made it returns. What the server says at the end and the recording hasn't
 is a difference.
-
-  node ts/player-seeks.ts              write crates/uncut-mac/tests/seeks.json: 500 places in films of the
-                                       media set and what the TypeScript core shows there
-  node ts/player-faults.ts             break the player in a copy; the tests of uncut-engine and uncut-mac
-                                       must notice. Hold the machine's lock, it builds
-
-  node ts/protocol-faults.ts           break the source of uncut-server in a copy; judge-protocol must
-                                       notice each. Hold the machine's lock, it builds
-
-
-12. EXPORTS
-
-The tools in load/ let both apps export copies of the same projects and compare the files. The native
-app is `uncut-server`, built with --release (UNCUT_NATIVE_SERVER names another one).
-
-  node load/compare-exports.ts [--only <part of a name>] [--kept <folder>] [--own <folder>]
-                                       the projects and settings of load/export-cases.ts. The files of the
-                                       TypeScript app are made once and kept in
-                                       native-reference/exports. Compared are: what ffprobe says (codec,
-                                       profile, size, pixel format, colour tags, frame rate, frame count,
-                                       duration, start of picture and sound, sample rate, channels), the
-                                       order of moov and mdat, every picture by [pictures.*] of
-                                       tolerances.toml, the sound by [sound]
-                                       Two encoders lose different details. So for a lossy file both
-                                       apps also make a ProRes one: these have to meet the tolerances,
-                                       and the native app's codec may take no more from its pictures than
-                                       the TypeScript app's does, within 0.005 of SSIM and the colour
-  node load/compare-frames.ts [name]   the projects of native-reference/frames-sited as ProRes 4444, one
-                                       picture of each against the TypeScript app's export
-  node load/compare-linux.ts           the same exports by a server in a Linux container and by the Mac's
-  node load/export-endings.ts          cancels, two exports at a time, a killed app, a full disk, folders
-                                       and names that can't be used: what is left, and what is said
-  node load/load.ts export-draft ... --app native-server
-                                       time and memory, as the rows of BASELINE
-  node ts/export-faults.ts             break the exporter in a copy; its tests must notice each. Run it
-                                       from a clean checkout and hold the machine's lock, it builds
-  node ts/graphics-faults.ts           the same for scripts, components, shaders and motion blur in the engine
